@@ -3,7 +3,9 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use haest_core::tool::{JsonMap, Tool, ToolContext, ToolError, ToolOutput, opt_num, req_str};
+use haest_core::tool::{
+    JsonMap, OnResume, Tool, ToolContext, ToolError, ToolOutput, opt_num, req_str,
+};
 use serde_json::{Value, json};
 
 use super::{
@@ -60,6 +62,19 @@ impl Tool for CodeTool {
             },
             "required": ["code"]
         })
+    }
+    /// A program that may call only read-only tools changes nothing, so a
+    /// resumed durable run runs it again ([`OnResume::Rerun`]); one that may
+    /// call any other is answered as interrupted ([`OnResume::Report`]), so
+    /// no inner call that already ran runs twice. Read per run, as the
+    /// program's tools are.
+    fn on_resume(&self) -> OnResume {
+        let (tools, _) = self.callable_now();
+        if tools.into_iter().all(|t| t.read_only()) {
+            OnResume::Rerun
+        } else {
+            OnResume::Report
+        }
     }
     fn canonical_input(&self, input: &JsonMap) -> JsonMap {
         ["code", "description"]

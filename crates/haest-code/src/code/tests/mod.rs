@@ -153,12 +153,37 @@ fn code_never_calls_itself_even_when_allowlisted() {
 }
 
 /// A resumed durable run answers a Code call the stop cut off as
-/// interrupted: it never runs the program again, so no inner call that
-/// already ran runs twice (the README's "Limitations").
+/// interrupted when the program may call a tool with side effects: it never
+/// runs that program again, so no inner call that already ran runs twice
+/// (the README's "Limitations").
 #[test]
-fn a_resumed_durable_run_never_runs_a_cut_off_program_again() {
+fn a_cut_off_program_that_may_write_is_reported_not_run_again() {
     let code = code_over(builtins(), &[]);
     assert_eq!(code.on_resume(), OnResume::Report);
+    let bash_too = code_over(
+        Tools::from_iter([
+            ToolRef::new(ReadTool::default()),
+            ToolRef::new(BashTool::new(BashOptions::default())),
+        ]),
+        &["Bash"],
+    );
+    assert_eq!(bash_too.on_resume(), OnResume::Report);
+}
+
+/// A program that may call only read-only tools changes nothing: a resumed
+/// durable run runs it again.
+#[test]
+fn a_cut_off_program_over_read_only_tools_runs_again() {
+    let reads = Tools::from_iter([
+        ToolRef::new(ReadTool::default()),
+        ToolRef::new(GrepTool::new()),
+        ToolRef::new(GlobTool::new()),
+    ]);
+    assert_eq!(code_over(reads.clone(), &[]).on_resume(), OnResume::Rerun);
+    // Write is offered beside them, but the host does not let programs call it.
+    let offered = reads.with(WriteTool::new());
+    let code = CodeTool::new(["Read", "Grep", "Glob"], offered);
+    assert_eq!(code.on_resume(), OnResume::Rerun);
 }
 
 #[tokio::test]
