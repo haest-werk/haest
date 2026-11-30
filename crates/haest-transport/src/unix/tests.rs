@@ -211,8 +211,9 @@ async fn running_clears_only_a_dead_socket_beside_its_own_discovery_file() {
     let victim = dir.0.join("elsewhere/victim.txt");
     std::fs::write(&victim, "keep me").unwrap();
     let crafted = discovery_file(&dir.0, "crafted", &victim);
-    // A socket at the right path that fails for another reason than "nobody
-    // answers" (here: a path too long for a socket address).
+    // A path too long for a socket address that its discovery file names
+    // (a haest from before such sockets moved to a short dir): not its
+    // socket now, so neither dialed nor removed.
     let long = "l".repeat(120);
     let busy = dir.0.join(format!("{long}.sock"));
     std::fs::write(&busy, "").unwrap();
@@ -229,7 +230,7 @@ async fn running_clears_only_a_dead_socket_beside_its_own_discovery_file() {
     assert!(crafted.exists(), "and so is the discovery file");
     assert!(
         busy.exists() && busy_file.exists(),
-        "a transient failure keeps both"
+        "a socket that is not its own keeps both"
     );
     assert!(!gone.exists(), "a run whose socket is gone is cleared");
 }
@@ -452,6 +453,7 @@ async fn closing_the_conversation_ends_the_transport_and_removes_its_files() {
     rest.await.unwrap();
 }
 
+mod deep_dirs;
 mod panics;
 mod relative_dirs;
 mod stream_ids;

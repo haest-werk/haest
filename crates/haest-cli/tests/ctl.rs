@@ -452,3 +452,38 @@ fn a_project_file_cannot_open_a_control_socket() {
     assert_ne!(out.status.code(), Some(0), "{}", stdout(&out));
     assert!(stderr(&out).contains("control_socket"), "{}", stderr(&out));
 }
+
+/// A `--data-dir` too deep for a socket's path (141 bytes here; a socket
+/// address has room for about 100): the control socket is served all the
+/// same, and `haest ctl` given the same dir finds and reaches it.
+#[test]
+fn a_data_dir_too_deep_for_a_socket_path_still_serves_its_control_socket() {
+    let home = Home::new("ctl-deep");
+    let model = FakeModel::new([Reply::Text("hi".into())]);
+    home.serve(&model);
+    let mut deep = home.0.join("data");
+    while deep.as_os_str().len() < 141 {
+        let room = 141 - deep.as_os_str().len() - 1;
+        deep.push("d".repeat(room.min(60)));
+    }
+    assert_eq!(deep.as_os_str().len(), 141);
+    let flag = format!("--data-dir={}", deep.display());
+    let parent = Parent::start(&home, &["--control-socket", "command", flag.as_str()]);
+    let control = deep.join("control");
+    let mut listed = None;
+    for _ in 0..250 {
+        let out = home.haest(&["ctl", "list", "--json", flag.as_str()], &[]);
+        let list: Value = serde_json::from_str(&stdout(&out)).unwrap_or(Value::Null);
+        if list.as_array().is_some_and(|l| !l.is_empty()) {
+            listed = Some(list);
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let list = listed.unwrap_or_else(|| panic!("nothing listed in {}", control.display()));
+    let sid = list[0]["sid"].as_str().unwrap().to_string();
+    let out = home.haest(&["ctl", "inspect", &sid, "--json", flag.as_str()], &[]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let (code, err) = parent.finish();
+    assert_eq!(code, Some(0), "{err}");
+}

@@ -5,14 +5,20 @@
 //! The socket is `<dir>/<stream id>.sock`, beside it a discovery file
 //! `<dir>/<stream id>.json` ([`SocketDiscovery`]); a stream id that is not a
 //! plain file name (empty, `.`, or with a `/`) is refused. The dir is made 0700 and the
-//! socket 0600: only the user who runs haest reaches it. Both files go when
+//! socket 0600: only the user who runs haest reaches it. A dir too deep for
+//! a socket's path (about 100 bytes) has its sockets in
+//! `/tmp/haest-<uid>/<hash of the path>.sock` instead, a dir that must be
+//! the user's own and 0700; every side works that path out from the dir. Both files go when
 //! the transport ends; a run that crashed leaves them, and [`running_sessions`]
 //! removes them once nothing answers on the socket.
 
 use std::{
-    fs,
+    fs, io,
     io::Write,
-    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+    },
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -139,8 +145,8 @@ impl UnixSocket {
             return Err(TransportError::StreamId(meta.sid));
         }
         private_dir(&self.dir)?;
-        let socket = self.dir.join(format!("{}.sock", meta.sid));
         let file = self.dir.join(format!("{}.json", meta.sid));
+        let socket = socket_of(&file).map_err(|e| at("place the socket of", &file, e))?;
         clear_stale(&socket)?;
         let listener = UnixListener::bind(&socket).map_err(|e| at("bind", &socket, e))?;
         // From here on, a failure removes what was made.
@@ -271,7 +277,9 @@ impl RunningSession {
 pub async fn running_sessions(dir: &Path) -> Vec<RunningSession> {
     let mut found = Vec::new();
     for (file, discovery) in discoveries(dir) {
-        let socket = file.with_extension("sock");
+        let Ok(socket) = socket_of(&file) else {
+            continue;
+        };
         match UnixStream::connect(&socket).await {
             Err(e) => {
                 let dead = matches!(
@@ -309,16 +317,17 @@ pub async fn running_sessions(dir: &Path) -> Vec<RunningSession> {
 pub async fn connect_session(dir: &Path, id: &str) -> Result<UnixPeer, TransportError> {
     let all = discoveries(dir);
     let exact = all.iter().find(|(_, d)| d.sid == id);
-    let socket = if let Some((file, _)) = exact {
-        file.with_extension("sock")
+    let file = if let Some((file, _)) = exact {
+        file
     } else {
         let mut matches = all.iter().filter(|(_, d)| d.sid.starts_with(id));
         match (matches.next(), matches.next()) {
-            (Some((file, _)), None) => file.with_extension("sock"),
+            (Some((file, _)), None) => file,
             (None, _) => return Err(TransportError::NoSession(id.into())),
             (Some(_), Some(_)) => return Err(TransportError::Ambiguous(id.into())),
         }
     };
+    let socket = socket_of(file).map_err(|e| at("find the socket of", file, e))?;
     let stream = UnixStream::connect(&socket)
         .await
         .map_err(|e| at("connect to", &socket, e))?;
@@ -343,12 +352,15 @@ fn discoveries(dir: &Path) -> Vec<(PathBuf, SocketDiscovery)> {
         .collect()
 }
 
-/// `socket` is the one beside the discovery file `file` (`<stream id>.sock`
-/// in its directory): the same path, or the same name in the same directory
-/// however each path spells it (one relative to the working directory, the
-/// other absolute). The directories are compared on disk, device and inode.
+/// `socket` is the discovery file `file`'s own ([`socket_of`]: beside it,
+/// or in the short dir): the same path, or the same name in the same
+/// directory however each path spells it (one relative to the working
+/// directory, the other absolute). The directories are compared on disk,
+/// device and inode.
 fn beside(file: &Path, socket: &Path) -> bool {
-    let own = file.with_extension("sock");
+    let Ok(own) = socket_of(file) else {
+        return false;
+    };
     if own == socket {
         return true;
     }
@@ -358,6 +370,61 @@ fn beside(file: &Path, socket: &Path) -> bool {
         Some((meta.dev(), meta.ino()))
     };
     own.file_name() == socket.file_name() && dir_of(&own).is_some_and(|d| dir_of(socket) == Some(d))
+}
+
+/// The most bytes a socket's path may have: `sun_path`, its NUL left out.
+const SOCKET_PATH_MAX: usize = if cfg!(any(target_os = "linux", target_os = "android")) {
+    107
+} else {
+    103
+};
+
+/// The socket of the discovery file `file` (`<dir>/<stream id>.json`):
+/// `<dir>/<stream id>.sock` as `file` spells it, when the dir's real path
+/// leaves room for it in a socket address; else
+/// `/tmp/haest-<uid>/<hash of that real path>.sock` ([`short_dir`]). The
+/// one who serves and every reader work it out the same way from the dir,
+/// so none dials a path a discovery file merely names.
+fn socket_of(file: &Path) -> io::Result<PathBuf> {
+    let own = file.with_extension("sock");
+    let (Some(dir), Some(name)) = (own.parent(), own.file_name()) else {
+        return Err(io::Error::other("a discovery file is in a dir"));
+    };
+    let dir = if dir.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        dir
+    };
+    let real = fs::canonicalize(dir)?.join(name);
+    if real.as_os_str().len() <= SOCKET_PATH_MAX {
+        return Ok(own);
+    }
+    // FNV-1a: the same in every build, unlike std's hasher.
+    let hash = (real.as_os_str().as_bytes().iter()).fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    Ok(short_dir(dir)?.join(format!("{hash:016x}.sock")))
+}
+
+/// `/tmp/haest-<uid>`, the dir of the sockets of control dirs too deep for
+/// a socket's path, `uid` the owner of `control` (the user's own control
+/// dir): made 0700 when missing, refused unless it is a dir (not a link)
+/// of that user that nobody else may enter, so no other user can stand in
+/// for a session there. `/tmp`, never `$TMPDIR`: a reader from another
+/// environment works out the same path.
+fn short_dir(control: &Path) -> io::Result<PathBuf> {
+    let uid = fs::metadata(control)?.uid();
+    let dir = PathBuf::from(format!("/tmp/haest-{uid}"));
+    match fs::DirBuilder::new().mode(0o700).create(&dir) {
+        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+        _ => {}
+    }
+    let meta = fs::symlink_metadata(&dir)?;
+    if !meta.is_dir() || meta.uid() != uid || meta.mode() & 0o077 != 0 {
+        let why = format!("{} is not this user's own private dir", dir.display());
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, why));
+    }
+    Ok(dir)
 }
 
 /// `dir`, there and the user's own (0700).

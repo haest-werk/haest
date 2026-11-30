@@ -300,6 +300,15 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   that matches nothing throws, saying so; for an unlisted group's pattern,
   that its tools are not there (not connected, or none Code may call).
 
+### Fixed
+
+- haest-transport: a control dir too deep for a socket's path (a socket
+  address has room for about 100 bytes; `--data-dir` deep in a project
+  has more) failed to bind its control socket. Its sockets are now in
+  `/tmp/haest-<uid>/<hash of the path>.sock`, a dir that must be the
+  user's own and 0700; the session and every reader (`haest ctl`) work
+  the path out from the dir, so none dials a path a discovery file names.
+
 ### Breaking changes
 
 The first six change the Code tool for every program and every user who has
