@@ -10,6 +10,7 @@
 //! starts with `-` gets `./`.
 
 mod glob;
+mod lines;
 mod structured;
 
 use std::time::Duration;
@@ -18,7 +19,7 @@ use async_trait::async_trait;
 use haest_core::{
     tool::{
         JsonMap, TRUNCATE_CHARS, Tool, ToolContext, ToolError, ToolOutput, opt_bool, opt_count,
-        opt_str, req_str, truncate_middle,
+        opt_str, req_str,
     },
     workspace::{EXIT_NOT_FOUND, ExecOptions},
 };
@@ -26,9 +27,10 @@ use serde_json::{Value, json};
 
 pub use glob::GlobTool;
 
+use lines::{Kept, format_matches, kept_lines, unreadable_note, whole_lines_within};
 use structured::{Mode, Search};
 
-use crate::{canonical::pick, program::PROGRAM_CHARS, read::clip_line};
+use crate::{canonical::pick, program::PROGRAM_CHARS};
 
 const GREP_TIMEOUT: Duration = Duration::from_secs(60);
 /// A Grep match (or rg's error line) longer than this is cut: a minified file
@@ -246,79 +248,6 @@ impl Tool for GrepTool {
         let data = structured::data(search, &kept[..shown], missing, size);
         Ok(ToolOutput::text(text).with_structured(data))
     }
-}
-
-/// One line on what rg could not read: its first complaint and how many more.
-fn unreadable_note(stderr: &str) -> String {
-    let mut lines = stderr.lines().map(str::trim).filter(|l| !l.is_empty());
-    let first = lines.next().map(|l| clip_line(l, GREP_MAX_LINE_CHARS));
-    let more = match lines.count() {
-        0 => String::new(),
-        n => format!(" (+{n} more)"),
-    };
-    format!(
-        "\n[some files could not be read: {}{more}]",
-        first.unwrap_or_default()
-    )
-}
-
-/// rg's lines as an answer keeps them.
-struct Kept {
-    /// The lines, ones over the line cap clipped, `head_limit` applied.
-    lines: Vec<String>,
-    /// How many lines there were in all.
-    all: usize,
-    /// One of the kept lines was clipped.
-    clipped: bool,
-}
-
-/// rg's lines with ones over `line_chars` clipped and `head_limit` applied.
-fn kept_lines(stdout: &str, head: Option<u64>, line_chars: usize) -> Kept {
-    let all = stdout.split('\n').filter(|l| !l.is_empty());
-    // No limit, or 0, is every line.
-    let keep = head
-        .and_then(|h| usize::try_from(h).ok())
-        .filter(|h| *h > 0)
-        .unwrap_or(usize::MAX);
-    let mut clipped = false;
-    let lines = (all.clone().take(keep))
-        .map(|l| {
-            let line = clip_line(l, line_chars);
-            clipped |= matches!(line, std::borrow::Cow::Owned(_));
-            line.into_owned()
-        })
-        .collect();
-    Kept {
-        lines,
-        all: all.count(),
-        clipped,
-    }
-}
-
-/// The kept lines, a note on how many more there were, the whole held to
-/// `size` characters; and whether that cut it.
-fn format_matches(kept: &[String], all: usize, size: usize) -> (String, bool) {
-    let more = if kept.len() < all {
-        format!("\n[{} more lines]", all - kept.len())
-    } else {
-        String::new()
-    };
-    truncate_middle(&(kept.join("\n") + &more), size)
-}
-
-/// How many of `lines`, joined by newlines, end within the first `chars`
-/// characters.
-fn whole_lines_within(lines: &[String], chars: usize) -> usize {
-    let mut end = 0;
-    lines
-        .iter()
-        .take_while(|l| {
-            end += l.chars().count();
-            let whole = end <= chars;
-            end += 1;
-            whole
-        })
-        .count()
 }
 
 #[cfg(test)]

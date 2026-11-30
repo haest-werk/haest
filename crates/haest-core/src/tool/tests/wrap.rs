@@ -23,6 +23,9 @@ impl Tool for Pay {
     fn output_schema(&self) -> Option<Value> {
         Some(json!({"type": "object", "properties": {"id": {"type": "string"}}}))
     }
+    fn program_description(&self) -> String {
+        "Send a payment; a program's call returns its id.".into()
+    }
     fn kind(&self) -> &str {
         "payment.send"
     }
@@ -37,8 +40,13 @@ impl Tool for Pay {
         out.insert("canonical".into(), json!(true));
         out
     }
-    async fn execute(&self, _: JsonMap, _: &ToolContext) -> Result<ToolOutput, ToolError> {
-        Ok(ToolOutput::text("paid").with_structured(json!({"id": "p1"})))
+    async fn execute(&self, _: JsonMap, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+        let by = if ctx.is_program() {
+            "a program"
+        } else {
+            "the model"
+        };
+        Ok(ToolOutput::text(format!("paid, for {by}")).with_structured(json!({"id": "p1"})))
     }
 }
 
@@ -59,11 +67,14 @@ struct Parts {
     prompt_guide: Option<String>,
     parameters: Value,
     output_schema: Option<Value>,
+    program_description: String,
     kind: String,
     read_only: bool,
     on_resume: OnResume,
     canonical: JsonMap,
     output: String,
+    /// What a program's call is answered.
+    program_output: String,
     structured: Option<Value>,
 }
 
@@ -71,17 +82,21 @@ async fn parts(tool: &ToolRef) -> Parts {
     let input = map(json!({"to": "a"}));
     let ctx = ToolContext::new("/", ShutWorkspace);
     let out = tool.execute(input.clone(), &ctx).await.unwrap();
+    let program = ctx.clone().with_program(true);
+    let program_out = tool.execute(input.clone(), &program).await.unwrap();
     Parts {
         name: tool.name().into(),
         description: tool.description(),
         prompt_guide: tool.prompt_guide(),
         parameters: tool.parameters(),
         output_schema: tool.output_schema(),
+        program_description: tool.program_description(),
         kind: tool.kind().into(),
         read_only: tool.read_only(),
         on_resume: tool.on_resume(),
         canonical: tool.canonical_input(&input),
         output: out.content,
+        program_output: program_out.content,
         structured: out.structured,
     }
 }
@@ -105,6 +120,8 @@ async fn an_override_changes_what_the_model_reads_and_nothing_else() {
     let want = Parts {
         name: "Transfer".into(),
         description: "Move money.".into(),
+        // The host's description is what a program reads too.
+        program_description: "Move money.".into(),
         // Pay's line names Pay: a renamed tool has none until it is given one.
         prompt_guide: None,
         parameters: schema,
@@ -129,7 +146,58 @@ async fn an_override_of_one_part_keeps_the_others() {
     let described = ToolRef::new(ToolOverride::new(Pay).with_description("Move money."));
     let want = Parts {
         description: "Move money.".into(),
+        program_description: "Move money.".into(),
         ..parts(&ToolRef::new(Pay)).await
     };
     assert_eq!(parts(&described).await, want);
+}
+
+/// What a program reads about a tool is the tool's own word for it, unless
+/// the host described the tool itself.
+#[tokio::test]
+async fn an_override_that_sets_no_description_keeps_what_a_program_reads() {
+    let pay = ToolRef::new(Pay);
+    assert_ne!(pay.program_description(), pay.description());
+    let renamed = ToolRef::new(ToolOverride::new(Pay).with_name("Transfer"));
+    assert_eq!(renamed.program_description(), pay.program_description());
+    assert_eq!(renamed.description(), pay.description());
+}
+
+/// A tool with no word of its own for a program is described to it as to
+/// the model.
+#[test]
+fn a_program_reads_the_description_unless_the_tool_says_otherwise() {
+    struct Plain;
+    #[async_trait]
+    impl Tool for Plain {
+        fn name(&self) -> &str {
+            "Plain"
+        }
+        fn description(&self) -> String {
+            "Does a thing.".into()
+        }
+        fn parameters(&self) -> Value {
+            json!({"type": "object"})
+        }
+        fn kind(&self) -> &str {
+            "agent.unknown"
+        }
+        async fn execute(&self, _: JsonMap, _: &ToolContext) -> Result<ToolOutput, ToolError> {
+            Ok(ToolOutput::text(""))
+        }
+    }
+    assert_eq!(Plain.program_description(), Plain.description());
+}
+
+/// A context is the model's own call until it is made a program's, and a
+/// clone of it stays what it was.
+#[test]
+fn a_context_is_a_programs_only_when_made_one() {
+    let model = ToolContext::new("/", ShutWorkspace);
+    assert!(!model.is_program());
+    let program = model.clone().with_program(true);
+    assert!(program.is_program());
+    assert!(program.clone().is_program());
+    assert!(!model.is_program());
+    assert!(!program.with_program(false).is_program());
 }
