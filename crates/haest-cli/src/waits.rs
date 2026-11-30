@@ -1,0 +1,171 @@
+//! EXPERIMENTAL durable turns on the command line: the event `--wake` and
+//! `haest ctl wake` send, print mode with a resumed turn that goes on or
+//! waits, and its exit code 75.
+
+use std::sync::Arc;
+
+use haest::{
+    TurnOutcome,
+    core::error::report,
+    session::{Body, Hub, Subscription},
+};
+use serde_json::Value;
+
+use crate::term::Runtime;
+
+/// How a print-mode run exits when its durable turn waits: EX_TEMPFAIL,
+/// run it again later.
+pub(crate) const WAITING: u8 = 75;
+
+/// `--wake EVENT[=PAYLOAD]`, one of the CLI's own flags.
+#[derive(Debug, clap::Args)]
+pub(crate) struct WakeFlag {
+    /// EXPERIMENTAL: send EVENT (with PAYLOAD: JSON, else text, at most 16 KiB, which the model reads whole) to the resumed conversation's durable turn that waits for it, which then goes on. With --resume and --durable.
+    #[arg(long, value_name = "EVENT[=PAYLOAD]", requires = "resume")]
+    pub wake: Option<String>,
+}
+
+impl WakeFlag {
+    /// The event and its payload, or None.
+    pub(crate) fn event(&self) -> Option<(String, Value)> {
+        let (event, payload) = match self.wake.as_deref()?.split_once('=') {
+            Some((event, payload)) => (event, Some(payload)),
+            None => (self.wake.as_deref()?, None),
+        };
+        Some((event.trim().to_string(), payload_of(payload)))
+    }
+}
+
+/// `haest ctl wake`'s arguments.
+#[derive(Debug, clap::Args)]
+pub(crate) struct WakeCtl {
+    /// Its id, as `haest ctl list` shows it.
+    pub id: String,
+    /// The event's name, as its Wait call named it.
+    pub event: String,
+    /// What comes with it: JSON, else taken as text. At most 16 KiB: the model reads it whole, so send a path or a link to more.
+    pub payload: Option<String>,
+}
+
+/// An event's payload as given on the command line: JSON, else the text as
+/// a JSON string; none is `null`.
+pub(crate) fn payload_of(text: Option<&str>) -> Value {
+    match text {
+        None => Value::Null,
+        Some(text) => serde_json::from_str(text).unwrap_or_else(|_| Value::String(text.into())),
+    }
+}
+
+/// Before any turn runs: `--wake`'s event, recorded first (the resumed
+/// conversation's waiting turn then goes on). Print mode asking nothing
+/// (`input` empty) goes on with the turn the session stopped part way in,
+/// or whose wait is over: it starts on its own, and its end is watched for
+/// (the watch returned). Err: how the run exits instead, and why.
+pub(crate) async fn before_turns(
+    rt: &mut Runtime,
+    flag: &WakeFlag,
+    input: Option<&str>,
+    hub: &Hub,
+) -> Result<Option<LastTurn>, (u8, String)> {
+    if let Some((event, payload)) = flag.event() {
+        let woke = rt.wake(&event, payload).await;
+        woke.map_err(|e| (2, format!("--wake {event}: {}", report(&e))))?;
+    }
+    if input != Some("") {
+        return Ok(None);
+    }
+    if let Some(exit) = nothing_goes_on(rt) {
+        return Err(exit);
+    }
+    Ok(Some(last_turn_end(hub.subscribe(hub.last_seq()))))
+}
+
+/// Why a resumed `-p` run that asks nothing has nothing to go on with, and
+/// how it exits; None when a turn goes on: one that stopped part way, or
+/// one whose wait is over.
+fn nothing_goes_on(rt: &Runtime) -> Option<(u8, String)> {
+    if rt.unfinished_turn().is_some() {
+        return None;
+    }
+    match rt.waiting() {
+        Some(waiting) if waiting.due(haest::core::now_ms()) => None,
+        Some(waiting) => Some((WAITING, waits_hint(&rt.session_id(), waiting))),
+        None => {
+            let why = "nothing to ask: give a prompt, or pipe one on stdin (no turn of this session stopped part way)";
+            Some((2, why.into()))
+        }
+    }
+}
+
+/// Print mode's word when its conversation waits: how to go on.
+pub(crate) fn tell_it_waits(rt: &Runtime) {
+    if let Some(waiting) = rt.waiting() {
+        rt.hooks().info(&waits_hint(&rt.session_id(), waiting));
+    }
+}
+
+/// What `-p` says when its conversation waits: it does not wait with it, and
+/// how to go on.
+fn waits_hint(id: &str, waiting: &haest::durable::Waiting) -> String {
+    let mut ways = Vec::new();
+    if let Some(until) = waiting.until {
+        let at = haest::core::session::iso_utc(until);
+        ways.push(format!("after {at}, run haest --resume {id} --durable -p"));
+    }
+    if let Some(event) = &waiting.event {
+        ways.push(format!(
+            "send the event: haest --resume {id} --durable --wake {event}[=PAYLOAD] -p"
+        ));
+    }
+    format!("-p does not wait with it: {}", ways.join("; or "))
+}
+
+/// How the last turn of main ended, as [`last_turn_end`] saw it.
+pub(crate) type LastTurn = Arc<std::sync::Mutex<Option<TurnOutcome>>>;
+
+/// How the last turn of main the stream showed ended: print mode's answer
+/// when the turn it waits for is one the session started on its own (a
+/// durable turn a resume goes on with). Watched from now on.
+fn last_turn_end(mut stream: Subscription) -> LastTurn {
+    let last = Arc::new(std::sync::Mutex::new(None));
+    let keep = last.clone();
+    tokio::spawn(async move {
+        while let Some(frame) = stream.recv().await {
+            if let (
+                true,
+                Body::Loop(haest::LoopEvent::TurnEnd {
+                    stop_reason, error, ..
+                }),
+            ) = (frame.path.is_main(), &frame.body)
+            {
+                let mut end = TurnOutcome::new(*stop_reason);
+                end.error.clone_from(error);
+                *keep.lock().expect("only this task writes it") = Some(end);
+            }
+        }
+    });
+    last
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::args::parse_from;
+
+    #[test]
+    fn wake_takes_an_event_and_a_json_or_text_payload_and_needs_resume() {
+        let wake = |v: &str| {
+            let cli = parse_from(["haest", "--resume", "s1", "--wake", v]).unwrap();
+            cli.args.wake.event().unwrap()
+        };
+        assert_eq!(wake("go"), ("go".to_string(), Value::Null));
+        let json = serde_json::json!({"build": 7});
+        assert_eq!(wake(r#"deploy={"build":7}"#), ("deploy".to_string(), json));
+        assert_eq!(wake("deploy=done=ok").1, Value::String("done=ok".into()));
+        assert_eq!(wake("n=7").1, serde_json::json!(7));
+        assert!(
+            parse_from(["haest", "--wake", "go"]).is_err(),
+            "--wake needs --resume"
+        );
+    }
+}

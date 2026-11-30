@@ -20,8 +20,9 @@ use haest::{
 use serde_json::{Value, json};
 
 use crate::{
-    args::{Ctl, payload_of},
+    args::Ctl,
     render::{Renderer, inert},
+    waits::{WakeCtl, payload_of},
 };
 
 /// How long a question that is not a turn may take.
@@ -42,7 +43,7 @@ pub(crate) async fn run(cmd: Ctl, dir: &Path) -> ExitCode {
         } => events(dir, &id, after, follow, json).await,
         Ctl::Send { id, text } => send(dir, &id, &text.join(" ")).await,
         Ctl::Interrupt { id } => interrupt(dir, &id).await,
-        Ctl::Wake { id, event, payload } => {
+        Ctl::Wake(WakeCtl { id, event, payload }) => {
             wake(dir, &id, &event, payload_of(payload.as_deref())).await
         }
     };
