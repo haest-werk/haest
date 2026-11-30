@@ -2,7 +2,10 @@
 
 use std::{
     fmt,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use tokio_util::sync::CancellationToken;
@@ -63,6 +66,9 @@ pub struct AgentControl {
 struct ControlInner {
     queue: Mutex<Vec<String>>,
     cancel: Mutex<Option<CancellationToken>>,
+    /// The running turn was interrupted ([`AgentControl::abort`]), not
+    /// suspended: a durable run records that it ended.
+    interrupted: AtomicBool,
 }
 
 /// Neither lock is held while anything but this file's own code runs, so a
@@ -117,10 +123,33 @@ impl AgentControl {
     /// started is answered as interrupted, and the turn ends with
     /// [`StopReason::Aborted`](crate::StopReason::Aborted) instead of making another model call. Every
     /// tool call keeps its result, so the history can be sent again.
+    ///
+    /// This is the human's interrupt: a durable run
+    /// ([`Agent::run_durable`](crate::Agent::run_durable)) records that it
+    /// ended, and a resume does not go on with it. A host that stops the
+    /// turn to go on with it later calls [`suspend`](Self::suspend).
     pub fn abort(&self) {
+        if let Some(c) = self.inner.cancel().as_ref() {
+            self.inner.interrupted.store(true, Ordering::SeqCst);
+            c.cancel();
+        }
+    }
+
+    /// EXPERIMENTAL: stop the running turn as [`abort`](Self::abort) does,
+    /// to go on with it later: a durable run stays unfinished, as a kill
+    /// leaves it, and a resume goes on where it stopped. For a host that
+    /// closes while a turn runs, not for the human's interrupt. Outside a
+    /// durable run it is `abort`. Does nothing between turns.
+    pub fn suspend(&self) {
         if let Some(c) = self.inner.cancel().as_ref() {
             c.cancel();
         }
+    }
+
+    /// Whether the running (or last) turn was interrupted
+    /// ([`abort`](Self::abort)); a suspended one was not.
+    pub(crate) fn interrupted(&self) -> bool {
+        self.inner.interrupted.load(Ordering::SeqCst)
     }
 
     /// Whether a turn is running right now.
@@ -146,6 +175,7 @@ impl AgentControl {
         }
         let token = CancellationToken::new();
         *c = Some(token.clone());
+        self.inner.interrupted.store(false, Ordering::SeqCst);
         Ok(token)
     }
 

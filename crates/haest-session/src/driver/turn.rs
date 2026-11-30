@@ -249,15 +249,18 @@ impl<D: Driven> Driver<D> {
                         let _ = tx.send(now);
                     }
                     Some(cmd @ Command::Close(_)) => {
-                        control.abort();
+                        // The session closes, not the human interrupting:
+                        // a durable turn stays one a resume goes on with.
+                        control.suspend();
                         self.closing = true;
                         self.deferred.push_back(cmd);
                     }
                     Some(cmd) => self.deferred.push_back(cmd),
                     None => {
                         // Every handle is gone: nobody watches this turn.
+                        // Stopped as a close stops it, to go on later.
                         self.orphaned = true;
-                        control.abort();
+                        control.suspend();
                     }
                 },
             }

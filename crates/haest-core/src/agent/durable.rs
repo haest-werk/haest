@@ -43,9 +43,11 @@ impl Agent {
     /// it had when the run started. A history that holds the run's messages after that is cut back
     /// to it (the run's records are the authority on them).
     ///
-    /// A turn that ends on its own (an answer, a cap) is finished: a second
-    /// start returns it. One that ends with an error or an abort is not: a
-    /// second start goes on from where it stopped. The run's records have
+    /// A turn that ends on its own (an answer, a cap), or that the human
+    /// interrupted ([`AgentControl::abort`](crate::AgentControl::abort)), is
+    /// finished: a second start returns it. One that ends with an error, or
+    /// that a host suspended ([`AgentControl::suspend`](crate::AgentControl::suspend))
+    /// to go on later, is not: a second start goes on from where it stopped. The run's records have
     /// landed in the store when this returns.
     ///
     /// # Errors
@@ -243,7 +245,10 @@ impl Agent {
             usage: turn.usage().clone(),
             limit: end.limit,
         };
-        if finished(end.stop_reason) {
+        // The human's interrupt ends the run too; a run suspended, like
+        // one killed, a resume goes on with.
+        let interrupted = end.stop_reason == StopReason::Aborted && self.control.interrupted();
+        if finished(end.stop_reason) || interrupted {
             journal.ended(end.clone());
         }
         // The run is over: a record that did not land is the store's to

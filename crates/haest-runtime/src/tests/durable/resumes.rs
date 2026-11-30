@@ -52,6 +52,8 @@ struct HangWrites {
     started: Arc<Mutex<usize>>,
     /// The human's Esc, pressed as a Write starts.
     abort: Arc<Mutex<Option<haest_core::AgentControl>>>,
+    /// A Write waits until its turn is stopped, then runs.
+    until_stopped: Arc<AtomicBool>,
 }
 
 #[async_trait]
@@ -63,7 +65,7 @@ impl Mod for HangWrites {
     async fn tool_before(
         &self,
         call: &ModToolCall,
-        _: &ToolContext,
+        ctx: &ToolContext,
         _: &ModEnv,
     ) -> Result<Before, BoxError> {
         if call.name == "Write" {
@@ -71,7 +73,10 @@ impl Mod for HangWrites {
             if let Some(control) = self.abort.lock().unwrap().take() {
                 control.abort();
             }
-            if self.on.load(Ordering::SeqCst) {
+            if self.until_stopped.load(Ordering::SeqCst) {
+                self.hung.notify_one();
+                ctx.cancel().cancelled().await;
+            } else if self.on.load(Ordering::SeqCst) {
                 self.hung.notify_one();
                 std::future::pending::<()>().await;
             }
@@ -153,5 +158,74 @@ async fn a_durable_turn_after_an_earlier_killed_plain_turn_resumes() {
         "ui said: {:?}\nfile:\n{}",
         ui.warnings(),
         session_text(&fs, &id).await
+    );
+}
+
+/// A turn the human interrupted ended: a later resume does not go on with
+/// it on its own, and asks the model nothing before the human says something.
+#[tokio::test]
+async fn a_turn_the_human_interrupted_is_not_gone_on_with_on_resume() {
+    let fs = Arc::new(MemFs::new());
+    let hang = HangWrites::default();
+    let write = json!({"file_path": "/w/a.txt", "content": "a"});
+    let first = ScriptedProvider::new([tool_answer(&[("call-1", "Write", write)])]);
+    let (mut rt, _) = built(&fs, true, first.resolver(), &hang, Resume::New).await;
+    let id = rt.session_id();
+    // The human's Esc / Ctrl-C while the Write runs.
+    *hang.abort.lock().unwrap() = Some(rt.agent().control());
+    let end = rt.human_turn("do the thing", &mut |_: LoopEvent| {}).await;
+    assert_eq!(end.stop_reason, StopReason::Aborted);
+    rt.hooks().flush().await;
+    drop(rt);
+
+    let second = ScriptedProvider::new([text_answer("went on")]);
+    let (mut rt, _) = built(&fs, true, second.resolver(), &hang, Resume::Id(id)).await;
+    let goes_on = rt.next_agent_turn();
+    if let Some(input) = &goes_on {
+        let _ = rt.run(input, &mut |_: LoopEvent| {}).await;
+    }
+    assert_eq!(
+        (goes_on, second.requests().len()),
+        (None, 0),
+        "the interrupted turn went on by itself, and asked the model"
+    );
+}
+
+/// A session closed while its durable turn runs (a host shutting down) is
+/// not the human's interrupt: the turn stays one a resume goes on with, as
+/// after a kill.
+#[cfg(feature = "session")]
+#[tokio::test]
+async fn a_turn_its_session_closed_on_is_gone_on_with_on_resume() {
+    use haest_session::{Hub, Input, start};
+
+    let fs = Arc::new(MemFs::new());
+    let hang = HangWrites::default();
+    hang.until_stopped.store(true, Ordering::SeqCst);
+    let write = json!({"file_path": "/w/a.txt", "content": "a"});
+    let first = ScriptedProvider::new([tool_answer(&[("call-1", "Write", write)])]);
+    let (rt, _) = built(&fs, true, first.resolver(), &hang, Resume::New).await;
+    let id = rt.session_id();
+    let session = start(rt, Hub::new("s"));
+    let closer = async {
+        hang.hung.notified().await;
+        session.close().await;
+    };
+    let (turn, ()) = tokio::join!(session.turn(Input::human("do the thing")), closer);
+    assert!(
+        turn.is_err() || turn.is_ok_and(|end| end.stop_reason == StopReason::Aborted),
+        "the turn was stopped"
+    );
+
+    hang.until_stopped.store(false, Ordering::SeqCst);
+    let second = ScriptedProvider::new([text_answer("went on")]);
+    let (mut rt, _) = built(&fs, true, second.resolver(), &hang, Resume::Id(id)).await;
+    let input = rt.next_agent_turn().expect("the closed-on turn goes on");
+    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    assert_eq!(end.stop_reason, StopReason::EndTurn);
+    assert_eq!(
+        second.requests().len(),
+        1,
+        "one model call, for its next step"
     );
 }

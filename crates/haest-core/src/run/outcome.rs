@@ -134,7 +134,8 @@ pub enum RunError {
 }
 
 /// Whether a turn that ended so is finished: it ended on its own. An error,
-/// an abort or a wait leaves the run resumable.
+/// an abort or a wait leaves the run resumable (the human's interrupt, an
+/// abort, ends it: `run_durable_on` says so on its own).
 pub(crate) fn finished(stop: StopReason) -> bool {
     !matches!(
         stop,

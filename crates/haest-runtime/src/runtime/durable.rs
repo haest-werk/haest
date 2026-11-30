@@ -8,7 +8,8 @@ use super::Runtime;
 impl<U> Runtime<U> {
     /// EXPERIMENTAL (feature `durable`): the durable turn a resumed session
     /// goes on with before any other, because it stopped part way (a kill,
-    /// a crash, an error, an interrupt); None when there is none, or the
+    /// a crash, an error, a session closed while it ran; the human's
+    /// interrupt ends it); None when there is none, or the
     /// `durable` setting is off. [`next_agent_turn`](Self::next_agent_turn)
     /// hands it out first, as an empty input [`run`](Self::run) goes on with.
     #[cfg(feature = "durable")]

@@ -29,7 +29,12 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   landed is not asked for again, a tool call whose result landed does not
   run again, a call cut off is answered as its tool's `OnResume` says. With
   `-p` and no prompt it runs only that; with a prompt, that first, then the
-  prompt as a turn of its own. A turn that ended is not run again. Not
+  prompt as a turn of its own. A turn that ended is not run again, and
+  the human's interrupt (Esc, Ctrl+C, `Control::Interrupt`,
+  `AgentControl::abort`) ends a turn. A session closed while its turn runs
+  (`SessionHandle::close`, every handle dropped) only suspends it, as a
+  kill does: haest-core's new `AgentControl::suspend` stops a turn so a
+  resume goes on with it. Not
   durable: a subagent's turn, `parallel` and `pipeline` flows. The `haest`
   facade's `durable` feature is `haest::durable`; the CLI builds it in.
 - EXPERIMENTAL, with durable turns on: a turn can wait for a time or an

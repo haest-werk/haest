@@ -405,7 +405,8 @@ Sessions:
   work and are tested, but need more use before you rely on them. They
   need `-w real` (`workspace = real`): the sandbox keeps its edits in
   memory, so a resumed turn would not find them, and haest refuses to
-  start with it. A
+  start with it. The human's interrupt (Esc, Ctrl+C) ends a turn: a
+  resume does not go on with it. A
   subagent's turn is not durable, and neither is a `parallel` or `pipeline`
   flow: a resumed turn answers a subagent call a stop cut off as
   interrupted. A tool result still queued for the session file when the

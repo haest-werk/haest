@@ -48,7 +48,9 @@ impl Input {
 #[non_exhaustive]
 pub enum Control {
     /// Stop the running turn now, or a person's input the rewriter still
-    /// holds (its turn ends aborted); nothing between turns.
+    /// holds (its turn ends aborted); nothing between turns. A person's
+    /// interrupt: a durable turn ends there, and a resume does not go on
+    /// with it.
     Interrupt,
     /// The model from the next turn on, `provider:model`.
     SetModelSpec(String),

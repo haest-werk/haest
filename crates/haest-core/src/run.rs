@@ -27,8 +27,11 @@
 //! | `turn` | after every model call, every tool result and every step | [`TurnState`]: what the turn caps count |
 //! | `run_end` | when the run ends on its own | [`RunEnd`]: the result a second start returns |
 //!
-//! A turn that ends with an error or an abort writes no `run_end`: it stays
-//! resumable, so a second start retries it from where it stopped.
+//! A turn that ends with an error, or that a host suspended
+//! ([`AgentControl::suspend`](crate::AgentControl::suspend)), writes no
+//! `run_end`: it stays resumable, so a second start retries it from where it
+//! stopped. The human's interrupt ([`AgentControl::abort`](crate::AgentControl::abort))
+//! ends it, and writes its `run_end`.
 //!
 //! # Resuming
 //!

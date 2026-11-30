@@ -218,7 +218,9 @@ impl<D: Driven> SessionHandle<D> {
 
     /// End the conversation: the running turn is stopped, then everything it
     /// started is stopped and its session saved. Returns once that is done
-    /// (at once when it has already ended).
+    /// (at once when it has already ended). A durable turn stopped so is
+    /// suspended ([`AgentControl::suspend`](haest_core::AgentControl::suspend)),
+    /// not interrupted: a resume goes on with it, as after a kill.
     ///
     /// A [`with`](Self::with) job that has not ended is stopped first: the
     /// running one where it waits, and one waiting for its turn never

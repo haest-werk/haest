@@ -165,6 +165,63 @@ async fn a_run_that_ends_in_an_error_stays_resumable() {
     assert_eq!(p.requests().len(), 1);
 }
 
+/// A run stopped mid-tool: by `stop` on its control, then run to its end.
+/// How it ended, and the model calls it made.
+async fn stopped(
+    store: &MemoryRunStore,
+    key: &RunKey,
+    stop: fn(&crate::AgentControl),
+) -> crate::run::RunOutcome {
+    let started = Arc::new(Notify::new());
+    let signal = started.clone();
+    let slow = FnTool::arc("Slow", false, move |_, ctx| {
+        let signal = signal.clone();
+        async move {
+            signal.notify_one();
+            ctx.cancel().cancelled().await;
+            Ok(ToolOutput::text("stopped"))
+        }
+    });
+    let p = ScriptedProvider::new([tool_answer(&[("c1", "Slow", json!({}))])]);
+    let (mut agent, _) = durable(&p, store, &[slow], None);
+    let (control, mut events) = (agent.control(), no_events());
+    let run = agent.run_durable(key, "go", &mut events);
+    let stopper = async {
+        started.notified().await;
+        stop(&control);
+    };
+    let (end, ()) = tokio::join!(run, stopper);
+    end.unwrap()
+}
+
+/// The human's interrupt ([`abort`](crate::AgentControl::abort)) ends the
+/// run: a second start returns how it ended and asks no model. A host that
+/// stops it to go on later ([`suspend`](crate::AgentControl::suspend))
+/// leaves it resumable.
+#[tokio::test]
+async fn an_interrupted_run_ended_and_a_suspended_one_goes_on() {
+    for (stop, ends) in [
+        (crate::AgentControl::abort as fn(&crate::AgentControl), true),
+        (crate::AgentControl::suspend, false),
+    ] {
+        let (store, key) = (MemoryRunStore::new(), RunKey::new("job"));
+        let end = stopped(&store, &key, stop).await;
+        assert_eq!(end.stop_reason, StopReason::Aborted);
+
+        let p = ScriptedProvider::new([text_answer("went on")]);
+        let (mut again, _) = durable(&p, &store, &[], None);
+        let second = again.resume_durable(&key, &mut no_events()).await.unwrap();
+        if ends {
+            assert_eq!(second.served, Served::Stored, "the interrupt ended it");
+            assert_eq!(second.stop_reason, StopReason::Aborted);
+            assert!(p.requests().is_empty());
+        } else {
+            assert_eq!(second.served, Served::Resumed, "suspended, it goes on");
+            assert_eq!(second.text, "went on");
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_durable_run_without_a_store_is_refused_and_does_nothing() {
     let p = ScriptedProvider::new([text_answer("done")]);

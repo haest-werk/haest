@@ -85,8 +85,8 @@ impl DurableSession {
     }
 
     /// The last durable turn, when it never ended (a kill, a crash, an
-    /// error or an interrupt stopped it) and does not wait: what a resume
-    /// goes on with.
+    /// error, or a host that suspended it stopped it; the human's interrupt
+    /// ends it) and does not wait: what a resume goes on with.
     pub fn unfinished(&self) -> Option<&RunKey> {
         self.unfinished.as_ref()
     }
