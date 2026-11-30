@@ -59,7 +59,7 @@ impl Mode {
 
 /// The schema of the data, one shape per mode.
 pub(super) fn schema() -> Value {
-    let cut = json!({"type": "boolean", "description": "A cap left some output out"});
+    let cut = json!({"type": "boolean", "description": "Some output is missing: a cap left it out, or rg could not read some files"});
     json!({"anyOf": [
         {
             "type": "object",
@@ -130,7 +130,8 @@ impl Search<'_> {
 }
 
 /// The data for `lines`, the rg lines kept (head_limit applied). `cut`:
-/// a cap already left some of the output out. Kept to `size`, the text's own: past
+/// some of the output is already missing (a clipped line, files rg could
+/// not read). Kept to `size`, the text's own: past
 /// it, the rest is left out and `truncated` says so. Every path is
 /// absolute.
 pub(super) fn data(search: Search<'_>, lines: &[String], cut: bool, size: usize) -> Value {

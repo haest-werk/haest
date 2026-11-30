@@ -245,6 +245,10 @@ async fn matches_survive_files_rg_could_not_read_and_the_model_is_told_which() {
     assert!(!r.is_error);
     assert_eq!(r.content.lines().next(), Some("src/a.ts"));
     assert!(r.content.contains("src/locked.ts"));
+    // The data is not the whole answer either, and says so.
+    let data = r.structured.unwrap();
+    assert_eq!(data["files"], json!(["/p/src/a.ts"]));
+    assert_eq!(data["truncated"], json!(true));
 }
 
 #[tokio::test]
@@ -267,6 +271,19 @@ async fn the_real_rg_reports_what_it_found_beside_an_unreadable_file() {
     let r = r.unwrap();
     assert!(r.content.contains("src/a.ts"));
     assert!(r.content.contains("locked.ts"));
+    // What the text says in its note, the data says too: a program that
+    // reads only the data must not take this for every match.
+    let data = r.structured.unwrap();
+    let files = data["files"].as_array().unwrap();
+    assert!(
+        files
+            .iter()
+            .all(|f| !f.as_str().unwrap().contains("locked"))
+    );
+    assert_eq!(files.len(), 1);
+    assert_eq!(data["truncated"], json!(true));
+    let all = grep_real(fx.path(), json!({"pattern": "needle", "path": "src"})).await;
+    assert_eq!(all.unwrap().structured.unwrap()["truncated"], json!(false));
 }
 
 #[tokio::test]

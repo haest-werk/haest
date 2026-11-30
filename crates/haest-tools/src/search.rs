@@ -110,7 +110,8 @@ fn target_arg(target: &str) -> String {
 /// cap left some out (`head_limit` is the caller's own: what it asked for is
 /// whole). Its paths are absolute, as Glob's are, where the
 /// text keeps rg's own. A match line the answer clipped is clipped in the
-/// data too, and `truncated` says so. A path holding `:<digits>:` can be read wrong there;
+/// data too, and `truncated` says so; it says so as well when rg could not
+/// read some files, as the text's closing note does. A path holding `:<digits>:` can be read wrong there;
 /// the text is rg's own. A program's call ([`ToolContext::is_program`])
 /// keeps whole lines and holds the answer to 4 MiB, not to the model's size.
 #[derive(Debug, Default, Clone)]
@@ -228,8 +229,9 @@ impl Tool for GrepTool {
         if partial {
             text.push_str(&unreadable_note(stderr));
         }
-        // A clipped line is a match the data holds only the start of.
-        let data = structured::data(search, &kept, clipped, size);
+        // A clipped line is a match the data holds only the start of, and
+        // a file rg could not read is matches it does not hold at all.
+        let data = structured::data(search, &kept, clipped || partial, size);
         Ok(ToolOutput::text(text).with_structured(data))
     }
 }
