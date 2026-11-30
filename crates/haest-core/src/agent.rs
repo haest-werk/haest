@@ -17,6 +17,7 @@
 //! (one batch per run of consecutive read-only calls); their results still
 //! land in call order.
 
+mod call_ids;
 mod control;
 mod delivery;
 mod durable;

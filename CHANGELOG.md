@@ -149,7 +149,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 - haest-core: in a durable run every tool call has an id of its own: an id
   the provider repeats (one that numbers its calls per answer, `call_0`
   in every one) is made unique with a suffix (`call_0-2`) as the answer
-  lands, so a call's records and effect key are never another call's.
+  lands, against every id the run has had (the ones it recorded for
+  before a resume too, so a compaction that summarised earlier calls away
+  frees none of theirs), so a call's records and effect key are never
+  another call's.
 - haest-core: `Agent::resume_durable` goes on with a durable run by its key
   alone (a host that kept the key and not the input), and
   `run::replay_session_run` / `run::last_session_run` rebuild a durable

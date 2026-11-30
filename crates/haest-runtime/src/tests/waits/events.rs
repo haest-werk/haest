@@ -117,3 +117,48 @@ async fn a_payload_too_big_for_the_models_context_is_refused_and_the_turn_still_
     assert_eq!(end.stop_reason, StopReason::EndTurn);
     assert!(wait_result(&model.requests()[1]).contains("deploy.log"));
 }
+
+/// A provider that numbers its calls per answer: every Wait is `call-1`.
+fn wait_again() -> haest_core::AssistantMessage {
+    tool_answer(&[(
+        "call-1",
+        "Wait",
+        json!({"event": "go", "reason": "the next go"}),
+    )])
+}
+
+/// After a compaction summarised the first waits away, a later wait under
+/// a repeated id is still not woken by an earlier wait's event: the run's
+/// ids are unique against every id it used, not only the history it has.
+#[tokio::test]
+async fn a_wait_after_a_compaction_is_not_woken_by_an_earlier_waits_event() {
+    let fs = Arc::new(MemFs::new());
+    let mut answers: Vec<_> = (0..8).map(|_| wait_again()).collect();
+    answers.push(text_answer("SUMMARY"));
+    answers.push(wait_again());
+    answers.push(text_answer("done"));
+    let model = ScriptedProvider::new(answers);
+    let mut rt = built(&fs, durable(), &model, Resume::New).await;
+    let end = rt
+        .human_turn("watch the deploys", &mut |_: LoopEvent| {})
+        .await;
+    assert_eq!(end.stop_reason, StopReason::Waiting);
+    for n in 1..=7 {
+        rt.wake("go", json!({ "n": n })).await.unwrap();
+        let input = rt.next_agent_turn().expect("the wait is over");
+        let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+        assert_eq!(end.stop_reason, StopReason::Waiting, "wait {n}");
+        assert!(rt.waiting().is_some_and(|w| !w.woken), "wait {n} not woken");
+    }
+    rt.compact(&tokio_util::sync::CancellationToken::new())
+        .await
+        .unwrap();
+    rt.hooks().flush().await;
+    rt.wake("go", json!({"n": 8})).await.unwrap();
+    let input = rt.next_agent_turn().expect("the eighth wait is over");
+    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    assert_eq!(end.stop_reason, StopReason::Waiting, "the ninth wait");
+    let waiting = rt.waiting().cloned().expect("it waits");
+    assert!(!waiting.woken, "no ninth event was sent");
+    assert_eq!(rt.next_agent_turn(), None, "no event, no turn");
+}
