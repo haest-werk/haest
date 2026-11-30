@@ -14,7 +14,7 @@ use haest_core::{
     now_ms,
     run::{Alarm, RecordError, RunError, RunKey, RunOutcome, RunStoreRef, WakerRef},
 };
-use haest_durable::{DurableSession, Waiting, Woken};
+use haest_durable::{DurableSession, MAX_PAYLOAD_BYTES, Waiting, Woken};
 use serde_json::Value;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -121,7 +121,8 @@ impl Durable {
     }
 
     /// `event` was sent with `payload`: the turn that waits for it goes on
-    /// (recorded first, so a restart before it does keeps it).
+    /// (recorded first, so a restart before it does keeps it). A payload
+    /// over [`MAX_PAYLOAD_BYTES`] of JSON is refused.
     pub(crate) async fn wake(&mut self, event: &str, payload: Value) -> Result<(), WakeError> {
         let Some(waiting) = self.session.waiting() else {
             return Err(WakeError::NotWaiting);
@@ -134,6 +135,11 @@ impl Durable {
                 event: event.to_string(),
                 waits_for: waiting.event.clone(),
             });
+        }
+        let bytes = payload.to_string().len();
+        if bytes > MAX_PAYLOAD_BYTES {
+            let max = MAX_PAYLOAD_BYTES;
+            return Err(WakeError::TooBig { bytes, max });
         }
         let woken = Woken::Event {
             event: event.to_string(),

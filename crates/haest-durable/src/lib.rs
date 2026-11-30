@@ -56,4 +56,4 @@ pub use session::DurableSession;
 pub use store::SessionRunStore;
 pub use timer::{MAX_SLEEP, TimerWaker};
 pub use wait::{WAIT_TOOL_NAME, WaitTool};
-pub use waiting::{Waiting, Woken};
+pub use waiting::{MAX_PAYLOAD_BYTES, Waiting, Woken};

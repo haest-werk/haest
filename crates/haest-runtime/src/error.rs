@@ -112,6 +112,19 @@ pub enum WakeError {
     /// read, so it is refused.
     #[error("the wait was woken already, and its turn has not gone on yet")]
     Woken,
+    /// The payload is bigger than a wait takes
+    /// ([`MAX_PAYLOAD_BYTES`](haest_durable::MAX_PAYLOAD_BYTES) of JSON): the
+    /// model reads it whole, so it is refused, and the turn still waits.
+    #[error(
+        "the payload is {bytes} bytes of JSON, over the {max} a wait takes: the model reads it \
+         whole, so send a path or a link to the rest"
+    )]
+    TooBig {
+        /// The payload's size, as JSON.
+        bytes: usize,
+        /// The most a wait takes.
+        max: usize,
+    },
     /// The event could not be written to the session file (a full disk),
     /// or the file does not show it after: it was not taken, and the turn
     /// still waits for it.

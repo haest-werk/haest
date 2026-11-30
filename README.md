@@ -416,8 +416,9 @@ Sessions:
   goes on where it stopped when its time comes, when its event is sent
   (`Runtime::wake`, the wire's `control` verb `wake` from a `command`
   peer, `haest ctl wake <id> <event> [payload]`, or
-  `haest --resume <id> --durable --wake <event>[=<payload>]`), or early
-  when a message comes in. A running haest (the REPL, `--stdio`, a
+  `haest --resume <id> --durable --wake <event>[=<payload>]`; the
+  payload, at most 16 KiB of JSON, lands whole in the model's context,
+  so send a path or a link to more), or early when a message comes in. A running haest (the REPL, `--stdio`, a
   session) goes on by itself; a restart arms the wait again, and one whose
   time passed while nothing ran goes on at once. `-p` does not wait: it
   exits with code 75 and says how to go on. The timer lives in the

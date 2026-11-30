@@ -50,7 +50,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   (`Runtime::wake(event, payload)`, recorded first, so a restart keeps
   it; `WakeError` when nothing waits for it, `WakeError::Woken` when
   something woke the wait already and its turn has not gone on yet, so a
-  second event is never taken and then lost, or `WakeError::Record` when
+  second event is never taken and then lost, `WakeError::TooBig` for a
+  payload over `haest_durable::MAX_PAYLOAD_BYTES` (16 KiB of JSON: the
+  model reads it whole, so send a path or a link to more), or
+  `WakeError::Record` when
   the event did not land in the session file, so the turn still waits
   for it), or early when the human
   writes (their text is the next thing the model reads).

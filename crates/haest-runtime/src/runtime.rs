@@ -199,8 +199,10 @@ impl<U> Runtime<U> {
     /// # Errors
     ///
     /// [`WakeError`](crate::WakeError): nothing waits, it waits for another
-    /// event, the `durable` setting is off, or the session file failed.
-    /// Nothing changed then.
+    /// event, something woke it already, the payload is over
+    /// [`MAX_PAYLOAD_BYTES`](haest_durable::MAX_PAYLOAD_BYTES) of JSON (the
+    /// model reads it whole), the `durable` setting is off, or the session
+    /// file failed. Nothing changed then.
     #[cfg(feature = "durable")]
     #[cfg_attr(docsrs, doc(cfg(feature = "durable")))]
     pub async fn wake(

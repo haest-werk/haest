@@ -94,3 +94,26 @@ async fn over_a_session_an_event_sent_again_before_its_turn_runs_is_refused() {
     assert_eq!(model.requests().len(), 2, "one wait woken, once");
     session.close().await;
 }
+
+#[tokio::test]
+async fn a_payload_too_big_for_the_models_context_is_refused_and_the_turn_still_waits() {
+    let fs = Arc::new(MemFs::new());
+    let model = waits(json!({"event": "deploy", "reason": "the deploy"}));
+    model.push(text_answer("ok"));
+    let mut rt = built(&fs, durable(), &model, Resume::New).await;
+    turn_that_waits(&mut rt).await;
+    let log = "x".repeat(haest_durable::MAX_PAYLOAD_BYTES);
+    let big = rt.wake("deploy", json!({ "log": log })).await;
+    assert!(
+        matches!(big, Err(WakeError::TooBig { max, .. }) if max == haest_durable::MAX_PAYLOAD_BYTES),
+        "{big:?}"
+    );
+    assert!(rt.waiting().is_some_and(|w| !w.woken), "it still waits");
+    rt.wake("deploy", json!({"log": "/var/log/deploy.log"}))
+        .await
+        .unwrap();
+    let input = rt.next_agent_turn().expect("goes on");
+    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    assert_eq!(end.stop_reason, StopReason::EndTurn);
+    assert!(wait_result(&model.requests()[1]).contains("deploy.log"));
+}

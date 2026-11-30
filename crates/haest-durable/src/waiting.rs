@@ -10,6 +10,12 @@ use serde_json::Value;
 
 use crate::time::span;
 
+/// The most an event's payload may be, as JSON: 16 KiB. The model reads it
+/// whole, in the Wait call's result, which stays under the
+/// [`MAX_TOOL_OUTPUT`](haest_core::tool::MAX_TOOL_OUTPUT) characters any
+/// tool's result may put in the context. Send a path or a link to more.
+pub const MAX_PAYLOAD_BYTES: usize = 16 * 1024;
+
 /// What the Wait tool records of one call: `waiting` when it starts to
 /// wait, and what woke it, which the host records on its behalf.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

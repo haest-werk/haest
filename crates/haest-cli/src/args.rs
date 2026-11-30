@@ -38,7 +38,7 @@ pub(crate) struct Args {
     )]
     pub resume: Option<Option<String>>,
 
-    /// EXPERIMENTAL: send EVENT (with PAYLOAD: JSON, else text) to the resumed conversation's durable turn that waits for it, which then goes on. With --resume and --durable.
+    /// EXPERIMENTAL: send EVENT (with PAYLOAD: JSON, else text, at most 16 KiB, which the model reads whole) to the resumed conversation's durable turn that waits for it, which then goes on. With --resume and --durable.
     #[arg(long, value_name = "EVENT[=PAYLOAD]", requires = "resume")]
     pub wake: Option<String>,
 
@@ -120,7 +120,7 @@ pub(crate) enum Ctl {
         id: String,
         /// The event's name, as its Wait call named it.
         event: String,
-        /// What comes with it: JSON, else taken as text.
+        /// What comes with it: JSON, else taken as text. At most 16 KiB: the model reads it whole, so send a path or a link to more.
         payload: Option<String>,
     },
 }
