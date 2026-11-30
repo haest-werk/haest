@@ -40,7 +40,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   model, `truncated` set; a program's read shows and holds the line whole).
   Bash cuts stdout and stderr once, for the text and the data: each gets
   half of the 30,000 characters and what the other leaves of its half, where
-  the text was the middle cut of the two joined. Of the model's Grep answer
+  the text was the middle cut of the two joined. The transcript's `shell`
+  envelope (`result.stdout`, `result.stderr`) holds the same two cuts: a
+  host that read up to 30,000 characters of each stream there now gets
+  30,000 between them. Of the model's Grep answer
   over its size, the data holds the matches in the first half the text
   keeps.
 - haest-mcp: a server tool's `outputSchema` is its `output_schema`, and a
@@ -163,8 +166,7 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 The first six change the Code tool for every program and every user who has
 it on, with no setting to turn them back: an exception to "new behaviour is
 opt-in" (PLAN.md D46), taken because the eval in `evals/code` measured them
-better (`evals/code/RESULTS.md`: 97% to 99% of tasks passed, 0.44 to 0.07
-Code errors a run).
+better (`evals/code/RESULTS.md`: 0.44 to 0.07 Code errors a run).
 
 - haest-code: in a Code program, `await tools.X(...)` of a tool with an
   output schema resolves to its value, an object, where it resolved to the
