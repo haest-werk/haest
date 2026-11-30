@@ -70,3 +70,41 @@ fn null_is_a_value_for_a_nullable_reference_and_an_all_of_whose_every_part_takes
         assert!(why.contains(takes_none), "{why}");
     }
 }
+
+/// A program sends `1` for the `1.0` a schema lists (JavaScript has one
+/// number), and a number as text passes the type check: the `enum` check
+/// reads a number as the type check does, by its value.
+#[test]
+fn an_enum_of_numbers_is_compared_by_value() {
+    let params = json!({
+        "type": "object",
+        "properties": {
+            "speed": {"type": "number", "enum": [0.5, 1.0, 2.0]},
+            "level": {"type": "integer", "enum": [1, 2, 3]},
+            "mode": {"type": "string", "enum": ["1", "fast"]}
+        }
+    });
+    let s = shape("mcp__s__play", "", params, None);
+    for fits in [
+        json!({"speed": 1}),
+        json!({"speed": 0.5}),
+        json!({"speed": "2"}),
+        json!({"level": 2.0}),
+        json!({"level": "2"}),
+        json!({"level": " 3 "}),
+        json!({"mode": "1"}),
+    ] {
+        assert_eq!(s.fit(&map(fits.clone())), Ok(()), "{fits}");
+    }
+    for (wrong, names) in [
+        (json!({"speed": 3}), "speed"),
+        (json!({"speed": "0.25"}), "speed"),
+        (json!({"level": "4"}), "level"),
+        (json!({"level": "two"}), "level"),
+        (json!({"mode": 1}), "mode"),
+        (json!({"mode": "slow"}), "mode"),
+    ] {
+        let why = s.fit(&map(wrong.clone())).expect_err(&wrong.to_string());
+        assert!(why.contains(names), "{wrong}: {why}");
+    }
+}

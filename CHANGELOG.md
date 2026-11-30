@@ -81,7 +81,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   input that does not fit the top level of the tool's schema (a required
   field missing, a field it does not name, a value outside its `enum` or
   of another type) throws before the tool runs, and does not count as a
-  call: what is wrong, then `Expected: <signature line>`. A required field
+  call: what is wrong, then `Expected: <signature line>`. A number is one
+  of an `enum` by its value, as a number or as text (`1` is the `1.0` a
+  schema lists, and JavaScript has no other). A required field
   whose schema takes null (`anyOf: [string, null]`, `nullable` beside a
   `$ref`, an `allOf` whose every part does) is given as `null`;
   that is asked of 64 schemas a field at most, and past them the field is

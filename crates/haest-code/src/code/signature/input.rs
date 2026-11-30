@@ -17,8 +17,8 @@ impl Shape {
     /// level says: every required field there (as `null` only where its
     /// schema takes null), no field it does not name (unless it takes any,
     /// or an `allOf` / `anyOf` / `oneOf` / `$ref` beside them may name more),
-    /// each value one of its `enum` and of its `type` (a number or a flag as
-    /// text passes; `null` is left out).
+    /// each value one of its `enum` (a number by its value) and of its `type`
+    /// (a number or a flag as text passes; `null` is left out).
     /// Err says what is wrong; the caller adds the signature.
     pub(crate) fn fit(&self, input: &JsonMap) -> Result<(), String> {
         let Some(props) = self.parameters.get("properties").and_then(Value::as_object) else {
@@ -66,7 +66,7 @@ impl Shape {
                 continue;
             };
             if let Some(allowed) = prop.get("enum").and_then(Value::as_array)
-                && !allowed.contains(value)
+                && !allowed.iter().any(|a| same(a, value))
             {
                 let words: Vec<String> = allowed.iter().map(Value::to_string).collect();
                 return Err(format!(
@@ -108,6 +108,17 @@ fn wrong_type(prop: &Value, value: &Value) -> Option<String> {
         _ => false,
     };
     (!types.is_empty() && !types.iter().any(|t| fits(t))).then(|| types.join(" or "))
+}
+
+/// Whether `value` is the `enum` member `allowed`. A number is compared by
+/// its value, written as a number or as text, as [`wrong_type`] reads it: a
+/// program has one number for `1` and `1.0`.
+fn same(allowed: &Value, value: &Value) -> bool {
+    match (allowed, value) {
+        (Value::Number(a), Value::Number(v)) => a.as_f64() == v.as_f64(),
+        (Value::Number(a), Value::String(s)) => s.trim().parse::<f64>().ok() == a.as_f64(),
+        _ => allowed == value,
+    }
 }
 
 /// `a`, or `a`, `b`.
