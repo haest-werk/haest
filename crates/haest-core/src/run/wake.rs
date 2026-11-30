@@ -108,8 +108,11 @@ impl Alarm {
 /// assert_eq!(*rung.lock().unwrap(), 1);
 /// ```
 pub trait Waker: Send + Sync {
-    /// Ring `alarm` once at `at_ms` (ms since the Unix epoch); at once when
-    /// that is past. Arming a run that is armed already replaces its alarm.
+    /// Ring `alarm` once at `at_ms` (ms since the Unix epoch, the wall
+    /// clock's); at once when that is past. Arming a run that is armed
+    /// already replaces its alarm. A ring before `at_ms` is not lost:
+    /// haest-runtime arms the run again, so a waker whose own clock runs
+    /// ahead of the wall clock costs rings, not the wait.
     fn arm(&self, at_ms: u64, alarm: Alarm);
     /// `run`'s alarm is not wanted any more (it woke another way, or the
     /// conversation ends): it does not ring.

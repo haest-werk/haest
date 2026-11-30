@@ -100,16 +100,20 @@ impl Durable {
         self.session.waiting()
     }
 
-    /// Resolves when the alarm of the turn that waits rings: its time came.
-    /// Cancel-safe. Never, while nothing waits.
+    /// Resolves when the alarm of the turn that waits rings and its time
+    /// came by the wall clock. Cancel-safe. Never, while nothing waits.
     pub(crate) async fn alarm(&mut self) {
         loop {
             let Some(run) = self.rang.recv().await else {
                 return std::future::pending().await;
             };
-            // An alarm of a wait that ended another way rings for nothing.
-            if self.session.waiting().is_some_and(|w| w.run == run) {
-                return;
+            match self.session.waiting() {
+                Some(w) if w.run == run && w.due(now_ms()) => return,
+                // Rung before its time (a host's waker, a clock that
+                // stepped back): armed again, so it rings once more.
+                Some(w) if w.run == run => self.arm(),
+                // The alarm of a wait that ended another way rings for nothing.
+                _ => {}
             }
         }
     }

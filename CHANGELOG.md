@@ -36,10 +36,14 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   came, with: {...}`, `The time came: ...`, `The wait ended early: a
   message came in.`). haest-runtime offers it to main only when the
   `durable` setting is on, arms the time on a `run::Waker` (default
-  `haest_durable::TimerWaker`, tokio timers in the process;
+  `haest_durable::TimerWaker`, tokio timers in the process that ring by
+  the wall clock, never before it, sleeping at most a minute at a time
+  (`MAX_SLEEP`) so a clock step or a machine asleep makes a ring at most
+  that late;
   `RuntimeInputs::with_waker` plugs another), arms it again on start (a
   wait whose time passed goes on at once), and goes on with the turn when
-  the alarm rings (`Runtime::alarm`), when its event is sent
+  the alarm rings and its time came by the wall clock (`Runtime::alarm`;
+  a ring before its time arms it again), when its event is sent
   (`Runtime::wake(event, payload)`, recorded first, so a restart keeps
   it; `WakeError` when nothing waits for it), or early when the human
   writes (their text is the next thing the model reads).

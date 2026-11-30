@@ -422,10 +422,11 @@ Sessions:
   time passed while nothing ran goes on at once. `-p` does not wait: it
   exits with code 75 and says how to go on. The timer lives in the
   process (`TimerWaker`, a `run::Waker` a host may replace): nothing wakes
-  a conversation while no haest runs it. A background job started before
-  a restart is gone after it, so a wait for one never hears it end; Wait
-  is offered to main only, never to a subagent. Schedules (cron) are not
-  built.
+  a conversation while no haest runs it, and after the clock steps or the
+  machine sleeps a ring may come up to a minute late. A background job
+  started before a restart is gone after it, so a wait for one never
+  hears it end; Wait is offered to main only, never to a subagent.
+  Schedules (cron) are not built.
 - A durable run does not replay a Code program. A Code call that a stop
   cut off runs again when its program may call only read-only tools.
   Otherwise it is not run again, so no inner call runs twice: the program

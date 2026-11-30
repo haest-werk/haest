@@ -13,11 +13,20 @@ use haest_core::{
 };
 use tokio::task::AbortHandle;
 
+/// The longest a [`TimerWaker`] timer sleeps before it looks at the wall
+/// clock again: how late a ring may come after the clock steps or the
+/// machine sleeps.
+pub const MAX_SLEEP: Duration = Duration::from_secs(60);
+
 /// EXPERIMENTAL: a [`Waker`] over tokio timers, in the process: each armed
-/// run's alarm rings when its time comes, at once when that is past. The
-/// timers die with the process; a process that starts arms again what its
-/// runs still wait for (haest-runtime does), so a wait whose time passed
-/// while nothing ran rings at once then.
+/// run's alarm rings when the wall clock ([`now_ms`]) reaches its time, at
+/// once when that is past, never before. tokio's clock is monotonic: it does
+/// not follow a step of the wall clock, and on some systems not the time the
+/// machine slept. So a timer sleeps at most [`MAX_SLEEP`] at a time and looks
+/// at the wall clock again: a ring is at most that late. The timers die with
+/// the process; a process that starts arms again what its runs still wait for
+/// (haest-runtime does), so a wait whose time passed while nothing ran rings
+/// at once then.
 ///
 /// [`arm`](Waker::arm) must be called inside a tokio runtime with its timer
 /// on. Dropped, it stops every timer it holds.
@@ -66,10 +75,15 @@ impl TimerWaker {
 
 impl Waker for TimerWaker {
     fn arm(&self, at_ms: u64, alarm: Alarm) {
-        let delay = Duration::from_millis(at_ms.saturating_sub(now_ms()));
         let run = alarm.run().clone();
         let task = tokio::spawn(async move {
-            tokio::time::sleep(delay).await;
+            loop {
+                let left = at_ms.saturating_sub(now_ms());
+                if left == 0 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(left).min(MAX_SLEEP)).await;
+            }
             alarm.ring();
         });
         if let Some(old) = self.lock().insert(run, task.abort_handle()) {
@@ -112,6 +126,18 @@ mod tests {
         let (a, mut rx) = alarm("r");
         waker.arm(0, a);
         assert_eq!(rx.recv().await, Some(RunKey::new("r")));
+    }
+
+    /// tokio's paused clock runs ahead of the wall clock here (it jumps to
+    /// each timer): the ring still waits for the wall clock.
+    #[tokio::test(start_paused = true)]
+    async fn a_ring_never_comes_before_the_wall_clock_reaches_its_time() {
+        let waker = TimerWaker::new();
+        let (a, mut rx) = alarm("r");
+        let at = now_ms() + 300;
+        waker.arm(at, a);
+        assert_eq!(rx.recv().await, Some(RunKey::new("r")));
+        assert!(now_ms() >= at, "rang {} ms early", at - now_ms());
     }
 
     #[tokio::test]

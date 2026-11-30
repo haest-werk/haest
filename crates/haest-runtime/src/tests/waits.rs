@@ -2,7 +2,8 @@
 //! only when turns are durable; a turn that waits ends waiting, and goes on,
 //! in this process or after a restart, when its time comes, when its event
 //! is sent (with its payload), or early when a message comes in. The
-//! review's edges: a compaction while it waits (compaction.rs).
+//! review's edges: a compaction while it waits (compaction.rs), an alarm
+//! that rings before its time (alarm.rs).
 
 use std::{sync::Arc, time::Duration};
 
@@ -19,6 +20,7 @@ use crate::{
     testkit::{Deny, Recorded},
 };
 
+mod alarm;
 mod compaction;
 
 /// Durable turns, no tool but Wait, sessions under `/data`.
