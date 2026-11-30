@@ -4,14 +4,18 @@
 //   OPENROUTER_API_KEY=... bun evals/code/run.ts --bin <haest> --label baseline \
 //     [--models a,b] [--tasks todo,log] [--reps 2] [--concurrency 16] [--deadline-min 10] [--append]
 //
-// Writes one JSON row per job (skipped ones too) to
-// evals/code/results/<label>.jsonl and keeps each run's events under
-// .claude/temp/evals/<label>/ for reading failures.
+// Each run works in a temp dir of its own, removed after it: the fixture as a
+// git repo of its own, its own TMPDIR, haest's config and data dirs, and no
+// HAEST_* variables from the caller. Writes one JSON row per job (skipped ones
+// too) to evals/code/results/<label>.jsonl and keeps each run's events under
+// evals/code/results/<label>/ for reading failures. One run.ts writes results
+// at a time: a second one refuses to start.
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { generate } from "./fixture";
+import { generateRepo } from "./fixture";
 import { parseAnswer, TASKS, type Task } from "./tasks";
 import { metrics, type Row } from "./metrics";
 
@@ -24,7 +28,6 @@ export const MODELS = [
 ];
 const SEED = 7;
 const HERE = import.meta.dir;
-const ROOT = resolve(HERE, "../..");
 const RESULTS = join(HERE, "results");
 /** One run's own cap, past haest's 5-minute turn cap. */
 const RUN_MS = 6 * 60_000;
@@ -63,16 +66,44 @@ const tasks = taskIds ? TASKS.filter((t) => taskIds.includes(t.id)) : TASKS;
 const reps = Number(opt.reps);
 const deadline = Date.now() + Number(opt["deadline-min"]) * 60_000;
 const out = join(RESULTS, `${label}.jsonl`);
-const kept = join(ROOT, ".claude/temp/evals", label);
+const kept = join(RESULTS, label);
 const binSha256 = new Bun.CryptoHasher("sha256").update(await Bun.file(bin).arrayBuffer()).digest("hex");
+/** The caller's environment without haest's own settings, which would change every run. */
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("HAEST_"))) as Record<string, string>;
 
 mkdirSync(RESULTS, { recursive: true });
+lock(join(RESULTS, ".lock"));
 if (!opt.append && (existsSync(out) || existsSync(kept)))
 	throw new Error(`label ${label} has results in ${RESULTS}; pass --append to add runs, or pick another label`);
 
-function args(task: Task, model: string, repo: string): string[] {
+/** Holds `path` for this process until it exits; refuses while another live run.ts holds it. */
+function lock(path: string) {
+	const alive = (pid: number) => {
+		try {
+			process.kill(pid, 0);
+			return true;
+		} catch (e) {
+			return (e as NodeJS.ErrnoException).code === "EPERM";
+		}
+	};
+	for (;;) {
+		try {
+			writeFileSync(path, String(process.pid), { flag: "wx" });
+			process.on("exit", () => rmSync(path, { force: true }));
+			return;
+		} catch (e) {
+			if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+		}
+		const pid = Number(readFileSync(path, "utf8"));
+		if (pid > 0 && alive(pid)) throw new Error(`another run.ts (pid ${pid}) is writing results (${path}); wait for it to finish`);
+		rmSync(path, { force: true }); // left by a run.ts that is gone
+	}
+}
+
+function args(task: Task, model: string, tmp: string, repo: string): string[] {
 	const a = ["-p", "--json", "-m", `openrouter:${model}`, "--tools", "read,grep,glob,bash", "--code", "--code-tools", "Bash"];
 	a.push("-w", "real", "-C", repo, "--max-turn-minutes", "5", "--max-turn-usd", "1", "--max-turn-steps", "40");
+	a.push("--config-dir", join(tmp, "config"), "--data-dir", join(tmp, "data"));
 	if (task.mcp) a.push("--mcp", "--trusted-dirs", repo, "--deferred-tools", opt["mcp-deferral"]!);
 	return [...a, ...(opt.arg ?? []), task.prompt];
 }
@@ -96,65 +127,73 @@ async function runOne(task: Task, model: string, rep: number): Promise<Row> {
 	const keep = join(kept, model.replace(/\//g, "_"), `${task.id}-${rep}`);
 	rmSync(keep, { recursive: true, force: true });
 	mkdirSync(keep, { recursive: true });
-	const repo = join(keep, "repo");
-	const truth = generate(repo, SEED);
-	if (task.mcp) {
-		const server = { command: "bun", args: [join(HERE, "mcp-inventory.ts"), String(SEED), opt["mcp-tools"]!] };
-		writeFileSync(join(repo, ".mcp.json"), JSON.stringify({ mcpServers: { inventory: server } }));
+	const tmp = realpathSync(mkdtempSync(join(tmpdir(), "haest-eval-")));
+	try {
+		const repo = join(tmp, "repo");
+		const truth = generateRepo(repo, SEED);
+		const scratch = join(tmp, "tmp");
+		mkdirSync(scratch);
+		if (task.mcp) {
+			const server = { command: "bun", args: [join(HERE, "mcp-inventory.ts"), String(SEED), opt["mcp-tools"]!] };
+			writeFileSync(join(repo, ".mcp.json"), JSON.stringify({ mcpServers: { inventory: server } }));
+			appendFileSync(join(repo, ".git/info/exclude"), ".mcp.json\n");
+		}
+		const argv = [bin, ...args(task, model, tmp, repo)];
+		const started = Date.now();
+		// Its own process group, so a stop reaches the shells and servers it started too.
+		const proc = Bun.spawn(argv, { cwd: repo, stdout: "pipe", stderr: "pipe", env: { ...env, TMPDIR: scratch }, detached: true });
+		const group = (sig: NodeJS.Signals) => {
+			try {
+				process.kill(-proc.pid, sig);
+			} catch {}
+		};
+		let killed = false;
+		let grace: Timer | undefined;
+		const handle = {
+			stop() {
+				if (killed) return;
+				killed = true;
+				group("SIGINT");
+				grace = setTimeout(() => group("SIGKILL"), GRACE_MS);
+			},
+			kill: () => group("SIGKILL"),
+		};
+		live.add(handle);
+		const timer = setTimeout(handle.stop, Math.max(Math.min(deadline, started + RUN_MS) - Date.now(), 1000));
+		const output = Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+		await proc.exited;
+		live.delete(handle);
+		clearTimeout(timer);
+		clearTimeout(grace);
+		group("SIGKILL"); // anything haest left running
+		const [stdout, stderr] = await output;
+		const wallMs = Date.now() - started;
+		writeFileSync(join(keep, "events.jsonl"), stdout);
+		writeFileSync(join(keep, "stderr.txt"), stderr);
+		const m = metrics(stdout);
+		const status = killed ? "killed" : m.turnEnded ? "completed" : "crashed";
+		const answer = parseAnswer(m.finalText);
+		const pass = status === "completed" && proc.exitCode === 0 && m.stopReason === "end_turn" && answer !== undefined && task.check(answer, truth);
+		return {
+			label,
+			model,
+			task: task.id,
+			rep,
+			status,
+			pass,
+			passViaCode: pass && m.directCalls === 0,
+			answer,
+			exitCode: proc.exitCode,
+			wallMs,
+			...(status === "crashed" ? { error: stderr.trim().split("\n").slice(-3).join("\n") || `exit ${proc.exitCode}, no turn_end` } : {}),
+			...m,
+			finalText: m.finalText.slice(-400),
+			binSha256,
+			argv,
+		};
+	} finally {
+		rmSync(tmp, { recursive: true, force: true });
 	}
-	const argv = [bin, ...args(task, model, repo)];
-	const started = Date.now();
-	// Its own process group, so a stop reaches the shells and servers it started too.
-	const proc = Bun.spawn(argv, { cwd: repo, stdout: "pipe", stderr: "pipe", env: process.env, detached: true });
-	const group = (sig: NodeJS.Signals) => {
-		try {
-			process.kill(-proc.pid, sig);
-		} catch {}
-	};
-	let killed = false;
-	let grace: Timer | undefined;
-	const handle = {
-		stop() {
-			if (killed) return;
-			killed = true;
-			group("SIGINT");
-			grace = setTimeout(() => group("SIGKILL"), GRACE_MS);
-		},
-		kill: () => group("SIGKILL"),
-	};
-	live.add(handle);
-	const timer = setTimeout(handle.stop, Math.max(Math.min(deadline, started + RUN_MS) - Date.now(), 1000));
-	const output = Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
-	await proc.exited;
-	live.delete(handle);
-	clearTimeout(timer);
-	clearTimeout(grace);
-	group("SIGKILL"); // anything haest left running
-	const [stdout, stderr] = await output;
-	const wallMs = Date.now() - started;
-	writeFileSync(join(keep, "events.jsonl"), stdout);
-	writeFileSync(join(keep, "stderr.txt"), stderr);
-	const m = metrics(stdout);
-	const status = killed ? "killed" : m.turnEnded ? "completed" : "crashed";
-	const answer = parseAnswer(m.finalText);
-	const pass = status === "completed" && proc.exitCode === 0 && m.stopReason === "end_turn" && answer !== undefined && task.check(answer, truth);
-	return {
-		label,
-		model,
-		task: task.id,
-		rep,
-		status,
-		pass,
-		passViaCode: pass && m.directCalls === 0,
-		answer,
-		exitCode: proc.exitCode,
-		wallMs,
-		...(status === "crashed" ? { error: stderr.trim().split("\n").slice(-3).join("\n") || `exit ${proc.exitCode}, no turn_end` } : {}),
-		...m,
-		finalText: m.finalText.slice(-400),
-		binSha256,
-		argv,
-	};
 }
 
 // Reps continue after the ones already in the file, so an appended run never repeats one.

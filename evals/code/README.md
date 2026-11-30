@@ -11,6 +11,11 @@ fixture's own truth. Bash and the file tools stay callable outside Code too
 (the `mcp` task measures how a model reaches MCP tools), so a pass may come
 from direct calls: `pass via Code` counts the ones that made none.
 
+Every run works in a temp dir of its own, removed after it: the project as a
+git repo of its own (one commit by `eval`, so a model's git and ripgrep see
+nothing around it), its own `TMPDIR`, haest's `--config-dir` and `--data-dir`,
+and none of the caller's `HAEST_*` variables.
+
 | Task | What it needs | Tests |
 |---|---|---|
 | `todo` | Grep, count per directory | filtering text results, decoys (`"TODO list"` strings) |
@@ -25,8 +30,8 @@ from direct calls: `pass via Code` counts the ones that made none.
 
 ```bash
 cargo build --release -p haest-cli
-cp target/release/haest .claude/temp/haest-a       # the binary under test
-OPENROUTER_API_KEY=... bun evals/code/run.ts --bin .claude/temp/haest-a --label a
+cp target/release/haest target/haest-a             # the binary under test
+OPENROUTER_API_KEY=... bun evals/code/run.ts --bin target/haest-a --label a
 bun evals/code/report.ts a b                         # compare labels
 bun test ./evals/code/                               # the scorer's own tests
 ```
@@ -42,7 +47,8 @@ tool count, 36 to 324; default 36).
 
 Rows go to `results/<label>.jsonl`, one per job, each with the binary's
 sha256 and the full haest command line; each run's events and stderr stay in
-`.claude/temp/evals/<label>/<model>/<task>-<rep>/` for reading a failure.
+`results/<label>/<model>/<task>-<rep>/` for reading a failure. One run.ts
+writes results at a time (`results/.lock`): a second one refuses to start.
 ctrl-c stops the running jobs and skips the rest; a second ctrl-c quits.
 
 ## Metrics

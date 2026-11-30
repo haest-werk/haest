@@ -1,6 +1,7 @@
 // The eval's fixture: a small project with planted facts, generated from a
 // seed so every run, model and binary sees the same bytes. `generate` writes
-// it and returns the true answer of every task.
+// it and returns the true answer of every task; `generateRepo` also makes it
+// a git repo of its own.
 
 import { mkdirSync, writeFileSync, chmodSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -214,4 +215,24 @@ echo "ok $1"
 	const mcp = skus.reduce((sum, s) => sum + warehouses.reduce((a, w) => a + stock[s][w], 0), 0);
 
 	return { todo, deadfn: [...new Set(dead)].sort(), config, orders, log, check: check.sort(), mcp };
+}
+
+/**
+ * `generate` as a git repo of its own, so a model's git and ripgrep see the
+ * fixture and nothing around it: one commit by a neutral author at a fixed
+ * date (the same hash every time), made without the user's or the system's
+ * git config, hooks or templates.
+ */
+export function generateRepo(root: string, seed = 7): Truth {
+	const truth = generate(root, seed);
+	const env: Record<string, string> = {};
+	for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith("GIT_")) env[k] = v;
+	const who = { NAME: "eval", EMAIL: "eval@example.com", DATE: "2026-11-29T00:00:00Z" };
+	for (const [k, v] of Object.entries(who)) env[`GIT_AUTHOR_${k}`] = env[`GIT_COMMITTER_${k}`] = v;
+	Object.assign(env, { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" });
+	for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "--no-verify", "--no-gpg-sign", "-m", "fixture"]]) {
+		const r = Bun.spawnSync(["git", ...args], { cwd: root, env, stdout: "ignore", stderr: "pipe" });
+		if (r.exitCode !== 0) throw new Error(`git ${args[0]} in ${root}: ${r.stderr.toString().trim()}`);
+	}
+	return truth;
 }

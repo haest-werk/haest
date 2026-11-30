@@ -12,7 +12,7 @@ export interface Task {
 }
 
 const FORMAT =
-	"Use the Code tool to do the work. When you are done, end your reply with one line `ANSWER: <json>` holding only the JSON value asked for.";
+	"Use the Code tool to do the work, and keep any scratch files in the working directory. When you are done, end your reply with one line `ANSWER: <json>` holding only the JSON value asked for.";
 
 const isInt = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x);
 
