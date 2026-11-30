@@ -52,19 +52,37 @@ async fn head_limit_keeps_the_first_lines_and_long_lines_are_clipped() {
 }
 
 /// A match the model's answer shows only the start of is not the whole
-/// match: the data says a cap cut it.
+/// match: the data says a cap cut it, and holds the start as rg printed it.
+/// The note that the line was cut is the text's: in the data it would be
+/// part of the match, or of a path.
 #[tokio::test]
-async fn a_clipped_match_line_makes_the_data_truncated() {
+async fn a_clipped_line_is_its_start_in_the_data_and_makes_it_truncated() {
     let long = "y".repeat(2000);
-    let call = || input(json!({"pattern": "x", "output_mode": "content"}));
+    let call = |mode: &str| input(json!({"pattern": "x", "output_mode": mode}));
     let ws = rg_answering(ExecResult::ok(format!("./a.ts:1:x\n./c.ts:3:x {long}\n")));
-    let cut = GrepTool.execute(call(), &ctx(ws)).await.unwrap();
+    let cut = GrepTool.execute(call("content"), &ctx(ws)).await.unwrap();
     let data = cut.structured.unwrap();
     let shown = data["matches"][1]["text"].as_str().unwrap();
     assert!(shown.chars().count() < long.len(), "the line was clipped");
+    assert!(
+        format!("x {long}").starts_with(shown),
+        "not the line's start: {shown}"
+    );
+    assert!(cut.content.contains(shown));
+    assert_eq!(data["truncated"], json!(true));
+    // A path over the line cap: the data's is the start of the real one.
+    let path = format!("./{}.ts", "d/".repeat(400));
+    let ws = rg_answering(ExecResult::ok(format!("{path}\n")));
+    let files = GrepTool
+        .execute(call("files_with_matches"), &ctx(ws))
+        .await
+        .unwrap();
+    let data = files.structured.unwrap();
+    let listed = data["files"][0].as_str().unwrap();
+    assert!(format!("/p/{}", &path[2..]).starts_with(listed), "{listed}");
     assert_eq!(data["truncated"], json!(true));
     let ws = rg_answering(ExecResult::ok("./a.ts:1:x\n./c.ts:3:x y\n"));
-    let whole = GrepTool.execute(call(), &ctx(ws)).await.unwrap();
+    let whole = GrepTool.execute(call("content"), &ctx(ws)).await.unwrap();
     assert_eq!(whole.structured.unwrap()["truncated"], json!(false));
 }
 

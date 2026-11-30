@@ -43,7 +43,7 @@ use crate::{
 
 mod paging;
 
-pub(crate) use paging::clip_line;
+pub(crate) use paging::{LINE_CUT, clip_line, head};
 pub use paging::{READ_TOKEN_BUDGET, read_text_output};
 
 /// The largest file Read or Edit loads. Either holds the whole file at once,

@@ -78,15 +78,15 @@ impl Budget {
 }
 
 /// The first `max` characters of `line`, and whether that is less than all of it.
-fn head(line: &str, max: usize) -> (&str, bool) {
+pub(crate) fn head(line: &str, max: usize) -> (&str, bool) {
     match line.char_indices().nth(max) {
         Some((at, _)) => (&line[..at], true),
         None => (line, false),
     }
 }
 
-/// What follows a line that was cut.
-const LINE_CUT: &str = "... [line truncated]";
+/// What follows a line that was cut, in the text only: data holds the head.
+pub(crate) const LINE_CUT: &str = "... [line truncated]";
 
 /// `line` as shown to the model: at most `max` characters, then a note that it was cut.
 pub(crate) fn clip_line(line: &str, max: usize) -> Cow<'_, str> {

@@ -27,7 +27,7 @@ use serde_json::{Value, json};
 
 pub use glob::GlobTool;
 
-use lines::{Kept, format_matches, kept_lines, unreadable_note, whole_lines_within};
+use lines::{format_matches, kept_lines, unreadable_note, whole_lines_within};
 use structured::{Mode, Search};
 
 use crate::{canonical::pick, program::PROGRAM_CHARS};
@@ -111,8 +111,9 @@ fn target_arg(target: &str) -> String {
 /// lines) or `{ counts: [{ path, count }] }`, each with `truncated` when a
 /// cap left some out (`head_limit` is the caller's own: what it asked for is
 /// whole). Its paths are absolute, as Glob's are, where the
-/// text keeps rg's own. A match line the answer clipped is clipped in the
-/// data too, and `truncated` says so; it says so as well when rg could not
+/// text keeps rg's own. Of a line the answer clipped the data holds the
+/// start, without the text's note that it was cut, and `truncated` says so;
+/// it says so as well when rg could not
 /// read some files, as the text's closing note does. A path holding `:<digits>:` can be read wrong there;
 /// the text is rg's own. A program's call ([`ToolContext::is_program`])
 /// keeps whole lines and holds the answer to 4 MiB, not to the model's size.
@@ -225,12 +226,8 @@ impl Tool for GrepTool {
         } else {
             (GREP_MAX_LINE_CHARS, TRUNCATE_CHARS)
         };
-        let Kept {
-            lines: kept,
-            all,
-            clipped,
-        } = kept_lines(&r.stdout, head, line_chars);
-        let (mut text, cut) = format_matches(&kept, all, size);
+        let kept = kept_lines(&r.stdout, head, line_chars);
+        let (mut text, cut) = format_matches(&kept, size);
         if partial {
             text.push_str(&unreadable_note(stderr));
         }
@@ -240,12 +237,12 @@ impl Tool for GrepTool {
         let shown = if cut {
             whole_lines_within(&kept, size / 2)
         } else {
-            kept.len()
+            kept.lines.len()
         };
         // A clipped line is a match the data holds only the start of, and
         // a file rg could not read is matches it does not hold at all.
-        let missing = cut || clipped || partial;
-        let data = structured::data(search, &kept[..shown], missing, size);
+        let missing = cut || kept.clipped() || partial;
+        let data = structured::data(search, &kept.lines[..shown], missing, size);
         Ok(ToolOutput::text(text).with_structured(data))
     }
 }

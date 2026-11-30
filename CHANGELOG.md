@@ -22,9 +22,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `{ matches: [{ path, line, text }], truncated }` (match lines only, no
   context lines) or `{ counts: [{ path, count }], truncated }`, every path
   absolute, the form Glob's are in, so a program can join the two (the text
-  keeps rg's own); a match line the model's Grep clips at 500 characters is
-  clipped in the data too, with `truncated` set, and so is a search rg
-  could not read some files of (the text's closing note). Glob: `{ files, truncated }`. Read of a text file: `{ text, startLine, endLine,
+  keeps rg's own); of a line the model's Grep clips at 500 characters the data
+  holds the start (the note that it was cut is the text's alone), with
+  `truncated` set, as it is for a search rg could not read some files of
+  (the text's closing note). Glob: `{ files, truncated }`. Read of a text file: `{ text, startLine, endLine,
   totalLines, truncated }`, the lines as in the file (no numbers), so a
   part of a long file says which part it is. `truncated` is a
   cap's doing everywhere: a part the caller asked for (Read's `offset` and
