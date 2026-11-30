@@ -220,3 +220,32 @@ async fn the_time_the_run_was_stopped_does_not_count_toward_the_time_cap() {
     assert_eq!(resumed.stop_reason, StopReason::EndTurn);
     assert_eq!(p2.requests().len(), 1);
 }
+
+/// A call with side effects cut off, resumed where its tool is gone (its
+/// MCP server did not start this time): it may have run, so it is answered
+/// so, never as a tool there is none of, and nothing runs.
+#[tokio::test]
+async fn a_cut_off_call_whose_tool_is_gone_is_said_to_maybe_have_run() {
+    let (store, key, log) = (MemoryRunStore::new(), RunKey::new("job"), Log::default());
+    let hung = Arc::new(Notify::new());
+    let deploy = Probe::new("mcp__ops__deploy", false, &log)
+        .hangs(&hung)
+        .arc();
+    let p = ScriptedProvider::new([tool_answer(&[("c1", "mcp__ops__deploy", json!({}))])]);
+    let (mut agent, _) = durable(&p, &store, &[deploy], None);
+    kill_when(&hung, agent.run_durable(&key, "go", &mut no_events())).await;
+    drop(agent);
+    assert_eq!(runs(&log), [run("mcp__ops__deploy", "c1", false)]);
+
+    let p2 = ScriptedProvider::new([text_answer("ok")]);
+    let other = Probe::new("Read", true, &log).arc();
+    let (mut agent, _) = durable(&p2, &store, &[other], None);
+    let end = agent.run_durable(&key, "go", &mut no_events()).await;
+    assert_eq!(end.unwrap().stop_reason, StopReason::EndTurn);
+    let told = results_sent(&p2, 0);
+    assert_eq!(
+        (told[0].content.as_str(), told[0].is_error),
+        (INTERRUPTED, true)
+    );
+    assert_eq!(runs(&log).len(), 1, "nothing ran again");
+}

@@ -27,7 +27,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   on a session whose last turn never ended (a kill, a crash, an error)
   says so in one line and goes on where it stopped: a model answer that
   landed is not asked for again, a tool call whose result landed does not
-  run again, a call cut off is answered as its tool's `OnResume` says. With
+  run again, a call cut off is answered as its tool's `OnResume` says (one
+  whose tool is gone, an MCP server that did not start, as may have run). With
   `-p` and no prompt it runs only that; with a prompt, that first, then the
   prompt as a turn of its own. A turn that ended is not run again, and
   the human's interrupt (Esc, Ctrl+C, `Control::Interrupt`,
