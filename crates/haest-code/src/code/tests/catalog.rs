@@ -8,12 +8,14 @@ use serde_json::json;
 use super::{builtins, code_over, returned, run};
 use crate::testkit::Probe;
 
-/// The description's tool list: the lines after its heading.
+/// The description's tool list: the lines a Code tool over no tools does
+/// not have.
 fn catalog(description: &str) -> Vec<String> {
-    let at = description.find("\"+N more\"):\n").expect("a tool list");
-    description[at..]
+    let bare = code_over(Tools::new(), &[]).description();
+    let bare: Vec<&str> = bare.lines().collect();
+    description
         .lines()
-        .skip(1)
+        .filter(|l| !bare.contains(l))
         .map(String::from)
         .collect()
 }

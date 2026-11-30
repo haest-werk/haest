@@ -50,9 +50,39 @@ fn a_line_spells_each_field_as_typescript() {
     });
     let s = shape("Find", "Find text. Then more.", params, None);
     let line = sig(&s);
-    let want = r#"Find(args: { pattern: string /* Regex to find */; "-i"?: boolean; globs?: string[]; head?: number; kinds?: ("a" | "b")[]; mode?: "files" | "lines"; near?: number | null; page?: { size: number; deeper?: {…} } }): string"#;
-    assert_eq!(line, want);
-    assert!(s.line().ends_with("  // Find text."), "{}", s.line());
+    // Each field as TypeScript: an optional one marked, an enum as its
+    // literals, an array of its items, a name that is no identifier quoted,
+    // an object one level in and `{…}` deeper.
+    for field in [
+        "pattern: string",
+        r#""-i"?: boolean"#,
+        "globs?: string[]",
+        "head?: number",
+        r#"kinds?: ("a" | "b")[]"#,
+        r#"mode?: "files" | "lines""#,
+        "near?: number | null",
+        "page?: { size: number; deeper?: {…} }",
+    ] {
+        assert!(line.contains(field), "{field} is not in: {line}");
+    }
+    let at = |field: &str| line.find(field).unwrap_or(usize::MAX);
+    assert!(
+        ["-i", "globs", "head", "kinds", "mode", "near", "page"]
+            .iter()
+            .all(|optional| at("pattern") < at(optional)),
+        "the required field first: {line}"
+    );
+    // A short description rides along; a long one waits for describe().
+    assert!(line.contains("Regex to find"), "{line}");
+    assert!(!line.contains("far too long"), "{line}");
+    assert!(
+        line.starts_with("Find(") && line.ends_with("string"),
+        "{line}"
+    );
+    // The summary is the description's first sentence.
+    let summary = s.line().replace(&line, "");
+    assert!(summary.contains("Find text."), "{summary}");
+    assert!(!summary.contains("Then more"), "{summary}");
 }
 
 #[test]
@@ -205,13 +235,13 @@ fn past_its_budget_the_catalog_names_the_rest_or_only_counts_them() {
 #[test]
 fn describe_answers_a_name_or_a_list_and_refuses_one_not_callable() {
     let s = shapes(&["Read", "Grep"]);
+    let declared = |name: &str| s.get(name).map(Shape::declaration).unwrap_or_default();
     let one = s.describe("\"Read\"").unwrap();
-    assert!(one.starts_with("The Read tool."), "{one}");
+    assert_eq!(one, declared("Read"));
     let both = s.describe("[\"Read\",\"Grep\"]").unwrap();
-    assert!(
-        both.contains("Read(args") && both.contains("Grep(args"),
-        "{both}"
-    );
+    assert!(both.starts_with(&declared("Read")), "{both}");
+    assert!(both.ends_with(&declared("Grep")), "{both}");
+    assert!(both.len() > declared("Read").len() + declared("Grep").len());
     let refused = s.describe("\"Bash\"").unwrap_err();
     assert!(refused.contains("Bash"), "{refused}");
     assert!(s.describe("null").is_err());

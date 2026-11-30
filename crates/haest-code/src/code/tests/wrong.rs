@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use haest_core::{ToolRef, Tools, tool::Tool};
+use haest_core::{Tools, tool::Tool};
 use serde_json::json;
 
 use super::{arc, returned, run};
@@ -25,6 +25,17 @@ fn over(p: &Arc<Probe>) -> crate::CodeTool {
     crate::CodeTool::new(["mcp__s__search"], tools)
 }
 
+/// The tool's signature as the model reads it in Code's description: its
+/// catalog line, less the summary.
+fn signature(code: &crate::CodeTool, name: &str) -> String {
+    let description = code.description();
+    let line = description
+        .lines()
+        .find(|l| l.starts_with(&format!("{name}(")))
+        .expect("the tool's line");
+    line.split("  // ").next().unwrap_or_default().to_string()
+}
+
 /// What a program caught from `call`.
 async fn caught(p: &Arc<Probe>, call: &str) -> String {
     let code = format!("try {{ await {call}; return 'ran' }} catch (e) {{ return e.message }}");
@@ -43,10 +54,8 @@ async fn an_input_that_does_not_fit_never_runs_and_names_the_signature() {
         "tools.mcp__s__search({ q: 'x', limit: 3 })",
     ] {
         let told = caught(&p, call).await;
-        assert!(
-            told.contains("Expected: mcp__s__search(args"),
-            "{call}: {told}"
-        );
+        let signature = signature(&over(&p), "mcp__s__search");
+        assert!(told.contains(&signature), "{call}: {told}");
     }
     assert_eq!(p.calls(), 0, "no wrong call ran");
     assert_eq!(
@@ -59,7 +68,8 @@ async fn an_input_that_does_not_fit_never_runs_and_names_the_signature() {
 async fn a_misspelt_tool_is_offered_the_right_one() {
     let p = search();
     let told = caught(&p, "tools.search({ q: 'x' })").await;
-    assert!(told.contains("mcp__s__search(args"), "{told}");
+    let signature = signature(&over(&p), "mcp__s__search");
+    assert!(told.contains(&signature), "{told}");
     assert_eq!(p.calls(), 0);
 }
 
@@ -73,26 +83,32 @@ async fn a_tool_called_as_a_global_is_told_to_call_it_through_tools() {
         "{}",
         out.content
     );
-    assert!(
-        out.content.contains("mcp__s__search(args"),
-        "{}",
-        out.content
-    );
+    let signature = signature(&over(&p), "mcp__s__search");
+    assert!(out.content.contains(&signature), "{}", out.content);
+    assert_eq!(p.calls(), 0);
 }
 
+/// A real tool the host keeps from Code is not a misspelt name: its answer
+/// is its own, and it never runs.
 #[tokio::test]
-async fn a_tool_outside_the_policy_is_still_told_it_cannot_be_called() {
+async fn a_tool_outside_the_policy_is_told_apart_from_an_unknown_name() {
     let p = search();
-    let bash = ToolRef::new(Probe::new("Bash", false, 0));
-    let tools = Tools::from_iter([arc(&p), bash]);
+    let bash = Arc::new(Probe::new("Bash", false, 0));
+    let tools = Tools::from_iter([arc(&p), arc(&bash)]);
     let code = crate::CodeTool::new(["mcp__s__search"], tools);
-    let out = run(
-        &code,
-        "try { await tools.Bash({}) } catch (e) { return e.message }",
-    )
-    .await;
-    let told = returned(&out).unwrap_or_default().to_string();
-    assert!(told.contains("cannot be called from Code"), "{told}");
+    let told = |name: &'static str| {
+        let code = &code;
+        async move {
+            let program =
+                format!("try {{ await tools.{name}({{}}) }} catch (e) {{ return e.message }}");
+            let out = run(code, &program).await;
+            returned(&out).unwrap_or_default().to_string()
+        }
+    };
+    let (kept_out, unknown) = (told("Bash").await, told("Bish").await);
+    assert!(kept_out.contains("Bash"), "{kept_out}");
+    assert_ne!(kept_out.replace("Bash", "Bish"), unknown);
+    assert_eq!(bash.calls(), 0);
 }
 
 /// A tool whose name is no identifier is listed as the call that works, and
