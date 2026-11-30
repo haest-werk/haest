@@ -56,22 +56,6 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   Grep keeps whole lines and holds its answer to 4 MiB (500-character lines
   and 30,000 characters for the model). The model's own calls are as
   before, and so is what the model reads about them.
-- haest-code: in a Code program, `await tools.X(...)` of a tool with an
-  output schema resolves to its value, also when the call failed (Bash's
-  non-zero exit is data, not a throw). A tool without one resolves to its
-  text as before, and its failure throws.
-- haest-code: the Code tool's description lists each callable tool as a
-  TypeScript signature line, `Name(args: { a: string; b?: "x" | "y" }):
-  Result  // summary`, its result type from the output schema (`string`
-  without one): the host's tools first, then the MCP tools by server. The
-  list is held to a budget, `CATALOG_TOKENS` (3,000) unless
-  `CodeTool::with_catalog_tokens` sets another; past it a line that does
-  not fit goes to the last line, which names them (`+N more: ...`), and the
-  lines after it that fit are still listed: one very long signature never
-  hides the rest. The same tools give the same bytes. In a
-  program, `describe('Name')` (or a list of names) returns the tool's whole
-  description and its declaration, every field with its doc and
-  constraints; it returned the input schema as an object before.
 - haest-code: a Code program that calls wrong is told what is right. An
   input that does not fit the tool's schema (a required field missing, a
   field it does not name, a value outside its `enum` or of another type)
@@ -89,20 +73,14 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `truncated: true`) is named on a line after the fence, with the part a
   Read got: `[partial: Glob x1, Read x1 (lines 1-2000 of 20000) -- the
   program saw only part of their data]`.
-- haest-code: a Code result whose printout (or returned value) was cut
-  to fit writes the whole printout to the spill directory, the way a big
-  tool result is, and the line after the fence names the file and its
-  size, to Read or Grep. With no spill directory it is cut as before.
 - haest-code: the Code tool's description says to batch independent calls
   with `Promise.allSettled`, chain dependent ones and filter in code, and
   that calls are real: what one wrote or ran stays done when the program
   throws later, and a call never awaited still runs to its end.
 - The tool calls one Code run may make is a setting:
-  `[limits.javascript] code_calls` (a whole number, 1 at least; default
-  300, was a fixed 100), also `HAEST_LIMITS` and `--limits`. Once a
-  program's Glob lists every match, a program that reads each file hit 100
-  in most of the Code errors the eval in `evals/code` measured; at 300
-  they are gone, at the same cost. haest-code:
+  `[limits.javascript] code_calls` (a whole number, 1 at least), also
+  `HAEST_LIMITS` and `--limits`; its default is under Breaking changes.
+  haest-code:
   `VmCaps::max_calls` and `VmCaps::with_max_calls` (default `MAX_CALLS`);
   the Code tool's description states the cap. haest-settings:
   `JsLimits::code_calls`.
@@ -152,6 +130,52 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 
 ### Breaking changes
 
+The first six change the Code tool for every program and every user who has
+it on, with no setting to turn them back: an exception to "new behaviour is
+opt-in" (PLAN.md D46), taken because the eval in `evals/code` measured them
+better (`evals/code/RESULTS.md`: 97% to 99% of tasks passed, 0.44 to 0.07
+Code errors a run).
+
+- haest-code: in a Code program, `await tools.X(...)` of a tool with an
+  output schema resolves to its value, an object, where it resolved to the
+  tool's text: Read, Grep, Glob and Bash, and an MCP tool whose server
+  gives an `outputSchema`. A tool without one resolves to its text as
+  before, and its failure throws. To adapt: read the fields the tool's
+  signature line names (`r.text`, `r.files`, `r.matches`, `r.stdout`)
+  where a program read the string.
+- haest-code: a call of such a tool resolves to its value also when the
+  call failed: Bash's non-zero exit and its timeout are data, where they
+  threw. To adapt: test `r.exitCode !== 0` (and `r.timedOut`) where a
+  program relied on the throw or on `try`/`catch`.
+- haest-code: in a program, `describe('Name')` (or a list of names) returns
+  text, the tool's whole description and its TypeScript declaration, every
+  field with its doc and constraints; it returned the input schema as an
+  object. To adapt: read it as text; a program that walked
+  `describe(x).properties` has no object to walk.
+- haest-code, haest-settings: a Code run may make 300 tool calls, where it
+  stopped at a fixed 100 (`MAX_CALLS`, `JsLimits::code_calls`). Once a
+  program's Glob lists every match, a program that reads each file hit 100
+  in most of the Code errors the eval measured; at 300 they are gone, at
+  the same cost. To adapt: `[limits.javascript] code_calls = 100` (or
+  `VmCaps::with_max_calls(100)`) keeps the old cap.
+- haest-code: the Code tool's description, which every request with Code on
+  carries, lists each callable tool as a TypeScript signature line,
+  `Name(args: { a: string; b?: "x" | "y" }): Result  // summary`, its
+  result type from the output schema (`string` without one): the host's
+  tools first, then the MCP tools by server. The list is held to a budget,
+  `CATALOG_TOKENS` (3,000) unless `CodeTool::with_catalog_tokens` sets
+  another; past it a line that does not fit goes to the last line, which
+  names them (`+N more: ...`), and the lines after it that fit are still
+  listed: one very long signature never hides the rest. The same
+  tools give the same bytes. To adapt: a host that needs the description
+  small sets `CodeTool::with_catalog_tokens`; the `code_catalog` setting
+  (above) leaves held-back MCP tools out of it.
+- haest-code: a Code result whose printout (or returned value) was cut to
+  fit writes the whole printout to a file in the spill directory, the way a
+  big tool result is, and the line after the fence names the file and its
+  size, to Read or Grep. With no spill directory it is cut as before.
+  To adapt: nothing to change; a host that wants no such file gives the
+  conversation no spill directory.
 - haest-core's `ToolOutput` gains the field `structured`: a struct literal
   without `..` names it (`structured: None`). A `tool.after` mod or hook
   that rewrites `content` and leaves `structured` as it was gets it cleared,
