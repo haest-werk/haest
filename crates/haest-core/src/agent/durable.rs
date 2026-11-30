@@ -6,12 +6,12 @@ use std::time::Instant;
 use crate::{
     agent::{Agent, control::Running, turn::Turn},
     events::{EventSink, Forward, TurnOutcome},
-    messages::{Message, StopReason, ToolCall},
+    messages::{Message, StopReason, ToolCall, ToolResultMessage},
     run::{
         Journal, ReplayedRun, RunEnd, RunError, RunKey, RunOutcome, Served, ToolRecord, finished,
         input_hash,
     },
-    session::INTERRUPTED,
+    session::{INTERRUPTED, split_pending},
     tool::ResumeCall,
     tool_batch::{Redo, tool_batches},
     tool_exec::ToolIndex,
@@ -205,6 +205,8 @@ impl Agent {
             }
         };
         let input = input.as_str();
+        // The run answers its open calls now, or a fresh one starts after them.
+        self.holds_open = false;
         // Spent between turns (a compaction the human asked for) belongs to no turn.
         self.take_side_spend();
         let journal = Journal::new(key.clone(), store.sink(key));
@@ -232,6 +234,8 @@ impl Agent {
             ),
         };
         let end = turn.finish(end, started);
+        // A run that waits holds its open calls open until it goes on.
+        self.holds_open = end.stop_reason == StopReason::Waiting;
         let end = RunEnd {
             stop_reason: end.stop_reason,
             error: end.error,
@@ -244,6 +248,43 @@ impl Agent {
         }
         journal.flush().await;
         Ok(RunOutcome::served(end, served))
+    }
+
+    /// EXPERIMENTAL: hold the calls the last answer left open: between turns
+    /// nothing answers them, so a compaction (the human's, or one before the
+    /// prompt cache expires) leaves them open for the run that waits on them
+    /// to answer when it goes on. Its summary request reads them as still
+    /// open, in that request only. A durable run that ends
+    /// [`Waiting`](StopReason::Waiting) holds them itself; a host that finds
+    /// a waiting run in a new process (its session file read back) calls
+    /// this before anything else runs. The next run, durable or not, or a
+    /// [`replace_history`](Self::replace_history) lets go of them.
+    pub fn hold_open_calls(&mut self) {
+        self.holds_open = true;
+    }
+
+    /// EXPERIMENTAL: whether the calls the last answer left open are held
+    /// open ([`hold_open_calls`](Self::hold_open_calls)).
+    pub fn holds_open_calls(&self) -> bool {
+        self.holds_open
+    }
+
+    /// The history as a request outside the loop sends it (a compaction's
+    /// summary): a call held open answered, in this copy only, as still
+    /// open, so every provider takes it.
+    pub(crate) fn history_to_send(&self) -> std::borrow::Cow<'_, [Message]> {
+        if !self.holds_open {
+            return std::borrow::Cow::Borrowed(&self.history);
+        }
+        let repaired = split_pending(self.history.clone());
+        let mut messages = repaired.messages;
+        messages.extend(
+            repaired
+                .pending
+                .into_iter()
+                .map(|c| Message::Tool(still_open(c))),
+        );
+        std::borrow::Cow::Owned(messages)
     }
 
     /// The agent's history must begin with the one `run` started on.
@@ -349,3 +390,19 @@ impl Agent {
 
 #[cfg(test)]
 mod tests;
+
+/// What a request outside the loop reads for a call held open: it has no
+/// result yet.
+fn still_open(call: ToolCall) -> ToolResultMessage {
+    ToolResultMessage {
+        tool_call_id: call.id,
+        tool_name: call.name,
+        content: STILL_OPEN.into(),
+        is_error: false,
+        media: Vec::new(),
+    }
+}
+
+/// The text of [`still_open`].
+pub(crate) const STILL_OPEN: &str =
+    "No result yet: this call is still open, and the turn waits on it.";

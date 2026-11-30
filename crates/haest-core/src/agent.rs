@@ -186,6 +186,9 @@ pub struct Agent {
     /// The cache policy and key every model call is planned with, and what
     /// the last one sent.
     pub(crate) cache: CacheState,
+    /// The calls the last answer left open stay open between turns: a
+    /// durable run waits on them ([`Agent::hold_open_calls`]).
+    pub(crate) holds_open: bool,
 }
 
 /// The model, the effort, how long the history is and whether a turn runs;
@@ -215,6 +218,7 @@ impl Agent {
             side_spend: Usage::default(),
             thresholds: SharedWatch::new(thresholds),
             cache: CacheState::new(opts.cache),
+            holds_open: false,
         }
     }
 
@@ -303,6 +307,7 @@ impl Agent {
     /// edit between turns). Does not fire [`on_message`](crate::AgentHooks::on_message).
     pub fn replace_history(&mut self, history: Vec<Message>) {
         self.history = history;
+        self.holds_open = false;
     }
 
     /// History to edit in place: compaction swaps a prefix for its summary.
@@ -357,6 +362,7 @@ impl Agent {
             }
         };
         let _running = Running(self.control.clone());
+        self.holds_open = false;
         self.answer_dropped_calls();
         // Spent between turns (a compaction the human asked for) belongs to no turn.
         self.take_side_spend();

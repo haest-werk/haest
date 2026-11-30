@@ -1,7 +1,8 @@
 //! EXPERIMENTAL waits in durable turns (haest-durable's Wait tool): offered
 //! only when turns are durable; a turn that waits ends waiting, and goes on,
 //! in this process or after a restart, when its time comes, when its event
-//! is sent (with its payload), or early when a message comes in.
+//! is sent (with its payload), or early when a message comes in. The
+//! review's edges: a compaction while it waits (compaction.rs).
 
 use std::{sync::Arc, time::Duration};
 
@@ -18,8 +19,10 @@ use crate::{
     testkit::{Deny, Recorded},
 };
 
+mod compaction;
+
 /// Durable turns, no tool but Wait, sessions under `/data`.
-fn durable() -> Settings {
+pub(super) fn durable() -> Settings {
     Settings {
         durable: true,
         approvals: false,
@@ -29,7 +32,7 @@ fn durable() -> Settings {
 }
 
 /// A conversation over `fs` whose model answers from `model`.
-async fn built(
+pub(super) async fn built(
     fs: &Arc<MemFs>,
     settings: Settings,
     model: &ScriptedProvider,
@@ -47,12 +50,12 @@ async fn built(
 }
 
 /// The model calls Wait with `input`.
-fn waits(input: Value) -> ScriptedProvider {
+pub(super) fn waits(input: Value) -> ScriptedProvider {
     ScriptedProvider::new([tool_answer(&[("w1", "Wait", input)])])
 }
 
 /// What the Wait call's result says in `request` (the last message).
-fn wait_result(request: &ProviderRequest) -> String {
+pub(super) fn wait_result(request: &ProviderRequest) -> String {
     match request.messages.last() {
         Some(Message::Tool(r)) if r.tool_call_id == "w1" => r.content.clone(),
         other => panic!("the Wait call's result last: {other:?}"),
@@ -60,7 +63,7 @@ fn wait_result(request: &ProviderRequest) -> String {
 }
 
 /// A turn that waits, and how it ended: its events say so too.
-async fn turn_that_waits(rt: &mut Runtime<Recorded>) {
+pub(super) async fn turn_that_waits(rt: &mut Runtime<Recorded>) {
     let mut ends = Vec::new();
     let end = rt
         .human_turn("wait for it", &mut |e: LoopEvent| {

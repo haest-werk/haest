@@ -57,8 +57,15 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `ToolOutput::waiting` (a call that ends its durable run waiting; outside
   one it is answered as an error), `run::Waker`, `run::WakerRef`,
   `run::Alarm`, `Recorder::for_call` (a host records on a call's behalf:
-  how an event reaches a Wait call). Not built: schedules (cron); a
-  background job started before a restart is gone after it.
+  how an event reaches a Wait call). A compaction while a turn waits
+  (the human's `/compact`, or one before the prompt cache expires) leaves
+  its open calls open, and its summary request reads them as open:
+  haest-core's `Agent::hold_open_calls` (a durable run that ends waiting
+  holds them itself; haest-runtime holds them for a waiting run it finds
+  on start), and a replayed compaction record leaves the last answer's
+  calls with no result open, as the live compaction left them. Not built:
+  schedules (cron); a background job started before a restart is gone
+  after it.
 - haest-code: a Code call cut off in a durable run whose program may
   write is answered from what it recorded, and not run again. The program
   records its inner calls through the tool recorder (a call with side

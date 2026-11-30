@@ -7,7 +7,7 @@
 //! message comes in first.
 
 use haest_core::{
-    Agent, EventSink, StopReason, TurnOutcome,
+    Agent, EventSink, Message, StopReason, TurnOutcome,
     error::report,
     now_ms,
     run::{Alarm, RunError, RunKey, RunOutcome, RunStoreRef, WakerRef},
@@ -247,6 +247,18 @@ impl Durable {
     fn run_store(&self) -> RunStoreRef {
         RunStoreRef::new(self.session.store().clone())
     }
+}
+
+/// `history` with the calls `open` (a waiting run's) open again: the
+/// session file's replay answered them as interrupted, in memory only (the
+/// file has no result for them). Only the results after the last answer go.
+pub(crate) fn reopened(history: &[Message], open: &[String]) -> Vec<Message> {
+    let last = (history.iter()).rposition(|m| matches!(m, Message::Assistant(_)));
+    let tail = last.map_or(history.len(), |i| i + 1);
+    let replayed = |m: &Message| matches!(m, Message::Tool(r) if open.contains(&r.tool_call_id));
+    let mut kept = history[..tail].to_vec();
+    kept.extend(history[tail..].iter().filter(|m| !replayed(m)).cloned());
+    kept
 }
 
 /// One turn of main on `input`: through `durable` when the conversation's

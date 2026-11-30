@@ -114,10 +114,14 @@ impl Agent {
     /// appended like any message (the persistence hook records them); an
     /// earlier one, only in a history a host handed in, is answered in place.
     /// A result without its call, only in a history a host handed in, is
-    /// dropped, as a replayed log's is.
+    /// dropped, as a replayed log's is. The last answer's calls stay open
+    /// while the agent holds them ([`Agent::hold_open_calls`]).
     pub(crate) fn answer_dropped_calls(&mut self) {
         let repaired = split_pending(std::mem::take(&mut self.history));
         self.history = repaired.messages;
+        if self.holds_open {
+            return;
+        }
         for call in repaired.pending {
             append(
                 &mut self.history,

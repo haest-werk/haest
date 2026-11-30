@@ -95,7 +95,7 @@ pub(super) async fn summarize(
         .map_err(CompactionError::Model)?;
     let model = resolved.model().to_string();
     let prefix = agent.request_prefix(&model).await;
-    let mut messages = agent.sendable(agent.history(), &model);
+    let mut messages = agent.sendable(&agent.history_to_send(), &model);
     messages.push(Message::user(warm_instruction(kept, asked)));
     let mut req = prefix.request(model.clone(), messages, cancel.clone());
     agent.plan_cache(&mut req);

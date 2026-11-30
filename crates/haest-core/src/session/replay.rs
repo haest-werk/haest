@@ -186,10 +186,13 @@ fn apply(s: &mut ReplayedSession, r: SessionRecord) {
 }
 
 /// A compaction record: keep the `kept` latest messages behind the summary,
-/// after [`answer_interrupted`]'s repair, as [`summarized`] keeps them.
+/// after [`split_pending`]'s repair, as [`summarized`] keeps them. The last
+/// answer's calls with no result stay open, as the live compaction left
+/// them: a durable run waits on them (`Agent::hold_open_calls`); any other
+/// was answered, and that answer recorded, before the compaction ran.
 /// Returns how many results that dropped.
 pub(crate) fn compact(messages: &mut Vec<Message>, summary: &str, kept: usize) -> usize {
-    let repaired = answer_interrupted(std::mem::take(messages));
+    let repaired = split_pending(std::mem::take(messages));
     *messages = repaired.messages;
     let from = messages.len().saturating_sub(kept);
     summarized(messages, from, summary);

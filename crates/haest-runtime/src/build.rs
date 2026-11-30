@@ -301,7 +301,19 @@ where
         // The deferred tools it was using stay loaded: no new ToolSearch for them.
         deferral.load_called(agent_opts.history());
     }
-    let agent = Agent::new(deps, agent_opts);
+    #[cfg_attr(
+        not(feature = "durable"),
+        expect(unused_mut, reason = "held open only with durable turns")
+    )]
+    let mut agent = Agent::new(deps, agent_opts);
+    // A turn that waits holds its open calls: a compaction before it goes on
+    // leaves them for it to answer.
+    #[cfg(feature = "durable")]
+    if let Some(waiting) = durable.as_ref().and_then(crate::durable::Durable::waiting) {
+        let history = crate::durable::reopened(agent.history(), &waiting.open_calls);
+        agent.replace_history(history);
+        agent.hold_open_calls();
+    }
     hooks.set_model_spec(agent.model_spec());
     hooks.set_effort(agent.effort());
     if resumed {

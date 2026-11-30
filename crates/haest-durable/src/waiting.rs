@@ -90,6 +90,9 @@ pub struct Waiting {
     /// Something woke it already (its time came or not): the event, or a
     /// message. The run goes on when resumed.
     pub woken: bool,
+    /// Every call of its last answer that has no result: the Wait call and
+    /// any after it, which run when it goes on. They stay open until then.
+    pub open_calls: Vec<String>,
 }
 
 impl Waiting {
@@ -123,6 +126,7 @@ impl Waiting {
                 event,
                 reason,
                 woken,
+                open_calls: run.pending.iter().map(|c| c.id.clone()).collect(),
             })
         })
     }

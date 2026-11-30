@@ -13,7 +13,7 @@ use crate::{
     compaction::CompactionOptions,
     messages::{AssistantMessage, Message, StopReason, Usage},
     provider::ResolvedModel,
-    testing::{ScriptedProvider, text_answer},
+    testing::{ScriptedProvider, text_answer, tool_answer},
 };
 
 /// When the turn's model call starts.
@@ -258,4 +258,46 @@ async fn compaction_runs_while_the_cache_is_warm_and_only_when_it_pays() {
     let tick = agent.cache_tick(&CancellationToken::new()).await;
     assert!(matches!(tick, CacheTick::Nothing), "{tick:?}");
     assert_eq!((agent.history().len(), p.requests().len()), (4, 1));
+}
+
+/// A compaction before the cache expires, while a durable run waits on a
+/// call (the agent holds it open): the call stays open, with no result, and
+/// the summary request reads it as open, not as failed.
+#[tokio::test]
+async fn compaction_before_expiry_leaves_a_call_held_open_open() {
+    let options = CompactionOptions {
+        keep_recent: 2,
+        ..CompactionOptions::new(200_000)
+    };
+    let opts = Opts {
+        history: long_history(),
+        ..Opts::default()
+    };
+    let replies = [answer("done", 102_000), text_answer("THE SUMMARY")];
+    let policy = Asks::new(IdleAction::Compact(options));
+    let (mut agent, p, hooks) = after_a_turn(replies, policy, opts).await;
+    agent.map_deps(|d| d.with_facts(Priced(priced())));
+    let mut history = agent.history().to_vec();
+    let mut waits = tool_answer(&[("w1", "Wait", serde_json::json!({}))]);
+    waits.usage.input = 102_000;
+    history.push(Message::Assistant(waits));
+    agent.replace_history(history);
+    agent.hold_open_calls();
+    hooks.set_now(T0 + TICK);
+    let tick = agent.cache_tick(&CancellationToken::new()).await;
+    assert!(matches!(tick, CacheTick::Compacted(Some(_))), "{tick:?}");
+    let last = agent.history().last().unwrap();
+    assert!(
+        matches!(last, Message::Assistant(a) if a.tool_calls().any(|c| c.id == "w1")),
+        "the open call is still the last message: {last:?}"
+    );
+    assert!(agent.holds_open_calls());
+    let summary_request = &p.requests()[1];
+    let read: Vec<_> = (summary_request.messages.iter())
+        .filter_map(|m| match m {
+            Message::Tool(r) if r.tool_call_id == "w1" => Some(r.is_error),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(read, [false], "read as open, not as failed");
 }
