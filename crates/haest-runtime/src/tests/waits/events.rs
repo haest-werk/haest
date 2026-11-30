@@ -1,6 +1,6 @@
 //! Events sent to a turn that waits: a second wait in the same turn is not
 //! woken by the first one's event, even under a provider that repeats call
-//! ids.
+//! ids; an event sent twice is delivered once.
 
 use super::*;
 
@@ -41,4 +41,56 @@ async fn a_second_wait_under_a_repeated_call_id_waits_for_its_own_event() {
         panic!("the second Wait's result last");
     };
     assert!(r.content.contains("\"n\":2"), "{}", r.content);
+}
+
+#[tokio::test]
+async fn an_event_sent_again_before_the_turn_goes_on_is_refused_not_lost() {
+    let fs = Arc::new(MemFs::new());
+    let model = waits(json!({"event": "deploy", "reason": "the deploy"}));
+    model.push(text_answer("ok"));
+    let mut rt = built(&fs, durable(), &model, Resume::New).await;
+    turn_that_waits(&mut rt).await;
+    rt.wake("deploy", json!({"build": 1})).await.unwrap();
+    let again = rt.wake("deploy", json!({"build": 2})).await;
+    assert!(matches!(again, Err(WakeError::Woken)), "{again:?}");
+    let input = rt.next_agent_turn().expect("goes on");
+    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    assert_eq!(end.stop_reason, StopReason::EndTurn);
+    let read = wait_result(&model.requests()[1]);
+    assert!(
+        read.contains("\"build\":1") && !read.contains("\"build\":2"),
+        "{read}"
+    );
+}
+
+#[cfg(feature = "session")]
+#[tokio::test]
+async fn over_a_session_an_event_sent_again_before_its_turn_runs_is_refused() {
+    use haest_session::{Control, Hub, Input, start};
+
+    let fs = Arc::new(MemFs::new());
+    let model = ScriptedProvider::new([
+        tool_answer(&[("w1", "Wait", json!({"event": "go", "reason": "the go"}))]),
+        text_answer("done"),
+    ]);
+    let rt = built(&fs, durable(), &model, Resume::New).await;
+    let session = start(rt, Hub::new("s"));
+    let end = session.turn(Input::human("wait for go")).await.unwrap();
+    assert_eq!(end.stop_reason, StopReason::Waiting);
+    // Held (a terminal's prompt is up): the woken turn has not run yet when
+    // an at-least-once sender delivers the same event again.
+    let hold = session.hold().await.unwrap();
+    let wake = || Control::Wake {
+        event: "go".into(),
+        payload: json!({"delivery": 1}),
+    };
+    session.control(wake()).await.unwrap();
+    assert!(
+        session.control(wake()).await.is_err(),
+        "the second is refused"
+    );
+    drop(hold);
+    session.settled().await;
+    assert_eq!(model.requests().len(), 2, "one wait woken, once");
+    session.close().await;
 }

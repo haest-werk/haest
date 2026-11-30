@@ -107,6 +107,11 @@ pub enum WakeError {
         /// The one it waits for; None when it waits only for a time.
         waits_for: Option<String>,
     },
+    /// Something woke the wait already (its event came, or a message ended
+    /// it), and the turn has not gone on yet: a second event would never be
+    /// read, so it is refused.
+    #[error("the wait was woken already, and its turn has not gone on yet")]
+    Woken,
     /// The event could not be written to the session file.
     #[error("the event could not be recorded")]
     Record(#[from] haest_core::run::RecordError),

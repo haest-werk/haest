@@ -124,6 +124,9 @@ impl Durable {
         let Some(waiting) = self.session.waiting() else {
             return Err(WakeError::NotWaiting);
         };
+        if waiting.woken {
+            return Err(WakeError::Woken);
+        }
         if !waiting.waits_for(event) {
             return Err(WakeError::OtherEvent {
                 event: event.to_string(),

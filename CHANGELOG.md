@@ -45,7 +45,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   the alarm rings and its time came by the wall clock (`Runtime::alarm`;
   a ring before its time arms it again), when its event is sent
   (`Runtime::wake(event, payload)`, recorded first, so a restart keeps
-  it; `WakeError` when nothing waits for it), or early when the human
+  it; `WakeError` when nothing waits for it, or `WakeError::Woken` when
+  something woke the wait already and its turn has not gone on yet, so a
+  second event is never taken and then lost), or early when the human
   writes (their text is the next thing the model reads).
   `Runtime::waiting` says what it waits for. haest-session:
   `Control::Wake { event, payload }` and `Driven::wake` (default:
