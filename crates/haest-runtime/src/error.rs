@@ -112,7 +112,9 @@ pub enum WakeError {
     /// read, so it is refused.
     #[error("the wait was woken already, and its turn has not gone on yet")]
     Woken,
-    /// The event could not be written to the session file.
+    /// The event could not be written to the session file (a full disk),
+    /// or the file does not show it after: it was not taken, and the turn
+    /// still waits for it.
     #[error("the event could not be recorded")]
     Record(#[from] haest_core::run::RecordError),
     /// The session file could not be read back.

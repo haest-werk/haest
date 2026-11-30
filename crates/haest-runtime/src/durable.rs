@@ -6,11 +6,13 @@
 //! (the waker rings), when its event is sent ([`Durable::wake`]), or when a
 //! message comes in first.
 
+use std::io;
+
 use haest_core::{
     Agent, EventSink, Message, StopReason, TurnOutcome,
     error::report,
     now_ms,
-    run::{Alarm, RunError, RunKey, RunOutcome, RunStoreRef, WakerRef},
+    run::{Alarm, RecordError, RunError, RunKey, RunOutcome, RunStoreRef, WakerRef},
 };
 use haest_durable::{DurableSession, Waiting, Woken};
 use serde_json::Value;
@@ -138,9 +140,14 @@ impl Durable {
             payload,
         };
         waiting.wake(&self.run_store(), woken).await?;
-        // Its records say so now: read it back as woken, due at once.
+        // Its records say so now: read it back as woken, due at once. One
+        // the file does not show was not taken, whatever the write said.
         let run = waiting.run.clone();
         self.session.waits(&run).await.map_err(WakeError::Read)?;
+        if !self.session.waiting().is_some_and(|w| w.woken) {
+            let lost = io::Error::other("the event is not in the session file");
+            return Err(WakeError::Record(RecordError::Write(lost)));
+        }
         Ok(())
     }
 

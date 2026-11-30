@@ -1,6 +1,6 @@
 //! Where a durable turn writes its records: [`Journal`], one run's sink.
 
-use std::fmt;
+use std::{fmt, io};
 
 use serde_json::Value;
 
@@ -79,8 +79,9 @@ impl Journal {
         });
     }
 
-    /// Resolves once every record so far has landed: the intent before the effect.
-    pub(crate) async fn flush(&self) {
-        self.sink.flush().await;
+    /// Resolves once every record so far has landed: the intent before the
+    /// effect. An error when one did not.
+    pub(crate) async fn flush(&self) -> io::Result<()> {
+        self.sink.flush().await
     }
 }

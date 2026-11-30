@@ -33,8 +33,9 @@ impl SessionSink for Watching {
         let kind = v["type"].as_str().unwrap().to_string();
         self.0.lock().unwrap().push(Ev::Record(kind));
     }
-    async fn flush(&self) {
+    async fn flush(&self) -> io::Result<()> {
         self.0.lock().unwrap().push(Ev::Flush);
+        Ok(())
     }
 }
 
@@ -136,4 +137,60 @@ async fn a_plain_turn_awaits_the_hosts_flush_before_side_effects_only() {
 
     // One batch with side effects; the reads and the unknown tool ran none.
     assert_eq!(*host.0.lock().unwrap(), 1);
+}
+
+/// A store on a full disk: every record is refused.
+struct Full(Events);
+
+#[async_trait]
+impl SessionSink for Full {
+    fn append(&self, _record: &SessionRecord) {}
+    async fn flush(&self) -> io::Result<()> {
+        self.0.lock().unwrap().push(Ev::Flush);
+        Err(io::Error::other("No space left on device"))
+    }
+}
+
+#[async_trait]
+impl RunStore for Full {
+    fn sink(&self, _key: &RunKey) -> SessionSinkRef {
+        Full(self.0.clone()).into()
+    }
+    async fn load(&self, _key: &RunKey) -> io::Result<Option<ReplayedRun>> {
+        Ok(None)
+    }
+}
+
+/// A call with side effects whose intent did not land does not run (a
+/// restart could not tell that it did); a read runs, it needs no intent.
+#[tokio::test]
+async fn a_call_with_side_effects_whose_records_did_not_land_does_not_run() {
+    let events: Events = Arc::default();
+    let tools = [
+        effect("Look", true, &events),
+        effect("Write", false, &events),
+    ];
+    let p = ScriptedProvider::new([
+        tool_answer(&[("c1", "Look", json!({})), ("c2", "Write", json!({}))]),
+        text_answer("done"),
+    ]);
+    let opts = Opts {
+        tools: Some(tools.to_vec()),
+        ..Default::default()
+    };
+    let (mut agent, _) = agent_with(&p, opts);
+    agent.map_deps(|d| d.with_run_store(Full(events.clone())));
+    agent
+        .run_durable(&RunKey::new("job"), "go", &mut no_events())
+        .await
+        .unwrap();
+
+    let ran: Vec<Ev> = (events.lock().unwrap().iter())
+        .filter(|e| matches!(e, Ev::Effect(_)))
+        .cloned()
+        .collect();
+    assert_eq!(ran, [Ev::Effect("Look".into())]);
+    let results = results_sent(&p, 1);
+    let write = results.iter().find(|r| r.tool_call_id == "c2").unwrap();
+    assert!(write.is_error, "{write:?}");
 }

@@ -2,7 +2,7 @@
 //! or answered without running when the turn ends before they ran
 //! ([`Agent::answer_unrun`]). Every answer lands through one [`Delivery`].
 
-use std::path::Path;
+use std::{io, path::Path};
 
 use crate::{
     agent::{
@@ -155,10 +155,13 @@ impl Delivery<'_> {
 
     /// Awaited before a batch that holds a call with side effects, so the
     /// intent lands first: a durable run's records, then the host's own flush.
-    pub(crate) async fn before_effects(&mut self) {
+    /// An error when a durable run's records did not land: the batch must
+    /// not run, or a restart could not tell that it did.
+    pub(crate) async fn before_effects(&mut self) -> io::Result<()> {
         if let Some(j) = self.journal {
-            j.flush().await;
+            j.flush().await?;
         }
         self.hooks.before_effects().await;
+        Ok(())
     }
 }

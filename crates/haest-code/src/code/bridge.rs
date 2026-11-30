@@ -176,14 +176,20 @@ impl Bridge {
         };
         let run = async {
             // In a durable run, a call with side effects is on record before
-            // it starts: a resume then knows it may have run.
+            // it starts: a resume then knows it may have run. One whose
+            // record did not land does not run.
             if writes {
                 let start = Inner::Start {
                     n,
                     name: name.to_string(),
                     input: input.clone(),
                 };
-                self.recorded(self.record.record(&start).await);
+                if let Err(e) = self.record.record(&start).await {
+                    return ToolOutput::error(format!(
+                        "Not run: its record could not be saved first ({}).",
+                        haest_core::error::report(&e)
+                    ));
+                }
             }
             run_unspilled(&self.tools, &call, &ctx).await
         };
@@ -210,8 +216,8 @@ impl Bridge {
         Ok(out)
     }
 
-    /// A record that could not be written is said in haest's log: the call
-    /// runs all the same (an [`Inner`] is always JSON, so this is a bug).
+    /// A note of a call's end that could not be written is said in haest's
+    /// log: the call ran, and its end is only worth knowing.
     fn recorded(&self, written: Result<(), haest_core::run::RecordError>) {
         if let (Err(e), Some(services)) = (written, &self.report) {
             services.debug(&format!(

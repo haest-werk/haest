@@ -246,7 +246,10 @@ impl Agent {
         if finished(end.stop_reason) {
             journal.ended(end.clone());
         }
-        journal.flush().await;
+        // The run is over: a record that did not land is the store's to
+        // tell (a session file's goes to the host's error handler), and a
+        // resume reads what did.
+        let _ = journal.flush().await;
         Ok(RunOutcome::served(end, served))
     }
 

@@ -136,7 +136,7 @@ async fn every_unanswered_call_is_answered_as_an_interrupted_error_after_its_ans
     let s = store(&fs);
     s.create("c1", std::path::Path::new("/x"), 0).await.unwrap();
     appended(&s, [Message::user("go"), calls(&["A", "B"]), result("A")]);
-    s.flush().await;
+    s.flush().await.unwrap();
     let before = fs.read_to_string(s.path()).await.unwrap();
     let back = s.load().await.unwrap();
     assert_eq!(shape(&back.messages), ["u:go", "a:A,B", "t:A", "t:B!"]);
@@ -191,10 +191,10 @@ async fn a_result_written_after_its_answer_failed_to_land_is_dropped() {
     let s = store(&fs);
     s.create("c1", std::path::Path::new("/x"), 0).await.unwrap();
     appended(&s, [Message::user("go")]);
-    s.flush().await;
+    s.flush().await.unwrap();
     *fs.short_append.lock().unwrap() = Some(20);
     appended(&s, [calls(&["A"]), result("A"), Message::user("go on")]);
-    s.flush().await;
+    assert!(s.flush().await.is_err(), "the answer's record failed");
 
     let back = store(&fs).load().await.unwrap();
     assert_eq!(shape(&back.messages), ["u:go", "u:go on"]);

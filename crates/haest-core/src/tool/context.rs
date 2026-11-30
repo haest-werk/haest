@@ -276,7 +276,8 @@ impl ToolContext {
     ///
     /// # Errors
     ///
-    /// [`RecordError::Encode`] when `state` is not JSON.
+    /// [`RecordError::Encode`] when `state` is not JSON;
+    /// [`RecordError::Write`] when it did not land.
     pub async fn record<T: Serialize + ?Sized>(&self, state: &T) -> Result<(), RecordError> {
         self.recorder().record(state).await
     }

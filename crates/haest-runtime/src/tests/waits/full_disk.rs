@@ -1,0 +1,85 @@
+//! A wait's event sent while the disk is full: the event did not land, so
+//! the wake is refused and the turn still waits for it.
+
+use std::{
+    io,
+    path::Path,
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+use async_trait::async_trait;
+use haest_core::fs::{DirEntry, Fs, FsStat};
+
+use super::*;
+
+/// A disk that fills up: while `full`, nothing more is written.
+struct Fills(Arc<MemFs>, Arc<AtomicBool>);
+
+impl Fills {
+    fn check(&self) -> io::Result<()> {
+        if self.1.load(Ordering::SeqCst) {
+            return Err(io::Error::other("No space left on device"));
+        }
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl Fs for Fills {
+    async fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        self.0.read(path).await
+    }
+    async fn stat(&self, path: &Path) -> io::Result<FsStat> {
+        self.0.stat(path).await
+    }
+    async fn read_dir(&self, path: &Path) -> io::Result<Vec<DirEntry>> {
+        self.0.read_dir(path).await
+    }
+    async fn write(&self, path: &Path, data: &[u8]) -> io::Result<()> {
+        self.check()?;
+        self.0.write(path, data).await
+    }
+    async fn append(&self, path: &Path, data: &[u8]) -> io::Result<()> {
+        self.check()?;
+        self.0.append(path, data).await
+    }
+    async fn create_dir(&self, path: &Path) -> io::Result<()> {
+        self.0.create_dir(path).await
+    }
+    async fn remove(&self, path: &Path) -> io::Result<()> {
+        self.0.remove(path).await
+    }
+    async fn remove_all(&self, path: &Path) -> io::Result<()> {
+        self.0.remove_all(path).await
+    }
+    async fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        self.0.rename(from, to).await
+    }
+}
+
+#[tokio::test]
+async fn an_event_that_could_not_be_written_is_refused_and_the_turn_still_waits() {
+    let full = Arc::new(AtomicBool::new(false));
+    let fs = Fills(Arc::new(MemFs::new()), full.clone());
+    let model = waits(json!({"event": "go", "reason": "the go"}));
+    model.push(text_answer("went"));
+    let inputs = RuntimeInputs::new(durable(), World::files(fs)).with_models(model.resolver());
+    let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
+        .await
+        .unwrap();
+    turn_that_waits(&mut rt).await;
+
+    full.store(true, Ordering::SeqCst);
+    let woke = rt.wake("go", json!({"build": 7})).await;
+    assert!(matches!(woke, Err(WakeError::Record(_))), "{woke:?}");
+    assert!(rt.waiting().is_some_and(|w| !w.woken), "it still waits");
+    assert_eq!(rt.next_agent_turn(), None, "nothing goes on");
+
+    // The disk has room again: the same event, sent again, is taken.
+    full.store(false, Ordering::SeqCst);
+    rt.wake("go", json!({"build": 8})).await.unwrap();
+    let input = rt.next_agent_turn().expect("goes on");
+    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    assert_eq!(end.stop_reason, StopReason::EndTurn);
+    assert!(wait_result(&model.requests()[1]).contains("\"build\":8"));
+}

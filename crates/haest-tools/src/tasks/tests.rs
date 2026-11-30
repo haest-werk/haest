@@ -50,7 +50,7 @@ async fn planning_with_the_task_tools_is_persisted_and_survives_a_revive() {
         ]
     );
 
-    file.flush().await;
+    file.flush().await.unwrap();
     let reopened = JsonlSessionFile::new(fs, Path::new("/data"), "s1").unwrap();
     let revived = TaskBoard::default();
     revived.restore(reopened.load().await.unwrap().tasks.unwrap());

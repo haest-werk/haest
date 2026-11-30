@@ -142,7 +142,9 @@ impl SessionRunStore {
     /// The file system's, reading the file.
     pub async fn text(&self) -> io::Result<String> {
         let File { path, sink } = self.file();
-        sink.flush().await;
+        // A record that did not land is not in the text: what is read is
+        // what the file holds.
+        let _ = sink.flush().await;
         read(&self.fs, &path).await
     }
 
@@ -188,7 +190,7 @@ impl SessionSink for RunRecords {
         }
     }
 
-    async fn flush(&self) {
-        self.0.flush().await;
+    async fn flush(&self) -> io::Result<()> {
+        self.0.flush().await
     }
 }

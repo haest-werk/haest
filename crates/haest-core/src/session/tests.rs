@@ -149,7 +149,7 @@ async fn round_trips_messages_and_config_through_a_private_jsonl_file() {
         effort: EffortChange::To(Effort::High),
     });
     s.append(&msg(3, "two line"));
-    s.flush().await;
+    s.flush().await.unwrap();
     let back = store(&fs).load().await.unwrap();
     assert_eq!(texts(&back.messages), ["one", "two line"]);
     assert_eq!(back.model_spec.as_deref(), Some("openrouter:m"));
@@ -212,7 +212,7 @@ async fn a_torn_last_line_is_counted_not_fatal() {
     let s = store(&fs);
     s.create("c1", Path::new("/x"), 0).await.unwrap();
     s.append(&msg(0, "ok"));
-    s.flush().await;
+    s.flush().await.unwrap();
     let mut torn = b"{\"type\":\"message\",\"t\":0,\"mess".to_vec();
     torn.push(0xE2); // half of a multi-byte character
     fs.append(s.path(), &torn).await.unwrap();
@@ -229,18 +229,18 @@ async fn a_record_written_after_a_torn_last_line_replays() {
     let s = store(&fs);
     s.create("c1", Path::new("/x"), 0).await.unwrap();
     s.append(&msg(0, "ok"));
-    s.flush().await;
+    s.flush().await.unwrap();
     let torn = b"{\"type\":\"message\",\"t\":0,\"mess";
     fs.append(s.path(), torn).await.unwrap();
 
     let resumed = store(&fs);
     assert_eq!(resumed.load().await.unwrap().corrupt_lines, 1);
     resumed.append(&msg(1, "after the crash"));
-    resumed.flush().await;
+    resumed.flush().await.unwrap();
     let again = resumed.load().await.unwrap();
     assert_eq!(again.corrupt_lines, 1, "a second load counts the same line");
     resumed.append(&msg(2, "and on"));
-    resumed.flush().await;
+    resumed.flush().await.unwrap();
 
     let back = store(&fs).load().await.unwrap();
     assert_eq!(texts(&back.messages), ["ok", "after the crash", "and on"]);

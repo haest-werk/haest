@@ -3,6 +3,7 @@
 
 use async_trait::async_trait;
 use haest_core::{
+    error::report,
     messages::ToolCall,
     now_ms,
     run::{RecordError, ToolRecord},
@@ -127,7 +128,7 @@ impl Tool for WaitTool {
         };
         ctx.record(&state)
             .await
-            .map_err(|e| ToolError::Failed(e.to_string()))?;
+            .map_err(|e| ToolError::Failed(report(&e)))?;
         Ok(ToolOutput::waiting(said(until, event.as_deref(), &reason)))
     }
 }

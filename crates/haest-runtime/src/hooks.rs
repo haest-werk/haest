@@ -144,9 +144,10 @@ impl RuntimeHooks {
     }
 
     /// Wait until every record queued so far is written. A host awaits it
-    /// after each turn and before it exits.
+    /// after each turn and before it exits. A write that failed went to
+    /// [`Ui::error`] already.
     pub async fn flush(&self) {
-        self.store().flush().await;
+        let _ = self.store().flush().await;
     }
 
     /// The model spec the conversation is on now: what the system prompt names

@@ -62,7 +62,8 @@ use crate::session::{SessionRecord, SessionSink, SessionSinkRef};
 #[async_trait]
 pub trait RunStore: Send + Sync {
     /// Where the run `key`'s records go. Records land in the order appended;
-    /// [`SessionSink::flush`] resolves once they all have.
+    /// [`SessionSink::flush`] resolves once they all have, or errs when one
+    /// did not: a run does nothing with side effects before it is Ok.
     fn sink(&self, key: &RunKey) -> SessionSinkRef;
 
     /// The run `key`'s records so far, rebuilt; None for a key never started.

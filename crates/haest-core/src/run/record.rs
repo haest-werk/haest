@@ -27,6 +27,10 @@ pub enum RecordError {
         #[source]
         source: serde_json::Error,
     },
+    /// The record did not land in the run's store (a full disk): what the
+    /// tool was about to do would not survive a restart.
+    #[error("the tool's state could not be written")]
+    Write(#[source] std::io::Error),
 }
 
 /// Where one tool call writes its own state while a durable run
@@ -37,8 +41,9 @@ pub enum RecordError {
 ///
 /// Outside a durable run it records nothing ([`is_on`](Self::is_on) is
 /// false), so a tool calls it the same way in every run. Recording is
-/// write-ahead: when [`record`](Self::record) returns, the record is in the
-/// run's store, so a tool records "about to do X" before it does X. On
+/// write-ahead: when [`record`](Self::record) returns Ok, the record is in
+/// the run's store, so a tool records "about to do X" before it does X (and
+/// does not do X when it errs). On
 /// resume, the tool gets its call's records back, in the order they were
 /// written ([`Tool::on_resume_call`](crate::Tool::on_resume_call)).
 ///
@@ -137,11 +142,12 @@ impl Recorder {
     /// # Errors
     ///
     /// [`RecordError::Encode`] when `state` is not JSON; nothing is written.
+    /// [`RecordError::Write`] when it (or a record before it) did not land.
     pub async fn record<T: Serialize + ?Sized>(&self, state: &T) -> Result<(), RecordError> {
         if self.note(state)?
             && let Some(to) = &self.to
         {
-            to.journal.flush().await;
+            to.journal.flush().await.map_err(RecordError::Write)?;
         }
         Ok(())
     }

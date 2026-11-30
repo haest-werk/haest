@@ -12,7 +12,7 @@
 //! which delivers each [`Answer`] to the turn's [`Delivery`] in call order.
 //! [`tool_batches`] is the split alone.
 
-use std::time::Instant;
+use std::{io, time::Instant};
 
 use futures::{StreamExt, stream::FuturesOrdered};
 
@@ -82,7 +82,8 @@ fn has_effects(tools: &ToolIndex, call: &ToolCall) -> bool {
 /// [`Delivery::room`]. Every call is answered, failures and panics included; a
 /// call that starts after `ctx.cancel()` fired is answered as interrupted
 /// without running. Before a batch that holds a call with side effects,
-/// [`Delivery::before_effects`] is awaited.
+/// [`Delivery::before_effects`] is awaited; when the run's records did not
+/// land, the batch is answered as not run.
 pub(crate) async fn run_tool_batches(
     calls: &[ToolCall],
     tools: &ToolIndex,
@@ -95,8 +96,19 @@ pub(crate) async fn run_tool_batches(
         if to.waiting() {
             break;
         }
-        if batch.iter().any(|c| has_effects(tools, c)) {
-            to.before_effects().await;
+        if batch.iter().any(|c| has_effects(tools, c))
+            && let Err(e) = to.before_effects().await
+        {
+            for call in batch {
+                let output = ToolOutput::error(unsaved(&e));
+                let answer = Answer {
+                    call: call.clone(),
+                    output,
+                    duration_ms: 0,
+                };
+                to.answer(answer, usage);
+            }
+            continue;
         }
         let room = room_share(to.room(), batch.len());
         let started = Instant::now();
@@ -156,14 +168,21 @@ pub(crate) async fn redo_calls(
             Ok(ResumeCall::Answer(output)) => output.clone(),
             Err(e) => ToolOutput::error(format!("{INTERRUPTED} {}", unreadable(e))),
             Ok(ResumeCall::Rerun | ResumeCall::Lookup) => {
-                if has_effects(tools, call) {
-                    to.before_effects().await;
+                let saved = if has_effects(tools, call) {
+                    to.before_effects().await
+                } else {
+                    Ok(())
+                };
+                match saved {
+                    Ok(()) => {
+                        let mut ctx = ctx.clone();
+                        ctx.context_room_tokens = to.room();
+                        ctx.tool_call_id = Some(call.id.clone());
+                        ctx.attempt = Attempt::Resumed;
+                        run_call(tools, call, &ctx).await
+                    }
+                    Err(e) => ToolOutput::error(unsaved(&e)),
                 }
-                let mut ctx = ctx.clone();
-                ctx.context_room_tokens = to.room();
-                ctx.tool_call_id = Some(call.id.clone());
-                ctx.attempt = Attempt::Resumed;
-                run_call(tools, call, &ctx).await
             }
         };
         fold_spend(usage, &output);
@@ -174,6 +193,16 @@ pub(crate) async fn redo_calls(
         };
         to.answer(answer, usage);
     }
+}
+
+/// Why a call with side effects did not run: the run's records before it
+/// did not land.
+fn unsaved(e: &io::Error) -> String {
+    format!(
+        "Not run: this run's records could not be saved first ({}), and a call \
+         with side effects runs only once they are.",
+        crate::error::report(e)
+    )
 }
 
 /// Why a call is reported: its tool could not read what it recorded.

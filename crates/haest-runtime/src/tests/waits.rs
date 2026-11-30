@@ -4,7 +4,7 @@
 //! is sent (with its payload), or early when a message comes in. The
 //! review's edges: a compaction while it waits (compaction.rs), an alarm
 //! that rings before its time (alarm.rs), the events sent to it
-//! (events.rs).
+//! (events.rs), one sent while the disk is full (full_disk.rs).
 
 use std::{sync::Arc, time::Duration};
 
@@ -24,6 +24,7 @@ use crate::{
 mod alarm;
 mod compaction;
 mod events;
+mod full_disk;
 
 /// Durable turns, no tool but Wait, sessions under `/data`.
 pub(super) fn durable() -> Settings {

@@ -45,9 +45,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   the alarm rings and its time came by the wall clock (`Runtime::alarm`;
   a ring before its time arms it again), when its event is sent
   (`Runtime::wake(event, payload)`, recorded first, so a restart keeps
-  it; `WakeError` when nothing waits for it, or `WakeError::Woken` when
+  it; `WakeError` when nothing waits for it, `WakeError::Woken` when
   something woke the wait already and its turn has not gone on yet, so a
-  second event is never taken and then lost), or early when the human
+  second event is never taken and then lost, or `WakeError::Record` when
+  the event did not land in the session file, so the turn still waits
+  for it), or early when the human
   writes (their text is the next thing the model reads).
   `Runtime::waiting` says what it waits for. haest-session:
   `Control::Wake { event, payload }` and `Driven::wake` (default:
@@ -94,8 +96,13 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   every tool. `ToolContext::record(&state)` (or `ToolContext::recorder()`,
   a `run::Recorder` a tool may hand to a task) writes the tool's own serde
   data as a `tool_state` record of its call, keyed by the call's effect
-  key. It is write-ahead: when `record` returns, the record is in the run's
-  store, so a tool records "about to do X" before it does X. Outside a
+  key. It is write-ahead: when `record` returns Ok, the record is in the
+  run's store, so a tool records "about to do X" before it does X; a
+  record that did not land (a full disk) is `RecordError::Write`, and
+  the tool does not do X. The same holds for the run's own records: a
+  batch with side effects whose records before it did not land is
+  answered as not run, and a Code program's call with side effects whose
+  record did not land does not run. Outside a
   durable run it records nothing and fails nothing, so a tool calls it
   unconditionally. On resume, `Tool::on_resume_call(call, records)` hands
   a cut-off call's records back (`run::ToolRecord`, read with
@@ -345,6 +352,11 @@ cost).
   `ToolOutput::waiting`): a struct literal without `..` names it.
 - haest-settings' `Settings` gains the field `durable` (false in
   `Settings::bare`): a struct literal without `..` names it.
+- haest-core's `SessionSink::flush` returns `io::Result<()>`: an error
+  when a record written since the last flush did not land (the default,
+  for a sink that queues nothing, is Ok). An implementation returns it;
+  a caller that does not care writes `let _ =`. `JsonlSessionFile`'s
+  tells every flush that waited on the failed record.
 - haest-core's `ToolOutput` gains the field `structured`: a struct literal
   without `..` names it (`structured: None`). A `tool.after` mod or hook
   that rewrites `content` and leaves `structured` as it was gets it cleared,

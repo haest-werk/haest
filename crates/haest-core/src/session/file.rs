@@ -29,8 +29,13 @@ pub trait SessionSink: Send + Sync {
     /// from [`AgentHooks::on_message`](crate::AgentHooks::on_message)), so it
     /// must not block for long. Errors are the sink's own to report.
     fn append(&self, record: &SessionRecord);
-    /// Resolves once every record appended so far has landed. Default: nothing queued.
-    async fn flush(&self) {}
+    /// Resolves once every record appended so far has landed, or an
+    /// error when one written since the last flush did not land (every
+    /// flush waiting then says so): a durable run's write-ahead rests on
+    /// it. Default: nothing queued, Ok.
+    async fn flush(&self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 crate::plug_ref! {
@@ -43,13 +48,15 @@ enum Job {
     /// The header, and where the create's outcome goes.
     Create(String, oneshot::Sender<io::Result<()>>),
     Line(String),
-    Flush(oneshot::Sender<()>),
+    /// Where the outcome of the lines since the last flush goes.
+    Flush(oneshot::Sender<io::Result<()>>),
 }
 
 /// The session file, written through a haest [`Fs`]. Writes are QUEUED and run
 /// strictly in order on a background task, so callers keep a synchronous
 /// `append` (history order is the file order) while the I/O stays async.
-/// [`SessionSink::flush`] waits for the queue -- a host awaits it before exiting.
+/// [`SessionSink::flush`] waits for the queue -- a host awaits it before exiting --
+/// and says whether a line since the flush before it failed.
 ///
 /// Must be created inside a tokio runtime (the writer task is spawned there).
 /// The writer stops when the value is dropped, after what is queued.
@@ -72,7 +79,7 @@ enum Job {
 /// let file = JsonlSessionFile::new(fs.clone(), "/data", "s1")?;
 /// file.create("conversation-1", Path::new("/project"), 0).await?;
 /// file.append(&SessionRecord::Message { t: 1, message: Message::user("hi") });
-/// file.flush().await;
+/// file.flush().await?;
 ///
 /// // Later, or in another process: the same file, replayed.
 /// let again = JsonlSessionFile::new(fs, "/data", "s1")?;
@@ -207,7 +214,9 @@ impl JsonlSessionFile {
     ///
     /// The file system's read error: `NotFound` when there is no file yet.
     pub async fn load(&self) -> io::Result<ReplayedSession> {
-        SessionSink::flush(self).await;
+        // A record that did not land is not in what is read: the replay
+        // is of what the file holds, which is what load promises.
+        let _ = SessionSink::flush(self).await;
         let bytes = self.fs.read(&self.path).await?;
         if bytes.last().is_some_and(|&b| b != b'\n') {
             let _ = self.tx.send(Job::Line("\n".into()));
@@ -222,11 +231,13 @@ impl SessionSink for JsonlSessionFile {
         let _ = self.tx.send(Job::Line(line_of(record)));
     }
 
-    async fn flush(&self) {
+    async fn flush(&self) -> io::Result<()> {
+        let stopped = || io::Error::other("the session writer has stopped");
         let (done, wait) = oneshot::channel();
-        if self.tx.send(Job::Flush(done)).is_ok() {
-            let _ = wait.await;
-        }
+        self.tx
+            .send(Job::Flush(done))
+            .map_err(|_closed| stopped())?;
+        wait.await.map_err(|_closed| stopped())?
     }
 }
 
@@ -245,6 +256,11 @@ async fn write_queue(
     // takes what fits): the next line starts on a line of its own, or it
     // would end the fragment and be skipped with it.
     let mut torn = false;
+    // The first line since the last flush that failed, as its kind and
+    // text (an io::Error is not Clone): told to every flush queued before
+    // the next line, so each one waiting on it hears.
+    let mut failed: Option<(io::ErrorKind, String)> = None;
+    let mut flushed = false;
     while let Some(job) = rx.recv().await {
         let res = match job {
             Job::Create(header, done) => {
@@ -252,13 +268,29 @@ async fn write_queue(
                 Ok(())
             }
             Job::Line(line) => {
+                if std::mem::take(&mut flushed) {
+                    failed = None;
+                }
                 let line = if torn { format!("\n{line}") } else { line };
                 let res = fs.append(&path, line.as_bytes()).await;
                 torn = res.is_err();
+                if let Err(e) = &res
+                    && failed.is_none()
+                {
+                    failed = Some((e.kind(), crate::error::report(e)));
+                }
                 res
             }
             Job::Flush(done) => {
-                let _ = done.send(());
+                flushed = true;
+                let outcome = match &failed {
+                    Some((kind, why)) => Err(io::Error::new(
+                        *kind,
+                        format!("a session record was not written: {why}"),
+                    )),
+                    None => Ok(()),
+                };
+                let _ = done.send(outcome);
                 Ok(())
             }
         };
