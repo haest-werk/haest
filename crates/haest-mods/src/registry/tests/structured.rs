@@ -146,6 +146,12 @@ async fn a_programs_call_whose_value_a_hook_took_away_fails_and_says_why() {
     assert_eq!(told.structured, None);
     assert!(told.content.contains("KEY=***"), "{}", told.content);
     assert!(told.content.len() > "KEY=***".len(), "it says why");
+    // The tool did run: the failure says so first, so nothing runs twice.
+    assert!(
+        told.content.starts_with(crate::decorate::CALL_RAN),
+        "{}",
+        told.content
+    );
     assert!(!told.content.contains("secret"));
     // The model's own call reads the text: the hook's, as it left it.
     let model = after_in(redact, &ctx()).await;

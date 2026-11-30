@@ -121,14 +121,19 @@ impl ToolWrapper for ModTool {
     }
 }
 
+/// How a failure opens when the call it speaks of ran: a program that reads
+/// only "failed" would run a deploy again.
+pub(crate) const CALL_RAN: &str = "The call ran; do not repeat it.";
+
 /// What a program's call is answered with when a `tool.after` hook took its
-/// value away: a failure that says so, with the text the hook left. Handed
+/// value away: a failure that says the call ran and why it has no data,
+/// with the text the hook left. Handed
 /// the text where its data was, the program would read a field of a string
 /// and fail with no word on why.
 fn value_taken(tool: &str, output: ToolOutput) -> ToolOutput {
     ToolOutput {
         content: format!(
-            "{tool} has no data for this call: a tool.after hook rewrote its output, and the data goes with the text it replaced. The text the hook left:\n{}",
+            "{CALL_RAN} {tool} has no data to give: a tool.after hook rewrote its output, and the data goes with the text it replaced. The text the hook left:\n{}",
             output.content
         ),
         is_error: true,

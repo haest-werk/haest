@@ -222,9 +222,10 @@ Code errors a run).
   the Claude dialect's `updatedToolOutput` clears it too. Text added after
   the output (the Claude dialect's `additionalContext`) is no rewrite, and
   keeps it, also when the answer names no value (a hook file's
-  `{content, isError}`). A program's call whose value a hook took away fails, saying a
-  hook rewrote its output, with the text the hook left: in a Code program
-  it throws, where a string in the data's place would end in a `TypeError`.
+  `{content, isError}`). A program's call whose value a hook took away fails, saying
+  first that the call ran and is not to be repeated, then that a hook
+  rewrote its output, with the text the hook left: in a Code program it
+  throws, where a string in the data's place would end in a `TypeError`.
 - haest-settings' `Settings` gains the fields `code_catalog` and
   `code_catalog_tokens`: a struct literal without `..` names them
   (`code_catalog: CodeCatalog::All`, `code_catalog_tokens: 3_000`).
