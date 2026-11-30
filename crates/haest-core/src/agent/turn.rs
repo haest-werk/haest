@@ -301,6 +301,9 @@ impl Agent {
             msg.content
                 .retain(|part| !matches!(part, AssistantPart::ToolCall(_)));
         } else {
+            if t.journal.is_some() {
+                unique_call_ids(&mut msg, &self.history);
+            }
             self.cache.answered(sent_at);
             self.cache.tool_baseline = baseline.map(|tools| (self.model_spec.clone(), tools));
             // Recorded with its answer, right before it: a call that failed
@@ -324,6 +327,36 @@ impl Agent {
             message: msg.clone(),
         });
         msg
+    }
+}
+
+/// In a durable run, each call's id is its own: a call's records and effect
+/// key are kept under it. A provider that numbers its calls per answer
+/// (`call_0` in every one) repeats ids, so an id an earlier call in
+/// `history` has is made unique with a suffix (`call_0-2`). The model reads
+/// the new id from then on; a [`LoopEvent::ToolCallStart`] streamed before
+/// carried the provider's own.
+fn unique_call_ids(msg: &mut AssistantMessage, history: &[Message]) {
+    let mut used: std::collections::HashSet<String> = (history.iter())
+        .filter_map(|m| match m {
+            Message::Assistant(a) => Some(a.tool_calls().map(|c| c.id.clone())),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    for part in &mut msg.content {
+        let AssistantPart::ToolCall(call) = part else {
+            continue;
+        };
+        if used.insert(call.id.clone()) {
+            continue;
+        }
+        let free = (2..)
+            .map(|n| format!("{}-{n}", call.id))
+            .find(|id| !used.contains(id))
+            .expect("an unbounded range has a free id");
+        used.insert(free.clone());
+        call.id = free;
     }
 }
 

@@ -104,6 +104,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   resume never fails on one. `ToolWrapper` forwards it. Session file: the
   new record kind `tool_state` (additive: a reader that does not know it
   skips it, as before).
+- haest-core: in a durable run every tool call has an id of its own: an id
+  the provider repeats (one that numbers its calls per answer, `call_0`
+  in every one) is made unique with a suffix (`call_0-2`) as the answer
+  lands, so a call's records and effect key are never another call's.
 - haest-core: `Agent::resume_durable` goes on with a durable run by its key
   alone (a host that kept the key and not the input), and
   `run::replay_session_run` / `run::last_session_run` rebuild a durable

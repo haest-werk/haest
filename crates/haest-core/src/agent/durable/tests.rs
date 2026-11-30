@@ -1,12 +1,14 @@
 //! Durable runs, driven whole: the shortcut (shortcut.rs), a kill and a
 //! resume (resume.rs), the history and torn logs (edges.rs), the flush
 //! before effects (effects.rs), the hooks around an answer (hooks.rs), a
-//! tool's own records (records.rs), a call that waits (waits.rs).
+//! tool's own records (records.rs), a call that waits (waits.rs), a
+//! provider that repeats call ids (ids.rs).
 //! Shared fakes here.
 
 mod edges;
 mod effects;
 mod hooks;
+mod ids;
 mod records;
 mod resume;
 mod shortcut;

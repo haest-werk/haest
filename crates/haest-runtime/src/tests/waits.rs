@@ -3,7 +3,8 @@
 //! in this process or after a restart, when its time comes, when its event
 //! is sent (with its payload), or early when a message comes in. The
 //! review's edges: a compaction while it waits (compaction.rs), an alarm
-//! that rings before its time (alarm.rs).
+//! that rings before its time (alarm.rs), the events sent to it
+//! (events.rs).
 
 use std::{sync::Arc, time::Duration};
 
@@ -22,6 +23,7 @@ use crate::{
 
 mod alarm;
 mod compaction;
+mod events;
 
 /// Durable turns, no tool but Wait, sessions under `/data`.
 pub(super) fn durable() -> Settings {
@@ -59,7 +61,7 @@ pub(super) fn waits(input: Value) -> ScriptedProvider {
 /// What the Wait call's result says in `request` (the last message).
 pub(super) fn wait_result(request: &ProviderRequest) -> String {
     match request.messages.last() {
-        Some(Message::Tool(r)) if r.tool_call_id == "w1" => r.content.clone(),
+        Some(Message::Tool(r)) if r.tool_name == "Wait" => r.content.clone(),
         other => panic!("the Wait call's result last: {other:?}"),
     }
 }
