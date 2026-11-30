@@ -6,7 +6,7 @@ mod support;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use support::{FakeModel, Home, LOCAL_KEY, Reply, stderr};
+use support::{ControlDir, FakeModel, Home, LOCAL_KEY, Parent, Reply, bash, stderr, ty};
 
 fn wait(input: Value) -> Reply {
     Reply::Tool("Wait".into(), input)
@@ -109,4 +109,67 @@ fn a_waiting_print_run_exits_75_and_a_resume_goes_on_with_it() {
         last.unwrap().to_string().contains("build"),
         "the model read the payload"
     );
+}
+
+/// `haest ctl wake` while the turn still runs (before its Wait call): it
+/// is refused at once, says to send it again once the turn waits, and is
+/// never delivered after the turn; sent once the turn waits, it is taken.
+#[test]
+fn ctl_wake_while_the_turn_runs_is_refused_at_once_and_taken_once_it_waits() {
+    let home = Home::new("waits-ctl-busy");
+    let dir = ControlDir::new("wbusy");
+    let model = FakeModel::new([
+        bash("sleep 3"),
+        wait(json!({"event": "go", "reason": "the go"})),
+        Reply::Text("it went on".into()),
+    ]);
+    home.serve(&model);
+    let flag = dir.flag();
+    let socket = ["--control-socket", "command", flag.as_str()];
+    let tools = [
+        "--approvals=false",
+        "--workspace",
+        "real",
+        "--tools",
+        "bash",
+    ];
+    let mut parent = Parent::start(&home, &[&["--durable"], &tools[..], &socket[..]].concat());
+    parent.turn("t1", "deploy, then wait for go");
+    let sid = dir.sid();
+    let wake = |payload: &str| {
+        let args = ["ctl", "wake", &sid[..8], "go", payload, flag.as_str()];
+        let started = std::time::Instant::now();
+        (home.haest(&args, &[]), started.elapsed())
+    };
+    let (early, took) = wake("{\"try\":1}");
+    assert_ne!(early.status.code(), Some(0), "refused while the turn runs");
+    assert!(
+        took < Duration::from_secs(2),
+        "at once, not after the turn: {took:?}"
+    );
+    assert!(
+        stderr(&early).contains("send it again"),
+        "{}",
+        stderr(&early)
+    );
+
+    let frames = parent.reply("t1");
+    let end = frames.iter().rev().find(|f| ty(f) == "turn_end").cloned();
+    assert_eq!(end.unwrap()["stopReason"], "waiting");
+    let (taken, _) = wake("{\"try\":2}");
+    assert_eq!(taken.status.code(), Some(0), "{}", stderr(&taken));
+    let went = parent.until(|f| ty(f) == "turn_end");
+    assert!(went.iter().any(|f| f.to_string().contains("it went on")));
+    let sent = model.requests();
+    assert_eq!(sent.len(), 3, "the early event reached nothing");
+    let last = sent[2]["messages"].as_array().unwrap().last().cloned();
+    let read = last.unwrap()["content"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    assert!(
+        read.contains(r#""try":2"#) && !read.contains(r#""try":1"#),
+        "{read}"
+    );
+    let _ = parent.finish();
 }

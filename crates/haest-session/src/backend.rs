@@ -59,7 +59,9 @@ pub enum Control {
     /// EXPERIMENTAL: `event` was sent to the conversation, with `payload`
     /// (JSON; `null` for nothing): the turn that waits for it goes on
     /// ([`Driven::wake`](crate::Driven::wake); haest-runtime's durable
-    /// turns). Fails when nothing waits for it.
+    /// turns). Fails when nothing waits for it, and at once while a turn
+    /// runs: nothing waits then, and one kept for later would reach the
+    /// turn after its sender heard nothing. Send it again once it waits.
     Wake {
         /// The event's name.
         event: String,
@@ -180,8 +182,9 @@ pub trait Backend: Send + Sync {
     /// held it.
     async fn turn(&self, input: Input) -> Result<TurnOutcome, SessionError>;
 
-    /// Change the conversation. [`Control::Interrupt`] acts at once; the rest
-    /// wait for the running turn to end.
+    /// Change the conversation. [`Control::Interrupt`] acts at once, and
+    /// [`Control::Wake`] is refused at once while a turn runs; the rest wait
+    /// for the running turn to end.
     ///
     /// # Errors
     ///

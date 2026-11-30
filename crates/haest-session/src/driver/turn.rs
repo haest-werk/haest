@@ -16,7 +16,7 @@ use haest_core::{AgentControl, LoopEvent, StopReason, TurnOutcome};
 use haest_wire::{Origin, State};
 
 use super::{Command, Driver, Leftover, TurnInput, Waiter, queued, snapshot};
-use crate::{BoxFuture, Control, Driven, Input, RewritePromptRef};
+use crate::{BoxFuture, Control, Driven, Input, RewritePromptRef, SessionError};
 
 /// Input steered into the running turn: it landed if a user message entered
 /// history after it was steered.
@@ -169,6 +169,9 @@ impl<D: Driven> Driver<D> {
                         let _ = reply.send(Ok(()));
                         return None;
                     }
+                    Some(Command::Control { control: Control::Wake { .. }, reply }) => {
+                        let _ = reply.send(Err(turn_runs()));
+                    }
                     Some(Command::Snapshot(tx)) => {
                         let _ = tx.send(self.snapshot(State::Running));
                     }
@@ -237,6 +240,9 @@ impl<D: Driven> Driver<D> {
                         control.abort();
                         let _ = reply.send(Ok(()));
                     }
+                    Some(Command::Control { control: Control::Wake { .. }, reply }) => {
+                        let _ = reply.send(Err(turn_runs()));
+                    }
                     Some(Command::Snapshot(tx)) => {
                         let queued = queued(&self.queue, &self.deferred);
                         let now = snapshot(&self.status, State::Running, queued, self.hub.last_seq());
@@ -289,5 +295,19 @@ impl<D: Driven> Driver<D> {
                 },
             }
         }
+    }
+}
+
+/// What an event sent while a turn runs is told. Nothing waits for one
+/// then (a turn waits only once it has ended), and one kept for later
+/// would be delivered after the sender heard nothing, then sent again: so
+/// it is refused at once, and the sender sends it again once the turn
+/// waits.
+fn turn_runs() -> SessionError {
+    SessionError::Control {
+        what: "wake",
+        source: "a turn runs now, so nothing waits for an event yet: send it again once the \
+                 turn waits"
+            .into(),
     }
 }

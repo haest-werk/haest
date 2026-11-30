@@ -163,8 +163,9 @@ impl<D: Driven> SessionHandle<D> {
         self.send_input(input)?.await
     }
 
-    /// Change the conversation. [`Control::Interrupt`] acts at once; the rest
-    /// wait for the running turn to end.
+    /// Change the conversation. [`Control::Interrupt`] acts at once, and
+    /// [`Control::Wake`] is refused at once while a turn runs; the rest wait
+    /// for the running turn to end.
     ///
     /// Dropped before it resolves, the change is still made (a change that
     /// waits for the running turn is made when it ends): only the wait is

@@ -124,6 +124,7 @@ pub(super) enum Asked {
     Human(String),
     Gate(String),
     Run(String),
+    Wake(String),
     Close,
 }
 
@@ -229,6 +230,10 @@ impl Driven for Recorded {
     }
     async fn clear(&mut self) -> Result<(), BoxError> {
         self.agent.replace_history(Vec::new());
+        Ok(())
+    }
+    async fn wake(&mut self, event: &str, _payload: serde_json::Value) -> Result<(), BoxError> {
+        self.note(Asked::Wake(event.to_string()));
         Ok(())
     }
     async fn close(&mut self) {

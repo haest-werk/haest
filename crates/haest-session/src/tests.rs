@@ -2,6 +2,7 @@ mod idle;
 #[cfg(feature = "approvals")]
 mod open_ask;
 mod support;
+mod wake;
 
 use std::{
     sync::{
