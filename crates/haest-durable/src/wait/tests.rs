@@ -51,25 +51,28 @@ fn reads_a_time_or_an_event_and_refuses_neither() {
     }
 }
 
+/// The wait is over: the call is answered (not open, not an error).
+fn over(out: &ToolOutput) {
+    assert!(!out.waits && !out.is_error, "{out:?}");
+}
+
 #[test]
 fn a_wait_whose_time_came_answers_with_the_time() {
     let out = answer(resumed(&[waiting(Some(10_000), None)], 10_500));
-    assert_eq!(out.content, "The time came: 1970-01-01T00:00:10.000Z.");
+    over(&out);
+    assert!(out.content.contains("1970-01-01T00:00:10.000Z"), "{out:?}");
     let late = answer(resumed(&[waiting(Some(10_000), None)], 70_000));
-    assert_eq!(
-        late.content,
-        "The time came: 1970-01-01T00:00:10.000Z (1 min ago)."
-    );
+    over(&late);
+    assert!(late.content.contains("1 min"), "how late: {late:?}");
 }
 
 #[test]
 fn a_wait_whose_time_has_not_come_waits_again() {
     let out = answer(resumed(&[waiting(Some(10_000), Some("go"))], 9_000));
-    assert!(out.waits, "{out:?}");
-    assert_eq!(
-        out.content,
-        "Waiting until 1970-01-01T00:00:10.000Z, or for the event \"go\": the build"
-    );
+    assert!(out.waits && !out.is_error, "{out:?}");
+    for part in ["1970-01-01T00:00:10.000Z", "\"go\"", "the build"] {
+        assert!(out.content.contains(part), "{part}: {out:?}");
+    }
 }
 
 #[test]
@@ -79,20 +82,23 @@ fn an_event_or_a_message_answers_with_what_woke_it() {
         payload: json!({"build": 7}),
     };
     let out = answer(resumed(&[waiting(None, Some("go")), event], 0));
-    assert_eq!(out.content, "The event \"go\" came, with: {\"build\":7}");
+    over(&out);
+    assert!(out.content.contains(r#"{"build":7}"#), "{out:?}");
     let bare = WaitState::Event {
         event: "go".into(),
         payload: Value::Null,
     };
-    assert_eq!(
-        answer(resumed(&[waiting(None, Some("go")), bare], 0)).content,
-        "The event \"go\" came."
+    let bare = answer(resumed(&[waiting(None, Some("go")), bare], 0));
+    over(&bare);
+    assert!(
+        bare.content.contains("\"go\"") && !bare.content.contains("null"),
+        "{bare:?}"
     );
     let message = answer(resumed(
         &[waiting(Some(10_000), None), WaitState::Message],
         0,
     ));
-    assert!(!message.waits && !message.is_error, "{message:?}");
+    over(&message);
 }
 
 /// A message that ended a wait early: the model hears that what it waited

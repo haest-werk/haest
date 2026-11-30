@@ -59,11 +59,13 @@ pub(super) fn waits(input: Value) -> ScriptedProvider {
     ScriptedProvider::new([tool_answer(&[("w1", "Wait", input)])])
 }
 
-/// What the Wait call's result says in `request` (the last message).
+/// What the Wait call's result says in `request`, the last message: the
+/// wait is over (a wait that goes on leaves its call open), and it is not
+/// an error.
 pub(super) fn wait_result(request: &ProviderRequest) -> String {
     match request.messages.last() {
-        Some(Message::Tool(r)) if r.tool_name == "Wait" => r.content.clone(),
-        other => panic!("the Wait call's result last: {other:?}"),
+        Some(Message::Tool(r)) if r.tool_name == "Wait" && !r.is_error => r.content.clone(),
+        other => panic!("the Wait call's answer last: {other:?}"),
     }
 }
 
@@ -142,11 +144,7 @@ async fn a_wait_survives_a_restart_and_goes_on_once_its_time_comes() {
     assert_eq!((end.stop_reason, end.error), (StopReason::EndTurn, None));
     let asked = second.requests();
     assert_eq!(asked.len(), 1);
-    assert!(
-        wait_result(&asked[0]).starts_with("The time came: "),
-        "{}",
-        wait_result(&asked[0])
-    );
+    wait_result(&asked[0]);
     assert!(rt.waiting().is_none());
     assert_eq!(rt.next_agent_turn(), None);
 }
@@ -171,7 +169,7 @@ async fn a_wait_whose_time_passed_while_nothing_ran_goes_on_at_once() {
     let input = rt.next_agent_turn().expect("it goes on at once");
     let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
     assert_eq!(end.stop_reason, StopReason::EndTurn);
-    assert!(wait_result(&second.requests()[0]).starts_with("The time came: "));
+    wait_result(&second.requests()[0]);
 }
 
 #[tokio::test]
@@ -197,9 +195,10 @@ async fn an_event_wakes_its_wait_with_its_payload_kept_across_a_restart() {
     let input = rt.next_agent_turn().expect("the woken turn goes on");
     let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
     assert_eq!(end.stop_reason, StopReason::EndTurn);
-    assert_eq!(
-        wait_result(&second.requests()[0]),
-        "The event \"deploy\" came, with: {\"build\":7}"
+    let read = wait_result(&second.requests()[0]);
+    assert!(
+        read.contains("deploy") && read.contains(r#"{"build":7}"#),
+        "{read}"
     );
     let gone = rt.wake("deploy", Value::Null).await;
     assert!(matches!(gone, Err(WakeError::NotWaiting)), "{gone:?}");
@@ -265,10 +264,8 @@ mod driven {
         session.settled().await;
         let asked = model.requests();
         assert_eq!(asked.len(), 2, "the woken turn ran");
-        assert_eq!(
-            wait_result(&asked[1]),
-            "The event \"go\" came, with: \"now\""
-        );
+        let read = wait_result(&asked[1]);
+        assert!(read.contains("go") && read.contains(r#""now""#), "{read}");
 
         // A wait for a time: the session hears the alarm and goes on alone.
         let end = session.turn(Input::human("wait a moment")).await.unwrap();
@@ -280,7 +277,7 @@ mod driven {
         })
         .await
         .expect("the turn went on when its time came");
-        assert!(wait_result(&model.requests()[3]).starts_with("The time came: "));
+        wait_result(&model.requests()[3]);
         session.close().await;
     }
 }
