@@ -92,7 +92,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   running haest with `--control-socket command`), and
   `haest --resume <id> --durable -w real --wake <event>[=<payload>]` for one that
   is not running (without `--durable` it is refused, and says it needs
-  it; payload: JSON when it starts with `{`, `[` or `"`, else
+  it; sent to a wait an event woke already, the process stopped before
+  its turn went on, the turn goes on with what woke it; payload: JSON when it starts with `{`, `[` or `"`, else
   text, so `1.10` stays `"1.10"`). `-p` does not wait: a turn
   that waits ends the run with exit code 75 and the commands to go on
   with, quoted so they paste into a shell as they are (when a background

@@ -7,6 +7,7 @@ use std::process::ExitCode;
 use haest::{
     TurnOutcome,
     core::error::report,
+    runtime::WakeError,
     session::{Body, Hub},
 };
 use serde_json::Value;
@@ -110,8 +111,12 @@ pub(crate) async fn before_turns(
     hub: &Hub,
 ) -> Result<Watch, (u8, String)> {
     if let Some((event, payload)) = flag.event() {
-        let woke = rt.wake(&event, payload).await;
-        woke.map_err(|e| (2, format!("--wake {event}: {}", report(&e))))?;
+        match rt.wake(&event, payload).await {
+            // Its event came already, and the process stopped before the
+            // turn went on: it is due, and goes on with what woke it.
+            Ok(()) | Err(WakeError::Woken) => {}
+            Err(e) => return Err((2, format!("--wake {event}: {}", report(&e)))),
+        }
     }
     let resumed = input == Some("");
     if resumed && let Some(exit) = nothing_goes_on(rt) {

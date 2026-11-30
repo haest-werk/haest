@@ -236,6 +236,49 @@ fn a_resume_says_once_that_the_wait_is_over() {
     assert_eq!(said.matches("wait is over").count(), 1, "{said}");
 }
 
+/// `--wake` sent to a wait its event woke already, whose turn has not gone
+/// on (the process stopped between the two): the turn is due, so it goes
+/// on with what woke it, as if the event had just come.
+#[test]
+fn a_wake_to_a_wait_woken_already_goes_on_with_it() {
+    let home = Home::new("waits-woken-again");
+    let model = FakeModel::new([
+        wait(json!({"event": "go", "reason": "the go"})),
+        Reply::Text("went on".into()),
+        Reply::Text("went on after all".into()),
+    ]);
+    home.serve(&model);
+    let args = ["--durable", "-w", "real", "-p", "wait", "-m", "local:m"];
+    let out = home.haest(&args, &[LOCAL_KEY]);
+    assert_eq!(out.status.code(), Some(75), "{}", stderr(&out));
+    let (id, file) = (session_id(&home), home.sessions()[0].clone());
+    let waiting = std::fs::read_to_string(&file).unwrap();
+    let wake = [
+        "--resume",
+        &id,
+        "--durable",
+        "-w",
+        "real",
+        "--wake",
+        "go",
+        "-p",
+        "-m",
+        "local:m",
+    ];
+    let out = home.haest(&wake, &[LOCAL_KEY]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    // The file as it was once the event was recorded, before the turn went on.
+    let after = std::fs::read_to_string(&file).unwrap();
+    let woken = after[waiting.len()..]
+        .lines()
+        .find(|l| l.contains("\"tool_state\""));
+    std::fs::write(&file, format!("{waiting}{}\n", woken.unwrap())).unwrap();
+
+    let out = home.haest(&wake, &[LOCAL_KEY]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("went on after all"));
+}
+
 /// `haest ctl wake` while the turn still runs (before its Wait call): it
 /// is refused at once with exit code 75 (send it again later), and is
 /// never delivered after the turn; sent once the turn waits, it is taken.
