@@ -433,6 +433,27 @@ Tool results:
   match: `matches: []` with `truncated: true`. Narrow the pattern or the
   path.
 
+The Code tool:
+
+- What a wrong call is told is judged from the top of the tool's schema
+  only, and leniently where the schema is hard to read: an `anyOf` that
+  only adds constraints, a `required` stated inside an `allOf` or `oneOf`,
+  `patternProperties`, and a field past 64 schemas of alternatives are
+  left to the tool.
+- A dotted call of a tool whose name is no identifier gets its hint only
+  when the program wrote the name whole and the word the engine tripped
+  on is not a JavaScript keyword or a global that exists.
+- A signature has no cap on one `enum`: a very long one is moved out of
+  the tool list by its budget (`+N more`), but `describe()` and the
+  `Expected:` line of a refusal carry it whole.
+- `describe()` renders on the engine's thread, outside the engine's memory
+  cap: a schema nested as deep as the rendering goes (2,000 schemas a
+  tool) relies on that thread's 8 MB stack, and a `describe()` of very
+  many names builds its whole answer before the cap sees it.
+- A host's own tool whose name holds a newline can put a line of its own
+  among haest's lines after the fence. An MCP server cannot: its tools'
+  names are held to letters, digits, `_` and `-`.
+
 Elsewhere:
 
 - Unix only (macOS, Linux).
