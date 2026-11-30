@@ -59,7 +59,7 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   (`MAX_SLEEP`) so a clock step or a machine asleep makes a ring at most
   that late;
   `RuntimeInputs::with_waker` plugs another), arms it again on start (a
-  wait whose time passed goes on at once), disarms it once when the
+  wait whose time passed goes on at once, said in one line), disarms it once when the
   conversation ends (`Runtime::shut_down`, or the runtime dropped), and goes on with the turn when
   the alarm rings and its time came by the wall clock (`Runtime::alarm`;
   a ring before its time arms it again), when its event is sent

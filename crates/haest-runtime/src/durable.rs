@@ -74,12 +74,13 @@ impl Durable {
         };
         if let Some(waiting) = durable.session.waiting() {
             let now = now_ms();
-            if waiting.due(now) {
+            let due = waiting.due(now);
+            if due {
                 hooks.info("This conversation waited, and its wait is over: it goes on.");
             } else {
                 hooks.info(&format!("This conversation waits {}.", waiting.says(now)));
             }
-            durable.arm();
+            durable.arm(due);
         }
         Some(durable)
     }
@@ -117,7 +118,7 @@ impl Durable {
                 Some(w) if w.run == run && w.due(now_ms()) => return,
                 // Rung before its time (a host's waker, a clock that
                 // stepped back): armed again, so it rings once more.
-                Some(w) if w.run == run => self.arm(),
+                Some(w) if w.run == run => self.arm(false),
                 // The alarm of a wait that ended another way rings for nothing.
                 _ => {}
             }
@@ -238,7 +239,7 @@ impl Durable {
             Ok(Some(waiting)) => {
                 let says = waiting.says(now_ms());
                 self.hooks.info(&format!("Waiting {says}."));
-                self.arm();
+                self.arm(false);
             }
             Ok(None) => {}
             Err(e) => self.hooks.warn(&format!(
@@ -249,8 +250,10 @@ impl Durable {
         end
     }
 
-    /// The waker armed with the time the turn that waits waits until.
-    fn arm(&self) {
+    /// The waker armed with the time the turn that waits waits until. Its
+    /// ring tells the human the wait is over, unless `said`: they were
+    /// told so already (a resume whose wait was over when it opened).
+    fn arm(&self, said: bool) {
         let Some(waiting) = self.session.waiting() else {
             return;
         };
@@ -259,9 +262,9 @@ impl Durable {
         };
         let (ring, hooks) = (self.ring.clone(), self.hooks.clone());
         let alarm = Alarm::new(waiting.run.clone(), move |run| {
-            hooks
-                .ui()
-                .arrival("The wait is over: the conversation goes on.");
+            if !said {
+                (hooks.ui()).arrival("The wait is over: the conversation goes on.");
+            }
             let _ = ring.send(run.clone());
         });
         self.waker.arm(until, alarm);

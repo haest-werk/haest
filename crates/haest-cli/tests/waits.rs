@@ -206,6 +206,36 @@ fn wake_without_durable_says_it_needs_durable_and_runs_nothing() {
     assert_eq!(model.requests().len(), 1, "no turn ran after the first");
 }
 
+/// A resume after the wait's time says once that the wait is over.
+#[test]
+fn a_resume_says_once_that_the_wait_is_over() {
+    let home = Home::new("waits-over-once");
+    let model = FakeModel::new([
+        wait(json!({"seconds": 1, "reason": "a moment"})),
+        Reply::Text("went on".into()),
+    ]);
+    home.serve(&model);
+    let args = ["--durable", "-w", "real", "-p", "wait", "-m", "local:m"];
+    let out = home.haest(&args, &[LOCAL_KEY]);
+    assert_eq!(out.status.code(), Some(75), "{}", stderr(&out));
+    std::thread::sleep(Duration::from_millis(1200));
+    let id = session_id(&home);
+    let resume = [
+        "--resume",
+        &id,
+        "--durable",
+        "-w",
+        "real",
+        "-p",
+        "-m",
+        "local:m",
+    ];
+    let out = home.haest(&resume, &[LOCAL_KEY]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let said = stderr(&out);
+    assert_eq!(said.matches("wait is over").count(), 1, "{said}");
+}
+
 /// `haest ctl wake` while the turn still runs (before its Wait call): it
 /// is refused at once, says to send it again once the turn waits, and is
 /// never delivered after the turn; sent once the turn waits, it is taken.
