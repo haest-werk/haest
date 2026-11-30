@@ -36,7 +36,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   records its wait through the tool recorder and ends the turn waiting;
   on resume its call is answered with what woke it (`The event "deploy"
   came, with: {...}`, `The time came: ...`, `The wait ended early: a
-  message came in.`). haest-runtime offers it to main only when the
+  message came in before the event "deploy" came. Call Wait again if you
+  still need to wait for it.`). haest-runtime offers it to main only when the
   `durable` setting is on, arms the time on a `run::Waker` (default
   `haest_durable::TimerWaker`, tokio timers in the process that ring by
   the wall clock, never before it, sleeping at most a minute at a time

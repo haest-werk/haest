@@ -92,7 +92,29 @@ fn an_event_or_a_message_answers_with_what_woke_it() {
         &[waiting(Some(10_000), None), WaitState::Message],
         0,
     ));
-    assert_eq!(message.content, "The wait ended early: a message came in.");
+    assert!(!message.waits && !message.is_error, "{message:?}");
+}
+
+/// A message that ended a wait early: the model hears that what it waited
+/// for has not come, and that a Wait call waits for it again.
+#[test]
+fn a_wait_a_message_ended_says_what_has_not_come_and_how_to_wait_again() {
+    let early = |until, event| answer(resumed(&[waiting(until, event), WaitState::Message], 0));
+    let event = early(None, Some("deploy")).content;
+    assert!(
+        event.contains("\"deploy\"") && event.contains("Wait"),
+        "{event}"
+    );
+    let time = early(Some(10_000), None).content;
+    assert!(
+        time.contains("1970-01-01T00:00:10.000Z") && time.contains("Wait"),
+        "{time}"
+    );
+    let both = early(Some(10_000), Some("deploy")).content;
+    assert!(
+        both.contains("\"deploy\"") && both.contains("00:00:10"),
+        "{both}"
+    );
 }
 
 #[test]

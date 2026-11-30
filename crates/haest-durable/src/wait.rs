@@ -180,6 +180,21 @@ fn said(until: Option<u64>, event: Option<&str>, reason: &str) -> String {
     format!("Waiting {what}: {reason}")
 }
 
+/// What a wait a message ended says: what it waited for has not come, and
+/// how to wait for it again.
+fn ended_early(until: Option<u64>, event: Option<&str>) -> String {
+    let before = match (event, until.map(iso_utc)) {
+        (Some(e), Some(t)) => format!(" before the event \"{e}\" came or {t}"),
+        (Some(e), None) => format!(" before the event \"{e}\" came"),
+        (None, Some(t)) => format!(" before {t}"),
+        (None, None) => String::new(),
+    };
+    format!(
+        "The wait ended early: a message came in{before}. Call Wait again if you still \
+         need to wait for it."
+    )
+}
+
 /// What a resumed run does with a Wait call, from its records at `now`.
 fn resumed(states: &[WaitState], now: u64) -> ResumeCall {
     let Some((until, event, reason)) = states.iter().find_map(|s| match s {
@@ -198,7 +213,7 @@ fn resumed(states: &[WaitState], now: u64) -> ResumeCall {
             Value::Null => format!("The event \"{event}\" came."),
             payload => format!("The event \"{event}\" came, with: {payload}"),
         }),
-        WaitState::Message => Some("The wait ended early: a message came in.".to_string()),
+        WaitState::Message => Some(ended_early(until, event.as_deref())),
         WaitState::Waiting { .. } => None,
     });
     if let Some(text) = woke {

@@ -219,9 +219,13 @@ async fn a_message_ends_a_wait_early_and_is_read_next() {
     let asked = model.requests();
     assert_eq!(asked.len(), 2);
     let sent = format!("{:?}", asked[1].messages);
+    let wait = asked[1].messages.iter().find_map(|m| match m {
+        Message::Tool(r) if r.tool_name == "Wait" => Some(r),
+        _ => None,
+    });
     assert!(
-        sent.contains("The wait ended early: a message came in."),
-        "{sent}"
+        wait.is_some_and(|r| !r.is_error),
+        "the wait answered: {sent}"
     );
     assert!(sent.contains("never mind"), "{sent}");
     assert!(rt.waiting().is_none());
