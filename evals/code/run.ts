@@ -2,15 +2,16 @@
 // on a fresh copy of the fixture, scored against the fixture's truth.
 //
 //   OPENROUTER_API_KEY=... bun evals/code/run.ts --bin <haest> --label baseline \
-//     [--models a,b] [--tasks todo,log] [--reps 2] [--concurrency 16] [--deadline-min 10]
+//     [--models a,b] [--tasks todo,log] [--reps 2] [--concurrency 16] [--deadline-min 10] [--append]
 //
-// Writes one JSON row per run to evals/code/results/<label>.jsonl and keeps
-// each run's events under .claude/temp/evals/<label>/ for reading failures.
+// Writes one JSON row per job (skipped ones too) to
+// evals/code/results/<label>.jsonl and keeps each run's events under
+// .claude/temp/evals/<label>/ for reading failures.
 
-import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { generate, type Truth } from "./fixture";
+import { generate } from "./fixture";
 import { parseAnswer, TASKS, type Task } from "./tasks";
 import { metrics, type Row } from "./metrics";
 
@@ -24,6 +25,11 @@ export const MODELS = [
 const SEED = 7;
 const HERE = import.meta.dir;
 const ROOT = resolve(HERE, "../..");
+const RESULTS = join(HERE, "results");
+/** One run's own cap, past haest's 5-minute turn cap. */
+const RUN_MS = 6 * 60_000;
+/** How long a stopped haest gets to end its turn before its process group is killed. */
+const GRACE_MS = 10_000;
 
 const { values: opt } = parseArgs({
 	options: {
@@ -34,6 +40,8 @@ const { values: opt } = parseArgs({
 		reps: { type: "string", default: "2" },
 		concurrency: { type: "string", default: "16" },
 		"deadline-min": { type: "string", default: "10" },
+		/** Add runs to a label that has results (their reps are numbered after the ones there). */
+		append: { type: "boolean", default: false },
 		/** One more haest argument for every run (repeat it), e.g. --arg=--limits --arg='javascript = { code_calls = 300 }'. */
 		arg: { type: "string", multiple: true },
 		/** How the mcp task's tools reach the model: `off` (all listed) or `proxy` (haest's default, behind ToolSearch). */
@@ -43,15 +51,24 @@ const { values: opt } = parseArgs({
 	},
 });
 if (!opt.bin || !opt.label) throw new Error("--bin and --label are required");
+if (!/^[\w.-]+$/.test(opt.label)) throw new Error(`--label ${opt.label}: letters, digits, '.', '-' and '_' only`);
 if (!process.env.OPENROUTER_API_KEY) throw new Error("OPENROUTER_API_KEY is not set");
+const label = opt.label;
 const bin = resolve(opt.bin);
 const models = opt.models ? opt.models.split(",") : MODELS;
-const tasks = opt.tasks ? TASKS.filter((t) => opt.tasks!.split(",").includes(t.id)) : TASKS;
+const taskIds = opt.tasks?.split(",");
+const unknown = taskIds?.filter((id) => !TASKS.some((t) => t.id === id));
+if (unknown?.length) throw new Error(`unknown task ${unknown.join(", ")}; the tasks are ${TASKS.map((t) => t.id).join(", ")}`);
+const tasks = taskIds ? TASKS.filter((t) => taskIds.includes(t.id)) : TASKS;
 const reps = Number(opt.reps);
 const deadline = Date.now() + Number(opt["deadline-min"]) * 60_000;
-const work = join(ROOT, ".claude/temp/evals", opt.label);
-const out = join(HERE, "results", `${opt.label}.jsonl`);
-mkdirSync(join(HERE, "results"), { recursive: true });
+const out = join(RESULTS, `${label}.jsonl`);
+const kept = join(ROOT, ".claude/temp/evals", label);
+const binSha256 = new Bun.CryptoHasher("sha256").update(await Bun.file(bin).arrayBuffer()).digest("hex");
+
+mkdirSync(RESULTS, { recursive: true });
+if (!opt.append && (existsSync(out) || existsSync(kept)))
+	throw new Error(`label ${label} has results in ${RESULTS}; pass --append to add runs, or pick another label`);
 
 function args(task: Task, model: string, repo: string): string[] {
 	const a = ["-p", "--json", "-m", `openrouter:${model}`, "--tools", "read,grep,glob,bash", "--code", "--code-tools", "Bash"];
@@ -60,63 +77,113 @@ function args(task: Task, model: string, repo: string): string[] {
 	return [...a, ...(opt.arg ?? []), task.prompt];
 }
 
+/** The running haest processes: `stop` sends ctrl-c, then kills the group after the grace; `kill` kills it now. */
+const live = new Set<{ stop: () => void; kill: () => void }>();
+let stopping = false;
+for (const sig of ["SIGINT", "SIGTERM"] as const) {
+	process.on(sig, () => {
+		if (stopping) {
+			for (const p of live) p.kill();
+			process.exit(130);
+		}
+		stopping = true;
+		console.log("stopping: the running jobs get ctrl-c and the rest are skipped (again to quit now)");
+		for (const p of live) p.stop();
+	});
+}
+
 async function runOne(task: Task, model: string, rep: number): Promise<Row> {
-	const dir = join(work, model.replace(/\//g, "_"), `${task.id}-${rep}`);
-	rmSync(dir, { recursive: true, force: true });
-	const repo = join(dir, "repo");
-	const truth: Truth = generate(repo, SEED);
+	const keep = join(kept, model.replace(/\//g, "_"), `${task.id}-${rep}`);
+	rmSync(keep, { recursive: true, force: true });
+	mkdirSync(keep, { recursive: true });
+	const repo = join(keep, "repo");
+	const truth = generate(repo, SEED);
 	if (task.mcp) {
 		const server = { command: "bun", args: [join(HERE, "mcp-inventory.ts"), String(SEED), opt["mcp-tools"]!] };
 		writeFileSync(join(repo, ".mcp.json"), JSON.stringify({ mcpServers: { inventory: server } }));
 	}
+	const argv = [bin, ...args(task, model, repo)];
 	const started = Date.now();
-	const proc = Bun.spawn([bin, ...args(task, model, repo)], {
-		cwd: repo,
-		stdout: "pipe",
-		stderr: "pipe",
-		env: process.env,
-	});
-	const killAt = Math.min(deadline, started + 6 * 60_000) - Date.now();
+	// Its own process group, so a stop reaches the shells and servers it started too.
+	const proc = Bun.spawn(argv, { cwd: repo, stdout: "pipe", stderr: "pipe", env: process.env, detached: true });
+	const group = (sig: NodeJS.Signals) => {
+		try {
+			process.kill(-proc.pid, sig);
+		} catch {}
+	};
 	let killed = false;
-	const timer = setTimeout(() => {
-		killed = true;
-		proc.kill();
-	}, Math.max(killAt, 1000));
-	const [stdout, stderr] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+	let grace: Timer | undefined;
+	const handle = {
+		stop() {
+			if (killed) return;
+			killed = true;
+			group("SIGINT");
+			grace = setTimeout(() => group("SIGKILL"), GRACE_MS);
+		},
+		kill: () => group("SIGKILL"),
+	};
+	live.add(handle);
+	const timer = setTimeout(handle.stop, Math.max(Math.min(deadline, started + RUN_MS) - Date.now(), 1000));
+	const output = Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
 	await proc.exited;
+	live.delete(handle);
 	clearTimeout(timer);
-	writeFileSync(join(dir, "events.jsonl"), stdout);
-	writeFileSync(join(dir, "stderr.txt"), stderr);
+	clearTimeout(grace);
+	group("SIGKILL"); // anything haest left running
+	const [stdout, stderr] = await output;
+	const wallMs = Date.now() - started;
+	writeFileSync(join(keep, "events.jsonl"), stdout);
+	writeFileSync(join(keep, "stderr.txt"), stderr);
 	const m = metrics(stdout);
+	const status = killed ? "killed" : m.turnEnded ? "completed" : "crashed";
 	const answer = parseAnswer(m.finalText);
+	const pass = status === "completed" && proc.exitCode === 0 && m.stopReason === "end_turn" && answer !== undefined && task.check(answer, truth);
 	return {
-		label: opt.label!,
+		label,
 		model,
 		task: task.id,
 		rep,
-		pass: answer !== undefined && task.check(answer, truth),
+		status,
+		pass,
+		passViaCode: pass && m.directCalls === 0,
 		answer,
-		killed,
 		exitCode: proc.exitCode,
-		wallMs: Date.now() - started,
+		wallMs,
+		...(status === "crashed" ? { error: stderr.trim().split("\n").slice(-3).join("\n") || `exit ${proc.exitCode}, no turn_end` } : {}),
 		...m,
 		finalText: m.finalText.slice(-400),
+		binSha256,
+		argv,
 	};
 }
 
-const jobs = models.flatMap((model) => tasks.flatMap((task) => Array.from({ length: reps }, (_, i) => ({ task, model, rep: i + 1 }))));
-console.log(`${jobs.length} runs: ${models.length} models x ${tasks.length} tasks x ${reps} reps, ${opt.concurrency} at once`);
+// Reps continue after the ones already in the file, so an appended run never repeats one.
+const last = new Map<string, number>();
+if (existsSync(out))
+	for (const line of readFileSync(out, "utf8").split("\n").filter(Boolean)) {
+		const r = JSON.parse(line) as Row;
+		last.set(`${r.model}|${r.task}`, Math.max(last.get(`${r.model}|${r.task}`) ?? 0, r.rep));
+	}
+const jobs = models.flatMap((model) =>
+	tasks.flatMap((task) => Array.from({ length: reps }, (_, i) => ({ task, model, rep: (last.get(`${model}|${task.id}`) ?? 0) + i + 1 }))),
+);
+console.log(`${jobs.length} runs: ${models.length} models x ${tasks.length} tasks x ${reps} reps, ${opt.concurrency} at once; binary sha256 ${binSha256.slice(0, 12)}`);
 let next = 0;
 let done = 0;
+const tally: Record<string, number> = {};
 async function worker() {
-	while (next < jobs.length && Date.now() < deadline) {
+	while (next < jobs.length) {
 		const { task, model, rep } = jobs[next++];
-		const row = await runOne(task, model, rep).catch((e) => ({ label: opt.label!, model, task: task.id, rep, pass: false, error: String(e) }) as Row);
+		const base = { label, model, task: task.id, rep, pass: false, passViaCode: false, binSha256 };
+		const row: Row =
+			stopping || Date.now() >= deadline
+				? { ...base, status: "skipped" }
+				: await runOne(task, model, rep).catch((e): Row => ({ ...base, status: "crashed", error: String(e) }));
 		appendFileSync(out, JSON.stringify(row) + "\n");
-		done++;
-		console.log(`[${done}/${jobs.length}] ${row.pass ? "PASS" : "fail"} ${model} ${task.id}#${rep}${row.killed ? " (killed)" : ""}`);
+		tally[row.status] = (tally[row.status] ?? 0) + 1;
+		const shown = row.status === "completed" ? (row.pass ? (row.passViaCode ? "PASS" : "PASS (direct calls)") : "fail") : row.status;
+		console.log(`[${++done}/${jobs.length}] ${shown} ${model} ${task.id}#${rep}`);
 	}
 }
 await Promise.all(Array.from({ length: Number(opt.concurrency) }, worker));
-if (done < jobs.length) console.log(`deadline: ${jobs.length - done} runs not started`);
-console.log(`rows in ${out}`);
+console.log(`${Object.entries(tally).map(([s, n]) => `${n} ${s}`).join(", ")}; rows in ${out}`);

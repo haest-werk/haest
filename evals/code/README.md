@@ -7,7 +7,9 @@ Each run is one `haest -p --json` on a fresh copy of a generated project
 (`fixture.ts`, seed 7: the same bytes for every model and binary), with the
 file tools, Bash, and Code (which may call Bash). The prompt asks for the work
 in Code and for a final `ANSWER: <json>` line, which is checked against the
-fixture's own truth.
+fixture's own truth. Bash and the file tools stay callable outside Code too
+(the `mcp` task measures how a model reaches MCP tools), so a pass may come
+from direct calls: `pass via Code` counts the ones that made none.
 
 | Task | What it needs | Tests |
 |---|---|---|
@@ -26,26 +28,33 @@ cargo build --release -p haest-cli
 cp target/release/haest .claude/temp/haest-a       # the binary under test
 OPENROUTER_API_KEY=... bun evals/code/run.ts --bin .claude/temp/haest-a --label a
 bun evals/code/report.ts a b                         # compare labels
+bun test ./evals/code/                               # the scorer's own tests
 ```
 
 Options: `--models a,b` (OpenRouter ids; default: five models across vendors,
 listed in `run.ts`), `--tasks todo,log`, `--reps 3`, `--concurrency 16`,
 `--deadline-min 10` (runs not started by then are skipped; a running one is
-stopped at the deadline or after 6 minutes), `--arg=<haest arg>` (repeat it;
+stopped at the deadline or after 6 minutes), `--append` (add runs to a label
+that has results; without it run.ts refuses), `--arg=<haest arg>` (repeat it;
 added to every run), and for the `mcp` task `--mcp-deferral off|proxy` (how
 haest holds back MCP tools; default `off`) and `--mcp-tools 300` (the server's
 tool count, 36 to 324; default 36).
 
-Rows go to `results/<label>.jsonl`; each run's events and stderr stay in
+Rows go to `results/<label>.jsonl`, one per job, each with the binary's
+sha256 and the full haest command line; each run's events and stderr stay in
 `.claude/temp/evals/<label>/<model>/<task>-<rep>/` for reading a failure.
+ctrl-c stops the running jobs and skips the rest; a second ctrl-c quits.
 
 ## Metrics
 
 | Column | Meaning |
 |---|---|
-| pass | the ANSWER matched the truth |
+| status | `completed` (haest ended the turn), `killed` (stopped at 6 minutes, the deadline or a ctrl-c), `crashed` (exited with no turn end, or could not start), `skipped` (never started) |
+| completed | completed runs out of the label's jobs; the other columns count completed runs only, except the totals' cost, which sums every run |
+| pass | completed with exit 0 and stop reason `end_turn`, and the ANSWER is exactly one JSON value of the right type that matches the truth |
+| pass via Code | a pass with no direct tool call |
 | steps | model calls in the turn |
 | Code calls / errors | Code runs, and how many ended as an error result (a throw, a stop) |
-| inner calls / failed | tool calls the programs made, from Code's `[N tool call(s): ...]` line |
+| inner calls / failed | tool calls the programs made, from Code's `[N tool call(s): ...]` line; in `check` the failed ones include the `check.sh` runs that fail on purpose |
 | direct calls | tool calls outside Code |
-| cost, wall | from the turn's usage; wall clock per run |
+| cost, wall | from the turn's usage (the model calls' usage when a run ends before its turn does); wall clock per run |
