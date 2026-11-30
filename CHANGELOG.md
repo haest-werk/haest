@@ -186,7 +186,8 @@ Code errors a run).
 - haest-code: a Code result whose printout (or returned value) was cut to
   fit writes the whole printout to a file in the spill directory, the way a
   big tool result is, and the line after the fence names the file and its
-  size, to Read or Grep. With no spill directory it is cut as before.
+  size, to Read or Grep. With no spill directory it is cut as before; a
+  printout that fits, an empty one included, writes no file.
   To adapt: nothing to change; a host that wants no such file gives the
   conversation no spill directory.
 - haest-core's `ToolOutput` gains the field `structured`: a struct literal

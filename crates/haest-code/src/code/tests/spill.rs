@@ -66,3 +66,15 @@ async fn a_printout_that_fits_or_has_nowhere_to_go_writes_nothing() {
     let cut = run_in(&code_over(Tools::new(), &[]), big, json!({}), &bare).await;
     assert_eq!(after_fence(&cut.content), None, "no spill dir: as before");
 }
+
+/// A run that prints nothing has nothing that was cut: the note that stands
+/// in for its printout is not a printout to save.
+#[tokio::test]
+async fn a_run_that_prints_nothing_writes_no_file() {
+    let ws = MemWorkspace::from_files::<&str, &str>([]);
+    let c = ctx(ws.clone()).with_spill_dir(SPILL);
+    let out = run_in(&code_over(Tools::new(), &[]), "const x = 1", json!({}), &c).await;
+    assert!(!out.is_error, "{}", out.content);
+    assert_eq!(after_fence(&out.content), None, "{}", out.content);
+    assert_eq!(spilled(&ws).await, []);
+}

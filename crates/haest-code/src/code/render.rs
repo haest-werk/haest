@@ -154,7 +154,8 @@ fn stopped_line(why: VmStop, timeout_ms: u64) -> String {
     }
 }
 
-fn value_line(value: &str) -> String {
+/// The returned value's line, and whether the value was cut to fit it.
+fn value_line(value: &str) -> (String, bool) {
     let (text, truncated) = truncate_middle(value, VALUE_CAP);
     let note = if truncated {
         format!(
@@ -164,7 +165,7 @@ fn value_line(value: &str) -> String {
     } else {
         String::new()
     };
-    format!("→ {text}{note}")
+    (format!("→ {text}{note}"), truncated)
 }
 
 /// What a run printed, between the markers: as the model reads it, held to
@@ -172,6 +173,10 @@ fn value_line(value: &str) -> String {
 pub(crate) struct Printout {
     pub shown: String,
     pub whole: String,
+    /// Part of `whole` was left out of `shown`: the value was cut to its
+    /// share, or the printout to the result's ceiling. The note that stands
+    /// in for an empty printout is not a cut.
+    pub cut: bool,
 }
 
 impl Printout {
@@ -184,7 +189,12 @@ impl Printout {
         }
         printed.extend(notes.iter().cloned());
         let at = printed.len();
-        printed.extend(run.value.as_deref().map(value_line));
+        let mut cut = false;
+        if let Some(v) = &run.value {
+            let (line, value_cut) = value_line(v);
+            printed.push(line);
+            cut = value_cut;
+        }
         if let Some(e) = &run.error {
             printed.push(format!("✗ Uncaught {e}"));
         }
@@ -200,7 +210,9 @@ impl Printout {
         let shown = if shown.is_empty() {
             "(nothing printed -- return a value or console.log what you want to see)".to_string()
         } else {
-            truncate_middle(&shown, MAX_TOOL_OUTPUT - FRAME_CHARS).0
+            let (shown, over) = truncate_middle(&shown, MAX_TOOL_OUTPUT - FRAME_CHARS);
+            cut |= over;
+            shown
         };
         if let Some(v) = &run.value {
             printed[at] = format!("→ {v}");
@@ -208,12 +220,8 @@ impl Printout {
         Self {
             shown,
             whole: joined(&printed),
+            cut,
         }
-    }
-
-    /// Part of it was left out of what the model reads.
-    pub(crate) fn cut(&self) -> bool {
-        self.shown != self.whole
     }
 }
 
@@ -221,7 +229,7 @@ impl Printout {
 /// whole printout written to a file there, and the line after the fence
 /// that says where. None otherwise: what was cut is gone, as before.
 pub(crate) async fn spill_printout(printout: &Printout, ctx: &ToolContext) -> Option<String> {
-    if !printout.cut() {
+    if !printout.cut {
         return None;
     }
     let size = printout.whole.chars().count();
