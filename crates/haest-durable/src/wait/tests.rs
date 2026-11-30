@@ -63,7 +63,9 @@ fn a_wait_whose_time_came_answers_with_the_time() {
     assert!(out.content.contains("1970-01-01T00:00:10.000Z"), "{out:?}");
     let late = answer(resumed(&[waiting(Some(10_000), None)], 70_000));
     over(&late);
-    assert!(late.content.contains("1 min"), "how late: {late:?}");
+    // It says how late, as a span of the time between.
+    let how_late = crate::time::span(60_000);
+    assert!(late.content.contains(&how_late), "{late:?}");
 }
 
 #[test]
@@ -107,13 +109,12 @@ fn an_event_or_a_message_answers_with_what_woke_it() {
 fn a_wait_a_message_ended_says_what_has_not_come_and_how_to_wait_again() {
     let early = |until, event| answer(resumed(&[waiting(until, event), WaitState::Message], 0));
     let event = early(None, Some("deploy")).content;
-    assert!(
-        event.contains("\"deploy\"") && event.contains("Wait"),
-        "{event}"
-    );
+    // What has not come, and the tool that waits for it again.
+    let again = |text: &str| text.contains(WAIT_TOOL_NAME);
+    assert!(event.contains("\"deploy\"") && again(&event), "{event}");
     let time = early(Some(10_000), None).content;
     assert!(
-        time.contains("1970-01-01T00:00:10.000Z") && time.contains("Wait"),
+        time.contains("1970-01-01T00:00:10.000Z") && again(&time),
         "{time}"
     );
     let both = early(Some(10_000), Some("deploy")).content;

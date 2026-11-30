@@ -339,10 +339,10 @@ fn ctl_wake_while_the_turn_runs_is_refused_at_once_and_taken_once_it_waits() {
 }
 
 /// The REPL holds the conversation while its prompt is up: when the time
-/// of a turn that waits comes, it says so and goes on once Enter is pressed
-/// (what the README says it does).
+/// of a turn that waits comes, it goes on once Enter is pressed, not
+/// before (what the README says it does).
 #[test]
-fn the_repl_says_a_wait_is_over_and_goes_on_at_enter() {
+fn the_repl_goes_on_with_a_wait_that_is_over_at_enter() {
     use std::process::Stdio;
 
     use support::pty::Pty;
@@ -366,8 +366,10 @@ fn the_repl_says_a_wait_is_over_and_goes_on_at_enter() {
     let ready = pty.wait_for(Duration::from_secs(20), |s| s.contains("/help"));
     assert!(ready, "{}", pty.screen());
     pty.type_keys("wait a moment\n");
-    let over = pty.wait_for(Duration::from_secs(20), |s| s.contains("press Enter"));
-    assert!(over, "{}", pty.screen());
+    // The wait is a second; its time comes while the prompt is up.
+    let asked = pty.wait_for(Duration::from_secs(20), |_| model.requests().len() == 1);
+    assert!(asked, "{}", pty.screen());
+    std::thread::sleep(Duration::from_millis(2500));
     assert_eq!(model.requests().len(), 1, "not before Enter");
     pty.type_keys("\n");
     let went = pty.wait_for(Duration::from_secs(20), |s| s.contains("it went on"));

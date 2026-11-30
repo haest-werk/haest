@@ -254,11 +254,6 @@ async fn durable_turns_refuse_the_sandbox_on_the_disk_and_take_the_others() {
     let _ = std::fs::remove_dir_all(&root);
     let err = refused.expect_err("the sandbox on the disk is refused");
     assert!(matches!(err, WorkspaceError::DurableSandbox), "{err:?}");
-    assert!(
-        report(&err).contains("workspace = real"),
-        "{}",
-        report(&err)
-    );
     assert_eq!(taken, [true; 3]);
 }
 

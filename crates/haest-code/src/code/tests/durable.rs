@@ -10,7 +10,7 @@ use std::sync::{
 use async_trait::async_trait;
 use haest_core::{
     Agent, AgentDeps, AgentOptions, LoopEvent, SharedDeps, StopReason, ToolRef, Tools,
-    messages::Message,
+    messages::{Message, ToolResultMessage},
     run::{MemoryRunStore, RunKey},
     testing::{ScriptedProvider, text_answer, tool_answer},
     tool::{JsonMap, Tool, ToolContext, ToolError, ToolOutput},
@@ -114,9 +114,14 @@ async fn kill_when(agent: &mut Agent, key: &RunKey, signal: &Notify) {
 
 /// What `p`'s first request sent as the Code call's result.
 fn code_result(p: &ScriptedProvider) -> String {
+    code_answer(p).content
+}
+
+/// The Code call's answer as the resumed model read it.
+fn code_answer(p: &ScriptedProvider) -> ToolResultMessage {
     (p.requests()[0].messages.iter())
         .find_map(|m| match m {
-            Message::Tool(r) if r.tool_call_id == "c1" => Some(r.content.clone()),
+            Message::Tool(r) if r.tool_call_id == "c1" => Some(r.clone()),
             _ => None,
         })
         .expect("the Code call's result")
@@ -154,7 +159,10 @@ async fn a_cut_off_program_that_may_write_is_answered_from_its_records() {
     // Send may have run.
     let told = code_result(&p2);
     let at = |needle: &str| (told.find(needle)).unwrap_or_else(|| panic!("{needle}: {told}"));
-    assert!(told.starts_with("Interrupted"), "{told}");
+    assert!(
+        code_answer(&p2).is_error,
+        "the program did not finish: {told}"
+    );
     let (finished, started) = (at("finished"), at("may have run"));
     assert!(finished < at("- Look {} (ok)") && at("- Look") < at("- Note {text} (ok)"));
     assert!(at("- Note") < started && started < at("- Send {}"));
