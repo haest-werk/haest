@@ -457,7 +457,24 @@ Sessions:
   landed is answered as interrupted, as any call with side effects is.
   ACP has no waiting stop: a turn that waits ends there as `end_turn`. A
   keep-warm ping answers the open Wait as interrupted, in the ping's
-  request only (the history keeps it open).
+  request only (the history keeps it open). `Runtime::wake` can say
+  `WakeError::Record` after an earlier record failed to land although
+  the event itself landed (it reads the file back). A host's own waker
+  that rings early prints "The wait is over" on each early ring.
+- Durable runs, as built: a provider's repeated call id is made unique
+  as the answer lands, so over ACP the `ToolCallStart` streamed before it
+  carries the provider's id and the answer the new one, and a client
+  shows a pending call that never ends. A run whose input never landed
+  (killed right after its `run` record) that plain turns then went past
+  (durable turns off for a while) reads as a turn that stopped part way,
+  the plain turns' messages as its own: a resume with durable turns on
+  goes on with it.
+- Control sockets too deep for a socket's path go in
+  `/tmp/haest-<uid>`, the uid of the control dir's owner: a haest run as
+  root on a user's dir creates it root-owned, and that user's own haest
+  then refuses it until it is removed. A fallback socket a crash left
+  there is never cleared, and a reader (`haest ctl list`) creates the
+  dir when it is missing.
 - A durable run does not replay a Code program. A Code call that a stop
   cut off runs again when its program may call only read-only tools.
   Otherwise it is not run again, so no inner call runs twice: the program
