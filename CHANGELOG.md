@@ -154,8 +154,9 @@ Code errors a run).
   where a program read the string.
 - haest-code: a call of such a tool resolves to its value also when the
   call failed: Bash's non-zero exit and its timeout are data, where they
-  threw. To adapt: test `r.exitCode !== 0` (and `r.timedOut`) where a
-  program relied on the throw or on `try`/`catch`.
+  threw. The call count's `K failed` counts the calls that threw, so such
+  a call is none. To adapt: test `r.exitCode !== 0` (and `r.timedOut`)
+  where a program relied on the throw or on `try`/`catch`.
 - haest-code: in a program, `describe('Name')` (or a list of names) returns
   text, the tool's whole description and its TypeScript declaration, every
   field with its doc and constraints; it returned the input schema as an

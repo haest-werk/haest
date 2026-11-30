@@ -13,7 +13,7 @@ use haest_core::{
     __private::{ToolIndex, add_cost, run_unspilled},
     ToolRef, Tools,
     messages::{MediaPart, ToolCall},
-    tool::{JsonMap, ToolContext, ToolOutput, ToolServicesRef},
+    tool::{JsonMap, Tool, ToolContext, ToolOutput, ToolServicesRef},
 };
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
@@ -173,7 +173,9 @@ impl Bridge {
         // as none.
         tally.cost_usd = add_cost(tally.cost_usd, out.cost_usd);
         tally.child_cost_usd = add_cost(tally.child_cost_usd, out.child_cost_usd);
-        tally.calls[n - 1].failed = out.is_error;
+        // Failed means it threw in the program: a failed call that resolves
+        // to its value (Bash's non-zero exit) is data the program reads.
+        tally.calls[n - 1].failed = out.is_error && value_of(tool.as_ref(), &out).is_none();
         Ok(out)
     }
 
@@ -198,12 +200,9 @@ impl Bridge {
         {
             return Err(format!("{wrong}\nExpected: {}", shape.line()));
         }
-        let has_schema = self
-            .tools
-            .get(name)
-            .is_some_and(|t| t.output_schema().is_some());
         let out = self.invoke(name, input).await?;
-        if let Some(value) = out.structured.as_ref().filter(|_| has_schema) {
+        let tool = self.tools.get(name);
+        if let Some(value) = tool.and_then(|t| value_of(t.as_ref(), &out)) {
             self.tally().partial.extend(PartialCall::of(name, value));
             return Ok(format!("j{value}"));
         }
@@ -239,6 +238,14 @@ impl Bridge {
                 async move { Ok(me.see(arg(&args, 0)).await?) }
             })
     }
+}
+
+/// The value a call of `tool` that answered `out` resolves to: the output's
+/// structured value, when the tool declares one (an output schema).
+fn value_of<'a>(tool: &dyn Tool, out: &'a ToolOutput) -> Option<&'a Value> {
+    out.structured
+        .as_ref()
+        .filter(|_| tool.output_schema().is_some())
 }
 
 fn arg(args: &[String], i: usize) -> &str {

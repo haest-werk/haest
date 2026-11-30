@@ -4,7 +4,7 @@ use serde_json::json;
 
 use haest_core::{
     ToolRef, Tools,
-    tool::{MAX_TOOL_OUTPUT, Tool},
+    tool::{MAX_TOOL_OUTPUT, Tool, ToolOutput},
 };
 
 use super::{MAX_CALLS, arc, code_over, probe, returned, run, run_in};
@@ -97,4 +97,45 @@ async fn a_run_over_many_tools_still_fits_one_result() {
     let own = own_lines(&out.content);
     assert!(own.iter().any(|l| l.contains("/p/.spill/")), "{own:?}");
     assert!(own.iter().any(|l| l.contains("60 tool call")), "{own:?}");
+}
+
+/// The call count says how many calls failed: the ones that threw in the
+/// program. A call that resolved to its data is none, whatever the tool
+/// called it (Bash's non-zero exit resolves, and the program reads
+/// `exitCode`).
+#[tokio::test]
+async fn only_a_call_that_threw_counts_as_failed() {
+    let tool = |name: &str, answer: ToolOutput| {
+        let mut p = Probe::new(name, true, 0);
+        p.answer = answer;
+        p.output_schema = Some(json!({"type": "object"}));
+        ToolRef::new(p)
+    };
+    let data = json!({"exitCode": 1});
+    let code = code_over(
+        Tools::from_iter([
+            tool(
+                "mcp__s__a",
+                ToolOutput::text("ok").with_structured(data.clone()),
+            ),
+            tool(
+                "mcp__s__b",
+                ToolOutput::error("exit 1").with_structured(data),
+            ),
+            tool("mcp__s__c", ToolOutput::error("no such thing")),
+        ]),
+        &[],
+    );
+    let mut said = Vec::new();
+    for name in ["mcp__s__a", "mcp__s__b", "mcp__s__c"] {
+        let program =
+            format!("return await tools.{name}({{}}).then(() => 'resolved', () => 'threw')");
+        let out = run(&code, &program).await;
+        let lines = own_lines(&out.content).join("\n").replace(name, "T");
+        said.push((returned(&out), lines));
+    }
+    assert_eq!(said[0].0, Some(json!("resolved")));
+    assert_eq!(said[1], said[0], "resolved: no failed call");
+    assert_eq!(said[2].0, Some(json!("threw")));
+    assert_ne!(said[2].1, said[0].1, "a call that threw is counted");
 }
