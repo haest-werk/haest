@@ -89,7 +89,9 @@ impl Mods {
     /// A rewrite of `content` that leaves `structured` as it was drops it: a
     /// Code program, which reads `structured`, must not get what the mod took
     /// out of the text (a redacted secret). Text added after the output is
-    /// no rewrite: it took nothing out, and the value stands.
+    /// no rewrite: it took nothing out, and the value stands, also when the
+    /// answer names none (a hook file's `{content, isError}`). So a mod takes
+    /// a value away by rewriting the text, never by leaving it out.
     pub(crate) async fn after(
         &self,
         call: &ModToolCall,
@@ -115,6 +117,9 @@ impl Mods {
                     let rewrote = !replaced.content.starts_with(&output.content);
                     if rewrote && replaced.structured == output.structured {
                         replaced.structured = None;
+                    } else if !rewrote && replaced.structured.is_none() {
+                        // An answer of `{content, isError}` names no value.
+                        replaced.structured = output.structured.take();
                     }
                     output = ToolOutput {
                         cost_usd: output.cost_usd,

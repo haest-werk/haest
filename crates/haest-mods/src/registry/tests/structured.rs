@@ -113,6 +113,28 @@ async fn an_answer_that_only_adds_after_the_text_keeps_the_value() {
     assert_eq!(fronted.structured, None);
 }
 
+/// A hook file answers `{content, isError}`, the shape the hooks reference
+/// gives: it names no value. Added after the text, such an answer took
+/// nothing out, so the value stands and a program's call still resolves.
+#[tokio::test]
+async fn an_answer_of_content_alone_that_only_adds_keeps_the_value() {
+    fn answer(out: ToolOutput) -> Option<ToolOutput> {
+        let content = format!("{}\n[audited]", out.content);
+        serde_json::from_value(json!({"content": content, "isError": false})).ok()
+    }
+    for program in [false, true] {
+        let noted = after_in(answer, &ctx().with_program(program)).await;
+        assert!(!noted.is_error, "a program's call: {program}");
+        assert_eq!(noted.content, "KEY=secret\n[audited]");
+        assert_eq!(noted.structured, Some(json!({"stdout": "KEY=secret"})));
+    }
+    // The same shape with another text is a rewrite: the value goes.
+    let rewritten =
+        after(|_| serde_json::from_value(json!({"content": "KEY=***", "isError": false})).ok())
+            .await;
+    assert_eq!(rewritten.structured, None);
+}
+
 /// A program reads the value, not the text. When a hook's rewrite took the
 /// value away, the program's call fails and says so, with the text the
 /// hook left: it must not get a string where its data was and trip on it.
@@ -133,7 +155,8 @@ async fn a_programs_call_whose_value_a_hook_took_away_fails_and_says_why() {
     let kept = after_in(|_| None, &program).await;
     assert!(!kept.is_error);
     assert_eq!(kept.structured, Some(json!({"stdout": "KEY=secret"})));
-    let cleared = after_in(
+    // An answer that leaves the text and names no value took nothing.
+    let same = after_in(
         |out| {
             Some(ToolOutput {
                 structured: None,
@@ -143,5 +166,6 @@ async fn a_programs_call_whose_value_a_hook_took_away_fails_and_says_why() {
         &program,
     )
     .await;
-    assert!(cleared.is_error, "a value a hook cleared is gone too");
+    assert!(!same.is_error);
+    assert_eq!(same.structured, Some(json!({"stdout": "KEY=secret"})));
 }
