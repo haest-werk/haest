@@ -129,26 +129,23 @@ fn print_input(args: &Args, resuming: bool) -> Option<String> {
 const PRINT_HINT: &str =
     "Run with -w real to edit the project directly, or interactively and /apply.";
 
-/// `input` asked once ([`print_input`], read before the build). An empty
-/// `input` asks nothing: the run goes on with the durable turn the resumed
-/// session stopped part way in, which the session starts on its own, and
-/// exits as that turn ended (`resumed` watched the stream for it).
+/// `input` asked once ([`print_input`], read before the build); none for a
+/// durable turn a resume goes on with (`watch`, which says how it exits).
 async fn print_mode(
     session: &Session,
-    brakes: &Brakes,
+    (brakes, hub): (&Brakes, &Hub),
     input: &str,
     ui: &TermUi,
     sandbox: Option<&Sandbox>,
-    resumed: Option<waits::LastTurn>,
+    watch: waits::Watch,
 ) -> ExitCode {
-    let code = match resumed {
-        Some(last) => {
-            run::settle(session, brakes).await;
-            let end = last.lock().expect("only the watch writes it").clone();
-            end.map_or(ExitCode::FAILURE, |end| run::exit_code(&end))
-        }
-        None => print_turn(session, brakes, input).await,
+    let code = if watch.resumed {
+        run::settle(session, brakes).await;
+        ExitCode::FAILURE
+    } else {
+        print_turn(session, brakes, input).await
     };
+    let code = watch.exit_code(hub, code).await;
     let waits = code == ExitCode::from(waits::WAITING);
     let asked = session
         .with(move |rt| {
@@ -481,8 +478,8 @@ async fn main() -> ExitCode {
         Ok(rt) => rt,
         Err(e) => return ended(hub, shown, 2, build_failed(e)).await,
     };
-    let resumed = match waits::before_turns(&mut rt, &args.wake, input.as_deref(), &hub).await {
-        Ok(resumed) => resumed,
+    let watch = match waits::before_turns(&mut rt, &args.wake, input.as_deref(), &hub).await {
+        Ok(watch) => watch,
         Err((code, why)) => return ended(hub, shown, code, why).await,
     };
     let brakes = Arc::new(Brakes::of(&rt));
@@ -497,7 +494,8 @@ async fn main() -> ExitCode {
     let (code, held) = match input {
         _ if stdio => (stdio_mode(&session).await, None),
         Some(input) => {
-            let code = print_mode(&session, &brakes, &input, &ui, sandbox.as_ref(), resumed).await;
+            let on = (&*brakes, &hub);
+            let code = print_mode(&session, on, &input, &ui, sandbox.as_ref(), watch).await;
             (code, None)
         }
         None => match repl::repl(&session, &ui, args.prompt_text(), sandbox.clone()).await {

@@ -2,12 +2,12 @@
 //! `haest ctl wake` send, print mode with a resumed turn that goes on or
 //! waits, and its exit code 75.
 
-use std::sync::Arc;
+use std::process::ExitCode;
 
 use haest::{
     TurnOutcome,
     core::error::report,
-    session::{Body, Hub, Subscription},
+    session::{Body, Hub},
 };
 use serde_json::Value;
 
@@ -61,28 +61,53 @@ pub(crate) fn payload_of(text: Option<&str>) -> Value {
         .unwrap_or_else(|| Value::String(text.into()))
 }
 
+/// Where print mode's turns start in the stream, and whether it runs one
+/// of its own: how it exits ([`Watch::exit_code`]).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Watch {
+    since: u64,
+    /// It asks nothing: a durable turn a resume goes on with runs alone.
+    pub resumed: bool,
+}
+
+impl Watch {
+    /// How print mode exits, its own turn having ended so (`code`): as the
+    /// last turn of main ended when its own waited (a subagent's answer may
+    /// have ended the wait while print mode settled, and main went on), or
+    /// it ran none (a resumed turn went on by itself); else `code`.
+    pub(crate) async fn exit_code(self, hub: &Hub, code: ExitCode) -> ExitCode {
+        if !self.resumed && code != ExitCode::from(WAITING) {
+            return code;
+        }
+        match last_main_end(hub, self.since).await {
+            Some(end) => crate::run::exit_code(&end),
+            None if self.resumed => ExitCode::FAILURE,
+            None => code,
+        }
+    }
+}
+
 /// Before any turn runs: `--wake`'s event, recorded first (the resumed
 /// conversation's waiting turn then goes on). Print mode asking nothing
 /// (`input` empty) goes on with the turn the session stopped part way in,
-/// or whose wait is over: it starts on its own, and its end is watched for
-/// (the watch returned). Err: how the run exits instead, and why.
+/// or whose wait is over: it starts on its own. Err: how the run exits
+/// instead, and why.
 pub(crate) async fn before_turns(
     rt: &mut Runtime,
     flag: &WakeFlag,
     input: Option<&str>,
     hub: &Hub,
-) -> Result<Option<LastTurn>, (u8, String)> {
+) -> Result<Watch, (u8, String)> {
     if let Some((event, payload)) = flag.event() {
         let woke = rt.wake(&event, payload).await;
         woke.map_err(|e| (2, format!("--wake {event}: {}", report(&e))))?;
     }
-    if input != Some("") {
-        return Ok(None);
-    }
-    if let Some(exit) = nothing_goes_on(rt) {
+    let resumed = input == Some("");
+    if resumed && let Some(exit) = nothing_goes_on(rt) {
         return Err(exit);
     }
-    Ok(Some(last_turn_end(hub.subscribe(hub.last_seq()))))
+    let since = hub.last_seq();
+    Ok(Watch { since, resumed })
 }
 
 /// Why a resumed `-p` run that asks nothing has nothing to go on with, and
@@ -148,30 +173,27 @@ fn quoted(word: &str) -> String {
     format!("'{}'", word.replace('\'', "'\\''"))
 }
 
-/// How the last turn of main ended, as [`last_turn_end`] saw it.
-pub(crate) type LastTurn = Arc<std::sync::Mutex<Option<TurnOutcome>>>;
-
-/// How the last turn of main the stream showed ended: print mode's answer
-/// when the turn it waits for is one the session started on its own (a
-/// durable turn a resume goes on with). Watched from now on.
-fn last_turn_end(mut stream: Subscription) -> LastTurn {
-    let last = Arc::new(std::sync::Mutex::new(None));
-    let keep = last.clone();
-    tokio::spawn(async move {
-        while let Some(frame) = stream.recv().await {
-            if let (
-                true,
-                Body::Loop(haest::LoopEvent::TurnEnd {
-                    stop_reason, error, ..
-                }),
-            ) = (frame.path.is_main(), &frame.body)
-            {
-                let mut end = TurnOutcome::new(*stop_reason);
-                end.error.clone_from(error);
-                *keep.lock().expect("only this task writes it") = Some(end);
-            }
+/// How the last turn of main the stream showed after `since` ended, read
+/// from the stream's ring up to its last frame now: every turn that ended
+/// before this is there, none is missed for a watch that lagged.
+async fn last_main_end(hub: &Hub, since: u64) -> Option<TurnOutcome> {
+    let upto = hub.last_seq();
+    let mut frames = hub.subscribe(since);
+    let mut last = None;
+    while frames.last_seq() < upto {
+        let Some(frame) = frames.recv().await else {
+            break;
+        };
+        if frame.path.is_main()
+            && let Body::Loop(haest::LoopEvent::TurnEnd {
+                stop_reason, error, ..
+            }) = &frame.body
+        {
+            let mut end = TurnOutcome::new(*stop_reason);
+            end.error.clone_from(error);
+            last = Some(end);
         }
-    });
+    }
     last
 }
 

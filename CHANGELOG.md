@@ -69,7 +69,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   is not running (payload: JSON when it starts with `{`, `[` or `"`, else
   text, so `1.10` stays `"1.10"`). `-p` does not wait: a turn
   that waits ends the run with exit code 75 and the commands to go on
-  with, quoted so they paste into a shell as they are; a resumed `-p` whose wait is not over says what it waits for and
+  with, quoted so they paste into a shell as they are (when a background
+  subagent's answer ends the wait while `-p` waits for it, and main goes
+  on, the run exits as that last turn ended); a resumed `-p` whose wait is not over says what it waits for and
   until when, and exits 75 too. haest-core: `StopReason::Waiting`,
   `ToolOutput::waiting` (a call that ends its durable run waiting; outside
   one it is answered as an error), `run::Waker`, `run::WakerRef`,

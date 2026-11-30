@@ -157,6 +157,18 @@ impl FakeModel {
         Self { server }
     }
 
+    /// A model that makes each reply from the request's body (None: "out
+    /// of script"): for a run whose requests come in no fixed order, a
+    /// subagent's beside main's.
+    pub(crate) fn routed(mut route: impl FnMut(&Value) -> Option<Reply> + Send + 'static) -> Self {
+        let server = Server::answering(move |seen| {
+            let body: Value = serde_json::from_slice(&seen.body).unwrap_or(Value::Null);
+            let stream = vec![("content-type".into(), "text/event-stream".into())];
+            Respond::WithHeaders(200, stream, sse(route(&body)))
+        });
+        Self { server }
+    }
+
     /// Its base URL.
     pub(crate) fn url(&self) -> String {
         self.server.url("")
