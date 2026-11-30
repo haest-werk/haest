@@ -92,8 +92,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   callable names when none is near; a real tool outside what Code may call
   is still told so. A program that calls a tool as a global (`Glob(...)`)
   ends with the `ReferenceError` saying to call `await tools.Glob(...)`,
-  and its signature line; so does a program that calls a tool whose name
-  is no identifier after a dot, told its `tools["a-b"](...)` call.
+  and its signature line; so does a program that wrote a tool whose name
+  is no identifier after a dot (`tools.a-b(...)`), told its
+  `tools["a-b"](...)` call. Only the tool the program wrote that way is
+  hinted: a variable it never defined keeps its own error, whichever
+  tool's name holds the word.
 - haest-code: a Code program's calls are program calls (above), and its
   tool list and `describe()` show each tool's `program_description` and
   `program_parameters`. A

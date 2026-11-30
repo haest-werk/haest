@@ -90,7 +90,7 @@ impl Tool for CodeTool {
         if let Some(hint) = run
             .error
             .as_deref()
-            .and_then(|e| bridge.shapes().not_defined(e))
+            .and_then(|e| bridge.shapes().not_defined(e, code))
         {
             run.error = Some(hint);
         }

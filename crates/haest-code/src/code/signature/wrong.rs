@@ -40,13 +40,13 @@ impl Shapes {
     }
 
     /// An uncaught `ReferenceError: X is not defined` for a callable tool's
-    /// name, told how to call it: the program called `X(...)` as a global,
-    /// or called a tool whose name is no identifier after a dot
+    /// name, told how to call it: the program (`source`) called `X(...)` as
+    /// a global, or wrote a tool whose name is no identifier after a dot
     /// ([`dotted`](Self::dotted)). None for any other error.
-    pub(crate) fn not_defined(&self, error: &str) -> Option<String> {
+    pub(crate) fn not_defined(&self, error: &str, source: &str) -> Option<String> {
         let rest = error.strip_prefix("ReferenceError: ")?;
         let (name, tail) = rest.split_once(" is not defined")?;
-        let shape = self.get(name).or_else(|| self.dotted(name))?;
+        let shape = self.get(name).or_else(|| self.dotted(name, source))?;
         Some(format!(
             "ReferenceError: {name} is not defined -- call it as await {}({{...}}){tail}\n{}",
             shape.called(),
@@ -54,16 +54,33 @@ impl Shapes {
         ))
     }
 
-    /// The callable tool `tools.<its name>` reads `part` out of as a
-    /// variable: the name is no identifier, so after the dot it is an
-    /// expression (`tools.a-b()` is `tools.a - b()`), and `part` is one of
-    /// the identifiers in it after the first.
-    fn dotted(&self, part: &str) -> Option<&Shape> {
-        let ident = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '$';
-        self.list.iter().find(|s| {
+    /// The callable tool `source` wrote as `tools.<its name>`, which reads
+    /// `part` out of it as a variable: the name is no identifier, so after
+    /// the dot it is an expression (`tools.a-b()` is `tools.a - b()`), and
+    /// `part` is one of the identifiers in it after the first. Only a tool
+    /// the program wrote that way: a variable it never defined is its own
+    /// bug, whichever tool's name holds the word. Of two written names one
+    /// of which starts the other, the longer is the one written whole.
+    fn dotted(&self, part: &str, source: &str) -> Option<&Shape> {
+        let named = |s: &&Shape| {
             !is_identifier(&s.name) && s.name.split(|c| !ident(c)).skip(1).any(|id| id == part)
-        })
+        };
+        (self.list.iter().filter(named))
+            .filter(|s| written(source, &format!("tools.{}", s.name)))
+            .max_by_key(|s| s.name.len())
     }
+}
+
+/// A character of an identifier, as far as a tool's name has them.
+fn ident(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_' || c == '$'
+}
+
+/// `text` is in `source` with no more of a name after it.
+fn written(source: &str, text: &str) -> bool {
+    source
+        .match_indices(text)
+        .any(|(at, _)| !source[at + text.len()..].starts_with(ident))
 }
 
 /// How near `asked` is to the tool `name`, lower nearer; None when not near:

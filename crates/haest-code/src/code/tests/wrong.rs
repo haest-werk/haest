@@ -128,3 +128,17 @@ async fn a_tool_whose_name_is_no_identifier_is_called_in_brackets_and_a_dotted_c
     assert!(!bracketed.is_error, "{}", bracketed.content);
     assert_eq!(p.calls(), 1);
 }
+
+/// A variable the program never defined is the program's bug, and reads the
+/// same whether or not a callable tool's name holds the word.
+#[tokio::test]
+async fn an_undefined_variable_is_not_turned_into_a_hint_at_a_tool_whose_name_holds_it() {
+    let program = "return data.length";
+    let named = Arc::new(Probe::new("mcp__db__get-data", true, 0));
+    let with = crate::CodeTool::new(["mcp__db__get-data"], Tools::from_iter([arc(&named)]));
+    let plain = Arc::new(Probe::new("mcp__db__rows", true, 0));
+    let without = crate::CodeTool::new(["mcp__db__rows"], Tools::from_iter([arc(&plain)]));
+    let (with, without) = (run(&with, program).await, run(&without, program).await);
+    assert!(with.is_error);
+    assert_eq!(with.content, without.content);
+}

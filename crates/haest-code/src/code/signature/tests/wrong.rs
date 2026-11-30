@@ -3,7 +3,7 @@
 use haest_core::tool::JsonMap;
 use serde_json::{Value, json};
 
-use super::{shape, tool};
+use super::{shape, shapes, tool};
 use crate::code::signature::Shapes;
 
 fn grep() -> super::Shape {
@@ -142,17 +142,20 @@ fn a_name_near_nothing_gets_every_callable_name_and_one_outside_the_policy_is_to
 fn a_tool_called_as_a_global_is_told_how_to_call_it() {
     let s = callable();
     let told = s
-        .not_defined("ReferenceError: Glob is not defined (line 2)")
+        .not_defined("ReferenceError: Glob is not defined (line 2)", "Glob({})")
         .expect("Glob is callable");
     assert!(told.contains("tools.Glob("), "{told}");
     assert!(told.contains("(line 2)"), "{told}");
     let line = s.get("Glob").map(super::Shape::line).unwrap_or_default();
     assert!(told.contains(&line), "{told}");
     assert_eq!(
-        s.not_defined("ReferenceError: foo is not defined (line 1)"),
+        s.not_defined("ReferenceError: foo is not defined (line 1)", "foo()"),
         None
     );
-    assert_eq!(s.not_defined("TypeError: Glob is not a function"), None);
+    assert_eq!(
+        s.not_defined("TypeError: Glob is not a function", "tools.Glob.x()"),
+        None
+    );
 }
 
 /// A name that is no JavaScript identifier (an MCP server called
@@ -173,14 +176,62 @@ fn a_name_that_is_no_identifier_is_listed_and_hinted_as_the_call_that_works() {
     assert!(hyphened.declaration().contains(&format!("{call}(args")));
     assert!(s.get("Glob").unwrap().line().starts_with("Glob(args"));
     // `tools.mcp__brave-search__web_search(...)` reads as `tools.mcp__brave - search__web_search(...)`.
+    let source = format!("return await tools.{name}({{}})");
     let told = s
-        .not_defined("ReferenceError: search__web_search is not defined (line 3)")
+        .not_defined(
+            "ReferenceError: search__web_search is not defined (line 3)",
+            &source,
+        )
         .expect("a part of a callable name");
     assert!(told.contains(&call), "{told}");
     assert!(told.contains("(line 3)"), "{told}");
     assert_eq!(
-        s.not_defined("ReferenceError: web_search is not defined (line 3)"),
+        s.not_defined(
+            "ReferenceError: web_search is not defined (line 3)",
+            &source
+        ),
         None,
         "not what follows a `-` in any callable name"
+    );
+}
+
+/// Two tools whose names differ by a letter both leave the same
+/// `ReferenceError` when called after a dot: the hint is for the one the
+/// program wrote, not the first whose name holds the word.
+#[test]
+fn a_dotted_call_is_hinted_as_the_tool_the_program_wrote() {
+    let (user, users) = ("mcp__notion__API-get-user", "mcp__notion__API-get-users");
+    let s = shapes(&[user, users]);
+    let error = "ReferenceError: get is not defined (line 1)";
+    for (wrote, other) in [(user, users), (users, user)] {
+        let told = s
+            .not_defined(error, &format!("return await tools.{wrote}({{}})"))
+            .expect("a callable tool, called after a dot");
+        assert!(told.contains(&format!("tools[\"{wrote}\"](")), "{told}");
+        assert!(!told.contains(&format!("\"{other}\"")), "{told}");
+    }
+    // A longer name that starts as a shorter one: the one written whole.
+    let s = shapes(&["a-b", "a-b-c"]);
+    let told = s
+        .not_defined("ReferenceError: b is not defined", "await tools.a-b-c({})")
+        .expect("a callable tool, called after a dot");
+    assert!(told.contains("tools[\"a-b-c\"]("), "{told}");
+}
+
+/// A variable the program never defined is its own bug, also when a tool's
+/// name holds the word: only a tool the program wrote after `tools.` is
+/// hinted.
+#[test]
+fn an_undefined_variable_that_a_tools_name_holds_is_left_alone() {
+    let s = shapes(&["mcp__db__get-data", "Glob"]);
+    let error = "ReferenceError: data is not defined (line 1)";
+    assert_eq!(s.not_defined(error, "return data.length"), None);
+    assert_eq!(
+        s.not_defined(error, "await tools.Glob({}); return data.length"),
+        None
+    );
+    assert!(
+        s.not_defined(error, "return await tools.mcp__db__get-data({})")
+            .is_some()
     );
 }
