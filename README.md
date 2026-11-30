@@ -201,7 +201,9 @@ That context costs tokens on every call. One "reply ok" turn on this machine
 ## Background jobs, sessions, files
 
 Background jobs (`run_in_background` on Bash, with BashOutput and KillShell)
-exist only in the real workspace; haest kills them when it exits. A job that
+exist only in the real workspace; haest kills them when it exits on its
+own. A kill (`kill -9`) or a crash leaves it no chance: a job, or a command
+still running in the foreground, runs on, unwatched. A job that
 exits, a subagent's message for main or a background subagent's answer is a
 turn you did not start: during a turn it is read at the turn's next step; at
 the prompt it is announced above the line you are typing and runs when you
@@ -412,7 +414,10 @@ Sessions:
   interrupted. A tool result still queued for the session file when the
   process is killed is lost, and its call is answered as interrupted on
   resume (it ran once, never twice). Written means handed to the file
-  system: a kill keeps it, a power cut may not.
+  system: a kill keeps it, a power cut may not. A shell command still
+  running at a kill runs on (it has its own process group, and nothing is
+  left to stop it): the resumed turn answers its call as interrupted, may
+  or may not have run, while it may still be running.
 - A durable turn can wait (EXPERIMENTAL): with the `durable` setting on,
   main has the Wait tool, which waits until a time (`seconds`, `until`)
   and/or for an event (`event`), with a `reason`. The turn ends waiting
@@ -432,9 +437,23 @@ Sessions:
   process (`TimerWaker`, a `run::Waker` a host may replace): nothing wakes
   a conversation while no haest runs it, and after the clock steps or the
   machine sleeps a ring may come up to a minute late. A background job
-  started before a restart is gone after it, so a wait for one never
-  hears it end; Wait is offered to main only, never to a subagent.
-  Schedules (cron) are not built.
+  started before a restart is out of haest's reach after it, so a wait
+  for one never hears it end; Wait is offered to main only, never to a
+  subagent. Schedules (cron) are not built.
+- Waits, as built: an event sent before the turn waits is refused
+  (`WakeError::NotWaiting`; over a session, "send it again once the turn
+  waits"), not kept for it. Events carry no id: a second send of one the
+  turn already took, before it went on, is refused (`WakeError::Woken`),
+  and one sent after it went on wakes a later Wait for the same event
+  name. `until` is read by haest-durable's own small RFC 3339 reader: a
+  day past its month's end rolls over (`2026-02-31` is March 3) and an
+  offset is taken as written. `--wake` on a resume with neither
+  `--durable` nor a prompt fails with "nothing to ask" (with a prompt, it
+  says the turns are not durable). A Wait cut off before its record
+  landed is answered as interrupted, as any call with side effects is.
+  ACP has no waiting stop: a turn that waits ends there as `end_turn`. A
+  keep-warm ping answers the open Wait as interrupted, in the ping's
+  request only (the history keeps it open).
 - A durable run does not replay a Code program. A Code call that a stop
   cut off runs again when its program may call only read-only tools.
   Otherwise it is not run again, so no inner call runs twice: the program
@@ -445,7 +464,25 @@ Sessions:
   ones that started and may have run, and says the program did not
   finish. The calls it made stay done: a file it wrote stays written, a
   command it ran stays run. A read's end is not waited for, so a kill can
-  leave a read that finished off the list.
+  leave a read that finished off the list. A program that finished, cut
+  off before its result landed, is answered as one that did not finish:
+  the records cannot tell the two apart (its list is right either way).
+- Read-only is the tool's own word: a built-in's, an MCP server's
+  `readOnlyHint`, a mod's flag. A cut-off call to a read-only tool runs
+  again on resume, and so does a Code program that may call only
+  read-only tools: a tool that says it only reads and writes may write
+  twice.
+- A durable turn that stopped before it left a call open (in a model
+  call, or on an error), with turns outside any run after it (the
+  `durable` setting off for a while), is still the turn a resume goes on
+  with, from the last message those turns left. One that stopped with a
+  call open is not (those turns went past it).
+- Every durable turn's start reads and parses the whole session file: a
+  very long conversation pays for that on each turn.
+- `JsonlSessionFile::load` ends a torn last line (a write a crash cut
+  off) before the next record. A host that opens `DurableSession` over a
+  file it did not load so must do it itself, or the first record after
+  is lost with the torn line.
 
 Code a host plugs in is trusted to keep its contract; haest does not
 guard against it:
