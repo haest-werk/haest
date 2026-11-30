@@ -6,18 +6,11 @@ use haest_core::tool::Tool;
 use haest_tools::{GlobTool, ReadTool};
 use serde_json::json;
 
-use super::{builtins, code_over, returned, run_in};
+use super::{builtins, code_over, own_lines as after_fence, returned, run_in};
 use crate::{
-    code::{OUTPUT_END, signature::Shapes},
+    code::signature::Shapes,
     testkit::{MemWorkspace, ctx, input},
 };
-
-/// The harness's lines after the fence.
-fn after_fence(content: &str) -> Vec<&str> {
-    let mut lines = content.split('\n');
-    lines.find(|l| *l == OUTPUT_END);
-    lines.collect()
-}
 
 /// `n` numbered lines.
 fn log(n: usize) -> String {

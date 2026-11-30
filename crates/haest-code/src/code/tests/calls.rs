@@ -8,21 +8,11 @@ use haest_core::{
     tool::{MAX_TOOL_OUTPUT, Tool, ToolOutput},
 };
 
-use super::{MAX_CALLS, arc, code_over, probe, returned, run, run_in};
+use super::{MAX_CALLS, arc, code_over, own_lines, probe, returned, run, run_in};
 use crate::{
     VmCaps,
-    code::OUTPUT_END,
     testkit::{MemWorkspace, Probe, ctx},
 };
-
-/// haest's own lines, after the fence.
-fn own_lines(content: &str) -> Vec<&str> {
-    let at = content.find(OUTPUT_END).expect("a fence");
-    content[at + OUTPUT_END.len()..]
-        .lines()
-        .filter(|l| !l.is_empty())
-        .collect()
-}
 
 #[tokio::test]
 async fn tool_calls_stop_at_the_cap_per_run() {

@@ -5,7 +5,7 @@ use haest_core::{
     tool::{MAX_TOOL_OUTPUT, ToolContext, truncate_middle},
 };
 
-use super::{OUTPUT_BEGIN, OUTPUT_END};
+use super::fence::unfenced;
 use crate::{code::CODE_TOOL_NAME, vm::VmRun};
 
 /// The value's share of the result (Claude Code's 30k of 40k, at haest's size).
@@ -27,26 +27,11 @@ fn value_line(value: &str) -> (String, bool) {
     (format!("→ {text}{note}"), truncated)
 }
 
-/// `text` with every fence marker in it made no marker (its `=` are `-`):
-/// a run prints data it read, and a line of that data must not end the
-/// fence, or the lines after it would read as haest's own.
-fn unfenced(text: String) -> String {
-    [OUTPUT_BEGIN, OUTPUT_END]
-        .iter()
-        .fold(text, |text, marker| {
-            if text.contains(marker) {
-                text.replace(marker, &marker.replace('=', "-"))
-            } else {
-                text
-            }
-        })
-}
-
 /// A run's printout: the console lines, see()'s labels and text, the
 /// returned value and the uncaught error.
 pub(crate) struct Printout {
     /// As the model reads it when it fits: the value held to its share,
-    /// and no fence marker in it ([`unfenced`]).
+    /// and no line that starts as a fence line does ([`unfenced`]).
     body: String,
     /// All of it, the value whole.
     whole: String,

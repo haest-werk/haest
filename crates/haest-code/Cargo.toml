@@ -29,6 +29,8 @@ tokio-util = { workspace = true }
 # Native QuickJS (no WASM). `loader`: ES module imports, for the sandbox `js` command.
 rquickjs = { version = "0.14", default-features = false, features = ["std", "loader"] }
 haest-ts = { workspace = true, optional = true }
+# The token in a Code result's fence: random bits no program can know.
+uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 # The Code tests call the real built-in tools (Read, Write, Grep, ...) from a run.

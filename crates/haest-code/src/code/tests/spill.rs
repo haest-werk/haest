@@ -6,11 +6,8 @@ use std::{path::Path, sync::Arc};
 use haest_core::{Tools, fs::Fs, tool::MAX_TOOL_OUTPUT};
 use serde_json::json;
 
-use super::{code_over, run_in};
-use crate::{
-    code::OUTPUT_END,
-    testkit::{MemWorkspace, ctx},
-};
+use super::{code_over, own_lines, run_in};
+use crate::testkit::{MemWorkspace, ctx};
 
 const SPILL: &str = "/p/.spill";
 
@@ -30,9 +27,7 @@ async fn spilled(ws: &Arc<MemWorkspace>) -> Vec<(String, String)> {
 
 /// The line right after the fence, if any.
 fn after_fence(content: &str) -> Option<&str> {
-    let mut lines = content.split('\n');
-    lines.find(|l| *l == OUTPUT_END)?;
-    lines.next()
+    own_lines(content).first().copied()
 }
 
 #[tokio::test]

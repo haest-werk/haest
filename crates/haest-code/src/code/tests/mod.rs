@@ -5,6 +5,7 @@
 
 mod calls;
 mod catalog;
+mod fence;
 mod fit;
 mod output;
 mod program;
@@ -24,7 +25,7 @@ use haest_tools::{
 };
 use serde_json::{Value, json};
 
-use super::{CodeTool, MAX_CALLS, OUTPUT_END, code_callable, code_tool_names};
+use super::{CodeOutput, CodeTool, MAX_CALLS, code_callable, code_tool_names};
 use crate::testkit::{MemWorkspace, Probe, ctx, input};
 use haest_core::{ToolRef, Tools};
 
@@ -70,9 +71,20 @@ async fn run(tool: &CodeTool, code: &str) -> ToolOutput {
     .await
 }
 
+/// What the run printed, inside the fence.
+fn printed(content: &str) -> &str {
+    CodeOutput::from_content(content).map_or("", |parts| parts.printed)
+}
+
+/// haest's own lines, after the fence.
+fn own_lines(content: &str) -> Vec<&str> {
+    let own = CodeOutput::from_content(content).map_or("", |parts| parts.own);
+    own.lines().filter(|l| !l.is_empty()).collect()
+}
+
 /// The returned value (`→ ...` up to the end marker): JSON parsed, a plain string as is.
 fn returned(out: &ToolOutput) -> Option<Value> {
-    let fenced = &out.content[..out.content.find(OUTPUT_END)?];
+    let fenced = format!("\n{}", printed(&out.content));
     let at = fenced.find("\n→ ")?;
     let text = fenced[at + "\n→ ".len()..].trim_end();
     Some(serde_json::from_str(text).unwrap_or_else(|_| json!(text)))

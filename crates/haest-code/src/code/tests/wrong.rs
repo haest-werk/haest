@@ -140,5 +140,10 @@ async fn an_undefined_variable_is_not_turned_into_a_hint_at_a_tool_whose_name_ho
     let without = crate::CodeTool::new(["mcp__db__rows"], Tools::from_iter([arc(&plain)]));
     let (with, without) = (run(&with, program).await, run(&without, program).await);
     assert!(with.is_error);
-    assert_eq!(with.content, without.content);
+    let parts = |out: &haest_core::tool::ToolOutput| {
+        crate::CodeOutput::from_content(&out.content)
+            .map(|p| (p.printed.to_string(), p.own.to_string()))
+    };
+    assert!(parts(&with).is_some());
+    assert_eq!(parts(&with), parts(&without));
 }
