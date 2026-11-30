@@ -147,3 +147,28 @@ async fn an_undefined_variable_is_not_turned_into_a_hint_at_a_tool_whose_name_ho
     assert!(parts(&with).is_some());
     assert_eq!(parts(&with), parts(&without));
 }
+
+/// A call given something other than one object is told the call that
+/// works: in brackets for a name that cannot follow a dot. A name no tool
+/// has is unknown whatever it was given.
+#[tokio::test]
+async fn a_call_given_no_object_is_told_the_call_that_works() {
+    let name = "mcp__brave-search__web_search";
+    let p = Arc::new(Probe::new(name, true, 0));
+    let code = crate::CodeTool::new([name], Tools::from_iter([arc(&p)]));
+    let program =
+        format!("try {{ await tools[\"{name}\"]('rust') }} catch (e) {{ return e.message }}");
+    let told = returned(&run(&code, &program).await).unwrap_or_default();
+    let told = told.as_str().unwrap_or_default();
+    assert!(told.contains(&format!("tools[\"{name}\"](")), "{told}");
+    assert!(!told.contains(&format!("tools.{name}")), "{told}");
+    assert_eq!(p.calls(), 0);
+    let s = search();
+    let told = caught(&s, "tools.mcp__s__search('x')").await;
+    assert!(told.contains("tools.mcp__s__search("), "{told}");
+    assert_eq!(
+        caught(&s, "tools.nope('x')").await,
+        caught(&s, "tools.nope({})").await
+    );
+    assert_eq!(s.calls(), 0);
+}

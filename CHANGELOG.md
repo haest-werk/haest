@@ -98,7 +98,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   is no identifier after a dot (`tools.a-b(...)`), told its
   `tools["a-b"](...)` call. Only the tool the program wrote that way is
   hinted: a variable it never defined keeps its own error, whichever
-  tool's name holds the word.
+  tool's name holds the word. A call given something other than one object
+  is told so with the call that works (`tools["a-b"]()` for such a name),
+  and a name no tool has is unknown before its input is looked at.
 - haest-code: a Code program's calls are program calls (above), and its
   tool list and `describe()` show each tool's `program_description` and
   `program_parameters`. A

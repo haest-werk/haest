@@ -191,12 +191,19 @@ impl Bridge {
     /// that says it is partial (`truncated: true`) is counted for the
     /// result's partial line: a field the program may never read.
     async fn call(&self, name: &str, args_json: &str) -> Result<String, String> {
+        let shape = self.shapes.get(name);
         let input = match serde_json::from_str::<Value>(args_json) {
             Ok(Value::Object(m)) => m,
-            _ => return Err(format!("tools.{name}() takes one object: its input")),
+            // Told as the call that works; a name no tool has is unknown first.
+            _ => {
+                return Err(match shape {
+                    Some(shape) => format!("{}() takes one object: its input", shape.called()),
+                    None => self.shapes.refuse(name),
+                });
+            }
         };
         // An input that does not fit never runs, and does not count.
-        if let Some(shape) = self.shapes.get(name)
+        if let Some(shape) = shape
             && let Err(wrong) = shape.fit(&input)
         {
             return Err(format!("{wrong}\nExpected: {}", shape.line()));
