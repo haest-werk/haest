@@ -139,18 +139,21 @@ fn hint_of(id: &str, waiting: &haest::durable::Waiting) -> String {
 }
 
 /// What `-p` says when its conversation waits until `until` and/or for
-/// `event`: it does not wait with it, and how to go on.
+/// `event`: it does not wait with it, and how to go on. Each command says
+/// `-w real`: durable turns on the command line need it, and one that came
+/// from a flag is not in the session file.
 fn waits_hint(id: &str, until: Option<u64>, event: Option<&str>) -> String {
     let mut ways = Vec::new();
+    let resume = format!("haest --resume {id} --durable -w real");
     if let Some(until) = until {
         let at = haest::core::session::iso_utc(until);
-        ways.push(format!("after {at}, run haest --resume {id} --durable -p"));
+        ways.push(format!("after {at}, run {resume} -p"));
     }
     if let Some(event) = event {
         let (bare, with) = (shell_word(event), quoted(&format!("{event}=PAYLOAD")));
         ways.push(format!(
-            "send the event: haest --resume {id} --durable --wake {bare} -p, or with a \
-             payload (JSON, else text): haest --resume {id} --durable --wake {with} -p"
+            "send the event: {resume} --wake {bare} -p, or with a \
+             payload (JSON, else text): {resume} --wake {with} -p"
         ));
     }
     format!("-p does not wait with it: {}", ways.join("; or "))

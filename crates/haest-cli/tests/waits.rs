@@ -85,6 +85,59 @@ fn session_id(home: &Home) -> String {
     files[0].file_stem().unwrap().to_str().unwrap().to_string()
 }
 
+/// The words of the command `said` prints that starts with `haest
+/// --resume` and ends with `-p`, `haest` left out: one with no quoting.
+fn hinted(said: &str, with: &str) -> Vec<String> {
+    let at = said
+        .match_indices("haest --resume")
+        .map(|(at, _)| &said[at..]);
+    let command = (at.map(|rest| &rest[..rest.find(" -p").unwrap() + 3]))
+        .find(|c| c.contains(with))
+        .unwrap_or_else(|| panic!("no hinted command with {with}: {said}"));
+    command.split(' ').skip(1).map(String::from).collect()
+}
+
+/// The commands the hint prints go on as printed: after its time, and with
+/// its event. A durable run on the command line is in the real workspace,
+/// so each says `-w real`.
+#[test]
+fn the_commands_the_hint_prints_go_on_as_printed() {
+    let home = Home::new("waits-hint");
+    let model = FakeModel::new([
+        wait(json!({"seconds": 1, "event": "go", "reason": "a moment"})),
+        Reply::Text("went on".into()),
+        wait(json!({"event": "go", "reason": "the go"})),
+        Reply::Text("went on again".into()),
+    ]);
+    home.serve(&model);
+    let args = ["--durable", "-w", "real", "-p", "wait", "-m", "local:m"];
+    let out = home.haest(&args, &[LOCAL_KEY]);
+    assert_eq!(out.status.code(), Some(75), "{}", stderr(&out));
+    std::thread::sleep(Duration::from_millis(1200));
+    let after_its_time = hinted(&stderr(&out), "--durable -");
+    let words: Vec<&str> = after_its_time.iter().map(String::as_str).collect();
+    let out = home.haest(&words, &[LOCAL_KEY]);
+    assert_eq!(out.status.code(), Some(0), "{words:?}: {}", stderr(&out));
+
+    let id = session_id(&home);
+    let resume = [
+        "--resume",
+        &id,
+        "--durable",
+        "-w",
+        "real",
+        "-p",
+        "wait for go",
+    ];
+    let out = home.haest(&resume, &[LOCAL_KEY]);
+    assert_eq!(out.status.code(), Some(75), "{}", stderr(&out));
+    let with_its_event = hinted(&stderr(&out), "--wake go -p");
+    let words: Vec<&str> = with_its_event.iter().map(String::as_str).collect();
+    let out = home.haest(&words, &[LOCAL_KEY]);
+    assert_eq!(out.status.code(), Some(0), "{words:?}: {}", stderr(&out));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("went on again"));
+}
+
 /// `-p` does not wait: a turn that waits exits 75 and says how to go on.
 /// A resume after its time, asking nothing, goes on with it and exits as it
 /// ended; one sent its event with `--wake` too.

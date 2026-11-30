@@ -23,7 +23,7 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   edits outlast the process (`real`, a host's `shut`, or a host's own files): with
   the sandbox on the disk, which keeps its edits in memory, a build is
   refused (`WorkspaceError::DurableSandbox`; the CLI says `-w real`).
-  `haest --resume <id> --durable`
+  `haest --resume <id> --durable -w real`
   on a session whose last turn never ended (a kill, a crash, an error)
   says so in one line and goes on where it stopped: a model answer that
   landed is not asked for again, a tool call whose result landed does not
@@ -82,7 +82,7 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `wake` (`{"verb":"wake","event":"deploy","payload":{...}}`), from a
   `command` peer only. CLI: `haest ctl wake <id> <event> [payload]` (a
   running haest with `--control-socket command`), and
-  `haest --resume <id> --durable --wake <event>[=<payload>]` for one that
+  `haest --resume <id> --durable -w real --wake <event>[=<payload>]` for one that
   is not running (payload: JSON when it starts with `{`, `[` or `"`, else
   text, so `1.10` stays `"1.10"`). `-p` does not wait: a turn
   that waits ends the run with exit code 75 and the commands to go on

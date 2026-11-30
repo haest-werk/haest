@@ -425,7 +425,7 @@ Sessions:
   goes on where it stopped when its time comes, when its event is sent
   (`Runtime::wake`, the wire's `control` verb `wake` from a `command`
   peer, `haest ctl wake <id> <event> [payload]`, or
-  `haest --resume <id> --durable --wake '<event>=<payload>'`; the
+  `haest --resume <id> --durable -w real --wake '<event>=<payload>'`; the
   payload, at most 16 KiB of JSON, lands whole in the model's context,
   so send a path or a link to more), or early when a message comes in.
   Over `--stdio` and in a haest-session host it goes on by itself; the
