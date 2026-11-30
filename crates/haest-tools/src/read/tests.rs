@@ -12,6 +12,8 @@ use serde_json::{Value, json};
 use super::{MAX_FILE_BYTES, READ_TOKEN_BUDGET, ReadIntercept, ReadTool};
 use crate::testkit::{ClaimedSizeFs, TestWorkspace, ctx, input};
 
+mod program;
+
 async fn read(ws: &Arc<TestWorkspace>, v: Value) -> Result<ToolOutput, ToolError> {
     ReadTool::default()
         .execute(input(v), &ctx(ws.clone()))
@@ -83,25 +85,6 @@ async fn as_data_the_text_has_no_numbers_and_says_which_part_of_the_file_it_is()
         .await
         .unwrap();
     assert_eq!(past.structured.unwrap()["text"], "");
-}
-
-/// A program's call goes into no context: with no limit it gets every
-/// line, where the model's own call stops at its budget.
-#[tokio::test]
-async fn a_programs_read_gets_the_whole_file_and_the_models_keeps_its_budget() {
-    let ws = big_file();
-    let call = || input(json!({"file_path": "big.txt"}));
-    let program = ReadTool::default()
-        .execute(call(), &ctx(ws.clone()).with_program(true))
-        .await
-        .unwrap();
-    let data = program.structured.unwrap();
-    assert_eq!(data["endLine"], 3000);
-    assert_eq!(data["truncated"], false);
-    assert_eq!(data["text"].as_str().unwrap().lines().count(), 3000);
-    let model = ReadTool::default().execute(call(), &ctx(ws)).await.unwrap();
-    assert!(shown_lines(&model.content) < 3000);
-    assert_eq!(model.structured.unwrap()["truncated"], true);
 }
 
 #[tokio::test]

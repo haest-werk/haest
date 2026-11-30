@@ -38,6 +38,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   caps. Glob lists up to 10,000 paths (200 for the model). Read with no
   `limit` reads the whole file, up to 200,000 lines or 4 MiB (2,000 lines
   and 25,000 tokens for the model; `allow_large` changes nothing there).
+  The 4 MiB counts the lines as the program gets them, whole, and a single
+  line over it is cut to it with `truncated` set.
   Grep keeps whole lines and holds its answer to 4 MiB (500-character lines
   and 30,000 characters for the model). The model's own calls are as
   before, and so is what the model reads about them.

@@ -68,31 +68,60 @@ impl Budget {
     }
 }
 
-/// `line` as shown to the model: at most `max` characters, then a note that it was cut.
-pub(crate) fn clip_line(line: &str, max: usize) -> Cow<'_, str> {
-    if line.chars().count() <= max {
-        return Cow::Borrowed(line);
+/// The first `max` characters of `line`, and whether that is less than all of it.
+fn head(line: &str, max: usize) -> (&str, bool) {
+    match line.char_indices().nth(max) {
+        Some((at, _)) => (&line[..at], true),
+        None => (line, false),
     }
-    let head: String = line.chars().take(max).collect();
-    Cow::Owned(format!("{head}... [line truncated]"))
 }
 
-/// Numbered lines from `start` (1-based), as many as fit `budget` characters (always at least one).
-fn numbered_lines(lines: &[&str], start: usize, limit: usize, budget: u64) -> Vec<String> {
+/// `line` as shown to the model: at most `max` characters, then a note that it was cut.
+pub(crate) fn clip_line(line: &str, max: usize) -> Cow<'_, str> {
+    match head(line, max) {
+        (_, false) => Cow::Borrowed(line),
+        (kept, true) => Cow::Owned(format!("{kept}... [line truncated]")),
+    }
+}
+
+/// The lines one read returns.
+#[derive(Default)]
+struct Page<'a> {
+    /// As the text shows them: `<number>\t<line>`, a long line cut with a note.
+    shown: Vec<String>,
+    /// As data: each as in the file, as much of it as the read holds.
+    data: Vec<&'a str>,
+    /// A line of the data was cut.
+    clipped: bool,
+}
+
+/// The lines from `start` (1-based), as many as fit `chars` characters
+/// (always at least one). The model's read counts the lines it shows; a
+/// program's counts the lines it gets, whole up to the cap itself.
+fn page<'a>(lines: &[&'a str], start: usize, limit: usize, budget: Budget, chars: u64) -> Page<'a> {
     let end = lines.len().min((start - 1).saturating_add(limit));
     let width = end.to_string().len();
-    let mut out = Vec::new();
+    let mut page = Page::default();
     let mut used: u64 = 0;
     for (i, l) in lines.iter().enumerate().take(end).skip(start - 1) {
         let line = format!("{:>width$}\t{}", i + 1, clip_line(l, READ_MAX_LINE_CHARS));
-        let len = line.chars().count() as u64;
-        if !out.is_empty() && used + len + 1 > budget {
+        let (data, clipped, len) = match budget {
+            Budget::Program => {
+                let (kept, cut) = head(l, PROGRAM_CHARS);
+                (kept, cut, kept.chars().count())
+            }
+            Budget::Model | Budget::Large => (*l, false, line.chars().count()),
+        };
+        let len = len as u64;
+        if !page.shown.is_empty() && used + len + 1 > chars {
             break;
         }
-        out.push(line);
+        page.shown.push(line);
+        page.data.push(data);
+        page.clipped |= clipped;
         used += len + 1;
     }
-    out
+    page
 }
 
 fn continuation(remaining: i128, next: usize, cut_by_budget: bool, budget: Budget) -> String {
@@ -139,7 +168,9 @@ fn at_least_one(input: &JsonMap, key: &str, default: usize) -> Result<usize, Too
 /// file (no numbers, no line cut, no header), `truncated` when that is fewer
 /// lines than the file has. A program's call
 /// ([`ToolContext::is_program`]) with no `limit` reads the whole file, up to
-/// 200,000 lines or 4 MiB; `allow_large` changes nothing there.
+/// 200,000 lines or 4 MiB of them as the program gets them (one line over
+/// that is cut to it, and `truncated` says so); `allow_large` changes
+/// nothing there.
 ///
 /// # Errors
 ///
@@ -162,7 +193,11 @@ pub fn read_text_output(
         limit = limit.min(PROGRAM_READ_LINES);
     }
     let chars = budget.chars(ctx.context_room_tokens());
-    let shown = numbered_lines(&lines, start, limit, chars);
+    let Page {
+        shown,
+        data,
+        clipped,
+    } = page(&lines, start, limit, budget, chars);
     // i128: an offset past the end (even usize::MAX) stays exact.
     let available = lines.len() as i128 - (start as i128 - 1);
     let cut_by_budget = (shown.len() as i128) < (limit as i128).min(available);
@@ -178,13 +213,12 @@ pub fn read_text_output(
     // The same lines as data: their text as it is (no numbers, no line cut),
     // and where they sit, so a part of a long file says it is a part.
     let first = start.min(lines.len() + 1);
-    let raw = lines.get(first - 1..first - 1 + shown.len()).unwrap_or(&[]);
     let structured = json!({
-        "text": raw.join("\n"),
+        "text": data.join("\n"),
         "startLine": first,
-        "endLine": first - 1 + raw.len(),
+        "endLine": first - 1 + data.len(),
         "totalLines": lines.len(),
-        "truncated": raw.len() < lines.len(),
+        "truncated": data.len() < lines.len() || clipped,
     });
     Ok(ToolOutput {
         result: Some(

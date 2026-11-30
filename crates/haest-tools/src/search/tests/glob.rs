@@ -8,6 +8,7 @@ use serde_json::json;
 use super::super::GlobTool;
 use crate::{
     files::WriteTool,
+    program::PROGRAM_GLOB_PATHS,
     testkit::{TestWorkspace, ctx, input},
 };
 
@@ -82,6 +83,19 @@ async fn a_programs_glob_lists_past_the_models_cap() {
     let data = r.structured.unwrap();
     assert_eq!(data["files"].as_array().unwrap().len(), 250);
     assert_eq!(data["truncated"], json!(false));
+}
+
+#[tokio::test]
+async fn a_programs_glob_stops_at_its_own_cap_and_says_so() {
+    let files = (0..PROGRAM_GLOB_PATHS + 3).map(|i| (format!("/q/f{i}.ts"), ""));
+    let c = ctx(TestWorkspace::from_files(files)).with_program(true);
+    let r = GlobTool
+        .execute(input(json!({"pattern": "*.ts", "path": "/q"})), &c)
+        .await
+        .unwrap();
+    let data = r.structured.unwrap();
+    assert_eq!(data["files"].as_array().unwrap().len(), PROGRAM_GLOB_PATHS);
+    assert_eq!(data["truncated"], json!(true));
 }
 
 #[tokio::test]
