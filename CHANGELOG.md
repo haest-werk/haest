@@ -82,7 +82,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   field missing, a field it does not name, a value outside its `enum` or
   of another type) throws before the tool runs, and does not count as a
   call: what is wrong, then `Expected: <signature line>`. A required field
-  whose schema takes null (`anyOf: [string, null]`) is given as `null`.
+  whose schema takes null (`anyOf: [string, null]`) is given as `null`;
+  that is asked of 64 schemas a field at most, and past them the field is
+  the tool's to judge.
   A schema with an `allOf`, `anyOf`, `oneOf` or `$ref` beside its
   properties is refused no field, since those may name more, and its
   signature shows its own fields with theirs.

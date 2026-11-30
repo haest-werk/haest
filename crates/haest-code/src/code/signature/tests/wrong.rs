@@ -20,7 +20,7 @@ fn grep() -> super::Shape {
     shape("Grep", "Search files.", params, None)
 }
 
-fn map(v: Value) -> JsonMap {
+pub(super) fn map(v: Value) -> JsonMap {
     v.as_object().cloned().unwrap_or_default()
 }
 

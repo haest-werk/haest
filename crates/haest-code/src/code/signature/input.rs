@@ -8,6 +8,9 @@ use super::Shape;
 
 /// How many local `$ref`s in a row [`takes_null`] follows.
 const REF_HOPS: usize = 8;
+/// How many schemas [`takes_null`] looks at for one field: alternatives
+/// that refer to each other multiply at every hop.
+const NULL_VISITS: usize = 64;
 
 impl Shape {
     /// Whether `input` fits the tool's input schema, as far as the top
@@ -28,9 +31,8 @@ impl Shape {
             .map_or(&[][..], Vec::as_slice);
         // Null is a value where the field's schema takes it; anywhere else
         // it is a field left out.
-        let nullable = |name: &str| {
-            (props.get(name)).is_none_or(|p| takes_null(&self.parameters, p, REF_HOPS))
-        };
+        let nullable =
+            |name: &str| (props.get(name)).is_none_or(|p| takes_null(&self.parameters, p));
         let missing: Vec<&str> = required
             .iter()
             .filter_map(Value::as_str)
@@ -117,15 +119,26 @@ fn listed(names: &[&str]) -> String {
 /// Whether `schema` (in the schema `root`) takes `null`: by its `type`,
 /// `enum`, `const` or `nullable`, through an `anyOf` / `oneOf` or a local
 /// `$ref`, or because it names no type at all. A `$ref` that cannot be
-/// followed is not judged: the tool is.
-fn takes_null(root: &Value, schema: &Value, hops: usize) -> bool {
+/// followed is not judged, nor a schema past [`NULL_VISITS`]: the tool is.
+fn takes_null(root: &Value, schema: &Value) -> bool {
+    let mut visits = NULL_VISITS;
+    null_fits(root, schema, REF_HOPS, &mut visits)
+}
+
+/// [`takes_null`] of one schema, `hops` references and `visits` schemas
+/// still to spend.
+fn null_fits(root: &Value, schema: &Value, hops: usize, visits: &mut usize) -> bool {
     let Value::Object(m) = schema else {
         return true;
     };
+    if *visits == 0 {
+        return true;
+    }
+    *visits -= 1;
     if let Some(r) = m.get("$ref").and_then(Value::as_str) {
         let target = r.strip_prefix('#').and_then(|p| root.pointer(p));
         return match target {
-            Some(target) if hops > 0 => takes_null(root, target, hops - 1),
+            Some(target) if hops > 0 => null_fits(root, target, hops - 1, visits),
             _ => true,
         };
     }
@@ -140,7 +153,7 @@ fn takes_null(root: &Value, schema: &Value, hops: usize) -> bool {
     }
     for key in ["anyOf", "oneOf"] {
         if let Some(Value::Array(alts)) = m.get(key) {
-            return alts.iter().any(|a| takes_null(root, a, hops));
+            return alts.iter().any(|a| null_fits(root, a, hops, visits));
         }
     }
     match m.get("type") {

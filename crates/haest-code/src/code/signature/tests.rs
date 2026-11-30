@@ -4,6 +4,7 @@
 mod bounds;
 mod catalog;
 mod combined;
+mod input;
 mod wrong;
 
 use serde_json::{Value, json};
