@@ -294,3 +294,20 @@ async fn head_limit_keeps_the_first_lines_and_long_lines_are_clipped() {
     let c = all.content.lines().find(|l| l.starts_with("c:3:")).unwrap();
     assert!(c.chars().count() < 600);
 }
+
+/// A match the model's answer shows only the start of is not the whole
+/// match: the data says a cap cut it.
+#[tokio::test]
+async fn a_clipped_match_line_makes_the_data_truncated() {
+    let long = "y".repeat(2000);
+    let call = || input(json!({"pattern": "x", "output_mode": "content"}));
+    let ws = rg_answering(ExecResult::ok(format!("./a.ts:1:x\n./c.ts:3:x {long}\n")));
+    let cut = GrepTool.execute(call(), &ctx(ws)).await.unwrap();
+    let data = cut.structured.unwrap();
+    let shown = data["matches"][1]["text"].as_str().unwrap();
+    assert!(shown.chars().count() < long.len(), "the line was clipped");
+    assert_eq!(data["truncated"], json!(true));
+    let ws = rg_answering(ExecResult::ok("./a.ts:1:x\n./c.ts:3:x y\n"));
+    let whole = GrepTool.execute(call(), &ctx(ws)).await.unwrap();
+    assert_eq!(whole.structured.unwrap()["truncated"], json!(false));
+}

@@ -109,7 +109,8 @@ fn target_arg(target: &str) -> String {
 /// lines) or `{ counts: [{ path, count }] }`, each with `truncated` when a
 /// cap left some out (`head_limit` is the caller's own: what it asked for is
 /// whole). Its paths are absolute, as Glob's are, where the
-/// text keeps rg's own. A path holding `:<digits>:` can be read wrong there;
+/// text keeps rg's own. A match line the answer clipped is clipped in the
+/// data too, and `truncated` says so. A path holding `:<digits>:` can be read wrong there;
 /// the text is rg's own. A program's call ([`ToolContext::is_program`])
 /// keeps whole lines and holds the answer to 4 MiB, not to the model's size.
 #[derive(Debug, Default, Clone)]
@@ -218,12 +219,17 @@ impl Tool for GrepTool {
         } else {
             (GREP_MAX_LINE_CHARS, TRUNCATE_CHARS)
         };
-        let (kept, all) = kept_lines(&r.stdout, head, line_chars);
+        let Kept {
+            lines: kept,
+            all,
+            clipped,
+        } = kept_lines(&r.stdout, head, line_chars);
         let mut text = format_matches(&kept, all, size);
         if partial {
             text.push_str(&unreadable_note(stderr));
         }
-        let data = structured::data(search, &kept, false, size);
+        // A clipped line is a match the data holds only the start of.
+        let data = structured::data(search, &kept, clipped, size);
         Ok(ToolOutput::text(text).with_structured(data))
     }
 }
@@ -242,22 +248,37 @@ fn unreadable_note(stderr: &str) -> String {
     )
 }
 
-/// rg's lines with ones over `line_chars` clipped and `head_limit` applied,
-/// and how many lines there were in all.
-fn kept_lines(stdout: &str, head: Option<u64>, line_chars: usize) -> (Vec<String>, usize) {
-    let mut lines: Vec<String> = stdout
-        .split('\n')
-        .filter(|l| !l.is_empty())
-        .map(|l| clip_line(l, line_chars).into_owned())
-        .collect();
-    let all = lines.len();
+/// rg's lines as an answer keeps them.
+struct Kept {
+    /// The lines, ones over the line cap clipped, `head_limit` applied.
+    lines: Vec<String>,
+    /// How many lines there were in all.
+    all: usize,
+    /// One of the kept lines was clipped.
+    clipped: bool,
+}
+
+/// rg's lines with ones over `line_chars` clipped and `head_limit` applied.
+fn kept_lines(stdout: &str, head: Option<u64>, line_chars: usize) -> Kept {
+    let all = stdout.split('\n').filter(|l| !l.is_empty());
     // No limit, or 0, is every line.
-    if let Some(h) = head.and_then(|h| usize::try_from(h).ok())
-        && h > 0
-    {
-        lines.truncate(h);
+    let keep = head
+        .and_then(|h| usize::try_from(h).ok())
+        .filter(|h| *h > 0)
+        .unwrap_or(usize::MAX);
+    let mut clipped = false;
+    let lines = (all.clone().take(keep))
+        .map(|l| {
+            let line = clip_line(l, line_chars);
+            clipped |= matches!(line, std::borrow::Cow::Owned(_));
+            line.into_owned()
+        })
+        .collect();
+    Kept {
+        lines,
+        all: all.count(),
+        clipped,
     }
-    (lines, all)
 }
 
 /// The kept lines, a note on how many more there were, the whole held to
