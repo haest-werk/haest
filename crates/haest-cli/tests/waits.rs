@@ -237,7 +237,7 @@ fn a_resume_says_once_that_the_wait_is_over() {
 }
 
 /// `haest ctl wake` while the turn still runs (before its Wait call): it
-/// is refused at once, says to send it again once the turn waits, and is
+/// is refused at once with exit code 75 (send it again later), and is
 /// never delivered after the turn; sent once the turn waits, it is taken.
 #[test]
 fn ctl_wake_while_the_turn_runs_is_refused_at_once_and_taken_once_it_waits() {
@@ -267,15 +267,11 @@ fn ctl_wake_while_the_turn_runs_is_refused_at_once_and_taken_once_it_waits() {
         (home.haest(&args, &[]), started.elapsed())
     };
     let (early, took) = wake("{\"try\":1}");
-    assert_ne!(early.status.code(), Some(0), "refused while the turn runs");
+    let retry_later = Some(75);
+    assert_eq!(early.status.code(), retry_later, "{}", stderr(&early));
     assert!(
         took < Duration::from_secs(2),
         "at once, not after the turn: {took:?}"
-    );
-    assert!(
-        stderr(&early).contains("send it again"),
-        "{}",
-        stderr(&early)
     );
 
     let frames = parent.reply("t1");

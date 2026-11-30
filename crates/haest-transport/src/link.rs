@@ -487,6 +487,9 @@ impl Link {
         self.tasks.spawn(async move {
             let reply = match placed(run(backend.clone()), start, &held).await {
                 Ok(result) => Outbound::done(id, result),
+                Err(e) if e.retry_later() => {
+                    Outbound::refused(id, report(&e)).with_code(wire::RETRY_LATER)
+                }
                 Err(e) => Outbound::refused(id, report(&e)),
             };
             if after_frames && let Ok(now) = backend.snapshot().await {

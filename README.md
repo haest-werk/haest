@@ -428,6 +428,9 @@ Sessions:
   `haest --resume <id> --durable -w real --wake '<event>=<payload>'`; the
   payload, at most 16 KiB of JSON, lands whole in the model's context,
   so send a path or a link to more), or early when a message comes in.
+  An event sent while a turn runs is refused at once, not kept: the
+  wire's reply has `"code": "retry_later"`, and `haest ctl wake` exits 75
+  (send it again once the turn waits); any other refusal exits 1.
   Over `--stdio` and in a haest-session host it goes on by itself; the
   REPL says the wait is over and goes on when you press Enter at its
   prompt (the prompt holds the conversation while it is up). A restart

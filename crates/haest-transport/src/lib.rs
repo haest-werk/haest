@@ -194,6 +194,11 @@ pub enum TransportError {
     /// The other end refused the request; its reason.
     #[error("refused: {0}")]
     Refused(String),
+    /// The other end refused the request for now: the same request may be
+    /// taken later (the reply's code is `haest_wire::RETRY_LATER`); its
+    /// reason.
+    #[error("refused for now: {0}")]
+    RetryLater(String),
     /// Not a URL a broker link dials: it takes `ws://` or `wss://`. The URL
     /// as given, without its credentials (its userinfo, a query's values),
     /// its control characters escaped (a CR as `\r`).

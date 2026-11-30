@@ -132,6 +132,15 @@ pub enum SessionError {
     /// person. It rides in with the next one.
     #[error("held until a person writes: too many turns in a row started without one")]
     Held,
+    /// EXPERIMENTAL: an event came while a turn runs
+    /// ([`Control::Wake`](crate::Control::Wake)): nothing waits for one until
+    /// the turn has ended, so it is refused at once, never kept and
+    /// delivered after its sender heard nothing. Send it again once the turn
+    /// waits ([`retry_later`](Self::retry_later)).
+    #[error(
+        "a turn runs now, so nothing waits for an event yet: send it again once the turn waits"
+    )]
+    TurnRuns,
     /// No approval ask with that number waits (answered, withdrawn, or never asked).
     #[error("no approval ask {ask} is waiting")]
     NoSuchAsk {
@@ -148,6 +157,16 @@ pub enum SessionError {
         #[source]
         source: haest_core::error::BoxError,
     },
+}
+
+impl SessionError {
+    /// Whether the same request may be taken later, sent again as it is
+    /// ([`TurnRuns`](Self::TurnRuns)): a transport says so on the wire
+    /// (`haest_wire::RETRY_LATER`).
+    #[must_use]
+    pub fn retry_later(&self) -> bool {
+        matches!(self, Self::TurnRuns)
+    }
 }
 
 /// One handle to a live conversation: watch it, send it turns, change it,

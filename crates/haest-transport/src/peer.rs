@@ -3,7 +3,7 @@
 //! or a test can use it over any line source and sink.
 
 use haest_session::{Body, Frame};
-use haest_wire::{Access, Inbound, Outbound, Request};
+use haest_wire::{Access, Inbound, Outbound, RETRY_LATER, Request};
 use serde_json::Value;
 
 use crate::{LineSink, LineSource, TransportError};
@@ -95,7 +95,8 @@ impl<S: LineSource, K: LineSink> Peer<S, K> {
     ///
     /// # Errors
     ///
-    /// [`TransportError::Refused`] with the other end's reason,
+    /// [`TransportError::Refused`] with the other end's reason
+    /// ([`TransportError::RetryLater`] when it may take it later),
     /// [`TransportError::Ended`] when the connection ended first, or a read
     /// or write error.
     pub async fn call(
@@ -116,10 +117,13 @@ impl<S: LineSource, K: LineSink> Peer<S, K> {
                     ok,
                     result,
                     error,
+                    code,
                 }) if *of == id => {
-                    return match ok {
-                        true => Ok(result.clone()),
-                        false => Err(TransportError::Refused(error.clone().unwrap_or_default())),
+                    let why = || error.clone().unwrap_or_default();
+                    return match (ok, code.as_deref()) {
+                        (true, _) => Ok(result.clone()),
+                        (false, Some(RETRY_LATER)) => Err(TransportError::RetryLater(why())),
+                        (false, _) => Err(TransportError::Refused(why())),
                     };
                 }
                 _ => each(&frame),

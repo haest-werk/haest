@@ -112,7 +112,7 @@ pub(crate) enum Ctl {
         /// Its id, as `haest ctl list` shows it.
         id: String,
     },
-    /// EXPERIMENTAL: send an event to its durable turn that waits for it, which then goes on (a command socket only).
+    /// EXPERIMENTAL: send an event to its durable turn that waits for it, which then goes on (a command socket only). Exits 0 once it is sent, 75 when a turn runs (nothing waits yet: send it again once the turn waits), 1 for any other refusal.
     Wake(crate::waits::WakeCtl),
 }
 

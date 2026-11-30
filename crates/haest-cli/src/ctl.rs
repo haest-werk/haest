@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 use crate::{
     args::Ctl,
     render::{Renderer, inert},
-    waits::{WakeCtl, payload_of},
+    waits::{WAITING, WakeCtl, payload_of},
 };
 
 /// How long a question that is not a turn may take.
@@ -44,7 +44,10 @@ pub(crate) async fn run(cmd: Ctl, dir: &Path) -> ExitCode {
         Ctl::Send { id, text } => send(dir, &id, &text.join(" ")).await,
         Ctl::Interrupt { id } => interrupt(dir, &id).await,
         Ctl::Wake(WakeCtl { id, event, payload }) => {
-            wake(dir, &id, &event, payload_of(payload.as_deref())).await
+            match wake(dir, &id, &event, payload_of(payload.as_deref())).await {
+                Ok(code) => return code,
+                Err(why) => Err(why),
+            }
         }
     };
     match done {
@@ -177,8 +180,10 @@ async fn interrupt(dir: &Path, id: &str) -> Result<(), String> {
 }
 
 /// Send `event` to its turn that waits for it: once recorded, that turn
-/// goes on there.
-async fn wake(dir: &Path, id: &str, event: &str, payload: Value) -> Result<(), String> {
+/// goes on there. How `haest ctl wake` exits: 0 sent, 75 ([`WAITING`])
+/// refused for now (a turn runs: send it again once it waits); Err for any
+/// other refusal.
+async fn wake(dir: &Path, id: &str, event: &str, payload: Value) -> Result<ExitCode, String> {
     if event.trim().is_empty() {
         return Err("wake needs an event".into());
     }
@@ -188,12 +193,17 @@ async fn wake(dir: &Path, id: &str, event: &str, payload: Value) -> Result<(), S
         event: event.clone(),
         payload,
     });
-    answered(tokio::time::timeout(ANSWER_WAIT, peer.call(wake, |_| {})).await)?;
+    let reply = tokio::time::timeout(ANSWER_WAIT, peer.call(wake, |_| {})).await;
+    if let Ok(Err(TransportError::RetryLater(why))) = &reply {
+        eprintln!("haest: {}", inert(why));
+        return Ok(ExitCode::from(WAITING));
+    }
+    answered(reply)?;
     eprintln!(
         "Sent the event \"{}\": the turn that waited for it goes on.",
         inert(&event)
     );
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }
 
 async fn connect(dir: &Path, id: &str) -> Result<UnixPeer, String> {

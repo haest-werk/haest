@@ -78,9 +78,13 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `Runtime::waiting` says what it waits for. haest-session:
   `Control::Wake { event, payload }` and `Driven::wake` (default:
   refused); a wake sent while a turn runs is refused at once (nothing
-  waits until the turn has ended), never kept and delivered after its
+  waits until the turn has ended; `SessionError::TurnRuns`,
+  `SessionError::retry_later`), never kept and delivered after its
   sender heard nothing, so `ctl wake` never reports a failure for an
-  event it then delivers; a session hears the alarm itself. Wire: the `control` verb
+  event it then delivers. Wire: a refused reply may carry a `code`,
+  `retry_later` (`haest_wire::RETRY_LATER`) for that one, and a peer's
+  call reads it as `TransportError::RetryLater`; `haest ctl wake` exits
+  75 for it, 1 for any other refusal; a session hears the alarm itself. Wire: the `control` verb
   `wake` (`{"verb":"wake","event":"deploy","payload":{...}}`), from a
   `command` peer only. CLI: `haest ctl wake <id> <event> [payload]` (a
   running haest with `--control-socket command`), and

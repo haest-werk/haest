@@ -281,8 +281,17 @@ pub enum Outbound {
         /// Why it was refused or failed.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
+        /// What kind of refusal, for a program: [`RETRY_LATER`] (the same
+        /// request may be taken later). None for any other refusal, and for
+        /// a reply that did it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<String>,
     },
 }
+
+/// A refusal's [`code`](Outbound::Reply): the same request may be taken
+/// later, sent again as it is (a `wake` while a turn runs).
+pub const RETRY_LATER: &str = "retry_later";
 
 impl Outbound {
     /// A reply that did it, giving back `result` (if any).
@@ -292,6 +301,7 @@ impl Outbound {
             ok: true,
             result,
             error: None,
+            code: None,
         }
     }
 
@@ -302,7 +312,21 @@ impl Outbound {
             ok: false,
             result: None,
             error: Some(error.to_string()),
+            code: None,
         }
+    }
+
+    /// The same reply, refused with `code` ([`RETRY_LATER`]); a reply that
+    /// did it stays as it is.
+    #[must_use]
+    pub fn with_code(mut self, with: &str) -> Self {
+        if let Outbound::Reply {
+            ok: false, code, ..
+        } = &mut self
+        {
+            *code = Some(with.to_string());
+        }
+        self
     }
 }
 

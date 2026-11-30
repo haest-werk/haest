@@ -110,7 +110,10 @@ pub enum WakeError {
     /// Something woke the wait already (its event came, or a message ended
     /// it), and the turn has not gone on yet: a second event would never be
     /// read, so it is refused.
-    #[error("the wait was woken already, and its turn has not gone on yet")]
+    #[error(
+        "the wait was woken already, and its turn goes on with what woke it: send this event \
+         again once the turn waits again"
+    )]
     Woken,
     /// The payload is bigger than a wait takes
     /// ([`MAX_PAYLOAD_BYTES`](haest_durable::MAX_PAYLOAD_BYTES) of JSON): the

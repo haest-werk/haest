@@ -23,10 +23,7 @@ async fn an_event_sent_while_a_turn_runs_is_refused_at_once_and_never_delivered(
     };
     // Answered while the turn still runs: it is not waited for.
     let sent = within(session.control(wake())).await;
-    assert!(
-        matches!(sent, Err(SessionError::Control { .. })),
-        "{sent:?}"
-    );
+    assert!(matches!(sent, Err(SessionError::TurnRuns)), "{sent:?}");
     go.notify_one();
     let end = turn.await.unwrap().unwrap();
     assert_eq!(end.stop_reason, StopReason::EndTurn);
