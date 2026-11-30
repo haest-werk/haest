@@ -23,8 +23,14 @@ pub(super) async fn run_now(
     } else {
         ""
     };
-    let (text, truncated) =
-        truncate_middle(&format!("{}{sep}{}", r.stdout, r.stderr), TRUNCATE_CHARS);
+    // One cut for the text and the data: the data holds nothing the text
+    // does not show, so a `tool.after` hook that reads the text has read
+    // all a caller gets.
+    let (stdout_room, stderr_room) = shares(&r.stdout, &r.stderr);
+    let (stdout, stdout_cut) = truncate_middle(&r.stdout, stdout_room);
+    let (stderr, stderr_cut) = truncate_middle(&r.stderr, stderr_room);
+    let truncated = stdout_cut || stderr_cut;
+    let text = format!("{stdout}{sep}{stderr}");
     let note = if r.timed_out {
         format!("\n[killed after {}ms timeout]", timeout.as_millis())
     } else if ctx.cancel().is_cancelled() {
@@ -42,8 +48,6 @@ pub(super) async fn run_now(
     } else {
         &text
     };
-    let (stdout, stdout_cut) = truncate_middle(&r.stdout, TRUNCATE_CHARS);
-    let (stderr, stderr_cut) = truncate_middle(&r.stderr, TRUNCATE_CHARS);
     Ok(ToolOutput {
         content: format!("{body}{note}{exit}"),
         // A command killed by its timeout did not succeed, whatever exit code the workspace saw.
@@ -62,10 +66,19 @@ pub(super) async fn run_now(
             "stderr": stderr,
             "exitCode": r.exit_code,
             "timedOut": r.timed_out,
-            "truncated": stdout_cut || stderr_cut,
+            "truncated": truncated,
         })),
         ..Default::default()
     })
+}
+
+/// The characters of stdout and of stderr one answer keeps,
+/// [`TRUNCATE_CHARS`] between them: all of both when they fit, else each
+/// its half and what the other leaves of its own.
+fn shares(stdout: &str, stderr: &str) -> (usize, usize) {
+    let half = TRUNCATE_CHARS / 2;
+    let used = |s: &str| s.chars().take(half).count();
+    (TRUNCATE_CHARS - used(stderr), TRUNCATE_CHARS - used(stdout))
 }
 
 /// [`BashTool`](super::BashTool)'s structured result: what one command did.

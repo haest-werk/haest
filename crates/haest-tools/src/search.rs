@@ -114,6 +114,9 @@ fn target_arg(target: &str) -> String {
 /// read some files, as the text's closing note does. A path holding `:<digits>:` can be read wrong there;
 /// the text is rg's own. A program's call ([`ToolContext::is_program`])
 /// keeps whole lines and holds the answer to 4 MiB, not to the model's size.
+/// The data holds nothing the text does not show, so a `tool.after` hook
+/// that reads the text has read it all: of an answer over its size, whose
+/// text keeps both ends, the data holds the matches of the first.
 #[derive(Debug, Default, Clone)]
 #[non_exhaustive]
 pub struct GrepTool;
@@ -225,13 +228,22 @@ impl Tool for GrepTool {
             all,
             clipped,
         } = kept_lines(&r.stdout, head, line_chars);
-        let mut text = format_matches(&kept, all, size);
+        let (mut text, cut) = format_matches(&kept, all, size);
         if partial {
             text.push_str(&unreadable_note(stderr));
         }
+        // The data holds nothing the text does not show, so a `tool.after`
+        // hook that reads the text has read all a caller gets: of a text
+        // cut in the middle, the lines whole in its first half.
+        let shown = if cut {
+            whole_lines_within(&kept, size / 2)
+        } else {
+            kept.len()
+        };
         // A clipped line is a match the data holds only the start of, and
         // a file rg could not read is matches it does not hold at all.
-        let data = structured::data(search, &kept, clipped || partial, size);
+        let missing = cut || clipped || partial;
+        let data = structured::data(search, &kept[..shown], missing, size);
         Ok(ToolOutput::text(text).with_structured(data))
     }
 }
@@ -284,14 +296,29 @@ fn kept_lines(stdout: &str, head: Option<u64>, line_chars: usize) -> Kept {
 }
 
 /// The kept lines, a note on how many more there were, the whole held to
-/// `size` characters.
-fn format_matches(kept: &[String], all: usize, size: usize) -> String {
+/// `size` characters; and whether that cut it.
+fn format_matches(kept: &[String], all: usize, size: usize) -> (String, bool) {
     let more = if kept.len() < all {
         format!("\n[{} more lines]", all - kept.len())
     } else {
         String::new()
     };
-    truncate_middle(&(kept.join("\n") + &more), size).0
+    truncate_middle(&(kept.join("\n") + &more), size)
+}
+
+/// How many of `lines`, joined by newlines, end within the first `chars`
+/// characters.
+fn whole_lines_within(lines: &[String], chars: usize) -> usize {
+    let mut end = 0;
+    lines
+        .iter()
+        .take_while(|l| {
+            end += l.chars().count();
+            let whole = end <= chars;
+            end += 1;
+            whole
+        })
+        .count()
 }
 
 #[cfg(test)]

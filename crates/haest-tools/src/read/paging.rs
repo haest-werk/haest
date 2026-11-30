@@ -58,6 +58,15 @@ impl Budget {
         tokens.saturating_mul(CHARS_PER_TOKEN)
     }
 
+    /// The most characters of one line a read holds: what keeps a minified
+    /// file out of the model's context, and for a program the size cap itself.
+    fn line_chars(self) -> usize {
+        match self {
+            Self::Model | Self::Large => READ_MAX_LINE_CHARS,
+            Self::Program => PROGRAM_CHARS,
+        }
+    }
+
     /// The note's name for the limit a read hit.
     fn name(self) -> String {
         match self {
@@ -76,11 +85,14 @@ fn head(line: &str, max: usize) -> (&str, bool) {
     }
 }
 
+/// What follows a line that was cut.
+const LINE_CUT: &str = "... [line truncated]";
+
 /// `line` as shown to the model: at most `max` characters, then a note that it was cut.
 pub(crate) fn clip_line(line: &str, max: usize) -> Cow<'_, str> {
     match head(line, max) {
         (_, false) => Cow::Borrowed(line),
-        (kept, true) => Cow::Owned(format!("{kept}... [line truncated]")),
+        (kept, true) => Cow::Owned(format!("{kept}{LINE_CUT}")),
     }
 }
 
@@ -89,36 +101,37 @@ pub(crate) fn clip_line(line: &str, max: usize) -> Cow<'_, str> {
 struct Page<'a> {
     /// As the text shows them: `<number>\t<line>`, a long line cut with a note.
     shown: Vec<String>,
-    /// As data: each as in the file, as much of it as the read holds.
+    /// As data: each as in the file, as much of it as the text shows.
     data: Vec<&'a str>,
-    /// A line of the data was cut.
+    /// A line was cut.
     clipped: bool,
 }
 
 /// The lines from `start` (1-based), as many as fit `chars` characters
 /// (always at least one). The model's read counts the lines it shows; a
 /// program's counts the lines it gets, whole up to the cap itself.
+///
+/// The data holds of each line what the text shows of it and no more: a
+/// `tool.after` hook that reads the text has read all a caller gets.
 fn page<'a>(lines: &[&'a str], start: usize, limit: usize, budget: Budget, chars: u64) -> Page<'a> {
     let end = lines.len().min((start - 1).saturating_add(limit));
     let width = end.to_string().len();
     let mut page = Page::default();
     let mut used: u64 = 0;
     for (i, l) in lines.iter().enumerate().take(end).skip(start - 1) {
-        let line = format!("{:>width$}\t{}", i + 1, clip_line(l, READ_MAX_LINE_CHARS));
-        let (data, clipped, len) = match budget {
-            Budget::Program => {
-                let (kept, cut) = head(l, PROGRAM_CHARS);
-                (kept, cut, kept.chars().count())
-            }
-            Budget::Model | Budget::Large => (*l, false, line.chars().count()),
-        };
-        let len = len as u64;
+        let (kept, cut) = head(l, budget.line_chars());
+        let note = if cut { LINE_CUT } else { "" };
+        let line = format!("{:>width$}\t{kept}{note}", i + 1);
+        let len = match budget {
+            Budget::Program => kept.chars().count(),
+            Budget::Model | Budget::Large => line.chars().count(),
+        } as u64;
         if !page.shown.is_empty() && used + len + 1 > chars {
             break;
         }
         page.shown.push(line);
-        page.data.push(data);
-        page.clipped |= clipped;
+        page.data.push(kept);
+        page.clipped |= cut;
         used += len + 1;
     }
     page
@@ -156,7 +169,7 @@ fn at_least_one(input: &JsonMap, key: &str) -> Result<Option<usize>, ToolError> 
 /// `bytes` is the source's size, for the transcript's envelope.
 ///
 /// Each line is `<number>\t<line>`, the numbers right-aligned, a line over
-/// 2,000 characters cut. When lines are left, a closing note says how many
+/// 2,000 characters cut (a program's call shows it whole, as it gets it). When lines are left, a closing note says how many
 /// and which `offset` continues. An `offset` past the end returns a one-line
 /// note instead of lines. The output is marked
 /// [`sized`](haest_core::tool::ToolOutput::sized): the generic spill leaves it
@@ -165,10 +178,12 @@ fn at_least_one(input: &JsonMap, key: &str) -> Result<Option<usize>, ToolError> 
 /// A caller that reads results as data (a Code program) gets the same lines
 /// as [`ToolOutput::structured`](haest_core::tool::ToolOutput::structured):
 /// `{ text, startLine, endLine, totalLines, truncated }`, the text as in the
-/// file (no numbers, no line cut, no header), `truncated` when a cap cut
-/// them short of what the call asked for (its `limit`, or with none the
-/// rest of the file): where the lines sit already tells a part that was
-/// asked for. A program's call
+/// file (no numbers, no header), `truncated` when a cap cut them short of
+/// what the call asked for (its `limit`, or with none the rest of the
+/// file): where the lines sit already tells a part that was asked for. The
+/// data holds nothing the text does not show, so a `tool.after` hook that
+/// reads the text has read it all: a line the text cuts is cut there too,
+/// with `truncated` set. A program's call
 /// ([`ToolContext::is_program`]) with no `limit` reads the whole file, up to
 /// 200,000 lines or 4 MiB of them as the program gets them (one line over
 /// that is cut to it, and `truncated` says so); `allow_large` changes
@@ -213,8 +228,8 @@ pub fn read_text_output(
         shown.join("\n") + &tail
     };
     let content = format!("{header}{body}");
-    // The same lines as data: their text as it is (no numbers, no line cut),
-    // and where they sit, so a part of a long file says it is a part.
+    // The same lines as data: their text as it is (no numbers), and where
+    // they sit, so a part of a long file says it is a part.
     // Truncated is a cap's doing: fewer lines than the caller asked for (its
     // `limit`, or the rest of the file), or a line cut.
     let asked = asked_limit.map_or(available, |n| available.min(n as i128));

@@ -3,8 +3,10 @@
 
 use serde_json::{Value, json};
 
-use super::{big_file, read};
-use crate::testkit::TestWorkspace;
+use haest_core::tool::Tool;
+
+use super::{ReadTool, big_file, read};
+use crate::testkit::{TestWorkspace, ctx, input};
 
 async fn data(ws: &std::sync::Arc<TestWorkspace>, call: Value) -> Value {
     read(ws, call).await.unwrap().structured.unwrap()
@@ -57,4 +59,33 @@ async fn a_read_a_cap_cut_short_is_truncated() {
     let asked = data(&ws, json!({"file_path": "big.txt", "limit": 2500})).await;
     assert!(asked["endLine"].as_u64().unwrap() < 2500);
     assert_eq!(asked["truncated"], true);
+}
+
+/// A `tool.after` hook may read only the text, so the data holds nothing
+/// the text does not show: past the column the model's read cuts a line
+/// at, neither has it; a program's read, which gets the line whole, shows
+/// it whole.
+#[tokio::test]
+async fn the_data_holds_nothing_the_text_does_not_show() {
+    const TOKEN: &str = "tok-4f9a2c";
+    let line = format!("{}{TOKEN} tail", "a".repeat(2500));
+    let ws = TestWorkspace::from_files([("/p/f.txt", format!("{line}\nshort\n"))]);
+    let call = json!({"file_path": "f.txt"});
+    let model = read(&ws, call.clone()).await.unwrap();
+    assert!(!model.content.contains(TOKEN));
+    let cut = model.structured.unwrap();
+    assert!(!cut["text"].as_str().unwrap().contains(TOKEN));
+    assert!(line.starts_with(cut["text"].as_str().unwrap().lines().next().unwrap()));
+    assert_eq!(
+        (&cut["endLine"], &cut["truncated"]),
+        (&json!(2), &json!(true))
+    );
+    let program = ReadTool::default()
+        .execute(input(call), &ctx(ws).with_program(true))
+        .await
+        .unwrap();
+    assert!(program.content.contains(TOKEN));
+    let whole = program.structured.unwrap();
+    assert_eq!(whole["text"], format!("{line}\nshort"));
+    assert_eq!(whole["truncated"], false);
 }

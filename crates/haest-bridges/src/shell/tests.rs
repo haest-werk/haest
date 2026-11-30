@@ -17,6 +17,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{Claude, ShellHook, hook_tests::*};
 
+mod redact;
+
 /// The Claude Code hook script under docs/examples/hooks/ that refuses
 /// `rm -rf`, run by the tests as a reader would.
 const NO_RM_RF_SH: &str = concat!(

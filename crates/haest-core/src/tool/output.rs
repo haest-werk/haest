@@ -30,7 +30,11 @@ pub struct ToolOutput {
     /// of `content`); None = the tool has no such value for this call. The
     /// model never reads it: a direct call's answer is `content`.
     ///
-    /// It says what `content` says. A tool that sets it on an error result
+    /// It says what `content` says, and holds nothing `content` does not
+    /// show: a hook that reads a result may read only its text (a
+    /// `tool.after` hook that redacts), and what it has not seen must not
+    /// reach a caller. A tool that cuts its text cuts its value the same
+    /// way. A tool that sets it on an error result
     /// (Bash's non-zero exit) means the call ran and here is what it did; a
     /// wrapper that rewrites `content` rewrites or clears it too.
     #[serde(default, skip_serializing_if = "Option::is_none")]

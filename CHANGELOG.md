@@ -25,10 +25,20 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   keeps rg's own); a match line the model's Grep clips at 500 characters is
   clipped in the data too, with `truncated` set, and so is a search rg
   could not read some files of (the text's closing note). Glob: `{ files, truncated }`. Read of a text file: `{ text, startLine, endLine,
-  totalLines, truncated }`, the lines as in the file (no numbers, no line
-  cut), so a part of a long file says which part it is. `truncated` is a
+  totalLines, truncated }`, the lines as in the file (no numbers), so a
+  part of a long file says which part it is. `truncated` is a
   cap's doing everywhere: a part the caller asked for (Read's `offset` and
   `limit`, Grep's `head_limit`) is whole.
+- haest-core, haest-tools: a result's data holds nothing its text does not
+  show (`ToolOutput::structured`'s contract), so a `tool.after` hook that
+  reads only the text, as the Claude dialect's `tool_response` is, has read
+  all a caller gets, and a redaction hook that finds nothing leaves nothing.
+  Read's data cuts a line where its text does (2,000 characters for the
+  model, `truncated` set; a program's read shows and holds the line whole).
+  Bash cuts stdout and stderr once, for the text and the data: each gets
+  half of the 30,000 characters and what the other leaves of its half, where
+  the text was the middle cut of the two joined. Of a Grep answer over its
+  size, the data holds the matches in the first half the text keeps.
 - haest-mcp: a server tool's `outputSchema` is its `output_schema`, and a
   result's `structuredContent` is its `structured`, an error result's too.
 - haest-core: a tool knows when a program called it, not the model:
@@ -98,8 +108,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `JsLimits::code_calls`.
 - `--json` / the wire: a `tool_result` event's `output` carries `structured`
   when the tool set one (left out when None). Additive: every line a reader
-  read before reads the same. A direct Read of a file with very long lines
-  carries the lines whole there, where `content` cuts them.
+  read before reads the same. It holds what `content` shows: a direct Read
+  of a file with very long lines cuts them there too.
 - The `code_catalog` setting (`HAEST_CODE_CATALOG`, `--code-catalog`): what
   the Code tool's description lists of the tools a program may call. `all`,
   the default, lists every one, as before. `deferred` leaves out the tools

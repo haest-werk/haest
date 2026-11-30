@@ -165,6 +165,33 @@ async fn long_output_keeps_both_ends_and_says_it_was_cut() {
     assert_eq!(r.result.unwrap()["truncated"], true);
 }
 
+/// A `tool.after` hook may read only the text, so the data holds nothing
+/// the text does not show: both are cut the same way.
+#[tokio::test]
+async fn the_data_holds_nothing_the_text_does_not_show() {
+    const TOKEN: &str = "tok-4f9a2c";
+    // Whole, stdout fits its own cut; with stderr after it, the two do not.
+    let stdout = format!("{}{TOKEN}{}", "o".repeat(20_000), "o".repeat(9_000));
+    let ws = answering(move |_| ExecResult {
+        stdout: stdout.clone(),
+        stderr: "e".repeat(20_000),
+        ..Default::default()
+    });
+    let r = bash(&ws, json!({"command": "noisy"})).await.unwrap();
+    let data = r.structured.unwrap();
+    for stream in ["stdout", "stderr"] {
+        let held = data[stream].as_str().unwrap();
+        assert!(
+            r.content.contains(held),
+            "{stream} holds more than the text"
+        );
+    }
+    assert_eq!(data["truncated"], true);
+    assert_eq!(r.result.unwrap()["truncated"], true);
+    // Both ends of each stream are kept.
+    assert!(r.content.starts_with("ooo") && r.content.ends_with("eee"));
+}
+
 #[test]
 fn without_a_job_hub_there_is_no_background_switch() {
     let p = BashTool::default().parameters();

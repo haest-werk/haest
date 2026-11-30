@@ -254,7 +254,7 @@ A command also gets `CLAUDE_PROJECT_DIR=/home/me/project`.
 
 Fires after a tool call ran, before the model reads its output. Each hook sees the output the one before left. What the call spent stays the tool's.
 
-An output carries more fields when the tool set them: `title`, `result`, `media`, `costUsd`, `childCostUsd`.
+An output carries more fields when the tool set them: `title`, `result`, `structured`, `media`, `costUsd`, `childCostUsd`. `structured` is the result as data, which a program reads in place of `content` (a Code program's `tools.X()`). It holds nothing `content` does not show, so a hook that has read the text has read all a caller gets.
 
 ### `tool.after` in `haest`
 
@@ -332,7 +332,7 @@ A command also gets `CLAUDE_PROJECT_DIR=/home/me/project`.
 | `tool_name` | the tool, as the model called it |
 | `tool_input` | the input the tool will run with, as the hooks before this one left it |
 | `tool_use_id` | the call's id; left out when the loop gave it none |
-| `tool_response` | the output's text, as Claude Code sends a failed call's |
+| `tool_response` | the output's text, as Claude Code sends a failed call's; the output's data holds nothing it does not show |
 
 | The hook answers | haest reads | What happens |
 |---|---|---|

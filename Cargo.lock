@@ -1137,6 +1137,7 @@ dependencies = [
  "haest-http",
  "haest-mods",
  "haest-settings",
+ "haest-tools",
  "haest-ts",
  "haest-workspace",
  "serde",

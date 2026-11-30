@@ -328,3 +328,24 @@ async fn a_clipped_match_line_makes_the_data_truncated() {
     let whole = GrepTool.execute(call(), &ctx(ws)).await.unwrap();
     assert_eq!(whole.structured.unwrap()["truncated"], json!(false));
 }
+
+/// A `tool.after` hook may read only the text, so the data holds nothing
+/// the text does not show: of an answer cut to its size, only the matches
+/// the text kept.
+#[tokio::test]
+async fn the_data_holds_nothing_the_text_does_not_show() {
+    let many: String = (0..3000)
+        .map(|i| format!("./f{i}.ts:1:match {i:0>90}\n"))
+        .collect();
+    let ws = rg_answering(ExecResult::ok(many));
+    let call = input(json!({"pattern": "match", "output_mode": "content"}));
+    let r = GrepTool.execute(call, &ctx(ws)).await.unwrap();
+    let data = r.structured.unwrap();
+    let matches = data["matches"].as_array().unwrap();
+    assert!(!matches.is_empty() && matches.len() < 3000);
+    assert_eq!(data["truncated"], json!(true));
+    for m in matches {
+        let text = m["text"].as_str().unwrap();
+        assert!(r.content.contains(text), "the text does not show {text}");
+    }
+}

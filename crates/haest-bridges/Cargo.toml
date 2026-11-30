@@ -62,6 +62,8 @@ haest-core = { workspace = true, features = ["testing"] }
 haest-mods = { workspace = true, features = ["testing"] }
 # The HTTP hook's tests post through the default client to `testing::Server`.
 haest-http = { workspace = true, features = ["reqwest", "testing"] }
+# The shell hook's redaction test reads a real file with the Read tool.
+haest-tools = { workspace = true }
 tempfile = "3"
 # docs/hooks.md's test loads its config example as a file would be.
 toml = "1.1"

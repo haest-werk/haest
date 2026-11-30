@@ -475,7 +475,7 @@ fn tool_after() -> Section<ToolAfterPayload> {
             "ctx": ctx(),
         })),
         fires: "after a tool call ran, before the model reads its output",
-        note: "An output carries more fields when the tool set them: `title`, `result`, `media`, `costUsd`, `childCostUsd`.",
+        note: "An output carries more fields when the tool set them: `title`, `result`, `structured`, `media`, `costUsd`, `childCostUsd`. `structured` is the result as data, which a program reads in place of `content` (a Code program's `tools.X()`). It holds nothing `content` does not show, so a hook that has read the text has read all a caller gets.",
         several: "Each hook sees the output the one before left. What the call spent stays the tool's.",
         dialects: vec![
             speaks(
@@ -514,7 +514,7 @@ fn tool_after() -> Section<ToolAfterPayload> {
                     &CLAUDE_TOOL,
                     &[(
                         "tool_response",
-                        "the output's text, as Claude Code sends a failed call's",
+                        "the output's text, as Claude Code sends a failed call's; the output's data holds nothing it does not show",
                     )],
                 ],
                 vec![
