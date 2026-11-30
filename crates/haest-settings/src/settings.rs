@@ -96,6 +96,11 @@ pub struct Settings {
     /// What Code's description lists of the tools a program may call
     /// ([`CodeCatalog`]). Bare: all of them.
     pub code_catalog: CodeCatalog,
+    /// The most of Code's description its tool list takes, in tokens (about
+    /// four characters each): where `all` cuts to `+N more` and `auto`
+    /// turns to unlisting servers. 0 = no budget, every line listed. Bare:
+    /// 3,000, haest-code's `CATALOG_TOKENS`.
+    pub code_catalog_tokens: usize,
     /// Agent, SendMessage and StopAgent: the model may start subagents.
     pub agents: bool,
     /// The provider's web search, by engine; None = off. Only OpenRouter runs one.
@@ -191,6 +196,7 @@ impl Settings {
             code: false,
             code_tools: Vec::new(),
             code_catalog: CodeCatalog::All,
+            code_catalog_tokens: 3_000,
             agents: false,
             web_search: None,
             image: false,

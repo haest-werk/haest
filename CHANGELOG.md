@@ -50,8 +50,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   Result  // summary`, its result type from the output schema (`string`
   without one): the host's tools first, then the MCP tools by server. The
   list is held to a budget, `CATALOG_TOKENS` (3,000) unless
-  `CodeTool::with_catalog_tokens` sets another; past it the last line names
-  the rest (`+N more: ...`). The same tools give the same bytes. In a
+  `CodeTool::with_catalog_tokens` sets another; past it a line that does
+  not fit goes to the last line, which names them (`+N more: ...`), and the
+  lines after it that fit are still listed: one very long signature never
+  hides the rest. The same tools give the same bytes. In a
   program, `describe('Name')` (or a list of names) returns the tool's whole
   description and its declaration, every field with its doc and
   constraints; it returned the input schema as an object before.
@@ -95,17 +97,33 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   carries the lines whole there, where `content` cuts them.
 - The `code_catalog` setting (`HAEST_CODE_CATALOG`, `--code-catalog`): what
   the Code tool's description lists of the tools a program may call. `all`,
-  the default, lists every one, as before. `deferred` leaves out the MCP
-  tools `deferred_tools` holds back from the model, and one line per
-  configured MCP server stands for its tools: `mcp__<server>__*: tools of
-  the MCP server <server>; describe('mcp__<server>__*') returns their
-  signatures`, after its own heading. The line is made from the server's
-  name alone, so the description's bytes stay the same while servers
-  connect and their tools arrive. The tools stay callable and in
-  `TOOL_NAMES`. With `deferred_tools = "off"` it lists what `all` does.
-  haest-settings: `CodeCatalog`, `Settings::code_catalog`. haest-code:
-  `UnlistedTools` and `CodeTool::with_unlisted`, for any host that leaves
-  tools out of the list by name pattern.
+  the default, lists every one, as before. `deferred` leaves out the tools
+  of every configured MCP server while `deferred_tools` is `proxy` or
+  `grow`, one the model has loaded too, and one line per server stands for
+  them: `mcp__<server>__*: tools of the MCP server <server>;
+  describe('mcp__<server>__*') returns their signatures`, after its own
+  heading. The line is made from the server's name alone, so the
+  description's bytes stay the same while servers connect, their tools
+  arrive and the model loads some. The tools stay callable and in
+  `TOOL_NAMES`. `auto` lists what `all` does while that fits the list's
+  budget, the same bytes; past it, it takes servers out to their lines,
+  the biggest first, until the rest fits. With `deferred_tools = "off"`
+  both list what `all` does. No line, and the tools stay listed, for a
+  server the host connected itself, a stdio server where haest starts no
+  process (it never starts there), and a server whose name is over 49
+  characters (its long tool names are cut and do not all start
+  `mcp__<server>__`). haest-settings: `CodeCatalog`,
+  `Settings::code_catalog`. haest-code: `UnlistedTools`,
+  `CodeTool::with_unlisted` and `CodeTool::with_unlisted_to_fit` (only as
+  many groups out as the budget needs), for any host that leaves tools out
+  of the list by name pattern. haest-mcp: `mcp_tool_prefix`, the start
+  every tool name of a server has, None when its names get cut.
+- The `code_catalog_tokens` setting (`HAEST_CODE_CATALOG_TOKENS`,
+  `--code-catalog-tokens`): the most of the Code tool's description its
+  tool list takes, in tokens (about 4 characters each), in every mode:
+  where `all` cuts to `+N more` and where `auto` starts taking servers out.
+  Default 3,000, as before; 0 is no budget. haest-settings:
+  `Settings::code_catalog_tokens`.
 - haest-code: in a Code program, `describe('prefix*')` returns the
   signature line of every callable tool the pattern matches, listed or
   not, then how to read one whole; in a list it mixes with names. A pattern
@@ -119,8 +137,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   that rewrites `content` and leaves `structured` as it was gets it cleared,
   so a redacted text never leaves the old value for a Code program to read;
   the Claude dialect's `updatedToolOutput` clears it too.
-- haest-settings' `Settings` gains the field `code_catalog`: a struct
-  literal without `..` names it (`code_catalog: CodeCatalog::All`).
+- haest-settings' `Settings` gains the fields `code_catalog` and
+  `code_catalog_tokens`: a struct literal without `..` names them
+  (`code_catalog: CodeCatalog::All`, `code_catalog_tokens: 3_000`).
 
 ## haest-gui 0.1.1 (2026-11-24)
 

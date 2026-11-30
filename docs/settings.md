@@ -28,7 +28,7 @@ whole config files.
 | Profile | [`profile`](#profile) |
 | Model and prompt | [`model`](#model), [`effort`](#effort), [`cache`](#cache), [`system_prompt`](#system_prompt), [`append_system_prompt`](#append_system_prompt), [`provider_routing`](#provider_routing) |
 | Context | [`context`](#context), [`skills`](#skills), [`skill_catalog`](#skill_catalog) |
-| Tools | [`tools`](#tools), [`code`](#code), [`code_tools`](#code_tools), [`code_catalog`](#code_catalog), [`agents`](#agents), [`web_search`](#web_search), [`image`](#image), [`image_model`](#image_model), [`image_models`](#image_models), [`mcp`](#mcp), [`deferred_tools`](#deferred_tools) |
+| Tools | [`tools`](#tools), [`code`](#code), [`code_tools`](#code_tools), [`code_catalog`](#code_catalog), [`code_catalog_tokens`](#code_catalog_tokens), [`agents`](#agents), [`web_search`](#web_search), [`image`](#image), [`image_model`](#image_model), [`image_models`](#image_models), [`mcp`](#mcp), [`deferred_tools`](#deferred_tools) |
 | Workspace, mods and trust | [`workspace`](#workspace), [`env_passthrough`](#env_passthrough), [`env`](#env), [`mods`](#mods), [`project_mods`](#project_mods), [`mod_reload`](#mod_reload), [`hooks`](#hooks), [`approvals`](#approvals), [`trusted_dirs`](#trusted_dirs) |
 | Caps | [`max_turn_usd`](#max_turn_usd), [`max_turn_tokens`](#max_turn_tokens), [`max_request_tokens`](#max_request_tokens), [`max_turn_steps`](#max_turn_steps), [`max_turn_minutes`](#max_turn_minutes), [`max_repeats`](#max_repeats), [`max_conversation_usd`](#max_conversation_usd), [`max_conversation_tokens`](#max_conversation_tokens), [`wind_down_at`](#wind_down_at), [`context_window`](#context_window), [`compact_at`](#compact_at), [`timeouts`](#timeouts), [`limits`](#limits) |
 | Subagents | [`max_agent_turns`](#max_agent_turns), [`max_agent_depth`](#max_agent_depth), [`max_subagents`](#max_subagents), [`subagent_usd`](#subagent_usd), [`subagent_steps`](#subagent_steps), [`subagent_minutes`](#subagent_minutes), [`subagent_budgets`](#subagent_budgets) |
@@ -231,17 +231,31 @@ flag          --code-tools 'Bash,mcp__github__*'
 
 ### `code_catalog`
 
-What Code's description lists: all (every tool a program may call, with its signature) or deferred (the MCP tools deferred_tools holds back stay callable but unlisted: one line per configured server, and describe('mcp__&lt;server>__*') lists their signatures).
-With `deferred`, each server's line is made from its name alone, so the description's bytes stay the same while servers connect and their tools arrive. A program still finds every callable tool in `TOOL_NAMES`; `describe('prefix*')` returns the signature line of each tool it matches, and says so when a configured server's tools are not there (not connected, or none Code may call). A server a host connects itself, outside the configuration, has no line: its tools stay listed. With `deferred_tools = "off"` nothing is held back, and the list is the same as with `all`.
+What Code's description lists of the configured MCP servers' tools while deferred_tools defers them: all (every tool's signature), deferred (one line per server, describe('mcp__&lt;server>__*') lists their signatures) or auto (all while the list fits code_catalog_tokens, past it the biggest servers as deferred has them).
+A server's line is made from its name alone: with `deferred` the description's bytes stay the same while servers connect and their tools arrive. It stands for all of the server's tools, the ones the model has loaded under `grow` too, so Code's list never moves when the model loads one. `auto` lists everything, the same bytes as `all`, while every line fits `code_catalog_tokens`; past it, it takes servers out of the list one at a time, the one whose lines take the most first, until the rest fits, in place of cutting it to `+N more`. Built-in tools always stay listed. A program still finds every callable tool in `TOOL_NAMES`; `describe('prefix*')` returns the signature line of each tool it matches, and says so when a configured server's tools are not there (not connected, or none Code may call). No line, and its tools stay listed: a server a host connects itself, outside the configuration; a stdio server where haest starts no process; a server whose name is longer than 49 characters (its long tool names are cut and tagged, so no pattern names them all). With `deferred_tools = "off"` nothing is held back, and every mode lists what `all` does.
 
-- Takes: one of `all`, `deferred`
+- Takes: one of `all`, `deferred`, `auto`
 - Default: `all`
 - Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
 
 ```text
-config.toml   code_catalog = "deferred"
-variable      HAEST_CODE_CATALOG=deferred
-flag          --code-catalog deferred
+config.toml   code_catalog = "auto"
+variable      HAEST_CODE_CATALOG=auto
+flag          --code-catalog auto
+```
+
+### `code_catalog_tokens`
+
+The most of Code's description its tool list takes, in tokens (about 4 characters each; 0 = no budget): where all cuts to +N more, and where auto starts taking servers out.
+
+- Takes: a whole number, 0 or more
+- Default: `3000`
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   code_catalog_tokens = 6000
+variable      HAEST_CODE_CATALOG_TOKENS=6000
+flag          --code-catalog-tokens 6000
 ```
 
 ### `agents`

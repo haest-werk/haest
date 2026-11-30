@@ -30,7 +30,8 @@
 //!   [`McpTransport::stdio`] or [`McpTransport::http`]) or read from a
 //!   project's `.mcp.json` ([`load_project_mcp_config`]).
 //! - [`mcp_tool_name`]: the name the model sees for a server's tool, for a
-//!   host that names MCP tools in its own lists (deferral, `code_tools`).
+//!   host that names MCP tools in its own lists (deferral, `code_tools`);
+//!   [`mcp_tool_prefix`], the start all of one server's tool names share.
 //!
 //! `haest::mcp` is this crate, behind the facade's `mcp` feature, and
 //! haest-runtime connects the servers a host lists in its `RuntimeInputs` by
@@ -226,7 +227,7 @@ mod test_server;
 pub use config::{HttpTransport, McpServerConfig, McpTransport, StdioTransport};
 pub use hub::{CALL_TIMEOUT, CONNECT_TIMEOUT, McpFailure, McpHub, McpStartError};
 pub use project::{McpConfigError, ProjectMcp, load_project_mcp_config, project_mcp_path};
-pub use tool::mcp_tool_name;
+pub use tool::{mcp_tool_name, mcp_tool_prefix};
 
 /// rmcp, re-exported for a host that connects its own transport
 /// ([`McpHub::connect_transport`]) and needs its types (feature `rmcp`).

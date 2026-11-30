@@ -47,16 +47,44 @@ pub fn mcp_tool_name(server: &str, tool: &str) -> String {
     unique_tool_name(server, tool, &HashSet::new())
 }
 
-/// [`mcp_tool_name`], unless `taken` has it: then the first tagged name `taken`
-/// does not have. The tool keeps its own name for calls; this one is the model's.
-pub(crate) fn unique_tool_name(server: &str, tool: &str, taken: &HashSet<String>) -> String {
-    let plain: String = format!("mcp__{server}__{tool}")
-        .chars()
+/// The start every name [`mcp_tool_name`] gives a tool of `server` shares,
+/// `mcp__<server>__` spelled as those names are; None when the server's
+/// name is too long for one.
+///
+/// A tool name cut to 64 characters, or tagged to tell it from another
+/// that came out the same, keeps its first 55 and then `_` and a tag, so
+/// the start survives whole only while it fits in them: for a server name
+/// of up to 49 characters. Past that, some of its tools' names cannot be
+/// told by their start.
+///
+/// ```
+/// use haest_mcp::{mcp_tool_name, mcp_tool_prefix};
+///
+/// let start = mcp_tool_prefix("docs.site").unwrap();
+/// assert_eq!(start, "mcp__docs_site__");
+/// assert!(mcp_tool_name("docs.site", &"t".repeat(100)).starts_with(&start));
+/// assert_eq!(mcp_tool_prefix(&"s".repeat(50)), None);
+/// ```
+pub fn mcp_tool_prefix(server: &str) -> Option<String> {
+    let start = spelled(&format!("mcp__{server}__"));
+    // Its last `_` may stand where the tag's own `_` goes.
+    (start.len() <= MAX_NAME - TAG_LEN + 1).then_some(start)
+}
+
+/// `name` with every character a provider rejects as `_`, as Claude Code does.
+fn spelled(name: &str) -> String {
+    name.chars()
         .map(|c| match c {
             'A'..='Z' | 'a'..='z' | '0'..='9' | '_' | '-' => c,
             _ => '_',
         })
-        .collect();
+        .collect()
+}
+
+/// [`mcp_tool_name`], unless `taken` has it: then the first tagged name `taken`
+/// does not have. The tool keeps its own name for calls; this one is the model's.
+pub(crate) fn unique_tool_name(server: &str, tool: &str, taken: &HashSet<String>) -> String {
+    let plain = spelled(&format!("mcp__{server}__{tool}"));
     if plain.len() <= MAX_NAME && !taken.contains(&plain) {
         return plain;
     }
@@ -254,5 +282,26 @@ mod tests {
         // Even when the tagged name is taken too, there is a free one.
         let both = HashSet::from([plain, dot]);
         assert!(!both.contains(&unique_tool_name("s", "a.b", &both)));
+    }
+
+    /// Every name a server's tools get, plain, cut or tagged, starts with
+    /// its prefix; a server too long for one has none.
+    #[test]
+    fn a_servers_tool_names_all_start_with_its_prefix_while_it_has_one() {
+        for len in 1..=80 {
+            let server = format!("{}.", "s".repeat(len - 1));
+            let Some(start) = mcp_tool_prefix(&server) else {
+                assert!(len > 49, "{len}");
+                continue;
+            };
+            assert!(len <= 49, "{len}: {start}");
+            for tool in ["get", "warehouse_list", &"t".repeat(90)] {
+                let name = mcp_tool_name(&server, tool);
+                let taken = HashSet::from([name.clone()]);
+                let tagged = unique_tool_name(&server, tool, &taken);
+                assert!(name.starts_with(&start), "{name} {start}");
+                assert!(tagged.starts_with(&start), "{tagged} {start}");
+            }
+        }
     }
 }

@@ -230,8 +230,15 @@ pub(crate) async fn workspace_for(
     Ok(ws.into())
 }
 
+/// Whether `world` starts `server`: an HTTP one always, a stdio one (a real
+/// process) only where haest starts processes ([`World::starts_processes`]).
+pub(crate) fn starts(world: &World, server: &McpServerConfig) -> bool {
+    world.starts_processes() || !matches!(server.transport, McpTransport::Stdio(_))
+}
+
 /// The MCP servers the host listed, started. A stdio server is a real
-/// process: in a world without them it is skipped, and the host is told.
+/// process: in a world without them it is skipped ([`starts`]), and the
+/// host is told.
 ///
 /// Every server starts at once; one that fails is a [`warn`](RuntimeHooks::warn), and
 /// the hub holds the rest. A stdio server's process gets the world's
@@ -249,9 +256,7 @@ pub(crate) async fn connect_mcp(
         .with_connect_timeout(t.mcp_connect)
         .with_call_timeout(t.mcp_call);
     let Some(child_env) = world.child_env_with(passed_env) else {
-        let (stdio, http): (Vec<_>, Vec<_>) = servers
-            .into_iter()
-            .partition(|s| matches!(s.transport, McpTransport::Stdio(_)));
+        let (http, stdio): (Vec<_>, Vec<_>) = servers.into_iter().partition(|s| starts(world, s));
         for s in &stdio {
             hooks.warn(&format!(
                 "MCP server {} not started: a stdio server is a real process, and this host hands haest its own files.",

@@ -1,13 +1,15 @@
-//! The `code_catalog` setting: what Code's description lists of the MCP
-//! tools deferral holds back. `all` (the default) lists them as they arrive;
-//! `deferred` leaves them out, a line per configured server stands for
-//! them, and a program finds them with `describe('mcp__<server>__*')`.
+//! The `code_catalog` setting: what Code's description lists of the tools
+//! of the configured MCP servers while deferral is on. `all` (the default)
+//! lists them as they arrive; `deferred` leaves them out, a line per server
+//! stands for them, and a program finds them with
+//! `describe('mcp__<server>__*')`.
 
 use std::sync::Arc;
 
-use haest_core::fs::MemFs;
+use haest_core::{deferred_tools::DeferMode, fs::MemFs};
 use haest_mcp::{McpServerConfig, McpTransport};
 use haest_settings::{CodeCatalog, Settings};
+use serde_json::json;
 
 use super::{
     deferral::{connect_stock, run_code},
@@ -15,19 +17,22 @@ use super::{
 };
 use crate::{BuildOptions, Runtime, RuntimeInputs, World, build, testkit::Recorded};
 
-/// A conversation with Code on, `catalog` as given, and the MCP server
-/// `stock` configured: a stdio server, which a host's own files cannot run,
+/// Nothing answers there: the server is configured and fails to connect,
 /// so its tools arrive only when the test connects it.
-async fn with_stock_configured(catalog: CodeCatalog) -> Runtime<Recorded> {
+fn unreachable(name: &str) -> McpServerConfig {
+    McpServerConfig::new(name, McpTransport::http("http://127.0.0.1:9/mcp"))
+}
+
+/// A conversation over a host's own files with Code on, `settings` over
+/// that, and `servers` configured.
+async fn built(settings: Settings, servers: Vec<McpServerConfig>) -> Runtime<Recorded> {
     let settings = Settings {
         code: true,
-        code_catalog: catalog,
-        ..hardcoded()
+        ..settings
     };
-    let stock = McpServerConfig::new("stock", McpTransport::stdio("stock-server"));
     let inputs = RuntimeInputs::new(settings, World::files(Arc::new(MemFs::new())))
         .with_keys(openrouter_key())
-        .with_mcp_servers([stock]);
+        .with_mcp_servers(servers);
     build(
         inputs,
         Recorded::default(),
@@ -36,6 +41,15 @@ async fn with_stock_configured(catalog: CodeCatalog) -> Runtime<Recorded> {
     )
     .await
     .unwrap()
+}
+
+/// [`built`] with `catalog` and the server `stock` configured.
+async fn with_stock_configured(catalog: CodeCatalog) -> Runtime<Recorded> {
+    let settings = Settings {
+        code_catalog: catalog,
+        ..hardcoded()
+    };
+    built(settings, vec![unreachable("stock")]).await
 }
 
 /// Code's description, as the model's list carries it.
@@ -85,4 +99,72 @@ async fn the_deferred_catalog_keeps_its_bytes_and_a_program_finds_the_tools_by_p
     )
     .await;
     assert!(!out.is_error, "{}", out.content);
+}
+
+/// A host's own files start no process: a configured stdio server never
+/// starts there, so Code's description has no line for it.
+#[tokio::test]
+async fn a_server_the_world_will_not_start_gets_no_line() {
+    let settings = Settings {
+        code_catalog: CodeCatalog::Deferred,
+        ..hardcoded()
+    };
+    let stdio = McpServerConfig::new("local", McpTransport::stdio("local-server"));
+    let rt = built(settings, vec![stdio, unreachable("remote")]).await;
+    let description = code_description(&rt);
+    assert!(!description.contains("mcp__local__"), "{description}");
+    assert!(description.contains("mcp__remote__*"), "{description}");
+}
+
+/// Under `grow` a tool the model loads joins the model's list; Code's
+/// stays as it was, the tool still behind its server's line.
+#[tokio::test]
+async fn a_tool_the_model_loads_stays_behind_its_servers_line() {
+    let grow = Settings {
+        code_catalog: CodeCatalog::Deferred,
+        deferred_tools: DeferMode::Grow,
+        ..hardcoded()
+    };
+    let rt = built(grow, vec![unreachable("stock")]).await;
+    connect_stock(&rt).await;
+    let before = code_description(&rt);
+    let callable = rt.agent().deps().tools().callable();
+    let count = callable
+        .iter()
+        .find(|t| t.name() == "mcp__stock__count")
+        .expect("deferred, and callable by name");
+    let ctx = haest_core::ToolContext::new("/w", haest_core::ShutWorkspace);
+    let input = json!({}).as_object().cloned().unwrap_or_default();
+    count.execute(input, &ctx).await.unwrap();
+    let advertised = rt.agent().deps().tools().tools();
+    assert!(
+        advertised.iter().any(|t| t.name() == "mcp__stock__count"),
+        "called by name, it is loaded"
+    );
+    assert_eq!(code_description(&rt), before);
+}
+
+/// `auto` lists a server's tools while the list fits `code_catalog_tokens`,
+/// the same bytes as `all`; a budget too small for them takes the server
+/// out, to its line.
+#[tokio::test]
+async fn auto_lists_until_the_budget_is_too_small_and_the_setting_moves_it() {
+    let with = |catalog: CodeCatalog, tokens: usize| {
+        let s = Settings {
+            code_catalog: catalog,
+            code_catalog_tokens: tokens,
+            ..hardcoded()
+        };
+        async move {
+            let rt = built(s, vec![unreachable("stock")]).await;
+            connect_stock(&rt).await;
+            code_description(&rt)
+        }
+    };
+    let roomy = with(CodeCatalog::Auto, 3_000).await;
+    assert_eq!(roomy, with(CodeCatalog::All, 3_000).await, "fits: as all");
+    assert!(roomy.contains("mcp__stock__count("), "{roomy}");
+    let tight = with(CodeCatalog::Auto, 100).await;
+    assert!(!tight.contains("mcp__stock__count"), "{tight}");
+    assert!(tight.contains("mcp__stock__*"), "{tight}");
 }

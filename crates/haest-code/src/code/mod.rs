@@ -86,10 +86,13 @@ const MIN_TIMEOUT_MS: u128 = 1_000;
 /// line each (`Name(args: { a: string; b?: number }): Result  // summary`):
 /// the host's own tools first, then the MCP tools by server, held to a budget
 /// ([`CATALOG_TOKENS`] unless [`with_catalog_tokens`](CodeTool::with_catalog_tokens)
-/// sets another). Past it, the last line names the rest (`+N more: ...`).
+/// sets another). Past it, a line that does not fit goes to the last line,
+/// which names them (`+N more: ...`), and the lines that still fit stay.
 /// The same tools give the same bytes. Tools a host leaves unlisted
-/// ([`with_unlisted`](CodeTool::with_unlisted)) are not in it: a line per
-/// group after it says they are callable and how to list them.
+/// ([`with_unlisted`](CodeTool::with_unlisted), or
+/// [`with_unlisted_to_fit`](CodeTool::with_unlisted_to_fit) only past the
+/// budget) are not in it: a line per group after it says they are callable
+/// and how to list them.
 ///
 /// Each inner call runs through haest-core's tool execution, the same as a
 /// call the model makes (error results, envelopes), but a big result is never
@@ -132,6 +135,8 @@ pub struct CodeTool {
     caps: VmCaps,
     catalog_tokens: usize,
     unlisted: Vec<UnlistedTools>,
+    /// The unlisted leave the list only as far as its budget needs.
+    to_fit: bool,
 }
 
 impl CodeTool {
@@ -154,6 +159,7 @@ impl CodeTool {
             caps: VmCaps::default(),
             catalog_tokens: CATALOG_TOKENS,
             unlisted: Vec::new(),
+            to_fit: false,
         }
     }
 
@@ -163,6 +169,22 @@ impl CodeTool {
     #[must_use]
     pub fn with_unlisted(mut self, unlisted: impl IntoIterator<Item = UnlistedTools>) -> Self {
         self.unlisted = unlisted.into_iter().collect();
+        self.to_fit = false;
+        self
+    }
+
+    /// [`with_unlisted`](Self::with_unlisted) only as far as the list's
+    /// budget ([`with_catalog_tokens`](Self::with_catalog_tokens)) needs:
+    /// while every callable tool's line fits, the list is whole, the same
+    /// bytes as with no groups; past it, the group whose tools take the
+    /// most of it leaves first, then the next, until the rest fits.
+    #[must_use]
+    pub fn with_unlisted_to_fit(
+        mut self,
+        unlisted: impl IntoIterator<Item = UnlistedTools>,
+    ) -> Self {
+        self.unlisted = unlisted.into_iter().collect();
+        self.to_fit = true;
         self
     }
 
@@ -249,9 +271,14 @@ impl Tool for CodeTool {
     }
     fn description(&self) -> String {
         let (tools, _) = self.callable_now();
-        let shapes = Shapes::of(&tools, Vec::new()).with_unlisted(&self.unlisted);
-        let catalog = shapes.catalog(self.catalog_tokens);
-        description(&catalog, &unlisted_section(&self.unlisted), &self.caps)
+        let shapes = Shapes::of(&tools, Vec::new());
+        let unlisted = if self.to_fit {
+            shapes.unlisted_to_fit(&self.unlisted, self.catalog_tokens)
+        } else {
+            self.unlisted.clone()
+        };
+        let catalog = shapes.with_unlisted(&unlisted).catalog(self.catalog_tokens);
+        description(&catalog, &unlisted_section(&unlisted), &self.caps)
     }
     fn parameters(&self) -> Value {
         let most = self.caps.timeout.as_millis();

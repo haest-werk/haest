@@ -229,3 +229,67 @@ fn describe_answers_a_name_or_a_list_and_refuses_one_not_callable() {
     assert!(refused.contains("Bash"), "{refused}");
     assert!(s.describe("null").is_err());
 }
+
+#[test]
+fn a_line_too_big_for_the_budget_goes_alone_and_the_rest_are_still_listed() {
+    let fields: serde_json::Map<String, Value> = (0..600)
+        .map(|i| {
+            (
+                format!("field_{i:03}"),
+                json!({"type": "string", "description": "a field"}),
+            )
+        })
+        .collect();
+    let huge = json!({"type": "object", "properties": fields});
+    let mut list = vec![tool("Read")];
+    list.push(shape(
+        "mcp__a__huge",
+        "Everything.",
+        json!({"type": "object"}),
+        Some(huge),
+    ));
+    list.extend((1..=5).map(|i| tool(&format!("mcp__b__t{i}"))));
+    let all = Shapes {
+        list,
+        others: Vec::new(),
+        unlisted: Vec::new(),
+    };
+    let catalog = all.catalog(super::CATALOG_TOKENS);
+    assert!(catalog.chars().count() <= super::CATALOG_TOKENS * 4);
+    let listed: Vec<&str> = catalog
+        .lines()
+        .map(|l| l.split('(').next().unwrap_or_default())
+        .collect();
+    assert_eq!(
+        listed[..listed.len() - 1],
+        [
+            "Read",
+            "mcp__b__t1",
+            "mcp__b__t2",
+            "mcp__b__t3",
+            "mcp__b__t4",
+            "mcp__b__t5"
+        ],
+        "{catalog}"
+    );
+    let last = listed.last().copied().unwrap_or_default();
+    assert!(last.starts_with("+1 more: mcp__a__huge"), "{last}");
+}
+
+#[test]
+fn the_overflow_line_is_as_long_as_measured() {
+    for n in [1, 2, 9, 10, 120] {
+        let names: Vec<String> = (0..n).map(|i| format!("mcp__s__t{i}")).collect();
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let all = shapes(&refs);
+        let rest: Vec<&Shape> = all.list.iter().collect();
+        let name_chars = names.iter().map(|s| s.chars().count()).sum();
+        for named in [true, false] {
+            assert_eq!(
+                super::overflow_len(n, name_chars, named),
+                super::overflow(&rest, named).chars().count(),
+                "{n} {named}"
+            );
+        }
+    }
+}

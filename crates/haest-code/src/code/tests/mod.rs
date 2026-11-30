@@ -2,6 +2,7 @@
 //! The output format, promises, inner-call rows and see() are in [`output`].
 
 mod catalog;
+mod fit;
 mod output;
 mod program;
 mod spill;

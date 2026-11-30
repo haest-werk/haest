@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use haest_code::{CodeTool, code_tool_names};
+use haest_code::code_tool_names;
 use haest_core::{
     __private::openrouter_base_url, KeySource, Tools, skills::Skills, task_board::TaskBoard,
     tool::ToolSource,
@@ -11,8 +11,8 @@ use haest_mcp::McpHub;
 use haest_mods::{ModTools, Mods};
 use haest_settings::{BuiltinTools, Settings};
 use haest_tools::{
-    AgentRef, BuiltinOptions, FILE_TOOLS, GenerateImageOptions, GenerateImageTool,
-    SkillToolOptions, SubagentHub, builtin_tools_where,
+    AgentRef, BuiltinOptions, GenerateImageOptions, GenerateImageTool, SkillToolOptions,
+    SubagentHub, builtin_tools_where,
 };
 
 use crate::code::CodeSetup;
@@ -121,26 +121,19 @@ impl ToolSource for BaseTools {
 pub(crate) struct WrappedTools {
     base: Arc<BaseTools>,
     mods: Mods,
-    /// The Code tool's setup, its `extra` names already joined to the file
-    /// tools; None = no Code tool.
+    /// The Code tool's setup; None = no Code tool.
     code: Option<CodeSetup>,
 }
 
 impl WrappedTools {
     /// `own` and `mcp`'s tools inside `mods`' hooks. `code`: None = no Code
-    /// tool; Some = a Code tool held to its caps that may call the file
-    /// tools, the read-only MCP tools, and the tools its `extra` names (the
-    /// `code_tools` setting: exact names, or `prefix*`), its description
-    /// leaving out what its `unlisted` match.
+    /// tool; Some = a Code tool as its setup says, which may call the
+    /// read-only MCP tools and what its `allowed` names.
     pub(crate) fn new(own: Tools, mcp: McpHub, mods: Mods, code: Option<CodeSetup>) -> Self {
-        let files = FILE_TOOLS.map(String::from);
         Self {
             base: Arc::new(BaseTools { own, mcp }),
             mods,
-            code: code.map(|c| CodeSetup {
-                extra: files.into_iter().chain(c.extra).collect(),
-                ..c
-            }),
+            code,
         }
     }
 
@@ -151,13 +144,10 @@ impl WrappedTools {
     fn wrap(&self, mut tools: Tools) -> Tools {
         if let Some(code) = &self.code {
             let hidden = self.mods.disabled_tools();
-            let mut names = code_tool_names(&tools, &code.extra);
+            let mut names = code_tool_names(&tools, &code.allowed);
             names.retain(|name| !hidden.contains(name));
             let callable = ModTools::new(self.base.clone(), self.mods.clone());
-            let tool = CodeTool::new(names, callable)
-                .with_caps(code.caps)
-                .with_unlisted(code.unlisted.clone());
-            tools.push(tool);
+            tools.push(code.tool(names, callable));
         }
         ModTools::wrap(&self.mods, tools)
     }

@@ -1,54 +1,95 @@
 //! What the Code tool is built with ([`CodeSetup`]): the names it may call
-//! beyond the file tools, its caps, and the tools its description leaves
-//! unlisted (the `code_catalog` setting).
+//! beyond the file tools, its caps, its list's budget, and the tools its
+//! description leaves unlisted (the `code_catalog` settings).
 
-use haest_code::{UnlistedTools, VmCaps};
+use haest_code::{CodeTool, UnlistedTools, VmCaps};
 use haest_core::deferred_tools::DeferMode;
-use haest_mcp::{McpServerConfig, mcp_tool_name};
+use haest_mcp::{McpServerConfig, mcp_tool_prefix};
 use haest_settings::{CodeCatalog, Settings};
+use haest_tools::FILE_TOOLS;
 
 use crate::caps::code_caps;
 
 /// The Code tool's parts the settings decide.
 pub(crate) struct CodeSetup {
-    /// What `code_tools` adds to the file tools.
-    pub(crate) extra: Vec<String>,
+    /// The names a program may call beyond the read-only MCP tools: the
+    /// file tools, then `code_tools` (exact, or `prefix*`).
+    pub(crate) allowed: Vec<String>,
     /// What every run is held to.
-    pub(crate) caps: VmCaps,
-    /// The callable tools its description leaves out, a line per group.
-    pub(crate) unlisted: Vec<UnlistedTools>,
+    caps: VmCaps,
+    /// The most of the description its tool list takes (`code_catalog_tokens`).
+    catalog_tokens: usize,
+    /// The groups its description may leave out, a line each.
+    unlisted: Vec<UnlistedTools>,
+    /// `auto`: they leave only as far as the budget needs.
+    to_fit: bool,
+}
+
+impl CodeSetup {
+    /// The Code tool allowed `names` over `callable`, as this setup says.
+    pub(crate) fn tool(
+        &self,
+        names: Vec<String>,
+        callable: impl Into<haest_core::ToolSourceRef>,
+    ) -> CodeTool {
+        let code = CodeTool::new(names, callable)
+            .with_caps(self.caps)
+            .with_catalog_tokens(self.catalog_tokens);
+        if self.to_fit {
+            code.with_unlisted_to_fit(self.unlisted.clone())
+        } else {
+            code.with_unlisted(self.unlisted.clone())
+        }
+    }
 }
 
 /// The Code tool's setup; None with `code` off. `servers` are the
-/// configured MCP servers.
-pub(crate) fn code_setup(s: &Settings, servers: &[McpServerConfig]) -> Option<CodeSetup> {
+/// configured MCP servers the world starts.
+pub(crate) fn code_setup<'a>(
+    s: &Settings,
+    servers: impl IntoIterator<Item = &'a McpServerConfig>,
+) -> Option<CodeSetup> {
     s.code.then(|| CodeSetup {
-        extra: s.code_tools.clone(),
+        allowed: (FILE_TOOLS.iter().map(ToString::to_string))
+            .chain(s.code_tools.iter().cloned())
+            .collect(),
         caps: code_caps(s),
-        unlisted: unlisted(s, servers),
+        // 0 = no budget.
+        catalog_tokens: match s.code_catalog_tokens {
+            0 => usize::MAX,
+            n => n,
+        },
+        unlisted: server_groups(s, servers),
+        to_fit: s.code_catalog == CodeCatalog::Auto,
     })
 }
 
-/// With `code_catalog = deferred` and MCP tools deferring, one group per
-/// configured server: its tools, `mcp__<server>__*` as haest-mcp names them.
-/// Made from the configuration alone, so the description's bytes do not
-/// move as the servers connect.
-fn unlisted(s: &Settings, servers: &[McpServerConfig]) -> Vec<UnlistedTools> {
-    if s.code_catalog != CodeCatalog::Deferred || s.deferred_tools == DeferMode::Off {
+/// With `code_catalog` past `all` and MCP tools deferring, one group per
+/// server: its tools, by the start haest-mcp gives all their names. Made
+/// from the configuration alone, so a `deferred` description's bytes do not
+/// move as the servers connect. A server whose name is too long for such a
+/// start ([`mcp_tool_prefix`]) has none: its tools stay listed.
+fn server_groups<'a>(
+    s: &Settings,
+    servers: impl IntoIterator<Item = &'a McpServerConfig>,
+) -> Vec<UnlistedTools> {
+    if s.code_catalog == CodeCatalog::All || s.deferred_tools == DeferMode::Off {
         return Vec::new();
     }
-    servers
-        .iter()
-        .map(|c| {
-            let pattern = format!("{}*", mcp_tool_name(&c.name, ""));
-            UnlistedTools::new(pattern, format!("tools of the MCP server {}", c.name))
+    let about = |name: &str| format!("tools of the MCP server {name}");
+    (servers.into_iter())
+        .filter_map(|c| {
+            Some(UnlistedTools::new(
+                format!("{}*", mcp_tool_prefix(&c.name)?),
+                about(&c.name),
+            ))
         })
         .collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use haest_mcp::McpTransport;
+    use haest_mcp::{McpTransport, mcp_tool_name};
 
     use super::*;
 
@@ -66,30 +107,74 @@ mod tests {
     }
 
     #[test]
-    fn only_the_deferred_catalog_with_deferral_on_holds_servers_back() {
+    fn deferred_and_auto_with_deferral_on_hold_servers_back() {
         let on = Settings {
             code: true,
             ..crate::testkit::settings()
         };
         assert!(patterns(&on, &["docs"]).is_empty(), "all, the default");
-        let deferred = Settings {
-            code_catalog: CodeCatalog::Deferred,
-            ..on.clone()
-        };
-        assert_eq!(
-            patterns(&deferred, &["docs", "my.server"]),
-            ["mcp__docs__*", "mcp__my_server__*"],
-            "named as haest-mcp names their tools"
-        );
-        let nothing_defers = Settings {
-            deferred_tools: DeferMode::Off,
-            ..deferred.clone()
-        };
-        assert!(patterns(&nothing_defers, &["docs"]).is_empty());
-        let off = Settings {
-            code: false,
-            ..deferred
-        };
+        for catalog in [CodeCatalog::Deferred, CodeCatalog::Auto] {
+            let held = Settings {
+                code_catalog: catalog,
+                ..on.clone()
+            };
+            assert_eq!(
+                patterns(&held, &["docs", "my.server"]),
+                ["mcp__docs__*", "mcp__my_server__*"],
+                "named as haest-mcp names their tools"
+            );
+            let to_fit = code_setup(&held, &[]).map(|c| c.to_fit);
+            assert_eq!(to_fit, Some(catalog == CodeCatalog::Auto));
+            let nothing_defers = Settings {
+                deferred_tools: DeferMode::Off,
+                ..held
+            };
+            assert!(patterns(&nothing_defers, &["docs"]).is_empty());
+        }
+        let off = Settings { code: false, ..on };
         assert!(code_setup(&off, &[]).is_none());
+    }
+
+    #[test]
+    fn the_catalog_budget_is_haest_codes_unless_set_and_0_is_none() {
+        let budget = |tokens: Option<usize>| {
+            let mut s = Settings {
+                code: true,
+                ..crate::testkit::settings()
+            };
+            if let Some(t) = tokens {
+                s.code_catalog_tokens = t;
+            }
+            code_setup(&s, &[]).map(|c| c.catalog_tokens)
+        };
+        assert_eq!(budget(None), Some(haest_code::CATALOG_TOKENS));
+        assert_eq!(budget(Some(500)), Some(500));
+        assert_eq!(budget(Some(0)), Some(usize::MAX));
+    }
+
+    /// A group's line stands for a server's tools only if its pattern
+    /// matches every name haest-mcp gives them, a long one cut and tagged
+    /// included; a server whose names cannot all match gets no line.
+    #[test]
+    fn a_group_pattern_matches_every_tool_name_of_its_server() {
+        let deferred = Settings {
+            code: true,
+            code_catalog: CodeCatalog::Deferred,
+            ..crate::testkit::settings()
+        };
+        for len in [1, 40, 48, 49, 50, 57, 58, 80] {
+            let server = "s".repeat(len);
+            let found = patterns(&deferred, &[&server]);
+            assert_eq!(found.len(), usize::from(len <= 49), "server of {len}");
+            for pattern in found {
+                for tool in ["get", "warehouse_list", &"t".repeat(90)] {
+                    let name = mcp_tool_name(&server, tool);
+                    assert!(
+                        haest_core::__private::name_matches(&name, &pattern),
+                        "server of {len}: {name} not in {pattern}"
+                    );
+                }
+            }
+        }
     }
 }

@@ -29,7 +29,7 @@ use crate::{
     prompt::{AgentPrompt, RuntimePrompt, skill_options},
     store::{create, open_session, record_given, record_start, restore, start_on},
     tools::{MainTools, WrappedTools, image_options, own_tools},
-    world::{WorkspaceError, World, connect_mcp, jobs_for, workspace_for},
+    world::{WorkspaceError, World, connect_mcp, jobs_for, starts, workspace_for},
 };
 
 /// What the conversation finds in its world: the skill roots and the skills
@@ -189,8 +189,8 @@ where
     }
     let gate = ApprovalGate::new(prompter).with_timeout(s.timeouts.ask);
     let config_hooks = mods::config_hooks(&hook_settings, &hooks, &world, &passed_env, &http);
-    // From the configured servers, before any connects.
-    let code = code_setup(s, &mcp_servers);
+    // From the configured servers this world starts, before any connects.
+    let code = code_setup(s, mcp_servers.iter().filter(|c| starts(&world, c)));
     let (mcp, mods) = tokio::join!(
         connect_mcp(&hooks, &world, &passed_env, mcp_servers),
         mods::mods_for(&hooks, fs.clone(), &gate, config_hooks, plan, host_mods),

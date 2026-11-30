@@ -3,6 +3,7 @@
 //! a tool's whole declaration from `describe()`.
 
 mod doc;
+mod fit;
 #[cfg(test)]
 mod tests;
 mod ts;
@@ -209,53 +210,78 @@ impl Shapes {
     /// A signature line a tool, within `tokens` (at four characters each).
     ///
     /// Over it, the last line says what was left out: `+N more: a, b
-    /// (describe(name))`, as many lines kept as leave room for it; when even
-    /// the names alone do not fit, `+N more (describe(...))` after as many
-    /// lines as fit. The same tools give the same bytes.
+    /// (describe(name))`. Each line in order is kept when it still leaves
+    /// room for that last line, else it goes there and the next is tried, so
+    /// one line too big for the budget never hides the ones after it. When
+    /// even the names do not fit, the last line only counts them: `+N more
+    /// (describe(...))`. The same tools give the same bytes.
     pub(crate) fn catalog(&self, tokens: usize) -> String {
         let budget = tokens.saturating_mul(CHARS_PER_TOKEN);
         let listed = self.listed();
         let lines: Vec<String> = listed.iter().map(|s| s.line()).collect();
-        // used[k]: the first k lines, each with its newline.
-        let mut used = vec![0];
-        for l in &lines {
-            used.push(used[used.len() - 1] + chars(l) + 1);
-        }
-        if used[lines.len()] <= budget + 1 {
+        if fits(lines.iter().map(|l| line_cost(l)).sum(), budget) {
             return lines.join("\n");
         }
-        // Keeping one more line always costs more than the name it takes off
-        // the overflow line: the k that fit are 0..K.
-        let most = |named: bool| {
-            let mut pick = None;
-            for k in 0..lines.len() {
-                let last = overflow(&listed[k..], named);
-                if used[k] + chars(&last) > budget {
-                    break;
-                }
-                pick = Some((k, last));
+        let all_names: usize = listed.iter().map(|s| chars(s.name())).sum();
+        let named = overflow_len(listed.len(), all_names, true) <= budget;
+        if !named && overflow_len(listed.len(), 0, false) > budget {
+            return overflow(&listed, false);
+        }
+        // What is not kept yet, the overflow line's: every line at first.
+        let (mut rest, mut rest_names, mut used) = (listed.len(), all_names, 0);
+        let mut kept = vec![false; lines.len()];
+        for (i, line) in lines.iter().enumerate() {
+            let name = chars(listed[i].name());
+            let last = overflow_len(rest - 1, rest_names - name, named);
+            if used + line_cost(line) + last <= budget {
+                kept[i] = true;
+                (rest, rest_names, used) = (rest - 1, rest_names - name, used + line_cost(line));
             }
-            pick
-        };
-        let (k, last) = most(true)
-            .or_else(|| most(false))
-            .unwrap_or_else(|| (0, overflow(&listed, false)));
-        let mut out: Vec<&str> = lines[..k].iter().map(String::as_str).collect();
+        }
+        let left: Vec<&Shape> = (listed.iter().zip(&kept))
+            .filter_map(|(s, k)| (!k).then_some(*s))
+            .collect();
+        let mut out: Vec<&str> = (lines.iter().zip(&kept))
+            .filter_map(|(l, k)| k.then_some(l.as_str()))
+            .collect();
+        let last = overflow(&left, named);
         out.push(&last);
         out.join("\n")
     }
 }
 
+/// A catalog line's cost: its characters and its newline.
+fn line_cost(line: &str) -> usize {
+    chars(line) + 1
+}
+
+/// Whether lines costing `cost` ([`line_cost`] each) fit `budget`
+/// characters whole: the last one has no newline.
+fn fits(cost: usize, budget: usize) -> bool {
+    cost <= budget + 1
+}
+
+const MORE: &str = " more";
+const NAMED_TAIL: &str = " (describe(name))";
+const COUNTED_TAIL: &str = " (describe(...))";
+
 /// The catalog's last line, for the tools it left out.
 fn overflow(rest: &[&Shape], named: bool) -> String {
     if named {
         let names: Vec<&str> = rest.iter().map(|s| s.name()).collect();
-        format!(
-            "+{} more: {} (describe(name))",
-            rest.len(),
-            names.join(", ")
-        )
+        format!("+{}{MORE}: {}{NAMED_TAIL}", rest.len(), names.join(", "))
     } else {
-        format!("+{} more (describe(...))", rest.len())
+        format!("+{}{MORE}{COUNTED_TAIL}", rest.len())
+    }
+}
+
+/// How long [`overflow`] is for `n` tools whose names have `names`
+/// characters in all, without building it.
+fn overflow_len(n: usize, names: usize, named: bool) -> usize {
+    let head = 1 + n.to_string().len() + MORE.len();
+    if named {
+        head + ": ".len() + names + ", ".len() * n.saturating_sub(1) + NAMED_TAIL.len()
+    } else {
+        head + COUNTED_TAIL.len()
     }
 }
