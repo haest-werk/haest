@@ -25,12 +25,12 @@ f8768760 only in `evals/`.
 
 | Label | Pass | Code errors / run | Steps / run | Cost / run |
 |---|---|---|---|---|
-| baseline | 102/105 (97%) | 0.44 | 4.8 | $0.0132 |
+| baseline | 102/105 (97%) | 0.44 | 4.8 | $0.0133 |
 | v2 | 102/105 (97%) | 0.26 | 4.2 | $0.0117 |
 | v2cap | 98/105 (93%) | 0.06 | 4.3 | $0.0113 |
-| v3 | 104/105 (99%) | 0.26 | 4.1 | $0.0111 |
+| v3 | 104/105 (99%) | 0.26 | 4.1 | $0.0112 |
 | v3cap | 105/105 (100%) | 0.10 | 4.0 | $0.0112 |
-| final | 69/70 (99%) | 0.07 | 4.1 | $0.0121 |
+| final | 69/70 (99%) | 0.07 | 4.1 | $0.0122 |
 
 The one `final` failure is a model that ended its turn with no answer and no
 tool call (it did the same three times in `baseline`).
