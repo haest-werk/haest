@@ -85,6 +85,7 @@
 
 mod cache;
 mod caps;
+mod limits;
 mod mod_reload;
 mod sets;
 mod settings;
@@ -96,7 +97,8 @@ mod units;
 pub use cache::{BreakpointTtl, CacheOverride, CacheSettings, CompactBeforeExpire, MinContext};
 pub use caps::CapSettings;
 pub use haest_core::{context::ContextSources, skills::SkillSources, words::WordSet};
+pub use limits::{JsLimits, LimitSettings};
 pub use mod_reload::ModReload;
 pub use sets::BuiltinTools;
 pub use settings::{DEFAULT_MODEL, Settings};
-pub use timeouts::{JsLimits, JsTimeouts, LimitSettings, TimeoutSettings};
+pub use timeouts::{JsTimeouts, TimeoutSettings};

@@ -40,6 +40,12 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   program, `describe('Name')` (or a list of names) returns the tool's whole
   description and its declaration, every field with its doc and
   constraints; it returned the input schema as an object before.
+- The tool calls one Code run may make is a setting:
+  `[limits.javascript] code_calls` (a whole number, 1 at least; default
+  100, as before), also `HAEST_LIMITS` and `--limits`. haest-code:
+  `VmCaps::max_calls` and `VmCaps::with_max_calls` (default `MAX_CALLS`);
+  the Code tool's description states the cap. haest-settings:
+  `JsLimits::code_calls`.
 - `--json` / the wire: a `tool_result` event's `output` carries `structured`
   when the tool set one (left out when None). Additive: every line a reader
   read before reads the same. A direct Read of a file with very long lines

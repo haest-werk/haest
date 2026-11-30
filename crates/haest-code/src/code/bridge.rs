@@ -22,8 +22,9 @@ use tokio_util::sync::CancellationToken;
 use super::{render::CallRecord, report::InnerRow, signature::Shapes};
 use crate::{call_gate::CallGate, vm::VmSpec};
 
-/// The most tool calls one Code run may make (100); a call past it throws in
-/// the program, telling it to return what it has.
+/// The most tool calls one Code run may make unless its caps say otherwise
+/// ([`VmCaps::max_calls`](crate::VmCaps::max_calls)): 100. A call past the cap
+/// throws in the program, telling it to return what it has.
 pub const MAX_CALLS: usize = 100;
 /// Pictures one run may put in front of the model with `see()` (Claude Code's REPL: 4 a result).
 pub const MAX_SEEN: usize = 4;
@@ -71,6 +72,8 @@ pub(crate) struct Bridge {
     /// Inner calls are reported only inside the loop, where there is a call to hang them under.
     report: Option<ToolServicesRef>,
     gate: CallGate,
+    /// The most calls this run may make.
+    max_calls: usize,
     tally: Mutex<Tally>,
 }
 
@@ -88,7 +91,12 @@ struct SeeImage {
 }
 
 impl Bridge {
-    pub(super) fn new(callable: Tools, ctx: &ToolContext, cancel: CancellationToken) -> Arc<Self> {
+    pub(super) fn new(
+        callable: Tools,
+        ctx: &ToolContext,
+        cancel: CancellationToken,
+        max_calls: usize,
+    ) -> Arc<Self> {
         let shapes = Arc::new(Shapes::of(&callable));
         let tools = ToolIndex::new(callable);
         // A program's inner calls have no stable ids: no effect keys for them
@@ -112,6 +120,7 @@ impl Bridge {
                 .unwrap_or_else(|| "code".into()),
             report: ctx.tool_call_id().is_some().then(|| ctx.services().clone()),
             gate: CallGate::new(READ_CONCURRENCY),
+            max_calls,
             tally: Mutex::default(),
         })
     }
@@ -129,9 +138,10 @@ impl Bridge {
             .cloned()
             .ok_or_else(|| self.shapes.refuse(name))?;
         let mut tally = self.tally();
-        if tally.calls.len() >= MAX_CALLS {
+        if tally.calls.len() >= self.max_calls {
             return Err(format!(
-                "Code may make at most {MAX_CALLS} tool calls per run. Return what you have, or split the work."
+                "Code may make at most {} tool calls per run. Return what you have, or split the work.",
+                self.max_calls
             ));
         }
         tally.calls.push(CallRecord {

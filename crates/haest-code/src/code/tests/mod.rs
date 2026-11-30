@@ -295,6 +295,15 @@ async fn tool_calls_stop_at_the_cap_per_run() {
     let out = run(&code_over(vec![arc(&ping)], &[]), code).await;
     assert_eq!(returned(&out), Some(json!(MAX_CALLS)));
     assert_eq!(ping.calls(), MAX_CALLS);
+    // The caps set another, and the description says it.
+    let few =
+        code_over(vec![arc(&ping)], &[]).with_caps(crate::VmCaps::default().with_max_calls(3));
+    assert!(
+        few.description().contains("3 tool calls"),
+        "{}",
+        few.description()
+    );
+    assert_eq!(returned(&run(&few, code).await), Some(json!(3)));
 }
 
 #[tokio::test]

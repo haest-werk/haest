@@ -31,11 +31,12 @@ pub(crate) fn builtin_options(s: &Settings, jobs: Option<JobHub>) -> BuiltinOpti
 }
 
 /// The Code tool's: `javascript.code` (the default deadline and the most
-/// the model may ask for) and `code_memory`.
+/// the model may ask for), `code_memory` and `code_calls`.
 pub(crate) fn code_caps(s: &Settings) -> VmCaps {
     VmCaps::default()
         .with_timeout(s.timeouts.javascript.code)
         .with_memory_bytes(s.limits.javascript.code_memory)
+        .with_max_calls(s.limits.javascript.code_calls)
 }
 
 /// The sandbox `js` command's: `javascript.sandbox` (the shell call's end
@@ -78,6 +79,7 @@ mod tests {
         assert_eq!(s.timeouts.hook, DEFAULT_HOOK_TIMEOUT);
         assert_eq!(s.timeouts.ask, ASK_TIMEOUT);
         assert_eq!(s.limits.javascript.code_memory, haest_code::VM_MEMORY_BYTES);
+        assert_eq!(s.limits.javascript.code_calls, haest_code::MAX_CALLS);
         assert_eq!(s.timeouts.bash, haest_tools::BASH_TIMEOUT);
         assert_eq!(s.timeouts.bash_max, haest_tools::BASH_MAX_TIMEOUT);
         assert_eq!(
@@ -125,6 +127,7 @@ mod tests {
             limits: LimitSettings {
                 javascript: JsLimits {
                     code_memory: 256 << 20,
+                    code_calls: 40,
                     sandbox_memory: 32 << 20,
                     mod_memory: 1 << 30,
                 },
@@ -132,10 +135,14 @@ mod tests {
             ..Settings::bare("/w", "/h")
         };
         let code = code_caps(&s);
-        assert_eq!((code.timeout, code.memory_bytes), (mins(20), 256 << 20));
+        assert_eq!(
+            (code.timeout, code.memory_bytes, code.max_calls),
+            (mins(20), 256 << 20, 40)
+        );
         assert_eq!(code.max_log_chars, VmCaps::default().max_log_chars);
         let sandbox = sandbox_caps(&s);
         assert_eq!((sandbox.timeout, sandbox.memory_bytes), (mins(7), 32 << 20));
+        assert_eq!(sandbox.max_calls, VmCaps::sandbox().max_calls);
         assert_eq!(sandbox.max_log_chars, VmCaps::sandbox().max_log_chars);
         let m = mod_file_caps(&s);
         assert_eq!(

@@ -1,13 +1,11 @@
-//! [`TimeoutSettings`], the `[timeouts]` setting, and [`LimitSettings`],
-//! `[limits]`: how long haest waits on a hook, on the human, on a shell
-//! command, on a model and on its JavaScript, and how much memory that
-//! JavaScript gets.
+//! [`TimeoutSettings`], the `[timeouts]` setting: how long haest waits on a
+//! hook, on the human, on a shell command, on a model and on its JavaScript.
 
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize, Serializer, ser::SerializeMap};
 
-use crate::units::{de_duration, de_memory, de_some_duration, duration_text, memory_text};
+use crate::units::{de_duration, de_some_duration, duration_text};
 
 /// The `[timeouts]` setting: how long haest waits before it gives up. Every
 /// value is text with its unit (`"500ms"`, `"30s"`, `"10m"`, `"1.5h"`); a
@@ -174,54 +172,11 @@ impl Default for JsTimeouts {
     }
 }
 
-/// The `[limits]` setting: how much haest's JavaScript may hold. Every value
-/// is text with its unit (`"64MiB"`, `"1GiB"`, `"500MB"`), 1MiB at least; a
-/// number alone is refused.
-///
-/// ```toml
-/// [limits.javascript]
-/// code_memory    = "64MiB"    # a Code tool run's heap
-/// sandbox_memory = "64MiB"    # the sandbox `js` command's heap
-/// mod_memory     = "128MiB"   # each mod file's heap, for as long as it is loaded
-/// ```
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct LimitSettings {
-    /// haest's JavaScript: the Code tool, the sandbox `js` command, mod
-    /// files.
-    pub javascript: JsLimits,
-}
-
-/// `[limits.javascript]`: each JavaScript engine's heap, in bytes. An
-/// allocation past it is an out-of-memory error inside the script.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct JsLimits {
-    /// A Code tool run's heap. Default 64 MiB.
-    #[serde(deserialize_with = "de_memory")]
-    pub code_memory: usize,
-    /// The sandbox `js` command's heap. Default 64 MiB.
-    #[serde(deserialize_with = "de_memory")]
-    pub sandbox_memory: usize,
-    /// Each mod file's heap, for as long as it is loaded. Default 128 MiB.
-    #[serde(deserialize_with = "de_memory")]
-    pub mod_memory: usize,
-}
-
-impl Default for JsLimits {
-    fn default() -> Self {
-        Self {
-            code_memory: 64 << 20,
-            sandbox_memory: 64 << 20,
-            mod_memory: 128 << 20,
-        }
-    }
-}
-
 /// Writes `entries` that differ from their default, each as its unit
-/// string, then `nested` when it differs from its own: a table at its
-/// defaults writes nothing, so it reads as unset.
-fn write_changed<S: Serializer, N: Serialize + PartialEq>(
+/// string, then `nested` (a table, or a value that has no unit) when it
+/// differs from its own: a table at its defaults writes nothing, so it reads
+/// as unset.
+pub(crate) fn write_changed<S: Serializer, N: Serialize + PartialEq>(
     s: S,
     entries: &[(&str, String, String)],
     nested: Option<(&str, &N, &N)>,
@@ -286,39 +241,6 @@ impl Serialize for JsTimeouts {
     }
 }
 
-/// `javascript` when it is off its default.
-impl Serialize for LimitSettings {
-    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        let d = Self::default();
-        write_changed(
-            s,
-            &[],
-            Some(("javascript", &self.javascript, &d.javascript)),
-        )
-    }
-}
-
-/// Every key off its default, as its unit string.
-impl Serialize for JsLimits {
-    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        let d = Self::default();
-        let m = memory_text;
-        write_changed::<S, ()>(
-            s,
-            &[
-                ("code_memory", m(self.code_memory), m(d.code_memory)),
-                (
-                    "sandbox_memory",
-                    m(self.sandbox_memory),
-                    m(d.sandbox_memory),
-                ),
-                ("mod_memory", m(self.mod_memory), m(d.mod_memory)),
-            ],
-            None,
-        )
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -327,17 +249,10 @@ mod tests {
         toml::from_str(text).map_err(|e| e.message().to_string())
     }
 
-    fn limits(text: &str) -> Result<LimitSettings, String> {
-        toml::from_str(text).map_err(|e| e.message().to_string())
-    }
-
     #[test]
     fn an_empty_table_is_every_default_and_writes_nothing() {
         assert_eq!(timeouts("").unwrap(), TimeoutSettings::default());
-        assert_eq!(limits("").unwrap(), LimitSettings::default());
         let written = toml::to_string(&TimeoutSettings::default()).unwrap();
-        assert_eq!(written.trim(), "");
-        let written = toml::to_string(&LimitSettings::default()).unwrap();
         assert_eq!(written.trim(), "");
     }
 
@@ -376,13 +291,6 @@ mod tests {
         assert_eq!(timeouts(&written).unwrap(), stall);
         assert!(timeouts("model_stall = 90").is_err());
         assert_eq!(timeouts(&toml::to_string(&t).unwrap()).unwrap(), t);
-
-        let l = limits("[javascript]\nmod_memory = \"1GiB\"").unwrap();
-        assert_eq!(l.javascript.mod_memory, 1 << 30);
-        assert_eq!(l.javascript.code_memory, 64 << 20);
-        let written = toml::to_string(&l).unwrap();
-        assert_eq!(limits(&written).unwrap(), l, "{written}");
-        assert!(!written.contains("code_memory"), "{written}");
     }
 
     #[test]
@@ -391,9 +299,5 @@ mod tests {
         assert!(why.contains("hok"), "{why}");
         let why = timeouts("[javascript]\ncode = 600").unwrap_err();
         assert!(why.contains("600 has no unit"), "{why}");
-        let why = limits("[javascript]\ncode_memory = \"512KiB\"").unwrap_err();
-        assert!(why.contains("1MiB at least"), "{why}");
-        let why = limits("[javascript]\nmemory = \"64MiB\"").unwrap_err();
-        assert!(why.contains("memory"), "{why}");
     }
 }

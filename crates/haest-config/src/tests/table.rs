@@ -100,7 +100,10 @@ async fn timeouts_and_limits_merge_by_key_and_refuse_a_number_with_no_unit() {
         "/w",
         &[(USER_FILE, user)],
         &[("HAEST_TIMEOUTS", "javascript.mod_slice = \"2s\"")],
-        &[("limits", "{ javascript = { code_memory = \"256MiB\" } }")],
+        &[
+            ("limits", "{ javascript = { code_memory = \"256MiB\" } }"),
+            ("limits", "{ javascript = { code_calls = 250 } }"),
+        ],
     )
     .await
     .unwrap();
@@ -122,10 +125,14 @@ async fn timeouts_and_limits_merge_by_key_and_refuse_a_number_with_no_unit() {
         (mem.code_memory, mem.sandbox_memory, mem.mod_memory),
         (256 << 20, 64 << 20, 1 << 30)
     );
-    let shown = r.config.get("timeouts").expect("a table set");
+    assert_eq!(mem.code_calls, 250);
     let mut again = Config::bare("/w", HOME);
-    again.set("timeouts", &shown).unwrap();
-    assert_eq!(again.settings.timeouts, s.timeouts, "{shown}");
+    for key in ["timeouts", "limits"] {
+        let shown = r.config.get(key).expect("a table set");
+        again.set(key, &shown).unwrap();
+    }
+    assert_eq!(again.settings.timeouts, s.timeouts);
+    assert_eq!(again.settings.limits, s.limits);
 
     let err = run("/w", &[(USER_FILE, "[timeouts]\nask = 600")], &[], &[])
         .await

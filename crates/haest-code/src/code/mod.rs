@@ -52,7 +52,7 @@ const MIN_TIMEOUT_MS: u128 = 1_000;
 ///   - each call goes through the SAME tool the model calls directly (the
 ///     [`ToolSource`](haest_core::tool::ToolSource), read per run), so whatever wraps the model's tools -- plan
 ///     mode, approvals -- judges every inner call too
-///   - writes run alone, reads share a gate; [`MAX_CALLS`]
+///   - writes run alone, reads share a gate; the caps' [`max_calls`](VmCaps::max_calls) ([`MAX_CALLS`] unless set)
 ///     calls, [`MAX_SEEN`] pictures, and the caps' memory and wall-clock
 ///     deadline per run ([`VmCaps::default`] unless
 ///     [`with_caps`](CodeTool::with_caps) sets others); a fresh engine every run
@@ -263,7 +263,7 @@ impl Tool for CodeTool {
         // The inner calls stop with the run, whichever way it ends.
         let inner = ctx.cancel().child_token();
         let _stop_inner = inner.clone().drop_guard();
-        let bridge = Bridge::new(tools, ctx, inner);
+        let bridge = Bridge::new(tools, ctx, inner, self.caps.max_calls);
         let caps = self.caps.with_timeout(Duration::from_millis(timeout_ms));
         let spec = bridge.spec().with_caps(caps);
         let beat = |b: VmBeat| ctx.services().debug(&beat_line(ctx, b));

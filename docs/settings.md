@@ -641,8 +641,8 @@ flag          --timeouts '{ hook = "30s", javascript = { code = "20m" } }'
 
 ### `limits`
 
-How much memory each kind of JavaScript run gets (javascript: code_memory, sandbox_memory, mod_memory); each is text with its unit, like "64MiB" or "1GiB".
-A value is a number and its unit, `B`, `KB`, `MB`, `GB` (powers of 1000) or `KiB`, `MiB`, `GiB` (powers of 1024), in any case, 1MiB at least. A number alone is refused. Each is one engine's heap: an allocation past it is an out-of-memory error inside the script. `javascript.code_memory` (default `"64MiB"`): a Code tool run. `javascript.sandbox_memory` (`"64MiB"`): the sandbox `js` command. `javascript.mod_memory` (`"128MiB"`): each mod file, for as long as it is loaded.
+How much each kind of JavaScript run may hold and do (javascript: code_memory, code_calls, sandbox_memory, mod_memory); a memory is text with its unit, like "64MiB" or "1GiB".
+A memory is a number and its unit, `B`, `KB`, `MB`, `GB` (powers of 1000) or `KiB`, `MiB`, `GiB` (powers of 1024), in any case, 1MiB at least. A number alone is refused. Each is one engine's heap: an allocation past it is an out-of-memory error inside the script. `javascript.code_memory` (default `"64MiB"`): a Code tool run. `javascript.sandbox_memory` (`"64MiB"`): the sandbox `js` command. `javascript.mod_memory` (`"128MiB"`): each mod file, for as long as it is loaded. `javascript.code_calls` (default `100`), a whole number, 1 at least: the tool calls one Code tool run may make; the Code tool's description tells the model, and a call past it throws in the program.
 
 - Takes: a table: `[limits]` in a file; in a variable or a flag, its keys as TOML (`key = value` lines, or `{ key = value }`), the flag repeated for more. Each layer merges into the ones before it, key by key
 - Default: every key at the default given above

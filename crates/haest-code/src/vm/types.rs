@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 ///
 /// - [`VmCaps::default`], the Code tool's: ten minutes,
 ///   [`VM_MEMORY_BYTES`](super::VM_MEMORY_BYTES) (64 MiB), 100,000
-///   characters of output.
+///   characters of output, [`MAX_CALLS`](crate::MAX_CALLS) (100) tool calls.
 /// - [`VmCaps::sandbox`], the `js` command's: five minutes
 ///   ([`JS_TIMEOUT`](crate::JS_TIMEOUT)), 64 MiB, a million characters
 ///   ([`JS_MAX_OUTPUT`](crate::JS_MAX_OUTPUT)).
@@ -72,6 +72,10 @@ pub struct VmCaps {
     /// [`VmRun::logs_truncated`] set. A mod file has no console and does not
     /// read it.
     pub max_log_chars: usize,
+    /// The most tool calls one Code tool run may make
+    /// ([`MAX_CALLS`](crate::MAX_CALLS) unless set); a call past it throws in
+    /// the program. Only the Code tool reads it.
+    pub max_calls: usize,
 }
 
 impl Default for VmCaps {
@@ -82,6 +86,7 @@ impl Default for VmCaps {
             slice: Duration::from_secs(10),
             call_timeout: Duration::from_secs(60),
             max_log_chars: 100_000,
+            max_calls: crate::MAX_CALLS,
         }
     }
 }
@@ -144,6 +149,13 @@ impl VmCaps {
     #[must_use]
     pub fn with_max_log_chars(mut self, chars: usize) -> Self {
         self.max_log_chars = chars;
+        self
+    }
+
+    /// The most tool calls one Code tool run may make.
+    #[must_use]
+    pub fn with_max_calls(mut self, calls: usize) -> Self {
+        self.max_calls = calls;
         self
     }
 }
