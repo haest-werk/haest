@@ -6,8 +6,12 @@
 //! `path-line-text`, with `--` between context groups; given one file as the
 //! target it leaves the path out. A path is told from the text by the target
 //! rg was given (every printed path starts with it), and inside a context
-//! group by the one path all its lines share.
+//! group by the one path all its lines share. The data's paths are then
+//! made absolute, the form Glob's are in, so a program can join the two.
 
+use std::path::Path;
+
+use haest_core::fs::resolve_path;
 use serde_json::{Value, json};
 
 /// An `output_mode`: what rg prints, and the shape of the data.
@@ -96,23 +100,44 @@ pub(super) fn schema() -> Value {
     ]})
 }
 
-/// How rg was asked: `target` as rg was given it, and whether context lines
-/// were asked for.
+/// How rg was asked: `target` as rg was given it, the directory it ran in,
+/// and whether context lines were asked for.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Search<'a> {
     pub mode: Mode,
     pub target: &'a str,
+    pub cwd: &'a Path,
     pub context: bool,
+}
+
+impl Search<'_> {
+    /// `item` with its path absolute, as Glob's are: rg prints them as it
+    /// was given the target, relative to where it ran.
+    fn absolute(&self, mut item: Value) -> Value {
+        let resolve = |p: &str| Value::String(resolve_path(self.cwd, p).display().to_string());
+        match &mut item {
+            Value::String(path) => resolve(path),
+            Value::Object(fields) => {
+                if let Some(Value::String(path)) = fields.get("path") {
+                    let path = resolve(path);
+                    fields.insert("path".into(), path);
+                }
+                item
+            }
+            _ => item,
+        }
+    }
 }
 
 /// The data for `lines`, the rg lines kept (head_limit applied). `cut`:
 /// lines were left out before these. Kept to `size`, the text's own: past
-/// it, the rest is left out and `truncated` says so.
+/// it, the rest is left out and `truncated` says so. Every path is
+/// absolute.
 pub(super) fn data(search: Search<'_>, lines: &[String], cut: bool, size: usize) -> Value {
     let mut budget = size;
     let mut truncated = cut;
     let mut kept = Vec::new();
-    for item in items(search, lines) {
+    for item in items(search, lines).into_iter().map(|i| search.absolute(i)) {
         let size = item.to_string().len();
         if size > budget {
             truncated = true;
@@ -129,6 +154,7 @@ fn items(search: Search<'_>, lines: &[String]) -> Vec<Value> {
         mode,
         target,
         context,
+        ..
     } = search;
     // A printed path starts with the target; a single file's lines carry none.
     let prefix = format!("{}/", target.trim_end_matches('/'));

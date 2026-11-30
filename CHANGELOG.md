@@ -20,8 +20,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   Bash: `{ stdout, stderr, exitCode, timedOut, truncated }`, a non-zero exit
   and a timeout included. Grep, by `output_mode`: `{ files, truncated }`,
   `{ matches: [{ path, line, text }], truncated }` (match lines only, no
-  context lines) or `{ counts: [{ path, count }], truncated }`. Glob:
-  `{ files, truncated }`. Read of a text file: `{ text, startLine, endLine,
+  context lines) or `{ counts: [{ path, count }], truncated }`, every path
+  absolute, the form Glob's are in, so a program can join the two (the text
+  keeps rg's own). Glob: `{ files, truncated }`. Read of a text file: `{ text, startLine, endLine,
   totalLines, truncated }`, the lines as in the file (no numbers, no line
   cut), so a part of a long file says which part it is; `truncated` when it
   holds fewer lines than the file has.

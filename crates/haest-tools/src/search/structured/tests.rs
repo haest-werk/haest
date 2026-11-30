@@ -1,5 +1,8 @@
 //! Grep's data read back from rg's lines: the shapes real rg prints (checked
-//! against rg 14), each mode, and the paths a naive split gets wrong.
+//! against rg 14), each mode, the paths a naive split gets wrong, and every
+//! path made absolute.
+
+use std::path::Path;
 
 use haest_core::tool::TRUNCATE_CHARS;
 use serde_json::{Value, json};
@@ -15,10 +18,12 @@ fn lines(text: &str) -> Vec<String> {
     text.lines().map(String::from).collect()
 }
 
+/// rg asked for `target`, run in `/w`.
 fn search(mode: Mode, target: &str, context: bool) -> Search<'_> {
     Search {
         mode,
         target,
+        cwd: Path::new("/w"),
         context,
     }
 }
@@ -33,7 +38,7 @@ fn content_lines_of_many_files_keep_a_text_that_holds_colons() {
     let got = data(search(Mode::Content, ".", false), &out, false);
     assert_eq!(
         got,
-        json!({"matches": [hit("./a.md", 2, "foo 1"), hit("./b.txt", 1, "foo x:3:y")], "truncated": false})
+        json!({"matches": [hit("/w/a.md", 2, "foo 1"), hit("/w/b.txt", 1, "foo x:3:y")], "truncated": false})
     );
 }
 
@@ -48,9 +53,9 @@ fn context_groups_find_the_path_their_lines_share() {
     assert_eq!(
         got["matches"],
         json!([
-            hit("d/2024-11-30.md", 2, "foo 1"),
-            hit("d/2024-11-30.md", 7, "foo 2"),
-            hit("d/b.txt", 1, "foo")
+            hit("/w/d/2024-11-30.md", 2, "foo 1"),
+            hit("/w/d/2024-11-30.md", 7, "foo 2"),
+            hit("/w/d/b.txt", 1, "foo")
         ])
     );
 }
@@ -61,16 +66,25 @@ fn a_single_file_target_has_no_path_on_its_lines_so_the_target_is_the_path() {
     let got = data(search(Mode::Content, "notes.md", true), &out, false);
     assert_eq!(
         got["matches"],
-        json!([hit("notes.md", 2, "foo 1"), hit("notes.md", 7, "foo 2")])
+        json!([
+            hit("/w/notes.md", 2, "foo 1"),
+            hit("/w/notes.md", 7, "foo 2")
+        ])
     );
     let count = data(search(Mode::Count, "notes.md", false), &lines("2"), false);
-    assert_eq!(count["counts"], json!([{"path": "notes.md", "count": 2}]));
+    assert_eq!(
+        count["counts"],
+        json!([{"path": "/w/notes.md", "count": 2}])
+    );
 }
 
 #[test]
 fn files_and_counts_have_their_own_shapes() {
     let files = data(search(Mode::Files, ".", false), &lines("./a\n./b"), false);
-    assert_eq!(files, json!({"files": ["./a", "./b"], "truncated": false}));
+    assert_eq!(
+        files,
+        json!({"files": ["/w/a", "/w/b"], "truncated": false})
+    );
     let counts = data(
         search(Mode::Count, ".", false),
         &lines("./a:1:x:3\n./b:12"),
@@ -78,12 +92,30 @@ fn files_and_counts_have_their_own_shapes() {
     );
     assert_eq!(
         counts["counts"],
-        json!([{"path": "./a:1:x", "count": 3}, {"path": "./b", "count": 12}])
+        json!([{"path": "/w/a:1:x", "count": 3}, {"path": "/w/b", "count": 12}])
     );
     assert_eq!(
         Mode::Content.empty(),
         json!({"matches": [], "truncated": false})
     );
+}
+
+/// The form Glob's paths are in: a target above the directory rg ran in,
+/// or an absolute one, gives the same plain absolute path.
+#[test]
+fn every_path_is_absolute_and_plain_whatever_the_target() {
+    let up = data(
+        search(Mode::Files, "../x", false),
+        &lines("../x/a.ts"),
+        false,
+    );
+    assert_eq!(up["files"], json!(["/x/a.ts"]));
+    let abs = data(
+        search(Mode::Content, "/r/src", false),
+        &lines("/r/src/a.ts:3:foo"),
+        false,
+    );
+    assert_eq!(abs["matches"], json!([hit("/r/src/a.ts", 3, "foo")]));
 }
 
 #[test]

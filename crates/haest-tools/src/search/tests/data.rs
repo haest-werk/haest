@@ -28,16 +28,21 @@ async fn real_rgs_lines_read_back_as_matches_and_counts() {
         })
         .collect();
     got.sort();
+    // Absolute, as Glob's paths are.
+    let at = |p: &str| dir.join(p).display().to_string();
     assert_eq!(
         got,
         [
-            ("src/2024-11-30.md".to_string(), 2, "needle: 1".to_string()),
-            ("src/a.ts".to_string(), 1, "const needle = 1".to_string())
+            (at("src/2024-11-30.md"), 2, "needle: 1".to_string()),
+            (at("src/a.ts"), 1, "const needle = 1".to_string())
         ]
     );
     let one = json!({"pattern": "needle", "path": "src/a.ts", "output_mode": "count"});
     let count = grep_real(dir, one).await.unwrap().structured.unwrap();
-    assert_eq!(count["counts"], json!([{"path": "src/a.ts", "count": 1}]));
+    assert_eq!(
+        count["counts"],
+        json!([{"path": at("src/a.ts"), "count": 1}])
+    );
     let none = grep_real(dir, json!({"pattern": "zzz"})).await.unwrap();
     assert_eq!(none.structured.unwrap()["files"], json!([]));
 }

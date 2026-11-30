@@ -2,7 +2,11 @@
 //! (also for a failed call that carries one), else its text; a failed call
 //! with no value throws.
 
-use haest_core::{ToolRef, Tools, tool::ToolOutput};
+use haest_core::{
+    ToolRef, Tools,
+    tool::{ToolContext, ToolOutput},
+};
+use haest_workspace::RealWorkspace;
 use serde_json::json;
 
 use super::{builtins, code_over, returned, run, run_in};
@@ -51,5 +55,46 @@ async fn a_declared_value_resolves_a_failed_call_too_and_text_stays_text() {
     assert_eq!(
         returned(&out),
         Some(json!({"v": {"n": 7}, "t": "ok", "e": "nope"}))
+    );
+}
+
+/// Grep's paths and Glob's are in one form, absolute: a program that joins
+/// the two by path finds the matches. On the real disk with the real rg.
+#[tokio::test]
+async fn a_program_joins_grep_matches_with_glob_files_by_path() {
+    let has_rg = std::process::Command::new("rg")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !has_rg {
+        eprintln!("rg is not installed: skipping the real-rg join test");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    for (name, text) in [
+        ("src/a.ts", "const needle = 1\n"),
+        ("src/b.ts", "x\nneedle()\n"),
+        ("src/c.md", "needle in prose\n"),
+        ("src/d.ts", "nothing\n"),
+    ] {
+        let path = dir.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let ws = RealWorkspace::new(std::env::vars().collect());
+    let c = ToolContext::new(dir.path(), ws);
+    let code = "const ts = new Set((await tools.Glob({ pattern: 'src/**/*.ts' })).files)
+       const hits = (await tools.Grep({ pattern: 'needle', output_mode: 'content' })).matches
+       const counts = (await tools.Grep({ pattern: 'needle', output_mode: 'count' })).counts
+       return [
+         hits.filter(m => ts.has(m.path)).map(m => m.path.split('/').pop()).sort(),
+         counts.filter(n => ts.has(n.path)).length,
+       ]";
+    let out = run_in(&code_over(builtins(), &[]), code, json!({}), &c).await;
+    assert_eq!(
+        returned(&out),
+        Some(json!([["a.ts", "b.ts"], 2])),
+        "{}",
+        out.content
     );
 }
