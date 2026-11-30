@@ -18,7 +18,7 @@ use crate::{
     messages::{AssistantMessage, AssistantPart, Message, StopReason, ToolCall, Usage},
     provider::ProviderEvent,
     remedy::Limit,
-    run::Journal,
+    run::{Journal, TurnState},
     session::{interrupted, split_pending},
     tool_exec::{CANCELLED, error_assistant},
 };
@@ -78,6 +78,14 @@ impl<'s> Turn<'s> {
         if let Some(j) = &self.journal {
             j.turn(self.guard.state(&self.usage));
         }
+    }
+
+    /// What the caps count now, the time aside: what a `turn` record says
+    /// that the one before it may not have.
+    fn counts(&self) -> TurnState {
+        let mut state = self.guard.state(&self.usage);
+        state.elapsed_ms = 0;
+        state
     }
 
     /// The `TurnEnd` event, then the same ending for the caller.
@@ -250,9 +258,14 @@ impl Agent {
     /// thresholds ([`at_boundary`](Self::at_boundary)), then queued steering.
     /// A resumed durable run (durable.rs) ends its replayed step here too.
     pub(super) async fn after_tools(&mut self, t: &mut Turn<'_>) {
+        let before = t.journal.is_some().then(|| t.counts());
         self.at_boundary(t);
         self.inject_queued(t).await;
-        t.record_turn();
+        // Each result of the batch wrote the counts as it landed: a boundary
+        // that changed none (it told nobody anything) has nothing to add.
+        if before.is_some_and(|before| before != t.counts()) {
+            t.record_turn();
+        }
     }
 
     async fn call_model(&mut self, t: &mut Turn<'_>) -> AssistantMessage {

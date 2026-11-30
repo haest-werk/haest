@@ -308,6 +308,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `/tmp/haest-<uid>/<hash of the path>.sock`, a dir that must be the
   user's own and 0700; the session and every reader (`haest ctl`) work
   the path out from the dir, so none dials a path a discovery file names.
+- haest-core: a durable run wrote two `turn` records with the same counts
+  after every step that ran tools (the last result's, then the step
+  boundary's). The boundary writes one only when it changed a count (a
+  threshold fired); a resumed run reads the same state as before.
 
 ### Breaking changes
 

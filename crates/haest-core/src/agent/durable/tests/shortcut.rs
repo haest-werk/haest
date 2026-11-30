@@ -101,6 +101,42 @@ async fn a_run_writes_its_start_first_and_its_end_last() {
     assert_eq!(kinds.iter().filter(|k| *k == "message").count(), 2);
 }
 
+/// Each `turn` record says something the one before it did not: a step
+/// whose boundary changed no count writes none of its own after its last
+/// tool result's.
+#[tokio::test]
+async fn no_turn_record_repeats_the_counts_of_the_one_before_it() {
+    let store = MemoryRunStore::new();
+    let key = RunKey::new("job");
+    let p = ScriptedProvider::new([
+        tool_answer(&[("c1", "Echo", json!({"v": 1}))]),
+        tool_answer(&[("c2", "Echo", json!({"v": 2}))]),
+        text_answer("done"),
+    ]);
+    let (mut agent, _) = durable(&p, &store, &[echo_tool()], None);
+    agent
+        .run_durable(&key, "go", &mut no_events())
+        .await
+        .unwrap();
+
+    // The counts a `turn` record keeps, the times aside.
+    let counts: Vec<Value> = (store.lines(&key).iter())
+        .map(|l| serde_json::from_str::<Value>(l).unwrap())
+        .filter(|v| v["type"] == "turn")
+        .map(|mut v| {
+            let record = v.as_object_mut().unwrap();
+            record.remove("t");
+            record.remove("elapsedMs");
+            v
+        })
+        .collect();
+    // Three model calls, two tool results.
+    assert_eq!(counts.len(), 5, "{counts:#?}");
+    for pair in counts.windows(2) {
+        assert_ne!(pair[0], pair[1], "a turn record says nothing new");
+    }
+}
+
 #[tokio::test]
 async fn a_run_that_ends_in_an_error_stays_resumable() {
     let store = MemoryRunStore::new();
