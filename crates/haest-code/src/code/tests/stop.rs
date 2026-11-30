@@ -93,13 +93,18 @@ async fn calls_in_flight_at_a_stop_are_counted_and_none_as_failed() {
     let code = "await Promise.all([1, 2, 3].map(() => tools.mcp__s__read({})))";
     let cancel = CancellationToken::new();
     let c = ctx(MemWorkspace::from_files::<&str, &str>([])).with_cancel(cancel.clone());
+    let slow = probe("mcp__s__read", true, 10_000);
+    // Stopped once all three are running.
+    let running = slow.clone();
     tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        while running.calls() < 3 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
         cancel.cancel();
     });
-    let slow = probe("mcp__s__read", true, 10_000);
+    let started = Instant::now();
     let stopped = run_in(&code_over(vec![arc(&slow)], &[]), code, json!({}), &c).await;
-    assert_eq!(slow.calls(), 3, "all three were running");
+    assert!(started.elapsed() < Duration::from_secs(5), "cut off");
     let quick = probe("mcp__s__read", true, 0);
     let c = ctx(MemWorkspace::from_files::<&str, &str>([]));
     let done = run_in(&code_over(vec![arc(&quick)], &[]), code, json!({}), &c).await;
