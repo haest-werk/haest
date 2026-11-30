@@ -36,6 +36,8 @@ const { values: opt } = parseArgs({
 		"deadline-min": { type: "string", default: "10" },
 		/** One more haest argument for every run (repeat it), e.g. --arg=--limits --arg='javascript = { code_calls = 300 }'. */
 		arg: { type: "string", multiple: true },
+		/** How the mcp task's tools reach the model: `off` (all listed) or `proxy` (haest's default, behind ToolSearch). */
+		"mcp-deferral": { type: "string", default: "off" },
 	},
 });
 if (!opt.bin || !opt.label) throw new Error("--bin and --label are required");
@@ -52,7 +54,7 @@ mkdirSync(join(HERE, "results"), { recursive: true });
 function args(task: Task, model: string, repo: string): string[] {
 	const a = ["-p", "--json", "-m", `openrouter:${model}`, "--tools", "read,grep,glob,bash", "--code", "--code-tools", "Bash"];
 	a.push("-w", "real", "-C", repo, "--max-turn-minutes", "5", "--max-turn-usd", "1", "--max-turn-steps", "40");
-	if (task.mcp) a.push("--mcp", "--trusted-dirs", repo, "--deferred-tools", "off");
+	if (task.mcp) a.push("--mcp", "--trusted-dirs", repo, "--deferred-tools", opt["mcp-deferral"]!);
 	return [...a, ...(opt.arg ?? []), task.prompt];
 }
 
