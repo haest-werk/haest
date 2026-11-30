@@ -2,21 +2,22 @@
 // and label, per task, and totals.
 //   bun evals/code/report.ts baseline v2 [...labels]
 //
-// Pass rates and means count completed runs only (a killed, crashed or skipped
-// one says nothing about the model); the runs table shows how many those are.
+// Pass rates and means count completed runs only (an errored, killed, crashed
+// or skipped one says nothing about the model); the runs table shows how many
+// those are. A label counts once, and its rows are the ones in its file.
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Row, Status } from "./metrics";
 
-const labels = process.argv.slice(2);
+const labels = [...new Set(process.argv.slice(2))];
 if (!labels.length) throw new Error("usage: report.ts <label> [label...]");
 const all: Row[] = labels.flatMap((l) => {
 	const f = join(import.meta.dir, "results", `${l}.jsonl`);
 	if (!existsSync(f)) throw new Error(`no results for label ${l} (${f})`);
 	const rs = readFileSync(f, "utf8").split("\n").filter(Boolean).map((x) => JSON.parse(x) as Row);
 	if (rs.some((r) => !r.status)) throw new Error(`${f} has rows with no status, from an older run.ts: run the label again`);
-	return rs;
+	return rs.map((r) => ({ ...r, label: l }));
 });
 const rows = all.filter((r) => r.status === "completed");
 
@@ -36,7 +37,7 @@ function table(head: string[], body: (string | number)[][]) {
 
 const models = [...new Set(all.map((r) => r.model))];
 const tasks = [...new Set(all.map((r) => r.task))];
-const STATUSES: Status[] = ["completed", "killed", "crashed", "skipped"];
+const STATUSES: Status[] = ["completed", "errored", "killed", "crashed", "skipped"];
 
 console.log("## Runs\n");
 table(
