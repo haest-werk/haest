@@ -14,6 +14,8 @@
 //! Tools are looked up by name in a [`ToolIndex`]. Other haest crates reach
 //! these through [`__private`](crate::__private); a host never needs them.
 
+use std::path::PathBuf;
+
 use serde_json::{Value, json};
 
 use crate::{
@@ -71,30 +73,48 @@ fn file_safe(s: &str) -> String {
         .collect()
 }
 
-/// Where the full output went, as the notice tells the model.
-async fn spill(content: &str, tool_name: &str, ctx: &ToolContext) -> String {
+/// `content`, written for `tool_name`'s call to a file of its own in the
+/// context's spill directory, through the workspace, so a Read or Grep in
+/// the same workspace finds it: `Ok(None)` when the context has no spill
+/// directory, the file's path when written.
+///
+/// The name is `<ms>-<tool>[-<call id>].txt`: the call id keeps two calls
+/// spilling in the same millisecond (a parallel batch) apart.
+///
+/// # Errors
+///
+/// The workspace's error when the directory or the file could not be written.
+pub async fn spill_file(
+    content: &str,
+    tool_name: &str,
+    ctx: &ToolContext,
+) -> std::io::Result<Option<PathBuf>> {
     let Some(dir) = &ctx.spill_dir else {
-        return "it was NOT saved (no spill directory) -- call the tool again with a narrower request".into();
+        return Ok(None);
     };
-    let ms = now_ms();
-    // The call id keeps two calls spilling in the same millisecond (a parallel batch) apart.
     let id = ctx
         .tool_call_id
         .as_deref()
         .map(|id| format!("-{}", file_safe(id)))
         .unwrap_or_default();
-    let path = dir.join(format!("{ms}-{}{id}.txt", file_safe(tool_name)));
-    // Through the workspace, so the Read / Grep the notice points at can see it.
+    let path = dir.join(format!("{}-{}{id}.txt", now_ms(), file_safe(tool_name)));
     let fs = ctx.workspace.fs();
-    let written = async {
-        ensure_dir(fs.as_ref(), dir).await?;
-        fs.write(&path, content.as_bytes()).await
-    };
-    match written.await {
-        Ok(()) => format!(
+    ensure_dir(fs.as_ref(), dir).await?;
+    fs.write(&path, content.as_bytes()).await?;
+    Ok(Some(path))
+}
+
+/// Where the full output went, as the notice tells the model.
+async fn spill(content: &str, tool_name: &str, ctx: &ToolContext) -> String {
+    match spill_file(content, tool_name, ctx).await {
+        Ok(Some(path)) => format!(
             "the full output is in {} -- read it in pieces with Read (offset/limit) or search it with Grep",
             path.display()
         ),
+        Ok(None) => {
+            "it was NOT saved (no spill directory) -- call the tool again with a narrower request"
+                .into()
+        }
         // The tool DID run: its result must not turn into a failure the model may retry.
         Err(e) => {
             format!("it could NOT be saved ({e}) -- call the tool again with a narrower request")

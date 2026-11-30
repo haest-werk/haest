@@ -26,7 +26,7 @@ pub use signature::CATALOG_TOKENS;
 use crate::vm::{VmBeat, VmCaps, run_in_vm};
 use bridge::Bridge;
 use prompt::description;
-use render::render_code_output;
+use render::{Printout, render_code_output, spill_printout};
 use signature::Shapes;
 
 /// The Code tool's name, as the model calls it.
@@ -290,9 +290,11 @@ impl Tool for CodeTool {
             ));
         }
         let tally = std::mem::take(&mut *bridge.tally());
+        let printout = Printout::of(&run, &tally.notes);
+        let spilled = spill_printout(&printout, ctx).await;
         let nonzero = |v: f64| (v != 0.0).then_some(v);
         Ok(ToolOutput {
-            content: render_code_output(&run, &tally.calls, timeout_ms, &tally.notes),
+            content: render_code_output(&run, &tally.calls, timeout_ms, &printout, spilled),
             is_error: run.error.is_some() || run.stopped.is_some(),
             sized: true,
             media: tally.seen,

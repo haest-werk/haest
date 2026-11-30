@@ -235,7 +235,7 @@ pub mod __private {
     /// (`max_turn_minutes`, `subagent_minutes`), the `hooks` setting's
     /// seconds (`timeout`). `duration_in` is the one rule for the number.
     pub use crate::time_unit::{BadDuration, DurationIn, TimeUnit, deserialize_in, duration_in};
-    pub use crate::tool_exec::{ToolIndex, run_call, run_unspilled};
+    pub use crate::tool_exec::{ToolIndex, run_call, run_unspilled, spill_file};
 }
 
 #[doc(inline)]
