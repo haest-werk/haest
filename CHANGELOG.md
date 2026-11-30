@@ -210,6 +210,15 @@ Code errors a run).
 - haest-settings' `JsLimits` gains the field `code_calls`: a struct literal
   without `..` names it (`code_calls: 300`, or `..JsLimits::default()`).
 
+### Fixes
+
+- haest-code: a Code result stays within one result's size (20,000
+  characters) however many tools the run called. The lines after the fence
+  grew with every tool's name while the printout kept a fixed share, so a
+  run over a few dozen tools went past the ceiling, where nothing cuts it.
+  The printout now gets what those lines leave, and each names twelve tools
+  at most and counts the rest (`+N more tool(s)`).
+
 ## haest-gui 0.1.1 (2026-11-24)
 
 ### Fixes

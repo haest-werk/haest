@@ -2,10 +2,17 @@
 
 use serde_json::json;
 
-use haest_core::{Tools, tool::Tool};
+use haest_core::{
+    ToolRef, Tools,
+    tool::{MAX_TOOL_OUTPUT, Tool},
+};
 
-use super::{MAX_CALLS, arc, code_over, probe, returned, run};
-use crate::{VmCaps, code::OUTPUT_END};
+use super::{MAX_CALLS, arc, code_over, probe, returned, run, run_in};
+use crate::{
+    VmCaps,
+    code::OUTPUT_END,
+    testkit::{MemWorkspace, Probe, ctx},
+};
 
 /// haest's own lines, after the fence.
 fn own_lines(content: &str) -> Vec<&str> {
@@ -61,4 +68,33 @@ fn the_description_states_the_cap_the_caps_set() {
             .description()
     };
     assert_eq!(said(123_457).replace("123457", "987651"), said(987_651));
+}
+
+/// haest's own lines grow with the tools a run called: the printout gives
+/// way, so the result stays in one result's size, with every call counted
+/// and the file of the whole printout still named.
+#[tokio::test]
+async fn a_run_over_many_tools_still_fits_one_result() {
+    let tools: Vec<ToolRef> = (0..60)
+        .map(|i| {
+            let mut p = Probe::new(
+                &format!("mcp__inventory__list_warehouse_items_{i:02}"),
+                true,
+                0,
+            );
+            p.answer = p.answer.with_structured(json!({"truncated": true}));
+            p.output_schema = Some(json!({"type": "object"}));
+            ToolRef::new(p)
+        })
+        .collect();
+    let ws = MemWorkspace::from_files::<&str, &str>([]);
+    let c = ctx(ws).with_spill_dir("/p/.spill");
+    let code = "for (const n of TOOL_NAMES) await tools[n]({}); return 'x'.repeat(100000)";
+    let out = run_in(&code_over(Tools::from(tools), &[]), code, json!({}), &c).await;
+    assert!(!out.is_error, "{}", out.content);
+    let size = out.content.chars().count();
+    assert!(size <= MAX_TOOL_OUTPUT, "{size} characters");
+    let own = own_lines(&out.content);
+    assert!(own.iter().any(|l| l.contains("/p/.spill/")), "{own:?}");
+    assert!(own.iter().any(|l| l.contains("60 tool call")), "{own:?}");
 }
