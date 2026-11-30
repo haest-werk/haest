@@ -27,6 +27,28 @@ fn sig(s: &Shape) -> String {
     line.split("  // ").next().unwrap_or_default().to_string()
 }
 
+/// The type `text` (a signature line, a declaration) gives the field
+/// `name`: what follows the name, up to the next field or the end of the
+/// object it is in.
+fn field<'a>(text: &'a str, name: &str) -> &'a str {
+    let names = [format!("{name}?: "), format!("{name}: ")];
+    let found = (names.iter()).find_map(|n| text.find(n.as_str()).map(|at| at + n.len()));
+    let Some(start) = found else {
+        return "";
+    };
+    let rest = &text[start..];
+    let mut depth = 0usize;
+    for (at, c) in rest.char_indices() {
+        match c {
+            '{' | '[' | '(' => depth += 1,
+            '}' | ']' | ')' | ';' if depth == 0 => return rest[..at].trim_end(),
+            '}' | ']' | ')' => depth -= 1,
+            _ => {}
+        }
+    }
+    rest
+}
+
 #[test]
 fn a_line_spells_each_field_as_typescript() {
     let params = json!({

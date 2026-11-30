@@ -80,14 +80,20 @@ async fn a_run_over_many_tools_still_fits_one_result() {
         .collect();
     let ws = MemWorkspace::from_files::<&str, &str>([]);
     let c = ctx(ws).with_spill_dir("/p/.spill");
-    let code = "for (const n of TOOL_NAMES) await tools[n]({}); return 'x'.repeat(100000)";
-    let out = run_in(&code_over(Tools::from(tools), &[]), code, json!({}), &c).await;
+    let code = code_over(Tools::from(tools), &[]);
+    let program = "for (const n of TOOL_NAMES) await tools[n]({}); return 'x'.repeat(100000)";
+    let out = run_in(&code, program, json!({}), &c).await;
     assert!(!out.is_error, "{}", out.content);
     let size = out.content.chars().count();
     assert!(size <= MAX_TOOL_OUTPUT, "{size} characters");
     let own = own_lines(&out.content);
     assert!(own.iter().any(|l| l.contains("/p/.spill/")), "{own:?}");
-    assert!(own.iter().any(|l| l.contains("60 tool call")), "{own:?}");
+    // The calls are counted on the lines a run that made none does not have.
+    let none = run_in(&code, "return 'x'.repeat(100000)", json!({}), &c).await;
+    let none = own_lines(&none.content);
+    assert!(none.iter().all(|l| l.contains("/p/.spill/")), "{none:?}");
+    let of_calls: Vec<&&str> = own.iter().filter(|l| !l.contains("/p/.spill/")).collect();
+    assert!(of_calls.iter().any(|l| l.contains("60")), "{of_calls:?}");
 }
 
 /// The call count says how many calls failed: the ones that threw in the

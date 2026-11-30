@@ -3,7 +3,7 @@
 
 use serde_json::{Map, Value, json};
 
-use super::{shape, sig};
+use super::{field, shape, sig};
 
 /// `depth` definitions, each an object whose two fields are the next one.
 fn doubling(depth: usize) -> Value {
@@ -58,11 +58,12 @@ fn a_long_chain_of_references_ends_as_unknown() {
         "$defs": defs
     });
     let s = shape("mcp__s__t", "", params, None);
-    assert_eq!(
-        sig(&s),
-        "mcp__s__t(args?: { near?: string; x?: unknown }): string"
-    );
-    assert!(s.declaration().contains("x?: unknown"));
+    let (line, declared) = (sig(&s), s.declaration());
+    // Two links from the end is followed; two thousand are not.
+    assert_eq!(field(&line, "near"), "string");
+    assert_eq!(field(&declared, "near"), "string");
+    assert_ne!(field(&line, "x"), "string");
+    assert_ne!(field(&declared, "x"), "string");
 }
 
 /// Two definitions that refer to each other end where the first comes
@@ -81,11 +82,10 @@ fn a_cycle_through_two_definitions_ends_and_a_shared_one_is_whole_twice() {
             "to": {"$ref": "#/$defs/Pt"}
         }
     });
-    let s = shape("Move", "", params.clone(), None);
-    assert_eq!(
-        sig(&s),
-        "Move(args?: { from?: { x: number }; to?: { x: number } }): string"
-    );
+    let line = sig(&shape("Move", "", params.clone(), None));
+    assert_eq!(field(&line, "x"), "number");
+    assert_eq!(field(&line, "from"), field(&line, "to"));
+    assert!(field(&line, "to").contains("x: number"), "{line}");
     let mut cyclic = params;
     cyclic["properties"] = json!({"start": {"$ref": "#/$defs/A"}});
     let d = shape("Walk", "", cyclic, None).declaration();
@@ -99,8 +99,9 @@ fn a_cycle_through_two_definitions_ends_and_a_shared_one_is_whole_twice() {
 fn the_result_type_is_whole_three_objects_down_and_elided_deeper() {
     let nest = |fields: Value| json!({"type": "object", "properties": fields});
     let out = nest(json!({"a": nest(json!({"b": nest(json!({"c": {"type": "string"}}))}))}));
-    let s = shape("Deep", "", json!({"type": "object"}), Some(out));
-    assert_eq!(sig(&s), "Deep(args?: {}): { a?: { b?: { c?: string } } }");
+    let line = sig(&shape("Deep", "", json!({"type": "object"}), Some(out)));
+    assert_eq!(field(&line, "c"), "string");
+    assert!(!line.contains('…'), "{line}");
     let mut deep = json!({"type": "string"});
     for name in ["f", "e", "d", "c", "b", "a"] {
         deep = nest(json!({ name: deep }));

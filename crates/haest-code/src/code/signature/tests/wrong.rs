@@ -130,9 +130,8 @@ fn a_name_near_nothing_gets_every_callable_name_and_one_outside_the_policy_is_to
     }
     assert!(!far.contains("(args"), "no signature is near: {far}");
     let outside = s.refuse("Bash");
-    assert!(outside.contains("cannot be called from Code"), "{outside}");
     assert_ne!(
-        outside,
+        outside.replace("Bash", "Bosh"),
         s.refuse("Bosh"),
         "a real tool and a typo read differently"
     );

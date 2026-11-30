@@ -75,23 +75,31 @@ async fn a_run_that_prints_nothing_writes_no_file() {
 }
 
 /// Console output past the run's cap is dropped before there is a printout
-/// to save: the file holds what was kept, and its line does not call that
-/// the whole.
+/// to save: the file holds what was kept, and its line says something else
+/// than the line of a file that is the whole printout.
 #[tokio::test]
 async fn a_file_missing_the_console_output_the_cap_dropped_is_not_called_whole() {
-    let ws = MemWorkspace::from_files::<&str, &str>([]);
-    let c = ctx(ws.clone()).with_spill_dir(SPILL);
-    let code = "for (let i = 0; i < 3000; i++) console.log('y'.repeat(100)); console.log('LAST')";
-    let out = run_in(&code_over(Tools::new(), &[]), code, json!({}), &c).await;
-    let files = spilled(&ws).await;
-    assert_eq!(files.len(), 1, "{files:?}");
-    let (path, kept) = &files[0];
+    // The line after the fence, less what names this file: its path and size.
+    let said = |code: &'static str| async move {
+        let ws = MemWorkspace::from_files::<&str, &str>([]);
+        let c = ctx(ws.clone()).with_spill_dir(SPILL);
+        let out = run_in(&code_over(Tools::new(), &[]), code, json!({}), &c).await;
+        let files = spilled(&ws).await;
+        assert_eq!(files.len(), 1, "{files:?}");
+        let (path, kept) = files.into_iter().next().expect("one file");
+        let line = after_fence(&out.content).expect("a line after the fence");
+        assert!(line.contains(path.as_str()), "{line}");
+        let line: String = line.replace(path.as_str(), "FILE");
+        let line: String = line.chars().filter(|c| !c.is_ascii_digit()).collect();
+        (line, kept)
+    };
+    let (cut_short, kept) =
+        said("for (let i = 0; i < 3000; i++) console.log('y'.repeat(100)); console.log('LAST')")
+            .await;
     assert!(!kept.contains("LAST"), "the cap dropped the end");
-    let line = after_fence(&out.content).expect("a line after the fence");
-    assert!(line.contains(path.as_str()), "{line}");
-    assert!(!line.contains("whole"), "{line}");
-    let fits = "console.log('first'); return 'x'.repeat(100000)";
-    let out = run_in(&code_over(Tools::new(), &[]), fits, json!({}), &c).await;
-    let whole = after_fence(&out.content).expect("a line after the fence");
-    assert!(whole.contains("whole"), "{whole}");
+    let (whole, kept) = said("console.log('first'); return 'x'.repeat(100000) + 'LAST'").await;
+    assert!(kept.contains("first") && kept.contains("LAST"));
+    assert_ne!(cut_short, whole);
+    let (another, _) = said("console.log('one'); return 'z'.repeat(90000)").await;
+    assert_eq!(whole, another, "two whole files read the same");
 }

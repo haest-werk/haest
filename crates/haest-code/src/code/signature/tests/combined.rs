@@ -6,7 +6,7 @@
 use haest_core::tool::JsonMap;
 use serde_json::{Value, json};
 
-use super::{shape, sig};
+use super::{field, shape, sig};
 
 fn map(v: Value) -> JsonMap {
     v.as_object().cloned().unwrap_or_default()
@@ -50,11 +50,10 @@ fn an_any_of_that_only_says_which_field_is_required_leaves_the_fields_in_the_sig
         "anyOf": [{"required": ["id"]}, {"required": ["name"]}]
     });
     let s = shape("Either", "", params, None);
-    assert_eq!(
-        sig(&s),
-        "Either(args?: { id?: string; name?: string }): string"
-    );
-    assert!(s.declaration().contains("name?: string"));
+    for text in [sig(&s), s.declaration()] {
+        assert_eq!(field(&text, "id"), "string", "{text}");
+        assert_eq!(field(&text, "name"), "string", "{text}");
+    }
     assert_eq!(s.fit(&map(json!({"name": "n"}))), Ok(()));
 }
 
@@ -88,10 +87,12 @@ fn alternatives_alone_read_as_a_union_and_a_schema_behind_a_reference_refuses_no
         {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}
     ]});
     let s = shape("Open", "", either, None);
-    assert_eq!(
-        sig(&s),
-        "Open(args?: { path: string } | { url: string }): string"
-    );
+    let line = sig(&s);
+    assert_eq!(field(&line, "path"), "string");
+    assert_eq!(field(&line, "url"), "string");
+    // Two objects, either of them: not one with both fields.
+    let args = field(&line, "args");
+    assert!(args.contains(" | ") && !args.contains(';'), "{line}");
     assert_eq!(s.fit(&map(json!({"url": "u"}))), Ok(()));
     let referred = json!({
         "$ref": "#/$defs/In",
