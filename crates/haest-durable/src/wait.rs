@@ -8,7 +8,7 @@ use haest_core::{
     now_ms,
     run::{RecordError, ToolRecord},
     session::iso_utc,
-    tool::{JsonMap, ResumeCall, Tool, ToolContext, ToolError, ToolOutput},
+    tool::{JsonMap, ResumeCall, Tool, ToolContext, ToolError, ToolOutput, opt_num},
 };
 use serde_json::{Value, json};
 
@@ -140,16 +140,18 @@ fn asked(input: &JsonMap, now: u64) -> Result<(Option<u64>, Option<String>, Stri
         .filter(|r| !r.is_empty())
         .unwrap_or("no reason given");
     let event = text("event").filter(|e| !e.is_empty()).map(String::from);
-    let until = match (input.get("seconds"), text("until")) {
+    let until = match (opt_num(input, "seconds")?, text("until")) {
         (Some(_), Some(_)) => {
             return Err(ToolError::Input(
                 "give `seconds` or `until`, not both".into(),
             ));
         }
-        (Some(s), None) => match s.as_f64() {
-            Some(s) if s.is_finite() && s >= 0.0 => Some(now + (s * 1000.0) as u64),
-            _ => return Err(ToolError::Input("`seconds` is a number, 0 or more".into())),
-        },
+        // The ms saturate (`as`), and so does the sum: a wait so long it
+        // does not fit is one until the last time there is.
+        (Some(s), None) if s >= 0.0 => Some(now.saturating_add((s * 1000.0) as u64)),
+        (Some(_), None) => {
+            return Err(ToolError::Input("`seconds` is a number, 0 or more".into()));
+        }
         (None, Some(t)) => match parse_rfc3339(t) {
             Some(at) => Some(at),
             None => {

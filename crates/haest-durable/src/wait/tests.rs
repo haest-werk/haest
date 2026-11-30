@@ -108,3 +108,19 @@ fn keeps_the_record_shape() {
         json!({"wait": "waiting", "until": 5, "event": "go", "reason": "the build"})
     );
 }
+
+#[test]
+fn reads_seconds_as_the_other_tools_read_a_number() {
+    let now = 1_000_000;
+    let asked = |v: Value| asked(&input(v), now);
+    // A model that leaves a field out as null, or sends a number as text.
+    let null = asked(json!({"event": "go", "seconds": null, "reason": "x"})).unwrap();
+    assert_eq!((null.0, null.1.as_deref()), (None, Some("go")));
+    let both = asked(json!({"seconds": null, "until": "1970-01-01T00:20:00Z", "reason": "x"}));
+    assert_eq!(both.unwrap().0, Some(1_200_000));
+    let text = asked(json!({"seconds": "60", "reason": "x"})).unwrap();
+    assert_eq!(text.0, Some(1_060_000));
+    // So far off the sum would not fit: as far as a time goes.
+    let far = asked(json!({"seconds": 1.9e16, "reason": "x"})).unwrap();
+    assert_eq!(far.0, Some(u64::MAX));
+}

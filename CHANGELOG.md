@@ -30,7 +30,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   facade's `durable` feature is `haest::durable`; the CLI builds it in.
 - EXPERIMENTAL, with durable turns on: a turn can wait for a time or an
   event, and goes on after a restart too. haest-durable's `WaitTool`
-  (`Wait`: `reason`, and `seconds`, `until` (RFC 3339) and/or `event`)
+  (`Wait`: `reason`, and `seconds`, `until` (RFC 3339) and/or `event`;
+  `seconds` read as every tool reads a number, so a `null` is left out
+  and `"60"` is 60, and a wait too long to fit ends at the last time there is)
   records its wait through the tool recorder and ends the turn waiting;
   on resume its call is answered with what woke it (`The event "deploy"
   came, with: {...}`, `The time came: ...`, `The wait ended early: a
