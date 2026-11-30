@@ -419,6 +419,20 @@ guard against it:
   at once takes the writer over and the connection hangs; nothing is lost
   or half sent.
 
+Tool results:
+
+- A Rust mod's `tool.after` that swaps only the text
+  (`ToolOutput { content, ..out }`) takes the data (`structured`) out with
+  it, but not the transcript's `result`, which the mod must change itself.
+  `result` goes to the host and `--json`, never to the model or a Code
+  program.
+- A Code program's Read and Grep are held to "4 MiB", counted in
+  characters, not bytes: text outside ASCII can be up to four times that
+  in memory.
+- A program's Grep whose first line alone is over that size shows no
+  match: `matches: []` with `truncated: true`. Narrow the pattern or the
+  path.
+
 Elsewhere:
 
 - Unix only (macOS, Linux).
