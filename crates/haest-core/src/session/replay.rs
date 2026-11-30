@@ -99,7 +99,7 @@ pub(crate) struct Repaired {
 /// file keeps what happened and every replay makes the same repair, so a
 /// resumed conversation's history -- what a later compaction counted its tail
 /// on -- is rebuilt exactly.
-fn answer_interrupted(messages: Vec<Message>) -> Repaired {
+pub(crate) fn answer_interrupted(messages: Vec<Message>) -> Repaired {
     repair(messages, false)
 }
 

@@ -1,0 +1,157 @@
+//! Which turn a resumed session goes on with, in a session file whose
+//! turns were not all durable, or ended another way than on their own: a
+//! plain turn killed mid-tool before a durable one, a turn the human
+//! interrupted, plain turns that went past a stopped durable one, and a
+//! run whose input never landed.
+
+use std::{
+    path::Path,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+use async_trait::async_trait;
+use haest_core::{
+    LoopEvent, ResolvedModel, StopReason,
+    error::BoxError,
+    fs::{Fs, MemFs},
+    provider::ModelError,
+    testing::{ScriptedProvider, text_answer, tool_answer},
+    tool::ToolContext,
+};
+use haest_mods::{Before, Mod, ModEnv, ModToolCall};
+use haest_settings::{BuiltinTools, Settings};
+use serde_json::json;
+use tokio::sync::Notify;
+
+use crate::{
+    BuildOptions, Resume, Runtime, RuntimeInputs, World, build,
+    testkit::{Deny, Recorded},
+};
+
+fn settings(durable: bool) -> Settings {
+    Settings {
+        durable,
+        approvals: false,
+        tools: BuiltinTools {
+            write: true,
+            ..BuiltinTools::NONE
+        },
+        data_dir: "/data".into(),
+        ..Settings::bare("/w", "/h")
+    }
+}
+
+/// A mod whose Write calls hang (the process dies mid-tool) while `on`.
+#[derive(Clone, Default)]
+struct HangWrites {
+    on: Arc<AtomicBool>,
+    hung: Arc<Notify>,
+    started: Arc<Mutex<usize>>,
+    /// The human's Esc, pressed as a Write starts.
+    abort: Arc<Mutex<Option<haest_core::AgentControl>>>,
+}
+
+#[async_trait]
+impl Mod for HangWrites {
+    fn name(&self) -> &str {
+        "hang-writes"
+    }
+
+    async fn tool_before(
+        &self,
+        call: &ModToolCall,
+        _: &ToolContext,
+        _: &ModEnv,
+    ) -> Result<Before, BoxError> {
+        if call.name == "Write" {
+            *self.started.lock().unwrap() += 1;
+            if let Some(control) = self.abort.lock().unwrap().take() {
+                control.abort();
+            }
+            if self.on.load(Ordering::SeqCst) {
+                self.hung.notify_one();
+                std::future::pending::<()>().await;
+            }
+        }
+        Ok(Before::Pass)
+    }
+}
+
+async fn built(
+    fs: &Arc<MemFs>,
+    durable: bool,
+    models: impl Fn(&str) -> Result<ResolvedModel, ModelError> + Send + Sync + 'static,
+    hang: &HangWrites,
+    resume: Resume,
+) -> (Runtime<Arc<Recorded>>, Arc<Recorded>) {
+    let ui = Arc::new(Recorded::default());
+    let inputs = RuntimeInputs::new(settings(durable), World::files(fs.clone()))
+        .with_models(models)
+        .with_mod(hang.clone());
+    let opts = BuildOptions {
+        resume,
+        ..BuildOptions::default()
+    };
+    let rt = build(inputs, ui.clone(), Deny, opts).await.unwrap();
+    (rt, ui)
+}
+
+async fn session_text(fs: &Arc<MemFs>, id: &str) -> String {
+    fs.read_to_string(&Path::new("/data/sessions").join(format!("{id}.jsonl")))
+        .await
+        .unwrap()
+}
+
+/// A durable turn that starts in a session whose file holds an earlier
+/// call with no result (a plain turn killed mid-tool; replay answers it in
+/// memory only) goes on where it stopped when resumed.
+#[tokio::test]
+async fn a_durable_turn_after_an_earlier_killed_plain_turn_resumes() {
+    let fs = Arc::new(MemFs::new());
+    let hang = HangWrites::default();
+    hang.on.store(true, Ordering::SeqCst);
+    let write = |n: &str| json!({"file_path": format!("/w/{n}.txt"), "content": n});
+
+    // 1. A plain (not durable) turn, killed while its Write runs.
+    let m1 = ScriptedProvider::new([tool_answer(&[("call-1", "Write", write("one"))])]);
+    let (mut rt, _) = built(&fs, false, m1.resolver(), &hang, Resume::New).await;
+    let id = rt.session_id();
+    let mut sink = |_: LoopEvent| {};
+    tokio::select! {
+        end = rt.human_turn("first", &mut sink) => panic!("ended: {end:?}"),
+        () = hang.hung.notified() => {}
+    }
+    rt.hooks().flush().await;
+    drop(rt);
+
+    // 2. Resumed with durable turns on: a new durable turn, killed mid-Write too.
+    let m2 = ScriptedProvider::new([tool_answer(&[("call-2", "Write", write("two"))])]);
+    let (mut rt, _) = built(&fs, true, m2.resolver(), &hang, Resume::Id(id.clone())).await;
+    assert_eq!(rt.unfinished_turn(), None);
+    let mut sink = |_: LoopEvent| {};
+    tokio::select! {
+        end = rt.human_turn("second", &mut sink) => panic!("ended: {end:?}"),
+        () = hang.hung.notified() => {}
+    }
+    rt.hooks().flush().await;
+    drop(rt);
+
+    // 3. Resumed again: the durable turn goes on where it stopped.
+    hang.on.store(false, Ordering::SeqCst);
+    let m3 = ScriptedProvider::new([text_answer("done")]);
+    let (mut rt, ui) = built(&fs, true, m3.resolver(), &hang, Resume::Id(id.clone())).await;
+    assert!(rt.unfinished_turn().is_some(), "the durable turn stopped");
+    let input = rt.next_agent_turn().expect("it goes on first");
+    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    rt.hooks().flush().await;
+    assert_eq!(
+        (end.stop_reason, end.error.clone()),
+        (StopReason::EndTurn, None),
+        "ui said: {:?}\nfile:\n{}",
+        ui.warnings(),
+        session_text(&fs, &id).await
+    );
+}

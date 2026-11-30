@@ -144,3 +144,37 @@ fn a_line_that_does_not_parse_is_counted_and_skipped() {
     assert!(replay_session_run("", &RunKey::new("s/1")).is_none());
     assert!(last_session_run(&user("no runs")).is_none());
 }
+
+/// A run's base is where its first message is in the history
+/// [`replay`](crate::session::replay) rebuilds from the same file: an
+/// earlier call left with no result (a plain turn killed mid-tool) is
+/// answered there, in memory, and counts.
+#[test]
+fn a_run_starts_where_replay_puts_its_first_message() {
+    let call = |id: &str| {
+        message(Message::Assistant(crate::testing::tool_answer(&[(
+            id,
+            "Write",
+            serde_json::json!({}),
+        )])))
+    };
+    let file = [
+        user("first"),
+        // A plain turn killed mid-tool: its call has no result in the file.
+        call("call-1"),
+        run("s/1", 3),
+        user("second"),
+        call("call-2"),
+    ]
+    .join("\n");
+    let history = crate::session::replay(&file).messages;
+    let run = replay_session_run(&file, &RunKey::new("s/1")).unwrap();
+    assert_eq!(
+        Some(&run.messages[0]),
+        history.get(run.base),
+        "base {} of a history of {}",
+        run.base,
+        history.len()
+    );
+    assert_eq!(run.base, 3);
+}

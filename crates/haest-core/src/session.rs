@@ -63,7 +63,8 @@ use serde_json::Value;
 
 pub use file::{JsonlSessionFile, SessionSink, SessionSinkRef};
 pub(crate) use replay::{
-    INTERRUPTED, Line, compact, interrupted, parse_line, split_pending, summarized,
+    INTERRUPTED, Line, answer_interrupted, compact, interrupted, parse_line, split_pending,
+    summarized,
 };
 pub use replay::{ReplayedSession, replay};
 pub use time::iso_utc;

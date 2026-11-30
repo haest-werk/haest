@@ -4,7 +4,7 @@
 use super::{ReplayedRun, RunKey};
 use crate::{
     messages::Message,
-    session::{Line, SessionRecord, compact, parse_line},
+    session::{Line, SessionRecord, answer_interrupted, compact, parse_line},
 };
 
 /// The durable run `key` as a session file holds it: its `run`, `turn` and
@@ -100,6 +100,12 @@ impl Found {
                 key, input_hash, ..
             } => {
                 self.close();
+                // What came before is the history as replay rebuilds it: a
+                // call left with no result (a plain turn killed mid-tool)
+                // is answered as interrupted, so the base counts it too (a
+                // result it drops is the conversation's to count, as replay
+                // does).
+                self.messages = answer_interrupted(std::mem::take(&mut self.messages)).messages;
                 if wanted(&key) {
                     let base = self.messages.len();
                     self.run = Some(ReplayedRun::started(key, input_hash, base));
