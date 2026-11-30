@@ -115,7 +115,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 - `--json` / the wire: a `tool_result` event's `output` carries `structured`
   when the tool set one (left out when None). Additive: every line a reader
   read before reads the same. It holds what `content` shows: a direct Read
-  of a file with very long lines cuts them there too.
+  of a file with very long lines cuts them there too, and an output too big
+  for the context, which the loop spills to a file, carries none (its
+  `content` is a preview; the whole is in the file).
 - The `code_catalog` setting (`HAEST_CODE_CATALOG`, `--code-catalog`): what
   the Code tool's description lists of the tools a program may call. `all`,
   the default, lists every one, as before. `deferred` leaves out the tools

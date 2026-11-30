@@ -37,7 +37,9 @@ pub struct ToolOutput {
     /// way; haest's own tools do, and haest-mcp holds a server's result to
     /// it. A tool that sets it on an error result
     /// (Bash's non-zero exit) means the call ran and here is what it did; a
-    /// wrapper that rewrites `content` rewrites or clears it too.
+    /// wrapper that rewrites `content` rewrites or clears it too. An output
+    /// the loop spills to a file loses it: the model reads a preview, and
+    /// the data would say more than that.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structured: Option<Value>,
     /// Images / PDFs the model should SEE, not read about.

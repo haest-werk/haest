@@ -99,6 +99,35 @@ async fn a_huge_output_goes_to_a_file_and_the_model_gets_a_short_notice_naming_i
     assert!(r.out.content.contains(&files[0].display().to_string()));
 }
 
+/// The model reads a preview of a spilled output: its data, which held
+/// what the whole text showed, must not ride on beside the preview.
+#[tokio::test]
+async fn a_spilled_outputs_data_goes_to_the_file_with_its_text() {
+    let tail = "the-end-of-stdout";
+    let stdout = format!("{}{tail}", "x".repeat(MAX_TOOL_OUTPUT + 5_000));
+    let data = json!({"stdout": stdout, "exitCode": 0});
+    let tool = {
+        let (stdout, data) = (stdout.clone(), data.clone());
+        FnTool::arc("Bash", false, move |_, _| {
+            let out = ToolOutput::text(stdout.clone()).with_structured(data.clone());
+            async move { Ok(out) }
+        })
+    };
+    let ws = Arc::new(MemWorkspace::default());
+    let fs = ws.fs.clone();
+    let tools = ToolIndex::new(Tools::from(vec![tool]));
+    let ctx = ctx_on(ws, Some(SPILL));
+    let bash = call("t1", "Bash", json!({}));
+    let out = run_call(&tools, &bash, &ctx).await;
+    assert!(out.content.len() < MAX_TOOL_OUTPUT);
+    assert!(!serde_json::to_string(&out).unwrap().contains(tail));
+    let file = spilled(&fs).await.remove(0);
+    assert_eq!(fs.read_to_string(&file).await.unwrap(), stdout);
+    // A caller that reads data (a program) is not spilled, and keeps it.
+    let whole = run_unspilled(&tools, &bash, &ctx).await;
+    assert_eq!(whole.structured, Some(data));
+}
+
 #[tokio::test]
 async fn a_normal_output_passes_through_untouched_and_nothing_is_written() {
     let r = run("small result".into()).await;

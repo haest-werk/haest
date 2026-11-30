@@ -126,7 +126,8 @@ async fn spill(content: &str, tool_name: &str, ctx: &ToolContext) -> String {
 /// path and how to read it in pieces. One tool call once put ~600k tokens into a
 /// conversation -- no tool, MCP or built-in, may reach the model unbounded. A tool
 /// that sizes its own output (`sized`, i.e. Read) is exempt: spilling a Read would
-/// answer it with "go Read a copy of this".
+/// answer it with "go Read a copy of this". A spilled output carries no
+/// `structured`: its data is in the file with its text.
 async fn spill_if_huge(out: ToolOutput, tool_name: &str, ctx: &ToolContext) -> ToolOutput {
     let len = out.content.chars().count();
     if out.sized || len <= MAX_TOOL_OUTPUT {
@@ -141,9 +142,12 @@ async fn spill_if_huge(out: ToolOutput, tool_name: &str, ctx: &ToolContext) -> T
     let content = format!(
         "[{tool_name} returned {size}: too large for the context, so {where_}. Prefer narrowing the request next time.]\n\nFirst {PREVIEW_CHARS} characters:\n{preview}"
     );
+    // The data held what the whole text showed: it goes with the text, or
+    // it would say more than the preview a hook and the model now read.
     ToolOutput {
         result: Some(json!({"kind": "text", "text": content})),
         content,
+        structured: None,
         ..out
     }
 }
