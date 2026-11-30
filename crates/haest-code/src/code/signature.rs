@@ -24,6 +24,9 @@ pub const CATALOG_TOKENS: usize = 3_000;
 const CHARS_PER_TOKEN: usize = 4;
 /// The longest summary a signature line carries.
 const SUMMARY_CHARS: usize = 120;
+/// How many objects deep a signature line spells a result out; deeper reads
+/// `{…}`. Every built-in tool's result is whole in it.
+const RESULT_DEPTH: usize = 3;
 /// An MCP tool's name starts so; the server's name follows, then `__`.
 const MCP: &str = "mcp__";
 
@@ -67,10 +70,13 @@ impl Shape {
     }
 
     /// The catalog's line: `Name(args: { a: string; b?: number }): Result  // summary`.
-    /// Objects nest one level, then read `{…}`; the result type is whole.
+    /// The input's objects nest one level, the result's [`RESULT_DEPTH`],
+    /// then read `{…}`.
     pub(crate) fn line(&self) -> String {
         let args = Ts::new(&self.parameters, Style::Line { depth: 1 }).root();
-        let result = self.result(Style::Line { depth: usize::MAX });
+        let result = self.result(Style::Line {
+            depth: RESULT_DEPTH,
+        });
         let sig = format!("{}(args{}: {args}): {result}", self.name, self.args_mark());
         match summary(&self.description) {
             s if s.is_empty() => sig,

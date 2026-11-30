@@ -87,12 +87,15 @@ fn no_budget_lists_every_line_and_cuts_none() {
 }
 
 /// Read, `Huge` (a host tool whose result type alone is past the default
-/// budget) and a small server, `mcp__small__a` .. `c`.
+/// budget: a line spells out 200 schemas at most, and these names make
+/// that many fields more than it holds) and a small server,
+/// `mcp__small__a` .. `c`.
 fn with_huge() -> CodeTool {
     let fields: serde_json::Map<String, serde_json::Value> = (0..600)
         .map(|i| {
             let field = serde_json::json!({"type": "string", "description": "a field"});
-            (format!("field_{i:03}"), field)
+            let name = format!("field_{i:03}_with_a_name_long_enough_to_take_its_room");
+            (name, field)
         })
         .collect();
     let mut huge = Probe::new("Huge", true, 0);

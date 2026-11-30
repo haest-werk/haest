@@ -169,7 +169,11 @@ Code errors a run).
   another; past it a line that does not fit goes to the last line, which
   names them (`+N more: ...`), and the lines after it that fit are still
   listed: one very long signature never hides the rest. The same
-  tools give the same bytes. To adapt: a host that needs the description
+  tools give the same bytes. A schema's rendering is bounded, whatever a
+  server sends: a line spells out a result three objects deep and 200
+  schemas in all, `describe()` 2,000, and either follows `$ref`s 16 deep;
+  past that a type reads `unknown` and an object `{…}`. To adapt: a host
+  that needs the description
   small sets `CodeTool::with_catalog_tokens`; the `code_catalog` setting
   (above) leaves held-back MCP tools out of it.
 - haest-code: a Code result whose printout (or returned value) was cut to

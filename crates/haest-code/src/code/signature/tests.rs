@@ -1,6 +1,7 @@
 //! A tool's signature as a program reads it, and the catalog's budget.
 //! What a wrong call is told is in [`wrong`].
 
+mod bounds;
 mod wrong;
 
 use serde_json::{Value, json};
@@ -83,22 +84,6 @@ fn a_local_ref_resolves_and_a_remote_one_or_a_cycle_is_unknown() {
     });
     let s = shape("Walk", "", json!({"type": "object"}), Some(cyclic));
     assert_eq!(sig(&s), "Walk(args?: {}): { next?: unknown }");
-}
-
-#[test]
-fn the_result_type_is_whole_however_deep() {
-    let out = json!({
-        "type": "object",
-        "properties": {
-            "a": {"type": "object", "properties": {
-                "b": {"type": "object", "properties": {
-                    "c": {"type": "string"}
-                }}
-            }}
-        }
-    });
-    let s = shape("Deep", "", json!({"type": "object"}), Some(out));
-    assert_eq!(sig(&s), "Deep(args?: {}): { a?: { b?: { c?: string } } }");
 }
 
 #[test]
@@ -232,10 +217,12 @@ fn describe_answers_a_name_or_a_list_and_refuses_one_not_callable() {
 
 #[test]
 fn a_line_too_big_for_the_budget_goes_alone_and_the_rest_are_still_listed() {
+    // A line spells out 200 schemas at most: these names make that many
+    // fields more than the budget holds.
     let fields: serde_json::Map<String, Value> = (0..600)
         .map(|i| {
             (
-                format!("field_{i:03}"),
+                format!("field_{i:03}_with_a_name_long_enough_to_take_its_room"),
                 json!({"type": "string", "description": "a field"}),
             )
         })

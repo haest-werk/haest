@@ -16,12 +16,32 @@ pub(super) enum Style {
     Decl,
 }
 
-/// One schema's rendering: its root (where a local `$ref` points) and the
-/// `$ref`s being expanded, so one met again inside itself is a cycle.
+impl Style {
+    /// The most schemas one rendering spells out. A schema is a server's
+    /// to write, and `$ref`s to shared definitions grow it without bound
+    /// (22 definitions that each name the next twice are four million
+    /// fields): past this, a type reads `unknown` and an object's other
+    /// fields `…`.
+    fn nodes(self) -> usize {
+        match self {
+            Self::Line { .. } => 200,
+            Self::Decl => 2_000,
+        }
+    }
+}
+
+/// The most `$ref`s followed one inside another: a longer chain reads
+/// `unknown` where it would run the stack out.
+const REF_DEPTH: usize = 16;
+
+/// One schema's rendering: its root (where a local `$ref` points), the
+/// `$ref`s being expanded, so one met again inside itself is a cycle, and
+/// how many schemas it may still spell out.
 pub(super) struct Ts<'a> {
     root: &'a Value,
     style: Style,
     open: Vec<&'a str>,
+    left: usize,
 }
 
 impl<'a> Ts<'a> {
@@ -30,6 +50,7 @@ impl<'a> Ts<'a> {
             root,
             style,
             open: Vec::new(),
+            left: style.nodes(),
         }
     }
 
@@ -42,6 +63,10 @@ impl<'a> Ts<'a> {
     /// `s` as a type, `level` objects deep, its lines (in [`Style::Decl`])
     /// indented `indent` steps.
     fn ty(&mut self, s: &'a Value, level: usize, indent: usize) -> String {
+        if self.left == 0 {
+            return "unknown".into();
+        }
+        self.left -= 1;
         let Value::Object(m) = s else {
             // `true`, or no schema at all: anything goes.
             return "unknown".into();
@@ -112,13 +137,13 @@ impl<'a> Ts<'a> {
         }
     }
 
-    /// A local `$ref` (`#/...`) as the schema it points at; any other, or a
-    /// cycle, is `unknown`.
+    /// A local `$ref` (`#/...`) as the schema it points at; any other, a
+    /// cycle, or one more than [`REF_DEPTH`] references deep is `unknown`.
     fn reference(&mut self, r: &'a str, level: usize, indent: usize) -> String {
         let Some(pointer) = r.strip_prefix('#') else {
             return "unknown".into();
         };
-        if self.open.contains(&r) {
+        if self.open.contains(&r) || self.open.len() >= REF_DEPTH {
             return "unknown".into();
         }
         let Some(target) = self.root.pointer(pointer) else {
@@ -152,17 +177,26 @@ impl<'a> Ts<'a> {
             Some(Value::Array(r)) => r.iter().filter_map(Value::as_str).collect(),
             _ => Vec::new(),
         };
-        let mut fields = Vec::new();
+        if self.left == 0 {
+            return "{…}".into();
+        }
+        // A field, and the schema its doc comes from; `…` for the fields
+        // the rendering has no room left for.
+        let mut fields: Vec<(String, Option<&Value>)> = Vec::new();
         for (name, prop) in ordered(props, &required) {
+            if self.left == 0 {
+                fields.push(("…".into(), None));
+                break;
+            }
             let optional = if required.contains(&name) { "" } else { "?" };
             let ty = self.ty(prop, level + 1, indent + 1);
-            fields.push((format!("{}{optional}: {ty}", key(name)), prop));
+            fields.push((format!("{}{optional}: {ty}", key(name)), Some(prop)));
         }
         match self.style {
             Style::Line { .. } => {
                 let fields: Vec<String> = fields
                     .into_iter()
-                    .map(|(f, prop)| match inline_doc(prop) {
+                    .map(|(f, prop)| match prop.and_then(inline_doc) {
                         Some(doc) => format!("{f} /* {doc} */"),
                         None => f,
                     })
@@ -173,10 +207,11 @@ impl<'a> Ts<'a> {
                 let pad = "  ".repeat(indent + 1);
                 let mut out = String::from("{\n");
                 for (f, prop) in fields {
-                    if let Some(doc) = field_doc(prop) {
+                    if let Some(doc) = prop.and_then(field_doc) {
                         out.push_str(&format!("{pad}/** {doc} */\n"));
                     }
-                    out.push_str(&format!("{pad}{f};\n"));
+                    let end = if prop.is_some() { ";" } else { "" };
+                    out.push_str(&format!("{pad}{f}{end}\n"));
                 }
                 out.push_str(&"  ".repeat(indent));
                 out.push('}');
