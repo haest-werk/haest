@@ -2,19 +2,24 @@
 
 2026-11-30. Five models over OpenRouter: Claude Haiku 5.5, GPT-6.1 Terra,
 Gemini 3.8 Flash, DeepSeek V4.1 Flash, Muse Spark Open. Seven tasks (see
-README), three runs each per variant (two for `final`). Every run is forced to
-use Code, with the file tools, Bash, and Bash callable from Code.
+README), three runs each per variant (two for `final`). The prompt asks every
+run to use Code, but the file tools and Bash were callable directly as well as
+from Code, and the pass counts below include passes that came from direct
+calls (the harness had no `pass via Code` yet).
 
 ## The variants
 
 | Label | Binary | What it is |
 |---|---|---|
 | baseline | a1834f11 | Code before this work: text results, a list of names, 100 calls |
-| v2 | 27699c89 | data results (L1), TypeScript signatures (L2), errors with the fix (L3), spilled printouts (L4), batch/chain/filter lines |
-| v2cap | 27699c89 | v2 with `code_calls = 300` |
-| v3 | 9f3eacb2 | v2 plus the fixes below: program-scale file calls, loud partial results, one path form |
-| v3cap | 9f3eacb2 | v3 with `code_calls = 300` |
-| final | 808991d9 | main, defaults only (300 calls is now the default) |
+| v2 | e12bff9f | data results (L1), TypeScript signatures (L2), errors with the fix (L3), spilled printouts (L4), batch/chain/filter lines |
+| v2cap | e12bff9f | v2 with `code_calls = 300` |
+| v3 | f8768760 | v2 plus the fixes below: program-scale file calls, loud partial results, one path form |
+| v3cap | f8768760 | v3 with `code_calls = 300` |
+| final | 808991d9 | main with its defaults (300 calls is now the default), except that the `mcp` task ran with `--deferred-tools off`, as it did for every label in this table |
+
+The v2 and v3 binaries were built from commits that differ from e12bff9f and
+f8768760 only in `evals/`.
 
 ## Totals
 
