@@ -26,7 +26,7 @@ use super::{Dialect, HookFailure, Reply, Vars, blocked};
 /// | haest event | Claude Code event | What its answer does |
 /// |---|---|---|
 /// | `tool.before` | `PreToolUse` | `permissionDecision: "deny"` (or the older `decision: "block"`) refuses the call with `permissionDecisionReason` (`reason`); `updatedInput` replaces the whole input; `allow` and `defer` pass; `ask` refuses too, with the hook's reason: a hook cannot ask the human |
-/// | `tool.after` | `PostToolUse` | `updatedToolOutput` replaces the output (an object as its JSON text); `additionalContext` and a `decision: "block"`'s `reason` are added after the output the model reads |
+/// | `tool.after` | `PostToolUse` | `updatedToolOutput` replaces the output (an object as its JSON text), its data included; `additionalContext` and a `decision: "block"`'s `reason` are added after the output the model reads, and leave its data as it is |
 /// | `prompt.submit` | `UserPromptSubmit` | `additionalContext`, or plain text, is added after the prompt; `decision: "block"` is a failure, since haest's event cannot refuse a prompt |
 /// | `system.prompt` | `SessionStart` | `additionalContext`, or plain text, is added to the system prompt |
 /// | `turn.end` | `Stop` | `decision: "block"` with its `reason`, or `additionalContext`, keeps the turn going with that text |

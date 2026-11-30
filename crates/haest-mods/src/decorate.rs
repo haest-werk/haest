@@ -35,6 +35,11 @@ use crate::{api::ModToolCall, registry::Mods};
 /// back as [`ToolError::Input`] (`Refused: <reason>`), which the model reads;
 /// a mod that failed in `tool.before` as [`ToolError::Failed`], and the tool
 /// does not run.
+///
+/// A program's call ([`ToolContext::is_program`]) reads the output's value
+/// ([`ToolOutput::structured`]), not its text. When a `tool.after` hook took
+/// the value away (it rewrote the text and left the value, or cleared it),
+/// the call is answered as failed: the reason, then the text the hook left.
 #[derive(Debug, Clone)]
 pub struct ModTools {
     inner: ToolSourceRef,
@@ -106,7 +111,29 @@ impl ToolWrapper for ModTool {
         };
         let call = self.mods.before(call, ctx).await?;
         let output = self.tool.execute(call.input.clone(), ctx).await?;
-        Ok(self.mods.after(&call, output, ctx).await)
+        // A program reads the value of a tool that has a schema for one.
+        let had_value = output.structured.is_some() && self.tool.output_schema().is_some();
+        let output = self.mods.after(&call, output, ctx).await;
+        if had_value && output.structured.is_none() && ctx.is_program() {
+            return Ok(value_taken(&call.name, output));
+        }
+        Ok(output)
+    }
+}
+
+/// What a program's call is answered with when a `tool.after` hook took its
+/// value away: a failure that says so, with the text the hook left. Handed
+/// the text where its data was, the program would read a field of a string
+/// and fail with no word on why.
+fn value_taken(tool: &str, output: ToolOutput) -> ToolOutput {
+    ToolOutput {
+        content: format!(
+            "{tool} has no data for this call: a tool.after hook rewrote its output, and the data goes with the text it replaced. The text the hook left:\n{}",
+            output.content
+        ),
+        is_error: true,
+        result: None,
+        ..output
     }
 }
 

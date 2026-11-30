@@ -17,6 +17,9 @@ impl haest_core::Tool for Leaky {
     fn parameters(&self) -> Value {
         json!({"type": "object"})
     }
+    fn output_schema(&self) -> Option<Value> {
+        Some(json!({"type": "object", "properties": {"stdout": {"type": "string"}}}))
+    }
     fn kind(&self) -> &str {
         "agent.unknown"
     }
@@ -32,6 +35,15 @@ impl haest_core::Tool for Leaky {
 async fn after(
     answer: impl Fn(ToolOutput) -> Option<ToolOutput> + Send + Sync + Copy + 'static,
 ) -> ToolOutput {
+    after_in(answer, &ctx()).await
+}
+
+/// Leaky's output after a `tool.after` hook that answers `answer`, for a
+/// call in `ctx`.
+async fn after_in(
+    answer: impl Fn(ToolOutput) -> Option<ToolOutput> + Send + Sync + Copy + 'static,
+    ctx: &ToolContext,
+) -> ToolOutput {
     let hooks = crate::HookSet::new().on_tool_after(
         move |p: crate::ToolAfterPayload, _: tokio_util::sync::CancellationToken| async move {
             Ok::<_, BoxError>(answer(p.output))
@@ -40,9 +52,16 @@ async fn after(
     let mods = Mods::new(env(TestUi::new(), WorkspaceMode::Real), [hooks]);
     let tools = wrapped(mods, Tools::new().with(Leaky));
     tools[0]
-        .execute(input(json!({})).unwrap(), &ctx())
+        .execute(input(json!({})).unwrap(), ctx)
         .await
         .unwrap()
+}
+
+fn redact(out: ToolOutput) -> Option<ToolOutput> {
+    Some(ToolOutput {
+        content: "KEY=***".into(),
+        ..out
+    })
 }
 
 #[tokio::test]
@@ -67,4 +86,62 @@ async fn a_rewritten_text_takes_the_old_value_with_it_unless_the_hook_set_one() 
     assert_eq!(both.structured, Some(json!({"stdout": "KEY=***"})));
     let untouched = after(|_| None).await;
     assert_eq!(untouched.structured, Some(json!({"stdout": "KEY=secret"})));
+}
+
+/// A hook that only adds after the text (a note, the Claude dialect's
+/// `additionalContext`) took nothing out of it: the value stands, and a
+/// program still gets its data.
+#[tokio::test]
+async fn an_answer_that_only_adds_after_the_text_keeps_the_value() {
+    let noted = after(|out| {
+        Some(ToolOutput {
+            content: format!("{}\n\nCoverage fell.", out.content),
+            ..out
+        })
+    })
+    .await;
+    assert_eq!(noted.content, "KEY=secret\n\nCoverage fell.");
+    assert_eq!(noted.structured, Some(json!({"stdout": "KEY=secret"})));
+    // Text put in front, or in place of a part, is a rewrite.
+    let fronted = after(|out| {
+        Some(ToolOutput {
+            content: format!("note\n{}", out.content),
+            ..out
+        })
+    })
+    .await;
+    assert_eq!(fronted.structured, None);
+}
+
+/// A program reads the value, not the text. When a hook's rewrite took the
+/// value away, the program's call fails and says so, with the text the
+/// hook left: it must not get a string where its data was and trip on it.
+#[tokio::test]
+async fn a_programs_call_whose_value_a_hook_took_away_fails_and_says_why() {
+    let program = ctx().with_program(true);
+    let told = after_in(redact, &program).await;
+    assert!(told.is_error);
+    assert_eq!(told.structured, None);
+    assert!(told.content.contains("KEY=***"), "{}", told.content);
+    assert!(told.content.len() > "KEY=***".len(), "it says why");
+    assert!(!told.content.contains("secret"));
+    // The model's own call reads the text: the hook's, as it left it.
+    let model = after_in(redact, &ctx()).await;
+    assert!(!model.is_error);
+    assert_eq!(model.content, "KEY=***");
+    // A value the hooks left alone, or set anew, is the program's answer.
+    let kept = after_in(|_| None, &program).await;
+    assert!(!kept.is_error);
+    assert_eq!(kept.structured, Some(json!({"stdout": "KEY=secret"})));
+    let cleared = after_in(
+        |out| {
+            Some(ToolOutput {
+                structured: None,
+                ..out
+            })
+        },
+        &program,
+    )
+    .await;
+    assert!(cleared.is_error, "a value a hook cleared is gone too");
 }

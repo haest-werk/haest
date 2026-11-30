@@ -156,7 +156,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   without `..` names it (`structured: None`). A `tool.after` mod or hook
   that rewrites `content` and leaves `structured` as it was gets it cleared,
   so a redacted text never leaves the old value for a Code program to read;
-  the Claude dialect's `updatedToolOutput` clears it too.
+  the Claude dialect's `updatedToolOutput` clears it too. Text added after
+  the output (the Claude dialect's `additionalContext`) is no rewrite, and
+  keeps it. A program's call whose value a hook took away fails, saying a
+  hook rewrote its output, with the text the hook left: in a Code program
+  it throws, where a string in the data's place would end in a `TypeError`.
 - haest-settings' `Settings` gains the fields `code_catalog` and
   `code_catalog_tokens`: a struct literal without `..` names them
   (`code_catalog: CodeCatalog::All`, `code_catalog_tokens: 3_000`).

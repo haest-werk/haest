@@ -88,7 +88,8 @@ impl Mods {
     /// tool's `cost_usd` and `child_cost_usd` stay, whatever the mod's output says.
     /// A rewrite of `content` that leaves `structured` as it was drops it: a
     /// Code program, which reads `structured`, must not get what the mod took
-    /// out of the text (a redacted secret).
+    /// out of the text (a redacted secret). Text added after the output is
+    /// no rewrite: it took nothing out, and the value stands.
     pub(crate) async fn after(
         &self,
         call: &ModToolCall,
@@ -111,9 +112,8 @@ impl Mods {
         for m in self.list() {
             match m.tool_after(call, &output, ctx, &haest).await {
                 Ok(Some(mut replaced)) => {
-                    if replaced.content != output.content
-                        && replaced.structured == output.structured
-                    {
+                    let rewrote = !replaced.content.starts_with(&output.content);
+                    if rewrote && replaced.structured == output.structured {
                         replaced.structured = None;
                     }
                     output = ToolOutput {
