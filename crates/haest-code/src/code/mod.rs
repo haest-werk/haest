@@ -176,14 +176,19 @@ impl CodeTool {
         self
     }
 
-    /// The tools this run may call: `names` as `callable` offers them now.
-    fn callable_now(&self) -> Tools {
+    /// The tools this run may call (`names` as `callable` offers them now),
+    /// and the names of the others `callable` offers.
+    fn callable_now(&self) -> (Tools, Vec<String>) {
         let allowed: HashSet<&str> = self.names.iter().map(String::as_str).collect();
-        self.callable
-            .tools()
-            .into_iter()
-            .filter(|t| allowed.contains(t.name()))
-            .collect()
+        let (mut tools, mut others) = (Tools::new(), Vec::new());
+        for t in self.callable.tools() {
+            if allowed.contains(t.name()) {
+                tools.push(t);
+            } else if t.name() != CODE_TOOL_NAME {
+                others.push(t.name().to_string());
+            }
+        }
+        (tools, others)
     }
 
     /// Every run held to `caps` in place of [`VmCaps::default`]: its memory,
@@ -229,7 +234,8 @@ impl Tool for CodeTool {
         "repl.exec"
     }
     fn description(&self) -> String {
-        let catalog = Shapes::of(&self.callable_now()).catalog(self.catalog_tokens);
+        let (tools, _) = self.callable_now();
+        let catalog = Shapes::of(&tools, Vec::new()).catalog(self.catalog_tokens);
         description(&catalog, &self.caps)
     }
     fn parameters(&self) -> Value {
@@ -259,15 +265,24 @@ impl Tool for CodeTool {
             MIN_TIMEOUT_MS.min(self.caps.timeout.as_millis()) as f64,
             most,
         ) as u64;
-        let tools = self.callable_now();
+        let (tools, others) = self.callable_now();
         // The inner calls stop with the run, whichever way it ends.
         let inner = ctx.cancel().child_token();
         let _stop_inner = inner.clone().drop_guard();
-        let bridge = Bridge::new(tools, ctx, inner, self.caps.max_calls);
+        let shapes = Shapes::of(&tools, others);
+        let bridge = Bridge::new(tools, shapes, ctx, inner, self.caps.max_calls);
         let caps = self.caps.with_timeout(Duration::from_millis(timeout_ms));
         let spec = bridge.spec().with_caps(caps);
         let beat = |b: VmBeat| ctx.services().debug(&beat_line(ctx, b));
-        let run = run_in_vm(code, &spec, ctx.cancel(), beat).await;
+        let mut run = run_in_vm(code, &spec, ctx.cancel(), beat).await;
+        // A tool called as a global (`Glob(...)`) is told how to call it.
+        if let Some(hint) = run
+            .error
+            .as_deref()
+            .and_then(|e| bridge.shapes().not_defined(e))
+        {
+            run.error = Some(hint);
+        }
         if run.killed {
             ctx.services().debug(&format!(
                 "[code {}] did not stop when asked; its engine was abandoned",

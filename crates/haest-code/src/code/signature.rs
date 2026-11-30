@@ -6,6 +6,7 @@ mod doc;
 #[cfg(test)]
 mod tests;
 mod ts;
+mod wrong;
 
 use haest_core::{Tools, tool::Tool};
 use serde_json::Value;
@@ -118,29 +119,31 @@ fn server(name: &str) -> &str {
         .unwrap_or("")
 }
 
-/// The tools one Code run may call, as a program sees them, in their order.
+/// The tools one Code run may call, as a program sees them, in their order,
+/// and the names of the tools it may not.
 #[derive(Debug, Default)]
-pub(crate) struct Shapes(Vec<Shape>);
+pub(crate) struct Shapes {
+    list: Vec<Shape>,
+    /// Real tools outside what the host lets Code call.
+    others: Vec<String>,
+}
 
 impl Shapes {
-    pub(crate) fn of(tools: &Tools) -> Self {
-        Self(tools.iter().map(|t| Shape::of(t.as_ref())).collect())
+    /// `tools`, which a run may call, and `others`, the names of tools it
+    /// may not.
+    pub(crate) fn of(tools: &Tools, others: Vec<String>) -> Self {
+        Self {
+            list: tools.iter().map(|t| Shape::of(t.as_ref())).collect(),
+            others,
+        }
     }
 
     pub(crate) fn get(&self, name: &str) -> Option<&Shape> {
-        self.0.iter().find(|s| s.name == name)
+        self.list.iter().find(|s| s.name == name)
     }
 
     pub(crate) fn names(&self) -> Vec<&str> {
-        self.0.iter().map(Shape::name).collect()
-    }
-
-    /// Why `name` cannot be called from this run.
-    pub(crate) fn refuse(&self, name: &str) -> String {
-        format!(
-            "\"{name}\" cannot be called from Code. Callable: {}. Call it as a normal tool instead.",
-            self.names().join(", ")
-        )
+        self.list.iter().map(Shape::name).collect()
     }
 
     /// `describe(asked)`: `asked` is the guest's argument as JSON, a name or
@@ -169,7 +172,7 @@ impl Shapes {
     /// the order servers connected in never changes the bytes.
     fn listed(&self) -> Vec<&Shape> {
         let (mut mcp, own): (Vec<&Shape>, Vec<&Shape>) =
-            self.0.iter().partition(|s| s.name.starts_with(MCP));
+            self.list.iter().partition(|s| s.name.starts_with(MCP));
         mcp.sort_by(|a, b| {
             server(&a.name)
                 .cmp(server(&b.name))

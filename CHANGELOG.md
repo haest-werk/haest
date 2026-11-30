@@ -40,6 +40,17 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   program, `describe('Name')` (or a list of names) returns the tool's whole
   description and its declaration, every field with its doc and
   constraints; it returned the input schema as an object before.
+- haest-code: a Code program that calls wrong is told what is right. An
+  input that does not fit the tool's schema (a required field missing, a
+  field it does not name, a value outside its `enum` or of another type)
+  throws before the tool runs, and does not count as a call: what is
+  wrong, then `Expected: <signature line>`. An unknown name throws
+  `Unknown tool X. Did you mean:` with up to three near tools' signature
+  lines (another case, a part of the name, a few letters off), or the
+  callable names when none is near; a real tool outside what Code may call
+  is still told so. A program that calls a tool as a global (`Glob(...)`)
+  ends with the `ReferenceError` saying to call `await tools.Glob(...)`,
+  and its signature line.
 - The tool calls one Code run may make is a setting:
   `[limits.javascript] code_calls` (a whole number, 1 at least; default
   100, as before), also `HAEST_LIMITS` and `--limits`. haest-code:

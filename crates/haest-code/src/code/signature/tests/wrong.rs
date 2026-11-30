@@ -1,0 +1,122 @@
+//! A wrong call is told what is wrong and the signature that is right.
+
+use haest_core::tool::JsonMap;
+use serde_json::{Value, json};
+
+use super::{shape, tool};
+use crate::code::signature::Shapes;
+
+fn grep() -> super::Shape {
+    let params = json!({
+        "type": "object",
+        "properties": {
+            "pattern": {"type": "string"},
+            "head_limit": {"type": "number"},
+            "multiline": {"type": "boolean"},
+            "output_mode": {"type": "string", "enum": ["content", "files_with_matches", "count"]}
+        },
+        "required": ["pattern"]
+    });
+    shape("Grep", "Search files.", params, None)
+}
+
+fn map(v: Value) -> JsonMap {
+    v.as_object().cloned().unwrap_or_default()
+}
+
+#[test]
+fn an_input_fits_or_says_which_field_is_wrong() {
+    let g = grep();
+    for fits in [
+        json!({"pattern": "x"}),
+        json!({"pattern": "x", "head_limit": "20", "multiline": "true", "output_mode": "count"}),
+        json!({"pattern": "x", "output_mode": null, "head_limit": ""}),
+    ] {
+        assert_eq!(g.fit(&map(fits.clone())), Ok(()), "{fits}");
+    }
+    for (wrong, names) in [
+        (json!({}), "pattern"),
+        (json!({"pattern": null}), "pattern"),
+        (
+            json!({"pattern": "x", "glob_pattern": "*.rs"}),
+            "glob_pattern",
+        ),
+        (
+            json!({"pattern": "x", "output_mode": "lines"}),
+            "output_mode",
+        ),
+        (json!({"pattern": 7}), "pattern"),
+        (json!({"pattern": "x", "head_limit": "ten"}), "head_limit"),
+        (json!({"pattern": "x", "multiline": "yes"}), "multiline"),
+    ] {
+        let why = g.fit(&map(wrong.clone())).expect_err(&wrong.to_string());
+        assert!(why.contains(names), "{wrong}: {why}");
+    }
+    let open = shape(
+        "Open",
+        "",
+        json!({"type": "object", "properties": {"a": {"type": "string"}}, "additionalProperties": true}),
+        None,
+    );
+    assert_eq!(open.fit(&map(json!({"b": 1}))), Ok(()));
+    let bare = shape("Bare", "", json!({"type": "object"}), None);
+    assert_eq!(bare.fit(&map(json!({"anything": 1}))), Ok(()));
+}
+
+fn callable() -> Shapes {
+    Shapes {
+        list: vec![grep(), tool("Glob"), tool("mcp__gh__search_issues")],
+        others: vec!["Bash".into()],
+    }
+}
+
+#[test]
+fn an_unknown_name_gets_the_nearest_signatures() {
+    let s = callable();
+    for (asked, want) in [
+        ("grep", "Grep"),
+        ("GREP", "Grep"),
+        ("Gerp", "Grep"),
+        ("search_issues", "mcp__gh__search_issues"),
+        ("searchIssues", "mcp__gh__search_issues"),
+    ] {
+        let told = s.refuse(asked);
+        let line = s.get(want).map(super::Shape::line).unwrap_or_default();
+        assert!(told.contains(asked), "{told}");
+        assert!(told.contains(&line), "{asked}: {told}");
+    }
+}
+
+#[test]
+fn a_name_near_nothing_gets_every_callable_name_and_one_outside_the_policy_is_told_so() {
+    let s = callable();
+    let far = s.refuse("Teleport");
+    for name in s.names() {
+        assert!(far.contains(name), "{far}");
+    }
+    assert!(!far.contains("(args"), "no signature is near: {far}");
+    let outside = s.refuse("Bash");
+    assert!(outside.contains("cannot be called from Code"), "{outside}");
+    assert_ne!(
+        outside,
+        s.refuse("Bosh"),
+        "a real tool and a typo read differently"
+    );
+}
+
+#[test]
+fn a_tool_called_as_a_global_is_told_how_to_call_it() {
+    let s = callable();
+    let told = s
+        .not_defined("ReferenceError: Glob is not defined (line 2)")
+        .expect("Glob is callable");
+    assert!(told.contains("tools.Glob("), "{told}");
+    assert!(told.contains("(line 2)"), "{told}");
+    let line = s.get("Glob").map(super::Shape::line).unwrap_or_default();
+    assert!(told.contains(&line), "{told}");
+    assert_eq!(
+        s.not_defined("ReferenceError: foo is not defined (line 1)"),
+        None
+    );
+    assert_eq!(s.not_defined("TypeError: Glob is not a function"), None);
+}

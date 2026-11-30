@@ -1,4 +1,7 @@
 //! A tool's signature as a program reads it, and the catalog's budget.
+//! What a wrong call is told is in [`wrong`].
+
+mod wrong;
 
 use serde_json::{Value, json};
 
@@ -147,7 +150,10 @@ fn tool(name: &str) -> Shape {
 }
 
 fn shapes(names: &[&str]) -> Shapes {
-    Shapes(names.iter().map(|n| tool(n)).collect())
+    Shapes {
+        list: names.iter().map(|n| tool(n)).collect(),
+        others: Vec::new(),
+    }
 }
 
 #[test]

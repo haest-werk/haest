@@ -5,6 +5,7 @@ mod catalog;
 mod output;
 mod structured;
 mod wind_down;
+mod wrong;
 
 use std::{
     sync::Arc,

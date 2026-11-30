@@ -15,12 +15,13 @@ use haest_core::{
     messages::{MediaPart, ToolCall},
     tool::{JsonMap, ToolContext, ToolOutput, ToolServicesRef},
 };
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use super::{render::CallRecord, report::InnerRow, signature::Shapes};
 use crate::{call_gate::CallGate, vm::VmSpec};
+
+mod see;
 
 /// The most tool calls one Code run may make unless its caps say otherwise
 /// ([`VmCaps::max_calls`](crate::VmCaps::max_calls)): 100. A call past the cap
@@ -40,19 +41,6 @@ pub(crate) struct Tally {
     /// cap with `seen`, so two calls at once cannot pass it together.
     pub held: usize,
     pub notes: Vec<String>,
-}
-
-/// A see()'s claim on its pictures; what is not used goes back when it ends,
-/// however it ends (an error, or the run dropping the call).
-struct Held<'a> {
-    tally: &'a Mutex<Tally>,
-    left: usize,
-}
-
-impl Drop for Held<'_> {
-    fn drop(&mut self) {
-        lock_tally(self.tally).held -= self.left;
-    }
 }
 
 /// A run's tally. Its lock is held only for the sums, never across an await
@@ -77,27 +65,16 @@ pub(crate) struct Bridge {
     tally: Mutex<Tally>,
 }
 
-#[derive(Deserialize, Default)]
-struct SeeInput {
-    text: Option<String>,
-    #[serde(default)]
-    images: Vec<SeeImage>,
-}
-
-#[derive(Deserialize)]
-struct SeeImage {
-    path: Option<String>,
-    label: Option<String>,
-}
-
 impl Bridge {
+    /// A bridge to `callable`, which `shapes` describes.
     pub(super) fn new(
         callable: Tools,
+        shapes: Shapes,
         ctx: &ToolContext,
         cancel: CancellationToken,
         max_calls: usize,
     ) -> Arc<Self> {
-        let shapes = Arc::new(Shapes::of(&callable));
+        let shapes = Arc::new(shapes);
         let tools = ToolIndex::new(callable);
         // A program's inner calls have no stable ids: no effect keys for them
         // (no run key). A tool Code calls winds down with the turn that called Code.
@@ -123,6 +100,11 @@ impl Bridge {
             max_calls,
             tally: Mutex::default(),
         })
+    }
+
+    /// What the program reads about the tools it may call.
+    pub(super) fn shapes(&self) -> &Shapes {
+        &self.shapes
     }
 
     /// What the run has done so far.
@@ -194,6 +176,12 @@ impl Bridge {
             Ok(Value::Object(m)) => m,
             _ => return Err(format!("tools.{name}() takes one object: its input")),
         };
+        // An input that does not fit never runs, and does not count.
+        if let Some(shape) = self.shapes.get(name)
+            && let Err(wrong) = shape.fit(&input)
+        {
+            return Err(format!("{wrong}\nExpected: {}", shape.line()));
+        }
         let has_schema = self
             .tools
             .get(name)
@@ -214,58 +202,6 @@ impl Bridge {
             )
         };
         Ok(format!("t{}{dropped}", out.content))
-    }
-
-    /// Each image is a gated Read; its media rides on the Code result, up to MAX_SEEN a run.
-    async fn see(&self, args_json: &str) -> Result<String, String> {
-        let input: SeeInput = serde_json::from_str(args_json).map_err(|e| format!("see(): {e}"))?;
-        // Claimed before the first Read is awaited.
-        let mut held = {
-            let mut tally = self.tally();
-            let already = tally.seen.len() + tally.held;
-            if already + input.images.len() > MAX_SEEN {
-                return Err(format!(
-                    "see() shows at most {MAX_SEEN} pictures per run; {already} already attached or on the way."
-                ));
-            }
-            tally.held += input.images.len();
-            Held {
-                tally: &self.tally,
-                left: input.images.len(),
-            }
-        };
-        for img in &input.images {
-            let path = img
-                .path
-                .as_deref()
-                .ok_or_else(|| "see(): every image needs a path".to_string())?;
-            let mut read = JsonMap::new();
-            read.insert("file_path".into(), json!(path));
-            let out = self.invoke("Read", read).await?;
-            if out.is_error {
-                return Err(out.content);
-            }
-            if out.media.is_empty() {
-                return Err(format!("see(): {path} is not an image or PDF"));
-            }
-            let mut tally = self.tally();
-            tally.held -= 1;
-            held.left -= 1;
-            tally.seen.extend(out.media);
-            let label = format!(
-                "[picture {}: {}]",
-                tally.seen.len(),
-                img.label.as_deref().unwrap_or(path)
-            );
-            tally.notes.push(label);
-        }
-        if let Some(text) = input.text.filter(|t| !t.is_empty()) {
-            self.tally().notes.push(text);
-        }
-        Ok(format!(
-            "{} picture(s) attached to this result",
-            input.images.len()
-        ))
     }
 
     /// The guest this bridge answers: its API, the callable names, describe()
