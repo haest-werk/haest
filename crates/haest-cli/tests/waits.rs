@@ -181,6 +181,31 @@ fn a_waiting_print_run_exits_75_and_a_resume_goes_on_with_it() {
     );
 }
 
+/// `--wake` on a conversation whose turns are not durable says it needs
+/// `--durable`, asking something or not, and runs no turn.
+#[test]
+fn wake_without_durable_says_it_needs_durable_and_runs_nothing() {
+    let home = Home::new("waits-wake-plain");
+    let model = FakeModel::new([Reply::Text("first".into())]);
+    home.serve(&model);
+    let out = home.haest(&["-w", "real", "-p", "hi", "-m", "local:m"], &[LOCAL_KEY]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let id = session_id(&home);
+    let wake = [
+        "--resume", &id, "--wake", "go", "-w", "real", "-m", "local:m",
+    ];
+    for asked in [&["-p"][..], &["-p", "again"][..]] {
+        let out = home.haest(&[&wake[..], asked].concat(), &[LOCAL_KEY]);
+        assert_eq!(out.status.code(), Some(2), "{asked:?}: {}", stderr(&out));
+        assert!(
+            stderr(&out).contains("--durable"),
+            "{asked:?}: {}",
+            stderr(&out)
+        );
+    }
+    assert_eq!(model.requests().len(), 1, "no turn ran after the first");
+}
+
 /// `haest ctl wake` while the turn still runs (before its Wait call): it
 /// is refused at once, says to send it again once the turn waits, and is
 /// never delivered after the turn; sent once the turn waits, it is taken.

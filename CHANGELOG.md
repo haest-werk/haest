@@ -83,7 +83,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `command` peer only. CLI: `haest ctl wake <id> <event> [payload]` (a
   running haest with `--control-socket command`), and
   `haest --resume <id> --durable -w real --wake <event>[=<payload>]` for one that
-  is not running (payload: JSON when it starts with `{`, `[` or `"`, else
+  is not running (without `--durable` it is refused, and says it needs
+  it; payload: JSON when it starts with `{`, `[` or `"`, else
   text, so `1.10` stays `"1.10"`). `-p` does not wait: a turn
   that waits ends the run with exit code 75 and the commands to go on
   with, quoted so they paste into a shell as they are (when a background

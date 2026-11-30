@@ -456,6 +456,9 @@ async fn main() -> ExitCode {
     loaded.notes.iter().for_each(|n| ui.warn(n));
     // What print mode asks, read before the build: with nothing to ask, the
     // run fails having created no session.
+    if let Err(why) = args.wake.needs(loaded.config.settings.durable) {
+        return ended(hub, shown, 2, why).await;
+    }
     let resuming = args.resume.is_some() && loaded.config.settings.durable;
     let input = match print.then(|| print_input(args, resuming)) {
         Some(None) => {

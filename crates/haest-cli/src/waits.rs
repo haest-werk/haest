@@ -34,6 +34,17 @@ impl WakeFlag {
         };
         Some((event.trim().to_string(), payload_of(payload)))
     }
+
+    /// Why `--wake` cannot be taken when the conversation's turns are not
+    /// `durable`: nothing waits for an event then. Ok without `--wake`.
+    pub(crate) fn needs(&self, durable: bool) -> Result<(), &'static str> {
+        match self.wake {
+            Some(_) if !durable => {
+                Err("--wake sends an event to a durable turn that waits for it: it needs --durable")
+            }
+            _ => Ok(()),
+        }
+    }
 }
 
 /// `haest ctl wake`'s arguments.

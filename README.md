@@ -447,9 +447,7 @@ Sessions:
   and one sent after it went on wakes a later Wait for the same event
   name. `until` is read by haest-durable's own small RFC 3339 reader: a
   day past its month's end rolls over (`2026-02-31` is March 3) and an
-  offset is taken as written. `--wake` on a resume with neither
-  `--durable` nor a prompt fails with "nothing to ask" (with a prompt, it
-  says the turns are not durable). A Wait cut off before its record
+  offset is taken as written. A Wait cut off before its record
   landed is answered as interrupted, as any call with side effects is.
   ACP has no waiting stop: a turn that waits ends there as `end_turn`. A
   keep-warm ping answers the open Wait as interrupted, in the ping's
