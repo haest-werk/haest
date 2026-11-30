@@ -164,6 +164,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 - haest-settings' `Settings` gains the fields `code_catalog` and
   `code_catalog_tokens`: a struct literal without `..` names them
   (`code_catalog: CodeCatalog::All`, `code_catalog_tokens: 3_000`).
+- haest-settings' `JsLimits` gains the field `code_calls`: a struct literal
+  without `..` names it (`code_calls: 300`, or `..JsLimits::default()`).
 
 ## haest-gui 0.1.1 (2026-11-24)
 
