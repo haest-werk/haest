@@ -66,7 +66,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `command` peer only. CLI: `haest ctl wake <id> <event> [payload]` (a
   running haest with `--control-socket command`), and
   `haest --resume <id> --durable --wake <event>[=<payload>]` for one that
-  is not running (payload: JSON, else text). `-p` does not wait: a turn
+  is not running (payload: JSON when it starts with `{`, `[` or `"`, else
+  text, so `1.10` stays `"1.10"`). `-p` does not wait: a turn
   that waits ends the run with exit code 75 and the commands to go on
   with, quoted so they paste into a shell as they are; a resumed `-p` whose wait is not over says what it waits for and
   until when, and exits 75 too. haest-core: `StopReason::Waiting`,

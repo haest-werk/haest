@@ -20,7 +20,7 @@ pub(crate) const WAITING: u8 = 75;
 /// `--wake EVENT[=PAYLOAD]`, one of the CLI's own flags.
 #[derive(Debug, clap::Args)]
 pub(crate) struct WakeFlag {
-    /// EXPERIMENTAL: send EVENT (with PAYLOAD: JSON, else text, at most 16 KiB, which the model reads whole) to the resumed conversation's durable turn that waits for it, which then goes on. With --resume and --durable.
+    /// EXPERIMENTAL: send EVENT (with PAYLOAD: JSON when it starts with { [ or ", else text; at most 16 KiB, which the model reads whole) to the resumed conversation's durable turn that waits for it, which then goes on. With --resume and --durable.
     #[arg(long, value_name = "EVENT[=PAYLOAD]", requires = "resume")]
     pub wake: Option<String>,
 }
@@ -43,17 +43,22 @@ pub(crate) struct WakeCtl {
     pub id: String,
     /// The event's name, as its Wait call named it.
     pub event: String,
-    /// What comes with it: JSON, else taken as text. At most 16 KiB: the model reads it whole, so send a path or a link to more.
+    /// What comes with it: JSON when it starts with { [ or ", else taken as text. At most 16 KiB: the model reads it whole, so send a path or a link to more.
     pub payload: Option<String>,
 }
 
-/// An event's payload as given on the command line: JSON, else the text as
-/// a JSON string; none is `null`.
+/// An event's payload as given on the command line: JSON when it starts
+/// as an object, an array or a string (`{`, `[`, `"`) and parses, else the
+/// text as a JSON string, so `1.10` or `true` stays what was typed; none is
+/// `null`.
 pub(crate) fn payload_of(text: Option<&str>) -> Value {
-    match text {
-        None => Value::Null,
-        Some(text) => serde_json::from_str(text).unwrap_or_else(|_| Value::String(text.into())),
-    }
+    let Some(text) = text else {
+        return Value::Null;
+    };
+    let json = text.trim_start().starts_with(['{', '[', '"']);
+    json.then(|| serde_json::from_str(text).ok())
+        .flatten()
+        .unwrap_or_else(|| Value::String(text.into()))
 }
 
 /// Before any turn runs: `--wake`'s event, recorded first (the resumed
@@ -185,11 +190,34 @@ mod tests {
         let json = serde_json::json!({"build": 7});
         assert_eq!(wake(r#"deploy={"build":7}"#), ("deploy".to_string(), json));
         assert_eq!(wake("deploy=done=ok").1, Value::String("done=ok".into()));
-        assert_eq!(wake("n=7").1, serde_json::json!(7));
+        assert_eq!(wake("n=7").1, Value::String("7".into()));
         assert!(
             parse_from(["haest", "--wake", "go"]).is_err(),
             "--wake needs --resume"
         );
+    }
+
+    /// Text that reads as a number, a bool or null stays the text: a
+    /// version, a count with zeros, a word. JSON is an object, an array or
+    /// a string; one that does not parse is text too.
+    #[test]
+    fn a_payload_is_json_only_when_it_starts_as_an_object_an_array_or_a_string() {
+        let text = |t: &str| Value::String(t.into());
+        for t in [
+            "1.10",
+            "1e5",
+            "12345678901234567890123",
+            "0e12",
+            "true",
+            "null",
+            "{oops",
+        ] {
+            assert_eq!(payload_of(Some(t)), text(t), "{t}");
+        }
+        assert_eq!(payload_of(Some(r#"{"a":1}"#)), serde_json::json!({"a": 1}));
+        assert_eq!(payload_of(Some(" [1, 2]")), serde_json::json!([1, 2]));
+        assert_eq!(payload_of(Some(r#""done""#)), text("done"));
+        assert_eq!(payload_of(None), Value::Null);
     }
 
     /// A word a POSIX shell takes as it is: plain marks, single-quoted
