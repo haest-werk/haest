@@ -1,10 +1,10 @@
 //! A durable run kept in a session file, beside the conversation's own
 //! records: [`replay_session_run`], [`last_session_run`].
 
-use super::{ReplayedRun, RunKey};
+use super::{ReplayedRun, RunEnd, RunKey};
 use crate::{
-    messages::Message,
-    session::{Line, SessionRecord, answer_interrupted, compact, parse_line},
+    messages::{Message, StopReason},
+    session::{Line, SessionRecord, answer_interrupted, compact, parse_line, split_pending},
 };
 
 /// The durable run `key` as a session file holds it: its `run`, `turn` and
@@ -21,6 +21,14 @@ use crate::{
 /// during the run keeps that true: when it summarised the run's first
 /// messages, the run's messages are everything it kept (base 1, after the
 /// summary). The run ends where another key's `run` record starts.
+///
+/// A run that stopped with its last answer's calls unanswered, which a
+/// turn outside any run then went past (a user message right after them:
+/// the host ran that turn with durable runs off), ended there: its
+/// [`end`](ReplayedRun::end) is an abort ([`StopReason::Aborted`], the
+/// last answer's text, the spend its last `turn` record counted), worked
+/// out, not written, so a resume never goes on with it, and the messages
+/// after are not its own.
 ///
 /// # Examples
 ///
@@ -112,7 +120,12 @@ impl Found {
                     self.from = Some(base);
                 }
             }
-            SessionRecord::Message { message, .. } => self.messages.push(message),
+            SessionRecord::Message { message, .. } => {
+                if matches!(message, Message::User(_)) && self.stopped_short() {
+                    self.gone_past();
+                }
+                self.messages.push(message);
+            }
             SessionRecord::Compaction { summary, kept, .. } => self.compacted(&summary, kept),
             other => {
                 if self.from.is_some()
@@ -121,6 +134,41 @@ impl Found {
                     run.apply(other);
                 }
             }
+        }
+    }
+
+    /// Whether the open run's last answer has calls with no result: its
+    /// own next message would be their results, never a user message.
+    fn stopped_short(&self) -> bool {
+        let Some(from) = self.from else {
+            return false;
+        };
+        let ours = self.messages[from..].to_vec();
+        !split_pending(ours).pending.is_empty()
+    }
+
+    /// A turn outside any run went past the open run: it ended where it
+    /// stopped ([`replay_session_run`]).
+    fn gone_past(&mut self) {
+        self.close();
+        if let Some(run) = self.run.as_mut() {
+            let text = (run.messages.iter().rev())
+                .find_map(|m| match m {
+                    Message::Assistant(a) => Some(a.text()),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            run.end = Some(RunEnd {
+                stop_reason: StopReason::Aborted,
+                error: None,
+                text,
+                usage: run
+                    .turn
+                    .as_ref()
+                    .map(|t| t.usage.clone())
+                    .unwrap_or_default(),
+                limit: None,
+            });
         }
     }
 

@@ -229,3 +229,42 @@ async fn a_turn_its_session_closed_on_is_gone_on_with_on_resume() {
         "one model call, for its next step"
     );
 }
+
+/// A durable turn that stopped part way, then plain turns (durable off)
+/// went past it: a later durable resume does not call the old turn
+/// unfinished.
+#[tokio::test]
+async fn a_stopped_durable_turn_plain_turns_went_past_is_not_unfinished() {
+    let fs = Arc::new(MemFs::new());
+    let hang = HangWrites::default();
+    hang.on.store(true, Ordering::SeqCst);
+    let write = json!({"file_path": "/w/a.txt", "content": "a"});
+    let m1 = ScriptedProvider::new([tool_answer(&[("call-1", "Write", write)])]);
+    let (mut rt, _) = built(&fs, true, m1.resolver(), &hang, Resume::New).await;
+    let id = rt.session_id();
+    let mut sink = |_: LoopEvent| {};
+    tokio::select! {
+        end = rt.human_turn("first", &mut sink) => panic!("ended: {end:?}"),
+        () = hang.hung.notified() => {}
+    }
+    rt.hooks().flush().await;
+    drop(rt);
+    hang.on.store(false, Ordering::SeqCst);
+
+    // Resumed with durable off: a whole plain turn.
+    let m2 = ScriptedProvider::new([text_answer("two")]);
+    let (mut rt, _) = built(&fs, false, m2.resolver(), &hang, Resume::Id(id.clone())).await;
+    let end = rt.human_turn("second", &mut |_: LoopEvent| {}).await;
+    assert_eq!(end.stop_reason, StopReason::EndTurn);
+    rt.hooks().flush().await;
+    drop(rt);
+
+    let m3 = ScriptedProvider::new([text_answer("three")]);
+    let (rt, _) = built(&fs, true, m3.resolver(), &hang, Resume::Id(id.clone())).await;
+    assert_eq!(
+        rt.unfinished_turn().map(ToString::to_string),
+        None,
+        "the conversation went past that turn:\n{}",
+        session_text(&fs, &id).await
+    );
+}

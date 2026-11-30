@@ -178,3 +178,59 @@ fn a_run_starts_where_replay_puts_its_first_message() {
     );
     assert_eq!(run.base, 3);
 }
+
+/// A run stopped with its last answer's calls unanswered, then a turn
+/// outside any run (the `durable` setting off) went on past it: the run
+/// ended where it stopped, as an abort, and the later turn's messages are
+/// not its own. A resume never goes on with it.
+#[test]
+fn a_run_a_turn_outside_any_run_went_past_ended_where_it_stopped() {
+    let call = message(Message::Assistant(crate::testing::tool_answer(&[(
+        "call-1",
+        "Write",
+        serde_json::json!({}),
+    )])));
+    let turn = line(&SessionRecord::Turn {
+        t: 1,
+        state: TurnState {
+            steps: 1,
+            ..Default::default()
+        },
+    });
+    let file = [
+        run("s/1", 0),
+        user("first"),
+        call,
+        turn,
+        // A plain turn: no `run` record, its input right after the call.
+        user("second"),
+        answer("two"),
+    ]
+    .join("\n");
+    let last = last_session_run(&file).unwrap();
+    let end = last.end.as_ref().expect("it ended where it stopped");
+    assert_eq!(end.stop_reason, StopReason::Aborted);
+    assert_eq!(texts(&last.messages)[0], "first");
+    assert_eq!(
+        last.messages.len(),
+        2,
+        "the plain turn's messages are not its own"
+    );
+    assert_eq!(last.turn.map(|t| t.steps), Some(1));
+
+    // A tool result first, then a message (the run's own steering): still open.
+    let result = message(Message::Tool(crate::messages::ToolResultMessage {
+        tool_call_id: "call-1".into(),
+        tool_name: "Write".into(),
+        content: "ok".into(),
+        is_error: false,
+        media: Vec::new(),
+    }));
+    let call = message(Message::Assistant(crate::testing::tool_answer(&[(
+        "call-1",
+        "Write",
+        serde_json::json!({}),
+    )])));
+    let file = [run("s/1", 0), user("first"), call, result, user("steer")].join("\n");
+    assert!(last_session_run(&file).unwrap().end.is_none());
+}

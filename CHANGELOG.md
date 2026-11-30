@@ -35,7 +35,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `AgentControl::abort`) ends a turn. A session closed while its turn runs
   (`SessionHandle::close`, every handle dropped) only suspends it, as a
   kill does: haest-core's new `AgentControl::suspend` stops a turn so a
-  resume goes on with it. Not
+  resume goes on with it. A durable turn stopped with calls unanswered
+  that a turn outside any run then went past (the setting off for a
+  while) ended there: `replay_session_run` reads it as an abort, and a
+  resume does not go on with it. Not
   durable: a subagent's turn, `parallel` and `pipeline` flows. The `haest`
   facade's `durable` feature is `haest::durable`; the CLI builds it in.
 - EXPERIMENTAL, with durable turns on: a turn can wait for a time or an
