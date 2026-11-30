@@ -156,6 +156,7 @@ mod image;
 mod inbox;
 mod jobs;
 mod net_guard;
+mod program;
 mod read;
 mod search;
 mod skill;

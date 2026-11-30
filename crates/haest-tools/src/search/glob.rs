@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use crate::{
     canonical::pick,
     fs_walk::{WALK_LIMIT, glob_fs},
+    program::PROGRAM_GLOB_PATHS,
 };
 
 const GLOB_LIMIT: usize = 200;
@@ -22,7 +23,8 @@ const GLOB_LIMIT: usize = 200;
 ///
 /// A caller that reads results as data (a Code program) gets
 /// `{ files, truncated }` ([`ToolOutput::structured`]): the same paths, and
-/// whether more matched than are listed.
+/// whether more matched than are listed. A program's call
+/// ([`ToolContext::is_program`]) lists up to 10,000.
 ///
 /// The pattern language is Bun's glob: `*` stops at `/`,
 /// `**` crosses directories, `?`, `[...]`, `{a,b}`, dot files match, case
@@ -51,6 +53,11 @@ impl Tool for GlobTool {
     }
     fn description(&self) -> String {
         "Find files by glob pattern (e.g. \"src/**/*.ts\"). Returns paths sorted by modification time, newest first, capped at 200. Skips node_modules and .git.".into()
+    }
+    fn program_description(&self) -> String {
+        format!(
+            "Find files by glob pattern (e.g. \"src/**/*.ts\"). Returns absolute paths sorted by modification time, newest first: up to {PROGRAM_GLOB_PATHS}, with truncated set when more matched. Skips node_modules and .git."
+        )
     }
     fn prompt_guide(&self) -> Option<String> {
         Some("Use Glob to find files by name.".into())
@@ -88,14 +95,19 @@ impl Tool for GlobTool {
         // Newest first; stable, so equal times keep walk order.
         found.hits.sort_by_key(|h| std::cmp::Reverse(h.mtime));
         let total = found.hits.len();
+        let limit = if ctx.is_program() {
+            PROGRAM_GLOB_PATHS
+        } else {
+            GLOB_LIMIT
+        };
         let shown: Vec<String> = found
             .hits
             .iter()
-            .take(GLOB_LIMIT)
+            .take(limit)
             .map(|h| h.path.display().to_string())
             .collect();
-        let more = if total > GLOB_LIMIT {
-            format!("\n[{} more; narrow the pattern]", total - GLOB_LIMIT)
+        let more = if total > limit {
+            format!("\n[{} more; narrow the pattern]", total - limit)
         } else {
             String::new()
         };
@@ -109,7 +121,7 @@ impl Tool for GlobTool {
         } else {
             format!("{}{more}{cap}", shown.join("\n"))
         };
-        let truncated = total > GLOB_LIMIT || found.capped;
+        let truncated = total > limit || found.capped;
         Ok(ToolOutput::text(text).with_structured(json!({"files": shown, "truncated": truncated})))
     }
 }

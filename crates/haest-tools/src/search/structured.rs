@@ -8,7 +8,6 @@
 //! rg was given (every printed path starts with it), and inside a context
 //! group by the one path all its lines share.
 
-use haest_core::tool::TRUNCATE_CHARS;
 use serde_json::{Value, json};
 
 /// An `output_mode`: what rg prints, and the shape of the data.
@@ -107,10 +106,10 @@ pub(super) struct Search<'a> {
 }
 
 /// The data for `lines`, the rg lines kept (head_limit applied). `cut`:
-/// lines were left out before these. Kept to the text's own size: past it,
-/// the rest is left out and `truncated` says so.
-pub(super) fn data(search: Search<'_>, lines: &[String], cut: bool) -> Value {
-    let mut budget = TRUNCATE_CHARS;
+/// lines were left out before these. Kept to `size`, the text's own: past
+/// it, the rest is left out and `truncated` says so.
+pub(super) fn data(search: Search<'_>, lines: &[String], cut: bool, size: usize) -> Value {
+    let mut budget = size;
     let mut truncated = cut;
     let mut kept = Vec::new();
     for item in items(search, lines) {

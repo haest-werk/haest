@@ -187,6 +187,15 @@ pub trait Tool: Send + Sync {
     fn output_schema(&self) -> Option<Value> {
         None
     }
+    /// What a program that calls this tool reads about it (a Code program's
+    /// `describe()` and listing); default [`description`](Self::description).
+    ///
+    /// A tool that lifts a cap for a program's call
+    /// ([`ToolContext::is_program`]) says so here, in place of the cap the
+    /// model's own calls have.
+    fn program_description(&self) -> String {
+        self.description()
+    }
     /// Canonical kind, e.g. "file.read" or "mcp.server.tool".
     fn kind(&self) -> &str;
     /// Touches nothing another call could see (no writes, no side effects): may run in parallel.

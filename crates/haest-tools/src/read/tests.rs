@@ -64,20 +64,44 @@ async fn as_data_the_text_has_no_numbers_and_says_which_part_of_the_file_it_is()
         .unwrap();
     assert_eq!(
         part.structured,
-        Some(json!({"text": "b\nc", "startLine": 2, "endLine": 3, "totalLines": 4}))
+        Some(
+            json!({"text": "b\nc", "startLine": 2, "endLine": 3, "totalLines": 4, "truncated": true})
+        )
     );
     let whole = read(&ws, json!({"file_path": "f.txt"})).await.unwrap();
-    assert_eq!(whole.structured.unwrap()["text"], "a\tx\nb\nc\nd");
+    let whole = whole.structured.unwrap();
+    assert_eq!(whole["text"], "a\tx\nb\nc\nd");
+    assert_eq!(whole["truncated"], false);
     let long = read(&big_file(), json!({"file_path": "big.txt"}))
         .await
         .unwrap();
     let data = long.structured.unwrap();
     assert_eq!(data["totalLines"], 3000);
     assert!(data["endLine"].as_u64().unwrap() < 3000);
+    assert_eq!(data["truncated"], true);
     let past = read(&ws, json!({"file_path": "f.txt", "offset": 9}))
         .await
         .unwrap();
     assert_eq!(past.structured.unwrap()["text"], "");
+}
+
+/// A program's call goes into no context: with no limit it gets every
+/// line, where the model's own call stops at its budget.
+#[tokio::test]
+async fn a_programs_read_gets_the_whole_file_and_the_models_keeps_its_budget() {
+    let ws = big_file();
+    let call = || input(json!({"file_path": "big.txt"}));
+    let program = ReadTool::default()
+        .execute(call(), &ctx(ws.clone()).with_program(true))
+        .await
+        .unwrap();
+    let data = program.structured.unwrap();
+    assert_eq!(data["endLine"], 3000);
+    assert_eq!(data["truncated"], false);
+    assert_eq!(data["text"].as_str().unwrap().lines().count(), 3000);
+    let model = ReadTool::default().execute(call(), &ctx(ws)).await.unwrap();
+    assert!(shown_lines(&model.content) < 3000);
+    assert_eq!(model.structured.unwrap()["truncated"], true);
 }
 
 #[tokio::test]

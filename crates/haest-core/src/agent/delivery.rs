@@ -41,6 +41,7 @@ impl Agent {
             attempt: Attempt::First,
             turn_time_left: t.guard.time_left(caps.as_ref()),
             wind_down: t.guard.wind_down_watch(&t.usage, caps.clone()),
+            program: false,
         };
         let tools = ToolIndex::new(self.deps.tools().callable());
         let (mut delivery, usage) = self.delivery(caps, t);

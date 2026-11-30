@@ -18,7 +18,11 @@ use haest_core::{
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-use super::{render::CallRecord, report::InnerRow, signature::Shapes};
+use super::{
+    render::{CallRecord, PartialCall},
+    report::InnerRow,
+    signature::Shapes,
+};
 use crate::{call_gate::CallGate, vm::VmSpec};
 
 mod see;
@@ -34,6 +38,8 @@ const READ_CONCURRENCY: usize = 8;
 #[derive(Default)]
 pub(crate) struct Tally {
     pub calls: Vec<CallRecord>,
+    /// Calls that handed the program only part of their data.
+    pub partial: Vec<PartialCall>,
     pub cost_usd: f64,
     pub child_cost_usd: f64,
     pub seen: Vec<MediaPart>,
@@ -77,10 +83,13 @@ impl Bridge {
         let shapes = Arc::new(shapes);
         let tools = ToolIndex::new(callable);
         // A program's inner calls have no stable ids: no effect keys for them
-        // (no run key). A tool Code calls winds down with the turn that called Code.
+        // (no run key). A tool Code calls winds down with the turn that called
+        // Code, and knows a program called it: its result is data the program
+        // filters, so the caps that keep the model's context small are lifted.
         let mut inner = ToolContext::new(ctx.cwd(), ctx.workspace().clone())
             .with_cancel(cancel)
-            .with_wind_down(ctx.wind_down().clone());
+            .with_wind_down(ctx.wind_down().clone())
+            .with_program(true);
         if let Some(dir) = ctx.spill_dir() {
             inner = inner.with_spill_dir(dir);
         }
@@ -170,7 +179,9 @@ impl Bridge {
     ///
     /// A tool with an output schema whose output carries a value resolves to
     /// it, a failed call's too (Bash's non-zero exit: the program reads
-    /// `exitCode`); any other answer is the text, as a direct call's.
+    /// `exitCode`); any other answer is the text, as a direct call's. A value
+    /// that says it is partial (`truncated: true`) is counted for the
+    /// result's partial line: a field the program may never read.
     async fn call(&self, name: &str, args_json: &str) -> Result<String, String> {
         let input = match serde_json::from_str::<Value>(args_json) {
             Ok(Value::Object(m)) => m,
@@ -188,6 +199,7 @@ impl Bridge {
             .is_some_and(|t| t.output_schema().is_some());
         let out = self.invoke(name, input).await?;
         if let Some(value) = out.structured.as_ref().filter(|_| has_schema) {
+            self.tally().partial.extend(PartialCall::of(name, value));
             return Ok(format!("j{value}"));
         }
         if out.is_error {

@@ -1,9 +1,15 @@
 //! Grep's data read back from rg's lines: the shapes real rg prints (checked
 //! against rg 14), each mode, and the paths a naive split gets wrong.
 
+use haest_core::tool::TRUNCATE_CHARS;
 use serde_json::{Value, json};
 
-use super::{Mode, Search, data};
+use super::{Mode, Search};
+
+/// The data for a model's call: held to the text's size.
+fn data(search: Search<'_>, lines: &[String], cut: bool) -> Value {
+    super::data(search, lines, cut, TRUNCATE_CHARS)
+}
 
 fn lines(text: &str) -> Vec<String> {
     text.lines().map(String::from).collect()

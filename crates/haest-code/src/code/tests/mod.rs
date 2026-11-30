@@ -3,6 +3,7 @@
 
 mod catalog;
 mod output;
+mod program;
 mod spill;
 mod structured;
 mod wind_down;

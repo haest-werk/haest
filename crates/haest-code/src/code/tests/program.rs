@@ -1,0 +1,119 @@
+//! A program's calls are not held to the model's caps (Glob's 200 paths,
+//! Read's 2,000 lines), and a call whose data is still partial is named
+//! after the output, where the model reads it.
+
+use haest_core::tool::Tool;
+use haest_tools::{GlobTool, ReadTool};
+use serde_json::json;
+
+use super::{builtins, code_over, returned, run_in};
+use crate::{
+    code::OUTPUT_END,
+    testkit::{MemWorkspace, ctx, input},
+};
+
+/// The harness's lines after the fence.
+fn after_fence(content: &str) -> Vec<&str> {
+    let mut lines = content.split('\n');
+    lines.find(|l| *l == OUTPUT_END);
+    lines.collect()
+}
+
+/// `n` numbered lines.
+fn log(n: usize) -> String {
+    (1..=n).map(|i| format!("line {i}\n")).collect()
+}
+
+#[tokio::test]
+async fn a_programs_glob_gets_every_file_past_the_models_cap() {
+    let ws = MemWorkspace::from_files((0..250).map(|i| (format!("/p/o/f{i}.json"), "{}")));
+    let code =
+        "const r = await tools.Glob({ pattern: 'o/*.json' }); return [r.files.length, r.truncated]";
+    let out = run_in(
+        &code_over(builtins(), &[]),
+        code,
+        json!({}),
+        &ctx(ws.clone()),
+    )
+    .await;
+    assert_eq!(returned(&out), Some(json!([250, false])), "{}", out.content);
+    assert!(
+        after_fence(&out.content)
+            .iter()
+            .all(|l| !l.contains("partial"))
+    );
+    // The model's own call keeps its cap.
+    let direct = GlobTool::new()
+        .execute(input(json!({"pattern": "o/*.json"})), &ctx(ws))
+        .await
+        .unwrap();
+    assert_eq!(
+        direct.structured.unwrap()["files"]
+            .as_array()
+            .unwrap()
+            .len(),
+        200
+    );
+}
+
+#[tokio::test]
+async fn a_programs_read_gets_every_line_of_a_long_file() {
+    let ws = MemWorkspace::from_files([("/p/app.log", log(20_000))]);
+    let code = "const r = await tools.Read({ file_path: 'app.log' })
+       return [r.text.split('\\n').length, r.endLine, r.totalLines, r.truncated]";
+    let out = run_in(
+        &code_over(builtins(), &[]),
+        code,
+        json!({}),
+        &ctx(ws.clone()),
+    )
+    .await;
+    assert_eq!(
+        returned(&out),
+        Some(json!([20_000, 20_000, 20_000, false])),
+        "{}",
+        out.content
+    );
+    let direct = ReadTool::new()
+        .execute(input(json!({"file_path": "app.log"})), &ctx(ws))
+        .await
+        .unwrap();
+    assert!(direct.structured.unwrap()["endLine"].as_u64().unwrap() < 20_000);
+}
+
+/// A part of a file is a field the program may never read: the result
+/// names the call, and which part it was, outside the fence.
+#[tokio::test]
+async fn a_partial_result_is_named_after_the_output() {
+    let ws = MemWorkspace::from_files([("/p/app.log", log(50))]);
+    let code = "const r = await tools.Read({ file_path: 'app.log', limit: 10 })
+       const all = await tools.Read({ file_path: 'app.log' })
+       return r.text.split('\\n').length + all.text.split('\\n').length";
+    let out = run_in(&code_over(builtins(), &[]), code, json!({}), &ctx(ws)).await;
+    assert_eq!(returned(&out), Some(json!(60)), "{}", out.content);
+    let partial: Vec<&str> = after_fence(&out.content)
+        .into_iter()
+        .filter(|l| l.contains("partial"))
+        .collect();
+    assert_eq!(partial.len(), 1, "{}", out.content);
+    let line = partial[0];
+    // The cut call only: one Read, lines 1-10 of 50.
+    assert!(line.contains("Read x1"), "{line}");
+    assert!(line.contains("1-10") && line.contains("50"), "{line}");
+}
+
+/// The program's memory holds a read at its cap, even of text that takes
+/// two bytes a character in the engine.
+#[tokio::test]
+async fn a_read_at_the_program_cap_fits_the_engine() {
+    let wide: String = (0..100_000).map(|_| "ä".repeat(30) + "\n").collect();
+    let ws = MemWorkspace::from_files([("/p/wide.txt", wide)]);
+    let code = "const r = await tools.Read({ file_path: 'wide.txt' }); return [r.text.length, r.truncated]";
+    let out = run_in(&code_over(builtins(), &[]), code, json!({}), &ctx(ws)).await;
+    assert_eq!(
+        returned(&out),
+        Some(json!([100_000 * 31 - 1, false])),
+        "{}",
+        out.content
+    );
+}

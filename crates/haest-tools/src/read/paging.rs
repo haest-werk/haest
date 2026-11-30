@@ -6,6 +6,8 @@ use std::borrow::Cow;
 use haest_core::tool::{JsonMap, ToolContext, ToolError, ToolOutput, opt_bool, opt_count};
 use serde_json::json;
 
+use crate::program::{PROGRAM_CHARS, PROGRAM_READ_LINES};
+
 const DEFAULT_LINE_LIMIT: usize = 2000;
 /// A line Read shows longer than this is cut, with a note.
 const READ_MAX_LINE_CHARS: usize = 2000;
@@ -16,14 +18,54 @@ pub const READ_TOKEN_BUDGET: u64 = 25_000;
 const LARGE_FALLBACK_TOKENS: u64 = 100_000;
 const CHARS_PER_TOKEN: u64 = 4;
 
-/// How many characters this read may return.
-fn budget_chars(allow_large: bool, room: Option<u64>) -> u64 {
-    let tokens = if allow_large {
-        room.unwrap_or(LARGE_FALLBACK_TOKENS)
-    } else {
-        READ_TOKEN_BUDGET.min(room.unwrap_or(READ_TOKEN_BUDGET))
-    };
-    tokens.saturating_mul(CHARS_PER_TOKEN)
+/// What one read is held to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Budget {
+    /// The model's call: 2,000 lines and 25,000 tokens.
+    Model,
+    /// The model's call with `allow_large`: the room the context has left.
+    Large,
+    /// A program's call ([`ToolContext::is_program`]): its own caps, no
+    /// context to keep small.
+    Program,
+}
+
+impl Budget {
+    fn of(allow_large: bool, ctx: &ToolContext) -> Self {
+        match (ctx.is_program(), allow_large) {
+            (true, _) => Self::Program,
+            (false, true) => Self::Large,
+            (false, false) => Self::Model,
+        }
+    }
+
+    /// The lines a read with no `limit` returns, of `lines` in the file.
+    fn default_limit(self, lines: usize) -> usize {
+        match self {
+            Self::Model => DEFAULT_LINE_LIMIT,
+            Self::Large => lines,
+            Self::Program => PROGRAM_READ_LINES,
+        }
+    }
+
+    /// How many characters this read may return.
+    fn chars(self, room: Option<u64>) -> u64 {
+        let tokens = match self {
+            Self::Program => return PROGRAM_CHARS as u64,
+            Self::Large => room.unwrap_or(LARGE_FALLBACK_TOKENS),
+            Self::Model => READ_TOKEN_BUDGET.min(room.unwrap_or(READ_TOKEN_BUDGET)),
+        };
+        tokens.saturating_mul(CHARS_PER_TOKEN)
+    }
+
+    /// The note's name for the limit a read hit.
+    fn name(self) -> String {
+        match self {
+            Self::Model => "25,000-token".into(),
+            Self::Large => "context-room".into(),
+            Self::Program => format!("{} MiB", PROGRAM_CHARS >> 20),
+        }
+    }
 }
 
 /// `line` as shown to the model: at most `max` characters, then a note that it was cut.
@@ -53,21 +95,16 @@ fn numbered_lines(lines: &[&str], start: usize, limit: usize, budget: u64) -> Ve
     out
 }
 
-fn continuation(remaining: i128, next: usize, cut_by_budget: bool, allow_large: bool) -> String {
+fn continuation(remaining: i128, next: usize, cut_by_budget: bool, budget: Budget) -> String {
     if remaining <= 0 {
         return String::new();
     }
     let why = if cut_by_budget {
-        let limit = if allow_large {
-            "context-room"
-        } else {
-            "25,000-token"
-        };
-        format!(" (this read hit its {limit} limit)")
+        format!(" (this read hit its {} limit)", budget.name())
     } else {
         String::new()
     };
-    let large = if cut_by_budget && !allow_large {
+    let large = if cut_by_budget && budget == Budget::Model {
         ", or pass allow_large: true to read them in one call"
     } else {
         ""
@@ -98,8 +135,11 @@ fn at_least_one(input: &JsonMap, key: &str, default: usize) -> Result<usize, Too
 ///
 /// A caller that reads results as data (a Code program) gets the same lines
 /// as [`ToolOutput::structured`](haest_core::tool::ToolOutput::structured):
-/// `{ text, startLine, endLine, totalLines }`, the text as in the file (no
-/// numbers, no line cut, no header).
+/// `{ text, startLine, endLine, totalLines, truncated }`, the text as in the
+/// file (no numbers, no line cut, no header), `truncated` when that is fewer
+/// lines than the file has. A program's call
+/// ([`ToolContext::is_program`]) with no `limit` reads the whole file, up to
+/// 200,000 lines or 4 MiB; `allow_large` changes nothing there.
 ///
 /// # Errors
 ///
@@ -115,22 +155,20 @@ pub fn read_text_output(
     // A closing newline ends the last line; it does not start one (`wc -l`'s count).
     let body = text.strip_suffix('\n').unwrap_or(text);
     let lines: Vec<&str> = body.split('\n').collect();
-    let allow_large = opt_bool(input, "allow_large")?;
+    let budget = Budget::of(opt_bool(input, "allow_large")?, ctx);
     let start = at_least_one(input, "offset", 1)?;
-    let default_limit = if allow_large {
-        lines.len()
-    } else {
-        DEFAULT_LINE_LIMIT
-    };
-    let limit = at_least_one(input, "limit", default_limit)?;
-    let budget = budget_chars(allow_large, ctx.context_room_tokens());
-    let shown = numbered_lines(&lines, start, limit, budget);
+    let mut limit = at_least_one(input, "limit", budget.default_limit(lines.len()))?;
+    if budget == Budget::Program {
+        limit = limit.min(PROGRAM_READ_LINES);
+    }
+    let chars = budget.chars(ctx.context_room_tokens());
+    let shown = numbered_lines(&lines, start, limit, chars);
     // i128: an offset past the end (even usize::MAX) stays exact.
     let available = lines.len() as i128 - (start as i128 - 1);
     let cut_by_budget = (shown.len() as i128) < (limit as i128).min(available);
     let next = start.saturating_add(shown.len());
     let remaining = lines.len() as i128 - (next as i128 - 1);
-    let tail = continuation(remaining, next, cut_by_budget, allow_large);
+    let tail = continuation(remaining, next, cut_by_budget, budget);
     let body = if shown.is_empty() {
         format!("(empty: file has {} lines, offset {start})", lines.len())
     } else {
@@ -146,6 +184,7 @@ pub fn read_text_output(
         "startLine": first,
         "endLine": first - 1 + raw.len(),
         "totalLines": lines.len(),
+        "truncated": raw.len() < lines.len(),
     });
     Ok(ToolOutput {
         result: Some(
@@ -166,8 +205,9 @@ pub(super) fn text_schema() -> serde_json::Value {
             "text": {"type": "string", "description": "The lines read, as in the file"},
             "startLine": {"type": "number", "description": "1-based"},
             "endLine": {"type": "number", "description": "Last line read"},
-            "totalLines": {"type": "number", "description": "Lines in the file"}
+            "totalLines": {"type": "number", "description": "Lines in the file"},
+            "truncated": {"type": "boolean", "description": "Fewer lines than the file has"}
         },
-        "required": ["text", "startLine", "endLine", "totalLines"]
+        "required": ["text", "startLine", "endLine", "totalLines", "truncated"]
     })
 }

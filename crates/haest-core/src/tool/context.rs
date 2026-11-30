@@ -48,12 +48,14 @@ pub struct ToolContext {
     pub(crate) attempt: Attempt,
     pub(crate) turn_time_left: Option<Duration>,
     pub(crate) wind_down: WindDownWatch,
+    pub(crate) program: bool,
 }
 
 impl ToolContext {
     /// A context for running a tool outside the loop (tests, a host command):
     /// a fresh cancel token, [`NoServices`], no context cap, no call id, no
-    /// spill directory, no durable run, no turn time cap, never winding down.
+    /// spill directory, no durable run, no turn time cap, never winding down,
+    /// the model's own call.
     pub fn new(cwd: impl Into<PathBuf>, workspace: impl Into<WorkspaceRef>) -> Self {
         Self {
             cwd: cwd.into(),
@@ -67,6 +69,7 @@ impl ToolContext {
             attempt: Attempt::First,
             turn_time_left: None,
             wind_down: WindDownWatch::default(),
+            program: false,
         }
     }
 
@@ -139,6 +142,24 @@ impl ToolContext {
     /// says so. Never, unless the host turned wind-down on.
     pub fn wind_down(&self) -> &WindDownWatch {
         &self.wind_down
+    }
+
+    /// A program made this call (a Code program's `tools.X()`), not the
+    /// model: its result is data the program filters, never context the
+    /// model reads. A tool may lift the caps that exist only to keep the
+    /// model's context small (Read's 2,000 lines, Glob's 200 paths) and
+    /// says so in its [`program_description`](super::Tool::program_description).
+    /// False for the model's own calls.
+    pub fn is_program(&self) -> bool {
+        self.program
+    }
+
+    /// This context for a call a program makes ([`Self::is_program`]), or
+    /// the model's own.
+    #[must_use]
+    pub fn with_program(mut self, program: bool) -> Self {
+        self.program = program;
+        self
     }
 
     /// This context in `cwd`.

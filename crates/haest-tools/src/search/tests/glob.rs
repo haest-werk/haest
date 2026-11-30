@@ -69,6 +69,21 @@ async fn glob_lists_the_newest_first_and_caps_the_list() {
     assert_eq!(data["truncated"], json!(true));
 }
 
+/// The 200 cap keeps the model's context small; a program's call has none
+/// to keep.
+#[tokio::test]
+async fn a_programs_glob_lists_past_the_models_cap() {
+    let many = TestWorkspace::from_files((0..250).map(|i| (format!("/q/f{i}.ts"), "")));
+    let c = ctx(many).with_program(true);
+    let r = GlobTool
+        .execute(input(json!({"pattern": "*.ts", "path": "/q"})), &c)
+        .await
+        .unwrap();
+    let data = r.structured.unwrap();
+    assert_eq!(data["files"].as_array().unwrap().len(), 250);
+    assert_eq!(data["truncated"], json!(false));
+}
+
 #[tokio::test]
 async fn glob_data_lists_the_paths_the_text_does() {
     let ws = TestWorkspace::from_files([("/p/a.ts", ""), ("/p/b.md", "")]);

@@ -17,7 +17,11 @@
 //!     the context has left, so "I need the whole file" is one call, not ten;
 //!   - neither ever exceeds that room
 //!     ([`ToolContext::context_room_tokens`](haest_core::tool::ToolContext::context_room_tokens)),
-//!     so a read cannot push the next model call over the request cap.
+//!     so a read cannot push the next model call over the request cap;
+//!   - a program's call (a Code program,
+//!     [`ToolContext::is_program`](haest_core::tool::ToolContext::is_program))
+//!     goes into no context: with no `limit` it reads the whole file, up to
+//!     200,000 lines or 4 MiB.
 //!
 //! PLUG POINT: [`ReadIntercept`] -- a host answers some paths itself before the
 //! workspace fs is asked.
@@ -32,7 +36,10 @@ use haest_core::{
 };
 use serde_json::{Value, json};
 
-use crate::canonical::pick;
+use crate::{
+    canonical::pick,
+    program::{PROGRAM_CHARS, PROGRAM_READ_LINES},
+};
 
 mod paging;
 
@@ -246,6 +253,12 @@ impl Tool for ReadTool {
     }
     fn description(&self) -> String {
         "Read a file. Text comes back as lines prefixed with their 1-based line number and a tab; reads up to 2000 lines or ~25,000 tokens by default, use offset (1-based start line) and limit for larger files. Set allow_large only when you need the whole file in one call and the context has room. An image (png/jpg/gif/webp), PDF, audio or video file is attached so you see or hear it directly, when the current model accepts that kind of input.".into()
+    }
+    fn program_description(&self) -> String {
+        format!(
+            "Read a file. A text file comes back whole, up to {PROGRAM_READ_LINES} lines or {} MiB, with truncated set when that is fewer lines than the file has; offset (1-based start line) and limit read a part. allow_large changes nothing here. An image, PDF, audio or video file comes back as a note: pass its path to see() to look at it.",
+            PROGRAM_CHARS >> 20
+        )
     }
     fn prompt_guide(&self) -> Option<String> {
         Some("Use Read to look at a file.".into())

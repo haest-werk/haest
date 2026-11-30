@@ -28,7 +28,7 @@ pub use glob::GlobTool;
 
 use structured::{Mode, Search};
 
-use crate::{canonical::pick, read::clip_line};
+use crate::{canonical::pick, program::PROGRAM_CHARS, read::clip_line};
 
 const GREP_TIMEOUT: Duration = Duration::from_secs(60);
 /// A Grep match (or rg's error line) longer than this is cut: a minified file
@@ -108,7 +108,8 @@ fn target_arg(target: &str) -> String {
 /// `{ matches: [{ path, line, text }] }` (the matching lines, no context
 /// lines) or `{ counts: [{ path, count }] }`, each with `truncated` when
 /// lines were left out. A path holding `:<digits>:` can be read wrong there;
-/// the text is rg's own.
+/// the text is rg's own. A program's call ([`ToolContext::is_program`])
+/// keeps whole lines and holds the answer to 4 MiB, not to the model's size.
 #[derive(Debug, Default, Clone)]
 #[non_exhaustive]
 pub struct GrepTool;
@@ -208,12 +209,18 @@ impl Tool for GrepTool {
             };
             return Err(ToolError::Input(format!("ripgrep failed: {why}")));
         }
-        let (kept, all) = kept_lines(&r.stdout, head);
-        let mut text = format_matches(&kept, all);
+        // A program's call goes into no context: whole lines, and its own size.
+        let (line_chars, size) = if ctx.is_program() {
+            (usize::MAX, PROGRAM_CHARS)
+        } else {
+            (GREP_MAX_LINE_CHARS, TRUNCATE_CHARS)
+        };
+        let (kept, all) = kept_lines(&r.stdout, head, line_chars);
+        let mut text = format_matches(&kept, all, size);
         if partial {
             text.push_str(&unreadable_note(stderr));
         }
-        let data = structured::data(search, &kept, kept.len() < all);
+        let data = structured::data(search, &kept, kept.len() < all, size);
         Ok(ToolOutput::text(text).with_structured(data))
     }
 }
@@ -232,13 +239,13 @@ fn unreadable_note(stderr: &str) -> String {
     )
 }
 
-/// rg's lines with long ones clipped and `head_limit` applied, and how many
-/// lines there were in all.
-fn kept_lines(stdout: &str, head: Option<u64>) -> (Vec<String>, usize) {
+/// rg's lines with ones over `line_chars` clipped and `head_limit` applied,
+/// and how many lines there were in all.
+fn kept_lines(stdout: &str, head: Option<u64>, line_chars: usize) -> (Vec<String>, usize) {
     let mut lines: Vec<String> = stdout
         .split('\n')
         .filter(|l| !l.is_empty())
-        .map(|l| clip_line(l, GREP_MAX_LINE_CHARS).into_owned())
+        .map(|l| clip_line(l, line_chars).into_owned())
         .collect();
     let all = lines.len();
     // No limit, or 0, is every line.
@@ -250,14 +257,15 @@ fn kept_lines(stdout: &str, head: Option<u64>) -> (Vec<String>, usize) {
     (lines, all)
 }
 
-/// The kept lines, a note on how many more there were, the whole bounded.
-fn format_matches(kept: &[String], all: usize) -> String {
+/// The kept lines, a note on how many more there were, the whole held to
+/// `size` characters.
+fn format_matches(kept: &[String], all: usize, size: usize) -> String {
     let more = if kept.len() < all {
         format!("\n[{} more lines]", all - kept.len())
     } else {
         String::new()
     };
-    truncate_middle(&(kept.join("\n") + &more), TRUNCATE_CHARS).0
+    truncate_middle(&(kept.join("\n") + &more), size).0
 }
 
 #[cfg(test)]

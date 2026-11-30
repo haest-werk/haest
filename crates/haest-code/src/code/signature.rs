@@ -36,7 +36,7 @@ impl Shape {
     pub(crate) fn of(t: &dyn Tool) -> Self {
         Self {
             name: t.name().to_string(),
-            description: t.description(),
+            description: t.program_description(),
             parameters: t.parameters(),
             output: t.output_schema(),
         }

@@ -73,8 +73,9 @@ async fn describe_and_tool_names_answer_inside_a_run() {
     let v = returned(&out).expect("a value");
     let read = v["read"].as_str().unwrap_or_default();
     assert!(read.contains("file_path: string;"), "{read}");
+    // What a program reads: its call is not held to the model's caps.
     assert!(
-        read.starts_with(&ReadTool::default().description()),
+        read.starts_with(&ReadTool::default().program_description()),
         "{read}"
     );
     assert_eq!(v["both"], v["read"]);

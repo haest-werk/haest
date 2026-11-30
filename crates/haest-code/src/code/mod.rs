@@ -294,7 +294,7 @@ impl Tool for CodeTool {
         let spilled = spill_printout(&printout, ctx).await;
         let nonzero = |v: f64| (v != 0.0).then_some(v);
         Ok(ToolOutput {
-            content: render_code_output(&run, &tally.calls, timeout_ms, &printout, spilled),
+            content: render_code_output(&run, &tally, timeout_ms, &printout, spilled),
             is_error: run.error.is_some() || run.stopped.is_some(),
             sized: true,
             media: tally.seen,

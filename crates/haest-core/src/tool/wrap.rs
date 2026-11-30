@@ -94,6 +94,10 @@ pub trait ToolWrapper: Send + Sync {
     fn output_schema(&self) -> Option<Value> {
         self.inner().output_schema()
     }
+    /// [`Tool::program_description`]; default the wrapped tool's.
+    fn program_description(&self) -> String {
+        self.inner().program_description()
+    }
     /// [`Tool::kind`]; default the wrapped tool's.
     fn kind(&self) -> &str {
         self.inner().kind()
@@ -135,6 +139,9 @@ impl<W: ToolWrapper> Tool for W {
     }
     fn output_schema(&self) -> Option<Value> {
         ToolWrapper::output_schema(self)
+    }
+    fn program_description(&self) -> String {
+        ToolWrapper::program_description(self)
     }
     fn kind(&self) -> &str {
         ToolWrapper::kind(self)
@@ -268,6 +275,12 @@ impl ToolWrapper for ToolOverride {
         self.description
             .clone()
             .unwrap_or_else(|| self.inner.description())
+    }
+    /// The host's description, when it set one, is what a program reads too.
+    fn program_description(&self) -> String {
+        self.description
+            .clone()
+            .unwrap_or_else(|| self.inner.program_description())
     }
     fn prompt_guide(&self) -> Option<String> {
         match &self.prompt_guide {

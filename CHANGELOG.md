@@ -22,10 +22,24 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `{ matches: [{ path, line, text }], truncated }` (match lines only, no
   context lines) or `{ counts: [{ path, count }], truncated }`. Glob:
   `{ files, truncated }`. Read of a text file: `{ text, startLine, endLine,
-  totalLines }`, the lines as in the file (no numbers, no line cut), so a
-  part of a long file says which part it is.
+  totalLines, truncated }`, the lines as in the file (no numbers, no line
+  cut), so a part of a long file says which part it is; `truncated` when it
+  holds fewer lines than the file has.
 - haest-mcp: a server tool's `outputSchema` is its `output_schema`, and a
   result's `structuredContent` is its `structured`, an error result's too.
+- haest-core: a tool knows when a program called it, not the model:
+  `ToolContext::is_program` (set with `ToolContext::with_program`), so it
+  may lift the caps that only keep the model's context small.
+  `Tool::program_description` (default `description`) is what a program
+  reads about the tool. A `ToolWrapper` forwards it; a `ToolOverride` that
+  sets a description gives that one to programs too.
+- haest-tools: a program's call of a file tool is not held to the model's
+  caps. Glob lists up to 10,000 paths (200 for the model). Read with no
+  `limit` reads the whole file, up to 200,000 lines or 4 MiB (2,000 lines
+  and 25,000 tokens for the model; `allow_large` changes nothing there).
+  Grep keeps whole lines and holds its answer to 4 MiB (500-character lines
+  and 30,000 characters for the model). The model's own calls are as
+  before, and so is what the model reads about them.
 - haest-code: in a Code program, `await tools.X(...)` of a tool with an
   output schema resolves to its value, also when the call failed (Bash's
   non-zero exit is data, not a throw). A tool without one resolves to its
@@ -51,6 +65,12 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   is still told so. A program that calls a tool as a global (`Glob(...)`)
   ends with the `ReferenceError` saying to call `await tools.Glob(...)`,
   and its signature line.
+- haest-code: a Code program's calls are program calls (above), and its
+  tool list and `describe()` show each tool's `program_description`. A
+  call that handed the program only part of its data (a value with
+  `truncated: true`) is named on a line after the fence, with the part a
+  Read got: `[partial: Glob x1, Read x1 (lines 1-2000 of 20000) -- the
+  program saw only part of their data]`.
 - haest-code: a Code result whose printout (or returned value) was cut
   to fit writes the whole printout to the spill directory, the way a big
   tool result is, and the line after the fence names the file and its

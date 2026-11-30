@@ -289,3 +289,27 @@ async fn head_limit_keeps_the_first_lines_and_long_lines_are_clipped() {
     let c = all.content.lines().find(|l| l.starts_with("c:3:")).unwrap();
     assert!(c.chars().count() < 600);
 }
+
+/// The line cut and the answer's size keep the model's context small; a
+/// program's call gets whole lines, past the model's answer size.
+#[tokio::test]
+async fn a_programs_grep_keeps_whole_lines_and_every_match() {
+    let long = "y".repeat(2000);
+    // rg names each file from the target it was given: `.`.
+    let many: String = (0..2000)
+        .map(|i| format!("./f{i}.ts:1:x {long}\n"))
+        .collect();
+    let ws = rg_answering(ExecResult::ok(many));
+    let call = || input(json!({"pattern": "x", "output_mode": "content"}));
+    let program = GrepTool
+        .execute(call(), &ctx(ws.clone()).with_program(true))
+        .await
+        .unwrap();
+    let data = program.structured.unwrap();
+    let matches = data["matches"].as_array().unwrap();
+    assert_eq!(matches.len(), 2000);
+    assert_eq!(matches[0]["text"], format!("x {long}"));
+    assert_eq!(data["truncated"], json!(false));
+    let model = GrepTool.execute(call(), &ctx(ws)).await.unwrap();
+    assert_eq!(model.structured.unwrap()["truncated"], json!(true));
+}
