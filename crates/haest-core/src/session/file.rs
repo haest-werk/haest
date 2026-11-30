@@ -15,6 +15,9 @@ use super::{
 };
 use crate::fs::{Fs, FsLock, FsRef, ensure_dir};
 
+mod landed;
+use landed::Landed;
+
 mod lock;
 
 /// Where a conversation's records go. `append` is synchronous so the loop's
@@ -256,11 +259,7 @@ async fn write_queue(
     // takes what fits): the next line starts on a line of its own, or it
     // would end the fragment and be skipped with it.
     let mut torn = false;
-    // The first line since the last flush that failed, as its kind and
-    // text (an io::Error is not Clone): told to every flush queued before
-    // the next line, so each one waiting on it hears.
-    let mut failed: Option<(io::ErrorKind, String)> = None;
-    let mut flushed = false;
+    let mut landed = Landed::default();
     while let Some(job) = rx.recv().await {
         let res = match job {
             Job::Create(header, done) => {
@@ -268,29 +267,14 @@ async fn write_queue(
                 Ok(())
             }
             Job::Line(line) => {
-                if std::mem::take(&mut flushed) {
-                    failed = None;
-                }
                 let line = if torn { format!("\n{line}") } else { line };
                 let res = fs.append(&path, line.as_bytes()).await;
                 torn = res.is_err();
-                if let Err(e) = &res
-                    && failed.is_none()
-                {
-                    failed = Some((e.kind(), crate::error::report(e)));
-                }
+                landed.line(&res);
                 res
             }
             Job::Flush(done) => {
-                flushed = true;
-                let outcome = match &failed {
-                    Some((kind, why)) => Err(io::Error::new(
-                        *kind,
-                        format!("a session record was not written: {why}"),
-                    )),
-                    None => Ok(()),
-                };
-                let _ = done.send(outcome);
+                let _ = done.send(landed.flush());
                 Ok(())
             }
         };

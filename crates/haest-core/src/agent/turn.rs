@@ -23,10 +23,12 @@ use crate::{
     messages::{AssistantMessage, AssistantPart, Message, StopReason, ToolCall, Usage},
     provider::ProviderEvent,
     remedy::Limit,
-    run::{Journal, TurnState},
+    run::Journal,
     session::{interrupted, split_pending},
     tool_exec::{CANCELLED, error_assistant},
 };
+
+mod journaled;
 
 /// What a call of an answer is told when the turn ends before it ran, the
 /// turn not cancelled (a hook's error).
@@ -68,32 +70,9 @@ impl<'s> Turn<'s> {
         }
     }
 
-    /// The same turn as part of a durable run: its records go to `journal`
-    /// too, and `usage` is what it spent before a resume.
-    pub(super) fn journaled(mut self, journal: Journal, usage: Usage) -> Self {
-        self.journal = Some(journal);
-        self.usage = usage;
-        self
-    }
-
     /// What the turn has spent so far.
     pub(super) fn usage(&self) -> &Usage {
         &self.usage
-    }
-
-    /// A durable run's `turn` record: what the caps count now.
-    fn record_turn(&self) {
-        if let Some(j) = &self.journal {
-            j.turn(self.guard.state(&self.usage));
-        }
-    }
-
-    /// What the caps count now, the time aside: what a `turn` record says
-    /// that the one before it may not have.
-    fn counts(&self) -> TurnState {
-        let mut state = self.guard.state(&self.usage);
-        state.elapsed_ms = 0;
-        state
     }
 
     /// The `TurnEnd` event, then the same ending for the caller.

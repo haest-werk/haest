@@ -6,15 +6,11 @@ use std::time::Instant;
 use crate::{
     agent::{Agent, call_ids::CallIds, control::Running, turn::Turn},
     events::{EventSink, Forward, TurnOutcome},
-    messages::{Message, StopReason, ToolCall, ToolResultMessage},
+    messages::{Message, StopReason},
     run::{
-        Journal, ReplayedRun, RunEnd, RunError, RunKey, RunOutcome, Served, ToolRecord, finished,
-        input_hash,
+        Journal, ReplayedRun, RunEnd, RunError, RunKey, RunOutcome, Served, finished, input_hash,
     },
-    session::{INTERRUPTED, split_pending},
-    tool::ResumeCall,
-    tool_batch::{Redo, tool_batches},
-    tool_exec::ToolIndex,
+    session::INTERRUPTED,
 };
 
 impl Agent {
@@ -261,43 +257,6 @@ impl Agent {
         Ok(RunOutcome::served(end, served))
     }
 
-    /// EXPERIMENTAL: hold the calls the last answer left open: between turns
-    /// nothing answers them, so a compaction (the human's, or one before the
-    /// prompt cache expires) leaves them open for the run that waits on them
-    /// to answer when it goes on. Its summary request reads them as still
-    /// open, in that request only. A durable run that ends
-    /// [`Waiting`](StopReason::Waiting) holds them itself; a host that finds
-    /// a waiting run in a new process (its session file read back) calls
-    /// this before anything else runs. The next run, durable or not, or a
-    /// [`replace_history`](Self::replace_history) lets go of them.
-    pub fn hold_open_calls(&mut self) {
-        self.holds_open = true;
-    }
-
-    /// EXPERIMENTAL: whether the calls the last answer left open are held
-    /// open ([`hold_open_calls`](Self::hold_open_calls)).
-    pub fn holds_open_calls(&self) -> bool {
-        self.holds_open
-    }
-
-    /// The history as a request outside the loop sends it (a compaction's
-    /// summary): a call held open answered, in this copy only, as still
-    /// open, so every provider takes it.
-    pub(crate) fn history_to_send(&self) -> std::borrow::Cow<'_, [Message]> {
-        if !self.holds_open {
-            return std::borrow::Cow::Borrowed(&self.history);
-        }
-        let repaired = split_pending(self.history.clone());
-        let mut messages = repaired.messages;
-        messages.extend(
-            repaired
-                .pending
-                .into_iter()
-                .map(|c| Message::Tool(still_open(c))),
-        );
-        std::borrow::Cow::Owned(messages)
-    }
-
     /// The agent's history must begin with the one `run` started on.
     fn check_base(&self, run: &ReplayedRun) -> Result<(), RunError> {
         let found = self.history.len();
@@ -355,38 +314,6 @@ impl Agent {
         self.steps(t).await
     }
 
-    /// What to do with each call of `run` that has no result. Results land
-    /// in call order and the loop flushes before every batch with side
-    /// effects, so the first batch of pending calls may have run (each
-    /// follows its tool's [`Tool::on_resume_call`](crate::Tool::on_resume_call), given the records it
-    /// wrote, or is reported when its tool is gone); a later batch with side effects cannot have started, and a
-    /// later read-only one is safe to run again: they run as usual.
-    fn redo_plan(&self, run: &ReplayedRun) -> (Vec<Redo>, Vec<ToolCall>) {
-        let pending = &run.pending;
-        let tools = ToolIndex::new(self.deps.tools().callable());
-        let first = tool_batches(pending, &tools).first().map_or(0, Vec::len);
-        let redo = pending[..first]
-            .iter()
-            .map(|call| {
-                let key = run.key.effect_key(&call.id);
-                let records: Vec<ToolRecord> = (run.records.iter())
-                    .filter(|r| r.key == key)
-                    .cloned()
-                    .collect();
-                Redo {
-                    call: call.clone(),
-                    // A tool that is gone now (its MCP server did not
-                    // start) was there when the call was cut off: the call
-                    // may have run, and is said so.
-                    how: tools
-                        .get(&call.name)
-                        .map_or(Ok(ResumeCall::Report), |t| t.on_resume_call(call, &records)),
-                }
-            })
-            .collect();
-        (redo, pending[first..].to_vec())
-    }
-
     /// The text of the run's last answer. The run's messages start at `base`
     /// unless a compaction since cut the history shorter.
     fn run_text(&self, base: usize) -> String {
@@ -402,21 +329,7 @@ impl Agent {
 }
 
 pub(super) mod cut;
+mod hold;
+mod redo;
 #[cfg(test)]
 mod tests;
-
-/// What a request outside the loop reads for a call held open: it has no
-/// result yet.
-fn still_open(call: ToolCall) -> ToolResultMessage {
-    ToolResultMessage {
-        tool_call_id: call.id,
-        tool_name: call.name,
-        content: STILL_OPEN.into(),
-        is_error: false,
-        media: Vec::new(),
-    }
-}
-
-/// The text of [`still_open`].
-pub(crate) const STILL_OPEN: &str =
-    "No result yet: this call is still open, and the turn waits on it.";
