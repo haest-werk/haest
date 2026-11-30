@@ -32,7 +32,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   event, and goes on after a restart too. haest-durable's `WaitTool`
   (`Wait`: `reason`, and `seconds`, `until` (RFC 3339) and/or `event`;
   `seconds` read as every tool reads a number, so a `null` is left out
-  and `"60"` is 60, and a wait too long to fit ends at the last time there is)
+  and `"60"` is 60, and a wait too long to fit ends at the last time there is;
+  an `event` is a name of letters, digits and `_ . : -`, so a shell and
+  `--wake EVENT=PAYLOAD` take it as it is)
   records its wait through the tool recorder and ends the turn waiting;
   on resume its call is answered with what woke it (`The event "deploy"
   came, with: {...}`, `The time came: ...`, `The wait ended early: a
@@ -66,7 +68,7 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `haest --resume <id> --durable --wake <event>[=<payload>]` for one that
   is not running (payload: JSON, else text). `-p` does not wait: a turn
   that waits ends the run with exit code 75 and the commands to go on
-  with; a resumed `-p` whose wait is not over says what it waits for and
+  with, quoted so they paste into a shell as they are; a resumed `-p` whose wait is not over says what it waits for and
   until when, and exits 75 too. haest-core: `StopReason::Waiting`,
   `ToolOutput::waiting` (a call that ends its durable run waiting; outside
   one it is answered as an error), `run::Waker`, `run::WakerRef`,

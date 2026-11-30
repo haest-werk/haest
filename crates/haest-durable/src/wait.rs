@@ -82,7 +82,7 @@ impl Tool for WaitTool {
                 "reason": {"type": "string", "description": "What you wait for, one line"},
                 "seconds": {"type": "number", "description": "Wait this long, from now"},
                 "until": {"type": "string", "description": "Wait until this time, RFC 3339 (2026-12-01T09:30:00Z)"},
-                "event": {"type": "string", "description": "Wake when this event is sent to the conversation"}
+                "event": {"type": "string", "description": "Wake when this event is sent to the conversation: a name of letters, digits and _ . : - (deploy.done)"}
             },
             "required": ["reason"]
         })
@@ -140,6 +140,17 @@ fn asked(input: &JsonMap, now: u64) -> Result<(Option<u64>, Option<String>, Stri
         .filter(|r| !r.is_empty())
         .unwrap_or("no reason given");
     let event = text("event").filter(|e| !e.is_empty()).map(String::from);
+    if let Some(e) = &event
+        && !e
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_.:-".contains(c))
+    {
+        let why = format!(
+            "`event` is a name of letters, digits and _ . : - (deploy.done, build:42), \
+             so a shell and --wake take it as it is: {e}"
+        );
+        return Err(ToolError::Input(why));
+    }
     let until = match (opt_num(input, "seconds")?, text("until")) {
         (Some(_), Some(_)) => {
             return Err(ToolError::Input(

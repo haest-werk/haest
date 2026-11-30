@@ -89,7 +89,7 @@ fn nothing_goes_on(rt: &Runtime) -> Option<(u8, String)> {
     }
     match rt.waiting() {
         Some(waiting) if waiting.due(haest::core::now_ms()) => None,
-        Some(waiting) => Some((WAITING, waits_hint(&rt.session_id(), waiting))),
+        Some(waiting) => Some((WAITING, hint_of(&rt.session_id(), waiting))),
         None => {
             let why = "nothing to ask: give a prompt, or pipe one on stdin (no turn of this session stopped part way)";
             Some((2, why.into()))
@@ -100,24 +100,47 @@ fn nothing_goes_on(rt: &Runtime) -> Option<(u8, String)> {
 /// Print mode's word when its conversation waits: how to go on.
 pub(crate) fn tell_it_waits(rt: &Runtime) {
     if let Some(waiting) = rt.waiting() {
-        rt.hooks().info(&waits_hint(&rt.session_id(), waiting));
+        rt.hooks().info(&hint_of(&rt.session_id(), waiting));
     }
 }
 
-/// What `-p` says when its conversation waits: it does not wait with it, and
-/// how to go on.
-fn waits_hint(id: &str, waiting: &haest::durable::Waiting) -> String {
+fn hint_of(id: &str, waiting: &haest::durable::Waiting) -> String {
+    waits_hint(id, waiting.until, waiting.event.as_deref())
+}
+
+/// What `-p` says when its conversation waits until `until` and/or for
+/// `event`: it does not wait with it, and how to go on.
+fn waits_hint(id: &str, until: Option<u64>, event: Option<&str>) -> String {
     let mut ways = Vec::new();
-    if let Some(until) = waiting.until {
+    if let Some(until) = until {
         let at = haest::core::session::iso_utc(until);
         ways.push(format!("after {at}, run haest --resume {id} --durable -p"));
     }
-    if let Some(event) = &waiting.event {
+    if let Some(event) = event {
+        let (bare, with) = (shell_word(event), quoted(&format!("{event}=PAYLOAD")));
         ways.push(format!(
-            "send the event: haest --resume {id} --durable --wake {event}[=PAYLOAD] -p"
+            "send the event: haest --resume {id} --durable --wake {bare} -p, or with a \
+             payload (JSON, else text): haest --resume {id} --durable --wake {with} -p"
         ));
     }
     format!("-p does not wait with it: {}", ways.join("; or "))
+}
+
+/// `word` as a shell takes it as it is: bare when it holds only plain
+/// marks, else [`quoted`].
+fn shell_word(word: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "_.:/=-".contains(c);
+    if !word.is_empty() && word.chars().all(plain) {
+        word.to_string()
+    } else {
+        quoted(word)
+    }
+}
+
+/// `word` in single quotes, each `'` in it as `'\''`: a POSIX shell reads
+/// nothing in it.
+fn quoted(word: &str) -> String {
+    format!("'{}'", word.replace('\'', "'\\''"))
 }
 
 /// How the last turn of main ended, as [`last_turn_end`] saw it.
@@ -167,5 +190,75 @@ mod tests {
             parse_from(["haest", "--wake", "go"]).is_err(),
             "--wake needs --resume"
         );
+    }
+
+    /// A word a POSIX shell takes as it is: plain marks, single-quoted
+    /// spans, and `\'` between them.
+    fn pastes(word: &str) -> bool {
+        let plain = |c: char| c.is_ascii_alphanumeric() || "_.:/=-".contains(c);
+        let (mut quoted, mut escaped) = (false, false);
+        for c in word.chars() {
+            match (quoted, escaped, c) {
+                (false, true, '\'') => escaped = false,
+                (_, true, _) => return false,
+                (_, false, '\'') => quoted = !quoted,
+                (false, false, '\\') => escaped = true,
+                (true, false, _) => {}
+                (false, false, c) if plain(c) => {}
+                _ => return false,
+            }
+        }
+        !quoted && !escaped
+    }
+
+    /// Every command the hint prints pastes into a shell as it is, the
+    /// payload's form too; an event recorded before Wait refused odd names
+    /// is quoted.
+    #[test]
+    fn the_commands_the_hint_prints_paste_into_a_shell_as_they_are() {
+        for event in ["deploy.done", "deploy done; touch /tmp/x", "it's"] {
+            let hint = waits_hint("s1", Some(60_000), Some(event));
+            let commands: Vec<&str> = hint
+                .match_indices("haest --resume")
+                .map(|(at, _)| {
+                    let rest = &hint[at..];
+                    &rest[..rest.find(" -p").expect("each ends with -p") + 3]
+                })
+                .collect();
+            assert_eq!(commands.len(), 3, "{hint}");
+            for command in commands {
+                let words = shell_words(command);
+                assert!(words.iter().all(|w| pastes(w)), "{command}");
+            }
+            assert!(hint.contains("=PAYLOAD'"), "{hint}");
+        }
+    }
+
+    /// `command` split into words as a shell would, quotes kept.
+    fn shell_words(command: &str) -> Vec<String> {
+        let (mut words, mut word) = (Vec::new(), String::new());
+        let (mut quoted, mut escaped) = (false, false);
+        for c in command.chars() {
+            match c {
+                _ if escaped => {
+                    escaped = false;
+                    word.push(c);
+                }
+                '\\' if !quoted => {
+                    escaped = true;
+                    word.push(c);
+                }
+                '\'' => {
+                    quoted = !quoted;
+                    word.push(c);
+                }
+                ' ' if !quoted => {
+                    words.extend((!word.is_empty()).then(|| std::mem::take(&mut word)))
+                }
+                c => word.push(c),
+            }
+        }
+        words.extend((!word.is_empty()).then_some(word));
+        words
     }
 }

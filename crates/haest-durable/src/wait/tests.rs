@@ -146,3 +146,22 @@ fn reads_seconds_as_the_other_tools_read_a_number() {
     let far = asked(json!({"seconds": 1.9e16, "reason": "x"})).unwrap();
     assert_eq!(far.0, Some(u64::MAX));
 }
+
+/// An event is a name a shell, `--wake EVENT=PAYLOAD` and a log line take
+/// as it is: letters, digits and `_ . : -`.
+#[test]
+fn an_event_is_a_name_of_letters_digits_and_a_few_marks() {
+    let asked = |event: &str| asked(&input(json!({"event": event, "reason": "x"})), 0);
+    for ok in ["deploy", "deploy.done", "build:42", "ci_run-7"] {
+        assert_eq!(asked(ok).unwrap().1.as_deref(), Some(ok));
+    }
+    for bad in [
+        "deploy done; touch /tmp/x",
+        "build=done",
+        "$(id)",
+        "it's",
+        "fertig✓",
+    ] {
+        assert!(matches!(asked(bad), Err(ToolError::Input(_))), "{bad}");
+    }
+}
