@@ -70,10 +70,12 @@ gone at the same cost, so 300 is the default.
 ## Code's catalog: MCP tools listed or deferred
 
 2026-12-01, the `mcp` task only, five runs per model, MCP tools held back
-behind ToolSearch (`--mcp-deferral proxy`). `all` lists every MCP tool's
-signature in Code's description (the default); `deferred` (`--code-catalog
-deferred`) lists one line per server and the program asks
-`describe('mcp__<server>__*')` for the signatures.
+behind ToolSearch (`--mcp-deferral proxy`). `all` (the default) lists the
+MCP tools' signatures in Code's description up to the catalog's 3,000-token
+budget and ends a longer list with `+N more`: at 36 tools everything fits, at
+300 the list is cut. `deferred` (`--code-catalog deferred`) lists one line
+per server and the program asks `describe('mcp__<server>__*')` for the
+signatures.
 
 | MCP tools | Catalog | Pass | Code errors / run | Steps / run | Cost (25 runs) |
 |---|---|---|---|---|---|
