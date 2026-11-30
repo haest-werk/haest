@@ -91,6 +91,10 @@ pub(crate) async fn run_tool_batches(
     to: &mut Delivery<'_>,
 ) {
     for batch in tool_batches(calls, tools) {
+        // A call answered that the turn waits: the rest run when it goes on.
+        if to.waiting() {
+            break;
+        }
         if batch.iter().any(|c| has_effects(tools, c)) {
             to.before_effects().await;
         }
@@ -143,6 +147,9 @@ pub(crate) async fn redo_calls(
     to: &mut Delivery<'_>,
 ) {
     for Redo { call, how } in redo {
+        if to.waiting() {
+            break;
+        }
         let started = Instant::now();
         let output = match how {
             Ok(ResumeCall::Report) => ToolOutput::error(INTERRUPTED),

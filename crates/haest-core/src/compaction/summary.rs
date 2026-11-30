@@ -49,6 +49,7 @@ fn summary_text(msg: &AssistantMessage, cancel: &CancellationToken) -> Result<St
         StopReason::MaxTokens => Some("the reply was cut off at its token limit"),
         StopReason::Refusal => Some("the model refused"),
         StopReason::Aborted => Some("cancelled"),
+        StopReason::Waiting => Some("the reply waited"),
         StopReason::Error => Some(
             msg.error_message
                 .as_deref()

@@ -9,6 +9,7 @@ use haest::{
     config::{DEFS, Def, Kind},
     runtime::{BuildOptions, OnResume, Prefer, Resume},
 };
+use serde_json::Value;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -36,6 +37,10 @@ pub(crate) struct Args {
         reason = "clap's shape for a flag whose value is optional: absent, bare, or with an id"
     )]
     pub resume: Option<Option<String>>,
+
+    /// EXPERIMENTAL: send EVENT (with PAYLOAD: JSON, else text) to the resumed conversation's durable turn that waits for it, which then goes on. With --resume and --durable.
+    #[arg(long, value_name = "EVENT[=PAYLOAD]", requires = "resume")]
+    pub wake: Option<String>,
 
     /// Work in this directory instead of the current one.
     #[arg(short = 'C', long, global = true)]
@@ -109,6 +114,15 @@ pub(crate) enum Ctl {
         /// Its id, as `haest ctl list` shows it.
         id: String,
     },
+    /// EXPERIMENTAL: send an event to its durable turn that waits for it, which then goes on (a command socket only).
+    Wake {
+        /// Its id, as `haest ctl list` shows it.
+        id: String,
+        /// The event's name, as its Wait call named it.
+        event: String,
+        /// What comes with it: JSON, else taken as text.
+        payload: Option<String>,
+    },
 }
 
 impl Args {
@@ -116,6 +130,24 @@ impl Args {
     pub(crate) fn prompt_text(&self) -> Option<String> {
         let text = self.prompt.join(" ");
         (!text.trim().is_empty()).then_some(text)
+    }
+
+    /// `--wake EVENT[=PAYLOAD]`: the event and its payload, or None.
+    pub(crate) fn wake(&self) -> Option<(String, Value)> {
+        let (event, payload) = match self.wake.as_deref()?.split_once('=') {
+            Some((event, payload)) => (event, Some(payload)),
+            None => (self.wake.as_deref()?, None),
+        };
+        Some((event.trim().to_string(), payload_of(payload)))
+    }
+}
+
+/// An event's payload as given on the command line: JSON, else the text as
+/// a JSON string; none is `null`.
+pub(crate) fn payload_of(text: Option<&str>) -> Value {
+    match text {
+        None => Value::Null,
+        Some(text) => serde_json::from_str(text).unwrap_or_else(|_| Value::String(text.into())),
     }
 }
 
@@ -254,6 +286,20 @@ mod tests {
         assert_eq!(c.settings, [("mcp".to_string(), "true".to_string())]);
         assert_eq!(c.args.prompt, ["list files"]);
         assert_eq!(cli(&["--mcp=false"]).settings[0].1, "false");
+    }
+
+    #[test]
+    fn wake_takes_an_event_and_a_json_or_text_payload_and_needs_resume() {
+        let wake = |v: &str| cli(&["--resume", "s1", "--wake", v]).args.wake().unwrap();
+        assert_eq!(wake("go"), ("go".to_string(), Value::Null));
+        let json = serde_json::json!({"build": 7});
+        assert_eq!(wake(r#"deploy={"build":7}"#), ("deploy".to_string(), json));
+        assert_eq!(wake("deploy=done=ok").1, Value::String("done=ok".into()));
+        assert_eq!(wake("n=7").1, serde_json::json!(7));
+        assert!(
+            parse_from(["haest", "--wake", "go"]).is_err(),
+            "--wake needs --resume"
+        );
     }
 
     #[test]

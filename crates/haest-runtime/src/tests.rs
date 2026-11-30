@@ -332,3 +332,5 @@ mod send;
 mod session;
 mod timeouts;
 mod turns;
+#[cfg(feature = "durable")]
+mod waits;

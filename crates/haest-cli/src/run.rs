@@ -197,6 +197,10 @@ pub(crate) async fn settle(session: &Session, brakes: &Brakes) {
     }
 }
 
+/// How a print-mode run exits when its durable turn waits: EX_TEMPFAIL,
+/// run it again later.
+pub(crate) const WAITING: u8 = 75;
+
 /// How the last turn of main ended, as [`last_turn_end`] saw it.
 pub(crate) type LastTurn = Arc<std::sync::Mutex<Option<TurnOutcome>>>;
 
@@ -224,10 +228,12 @@ pub(crate) fn last_turn_end(mut stream: Subscription) -> LastTurn {
     last
 }
 
-/// How a print-mode run exits: 0 answered, 130 interrupted, 1 anything else.
+/// How a print-mode run exits: 0 answered, 130 interrupted, 75 (EX_TEMPFAIL:
+/// run it again later) a durable turn that waits, 1 anything else.
 pub(crate) fn exit_code(end: &TurnOutcome) -> ExitCode {
     match end.stop_reason {
         StopReason::Aborted => ExitCode::from(130),
+        StopReason::Waiting => ExitCode::from(WAITING),
         StopReason::EndTurn if end.error.is_none() => ExitCode::SUCCESS,
         _ => ExitCode::FAILURE,
     }
@@ -382,5 +388,6 @@ mod tests {
         assert_eq!(code(StopReason::EndTurn, Some("cap")), ExitCode::FAILURE);
         assert_eq!(code(StopReason::Error, None), ExitCode::FAILURE);
         assert_eq!(code(StopReason::Aborted, None), ExitCode::from(130));
+        assert_eq!(code(StopReason::Waiting, None), ExitCode::from(75));
     }
 }

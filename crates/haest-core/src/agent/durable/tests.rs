@@ -1,7 +1,7 @@
 //! Durable runs, driven whole: the shortcut (shortcut.rs), a kill and a
 //! resume (resume.rs), the history and torn logs (edges.rs), the flush
 //! before effects (effects.rs), the hooks around an answer (hooks.rs), a
-//! tool's own records (records.rs).
+//! tool's own records (records.rs), a call that waits (waits.rs).
 //! Shared fakes here.
 
 mod edges;
@@ -11,6 +11,7 @@ mod records;
 mod resume;
 mod shortcut;
 mod thresholds;
+mod waits;
 
 use std::{
     future::Future,

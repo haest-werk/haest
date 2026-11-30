@@ -36,7 +36,7 @@ On crates.io as [`haest`](https://crates.io/crates/haest) (docs on
 | `haest-config` | the opt-in loader, a builder (`Loader`): TOML files, `HAEST_*` variables and flags in the order a host adds them, profiles, trust; plus what the runtime is handed beside the settings (keys, `providers.json`, `.mcp.json`, a child's environment) |
 | `haest-runtime` | a whole conversation built from what a host hands it, behind its `Ui`; what the CLI is made of |
 | `haest-prompt` | opt-in: the system prompt as the host's Jinja template, rendered by MiniJinja the way Hugging Face chat templates are; it sees haest's built sections, the model's catalog row (`family`, `tier`, `generation`), the tools and the host's own values |
-| `haest-durable` | EXPERIMENTAL, opt-in: durable turns kept in the conversation's own session file (`SessionRunStore`, `DurableSession`), so a turn a kill, a crash or a deploy stopped part way goes on where it stopped when the session is resumed. haest-runtime's `durable` feature and setting, the CLI's `--durable` |
+| `haest-durable` | EXPERIMENTAL, opt-in: durable turns kept in the conversation's own session file (`SessionRunStore`, `DurableSession`), so a turn a kill, a crash or a deploy stopped part way goes on where it stopped when the session is resumed; the Wait tool (`WaitTool`), whose turn waits for a time or an event and goes on after a restart too, and `TimerWaker`, the in-process waker. haest-runtime's `durable` feature and setting, the CLI's `--durable` |
 | `haest-wire` | the wire format another program reads and drives a conversation with: the envelope around its events (`v`, `sid`, `seq`, `ts`, `path`), the requests a peer sends, a replay ring with gaps, an NDJSON codec; serde only |
 | `haest-session` | a conversation another program watches and drives while it runs: the session driver (one turn at a time, input mid-turn steered in, the rest queued through the turn gate), its handle (`Backend`), a numbered stream every subscriber reads with catch-up and one `gap` when it falls behind, approval asks answered over it |
 | `haest-transport` | the session served to another program: one connection's rules (`hello`, a reply per request, the stream as asked for, the access check) over any line source and sink, and `Peer`, the asking side; `Stdio` for a parent process (feature `stdio`), `UnixSocket` for programs on this machine (feature `unix`), `Broker` to dial out to a broker (feature `broker`) |
@@ -102,6 +102,8 @@ haest --profile claude                # a conversation with what haest reads of 
 haest --resume                        # continue the latest session in this directory
 haest --durable -p "run the migration"   # EXPERIMENTAL: each turn kept in the session file as it runs
 haest --resume <id> --durable -p      # a turn a kill stopped part way goes on where it stopped
+haest --resume <id> --durable --wake deploy='{"ok":true}' -p   # EXPERIMENTAL: a turn that waits for the event goes on
+haest ctl wake <id> deploy '{"ok":true}'   # the same, to a haest running with control_socket = "command"
 haest --stdio                         # driven by a parent process: wire requests on stdin, frames on stdout
 haest ctl events <id> --follow        # watch a haest running with control_socket = "watch" (haest ctl list finds it)
 haest --broker-url wss://broker.example/agents   # a broker watches the conversation; its token is HAEST_BROKER_TOKEN
@@ -407,6 +409,23 @@ Sessions:
   process is killed is lost, and its call is answered as interrupted on
   resume (it ran once, never twice). Written means handed to the file
   system: a kill keeps it, a power cut may not.
+- A durable turn can wait (EXPERIMENTAL): with the `durable` setting on,
+  main has the Wait tool, which waits until a time (`seconds`, `until`)
+  and/or for an event (`event`), with a `reason`. The turn ends waiting
+  (`StopReason::Waiting`), the session file keeps the wait, and the turn
+  goes on where it stopped when its time comes, when its event is sent
+  (`Runtime::wake`, the wire's `control` verb `wake` from a `command`
+  peer, `haest ctl wake <id> <event> [payload]`, or
+  `haest --resume <id> --durable --wake <event>[=<payload>]`), or early
+  when a message comes in. A running haest (the REPL, `--stdio`, a
+  session) goes on by itself; a restart arms the wait again, and one whose
+  time passed while nothing ran goes on at once. `-p` does not wait: it
+  exits with code 75 and says how to go on. The timer lives in the
+  process (`TimerWaker`, a `run::Waker` a host may replace): nothing wakes
+  a conversation while no haest runs it. A background job started before
+  a restart is gone after it, so a wait for one never hears it end; Wait
+  is offered to main only, never to a subagent. Schedules (cron) are not
+  built.
 - A durable run does not replay a Code program. A Code call that a stop
   cut off runs again when its program may call only read-only tools.
   Otherwise it is not run again, so no inner call runs twice: the program

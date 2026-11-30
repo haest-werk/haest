@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use haest_code::code_tool_names;
 use haest_core::{
-    __private::openrouter_base_url, KeySource, Tools, skills::Skills, task_board::TaskBoard,
-    tool::ToolSource,
+    __private::openrouter_base_url, KeySource, ToolRef, Tools, skills::Skills,
+    task_board::TaskBoard, tool::ToolSource,
 };
 use haest_mcp::McpHub;
 use haest_mods::{ModTools, Mods};
@@ -163,32 +163,34 @@ impl ToolSource for WrappedTools {
     }
 }
 
-/// Main's list: the wrapped tools and main's agent tools
-/// (none when `agents` is off). The build puts it behind haest-tools'
-/// `DeferredTools`, which defers as the `deferred_tools` setting says.
+/// Main's list: the wrapped tools, main's own (Wait, with durable turns)
+/// and main's agent tools (none when `agents` is off). The build puts it
+/// behind haest-tools' `DeferredTools`, which defers as the
+/// `deferred_tools` setting says.
 pub(crate) struct MainTools {
     wrapped: Arc<WrappedTools>,
     hub: Option<SubagentHub>,
+    own: Tools,
 }
 
 impl MainTools {
-    /// Main's list over `wrapped`, with `hub`'s agent tools for main (None =
-    /// no agent tools).
-    pub(crate) fn new(wrapped: Arc<WrappedTools>, hub: Option<SubagentHub>) -> Self {
-        Self { wrapped, hub }
+    /// Main's list over `wrapped`, with `own` (main's alone, inside the
+    /// mods' hooks already) and `hub`'s agent tools for main (None = no
+    /// agent tools).
+    pub(crate) fn new(wrapped: Arc<WrappedTools>, hub: Option<SubagentHub>, own: Tools) -> Self {
+        Self { wrapped, hub, own }
     }
 
-    /// `wrapped`, then main's agent tools, less those a mod hides (they are
-    /// not inside the mods' hooks, but a mod hides any tool).
+    /// `wrapped`, then main's own and its agent tools, less those a mod
+    /// hides (the agent tools are not inside the mods' hooks, but a mod
+    /// hides any tool).
     fn with_agents(&self, mut wrapped: Tools) -> Tools {
+        let hidden = self.wrapped.mods.disabled_tools();
+        let shown = |t: &ToolRef| !hidden.iter().any(|h| h == t.name());
+        wrapped.extend((&self.own).into_iter().filter(|t| shown(t)).cloned());
         if let Some(hub) = &self.hub {
-            let hidden = self.wrapped.mods.disabled_tools();
             let agents = hub.tools_for(&AgentRef::main());
-            wrapped.extend(
-                agents
-                    .into_iter()
-                    .filter(|t| !hidden.iter().any(|h| h == t.name())),
-            );
+            wrapped.extend(agents.into_iter().filter(shown));
         }
         wrapped
     }

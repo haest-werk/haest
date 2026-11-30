@@ -280,6 +280,7 @@ async fn a_watch_connection_may_read_but_not_drive() {
     let drives = [
         turn("t1", "hi"),
         control("c1", "interrupt"),
+        json!({"v": 1, "id": "w1", "type": "control", "verb": "wake", "event": "go"}),
         json!({"v": 1, "id": "a1", "type": "approval_answer", "ask": 1, "answer": "allow"}),
     ];
     for request in drives {
@@ -513,6 +514,27 @@ async fn a_change_replies_after_the_status_that_shows_it() {
         .await;
     let reply = peer.reply("o").await.pop().unwrap();
     assert!(error(&reply).contains("missing field `model`"), "{reply}");
+}
+
+#[tokio::test]
+async fn a_wake_reaches_the_conversation_which_refuses_it_when_nothing_waits() {
+    let (s, _) = session(&answers(&[]), hub());
+    let mut peer = Peer::parent(s);
+    let error = |reply: &Value| reply["error"].as_str().unwrap_or_default().to_string();
+
+    let wake = json!({"v": 1, "id": "w", "type": "control", "verb": "wake", "event": "go", "payload": {"build": 7}});
+    peer.send(wake).await;
+    let reply = peer.reply("w").await.pop().unwrap();
+    assert_eq!(reply["ok"], false);
+    assert!(
+        error(&reply).contains("waits for the event \"go\""),
+        "{reply}"
+    );
+
+    let blank = json!({"v": 1, "id": "b", "type": "control", "verb": "wake", "event": " "});
+    peer.send(blank).await;
+    let reply = peer.reply("b").await.pop().unwrap();
+    assert!(error(&reply).contains("wake needs an event"), "{reply}");
 }
 
 #[tokio::test]

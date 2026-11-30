@@ -105,6 +105,11 @@ crate::word_enum! {
         /// The call failed, or never went out; the message's `error_message` (or
         /// the turn's `error`) says why.
         Error = "error",
+        /// A turn only: a durable run ([`crate::run`]) waits. A tool answered
+        /// that the turn waits ([`ToolOutput::waits`](crate::ToolOutput::waits)):
+        /// its call has no result yet, and the run goes on when the host
+        /// resumes it.
+        Waiting = "waiting",
     }
 }
 

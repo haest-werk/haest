@@ -6,7 +6,7 @@
 use std::{path::Path, sync::Arc};
 
 use haest_core::{
-    Agent, AgentDeps, AgentOptions, ChildEnv, SharedDeps, ToolSourceRef, WorkspaceRef,
+    Agent, AgentDeps, AgentOptions, ChildEnv, SharedDeps, ToolSourceRef, Tools, WorkspaceRef,
     deferred_tools::ToolDeferral,
     fs::FsRef,
     ledger::Ledger,
@@ -16,7 +16,7 @@ use haest_core::{
     task_board::TaskBoard,
     threshold::Thresholds,
 };
-use haest_mods::{ApprovalGate, ModLoopHooks, ModSystemPrompt, Prompter};
+use haest_mods::{ApprovalGate, ModLoopHooks, ModSystemPrompt, ModTools, Prompter};
 use haest_providers::{CatalogFacts, ProviderRegistry};
 use haest_tools::DeferredTools;
 
@@ -149,6 +149,8 @@ where
         plan,
         #[cfg(feature = "prompt")]
         prompt_template,
+        #[cfg(feature = "durable")]
+        waker,
     } = inputs;
     let fs = world.fs().clone();
     let session = open_session(&fs, &settings, &opts.resume, ui.clone()).await?;
@@ -189,7 +191,8 @@ where
     }
     #[cfg(feature = "durable")]
     let durable = if s.durable {
-        crate::durable::Durable::open(&hooks, &fs).await
+        let waker = waker.unwrap_or_else(|| haest_durable::TimerWaker::new().into());
+        crate::durable::Durable::open(&hooks, &fs, waker).await
     } else {
         None
     };
@@ -259,8 +262,18 @@ where
     }
     .hub();
     let main_hub = s.agents.then(|| subagents.clone());
+    // Main's own tools beyond the conversation's: Wait, when its turns are
+    // durable (a subagent's are not, so it never waits).
+    let main_only = Tools::new();
+    #[cfg(feature = "durable")]
+    let main_only = if durable.is_some() {
+        Tools::from_iter([haest_durable::WaitTool])
+    } else {
+        main_only
+    };
+    let main_only = ModTools::wrap(&mods, main_only);
     let deferred = DeferredTools::new(
-        MainTools::new(wrapped, main_hub),
+        MainTools::new(wrapped, main_hub, main_only),
         ToolDeferral::new(s.deferred_tools),
     );
     let deferral = deferred.deferral().clone();

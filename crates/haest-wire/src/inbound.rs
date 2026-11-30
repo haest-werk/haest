@@ -131,6 +131,17 @@ pub enum Control {
     /// A fresh session: new id, empty history. Made once the running turn
     /// ends; the reply comes once it is.
     Clear,
+    /// EXPERIMENTAL: send `event` to the conversation, with `payload`: the
+    /// turn that waits for it (a durable turn's Wait call) goes on. The reply
+    /// comes once the event is recorded, before that turn runs; it is an
+    /// error when nothing waits for the event.
+    Wake {
+        /// The event's name, as the Wait call named it.
+        event: String,
+        /// What comes with it: any JSON; none is `null`.
+        #[serde(default, skip_serializing_if = "Value::is_null")]
+        payload: Value,
+    },
     /// End the conversation.
     Close,
 }

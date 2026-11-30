@@ -1228,6 +1228,7 @@ version = "0.7.0"
 dependencies = [
  "async-trait",
  "haest-core",
+ "serde",
  "serde_json",
  "tokio",
 ]

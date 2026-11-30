@@ -1,0 +1,110 @@
+//! The Wait tool's input, and what a resumed run answers it with.
+
+use serde_json::json;
+
+use super::*;
+
+fn input(v: Value) -> JsonMap {
+    v.as_object().cloned().unwrap()
+}
+
+fn waiting(until: Option<u64>, event: Option<&str>) -> WaitState {
+    WaitState::Waiting {
+        until,
+        event: event.map(String::from),
+        reason: "the build".into(),
+    }
+}
+
+fn answer(call: ResumeCall) -> ToolOutput {
+    match call {
+        ResumeCall::Answer(out) => out,
+        other => panic!("an answer: {other:?}"),
+    }
+}
+
+#[test]
+fn reads_a_time_or_an_event_and_refuses_neither() {
+    let now = 1_000_000;
+    let (until, event, reason) = asked(&input(json!({"seconds": 20, "reason": "x"})), now).unwrap();
+    assert_eq!(
+        (until, event, reason.as_str()),
+        (Some(1_020_000), None, "x")
+    );
+    let at = asked(
+        &input(json!({"until": "1970-01-01T00:20:00Z", "event": "go", "reason": "x"})),
+        now,
+    );
+    assert_eq!(at.unwrap().0, Some(1_200_000));
+    let event = asked(&input(json!({"event": "go", "reason": "x"})), now).unwrap();
+    assert_eq!(event.1.as_deref(), Some("go"));
+    for bad in [
+        json!({"reason": "x"}),
+        json!({"seconds": 1, "until": "1970-01-01T00:20:00Z", "reason": "x"}),
+        json!({"seconds": -1, "reason": "x"}),
+        json!({"until": "soon", "reason": "x"}),
+    ] {
+        assert!(
+            matches!(asked(&input(bad.clone()), now), Err(ToolError::Input(_))),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn a_wait_whose_time_came_answers_with_the_time() {
+    let out = answer(resumed(&[waiting(Some(10_000), None)], 10_500));
+    assert_eq!(out.content, "The time came: 1970-01-01T00:00:10.000Z.");
+    let late = answer(resumed(&[waiting(Some(10_000), None)], 70_000));
+    assert_eq!(
+        late.content,
+        "The time came: 1970-01-01T00:00:10.000Z (1 min ago)."
+    );
+}
+
+#[test]
+fn a_wait_whose_time_has_not_come_waits_again() {
+    let out = answer(resumed(&[waiting(Some(10_000), Some("go"))], 9_000));
+    assert!(out.waits, "{out:?}");
+    assert_eq!(
+        out.content,
+        "Waiting until 1970-01-01T00:00:10.000Z, or for the event \"go\": the build"
+    );
+}
+
+#[test]
+fn an_event_or_a_message_answers_with_what_woke_it() {
+    let event = WaitState::Event {
+        event: "go".into(),
+        payload: json!({"build": 7}),
+    };
+    let out = answer(resumed(&[waiting(None, Some("go")), event], 0));
+    assert_eq!(out.content, "The event \"go\" came, with: {\"build\":7}");
+    let bare = WaitState::Event {
+        event: "go".into(),
+        payload: Value::Null,
+    };
+    assert_eq!(
+        answer(resumed(&[waiting(None, Some("go")), bare], 0)).content,
+        "The event \"go\" came."
+    );
+    let message = answer(resumed(
+        &[waiting(Some(10_000), None), WaitState::Message],
+        0,
+    ));
+    assert_eq!(message.content, "The wait ended early: a message came in.");
+}
+
+#[test]
+fn a_wait_cut_off_before_it_recorded_is_reported() {
+    assert!(matches!(resumed(&[], 0), ResumeCall::Report));
+}
+
+#[test]
+fn keeps_the_record_shape() {
+    let v = serde_json::to_value(waiting(Some(5), Some("go"))).unwrap();
+    assert_eq!(
+        v,
+        json!({"wait": "waiting", "until": 5, "event": "go", "reason": "the build"})
+    );
+}

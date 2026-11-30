@@ -1,7 +1,7 @@
 //! `haest ctl`: watch and drive a haest that runs elsewhere on this machine,
 //! over its control socket (the `control_socket` setting). The socket says
 //! what it allows: a `watch` one shows the conversation, a `command` one
-//! takes input and an interrupt too.
+//! takes input, an interrupt and (EXPERIMENTAL) a waiting turn's event too.
 
 #![expect(
     clippy::print_stdout,
@@ -20,7 +20,7 @@ use haest::{
 use serde_json::{Value, json};
 
 use crate::{
-    args::Ctl,
+    args::{Ctl, payload_of},
     render::{Renderer, inert},
 };
 
@@ -42,6 +42,9 @@ pub(crate) async fn run(cmd: Ctl, dir: &Path) -> ExitCode {
         } => events(dir, &id, after, follow, json).await,
         Ctl::Send { id, text } => send(dir, &id, &text.join(" ")).await,
         Ctl::Interrupt { id } => interrupt(dir, &id).await,
+        Ctl::Wake { id, event, payload } => {
+            wake(dir, &id, &event, payload_of(payload.as_deref())).await
+        }
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,
@@ -169,6 +172,26 @@ async fn interrupt(dir: &Path, id: &str) -> Result<(), String> {
     let stop = Request::Control(Control::Interrupt);
     answered(tokio::time::timeout(ANSWER_WAIT, peer.call(stop, |_| {})).await)?;
     eprintln!("Interrupted.");
+    Ok(())
+}
+
+/// Send `event` to its turn that waits for it: once recorded, that turn
+/// goes on there.
+async fn wake(dir: &Path, id: &str, event: &str, payload: Value) -> Result<(), String> {
+    if event.trim().is_empty() {
+        return Err("wake needs an event".into());
+    }
+    let mut peer = connect(dir, id).await?;
+    let event = event.trim().to_string();
+    let wake = Request::Control(Control::Wake {
+        event: event.clone(),
+        payload,
+    });
+    answered(tokio::time::timeout(ANSWER_WAIT, peer.call(wake, |_| {})).await)?;
+    eprintln!(
+        "Sent the event \"{}\": the turn that waited for it goes on.",
+        inert(&event)
+    );
     Ok(())
 }
 

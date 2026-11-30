@@ -28,6 +28,37 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   prompt as a turn of its own. A turn that ended is not run again. Not
   durable: a subagent's turn, `parallel` and `pipeline` flows. The `haest`
   facade's `durable` feature is `haest::durable`; the CLI builds it in.
+- EXPERIMENTAL, with durable turns on: a turn can wait for a time or an
+  event, and goes on after a restart too. haest-durable's `WaitTool`
+  (`Wait`: `reason`, and `seconds`, `until` (RFC 3339) and/or `event`)
+  records its wait through the tool recorder and ends the turn waiting;
+  on resume its call is answered with what woke it (`The event "deploy"
+  came, with: {...}`, `The time came: ...`, `The wait ended early: a
+  message came in.`). haest-runtime offers it to main only when the
+  `durable` setting is on, arms the time on a `run::Waker` (default
+  `haest_durable::TimerWaker`, tokio timers in the process;
+  `RuntimeInputs::with_waker` plugs another), arms it again on start (a
+  wait whose time passed goes on at once), and goes on with the turn when
+  the alarm rings (`Runtime::alarm`), when its event is sent
+  (`Runtime::wake(event, payload)`, recorded first, so a restart keeps
+  it; `WakeError` when nothing waits for it), or early when the human
+  writes (their text is the next thing the model reads).
+  `Runtime::waiting` says what it waits for. haest-session:
+  `Control::Wake { event, payload }` and `Driven::wake` (default:
+  refused); a session hears the alarm itself. Wire: the `control` verb
+  `wake` (`{"verb":"wake","event":"deploy","payload":{...}}`), from a
+  `command` peer only. CLI: `haest ctl wake <id> <event> [payload]` (a
+  running haest with `--control-socket command`), and
+  `haest --resume <id> --durable --wake <event>[=<payload>]` for one that
+  is not running (payload: JSON, else text). `-p` does not wait: a turn
+  that waits ends the run with exit code 75 and the commands to go on
+  with; a resumed `-p` whose wait is not over says what it waits for and
+  until when, and exits 75 too. haest-core: `StopReason::Waiting`,
+  `ToolOutput::waiting` (a call that ends its durable run waiting; outside
+  one it is answered as an error), `run::Waker`, `run::WakerRef`,
+  `run::Alarm`, `Recorder::for_call` (a host records on a call's behalf:
+  how an event reaches a Wait call). Not built: schedules (cron); a
+  background job started before a restart is gone after it.
 - haest-code: a Code call cut off in a durable run whose program may
   write is answered from what it recorded, and not run again. The program
   records its inner calls through the tool recorder (a call with side
@@ -293,6 +324,8 @@ cost).
   conversation no spill directory.
 - haest-core's `run::ReplayedRun` gains the field `records` (the run's
   tool records): a struct literal without `..` names it.
+- haest-core's `ToolOutput` gains the field `waits` (false but in
+  `ToolOutput::waiting`): a struct literal without `..` names it.
 - haest-settings' `Settings` gains the field `durable` (false in
   `Settings::bare`): a struct literal without `..` names it.
 - haest-core's `ToolOutput` gains the field `structured`: a struct literal

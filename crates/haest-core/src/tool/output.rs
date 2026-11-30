@@ -62,6 +62,19 @@ pub struct ToolOutput {
     /// the call. The model never sees it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// In a durable run ([`crate::run`]): the call waits, and the turn with
+    /// it ([`ToolOutput::waiting`]). Its result does not land: the turn ends
+    /// [`Waiting`](crate::StopReason::Waiting) with the call still open, and
+    /// a resumed run answers it from what the tool recorded
+    /// ([`Tool::on_resume_call`]). `content` says what it waits for; the
+    /// model does not read it. Outside a durable run the call is answered
+    /// with an error: the turn cannot wait.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub waits: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 impl ToolOutput {
@@ -82,6 +95,24 @@ impl ToolOutput {
             ..Default::default()
         }
     }
+
+    /// The call waits, and its turn with it ([`ToolOutput::waits`]):
+    /// `content` says what for.
+    ///
+    /// ```
+    /// use haest_core::ToolOutput;
+    ///
+    /// let out = ToolOutput::waiting("until the deploy is done");
+    /// assert!(out.waits && !out.is_error);
+    /// ```
+    pub fn waiting(content: impl Into<String>) -> Self {
+        Self {
+            content: content.into(),
+            waits: true,
+            ..Default::default()
+        }
+    }
+
     /// The same output with `result` as the host's envelope.
     #[must_use]
     pub fn with_result(mut self, result: Value) -> Self {

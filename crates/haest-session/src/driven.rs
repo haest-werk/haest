@@ -230,6 +230,19 @@ pub trait Driven: Send + 'static {
     /// When the new session cannot be made; nothing changes then.
     async fn clear(&mut self) -> Result<(), BoxError>;
 
+    /// EXPERIMENTAL: `event` was sent with `payload` ([`Control::Wake`](crate::Control::Wake)):
+    /// the turn that waits for it goes on, handed out by
+    /// [`next_agent_turn`](Self::next_agent_turn) after this returns.
+    /// Default: refused, nothing here waits.
+    ///
+    /// # Errors
+    ///
+    /// When nothing waits for `event`; nothing changes then.
+    async fn wake(&mut self, event: &str, payload: serde_json::Value) -> Result<(), BoxError> {
+        let _ = payload;
+        Err(format!("nothing in this conversation waits for the event \"{event}\"").into())
+    }
+
     /// The conversation ends: stop what it started, save what it holds.
     /// Default: nothing.
     ///

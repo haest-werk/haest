@@ -318,6 +318,9 @@ impl<D: Driven> Driver<D> {
                 Ok(())
             }
             Control::Clear => self.driven.clear().await.map_err(failed("clear")),
+            Control::Wake { event, payload } => {
+                (self.driven.wake(&event, payload).await).map_err(failed("wake"))
+            }
         }
     }
 

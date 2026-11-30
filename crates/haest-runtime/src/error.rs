@@ -82,3 +82,35 @@ pub enum SessionFileError {
         source: io::Error,
     },
 }
+
+/// EXPERIMENTAL (feature `durable`): why an event did not wake the
+/// conversation ([`Runtime::wake`](crate::Runtime::wake)). Nothing changed.
+///
+/// A `match` on it has a `_` arm: haest may add a cause in a minor release.
+#[cfg(feature = "durable")]
+#[cfg_attr(docsrs, doc(cfg(feature = "durable")))]
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum WakeError {
+    /// The conversation's turns are not durable (the `durable` setting is
+    /// off): nothing ever waits.
+    #[error("this conversation's turns are not durable: nothing waits")]
+    Off,
+    /// Nothing waits in the conversation now.
+    #[error("nothing waits in this conversation")]
+    NotWaiting,
+    /// It waits for another event, or only for a time.
+    #[error("the conversation waits for {}, not the event \"{event}\"", waits_for.as_deref().map_or_else(|| "a time".to_string(), |e| format!("the event \"{e}\"")))]
+    OtherEvent {
+        /// The event sent.
+        event: String,
+        /// The one it waits for; None when it waits only for a time.
+        waits_for: Option<String>,
+    },
+    /// The event could not be written to the session file.
+    #[error("the event could not be recorded")]
+    Record(#[from] haest_core::run::RecordError),
+    /// The session file could not be read back.
+    #[error("the session file cannot be read")]
+    Read(#[source] io::Error),
+}

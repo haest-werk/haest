@@ -87,12 +87,10 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
         self.inbox.agent_turn(&text)
     }
 
-    /// The next arrival in the inbox; never, once nothing can send one.
+    /// The next arrival in the inbox, or (feature `durable`) the alarm of a
+    /// turn that waits; never, once nothing can come.
     async fn arrival(&mut self) {
-        if !self.inbox.wait().await {
-            // Every sender is gone: nothing will arrive.
-            std::future::pending::<()>().await;
-        }
+        self.next_arrival().await;
     }
 
     /// A subagent's answer is still due: between turns, a background one's.
@@ -137,6 +135,13 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
 
     async fn clear(&mut self) -> Result<(), BoxError> {
         Ok(Runtime::clear(self).await?)
+    }
+
+    /// [`Runtime::wake`] (feature `durable`); without it, refused as any
+    /// [`Driven`] refuses: nothing waits.
+    #[cfg(feature = "durable")]
+    async fn wake(&mut self, event: &str, payload: serde_json::Value) -> Result<(), BoxError> {
+        Ok(Runtime::wake(self, event, payload).await?)
     }
 
     /// [`Runtime::shut_down`]: nothing it started outlives it, and the

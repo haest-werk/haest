@@ -20,7 +20,14 @@
 //!   a tool call whose result landed does not run again, and a call cut off
 //!   is answered by its tool's `OnResume`.
 //! - [`DurableSession`]: the turns of one session over it: the key each turn
-//!   runs under, and the turn a resume goes on with.
+//!   runs under, the turn a resume goes on with, and what a turn that waits
+//!   waits for.
+//! - [`WaitTool`]: the model waits until a time or for an event; its turn
+//!   ends [`Waiting`](haest_core::StopReason::Waiting) and goes on when the
+//!   host resumes it, after a restart too. [`Waiting`] reads what a run
+//!   waits for and records what woke it ([`Woken`]).
+//! - [`TimerWaker`]: the default [`Waker`](haest_core::run::Waker), tokio
+//!   timers in the process; a host's scheduler can stand in for it.
 //!
 //! # Limitations
 //!
@@ -32,9 +39,21 @@
 //!   answered as interrupted on resume (it ran once, never twice).
 //! - Written means handed to the file system, not synced to the disk: a
 //!   kill keeps it, a power cut may not.
+//! - [`TimerWaker`] lives in the process: nothing wakes a waiting
+//!   conversation while no process runs it; the next one that does arms it
+//!   again, and a wait whose time passed goes on at once. A background job
+//!   started before a restart is gone after it, so a wait for one never
+//!   hears it end. Schedules (cron) are not built.
 
 mod session;
 mod store;
+mod time;
+mod timer;
+mod wait;
+mod waiting;
 
 pub use session::DurableSession;
 pub use store::SessionRunStore;
+pub use timer::TimerWaker;
+pub use wait::{WAIT_TOOL_NAME, WaitTool};
+pub use waiting::{Waiting, Woken};

@@ -6,7 +6,7 @@ use std::fmt;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
-use super::{EffectKey, Journal};
+use super::{EffectKey, Journal, RunKey, RunStoreRef};
 use crate::deps::now_ms;
 
 /// Why a tool's state could not be written, or read back.
@@ -96,6 +96,28 @@ impl Recorder {
                 call_id: call_id.to_string(),
             }),
         }
+    }
+
+    /// The recorder of call `call_id` of the run `run` kept in `store`: for
+    /// a host that records on a call's behalf what the call cannot see for
+    /// itself (an event that woke it), so the tool finds it among its
+    /// records on resume.
+    ///
+    /// ```
+    /// use haest_core::run::{MemoryRunStore, Recorder, RunKey, RunStoreRef};
+    ///
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() -> Result<(), haest_core::run::RecordError> {
+    /// let store = MemoryRunStore::new();
+    /// let run = RunKey::new("job");
+    /// let woke = Recorder::for_call(&RunStoreRef::new(store.clone()), &run, "call-1");
+    /// woke.record(&serde_json::json!({"woke": "event"})).await?;
+    /// assert!(store.lines(&run)[0].contains("\"tool_state\""));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn for_call(store: &RunStoreRef, run: &RunKey, call_id: &str) -> Self {
+        Self::new(Journal::new(run.clone(), store.sink(run)), call_id)
     }
 
     /// A recorder that records nothing: what a call outside a durable run

@@ -56,6 +56,16 @@ pub enum Control {
     SetEffort(Option<Effort>),
     /// A fresh session: new id, empty history.
     Clear,
+    /// EXPERIMENTAL: `event` was sent to the conversation, with `payload`
+    /// (JSON; `null` for nothing): the turn that waits for it goes on
+    /// ([`Driven::wake`](crate::Driven::wake); haest-runtime's durable
+    /// turns). Fails when nothing waits for it.
+    Wake {
+        /// The event's name.
+        event: String,
+        /// What came with it.
+        payload: serde_json::Value,
+    },
 }
 
 /// What a backend says about itself once, for a peer's `hello` and a

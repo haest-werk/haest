@@ -124,6 +124,39 @@ fn print_input(args: &Args, resuming: bool) -> Option<String> {
     }
 }
 
+/// Why a resumed `-p` run that asks nothing has nothing to go on with, and
+/// how it exits; None when a turn goes on: one that stopped part way, or
+/// one whose wait is over.
+fn nothing_goes_on(rt: &Runtime) -> Option<(u8, String)> {
+    if rt.unfinished_turn().is_some() {
+        return None;
+    }
+    match rt.waiting() {
+        Some(waiting) if waiting.due(haest::core::now_ms()) => None,
+        Some(waiting) => Some((run::WAITING, waits_hint(&rt.session_id(), waiting))),
+        None => {
+            let why = "nothing to ask: give a prompt, or pipe one on stdin (no turn of this session stopped part way)";
+            Some((2, why.into()))
+        }
+    }
+}
+
+/// What `-p` says when its conversation waits: it does not wait with it, and
+/// how to go on.
+fn waits_hint(id: &str, waiting: &haest::durable::Waiting) -> String {
+    let mut ways = Vec::new();
+    if let Some(until) = waiting.until {
+        let at = haest::core::session::iso_utc(until);
+        ways.push(format!("after {at}, run haest --resume {id} --durable -p"));
+    }
+    if let Some(event) = &waiting.event {
+        ways.push(format!(
+            "send the event: haest --resume {id} --durable --wake {event}[=PAYLOAD] -p"
+        ));
+    }
+    format!("-p does not wait with it: {}", ways.join("; or "))
+}
+
 /// What a `-p` run that ends with changes only in the sandbox says to do.
 const PRINT_HINT: &str =
     "Run with -w real to edit the project directly, or interactively and /apply.";
@@ -148,9 +181,13 @@ async fn print_mode(
         }
         None => print_turn(session, brakes, input).await,
     };
+    let waits = code == ExitCode::from(run::WAITING);
     let asked = session
-        .with(|rt| {
+        .with(move |rt| {
             Box::pin(async move {
+                if waits && let Some(waiting) = rt.waiting() {
+                    rt.hooks().info(&waits_hint(&rt.session_id(), waiting));
+                }
                 if let Some(lost) = changes::unapplied(rt).await {
                     rt.hooks().warn(&format!("{lost}\n{PRINT_HINT}"));
                 }
@@ -472,16 +509,23 @@ async fn main() -> ExitCode {
     };
     let opts = cli.build_options();
     let inputs = haest::runtime_inputs(loaded);
-    let rt = match haest::runtime::build(inputs, ui.clone(), prompter, opts).await {
+    let mut rt = match haest::runtime::build(inputs, ui.clone(), prompter, opts).await {
         Ok(rt) => rt,
         Err(e) => return ended(hub, shown, 2, build_failed(e)).await,
     };
+    // --wake: the event the resumed conversation's waiting turn waits for,
+    // recorded before anything runs; that turn then goes on.
+    if let Some((event, payload)) = args.wake()
+        && let Err(e) = rt.wake(&event, payload).await
+    {
+        return ended(hub, shown, 2, format!("--wake {event}: {}", report(&e))).await;
+    }
     // Print mode asking nothing goes on with the turn the session stopped
-    // part way in: it starts on its own, and its end is watched for.
+    // part way in, or whose wait is over: it starts on its own, and its end
+    // is watched for. One that still waits is not waited for.
     let resume_only = input.as_deref() == Some("");
-    if resume_only && rt.unfinished_turn().is_none() {
-        let why = "nothing to ask: give a prompt, or pipe one on stdin (no turn of this session stopped part way)";
-        return ended(hub, shown, 2, why).await;
+    if resume_only && let Some((code, why)) = nothing_goes_on(&rt) {
+        return ended(hub, shown, code, why).await;
     }
     let resumed = resume_only.then(|| run::last_turn_end(hub.subscribe(hub.last_seq())));
     let brakes = Arc::new(Brakes::of(&rt));

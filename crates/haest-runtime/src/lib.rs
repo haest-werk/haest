@@ -181,6 +181,8 @@ mod ui;
 mod world;
 
 pub use build::build;
+#[cfg(feature = "durable")]
+pub use error::WakeError;
 pub use error::{BuildError, SessionFileError};
 pub use hooks::RuntimeHooks;
 pub use inbox::InboxQueue;

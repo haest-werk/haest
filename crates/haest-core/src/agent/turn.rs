@@ -38,6 +38,9 @@ pub(super) struct Turn<'s> {
     /// The cap that refused the model call this step made, if one did: the
     /// turn's ending names it.
     refused_by: Option<Limit>,
+    /// A call answered that the turn waits (a durable run only): it ends
+    /// [`StopReason::Waiting`] once the step's tools are done.
+    pub(super) waiting: bool,
 }
 
 impl<'s> Turn<'s> {
@@ -53,6 +56,7 @@ impl<'s> Turn<'s> {
             sink,
             journal: None,
             refused_by: None,
+            waiting: false,
         }
     }
 
@@ -231,6 +235,9 @@ impl Agent {
                 .await;
         }
         self.run_tools(&[], &calls, t).await;
+        if t.waiting {
+            return Some(TurnOutcome::new(StopReason::Waiting));
+        }
         self.after_tools(t).await;
         None
     }

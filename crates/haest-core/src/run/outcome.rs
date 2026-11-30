@@ -133,8 +133,11 @@ pub enum RunError {
     },
 }
 
-/// Whether a turn that ended so is finished: it ended on its own. An error or
-/// an abort leaves the run resumable.
+/// Whether a turn that ended so is finished: it ended on its own. An error,
+/// an abort or a wait leaves the run resumable.
 pub(crate) fn finished(stop: StopReason) -> bool {
-    !matches!(stop, StopReason::Error | StopReason::Aborted)
+    !matches!(
+        stop,
+        StopReason::Error | StopReason::Aborted | StopReason::Waiting
+    )
 }

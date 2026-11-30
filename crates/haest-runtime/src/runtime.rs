@@ -177,6 +177,77 @@ impl<U> Runtime<U> {
         self.durable.as_ref()?.unfinished()
     }
 
+    /// EXPERIMENTAL (feature `durable`): what the conversation's last turn
+    /// waits for (haest-durable's Wait tool), when it waits; None when it
+    /// does not, or the `durable` setting is off. Once its time comes (the
+    /// waker rings), its event is sent ([`wake`](Self::wake)) or a message
+    /// comes in, it goes on: [`next_agent_turn`](Self::next_agent_turn)
+    /// hands it out as an empty input, and a turn of the human's ends the
+    /// wait early and goes on with their text.
+    #[cfg(feature = "durable")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "durable")))]
+    pub fn waiting(&self) -> Option<&haest_durable::Waiting> {
+        self.durable.as_ref()?.waiting()
+    }
+
+    /// EXPERIMENTAL (feature `durable`): `event` was sent to the
+    /// conversation with `payload` (JSON; `null` for nothing). The turn that
+    /// waits for it goes on: the event is recorded in the session file first,
+    /// so a restart before it does keeps it, and
+    /// [`next_agent_turn`](Self::next_agent_turn) hands the turn out.
+    ///
+    /// # Errors
+    ///
+    /// [`WakeError`](crate::WakeError): nothing waits, it waits for another
+    /// event, the `durable` setting is off, or the session file failed.
+    /// Nothing changed then.
+    #[cfg(feature = "durable")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "durable")))]
+    pub async fn wake(
+        &mut self,
+        event: &str,
+        payload: serde_json::Value,
+    ) -> Result<(), crate::WakeError> {
+        match self.durable.as_mut() {
+            Some(durable) => durable.wake(event, payload).await,
+            None => Err(crate::WakeError::Off),
+        }
+    }
+
+    /// EXPERIMENTAL (feature `durable`): resolves when the time of the turn
+    /// that waits comes (the waker rings): [`next_agent_turn`](Self::next_agent_turn)
+    /// then hands it out. Never while nothing waits for a time. Cancel-safe.
+    /// A host driven by haest-session needs none of this: the session hears
+    /// the alarm itself.
+    #[cfg(feature = "durable")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "durable")))]
+    pub async fn alarm(&mut self) {
+        match self.durable.as_mut() {
+            Some(durable) => durable.alarm().await,
+            None => std::future::pending().await,
+        }
+    }
+
+    /// The next time something comes for a turn the human did not start: an
+    /// arrival in the inbox, or (feature `durable`) the alarm of a turn that
+    /// waits. Cancel-safe; never, once nothing can come.
+    #[cfg(feature = "session")]
+    pub(crate) async fn next_arrival(&mut self) {
+        #[cfg(feature = "durable")]
+        if let Some(durable) = self.durable.as_mut() {
+            tokio::select! {
+                more = self.inbox.wait() => if !more {
+                    durable.alarm().await;
+                },
+                () = durable.alarm() => {}
+            }
+            return;
+        }
+        if !self.inbox.wait().await {
+            std::future::pending::<()>().await;
+        }
+    }
+
     /// A turn the human started: `text` through the mods' prompt rewrite
     /// (`prompt.submit`), with what the inbox's gate held riding in ahead of
     /// it ([`InboxQueue::human`]), then [`run`](Self::run).
@@ -236,7 +307,7 @@ impl<U> Runtime<U> {
             // A durable run when the `durable` setting is on (a resumed
             // session's unfinished turn first), else a plain one.
             #[cfg(feature = "durable")]
-            let run = crate::durable::main_turn(agent, durable.as_mut(), hooks, input, sink);
+            let run = crate::durable::main_turn(agent, durable.as_mut(), input, sink);
             #[cfg(not(feature = "durable"))]
             let run = agent.run(input, sink);
             tokio::pin!(run);

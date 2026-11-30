@@ -49,6 +49,8 @@ pub struct RuntimeInputs {
     pub(crate) plan: Option<PlanMod>,
     #[cfg(feature = "prompt")]
     pub(crate) prompt_template: Option<haest_prompt::PromptTemplate>,
+    #[cfg(feature = "durable")]
+    pub(crate) waker: Option<haest_core::run::WakerRef>,
 }
 
 impl RuntimeInputs {
@@ -77,6 +79,8 @@ impl RuntimeInputs {
             plan: None,
             #[cfg(feature = "prompt")]
             prompt_template: None,
+            #[cfg(feature = "durable")]
+            waker: None,
         }
     }
 
@@ -244,6 +248,18 @@ impl RuntimeInputs {
     #[must_use]
     pub fn with_prompt_template(mut self, template: haest_prompt::PromptTemplate) -> Self {
         self.prompt_template = Some(template);
+        self
+    }
+
+    /// EXPERIMENTAL (feature `durable`): what wakes a durable turn that
+    /// waits when its time comes, in place of haest-durable's `TimerWaker`
+    /// (tokio timers in the process). Only the `durable` setting's turns
+    /// wait.
+    #[cfg(feature = "durable")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "durable")))]
+    #[must_use]
+    pub fn with_waker(mut self, waker: impl Into<haest_core::run::WakerRef>) -> Self {
+        self.waker = Some(waker.into());
         self
     }
 

@@ -77,6 +77,7 @@ impl Agent {
             guard,
             sink,
             journal,
+            waiting,
             ..
         } = t;
         let delivery = Delivery {
@@ -86,6 +87,7 @@ impl Agent {
             hooks: self.deps.shared().hooks().as_ref(),
             journal: journal.as_ref(),
             sink: &mut **sink,
+            waiting,
         };
         (delivery, usage)
     }
@@ -100,9 +102,19 @@ pub(crate) struct Delivery<'a> {
     hooks: &'a dyn AgentHooks,
     journal: Option<&'a Journal>,
     sink: &'a mut dyn EventSink,
+    /// A call answered that the turn waits ([`ToolOutput::waits`]).
+    waiting: &'a mut bool,
 }
 
+/// What a call that would wait is told outside a durable run.
+const CANNOT_WAIT: &str = "This turn cannot wait: it is not a durable run.";
+
 impl Delivery<'_> {
+    /// Whether a call answered that the turn waits: no later call runs.
+    pub(crate) fn waiting(&self) -> bool {
+        *self.waiting
+    }
+
     /// Tokens the next batch may add to the context; read once per batch, after
     /// every answer before it was delivered. None = uncapped.
     pub(crate) fn room(&self) -> Option<u64> {
@@ -110,7 +122,18 @@ impl Delivery<'_> {
     }
 
     /// One answer, in CALL order; `usage` is the turn's, this answer's spend folded in.
-    pub(crate) fn answer(&mut self, a: Answer, usage: &Usage) {
+    ///
+    /// An answer that waits lands nothing in a durable run: the call stays
+    /// open, and the turn ends waiting once its batch is done. Outside one it
+    /// is answered with an error.
+    pub(crate) fn answer(&mut self, mut a: Answer, usage: &Usage) {
+        if a.output.waits {
+            if self.journal.is_some() {
+                *self.waiting = true;
+                return;
+            }
+            a.output = ToolOutput::error(CANNOT_WAIT);
+        }
         self.guard.answered(&a.call, &a.output);
         let result = tool_result_message(&a.call, &a.output);
         append(

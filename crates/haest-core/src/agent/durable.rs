@@ -6,7 +6,7 @@ use std::time::Instant;
 use crate::{
     agent::{Agent, control::Running, turn::Turn},
     events::{EventSink, Forward, TurnOutcome},
-    messages::{Message, ToolCall},
+    messages::{Message, StopReason, ToolCall},
     run::{
         Journal, ReplayedRun, RunEnd, RunError, RunKey, RunOutcome, Served, ToolRecord, finished,
         input_hash,
@@ -285,6 +285,10 @@ impl Agent {
             }
             let (redo, rest) = self.redo_plan(&run);
             self.run_tools(&redo, &rest, t).await;
+            // A call that waits again (a wait whose time has not come).
+            if t.waiting {
+                return TurnOutcome::new(StopReason::Waiting);
+            }
             self.after_tools(t).await;
         } else if let Message::Assistant(a) = &last
             && a.tool_calls().next().is_none()

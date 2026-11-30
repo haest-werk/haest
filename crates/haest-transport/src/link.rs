@@ -419,6 +419,10 @@ impl Link {
                     wire::Control::SetEffort { effort } => {
                         effort_of(effort.as_deref()).map(Control::SetEffort)
                     }
+                    wire::Control::Wake { event, .. } if event.trim().is_empty() => {
+                        Err("wake needs an event".to_string())
+                    }
+                    wire::Control::Wake { event, payload } => Ok(Control::Wake { event, payload }),
                     // A verb a newer haest-wire reads and this transport does not serve.
                     _ => Err("this end does not serve that verb".to_string()),
                 };

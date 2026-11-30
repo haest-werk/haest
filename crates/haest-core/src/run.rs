@@ -67,6 +67,7 @@ mod store;
 mod tests;
 #[cfg(test)]
 mod tests_session;
+mod wake;
 
 use std::fmt;
 
@@ -79,6 +80,7 @@ pub use outcome::{RunEnd, RunError, RunOutcome, Served};
 pub use record::{RecordError, Recorder, ToolRecord};
 pub use replay::{ReplayedRun, replay_run};
 pub use store::{MemoryRunStore, RunStore, RunStoreRef};
+pub use wake::{Alarm, Waker, WakerRef};
 
 use crate::{messages::Usage, stable_hash::hex128};
 

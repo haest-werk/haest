@@ -4,11 +4,11 @@ use std::{io, path::PathBuf};
 
 use haest_core::{
     fs::FsRef,
-    run::{RunKey, last_session_run},
+    run::{RunKey, RunStore, last_session_run},
     session::{SessionRecord, SessionSinkRef},
 };
 
-use crate::SessionRunStore;
+use crate::{SessionRunStore, Waiting};
 
 /// One conversation's durable turns: the [`SessionRunStore`] over its
 /// session file, the key each turn runs under (`<session id>/<n>`, the
@@ -49,6 +49,7 @@ pub struct DurableSession {
     /// The durable turns the file holds: the next one's index is one more.
     turns: u64,
     unfinished: Option<RunKey>,
+    waiting: Option<Waiting>,
 }
 
 impl DurableSession {
@@ -72,6 +73,7 @@ impl DurableSession {
             session_id: session_id.to_string(),
             turns: 0,
             unfinished: None,
+            waiting: None,
         };
         session.read().await?;
         Ok(session)
@@ -83,7 +85,8 @@ impl DurableSession {
     }
 
     /// The last durable turn, when it never ended (a kill, a crash, an
-    /// error or an interrupt stopped it): what a resume goes on with.
+    /// error or an interrupt stopped it) and does not wait: what a resume
+    /// goes on with.
     pub fn unfinished(&self) -> Option<&RunKey> {
         self.unfinished.as_ref()
     }
@@ -91,6 +94,30 @@ impl DurableSession {
     /// [`unfinished`](Self::unfinished), taken: the host goes on with it now.
     pub fn take_unfinished(&mut self) -> Option<RunKey> {
         self.unfinished.take()
+    }
+
+    /// What the last durable turn waits for, when it waits: a resume goes on
+    /// with it once it is [due](Waiting::due).
+    pub fn waiting(&self) -> Option<&Waiting> {
+        self.waiting.as_ref()
+    }
+
+    /// [`waiting`](Self::waiting), taken: the host goes on with it now.
+    pub fn take_waiting(&mut self) -> Option<Waiting> {
+        self.waiting.take()
+    }
+
+    /// The turn `key` just ended waiting: what it waits for, as the file
+    /// says, which [`waiting`](Self::waiting) gives from now on. None (and
+    /// nothing waits) when the file says it does not wait after all.
+    ///
+    /// # Errors
+    ///
+    /// The file system's, reading the file.
+    pub async fn waits(&mut self, key: &RunKey) -> io::Result<Option<&Waiting>> {
+        let run = self.store.load(key).await?;
+        self.waiting = run.as_ref().and_then(Waiting::of);
+        Ok(self.waiting.as_ref())
     }
 
     /// The key the next turn runs under: `<session id>/<n>`.
@@ -111,15 +138,21 @@ impl DurableSession {
         self.session_id = session_id.to_string();
         self.turns = 0;
         self.unfinished = None;
+        self.waiting = None;
     }
 
-    /// The file's durable turns: how many, and the last one if it never ended.
+    /// The file's durable turns: how many, and the last one if it never
+    /// ended: what it waits for, or that it stopped part way.
     async fn read(&mut self) -> io::Result<()> {
         let text = self.store.text().await?;
         self.turns = turns_in(&text);
-        self.unfinished = last_session_run(&text)
-            .filter(|run| run.end.is_none())
-            .map(|run| run.key);
+        let Some(last) = last_session_run(&text).filter(|run| run.end.is_none()) else {
+            return Ok(());
+        };
+        match Waiting::of(&last) {
+            Some(waiting) => self.waiting = Some(waiting),
+            None => self.unfinished = Some(last.key),
+        }
         Ok(())
     }
 }
