@@ -173,3 +173,41 @@ fn ctl_wake_while_the_turn_runs_is_refused_at_once_and_taken_once_it_waits() {
     );
     let _ = parent.finish();
 }
+
+/// The REPL holds the conversation while its prompt is up: when the time
+/// of a turn that waits comes, it says so and goes on once Enter is pressed
+/// (what the README says it does).
+#[test]
+fn the_repl_says_a_wait_is_over_and_goes_on_at_enter() {
+    use std::process::Stdio;
+
+    use support::pty::Pty;
+
+    let home = Home::new("waits-repl");
+    let model = FakeModel::new([
+        wait(json!({"seconds": 1, "reason": "a moment"})),
+        Reply::Text("it went on".into()),
+    ]);
+    home.serve(&model);
+    let (mut pty, end) = Pty::open();
+    let on = || Stdio::from(end.try_clone().unwrap());
+    let mut child = home
+        .command(&["--durable", "-m", "local:m"])
+        .env(LOCAL_KEY.0, LOCAL_KEY.1)
+        .stdin(on())
+        .stdout(on())
+        .stderr(on())
+        .spawn()
+        .unwrap();
+    let ready = pty.wait_for(Duration::from_secs(20), |s| s.contains("/help"));
+    assert!(ready, "{}", pty.screen());
+    pty.type_keys("wait a moment\n");
+    let over = pty.wait_for(Duration::from_secs(20), |s| s.contains("press Enter"));
+    assert!(over, "{}", pty.screen());
+    assert_eq!(model.requests().len(), 1, "not before Enter");
+    pty.type_keys("\n");
+    let went = pty.wait_for(Duration::from_secs(20), |s| s.contains("it went on"));
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(went, "{}", pty.screen());
+}
