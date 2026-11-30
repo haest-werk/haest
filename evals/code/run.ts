@@ -34,6 +34,8 @@ const { values: opt } = parseArgs({
 		reps: { type: "string", default: "2" },
 		concurrency: { type: "string", default: "16" },
 		"deadline-min": { type: "string", default: "10" },
+		/** One more haest argument for every run (repeat it), e.g. --arg=--limits --arg='javascript = { code_calls = 300 }'. */
+		arg: { type: "string", multiple: true },
 	},
 });
 if (!opt.bin || !opt.label) throw new Error("--bin and --label are required");
@@ -51,7 +53,7 @@ function args(task: Task, model: string, repo: string): string[] {
 	const a = ["-p", "--json", "-m", `openrouter:${model}`, "--tools", "read,grep,glob,bash", "--code", "--code-tools", "Bash"];
 	a.push("-w", "real", "-C", repo, "--max-turn-minutes", "5", "--max-turn-usd", "1", "--max-turn-steps", "40");
 	if (task.mcp) a.push("--mcp", "--trusted-dirs", repo, "--deferred-tools", "off");
-	return [...a, task.prompt];
+	return [...a, ...(opt.arg ?? []), task.prompt];
 }
 
 async function runOne(task: Task, model: string, rep: number): Promise<Row> {
