@@ -35,7 +35,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `AgentControl::abort`) ends a turn. A session closed while its turn runs
   (`SessionHandle::close`, every handle dropped) only suspends it, as a
   kill does: haest-core's new `AgentControl::suspend` stops a turn so a
-  resume goes on with it. A durable turn stopped with calls unanswered
+  resume goes on with it (the calls it kept from starting get no result,
+  and the resume answers them as their tools' `OnResume` says). A durable turn stopped with calls unanswered
   that a turn outside any run then went past (the setting off for a
   while) ended there: `replay_session_run` reads it as an abort, and a
   resume does not go on with it. Not

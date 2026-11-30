@@ -8,6 +8,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{
     call_ids::CallIds,
+    delivery::suspended,
     tool_changes::{says_something, tool_change},
 };
 use crate::{
@@ -239,6 +240,10 @@ impl Agent {
     ) -> Option<TurnOutcome> {
         let calls: Vec<ToolCall> = answer.tool_calls().cloned().collect();
         if let Some(end) = self.ask_after_model_call(answer, t).await {
+            // A suspended durable run leaves them to its resume, as a kill does.
+            if suspended(t.journal.is_some(), &t.cancel, &self.control) {
+                return Some(end);
+            }
             let why = if t.cancel.is_cancelled() {
                 CANCELLED
             } else {

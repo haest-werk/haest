@@ -4,9 +4,11 @@
 
 use std::{io, path::Path};
 
+use tokio_util::sync::CancellationToken;
+
 use crate::{
     agent::{
-        Agent,
+        Agent, AgentControl,
         turn::{Turn, append},
     },
     caps::TurnCaps,
@@ -82,6 +84,7 @@ impl Agent {
         } = t;
         let delivery = Delivery {
             caps,
+            control: &self.control,
             guard,
             messages: &mut self.history,
             hooks: self.deps.shared().hooks().as_ref(),
@@ -97,6 +100,7 @@ impl Agent {
 /// durable run's journal.
 pub(crate) struct Delivery<'a> {
     caps: Option<TurnCaps>,
+    control: &'a AgentControl,
     guard: &'a mut TurnGuard,
     messages: &'a mut Vec<Message>,
     hooks: &'a dyn AgentHooks,
@@ -113,6 +117,13 @@ impl Delivery<'_> {
     /// Whether a call answered that the turn waits: no later call runs.
     pub(crate) fn waiting(&self) -> bool {
         *self.waiting
+    }
+
+    /// Whether a host suspended this durable run (`cancel` fired, and not
+    /// the human's interrupt): a call not started yet is left with no
+    /// result, as a kill leaves it, and the resume's redo plan answers it.
+    pub(crate) fn suspended(&self, cancel: &CancellationToken) -> bool {
+        suspended(self.journal.is_some(), cancel, self.control)
     }
 
     /// Tokens the next batch may add to the context; read once per batch, after
@@ -164,4 +175,10 @@ impl Delivery<'_> {
         self.hooks.before_effects().await;
         Ok(())
     }
+}
+
+/// Whether a durable run (`durable`) was suspended: its turn cancelled, and
+/// not by the human's interrupt ([`AgentControl::suspend`]).
+pub(super) fn suspended(durable: bool, cancel: &CancellationToken, control: &AgentControl) -> bool {
+    durable && cancel.is_cancelled() && !control.interrupted()
 }

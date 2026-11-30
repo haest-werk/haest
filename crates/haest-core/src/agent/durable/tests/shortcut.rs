@@ -269,3 +269,59 @@ async fn a_plain_turn_never_touches_the_store_it_was_handed() {
     let _ = agent.run("go", &mut no_events()).await;
     assert!(store.keys().is_empty());
 }
+
+/// A suspend (a session closed mid-tool) leaves the calls it kept from
+/// starting with no result, as a kill does: the resume's redo plan answers
+/// them, and nothing tells the model the user interrupted.
+#[tokio::test]
+async fn a_suspend_leaves_the_calls_it_kept_from_starting_to_the_resume() {
+    let (store, key) = (MemoryRunStore::new(), RunKey::new("job"));
+    let started = Arc::new(Notify::new());
+    let signal = started.clone();
+    let slow = FnTool::arc("Slow", false, move |_, ctx| {
+        let signal = signal.clone();
+        async move {
+            signal.notify_one();
+            ctx.cancel().cancelled().await;
+            Ok(ToolOutput::text("stopped"))
+        }
+    });
+    let p = ScriptedProvider::new([tool_answer(&[
+        ("c1", "Slow", json!({})),
+        ("c2", "Echo", json!({"v": 2})),
+    ])]);
+    let (mut agent, _) = durable(&p, &store, &[slow, echo_tool()], None);
+    let (control, mut events) = (agent.control(), no_events());
+    let run = agent.run_durable(&key, "go", &mut events);
+    let stopper = async {
+        started.notified().await;
+        control.suspend();
+    };
+    let (end, ()) = tokio::join!(run, stopper);
+    assert_eq!(end.unwrap().stop_reason, StopReason::Aborted);
+    let answered = |id: &str| {
+        store
+            .lines(&key)
+            .iter()
+            .any(|l| l.contains(&format!("\"toolCallId\":\"{id}\"")))
+    };
+    assert!(answered("c1"), "the call that started keeps its own answer");
+    assert!(!answered("c2"), "the call kept from starting has no result");
+
+    let p = ScriptedProvider::new([text_answer("went on")]);
+    let (mut again, _) = durable(&p, &store, &[echo_tool()], None);
+    let resumed = again.resume_durable(&key, &mut no_events()).await.unwrap();
+    assert_eq!(resumed.served, Served::Resumed);
+    let read: Vec<(String, String)> = (p.requests()[0].messages.iter())
+        .filter_map(|m| match m {
+            Message::Tool(r) => Some((r.tool_call_id.clone(), r.content.clone())),
+            _ => None,
+        })
+        .collect();
+    let ids: Vec<&str> = read.iter().map(|(id, _)| id.as_str()).collect();
+    assert_eq!(ids, ["c1", "c2"], "{read:?}");
+    assert!(
+        !read.iter().any(|(_, text)| text.contains("by the user")),
+        "{read:?}"
+    );
+}

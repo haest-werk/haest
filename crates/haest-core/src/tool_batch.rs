@@ -81,7 +81,8 @@ fn has_effects(tools: &ToolIndex, call: &ToolCall) -> bool {
 /// Each call gets a clone of `ctx` with its own call id and its share of
 /// [`Delivery::room`]. Every call is answered, failures and panics included; a
 /// call that starts after `ctx.cancel()` fired is answered as interrupted
-/// without running. Before a batch that holds a call with side effects,
+/// without running, unless the run was suspended ([`Delivery::suspended`]):
+/// the calls of the batches after are then left with no result. Before a batch that holds a call with side effects,
 /// [`Delivery::before_effects`] is awaited; when the run's records did not
 /// land, the batch is answered as not run.
 pub(crate) async fn run_tool_batches(
@@ -93,7 +94,8 @@ pub(crate) async fn run_tool_batches(
 ) {
     for batch in tool_batches(calls, tools) {
         // A call answered that the turn waits: the rest run when it goes on.
-        if to.waiting() {
+        // A suspended run leaves the rest to its resume.
+        if to.waiting() || to.suspended(ctx.cancel()) {
             break;
         }
         if batch.iter().any(|c| has_effects(tools, c))
@@ -159,7 +161,7 @@ pub(crate) async fn redo_calls(
     to: &mut Delivery<'_>,
 ) {
     for Redo { call, how } in redo {
-        if to.waiting() {
+        if to.waiting() || to.suspended(ctx.cancel()) {
             break;
         }
         let started = Instant::now();

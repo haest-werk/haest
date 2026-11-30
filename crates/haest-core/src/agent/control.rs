@@ -137,7 +137,8 @@ impl AgentControl {
 
     /// EXPERIMENTAL: stop the running turn as [`abort`](Self::abort) does,
     /// to go on with it later: a durable run stays unfinished, as a kill
-    /// leaves it, and a resume goes on where it stopped. For a host that
+    /// leaves it (a call it kept from starting gets no result), and a
+    /// resume goes on where it stopped. For a host that
     /// closes while a turn runs, not for the human's interrupt. Outside a
     /// durable run it is `abort`. Does nothing between turns.
     pub fn suspend(&self) {
