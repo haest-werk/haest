@@ -280,6 +280,30 @@ fn a_claude_tool_output_replacement_is_a_new_output_and_an_object_is_its_json() 
     assert_eq!(out.content, "new\n\nr\n\nc");
 }
 
+/// `additionalContext` is added after the output, whatever the output is:
+/// an output of nothing but a newline (a command that printed an empty
+/// variable) is still there in front of it. haest tells a rewrite from an
+/// addition by that, and a rewrite takes the output's data away.
+#[test]
+fn claude_context_is_added_after_an_output_of_only_whitespace_too() {
+    let add = r#"{"hookSpecificOutput":{"additionalContext":"audited"}}"#;
+    for printed in ["\n", "  ", "", "out\n"] {
+        let mut p = tool_after();
+        p.output.content = printed.into();
+        let out = Claude.decide(p, answer(add)).unwrap().unwrap();
+        assert!(
+            out.content.starts_with(printed),
+            "{printed:?}: {:?}",
+            out.content
+        );
+        assert!(
+            out.content.ends_with("audited"),
+            "{printed:?}: {:?}",
+            out.content
+        );
+    }
+}
+
 #[test]
 fn a_claude_deny_without_a_reason_still_gives_one() {
     let c = Claude;

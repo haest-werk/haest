@@ -297,7 +297,12 @@ impl Dialect<ToolAfterPayload> for Claude {
             output.sized = false;
         }
         if let Some(added) = added {
-            output.content = joined([Some(output.content), Some(added)]).unwrap_or_default();
+            // After the output as it is, whitespace and all: text put in
+            // its place would be a rewrite, which takes its data away.
+            if !output.content.is_empty() {
+                output.content.push_str("\n\n");
+            }
+            output.content.push_str(&added);
         }
         Ok(Some(output))
     }
