@@ -218,6 +218,12 @@ Code errors a run).
   run over a few dozen tools went past the ceiling, where nothing cuts it.
   The printout now gets what those lines leave, and each names twelve tools
   at most and counts the rest (`+N more tool(s)`).
+- haest-code: what a Code run printed cannot end the fence around it. A
+  printed line that was the closing marker (`OUTPUT_END`, from a file or a
+  page the program read) closed the fence for a reader, and the lines after
+  it read as haest's own: a stop, a file to go and read. A marker inside
+  the printout is now printed with `-` for its `=`, so a result holds each
+  of `OUTPUT_BEGIN` and `OUTPUT_END` once.
 
 ## haest-gui 0.1.1 (2026-11-24)
 
