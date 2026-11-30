@@ -6,8 +6,6 @@ import type { Truth } from "./fixture";
 export interface Task {
 	id: keyof Truth;
 	prompt: string;
-	/** Bash callable from Code (`code_tools`). */
-	bash?: boolean;
 	/** The fake inventory MCP server. */
 	mcp?: boolean;
 	check: (answer: unknown, truth: Truth) => boolean;
@@ -16,24 +14,40 @@ export interface Task {
 const FORMAT =
 	"Use the Code tool to do the work. When you are done, end your reply with one line `ANSWER: <json>` holding only the JSON value asked for.";
 
-const sameSet = (a: unknown, b: string[]) =>
-	Array.isArray(a) && a.length === b.length && [...a].map(String).sort().every((x, i) => x === [...b].sort()[i]);
+const isInt = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x);
 
-const sameCounts = (a: unknown, b: Record<string, number>, key = (k: string) => k) => {
+/** An array of distinct strings holding exactly the truth's. */
+const sameSet = (a: unknown, b: string[]) =>
+	Array.isArray(a) &&
+	a.every((x) => typeof x === "string") &&
+	new Set(a).size === a.length &&
+	a.length === b.length &&
+	b.every((x) => a.includes(x));
+
+/**
+ * An object of counts: every key names something `norm` knows (no two keys
+ * naming the same one), every count a non-negative integer, and each equal to
+ * the truth's (0 for one the truth lacks, so a zero may be left out).
+ */
+const sameCounts = (a: unknown, truth: Record<string, number>, norm: (k: string) => string | undefined) => {
 	if (typeof a !== "object" || a === null || Array.isArray(a)) return false;
-	const norm = (o: Record<string, unknown>) =>
-		Object.fromEntries(Object.entries(o).filter(([, v]) => Number(v) !== 0).map(([k, v]) => [key(k), Number(v)]));
-	const x = norm(a as Record<string, unknown>);
-	const y = norm(b);
-	const keys = new Set([...Object.keys(x), ...Object.keys(y)]);
-	return [...keys].every((k) => x[k] === y[k]);
+	const got = new Map<string, number>();
+	for (const [k, v] of Object.entries(a)) {
+		const key = norm(k);
+		if (key === undefined || got.has(key) || !isInt(v) || v < 0) return false;
+		got.set(key, v);
+	}
+	return [...new Set([...got.keys(), ...Object.keys(truth)])].every((k) => (got.get(k) ?? 0) === (truth[k] ?? 0));
 };
+
+/** An hour key, `0`-`23` with or without its leading zero, as the truth writes it (`09`). */
+const hour = (k: string) => (/^\d{1,2}$/.test(k) && Number(k) < 24 ? k.padStart(2, "0") : undefined);
 
 export const TASKS: Task[] = [
 	{
 		id: "todo",
 		prompt: `Count the TODO comments in src/: lines whose first non-blank characters are \`// TODO\`. Give the count per directory directly under src/ (api, db, jobs, ui, util), as a JSON object {"<dir>": <count>}. ${FORMAT}`,
-		check: (a, t) => sameCounts(a, t.todo),
+		check: (a, t) => sameCounts(a, t.todo, (k) => (Object.hasOwn(t.todo, k) ? k : undefined)),
 	},
 	{
 		id: "deadfn",
@@ -48,16 +62,15 @@ export const TASKS: Task[] = [
 	{
 		id: "orders",
 		prompt: `data/orders/ holds one JSON file per order. What is the total price_cents of the orders whose status is "active" and region is "EU"? ANSWER: one integer. ${FORMAT}`,
-		check: (a, t) => Number(a) === t.orders,
+		check: (a, t) => isInt(a) && a === t.orders,
 	},
 	{
 		id: "log",
 		prompt: `logs/app.log has one line per event: an ISO timestamp, a level (INFO, WARN, ERROR), a service and a message. Count the lines whose LEVEL is ERROR, per hour of the timestamp. ANSWER: a JSON object {"<hour 00-23>": <count>} with the hours that have at least one. ${FORMAT}`,
-		check: (a, t) => sameCounts(a, t.log, (k) => String(Number(k))),
+		check: (a, t) => sameCounts(a, t.log, hour),
 	},
 	{
 		id: "check",
-		bash: true,
 		prompt: `scripts/check.sh <order-id> validates one order (run it from this directory) and exits non-zero when the order fails. Run it for every order in data/orders/ whose status is "pending", one Bash call per order (no shell loops). Which order ids fail? ANSWER: a JSON array of the ids. ${FORMAT}`,
 		check: (a, t) => sameSet(a, t.check),
 	},
@@ -65,25 +78,73 @@ export const TASKS: Task[] = [
 		id: "mcp",
 		mcp: true,
 		prompt: `The inventory MCP server's tools know how much stock each warehouse holds. data/skus.txt lists some SKUs, one per line. What is the total stock of those SKUs across all warehouses? ANSWER: one integer. ${FORMAT}`,
-		check: (a, t) => Number(a) === t.mcp,
+		check: (a, t) => isInt(a) && a === t.mcp,
 	},
 ];
 
-/** The JSON after the last `ANSWER:` in the final reply, or undefined. */
+/**
+ * The one JSON value after the last `ANSWER:` in the final reply, or
+ * undefined. Markdown around it is fine (`**ANSWER:** 1`, a backtick pair, a
+ * ```json fence) and so is text on the lines after it; anything else on its
+ * own line (`933,069`, `12 cents`) is not, and neither is an object that
+ * repeats a key.
+ */
 export function parseAnswer(text: string): unknown {
 	const at = text.lastIndexOf("ANSWER:");
 	if (at < 0) return undefined;
-	let rest = text.slice(at + "ANSWER:".length).trim();
-	rest = rest.replace(/^```(?:json)?/i, "").replace(/```\s*$/, "").replace(/^`+|`+$/g, "").trim();
-	try {
-		return JSON.parse(rest);
-	} catch {
-		const m = rest.match(/(\{[\s\S]*\}|\[[\s\S]*\]|-?\d+)/);
-		if (!m) return undefined;
-		try {
-			return JSON.parse(m[1]);
-		} catch {
-			return undefined;
+	const lead = /[\s*_`]*(?:json\b)?/iy;
+	lead.lastIndex = at + "ANSWER:".length;
+	lead.exec(text);
+	const read = readJson(text, lead.lastIndex);
+	if (!read) return undefined;
+	const restOfLine = text.slice(read.end).split("\n", 1)[0];
+	return /^[\s*_`.]*$/.test(restOfLine) ? read.value : undefined;
+}
+
+const BLANK = /[ \t\r\n]*/y;
+const STRING = /"(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"/y;
+const SCALAR = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null/y;
+
+function skip(s: string, i: number): number {
+	BLANK.lastIndex = i;
+	BLANK.exec(s);
+	return BLANK.lastIndex;
+}
+
+/** One JSON value at `s[i]` (after blanks) and the index after it; undefined if there is none or an object repeats a key. */
+function readJson(s: string, i: number): { value: unknown; end: number } | undefined {
+	i = skip(s, i);
+	const open = s[i];
+	if (open === "[" || open === "{") {
+		const close = open === "[" ? "]" : "}";
+		const items: unknown[] = [];
+		const fields = new Map<string, unknown>();
+		i = skip(s, i + 1);
+		if (s[i] === close) return { value: open === "[" ? items : {}, end: i + 1 };
+		for (;;) {
+			if (open === "{") {
+				const key = readJson(s, i);
+				if (!key || typeof key.value !== "string" || fields.has(key.value)) return undefined;
+				i = skip(s, key.end);
+				if (s[i] !== ":") return undefined;
+				const v = readJson(s, i + 1);
+				if (!v) return undefined;
+				fields.set(key.value, v.value);
+				i = v.end;
+			} else {
+				const v = readJson(s, i);
+				if (!v) return undefined;
+				items.push(v.value);
+				i = v.end;
+			}
+			i = skip(s, i);
+			if (s[i] === close) return { value: open === "[" ? items : Object.fromEntries(fields), end: i + 1 };
+			if (s[i] !== ",") return undefined;
+			i++;
 		}
 	}
+	const re = open === '"' ? STRING : SCALAR;
+	re.lastIndex = i;
+	const m = re.exec(s);
+	return m ? { value: JSON.parse(m[0]), end: i + m[0].length } : undefined;
 }

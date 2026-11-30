@@ -95,7 +95,7 @@ export function generate(root: string, seed = 7): Truth {
 			callers.get(other.file)!.add(fn.name);
 		}
 	}
-	// A dead function may still be called inside its own file: that does not count as "elsewhere".
+	// A function is only ever called from another file, so a dead one's name appears only in its declaration.
 	const todo: Record<string, number> = Object.fromEntries(DIRS.map((d) => [d, 0]));
 	const configUsed = new Set<string>();
 	for (const f of files) {
