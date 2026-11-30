@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { generateRepo } from "./fixture";
+import { lock } from "./lock";
 import { parseAnswer, TASKS, type Task } from "./tasks";
 import { metrics, type Row } from "./metrics";
 
@@ -72,33 +73,10 @@ const binSha256 = new Bun.CryptoHasher("sha256").update(await Bun.file(bin).arra
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("HAEST_"))) as Record<string, string>;
 
 mkdirSync(RESULTS, { recursive: true });
-lock(join(RESULTS, ".lock"));
+const release = lock(join(RESULTS, ".lock"));
+process.on("exit", release);
 if (!opt.append && (existsSync(out) || existsSync(kept)))
 	throw new Error(`label ${label} has results in ${RESULTS}; pass --append to add runs, or pick another label`);
-
-/** Holds `path` for this process until it exits; refuses while another live run.ts holds it. */
-function lock(path: string) {
-	const alive = (pid: number) => {
-		try {
-			process.kill(pid, 0);
-			return true;
-		} catch (e) {
-			return (e as NodeJS.ErrnoException).code === "EPERM";
-		}
-	};
-	for (;;) {
-		try {
-			writeFileSync(path, String(process.pid), { flag: "wx" });
-			process.on("exit", () => rmSync(path, { force: true }));
-			return;
-		} catch (e) {
-			if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-		}
-		const pid = Number(readFileSync(path, "utf8"));
-		if (pid > 0 && alive(pid)) throw new Error(`another run.ts (pid ${pid}) is writing results (${path}); wait for it to finish`);
-		rmSync(path, { force: true }); // left by a run.ts that is gone
-	}
-}
 
 function args(task: Task, model: string, tmp: string, repo: string): string[] {
 	const a = ["-p", "--json", "-m", `openrouter:${model}`, "--tools", "read,grep,glob,bash", "--code", "--code-tools", "Bash"];
