@@ -30,6 +30,16 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   output schema resolves to its value, also when the call failed (Bash's
   non-zero exit is data, not a throw). A tool without one resolves to its
   text as before, and its failure throws.
+- haest-code: the Code tool's description lists each callable tool as a
+  TypeScript signature line, `Name(args: { a: string; b?: "x" | "y" }):
+  Result  // summary`, its result type from the output schema (`string`
+  without one): the host's tools first, then the MCP tools by server. The
+  list is held to a budget, `CATALOG_TOKENS` (3,000) unless
+  `CodeTool::with_catalog_tokens` sets another; past it the last line names
+  the rest (`+N more: ...`). The same tools give the same bytes. In a
+  program, `describe('Name')` (or a list of names) returns the tool's whole
+  description and its declaration, every field with its doc and
+  constraints; it returned the input schema as an object before.
 - `--json` / the wire: a `tool_result` event's `output` carries `structured`
   when the tool set one (left out when None). Additive: every line a reader
   read before reads the same. A direct Read of a file with very long lines

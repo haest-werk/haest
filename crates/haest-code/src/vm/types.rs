@@ -2,7 +2,7 @@
 //! [`super::thread`]), and a run's result.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     sync::{Arc, atomic::AtomicBool},
     time::Duration,
 };
@@ -217,7 +217,8 @@ pub struct VmBeat {
     pub memory_bytes: u64,
 }
 
-/// Everything a run needs, as plain data: closures stay on haest's side.
+/// Everything a run needs, as plain data: closures stay on haest's side,
+/// except the sync functions, which answer on the engine's thread.
 #[derive(Debug, Clone)]
 pub(crate) struct VmJob {
     pub code: String,
@@ -226,6 +227,8 @@ pub(crate) struct VmJob {
     pub values: Map<String, Value>,
     /// Names of the guest functions answered by haest (async: a promise in the guest).
     pub async_names: Vec<String>,
+    /// Guest functions answered at once, on the engine's thread.
+    pub sync_fns: BTreeMap<String, super::SyncFn>,
     /// ES module mode: importable name -> source. None = function mode (`return` works).
     pub modules: Option<HashMap<String, String>>,
     pub filename: String,

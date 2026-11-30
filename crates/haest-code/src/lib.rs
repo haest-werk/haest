@@ -147,7 +147,8 @@ pub mod __private {
 }
 
 pub use code::{
-    CodeTool, MAX_CALLS, MAX_SEEN, OUTPUT_BEGIN, OUTPUT_END, code_callable, code_tool_names,
+    CATALOG_TOKENS, CodeTool, MAX_CALLS, MAX_SEEN, OUTPUT_BEGIN, OUTPUT_END, code_callable,
+    code_tool_names,
 };
 pub use sandbox_js::{
     JS_MAX_OUTPUT, JS_TIMEOUT, JsEnv, NOT_HERE, js_command, run_js, sandbox_commands,

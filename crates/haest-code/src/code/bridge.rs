@@ -19,7 +19,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use super::{render::CallRecord, report::InnerRow};
+use super::{render::CallRecord, report::InnerRow, signature::Shapes};
 use crate::{call_gate::CallGate, vm::VmSpec};
 
 /// The most tool calls one Code run may make (100); a call past it throws in
@@ -62,8 +62,8 @@ fn lock_tally(tally: &Mutex<Tally>) -> MutexGuard<'_, Tally> {
 
 pub(crate) struct Bridge {
     tools: ToolIndex,
-    names: Vec<String>,
-    schemas: serde_json::Map<String, Value>,
+    /// What the program reads about each tool: `describe()`, the refusals.
+    shapes: Arc<Shapes>,
     /// The context every inner call runs in: the Code call's cwd, workspace and
     /// spill directory, cancelled when the run ends.
     inner: ToolContext,
@@ -89,12 +89,8 @@ struct SeeImage {
 
 impl Bridge {
     pub(super) fn new(callable: Tools, ctx: &ToolContext, cancel: CancellationToken) -> Arc<Self> {
-        let schemas = callable
-            .iter()
-            .map(|t| (t.name().to_string(), t.parameters()))
-            .collect();
+        let shapes = Arc::new(Shapes::of(&callable));
         let tools = ToolIndex::new(callable);
-        let names = tools.names().into_iter().map(String::from).collect();
         // A program's inner calls have no stable ids: no effect keys for them
         // (no run key). A tool Code calls winds down with the turn that called Code.
         let mut inner = ToolContext::new(ctx.cwd(), ctx.workspace().clone())
@@ -108,8 +104,7 @@ impl Bridge {
         }
         Arc::new(Self {
             tools,
-            names,
-            schemas,
+            shapes,
             inner,
             parent_id: ctx
                 .tool_call_id()
@@ -126,20 +121,13 @@ impl Bridge {
         lock_tally(&self.tally)
     }
 
-    fn refuse(&self, name: &str) -> String {
-        format!(
-            "\"{name}\" cannot be called from Code. Callable: {}. Call it as a normal tool instead.",
-            self.names.join(", ")
-        )
-    }
-
     /// The tool and this call's number, or why it may not run (a name outside the policy, the cap).
     fn admit(&self, name: &str) -> Result<(ToolRef, usize), String> {
         let tool = self
             .tools
             .get(name)
             .cloned()
-            .ok_or_else(|| self.refuse(name))?;
+            .ok_or_else(|| self.shapes.refuse(name))?;
         let mut tally = self.tally();
         if tally.calls.len() >= MAX_CALLS {
             return Err(format!(
@@ -270,26 +258,23 @@ impl Bridge {
         ))
     }
 
-    /// The guest this bridge answers: its API, the schemas as data (describe() answers
-    /// inside the engine, no round trip), and the two native functions.
+    /// The guest this bridge answers: its API, the callable names, describe()
+    /// (answered on the engine's thread from the shapes, no round trip), and
+    /// the two native functions.
     pub(super) fn spec(self: &Arc<Self>) -> VmSpec {
-        let mut values = serde_json::Map::new();
-        values.insert("__schemas".into(), Value::Object(self.schemas.clone()));
-        values.insert("__refuse".into(), json!(self.refuse("NAME")));
-        let (me, also_me) = (self.clone(), self.clone());
-        let spec = VmSpec {
-            prelude: GUEST_API.into(),
-            values,
-            ..Default::default()
-        };
-        spec.with_native_fn("__call", move |args| {
-            let me = me.clone();
-            async move { Ok(me.call(arg(&args, 0), arg(&args, 1)).await?) }
-        })
-        .with_native_fn("__see", move |args| {
-            let me = also_me.clone();
-            async move { Ok(me.see(arg(&args, 0)).await?) }
-        })
+        let (me, also_me, shapes) = (self.clone(), self.clone(), self.shapes.clone());
+        VmSpec::new()
+            .with_prelude(GUEST_API)
+            .with_value("__names", self.shapes.names())
+            .with_sync_fn("__describe", move |args| shapes.describe(arg(&args, 0)))
+            .with_native_fn("__call", move |args| {
+                let me = me.clone();
+                async move { Ok(me.call(arg(&args, 0), arg(&args, 1)).await?) }
+            })
+            .with_native_fn("__see", move |args| {
+                let me = also_me.clone();
+                async move { Ok(me.see(arg(&args, 0)).await?) }
+            })
     }
 }
 
@@ -302,7 +287,7 @@ fn arg(args: &[String], i: usize) -> &str {
 const GUEST_API: &str = r#"{
   const call = (n, a) => __call(n, JSON.stringify(a ?? {})).then(r => r[0] === 'j' ? JSON.parse(r.slice(1)) : r.slice(1));
   globalThis.tools = new Proxy({}, { get: (_, n) => typeof n === 'string' && n !== 'then' ? args => call(n, args) : undefined });
-  globalThis.describe = n => { const s = __schemas[n]; if (!s) throw new Error(__refuse.replace('NAME', String(n))); return s; };
+  globalThis.describe = n => __describe(JSON.stringify(n ?? null));
   globalThis.see = o => __see(JSON.stringify(o ?? {}));
-  globalThis.TOOL_NAMES = Object.freeze(Object.keys(__schemas));
+  globalThis.TOOL_NAMES = Object.freeze(__names);
 }"#;

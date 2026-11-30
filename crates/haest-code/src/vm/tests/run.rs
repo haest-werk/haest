@@ -25,6 +25,21 @@ async fn function_mode_logs_the_returned_value_and_values_set_as_globals() {
     assert_eq!(v, json!({"n": 42}));
 }
 
+/// A sync function answers in the same statement: no promise, and its
+/// error is thrown where it was called, so the guest can catch it.
+#[tokio::test]
+async fn a_sync_function_answers_at_once_and_its_error_is_a_catchable_throw() {
+    let s = VmSpec::default().with_sync_fn("__twice", |args| match args.first() {
+        Some(a) if a != "boom" => Ok(format!("{a}{a}")),
+        _ => Err("no".into()),
+    });
+    let code =
+        "let e; try { __twice('boom') } catch (x) { e = x.message } return [__twice('ab'), e]";
+    let r = run(code, &s, caps(5000), &CancellationToken::new()).await;
+    let v: Value = serde_json::from_str(r.value.as_deref().unwrap()).unwrap();
+    assert_eq!(v, json!(["abab", "no"]));
+}
+
 #[tokio::test]
 async fn an_uncaught_error_names_its_line() {
     let r = run(

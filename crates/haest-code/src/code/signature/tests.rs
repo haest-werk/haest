@@ -1,0 +1,224 @@
+//! A tool's signature as a program reads it, and the catalog's budget.
+
+use serde_json::{Value, json};
+
+use super::{Shape, Shapes, summary};
+
+fn shape(name: &str, description: &str, parameters: Value, output: Option<Value>) -> Shape {
+    Shape {
+        name: name.into(),
+        description: description.into(),
+        parameters,
+        output,
+    }
+}
+
+/// The signature part of a line, its summary comment cut off.
+fn sig(s: &Shape) -> String {
+    let line = s.line();
+    line.split("  // ").next().unwrap_or_default().to_string()
+}
+
+#[test]
+fn a_line_spells_each_field_as_typescript() {
+    let params = json!({
+        "type": "object",
+        "properties": {
+            "pattern": {"type": "string", "description": "Regex to find"},
+            "mode": {"type": "string", "enum": ["files", "lines"]},
+            "head": {"type": "integer"},
+            "globs": {"type": "array", "items": {"type": "string"}},
+            "kinds": {"type": "array", "items": {"enum": ["a", "b"]}},
+            "near": {"type": ["number", "null"]},
+            "page": {
+                "type": "object",
+                "properties": {
+                    "size": {"type": "number"},
+                    "deeper": {"type": "object", "properties": {"x": {"type": "string"}}}
+                },
+                "required": ["size"]
+            },
+            "-i": {"type": "boolean", "description": "A description far too long to ride along inline"}
+        },
+        "required": ["pattern"]
+    });
+    let s = shape("Find", "Find text. Then more.", params, None);
+    let line = sig(&s);
+    let want = r#"Find(args: { pattern: string /* Regex to find */; "-i"?: boolean; globs?: string[]; head?: number; kinds?: ("a" | "b")[]; mode?: "files" | "lines"; near?: number | null; page?: { size: number; deeper?: {…} } }): string"#;
+    assert_eq!(line, want);
+    assert!(s.line().ends_with("  // Find text."), "{}", s.line());
+}
+
+#[test]
+fn no_required_field_makes_the_args_optional() {
+    let s = shape("List", "", json!({"type": "object"}), None);
+    assert_eq!(s.line(), "List(args?: {}): string");
+}
+
+#[test]
+fn a_local_ref_resolves_and_a_remote_one_or_a_cycle_is_unknown() {
+    let params = json!({
+        "type": "object",
+        "$defs": {
+            "Pt": {"type": "object", "properties": {"x": {"type": "number"}}, "required": ["x"]},
+            "Node": {"type": "object", "properties": {"next": {"$ref": "#/$defs/Node"}}}
+        },
+        "properties": {
+            "at": {"$ref": "#/$defs/Pt"},
+            "far": {"$ref": "https://example.com/schema.json"},
+            "gone": {"$ref": "#/$defs/Missing"}
+        }
+    });
+    let s = shape("Go", "", params, None);
+    assert_eq!(
+        sig(&s),
+        "Go(args?: { at?: { x: number }; far?: unknown; gone?: unknown }): string"
+    );
+    let cyclic = json!({
+        "$defs": {"Node": {"type": "object", "properties": {"next": {"$ref": "#/$defs/Node"}}}},
+        "$ref": "#/$defs/Node"
+    });
+    let s = shape("Walk", "", json!({"type": "object"}), Some(cyclic));
+    assert_eq!(sig(&s), "Walk(args?: {}): { next?: unknown }");
+}
+
+#[test]
+fn the_result_type_is_whole_however_deep() {
+    let out = json!({
+        "type": "object",
+        "properties": {
+            "a": {"type": "object", "properties": {
+                "b": {"type": "object", "properties": {
+                    "c": {"type": "string"}
+                }}
+            }}
+        }
+    });
+    let s = shape("Deep", "", json!({"type": "object"}), Some(out));
+    assert_eq!(sig(&s), "Deep(args?: {}): { a?: { b?: { c?: string } } }");
+}
+
+#[test]
+fn a_declaration_has_the_whole_description_and_every_fields_constraints() {
+    let params = json!({
+        "type": "object",
+        "properties": {
+            "n": {"type": "integer", "description": "How many", "minimum": 1, "maximum": 50, "default": 10},
+            "id": {"type": "string", "pattern": "^[a-z]+$"},
+            "opts": {"type": "object", "properties": {"deep": {"type": "object", "properties": {"x": {"type": "string", "description": "the x"}}}}}
+        },
+        "required": ["id"]
+    });
+    let description = "First sentence. Second sentence.\n\nA whole paragraph more.";
+    let d = shape("Pick", description, params, None).declaration();
+    assert!(d.starts_with(description), "{d}");
+    for part in [
+        "Pick(args: {",
+        "/** How many Default: 10. Min 1. Max 50. */",
+        "n?: number;",
+        "/** Pattern: /^[a-z]+$/. */",
+        "id: string;",
+        "/** the x */",
+        "x?: string;",
+        "}): string",
+    ] {
+        assert!(d.contains(part), "{part} not in:\n{d}");
+    }
+    assert!(!d.contains('…'), "a declaration elides nothing:\n{d}");
+}
+
+#[test]
+fn a_summary_is_the_first_sentence_on_one_line_and_short() {
+    assert_eq!(summary("Reads a file. Then more."), "Reads a file.");
+    assert_eq!(
+        summary("Lists files, e.g. src. More."),
+        "Lists files, e.g. src."
+    );
+    assert_eq!(summary("  One line\nsecond line"), "One line");
+    let long = "word ".repeat(60);
+    let s = summary(&long);
+    assert!(s.ends_with('…') && s.chars().count() <= 121, "{s}");
+}
+
+fn tool(name: &str) -> Shape {
+    let params =
+        json!({"type": "object", "properties": {"q": {"type": "string"}}, "required": ["q"]});
+    shape(name, &format!("The {name} tool."), params, None)
+}
+
+fn shapes(names: &[&str]) -> Shapes {
+    Shapes(names.iter().map(|n| tool(n)).collect())
+}
+
+#[test]
+fn the_catalog_lists_own_tools_then_mcp_tools_by_server_whatever_order_they_came_in() {
+    let a = shapes(&[
+        "Read",
+        "mcp__zeta__get",
+        "Grep",
+        "mcp__alpha__b",
+        "mcp__alpha__a",
+    ]);
+    let b = shapes(&[
+        "Read",
+        "mcp__alpha__a",
+        "Grep",
+        "mcp__zeta__get",
+        "mcp__alpha__b",
+    ]);
+    let catalog = a.catalog(super::CATALOG_TOKENS);
+    let order: Vec<&str> = catalog
+        .lines()
+        .map(|l| l.split('(').next().unwrap_or_default())
+        .collect();
+    assert_eq!(
+        order,
+        [
+            "Read",
+            "Grep",
+            "mcp__alpha__a",
+            "mcp__alpha__b",
+            "mcp__zeta__get"
+        ]
+    );
+    assert_eq!(
+        catalog,
+        b.catalog(super::CATALOG_TOKENS),
+        "same tools, same bytes"
+    );
+}
+
+#[test]
+fn past_its_budget_the_catalog_names_the_rest_or_only_counts_them() {
+    let names: Vec<String> = (0..20).map(|i| format!("mcp__s__tool{i:02}")).collect();
+    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+    let all = shapes(&refs);
+    let budget = 150;
+    let named = all.catalog(budget);
+    assert!(named.chars().count() <= budget * 4, "{named}");
+    let last = named.lines().last().unwrap_or_default();
+    let (kept, rest) = (named.lines().count() - 1, 20 - (named.lines().count() - 1));
+    assert!(kept > 0, "{named}");
+    assert!(last.starts_with(&format!("+{rest} more: ")), "{last}");
+    assert!(last.contains("mcp__s__tool19"), "{last}");
+    let tiny = all.catalog(30);
+    assert!(tiny.chars().count() <= 120, "{tiny}");
+    let last = tiny.lines().last().unwrap_or_default();
+    let shown = tiny.lines().count() - 1;
+    assert_eq!(last, format!("+{} more (describe(...))", 20 - shown));
+}
+
+#[test]
+fn describe_answers_a_name_or_a_list_and_refuses_one_not_callable() {
+    let s = shapes(&["Read", "Grep"]);
+    let one = s.describe("\"Read\"").unwrap();
+    assert!(one.starts_with("The Read tool."), "{one}");
+    let both = s.describe("[\"Read\",\"Grep\"]").unwrap();
+    assert!(
+        both.contains("Read(args") && both.contains("Grep(args"),
+        "{both}"
+    );
+    let refused = s.describe("\"Bash\"").unwrap_err();
+    assert!(refused.contains("Bash"), "{refused}");
+    assert!(s.describe("null").is_err());
+}

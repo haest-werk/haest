@@ -1,0 +1,233 @@
+//! What a Code program reads about the tools it may call: a TypeScript
+//! signature line per tool in the Code tool's description (the catalog), and
+//! a tool's whole declaration from `describe()`.
+
+mod doc;
+#[cfg(test)]
+mod tests;
+mod ts;
+
+use haest_core::{Tools, tool::Tool};
+use serde_json::Value;
+
+use ts::{Style, Ts};
+
+/// The catalog's default budget in the Code tool's description, in tokens
+/// (about four characters each): [`CodeTool::with_catalog_tokens`](super::CodeTool::with_catalog_tokens).
+pub const CATALOG_TOKENS: usize = 3_000;
+const CHARS_PER_TOKEN: usize = 4;
+/// The longest summary a signature line carries.
+const SUMMARY_CHARS: usize = 120;
+/// An MCP tool's name starts so; the server's name follows, then `__`.
+const MCP: &str = "mcp__";
+
+/// One callable tool as a program sees it: what it says of itself, taken
+/// once, so `describe()` answers on the engine's thread without the tool.
+#[derive(Debug, Clone)]
+pub(crate) struct Shape {
+    name: String,
+    description: String,
+    parameters: Value,
+    output: Option<Value>,
+}
+
+impl Shape {
+    pub(crate) fn of(t: &dyn Tool) -> Self {
+        Self {
+            name: t.name().to_string(),
+            description: t.description(),
+            parameters: t.parameters(),
+            output: t.output_schema(),
+        }
+    }
+
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// `?` when the tool takes no required field: `tools.X()` is a call.
+    fn args_mark(&self) -> &'static str {
+        match self.parameters.get("required") {
+            Some(Value::Array(r)) if !r.is_empty() => "",
+            _ => "?",
+        }
+    }
+
+    /// What `await tools.X()` resolves to: the output schema's type, or the text.
+    fn result(&self, style: Style) -> String {
+        self.output
+            .as_ref()
+            .map_or_else(|| "string".into(), |o| Ts::new(o, style).root())
+    }
+
+    /// The catalog's line: `Name(args: { a: string; b?: number }): Result  // summary`.
+    /// Objects nest one level, then read `{…}`; the result type is whole.
+    pub(crate) fn line(&self) -> String {
+        let args = Ts::new(&self.parameters, Style::Line { depth: 1 }).root();
+        let result = self.result(Style::Line { depth: usize::MAX });
+        let sig = format!("{}(args{}: {args}): {result}", self.name, self.args_mark());
+        match summary(&self.description) {
+            s if s.is_empty() => sig,
+            s => format!("{sig}  // {s}"),
+        }
+    }
+
+    /// What `describe()` returns: the whole description, then the signature
+    /// spelled out, every field under a comment with its description and
+    /// constraints.
+    pub(crate) fn declaration(&self) -> String {
+        let args = Ts::new(&self.parameters, Style::Decl).root();
+        let result = self.result(Style::Decl);
+        let sig = format!("{}(args{}: {args}): {result}", self.name, self.args_mark());
+        match self.description.trim() {
+            "" => sig,
+            d => format!("{d}\n\n{sig}"),
+        }
+    }
+}
+
+/// The first sentence of a description, on one line, held to [`SUMMARY_CHARS`].
+fn summary(description: &str) -> String {
+    let line = description.trim().lines().next().unwrap_or("").trim();
+    let end = line
+        .match_indices(". ")
+        .map(|(i, _)| i)
+        .find(|&i| {
+            !["e.g", "i.e", "etc", "vs"]
+                .iter()
+                .any(|a| line[..i].ends_with(a))
+        })
+        .map_or(line.len(), |i| i + 1);
+    let sentence = &line[..end];
+    if sentence.chars().count() <= SUMMARY_CHARS {
+        return sentence.to_string();
+    }
+    let head: String = sentence.chars().take(SUMMARY_CHARS).collect();
+    let cut = head.rfind(' ').unwrap_or(head.len());
+    format!("{}…", head[..cut].trim_end())
+}
+
+fn chars(s: &str) -> usize {
+    s.chars().count()
+}
+
+/// The MCP server a tool's name says it comes from; "" for any other tool.
+fn server(name: &str) -> &str {
+    name.strip_prefix(MCP)
+        .and_then(|rest| rest.split("__").next())
+        .unwrap_or("")
+}
+
+/// The tools one Code run may call, as a program sees them, in their order.
+#[derive(Debug, Default)]
+pub(crate) struct Shapes(Vec<Shape>);
+
+impl Shapes {
+    pub(crate) fn of(tools: &Tools) -> Self {
+        Self(tools.iter().map(|t| Shape::of(t.as_ref())).collect())
+    }
+
+    pub(crate) fn get(&self, name: &str) -> Option<&Shape> {
+        self.0.iter().find(|s| s.name == name)
+    }
+
+    pub(crate) fn names(&self) -> Vec<&str> {
+        self.0.iter().map(Shape::name).collect()
+    }
+
+    /// Why `name` cannot be called from this run.
+    pub(crate) fn refuse(&self, name: &str) -> String {
+        format!(
+            "\"{name}\" cannot be called from Code. Callable: {}. Call it as a normal tool instead.",
+            self.names().join(", ")
+        )
+    }
+
+    /// `describe(asked)`: `asked` is the guest's argument as JSON, a name or
+    /// an array of them; the declarations, a blank line between two.
+    pub(crate) fn describe(&self, asked: &str) -> Result<String, String> {
+        let names: Vec<String> = match serde_json::from_str::<Value>(asked) {
+            Ok(Value::String(n)) => vec![n],
+            Ok(Value::Array(a)) => a
+                .into_iter()
+                .map(|v| match v {
+                    Value::String(s) => s,
+                    other => other.to_string(),
+                })
+                .collect(),
+            _ => return Err("describe() takes a tool's name or an array of names".into()),
+        };
+        let mut out = Vec::new();
+        for n in &names {
+            out.push(self.get(n).ok_or_else(|| self.refuse(n))?.declaration());
+        }
+        Ok(out.join("\n\n"))
+    }
+
+    /// The order the catalog lists them in: the host's own tools as given,
+    /// then the MCP tools grouped by server, servers and tools by name, so
+    /// the order servers connected in never changes the bytes.
+    fn listed(&self) -> Vec<&Shape> {
+        let (mut mcp, own): (Vec<&Shape>, Vec<&Shape>) =
+            self.0.iter().partition(|s| s.name.starts_with(MCP));
+        mcp.sort_by(|a, b| {
+            server(&a.name)
+                .cmp(server(&b.name))
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        own.into_iter().chain(mcp).collect()
+    }
+
+    /// A signature line a tool, within `tokens` (at four characters each).
+    ///
+    /// Over it, the last line says what was left out: `+N more: a, b
+    /// (describe(name))`, as many lines kept as leave room for it; when even
+    /// the names alone do not fit, `+N more (describe(...))` after as many
+    /// lines as fit. The same tools give the same bytes.
+    pub(crate) fn catalog(&self, tokens: usize) -> String {
+        let budget = tokens.saturating_mul(CHARS_PER_TOKEN);
+        let listed = self.listed();
+        let lines: Vec<String> = listed.iter().map(|s| s.line()).collect();
+        // used[k]: the first k lines, each with its newline.
+        let mut used = vec![0];
+        for l in &lines {
+            used.push(used[used.len() - 1] + chars(l) + 1);
+        }
+        if used[lines.len()] <= budget + 1 {
+            return lines.join("\n");
+        }
+        // Keeping one more line always costs more than the name it takes off
+        // the overflow line: the k that fit are 0..K.
+        let most = |named: bool| {
+            let mut pick = None;
+            for k in 0..lines.len() {
+                let last = overflow(&listed[k..], named);
+                if used[k] + chars(&last) > budget {
+                    break;
+                }
+                pick = Some((k, last));
+            }
+            pick
+        };
+        let (k, last) = most(true)
+            .or_else(|| most(false))
+            .unwrap_or_else(|| (0, overflow(&listed, false)));
+        let mut out: Vec<&str> = lines[..k].iter().map(String::as_str).collect();
+        out.push(&last);
+        out.join("\n")
+    }
+}
+
+/// The catalog's last line, for the tools it left out.
+fn overflow(rest: &[&Shape], named: bool) -> String {
+    if named {
+        let names: Vec<&str> = rest.iter().map(|s| s.name()).collect();
+        format!(
+            "+{} more: {} (describe(name))",
+            rest.len(),
+            names.join(", ")
+        )
+    } else {
+        format!("+{} more (describe(...))", rest.len())
+    }
+}

@@ -22,6 +22,7 @@ fn job(code: &str, async_names: &[&str]) -> VmJob {
         prelude: String::new(),
         values: Default::default(),
         async_names: async_names.iter().map(|s| s.to_string()).collect(),
+        sync_fns: Default::default(),
         modules: None,
         filename: "code.js".into(),
         caps: caps(5000),

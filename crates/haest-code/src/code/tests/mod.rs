@@ -1,6 +1,7 @@
 //! Which tools Code may call, and what a run does with them.
 //! The output format, promises, inner-call rows and see() are in [`output`].
 
+mod catalog;
 mod output;
 mod structured;
 mod wind_down;
@@ -368,16 +369,6 @@ async fn an_inner_spend_sum_stops_at_f64_max() {
         (out.cost_usd, out.child_cost_usd),
         (Some(f64::MAX), Some(f64::MAX))
     );
-}
-
-#[tokio::test]
-async fn describe_returns_the_input_schema_of_a_callable_tool() {
-    let out = run(
-        &code_over(Tools::from_iter([ToolRef::new(ReadTool::default())]), &[]),
-        "return describe('Read').required",
-    )
-    .await;
-    assert_eq!(returned(&out), Some(json!(["file_path"])));
 }
 
 #[tokio::test]

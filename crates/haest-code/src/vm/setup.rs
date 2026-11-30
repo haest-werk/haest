@@ -124,6 +124,13 @@ pub(crate) fn install<'js>(
     for name in &job.async_names {
         g.set(name.as_str(), async_fn(ctx, name, shared, port)?)?;
     }
+    for (name, f) in &job.sync_fns {
+        let f = f.clone();
+        let answer = move |ctx: Ctx<'js>, args: Rest<Coerced<String>>| {
+            (f.0)(args.0.into_iter().map(|a| a.0).collect()).map_err(|e| throw(&ctx, &e))
+        };
+        g.set(name.as_str(), Function::new(ctx.clone(), answer)?)?;
+    }
     Ok(())
 }
 
