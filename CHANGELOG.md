@@ -176,7 +176,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 The first six change the Code tool for every program and every user who has
 it on, with no setting to turn them back: an exception to "new behaviour is
 opt-in" (PLAN.md D46), taken because the eval in `evals/code` measured them
-better (`evals/code/RESULTS.md`: 0.44 to 0.07 Code errors a run).
+better (`evals/code/RESULTS.md`: 0.53 to 0.10 Code errors a run, at the same
+cost).
 
 - haest-code: in a Code program, `await tools.X(...)` of a tool with an
   output schema resolves to its value, an object, where it resolved to the
