@@ -4,7 +4,7 @@ use std::{io, path::PathBuf};
 
 use haest_core::{
     fs::FsRef,
-    run::{RunKey, RunStore, last_session_run},
+    run::{ReplayedRun, RunKey, RunStore, last_session_run},
     session::{SessionRecord, SessionSinkRef},
 };
 
@@ -86,7 +86,8 @@ impl DurableSession {
 
     /// The last durable turn, when it never ended (a kill, a crash, an
     /// error, or a host that suspended it stopped it; the human's interrupt
-    /// ends it) and does not wait: what a resume goes on with.
+    /// ends it) and does not wait: what a resume goes on with. One whose
+    /// input never landed never began, and is not one.
     pub fn unfinished(&self) -> Option<&RunKey> {
         self.unfinished.as_ref()
     }
@@ -146,7 +147,11 @@ impl DurableSession {
     async fn read(&mut self) -> io::Result<()> {
         let text = self.store.text().await?;
         self.turns = turns_in(&text);
-        let Some(last) = last_session_run(&text).filter(|run| run.end.is_none()) else {
+        // A run whose input never landed (the process died right after its
+        // `run` record) never began: no turn to go on with, and the next
+        // turn takes the next key.
+        let open = |run: &ReplayedRun| run.end.is_none() && !run.messages.is_empty();
+        let Some(last) = last_session_run(&text).filter(open) else {
             return Ok(());
         };
         match Waiting::of(&last) {

@@ -268,3 +268,37 @@ async fn a_stopped_durable_turn_plain_turns_went_past_is_not_unfinished() {
         session_text(&fs, &id).await
     );
 }
+
+/// The `run` record landed and the input did not: the turn never began,
+/// so a resume has nothing to go on with, and no error.
+#[tokio::test]
+async fn a_run_whose_input_never_landed_is_not_a_turn_to_go_on_with() {
+    let fs = Arc::new(MemFs::new());
+    let hang = HangWrites::default();
+    let m1 = ScriptedProvider::new([text_answer("one")]);
+    let (mut rt, _) = built(&fs, true, m1.resolver(), &hang, Resume::New).await;
+    let id = rt.session_id();
+    let end = rt.human_turn("first", &mut |_: LoopEvent| {}).await;
+    assert_eq!(end.stop_reason, StopReason::EndTurn);
+    rt.hooks().flush().await;
+    drop(rt);
+    // The process dies right after the next turn's `run` record landed.
+    let path = Path::new("/data/sessions").join(format!("{id}.jsonl"));
+    let run = format!(
+        "{{\"type\":\"run\",\"t\":9,\"key\":\"{id}/2\",\"inputHash\":\"00\",\"base\":2}}\n"
+    );
+    fs.append(&path, run.as_bytes()).await.unwrap();
+
+    let m2 = ScriptedProvider::new([text_answer("two")]);
+    let (mut rt, ui) = built(&fs, true, m2.resolver(), &hang, Resume::Id(id)).await;
+    let goes_on = rt.next_agent_turn();
+    let end = match &goes_on {
+        Some(input) => Some(rt.run(input, &mut |_: LoopEvent| {}).await),
+        None => None,
+    };
+    assert!(
+        end.as_ref().is_none_or(|e| e.error.is_none()),
+        "{end:?}; ui said: {:?}",
+        ui.warnings()
+    );
+}
