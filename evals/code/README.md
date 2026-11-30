@@ -31,7 +31,10 @@ bun evals/code/report.ts a b                         # compare labels
 Options: `--models a,b` (OpenRouter ids; default: five models across vendors,
 listed in `run.ts`), `--tasks todo,log`, `--reps 3`, `--concurrency 16`,
 `--deadline-min 10` (runs not started by then are skipped; a running one is
-stopped at the deadline or after 6 minutes).
+stopped at the deadline or after 6 minutes), `--arg=<haest arg>` (repeat it;
+added to every run), and for the `mcp` task `--mcp-deferral off|proxy` (how
+haest holds back MCP tools; default `off`) and `--mcp-tools 300` (the server's
+tool count, 36 to 324; default 36).
 
 Rows go to `results/<label>.jsonl`; each run's events and stderr stay in
 `.claude/temp/evals/<label>/<model>/<task>-<rep>/` for reading a failure.

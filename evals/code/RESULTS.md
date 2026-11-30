@@ -67,6 +67,26 @@ a line after the output, and every path in data is absolute. With every match
 listed, the 100-call cap became most of the remaining errors; at 300 they are
 gone at the same cost, so 300 is the default.
 
+## Code's catalog: MCP tools listed or deferred
+
+2026-12-01, the `mcp` task only, five runs per model, MCP tools held back
+behind ToolSearch (`--mcp-deferral proxy`). `all` lists every MCP tool's
+signature in Code's description (the default); `deferred` (`--code-catalog
+deferred`) lists one line per server and the program asks
+`describe('mcp__<server>__*')` for the signatures.
+
+| MCP tools | Catalog | Pass | Code errors / run | Steps / run | Cost (25 runs) |
+|---|---|---|---|---|---|
+| 36 | all | 24/25 | 0.16 | 3.1 | $0.17 |
+| 36 | deferred | 25/25 | 0.12 | 4.0 | $0.18 |
+| 300 | all | 25/25 | 0.36 | 5.2 | $0.47 |
+| 300 | deferred | 25/25 | 0.08 | 4.4 | $0.34 |
+
+At 36 tools the two tie: `deferred` costs the `describe()` round trip, about
+one step. At 300 tools `deferred` costs 28% less and makes under a quarter of
+the errors; the largest change is the model that took 9 steps with the long list
+and 5 with the short one. The default stays `all`.
+
 ## Open
 
 - Models still write regexes ripgrep refuses (unescaped `(`), the main source of

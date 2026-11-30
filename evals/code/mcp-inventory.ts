@@ -1,10 +1,12 @@
 // A fake MCP server over stdio (newline-delimited JSON-RPC), for the eval's
-// crowded-catalog task: 40 read-only tools, two of which answer the question.
-// Usage: bun mcp-inventory.ts <seed>
+// crowded-catalog task: 36 read-only tools by default, two of which answer the
+// question. A larger count adds more filler, for a catalog too big to list.
+// Usage: bun mcp-inventory.ts <seed> [tool count]
 
 import { inventory } from "./fixture";
 
 const inv = inventory(Number(process.argv[2] ?? 7));
+const wanted = Number(process.argv[3] ?? 0);
 
 type Tool = {
 	name: string;
@@ -57,6 +59,21 @@ for (const [noun, verbs] of FILLER) {
 			name: `${noun}_${verb}`,
 			description: `${verb.replace(/_/g, " ")} for ${noun.replace(/_/g, " ")} records.`,
 			inputSchema: obj({ id: str(`${noun} id`) }),
+			run: () => ({ note: `no ${noun} records in this demo` }),
+		});
+	}
+}
+
+// More filler up to the requested count: other back-office records, same shape.
+const MORE_NOUNS = ["customer", "invoice", "payment", "pallet", "bin", "picker", "route", "vehicle", "driver", "dock", "label", "batch", "lot", "vendor", "contract", "quote", "promotion", "price_list", "tax_rate", "currency", "region", "store", "terminal", "device", "user", "role", "webhook", "export", "import", "job", "alert", "metric", "dashboard", "schedule", "shift", "cycle_count"];
+const MORE_VERBS = ["list", "get", "search", "history", "summary", "stats", "notes", "export"];
+outer: for (const noun of MORE_NOUNS) {
+	for (const verb of MORE_VERBS) {
+		if (tools.length >= wanted) break outer;
+		tools.push({
+			name: `${noun}_${verb}`,
+			description: `${verb} for ${noun.replace(/_/g, " ")} records.`,
+			inputSchema: obj({ id: str(`${noun.replace(/_/g, " ")} id`) }),
 			run: () => ({ note: `no ${noun} records in this demo` }),
 		});
 	}

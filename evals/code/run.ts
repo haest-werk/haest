@@ -38,6 +38,8 @@ const { values: opt } = parseArgs({
 		arg: { type: "string", multiple: true },
 		/** How the mcp task's tools reach the model: `off` (all listed) or `proxy` (haest's default, behind ToolSearch). */
 		"mcp-deferral": { type: "string", default: "off" },
+		/** How many tools the mcp task's server offers (36 by default; up to 324), to test a catalog too big to list. */
+		"mcp-tools": { type: "string", default: "36" },
 	},
 });
 if (!opt.bin || !opt.label) throw new Error("--bin and --label are required");
@@ -64,7 +66,7 @@ async function runOne(task: Task, model: string, rep: number): Promise<Row> {
 	const repo = join(dir, "repo");
 	const truth: Truth = generate(repo, SEED);
 	if (task.mcp) {
-		const server = { command: "bun", args: [join(HERE, "mcp-inventory.ts"), String(SEED)] };
+		const server = { command: "bun", args: [join(HERE, "mcp-inventory.ts"), String(SEED), opt["mcp-tools"]!] };
 		writeFileSync(join(repo, ".mcp.json"), JSON.stringify({ mcpServers: { inventory: server } }));
 	}
 	const started = Date.now();
