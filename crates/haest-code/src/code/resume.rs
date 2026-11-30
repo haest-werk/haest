@@ -4,15 +4,19 @@
 
 use std::collections::BTreeMap;
 
-use haest_core::{run::ToolRecord, tool::JsonMap, truncate_middle};
+use haest_core::{run::ToolRecord, tool::JsonMap};
 use serde::{Deserialize, Serialize};
 
-/// The most characters an inner call's input keeps in its record.
-const INPUT_CHARS: usize = 120;
+/// The most input names an inner call's record keeps, and the most
+/// characters of each.
+const KEYS: usize = 16;
+const KEY_CHARS: usize = 40;
 
 /// What a Code call records of one inner call, keyed by the call's number
 /// in the run (`n`, its id's last part): a `start` before a call with side
-/// effects runs (write-ahead), an `end` when any call returns.
+/// effects runs (write-ahead), an `end` when any call returns. The tool and
+/// its inputs' names, never a value: what a program hands a call may be a
+/// secret it worked out, and the record lands in the session file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "inner", rename_all = "snake_case")]
 pub(crate) enum Inner {
@@ -22,8 +26,8 @@ pub(crate) enum Inner {
         n: usize,
         /// The tool.
         name: String,
-        /// Its input, short.
-        input: String,
+        /// Its inputs' names ([`input_keys`]).
+        keys: Vec<String>,
     },
     /// A call returned.
     End {
@@ -31,61 +35,84 @@ pub(crate) enum Inner {
         n: usize,
         /// The tool.
         name: String,
-        /// Its input, short.
-        input: String,
+        /// Its inputs' names ([`input_keys`]).
+        keys: Vec<String>,
         /// It did not fail.
         ok: bool,
     },
 }
 
-/// `input` as one short line: its JSON, cut in the middle past
-/// [`INPUT_CHARS`].
-pub(crate) fn short_input(input: &JsonMap) -> String {
-    let json = serde_json::to_string(input).unwrap_or_default();
-    truncate_middle(&json, INPUT_CHARS).0
+/// The names of `input`'s fields, in order, never their values: at most
+/// [`KEYS`], each cut past [`KEY_CHARS`] (`...` marks the cut).
+pub(crate) fn input_keys(input: &JsonMap) -> Vec<String> {
+    let short = |k: &String| match k.char_indices().nth(KEY_CHARS) {
+        Some((at, _)) => format!("{}...", &k[..at]),
+        None => k.clone(),
+    };
+    input.keys().take(KEYS).map(short).collect()
 }
 
 /// How a call fared, as the records say.
-enum Fared {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Fared {
     Ok,
     Failed,
     /// Started (it has side effects), and its end never landed.
     MayHaveRun,
 }
 
-/// The answer to a Code call a stop cut off, from what its program
-/// recorded (`records`, oldest first): the program did not finish, the
-/// calls that finished (ok or failed), and the ones with side effects that
-/// started and may have run. A record that does not read as [`Inner`] is
-/// the caller's error.
-pub(crate) fn cut_off(records: &[Inner]) -> String {
-    let mut calls: BTreeMap<usize, (String, String, Fared)> = BTreeMap::new();
+/// One inner call as its records tell it: the tool, its inputs' names, and
+/// how it fared.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Told {
+    pub(crate) name: String,
+    pub(crate) keys: Vec<String>,
+    pub(crate) fared: Fared,
+}
+
+/// Each inner call `records` (oldest first) tell of, in call order: an end
+/// says how it fared, a start alone that it may have run.
+pub(crate) fn tally(records: &[Inner]) -> Vec<Told> {
+    let mut calls: BTreeMap<usize, Told> = BTreeMap::new();
     for record in records {
         match record {
-            Inner::Start { n, name, input } => {
-                calls
-                    .entry(*n)
-                    .or_insert_with(|| (name.clone(), input.clone(), Fared::MayHaveRun));
+            Inner::Start { n, name, keys } => {
+                calls.entry(*n).or_insert_with(|| Told {
+                    name: name.clone(),
+                    keys: keys.clone(),
+                    fared: Fared::MayHaveRun,
+                });
             }
-            Inner::End { n, name, input, ok } => {
+            Inner::End { n, name, keys, ok } => {
                 let fared = if *ok { Fared::Ok } else { Fared::Failed };
-                calls.insert(*n, (name.clone(), input.clone(), fared));
+                let (name, keys) = (name.clone(), keys.clone());
+                calls.insert(*n, Told { name, keys, fared });
             }
         }
     }
+    calls.into_values().collect()
+}
+
+/// The answer to a Code call a stop cut off, from what its program
+/// recorded (`records`, oldest first, [`tally`]): the program did not
+/// finish, the calls that finished (ok or failed), and the ones with side
+/// effects that started and may have run, each as its tool and its inputs'
+/// names. A record that does not read as [`Inner`] is the caller's error.
+pub(crate) fn cut_off(records: &[Inner]) -> String {
+    let calls = tally(records);
     let mut text = String::from(
         "Interrupted: haest stopped before this Code program finished. It did not finish, and it is not run again.",
     );
-    let line = |(name, input, _): &(String, String, Fared)| format!("\n- {name} {input}");
-    let finished: Vec<String> = (calls.values())
-        .filter_map(|c| match c.2 {
+    let line = |c: &Told| format!("\n- {} {{{}}}", c.name, c.keys.join(", "));
+    let finished: Vec<String> = (calls.iter())
+        .filter_map(|c| match c.fared {
             Fared::Ok => Some(format!("{} (ok)", line(c))),
             Fared::Failed => Some(format!("{} (failed)", line(c))),
             Fared::MayHaveRun => None,
         })
         .collect();
-    let started: Vec<String> = (calls.values())
-        .filter(|c| matches!(c.2, Fared::MayHaveRun))
+    let started: Vec<String> = (calls.iter())
+        .filter(|c| c.fared == Fared::MayHaveRun)
         .map(line)
         .collect();
     if finished.is_empty() && started.is_empty() {
@@ -93,11 +120,11 @@ pub(crate) fn cut_off(records: &[Inner]) -> String {
         return text;
     }
     if !finished.is_empty() {
-        text.push_str("\nTool calls it finished:");
+        text.push_str("\nTool calls it finished (each with its inputs' names):");
         text.extend(finished);
     }
     if !started.is_empty() {
-        text.push_str("\nTool calls it started that may have run:");
+        text.push_str("\nTool calls it started that may have run (each with its inputs' names):");
         text.extend(started);
     }
     text
@@ -120,7 +147,7 @@ mod tests {
         Inner::Start {
             n,
             name: name.into(),
-            input: format!("{{\"n\":{n}}}"),
+            keys: vec!["n".into()],
         }
     }
 
@@ -128,13 +155,19 @@ mod tests {
         Inner::End {
             n,
             name: name.into(),
-            input: format!("{{\"n\":{n}}}"),
+            keys: vec!["n".into()],
             ok,
         }
     }
 
+    fn told(name: &str, fared: Fared) -> Told {
+        let (name, keys) = (name.into(), vec!["n".into()]);
+        Told { name, keys, fared }
+    }
+
+    /// An end says how a call fared; a start alone, that it may have run.
     #[test]
-    fn lists_what_finished_and_what_may_have_run() {
+    fn tallies_what_finished_and_what_may_have_run() {
         let records = [
             end(1, "Read", true),
             start(2, "Write"),
@@ -144,15 +177,32 @@ mod tests {
             start(4, "Bash"),
         ];
         assert_eq!(
-            cut_off(&records),
-            "Interrupted: haest stopped before this Code program finished. It did not finish, and it is not run again.\n\
-             Tool calls it finished:\n\
-             - Read {\"n\":1} (ok)\n\
-             - Write {\"n\":2} (ok)\n\
-             - Bash {\"n\":3} (failed)\n\
-             Tool calls it started that may have run:\n\
-             - Bash {\"n\":4}"
+            tally(&records),
+            [
+                told("Read", Fared::Ok),
+                told("Write", Fared::Ok),
+                told("Bash", Fared::Failed),
+                told("Bash", Fared::MayHaveRun),
+            ]
         );
+    }
+
+    /// The answer lists each call once, under what it fared, as its tool
+    /// and its inputs' names.
+    #[test]
+    fn the_answer_lists_each_call_under_how_it_fared() {
+        let text = cut_off(&[
+            end(1, "Read", true),
+            start(2, "Write"),
+            end(3, "Bash", false),
+        ]);
+        let at = |needle: &str| {
+            text.find(needle)
+                .unwrap_or_else(|| panic!("{needle}: {text}"))
+        };
+        let (finished, started) = (at("finished"), at("may have run"));
+        assert!(finished < at("- Read {n} (ok)") && at("- Bash {n} (failed)") < started);
+        assert!(started < at("- Write {n}") && !text.contains("Write {n} ("));
     }
 
     #[test]
@@ -166,14 +216,23 @@ mod tests {
         let v = serde_json::to_value(end(2, "Write", true)).unwrap();
         assert_eq!(
             v,
-            serde_json::json!({"inner": "end", "n": 2, "name": "Write", "input": "{\"n\":2}", "ok": true})
+            serde_json::json!({"inner": "end", "n": 2, "name": "Write", "keys": ["n"], "ok": true})
         );
     }
 
+    /// The names, never the values; at most [`KEYS`], each cut short.
     #[test]
-    fn cuts_a_long_input_short() {
+    fn keeps_the_inputs_names_only() {
         let mut input = JsonMap::new();
-        input.insert("content".into(), "x".repeat(1000).into());
-        assert!(short_input(&input).chars().count() <= INPUT_CHARS + 40);
+        input.insert("token".into(), "sk-live-secret".into());
+        input.insert("x".repeat(100), 1.into());
+        for i in 0..20 {
+            input.insert(format!("k{i:02}"), i.into());
+        }
+        let keys = input_keys(&input);
+        assert_eq!(keys.len(), KEYS);
+        let one_short_line = |k: &String| k.chars().count() <= KEY_CHARS + 3 && !k.contains('\n');
+        assert!(keys.iter().all(one_short_line), "{keys:?}");
+        assert!(!format!("{keys:?}").contains("sk-live"), "{keys:?}");
     }
 }

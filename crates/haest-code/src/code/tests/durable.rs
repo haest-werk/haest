@@ -150,15 +150,15 @@ async fn a_cut_off_program_that_may_write_is_answered_from_its_records() {
         ["Look", "Note", "Send"],
         "the program is not run again"
     );
-    assert_eq!(
-        code_result(&p2),
-        "Interrupted: haest stopped before this Code program finished. It did not finish, and it is not run again.\n\
-         Tool calls it finished:\n\
-         - Look {} (ok)\n\
-         - Note {\"text\":\"first\"} (ok)\n\
-         Tool calls it started that may have run:\n\
-         - Send {}"
-    );
+    // Each call once, in order, under how it fared: Look and Note finished,
+    // Send may have run.
+    let told = code_result(&p2);
+    let at = |needle: &str| (told.find(needle)).unwrap_or_else(|| panic!("{needle}: {told}"));
+    assert!(told.starts_with("Interrupted"), "{told}");
+    let (finished, started) = (at("finished"), at("may have run"));
+    assert!(finished < at("- Look {} (ok)") && at("- Look") < at("- Note {text} (ok)"));
+    assert!(at("- Note") < started && started < at("- Send {}"));
+    assert!(!told.contains("Send {} ("), "Send has no flag: {told}");
 }
 
 #[tokio::test]
@@ -188,5 +188,41 @@ async fn a_cut_off_program_over_read_only_tools_runs_again_on_resume() {
         !store.lines(&key).iter().any(|l| l.contains("tool_state")),
         "{:?}",
         store.lines(&key)
+    );
+}
+
+/// What a program hands its inner calls may be a secret it worked out (a
+/// token read from a file): their records keep the tool and its inputs'
+/// names, never a value, and the answer on resume lists them so.
+#[tokio::test]
+async fn a_cut_off_programs_records_keep_no_input_value() {
+    let (store, key, log) = (MemoryRunStore::new(), RunKey::new("job"), Log::default());
+    let hung = Arc::new(Notify::new());
+    let steps = [
+        ToolRef::new(Step::new("Note", false, &log)),
+        ToolRef::new(Step::new("Send", false, &log).hangs(&hung)),
+    ];
+    // The value is worked out at run time: the program's text never holds it.
+    let code = "const t = ['sk', 'live', 'Zq9'].join('-'); await tools.Note({ text: t }); await tools.Send({ text: t }); return 'done'";
+    let p = ScriptedProvider::new([program(code)]);
+    let mut first = agent(&p, &store, &steps);
+    kill_when(&mut first, &key, &hung).await;
+    drop(first);
+    let secret = "sk-live-Zq9";
+    let lines = store.lines(&key);
+    assert!(lines.iter().any(|l| l.contains("tool_state")), "{lines:?}");
+    assert!(!lines.iter().any(|l| l.contains(secret)), "{lines:#?}");
+
+    let p2 = ScriptedProvider::new([text_answer("ok")]);
+    let mut second = agent(&p2, &store, &steps);
+    second
+        .run_durable(&key, "go", &mut Vec::<LoopEvent>::new())
+        .await
+        .unwrap();
+    let told = code_result(&p2);
+    assert!(!told.contains(secret), "{told}");
+    assert!(
+        told.contains("Note {text}") && told.contains("Send {text}"),
+        "{told}"
     );
 }

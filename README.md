@@ -439,7 +439,8 @@ Sessions:
   cut off runs again when its program may call only read-only tools.
   Otherwise it is not run again, so no inner call runs twice: the program
   records its inner calls as it goes (one with side effects before it
-  starts, every one when it ends), and the resumed run answers the Code
+  starts, every one when it ends: its tool and its inputs' names, never
+  a value), and the resumed run answers the Code
   call with that list, the calls that finished (ok or failed) and the
   ones that started and may have run, and says the program did not
   finish. The calls it made stay done: a file it wrote stays written, a

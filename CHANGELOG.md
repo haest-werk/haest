@@ -105,8 +105,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 - haest-code: a Code call cut off in a durable run whose program may
   write is answered from what it recorded, and not run again. The program
   records its inner calls through the tool recorder (a call with side
-  effects before it starts, every call when it ends: its tool, a short
-  input, ok or failed), and `CodeTool::on_resume_call` answers the cut-off
+  effects before it starts, every call when it ends: its tool, its
+  inputs' names, never a value, which may be a secret the program worked
+  out, and ok or failed), and `CodeTool::on_resume_call` answers the cut-off
   call with an error result that says the program did not finish and is
   not run again, then lists the calls it finished (ok or failed) and the
   ones it started that may have run. A program that may only read records

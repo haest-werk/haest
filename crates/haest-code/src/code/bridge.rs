@@ -22,7 +22,7 @@ use tokio_util::sync::CancellationToken;
 use super::{
     render::{CallRecord, PartialCall},
     report::InnerRow,
-    resume::{Inner, short_input},
+    resume::{Inner, input_keys},
     signature::Shapes,
 };
 use crate::{call_gate::CallGate, vm::VmSpec};
@@ -169,10 +169,10 @@ impl Bridge {
             .map(|services| InnerRow::start(services.clone(), &self.parent_id, &call));
         let ctx = self.inner.clone().with_tool_call_id(call.id.clone());
         let writes = !tool.read_only();
-        let input = if self.record.is_on() {
-            short_input(&call.input)
+        let keys = if self.record.is_on() {
+            input_keys(&call.input)
         } else {
-            String::new()
+            Vec::new()
         };
         let run = async {
             // In a durable run, a call with side effects is on record before
@@ -182,7 +182,7 @@ impl Bridge {
                 let start = Inner::Start {
                     n,
                     name: name.to_string(),
-                    input: input.clone(),
+                    keys: keys.clone(),
                 };
                 if let Err(e) = self.record.record(&start).await {
                     return ToolOutput::error(format!(
@@ -200,7 +200,7 @@ impl Bridge {
         let end = Inner::End {
             n,
             name: name.to_string(),
-            input,
+            keys,
             ok: !out.is_error,
         };
         self.recorded(self.record.note(&end).map(|_| ()));
