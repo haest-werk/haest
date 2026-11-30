@@ -21,7 +21,7 @@ path = "src/main.rs"
 doc = false
 
 [dependencies]
-haest = { workspace = true, features = ["runtime", "config", "wire", "session", "transport-stdio", "transport-unix", "transport-broker", "acp"] }
+haest = { workspace = true, features = ["runtime", "config", "wire", "session", "transport-stdio", "transport-unix", "transport-broker", "acp", "durable"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "signal"] }
 tokio-util = { workspace = true }
 async-trait = { workspace = true }

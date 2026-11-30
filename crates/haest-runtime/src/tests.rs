@@ -319,6 +319,8 @@ mod approvals;
 mod code_catalog;
 mod compaction;
 mod deferral;
+#[cfg(feature = "durable")]
+mod durable;
 mod hooks;
 #[cfg(feature = "session")]
 mod idle;

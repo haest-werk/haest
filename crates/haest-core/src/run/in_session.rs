@@ -1,0 +1,156 @@
+//! A durable run kept in a session file, beside the conversation's own
+//! records: [`replay_session_run`], [`last_session_run`].
+
+use super::{ReplayedRun, RunKey};
+use crate::{
+    messages::Message,
+    session::{Line, SessionRecord, compact, parse_line},
+};
+
+/// The durable run `key` as a session file holds it: its `run`, `turn` and
+/// `run_end` records beside the conversation's own `message` records, which
+/// are also the run's (the host writes every message once, through
+/// [`AgentHooks::on_message`](crate::AgentHooks::on_message)). None when the
+/// file has no `run` record for `key`.
+///
+/// Unlike [`replay_run`](super::replay_run), which reads a log of one run
+/// alone, the run's place in the history comes from the file itself:
+/// [`ReplayedRun::base`] is how many messages the conversation, as
+/// [`replay`](crate::session::replay) rebuilds it, held when the run
+/// started, and the run's messages are the ones after it. A compaction
+/// during the run keeps that true: when it summarised the run's first
+/// messages, the run's messages are everything it kept (base 1, after the
+/// summary). The run ends where another key's `run` record starts.
+///
+/// # Examples
+///
+/// ```
+/// use haest_core::run::{RunKey, replay_session_run};
+///
+/// let file = [
+///     r#"{"type":"header","v":1,"sessionId":"s1","conversationId":"s1","cwd":"/p","createdAt":"2026-11-10T08:30:00.000Z"}"#,
+///     r#"{"type":"message","t":1,"message":{"role":"user","content":"earlier"}}"#,
+///     r#"{"type":"run","t":2,"key":"s1/2","inputHash":"0f","base":1}"#,
+///     r#"{"type":"message","t":3,"message":{"role":"user","content":"go"}}"#,
+/// ]
+/// .join("\n");
+///
+/// let run = replay_session_run(&file, &RunKey::new("s1/2")).ok_or("no run")?;
+/// assert_eq!((run.base, run.messages.len(), run.end.is_none()), (1, 1, true));
+/// assert!(replay_session_run(&file, &RunKey::new("s1/3")).is_none());
+/// # Ok::<(), &'static str>(())
+/// ```
+pub fn replay_session_run(text: &str, key: &RunKey) -> Option<ReplayedRun> {
+    Found::of(text, |k| k == key)
+}
+
+/// The last durable run in a session file, ended or not, as
+/// [`replay_session_run`] rebuilds it; None when the file has no `run`
+/// record. A host resuming a session goes on with it when it never ended.
+///
+/// ```
+/// use haest_core::run::last_session_run;
+///
+/// let file = [
+///     r#"{"type":"run","t":1,"key":"s1/1","inputHash":"0f","base":0}"#,
+///     r#"{"type":"message","t":2,"message":{"role":"user","content":"go"}}"#,
+///     r#"{"type":"run_end","t":3,"key":"s1/1","stopReason":"end_turn","text":"done"}"#,
+///     r#"{"type":"run","t":4,"key":"s1/2","inputHash":"1e","base":1}"#,
+/// ]
+/// .join("\n");
+///
+/// let last = last_session_run(&file).ok_or("no run")?;
+/// assert_eq!(last.key.as_str(), "s1/2");
+/// assert!(last.end.is_none());
+/// # Ok::<(), &'static str>(())
+/// ```
+pub fn last_session_run(text: &str) -> Option<ReplayedRun> {
+    Found::of(text, |_| true)
+}
+
+/// The run found so far, and the conversation around it.
+#[derive(Default)]
+struct Found {
+    /// The conversation's messages, compactions applied.
+    messages: Vec<Message>,
+    run: Option<ReplayedRun>,
+    /// Where the run's messages start in `messages`, while no other run has
+    /// started since; None once one has (the run's messages are then set).
+    from: Option<usize>,
+    corrupt: usize,
+}
+
+impl Found {
+    /// The last run of `text` whose key is `wanted`.
+    fn of(text: &str, wanted: impl Fn(&RunKey) -> bool) -> Option<ReplayedRun> {
+        let mut found = Found::default();
+        for line in text.split('\n').filter(|l| !l.trim().is_empty()) {
+            match parse_line(line) {
+                Line::Record(r) => found.apply(*r, &wanted),
+                Line::Foreign => {}
+                Line::Corrupt => found.corrupt += 1,
+            }
+        }
+        found.finish()
+    }
+
+    fn apply(&mut self, record: SessionRecord, wanted: &impl Fn(&RunKey) -> bool) {
+        match record {
+            SessionRecord::Run {
+                key, input_hash, ..
+            } => {
+                self.close();
+                if wanted(&key) {
+                    let base = self.messages.len();
+                    self.run = Some(ReplayedRun::started(key, input_hash, base));
+                    self.from = Some(base);
+                }
+            }
+            SessionRecord::Message { message, .. } => self.messages.push(message),
+            SessionRecord::Compaction { summary, kept, .. } => self.compacted(&summary, kept),
+            other => {
+                if self.from.is_some()
+                    && let Some(run) = self.run.as_mut()
+                {
+                    run.apply(other);
+                }
+            }
+        }
+    }
+
+    /// Another run starts: the run found so far, if it is still open, ends here.
+    fn close(&mut self) {
+        if let (Some(from), Some(run)) = (self.from.take(), self.run.as_mut()) {
+            run.messages = self.messages[from..].to_vec();
+        }
+    }
+
+    /// A compaction: the conversation's messages compacted, and the open
+    /// run's start moved to where its messages are now.
+    fn compacted(&mut self, summary: &str, kept: usize) {
+        let ours: Option<Vec<Message>> = self.from.map(|from| {
+            self.messages[from..]
+                .iter()
+                .filter(|m| !matches!(m, Message::ToolChange(_)))
+                .cloned()
+                .collect()
+        });
+        self.corrupt += compact(&mut self.messages, summary, kept);
+        if let (Some(ours), Some(run)) = (ours, self.run.as_mut()) {
+            let len = self.messages.len();
+            // Every message of the run survived: they are the last ones.
+            let whole = ours.len() < len && self.messages[len - ours.len()..] == ours[..];
+            let from = if whole { len - ours.len() } else { 1.min(len) };
+            run.base = from;
+            self.from = Some(from);
+        }
+    }
+
+    fn finish(mut self) -> Option<ReplayedRun> {
+        self.close();
+        let mut run = self.run?;
+        run.settle();
+        run.corrupt_lines += self.corrupt;
+        Some(run)
+    }
+}

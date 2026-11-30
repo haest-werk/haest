@@ -197,6 +197,33 @@ pub(crate) async fn settle(session: &Session, brakes: &Brakes) {
     }
 }
 
+/// How the last turn of main ended, as [`last_turn_end`] saw it.
+pub(crate) type LastTurn = Arc<std::sync::Mutex<Option<TurnOutcome>>>;
+
+/// How the last turn of main the stream showed ended: print mode's answer
+/// when the turn it waits for is one the session started on its own (a
+/// durable turn a resume goes on with). Watched from now on.
+pub(crate) fn last_turn_end(mut stream: Subscription) -> LastTurn {
+    let last = Arc::new(std::sync::Mutex::new(None));
+    let keep = last.clone();
+    tokio::spawn(async move {
+        while let Some(frame) = stream.recv().await {
+            if let (
+                true,
+                Body::Loop(haest::LoopEvent::TurnEnd {
+                    stop_reason, error, ..
+                }),
+            ) = (frame.path.is_main(), &frame.body)
+            {
+                let mut end = TurnOutcome::new(*stop_reason);
+                end.error.clone_from(error);
+                *keep.lock().expect("only this task writes it") = Some(end);
+            }
+        }
+    });
+    last
+}
+
 /// How a print-mode run exits: 0 answered, 130 interrupted, 1 anything else.
 pub(crate) fn exit_code(end: &TurnOutcome) -> ExitCode {
     match end.stop_reason {

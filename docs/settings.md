@@ -32,7 +32,7 @@ whole config files.
 | Workspace, mods and trust | [`workspace`](#workspace), [`env_passthrough`](#env_passthrough), [`env`](#env), [`mods`](#mods), [`project_mods`](#project_mods), [`mod_reload`](#mod_reload), [`hooks`](#hooks), [`approvals`](#approvals), [`trusted_dirs`](#trusted_dirs) |
 | Caps | [`max_turn_usd`](#max_turn_usd), [`max_turn_tokens`](#max_turn_tokens), [`max_request_tokens`](#max_request_tokens), [`max_turn_steps`](#max_turn_steps), [`max_turn_minutes`](#max_turn_minutes), [`max_repeats`](#max_repeats), [`max_conversation_usd`](#max_conversation_usd), [`max_conversation_tokens`](#max_conversation_tokens), [`wind_down_at`](#wind_down_at), [`context_window`](#context_window), [`compact_at`](#compact_at), [`timeouts`](#timeouts), [`limits`](#limits) |
 | Subagents | [`max_agent_turns`](#max_agent_turns), [`max_agent_depth`](#max_agent_depth), [`max_subagents`](#max_subagents), [`subagent_usd`](#subagent_usd), [`subagent_steps`](#subagent_steps), [`subagent_minutes`](#subagent_minutes), [`subagent_budgets`](#subagent_budgets) |
-| Watching and driving | [`event_ring`](#event_ring), [`stdio`](#stdio), [`control_socket`](#control_socket), [`control_dir`](#control_dir), [`broker_url`](#broker_url), [`broker_access`](#broker_access) |
+| Watching and driving | [`event_ring`](#event_ring), [`stdio`](#stdio), [`control_socket`](#control_socket), [`control_dir`](#control_dir), [`broker_url`](#broker_url), [`broker_access`](#broker_access), [`durable`](#durable) |
 | Paths | [`data_dir`](#data_dir), [`config_dir`](#config_dir), [`debug`](#debug) |
 | [Profiles](#profiles) | the built-in ones, and your own |
 
@@ -872,6 +872,21 @@ What the broker may do: watch (the stream, a snapshot, the history) or command (
 config.toml   broker_access = "command"
 variable      HAEST_BROKER_ACCESS=command
 flag          --broker-access command
+```
+
+### `durable`
+
+EXPERIMENTAL: keep every turn in the session file as it runs, so a turn a kill or a crash stopped goes on where it stopped with --resume.
+Experimental: it works and is tested, but needs more use before you rely on it. Each turn of the main conversation is a durable run under the key `&lt;session id>/&lt;n>`: its records (`run`, `turn`, `run_end`) go in the session file beside the conversation's own, and a tool with side effects starts only once its call is written there. `haest --resume &lt;id>` with this on goes on with a last turn that never ended: a model answer that landed is not asked for again, a tool call whose result landed does not run again, and a call cut off is answered as its tool says (a read runs again, anything else is reported as interrupted). A turn that ended is not run again. A subagent's turn is not durable. Off, a resumed session goes on as any session does: a call its last turn left without a result is answered as interrupted.
+
+- Takes: `true` or `false` (also `1`/`0`, `on`/`off`, `yes`/`no`); a flag alone is `true`
+- Default: `false`
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   durable = true
+variable      HAEST_DURABLE=true
+flag          --durable
 ```
 
 ## Paths

@@ -65,6 +65,9 @@ pub struct Runtime<U> {
     pub(crate) inbox: InboxQueue,
     pub(crate) subagents: SubagentHub,
     pub(crate) jobs: Option<JobHub>,
+    /// Durable turns, when the `durable` setting is on (feature `durable`).
+    #[cfg(feature = "durable")]
+    pub(crate) durable: Option<crate::durable::Durable>,
 }
 
 /// The parts it runs on; the host's UI is left out.
@@ -163,6 +166,17 @@ impl<U> Runtime<U> {
         self.jobs.as_ref()
     }
 
+    /// EXPERIMENTAL (feature `durable`): the durable turn a resumed session
+    /// goes on with before any other, because it stopped part way (a kill,
+    /// a crash, an error, an interrupt); None when there is none, or the
+    /// `durable` setting is off. [`next_agent_turn`](Self::next_agent_turn)
+    /// hands it out first, as an empty input [`run`](Self::run) goes on with.
+    #[cfg(feature = "durable")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "durable")))]
+    pub fn unfinished_turn(&self) -> Option<&haest_core::run::RunKey> {
+        self.durable.as_ref()?.unfinished()
+    }
+
     /// A turn the human started: `text` through the mods' prompt rewrite
     /// (`prompt.submit`), with what the inbox's gate held riding in ahead of
     /// it ([`InboxQueue::human`]), then [`run`](Self::run).
@@ -173,11 +187,23 @@ impl<U> Runtime<U> {
     }
 
     /// The input of the next turn the human did not start (a background job
-    /// that exited, a subagent's message for main), through the gate. None
+    /// that exited, a subagent's message for main, and first of all, with
+    /// feature `durable`, a durable turn a resumed session stopped part way
+    /// in: an empty input, past the gate), through the gate. None
     /// when nothing waits, or when the gate holds what does: it then rides in
     /// with the human's next turn. Run each with [`run`](Self::run) until
     /// this is None.
     pub fn next_agent_turn(&mut self) -> Option<String> {
+        // A resumed session's durable turn that never ended goes on first,
+        // past the gate: the human started it.
+        #[cfg(feature = "durable")]
+        if self
+            .durable
+            .as_ref()
+            .is_some_and(crate::durable::Durable::has_unfinished)
+        {
+            return Some(String::new());
+        }
         let control = self.agent.control();
         loop {
             let waiting = self.inbox.take(&control)?;
@@ -190,19 +216,38 @@ impl<U> Runtime<U> {
     /// One turn of main on `input` as it is, every event to `sink`: what
     /// reaches the [`inbox`](Self::inbox) while it runs is steered into it,
     /// and the session file is flushed when it ends.
+    ///
+    /// With the `durable` setting on (feature `durable`), the turn is a
+    /// durable run kept in the session file. A turn a resumed session
+    /// stopped part way in ([`unfinished_turn`](Self::unfinished_turn)) goes
+    /// on first, then `input` runs as a turn of its own (none when it is
+    /// empty).
     pub async fn run(&mut self, input: &str, sink: &mut dyn EventSink) -> TurnOutcome {
         let control = self.agent.control();
+        let Self {
+            agent,
+            hooks,
+            inbox,
+            #[cfg(feature = "durable")]
+            durable,
+            ..
+        } = self;
         let end = {
-            let run = self.agent.run(input, sink);
+            // A durable run when the `durable` setting is on (a resumed
+            // session's unfinished turn first), else a plain one.
+            #[cfg(feature = "durable")]
+            let run = crate::durable::main_turn(agent, durable.as_mut(), hooks, input, sink);
+            #[cfg(not(feature = "durable"))]
+            let run = agent.run(input, sink);
             tokio::pin!(run);
             loop {
                 tokio::select! {
                     end = &mut run => break end,
-                    Some(text) = self.inbox.arrival() => control.steer(text),
+                    Some(text) = inbox.arrival() => control.steer(text),
                 }
             }
         };
-        self.hooks.flush().await;
+        hooks.flush().await;
         end
     }
 
@@ -295,6 +340,10 @@ impl<U> Runtime<U> {
         let ui = self.hooks.ui().clone();
         let store = new_session(&self.fs, self.hooks.settings(), ui).await?;
         self.hooks.swap_store(store);
+        #[cfg(feature = "durable")]
+        if let Some(durable) = self.durable.as_mut() {
+            durable.switch(&self.hooks);
+        }
         mods::name_session(&self.mods, &self.hooks);
         self.agent.replace_history(Vec::new());
         self.board.restore(Vec::new());

@@ -104,52 +104,49 @@ async fn subcommand(cmd: Command, loaded: &Loaded) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// The prompt words, else everything on stdin.
-fn print_input(args: &Args) -> Option<String> {
-    args.prompt_text().or_else(|| {
-        let mut text = String::new();
-        std::io::stdin().read_to_string(&mut text).ok()?;
-        (!text.trim().is_empty()).then_some(text)
-    })
+/// The prompt words, else everything on stdin. A durable resume
+/// (`resuming`) may ask nothing: it goes on with the turn the session
+/// stopped part way in, so an empty input, and a terminal on stdin is not
+/// read.
+fn print_input(args: &Args, resuming: bool) -> Option<String> {
+    if let Some(text) = args.prompt_text() {
+        return Some(text);
+    }
+    if resuming && std::io::stdin().is_terminal() {
+        return Some(String::new());
+    }
+    let mut text = String::new();
+    std::io::stdin().read_to_string(&mut text).ok()?;
+    if text.trim().is_empty() {
+        resuming.then(String::new)
+    } else {
+        Some(text)
+    }
 }
 
 /// What a `-p` run that ends with changes only in the sandbox says to do.
 const PRINT_HINT: &str =
     "Run with -w real to edit the project directly, or interactively and /apply.";
 
-/// `input` asked once ([`print_input`], read before the build).
+/// `input` asked once ([`print_input`], read before the build). An empty
+/// `input` asks nothing: the run goes on with the durable turn the resumed
+/// session stopped part way in, which the session starts on its own, and
+/// exits as that turn ended (`resumed` watched the stream for it).
 async fn print_mode(
     session: &Session,
     brakes: &Brakes,
     input: &str,
     ui: &TermUi,
     sandbox: Option<&Sandbox>,
+    resumed: Option<run::LastTurn>,
 ) -> ExitCode {
-    let input = input.to_string();
-    let cancel = CancellationToken::new();
-    let stop = cancel.clone();
-    let outcome = run::unless_interrupted(
-        &cancel,
-        session.with(move |rt| Box::pin(async move { commands::resolve(rt, &input, &stop).await })),
-    )
-    .await;
-    let code = match outcome {
-        None => {
-            brakes.warn("Stopped the command.");
-            ExitCode::from(130)
+    let code = match resumed {
+        Some(last) => {
+            run::settle(session, brakes).await;
+            let end = last.lock().expect("only the watch writes it").clone();
+            end.map_or(ExitCode::FAILURE, |end| run::exit_code(&end))
         }
-        Some(Ok(Outcome::Send(text))) => match run::human(session, text).await {
-            Some(end) => {
-                // Interrupted: the human wants out, not the background work's answers.
-                if end.stop_reason != haest::StopReason::Aborted {
-                    run::settle(session, brakes).await;
-                }
-                run::exit_code(&end)
-            }
-            None => ExitCode::FAILURE,
-        },
-        Some(Ok(Outcome::Done | Outcome::Exit)) => ExitCode::SUCCESS,
-        Some(Err(_)) => ExitCode::FAILURE,
+        None => print_turn(session, brakes, input).await,
     };
     let asked = session
         .with(|rt| {
@@ -172,6 +169,36 @@ async fn print_mode(
         }
     }
     code
+}
+
+/// Print mode's own turn on `input`, then what waits; how it exits.
+async fn print_turn(session: &Session, brakes: &Brakes, input: &str) -> ExitCode {
+    let input = input.to_string();
+    let cancel = CancellationToken::new();
+    let stop = cancel.clone();
+    let outcome = run::unless_interrupted(
+        &cancel,
+        session.with(move |rt| Box::pin(async move { commands::resolve(rt, &input, &stop).await })),
+    )
+    .await;
+    match outcome {
+        None => {
+            brakes.warn("Stopped the command.");
+            ExitCode::from(130)
+        }
+        Some(Ok(Outcome::Send(text))) => match run::human(session, text).await {
+            Some(end) => {
+                // Interrupted: the human wants out, not the background work's answers.
+                if end.stop_reason != haest::StopReason::Aborted {
+                    run::settle(session, brakes).await;
+                }
+                run::exit_code(&end)
+            }
+            None => ExitCode::FAILURE,
+        },
+        Some(Ok(Outcome::Done | Outcome::Exit)) => ExitCode::SUCCESS,
+        Some(Err(_)) => ExitCode::FAILURE,
+    }
 }
 
 /// Driven by the parent process over stdin and stdout, as a person at a
@@ -424,7 +451,8 @@ async fn main() -> ExitCode {
     loaded.notes.iter().for_each(|n| ui.warn(n));
     // What print mode asks, read before the build: with nothing to ask, the
     // run fails having created no session.
-    let input = match print.then(|| print_input(args)) {
+    let resuming = args.resume.is_some() && loaded.config.settings.durable;
+    let input = match print.then(|| print_input(args, resuming)) {
         Some(None) => {
             let why = "nothing to ask: give a prompt, or pipe one on stdin";
             return ended(hub, shown, 2, why).await;
@@ -448,6 +476,14 @@ async fn main() -> ExitCode {
         Ok(rt) => rt,
         Err(e) => return ended(hub, shown, 2, build_failed(e)).await,
     };
+    // Print mode asking nothing goes on with the turn the session stopped
+    // part way in: it starts on its own, and its end is watched for.
+    let resume_only = input.as_deref() == Some("");
+    if resume_only && rt.unfinished_turn().is_none() {
+        let why = "nothing to ask: give a prompt, or pipe one on stdin (no turn of this session stopped part way)";
+        return ended(hub, shown, 2, why).await;
+    }
+    let resumed = resume_only.then(|| run::last_turn_end(hub.subscribe(hub.last_seq())));
     let brakes = Arc::new(Brakes::of(&rt));
     // Held here, the sandbox lives until haest exits, also when a peer
     // closes the conversation first.
@@ -460,7 +496,7 @@ async fn main() -> ExitCode {
     let (code, held) = match input {
         _ if stdio => (stdio_mode(&session).await, None),
         Some(input) => {
-            let code = print_mode(&session, &brakes, &input, &ui, sandbox.as_ref()).await;
+            let code = print_mode(&session, &brakes, &input, &ui, sandbox.as_ref(), resumed).await;
             (code, None)
         }
         None => match repl::repl(&session, &ui, args.prompt_text(), sandbox.clone()).await {

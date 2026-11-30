@@ -42,6 +42,7 @@ haest-session = { version = "=0.7.0", path ="crates/haest-session" }
 haest-transport = { version = "=0.7.0", path ="crates/haest-transport" }
 haest-prompt = { version = "=0.7.0", path ="crates/haest-prompt" }
 haest-acp = { version = "=0.7.0", path ="crates/haest-acp" }
+haest-durable = { version = "=0.7.0", path ="crates/haest-durable" }
 
 # No features here: each crate names the ones it uses (haest-core: a task and
 # channels, not the runtime).

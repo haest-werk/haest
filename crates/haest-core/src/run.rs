@@ -57,17 +57,21 @@
 //!
 //! See [`Agent::run_durable`](crate::Agent::run_durable).
 
+mod in_session;
 mod journal;
 mod outcome;
 mod replay;
 mod store;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_session;
 
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+pub use in_session::{last_session_run, replay_session_run};
 pub(crate) use journal::Journal;
 pub(crate) use outcome::finished;
 pub use outcome::{RunEnd, RunError, RunOutcome, Served};

@@ -104,7 +104,9 @@
   `cargo clippy --workspace --all-targets --no-default-features -- -D warnings`,
   `cargo test -p haest-http --features http`, `cargo test -p haest-http --no-default-features`,
   and `cargo clippy -p haest-runtime --all-targets --features prompt -- -D warnings`
-  with `cargo test -p haest-runtime --features prompt`.
+  with `cargo test -p haest-runtime --features prompt`. The CLI turns on
+  haest-runtime's `durable`, so the workspace run covers it; alone, it is
+  `cargo test -p haest-runtime --features durable`.
 - **Lints live in one place:** the root `Cargo.toml`'s `[workspace.lints]`,
   which every crate takes with `[lints] workspace = true` (a new crate too),
   and clippy's settings in `clippy.toml`. No crate sets a lint of its own.

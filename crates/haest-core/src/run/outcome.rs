@@ -112,6 +112,13 @@ pub enum RunError {
         /// How many the agent holds now.
         found: usize,
     },
+    /// [`Agent::resume_durable`](crate::Agent::resume_durable) found no run
+    /// under the key, or one whose input never landed: no turn to go on with.
+    #[error("run \"{key}\" has nothing to resume: it never started, or its input never landed")]
+    NothingToResume {
+        /// The run's key.
+        key: RunKey,
+    },
     /// A turn of this agent is already running.
     #[error("a turn is already running")]
     TurnRunning,

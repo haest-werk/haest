@@ -37,6 +37,7 @@ uuid = { version = "1", features = ["v4"] }
 haest-session = { workspace = true, optional = true, features = ["approvals"] }
 haest-wire = { workspace = true, optional = true }
 haest-prompt = { workspace = true, optional = true }
+haest-durable = { workspace = true, optional = true }
 
 [features]
 # The conversation behind a haest-session session: `Runtime` as its `Driven`,
@@ -45,6 +46,10 @@ session = ["dep:haest-session", "dep:haest-wire"]
 # The system prompt from the host's Jinja template
 # (`RuntimeInputs::with_prompt_template`). Off by default.
 prompt = ["dep:haest-prompt"]
+# EXPERIMENTAL: durable turns kept in the session file (haest-durable), when
+# the `durable` setting is on. Off by default; built without it, the setting
+# is said and ignored.
+durable = ["dep:haest-durable"]
 
 [dev-dependencies]
 haest-core = { workspace = true, features = ["testing"] }

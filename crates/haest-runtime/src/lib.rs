@@ -158,6 +158,8 @@ mod build;
 mod caps;
 mod code;
 mod commands;
+#[cfg(feature = "durable")]
+mod durable;
 mod error;
 mod hooks;
 mod inbox;

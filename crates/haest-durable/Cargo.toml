@@ -1,0 +1,27 @@
+[package]
+name = "haest-durable"
+description = "EXPERIMENTAL: haest's opt-in durable runs: turns kept in the session file so a killed haest goes on where it stopped"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+haest-core = { workspace = true }
+async-trait = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+haest-core = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["rt", "macros", "sync"] }
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]

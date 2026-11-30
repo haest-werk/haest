@@ -187,6 +187,18 @@ where
     if session.saved.is_none() {
         create(&hooks.store(), &s.cwd, &*ui).await?;
     }
+    #[cfg(feature = "durable")]
+    let durable = if s.durable {
+        crate::durable::Durable::open(&hooks, &fs).await
+    } else {
+        None
+    };
+    #[cfg(not(feature = "durable"))]
+    if s.durable {
+        hooks.warn(
+            "This haest was built without durable turns (haest-runtime's `durable` feature): the `durable` setting is ignored.",
+        );
+    }
     let gate = ApprovalGate::new(prompter).with_timeout(s.timeouts.ask);
     let config_hooks = mods::config_hooks(&hook_settings, &hooks, &world, &passed_env, &http);
     // From the configured servers this world starts, before any connects.
@@ -232,6 +244,10 @@ where
         .with_thresholds(Thresholds::default().wind_down(s.wind_down_at));
     if let Some(search) = s.web_search_options() {
         shared = shared.with_web_search(search);
+    }
+    #[cfg(feature = "durable")]
+    if let Some(durable) = &durable {
+        shared = shared.with_run_store(durable.store());
     }
     let subagents = RuntimeParent {
         hooks: hooks.clone(),
@@ -294,5 +310,7 @@ where
         inbox,
         subagents,
         jobs,
+        #[cfg(feature = "durable")]
+        durable,
     })
 }

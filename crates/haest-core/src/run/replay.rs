@@ -35,7 +35,7 @@ pub struct ReplayedRun {
 }
 
 impl ReplayedRun {
-    fn started(key: RunKey, input_hash: String, base: usize) -> Self {
+    pub(super) fn started(key: RunKey, input_hash: String, base: usize) -> Self {
         Self {
             key,
             input_hash,
@@ -48,7 +48,7 @@ impl ReplayedRun {
         }
     }
 
-    fn apply(&mut self, record: SessionRecord) {
+    pub(super) fn apply(&mut self, record: SessionRecord) {
         match record {
             SessionRecord::Message { message, .. } => self.messages.push(message),
             SessionRecord::Compaction { summary, kept, .. } => {
@@ -68,7 +68,7 @@ impl ReplayedRun {
     /// The last answer's unanswered calls become `pending`; every earlier
     /// call without a result is answered as interrupted, and every result
     /// without its call is dropped and counted.
-    fn settle(&mut self) {
+    pub(super) fn settle(&mut self) {
         let repaired = split_pending(std::mem::take(&mut self.messages));
         (self.messages, self.pending) = (repaired.messages, repaired.pending);
         self.corrupt_lines += repaired.dropped;

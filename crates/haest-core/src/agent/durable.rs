@@ -97,14 +97,67 @@ impl Agent {
         input: &str,
         sink: &mut (impl EventSink + ?Sized),
     ) -> Result<RunOutcome, RunError> {
-        self.run_durable_on(key, input, &mut Forward(sink)).await
+        self.run_durable_on(key, Some(input), &mut Forward(sink))
+            .await
     }
 
-    /// [`run_durable`](Self::run_durable), compiled once.
+    /// The durable run `key` the store holds, gone on with whatever its
+    /// input was: [`run_durable`](Self::run_durable) for a host that kept
+    /// the key and not the input (a host resuming the last run of a session
+    /// file, [`last_session_run`](crate::run::last_session_run)). A run that
+    /// ended returns its result ([`Served::Stored`]), one that never did goes
+    /// on ([`Served::Resumed`]), as `run_durable` does.
+    ///
+    /// # Errors
+    ///
+    /// [`RunError::NothingToResume`] when the store has no run under `key`,
+    /// or one whose input never landed (there is no turn to go on with);
+    /// otherwise as [`run_durable`](Self::run_durable), but never
+    /// [`RunError::InputMismatch`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # #[cfg(feature = "testing")]
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() -> Result<(), haest_core::run::RunError> {
+    /// use haest_core::{
+    ///     Agent, AgentDeps, AgentOptions, LoopEvent, SharedDeps, ShutWorkspace, Tools,
+    ///     run::{MemoryRunStore, RunError, RunKey, Served},
+    ///     testing::{ScriptedProvider, text_answer},
+    /// };
+    ///
+    /// let provider = ScriptedProvider::new([text_answer("done")]);
+    /// let shared = SharedDeps::new(provider.resolver(), "/", ShutWorkspace);
+    /// let deps = AgentDeps::new(shared, Tools::new(), "").with_run_store(MemoryRunStore::new());
+    /// let mut agent = Agent::new(deps, AgentOptions::new("scripted:m"));
+    /// let key = RunKey::new("job-1");
+    ///
+    /// let never = agent.resume_durable(&key, &mut Vec::<LoopEvent>::new()).await;
+    /// assert!(matches!(never, Err(RunError::NothingToResume { .. })));
+    ///
+    /// agent.run_durable(&key, "do it", &mut Vec::<LoopEvent>::new()).await?;
+    /// let again = agent.resume_durable(&key, &mut Vec::<LoopEvent>::new()).await?;
+    /// assert_eq!((again.served, again.text.as_str()), (Served::Stored, "done"));
+    /// # Ok(())
+    /// # }
+    /// # #[cfg(not(feature = "testing"))]
+    /// # fn main() {}
+    /// ```
+    pub async fn resume_durable(
+        &mut self,
+        key: &RunKey,
+        sink: &mut (impl EventSink + ?Sized),
+    ) -> Result<RunOutcome, RunError> {
+        self.run_durable_on(key, None, &mut Forward(sink)).await
+    }
+
+    /// [`run_durable`](Self::run_durable) and
+    /// [`resume_durable`](Self::resume_durable) (no `input`), compiled once.
     async fn run_durable_on(
         &mut self,
         key: &RunKey,
-        input: &str,
+        input: Option<&str>,
         sink: &mut dyn EventSink,
     ) -> Result<RunOutcome, RunError> {
         let store = self
@@ -119,24 +172,38 @@ impl Agent {
             .begin()
             .map_err(|_running| RunError::TurnRunning)?;
         let _running = Running(self.control.clone());
-        let given = input_hash(input);
         let stored = (store.load(key).await).map_err(|source| RunError::Store {
             key: key.clone(),
             source,
         })?;
-        if let Some(run) = &stored {
-            if run.input_hash != given {
-                return Err(RunError::InputMismatch {
-                    key: key.clone(),
-                    stored: run.input_hash.clone(),
-                    given,
-                });
+        let nothing = || RunError::NothingToResume { key: key.clone() };
+        let (stored, input) = match (stored, input) {
+            (None, None) => return Err(nothing()),
+            (None, Some(input)) => (None, input.to_string()),
+            (Some(run), given) => {
+                if let Some(given) = given.map(input_hash)
+                    && run.input_hash != given
+                {
+                    return Err(RunError::InputMismatch {
+                        key: key.clone(),
+                        stored: run.input_hash,
+                        given,
+                    });
+                }
+                if let Some(end) = &run.end {
+                    return Ok(RunOutcome::served(end.clone(), Served::Stored));
+                }
+                // With no input, a run whose input never landed has no turn to go on with.
+                let input = match given {
+                    Some(input) => input.to_string(),
+                    None if run.messages.is_empty() => return Err(nothing()),
+                    None => String::new(),
+                };
+                self.check_base(&run)?;
+                (Some(run), input)
             }
-            if let Some(end) = &run.end {
-                return Ok(RunOutcome::served(end.clone(), Served::Stored));
-            }
-            self.check_base(run)?;
-        }
+        };
+        let input = input.as_str();
         // Spent between turns (a compaction the human asked for) belongs to no turn.
         self.take_side_spend();
         let journal = Journal::new(key.clone(), store.sink(key));
@@ -153,7 +220,7 @@ impl Agent {
                 // a fresh one starts on a history every provider takes.
                 self.answer_dropped_calls();
                 let base = self.history.len();
-                journal.started(&given, base);
+                journal.started(&input_hash(input), base);
                 self.add_user(input, &mut turn).await;
                 (base, Served::Fresh, self.steps(&mut turn).await)
             }

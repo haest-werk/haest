@@ -210,6 +210,7 @@
 //! | `transport-unix` | `transport::UnixSocket`: programs on this machine watch (or drive) the conversation over a Unix socket; `transport::running_sessions` and `transport::connect_session` find and reach one | no |
 //! | `prompt` | [`prompt`]: the system prompt as the host's Jinja template, set up like Hugging Face chat templates; with `runtime`, `runtime::RuntimeInputs::with_prompt_template` renders it before every model call | no |
 //! | `acp` | [`acp`]: haest as an Agent Client Protocol agent, so an editor (Zed's agent panel, JetBrains, any ACP client) drives whole conversations over stdin and stdout; turns on `runtime` and `session`. The protocol's crate turns on serde_json's `preserve_order` for the whole build: every `serde_json::Map`, the host's too, keeps keys in insertion order, not sorted | no |
+//! | `durable` | [`durable`]: EXPERIMENTAL, durable runs kept in the session file, so a turn a kill or a crash stopped goes on where it stopped; with `runtime`, the `durable` setting turns them on per conversation. It works and is tested, but needs more use before anyone relies on it | no |
 //! | `testing` | [`core::testing`]: a scripted model and other fakes for tests; with `providers` `providers::testing`, with `http` `http::testing::Server`. `dev-dependencies` only, outside semver | no |
 //!
 //! ```toml
@@ -299,6 +300,9 @@ pub use haest_code as code;
 #[cfg(feature = "config")]
 #[doc(inline)]
 pub use haest_config as config;
+#[cfg(feature = "durable")]
+#[doc(inline)]
+pub use haest_durable as durable;
 #[cfg(feature = "http")]
 #[doc(inline)]
 pub use haest_http as http;

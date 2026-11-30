@@ -10,6 +10,31 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 
 ### Added
 
+- EXPERIMENTAL, opt-in, off by default: durable turns that outlive the
+  process. It works and is tested, but needs more use before you rely on
+  it. The new crate haest-durable keeps a durable run in the
+  conversation's own session file: `SessionRunStore` (a `RunStore` whose
+  `run`, `turn` and `run_end` records go in beside the conversation's
+  records; a reader that does not know them skips them, as before) and
+  `DurableSession` (each turn's key, `<session id>/<n>`, and the turn a
+  resume goes on with). haest-runtime's `durable` feature wires it, and
+  the `durable` setting (`durable = true`, `HAEST_DURABLE`, `--durable`)
+  runs every turn of main as a durable run. `haest --resume <id> --durable`
+  on a session whose last turn never ended (a kill, a crash, an error)
+  says so in one line and goes on where it stopped: a model answer that
+  landed is not asked for again, a tool call whose result landed does not
+  run again, a call cut off is answered as its tool's `OnResume` says. With
+  `-p` and no prompt it runs only that; with a prompt, that first, then the
+  prompt as a turn of its own. A turn that ended is not run again. Not
+  durable: a subagent's turn, `parallel` and `pipeline` flows. The `haest`
+  facade's `durable` feature is `haest::durable`; the CLI builds it in.
+- haest-core: `Agent::resume_durable` goes on with a durable run by its key
+  alone (a host that kept the key and not the input), and
+  `run::replay_session_run` / `run::last_session_run` rebuild a durable
+  run from a whole session file, where several runs and the
+  conversation's own records sit together; a compaction during a run
+  keeps the run's messages and moves its start. `RunError::NothingToResume`
+  when there is no turn to go on with.
 - haest-core: a tool can say what its result is as data.
   `Tool::output_schema` (default None) is the JSON Schema of the value, and
   `ToolOutput::structured` (with `ToolOutput::with_structured`) is that value
@@ -232,6 +257,8 @@ cost).
   another), the file holds what was kept and its line says so.
   To adapt: nothing to change; a host that wants no such file gives the
   conversation no spill directory.
+- haest-settings' `Settings` gains the field `durable` (false in
+  `Settings::bare`): a struct literal without `..` names it.
 - haest-core's `ToolOutput` gains the field `structured`: a struct literal
   without `..` names it (`structured: None`). A `tool.after` mod or hook
   that rewrites `content` and leaves `structured` as it was gets it cleared,

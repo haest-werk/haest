@@ -36,6 +36,7 @@ On crates.io as [`haest`](https://crates.io/crates/haest) (docs on
 | `haest-config` | the opt-in loader, a builder (`Loader`): TOML files, `HAEST_*` variables and flags in the order a host adds them, profiles, trust; plus what the runtime is handed beside the settings (keys, `providers.json`, `.mcp.json`, a child's environment) |
 | `haest-runtime` | a whole conversation built from what a host hands it, behind its `Ui`; what the CLI is made of |
 | `haest-prompt` | opt-in: the system prompt as the host's Jinja template, rendered by MiniJinja the way Hugging Face chat templates are; it sees haest's built sections, the model's catalog row (`family`, `tier`, `generation`), the tools and the host's own values |
+| `haest-durable` | EXPERIMENTAL, opt-in: durable turns kept in the conversation's own session file (`SessionRunStore`, `DurableSession`), so a turn a kill, a crash or a deploy stopped part way goes on where it stopped when the session is resumed. haest-runtime's `durable` feature and setting, the CLI's `--durable` |
 | `haest-wire` | the wire format another program reads and drives a conversation with: the envelope around its events (`v`, `sid`, `seq`, `ts`, `path`), the requests a peer sends, a replay ring with gaps, an NDJSON codec; serde only |
 | `haest-session` | a conversation another program watches and drives while it runs: the session driver (one turn at a time, input mid-turn steered in, the rest queued through the turn gate), its handle (`Backend`), a numbered stream every subscriber reads with catch-up and one `gap` when it falls behind, approval asks answered over it |
 | `haest-transport` | the session served to another program: one connection's rules (`hello`, a reply per request, the stream as asked for, the access check) over any line source and sink, and `Peer`, the asking side; `Stdio` for a parent process (feature `stdio`), `UnixSocket` for programs on this machine (feature `unix`), `Broker` to dial out to a broker (feature `broker`) |
@@ -77,6 +78,7 @@ each part a module of its name (`haest::workspace` is always the workspace crate
 | `transport-unix` | `haest::transport::UnixSocket` (programs on this machine watch or drive the conversation over a Unix socket) | no |
 | `transport-broker` | `haest::transport::Broker` (the conversation dials out to a broker over a WebSocket; pulls a WebSocket client on rustls) | no |
 | `prompt` | `haest::prompt` (the system prompt as the host's Jinja template); with `runtime`, `RuntimeInputs::with_prompt_template` renders it before every model call | no |
+| `durable` | EXPERIMENTAL: `haest::durable` (durable turns in the session file); with `runtime`, the `durable` setting makes every turn of main one. Off unless a host turns it on, then off unless the setting is | no |
 | `acp` | `haest::acp` (haest as an Agent Client Protocol agent: `AcpAgent` serves an editor over stdin and stdout); turns on `runtime` and `session`. The protocol's crate turns on serde_json's `preserve_order` for the whole build: every `serde_json::Map`, yours too, keeps keys in insertion order, not sorted | no |
 
 ```toml
@@ -98,6 +100,8 @@ haest -p "say hi"                     # bare: a model and nothing else
 haest --tools read,grep,glob -p "what is this project?"
 haest --profile claude                # a conversation with what haest reads of Claude Code
 haest --resume                        # continue the latest session in this directory
+haest --durable -p "run the migration"   # EXPERIMENTAL: each turn kept in the session file as it runs
+haest --resume <id> --durable -p      # a turn a kill stopped part way goes on where it stopped
 haest --stdio                         # driven by a parent process: wire requests on stdin, frames on stdout
 haest ctl events <id> --follow        # watch a haest running with control_socket = "watch" (haest ctl list finds it)
 haest --broker-url wss://broker.example/agents   # a broker watches the conversation; its token is HAEST_BROKER_TOKEN
@@ -395,6 +399,14 @@ Sessions:
 - Only the real disk locks a session file (`flock`). Over `MemFs`, or a
   host `Fs` without `try_lock`, two runs resumed on one session both write
   it.
+- Durable turns (the `durable` setting, `--durable`) are EXPERIMENTAL: they
+  work and are tested, but need more use before you rely on them. A
+  subagent's turn is not durable, and neither is a `parallel` or `pipeline`
+  flow: a resumed turn answers a subagent call a stop cut off as
+  interrupted. A tool result still queued for the session file when the
+  process is killed is lost, and its call is answered as interrupted on
+  resume (it ran once, never twice). Written means handed to the file
+  system: a kill keeps it, a power cut may not.
 - A durable run does not replay a Code program. A Code call that a stop
   cut off is answered as interrupted when the run resumes ("may or may not
   have run"), so the program never runs twice. The calls it had already

@@ -1,0 +1,146 @@
+//! Durable runs read from a whole session file ([`replay_session_run`],
+//! [`last_session_run`]): several runs in one file, each with its own
+//! messages, and a compaction during a run.
+
+use super::*;
+use crate::{
+    messages::{Message, StopReason},
+    session::SessionRecord,
+    testing::text_answer,
+};
+
+fn line(record: &SessionRecord) -> String {
+    serde_json::to_string(record).unwrap()
+}
+
+fn run(key: &str, base: usize) -> String {
+    line(&SessionRecord::Run {
+        t: 1,
+        key: RunKey::new(key),
+        input_hash: input_hash(key),
+        base,
+    })
+}
+
+fn message(m: Message) -> String {
+    line(&SessionRecord::Message { t: 1, message: m })
+}
+
+fn user(text: &str) -> String {
+    message(Message::user(text))
+}
+
+fn answer(text: &str) -> String {
+    message(Message::Assistant(text_answer(text)))
+}
+
+fn ended(key: &str, text: &str) -> String {
+    line(&SessionRecord::RunEnd {
+        t: 1,
+        key: RunKey::new(key),
+        end: RunEnd {
+            stop_reason: StopReason::EndTurn,
+            error: None,
+            text: text.into(),
+            usage: crate::messages::Usage::default(),
+            limit: None,
+        },
+    })
+}
+
+fn compaction(kept: usize) -> String {
+    line(&SessionRecord::Compaction {
+        t: 1,
+        summary: "so far".into(),
+        kept,
+    })
+}
+
+fn texts(messages: &[Message]) -> Vec<String> {
+    messages
+        .iter()
+        .map(|m| match m {
+            Message::User(u) => u.content.clone(),
+            Message::Assistant(a) => a.text(),
+            other => format!("{other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn each_run_in_a_file_has_its_own_messages_and_base() {
+    let file = [
+        user("before"),
+        answer("hi"),
+        run("s/1", 2),
+        user("one"),
+        answer("did one"),
+        ended("s/1", "did one"),
+        run("s/2", 4),
+        user("two"),
+    ]
+    .join("\n");
+
+    let first = replay_session_run(&file, &RunKey::new("s/1")).unwrap();
+    assert_eq!(first.base, 2);
+    assert_eq!(texts(&first.messages), ["one", "did one"]);
+    assert_eq!(first.end.map(|e| e.text), Some("did one".into()));
+
+    let second = replay_session_run(&file, &RunKey::new("s/2")).unwrap();
+    assert_eq!(
+        (second.base, texts(&second.messages)),
+        (4, vec!["two".into()])
+    );
+    assert!(second.end.is_none());
+
+    let last = last_session_run(&file).unwrap();
+    assert_eq!(last.key.as_str(), "s/2");
+}
+
+#[test]
+fn a_compaction_that_kept_the_whole_run_moves_its_base_behind_the_summary() {
+    let file = [
+        user("a"),
+        answer("b"),
+        user("c"),
+        answer("d"),
+        run("s/1", 4),
+        user("go"),
+        answer("went"),
+        compaction(3),
+        user("more"),
+    ]
+    .join("\n");
+    let run = replay_session_run(&file, &RunKey::new("s/1")).unwrap();
+    // The summary, "d", then the run's messages.
+    assert_eq!(run.base, 2);
+    assert_eq!(texts(&run.messages), ["go", "went", "more"]);
+}
+
+#[test]
+fn a_compaction_that_summarised_part_of_the_run_keeps_what_it_kept() {
+    let file = [
+        user("a"),
+        run("s/1", 1),
+        user("go"),
+        answer("one"),
+        answer("two"),
+        compaction(1),
+    ]
+    .join("\n");
+    let run = replay_session_run(&file, &RunKey::new("s/1")).unwrap();
+    assert_eq!(run.base, 1, "after the summary");
+    assert_eq!(texts(&run.messages), ["two"]);
+}
+
+#[test]
+fn a_line_that_does_not_parse_is_counted_and_skipped() {
+    let file = [run("s/1", 0), "{not json".into(), user("go")].join("\n");
+    let run = replay_session_run(&file, &RunKey::new("s/1")).unwrap();
+    assert_eq!(
+        (run.corrupt_lines, texts(&run.messages)),
+        (1, vec!["go".into()])
+    );
+    assert!(replay_session_run("", &RunKey::new("s/1")).is_none());
+    assert!(last_session_run(&user("no runs")).is_none());
+}

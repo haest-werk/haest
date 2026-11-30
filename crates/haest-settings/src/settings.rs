@@ -159,6 +159,13 @@ pub struct Settings {
     pub config_dir: PathBuf,
     /// Log what haest does under the hood.
     pub debug: bool,
+    /// EXPERIMENTAL: every turn of the main conversation is a durable run
+    /// kept in the session file, so a turn a kill, a crash or a deploy
+    /// stopped part way goes on where it stopped when the session is
+    /// resumed. haest-runtime keeps it with its `durable` feature
+    /// (haest-durable); built without it, the setting is said and ignored.
+    /// Bare: off, and no profile turns it on.
+    pub durable: bool,
 }
 
 impl Settings {
@@ -217,6 +224,7 @@ impl Settings {
             data_dir: home.join(".local/share/haest"),
             config_dir: home.join(".config/haest"),
             debug: false,
+            durable: false,
             home,
         }
     }
