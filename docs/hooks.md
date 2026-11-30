@@ -254,7 +254,7 @@ A command also gets `CLAUDE_PROJECT_DIR=/home/me/project`.
 
 Fires after a tool call ran, before the model reads its output. Each hook sees the output the one before left. What the call spent stays the tool's.
 
-An output carries more fields when the tool set them: `title`, `result`, `structured`, `media`, `costUsd`, `childCostUsd`. `structured` is the result as data, which a program reads in place of `content` (a Code program's `tools.X()`). It holds nothing `content` does not show, so a hook that has read the text has read all a caller gets. A hook that changes `content`, other than by adding text after it, and leaves `structured` as it was has it cleared (set `structured` too to keep one); the program's call then fails, saying a hook rewrote its output, with the text the hook left.
+An output carries more fields when the tool set them: `title`, `result`, `structured`, `media`, `costUsd`, `childCostUsd`. `structured` is the result as data, which a program reads in place of `content` (a Code program's `tools.X()`). It holds nothing `content` does not show, so a hook that has read the text has read all a caller gets: haest's own tools keep to that, an MCP result is held to it (data its text does not show is added to the text of a program's call, and left off the model's), and a host's own tool must. A hook that changes `content`, other than by adding text after it, and leaves `structured` as it was has it cleared (set `structured` too to keep one); the program's call then fails, saying a hook rewrote its output, with the text the hook left. An answer that only adds text after `content` keeps the data, also when it names none.
 
 ### `tool.after` in `haest`
 

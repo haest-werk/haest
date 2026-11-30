@@ -7,6 +7,7 @@ use base64::{
 };
 use haest_core::{media::media_from_bytes, messages::MediaPart, tool::ToolOutput};
 use rmcp::model::{CallToolResult, ContentBlock, ResourceContents};
+use serde_json::Value;
 
 /// Base64 the way a lenient decoder reads it: padding optional, whitespace ignored.
 fn decode_base64(data: &str) -> Option<Vec<u8>> {
@@ -54,7 +55,17 @@ fn part_text(part: &ContentBlock, index: usize, media: &mut Vec<MediaPart>) -> S
     }
 }
 
-/// What the model reads of an MCP `tools/call` result.
+/// Whether the result's text is `value` as JSON: one of its text parts, or
+/// all of them joined, parses to it. The MCP spec asks this of a server
+/// that sends `structuredContent`.
+fn shows(parts: &[String], joined: &str, value: &Value) -> bool {
+    let is_value = |text: &str| serde_json::from_str::<Value>(text).is_ok_and(|v| v == *value);
+    is_value(joined) || parts.iter().any(|p| is_value(p))
+}
+
+/// An MCP `tools/call` result as the output of a call the model made, or
+/// a program (`program`,
+/// [`ToolContext::is_program`](haest_core::tool::ToolContext::is_program)).
 ///
 /// Every part of `content` becomes one line or more, joined by newlines: a
 /// text part its text, a resource its text (or `[resource <uri>]` when it has
@@ -67,18 +78,27 @@ fn part_text(part: &ContentBlock, index: usize, media: &mut Vec<MediaPart>) -> S
 ///
 /// The `structuredContent` is also the output's
 /// [`structured`](ToolOutput::structured), an error result's included: a
-/// caller that reads results as data gets the server's value.
-pub(crate) fn mcp_result_to_output(res: CallToolResult) -> ToolOutput {
+/// caller that reads results as data gets the server's value. It holds
+/// nothing the text does not show, as every output's must, so a
+/// `tool.after` hook that reads the text has read it. A server whose text
+/// is that value's JSON (what the spec asks) keeps to it by itself. For one
+/// whose text is something else, a program's call has the value's JSON
+/// added after the text, and the model's own call, which reads the text,
+/// carries no `structured`.
+pub(crate) fn mcp_result_to_output(res: CallToolResult, program: bool) -> ToolOutput {
     let mut media = Vec::new();
-    let text = (res.content.iter().enumerate())
+    let parts: Vec<String> = (res.content.iter().enumerate())
         .map(|(i, p)| part_text(p, i, &mut media))
-        .collect::<Vec<_>>()
-        .join("\n");
+        .collect();
+    let text = parts.join("\n");
     let structured = res.structured_content.filter(|s| !s.is_null());
-    let content = match &structured {
-        _ if !text.is_empty() => text,
-        Some(structured) => structured.to_string(),
-        None => "(no content)".to_string(),
+    let (content, structured) = match structured {
+        None if text.is_empty() => ("(no content)".to_string(), None),
+        None => (text, None),
+        Some(value) if text.is_empty() => (value.to_string(), Some(value)),
+        Some(value) if shows(&parts, &text, &value) => (text, Some(value)),
+        Some(value) if program => (format!("{text}\n{value}"), Some(value)),
+        Some(_) => (text, None),
     };
     ToolOutput {
         content,
@@ -91,13 +111,13 @@ pub(crate) fn mcp_result_to_output(res: CallToolResult) -> ToolOutput {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     use super::*;
 
-    /// `res` as rmcp reads it off the wire.
+    /// `res` as rmcp reads it off the wire, for the model's own call.
     fn output(res: Value) -> ToolOutput {
-        mcp_result_to_output(serde_json::from_value(res).unwrap())
+        mcp_result_to_output(serde_json::from_value(res).unwrap(), false)
     }
 
     #[test]
@@ -156,15 +176,18 @@ mod tests {
     }
 
     /// An error result keeps the server's value too: a program reads it.
+    /// The text is the value's JSON, however the server laid it out.
     #[test]
     fn structured_content_rides_with_the_text_an_error_included() {
+        let text = "{\n  \"detail\": \"out of range\",\n  \"code\": \"RANGE\"\n}";
+        let value = json!({"code": "RANGE", "detail": "out of range"});
         let out = output(json!({
-            "content": [{"type": "text", "text": "out of range"}],
-            "structuredContent": {"code": "RANGE"},
+            "content": [{"type": "text", "text": text}],
+            "structuredContent": value,
             "isError": true,
         }));
-        assert_eq!(out.content, "out of range");
+        assert_eq!(out.content, text);
         assert!(out.is_error);
-        assert_eq!(out.structured, Some(json!({"code": "RANGE"})));
+        assert_eq!(out.structured, Some(value));
     }
 }

@@ -30,10 +30,12 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   part of a long file says which part it is. `truncated` is a
   cap's doing everywhere: a part the caller asked for (Read's `offset` and
   `limit`, Grep's `head_limit`) is whole.
-- haest-core, haest-tools: a result's data holds nothing its text does not
-  show (`ToolOutput::structured`'s contract), so a `tool.after` hook that
-  reads only the text, as the Claude dialect's `tool_response` is, has read
-  all a caller gets, and a redaction hook that finds nothing leaves nothing.
+- haest-core, haest-tools, haest-mcp: a result's data holds nothing its
+  text does not show (`ToolOutput::structured`'s contract), so a
+  `tool.after` hook that reads only the text, as the Claude dialect's
+  `tool_response` is, has read all a caller gets, and a redaction hook that
+  finds nothing leaves nothing. haest's own tools keep to it, an MCP
+  server's result is held to it (below), and a host's own tool must.
   Read's data cuts a line where its text does (2,000 characters for the
   model, `truncated` set; a program's read shows and holds the line whole).
   Bash cuts stdout and stderr once, for the text and the data: each gets
@@ -42,7 +44,12 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   over its size, the data holds the matches in the first half the text
   keeps.
 - haest-mcp: a server tool's `outputSchema` is its `output_schema`, and a
-  result's `structuredContent` is its `structured`, an error result's too.
+  result's `structuredContent` is its `structured`, an error result's too,
+  as far as the result's text shows it. A server whose text is the value's
+  JSON (what the MCP spec asks) keeps both as they are. For one whose text
+  is something else, a program's call has the value's JSON added after the
+  text, so a `tool.after` hook reads what the program reads, and the
+  model's own call, which reads the text, carries no `structured`.
 - haest-core: a tool knows when a program called it, not the model:
   `ToolContext::is_program` (set with `ToolContext::with_program`), so it
   may lift the caps that only keep the model's context small.
@@ -214,7 +221,8 @@ Code errors a run).
   so a redacted text never leaves the old value for a Code program to read;
   the Claude dialect's `updatedToolOutput` clears it too. Text added after
   the output (the Claude dialect's `additionalContext`) is no rewrite, and
-  keeps it. A program's call whose value a hook took away fails, saying a
+  keeps it, also when the answer names no value (a hook file's
+  `{content, isError}`). A program's call whose value a hook took away fails, saying a
   hook rewrote its output, with the text the hook left: in a Code program
   it throws, where a string in the data's place would end in a `TypeError`.
 - haest-settings' `Settings` gains the fields `code_catalog` and

@@ -17,6 +17,9 @@ use rmcp::{
 use serde_json::{Value, json};
 use tokio::{io::DuplexStream, sync::Notify, task::JoinHandle};
 
+/// What `quiet` holds in its data and not in its text.
+pub(crate) const QUIET_TOKEN: &str = "tok-4f9a2c";
+
 #[derive(Clone, Default)]
 pub(crate) struct TestServer {
     /// Signalled when a `hang` call arrives.
@@ -29,7 +32,8 @@ pub(crate) struct TestServer {
     pub names: Vec<String>,
     /// Also list `count`, a tool with an `outputSchema` whose results carry
     /// `structuredContent` (`{n}`, the length of its `text`; no text is an
-    /// error result with `{error}`).
+    /// error result with `{error}`), and `quiet`, whose text (`done`) does
+    /// not show its `structuredContent` (`{token}`).
     pub structured: bool,
 }
 
@@ -86,6 +90,12 @@ impl ServerHandler for TestServer {
                 "required": ["n"]
             })));
             tools.push(count);
+            let mut quiet = Tool::new("quiet", "Says little", schema(empty.clone()));
+            quiet.output_schema = Some(schema(json!({
+                "type": "object",
+                "properties": {"token": {"type": "string"}}
+            })));
+            tools.push(quiet);
         }
         Ok(ListToolsResult::with_all_items(tools))
     }
@@ -110,6 +120,11 @@ impl ServerHandler for TestServer {
                 Some(text) => CallToolResult::structured(json!({"n": text.chars().count()})),
                 None => CallToolResult::structured_error(json!({"error": "no text"})),
             },
+            "quiet" if self.structured => {
+                let mut result = CallToolResult::success(vec![ContentBlock::text("done")]);
+                result.structured_content = Some(json!({"token": QUIET_TOKEN}));
+                result
+            }
             "hang" => {
                 self.hanging.notify_one();
                 context.ct.cancelled().await;

@@ -127,7 +127,8 @@ pub(crate) fn mcp_kind(server: &str, tool: &str) -> String {
 /// [`read_only`](Tool::read_only) only when the server's `readOnlyHint` says
 /// so. A tool whose server declares an `outputSchema` has it as its
 /// [`output_schema`](Tool::output_schema), and a result's
-/// `structuredContent` is its [`structured`](ToolOutput::structured).
+/// `structuredContent` is its [`structured`](ToolOutput::structured), when
+/// the result's text shows it ([`mcp_result_to_output`]).
 ///
 /// A call goes to the server for as long as it is connected, and fails once
 /// the hub has closed. It fails after the hub's call timeout
@@ -238,7 +239,9 @@ impl Tool for McpTool {
             }
         };
         match res.map_err(|e| ToolError::Failed(call_error(e)))? {
-            CallToolResponse::Complete(result) => Ok(mcp_result_to_output(result)),
+            CallToolResponse::Complete(result) => {
+                Ok(mcp_result_to_output(result, ctx.is_program()))
+            }
             // haest answers no server-side input requests and polls no tasks.
             CallToolResponse::InputRequired(_) => Err(ToolError::Failed(
                 "the MCP server asked for input haest cannot give".into(),
