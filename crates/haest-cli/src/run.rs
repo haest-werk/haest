@@ -4,7 +4,7 @@
 //! (`inbox.rs`); the session file is flushed after every turn. Here: Ctrl+C,
 //! print mode's wait for background work, and the exit code.
 
-use std::{process::ExitCode, sync::Arc, time::Duration};
+use std::{io::IsTerminal, process::ExitCode, sync::Arc, time::Duration};
 
 use haest::{
     AgentControl, StopReason, TurnOutcome,
@@ -60,6 +60,12 @@ pub(crate) struct Brakes {
     hooks: RuntimeHooks,
     jobs: Option<JobHub>,
     subagents: SubagentHub,
+    /// No terminal on stdin: a SIGINT comes from a supervisor (a CI cancel,
+    /// `timeout -s INT`, a parent over `--stdio`), not a person, and
+    /// suspends a durable turn so a resume goes on with it
+    /// ([`AgentControl::suspend`]). With a terminal it is the human's
+    /// interrupt, which ends it.
+    supervised: bool,
 }
 
 impl Brakes {
@@ -69,6 +75,16 @@ impl Brakes {
             hooks: rt.hooks().clone(),
             jobs: rt.jobs().cloned(),
             subagents: rt.subagents().clone(),
+            supervised: !std::io::stdin().is_terminal(),
+        }
+    }
+
+    /// Stop the running turn as a SIGINT does ([`Self::supervised`]).
+    fn stop_turn(&self) {
+        if self.supervised {
+            self.control.suspend();
+        } else {
+            self.control.abort();
         }
     }
 
@@ -110,7 +126,7 @@ pub(crate) fn watch_interrupts(brakes: Arc<Brakes>, mut stream: Subscription) ->
                     if !brakes.control.running() {
                         continue;
                     }
-                    brakes.control.abort();
+                    brakes.stop_turn();
                     if asked {
                         let ended = turn_ended(&brakes.control);
                         wind_down(ended, &brakes.hooks, brakes.jobs.as_ref(), QUIT_GRACE).await;

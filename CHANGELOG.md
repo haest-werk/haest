@@ -32,8 +32,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   whose tool is gone, an MCP server that did not start, as may have run). With
   `-p` and no prompt it runs only that; with a prompt, that first, then the
   prompt as a turn of its own. A turn that ended is not run again, and
-  the human's interrupt (Esc, Ctrl+C, `Control::Interrupt`,
-  `AgentControl::abort`) ends a turn. A session closed while its turn runs
+  the human's interrupt (Esc, Ctrl+C at a terminal, `Control::Interrupt`,
+  `AgentControl::abort`) ends a turn; a SIGINT to a haest whose stdin is
+  not a terminal (a supervisor's: CI, `timeout -s INT`, a parent over
+  `--stdio`) suspends it. A session closed while its turn runs
   (`SessionHandle::close`, every handle dropped) only suspends it, as a
   kill does: haest-core's new `AgentControl::suspend` stops a turn so a
   resume goes on with it (the calls it kept from starting get no result,

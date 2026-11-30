@@ -1,4 +1,5 @@
-//! Ctrl+C on the `haest` binary while no turn runs.
+//! Ctrl+C on the `haest` binary: while no turn runs, and a supervisor's
+//! SIGINT to a durable run.
 
 mod support;
 
@@ -9,7 +10,7 @@ use std::{
     time::Duration,
 };
 
-use support::Home;
+use support::{FakeModel, Home, LOCAL_KEY, Reply, bash, stderr};
 
 /// A mod's slash command whose promise never settles: Ctrl+C gives it up, and
 /// print mode exits with the shell's 130 rather than waiting for good.
@@ -66,4 +67,56 @@ fn ctrl_c_gives_up_a_slash_command_that_never_answers() {
         std::thread::sleep(Duration::from_millis(50));
     };
     assert_eq!(status.code(), Some(130), "{status:?}: {seen:?}");
+}
+
+/// SIGINT to a `-p` run whose stdin is not a terminal comes from a
+/// supervisor (a CI cancel, `timeout -s INT`), not a person: its durable
+/// turn is suspended, not ended, and a resume goes on with it.
+#[test]
+fn sigint_with_no_terminal_suspends_a_durable_print_run() {
+    let home = Home::new("interrupt-supervised");
+    let model = FakeModel::new([bash("sleep 20"), Reply::Text("went on".into())]);
+    home.serve(&model);
+    let args = [
+        "--durable",
+        "-w",
+        "real",
+        "--approvals=false",
+        "--tools",
+        "bash",
+    ];
+    let mut child = home
+        .command(&[&args[..], &["-p", "go", "-m", "local:m"]].concat())
+        .env(LOCAL_KEY.0, LOCAL_KEY.1)
+        .stdin(Stdio::null())
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while model.requests().is_empty() && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // The shell command runs now.
+    std::thread::sleep(Duration::from_millis(700));
+    let pid = child.id().to_string();
+    let mut interrupt = std::process::Command::new("kill");
+    let sent = interrupt.args(["-INT", &pid]).status().unwrap();
+    assert!(sent.success());
+    let stopped = child.wait().unwrap();
+    assert_ne!(stopped.code(), Some(0), "{stopped:?}");
+    let file = std::fs::read_to_string(&home.sessions()[0]).unwrap();
+    assert!(
+        !file.contains("\"type\":\"run_end\""),
+        "suspended, not ended"
+    );
+
+    let id = home.sessions()[0]
+        .file_stem()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    let resume = [&args[..], &["--resume", &id, "-p", "-m", "local:m"]].concat();
+    let out = home.haest(&resume, &[LOCAL_KEY]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("went on"));
 }
