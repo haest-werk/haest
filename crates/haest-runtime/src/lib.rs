@@ -156,6 +156,7 @@
 
 mod build;
 mod caps;
+mod code;
 mod commands;
 mod error;
 mod hooks;

@@ -6,7 +6,7 @@
 
 use haest_core::{Effort, deferred_tools::DeferMode, provider::WebSearchEngine};
 use haest_mods::HookSettings;
-use haest_settings::{BuiltinTools, ContextSources, ModReload, SkillSources};
+use haest_settings::{BuiltinTools, CodeCatalog, ContextSources, ModReload, SkillSources};
 
 use crate::fields::{
     BrokerAccess, Config, ControlSocket, ENV, EnvPassthrough, Get, Raw, Set, WEB_SEARCH,
@@ -278,6 +278,8 @@ settings! {
     "tools" => settings.tools: def(TOOLS, List(Some(BuiltinTools::WORDS)), "read,grep,glob,bash", "Built-in tools: read, write, edit, bash, grep, glob, web_fetch, tasks, skill (all = every one)"),
     "code" => settings.code: def(TOOLS, Bool, "true", "The Code tool: a JavaScript run that calls the other tools"),
     "code_tools" => settings.code_tools: def(TOOLS, Patterns, "Bash,mcp__github__*", "Extra tool names Code may call (exact, or prefix*)"),
+    "code_catalog" => settings.code_catalog: def(TOOLS, Choice(CodeCatalog::WORDS), "deferred", "What Code's description lists: all (every tool a program may call, with its signature) or deferred (the MCP tools deferred_tools holds back stay callable but unlisted: one line per configured server, and describe('mcp__<server>__*') lists their signatures)")
+        .detail("With `deferred`, each server's line is made from its name alone, so the description's bytes stay the same while servers connect and their tools arrive. A program still finds every callable tool in `TOOL_NAMES`; `describe('prefix*')` returns the signature line of each tool it matches, and says so when a configured server's tools are not there (not connected, or none Code may call). A server a host connects itself, outside the configuration, has no line: its tools stay listed. With `deferred_tools = \"off\"` nothing is held back, and the list is the same as with `all`."),
     "agents" => settings.agents: def(TOOLS, Bool, "true", "Agent, SendMessage and StopAgent: subagents"),
     "web_search" => own(WEB_SEARCH): def(TOOLS, Choice(&WEB_SEARCH_WORDS), "native", "The provider's web search, by engine"),
     "image" => settings.image: def(TOOLS, Bool, "true", "GenerateImage, over OpenRouter (needs OPENROUTER_API_KEY)"),

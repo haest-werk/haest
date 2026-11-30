@@ -153,6 +153,7 @@ fn shapes(names: &[&str]) -> Shapes {
     Shapes {
         list: names.iter().map(|n| tool(n)).collect(),
         others: Vec::new(),
+        unlisted: Vec::new(),
     }
 }
 

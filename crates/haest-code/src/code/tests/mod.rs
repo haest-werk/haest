@@ -6,6 +6,7 @@ mod output;
 mod program;
 mod spill;
 mod structured;
+mod unlisted;
 mod wind_down;
 mod wrong;
 

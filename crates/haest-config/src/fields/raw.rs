@@ -13,8 +13,8 @@ use haest_core::{
 };
 use haest_mods::HookSettings;
 use haest_settings::{
-    BuiltinTools, CacheSettings, ContextSources, LimitSettings, ModReload, SkillSources,
-    TimeoutSettings,
+    BuiltinTools, CacheSettings, CodeCatalog, ContextSources, LimitSettings, ModReload,
+    SkillSources, TimeoutSettings,
 };
 
 use super::{BrokerAccess, ControlSocket, EnvPassthrough};
@@ -107,7 +107,8 @@ word!(
     ControlSocket,
     BrokerAccess,
     WebSearchEngine,
-    ModReload
+    ModReload,
+    CodeCatalog
 );
 
 impl Raw for f64 {

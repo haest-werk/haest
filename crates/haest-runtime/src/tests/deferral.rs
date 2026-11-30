@@ -99,8 +99,19 @@ impl ServerHandler for Stock {
     }
 }
 
+/// Connect [`Stock`] to `rt` as the MCP server `stock`, in this process.
+pub(super) async fn connect_stock(rt: &Runtime<Recorded>) {
+    let (client, server) = tokio::io::duplex(64 * 1024);
+    tokio::spawn(async move {
+        if let Ok(running) = Stock.serve(server).await {
+            let _ = running.waiting().await;
+        }
+    });
+    rt.mcp().connect_transport("stock", client).await;
+}
+
 /// `program` run by the Code tool the model would call.
-async fn run_code(rt: &Runtime<Recorded>, program: &str) -> ToolOutput {
+pub(super) async fn run_code(rt: &Runtime<Recorded>, program: &str) -> ToolOutput {
     let callable = rt.agent().deps().tools().callable();
     let code = callable.iter().find(|t| t.name() == "Code").unwrap();
     let input = json!({ "code": program });
@@ -125,13 +136,7 @@ async fn a_code_program_calls_a_read_only_mcp_tool_that_is_deferred() {
         "the default deferral"
     );
     let rt = keyed_with(&fs, code, BuildOptions::default()).await;
-    let (client, server) = tokio::io::duplex(64 * 1024);
-    tokio::spawn(async move {
-        if let Ok(running) = Stock.serve(server).await {
-            let _ = running.waiting().await;
-        }
-    });
-    rt.mcp().connect_transport("stock", client).await;
+    connect_stock(&rt).await;
     let advertised: Vec<String> = (rt.agent().deps().tools().tools().iter())
         .map(|t| t.name().to_string())
         .collect();

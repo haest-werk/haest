@@ -6,12 +6,15 @@ mod doc;
 #[cfg(test)]
 mod tests;
 mod ts;
+mod unlisted;
 mod wrong;
 
 use haest_core::{Tools, tool::Tool};
 use serde_json::Value;
 
 use ts::{Style, Ts};
+pub use unlisted::UnlistedTools;
+pub(crate) use unlisted::unlisted_section;
 
 /// The catalog's default budget in the Code tool's description, in tokens
 /// (about four characters each): [`CodeTool::with_catalog_tokens`](super::CodeTool::with_catalog_tokens).
@@ -126,6 +129,8 @@ pub(crate) struct Shapes {
     list: Vec<Shape>,
     /// Real tools outside what the host lets Code call.
     others: Vec<String>,
+    /// Callable tools the catalog leaves out.
+    unlisted: Vec<UnlistedTools>,
 }
 
 impl Shapes {
@@ -135,7 +140,14 @@ impl Shapes {
         Self {
             list: tools.iter().map(|t| Shape::of(t.as_ref())).collect(),
             others,
+            unlisted: Vec::new(),
         }
+    }
+
+    /// The callable tools `unlisted` matches leave the catalog.
+    pub(crate) fn with_unlisted(mut self, unlisted: &[UnlistedTools]) -> Self {
+        self.unlisted = unlisted.to_vec();
+        self
     }
 
     pub(crate) fn get(&self, name: &str) -> Option<&Shape> {
@@ -147,7 +159,9 @@ impl Shapes {
     }
 
     /// `describe(asked)`: `asked` is the guest's argument as JSON, a name or
-    /// an array of them; the declarations, a blank line between two.
+    /// an array of them; the declarations, a blank line between two. A
+    /// `prefix*` among them gives the signature lines of every callable tool
+    /// it matches ([`describe_matching`](Self::describe_matching)).
     pub(crate) fn describe(&self, asked: &str) -> Result<String, String> {
         let names: Vec<String> = match serde_json::from_str::<Value>(asked) {
             Ok(Value::String(n)) => vec![n],
@@ -162,7 +176,11 @@ impl Shapes {
         };
         let mut out = Vec::new();
         for n in &names {
-            out.push(self.get(n).ok_or_else(|| self.refuse(n))?.declaration());
+            if n.ends_with('*') {
+                out.push(self.describe_matching(n)?);
+            } else {
+                out.push(self.get(n).ok_or_else(|| self.refuse(n))?.declaration());
+            }
         }
         Ok(out.join("\n\n"))
     }
@@ -170,7 +188,7 @@ impl Shapes {
     /// The order the catalog lists them in: the host's own tools as given,
     /// then the MCP tools grouped by server, servers and tools by name, so
     /// the order servers connected in never changes the bytes.
-    fn listed(&self) -> Vec<&Shape> {
+    fn ordered(&self) -> Vec<&Shape> {
         let (mut mcp, own): (Vec<&Shape>, Vec<&Shape>) =
             self.list.iter().partition(|s| s.name.starts_with(MCP));
         mcp.sort_by(|a, b| {
@@ -179,6 +197,13 @@ impl Shapes {
                 .then_with(|| a.name.cmp(&b.name))
         });
         own.into_iter().chain(mcp).collect()
+    }
+
+    /// What the catalog lists: [`ordered`](Self::ordered), less the unlisted.
+    fn listed(&self) -> Vec<&Shape> {
+        let mut listed = self.ordered();
+        listed.retain(|s| !self.unlisted.iter().any(|u| u.matches(&s.name)));
+        listed
     }
 
     /// A signature line a tool, within `tokens` (at four characters each).

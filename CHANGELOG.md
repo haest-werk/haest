@@ -93,6 +93,24 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   when the tool set one (left out when None). Additive: every line a reader
   read before reads the same. A direct Read of a file with very long lines
   carries the lines whole there, where `content` cuts them.
+- The `code_catalog` setting (`HAEST_CODE_CATALOG`, `--code-catalog`): what
+  the Code tool's description lists of the tools a program may call. `all`,
+  the default, lists every one, as before. `deferred` leaves out the MCP
+  tools `deferred_tools` holds back from the model, and one line per
+  configured MCP server stands for its tools: `mcp__<server>__*: tools of
+  the MCP server <server>; describe('mcp__<server>__*') returns their
+  signatures`, after its own heading. The line is made from the server's
+  name alone, so the description's bytes stay the same while servers
+  connect and their tools arrive. The tools stay callable and in
+  `TOOL_NAMES`. With `deferred_tools = "off"` it lists what `all` does.
+  haest-settings: `CodeCatalog`, `Settings::code_catalog`. haest-code:
+  `UnlistedTools` and `CodeTool::with_unlisted`, for any host that leaves
+  tools out of the list by name pattern.
+- haest-code: in a Code program, `describe('prefix*')` returns the
+  signature line of every callable tool the pattern matches, listed or
+  not, then how to read one whole; in a list it mixes with names. A pattern
+  that matches nothing throws, saying so; for an unlisted group's pattern,
+  that its tools are not there (not connected, or none Code may call).
 
 ### Breaking changes
 
@@ -101,6 +119,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   that rewrites `content` and leaves `structured` as it was gets it cleared,
   so a redacted text never leaves the old value for a Code program to read;
   the Claude dialect's `updatedToolOutput` clears it too.
+- haest-settings' `Settings` gains the field `code_catalog`: a struct
+  literal without `..` names it (`code_catalog: CodeCatalog::All`).
 
 ## haest-gui 0.1.1 (2026-11-24)
 

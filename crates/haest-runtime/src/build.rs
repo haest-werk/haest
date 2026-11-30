@@ -22,7 +22,8 @@ use haest_tools::DeferredTools;
 
 use crate::{
     BuildError, BuildOptions, Runtime, RuntimeHooks, RuntimeInputs, Ui,
-    caps::{builtin_options, code_caps},
+    caps::builtin_options,
+    code::code_setup,
     inbox, mods,
     parent::RuntimeParent,
     prompt::{AgentPrompt, RuntimePrompt, skill_options},
@@ -188,6 +189,8 @@ where
     }
     let gate = ApprovalGate::new(prompter).with_timeout(s.timeouts.ask);
     let config_hooks = mods::config_hooks(&hook_settings, &hooks, &world, &passed_env, &http);
+    // From the configured servers, before any connects.
+    let code = code_setup(s, &mcp_servers);
     let (mcp, mods) = tokio::join!(
         connect_mcp(&hooks, &world, &passed_env, mcp_servers),
         mods::mods_for(&hooks, fs.clone(), &gate, config_hooks, plan, host_mods),
@@ -210,12 +213,7 @@ where
         found.skills.clone(),
         image,
     );
-    let wrapped = Arc::new(WrappedTools::new(
-        own,
-        mcp.clone(),
-        mods.clone(),
-        s.code.then(|| (s.code_tools.clone(), code_caps(s))),
-    ));
+    let wrapped = Arc::new(WrappedTools::new(own, mcp.clone(), mods.clone(), code));
     let ledger = Ledger::new(s.conversation_caps(), hooks.clone());
     ledger.set_remedies(hooks.remedies());
 

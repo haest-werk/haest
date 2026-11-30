@@ -21,13 +21,13 @@ use serde_json::{Value, json};
 pub use bridge::{MAX_CALLS, MAX_SEEN};
 pub use policy::{code_callable, code_tool_names};
 pub use render::{OUTPUT_BEGIN, OUTPUT_END};
-pub use signature::CATALOG_TOKENS;
+pub use signature::{CATALOG_TOKENS, UnlistedTools};
 
 use crate::vm::{VmBeat, VmCaps, run_in_vm};
 use bridge::Bridge;
 use prompt::description;
 use render::{Printout, render_code_output, spill_printout};
-use signature::Shapes;
+use signature::{Shapes, unlisted_section};
 
 /// The Code tool's name, as the model calls it.
 pub(crate) const CODE_TOOL_NAME: &str = "Code";
@@ -77,6 +77,7 @@ const MIN_TIMEOUT_MS: u128 = 1_000;
 /// |---|---|
 /// | `await tools.Name({...})` | call a tool with the input the model would send it; resolves to its [`ToolOutput::structured`] value when the tool has an [`output_schema`](Tool::output_schema) (a failed call's too), else to its text, and throws on a failure with no value |
 /// | `describe('Name')`, `describe(['A', 'B'])` | a tool's whole description and its signature spelled out, every field with its doc and constraints |
+/// | `describe('prefix*')` | the signature line of every callable tool the pattern matches, listed or not |
 /// | `TOOL_NAMES` | the tools this run may call |
 /// | `await see({ text, images: [{ path, label }] })` | put up to [`MAX_SEEN`] images or PDFs in front of the model with the result |
 /// | `console.log` and friends | printed lines, shown before the returned value |
@@ -86,7 +87,9 @@ const MIN_TIMEOUT_MS: u128 = 1_000;
 /// the host's own tools first, then the MCP tools by server, held to a budget
 /// ([`CATALOG_TOKENS`] unless [`with_catalog_tokens`](CodeTool::with_catalog_tokens)
 /// sets another). Past it, the last line names the rest (`+N more: ...`).
-/// The same tools give the same bytes.
+/// The same tools give the same bytes. Tools a host leaves unlisted
+/// ([`with_unlisted`](CodeTool::with_unlisted)) are not in it: a line per
+/// group after it says they are callable and how to list them.
 ///
 /// Each inner call runs through haest-core's tool execution, the same as a
 /// call the model makes (error results, envelopes), but a big result is never
@@ -128,6 +131,7 @@ pub struct CodeTool {
     callable: ToolSourceRef,
     caps: VmCaps,
     catalog_tokens: usize,
+    unlisted: Vec<UnlistedTools>,
 }
 
 impl CodeTool {
@@ -149,7 +153,17 @@ impl CodeTool {
             callable: callable.into(),
             caps: VmCaps::default(),
             catalog_tokens: CATALOG_TOKENS,
+            unlisted: Vec::new(),
         }
+    }
+
+    /// The callable tools each of `unlisted` matches leave the
+    /// description's list, which stays complete for the rest; a line per
+    /// group stands for them ([`UnlistedTools`]). None by default.
+    #[must_use]
+    pub fn with_unlisted(mut self, unlisted: impl IntoIterator<Item = UnlistedTools>) -> Self {
+        self.unlisted = unlisted.into_iter().collect();
+        self
     }
 
     /// The description's tool list held to `tokens` (about four characters
@@ -235,8 +249,9 @@ impl Tool for CodeTool {
     }
     fn description(&self) -> String {
         let (tools, _) = self.callable_now();
-        let catalog = Shapes::of(&tools, Vec::new()).catalog(self.catalog_tokens);
-        description(&catalog, &self.caps)
+        let shapes = Shapes::of(&tools, Vec::new()).with_unlisted(&self.unlisted);
+        let catalog = shapes.catalog(self.catalog_tokens);
+        description(&catalog, &unlisted_section(&self.unlisted), &self.caps)
     }
     fn parameters(&self) -> Value {
         let most = self.caps.timeout.as_millis();
@@ -269,7 +284,7 @@ impl Tool for CodeTool {
         // The inner calls stop with the run, whichever way it ends.
         let inner = ctx.cancel().child_token();
         let _stop_inner = inner.clone().drop_guard();
-        let shapes = Shapes::of(&tools, others);
+        let shapes = Shapes::of(&tools, others).with_unlisted(&self.unlisted);
         let bridge = Bridge::new(tools, shapes, ctx, inner, self.caps.max_calls);
         let caps = self.caps.with_timeout(Duration::from_millis(timeout_ms));
         let spec = bridge.spec().with_caps(caps);

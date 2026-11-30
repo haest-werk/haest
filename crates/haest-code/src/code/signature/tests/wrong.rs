@@ -67,6 +67,7 @@ fn callable() -> Shapes {
     Shapes {
         list: vec![grep(), tool("Glob"), tool("mcp__gh__search_issues")],
         others: vec!["Bash".into()],
+        unlisted: Vec::new(),
     }
 }
 

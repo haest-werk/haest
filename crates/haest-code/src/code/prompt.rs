@@ -17,7 +17,9 @@ fn spoken(d: Duration) -> String {
     }
 }
 
-pub(super) fn description(catalog: &str, caps: &VmCaps) -> String {
+/// The description over `catalog`, then `unlisted` (the unlisted groups'
+/// part, empty for none) as it is.
+pub(super) fn description(catalog: &str, unlisted: &str, caps: &VmCaps) -> String {
     format!(
         "Run a short JavaScript program (QuickJS) that calls tools and returns only what matters -- for work that would otherwise take many tool calls: search, read many files, filter, aggregate, cross-reference. The code is the body of one async function, run once: a const or awaited value is visible to the next statement, nothing survives into the next call, so do the whole job in one call.
 
@@ -29,7 +31,7 @@ pub(super) fn description(catalog: &str, caps: &VmCaps) -> String {
 - No fs, network, require or process -- the tools are the only way out. Limits: {} tool calls, {} MB, {} (the timeout param stops it sooner).
 
 Tools (the list is complete unless it ends in \"+N more\"):
-{catalog}",
+{catalog}{unlisted}",
         caps.max_calls,
         caps.memory_bytes / 1024 / 1024,
         spoken(caps.timeout),

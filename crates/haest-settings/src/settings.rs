@@ -15,8 +15,8 @@ use haest_core::{
 };
 
 use crate::{
-    CacheSettings, CapSettings, ContextSources, LimitSettings, ModReload, TimeoutSettings,
-    sets::BuiltinTools,
+    CacheSettings, CapSettings, CodeCatalog, ContextSources, LimitSettings, ModReload,
+    TimeoutSettings, sets::BuiltinTools,
 };
 
 /// The model a run uses when none is configured: [`Settings::bare`]'s `model_spec`.
@@ -93,6 +93,9 @@ pub struct Settings {
     pub code: bool,
     /// Extra tool names Code may call (exact, or `prefix*`); read only when `code` is on.
     pub code_tools: Vec<String>,
+    /// What Code's description lists of the tools a program may call
+    /// ([`CodeCatalog`]). Bare: all of them.
+    pub code_catalog: CodeCatalog,
     /// Agent, SendMessage and StopAgent: the model may start subagents.
     pub agents: bool,
     /// The provider's web search, by engine; None = off. Only OpenRouter runs one.
@@ -187,6 +190,7 @@ impl Settings {
             tools: BuiltinTools::NONE,
             code: false,
             code_tools: Vec::new(),
+            code_catalog: CodeCatalog::All,
             agents: false,
             web_search: None,
             image: false,
