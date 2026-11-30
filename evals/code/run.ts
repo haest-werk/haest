@@ -18,8 +18,8 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { generateRepo } from "./fixture";
 import { lock } from "./lock";
-import { parseAnswer, TASKS, type Task } from "./tasks";
 import { metrics, outcome, type Row } from "./metrics";
+import { parseAnswer, TASKS, type Task } from "./tasks";
 
 export const MODELS = [
 	"anthropic/claude-haiku-5.5",
@@ -88,9 +88,70 @@ const built = await Bun.build({ entrypoints: [join(HERE, "mcp-inventory.ts")], t
 if (!built.success) throw new AggregateError(built.logs, "could not bundle mcp-inventory.ts");
 const server = await built.outputs[0].text();
 
+type Job = { task: Task; model: string; rep: number };
+/** A job that has started and has no row yet: its temp dir, and how to stop (ctrl-c, then kill) or kill its haest. */
+type Live = { job: Job; tmp: string; stop?: () => void; kill?: () => void };
+const live = new Set<Live>();
+let jobs: Job[] = [];
+let next = 0;
+let done = 0;
+const tally: Record<string, number> = {};
+const base = ({ task, model, rep }: Job) => ({ label, model, task: task.id, rep, pass: false, passViaCode: false, binSha256 });
+
+/** Prints a line; a terminal that has gone away (a SIGHUP) must not stop the run. */
+function say(line: string) {
+	try {
+		console.log(line);
+	} catch {}
+}
+process.stdout.on?.("error", () => {});
+
+function write(row: Row) {
+	appendFileSync(out, JSON.stringify(row) + "\n");
+	tally[row.status] = (tally[row.status] ?? 0) + 1;
+	const shown = row.status === "completed" ? (row.pass ? (row.passViaCode ? "PASS" : "PASS (not via Code)") : "fail") : row.status;
+	say(`[${++done}/${jobs.length}] ${shown} ${row.model} ${row.task}#${row.rep}`);
+}
+
+/** Removes a run's temp dir. A dir the run left read-only is made writable first; a failure is reported, never costs the row. */
+function removeTree(dir: string) {
+	try {
+		rmSync(dir, { recursive: true, force: true });
+		return;
+	} catch {}
+	Bun.spawnSync(["chmod", "-R", "u+w", dir]);
+	try {
+		rmSync(dir, { recursive: true, force: true });
+	} catch (e) {
+		say(`could not remove ${dir}: ${e}`);
+	}
+}
+
 mkdirSync(RESULTS, { recursive: true });
 const release = lock(join(RESULTS, ".lock"));
-process.on("exit", release);
+// However run.ts ends (a second signal, an error), no haest it started outlives it, no temp dir is left,
+// every job has a row, and the lock goes.
+process.on("exit", () => {
+	for (const run of live) run.kill?.();
+	for (const run of live) removeTree(run.tmp);
+	try {
+		for (const run of live) write({ ...base(run.job), status: "killed", error: "run.ts quit before the run ended" });
+		live.clear();
+		while (next < jobs.length) write({ ...base(jobs[next++]), status: "skipped" });
+	} catch (e) {
+		say(`rows not written: ${e}`);
+	}
+	release();
+});
+let stopping = false;
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+	process.on(sig, () => {
+		if (stopping) process.exit(130);
+		stopping = true;
+		say(`${sig}: the running jobs get ctrl-c and the rest are skipped (a second signal quits now)`);
+		for (const run of live) run.stop?.();
+	});
+}
 if (!opt.append && (existsSync(out) || existsSync(kept)))
 	throw new Error(`label ${label} has results in ${RESULTS}; pass --append to add runs, or pick another label`);
 
@@ -102,100 +163,84 @@ function args(task: Task, model: string, tmp: string, repo: string): string[] {
 	return [...a, ...(opt.arg ?? []), task.prompt];
 }
 
-/** The running haest processes: `stop` sends ctrl-c, then kills the group after the grace; `kill` kills it now. */
-const live = new Set<{ stop: () => void; kill: () => void }>();
-let stopping = false;
-for (const sig of ["SIGINT", "SIGTERM"] as const) {
-	process.on(sig, () => {
-		if (stopping) {
-			for (const p of live) p.kill();
-			process.exit(130);
-		}
-		stopping = true;
-		console.log("stopping: the running jobs get ctrl-c and the rest are skipped (again to quit now)");
-		for (const p of live) p.stop();
-	});
-}
-
-async function runOne(task: Task, model: string, rep: number): Promise<Row> {
+async function runOne(run: Live): Promise<Row> {
+	const { task, model, rep } = run.job;
 	const keep = join(kept, model.replace(/\//g, "_"), `${task.id}-${rep}`);
 	rmSync(keep, { recursive: true, force: true });
 	mkdirSync(keep, { recursive: true });
-	const tmp = realpathSync(mkdtempSync(join(tmpdir(), "haest-eval-")));
-	try {
-		const repo = join(tmp, "repo");
-		const home = join(tmp, "home");
-		const scratch = join(tmp, "tmp");
-		mkdirSync(home);
-		mkdirSync(scratch);
-		const truth = generateRepo(repo, home, SEED);
-		if (task.mcp) {
-			mkdirSync(join(tmp, "mcp"));
-			const file = join(tmp, "mcp", "inventory.js");
-			writeFileSync(file, server);
-			writeFileSync(join(repo, ".mcp.json"), JSON.stringify({ mcpServers: { inventory: { command: "bun", args: [file, String(SEED), String(mcpTools)] } } }));
-			mkdirSync(join(repo, ".git/info"), { recursive: true });
-			appendFileSync(join(repo, ".git/info/exclude"), ".mcp.json\n");
-		}
-		const argv = [bin, ...args(task, model, tmp, repo)];
-		const started = Date.now();
-		// Its own process group, so a stop reaches the shells and servers it started too.
-		const proc = Bun.spawn(argv, { cwd: repo, stdout: "pipe", stderr: "pipe", env: { ...passed, HOME: home, XDG_CONFIG_HOME: home, TMPDIR: scratch }, detached: true });
-		const group = (sig: NodeJS.Signals) => {
-			try {
-				process.kill(-proc.pid, sig);
-			} catch {}
-		};
-		let killed = false;
-		let grace: Timer | undefined;
-		const handle = {
-			stop() {
-				if (killed) return;
-				killed = true;
-				group("SIGINT");
-				grace = setTimeout(() => group("SIGKILL"), GRACE_MS);
-			},
-			kill: () => group("SIGKILL"),
-		};
-		live.add(handle);
-		const timer = setTimeout(handle.stop, Math.max(Math.min(deadline, started + RUN_MS) - Date.now(), 1000));
-		const output = Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
-		await proc.exited;
-		live.delete(handle);
-		clearTimeout(timer);
-		clearTimeout(grace);
-		group("SIGKILL"); // anything haest left running
-		const [stdout, stderr] = await output;
-		const wallMs = Date.now() - started;
-		writeFileSync(join(keep, "events.jsonl"), stdout);
-		writeFileSync(join(keep, "stderr.txt"), stderr);
-		const m = metrics(stdout);
-		const answer = parseAnswer(m.finalText);
-		const o = outcome(m, killed, proc.exitCode, answer !== undefined && task.check(answer, truth));
-		const error =
-			o.status === "errored"
-				? m.turnError ?? "the turn ended on an error"
-				: o.status === "crashed"
-					? stderr.trim().split("\n").slice(-3).join("\n") || `exit ${proc.exitCode}, no turn_end`
-					: undefined;
-		return {
-			label,
-			model,
-			task: task.id,
-			rep,
-			...o,
-			answer,
-			exitCode: proc.exitCode,
-			wallMs,
-			...(error ? { error } : {}),
-			...m,
-			finalText: m.finalText.slice(-400),
-			binSha256,
-			argv,
-		};
-	} finally {
-		rmSync(tmp, { recursive: true, force: true });
+	const repo = join(run.tmp, "repo");
+	const home = join(run.tmp, "home");
+	const scratch = join(run.tmp, "tmp");
+	mkdirSync(home);
+	mkdirSync(scratch);
+	const truth = generateRepo(repo, home, SEED);
+	if (task.mcp) {
+		mkdirSync(join(run.tmp, "mcp"));
+		const file = join(run.tmp, "mcp", "inventory.js");
+		writeFileSync(file, server);
+		writeFileSync(join(repo, ".mcp.json"), JSON.stringify({ mcpServers: { inventory: { command: "bun", args: [file, String(SEED), String(mcpTools)] } } }));
+		mkdirSync(join(repo, ".git/info"), { recursive: true });
+		appendFileSync(join(repo, ".git/info/exclude"), ".mcp.json\n");
 	}
+	const argv = [bin, ...args(task, model, run.tmp, repo)];
+	const started = Date.now();
+	// Its own process group, so a stop reaches haest and what shares its group (an MCP server). A shell
+	// command does not: haest gives each one a group of its own (README, "Known limits").
+	const proc = Bun.spawn(argv, {
+		cwd: repo,
+		stdout: "pipe",
+		stderr: "pipe",
+		env: { ...passed, HOME: home, XDG_CONFIG_HOME: home, TMPDIR: scratch },
+		detached: true,
+	});
+	const group = (sig: NodeJS.Signals) => {
+		try {
+			process.kill(-proc.pid, sig);
+		} catch {}
+	};
+	let killed = false;
+	let grace: Timer | undefined;
+	run.stop = () => {
+		if (killed) return;
+		killed = true;
+		group("SIGINT");
+		grace = setTimeout(() => group("SIGKILL"), GRACE_MS);
+	};
+	run.kill = () => group("SIGKILL");
+	const timer = setTimeout(run.stop, Math.max(Math.min(deadline, started + RUN_MS) - Date.now(), 1000));
+	const output = Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+	await proc.exited;
+	clearTimeout(timer);
+	clearTimeout(grace);
+	group("SIGKILL"); // anything haest left in its group
+	const [stdout, stderr] = await output;
+	const wallMs = Date.now() - started;
+	writeFileSync(join(keep, "events.jsonl"), stdout);
+	writeFileSync(join(keep, "stderr.txt"), stderr);
+	const m = metrics(stdout);
+	const answer = parseAnswer(m.finalText);
+	const o = outcome(m, killed, proc.exitCode, answer !== undefined && task.check(answer, truth));
+	const error =
+		o.status === "errored"
+			? m.turnError ?? "the turn ended on an error"
+			: o.status === "crashed"
+				? stderr.trim().split("\n").slice(-3).join("\n") || `exit ${proc.exitCode}, no turn_end`
+				: undefined;
+	return {
+		label,
+		model,
+		task: task.id,
+		rep,
+		...o,
+		answer,
+		exitCode: proc.exitCode,
+		wallMs,
+		...(error ? { error } : {}),
+		...m,
+		finalText: m.finalText.slice(-400),
+		binSha256,
+		argv,
+	};
 }
 
 // Reps continue after the ones already in the file, so an appended run never repeats one.
@@ -205,26 +250,24 @@ if (existsSync(out))
 		const r = JSON.parse(line) as Row;
 		last.set(`${r.model}|${r.task}`, Math.max(last.get(`${r.model}|${r.task}`) ?? 0, r.rep));
 	}
-const jobs = models.flatMap((model) =>
+jobs = models.flatMap((model) =>
 	tasks.flatMap((task) => Array.from({ length: reps }, (_, i) => ({ task, model, rep: (last.get(`${model}|${task.id}`) ?? 0) + i + 1 }))),
 );
-console.log(`${jobs.length} runs: ${models.length} models x ${tasks.length} tasks x ${reps} reps, ${concurrency} at once; binary sha256 ${binSha256.slice(0, 12)}`);
-let next = 0;
-let done = 0;
-const tally: Record<string, number> = {};
+say(`${jobs.length} runs: ${models.length} models x ${tasks.length} tasks x ${reps} reps, ${concurrency} at once; binary sha256 ${binSha256.slice(0, 12)}`);
 async function worker() {
 	while (next < jobs.length) {
-		const { task, model, rep } = jobs[next++];
-		const base = { label, model, task: task.id, rep, pass: false, passViaCode: false, binSha256 };
-		const row: Row =
-			stopping || Date.now() >= deadline
-				? { ...base, status: "skipped" }
-				: await runOne(task, model, rep).catch((e): Row => ({ ...base, status: "crashed", error: String(e) }));
-		appendFileSync(out, JSON.stringify(row) + "\n");
-		tally[row.status] = (tally[row.status] ?? 0) + 1;
-		const shown = row.status === "completed" ? (row.pass ? (row.passViaCode ? "PASS" : "PASS (not via Code)") : "fail") : row.status;
-		console.log(`[${++done}/${jobs.length}] ${shown} ${model} ${task.id}#${rep}`);
+		const job = jobs[next++];
+		if (stopping || Date.now() >= deadline) {
+			write({ ...base(job), status: "skipped" });
+			continue;
+		}
+		const run: Live = { job, tmp: realpathSync(mkdtempSync(join(tmpdir(), "haest-eval-"))) };
+		live.add(run);
+		const row = await runOne(run).catch((e): Row => ({ ...base(job), status: "crashed", error: String(e) }));
+		removeTree(run.tmp);
+		live.delete(run);
+		write(row);
 	}
 }
 await Promise.all(Array.from({ length: concurrency }, worker));
-console.log(`${Object.entries(tally).map(([s, n]) => `${n} ${s}`).join(", ")}; rows in ${out}`);
+say(`${Object.entries(tally).map(([s, n]) => `${n} ${s}`).join(", ")}; rows in ${out}`);
