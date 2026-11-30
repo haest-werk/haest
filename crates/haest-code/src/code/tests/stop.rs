@@ -6,7 +6,7 @@ use haest_core::{Tools, tool::Tool};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
-use super::{arc, code_over, probe, run_in};
+use super::{arc, code_over, own_lines, probe, run_in};
 use crate::testkit::{MemWorkspace, ctx};
 
 #[tokio::test]
@@ -83,4 +83,28 @@ async fn the_caller_aborting_stops_a_run_parked_on_a_slow_tool() {
     .await;
     assert!(out.is_error);
     assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+/// A call still running when the run is stopped did not fail: nothing
+/// threw. The result counts it as a call, as it counts one that finished,
+/// and the stop has its own line.
+#[tokio::test]
+async fn calls_in_flight_at_a_stop_are_counted_and_none_as_failed() {
+    let code = "await Promise.all([1, 2, 3].map(() => tools.mcp__s__read({})))";
+    let cancel = CancellationToken::new();
+    let c = ctx(MemWorkspace::from_files::<&str, &str>([])).with_cancel(cancel.clone());
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        cancel.cancel();
+    });
+    let slow = probe("mcp__s__read", true, 10_000);
+    let stopped = run_in(&code_over(vec![arc(&slow)], &[]), code, json!({}), &c).await;
+    assert_eq!(slow.calls(), 3, "all three were running");
+    let quick = probe("mcp__s__read", true, 0);
+    let c = ctx(MemWorkspace::from_files::<&str, &str>([]));
+    let done = run_in(&code_over(vec![arc(&quick)], &[]), code, json!({}), &c).await;
+    let (stopped, done) = (own_lines(&stopped.content), own_lines(&done.content));
+    assert_eq!(done.len(), 1, "the call count: {done:?}");
+    assert_eq!(stopped.len(), 2, "and the stop: {stopped:?}");
+    assert_eq!(stopped[0], done[0]);
 }

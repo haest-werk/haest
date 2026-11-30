@@ -140,9 +140,10 @@ impl Bridge {
                 self.max_calls
             ));
         }
+        // Not failed until it threw: a call a stop cuts off threw nothing.
         tally.calls.push(CallRecord {
             name: name.to_string(),
-            failed: true,
+            failed: false,
         });
         Ok((tool, tally.calls.len()))
     }

@@ -263,6 +263,10 @@ better (`evals/code/RESULTS.md`: 0.44 to 0.07 Code errors a run).
   The printout now gets what those lines leave, and each names twelve tools
   at most and counts the rest (`+N more tool(s)`). The note a cut printout
   carries (how much was left out) counts in that size as well.
+- haest-code: a tool call still running when a Code run is stopped (its
+  deadline, an interrupt) is no longer counted as failed. The call count
+  read `3 tool call(s): ...; 3 failed` for three calls none of which threw;
+  the stop has its own line.
 - haest-code: what a Code run printed cannot end the fence around it. A
   printed line that was the closing marker (from a file or a page the
   program read), or that read as it (a shorter rule, another case, a
