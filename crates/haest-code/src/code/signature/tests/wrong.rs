@@ -154,3 +154,33 @@ fn a_tool_called_as_a_global_is_told_how_to_call_it() {
     );
     assert_eq!(s.not_defined("TypeError: Glob is not a function"), None);
 }
+
+/// A name that is no JavaScript identifier (an MCP server called
+/// `brave-search`) cannot follow a dot: `tools.a-b()` is a subtraction. Its
+/// line shows the call that works, and the `ReferenceError` the dotted call
+/// ends in, which names only a part of it, is told so.
+#[test]
+fn a_name_that_is_no_identifier_is_listed_and_hinted_as_the_call_that_works() {
+    let name = "mcp__brave-search__web_search";
+    let call = format!("tools[\"{name}\"]");
+    let s = Shapes {
+        list: vec![tool(name), tool("Glob")],
+        others: Vec::new(),
+        unlisted: Vec::new(),
+    };
+    let hyphened = s.get(name).unwrap();
+    assert!(hyphened.line().starts_with(&format!("{call}(args")));
+    assert!(hyphened.declaration().contains(&format!("{call}(args")));
+    assert!(s.get("Glob").unwrap().line().starts_with("Glob(args"));
+    // `tools.mcp__brave-search__web_search(...)` reads as `tools.mcp__brave - search__web_search(...)`.
+    let told = s
+        .not_defined("ReferenceError: search__web_search is not defined (line 3)")
+        .expect("a part of a callable name");
+    assert!(told.contains(&call), "{told}");
+    assert!(told.contains("(line 3)"), "{told}");
+    assert_eq!(
+        s.not_defined("ReferenceError: web_search is not defined (line 3)"),
+        None,
+        "not what follows a `-` in any callable name"
+    );
+}

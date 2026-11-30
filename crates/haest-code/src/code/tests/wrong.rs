@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use haest_core::{ToolRef, Tools};
+use haest_core::{ToolRef, Tools, tool::Tool};
 use serde_json::json;
 
 use super::{arc, returned, run};
@@ -93,4 +93,22 @@ async fn a_tool_outside_the_policy_is_still_told_it_cannot_be_called() {
     .await;
     let told = returned(&out).unwrap_or_default().to_string();
     assert!(told.contains("cannot be called from Code"), "{told}");
+}
+
+/// A tool whose name is no identifier is listed as the call that works, and
+/// the dotted call a program may still write is told which that is.
+#[tokio::test]
+async fn a_tool_whose_name_is_no_identifier_is_called_in_brackets_and_a_dotted_call_is_told_so() {
+    let name = "mcp__brave-search__web_search";
+    let call = format!("tools[\"{name}\"]");
+    let p = Arc::new(Probe::new(name, true, 0));
+    let code = crate::CodeTool::new([name], Tools::from_iter([arc(&p)]));
+    assert!(code.description().contains(&format!("{call}(args")));
+    let dotted = run(&code, &format!("return await tools.{name}({{}})")).await;
+    assert!(dotted.is_error);
+    assert!(dotted.content.contains(&call), "{}", dotted.content);
+    assert_eq!(p.calls(), 0);
+    let bracketed = run(&code, &format!("return await {call}({{}})")).await;
+    assert!(!bracketed.is_error, "{}", bracketed.content);
+    assert_eq!(p.calls(), 1);
 }

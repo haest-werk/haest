@@ -14,7 +14,7 @@ mod wrong;
 use haest_core::{Tools, tool::Tool};
 use serde_json::Value;
 
-use ts::{Style, Ts};
+use ts::{Style, Ts, is_identifier};
 pub use unlisted::UnlistedTools;
 pub(crate) use unlisted::unlisted_section;
 
@@ -54,6 +54,27 @@ impl Shape {
         &self.name
     }
 
+    /// The call a program makes, less its arguments: `tools.Name`, or
+    /// `tools["a-b"]` for a name that is no identifier, which cannot follow
+    /// a dot (`tools.a-b()` is a subtraction).
+    pub(crate) fn called(&self) -> String {
+        if is_identifier(&self.name) {
+            format!("tools.{}", self.name)
+        } else {
+            format!("tools[{}]", Value::from(self.name.as_str()))
+        }
+    }
+
+    /// How its signature starts: its name, or the whole call when its name
+    /// alone would not say how to call it.
+    fn head(&self) -> String {
+        if is_identifier(&self.name) {
+            self.name.clone()
+        } else {
+            self.called()
+        }
+    }
+
     /// `?` when the tool takes no required field: `tools.X()` is a call.
     fn args_mark(&self) -> &'static str {
         match self.parameters.get("required") {
@@ -69,7 +90,8 @@ impl Shape {
             .map_or_else(|| "string".into(), |o| Ts::new(o, style).root())
     }
 
-    /// The catalog's line: `Name(args: { a: string; b?: number }): Result  // summary`.
+    /// The catalog's line: `Name(args: { a: string; b?: number }): Result  // summary`
+    /// (`tools["a-b"](args: ...)` for a name that is no identifier).
     /// The input's objects nest one level, the result's [`RESULT_DEPTH`],
     /// then read `{…}`.
     pub(crate) fn line(&self) -> String {
@@ -77,7 +99,11 @@ impl Shape {
         let result = self.result(Style::Line {
             depth: RESULT_DEPTH,
         });
-        let sig = format!("{}(args{}: {args}): {result}", self.name, self.args_mark());
+        let sig = format!(
+            "{}(args{}: {args}): {result}",
+            self.head(),
+            self.args_mark()
+        );
         match summary(&self.description) {
             s if s.is_empty() => sig,
             s => format!("{sig}  // {s}"),
@@ -90,7 +116,11 @@ impl Shape {
     pub(crate) fn declaration(&self) -> String {
         let args = Ts::new(&self.parameters, Style::Decl).root();
         let result = self.result(Style::Decl);
-        let sig = format!("{}(args{}: {args}): {result}", self.name, self.args_mark());
+        let sig = format!(
+            "{}(args{}: {args}): {result}",
+            self.head(),
+            self.args_mark()
+        );
         match self.description.trim() {
             "" => sig,
             d => format!("{d}\n\n{sig}"),

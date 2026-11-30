@@ -71,7 +71,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   callable names when none is near; a real tool outside what Code may call
   is still told so. A program that calls a tool as a global (`Glob(...)`)
   ends with the `ReferenceError` saying to call `await tools.Glob(...)`,
-  and its signature line.
+  and its signature line; so does a program that calls a tool whose name
+  is no identifier after a dot, told its `tools["a-b"](...)` call.
 - haest-code: a Code program's calls are program calls (above), and its
   tool list and `describe()` show each tool's `program_description`. A
   call that handed the program only part of its data (a value with
@@ -167,7 +168,10 @@ Code errors a run).
   carries, lists each callable tool as a TypeScript signature line,
   `Name(args: { a: string; b?: "x" | "y" }): Result  // summary`, its
   result type from the output schema (`string` without one): the host's
-  tools first, then the MCP tools by server. The list is held to a budget,
+  tools first, then the MCP tools by server. A tool whose name is no
+  JavaScript identifier (an MCP server named `brave-search`) is listed as
+  the call that works, `tools["mcp__brave-search__web_search"](args: ...)`:
+  after a dot its name is a subtraction. The list is held to a budget,
   `CATALOG_TOKENS` (3,000) unless `CodeTool::with_catalog_tokens` sets
   another; past it a line that does not fit goes to the last line, which
   names them (`+N more: ...`), and the lines after it that fit are still

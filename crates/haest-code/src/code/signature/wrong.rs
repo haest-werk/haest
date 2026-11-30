@@ -2,7 +2,7 @@
 //! has, a tool called as a global. Each answer carries the signature line
 //! that is right. An input that does not fit is [`Shape::fit`]'s.
 
-use super::{Shape, Shapes};
+use super::{Shape, Shapes, is_identifier};
 
 /// The most signature lines an unknown name is answered with.
 const SUGGESTIONS: usize = 3;
@@ -40,16 +40,29 @@ impl Shapes {
     }
 
     /// An uncaught `ReferenceError: X is not defined` for a callable tool's
-    /// name, told how to call it: the program called `X(...)` as a global.
-    /// None for any other error.
+    /// name, told how to call it: the program called `X(...)` as a global,
+    /// or called a tool whose name is no identifier after a dot
+    /// ([`dotted`](Self::dotted)). None for any other error.
     pub(crate) fn not_defined(&self, error: &str) -> Option<String> {
         let rest = error.strip_prefix("ReferenceError: ")?;
         let (name, tail) = rest.split_once(" is not defined")?;
-        let shape = self.get(name)?;
+        let shape = self.get(name).or_else(|| self.dotted(name))?;
         Some(format!(
-            "ReferenceError: {name} is not defined -- call it as await tools.{name}({{...}}){tail}\n{}",
+            "ReferenceError: {name} is not defined -- call it as await {}({{...}}){tail}\n{}",
+            shape.called(),
             shape.line()
         ))
+    }
+
+    /// The callable tool `tools.<its name>` reads `part` out of as a
+    /// variable: the name is no identifier, so after the dot it is an
+    /// expression (`tools.a-b()` is `tools.a - b()`), and `part` is one of
+    /// the identifiers in it after the first.
+    fn dotted(&self, part: &str) -> Option<&Shape> {
+        let ident = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '$';
+        self.list.iter().find(|s| {
+            !is_identifier(&s.name) && s.name.split(|c| !ident(c)).skip(1).any(|id| id == part)
+        })
     }
 }
 
