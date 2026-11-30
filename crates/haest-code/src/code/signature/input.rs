@@ -116,9 +116,10 @@ fn listed(names: &[&str]) -> String {
     quoted.join(", ")
 }
 
-/// Whether `schema` (in the schema `root`) takes `null`: by its `type`,
-/// `enum`, `const` or `nullable`, through an `anyOf` / `oneOf` or a local
-/// `$ref`, or because it names no type at all. A `$ref` that cannot be
+/// Whether `schema` (in the schema `root`) takes `null`: by its `nullable`
+/// (beside a `$ref` too), `type`, `enum` or `const`, through a local
+/// `$ref`, an `anyOf` / `oneOf` (one alternative does) or an `allOf` (every
+/// part does), or because it names no type at all. A `$ref` that cannot be
 /// followed is not judged, nor a schema past [`NULL_VISITS`]: the tool is.
 fn takes_null(root: &Value, schema: &Value) -> bool {
     let mut visits = NULL_VISITS;
@@ -135,15 +136,16 @@ fn null_fits(root: &Value, schema: &Value, hops: usize, visits: &mut usize) -> b
         return true;
     }
     *visits -= 1;
+    // Beside a reference too: it is the reference's schema made nullable.
+    if m.get("nullable") == Some(&Value::Bool(true)) {
+        return true;
+    }
     if let Some(r) = m.get("$ref").and_then(Value::as_str) {
         let target = r.strip_prefix('#').and_then(|p| root.pointer(p));
         return match target {
             Some(target) if hops > 0 => null_fits(root, target, hops - 1, visits),
             _ => true,
         };
-    }
-    if m.get("nullable") == Some(&Value::Bool(true)) {
-        return true;
     }
     if let Some(c) = m.get("const") {
         return c.is_null();
@@ -159,8 +161,13 @@ fn null_fits(root: &Value, schema: &Value, hops: usize, visits: &mut usize) -> b
     match m.get("type") {
         Some(Value::String(t)) => t == "null",
         Some(Value::Array(types)) => types.iter().any(|t| t == "null"),
-        _ => !["properties", "items", "allOf"]
-            .iter()
-            .any(|k| m.contains_key(*k)),
+        // No type of its own: an object's or an array's keywords make it
+        // one, and an `allOf` takes what every part of it takes.
+        _ => {
+            let shaped = ["properties", "items"].iter().any(|k| m.contains_key(*k));
+            let parts = m.get("allOf").and_then(Value::as_array);
+            !shaped
+                && parts.is_none_or(|parts| parts.iter().all(|p| null_fits(root, p, hops, visits)))
+        }
     }
 }
