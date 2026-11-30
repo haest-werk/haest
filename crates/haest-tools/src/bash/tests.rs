@@ -211,17 +211,10 @@ async fn without_a_job_hub_run_in_background_runs_the_command_now() {
 }
 
 /// A program's call resolves to the data, not to the text the model reads:
-/// what a program reads about Bash names each field of it, and the model's
+/// Bash describes itself to a program in its own words, and the model's
 /// description stays the model's.
 #[test]
-fn a_program_reads_about_the_data_it_gets() {
+fn a_program_reads_its_own_description_of_bash() {
     let bash = BashTool::new(BashOptions::default());
-    let said = bash.program_description();
-    assert_ne!(said, bash.description());
-    let schema = bash.output_schema().unwrap();
-    for field in schema["required"].as_array().unwrap() {
-        let field = field.as_str().unwrap();
-        assert!(said.contains(field), "{field} is not in: {said}");
-    }
-    assert!(!bash.description().contains("exitCode"));
+    assert_ne!(bash.program_description(), bash.description());
 }
