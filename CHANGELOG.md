@@ -236,6 +236,12 @@ Code errors a run).
 
 ### Fixes
 
+- haest-tools: Glob says when it could not read a directory. One the user
+  may not list (mode 000, another owner's) was skipped in silence: the
+  answer read as every match, and a model took "No files found" for a
+  fact. The text now closes with `[could not read <dir>: what is under it
+  is not listed]` (and how many more), and the data's `truncated` is set.
+  A directory that is not there is still nothing to walk.
 - haest-code: a Code result stays within one result's size (20,000
   characters) however many tools the run called. The lines after the fence
   grew with every tool's name while the printout kept a fixed share, so a

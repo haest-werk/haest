@@ -110,3 +110,45 @@ async fn glob_data_lists_the_paths_the_text_does() {
         Some(json!({"files": ["/p/a.ts"], "truncated": false}))
     );
 }
+
+/// A folder the walk may not read is files the answer does not have: the
+/// text says so and the data is truncated, where both read as "that is
+/// all". On the real disk, with a folder nobody may list.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_folder_the_walk_cannot_read_is_named_and_the_data_says_some_is_missing() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    let dir = tempfile::tempdir().unwrap();
+    let locked = dir.path().join("locked");
+    fs::create_dir_all(&locked).unwrap();
+    fs::write(dir.path().join("a.ts"), "").unwrap();
+    fs::write(locked.join("b.ts"), "").unwrap();
+    let glob = || async {
+        let ws = haest_workspace::RealWorkspace::new(std::env::vars().collect());
+        let c = haest_core::tool::ToolContext::new(dir.path(), ws);
+        GlobTool
+            .execute(input(json!({"pattern": "**/*.ts"})), &c)
+            .await
+            .unwrap()
+    };
+    let open = glob().await;
+    assert_eq!(open.structured.as_ref().unwrap()["truncated"], json!(false));
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    if fs::read_dir(&locked).is_ok() {
+        eprintln!("this user (root) reads every folder: skipping");
+        return;
+    }
+    let shut = glob().await;
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    let data = shut.structured.unwrap();
+    assert_eq!(data["files"].as_array().unwrap().len(), 1, "{data}");
+    assert_eq!(data["truncated"], json!(true));
+    let said: Vec<&str> = shut
+        .content
+        .lines()
+        .filter(|l| !open.content.lines().any(|o| o == *l))
+        .collect();
+    assert_eq!(said.len(), 1, "{}", shut.content);
+    assert!(said[0].contains("locked"), "{}", said[0]);
+}

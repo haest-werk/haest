@@ -17,13 +17,14 @@ const GLOB_LIMIT: usize = 200;
 ///
 /// Input: `pattern` (`src/**/*.ts`) and an optional `path` to search from
 /// (default: the context's `cwd`). It returns absolute paths, at most 200 with
-/// a count of the rest, and says so when the walk stopped at 100,000 entries.
+/// a count of the rest, and says so when the walk stopped at 100,000 entries
+/// or could not read a directory.
 /// node_modules and .git are skipped; a cancelled call returns what it found
 /// so far.
 ///
 /// A caller that reads results as data (a Code program) gets
 /// `{ files, truncated }` ([`ToolOutput::structured`]): the same paths, and
-/// whether more matched than are listed. A program's call
+/// whether more matched, or may have, than are listed. A program's call
 /// ([`ToolContext::is_program`]) lists up to 10,000.
 ///
 /// The pattern language is Bun's glob: `*` stops at `/`,
@@ -77,7 +78,7 @@ impl Tool for GlobTool {
             "type": "object",
             "properties": {
                 "files": {"type": "array", "items": {"type": "string"}, "description": "Absolute paths, newest first"},
-                "truncated": {"type": "boolean", "description": "More files matched than are listed"}
+                "truncated": {"type": "boolean", "description": "More files matched than are listed, or a directory could not be read"}
             },
             "required": ["files", "truncated"]
         }))
@@ -116,12 +117,26 @@ impl Tool for GlobTool {
         } else {
             String::new()
         };
-        let text = if shown.is_empty() {
-            format!("No files found{cap}")
-        } else {
-            format!("{}{more}{cap}", shown.join("\n"))
+        let unreadable = match (found.unreadable.count, &found.unreadable.first) {
+            (0, _) | (_, None) => String::new(),
+            (1, Some(first)) => {
+                format!(
+                    "\n[could not read {}: what is under it is not listed]",
+                    first.display()
+                )
+            }
+            (n, Some(first)) => format!(
+                "\n[could not read {} and {} more directories: what is under them is not listed]",
+                first.display(),
+                n - 1
+            ),
         };
-        let truncated = total > limit || found.capped;
+        let text = if shown.is_empty() {
+            format!("No files found{cap}{unreadable}")
+        } else {
+            format!("{}{more}{cap}{unreadable}", shown.join("\n"))
+        };
+        let truncated = total > limit || found.capped || found.unreadable.count > 0;
         Ok(ToolOutput::text(text).with_structured(json!({"files": shown, "truncated": truncated})))
     }
 }

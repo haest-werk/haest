@@ -8,6 +8,7 @@
 //! states it.
 
 use std::{
+    io::ErrorKind,
     path::{Path, PathBuf},
     time::SystemTime,
 };
@@ -36,6 +37,18 @@ pub(crate) struct GlobResult {
     pub hits: Vec<GlobHit>,
     /// True when [`WALK_LIMIT`] stopped the walk before the tree was exhausted.
     pub capped: bool,
+    /// The directories the walk could not read (no permission, a failing
+    /// disk): what is under them is not in `hits`.
+    pub unreadable: Unreadable,
+}
+
+/// The directories a walk could not read.
+#[derive(Debug, Default)]
+pub(crate) struct Unreadable {
+    /// How many.
+    pub count: usize,
+    /// The first of them.
+    pub first: Option<PathBuf>,
 }
 
 const GLOB_CHARS: &[char] = &['*', '?', '[', ']', '{', '}', '!'];
@@ -96,13 +109,26 @@ struct Walk<'a> {
     hits: Vec<GlobHit>,
     stack: Vec<Dir>,
     visited: usize,
+    unreadable: Unreadable,
 }
 
 impl Walk<'_> {
     /// Visit one directory's entries: queue subdirectories, collect matching files.
     /// False = walk limit hit.
     async fn visit(&mut self, dir: Dir) -> bool {
-        let entries = self.fs.read_dir(&dir.abs).await.unwrap_or_default();
+        let entries = match self.fs.read_dir(&dir.abs).await {
+            Ok(entries) => entries,
+            // Nothing there to walk: a start that does not exist, a
+            // directory removed since it was listed.
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+                Vec::new()
+            }
+            Err(_) => {
+                self.unreadable.count += 1;
+                self.unreadable.first.get_or_insert(dir.abs);
+                return true;
+            }
+        };
         for entry in entries {
             self.visited += 1;
             if self.visited > WALK_LIMIT {
@@ -141,7 +167,8 @@ impl Walk<'_> {
 /// The leading segments with no glob syntax pick where the walk starts
 /// (`src/**/*.ts` walks `base/src` only; an absolute `/src/*.ts` walks
 /// `/src`), the rest is matched against the path below it. A directory that
-/// cannot be read is skipped. A symlink is matched like a file and never
+/// cannot be read is skipped and counted ([`GlobResult::unreadable`]); one
+/// that is not there is nothing to walk. A symlink is matched like a file and never
 /// descended, so a link loop cannot spin the walk; node_modules and .git are
 /// never entered. The walk stops after [`WALK_LIMIT`] entries
 /// ([`GlobResult::capped`]), and when `cancel` fires, with what it found so far.
@@ -171,6 +198,7 @@ pub(crate) async fn glob_fs(
             rel: String::new(),
         }],
         visited: 0,
+        unreadable: Unreadable::default(),
     };
     let mut capped = false;
     while !capped
@@ -182,6 +210,7 @@ pub(crate) async fn glob_fs(
     Ok(GlobResult {
         hits: w.hits,
         capped,
+        unreadable: w.unreadable,
     })
 }
 
