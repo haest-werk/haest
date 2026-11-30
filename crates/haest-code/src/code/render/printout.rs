@@ -82,12 +82,22 @@ impl Printout {
     /// As the model reads it in `room` characters, and whether part of the
     /// whole was left out: the value cut to its share, or the printout to
     /// the room. The note that stands in for an empty printout is not a cut.
+    ///
+    /// A cut's own note (how much was left out) is part of the room: the
+    /// two ends give way to it.
     pub(super) fn shown(&self, room: usize) -> (String, bool) {
         if self.body.is_empty() {
             return (NOTHING.to_string(), false);
         }
-        let (shown, over) = truncate_middle(&self.body, room);
-        (shown, over || self.value_cut)
+        let mut ends = room;
+        loop {
+            let (shown, over) = truncate_middle(&self.body, ends);
+            let past = shown.chars().count().saturating_sub(room);
+            if !over || past == 0 || ends == 0 {
+                return (shown, over || self.value_cut);
+            }
+            ends = ends.saturating_sub(past);
+        }
     }
 
     /// The printout written to a file in the context's spill directory, and

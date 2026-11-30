@@ -7,7 +7,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use haest_core::{
     ToolRef, Tools,
     messages::{MediaKind, MediaPart},
-    tool::{InnerCallEvent, ToolOutput},
+    tool::{InnerCallEvent, MAX_TOOL_OUTPUT, ToolOutput},
 };
 use serde_json::json;
 
@@ -108,12 +108,25 @@ async fn an_uncaught_error_names_the_line_in_the_model_code() {
     assert_eq!(line, "3");
 }
 
+/// Whatever a run printed, its result is one result's size, the fence
+/// whole: a returned value, console lines alone (which have no share of
+/// their own to be cut to first), or both, with a file to name or without.
 #[tokio::test]
-async fn a_huge_return_value_is_cut_to_fit_one_result_and_never_spilled() {
-    let out = run(&code_over(Tools::new(), &[]), "return 'x'.repeat(500000)").await;
-    assert!(out.sized);
-    assert!(out.content.chars().count() < 25_000);
-    assert!(crate::CodeOutput::from_content(&out.content).is_some());
+async fn a_huge_printout_is_cut_to_fit_one_result_and_never_spilled_by_the_loop() {
+    let ws = || MemWorkspace::from_files::<&str, &str>([]);
+    for code in [
+        "return 'x'.repeat(500000)",
+        "console.log('x'.repeat(50000))",
+        "console.log('x'.repeat(50000)); return 'y'.repeat(50000)",
+    ] {
+        for c in [ctx(ws()), ctx(ws()).with_spill_dir("/p/.spill")] {
+            let out = run_in(&code_over(Tools::new(), &[]), code, json!({}), &c).await;
+            assert!(out.sized);
+            let size = out.content.chars().count();
+            assert!(size <= MAX_TOOL_OUTPUT, "{code}: {size} characters");
+            assert!(crate::CodeOutput::from_content(&out.content).is_some());
+        }
+    }
 }
 
 #[tokio::test]
