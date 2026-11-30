@@ -516,6 +516,7 @@ async fn a_compaction_drops_the_changes_and_starts_the_baseline_over() {
         t: 2,
         summary: done.summary,
         kept: done.kept,
+        held_open: done.held_open,
     };
     log.push(serde_json::to_string(&record).unwrap());
     assert_eq!(

@@ -123,6 +123,12 @@ pub enum SessionRecord {
         /// How many of the latest messages were kept as they were, counted
         /// before their tool changes were dropped.
         kept: usize,
+        /// The last answer's calls with no result were left open (a durable
+        /// run that waits holds them): replay leaves them open too, where it
+        /// otherwise answers them as interrupted before counting `kept`, as
+        /// the live history had them. Written only when true.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        held_open: bool,
     },
     /// The model or the effort changed.
     Config {

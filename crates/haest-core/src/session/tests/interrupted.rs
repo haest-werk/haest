@@ -107,6 +107,7 @@ fn a_result_that_follows_no_answer_is_dropped_and_counted_once() {
         t: 0,
         summary: "SUM".into(),
         kept: 2,
+        held_open: false,
     };
     let compaction = serde_json::to_string(&compaction).unwrap();
     let back = replay(&format!("{head}\n{compaction}\n{next}"));
@@ -174,6 +175,7 @@ async fn a_later_compaction_keeps_the_tail_the_resumed_conversation_kept() {
         t: 0,
         summary: "SUM".into(),
         kept: 4,
+        held_open: false,
     });
     let back = s.load().await.unwrap();
     assert_eq!(

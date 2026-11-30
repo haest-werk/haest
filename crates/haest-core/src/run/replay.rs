@@ -57,8 +57,13 @@ impl ReplayedRun {
     pub(super) fn apply(&mut self, record: SessionRecord) {
         match record {
             SessionRecord::Message { message, .. } => self.messages.push(message),
-            SessionRecord::Compaction { summary, kept, .. } => {
-                self.corrupt_lines += compact(&mut self.messages, &summary, kept);
+            SessionRecord::Compaction {
+                summary,
+                kept,
+                held_open,
+                ..
+            } => {
+                self.corrupt_lines += compact(&mut self.messages, &summary, kept, held_open);
             }
             SessionRecord::Turn { state, .. } => self.turn = Some(state),
             SessionRecord::RunEnd { end, .. } => self.end = Some(end),

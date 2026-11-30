@@ -82,3 +82,37 @@ async fn after_a_compaction_while_a_turn_waits_a_restart_still_finds_it_waiting(
     let asked = second.requests();
     assert!(wait_result(asked.last().unwrap()).contains("\"build\":8"));
 }
+
+/// A session whose last plain turn was killed mid-tool, resumed with
+/// durable turns and compacted before a turn that waits: its event lets the
+/// turn go on (the file replays to the history the agent had).
+#[tokio::test]
+async fn a_wait_after_compacting_a_resumed_cut_off_call_goes_on() {
+    use haest_core::session::{JsonlSessionFile, SessionRecord, SessionSink};
+    let fs = Arc::new(MemFs::new());
+    let file = JsonlSessionFile::new(fs.clone(), "/data", "old1").unwrap();
+    file.create("old1", std::path::Path::new("/w"), 0)
+        .await
+        .unwrap();
+    for message in [
+        Message::user("build it"),
+        Message::Assistant(tool_answer(&[("c1", "Bash", json!({"command": "make"}))])),
+    ] {
+        file.append(&SessionRecord::Message { t: 0, message });
+    }
+    file.flush().await.unwrap();
+    drop(file);
+
+    let model = ScriptedProvider::new([
+        text_answer("SUMMARY"),
+        tool_answer(&[("w1", "Wait", json!({"event": "go", "reason": "the go"}))]),
+        text_answer("went"),
+    ]);
+    let mut rt = built(&fs, durable(), &model, Resume::Id("old1".into())).await;
+    rt.compact(&CancellationToken::new()).await.unwrap();
+    turn_that_waits(&mut rt).await;
+    rt.wake("go", json!({"build": 7})).await.unwrap();
+    let input = rt.next_agent_turn().expect("the woken turn goes on");
+    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    assert_eq!((end.stop_reason, end.error), (StopReason::EndTurn, None));
+}

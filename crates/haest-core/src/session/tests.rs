@@ -199,6 +199,7 @@ async fn compaction_keeps_the_tail_and_prefixes_the_summary() {
         t: 0,
         summary: "SUM".into(),
         kept: 2,
+        held_open: false,
     });
     s.append(&msg(0, "e"));
     let msgs = texts(&s.load().await.unwrap().messages);
@@ -376,6 +377,7 @@ fn records_serialize_in_the_typescript_shape() {
                 t: 4,
                 summary: "SUM".into(),
                 kept: 2,
+                held_open: false,
             },
             r#"{"type":"compaction","t":4,"summary":"SUM","kept":2}"#,
         ),

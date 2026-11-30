@@ -77,6 +77,7 @@ impl RuntimeHooks {
             t: now_ms(),
             summary: res.summary.clone(),
             kept: res.kept,
+            held_open: res.held_open,
         });
         self.info(&format!(
             "Conversation compacted; kept the last {} messages.",

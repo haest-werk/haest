@@ -126,7 +126,12 @@ impl Found {
                 }
                 self.messages.push(message);
             }
-            SessionRecord::Compaction { summary, kept, .. } => self.compacted(&summary, kept),
+            SessionRecord::Compaction {
+                summary,
+                kept,
+                held_open,
+                ..
+            } => self.compacted(&summary, kept, held_open),
             other => {
                 if self.from.is_some()
                     && let Some(run) = self.run.as_mut()
@@ -181,7 +186,7 @@ impl Found {
 
     /// A compaction: the conversation's messages compacted, and the open
     /// run's start moved to where its messages are now.
-    fn compacted(&mut self, summary: &str, kept: usize) {
+    fn compacted(&mut self, summary: &str, kept: usize, held_open: bool) {
         let ours: Option<Vec<Message>> = self.from.map(|from| {
             self.messages[from..]
                 .iter()
@@ -189,7 +194,7 @@ impl Found {
                 .cloned()
                 .collect()
         });
-        self.corrupt += compact(&mut self.messages, summary, kept);
+        self.corrupt += compact(&mut self.messages, summary, kept, held_open);
         if let (Some(ours), Some(run)) = (ours, self.run.as_mut()) {
             let len = self.messages.len();
             // Every message of the run survived: they are the last ones.

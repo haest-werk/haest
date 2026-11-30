@@ -53,6 +53,7 @@ fn compaction(kept: usize) -> String {
         t: 1,
         summary: "so far".into(),
         kept,
+        held_open: false,
     })
 }
 

@@ -250,3 +250,56 @@ fn compaction_can_run_inside_a_send_hook() {
     let fut = compact(&mut agent, &cancel, &CFG);
     assert_send(&fut);
 }
+
+/// A plain session killed mid-tool, resumed, compacted before its next
+/// turn: the file replays to the history the agent had.
+#[tokio::test]
+async fn a_compaction_of_a_resumed_cut_off_call_replays_as_it_was() {
+    use crate::session::{SessionRecord, replay};
+    let line =
+        |m: Message| serde_json::to_string(&SessionRecord::Message { t: 0, message: m }).unwrap();
+    // The file of a plain session killed mid-tool: the last call has no result.
+    let mut file: Vec<String> = history()[..7].iter().cloned().map(line).collect();
+    // The resumed conversation: replay answers the call in memory, never in the file.
+    let resumed = replay(&file.join("\n"));
+    assert_eq!(
+        resumed.messages.len(),
+        8,
+        "the cut-off call answered in memory"
+    );
+    let p = ScriptedProvider::new([text_answer("THE SUMMARY")]);
+    let mut agent = agent_with(&p);
+    agent.replace_history(resumed.messages);
+    // /compact before the next turn.
+    let res = compact(&mut agent, &CancellationToken::new(), &CFG)
+        .await
+        .unwrap()
+        .unwrap();
+    let record = SessionRecord::Compaction {
+        t: 0,
+        summary: res.summary.clone(),
+        kept: res.kept,
+        held_open: res.held_open,
+    };
+    file.push(serde_json::to_string(&record).unwrap());
+    // The next resume.
+    let again = replay(&file.join("\n"));
+    let shape = |ms: &[Message]| -> Vec<String> {
+        ms.iter()
+            .map(|m| match m {
+                Message::User(u) => format!("u:{}", u.content.chars().take(12).collect::<String>()),
+                Message::Tool(t) => format!("t:{}", t.tool_call_id),
+                Message::Assistant(a) => format!(
+                    "a:{}",
+                    a.tool_calls()
+                        .map(|c| c.id.clone())
+                        .collect::<Vec<_>>()
+                        .join(",")
+                ),
+                Message::ToolChange(_) => "c".into(),
+            })
+            .collect()
+    };
+    assert_eq!(shape(&again.messages), shape(agent.history()));
+    assert_eq!(again.corrupt_lines, 0);
+}

@@ -99,8 +99,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   its open calls open, and its summary request reads them as open:
   haest-core's `Agent::hold_open_calls` (a durable run that ends waiting
   holds them itself; haest-runtime holds them for a waiting run it finds
-  on start), and a replayed compaction record leaves the last answer's
-  calls with no result open, as the live compaction left them. Not built:
+  on start). Session file: such a compaction's record says so
+  (`"heldOpen": true`, written only then; `CompactionResult::held_open`),
+  and replay leaves the last answer's calls with no result open only
+  then, as the live compaction left them; every other compaction record
+  replays as before. Not built:
   schedules (cron); a background job started before a restart is gone
   after it.
 - haest-code: a Code call cut off in a durable run whose program may

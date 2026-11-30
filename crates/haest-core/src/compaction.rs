@@ -204,6 +204,10 @@ pub struct CompactionResult {
     /// changes were dropped (a session file's `compaction` record says the
     /// same count).
     pub kept: usize,
+    /// The last answer's calls with no result were left open
+    /// ([`Agent::hold_open_calls`]): a session file's `compaction` record
+    /// says so, and replay leaves them open too.
+    pub held_open: bool,
     /// Which request wrote the summary.
     pub path: SummaryPath,
     /// What every summary call cost, the warm one too when the cold one wrote
@@ -375,6 +379,7 @@ pub async fn compact(
     let done = CompactionResult {
         summary,
         kept,
+        held_open: agent.holds_open_calls(),
         path,
         usage: res.usage,
     };

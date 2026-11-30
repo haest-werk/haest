@@ -160,8 +160,13 @@ fn apply(s: &mut ReplayedSession, r: SessionRecord) {
     match r {
         SessionRecord::Header { .. } => {}
         SessionRecord::Message { message, .. } => s.messages.push(message),
-        SessionRecord::Compaction { summary, kept, .. } => {
-            s.corrupt_lines += compact(&mut s.messages, &summary, kept);
+        SessionRecord::Compaction {
+            summary,
+            kept,
+            held_open,
+            ..
+        } => {
+            s.corrupt_lines += compact(&mut s.messages, &summary, kept, held_open);
         }
         SessionRecord::Config {
             model_spec: model,
@@ -186,13 +191,24 @@ fn apply(s: &mut ReplayedSession, r: SessionRecord) {
 }
 
 /// A compaction record: keep the `kept` latest messages behind the summary,
-/// after [`split_pending`]'s repair, as [`summarized`] keeps them. The last
-/// answer's calls with no result stay open, as the live compaction left
-/// them: a durable run waits on them (`Agent::hold_open_calls`); any other
-/// was answered, and that answer recorded, before the compaction ran.
-/// Returns how many results that dropped.
-pub(crate) fn compact(messages: &mut Vec<Message>, summary: &str, kept: usize) -> usize {
-    let repaired = split_pending(std::mem::take(messages));
+/// as [`summarized`] keeps them, after the repair the live history had:
+/// calls with no result answered as interrupted ([`answer_interrupted`], as
+/// a resume answered them in memory), or, when the record says they were
+/// `held_open` (a durable run waits on them, `Agent::hold_open_calls`), the
+/// last answer's left open ([`split_pending`]). Returns how many results
+/// that dropped.
+pub(crate) fn compact(
+    messages: &mut Vec<Message>,
+    summary: &str,
+    kept: usize,
+    held_open: bool,
+) -> usize {
+    let messages_now = std::mem::take(messages);
+    let repaired = if held_open {
+        split_pending(messages_now)
+    } else {
+        answer_interrupted(messages_now)
+    };
     *messages = repaired.messages;
     let from = messages.len().saturating_sub(kept);
     summarized(messages, from, summary);
