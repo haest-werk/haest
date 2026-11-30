@@ -68,21 +68,63 @@ pub(super) fn kept_lines(stdout: &str, head_limit: Option<u64>, line_chars: usiz
     }
 }
 
-/// The kept lines, a note on how many more there were, the whole held to
-/// `size` characters; and whether that cut it.
-pub(super) fn format_matches(kept: &Kept, size: usize) -> (String, bool) {
-    let more = if kept.lines.len() < kept.all {
-        format!("\n[{} more lines]", kept.all - kept.lines.len())
-    } else {
-        String::new()
-    };
-    let text: Vec<String> = kept.shown().collect();
-    truncate_middle(&(text.join("\n") + &more), size)
+/// The text of an answer, and what of the kept lines it shows whole.
+pub(super) struct Answer {
+    pub text: String,
+    /// How many of the kept lines, from the first on, the text shows whole:
+    /// the data holds no more.
+    pub shown: usize,
+    /// The size cap left some of the kept lines out.
+    pub cut: bool,
+}
+
+/// Room kept for a program's closing note on how many lines were left out.
+const NOTE_ROOM: usize = 40;
+
+fn more_note(left_out: usize) -> String {
+    match left_out {
+        0 => String::new(),
+        n => format!("\n[{n} more lines]"),
+    }
+}
+
+/// The kept lines and a note on how many more there were, held to `size`
+/// characters.
+///
+/// The model's answer over its size keeps both ends (the middle cut), and
+/// shows whole the lines of its first half. A program's (`program`) ends at
+/// a line: the lines from the first on that fit, so more output never
+/// leaves it with fewer.
+pub(super) fn answer(kept: &Kept, size: usize, program: bool) -> Answer {
+    let beyond = kept.all - kept.lines.len();
+    let lines: Vec<String> = kept.shown().collect();
+    let whole = lines.join("\n") + &more_note(beyond);
+    if whole.chars().count() <= size {
+        return Answer {
+            text: whole,
+            shown: lines.len(),
+            cut: false,
+        };
+    }
+    if program {
+        let shown = whole_lines_within(kept, size.saturating_sub(NOTE_ROOM));
+        let text = lines[..shown].join("\n") + &more_note(kept.all - shown);
+        return Answer {
+            text,
+            shown,
+            cut: true,
+        };
+    }
+    Answer {
+        text: truncate_middle(&whole, size).0,
+        shown: whole_lines_within(kept, size / 2),
+        cut: true,
+    }
 }
 
 /// How many of the kept lines, as the text shows them joined by newlines,
 /// end within its first `chars` characters.
-pub(super) fn whole_lines_within(kept: &Kept, chars: usize) -> usize {
+fn whole_lines_within(kept: &Kept, chars: usize) -> usize {
     let mut end = 0;
     kept.shown()
         .take_while(|l| {

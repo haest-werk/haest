@@ -27,7 +27,7 @@ use serde_json::{Value, json};
 
 pub use glob::GlobTool;
 
-use lines::{format_matches, kept_lines, unreadable_note, whole_lines_within};
+use lines::{Answer, answer, kept_lines, unreadable_note};
 use structured::{Mode, Search};
 
 use crate::{canonical::pick, program::PROGRAM_CHARS};
@@ -116,10 +116,11 @@ fn target_arg(target: &str) -> String {
 /// it says so as well when rg could not
 /// read some files, as the text's closing note does. A path holding `:<digits>:` can be read wrong there;
 /// the text is rg's own. A program's call ([`ToolContext::is_program`])
-/// keeps whole lines and holds the answer to 4 MiB, not to the model's size.
+/// keeps whole lines and holds the answer to 4 MiB, not to the model's size;
+/// past that it ends at a line, the lines from the first on.
 /// The data holds nothing the text does not show, so a `tool.after` hook
-/// that reads the text has read it all: of an answer over its size, whose
-/// text keeps both ends, the data holds the matches of the first.
+/// that reads the text has read it all: of the model's answer over its
+/// size, whose text keeps both ends, the data holds the matches of the first.
 #[derive(Debug, Default, Clone)]
 #[non_exhaustive]
 pub struct GrepTool;
@@ -227,18 +228,17 @@ impl Tool for GrepTool {
             (GREP_MAX_LINE_CHARS, TRUNCATE_CHARS)
         };
         let kept = kept_lines(&r.stdout, head, line_chars);
-        let (mut text, cut) = format_matches(&kept, size);
+        // The data holds nothing the text does not show, so a `tool.after`
+        // hook that reads the text has read all a caller gets: the lines
+        // the text shows whole.
+        let Answer {
+            mut text,
+            shown,
+            cut,
+        } = answer(&kept, size, ctx.is_program());
         if partial {
             text.push_str(&unreadable_note(stderr));
         }
-        // The data holds nothing the text does not show, so a `tool.after`
-        // hook that reads the text has read all a caller gets: of a text
-        // cut in the middle, the lines whole in its first half.
-        let shown = if cut {
-            whole_lines_within(&kept, size / 2)
-        } else {
-            kept.lines.len()
-        };
         // A clipped line is a match the data holds only the start of, and
         // a file rg could not read is matches it does not hold at all.
         let missing = cut || kept.clipped() || partial;

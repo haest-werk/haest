@@ -38,8 +38,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   model, `truncated` set; a program's read shows and holds the line whole).
   Bash cuts stdout and stderr once, for the text and the data: each gets
   half of the 30,000 characters and what the other leaves of its half, where
-  the text was the middle cut of the two joined. Of a Grep answer over its
-  size, the data holds the matches in the first half the text keeps.
+  the text was the middle cut of the two joined. Of the model's Grep answer
+  over its size, the data holds the matches in the first half the text
+  keeps.
 - haest-mcp: a server tool's `outputSchema` is its `output_schema`, and a
   result's `structuredContent` is its `structured`, an error result's too.
 - haest-core: a tool knows when a program called it, not the model:
@@ -58,7 +59,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   The 4 MiB counts the lines as the program gets them, whole, and a single
   line over it is cut to it with `truncated` set.
   Grep keeps whole lines and holds its answer to 4 MiB (500-character lines
-  and 30,000 characters for the model). The model's own calls are as
+  and 30,000 characters for the model); past that it ends at a line, the
+  lines from the first on, where the model's keeps both ends. The model's own calls are as
   before, and so is what the model reads about them. What a program reads
   says what a program gets: Bash's that the call resolves to `stdout`,
   `stderr`, `exitCode` and `timedOut`, a non-zero exit included (the
