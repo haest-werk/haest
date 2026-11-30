@@ -106,8 +106,9 @@ fn target_arg(target: &str) -> String {
 /// A caller that reads results as data (a Code program) gets the same lines
 /// as [`ToolOutput::structured`], one shape per mode: `{ files }`,
 /// `{ matches: [{ path, line, text }] }` (the matching lines, no context
-/// lines) or `{ counts: [{ path, count }] }`, each with `truncated` when
-/// lines were left out. Its paths are absolute, as Glob's are, where the
+/// lines) or `{ counts: [{ path, count }] }`, each with `truncated` when a
+/// cap left some out (`head_limit` is the caller's own: what it asked for is
+/// whole). Its paths are absolute, as Glob's are, where the
 /// text keeps rg's own. A path holding `:<digits>:` can be read wrong there;
 /// the text is rg's own. A program's call ([`ToolContext::is_program`])
 /// keeps whole lines and holds the answer to 4 MiB, not to the model's size.
@@ -222,7 +223,7 @@ impl Tool for GrepTool {
         if partial {
             text.push_str(&unreadable_note(stderr));
         }
-        let data = structured::data(search, &kept, kept.len() < all, size);
+        let data = structured::data(search, &kept, false, size);
         Ok(ToolOutput::text(text).with_structured(data))
     }
 }

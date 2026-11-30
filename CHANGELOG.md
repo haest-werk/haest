@@ -24,8 +24,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   absolute, the form Glob's are in, so a program can join the two (the text
   keeps rg's own). Glob: `{ files, truncated }`. Read of a text file: `{ text, startLine, endLine,
   totalLines, truncated }`, the lines as in the file (no numbers, no line
-  cut), so a part of a long file says which part it is; `truncated` when it
-  holds fewer lines than the file has.
+  cut), so a part of a long file says which part it is. `truncated` is a
+  cap's doing everywhere: a part the caller asked for (Read's `offset` and
+  `limit`, Grep's `head_limit`) is whole.
 - haest-mcp: a server tool's `outputSchema` is its `output_schema`, and a
   result's `structuredContent` is its `structured`, an error result's too.
 - haest-core: a tool knows when a program called it, not the model:

@@ -283,6 +283,10 @@ async fn head_limit_keeps_the_first_lines_and_long_lines_are_clipped() {
     let lines: Vec<_> = r.content.lines().collect();
     assert_eq!(lines[..2], ["a:1:x", "b:2:x"]);
     assert!(!r.content.contains("c:3"));
+    // The first two were asked for: no cap cut them.
+    let data = r.structured.unwrap();
+    assert_eq!(data["files"].as_array().unwrap().len(), 2);
+    assert_eq!(data["truncated"], json!(false));
     let all = GrepTool
         .execute(input(json!({"pattern": "x"})), &ctx(ws))
         .await

@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use super::{MAX_FILE_BYTES, READ_TOKEN_BUDGET, ReadIntercept, ReadTool};
 use crate::testkit::{ClaimedSizeFs, TestWorkspace, ctx, input};
 
+mod data;
 mod program;
 
 async fn read(ws: &Arc<TestWorkspace>, v: Value) -> Result<ToolOutput, ToolError> {
@@ -54,37 +55,6 @@ async fn numbers_lines_and_pages_with_offset_and_limit() {
         r.sized,
         "Read fits its own budget; the generic spill must not touch it"
     );
-}
-
-/// As data, the lines come as they are in the file, and say where they sit:
-/// a program that got the first 2,000 lines of a long log can tell.
-#[tokio::test]
-async fn as_data_the_text_has_no_numbers_and_says_which_part_of_the_file_it_is() {
-    let ws = TestWorkspace::from_files([("/p/f.txt", "a\tx\nb\nc\nd\n")]);
-    let part = read(&ws, json!({"file_path": "f.txt", "offset": 2, "limit": 2}))
-        .await
-        .unwrap();
-    assert_eq!(
-        part.structured,
-        Some(
-            json!({"text": "b\nc", "startLine": 2, "endLine": 3, "totalLines": 4, "truncated": true})
-        )
-    );
-    let whole = read(&ws, json!({"file_path": "f.txt"})).await.unwrap();
-    let whole = whole.structured.unwrap();
-    assert_eq!(whole["text"], "a\tx\nb\nc\nd");
-    assert_eq!(whole["truncated"], false);
-    let long = read(&big_file(), json!({"file_path": "big.txt"}))
-        .await
-        .unwrap();
-    let data = long.structured.unwrap();
-    assert_eq!(data["totalLines"], 3000);
-    assert!(data["endLine"].as_u64().unwrap() < 3000);
-    assert_eq!(data["truncated"], true);
-    let past = read(&ws, json!({"file_path": "f.txt", "offset": 9}))
-        .await
-        .unwrap();
-    assert_eq!(past.structured.unwrap()["text"], "");
 }
 
 #[tokio::test]

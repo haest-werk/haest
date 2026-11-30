@@ -81,25 +81,33 @@ async fn a_programs_read_gets_every_line_of_a_long_file() {
     assert!(direct.structured.unwrap()["endLine"].as_u64().unwrap() < 20_000);
 }
 
-/// A part of a file is a field the program may never read: the result
-/// names the call, and which part it was, outside the fence.
+/// A read a cap cut short is a field the program may never read: the
+/// result names the call, and which part it got, outside the fence. A part
+/// the program asked for is no such thing.
 #[tokio::test]
-async fn a_partial_result_is_named_after_the_output() {
-    let ws = MemWorkspace::from_files([("/p/app.log", log(50))]);
-    let code = "const r = await tools.Read({ file_path: 'app.log', limit: 10 })
+async fn a_result_a_cap_cut_is_named_after_the_output_and_an_asked_part_is_not() {
+    let lines = 250_000;
+    let ws = MemWorkspace::from_files([("/p/app.log", "x\n".repeat(lines))]);
+    let code = "const part = await tools.Read({ file_path: 'app.log', limit: 10 })
+       const tail = await tools.Read({ file_path: 'app.log', offset: 249000 })
        const all = await tools.Read({ file_path: 'app.log' })
-       return r.text.split('\\n').length + all.text.split('\\n').length";
+       return [part.truncated, tail.truncated, all.truncated, all.endLine < all.totalLines]";
     let out = run_in(&code_over(builtins(), &[]), code, json!({}), &ctx(ws)).await;
-    assert_eq!(returned(&out), Some(json!(60)), "{}", out.content);
+    assert_eq!(
+        returned(&out),
+        Some(json!([false, false, true, true])),
+        "{}",
+        out.content
+    );
     let partial: Vec<&str> = after_fence(&out.content)
         .into_iter()
         .filter(|l| l.contains("partial"))
         .collect();
     assert_eq!(partial.len(), 1, "{}", out.content);
     let line = partial[0];
-    // The cut call only: one Read, lines 1-10 of 50.
+    // The cut call only: one Read of three, and how much of the file it got.
     assert!(line.contains("Read x1"), "{line}");
-    assert!(line.contains("1-10") && line.contains("50"), "{line}");
+    assert!(line.contains(&lines.to_string()), "{line}");
 }
 
 /// The program's memory holds a read at its cap, even of text that takes

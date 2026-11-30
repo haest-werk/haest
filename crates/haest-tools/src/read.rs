@@ -256,7 +256,7 @@ impl Tool for ReadTool {
     }
     fn program_description(&self) -> String {
         format!(
-            "Read a file. A text file comes back whole, up to {PROGRAM_READ_LINES} lines or {} MiB, with truncated set when that is fewer lines than the file has; offset (1-based start line) and limit read a part. allow_large changes nothing here. An image, PDF, audio or video file comes back as a note: pass its path to see() to look at it.",
+            "Read a file. A text file comes back whole, up to {PROGRAM_READ_LINES} lines or {} MiB, with truncated set when one of those cut it short; offset (1-based start line) and limit read a part. allow_large changes nothing here. An image, PDF, audio or video file comes back as a note: pass its path to see() to look at it.",
             PROGRAM_CHARS >> 20
         )
     }

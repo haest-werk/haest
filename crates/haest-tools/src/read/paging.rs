@@ -141,11 +141,11 @@ fn continuation(remaining: i128, next: usize, cut_by_budget: bool, budget: Budge
     format!("\n\n[{remaining} more lines{why}; continue with offset={next}{large}]")
 }
 
-/// A whole-number input of at least 1 (`offset`, `limit`), or `default`.
-fn at_least_one(input: &JsonMap, key: &str, default: usize) -> Result<usize, ToolError> {
+/// A whole-number input of at least 1 (`offset`, `limit`), when the call has it.
+fn at_least_one(input: &JsonMap, key: &str) -> Result<Option<usize>, ToolError> {
     // A huge offset is past the end.
-    let n = opt_count(input, key)?.map_or(default, |n| usize::try_from(n).unwrap_or(usize::MAX));
-    Ok(n.max(1))
+    let n = opt_count(input, key)?.map(|n| usize::try_from(n).unwrap_or(usize::MAX));
+    Ok(n.map(|n| n.max(1)))
 }
 
 /// `text` as Read returns a text file: numbered lines, paged by the call's
@@ -165,8 +165,10 @@ fn at_least_one(input: &JsonMap, key: &str, default: usize) -> Result<usize, Too
 /// A caller that reads results as data (a Code program) gets the same lines
 /// as [`ToolOutput::structured`](haest_core::tool::ToolOutput::structured):
 /// `{ text, startLine, endLine, totalLines, truncated }`, the text as in the
-/// file (no numbers, no line cut, no header), `truncated` when that is fewer
-/// lines than the file has. A program's call
+/// file (no numbers, no line cut, no header), `truncated` when a cap cut
+/// them short of what the call asked for (its `limit`, or with none the
+/// rest of the file): where the lines sit already tells a part that was
+/// asked for. A program's call
 /// ([`ToolContext::is_program`]) with no `limit` reads the whole file, up to
 /// 200,000 lines or 4 MiB of them as the program gets them (one line over
 /// that is cut to it, and `truncated` says so); `allow_large` changes
@@ -187,8 +189,9 @@ pub fn read_text_output(
     let body = text.strip_suffix('\n').unwrap_or(text);
     let lines: Vec<&str> = body.split('\n').collect();
     let budget = Budget::of(opt_bool(input, "allow_large")?, ctx);
-    let start = at_least_one(input, "offset", 1)?;
-    let mut limit = at_least_one(input, "limit", budget.default_limit(lines.len()))?;
+    let start = at_least_one(input, "offset")?.unwrap_or(1);
+    let asked_limit = at_least_one(input, "limit")?;
+    let mut limit = asked_limit.unwrap_or_else(|| budget.default_limit(lines.len()));
     if budget == Budget::Program {
         limit = limit.min(PROGRAM_READ_LINES);
     }
@@ -212,13 +215,16 @@ pub fn read_text_output(
     let content = format!("{header}{body}");
     // The same lines as data: their text as it is (no numbers, no line cut),
     // and where they sit, so a part of a long file says it is a part.
+    // Truncated is a cap's doing: fewer lines than the caller asked for (its
+    // `limit`, or the rest of the file), or a line cut.
+    let asked = asked_limit.map_or(available, |n| available.min(n as i128));
     let first = start.min(lines.len() + 1);
     let structured = json!({
         "text": data.join("\n"),
         "startLine": first,
         "endLine": first - 1 + data.len(),
         "totalLines": lines.len(),
-        "truncated": data.len() < lines.len() || clipped,
+        "truncated": (data.len() as i128) < asked || clipped,
     });
     Ok(ToolOutput {
         result: Some(
@@ -240,7 +246,7 @@ pub(super) fn text_schema() -> serde_json::Value {
             "startLine": {"type": "number", "description": "1-based"},
             "endLine": {"type": "number", "description": "Last line read"},
             "totalLines": {"type": "number", "description": "Lines in the file"},
-            "truncated": {"type": "boolean", "description": "Fewer lines than the file has"}
+            "truncated": {"type": "boolean", "description": "A cap cut the read short of what was asked for"}
         },
         "required": ["text", "startLine", "endLine", "totalLines", "truncated"]
     })
