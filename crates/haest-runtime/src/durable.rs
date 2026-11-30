@@ -30,6 +30,9 @@ pub(crate) struct Durable {
     ring: UnboundedSender<RunKey>,
     rang: UnboundedReceiver<RunKey>,
     hooks: RuntimeHooks,
+    /// The run whose alarm the waker holds now: disarmed once, when the
+    /// wait ends or the conversation does.
+    armed: std::sync::Mutex<Option<RunKey>>,
 }
 
 impl Durable {
@@ -67,6 +70,7 @@ impl Durable {
             ring,
             rang,
             hooks: hooks.clone(),
+            armed: std::sync::Mutex::default(),
         };
         if let Some(waiting) = durable.session.waiting() {
             let now = now_ms();
@@ -159,9 +163,8 @@ impl Durable {
 
     /// A fresh session from now on (/clear): nothing waits.
     pub(crate) fn switch(&mut self, hooks: &RuntimeHooks) {
-        if let Some(waiting) = self.session.take_waiting() {
-            self.waker.disarm(&waiting.run);
-        }
+        self.session.take_waiting();
+        self.disarm();
         let file = hooks.store();
         let id = file.session_id().to_string();
         let path = file.path().to_path_buf();
@@ -187,7 +190,7 @@ impl Durable {
                 return TurnOutcome::new(StopReason::Waiting);
             }
             self.session.take_waiting();
-            self.waker.disarm(&waiting.run);
+            self.disarm();
             if !due {
                 if let Err(e) = waiting.wake(&self.run_store(), Woken::Message).await {
                     self.hooks
@@ -262,10 +265,35 @@ impl Durable {
             let _ = ring.send(run.clone());
         });
         self.waker.arm(until, alarm);
+        let before = self.armed().replace(waiting.run.clone());
+        if let Some(other) = before.filter(|r| *r != waiting.run) {
+            self.waker.disarm(&other);
+        }
+    }
+
+    /// The alarm the waker holds, disarmed: nothing rings for this
+    /// conversation after, and what the alarm holds is let go of. Once: a
+    /// second call has nothing to disarm.
+    pub(crate) fn disarm(&self) {
+        if let Some(run) = self.armed().take() {
+            self.waker.disarm(&run);
+        }
+    }
+
+    fn armed(&self) -> std::sync::MutexGuard<'_, Option<RunKey>> {
+        // Only this file's code runs under the lock: poisoned is a bug here.
+        self.armed.lock().expect("the armed alarm's lock poisoned")
     }
 
     fn run_store(&self) -> RunStoreRef {
         RunStoreRef::new(self.session.store().clone())
+    }
+}
+
+/// The conversation ends: its alarm rings for nothing any more.
+impl Drop for Durable {
+    fn drop(&mut self) {
+        self.disarm();
     }
 }
 

@@ -244,7 +244,8 @@ impl<U> Runtime<U> {
 
     /// The end of the conversation: the subagents stopped, the background
     /// jobs killed (and waited for, at most 3 seconds, so none outlives the
-    /// host), the MCP servers closed and the session file flushed. Returns
+    /// host), the MCP servers closed, the session file flushed and (feature
+    /// `durable`) the alarm of a turn that waits disarmed. Returns
     /// what was still running, for the host to tell the human.
     pub async fn shut_down(&self) -> ShutDown {
         let subagents = self.subagents.running().len();
@@ -255,6 +256,10 @@ impl<U> Runtime<U> {
         };
         self.mcp.close().await;
         self.hooks.flush().await;
+        #[cfg(feature = "durable")]
+        if let Some(durable) = &self.durable {
+            durable.disarm();
+        }
         ShutDown { subagents, jobs }
     }
 

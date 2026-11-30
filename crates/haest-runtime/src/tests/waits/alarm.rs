@@ -79,3 +79,47 @@ mod driven {
         session.close().await;
     }
 }
+
+/// A host's waker that keeps what it is asked: the alarms armed, the runs
+/// disarmed.
+#[derive(Clone, Default)]
+struct Kept {
+    armed: Arc<Mutex<Vec<Alarm>>>,
+    disarmed: Arc<Mutex<Vec<RunKey>>>,
+}
+
+impl Waker for Kept {
+    fn arm(&self, _at_ms: u64, alarm: Alarm) {
+        self.armed.lock().unwrap().push(alarm);
+    }
+    fn disarm(&self, run: &RunKey) {
+        self.disarmed.lock().unwrap().push(run.clone());
+    }
+}
+
+/// A conversation that ends while its turn waits disarms its alarm, once:
+/// nothing rings for it after (a host's waker that outlives it, and what the
+/// alarm holds, the host's UI with it, are let go of). A restart arms it
+/// again from the session file.
+#[tokio::test]
+async fn a_conversation_that_ends_while_it_waits_disarms_its_alarm_once() {
+    for shut_down in [true, false] {
+        let fs = Arc::new(MemFs::new());
+        let model = waits(json!({"seconds": 3600, "reason": "an hour"}));
+        let kept = Kept::default();
+        let inputs = RuntimeInputs::new(durable(), World::files(fs.clone()))
+            .with_models(model.resolver())
+            .with_waker(kept.clone());
+        let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
+            .await
+            .unwrap();
+        turn_that_waits(&mut rt).await;
+        assert_eq!(kept.armed.lock().unwrap().len(), 1);
+        if shut_down {
+            rt.shut_down().await;
+        }
+        drop(rt);
+        let disarmed = kept.disarmed.lock().unwrap().clone();
+        assert_eq!(disarmed.len(), 1, "shut down first: {shut_down}");
+    }
+}
