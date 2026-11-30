@@ -220,17 +220,17 @@ echo "ok $1"
 /**
  * `generate` as a git repo of its own, so a model's git and ripgrep see the
  * fixture and nothing around it: one commit by a neutral author at a fixed
- * date (the same hash every time), made without the user's or the system's
- * git config, hooks or templates.
+ * date (the same hash every time). Git gets PATH from the caller and nothing
+ * else: `home`, an empty dir, is its HOME and XDG_CONFIG_HOME, so no user
+ * config, global ignore file or hook reaches it; it reads no system config
+ * and copies no template into .git.
  */
-export function generateRepo(root: string, seed = 7): Truth {
+export function generateRepo(root: string, home: string, seed = 7): Truth {
 	const truth = generate(root, seed);
-	const env: Record<string, string> = {};
-	for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith("GIT_")) env[k] = v;
+	const env: Record<string, string> = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: home, XDG_CONFIG_HOME: home, GIT_CONFIG_NOSYSTEM: "1" };
 	const who = { NAME: "eval", EMAIL: "eval@example.com", DATE: "2026-11-29T00:00:00Z" };
 	for (const [k, v] of Object.entries(who)) env[`GIT_AUTHOR_${k}`] = env[`GIT_COMMITTER_${k}`] = v;
-	Object.assign(env, { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" });
-	for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "--no-verify", "--no-gpg-sign", "-m", "fixture"]]) {
+	for (const args of [["init", "-q", "--template=", "-b", "main"], ["add", "-A"], ["commit", "-q", "--no-verify", "--no-gpg-sign", "-m", "fixture"]]) {
 		const r = Bun.spawnSync(["git", ...args], { cwd: root, env, stdout: "ignore", stderr: "pipe" });
 		if (r.exitCode !== 0) throw new Error(`git ${args[0]} in ${root}: ${r.stderr.toString().trim()}`);
 	}

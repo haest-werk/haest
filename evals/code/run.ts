@@ -5,11 +5,12 @@
 //     [--models a,b] [--tasks todo,log] [--reps 2] [--concurrency 16] [--deadline-min 10] [--append]
 //
 // Each run works in a temp dir of its own, removed after it: the fixture as a
-// git repo of its own, its own TMPDIR, haest's config and data dirs, and no
-// HAEST_* variables from the caller. Writes one JSON row per job (skipped ones
-// too) to evals/code/results/<label>.jsonl and keeps each run's events under
-// evals/code/results/<label>/ for reading failures. One run.ts writes results
-// at a time: a second one refuses to start.
+// git repo of its own, an empty HOME, its own TMPDIR, haest's config and data
+// dirs, and a bundled copy of the mcp task's server. It gets PATH, LANG and
+// OPENROUTER_API_KEY from the caller's environment and nothing else. Writes
+// one JSON row per job (skipped ones too) to evals/code/results/<label>.jsonl
+// and keeps each run's events under evals/code/results/<label>/ for reading
+// failures. One run.ts writes results at a time: a second one refuses to start.
 
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -34,6 +35,8 @@ const RESULTS = join(HERE, "results");
 const RUN_MS = 6 * 60_000;
 /** How long a stopped haest gets to end its turn before its process group is killed. */
 const GRACE_MS = 10_000;
+/** What a run takes from the caller's environment: what haest and bun need, and nothing that changes what a run sees. */
+const PASSED = ["PATH", "LANG", "OPENROUTER_API_KEY"];
 
 const { values: opt } = parseArgs({
 	options: {
@@ -57,6 +60,16 @@ const { values: opt } = parseArgs({
 if (!opt.bin || !opt.label) throw new Error("--bin and --label are required");
 if (!/^[\w.-]+$/.test(opt.label)) throw new Error(`--label ${opt.label}: letters, digits, '.', '-' and '_' only`);
 if (!process.env.OPENROUTER_API_KEY) throw new Error("OPENROUTER_API_KEY is not set");
+const count = (name: "reps" | "concurrency" | "mcp-tools") => {
+	if (!/^\d+$/.test(opt[name]!) || Number(opt[name]) <= 0) throw new Error(`--${name} ${opt[name]}: a positive whole number`);
+	return Number(opt[name]);
+};
+const reps = count("reps");
+const concurrency = count("concurrency");
+const mcpTools = count("mcp-tools");
+const deadlineMin = Number(opt["deadline-min"]);
+if (!(deadlineMin > 0 && Number.isFinite(deadlineMin))) throw new Error(`--deadline-min ${opt["deadline-min"]}: a positive number of minutes`);
+const deadline = Date.now() + deadlineMin * 60_000;
 const label = opt.label;
 const bin = resolve(opt.bin);
 const models = opt.models ? opt.models.split(",") : MODELS;
@@ -64,13 +77,16 @@ const taskIds = opt.tasks?.split(",");
 const unknown = taskIds?.filter((id) => !TASKS.some((t) => t.id === id));
 if (unknown?.length) throw new Error(`unknown task ${unknown.join(", ")}; the tasks are ${TASKS.map((t) => t.id).join(", ")}`);
 const tasks = taskIds ? TASKS.filter((t) => taskIds.includes(t.id)) : TASKS;
-const reps = Number(opt.reps);
-const deadline = Date.now() + Number(opt["deadline-min"]) * 60_000;
 const out = join(RESULTS, `${label}.jsonl`);
 const kept = join(RESULTS, label);
 const binSha256 = new Bun.CryptoHasher("sha256").update(await Bun.file(bin).arrayBuffer()).digest("hex");
-/** The caller's environment without haest's own settings, which would change every run. */
-const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("HAEST_"))) as Record<string, string>;
+const passed: Record<string, string> = {};
+for (const k of PASSED) if (process.env[k] !== undefined) passed[k] = process.env[k]!;
+// The mcp task's server as one self-contained file (its inventory computed inside it, no comments naming
+// source paths). Each run gets a copy outside its repo: nothing in a run points back into this checkout.
+const built = await Bun.build({ entrypoints: [join(HERE, "mcp-inventory.ts")], target: "bun", minify: { whitespace: true } });
+if (!built.success) throw new AggregateError(built.logs, "could not bundle mcp-inventory.ts");
+const server = await built.outputs[0].text();
 
 mkdirSync(RESULTS, { recursive: true });
 const release = lock(join(RESULTS, ".lock"));
@@ -108,18 +124,23 @@ async function runOne(task: Task, model: string, rep: number): Promise<Row> {
 	const tmp = realpathSync(mkdtempSync(join(tmpdir(), "haest-eval-")));
 	try {
 		const repo = join(tmp, "repo");
-		const truth = generateRepo(repo, SEED);
+		const home = join(tmp, "home");
 		const scratch = join(tmp, "tmp");
+		mkdirSync(home);
 		mkdirSync(scratch);
+		const truth = generateRepo(repo, home, SEED);
 		if (task.mcp) {
-			const server = { command: "bun", args: [join(HERE, "mcp-inventory.ts"), String(SEED), opt["mcp-tools"]!] };
-			writeFileSync(join(repo, ".mcp.json"), JSON.stringify({ mcpServers: { inventory: server } }));
+			mkdirSync(join(tmp, "mcp"));
+			const file = join(tmp, "mcp", "inventory.js");
+			writeFileSync(file, server);
+			writeFileSync(join(repo, ".mcp.json"), JSON.stringify({ mcpServers: { inventory: { command: "bun", args: [file, String(SEED), String(mcpTools)] } } }));
+			mkdirSync(join(repo, ".git/info"), { recursive: true });
 			appendFileSync(join(repo, ".git/info/exclude"), ".mcp.json\n");
 		}
 		const argv = [bin, ...args(task, model, tmp, repo)];
 		const started = Date.now();
 		// Its own process group, so a stop reaches the shells and servers it started too.
-		const proc = Bun.spawn(argv, { cwd: repo, stdout: "pipe", stderr: "pipe", env: { ...env, TMPDIR: scratch }, detached: true });
+		const proc = Bun.spawn(argv, { cwd: repo, stdout: "pipe", stderr: "pipe", env: { ...passed, HOME: home, XDG_CONFIG_HOME: home, TMPDIR: scratch }, detached: true });
 		const group = (sig: NodeJS.Signals) => {
 			try {
 				process.kill(-proc.pid, sig);
@@ -187,7 +208,7 @@ if (existsSync(out))
 const jobs = models.flatMap((model) =>
 	tasks.flatMap((task) => Array.from({ length: reps }, (_, i) => ({ task, model, rep: (last.get(`${model}|${task.id}`) ?? 0) + i + 1 }))),
 );
-console.log(`${jobs.length} runs: ${models.length} models x ${tasks.length} tasks x ${reps} reps, ${opt.concurrency} at once; binary sha256 ${binSha256.slice(0, 12)}`);
+console.log(`${jobs.length} runs: ${models.length} models x ${tasks.length} tasks x ${reps} reps, ${concurrency} at once; binary sha256 ${binSha256.slice(0, 12)}`);
 let next = 0;
 let done = 0;
 const tally: Record<string, number> = {};
@@ -205,5 +226,5 @@ async function worker() {
 		console.log(`[${++done}/${jobs.length}] ${shown} ${model} ${task.id}#${rep}`);
 	}
 }
-await Promise.all(Array.from({ length: Number(opt.concurrency) }, worker));
+await Promise.all(Array.from({ length: concurrency }, worker));
 console.log(`${Object.entries(tally).map(([s, n]) => `${n} ${s}`).join(", ")}; rows in ${out}`);
