@@ -49,7 +49,7 @@ use std::{
 use haest::{
     config::{BrokerAccess, ConfigError, ControlSocket, Loaded, Loader, env_var},
     core::{ModelError, error::report, session::sessions_dir},
-    runtime::{BuildError, SessionFileError, Ui, list_sessions},
+    runtime::{BuildError, SessionFileError, Ui, WorkspaceError, list_sessions},
     session::{Hub, HubOptions, SessionPrompter, start},
     settings::Settings,
     transport::{Attached, Broker, Ended, Grant, Stdio, UnixSocket},
@@ -363,6 +363,9 @@ fn build_failed(e: BuildError) -> String {
         }
         BuildError::SessionFile(e @ SessionFileError::NotFound { .. }) => {
             format!("{e} (haest sessions lists them)")
+        }
+        BuildError::Workspace(e @ WorkspaceError::DurableSandbox) => {
+            format!("{e} (-w real)")
         }
         e => report(&e),
     }

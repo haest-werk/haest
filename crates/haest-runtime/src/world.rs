@@ -144,6 +144,13 @@ pub enum WorkspaceError {
     /// real disk, and this host hands haest its own files.
     #[error("workspace = real needs the real disk; this host hands haest its own files")]
     RealNeedsDisk,
+    /// EXPERIMENTAL: the `durable` setting with `workspace = sandbox` on the
+    /// disk. A durable turn goes on after a restart, and the sandbox keeps
+    /// its edits in memory: the resumed turn would not find what it wrote.
+    #[error(
+        "durable turns need edits that outlast the process, and the sandbox keeps its edits in memory (a resumed turn would not find them): use workspace = real"
+    )]
+    DurableSandbox,
     /// The spill dir could not be made, or made private.
     #[error("creating the spill dir {}", path.display())]
     SpillDir {
@@ -203,6 +210,11 @@ pub(crate) async fn workspace_for(
         }
         (WorkspaceMode::Real, None) => return Err(WorkspaceError::RealNeedsDisk),
         (WorkspaceMode::Sandbox, None) => SandboxWorkspace::over(fs.clone()),
+        // Durable turns are kept only with the feature; without it the
+        // setting is said and ignored, and the sandbox is what it always was.
+        (WorkspaceMode::Sandbox, Some(_)) if cfg!(feature = "durable") && s.durable => {
+            return Err(WorkspaceError::DurableSandbox);
+        }
         (WorkspaceMode::Sandbox, Some(_)) => {
             // The spill dir is mounted read-write, so the path in a spill notice is real.
             private_spill_dir(fs.as_ref(), spill).await?;

@@ -19,7 +19,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `DurableSession` (each turn's key, `<session id>/<n>`, and the turn a
   resume goes on with). haest-runtime's `durable` feature wires it, and
   the `durable` setting (`durable = true`, `HAEST_DURABLE`, `--durable`)
-  runs every turn of main as a durable run. `haest --resume <id> --durable`
+  runs every turn of main as a durable run. It needs a workspace whose
+  edits outlast the process (`real`, a host's `shut`, or a host's own files): with
+  the sandbox on the disk, which keeps its edits in memory, a build is
+  refused (`WorkspaceError::DurableSandbox`; the CLI says `-w real`).
+  `haest --resume <id> --durable`
   on a session whose last turn never ended (a kill, a crash, an error)
   says so in one line and goes on where it stopped: a model answer that
   landed is not asked for again, a tool call whose result landed does not

@@ -164,7 +164,10 @@ pub struct Settings {
     /// stopped part way goes on where it stopped when the session is
     /// resumed. haest-runtime keeps it with its `durable` feature
     /// (haest-durable); built without it, the setting is said and ignored.
-    /// Bare: off, and no profile turns it on.
+    /// With it, a build with `workspace = sandbox` on the disk is refused:
+    /// the sandbox keeps its edits in memory, so a resumed turn would not
+    /// find them (`real` and `shut` are taken, and so is a host's own
+    /// files). Bare: off, and no profile turns it on.
     pub durable: bool,
 }
 

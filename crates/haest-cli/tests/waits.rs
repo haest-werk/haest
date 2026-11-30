@@ -45,6 +45,8 @@ fn print_mode_exits_as_the_last_turn_ended_when_a_wait_ended_while_it_settled() 
     home.serve(&model);
     let args = [
         "--durable",
+        "-w",
+        "real",
         "--approvals=false",
         "--agents",
         "-p",
@@ -60,6 +62,21 @@ fn print_mode_exits_as_the_last_turn_ended_when_a_wait_ended_while_it_settled() 
         stderr(&out)
     );
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+}
+
+/// `--durable` in the sandbox (the default workspace) is refused before
+/// anything starts: the sandbox's edits are in memory, and a resumed turn
+/// would not find them. It says which flag to give instead.
+#[test]
+fn durable_in_the_sandbox_is_refused_before_anything_starts_and_names_w_real() {
+    let home = Home::new("waits-sandbox");
+    let model = FakeModel::new([Reply::Text("never".into())]);
+    home.serve(&model);
+    let out = home.haest(&["--durable", "-p", "hi", "-m", "local:m"], &[LOCAL_KEY]);
+    assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
+    assert!(stderr(&out).contains("-w real"), "{}", stderr(&out));
+    assert!(model.requests().is_empty(), "no turn ran");
+    assert!(home.sessions().is_empty(), "no session was written");
 }
 
 fn session_id(home: &Home) -> String {
@@ -82,7 +99,7 @@ fn a_waiting_print_run_exits_75_and_a_resume_goes_on_with_it() {
     ]);
     home.serve(&model);
     let print = |extra: &[&str]| {
-        let args = [extra, &["--durable", "-p", "-m", "local:m"]].concat();
+        let args = [extra, &["--durable", "-w", "real", "-p", "-m", "local:m"]].concat();
         home.haest(&args, &[LOCAL_KEY])
     };
     let out = print(&["wait a moment"]);
@@ -192,7 +209,7 @@ fn the_repl_says_a_wait_is_over_and_goes_on_at_enter() {
     let (mut pty, end) = Pty::open();
     let on = || Stdio::from(end.try_clone().unwrap());
     let mut child = home
-        .command(&["--durable", "-m", "local:m"])
+        .command(&["--durable", "-w", "real", "-m", "local:m"])
         .env(LOCAL_KEY.0, LOCAL_KEY.1)
         .stdin(on())
         .stdout(on())

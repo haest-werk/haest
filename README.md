@@ -100,9 +100,9 @@ haest -p "say hi"                     # bare: a model and nothing else
 haest --tools read,grep,glob -p "what is this project?"
 haest --profile claude                # a conversation with what haest reads of Claude Code
 haest --resume                        # continue the latest session in this directory
-haest --durable -p "run the migration"   # EXPERIMENTAL: each turn kept in the session file as it runs
-haest --resume <id> --durable -p      # a turn a kill stopped part way goes on where it stopped
-haest --resume <id> --durable --wake deploy='{"ok":true}' -p   # EXPERIMENTAL: a turn that waits for the event goes on
+haest --durable -w real -p "migrate"  # EXPERIMENTAL: each turn kept in the session file as it runs (not in the sandbox)
+haest -r <id> --durable -w real -p    # a turn a kill stopped part way goes on where it stopped
+haest -r <id> --durable -w real --wake deploy='{"ok":true}' -p   # EXPERIMENTAL: a turn that waits for the event goes on
 haest ctl wake <id> deploy '{"ok":true}'   # the same, to a haest running with control_socket = "command"
 haest --stdio                         # driven by a parent process: wire requests on stdin, frames on stdout
 haest ctl events <id> --follow        # watch a haest running with control_socket = "watch" (haest ctl list finds it)
@@ -402,7 +402,10 @@ Sessions:
   host `Fs` without `try_lock`, two runs resumed on one session both write
   it.
 - Durable turns (the `durable` setting, `--durable`) are EXPERIMENTAL: they
-  work and are tested, but need more use before you rely on them. A
+  work and are tested, but need more use before you rely on them. They
+  need `-w real` (`workspace = real`): the sandbox keeps its edits in
+  memory, so a resumed turn would not find them, and haest refuses to
+  start with it. A
   subagent's turn is not durable, and neither is a `parallel` or `pipeline`
   flow: a resumed turn answers a subagent call a stop cut off as
   interrupted. A tool result still queued for the session file when the

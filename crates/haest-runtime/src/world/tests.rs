@@ -220,6 +220,48 @@ async fn the_sandbox_edits_project_skills_and_only_reads_the_others() {
     assert!(outside.is_err(), "a skill outside the project was written");
 }
 
+/// Durable turns go on after a restart, and the sandbox on the disk keeps
+/// its edits in memory: a resumed turn would not find what it wrote, so
+/// the pair is refused. The real disk, no files, and a host's own files
+/// (its writes are the host's) are taken.
+#[cfg(feature = "durable")]
+#[tokio::test]
+async fn durable_turns_refuse_the_sandbox_on_the_disk_and_take_the_others() {
+    let root = scratch("durable-ws");
+    std::fs::create_dir_all(&root).unwrap();
+    let open = |mode: WorkspaceMode, world: World| {
+        let s = Settings {
+            durable: true,
+            workspace: mode,
+            cwd: root.clone(),
+            ..settings()
+        };
+        let spill = root.join("spill");
+        async move {
+            let env = ChildEnv::default();
+            workspace_for(&s, &world, &env, &[], &spill, Remedies::default()).await
+        }
+    };
+    let disk = || World::disk(ChildEnv::default());
+    let refused = open(WorkspaceMode::Sandbox, disk()).await;
+    let taken = [
+        open(WorkspaceMode::Real, disk()).await.is_ok(),
+        open(WorkspaceMode::Shut, disk()).await.is_ok(),
+        open(WorkspaceMode::Sandbox, World::files(MemFs::new()))
+            .await
+            .is_ok(),
+    ];
+    let _ = std::fs::remove_dir_all(&root);
+    let err = refused.expect_err("the sandbox on the disk is refused");
+    assert!(matches!(err, WorkspaceError::DurableSandbox), "{err:?}");
+    assert!(
+        report(&err).contains("workspace = real"),
+        "{}",
+        report(&err)
+    );
+    assert_eq!(taken, [true; 3]);
+}
+
 #[tokio::test]
 async fn a_shut_workspace_is_shut_in_any_world() {
     let s = Settings {
