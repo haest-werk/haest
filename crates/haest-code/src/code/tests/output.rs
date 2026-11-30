@@ -60,6 +60,23 @@ async fn a_call_nobody_awaited_still_finishes_before_the_result() {
     assert_eq!(ws.contents("/p/late.txt").await.as_deref(), Some("landed"));
 }
 
+/// Calls are real: a program that throws after a write leaves it written.
+#[tokio::test]
+async fn a_write_stays_done_when_the_program_throws_after_it() {
+    let ws = MemWorkspace::from_files([("/p/keep.txt", "")]);
+    let code =
+        "await tools.Write({ file_path: 'kept.txt', content: 'done' }); throw new Error('later')";
+    let out = run_in(
+        &code_over(builtins(), &[]),
+        code,
+        json!({}),
+        &ctx(ws.clone()),
+    )
+    .await;
+    assert!(out.is_error);
+    assert_eq!(ws.contents("/p/kept.txt").await.as_deref(), Some("done"));
+}
+
 #[tokio::test]
 async fn everything_printed_sits_between_the_markers_and_the_call_count_after_them() {
     let p = probe("mcp__s__read", true, 0);

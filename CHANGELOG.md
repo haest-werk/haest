@@ -55,6 +55,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   to fit writes the whole printout to the spill directory, the way a big
   tool result is, and the line after the fence names the file and its
   size, to Read or Grep. With no spill directory it is cut as before.
+- haest-code: the Code tool's description says to batch independent calls
+  with `Promise.allSettled`, chain dependent ones and filter in code, and
+  that calls are real: what one wrote or ran stays done when the program
+  throws later, and a call never awaited still runs to its end.
 - The tool calls one Code run may make is a setting:
   `[limits.javascript] code_calls` (a whole number, 1 at least; default
   100, as before), also `HAEST_LIMITS` and `--limits`. haest-code:
