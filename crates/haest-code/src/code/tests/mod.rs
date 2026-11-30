@@ -1,6 +1,7 @@
 //! Which tools Code may call, and what a run does with them.
 //! The output format, promises, inner-call rows and see() are in [`output`].
 
+mod calls;
 mod catalog;
 mod fit;
 mod output;
@@ -299,25 +300,6 @@ async fn the_caller_aborting_stops_a_run_parked_on_a_slow_tool() {
     .await;
     assert!(out.is_error);
     assert!(started.elapsed() < Duration::from_secs(5));
-}
-
-#[tokio::test]
-async fn tool_calls_stop_at_the_cap_per_run() {
-    let ping = probe("mcp__s__ping", true, 0);
-    let code =
-        "let n = 0; try { for (;;) { await tools.mcp__s__ping({}); n++ } } catch (e) {} return n";
-    let out = run(&code_over(vec![arc(&ping)], &[]), code).await;
-    assert_eq!(returned(&out), Some(json!(MAX_CALLS)));
-    assert_eq!(ping.calls(), MAX_CALLS);
-    // The caps set another, and the description says it.
-    let few =
-        code_over(vec![arc(&ping)], &[]).with_caps(crate::VmCaps::default().with_max_calls(3));
-    assert!(
-        few.description().contains("3 tool calls"),
-        "{}",
-        few.description()
-    );
-    assert_eq!(returned(&run(&few, code).await), Some(json!(3)));
 }
 
 #[tokio::test]

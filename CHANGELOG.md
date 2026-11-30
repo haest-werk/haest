@@ -89,7 +89,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   haest-code:
   `VmCaps::max_calls` and `VmCaps::with_max_calls` (default `MAX_CALLS`);
   the Code tool's description states the cap. haest-settings:
-  `JsLimits::code_calls`.
+  `JsLimits::code_calls`. Calls the cap refused are counted on a line after
+  the fence (`[cap: 5 more tool call(s) never ran -- ...]`): a program that
+  settles its calls together (`Promise.allSettled`) never sees their throw,
+  and returned what it had as if it were all.
 - `--json` / the wire: a `tool_result` event's `output` carries `structured`
   when the tool set one (left out when None). Additive: every line a reader
   read before reads the same. It holds what `content` shows: a direct Read

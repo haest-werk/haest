@@ -39,6 +39,9 @@ const READ_CONCURRENCY: usize = 8;
 #[derive(Default)]
 pub(crate) struct Tally {
     pub calls: Vec<CallRecord>,
+    /// Calls the cap refused: they never ran. A program that settles its
+    /// calls together never sees their throw, so the result counts them.
+    pub refused: usize,
     /// Calls that handed the program only part of their data.
     pub partial: Vec<PartialCall>,
     pub cost_usd: f64,
@@ -131,6 +134,7 @@ impl Bridge {
             .ok_or_else(|| self.shapes.refuse(name))?;
         let mut tally = self.tally();
         if tally.calls.len() >= self.max_calls {
+            tally.refused += 1;
             return Err(format!(
                 "Code may make at most {} tool calls per run. Return what you have, or split the work.",
                 self.max_calls

@@ -7,6 +7,7 @@
 //! ✗ Uncaught <Error>: <message> (line N)
 //! ===== END CODE OUTPUT =====
 //! [N tool call(s): Read x3, Grep x1]
+//! [cap: 5 more tool call(s) never ran -- a run may make 300; ...]
 //! [partial: Read x1 (lines 1-2000 of 20000) -- the program saw only part of their data]
 //! ```
 //!
@@ -144,6 +145,18 @@ fn call_summary(calls: &[CallRecord]) -> String {
     )
 }
 
+/// `[cap: 5 tool call(s) never ran -- ...]`: the calls refused past the
+/// run's cap, which a program that settles its calls together never hears of.
+/// `cap`: the calls a run may make, which is the calls this one made.
+fn refused_line(refused: usize, cap: usize) -> String {
+    if refused == 0 {
+        return String::new();
+    }
+    format!(
+        "[cap: {refused} more tool call(s) never ran -- a run may make {cap}; what the program returned is missing their data]"
+    )
+}
+
 fn stopped_line(why: VmStop, timeout_ms: u64) -> String {
     match why {
         VmStop::Timeout => format!(
@@ -257,7 +270,7 @@ pub(crate) async fn spill_printout(printout: &Printout, ctx: &ToolContext) -> Op
 
 /// The whole result: the fenced printout, then the harness's own lines:
 /// where the whole printout went when it was cut, the call count, the
-/// calls whose data was partial, a stop.
+/// calls the cap refused, the calls whose data was partial, a stop.
 pub(crate) fn render_code_output(
     run: &VmRun,
     tally: &Tally,
@@ -280,6 +293,7 @@ pub(crate) fn render_code_output(
         OUTPUT_END.to_string(),
         spilled.unwrap_or_default(),
         call_summary(&tally.calls),
+        refused_line(tally.refused, tally.calls.len()),
         partial_line(&tally.partial),
         stopped,
         killed.to_string(),
