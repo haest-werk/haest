@@ -183,12 +183,27 @@ impl Bridge {
         Ok(out)
     }
 
+    /// What `tools.<name>(args)` resolves to, as the guest decodes it
+    /// ([`GUEST_API`]): `j` and the JSON of the tool's structured value, or
+    /// `t` and its text. Err (the guest's promise rejects) for a call that
+    /// failed with no value to hand back.
+    ///
+    /// A tool with an output schema whose output carries a value resolves to
+    /// it, a failed call's too (Bash's non-zero exit: the program reads
+    /// `exitCode`); any other answer is the text, as a direct call's.
     async fn call(&self, name: &str, args_json: &str) -> Result<String, String> {
         let input = match serde_json::from_str::<Value>(args_json) {
             Ok(Value::Object(m)) => m,
             _ => return Err(format!("tools.{name}() takes one object: its input")),
         };
+        let has_schema = self
+            .tools
+            .get(name)
+            .is_some_and(|t| t.output_schema().is_some());
         let out = self.invoke(name, input).await?;
+        if let Some(value) = out.structured.as_ref().filter(|_| has_schema) {
+            return Ok(format!("j{value}"));
+        }
         if out.is_error {
             return Err(out.content);
         }
@@ -200,7 +215,7 @@ impl Bridge {
                 out.media.len()
             )
         };
-        Ok(out.content + &dropped)
+        Ok(format!("t{}{dropped}", out.content))
     }
 
     /// Each image is a gated Read; its media rides on the Code result, up to MAX_SEEN a run.
@@ -283,8 +298,10 @@ fn arg(args: &[String], i: usize) -> &str {
 }
 
 /// The guest side of the bridge: `tools.X()`, `describe()`, `see()`, `TOOL_NAMES`.
+/// A call's answer is `j<json>` (a value) or `t<text>` ([`Bridge::call`]).
 const GUEST_API: &str = r#"{
-  globalThis.tools = new Proxy({}, { get: (_, n) => typeof n === 'string' && n !== 'then' ? args => __call(n, JSON.stringify(args ?? {})) : undefined });
+  const call = (n, a) => __call(n, JSON.stringify(a ?? {})).then(r => r[0] === 'j' ? JSON.parse(r.slice(1)) : r.slice(1));
+  globalThis.tools = new Proxy({}, { get: (_, n) => typeof n === 'string' && n !== 'then' ? args => call(n, args) : undefined });
   globalThis.describe = n => { const s = __schemas[n]; if (!s) throw new Error(__refuse.replace('NAME', String(n))); return s; };
   globalThis.see = o => __see(JSON.stringify(o ?? {}));
   globalThis.TOOL_NAMES = Object.freeze(Object.keys(__schemas));

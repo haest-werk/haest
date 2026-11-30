@@ -6,6 +6,43 @@ versioned on its own, is not in the workspace. Wire formats change only where an
 entry says so: the session file, `--json` NDJSON, `providers.json`,
 `.mcp.json`, the settings keys and the `HAEST_*` variables.
 
+## Unreleased
+
+### Added
+
+- haest-core: a tool can say what its result is as data.
+  `Tool::output_schema` (default None) is the JSON Schema of the value, and
+  `ToolOutput::structured` (with `ToolOutput::with_structured`) is that value
+  for one call. The model never reads it; a direct call is answered with
+  `content` as before. A `ToolWrapper` forwards `output_schema` unless it
+  says otherwise, so `ToolOverride` and the mods' wrapper keep it.
+- haest-tools: Bash, Grep, Glob and Read return their results as data too.
+  Bash: `{ stdout, stderr, exitCode, timedOut, truncated }`, a non-zero exit
+  and a timeout included. Grep, by `output_mode`: `{ files, truncated }`,
+  `{ matches: [{ path, line, text }], truncated }` (match lines only, no
+  context lines) or `{ counts: [{ path, count }], truncated }`. Glob:
+  `{ files, truncated }`. Read of a text file: `{ text, startLine, endLine,
+  totalLines }`, the lines as in the file (no numbers, no line cut), so a
+  part of a long file says which part it is.
+- haest-mcp: a server tool's `outputSchema` is its `output_schema`, and a
+  result's `structuredContent` is its `structured`, an error result's too.
+- haest-code: in a Code program, `await tools.X(...)` of a tool with an
+  output schema resolves to its value, also when the call failed (Bash's
+  non-zero exit is data, not a throw). A tool without one resolves to its
+  text as before, and its failure throws.
+- `--json` / the wire: a `tool_result` event's `output` carries `structured`
+  when the tool set one (left out when None). Additive: every line a reader
+  read before reads the same. A direct Read of a file with very long lines
+  carries the lines whole there, where `content` cuts them.
+
+### Breaking changes
+
+- haest-core's `ToolOutput` gains the field `structured`: a struct literal
+  without `..` names it (`structured: None`). A `tool.after` mod or hook
+  that rewrites `content` and leaves `structured` as it was gets it cleared,
+  so a redacted text never leaves the old value for a Code program to read;
+  the Claude dialect's `updatedToolOutput` clears it too.
+
 ## haest-gui 0.1.1 (2026-11-24)
 
 ### Fixes

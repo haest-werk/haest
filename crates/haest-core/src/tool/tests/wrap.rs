@@ -20,6 +20,9 @@ impl Tool for Pay {
     fn parameters(&self) -> Value {
         json!({"type": "object", "properties": {"to": {"type": "string"}}})
     }
+    fn output_schema(&self) -> Option<Value> {
+        Some(json!({"type": "object", "properties": {"id": {"type": "string"}}}))
+    }
     fn kind(&self) -> &str {
         "payment.send"
     }
@@ -35,7 +38,7 @@ impl Tool for Pay {
         out
     }
     async fn execute(&self, _: JsonMap, _: &ToolContext) -> Result<ToolOutput, ToolError> {
-        Ok(ToolOutput::text("paid"))
+        Ok(ToolOutput::text("paid").with_structured(json!({"id": "p1"})))
     }
 }
 
@@ -55,11 +58,13 @@ struct Parts {
     description: String,
     prompt_guide: Option<String>,
     parameters: Value,
+    output_schema: Option<Value>,
     kind: String,
     read_only: bool,
     on_resume: OnResume,
     canonical: JsonMap,
     output: String,
+    structured: Option<Value>,
 }
 
 async fn parts(tool: &ToolRef) -> Parts {
@@ -71,11 +76,13 @@ async fn parts(tool: &ToolRef) -> Parts {
         description: tool.description(),
         prompt_guide: tool.prompt_guide(),
         parameters: tool.parameters(),
+        output_schema: tool.output_schema(),
         kind: tool.kind().into(),
         read_only: tool.read_only(),
         on_resume: tool.on_resume(),
         canonical: tool.canonical_input(&input),
         output: out.content,
+        structured: out.structured,
     }
 }
 

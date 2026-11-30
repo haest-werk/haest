@@ -69,10 +69,11 @@
 //! let tools = Tools::new().with(ReadTool::new()).with(GlobTool::new());
 //! let code = CodeTool::new(code_tool_names(&tools, &FILE_TOOLS), tools.clone());
 //!
+//! // Glob and Read hand a program their results as data: `{ files }`, `{ text }`.
 //! let program = r#"
-//!   const files = (await tools.Glob({ pattern: 'notes/*.md' })).split('\n').filter(Boolean)
+//!   const { files } = await tools.Glob({ pattern: 'notes/*.md' })
 //!   let todos = 0
-//!   for (const f of files) todos += (await tools.Read({ file_path: f })).split('TODO').length - 1
+//!   for (const f of files) todos += (await tools.Read({ file_path: f })).text.split('TODO').length - 1
 //!   return { files: files.length, todos }
 //! "#;
 //! let call = input(json!({ "code": program }))?;

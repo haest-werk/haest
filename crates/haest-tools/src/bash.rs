@@ -5,15 +5,13 @@
 //! the command keeps running and the call returns at once ([`crate::jobs`]);
 //! BashOutput and KillShell ([`crate::bash_jobs`]) read and stop it.
 
-use std::time::{Duration, Instant};
+mod shell;
+
+use std::time::Duration;
 
 use async_trait::async_trait;
-use haest_core::{
-    tool::{
-        JsonMap, TRUNCATE_CHARS, Tool, ToolContext, ToolError, ToolOutput, opt_bool, opt_count,
-        opt_str, req_str, truncate_middle,
-    },
-    workspace::ExecOptions,
+use haest_core::tool::{
+    JsonMap, Tool, ToolContext, ToolError, ToolOutput, opt_bool, opt_count, opt_str, req_str,
 };
 use serde_json::{Value, json};
 
@@ -21,6 +19,7 @@ use crate::{
     canonical::pick,
     jobs::{JobError, JobHub, NewJob},
 };
+use shell::{run_now, shell_schema};
 
 const MIN_TIMEOUT: Duration = Duration::from_secs(1);
 /// A Bash call's timeout when it names none, unless
@@ -109,11 +108,14 @@ impl BashOptions {
 /// at once with its id.
 ///
 /// The model gets stdout then stderr, kept to haest-core's
-/// [`TRUNCATE_CHARS`] (the middle cut), with a note when the
+/// [`TRUNCATE_CHARS`](haest_core::tool::TRUNCATE_CHARS) (the middle cut), with a note when the
 /// timeout killed it, when the call was interrupted, or when it exited
 /// non-zero; any of those makes the result an error. The transcript gets a
-/// `shell` envelope: stdout, stderr, exit code, duration. Each call is a fresh
-/// shell: `cd` does not persist.
+/// `shell` envelope: stdout, stderr, exit code, duration. A caller that reads
+/// results as data (a Code program) gets
+/// `{ stdout, stderr, exitCode, timedOut, truncated }`
+/// ([`ToolOutput::structured`]), also for a non-zero exit. Each call is a
+/// fresh shell: `cd` does not persist.
 ///
 /// # Examples
 ///
@@ -164,55 +166,6 @@ impl Default for BashTool {
     fn default() -> Self {
         Self::new(BashOptions::default())
     }
-}
-
-/// Run the command now and wait for it.
-async fn run_now(
-    command: &str,
-    timeout: Duration,
-    ctx: &ToolContext,
-) -> Result<ToolOutput, ToolError> {
-    let started = Instant::now();
-    let opts = ExecOptions::new(ctx.cwd(), timeout).with_cancel(ctx.cancel().clone());
-    let r = ctx.workspace().shell(command, opts).await;
-    let sep = if !r.stdout.is_empty() && !r.stderr.is_empty() {
-        "\n"
-    } else {
-        ""
-    };
-    let (text, truncated) =
-        truncate_middle(&format!("{}{sep}{}", r.stdout, r.stderr), TRUNCATE_CHARS);
-    let note = if r.timed_out {
-        format!("\n[killed after {}ms timeout]", timeout.as_millis())
-    } else if ctx.cancel().is_cancelled() {
-        "\n[interrupted]".to_string()
-    } else {
-        String::new()
-    };
-    let exit = if r.exit_code != 0 {
-        format!("\n[exit code {}]", r.exit_code)
-    } else {
-        String::new()
-    };
-    let body = if text.is_empty() {
-        "(no output)"
-    } else {
-        &text
-    };
-    Ok(ToolOutput {
-        content: format!("{body}{note}{exit}"),
-        // A command killed by its timeout did not succeed, whatever exit code the workspace saw.
-        is_error: r.exit_code != 0 || r.timed_out,
-        result: Some(json!({
-            "kind": "shell",
-            "stdout": truncate_middle(&r.stdout, TRUNCATE_CHARS).0,
-            "stderr": truncate_middle(&r.stderr, TRUNCATE_CHARS).0,
-            "exitCode": r.exit_code,
-            "truncated": truncated,
-            "durationMs": u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-        })),
-        ..Default::default()
-    })
 }
 
 /// Start the command as a background job and return at once.
@@ -276,6 +229,18 @@ impl Tool for BashTool {
             });
         }
         p
+    }
+    /// What the command did, a non-zero exit included; a background start
+    /// is its text (the job's id).
+    fn output_schema(&self) -> Option<Value> {
+        Some(if self.jobs.is_some() {
+            json!({"anyOf": [
+                shell_schema(),
+                {"type": "string", "description": "run_in_background: the job's start message"}
+            ]})
+        } else {
+            shell_schema()
+        })
     }
     fn canonical_input(&self, input: &JsonMap) -> JsonMap {
         pick(

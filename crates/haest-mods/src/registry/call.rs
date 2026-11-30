@@ -86,6 +86,9 @@ impl Mods {
     /// the output as it was, so the model never retries a call that happened.
     /// A rewrite changes what the model reads, never what the call spent: the
     /// tool's `cost_usd` and `child_cost_usd` stay, whatever the mod's output says.
+    /// A rewrite of `content` that leaves `structured` as it was drops it: a
+    /// Code program, which reads `structured`, must not get what the mod took
+    /// out of the text (a redacted secret).
     pub(crate) async fn after(
         &self,
         call: &ModToolCall,
@@ -107,7 +110,12 @@ impl Mods {
         let haest = self.env().for_event(came_with);
         for m in self.list() {
             match m.tool_after(call, &output, ctx, &haest).await {
-                Ok(Some(replaced)) => {
+                Ok(Some(mut replaced)) => {
+                    if replaced.content != output.content
+                        && replaced.structured == output.structured
+                    {
+                        replaced.structured = None;
+                    }
                     output = ToolOutput {
                         cost_usd: output.cost_usd,
                         child_cost_usd: output.child_cost_usd,

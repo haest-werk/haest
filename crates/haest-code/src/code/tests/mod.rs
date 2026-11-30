@@ -2,6 +2,7 @@
 //! The output format, promises, inner-call rows and see() are in [`output`].
 
 mod output;
+mod structured;
 mod wind_down;
 
 use std::{
@@ -141,9 +142,9 @@ async fn composes_several_tool_calls_and_returns_only_the_aggregate() {
         ("/p/c.ts", "TODO one\nTODO two\n"),
     ]);
     let code = "const files = (await tools.Grep({ pattern: 'TODO', path: '.', output_mode: 'files_with_matches' }))
-         .split('\\n').filter(Boolean).map(f => f.split('/').pop()).sort()
+         .files.map(f => f.split('/').pop()).sort()
        const counts = {}
-       for (const f of files) counts[f] = (await tools.Read({ file_path: f })).split('TODO').length - 1
+       for (const f of files) counts[f] = (await tools.Read({ file_path: f })).text.split('TODO').length - 1
        return counts";
     let out = run_in(&code_over(builtins(), &[]), code, json!({}), &ctx(ws)).await;
     assert!(!out.is_error, "{}", out.content);

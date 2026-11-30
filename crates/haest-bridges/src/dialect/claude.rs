@@ -291,6 +291,7 @@ impl Dialect<ToolAfterPayload> for Claude {
             // A new output: what described the old one goes with it.
             output.content = text;
             output.result = None;
+            output.structured = None;
             output.media.clear();
             output.title = None;
             output.sized = false;

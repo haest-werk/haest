@@ -1,0 +1,106 @@
+//! [`ToolOutput`]: what a tool's run produced.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::messages::MediaPart;
+
+#[cfg(doc)]
+use super::{MAX_TOOL_OUTPUT, Tool, ToolError};
+
+/// What a tool's run produced.
+///
+/// The model reads `content` (and sees `media`); everything else is for the
+/// host and the loop's accounting. [`ToolOutput::text`] and
+/// [`ToolOutput::error`] cover most tools.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolOutput {
+    /// What the model receives.
+    pub content: String,
+    /// The call failed; `content` says why to the model.
+    #[serde(default)]
+    pub is_error: bool,
+    /// Canonical envelope for a host's transcript (`{"kind": "text" | "shell" | "file" | ...}`);
+    /// None = a text envelope of `content`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<Value>,
+    /// The result as a value of the tool's [`Tool::output_schema`], for a
+    /// caller that reads results as data (a Code program gets this in place
+    /// of `content`); None = the tool has no such value for this call. The
+    /// model never reads it: a direct call's answer is `content`.
+    ///
+    /// It says what `content` says. A tool that sets it on an error result
+    /// (Bash's non-zero exit) means the call ran and here is what it did; a
+    /// wrapper that rewrites `content` rewrites or clears it too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structured: Option<Value>,
+    /// Images / PDFs the model should SEE, not read about.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub media: Vec<MediaPart>,
+    /// What the tool itself spent (an image model's bill): added to the turn's cost AND charged to the ledger.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_usd: Option<f64>,
+    /// Spend an agent the tool ran already charged itself (a subagent's model
+    /// calls): added to the turn's cost so the turn cap sees it, never charged twice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_cost_usd: Option<f64>,
+    /// The tool already fit `content` to its own budget: the generic spill must not touch it.
+    /// Otherwise `content` over [`MAX_TOOL_OUTPUT`]
+    /// characters goes to a file and the model gets a preview.
+    #[serde(default)]
+    pub sized: bool,
+    /// The finished call's title for a host's display, when only the outcome can
+    /// tell ("Notified you: X", "Took you to X"); None = the host's own title for
+    /// the call. The model never sees it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+impl ToolOutput {
+    /// A successful result: `content` for the model, nothing else.
+    pub fn text(content: impl Into<String>) -> Self {
+        Self {
+            content: content.into(),
+            ..Default::default()
+        }
+    }
+    /// A failed result: `content` tells the model what went wrong.
+    ///
+    /// The model reads `content` as is, as it would a [`ToolError::Input`].
+    pub fn error(content: impl Into<String>) -> Self {
+        Self {
+            content: content.into(),
+            is_error: true,
+            ..Default::default()
+        }
+    }
+    /// The same output with `result` as the host's envelope.
+    #[must_use]
+    pub fn with_result(mut self, result: Value) -> Self {
+        self.result = Some(result);
+        self
+    }
+    /// The same output with `structured` as its value of the tool's
+    /// [`Tool::output_schema`].
+    ///
+    /// ```
+    /// use haest_core::ToolOutput;
+    /// use serde_json::json;
+    ///
+    /// let out = ToolOutput::text("3 files").with_structured(json!({"count": 3}));
+    /// assert_eq!(out.structured, Some(json!({"count": 3})));
+    /// assert_eq!(out.content, "3 files", "the model still reads the text");
+    /// ```
+    #[must_use]
+    pub fn with_structured(mut self, structured: Value) -> Self {
+        self.structured = Some(structured);
+        self
+    }
+    /// The same output with `title` as the host's title for the finished call.
+    #[must_use]
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.title = Some(title.into());
+        self
+    }
+}

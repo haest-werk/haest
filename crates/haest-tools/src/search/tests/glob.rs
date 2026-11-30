@@ -63,4 +63,21 @@ async fn glob_lists_the_newest_first_and_caps_the_list() {
     );
     let note = r.content.lines().last().unwrap();
     assert!(!note.starts_with("/q/") && note.contains("50"));
+    // As data: the same 200 paths, and that more matched.
+    let data = r.structured.unwrap();
+    assert_eq!(data["files"].as_array().unwrap().len(), 200);
+    assert_eq!(data["truncated"], json!(true));
+}
+
+#[tokio::test]
+async fn glob_data_lists_the_paths_the_text_does() {
+    let ws = TestWorkspace::from_files([("/p/a.ts", ""), ("/p/b.md", "")]);
+    let r = GlobTool
+        .execute(input(json!({"pattern": "*.ts"})), &ctx(ws))
+        .await
+        .unwrap();
+    assert_eq!(
+        r.structured,
+        Some(json!({"files": ["/p/a.ts"], "truncated": false}))
+    );
 }

@@ -64,20 +64,26 @@ fn part_text(part: &ContentBlock, index: usize, media: &mut Vec<MediaPart>) -> S
 /// omitted, and so is a part of any other kind. With no text at all, the
 /// output is the `structuredContent` as JSON, else `(no content)`. Only
 /// `isError: true` makes it an error output.
+///
+/// The `structuredContent` is also the output's
+/// [`structured`](ToolOutput::structured), an error result's included: a
+/// caller that reads results as data gets the server's value.
 pub(crate) fn mcp_result_to_output(res: CallToolResult) -> ToolOutput {
     let mut media = Vec::new();
     let text = (res.content.iter().enumerate())
         .map(|(i, p)| part_text(p, i, &mut media))
         .collect::<Vec<_>>()
         .join("\n");
-    let content = match res.structured_content {
+    let structured = res.structured_content.filter(|s| !s.is_null());
+    let content = match &structured {
         _ if !text.is_empty() => text,
-        Some(structured) if !structured.is_null() => structured.to_string(),
-        _ => "(no content)".to_string(),
+        Some(structured) => structured.to_string(),
+        None => "(no content)".to_string(),
     };
     ToolOutput {
         content,
         is_error: res.is_error == Some(true),
+        structured,
         media,
         ..Default::default()
     }
@@ -142,8 +148,23 @@ mod tests {
             serde_json::from_str::<Value>(&structured.content).unwrap(),
             json!({"n": 1})
         );
+        assert_eq!(structured.structured, Some(json!({"n": 1})));
         let empty = output(json!({"content": []}));
         assert!(!empty.content.is_empty());
         assert!(!empty.is_error);
+        assert_eq!(empty.structured, None);
+    }
+
+    /// An error result keeps the server's value too: a program reads it.
+    #[test]
+    fn structured_content_rides_with_the_text_an_error_included() {
+        let out = output(json!({
+            "content": [{"type": "text", "text": "out of range"}],
+            "structuredContent": {"code": "RANGE"},
+            "isError": true,
+        }));
+        assert_eq!(out.content, "out of range");
+        assert!(out.is_error);
+        assert_eq!(out.structured, Some(json!({"code": "RANGE"})));
     }
 }

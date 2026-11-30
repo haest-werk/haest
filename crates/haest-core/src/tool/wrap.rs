@@ -90,6 +90,10 @@ pub trait ToolWrapper: Send + Sync {
     fn parameters(&self) -> Value {
         self.inner().parameters()
     }
+    /// [`Tool::output_schema`]; default the wrapped tool's.
+    fn output_schema(&self) -> Option<Value> {
+        self.inner().output_schema()
+    }
     /// [`Tool::kind`]; default the wrapped tool's.
     fn kind(&self) -> &str {
         self.inner().kind()
@@ -128,6 +132,9 @@ impl<W: ToolWrapper> Tool for W {
     }
     fn parameters(&self) -> Value {
         ToolWrapper::parameters(self)
+    }
+    fn output_schema(&self) -> Option<Value> {
+        ToolWrapper::output_schema(self)
     }
     fn kind(&self) -> &str {
         ToolWrapper::kind(self)

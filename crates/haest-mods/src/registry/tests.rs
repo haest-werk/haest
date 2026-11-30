@@ -307,6 +307,8 @@ async fn a_tool_after_rewrite_keeps_what_the_tool_spent() {
     assert_eq!((out.cost_usd, out.child_cost_usd), (Some(0.25), Some(0.5)));
 }
 
+mod structured;
+
 #[tokio::test]
 async fn mods_is_a_handle_its_clones_run_the_same_mods() {
     let shared = Mods::new(

@@ -48,6 +48,29 @@ async fn reports_exit_code_and_output_as_a_shell_result() {
     assert_eq!(calls[0].cwd, PathBuf::from("/p"));
 }
 
+/// What the command did is data too, a failed command included: a program
+/// reads its exit code instead of catching an error.
+#[tokio::test]
+async fn a_finished_command_is_data_a_non_zero_exit_and_a_timeout_included() {
+    let ws = answering(|c| ExecResult {
+        stdout: "out\n".into(),
+        stderr: "err\n".into(),
+        exit_code: if c.argv[0].contains("slow") { 137 } else { 3 },
+        timed_out: c.argv[0].contains("slow"),
+    });
+    let failed = bash(&ws, json!({"command": "exit 3"})).await.unwrap();
+    assert_eq!(
+        failed.structured,
+        Some(
+            json!({"stdout": "out\n", "stderr": "err\n", "exitCode": 3, "timedOut": false, "truncated": false})
+        )
+    );
+    let slow = bash(&ws, json!({"command": "slow"})).await.unwrap();
+    assert_eq!(slow.structured.unwrap()["timedOut"], json!(true));
+    let schema = BashTool::default().output_schema().unwrap();
+    assert_eq!(schema["required"].as_array().unwrap().len(), 5);
+}
+
 #[tokio::test]
 async fn a_clean_exit_is_not_an_error() {
     let ws = answering(|_| ExecResult::default());

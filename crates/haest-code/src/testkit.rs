@@ -136,6 +136,10 @@ pub(crate) struct Probe {
     pub read_only: bool,
     pub ms: u64,
     pub answer: ToolOutput,
+    /// Its input schema; default an object with no fields.
+    pub parameters: Value,
+    /// Its output schema; default none (its result is text).
+    pub output_schema: Option<Value>,
     calls: AtomicUsize,
     live: AtomicUsize,
     peak: AtomicUsize,
@@ -148,6 +152,8 @@ impl Probe {
             read_only,
             ms,
             answer: ToolOutput::text("ok"),
+            parameters: json!({"type": "object", "properties": {}}),
+            output_schema: None,
             calls: AtomicUsize::new(0),
             live: AtomicUsize::new(0),
             peak: AtomicUsize::new(0),
@@ -175,7 +181,10 @@ impl Tool for Probe {
         self.name.clone()
     }
     fn parameters(&self) -> Value {
-        json!({"type": "object", "properties": {}})
+        self.parameters.clone()
+    }
+    fn output_schema(&self) -> Option<Value> {
+        self.output_schema.clone()
     }
     fn read_only(&self) -> bool {
         self.read_only

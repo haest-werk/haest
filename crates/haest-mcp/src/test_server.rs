@@ -27,6 +27,10 @@ pub(crate) struct TestServer {
     pub label: String,
     /// Extra tools, listed after the fixed ones under exactly these names.
     pub names: Vec<String>,
+    /// Also list `count`, a tool with an `outputSchema` whose results carry
+    /// `structuredContent` (`{n}`, the length of its `text`; no text is an
+    /// error result with `{error}`).
+    pub structured: bool,
 }
 
 impl TestServer {
@@ -73,6 +77,16 @@ impl ServerHandler for TestServer {
                 .iter()
                 .map(|n| Tool::new(n.clone(), "Answers with its name", schema(empty.clone()))),
         );
+        if self.structured {
+            let text = json!({"type": "object", "properties": {"text": {"type": "string"}}});
+            let mut count = Tool::new("count", "Count the characters of text", schema(text));
+            count.output_schema = Some(schema(json!({
+                "type": "object",
+                "properties": {"n": {"type": "number"}},
+                "required": ["n"]
+            })));
+            tools.push(count);
+        }
         Ok(ListToolsResult::with_all_items(tools))
     }
 
@@ -92,6 +106,10 @@ impl ServerHandler for TestServer {
                 ContentBlock::image("AQID", "image/png"),
             ]),
             "fail" => CallToolResult::error(vec![ContentBlock::text("boom")]),
+            "count" if self.structured => match args.get("text").and_then(Value::as_str) {
+                Some(text) => CallToolResult::structured(json!({"n": text.chars().count()})),
+                None => CallToolResult::structured_error(json!({"error": "no text"})),
+            },
             "hang" => {
                 self.hanging.notify_one();
                 context.ct.cancelled().await;

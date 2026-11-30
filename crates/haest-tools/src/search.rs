@@ -10,6 +10,7 @@
 //! starts with `-` gets `./`.
 
 mod glob;
+mod structured;
 
 use std::time::Duration;
 
@@ -25,6 +26,8 @@ use serde_json::{Value, json};
 
 pub use glob::GlobTool;
 
+use structured::{Mode, Search};
+
 use crate::{canonical::pick, read::clip_line};
 
 const GREP_TIMEOUT: Duration = Duration::from_secs(60);
@@ -32,28 +35,29 @@ const GREP_TIMEOUT: Duration = Duration::from_secs(60);
 /// would otherwise fill the answer with one line.
 const GREP_MAX_LINE_CHARS: usize = 500;
 
-fn mode_flag(mode: &str) -> Option<&'static str> {
-    match mode {
-        "files_with_matches" => Some("-l"),
-        "count" => Some("-c"),
-        "content" => Some("-n"),
-        _ => None,
-    }
-}
-
 const BOOL_FLAGS: [(&str, &[&str]); 2] = [
     ("case_insensitive", &["-i"]),
     ("multiline", &["-U", "--multiline-dotall"]),
 ];
 const VALUE_FLAGS: [(&str, &str); 2] = [("glob", "--glob"), ("type", "--type")];
 
+/// The call's `output_mode`.
+fn mode(input: &JsonMap) -> Result<Mode, ToolError> {
+    Mode::of(opt_str(input, "output_mode")?.unwrap_or("files_with_matches")).ok_or_else(|| {
+        ToolError::Input("output_mode must be content, files_with_matches or count".into())
+    })
+}
+
+/// The lines of context this call asks for: content mode only.
+fn context_lines(input: &JsonMap, mode: Mode) -> Result<u64, ToolError> {
+    let n = opt_count(input, "context")?.unwrap_or(0);
+    Ok(if mode == Mode::Content { n } else { 0 })
+}
+
 /// The rg flags this call asks for (everything but the pattern and the target).
 fn rg_args(input: &JsonMap) -> Result<Vec<String>, ToolError> {
-    let mode = opt_str(input, "output_mode")?.unwrap_or("files_with_matches");
-    let flag = mode_flag(mode).ok_or_else(|| {
-        ToolError::Input("output_mode must be content, files_with_matches or count".into())
-    })?;
-    let mut args = vec![flag.to_string()];
+    let mode = mode(input)?;
+    let mut args = vec![mode.flag().to_string()];
     for (key, flags) in BOOL_FLAGS {
         if opt_bool(input, key)? {
             args.extend(flags.iter().map(|f| f.to_string()));
@@ -64,10 +68,8 @@ fn rg_args(input: &JsonMap) -> Result<Vec<String>, ToolError> {
             args.extend([flag.to_string(), v.to_string()]);
         }
     }
-    if let Some(context) = opt_count(input, "context")?
-        && mode == "content"
-        && context != 0
-    {
+    let context = context_lines(input, mode)?;
+    if context != 0 {
         args.extend(["-C".to_string(), context.to_string()]);
     }
     Ok(args)
@@ -100,6 +102,13 @@ fn target_arg(target: &str) -> String {
 /// are cut, and the whole answer is kept to haest-core's [`TRUNCATE_CHARS`].
 /// Files rg could not
 /// read are named in a closing note; a search with no match says so.
+///
+/// A caller that reads results as data (a Code program) gets the same lines
+/// as [`ToolOutput::structured`], one shape per mode: `{ files }`,
+/// `{ matches: [{ path, line, text }] }` (the matching lines, no context
+/// lines) or `{ counts: [{ path, count }] }`, each with `truncated` when
+/// lines were left out. A path holding `:<digits>:` can be read wrong there;
+/// the text is rg's own.
 #[derive(Debug, Default, Clone)]
 #[non_exhaustive]
 pub struct GrepTool;
@@ -159,15 +168,24 @@ impl Tool for GrepTool {
             ],
         )
     }
+    fn output_schema(&self) -> Option<Value> {
+        Some(structured::schema())
+    }
     async fn execute(&self, input: JsonMap, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let pattern = req_str(&input, "pattern")?;
         // Passed as given: rg resolves a relative target against cwd and then prints
         // cwd-relative paths, which is what the model should see.
-        let target = opt_str(&input, "path")?.unwrap_or(".");
+        let target = target_arg(opt_str(&input, "path")?.unwrap_or("."));
         let head = opt_count(&input, "head_limit")?;
+        let mode = mode(&input)?;
+        let search = Search {
+            mode,
+            target: &target,
+            context: context_lines(&input, mode)? != 0,
+        };
         let mut argv = vec!["rg".to_string()];
         argv.extend(rg_args(&input)?);
-        argv.extend(["-e".into(), pattern.into(), target_arg(target)]);
+        argv.extend(["-e".into(), pattern.into(), target.clone()]);
         let opts = ExecOptions::new(ctx.cwd(), GREP_TIMEOUT).with_cancel(ctx.cancel().clone());
         let r = ctx.workspace().run(&argv, opts).await;
         if r.exit_code == EXIT_NOT_FOUND {
@@ -178,7 +196,7 @@ impl Tool for GrepTool {
         let stderr = r.stderr.trim();
         // Exit 1 is "no match" -- unless rg also complained (a sandbox's rg exits 1 on a bad flag).
         if r.exit_code == 1 && stderr.is_empty() {
-            return Ok(ToolOutput::text("No matches found"));
+            return Ok(ToolOutput::text("No matches found").with_structured(mode.empty()));
         }
         // Exit 2 with output: rg searched what it could and says why the rest failed.
         let partial = r.exit_code == 2 && !r.stdout.trim().is_empty();
@@ -190,11 +208,13 @@ impl Tool for GrepTool {
             };
             return Err(ToolError::Input(format!("ripgrep failed: {why}")));
         }
-        let mut text = format_matches(&r.stdout, head);
+        let (kept, all) = kept_lines(&r.stdout, head);
+        let mut text = format_matches(&kept, all);
         if partial {
             text.push_str(&unreadable_note(stderr));
         }
-        Ok(ToolOutput::text(text))
+        let data = structured::data(search, &kept, kept.len() < all);
+        Ok(ToolOutput::text(text).with_structured(data))
     }
 }
 
@@ -212,24 +232,32 @@ fn unreadable_note(stderr: &str) -> String {
     )
 }
 
-/// Long lines clipped, `head_limit` applied, the whole thing bounded.
-fn format_matches(stdout: &str, head: Option<u64>) -> String {
-    let all: Vec<_> = stdout
+/// rg's lines with long ones clipped and `head_limit` applied, and how many
+/// lines there were in all.
+fn kept_lines(stdout: &str, head: Option<u64>) -> (Vec<String>, usize) {
+    let mut lines: Vec<String> = stdout
         .split('\n')
         .filter(|l| !l.is_empty())
-        .map(|l| clip_line(l, GREP_MAX_LINE_CHARS))
+        .map(|l| clip_line(l, GREP_MAX_LINE_CHARS).into_owned())
         .collect();
+    let all = lines.len();
     // No limit, or 0, is every line.
-    let keep = match head.and_then(|h| usize::try_from(h).ok()) {
-        Some(h) if h > 0 => h.min(all.len()),
-        _ => all.len(),
-    };
-    let more = if keep < all.len() {
-        format!("\n[{} more lines]", all.len() - keep)
+    if let Some(h) = head.and_then(|h| usize::try_from(h).ok())
+        && h > 0
+    {
+        lines.truncate(h);
+    }
+    (lines, all)
+}
+
+/// The kept lines, a note on how many more there were, the whole bounded.
+fn format_matches(kept: &[String], all: usize) -> String {
+    let more = if kept.len() < all {
+        format!("\n[{} more lines]", all - kept.len())
     } else {
         String::new()
     };
-    truncate_middle(&(all[..keep].join("\n") + &more), TRUNCATE_CHARS).0
+    truncate_middle(&(kept.join("\n") + &more), TRUNCATE_CHARS).0
 }
 
 #[cfg(test)]

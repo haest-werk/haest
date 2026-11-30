@@ -97,7 +97,9 @@ pub(crate) fn mcp_kind(server: &str, tool: &str) -> String {
 /// schema the server's (a tool the server did not describe says what it is
 /// and which server it is on), and it is
 /// [`read_only`](Tool::read_only) only when the server's `readOnlyHint` says
-/// so.
+/// so. A tool whose server declares an `outputSchema` has it as its
+/// [`output_schema`](Tool::output_schema), and a result's
+/// `structuredContent` is its [`structured`](ToolOutput::structured).
 ///
 /// A call goes to the server for as long as it is connected, and fails once
 /// the hub has closed. It fails after the hub's call timeout
@@ -119,6 +121,8 @@ pub(crate) struct McpTool {
     read_only: bool,
     description: String,
     parameters: Value,
+    /// The server's `outputSchema`, when it declares one.
+    output_schema: Option<Value>,
     peer: Peer<RoleClient>,
     /// How long one call may run.
     timeout: Duration,
@@ -147,6 +151,7 @@ impl McpTool {
                 .unwrap_or(false),
             description,
             parameters: Value::Object((*t.input_schema).clone()),
+            output_schema: t.output_schema.map(|s| Value::Object((*s).clone())),
             tool: t.name.into_owned(),
             peer,
             timeout: CALL_TIMEOUT,
@@ -178,6 +183,9 @@ impl Tool for McpTool {
     }
     fn parameters(&self) -> Value {
         self.parameters.clone()
+    }
+    fn output_schema(&self) -> Option<Value> {
+        self.output_schema.clone()
     }
     fn kind(&self) -> &str {
         &self.kind

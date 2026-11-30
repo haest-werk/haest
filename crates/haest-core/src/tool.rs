@@ -23,6 +23,7 @@ mod context;
 mod error;
 mod list;
 mod live;
+mod output;
 mod resume;
 #[cfg(test)]
 mod tests;
@@ -30,7 +31,6 @@ mod truncate;
 mod wrap;
 
 use async_trait::async_trait;
-use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 pub use args::{input, opt_bool, opt_count, opt_num, opt_str, req_num, req_str, spelled};
@@ -38,87 +38,17 @@ pub use context::ToolContext;
 pub use error::ToolError;
 pub use list::Tools;
 pub use live::LiveTools;
+pub use output::ToolOutput;
 pub use resume::{Attempt, OnResume};
 pub use truncate::{TRUNCATE_CHARS, truncate_middle};
 pub use wrap::{ToolOverride, ToolWrapper};
 
 pub use crate::slug::slug;
 
-use crate::messages::{MediaPart, ToolCall};
+use crate::messages::ToolCall;
 
 /// A tool call's arguments: a JSON object.
 pub type JsonMap = Map<String, Value>;
-
-/// What a tool's run produced.
-///
-/// The model reads `content` (and sees `media`); everything else is for the
-/// host and the loop's accounting. [`ToolOutput::text`] and
-/// [`ToolOutput::error`] cover most tools.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ToolOutput {
-    /// What the model receives.
-    pub content: String,
-    /// The call failed; `content` says why to the model.
-    #[serde(default)]
-    pub is_error: bool,
-    /// Canonical envelope for a host's transcript (`{"kind": "text" | "shell" | "file" | ...}`);
-    /// None = a text envelope of `content`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub result: Option<Value>,
-    /// Images / PDFs the model should SEE, not read about.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub media: Vec<MediaPart>,
-    /// What the tool itself spent (an image model's bill): added to the turn's cost AND charged to the ledger.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cost_usd: Option<f64>,
-    /// Spend an agent the tool ran already charged itself (a subagent's model
-    /// calls): added to the turn's cost so the turn cap sees it, never charged twice.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub child_cost_usd: Option<f64>,
-    /// The tool already fit `content` to its own budget: the generic spill must not touch it.
-    /// Otherwise `content` over [`MAX_TOOL_OUTPUT`]
-    /// characters goes to a file and the model gets a preview.
-    #[serde(default)]
-    pub sized: bool,
-    /// The finished call's title for a host's display, when only the outcome can
-    /// tell ("Notified you: X", "Took you to X"); None = the host's own title for
-    /// the call. The model never sees it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub title: Option<String>,
-}
-
-impl ToolOutput {
-    /// A successful result: `content` for the model, nothing else.
-    pub fn text(content: impl Into<String>) -> Self {
-        Self {
-            content: content.into(),
-            ..Default::default()
-        }
-    }
-    /// A failed result: `content` tells the model what went wrong.
-    ///
-    /// The model reads `content` as is, as it would a [`ToolError::Input`].
-    pub fn error(content: impl Into<String>) -> Self {
-        Self {
-            content: content.into(),
-            is_error: true,
-            ..Default::default()
-        }
-    }
-    /// The same output with `result` as the host's envelope.
-    #[must_use]
-    pub fn with_result(mut self, result: Value) -> Self {
-        self.result = Some(result);
-        self
-    }
-    /// The same output with `title` as the host's title for the finished call.
-    #[must_use]
-    pub fn with_title(mut self, title: impl Into<String>) -> Self {
-        self.title = Some(title.into());
-        self
-    }
-}
 
 /// A tool call made by another tool (call `parent_id`): a transcript row of its own, not a model turn.
 ///
@@ -248,6 +178,15 @@ pub trait Tool: Send + Sync {
     }
     /// JSON Schema of the input object.
     fn parameters(&self) -> Value;
+    /// JSON Schema of [`ToolOutput::structured`], the result as data, for a
+    /// tool that hands one back. None, the default: the result is its text.
+    ///
+    /// The model never reads it; a caller that reads results as data does
+    /// (a Code program's call resolves to the structured value, and its
+    /// listing shows this schema as the call's result type).
+    fn output_schema(&self) -> Option<Value> {
+        None
+    }
     /// Canonical kind, e.g. "file.read" or "mcp.server.tool".
     fn kind(&self) -> &str;
     /// Touches nothing another call could see (no writes, no side effects): may run in parallel.

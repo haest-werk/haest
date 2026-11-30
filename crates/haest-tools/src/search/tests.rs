@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use super::GrepTool;
 use crate::testkit::{TestWorkspace, ctx, input};
 
+mod data;
 mod glob;
 mod sandbox;
 

@@ -20,6 +20,10 @@ const GLOB_LIMIT: usize = 200;
 /// node_modules and .git are skipped; a cancelled call returns what it found
 /// so far.
 ///
+/// A caller that reads results as data (a Code program) gets
+/// `{ files, truncated }` ([`ToolOutput::structured`]): the same paths, and
+/// whether more matched than are listed.
+///
 /// The pattern language is Bun's glob: `*` stops at `/`,
 /// `**` crosses directories, `?`, `[...]`, `{a,b}`, dot files match, case
 /// matters, and a leading `!` negates the whole pattern.
@@ -61,6 +65,16 @@ impl Tool for GlobTool {
             "required": ["pattern"]
         })
     }
+    fn output_schema(&self) -> Option<Value> {
+        Some(json!({
+            "type": "object",
+            "properties": {
+                "files": {"type": "array", "items": {"type": "string"}, "description": "Absolute paths, newest first"},
+                "truncated": {"type": "boolean", "description": "More files matched than are listed"}
+            },
+            "required": ["files", "truncated"]
+        }))
+    }
     fn canonical_input(&self, input: &JsonMap) -> JsonMap {
         pick(input, &[("pattern", "pattern"), ("cwd", "path")])
     }
@@ -90,10 +104,12 @@ impl Tool for GlobTool {
         } else {
             String::new()
         };
-        Ok(ToolOutput::text(if shown.is_empty() {
+        let text = if shown.is_empty() {
             format!("No files found{cap}")
         } else {
             format!("{}{more}{cap}", shown.join("\n"))
-        }))
+        };
+        let truncated = total > GLOB_LIMIT || found.capped;
+        Ok(ToolOutput::text(text).with_structured(json!({"files": shown, "truncated": truncated})))
     }
 }

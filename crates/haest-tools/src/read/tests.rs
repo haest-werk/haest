@@ -54,6 +54,32 @@ async fn numbers_lines_and_pages_with_offset_and_limit() {
     );
 }
 
+/// As data, the lines come as they are in the file, and say where they sit:
+/// a program that got the first 2,000 lines of a long log can tell.
+#[tokio::test]
+async fn as_data_the_text_has_no_numbers_and_says_which_part_of_the_file_it_is() {
+    let ws = TestWorkspace::from_files([("/p/f.txt", "a\tx\nb\nc\nd\n")]);
+    let part = read(&ws, json!({"file_path": "f.txt", "offset": 2, "limit": 2}))
+        .await
+        .unwrap();
+    assert_eq!(
+        part.structured,
+        Some(json!({"text": "b\nc", "startLine": 2, "endLine": 3, "totalLines": 4}))
+    );
+    let whole = read(&ws, json!({"file_path": "f.txt"})).await.unwrap();
+    assert_eq!(whole.structured.unwrap()["text"], "a\tx\nb\nc\nd");
+    let long = read(&big_file(), json!({"file_path": "big.txt"}))
+        .await
+        .unwrap();
+    let data = long.structured.unwrap();
+    assert_eq!(data["totalLines"], 3000);
+    assert!(data["endLine"].as_u64().unwrap() < 3000);
+    let past = read(&ws, json!({"file_path": "f.txt", "offset": 9}))
+        .await
+        .unwrap();
+    assert_eq!(past.structured.unwrap()["text"], "");
+}
+
 #[tokio::test]
 async fn refuses_binaries_and_missing_files_as_correctable_errors() {
     let ws = TestWorkspace::from_files([("/p/b.bin", &[1u8, 0, 2][..])]);

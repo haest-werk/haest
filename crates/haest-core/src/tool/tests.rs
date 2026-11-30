@@ -167,3 +167,17 @@ fn a_mapped_error_keeps_its_kind_and_says_the_new_message() {
     assert!(matches!(&failed, ToolError::Failed(m) if m == "disk full (see the notebook)"));
     assert_eq!(failed.message(), "disk full (see the notebook)");
 }
+
+/// An output written before `structured` existed (an older haest's event)
+/// still reads, and one with a value keeps it through JSON.
+#[test]
+fn an_output_without_a_value_still_reads_and_one_with_a_value_keeps_it() {
+    let old: ToolOutput =
+        serde_json::from_value(json!({"content": "hi", "isError": false, "sized": false})).unwrap();
+    assert_eq!(old, ToolOutput::text("hi"));
+    let valued = ToolOutput::text("hi").with_structured(json!({"n": 1}));
+    let back: ToolOutput = serde_json::from_value(serde_json::to_value(&valued).unwrap()).unwrap();
+    assert_eq!(back, valued);
+    let plain = serde_json::to_value(ToolOutput::text("hi")).unwrap();
+    assert!(plain.get("structured").is_none());
+}

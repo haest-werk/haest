@@ -265,6 +265,14 @@ impl Tool for ReadTool {
             "required": ["file_path"]
         })
     }
+    /// A text file's lines as data; an image, PDF, audio or video file is
+    /// its text (the media goes to the model only on a direct call).
+    fn output_schema(&self) -> Option<Value> {
+        Some(json!({"anyOf": [
+            paging::text_schema(),
+            {"type": "string", "description": "An image, PDF, audio or video file: a note (see() shows it)"}
+        ]}))
+    }
     fn canonical_input(&self, input: &JsonMap) -> JsonMap {
         pick(
             input,

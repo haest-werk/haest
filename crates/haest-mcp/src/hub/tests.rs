@@ -286,3 +286,4 @@ mod http;
 mod names;
 #[cfg(unix)]
 mod stdio;
+mod structured;

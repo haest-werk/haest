@@ -96,6 +96,11 @@ fn at_least_one(input: &JsonMap, key: &str, default: usize) -> Result<usize, Too
 /// [`sized`](haest_core::tool::ToolOutput::sized): the generic spill leaves it
 /// alone.
 ///
+/// A caller that reads results as data (a Code program) gets the same lines
+/// as [`ToolOutput::structured`](haest_core::tool::ToolOutput::structured):
+/// `{ text, startLine, endLine, totalLines }`, the text as in the file (no
+/// numbers, no line cut, no header).
+///
 /// # Errors
 ///
 /// [`ToolError::Input`] when `offset` or `limit` is not a number, or
@@ -132,12 +137,37 @@ pub fn read_text_output(
         shown.join("\n") + &tail
     };
     let content = format!("{header}{body}");
+    // The same lines as data: their text as it is (no numbers, no line cut),
+    // and where they sit, so a part of a long file says it is a part.
+    let first = start.min(lines.len() + 1);
+    let raw = lines.get(first - 1..first - 1 + shown.len()).unwrap_or(&[]);
+    let structured = json!({
+        "text": raw.join("\n"),
+        "startLine": first,
+        "endLine": first - 1 + raw.len(),
+        "totalLines": lines.len(),
+    });
     Ok(ToolOutput {
         result: Some(
             json!({"kind": "file", "mediaType": "text/plain", "text": content, "bytes": bytes}),
         ),
         content,
+        structured: Some(structured),
         sized: true,
         ..Default::default()
+    })
+}
+
+/// [`read_text_output`]'s data: the lines read and where they sit.
+pub(super) fn text_schema() -> serde_json::Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "text": {"type": "string", "description": "The lines read, as in the file"},
+            "startLine": {"type": "number", "description": "1-based"},
+            "endLine": {"type": "number", "description": "Last line read"},
+            "totalLines": {"type": "number", "description": "Lines in the file"}
+        },
+        "required": ["text", "startLine", "endLine", "totalLines"]
     })
 }
