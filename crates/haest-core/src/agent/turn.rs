@@ -9,6 +9,7 @@ use tokio_util::sync::CancellationToken;
 use super::{
     call_ids::CallIds,
     delivery::suspended,
+    durable::cut::past_cut_answers,
     tool_changes::{says_something, tool_change},
 };
 use crate::{
@@ -285,7 +286,7 @@ impl Agent {
             Err(e) => return refuse(&self.model_spec, &report(&e), t),
         };
         let prefix = self.request_prefix(resolved.model()).await;
-        let mut messages = self.sendable(&self.history, resolved.model());
+        let mut messages = self.sendable(&past_cut_answers(&self.history), resolved.model());
         // The one place a tool change is found: on the tools this call
         // would send, after every hook had its say.
         let change = tool_change(prefix.tool_baseline.as_deref(), &prefix.tools, &messages);

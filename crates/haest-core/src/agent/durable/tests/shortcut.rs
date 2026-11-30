@@ -325,3 +325,29 @@ async fn a_suspend_leaves_the_calls_it_kept_from_starting_to_the_resume() {
         "{read:?}"
     );
 }
+
+/// A turn suspended while the model answered (its stream cut, the partial
+/// answer kept, the run not ended): the resume's request does not end on
+/// that partial answer, which a provider would read as text to go on from.
+#[tokio::test]
+async fn a_resume_after_a_suspend_mid_answer_does_not_end_on_the_partial_answer() {
+    let store = MemoryRunStore::new();
+    let key = RunKey::new("job");
+    let mut cut = text_answer("Let me look at the fi");
+    cut.stop_reason = StopReason::Aborted;
+    let p = ScriptedProvider::new([cut]);
+    let (mut agent, _) = durable(&p, &store, &[], None);
+    let stopped = agent
+        .run_durable(&key, "go", &mut no_events())
+        .await
+        .unwrap();
+    assert_eq!(stopped.stop_reason, StopReason::Aborted);
+
+    let p = ScriptedProvider::new([text_answer("done")]);
+    let (mut again, _) = durable(&p, &store, &[], None);
+    let resumed = again.resume_durable(&key, &mut no_events()).await.unwrap();
+    assert_eq!(resumed.served, Served::Resumed);
+    let sent = &p.requests()[0].messages;
+    assert!(matches!(sent.last(), Some(Message::User(_))), "{sent:?}");
+    assert_eq!(resumed.stop_reason, StopReason::EndTurn);
+}

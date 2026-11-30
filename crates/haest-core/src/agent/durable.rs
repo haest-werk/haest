@@ -401,6 +401,7 @@ impl Agent {
     }
 }
 
+pub(super) mod cut;
 #[cfg(test)]
 mod tests;
 
