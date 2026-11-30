@@ -380,8 +380,8 @@ const SOCKET_PATH_MAX: usize = if cfg!(any(target_os = "linux", target_os = "and
 };
 
 /// The socket of the discovery file `file` (`<dir>/<stream id>.json`):
-/// `<dir>/<stream id>.sock` as `file` spells it, when the dir's real path
-/// leaves room for it in a socket address; else
+/// `<dir>/<stream id>.sock` as `file` spells it, when both that and the
+/// dir's real path leave room for it in a socket address; else
 /// `/tmp/haest-<uid>/<hash of that real path>.sock` ([`short_dir`]). The
 /// one who serves and every reader work it out the same way from the dir,
 /// so none dials a path a discovery file merely names.
@@ -396,7 +396,9 @@ fn socket_of(file: &Path) -> io::Result<PathBuf> {
         dir
     };
     let real = fs::canonicalize(dir)?.join(name);
-    if real.as_os_str().len() <= SOCKET_PATH_MAX {
+    let fits = |path: &Path| path.as_os_str().len() <= SOCKET_PATH_MAX;
+    // Bound as spelled, reached as spelled or through its real path.
+    if fits(&real) && fits(&own) {
         return Ok(own);
     }
     // FNV-1a: the same in every build, unlike std's hasher.

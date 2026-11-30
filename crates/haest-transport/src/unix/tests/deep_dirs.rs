@@ -72,3 +72,27 @@ async fn a_control_dir_too_deep_for_a_socket_path_is_served_and_reached() {
     }
     panic!("the short socket outlived the session");
 }
+
+/// A control dir whose path as the host spells it is too long for a
+/// socket, though its real path (it is reached through a link) fits: it is
+/// served, at the short path.
+#[tokio::test]
+async fn a_control_dir_spelled_too_long_through_a_link_is_served() {
+    let top = PathBuf::from(format!("/tmp/hx-link-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&top);
+    let real = top.join("ctl");
+    std::fs::create_dir_all(&real).unwrap();
+    let link = top.join("l".repeat(120));
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let (s, _) = session(&answers(&[]), hub());
+    let attached = UnixSocket::new(&link).attach(s, Grant::watch(Origin::Agent));
+    let said = attached
+        .as_ref()
+        .err()
+        .map(|e| haest_core::error::report(e));
+    if let Ok(attached) = attached {
+        attached.detach();
+    }
+    let _ = std::fs::remove_dir_all(&top);
+    assert_eq!(said, None, "spelled {} bytes", link.as_os_str().len() + 8);
+}
