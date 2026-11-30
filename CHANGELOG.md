@@ -45,8 +45,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `ToolContext::is_program` (set with `ToolContext::with_program`), so it
   may lift the caps that only keep the model's context small.
   `Tool::program_description` (default `description`) is what a program
-  reads about the tool. A `ToolWrapper` forwards it; a `ToolOverride` that
-  sets a description gives that one to programs too.
+  reads about the tool, and `Tool::program_parameters` (default
+  `parameters`) the input schema it reads: a tool leaves out there a field
+  that does nothing for a program's call, and still takes a call that
+  carries it. A `ToolWrapper` forwards both; a `ToolOverride` that sets a
+  description or a schema gives that one to programs too.
 - haest-tools: a program's call of a file tool is not held to the model's
   caps. Glob lists up to 10,000 paths (200 for the model). Read with no
   `limit` reads the whole file, up to 200,000 lines or 4 MiB (2,000 lines
@@ -55,7 +58,12 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   line over it is cut to it with `truncated` set.
   Grep keeps whole lines and holds its answer to 4 MiB (500-character lines
   and 30,000 characters for the model). The model's own calls are as
-  before, and so is what the model reads about them.
+  before, and so is what the model reads about them. What a program reads
+  says what a program gets: Bash's that the call resolves to `stdout`,
+  `stderr`, `exitCode` and `timedOut`, a non-zero exit included (the
+  model's says "combined stdout+stderr and the exit code"), and Read's
+  input is without `allow_large`, which lifts a budget a program's read
+  does not have.
 - haest-code: a Code program that calls wrong is told what is right. An
   input that does not fit the top level of the tool's schema (a required
   field missing, a field it does not name, a value outside its `enum` or
@@ -74,7 +82,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   and its signature line; so does a program that calls a tool whose name
   is no identifier after a dot, told its `tools["a-b"](...)` call.
 - haest-code: a Code program's calls are program calls (above), and its
-  tool list and `describe()` show each tool's `program_description`. A
+  tool list and `describe()` show each tool's `program_description` and
+  `program_parameters`. A
   call that handed the program only part of its data (a value with
   `truncated: true`) is named on a line after the fence, with the part a
   Read got: `[partial: Glob x1, Read x1 (lines 1-2000 of 20000) -- the

@@ -26,6 +26,9 @@ impl Tool for Pay {
     fn program_description(&self) -> String {
         "Send a payment; a program's call returns its id.".into()
     }
+    fn program_parameters(&self) -> Value {
+        json!({"type": "object", "properties": {"to": {"type": "string"}, "batch": {"type": "number"}}})
+    }
     fn kind(&self) -> &str {
         "payment.send"
     }
@@ -68,6 +71,7 @@ struct Parts {
     parameters: Value,
     output_schema: Option<Value>,
     program_description: String,
+    program_parameters: Value,
     kind: String,
     read_only: bool,
     on_resume: OnResume,
@@ -91,6 +95,7 @@ async fn parts(tool: &ToolRef) -> Parts {
         parameters: tool.parameters(),
         output_schema: tool.output_schema(),
         program_description: tool.program_description(),
+        program_parameters: tool.program_parameters(),
         kind: tool.kind().into(),
         read_only: tool.read_only(),
         on_resume: tool.on_resume(),
@@ -124,6 +129,8 @@ async fn an_override_changes_what_the_model_reads_and_nothing_else() {
         program_description: "Move money.".into(),
         // Pay's line names Pay: a renamed tool has none until it is given one.
         prompt_guide: None,
+        // The host's schema is what a program reads too.
+        program_parameters: schema.clone(),
         parameters: schema,
         ..parts(&ToolRef::new(Pay)).await
     };
@@ -161,12 +168,15 @@ async fn an_override_that_sets_no_description_keeps_what_a_program_reads() {
     let renamed = ToolRef::new(ToolOverride::new(Pay).with_name("Transfer"));
     assert_eq!(renamed.program_description(), pay.program_description());
     assert_eq!(renamed.description(), pay.description());
+    assert_ne!(pay.program_parameters(), pay.parameters());
+    assert_eq!(renamed.program_parameters(), pay.program_parameters());
+    assert_eq!(renamed.parameters(), pay.parameters());
 }
 
 /// A tool with no word of its own for a program is described to it as to
-/// the model.
+/// the model, its input too.
 #[test]
-fn a_program_reads_the_description_unless_the_tool_says_otherwise() {
+fn a_program_reads_what_the_model_does_unless_the_tool_says_otherwise() {
     struct Plain;
     #[async_trait]
     impl Tool for Plain {
@@ -187,6 +197,7 @@ fn a_program_reads_the_description_unless_the_tool_says_otherwise() {
         }
     }
     assert_eq!(Plain.program_description(), Plain.description());
+    assert_eq!(Plain.program_parameters(), Plain.parameters());
 }
 
 /// A context is the model's own call until it is made a program's, and a

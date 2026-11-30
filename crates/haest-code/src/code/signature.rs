@@ -36,7 +36,10 @@ const MCP: &str = "mcp__";
 pub(crate) struct Shape {
     name: String,
     description: String,
+    /// The input schema a call is held to ([`fit`](Self::fit)).
     parameters: Value,
+    /// The input schema a program reads: the tool's own for programs.
+    shown: Value,
     output: Option<Value>,
 }
 
@@ -46,6 +49,7 @@ impl Shape {
             name: t.name().to_string(),
             description: t.program_description(),
             parameters: t.parameters(),
+            shown: t.program_parameters(),
             output: t.output_schema(),
         }
     }
@@ -77,7 +81,7 @@ impl Shape {
 
     /// `?` when the tool takes no required field: `tools.X()` is a call.
     fn args_mark(&self) -> &'static str {
-        match self.parameters.get("required") {
+        match self.shown.get("required") {
             Some(Value::Array(r)) if !r.is_empty() => "",
             _ => "?",
         }
@@ -95,7 +99,7 @@ impl Shape {
     /// The input's objects nest one level, the result's [`RESULT_DEPTH`],
     /// then read `{…}`.
     pub(crate) fn line(&self) -> String {
-        let args = Ts::new(&self.parameters, Style::Line { depth: 1 }).root();
+        let args = Ts::new(&self.shown, Style::Line { depth: 1 }).root();
         let result = self.result(Style::Line {
             depth: RESULT_DEPTH,
         });
@@ -114,7 +118,7 @@ impl Shape {
     /// spelled out, every field under a comment with its description and
     /// constraints.
     pub(crate) fn declaration(&self) -> String {
-        let args = Ts::new(&self.parameters, Style::Decl).root();
+        let args = Ts::new(&self.shown, Style::Decl).root();
         let result = self.result(Style::Decl);
         let sig = format!(
             "{}(args{}: {args}): {result}",

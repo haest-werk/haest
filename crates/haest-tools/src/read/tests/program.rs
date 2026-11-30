@@ -91,3 +91,23 @@ async fn one_line_over_a_programs_size_cap_is_cut_and_says_so() {
         (json!(1), json!(1))
     );
 }
+
+/// `allow_large` lifts the model's budget; a program's read has none, so
+/// the input a program reads leaves the field out. A call that carries it
+/// is read as any other.
+#[tokio::test]
+async fn a_program_is_not_offered_allow_large_and_a_call_with_it_still_reads() {
+    let read = ReadTool::default();
+    let fields = |schema: Value| -> Vec<String> {
+        let props = schema["properties"].as_object().unwrap();
+        let mut names: Vec<String> = props.keys().cloned().collect();
+        names.sort();
+        names
+    };
+    let (model, program) = (fields(read.parameters()), fields(read.program_parameters()));
+    assert!(model.iter().any(|f| f == "allow_large"));
+    let rest: Vec<String> = model.into_iter().filter(|f| f != "allow_large").collect();
+    assert_eq!(program, rest);
+    let call = json!({"file_path": "f.txt", "allow_large": true});
+    assert_eq!(program_read("a\nb\n", call).await["text"], "a\nb");
+}

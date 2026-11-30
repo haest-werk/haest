@@ -11,7 +11,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use haest_core::tool::{
-    JsonMap, Tool, ToolContext, ToolError, ToolOutput, opt_bool, opt_count, opt_str, req_str,
+    JsonMap, TRUNCATE_CHARS, Tool, ToolContext, ToolError, ToolOutput, opt_bool, opt_count,
+    opt_str, req_str,
 };
 use serde_json::{Value, json};
 
@@ -204,6 +205,19 @@ impl Tool for BashTool {
         };
         format!(
             "Run a bash command in the working directory and return combined stdout+stderr and the exit code. Each call is a fresh shell (cd does not persist). Default timeout {}s, max {}s.{background} Prefer Read/Grep/Glob for reading and searching files.",
+            self.default_timeout.as_secs(),
+            self.max_timeout.as_secs()
+        )
+    }
+    /// A program's call resolves to the data, a non-zero exit too.
+    fn program_description(&self) -> String {
+        let background = if self.jobs.is_some() {
+            " With run_in_background the command keeps running and the call resolves to a string, the job's start message."
+        } else {
+            ""
+        };
+        format!(
+            "Run a bash command in the working directory. It resolves to stdout and stderr apart, exitCode and timedOut: a non-zero exit or a timeout is data to test, not a throw. truncated is set when the output was cut: the two streams share {TRUNCATE_CHARS} characters. Each call is a fresh shell (cd does not persist). Default timeout {}s, max {}s.{background}",
             self.default_timeout.as_secs(),
             self.max_timeout.as_secs()
         )

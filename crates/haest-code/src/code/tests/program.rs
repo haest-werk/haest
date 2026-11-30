@@ -8,7 +8,7 @@ use serde_json::json;
 
 use super::{builtins, code_over, returned, run_in};
 use crate::{
-    code::OUTPUT_END,
+    code::{OUTPUT_END, signature::Shapes},
     testkit::{MemWorkspace, ctx, input},
 };
 
@@ -124,4 +124,25 @@ async fn a_read_at_the_program_cap_fits_the_engine() {
         "{}",
         out.content
     );
+}
+
+/// A program reads a tool's input as the tool gives it to programs: Read's
+/// `allow_large`, which does nothing for a program's call, is in neither
+/// the signature line nor `describe()`. A program that passes it out of
+/// habit is not refused for it.
+#[tokio::test]
+async fn a_field_a_tool_keeps_from_programs_is_not_listed_and_still_taken() {
+    let shapes = Shapes::of(&builtins(), Vec::new());
+    let read = shapes.get("Read").unwrap();
+    for text in [read.line(), read.declaration()] {
+        assert!(
+            text.contains("file_path") && text.contains("limit"),
+            "{text}"
+        );
+        assert!(!text.contains("allow_large"), "{text}");
+    }
+    let ws = MemWorkspace::from_files([("/p/a.txt", "one\ntwo\n")]);
+    let code = "return (await tools.Read({ file_path: 'a.txt', allow_large: true })).text";
+    let out = run_in(&code_over(builtins(), &[]), code, json!({}), &ctx(ws)).await;
+    assert_eq!(returned(&out), Some(json!("one\ntwo")), "{}", out.content);
 }

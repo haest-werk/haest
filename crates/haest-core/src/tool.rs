@@ -196,6 +196,16 @@ pub trait Tool: Send + Sync {
     fn program_description(&self) -> String {
         self.description()
     }
+    /// JSON Schema of the input as a program that calls this tool reads it
+    /// (a Code program's listing and `describe()`); default
+    /// [`parameters`](Self::parameters).
+    ///
+    /// A tool leaves out here a field that does nothing for a program's
+    /// call. Only what a program reads changes: a call that carries the
+    /// field is taken as before.
+    fn program_parameters(&self) -> Value {
+        self.parameters()
+    }
     /// Canonical kind, e.g. "file.read" or "mcp.server.tool".
     fn kind(&self) -> &str;
     /// Touches nothing another call could see (no writes, no side effects): may run in parallel.

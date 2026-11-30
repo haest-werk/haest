@@ -256,7 +256,7 @@ impl Tool for ReadTool {
     }
     fn program_description(&self) -> String {
         format!(
-            "Read a file. A text file comes back whole, up to {PROGRAM_READ_LINES} lines or {} MiB, with truncated set when one of those cut it short; offset (1-based start line) and limit read a part. allow_large changes nothing here. An image, PDF, audio or video file comes back as a note: pass its path to see() to look at it.",
+            "Read a file. A text file comes back whole, up to {PROGRAM_READ_LINES} lines or {} MiB, with truncated set when one of those cut it short; offset (1-based start line) and limit read a part. An image, PDF, audio or video file comes back as a note: pass its path to see() to look at it.",
             PROGRAM_CHARS >> 20
         )
     }
@@ -277,6 +277,14 @@ impl Tool for ReadTool {
             },
             "required": ["file_path"]
         })
+    }
+    /// Less `allow_large`: a program's read has no budget for it to lift.
+    fn program_parameters(&self) -> Value {
+        let mut schema = self.parameters();
+        if let Some(fields) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+            fields.remove("allow_large");
+        }
+        schema
     }
     /// A text file's lines as data; an image, PDF, audio or video file is
     /// its text (the media goes to the model only on a direct call).

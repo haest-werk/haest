@@ -98,6 +98,10 @@ pub trait ToolWrapper: Send + Sync {
     fn program_description(&self) -> String {
         self.inner().program_description()
     }
+    /// [`Tool::program_parameters`]; default the wrapped tool's.
+    fn program_parameters(&self) -> Value {
+        self.inner().program_parameters()
+    }
     /// [`Tool::kind`]; default the wrapped tool's.
     fn kind(&self) -> &str {
         self.inner().kind()
@@ -142,6 +146,9 @@ impl<W: ToolWrapper> Tool for W {
     }
     fn program_description(&self) -> String {
         ToolWrapper::program_description(self)
+    }
+    fn program_parameters(&self) -> Value {
+        ToolWrapper::program_parameters(self)
     }
     fn kind(&self) -> &str {
         ToolWrapper::kind(self)
@@ -295,5 +302,11 @@ impl ToolWrapper for ToolOverride {
         self.parameters
             .clone()
             .unwrap_or_else(|| self.inner.parameters())
+    }
+    /// The host's schema, when it set one, is what a program reads too.
+    fn program_parameters(&self) -> Value {
+        self.parameters
+            .clone()
+            .unwrap_or_else(|| self.inner.program_parameters())
     }
 }

@@ -13,6 +13,7 @@ fn shape(name: &str, description: &str, parameters: Value, output: Option<Value>
     Shape {
         name: name.into(),
         description: description.into(),
+        shown: parameters.clone(),
         parameters,
         output,
     }
