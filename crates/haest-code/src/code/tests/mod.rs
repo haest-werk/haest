@@ -14,7 +14,7 @@ use std::{
 };
 
 use async_trait::async_trait;
-use haest_core::tool::{JsonMap, Tool, ToolContext, ToolError, ToolOutput};
+use haest_core::tool::{JsonMap, OnResume, Tool, ToolContext, ToolError, ToolOutput};
 use haest_tools::{
     BashOptions, BashTool, EditTool, FILE_TOOLS, GlobTool, GrepTool, ReadTool, WriteTool,
 };
@@ -135,6 +135,15 @@ fn code_never_calls_itself_even_when_allowlisted() {
         &code_over(Tools::new(), &[]),
         &["*".to_string()]
     ));
+}
+
+/// A resumed durable run answers a Code call the stop cut off as
+/// interrupted: it never runs the program again, so no inner call that
+/// already ran runs twice (the README's "Limitations").
+#[test]
+fn a_resumed_durable_run_never_runs_a_cut_off_program_again() {
+    let code = code_over(builtins(), &[]);
+    assert_eq!(code.on_resume(), OnResume::Report);
 }
 
 #[tokio::test]

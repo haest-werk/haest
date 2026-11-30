@@ -395,6 +395,11 @@ Sessions:
 - Only the real disk locks a session file (`flock`). Over `MemFs`, or a
   host `Fs` without `try_lock`, two runs resumed on one session both write
   it.
+- A durable run does not replay a Code program. A Code call that a stop
+  cut off is answered as interrupted when the run resumes ("may or may not
+  have run"), so the program never runs twice. The calls it had already
+  made stay done: a file it wrote stays written, a command it ran stays
+  run.
 
 Code a host plugs in is trusted to keep its contract; haest does not
 guard against it:

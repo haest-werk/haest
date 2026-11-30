@@ -178,6 +178,7 @@ after a closing newline.
 | G9 | Tool costs (a price per tool call, charged when it starts and settled when it ends) are not built; adding them later breaks nothing |
 | G10 | Remote subagents, the controller side (haest driving another agent through a child or WebSocket backend) and a broker server are not built |
 | G11 | The cases haest leaves alone on purpose are the README's "Limitations" (D24) |
+| G12 | A durable run does not replay a Code program: a Code call a stop cut off is answered as interrupted (`OnResume::Report`), and the calls it made stay done (README "Limitations", D24). Replaying it needs three things haest does not have: a place for a tool's own records in the run's store (`RunStore::load` returns only a `ReplayedRun`, which a host may build itself, and `ToolContext` carries no store); a JS engine that resolves one answer per job pump (today it resolves every queued answer before it runs the promise reactions, so the order answers arrive in does not fix the order the program makes its next calls in); and with that, stable ids, so an inner call in flight at the stop gets its own `OnResume`. Recorded `Date.now` and a seeded `Math.random` are the easy part |
 
 ## Done means
 
