@@ -17,10 +17,17 @@ test("a finished turn takes its usage from turn_end", () => {
 			ev({ type: "turn_end", stopReason: "end_turn", usage: { input: 30, output: 12, cacheRead: 100, cacheWrite: 50, costUsd: 0.03 } }),
 		].join("\n"),
 	);
-	expect(m).toMatchObject({ steps: 2, codeCalls: 1, directCalls: 1, turnEnded: true, stopReason: "end_turn", finalText: "ANSWER: 1" });
+	expect(m).toMatchObject({ steps: 2, codeCalls: 1, directCalls: 1, directWork: 1, turnEnded: true, stopReason: "end_turn", finalText: "ANSWER: 1" });
 	expect(m.costUsd).toBeCloseTo(0.03);
 	expect(m.inputTokens).toBe(180);
 	expect(m.outputTokens).toBe(12);
+});
+
+test("a ToolSearch is a direct call that did no work; CallTool and MCP tools did", () => {
+	const m = metrics(
+		[call("", ["ToolSearch"], u1), call("", ["Code"], u1), call("", ["CallTool", "mcp__inventory__stock_level", "ToolSearch"], u1), call("ANSWER: 1", [], u2)].join("\n"),
+	);
+	expect(m).toMatchObject({ codeCalls: 1, directCalls: 4, directWork: 2 });
 });
 
 test("a run stopped before turn_end sums its model calls' usage", () => {

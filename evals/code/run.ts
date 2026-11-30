@@ -181,7 +181,7 @@ async function runOne(task: Task, model: string, rep: number): Promise<Row> {
 			rep,
 			status,
 			pass,
-			passViaCode: pass && m.directCalls === 0,
+			passViaCode: pass && m.directWork === 0,
 			answer,
 			exitCode: proc.exitCode,
 			wallMs,
@@ -220,7 +220,7 @@ async function worker() {
 				: await runOne(task, model, rep).catch((e): Row => ({ ...base, status: "crashed", error: String(e) }));
 		appendFileSync(out, JSON.stringify(row) + "\n");
 		tally[row.status] = (tally[row.status] ?? 0) + 1;
-		const shown = row.status === "completed" ? (row.pass ? (row.passViaCode ? "PASS" : "PASS (direct calls)") : "fail") : row.status;
+		const shown = row.status === "completed" ? (row.pass ? (row.passViaCode ? "PASS" : "PASS (direct work)") : "fail") : row.status;
 		console.log(`[${++done}/${jobs.length}] ${shown} ${model} ${task.id}#${rep}`);
 	}
 }

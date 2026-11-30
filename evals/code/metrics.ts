@@ -7,6 +7,8 @@ export interface Metrics {
 	innerCalls: number;
 	innerFailed: number;
 	directCalls: number;
+	/** Direct calls that did work: all but ToolSearch, which only looks tools up. */
+	directWork: number;
 	inputTokens: number;
 	outputTokens: number;
 	costUsd: number;
@@ -32,7 +34,7 @@ export interface Row extends Partial<Metrics> {
 	status: Status;
 	/** Completed, exit 0, stop reason end_turn, and the ANSWER matched the truth. */
 	pass: boolean;
-	/** A pass with no tool call outside Code. */
+	/** A pass where no direct call did the work (`directWork` is 0; a ToolSearch is fine). */
 	passViaCode: boolean;
 	answer?: unknown;
 	exitCode?: number | null;
@@ -54,6 +56,7 @@ export function metrics(stdout: string): Metrics {
 		innerCalls: 0,
 		innerFailed: 0,
 		directCalls: 0,
+		directWork: 0,
 		inputTokens: 0,
 		outputTokens: 0,
 		costUsd: 0,
@@ -79,7 +82,14 @@ export function metrics(stdout: string): Metrics {
 		if (ev.type === "model_start") m.steps++;
 		if (ev.type === "assistant") {
 			const parts: Part[] = ev.message?.content ?? [];
-			for (const p of parts) if (p.type === "tool_call") p.name === "Code" ? m.codeCalls++ : m.directCalls++;
+			for (const p of parts) {
+				if (p.type !== "tool_call") continue;
+				if (p.name === "Code") m.codeCalls++;
+				else {
+					m.directCalls++;
+					if (p.name !== "ToolSearch") m.directWork++;
+				}
+			}
 			const text = parts.filter((p) => p.type === "text").map((p) => p.text).join("\n");
 			if (text.trim()) m.finalText = text;
 			add(calls, ev.message?.usage);

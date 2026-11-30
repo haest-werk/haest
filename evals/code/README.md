@@ -9,7 +9,8 @@ file tools, Bash, and Code (which may call Bash). The prompt asks for the work
 in Code and for a final `ANSWER: <json>` line, which is checked against the
 fixture's own truth. Bash and the file tools stay callable outside Code too
 (the `mcp` task measures how a model reaches MCP tools), so a pass may come
-from direct calls: `pass via Code` counts the ones that made none.
+from direct calls: `pass via Code` counts the ones where no direct call did
+the work.
 
 Every run works in a temp dir of its own, removed after it: the project as a
 git repo of its own (one commit by `eval`, so a model's git and ripgrep see
@@ -58,9 +59,9 @@ ctrl-c stops the running jobs and skips the rest; a second ctrl-c quits.
 | status | `completed` (haest ended the turn), `killed` (stopped at 6 minutes, the deadline or a ctrl-c), `crashed` (exited with no turn end, or could not start), `skipped` (never started) |
 | completed | completed runs out of the label's jobs; the other columns count completed runs only, except the totals' cost, which sums every run |
 | pass | completed with exit 0 and stop reason `end_turn`, and the ANSWER is exactly one JSON value of the right type that matches the truth |
-| pass via Code | a pass with no direct tool call |
+| pass via Code | a pass where no direct call did the work: `directWork` (direct calls other than ToolSearch, which only looks tools up) is 0 |
 | steps | model calls in the turn |
 | Code calls / errors | Code runs, and how many ended as an error result (a throw, a stop) |
 | inner calls / failed | tool calls the programs made, from Code's `[N tool call(s): ...]` line; in `check` the failed ones include the `check.sh` runs that fail on purpose |
-| direct calls | tool calls outside Code |
+| direct calls | tool calls outside Code, ToolSearch included (rows also have `directWork`, the same without it) |
 | cost, wall | from the turn's usage (the model calls' usage when a run ends before its turn does); wall clock per run |
