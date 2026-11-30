@@ -177,6 +177,9 @@ pub(crate) struct Printout {
     /// share, or the printout to the result's ceiling. The note that stands
     /// in for an empty printout is not a cut.
     pub cut: bool,
+    /// The run's cap dropped console output before there was a printout:
+    /// `whole` is what was kept of it.
+    pub dropped: bool,
 }
 
 impl Printout {
@@ -221,27 +224,34 @@ impl Printout {
             shown,
             whole: joined(&printed),
             cut,
+            dropped: run.logs_truncated,
         }
     }
 }
 
 /// When the printout was cut and the context has a spill directory: the
-/// whole printout written to a file there, and the line after the fence
-/// that says where. None otherwise: what was cut is gone, as before.
+/// printout written to a file there, and the line after the fence that says
+/// where, and whether the file is the whole of it. None otherwise: what was
+/// cut is gone, as before.
 pub(crate) async fn spill_printout(printout: &Printout, ctx: &ToolContext) -> Option<String> {
     if !printout.cut {
         return None;
     }
     let size = printout.whole.chars().count();
+    let what = if printout.dropped {
+        format!(
+            "the printout as far as it was kept ({size} characters; console output past the run's cap is gone)"
+        )
+    } else {
+        format!("the whole printout ({size} characters)")
+    };
     match spill_file(&printout.whole, CODE_TOOL_NAME, ctx).await {
         Ok(None) => None,
         Ok(Some(path)) => Some(format!(
-            "[the whole printout ({size} characters) is in {} -- Read it in pieces (offset/limit) or Grep it]",
+            "[{what} is in {} -- Read it in pieces (offset/limit) or Grep it]",
             path.display()
         )),
-        Err(e) => Some(format!(
-            "[the whole printout ({size} characters) could not be saved: {e}]"
-        )),
+        Err(e) => Some(format!("[{what} could not be saved: {e}]")),
     }
 }
 

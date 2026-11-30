@@ -187,7 +187,9 @@ Code errors a run).
   fit writes the whole printout to a file in the spill directory, the way a
   big tool result is, and the line after the fence names the file and its
   size, to Read or Grep. With no spill directory it is cut as before; a
-  printout that fits, an empty one included, writes no file.
+  printout that fits, an empty one included, writes no file. When the run's
+  cap dropped console output (100,000 characters unless the host set
+  another), the file holds what was kept and its line says so.
   To adapt: nothing to change; a host that wants no such file gives the
   conversation no spill directory.
 - haest-core's `ToolOutput` gains the field `structured`: a struct literal

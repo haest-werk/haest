@@ -78,3 +78,25 @@ async fn a_run_that_prints_nothing_writes_no_file() {
     assert_eq!(after_fence(&out.content), None, "{}", out.content);
     assert_eq!(spilled(&ws).await, []);
 }
+
+/// Console output past the run's cap is dropped before there is a printout
+/// to save: the file holds what was kept, and its line does not call that
+/// the whole.
+#[tokio::test]
+async fn a_file_missing_the_console_output_the_cap_dropped_is_not_called_whole() {
+    let ws = MemWorkspace::from_files::<&str, &str>([]);
+    let c = ctx(ws.clone()).with_spill_dir(SPILL);
+    let code = "for (let i = 0; i < 3000; i++) console.log('y'.repeat(100)); console.log('LAST')";
+    let out = run_in(&code_over(Tools::new(), &[]), code, json!({}), &c).await;
+    let files = spilled(&ws).await;
+    assert_eq!(files.len(), 1, "{files:?}");
+    let (path, kept) = &files[0];
+    assert!(!kept.contains("LAST"), "the cap dropped the end");
+    let line = after_fence(&out.content).expect("a line after the fence");
+    assert!(line.contains(path.as_str()), "{line}");
+    assert!(!line.contains("whole"), "{line}");
+    let fits = "console.log('first'); return 'x'.repeat(100000)";
+    let out = run_in(&code_over(Tools::new(), &[]), fits, json!({}), &c).await;
+    let whole = after_fence(&out.content).expect("a line after the fence");
+    assert!(whole.contains("whole"), "{whole}");
+}
