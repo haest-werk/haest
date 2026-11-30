@@ -1,6 +1,10 @@
 //! Where a durable turn writes its records: [`Journal`], one run's sink.
 
-use super::{RunEnd, RunKey, TurnState};
+use std::fmt;
+
+use serde_json::Value;
+
+use super::{EffectKey, RunEnd, RunKey, TurnState};
 use crate::{
     deps::now_ms,
     messages::Message,
@@ -13,6 +17,13 @@ use crate::{
 pub(crate) struct Journal {
     key: RunKey,
     sink: SessionSinkRef,
+}
+
+/// The run it writes.
+impl fmt::Debug for Journal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Journal").field(&self.key).finish()
+    }
 }
 
 impl Journal {
@@ -47,6 +58,16 @@ impl Journal {
     pub(crate) fn turn(&self, state: TurnState) {
         self.sink
             .append(&SessionRecord::Turn { t: now_ms(), state });
+    }
+
+    /// A tool call's own state ([`Recorder`](super::Recorder)).
+    pub(crate) fn tool_state(&self, key: &EffectKey, call_id: &str, state: Value) {
+        self.sink.append(&SessionRecord::ToolState {
+            t: now_ms(),
+            key: key.clone(),
+            call_id: call_id.into(),
+            state,
+        });
     }
 
     /// The `run_end` record: a second start returns `end`.

@@ -28,6 +28,22 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   prompt as a turn of its own. A turn that ended is not run again. Not
   durable: a subagent's turn, `parallel` and `pipeline` flows. The `haest`
   facade's `durable` feature is `haest::durable`; the CLI builds it in.
+- haest-core: a tool records its own durable state, one mechanism for
+  every tool. `ToolContext::record(&state)` (or `ToolContext::recorder()`,
+  a `run::Recorder` a tool may hand to a task) writes the tool's own serde
+  data as a `tool_state` record of its call, keyed by the call's effect
+  key. It is write-ahead: when `record` returns, the record is in the run's
+  store, so a tool records "about to do X" before it does X. Outside a
+  durable run it records nothing and fails nothing, so a tool calls it
+  unconditionally. On resume, `Tool::on_resume_call(call, records)` hands
+  a cut-off call's records back (`run::ToolRecord`, read with
+  `ToolRecord::read`) and the tool decides: `tool::ResumeCall::Rerun`,
+  `Report`, `Lookup`, or `Answer` with an output of its own. The default
+  is `Tool::on_resume`'s. A record the tool cannot read (`RecordError`: an
+  older format, say) gets the call answered as interrupted, with why; a
+  resume never fails on one. `ToolWrapper` forwards it. Session file: the
+  new record kind `tool_state` (additive: a reader that does not know it
+  skips it, as before).
 - haest-core: `Agent::resume_durable` goes on with a durable run by its key
   alone (a host that kept the key and not the input), and
   `run::replay_session_run` / `run::last_session_run` rebuild a durable
@@ -257,6 +273,8 @@ cost).
   another), the file holds what was kept and its line says so.
   To adapt: nothing to change; a host that wants no such file gives the
   conversation no spill directory.
+- haest-core's `run::ReplayedRun` gains the field `records` (the run's
+  tool records): a struct literal without `..` names it.
 - haest-settings' `Settings` gains the field `durable` (false in
   `Settings::bare`): a struct literal without `..` names it.
 - haest-core's `ToolOutput` gains the field `structured`: a struct literal

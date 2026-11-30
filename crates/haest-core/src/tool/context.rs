@@ -5,12 +5,13 @@ use std::{
     time::Duration,
 };
 
+use serde::Serialize;
 use tokio_util::sync::CancellationToken;
 
 use super::{Attempt, NoServices, ToolServicesRef};
 use crate::{
     fs::resolve_path,
-    run::{EffectKey, RunKey},
+    run::{EffectKey, Journal, RecordError, Recorder, RunKey},
     wind_down::WindDownWatch,
     workspace::WorkspaceRef,
 };
@@ -45,6 +46,8 @@ pub struct ToolContext {
     pub(crate) tool_call_id: Option<String>,
     pub(crate) spill_dir: Option<PathBuf>,
     pub(crate) run_key: Option<RunKey>,
+    /// The durable run's journal, where [`Self::recorder`] writes.
+    pub(crate) journal: Option<Journal>,
     pub(crate) attempt: Attempt,
     pub(crate) turn_time_left: Option<Duration>,
     pub(crate) wind_down: WindDownWatch,
@@ -66,6 +69,7 @@ impl ToolContext {
             tool_call_id: None,
             spill_dir: None,
             run_key: None,
+            journal: None,
             attempt: Attempt::First,
             turn_time_left: None,
             wind_down: WindDownWatch::default(),
@@ -254,6 +258,27 @@ impl ToolContext {
     pub fn effect_key(&self) -> Option<EffectKey> {
         let id = self.tool_call_id.as_deref()?;
         Some(self.run_key.as_ref()?.effect_key(id))
+    }
+
+    /// Where this call writes its own durable state ([`Recorder`]): a
+    /// `tool_state` record of the call in its durable run, handed back to the
+    /// tool on resume ([`Tool::on_resume_call`](super::Tool::on_resume_call)).
+    /// Off (it records nothing) outside a durable run, or with no call id.
+    pub fn recorder(&self) -> Recorder {
+        match (&self.journal, &self.tool_call_id) {
+            (Some(journal), Some(id)) => Recorder::new(journal.clone(), id),
+            _ => Recorder::off(),
+        }
+    }
+
+    /// `state` recorded for this call, through [`Self::recorder`]: in the
+    /// run's store when this returns, nothing outside a durable run.
+    ///
+    /// # Errors
+    ///
+    /// [`RecordError::Encode`] when `state` is not JSON.
+    pub async fn record<T: Serialize + ?Sized>(&self, state: &T) -> Result<(), RecordError> {
+        self.recorder().record(state).await
     }
 }
 

@@ -178,7 +178,10 @@ fn apply(s: &mut ReplayedSession, r: SessionRecord) {
         SessionRecord::Ledger { ledger, .. } => s.ledger = Some(ledger),
         SessionRecord::Tasks { tasks, .. } => s.tasks = Some(tasks),
         // A durable run's own records (crate::run): the conversation is in its messages.
-        SessionRecord::Run { .. } | SessionRecord::Turn { .. } | SessionRecord::RunEnd { .. } => {}
+        SessionRecord::Run { .. }
+        | SessionRecord::Turn { .. }
+        | SessionRecord::RunEnd { .. }
+        | SessionRecord::ToolState { .. } => {}
     }
 }
 

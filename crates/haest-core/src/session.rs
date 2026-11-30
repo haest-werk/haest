@@ -59,6 +59,7 @@ mod time;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde_json::Value;
 
 pub use file::{JsonlSessionFile, SessionSink, SessionSinkRef};
 pub(crate) use replay::{
@@ -71,7 +72,7 @@ use crate::{
     ledger::LedgerSnapshot,
     messages::Message,
     provider::Effort,
-    run::{RunEnd, RunKey, TurnState},
+    run::{EffectKey, RunEnd, RunKey, TurnState},
     task_board::Task,
 };
 
@@ -190,10 +191,24 @@ pub enum SessionRecord {
         #[serde(flatten)]
         end: RunEnd,
     },
+    /// What a tool call of a durable run recorded of its own state
+    /// ([`Recorder`](crate::run::Recorder)); a resumed run hands it back to
+    /// the tool.
+    ToolState {
+        /// When it was written, in ms since the epoch.
+        #[serde(deserialize_with = "millis")]
+        t: u64,
+        /// The call's effect key.
+        key: EffectKey,
+        /// The call's id.
+        call_id: String,
+        /// The tool's own data.
+        state: Value,
+    },
 }
 
 /// The record kinds haest knows; any other `type` belongs to whoever wrote it.
-const KINDS: [&str; 9] = [
+const KINDS: [&str; 10] = [
     "header",
     "message",
     "compaction",
@@ -203,6 +218,7 @@ const KINDS: [&str; 9] = [
     "run",
     "turn",
     "run_end",
+    "tool_state",
 ];
 
 /// Who a session is: what its first line ([`SessionRecord::Header`]) says.

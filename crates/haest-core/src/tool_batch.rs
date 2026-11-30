@@ -19,8 +19,9 @@ use futures::{StreamExt, stream::FuturesOrdered};
 use crate::{
     agent::Delivery,
     messages::{ToolCall, Usage},
+    run::RecordError,
     session::INTERRUPTED,
-    tool::{Attempt, OnResume, ToolContext, ToolOutput},
+    tool::{Attempt, ResumeCall, ToolContext, ToolOutput},
     tool_exec::{ToolIndex, fold_spend, run_call},
 };
 
@@ -119,18 +120,21 @@ pub(crate) async fn run_tool_batches(
     }
 }
 
-/// A call a resumed durable run answers by its tool's [`OnResume`]: it may
-/// have run before the stop.
+/// A call a resumed durable run answers by its tool's
+/// [`on_resume_call`](crate::Tool::on_resume_call): it may have run before
+/// the stop.
 pub(crate) struct Redo {
     /// The call, with no result in history.
     pub(crate) call: ToolCall,
-    /// What its tool said to do.
-    pub(crate) how: OnResume,
+    /// What its tool said to do, or the record it could not read.
+    pub(crate) how: Result<ResumeCall, RecordError>,
 }
 
-/// Answer each of `redo` in order, one at a time: [`OnResume::Report`] as
-/// interrupted without running, the others run again with
-/// [`ToolContext::resumed`] set. Delivered and folded as [`run_tool_batches`] does.
+/// Answer each of `redo` in order, one at a time: [`ResumeCall::Report`] as
+/// interrupted without running (a record the tool could not read too, with
+/// why), [`ResumeCall::Answer`] with the tool's answer, the others run again
+/// with [`ToolContext::resumed`] set. Delivered and folded as
+/// [`run_tool_batches`] does.
 pub(crate) async fn redo_calls(
     redo: &[Redo],
     tools: &ToolIndex,
@@ -141,8 +145,10 @@ pub(crate) async fn redo_calls(
     for Redo { call, how } in redo {
         let started = Instant::now();
         let output = match how {
-            OnResume::Report => ToolOutput::error(INTERRUPTED),
-            OnResume::Rerun | OnResume::Lookup => {
+            Ok(ResumeCall::Report) => ToolOutput::error(INTERRUPTED),
+            Ok(ResumeCall::Answer(output)) => output.clone(),
+            Err(e) => ToolOutput::error(format!("{INTERRUPTED} {}", unreadable(e))),
+            Ok(ResumeCall::Rerun | ResumeCall::Lookup) => {
                 if has_effects(tools, call) {
                     to.before_effects().await;
                 }
@@ -161,6 +167,14 @@ pub(crate) async fn redo_calls(
         };
         to.answer(answer, usage);
     }
+}
+
+/// Why a call is reported: its tool could not read what it recorded.
+fn unreadable(e: &RecordError) -> String {
+    format!(
+        "Its saved state could not be read ({}).",
+        crate::error::report(e)
+    )
 }
 
 #[cfg(test)]

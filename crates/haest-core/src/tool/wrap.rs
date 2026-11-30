@@ -6,7 +6,11 @@
 use async_trait::async_trait;
 use serde_json::Value;
 
-use super::{JsonMap, OnResume, Tool, ToolContext, ToolError, ToolOutput, ToolRef};
+use super::{JsonMap, OnResume, ResumeCall, Tool, ToolContext, ToolError, ToolOutput, ToolRef};
+use crate::{
+    messages::ToolCall,
+    run::{RecordError, ToolRecord},
+};
 
 /// A tool that is another tool with some parts changed. Every method
 /// forwards to [`inner`](Self::inner) unless the wrapper implements it, and
@@ -114,6 +118,18 @@ pub trait ToolWrapper: Send + Sync {
     fn on_resume(&self) -> OnResume {
         self.inner().on_resume()
     }
+    /// [`Tool::on_resume_call`]; default the wrapped tool's.
+    ///
+    /// # Errors
+    ///
+    /// The wrapped tool's: a record it cannot read.
+    fn on_resume_call(
+        &self,
+        call: &ToolCall,
+        records: &[ToolRecord],
+    ) -> Result<ResumeCall, RecordError> {
+        self.inner().on_resume_call(call, records)
+    }
     /// [`Tool::canonical_input`]; default the wrapped tool's.
     fn canonical_input(&self, input: &JsonMap) -> JsonMap {
         self.inner().canonical_input(input)
@@ -158,6 +174,13 @@ impl<W: ToolWrapper> Tool for W {
     }
     fn on_resume(&self) -> OnResume {
         ToolWrapper::on_resume(self)
+    }
+    fn on_resume_call(
+        &self,
+        call: &ToolCall,
+        records: &[ToolRecord],
+    ) -> Result<ResumeCall, RecordError> {
+        ToolWrapper::on_resume_call(self, call, records)
     }
     fn canonical_input(&self, input: &JsonMap) -> JsonMap {
         ToolWrapper::canonical_input(self, input)

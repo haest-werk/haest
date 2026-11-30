@@ -8,10 +8,11 @@ use crate::{
     events::{EventSink, Forward, TurnOutcome},
     messages::{Message, ToolCall},
     run::{
-        Journal, ReplayedRun, RunEnd, RunError, RunKey, RunOutcome, Served, finished, input_hash,
+        Journal, ReplayedRun, RunEnd, RunError, RunKey, RunOutcome, Served, ToolRecord, finished,
+        input_hash,
     },
     session::INTERRUPTED,
-    tool::OnResume,
+    tool::ResumeCall,
     tool_batch::{Redo, tool_batches},
     tool_exec::ToolIndex,
 };
@@ -262,14 +263,14 @@ impl Agent {
 
     /// Go on with `run` from its last record: answer the calls that have no
     /// result, then the step loop as usual.
-    async fn resume(&mut self, run: ReplayedRun, input: &str, t: &mut Turn<'_>) -> TurnOutcome {
+    async fn resume(&mut self, mut run: ReplayedRun, input: &str, t: &mut Turn<'_>) -> TurnOutcome {
         self.history.truncate(run.base);
         let Some(last) = run.messages.last().cloned() else {
             // The start landed and the input did not: the turn never began.
             self.add_user(input, t).await;
             return self.steps(t).await;
         };
-        self.history.extend(run.messages);
+        self.history.extend(std::mem::take(&mut run.messages));
         // A resumed turn says nothing to the model about the stop. A note
         // telling it would go in here, after the redone calls' results.
         if !run.pending.is_empty() {
@@ -282,7 +283,7 @@ impl Agent {
                 self.answer_unrun(&run.pending, INTERRUPTED, t);
                 return end;
             }
-            let (redo, rest) = self.redo_plan(&run.pending);
+            let (redo, rest) = self.redo_plan(&run);
             self.run_tools(&redo, &rest, t).await;
             self.after_tools(t).await;
         } else if let Message::Assistant(a) = &last
@@ -298,22 +299,31 @@ impl Agent {
         self.steps(t).await
     }
 
-    /// What to do with each call that has no result. Results land in call
-    /// order and the loop flushes before every batch with side effects, so the
-    /// first batch of `pending` may have run (its calls follow their tool's
-    /// [`OnResume`]); a later batch with side effects cannot have started, and
-    /// a later read-only one is safe to run again: they run as usual.
-    fn redo_plan(&self, pending: &[ToolCall]) -> (Vec<Redo>, Vec<ToolCall>) {
+    /// What to do with each call of `run` that has no result. Results land
+    /// in call order and the loop flushes before every batch with side
+    /// effects, so the first batch of pending calls may have run (each
+    /// follows its tool's [`Tool::on_resume_call`](crate::Tool::on_resume_call), given the records it
+    /// wrote); a later batch with side effects cannot have started, and a
+    /// later read-only one is safe to run again: they run as usual.
+    fn redo_plan(&self, run: &ReplayedRun) -> (Vec<Redo>, Vec<ToolCall>) {
+        let pending = &run.pending;
         let tools = ToolIndex::new(self.deps.tools().callable());
         let first = tool_batches(pending, &tools).first().map_or(0, Vec::len);
         let redo = pending[..first]
             .iter()
-            .map(|call| Redo {
-                call: call.clone(),
-                // An unknown tool runs nothing: running it again answers that.
-                how: tools
-                    .get(&call.name)
-                    .map_or(OnResume::Rerun, |t| t.on_resume()),
+            .map(|call| {
+                let key = run.key.effect_key(&call.id);
+                let records: Vec<ToolRecord> = (run.records.iter())
+                    .filter(|r| r.key == key)
+                    .cloned()
+                    .collect();
+                Redo {
+                    call: call.clone(),
+                    // An unknown tool runs nothing: running it again answers that.
+                    how: tools
+                        .get(&call.name)
+                        .map_or(Ok(ResumeCall::Rerun), |t| t.on_resume_call(call, &records)),
+                }
             })
             .collect();
         (redo, pending[first..].to_vec())

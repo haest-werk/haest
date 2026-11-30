@@ -39,13 +39,16 @@ pub use error::ToolError;
 pub use list::Tools;
 pub use live::LiveTools;
 pub use output::ToolOutput;
-pub use resume::{Attempt, OnResume};
+pub use resume::{Attempt, OnResume, ResumeCall};
 pub use truncate::{TRUNCATE_CHARS, truncate_middle};
 pub use wrap::{ToolOverride, ToolWrapper};
 
 pub use crate::slug::slug;
 
-use crate::messages::ToolCall;
+use crate::{
+    messages::ToolCall,
+    run::{RecordError, ToolRecord},
+};
 
 /// A tool call's arguments: a JSON object.
 pub type JsonMap = Map<String, Value>;
@@ -228,6 +231,28 @@ pub trait Tool: Send + Sync {
         } else {
             OnResume::Report
         }
+    }
+    /// What a resumed durable run does with `call`, a call of this tool
+    /// that may have run before the stop, given what the call recorded of
+    /// its own state ([`ToolContext::record`]), oldest first (empty when it
+    /// recorded nothing).
+    ///
+    /// The default: [`Self::on_resume`]. A tool that records its progress
+    /// decides from it: run again, report, look up, or answer with what its
+    /// records say ([`ResumeCall::Answer`]).
+    ///
+    /// # Errors
+    ///
+    /// A record the tool cannot read ([`ToolRecord::read`]: an older
+    /// format, say): the call is answered as interrupted, with why. A
+    /// resume never fails on one.
+    fn on_resume_call(
+        &self,
+        call: &ToolCall,
+        records: &[ToolRecord],
+    ) -> Result<ResumeCall, RecordError> {
+        let _ = (call, records);
+        Ok(self.on_resume().into())
     }
     /// Canonical input shape for a host's transcript. Defaults to the raw input.
     fn canonical_input(&self, input: &JsonMap) -> JsonMap {

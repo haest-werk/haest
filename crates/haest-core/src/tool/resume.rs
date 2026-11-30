@@ -1,6 +1,8 @@
 //! [`OnResume`]: what a resumed durable run does with a call of a tool;
+//! [`ResumeCall`]: what it does with one call, from that call's records;
 //! [`Attempt`]: which run of a call a tool is in.
 
+use super::ToolOutput;
 #[cfg(doc)]
 use super::{Tool, ToolContext};
 
@@ -53,6 +55,44 @@ pub enum OnResume {
     /// [`ToolContext::resumed`] set and the same
     /// [`effect key`](ToolContext::effect_key), and asks its backend.
     Lookup,
+}
+
+/// What a resumed durable run does with one call that may have run before
+/// the stop, decided from the records the call wrote
+/// ([`Tool::on_resume_call`]): [`OnResume`]'s three, or an answer of the
+/// tool's own.
+///
+/// # Examples
+///
+/// ```
+/// use haest_core::{ToolOutput, tool::{OnResume, ResumeCall}};
+///
+/// assert!(matches!(ResumeCall::from(OnResume::Report), ResumeCall::Report));
+/// let told = ResumeCall::Answer(ToolOutput::text("sent before the stop"));
+/// assert!(matches!(told, ResumeCall::Answer(_)));
+/// ```
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub enum ResumeCall {
+    /// It runs again, with [`ToolContext::resumed`] set ([`OnResume::Rerun`]).
+    Rerun,
+    /// It is answered as interrupted ([`OnResume::Report`]).
+    Report,
+    /// It runs again to find out what happened ([`OnResume::Lookup`]).
+    Lookup,
+    /// It is answered with this, and does not run: what the tool's records
+    /// say happened.
+    Answer(ToolOutput),
+}
+
+impl From<OnResume> for ResumeCall {
+    fn from(how: OnResume) -> Self {
+        match how {
+            OnResume::Rerun => Self::Rerun,
+            OnResume::Report => Self::Report,
+            OnResume::Lookup => Self::Lookup,
+        }
+    }
 }
 
 /// Which run of a tool call this is ([`ToolContext::attempt`]): its first,

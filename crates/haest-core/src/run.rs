@@ -60,6 +60,7 @@
 mod in_session;
 mod journal;
 mod outcome;
+mod record;
 mod replay;
 mod store;
 #[cfg(test)]
@@ -75,6 +76,7 @@ pub use in_session::{last_session_run, replay_session_run};
 pub(crate) use journal::Journal;
 pub(crate) use outcome::finished;
 pub use outcome::{RunEnd, RunError, RunOutcome, Served};
+pub use record::{RecordError, Recorder, ToolRecord};
 pub use replay::{ReplayedRun, replay_run};
 pub use store::{MemoryRunStore, RunStore, RunStoreRef};
 
@@ -157,7 +159,8 @@ impl From<String> for RunKey {
 /// A tool hands it to an outside API as that API's idempotency key (a
 /// payment, an image job): when a resumed run calls the tool again, the API
 /// sees the same key and does not do the work twice.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct EffectKey(String);
 
 impl EffectKey {

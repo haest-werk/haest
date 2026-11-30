@@ -1,0 +1,186 @@
+//! A tool's own durable state: [`Recorder`] writes it, [`ToolRecord`] is how
+//! a resumed run hands it back ([`Tool::on_resume_call`](crate::Tool::on_resume_call)).
+
+use std::fmt;
+
+use serde::{Serialize, de::DeserializeOwned};
+use serde_json::Value;
+
+use super::{EffectKey, Journal};
+use crate::deps::now_ms;
+
+/// Why a tool's state could not be written, or read back.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum RecordError {
+    /// The state is not JSON (a map with keys that are not strings, a
+    /// `Serialize` that failed).
+    #[error("the tool's state is not JSON")]
+    Encode(#[source] serde_json::Error),
+    /// A record does not read as the state the tool asked for: an older or
+    /// a newer format, or another tool's.
+    #[error("a saved state of call {call_id} does not read as this tool's")]
+    Decode {
+        /// The call the record is of.
+        call_id: String,
+        /// What did not fit.
+        #[source]
+        source: serde_json::Error,
+    },
+}
+
+/// Where one tool call writes its own state while a durable run
+/// ([`crate::run`]) runs it: a `tool_state` record beside the run's own,
+/// keyed by the call's [`EffectKey`]. [`ToolContext::recorder`](crate::ToolContext::recorder)
+/// hands it out; [`ToolContext::record`](crate::ToolContext::record) is the
+/// short way.
+///
+/// Outside a durable run it records nothing ([`is_on`](Self::is_on) is
+/// false), so a tool calls it the same way in every run. Recording is
+/// write-ahead: when [`record`](Self::record) returns, the record is in the
+/// run's store, so a tool records "about to do X" before it does X. On
+/// resume, the tool gets its call's records back, in the order they were
+/// written ([`Tool::on_resume_call`](crate::Tool::on_resume_call)).
+///
+/// Cheap to clone, and `'static`: a tool may hand one to a task it starts.
+///
+/// # Examples
+///
+/// ```
+/// use haest_core::{ShutWorkspace, ToolContext};
+/// use serde::Serialize;
+///
+/// #[derive(Serialize)]
+/// struct Sending<'a> {
+///     to: &'a str,
+/// }
+///
+/// # #[tokio::main(flavor = "current_thread")]
+/// # async fn main() -> Result<(), haest_core::run::RecordError> {
+/// // Outside a durable run: nothing is written, and nothing fails.
+/// let ctx = ToolContext::new("/", ShutWorkspace).with_tool_call_id("call-1");
+/// assert!(!ctx.recorder().is_on());
+/// ctx.record(&Sending { to: "ops" }).await?;
+/// # Ok(())
+/// # }
+/// ```
+#[derive(Clone, Default)]
+pub struct Recorder {
+    to: Option<To>,
+}
+
+/// The run's journal and the call the records are of.
+#[derive(Clone)]
+struct To {
+    journal: Journal,
+    key: EffectKey,
+    call_id: String,
+}
+
+/// Which call it records for, if any.
+impl fmt::Debug for Recorder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let call = self.to.as_ref().map(|to| &to.call_id);
+        f.debug_struct("Recorder").field("call_id", &call).finish()
+    }
+}
+
+impl Recorder {
+    /// The recorder of call `call_id` of the run `journal` writes.
+    pub(crate) fn new(journal: Journal, call_id: &str) -> Self {
+        let key = journal.key().effect_key(call_id);
+        Self {
+            to: Some(To {
+                journal,
+                key,
+                call_id: call_id.to_string(),
+            }),
+        }
+    }
+
+    /// A recorder that records nothing: what a call outside a durable run
+    /// gets.
+    pub fn off() -> Self {
+        Self::default()
+    }
+
+    /// Whether a record lands anywhere: the call runs in a durable run.
+    pub fn is_on(&self) -> bool {
+        self.to.is_some()
+    }
+
+    /// `state` as a record of this call, in the run's store when this
+    /// returns. Nothing outside a durable run.
+    ///
+    /// # Errors
+    ///
+    /// [`RecordError::Encode`] when `state` is not JSON; nothing is written.
+    pub async fn record<T: Serialize + ?Sized>(&self, state: &T) -> Result<(), RecordError> {
+        let Some(to) = &self.to else {
+            return Ok(());
+        };
+        let state = serde_json::to_value(state).map_err(RecordError::Encode)?;
+        to.journal.tool_state(&to.key, &to.call_id, state);
+        to.journal.flush().await;
+        Ok(())
+    }
+}
+
+/// One record a tool call wrote ([`Recorder::record`]), as a resumed run
+/// hands it back.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct ToolRecord {
+    /// The call's effect key.
+    pub key: EffectKey,
+    /// The call's id.
+    pub call_id: String,
+    /// When it was written, in ms since the epoch.
+    pub t: u64,
+    /// What the tool recorded, as JSON.
+    pub state: Value,
+}
+
+impl ToolRecord {
+    /// A record of call `call_id` under `key`, written now.
+    pub fn new(key: EffectKey, call_id: impl Into<String>, state: Value) -> Self {
+        Self {
+            key,
+            call_id: call_id.into(),
+            t: now_ms(),
+            state,
+        }
+    }
+
+    /// The state, as the tool's own type.
+    ///
+    /// # Errors
+    ///
+    /// [`RecordError::Decode`] when it does not read as `T`: a record of
+    /// an older format, say. A tool's
+    /// [`on_resume_call`](crate::Tool::on_resume_call) returns it, and the
+    /// call is reported as interrupted, with why.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use haest_core::run::{RunKey, ToolRecord};
+    /// use serde_json::json;
+    ///
+    /// let key = RunKey::new("job").effect_key("call-1");
+    /// let record = ToolRecord::new(key, "call-1", json!({"step": 2}));
+    ///
+    /// #[derive(serde::Deserialize)]
+    /// struct Step {
+    ///     step: u32,
+    /// }
+    /// assert_eq!(record.read::<Step>().map(|s| s.step).ok(), Some(2));
+    /// assert!(record.read::<String>().is_err());
+    /// ```
+    pub fn read<T: DeserializeOwned>(&self) -> Result<T, RecordError> {
+        T::deserialize(&self.state).map_err(|source| RecordError::Decode {
+            call_id: self.call_id.clone(),
+            source,
+        })
+    }
+}

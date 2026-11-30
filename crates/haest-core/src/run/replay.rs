@@ -1,6 +1,6 @@
 //! Rebuilding a durable run from its records: [`replay_run`].
 
-use super::{RunEnd, RunKey, TurnState};
+use super::{RunEnd, RunKey, ToolRecord, TurnState};
 use crate::{
     messages::{Message, ToolCall},
     session::{Line, SessionRecord, compact, parse_line, split_pending},
@@ -27,6 +27,11 @@ pub struct ReplayedRun {
     /// The last `turn` record: what the turn caps counted. None before the
     /// first one landed.
     pub turn: Option<TurnState>,
+    /// What the run's tool calls recorded of their own state
+    /// ([`Recorder`](super::Recorder)), in the order it was written. A
+    /// resumed run hands each call's to its tool
+    /// ([`Tool::on_resume_call`](crate::Tool::on_resume_call)).
+    pub records: Vec<ToolRecord>,
     /// How the run ended; None for a run that never ended.
     pub end: Option<RunEnd>,
     /// Lines that are not a record, known records that do not parse, and
@@ -43,6 +48,7 @@ impl ReplayedRun {
             messages: Vec::new(),
             pending: Vec::new(),
             turn: None,
+            records: Vec::new(),
             end: None,
             corrupt_lines: 0,
         }
@@ -56,6 +62,17 @@ impl ReplayedRun {
             }
             SessionRecord::Turn { state, .. } => self.turn = Some(state),
             SessionRecord::RunEnd { end, .. } => self.end = Some(end),
+            SessionRecord::ToolState {
+                t,
+                key,
+                call_id,
+                state,
+            } => self.records.push(ToolRecord {
+                key,
+                call_id,
+                t,
+                state,
+            }),
             // Who the session is, its model, ledger and tasks: the host's, not the run's.
             SessionRecord::Header { .. }
             | SessionRecord::Config { .. }

@@ -38,6 +38,7 @@ impl Agent {
             tool_call_id: None,
             spill_dir: self.deps.shared().spill_dir().map(Path::to_path_buf),
             run_key: t.journal.as_ref().map(|j| j.key().clone()),
+            journal: t.journal.clone(),
             attempt: Attempt::First,
             turn_time_left: t.guard.time_left(caps.as_ref()),
             wind_down: t.guard.wind_down_watch(&t.usage, caps.clone()),
