@@ -206,7 +206,8 @@ fn unsaved(e: &io::Error) -> String {
 }
 
 /// Why a call is reported: its tool could not read what it recorded.
-fn unreadable(e: &RecordError) -> String {
+/// What a resumed call is told when its tool could not read its records.
+pub(crate) fn unreadable(e: &RecordError) -> String {
     format!(
         "Its saved state could not be read ({}).",
         crate::error::report(e)

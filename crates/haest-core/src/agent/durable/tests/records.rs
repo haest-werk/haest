@@ -161,6 +161,7 @@ async fn a_record_the_tool_cannot_read_is_reported_and_the_run_goes_on() {
     // A newer build of the tool reads its state as something else.
     let mut second = Sender::new(&store);
     second.reads_text = true;
+    let handed = second.handed.clone();
     let p2 = ScriptedProvider::new([text_answer("ok")]);
     let (mut agent, _) = durable(&p2, &store, &[ToolRef::new(second)], None);
     let end = agent
@@ -168,10 +169,14 @@ async fn a_record_the_tool_cannot_read_is_reported_and_the_run_goes_on() {
         .await
         .unwrap();
     assert_eq!(end.stop_reason, StopReason::EndTurn);
-    let told = result_text(&p2, 0);
-    assert!(told.starts_with(INTERRUPTED), "{told}");
-    assert!(told.contains("Its saved state could not be read"), "{told}");
-    assert!(told.contains("call c1"), "{told}");
+    // Told it was interrupted, then the error the tool's read hit.
+    let last = handed.lock().unwrap()[0].last().cloned().unwrap();
+    let hit = last.read::<String>().unwrap_err();
+    let told = &results_sent(&p2, 0)[0];
+    assert!(told.is_error);
+    let said = format!("{INTERRUPTED} {}", crate::tool_batch::unreadable(&hit));
+    assert_eq!(told.content, said);
+    assert!(said.contains("c1"), "the error names the call: {said}");
 }
 
 #[tokio::test]
