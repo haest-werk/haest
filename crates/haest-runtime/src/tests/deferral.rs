@@ -1,12 +1,23 @@
 //! A resumed conversation goes on with the deferred tools it was using: what
 //! its history called is loaded, so the model does not have to find it again.
+//! A Code program reaches the deferred tools too.
 
 use std::sync::Arc;
 
 use haest_core::{
-    Message, deferred_tools::DeferMode, fs::MemFs, session::SessionRecord, testing::tool_answer,
+    Message, ShutWorkspace, ToolContext, ToolOutput, deferred_tools::DeferMode, fs::MemFs,
+    session::SessionRecord, testing::tool_answer,
 };
 use haest_settings::Settings;
+use rmcp::{
+    ErrorData, RoleServer, ServerHandler, ServiceExt,
+    model::{
+        CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, InitializeResult,
+        ListToolsResult, PaginatedRequestParams, ServerCapabilities, Tool as McpTool,
+        ToolAnnotations,
+    },
+    service::RequestContext,
+};
 use serde_json::json;
 
 use super::{hardcoded, keyed_with};
@@ -56,4 +67,86 @@ async fn a_resumed_conversation_keeps_the_deferred_tools_its_history_called() {
         "{:?}",
         advertised(&back)
     );
+}
+
+/// An MCP server in this process with one read-only tool, `count`, answering `3`.
+#[derive(Clone)]
+struct Stock;
+
+impl ServerHandler for Stock {
+    fn get_info(&self) -> InitializeResult {
+        InitializeResult::new(ServerCapabilities::builder().enable_tools().build())
+    }
+
+    async fn list_tools(
+        &self,
+        _: Option<PaginatedRequestParams>,
+        _: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, ErrorData> {
+        let schema = json!({"type": "object", "properties": {}});
+        let schema = Arc::new(schema.as_object().unwrap().clone());
+        let count = McpTool::new("count", "Count the items in stock", schema)
+            .with_annotations(ToolAnnotations::new().read_only(true));
+        Ok(ListToolsResult::with_all_items(vec![count]))
+    }
+
+    async fn call_tool(
+        &self,
+        _: CallToolRequestParams,
+        _: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        Ok(CallToolResult::success(vec![ContentBlock::text("3")]).into())
+    }
+}
+
+/// `program` run by the Code tool the model would call.
+async fn run_code(rt: &Runtime<Recorded>, program: &str) -> ToolOutput {
+    let callable = rt.agent().deps().tools().callable();
+    let code = callable.iter().find(|t| t.name() == "Code").unwrap();
+    let input = json!({ "code": program });
+    let ctx = ToolContext::new("/w", ShutWorkspace);
+    code.execute(input.as_object().unwrap().clone(), &ctx)
+        .await
+        .unwrap()
+}
+
+/// Deferral keeps a read-only MCP tool out of the model's list, not out of a
+/// Code program's: the program sees it in `TOOL_NAMES` and calls it.
+#[tokio::test]
+async fn a_code_program_calls_a_read_only_mcp_tool_that_is_deferred() {
+    let fs = Arc::new(MemFs::new());
+    let code = Settings {
+        code: true,
+        ..hardcoded()
+    };
+    assert_eq!(
+        code.deferred_tools,
+        DeferMode::Proxy,
+        "the default deferral"
+    );
+    let rt = keyed_with(&fs, code, BuildOptions::default()).await;
+    let (client, server) = tokio::io::duplex(64 * 1024);
+    tokio::spawn(async move {
+        if let Ok(running) = Stock.serve(server).await {
+            let _ = running.waiting().await;
+        }
+    });
+    rt.mcp().connect_transport("stock", client).await;
+    let advertised: Vec<String> = (rt.agent().deps().tools().tools().iter())
+        .map(|t| t.name().to_string())
+        .collect();
+    assert!(
+        !advertised.contains(&"mcp__stock__count".to_string()),
+        "it is deferred: {advertised:?}"
+    );
+
+    // The program throws unless the tool is listed and answers.
+    let out = run_code(
+        &rt,
+        "if (!TOOL_NAMES.includes('mcp__stock__count')) throw new Error('not listed');
+         const n = await tools.mcp__stock__count({});
+         if (n !== '3') throw new Error(`answered ${n}`);",
+    )
+    .await;
+    assert!(!out.is_error, "{}", out.content);
 }
