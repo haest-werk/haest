@@ -57,10 +57,12 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   and 30,000 characters for the model). The model's own calls are as
   before, and so is what the model reads about them.
 - haest-code: a Code program that calls wrong is told what is right. An
-  input that does not fit the tool's schema (a required field missing, a
-  field it does not name, a value outside its `enum` or of another type)
-  throws before the tool runs, and does not count as a call: what is
-  wrong, then `Expected: <signature line>`. An unknown name throws
+  input that does not fit the top level of the tool's schema (a required
+  field missing, a field it does not name, a value outside its `enum` or
+  of another type) throws before the tool runs, and does not count as a
+  call: what is wrong, then `Expected: <signature line>`. A required field
+  whose schema takes null (`anyOf: [string, null]`) is given as `null`.
+  An unknown name throws
   `Unknown tool X. Did you mean:` with up to three near tools' signature
   lines (another case, a part of the name, a few letters off), or the
   callable names when none is near; a real tool outside what Code may call

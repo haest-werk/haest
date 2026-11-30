@@ -4,6 +4,7 @@
 
 mod doc;
 mod fit;
+mod input;
 #[cfg(test)]
 mod tests;
 mod ts;

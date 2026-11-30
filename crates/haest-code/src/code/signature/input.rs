@@ -1,0 +1,148 @@
+//! Whether a program's input fits a tool's schema, as far as its top level
+//! says: what [`Shape::fit`] refuses never runs.
+
+use haest_core::tool::JsonMap;
+use serde_json::Value;
+
+use super::Shape;
+
+/// How many local `$ref`s in a row [`takes_null`] follows.
+const REF_HOPS: usize = 8;
+
+impl Shape {
+    /// Whether `input` fits the tool's input schema, as far as the top
+    /// level says: every required field there (as `null` only where its
+    /// schema takes null), no field it does not name (unless it takes any),
+    /// each value one of its `enum` and of its `type` (a number or a flag as
+    /// text passes; `null` is left out).
+    /// Err says what is wrong; the caller adds the signature.
+    pub(crate) fn fit(&self, input: &JsonMap) -> Result<(), String> {
+        let Some(props) = self.parameters.get("properties").and_then(Value::as_object) else {
+            return Ok(());
+        };
+        let required = self
+            .parameters
+            .get("required")
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice);
+        // Null is a value where the field's schema takes it; anywhere else
+        // it is a field left out.
+        let nullable = |name: &str| {
+            (props.get(name)).is_none_or(|p| takes_null(&self.parameters, p, REF_HOPS))
+        };
+        let missing: Vec<&str> = required
+            .iter()
+            .filter_map(Value::as_str)
+            .filter(|r| match input.get(*r) {
+                None => true,
+                Some(Value::Null) => !nullable(r),
+                Some(_) => false,
+            })
+            .collect();
+        if !missing.is_empty() {
+            return Err(format!("{}: missing {}", self.name, listed(&missing)));
+        }
+        let open = matches!(
+            self.parameters.get("additionalProperties"),
+            Some(Value::Bool(true) | Value::Object(_))
+        );
+        let unknown: Vec<&str> = input
+            .keys()
+            .map(String::as_str)
+            .filter(|k| !props.contains_key(*k))
+            .collect();
+        if !open && !props.is_empty() && !unknown.is_empty() {
+            return Err(format!("{}: no field {}", self.name, listed(&unknown)));
+        }
+        for (key, value) in input {
+            let Some(prop) = props.get(key).filter(|_| !value.is_null()) else {
+                continue;
+            };
+            if let Some(allowed) = prop.get("enum").and_then(Value::as_array)
+                && !allowed.contains(value)
+            {
+                let words: Vec<String> = allowed.iter().map(Value::to_string).collect();
+                return Err(format!(
+                    "{}: `{key}` is {value}, not one of {}",
+                    self.name,
+                    words.join(", ")
+                ));
+            }
+            if let Some(want) = wrong_type(prop, value) {
+                return Err(format!("{}: `{key}` is {value}, not {want}", self.name));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The type `value` should have been, when `prop` names one it is not.
+/// `null` is a field left out, and a number or a flag written as text
+/// passes, an empty one too: the tools read all of those.
+fn wrong_type(prop: &Value, value: &Value) -> Option<String> {
+    let types: Vec<&str> = match prop.get("type")? {
+        Value::String(t) => vec![t.as_str()],
+        Value::Array(ts) => ts.iter().filter_map(Value::as_str).collect(),
+        _ => return None,
+    };
+    let fits = |t: &str| match (t, value) {
+        (_, Value::Null)
+        | ("string", Value::String(_))
+        | ("number" | "integer", Value::Number(_))
+        | ("boolean", Value::Bool(_))
+        | ("array", Value::Array(_))
+        | ("object", Value::Object(_)) => true,
+        ("number" | "integer", Value::String(s)) => {
+            s.trim().is_empty() || s.trim().parse::<f64>().is_ok()
+        }
+        ("boolean", Value::String(s)) => {
+            matches!(s.trim().to_lowercase().as_str(), "" | "true" | "false")
+        }
+        _ => false,
+    };
+    (!types.is_empty() && !types.iter().any(|t| fits(t))).then(|| types.join(" or "))
+}
+
+/// `a`, or `a`, `b`.
+fn listed(names: &[&str]) -> String {
+    let quoted: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
+    quoted.join(", ")
+}
+
+/// Whether `schema` (in the schema `root`) takes `null`: by its `type`,
+/// `enum`, `const` or `nullable`, through an `anyOf` / `oneOf` or a local
+/// `$ref`, or because it names no type at all. A `$ref` that cannot be
+/// followed is not judged: the tool is.
+fn takes_null(root: &Value, schema: &Value, hops: usize) -> bool {
+    let Value::Object(m) = schema else {
+        return true;
+    };
+    if let Some(r) = m.get("$ref").and_then(Value::as_str) {
+        let target = r.strip_prefix('#').and_then(|p| root.pointer(p));
+        return match target {
+            Some(target) if hops > 0 => takes_null(root, target, hops - 1),
+            _ => true,
+        };
+    }
+    if m.get("nullable") == Some(&Value::Bool(true)) {
+        return true;
+    }
+    if let Some(c) = m.get("const") {
+        return c.is_null();
+    }
+    if let Some(Value::Array(allowed)) = m.get("enum") {
+        return allowed.contains(&Value::Null);
+    }
+    for key in ["anyOf", "oneOf"] {
+        if let Some(Value::Array(alts)) = m.get(key) {
+            return alts.iter().any(|a| takes_null(root, a, hops));
+        }
+    }
+    match m.get("type") {
+        Some(Value::String(t)) => t == "null",
+        Some(Value::Array(types)) => types.iter().any(|t| t == "null"),
+        _ => !["properties", "items", "allOf"]
+            .iter()
+            .any(|k| m.contains_key(*k)),
+    }
+}

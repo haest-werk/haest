@@ -1,104 +1,11 @@
-//! What a program is told when it calls wrong: an input that does not fit
-//! the tool's schema, a name no tool has, a tool called as a global. Each
-//! answer carries the signature line that is right.
-
-use haest_core::tool::JsonMap;
-use serde_json::Value;
+//! What a program is told when it calls by a wrong name: a name no tool
+//! has, a tool called as a global. Each answer carries the signature line
+//! that is right. An input that does not fit is [`Shape::fit`]'s.
 
 use super::{Shape, Shapes};
 
 /// The most signature lines an unknown name is answered with.
 const SUGGESTIONS: usize = 3;
-
-impl Shape {
-    /// Whether `input` fits the tool's input schema, as far as the top
-    /// level says: every required field there, no field it does not name
-    /// (unless it takes any), each value one of its `enum` and of its
-    /// `type` (a number or a flag as text passes; `null` is left out).
-    /// Err says what is wrong; the caller adds the signature.
-    pub(crate) fn fit(&self, input: &JsonMap) -> Result<(), String> {
-        let Some(props) = self.parameters.get("properties").and_then(Value::as_object) else {
-            return Ok(());
-        };
-        let required = self
-            .parameters
-            .get("required")
-            .and_then(Value::as_array)
-            .map_or(&[][..], Vec::as_slice);
-        let missing: Vec<&str> = required
-            .iter()
-            .filter_map(Value::as_str)
-            .filter(|r| input.get(*r).is_none_or(Value::is_null))
-            .collect();
-        if !missing.is_empty() {
-            return Err(format!("{}: missing {}", self.name, listed(&missing)));
-        }
-        let open = matches!(
-            self.parameters.get("additionalProperties"),
-            Some(Value::Bool(true) | Value::Object(_))
-        );
-        let unknown: Vec<&str> = input
-            .keys()
-            .map(String::as_str)
-            .filter(|k| !props.contains_key(*k))
-            .collect();
-        if !open && !props.is_empty() && !unknown.is_empty() {
-            return Err(format!("{}: no field {}", self.name, listed(&unknown)));
-        }
-        for (key, value) in input {
-            let Some(prop) = props.get(key).filter(|_| !value.is_null()) else {
-                continue;
-            };
-            if let Some(allowed) = prop.get("enum").and_then(Value::as_array)
-                && !allowed.contains(value)
-            {
-                let words: Vec<String> = allowed.iter().map(Value::to_string).collect();
-                return Err(format!(
-                    "{}: `{key}` is {value}, not one of {}",
-                    self.name,
-                    words.join(", ")
-                ));
-            }
-            if let Some(want) = wrong_type(prop, value) {
-                return Err(format!("{}: `{key}` is {value}, not {want}", self.name));
-            }
-        }
-        Ok(())
-    }
-}
-
-/// The type `value` should have been, when `prop` names one it is not.
-/// `null` is a field left out, and a number or a flag written as text
-/// passes, an empty one too: the tools read all of those.
-fn wrong_type(prop: &Value, value: &Value) -> Option<String> {
-    let types: Vec<&str> = match prop.get("type")? {
-        Value::String(t) => vec![t.as_str()],
-        Value::Array(ts) => ts.iter().filter_map(Value::as_str).collect(),
-        _ => return None,
-    };
-    let fits = |t: &str| match (t, value) {
-        (_, Value::Null)
-        | ("string", Value::String(_))
-        | ("number" | "integer", Value::Number(_))
-        | ("boolean", Value::Bool(_))
-        | ("array", Value::Array(_))
-        | ("object", Value::Object(_)) => true,
-        ("number" | "integer", Value::String(s)) => {
-            s.trim().is_empty() || s.trim().parse::<f64>().is_ok()
-        }
-        ("boolean", Value::String(s)) => {
-            matches!(s.trim().to_lowercase().as_str(), "" | "true" | "false")
-        }
-        _ => false,
-    };
-    (!types.is_empty() && !types.iter().any(|t| fits(t))).then(|| types.join(" or "))
-}
-
-/// `a`, or `a`, `b`.
-fn listed(names: &[&str]) -> String {
-    let quoted: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
-    quoted.join(", ")
-}
 
 impl Shapes {
     /// Why `name` cannot be called from this run: a real tool outside what

@@ -63,6 +63,39 @@ fn an_input_fits_or_says_which_field_is_wrong() {
     assert_eq!(bare.fit(&map(json!({"anything": 1}))), Ok(()));
 }
 
+/// A required field that may be null (Pydantic's `str | None` with no
+/// default, an OpenAI strict schema) is given when it is given as null: only
+/// a key that is not there is missing.
+#[test]
+fn a_required_field_that_may_be_null_is_given_as_null() {
+    let params = json!({
+        "type": "object",
+        "$defs": {"Cursor": {"type": ["string", "null"]}},
+        "properties": {
+            "q": {"type": "string"},
+            "filter": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+            "cursor": {"$ref": "#/$defs/Cursor"},
+            "mode": {"enum": ["a", null]},
+            "any": {"description": "Anything at all"}
+        },
+        "required": ["q", "filter", "cursor", "mode", "any"]
+    });
+    let s = shape("mcp__s__search", "", params, None);
+    let nulls = json!({"q": "x", "filter": null, "cursor": null, "mode": null, "any": null});
+    assert_eq!(s.fit(&map(nulls)), Ok(()));
+    // Left out, each is missing; and null is still no value for a field that takes none.
+    let why = s.fit(&map(json!({"q": "x"}))).unwrap_err();
+    for name in ["filter", "cursor", "mode", "any"] {
+        assert!(why.contains(name), "{why}");
+    }
+    let why = s
+        .fit(&map(
+            json!({"q": null, "filter": "f", "cursor": "c", "mode": "a", "any": 1}),
+        ))
+        .unwrap_err();
+    assert!(why.contains("`q`"), "{why}");
+}
+
 fn callable() -> Shapes {
     Shapes {
         list: vec![grep(), tool("Glob"), tool("mcp__gh__search_issues")],
