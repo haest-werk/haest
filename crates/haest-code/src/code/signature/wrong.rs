@@ -2,7 +2,7 @@
 //! has, a tool called as a global. Each answer carries the signature line
 //! that is right. An input that does not fit is [`Shape::fit`]'s.
 
-use super::{Shape, Shapes, is_identifier};
+use super::{Shape, Shapes, ts::is_identifier};
 
 /// The most signature lines an unknown name is answered with.
 const SUGGESTIONS: usize = 3;

@@ -1,5 +1,7 @@
 //! Which tools Code may call, and what a run does with them.
-//! The output format, promises, inner-call rows and see() are in [`output`].
+//! The output format, promises, inner-call rows and see() are in [`output`],
+//! the cap, the gate and the spend of its calls in [`calls`], its deadline in
+//! [`stop`].
 
 mod calls;
 mod catalog;
@@ -7,15 +9,13 @@ mod fit;
 mod output;
 mod program;
 mod spill;
+mod stop;
 mod structured;
 mod unlisted;
 mod wind_down;
 mod wrong;
 
-use std::{
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use haest_core::tool::{JsonMap, OnResume, Tool, ToolContext, ToolError, ToolOutput};
@@ -23,7 +23,6 @@ use haest_tools::{
     BashOptions, BashTool, EditTool, FILE_TOOLS, GlobTool, GrepTool, ReadTool, WriteTool,
 };
 use serde_json::{Value, json};
-use tokio_util::sync::CancellationToken;
 
 use super::{CodeTool, MAX_CALLS, OUTPUT_END, code_callable, code_tool_names};
 use crate::testkit::{MemWorkspace, Probe, ctx, input};
@@ -223,156 +222,6 @@ async fn the_guest_has_no_host_reach_of_its_own() {
     assert_eq!(
         returned(&out),
         Some(json!(["undefined", "undefined", "undefined", "undefined"]))
-    );
-}
-
-#[tokio::test]
-async fn a_cpu_loop_is_stopped_at_the_deadline() {
-    let started = Instant::now();
-    let c = ctx(MemWorkspace::from_files::<&str, &str>([]));
-    let out = run_in(
-        &code_over(Tools::new(), &[]),
-        "while (true) {}",
-        json!({"timeout": 1000}),
-        &c,
-    )
-    .await;
-    assert!(out.is_error);
-    assert!(started.elapsed() < Duration::from_secs(5));
-}
-
-/// The caps' deadline is the default and the most: the model may ask for
-/// less, never for more, and caps under a second hold too. The description
-/// tells the model both, and the memory.
-#[tokio::test]
-async fn the_caps_deadline_is_the_default_and_the_most_the_model_may_ask_for() {
-    let c = ctx(MemWorkspace::from_files::<&str, &str>([]));
-    let caps = crate::VmCaps::default()
-        .with_timeout(Duration::from_secs(1))
-        .with_memory_bytes(32 << 20);
-    let code = code_over(Tools::new(), &[]).with_caps(caps);
-    assert!(
-        code.description().contains("32 MB, 1s"),
-        "{}",
-        code.description()
-    );
-    let said = code.parameters()["properties"]["timeout"]["description"].to_string();
-    assert!(said.contains("default and max 1000"), "{said}");
-    for asked in [json!({"timeout": 600_000}), json!({})] {
-        let started = Instant::now();
-        let out = run_in(&code, "while (true) {}", asked.clone(), &c).await;
-        assert!(out.is_error, "{asked}");
-        assert!(started.elapsed() < Duration::from_secs(5), "{asked}");
-    }
-    let tiny = crate::VmCaps::default().with_timeout(Duration::from_millis(300));
-    let code = code_over(Tools::new(), &[]).with_caps(tiny);
-    let out = run_in(&code, "while (true) {}", json!({"timeout": 50}), &c).await;
-    assert!(out.is_error);
-    assert_eq!(
-        crate::VmCaps::default().timeout,
-        Duration::from_secs(600),
-        "ten minutes unless set"
-    );
-    let bare = code_over(Tools::new(), &[]);
-    assert!(
-        bare.description().contains("64 MB, 10 min"),
-        "{}",
-        bare.description()
-    );
-}
-
-#[tokio::test]
-async fn the_caller_aborting_stops_a_run_parked_on_a_slow_tool() {
-    let slow = probe("mcp__s__slow", true, 10_000);
-    let cancel = CancellationToken::new();
-    let c = ctx(MemWorkspace::from_files::<&str, &str>([])).with_cancel(cancel.clone());
-    tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        cancel.cancel();
-    });
-    let started = Instant::now();
-    let out = run_in(
-        &code_over(vec![arc(&slow)], &[]),
-        "await tools.mcp__s__slow({})",
-        json!({}),
-        &c,
-    )
-    .await;
-    assert!(out.is_error);
-    assert!(started.elapsed() < Duration::from_secs(5));
-}
-
-#[tokio::test]
-async fn writes_run_one_at_a_time_reads_in_parallel() {
-    let (w, r) = (
-        probe("mcp__s__write", false, 20),
-        probe("mcp__s__read", true, 20),
-    );
-    let all = |name: &str| format!("await Promise.all([1,2,3,4].map(() => tools.{name}({{}})))");
-    let code = format!("{}; {}", all("mcp__s__write"), all("mcp__s__read"));
-    let out = run(
-        &code_over(vec![arc(&w), arc(&r)], &["mcp__s__write"]),
-        &code,
-    )
-    .await;
-    assert!(!out.is_error, "{}", out.content);
-    assert_eq!(w.peak(), 1);
-    assert_eq!(r.peak(), 4);
-}
-
-#[tokio::test]
-async fn an_inner_tools_spend_is_folded_into_the_code_call() {
-    let mut paid = Probe::new("mcp__s__paid", true, 0);
-    paid.answer.cost_usd = Some(0.25);
-    let out = run(
-        &code_over(Tools::from_iter([ToolRef::new(paid)]), &[]),
-        "await tools.mcp__s__paid({}); await tools.mcp__s__paid({})",
-    )
-    .await;
-    assert_eq!(out.cost_usd, Some(0.5));
-}
-
-/// An inner tool's bill that is no real amount (a NaN, a refund) made the
-/// Code call's spend a NaN, which the loop then counts as no price at all,
-/// the real spend of the other calls with it; or lowered that spend.
-#[tokio::test]
-async fn an_inner_spend_that_is_no_real_amount_leaves_the_others_counted() {
-    for bad in [f64::NAN, -1.0, f64::INFINITY] {
-        let mut paid = Probe::new("mcp__s__paid", true, 0);
-        paid.answer.cost_usd = Some(0.25);
-        paid.answer.child_cost_usd = Some(0.5);
-        let mut odd = Probe::new("mcp__s__odd", true, 0);
-        odd.answer.cost_usd = Some(bad);
-        odd.answer.child_cost_usd = Some(bad);
-        let tools = Tools::from_iter([ToolRef::new(paid), ToolRef::new(odd)]);
-        let out = run(
-            &code_over(tools, &[]),
-            "await tools.mcp__s__paid({}); await tools.mcp__s__odd({})",
-        )
-        .await;
-        assert_eq!(
-            (out.cost_usd, out.child_cost_usd),
-            (Some(0.25), Some(0.5)),
-            "an inner bill of {bad}"
-        );
-    }
-}
-
-/// Two inner bills summed past the largest float made the Code call's spend
-/// `inf`, which the loop counts as no price: the calls cost nothing.
-#[tokio::test]
-async fn an_inner_spend_sum_stops_at_f64_max() {
-    let mut paid = Probe::new("mcp__s__paid", true, 0);
-    paid.answer.cost_usd = Some(f64::MAX);
-    paid.answer.child_cost_usd = Some(f64::MAX);
-    let out = run(
-        &code_over(Tools::from_iter([ToolRef::new(paid)]), &[]),
-        "await tools.mcp__s__paid({}); await tools.mcp__s__paid({})",
-    )
-    .await;
-    assert_eq!(
-        (out.cost_usd, out.child_cost_usd),
-        (Some(f64::MAX), Some(f64::MAX))
     );
 }
 

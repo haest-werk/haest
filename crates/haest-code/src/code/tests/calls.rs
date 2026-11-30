@@ -1,4 +1,5 @@
-//! The cap on a run's tool calls, and what the result says of the calls.
+//! A run's tool calls: the cap on them, the gate they share, what they
+//! spent, and what the result says of them.
 
 use serde_json::json;
 
@@ -138,4 +139,78 @@ async fn only_a_call_that_threw_counts_as_failed() {
     assert_eq!(said[1], said[0], "resolved: no failed call");
     assert_eq!(said[2].0, Some(json!("threw")));
     assert_ne!(said[2].1, said[0].1, "a call that threw is counted");
+}
+
+#[tokio::test]
+async fn writes_run_one_at_a_time_reads_in_parallel() {
+    let (w, r) = (
+        probe("mcp__s__write", false, 20),
+        probe("mcp__s__read", true, 20),
+    );
+    let all = |name: &str| format!("await Promise.all([1,2,3,4].map(() => tools.{name}({{}})))");
+    let code = format!("{}; {}", all("mcp__s__write"), all("mcp__s__read"));
+    let out = run(
+        &code_over(vec![arc(&w), arc(&r)], &["mcp__s__write"]),
+        &code,
+    )
+    .await;
+    assert!(!out.is_error, "{}", out.content);
+    assert_eq!(w.peak(), 1);
+    assert_eq!(r.peak(), 4);
+}
+
+#[tokio::test]
+async fn an_inner_tools_spend_is_folded_into_the_code_call() {
+    let mut paid = Probe::new("mcp__s__paid", true, 0);
+    paid.answer.cost_usd = Some(0.25);
+    let out = run(
+        &code_over(Tools::from_iter([ToolRef::new(paid)]), &[]),
+        "await tools.mcp__s__paid({}); await tools.mcp__s__paid({})",
+    )
+    .await;
+    assert_eq!(out.cost_usd, Some(0.5));
+}
+
+/// An inner tool's bill that is no real amount (a NaN, a refund) made the
+/// Code call's spend a NaN, which the loop then counts as no price at all,
+/// the real spend of the other calls with it; or lowered that spend.
+#[tokio::test]
+async fn an_inner_spend_that_is_no_real_amount_leaves_the_others_counted() {
+    for bad in [f64::NAN, -1.0, f64::INFINITY] {
+        let mut paid = Probe::new("mcp__s__paid", true, 0);
+        paid.answer.cost_usd = Some(0.25);
+        paid.answer.child_cost_usd = Some(0.5);
+        let mut odd = Probe::new("mcp__s__odd", true, 0);
+        odd.answer.cost_usd = Some(bad);
+        odd.answer.child_cost_usd = Some(bad);
+        let tools = Tools::from_iter([ToolRef::new(paid), ToolRef::new(odd)]);
+        let out = run(
+            &code_over(tools, &[]),
+            "await tools.mcp__s__paid({}); await tools.mcp__s__odd({})",
+        )
+        .await;
+        assert_eq!(
+            (out.cost_usd, out.child_cost_usd),
+            (Some(0.25), Some(0.5)),
+            "an inner bill of {bad}"
+        );
+    }
+}
+
+/// Two inner bills summed past the largest float made the Code call's spend
+/// `inf`, which the loop counts as no price: the calls cost nothing.
+#[tokio::test]
+async fn an_inner_spend_sum_stops_at_f64_max() {
+    let mut paid = Probe::new("mcp__s__paid", true, 0);
+    paid.answer.cost_usd = Some(f64::MAX);
+    paid.answer.child_cost_usd = Some(f64::MAX);
+    let out = run(
+        &code_over(Tools::from_iter([ToolRef::new(paid)]), &[]),
+        "await tools.mcp__s__paid({}); await tools.mcp__s__paid({})",
+    )
+    .await;
+    assert_eq!(
+        (out.cost_usd, out.child_cost_usd),
+        (Some(f64::MAX), Some(f64::MAX))
+    );
 }

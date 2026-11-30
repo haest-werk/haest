@@ -5,16 +5,17 @@
 mod doc;
 mod fit;
 mod input;
+mod shape;
 #[cfg(test)]
 mod tests;
 mod ts;
 mod unlisted;
 mod wrong;
 
-use haest_core::{Tools, tool::Tool};
+use haest_core::Tools;
 use serde_json::Value;
 
-use ts::{Style, Ts, is_identifier};
+pub(crate) use shape::Shape;
 pub use unlisted::UnlistedTools;
 pub(crate) use unlisted::unlisted_section;
 
@@ -22,136 +23,8 @@ pub(crate) use unlisted::unlisted_section;
 /// (about four characters each): [`CodeTool::with_catalog_tokens`](super::CodeTool::with_catalog_tokens).
 pub const CATALOG_TOKENS: usize = 3_000;
 const CHARS_PER_TOKEN: usize = 4;
-/// The longest summary a signature line carries.
-const SUMMARY_CHARS: usize = 120;
-/// How many objects deep a signature line spells a result out; deeper reads
-/// `{…}`. Every built-in tool's result is whole in it.
-const RESULT_DEPTH: usize = 3;
 /// An MCP tool's name starts so; the server's name follows, then `__`.
 const MCP: &str = "mcp__";
-
-/// One callable tool as a program sees it: what it says of itself, taken
-/// once, so `describe()` answers on the engine's thread without the tool.
-#[derive(Debug, Clone)]
-pub(crate) struct Shape {
-    name: String,
-    description: String,
-    /// The input schema a call is held to ([`fit`](Self::fit)).
-    parameters: Value,
-    /// The input schema a program reads: the tool's own for programs.
-    shown: Value,
-    output: Option<Value>,
-}
-
-impl Shape {
-    pub(crate) fn of(t: &dyn Tool) -> Self {
-        Self {
-            name: t.name().to_string(),
-            description: t.program_description(),
-            parameters: t.parameters(),
-            shown: t.program_parameters(),
-            output: t.output_schema(),
-        }
-    }
-
-    pub(crate) fn name(&self) -> &str {
-        &self.name
-    }
-
-    /// The call a program makes, less its arguments: `tools.Name`, or
-    /// `tools["a-b"]` for a name that is no identifier, which cannot follow
-    /// a dot (`tools.a-b()` is a subtraction).
-    pub(crate) fn called(&self) -> String {
-        if is_identifier(&self.name) {
-            format!("tools.{}", self.name)
-        } else {
-            format!("tools[{}]", Value::from(self.name.as_str()))
-        }
-    }
-
-    /// How its signature starts: its name, or the whole call when its name
-    /// alone would not say how to call it.
-    fn head(&self) -> String {
-        if is_identifier(&self.name) {
-            self.name.clone()
-        } else {
-            self.called()
-        }
-    }
-
-    /// `?` when the tool takes no required field: `tools.X()` is a call.
-    fn args_mark(&self) -> &'static str {
-        match self.shown.get("required") {
-            Some(Value::Array(r)) if !r.is_empty() => "",
-            _ => "?",
-        }
-    }
-
-    /// What `await tools.X()` resolves to: the output schema's type, or the text.
-    fn result(&self, style: Style) -> String {
-        self.output
-            .as_ref()
-            .map_or_else(|| "string".into(), |o| Ts::new(o, style).root())
-    }
-
-    /// The catalog's line: `Name(args: { a: string; b?: number }): Result  // summary`
-    /// (`tools["a-b"](args: ...)` for a name that is no identifier).
-    /// The input's objects nest one level, the result's [`RESULT_DEPTH`],
-    /// then read `{…}`.
-    pub(crate) fn line(&self) -> String {
-        let args = Ts::new(&self.shown, Style::Line { depth: 1 }).root();
-        let result = self.result(Style::Line {
-            depth: RESULT_DEPTH,
-        });
-        let sig = format!(
-            "{}(args{}: {args}): {result}",
-            self.head(),
-            self.args_mark()
-        );
-        match summary(&self.description) {
-            s if s.is_empty() => sig,
-            s => format!("{sig}  // {s}"),
-        }
-    }
-
-    /// What `describe()` returns: the whole description, then the signature
-    /// spelled out, every field under a comment with its description and
-    /// constraints.
-    pub(crate) fn declaration(&self) -> String {
-        let args = Ts::new(&self.shown, Style::Decl).root();
-        let result = self.result(Style::Decl);
-        let sig = format!(
-            "{}(args{}: {args}): {result}",
-            self.head(),
-            self.args_mark()
-        );
-        match self.description.trim() {
-            "" => sig,
-            d => format!("{d}\n\n{sig}"),
-        }
-    }
-}
-
-/// The first sentence of a description, on one line, held to [`SUMMARY_CHARS`].
-fn summary(description: &str) -> String {
-    let line = description.trim().lines().next().unwrap_or("").trim();
-    let end = line
-        .match_indices(". ")
-        .map(|(i, _)| i)
-        .find(|&i| {
-            !["e.g", "i.e", "etc", "vs"]
-                .iter()
-                .any(|a| line[..i].ends_with(a))
-        })
-        .map_or(line.len(), |i| i + 1);
-    let sentence = &line[..end];
-    if sentence.chars().count() <= SUMMARY_CHARS {
-        return sentence.to_string();
-    }
-    let head: String = sentence.chars().take(SUMMARY_CHARS).collect();
-    let cut = head.rfind(' ').unwrap_or(head.len());
-    format!("{}…", head[..cut].trim_end())
-}
 
 fn chars(s: &str) -> usize {
     s.chars().count()
