@@ -107,7 +107,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   arrive and the model loads some. The tools stay callable and in
   `TOOL_NAMES`. `auto` lists what `all` does while that fits the list's
   budget, the same bytes; past it, it takes servers out to their lines,
-  the biggest first, until the rest fits. With `deferred_tools = "off"`
+  the biggest first, until the rest fits. It never takes out built-in
+  tools: when the list still does not fit with every server out, it is
+  cut to `+N more` as `all` cuts it, and a line too big for the budget on
+  its own is cut there alone, with no server taken out for it. With
+  `deferred_tools = "off"`
   both list what `all` does. No line, and the tools stay listed, for a
   server the host connected itself, a stdio server where haest starts no
   process (it never starts there), and a server whose name is over 49
@@ -122,7 +126,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `--code-catalog-tokens`): the most of the Code tool's description its
   tool list takes, in tokens (about 4 characters each), in every mode:
   where `all` cuts to `+N more` and where `auto` starts taking servers out.
-  Default 3,000, as before; 0 is no budget. haest-settings:
+  Default 3,000, as before; 0, or a number too big to count in
+  characters, is no budget. haest-settings:
   `Settings::code_catalog_tokens`.
 - haest-code: in a Code program, `describe('prefix*')` returns the
   signature line of every callable tool the pattern matches, listed or

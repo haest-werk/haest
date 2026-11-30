@@ -68,3 +68,64 @@ fn the_budget_is_where_the_catalog_turns() {
     assert!(!listed(250));
     assert!(listed(5_000), "a bigger budget lists the big server");
 }
+
+/// A budget past any list's size is no budget: every line, nothing cut,
+/// no server out; with no tool at all too.
+#[test]
+fn no_budget_lists_every_line_and_cuts_none() {
+    for tokens in [usize::MAX, usize::MAX / 4 + 1, 1 << 62] {
+        let whole = code(tokens).description();
+        for name in ["Read(", "mcp__small__a(", "mcp__big__t39("] {
+            assert!(whole.contains(name), "{tokens}: {name}");
+        }
+        assert!(!whole.lines().any(|l| l.starts_with('+')), "{tokens}");
+        let auto = code(tokens).with_unlisted_to_fit(groups()).description();
+        assert_eq!(auto, whole, "{tokens}: no server out");
+    }
+    let empty = CodeTool::new(Vec::<String>::new(), Tools::new()).with_catalog_tokens(usize::MAX);
+    assert!(!empty.description().lines().any(|l| l.starts_with('+')));
+}
+
+/// Read, `Huge` (a host tool whose result type alone is past the default
+/// budget) and a small server, `mcp__small__a` .. `c`.
+fn with_huge() -> CodeTool {
+    let fields: serde_json::Map<String, serde_json::Value> = (0..600)
+        .map(|i| {
+            let field = serde_json::json!({"type": "string", "description": "a field"});
+            (format!("field_{i:03}"), field)
+        })
+        .collect();
+    let mut huge = Probe::new("Huge", true, 0);
+    huge.output_schema = Some(serde_json::json!({"type": "object", "properties": fields}));
+    let mut tools = Tools::from_iter([ToolRef::new(ReadTool::default()), ToolRef::new(huge)]);
+    for name in ["mcp__small__a", "mcp__small__b", "mcp__small__c"] {
+        tools.push(Probe::new(name, true, 0));
+    }
+    let names: Vec<String> = tools.iter().map(|t| t.name().to_string()).collect();
+    CodeTool::new(names, tools)
+}
+
+/// A line no list of that budget holds is cut alone, as the catalog cuts
+/// it; taking a server out would not list it, so none goes.
+#[test]
+fn a_line_too_big_for_any_list_takes_no_server_out() {
+    let all = with_huge().description();
+    assert!(all.contains("mcp__small__a("), "{all}");
+    assert!(all.lines().any(|l| l.starts_with("+1 more: Huge")), "{all}");
+    let small = UnlistedTools::new("mcp__small__*", "tools of the MCP server small");
+    assert_eq!(with_huge().with_unlisted_to_fit([small]).description(), all);
+}
+
+/// With every server out the rest still does not fit: the servers are
+/// their lines and the catalog cuts what is left to `+N more`.
+#[test]
+fn a_budget_too_small_with_every_server_out_still_cuts_the_rest() {
+    let tiny = code(10).with_unlisted_to_fit(groups()).description();
+    assert!(tiny.contains("mcp__small__*"), "{tiny}");
+    assert!(tiny.contains("mcp__big__*"), "{tiny}");
+    assert!(!tiny.contains("mcp__small__a("), "{tiny}");
+    assert!(
+        tiny.lines().any(|l| l.starts_with("+1 more: Read")),
+        "{tiny}"
+    );
+}

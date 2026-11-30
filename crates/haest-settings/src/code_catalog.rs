@@ -34,6 +34,8 @@ haest_core::word_enum! {
         /// Everything while it fits the budget (the same bytes as `all`);
         /// past it, servers leave the list as `deferred` has them, the one
         /// whose tools take the most of it first, until the rest fits.
+        /// Built-in tools never leave: a list that still does not fit with
+        /// every server out is cut to `+N more` as `all` cuts it.
         Auto = "auto",
     }
 }

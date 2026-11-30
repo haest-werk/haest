@@ -2,13 +2,14 @@
 //! of the configured MCP servers while deferral is on. `all` (the default)
 //! lists them as they arrive; `deferred` leaves them out, a line per server
 //! stands for them, and a program finds them with
-//! `describe('mcp__<server>__*')`.
+//! `describe('mcp__<server>__*')`; `auto` leaves them out only past
+//! `code_catalog_tokens`.
 
 use std::sync::Arc;
 
-use haest_core::{deferred_tools::DeferMode, fs::MemFs};
+use haest_core::{ChildEnv, WorkspaceMode, deferred_tools::DeferMode, fs::MemFs};
 use haest_mcp::{McpServerConfig, McpTransport};
-use haest_settings::{CodeCatalog, Settings};
+use haest_settings::{BuiltinTools, CodeCatalog, Settings};
 use serde_json::json;
 
 use super::{
@@ -144,27 +145,80 @@ async fn a_tool_the_model_loads_stays_behind_its_servers_line() {
     assert_eq!(code_description(&rt), before);
 }
 
+/// A world that starts processes starts a configured stdio server, so the
+/// server has its line.
+#[tokio::test]
+async fn a_stdio_server_where_processes_start_keeps_its_line() {
+    let dir = std::env::temp_dir().join(format!("haest-code-catalog-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = Settings {
+        code: true,
+        code_catalog: CodeCatalog::Deferred,
+        workspace: WorkspaceMode::Real,
+        tools: BuiltinTools {
+            read: true,
+            ..BuiltinTools::NONE
+        },
+        data_dir: dir.join("data"),
+        ..Settings::bare(dir.clone(), dir.clone())
+    };
+    // Configured, so it has a line whether or not it answers.
+    let stdio = McpServerConfig::new("local", McpTransport::stdio("haest-no-such-server"));
+    let inputs = RuntimeInputs::new(settings, World::disk(ChildEnv::default()))
+        .with_keys(openrouter_key())
+        .with_mcp_servers(vec![stdio]);
+    let rt = build(
+        inputs,
+        Recorded::default(),
+        crate::testkit::Deny,
+        BuildOptions::default(),
+    )
+    .await
+    .unwrap();
+    let description = code_description(&rt);
+    drop(rt);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(description.contains("mcp__local__*"), "{description}");
+}
+
+/// Code's description with the server `stock` configured and connected,
+/// as `catalog` and a list budget of `tokens` give it.
+async fn connected(catalog: CodeCatalog, tokens: usize) -> String {
+    let s = Settings {
+        code_catalog: catalog,
+        code_catalog_tokens: tokens,
+        ..hardcoded()
+    };
+    let rt = built(s, vec![unreachable("stock")]).await;
+    connect_stock(&rt).await;
+    code_description(&rt)
+}
+
 /// `auto` lists a server's tools while the list fits `code_catalog_tokens`,
 /// the same bytes as `all`; a budget too small for them takes the server
 /// out, to its line.
 #[tokio::test]
 async fn auto_lists_until_the_budget_is_too_small_and_the_setting_moves_it() {
-    let with = |catalog: CodeCatalog, tokens: usize| {
-        let s = Settings {
-            code_catalog: catalog,
-            code_catalog_tokens: tokens,
-            ..hardcoded()
-        };
-        async move {
-            let rt = built(s, vec![unreachable("stock")]).await;
-            connect_stock(&rt).await;
-            code_description(&rt)
-        }
-    };
-    let roomy = with(CodeCatalog::Auto, 3_000).await;
-    assert_eq!(roomy, with(CodeCatalog::All, 3_000).await, "fits: as all");
+    let roomy = connected(CodeCatalog::Auto, 3_000).await;
+    let all = connected(CodeCatalog::All, 3_000).await;
+    assert_eq!(roomy, all, "fits: as all");
     assert!(roomy.contains("mcp__stock__count("), "{roomy}");
-    let tight = with(CodeCatalog::Auto, 100).await;
+    // Too small for stock's line next to the `+1 more: Read` that cuts
+    // Read's (too big for any list of it).
+    let tight = connected(CodeCatalog::Auto, 20).await;
     assert!(!tight.contains("mcp__stock__count"), "{tight}");
     assert!(tight.contains("mcp__stock__*"), "{tight}");
+}
+
+/// `code_catalog_tokens = 0` is no budget: `all` and `auto` list every
+/// tool and cut none, the bytes a budget far past the list gives.
+#[tokio::test]
+async fn no_budget_lists_every_tool_in_all_and_auto() {
+    let roomy = connected(CodeCatalog::All, 1_000_000).await;
+    assert!(roomy.contains("Read("), "{roomy}");
+    assert!(roomy.contains("mcp__stock__count("), "{roomy}");
+    assert!(!roomy.lines().any(|l| l.starts_with('+')), "{roomy}");
+    for catalog in [CodeCatalog::All, CodeCatalog::Auto] {
+        assert_eq!(connected(catalog, 0).await, roomy, "{catalog:?}");
+    }
 }

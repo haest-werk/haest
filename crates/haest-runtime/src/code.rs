@@ -135,21 +135,12 @@ mod tests {
         assert!(code_setup(&off, &[]).is_none());
     }
 
+    /// The setting's default budget is haest-code's own, so leaving it
+    /// unset keeps the list as it was. What 0 does: tests/code_catalog.rs.
     #[test]
-    fn the_catalog_budget_is_haest_codes_unless_set_and_0_is_none() {
-        let budget = |tokens: Option<usize>| {
-            let mut s = Settings {
-                code: true,
-                ..crate::testkit::settings()
-            };
-            if let Some(t) = tokens {
-                s.code_catalog_tokens = t;
-            }
-            code_setup(&s, &[]).map(|c| c.catalog_tokens)
-        };
-        assert_eq!(budget(None), Some(haest_code::CATALOG_TOKENS));
-        assert_eq!(budget(Some(500)), Some(500));
-        assert_eq!(budget(Some(0)), Some(usize::MAX));
+    fn the_default_budget_is_haest_codes() {
+        let s = crate::testkit::settings();
+        assert_eq!(s.code_catalog_tokens, haest_code::CATALOG_TOKENS);
     }
 
     /// A group's line stands for a server's tools only if its pattern

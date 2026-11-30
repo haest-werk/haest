@@ -216,10 +216,16 @@ impl Shapes {
     /// even the names do not fit, the last line only counts them: `+N more
     /// (describe(...))`. The same tools give the same bytes.
     pub(crate) fn catalog(&self, tokens: usize) -> String {
-        let budget = tokens.saturating_mul(CHARS_PER_TOKEN);
+        let budget = budget(tokens);
         let listed = self.listed();
         let lines: Vec<String> = listed.iter().map(|s| s.line()).collect();
-        if fits(lines.iter().map(|l| line_cost(l)).sum(), budget) {
+        if fits(
+            lines
+                .iter()
+                .map(|l| line_cost(l))
+                .fold(0, usize::saturating_add),
+            budget,
+        ) {
             return lines.join("\n");
         }
         let all_names: usize = listed.iter().map(|s| chars(s.name())).sum();
@@ -228,12 +234,12 @@ impl Shapes {
             return overflow(&listed, false);
         }
         // What is not kept yet, the overflow line's: every line at first.
-        let (mut rest, mut rest_names, mut used) = (listed.len(), all_names, 0);
+        let (mut rest, mut rest_names, mut used) = (listed.len(), all_names, 0_usize);
         let mut kept = vec![false; lines.len()];
         for (i, line) in lines.iter().enumerate() {
             let name = chars(listed[i].name());
             let last = overflow_len(rest - 1, rest_names - name, named);
-            if used + line_cost(line) + last <= budget {
+            if used.saturating_add(line_cost(line)).saturating_add(last) <= budget {
                 kept[i] = true;
                 (rest, rest_names, used) = (rest - 1, rest_names - name, used + line_cost(line));
             }
@@ -250,15 +256,22 @@ impl Shapes {
     }
 }
 
+/// The catalog's budget in characters, for `tokens`. Tokens whose
+/// characters would overflow clamp to `usize::MAX`: no budget.
+fn budget(tokens: usize) -> usize {
+    tokens.saturating_mul(CHARS_PER_TOKEN)
+}
+
 /// A catalog line's cost: its characters and its newline.
 fn line_cost(line: &str) -> usize {
     chars(line) + 1
 }
 
 /// Whether lines costing `cost` ([`line_cost`] each) fit `budget`
-/// characters whole: the last one has no newline.
+/// characters whole: the last one has no newline. A budget of `usize::MAX`
+/// (no budget) holds every list.
 fn fits(cost: usize, budget: usize) -> bool {
-    cost <= budget + 1
+    cost <= budget.saturating_add(1)
 }
 
 const MORE: &str = " more";

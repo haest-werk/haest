@@ -177,7 +177,10 @@ impl CodeTool {
     /// budget ([`with_catalog_tokens`](Self::with_catalog_tokens)) needs:
     /// while every callable tool's line fits, the list is whole, the same
     /// bytes as with no groups; past it, the group whose tools take the
-    /// most of it leaves first, then the next, until the rest fits.
+    /// most of it leaves first, then the next, until the rest fits. Tools
+    /// in no group never leave: what does not fit with every group out is
+    /// cut to `+N more`, and a line too big for the budget on its own is
+    /// cut there alone, with no group taken out for it.
     #[must_use]
     pub fn with_unlisted_to_fit(
         mut self,
@@ -192,6 +195,8 @@ impl CodeTool {
     /// each) in place of [`CATALOG_TOKENS`]. Past it, the last line names the
     /// tools left out, or only counts them when even their names do not fit;
     /// `describe()` and the calls reach every one of them all the same.
+    /// `usize::MAX` (or any `tokens` past what characters count) is no
+    /// budget.
     ///
     /// ```
     /// use haest_code::CodeTool;
