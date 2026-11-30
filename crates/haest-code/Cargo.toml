@@ -33,6 +33,8 @@ haest-ts = { workspace = true, optional = true }
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
+# A scripted model and a run store, for a Code call in a durable run.
+haest-core = { workspace = true, features = ["testing"] }
 # The Code tests call the real built-in tools (Read, Write, Grep, ...) from a run.
 haest-tools = { workspace = true }
 # `js` in a real sandbox shell, end to end.

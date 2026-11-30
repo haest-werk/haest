@@ -116,13 +116,31 @@ impl Recorder {
     ///
     /// [`RecordError::Encode`] when `state` is not JSON; nothing is written.
     pub async fn record<T: Serialize + ?Sized>(&self, state: &T) -> Result<(), RecordError> {
+        if self.note(state)?
+            && let Some(to) = &self.to
+        {
+            to.journal.flush().await;
+        }
+        Ok(())
+    }
+
+    /// `state` as a record of this call, without waiting for it to land:
+    /// it lands before anything recorded after it, and is in the store once
+    /// a later [`record`](Self::record) returns. For what is only worth
+    /// knowing (a read that finished), where waiting on the store each time
+    /// would cost more than losing it to a kill. Nothing outside a durable
+    /// run. Returns whether a record was written.
+    ///
+    /// # Errors
+    ///
+    /// [`RecordError::Encode`] when `state` is not JSON; nothing is written.
+    pub fn note<T: Serialize + ?Sized>(&self, state: &T) -> Result<bool, RecordError> {
         let Some(to) = &self.to else {
-            return Ok(());
+            return Ok(false);
         };
         let state = serde_json::to_value(state).map_err(RecordError::Encode)?;
         to.journal.tool_state(&to.key, &to.call_id, state);
-        to.journal.flush().await;
-        Ok(())
+        Ok(true)
     }
 }
 

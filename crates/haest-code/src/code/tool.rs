@@ -3,8 +3,12 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use haest_core::tool::{
-    JsonMap, OnResume, Tool, ToolContext, ToolError, ToolOutput, opt_num, req_str,
+use haest_core::{
+    messages::ToolCall,
+    run::{RecordError, Recorder, ToolRecord},
+    tool::{
+        JsonMap, OnResume, ResumeCall, Tool, ToolContext, ToolError, ToolOutput, opt_num, req_str,
+    },
 };
 use serde_json::{Value, json};
 
@@ -13,6 +17,7 @@ use super::{
     bridge::Bridge,
     prompt::description,
     render::render_code_output,
+    resume,
     signature::{Shapes, unlisted_section},
 };
 use crate::vm::{VmBeat, run_in_vm};
@@ -76,6 +81,22 @@ impl Tool for CodeTool {
             OnResume::Report
         }
     }
+    /// A program that may write is not run again: the call is answered with
+    /// what its records say, the inner calls that finished (ok or failed)
+    /// and the ones with side effects that started and may have run, and
+    /// that the program did not finish. One that may only read, and made no
+    /// record, runs again ([`Self::on_resume`]).
+    fn on_resume_call(
+        &self,
+        _call: &ToolCall,
+        records: &[ToolRecord],
+    ) -> Result<ResumeCall, RecordError> {
+        if records.is_empty() && self.on_resume() == OnResume::Rerun {
+            return Ok(ResumeCall::Rerun);
+        }
+        let told = resume::cut_off(&resume::read(records)?);
+        Ok(ResumeCall::Answer(ToolOutput::error(told)))
+    }
     fn canonical_input(&self, input: &JsonMap) -> JsonMap {
         ["code", "description"]
             .into_iter()
@@ -95,8 +116,14 @@ impl Tool for CodeTool {
         // The inner calls stop with the run, whichever way it ends.
         let inner = ctx.cancel().child_token();
         let _stop_inner = inner.clone().drop_guard();
+        // A program that may only read runs again on resume: nothing to record.
+        let record = if (&tools).into_iter().all(|t| t.read_only()) {
+            Recorder::off()
+        } else {
+            ctx.recorder()
+        };
         let shapes = Shapes::of(&tools, others).with_unlisted(&self.unlisted);
-        let bridge = Bridge::new(tools, shapes, ctx, inner, self.caps.max_calls);
+        let bridge = Bridge::new(tools, shapes, ctx, inner, self.caps.max_calls, record);
         let caps = self.caps.with_timeout(Duration::from_millis(timeout_ms));
         let spec = bridge.spec().with_caps(caps);
         let beat = |b: VmBeat| ctx.services().debug(&beat_line(ctx, b));

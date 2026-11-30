@@ -28,6 +28,18 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   prompt as a turn of its own. A turn that ended is not run again. Not
   durable: a subagent's turn, `parallel` and `pipeline` flows. The `haest`
   facade's `durable` feature is `haest::durable`; the CLI builds it in.
+- haest-code: a Code call cut off in a durable run whose program may
+  write is answered from what it recorded, and not run again. The program
+  records its inner calls through the tool recorder (a call with side
+  effects before it starts, every call when it ends: its tool, a short
+  input, ok or failed), and `CodeTool::on_resume_call` answers the cut-off
+  call with an error result that says the program did not finish and is
+  not run again, then lists the calls it finished (ok or failed) and the
+  ones it started that may have run. A program that may only read records
+  nothing. haest-core: `Recorder::note`, a record that does not wait to
+  land (it lands before anything recorded after it), for state only worth
+  knowing; Code notes every inner call's end with it, so a program that
+  reads 300 files does not wait on the store 300 times.
 - haest-code: a Code call a stop cut off in a durable run runs again on
   resume when every tool its program may call is read-only (Read, Grep,
   Glob, MCP tools their server marks read-only): such a program changes

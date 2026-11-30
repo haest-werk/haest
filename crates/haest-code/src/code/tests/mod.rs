@@ -5,6 +5,7 @@
 
 mod calls;
 mod catalog;
+mod durable;
 mod fence;
 mod fit;
 mod output;

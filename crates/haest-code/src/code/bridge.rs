@@ -13,6 +13,7 @@ use haest_core::{
     __private::{ToolIndex, add_cost, run_unspilled},
     ToolRef, Tools,
     messages::{MediaPart, ToolCall},
+    run::Recorder,
     tool::{JsonMap, Tool, ToolContext, ToolOutput, ToolServicesRef},
 };
 use serde_json::Value;
@@ -21,6 +22,7 @@ use tokio_util::sync::CancellationToken;
 use super::{
     render::{CallRecord, PartialCall},
     report::InnerRow,
+    resume::{Inner, short_input},
     signature::Shapes,
 };
 use crate::{call_gate::CallGate, vm::VmSpec};
@@ -73,6 +75,9 @@ pub(crate) struct Bridge {
     /// The most calls this run may make.
     max_calls: usize,
     tally: Mutex<Tally>,
+    /// Where the Code call records its inner calls in a durable run (off in
+    /// any other, and for a program that may only read: it runs again).
+    record: Recorder,
 }
 
 impl Bridge {
@@ -83,6 +88,7 @@ impl Bridge {
         ctx: &ToolContext,
         cancel: CancellationToken,
         max_calls: usize,
+        record: Recorder,
     ) -> Arc<Self> {
         let shapes = Arc::new(shapes);
         let tools = ToolIndex::new(callable);
@@ -112,6 +118,7 @@ impl Bridge {
             gate: CallGate::new(READ_CONCURRENCY),
             max_calls,
             tally: Mutex::default(),
+            record,
         })
     }
 
@@ -161,13 +168,36 @@ impl Bridge {
             .as_ref()
             .map(|services| InnerRow::start(services.clone(), &self.parent_id, &call));
         let ctx = self.inner.clone().with_tool_call_id(call.id.clone());
-        let out = self
-            .gate
-            .run(!tool.read_only(), run_unspilled(&self.tools, &call, &ctx))
-            .await;
+        let writes = !tool.read_only();
+        let input = if self.record.is_on() {
+            short_input(&call.input)
+        } else {
+            String::new()
+        };
+        let run = async {
+            // In a durable run, a call with side effects is on record before
+            // it starts: a resume then knows it may have run.
+            if writes {
+                let start = Inner::Start {
+                    n,
+                    name: name.to_string(),
+                    input: input.clone(),
+                };
+                self.recorded(self.record.record(&start).await);
+            }
+            run_unspilled(&self.tools, &call, &ctx).await
+        };
+        let out = self.gate.run(writes, run).await;
         if let Some(row) = row {
             row.end(&out);
         }
+        let end = Inner::End {
+            n,
+            name: name.to_string(),
+            input,
+            ok: !out.is_error,
+        };
+        self.recorded(self.record.note(&end).map(|_| ()));
         let mut tally = self.tally();
         // A cost that is no real amount is no price: it neither lowers the
         // others nor makes the sum a NaN (or an `inf`) the loop then counts
@@ -178,6 +208,17 @@ impl Bridge {
         // to its value (Bash's non-zero exit) is data the program reads.
         tally.calls[n - 1].failed = out.is_error && value_of(tool.as_ref(), &out).is_none();
         Ok(out)
+    }
+
+    /// A record that could not be written is said in haest's log: the call
+    /// runs all the same (an [`Inner`] is always JSON, so this is a bug).
+    fn recorded(&self, written: Result<(), haest_core::run::RecordError>) {
+        if let (Err(e), Some(services)) = (written, &self.report) {
+            services.debug(&format!(
+                "[code {}] an inner call was not recorded: {e}",
+                self.parent_id
+            ));
+        }
     }
 
     /// What `tools.<name>(args)` resolves to, as the guest decodes it

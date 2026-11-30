@@ -1,0 +1,192 @@
+//! A Code call in a durable run the process died in: a program that may
+//! write is not run again, and its call is answered with what its inner
+//! calls recorded; one that may only read runs again.
+
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
+
+use async_trait::async_trait;
+use haest_core::{
+    Agent, AgentDeps, AgentOptions, LoopEvent, SharedDeps, StopReason, ToolRef, Tools,
+    messages::Message,
+    run::{MemoryRunStore, RunKey},
+    testing::{ScriptedProvider, text_answer, tool_answer},
+    tool::{JsonMap, Tool, ToolContext, ToolError, ToolOutput},
+};
+use serde_json::{Value, json};
+use tokio::sync::Notify;
+
+use crate::{CodeTool, testkit::MemWorkspace};
+
+type Log = Arc<Mutex<Vec<String>>>;
+
+/// A tool that logs each run; one that `hangs` never returns from its
+/// first run (the process dies there).
+struct Step {
+    name: &'static str,
+    read_only: bool,
+    log: Log,
+    hang: Option<Arc<Notify>>,
+    hung: AtomicBool,
+}
+
+impl Step {
+    fn new(name: &'static str, read_only: bool, log: &Log) -> Self {
+        Self {
+            name,
+            read_only,
+            log: log.clone(),
+            hang: None,
+            hung: AtomicBool::new(false),
+        }
+    }
+
+    fn hangs(mut self, signal: &Arc<Notify>) -> Self {
+        self.hang = Some(signal.clone());
+        self
+    }
+}
+
+#[async_trait]
+impl Tool for Step {
+    fn name(&self) -> &str {
+        self.name
+    }
+    fn kind(&self) -> &str {
+        "test.step"
+    }
+    fn description(&self) -> String {
+        self.name.into()
+    }
+    fn parameters(&self) -> Value {
+        json!({"type": "object", "properties": {"text": {"type": "string"}}})
+    }
+    fn read_only(&self) -> bool {
+        self.read_only
+    }
+    async fn execute(&self, _: JsonMap, _: &ToolContext) -> Result<ToolOutput, ToolError> {
+        self.log.lock().unwrap().push(self.name.into());
+        if let Some(signal) = &self.hang
+            && !self.hung.swap(true, Ordering::SeqCst)
+        {
+            signal.notify_one();
+            std::future::pending::<()>().await;
+        }
+        Ok(ToolOutput::text(format!("{} ok", self.name)))
+    }
+}
+
+/// An agent whose tools are Code over `steps` and the steps themselves,
+/// keeping its runs in `store`.
+fn agent(p: &ScriptedProvider, store: &MemoryRunStore, steps: &[ToolRef]) -> Agent {
+    let names: Vec<&str> = steps.iter().map(|t| t.name()).collect();
+    let callable = Tools::from_iter(steps.iter().cloned());
+    let code = CodeTool::new(names, callable.clone());
+    let tools = callable.with(code);
+    let shared = SharedDeps::new(
+        p.resolver(),
+        "/p",
+        MemWorkspace::from_files::<&str, &str>([]),
+    )
+    .with_run_store(store.clone());
+    Agent::new(
+        AgentDeps::new(shared, tools, ""),
+        AgentOptions::new("scripted:m"),
+    )
+}
+
+fn program(code: &str) -> haest_core::messages::AssistantMessage {
+    tool_answer(&[("c1", "Code", json!({"code": code}))])
+}
+
+/// Drive `agent` on `key` until `signal` says a tool hung, then drop the run.
+async fn kill_when(agent: &mut Agent, key: &RunKey, signal: &Notify) {
+    let mut events = Vec::<LoopEvent>::new();
+    tokio::select! {
+        end = agent.run_durable(key, "go", &mut events) => {
+            panic!("the run ended: {end:?}")
+        }
+        () = signal.notified() => {}
+    }
+}
+
+/// What `p`'s first request sent as the Code call's result.
+fn code_result(p: &ScriptedProvider) -> String {
+    (p.requests()[0].messages.iter())
+        .find_map(|m| match m {
+            Message::Tool(r) if r.tool_call_id == "c1" => Some(r.content.clone()),
+            _ => None,
+        })
+        .expect("the Code call's result")
+}
+
+#[tokio::test]
+async fn a_cut_off_program_that_may_write_is_answered_from_its_records() {
+    let (store, key, log) = (MemoryRunStore::new(), RunKey::new("job"), Log::default());
+    let hung = Arc::new(Notify::new());
+    let steps = [
+        ToolRef::new(Step::new("Look", true, &log)),
+        ToolRef::new(Step::new("Note", false, &log)),
+        ToolRef::new(Step::new("Send", false, &log).hangs(&hung)),
+    ];
+    let code = "await tools.Look({}); await tools.Note({ text: 'first' }); await tools.Send({}); return 'done'";
+    let p = ScriptedProvider::new([program(code)]);
+    let mut first = agent(&p, &store, &steps);
+    kill_when(&mut first, &key, &hung).await;
+    drop(first);
+    assert_eq!(*log.lock().unwrap(), ["Look", "Note", "Send"]);
+
+    let p2 = ScriptedProvider::new([text_answer("ok")]);
+    let mut second = agent(&p2, &store, &steps);
+    let end = second
+        .run_durable(&key, "go", &mut Vec::<LoopEvent>::new())
+        .await
+        .unwrap();
+    assert_eq!(end.stop_reason, StopReason::EndTurn);
+    assert_eq!(
+        *log.lock().unwrap(),
+        ["Look", "Note", "Send"],
+        "the program is not run again"
+    );
+    assert_eq!(
+        code_result(&p2),
+        "Interrupted: haest stopped before this Code program finished. It did not finish, and it is not run again.\n\
+         Tool calls it finished:\n\
+         - Look {} (ok)\n\
+         - Note {\"text\":\"first\"} (ok)\n\
+         Tool calls it started that may have run:\n\
+         - Send {}"
+    );
+}
+
+#[tokio::test]
+async fn a_cut_off_program_over_read_only_tools_runs_again_on_resume() {
+    let (store, key, log) = (MemoryRunStore::new(), RunKey::new("job"), Log::default());
+    let hung = Arc::new(Notify::new());
+    let steps = [
+        ToolRef::new(Step::new("Look", true, &log)),
+        ToolRef::new(Step::new("Scan", true, &log).hangs(&hung)),
+    ];
+    let code = "await tools.Look({}); await tools.Scan({}); return 'done'";
+    let p = ScriptedProvider::new([program(code)]);
+    let mut first = agent(&p, &store, &steps);
+    kill_when(&mut first, &key, &hung).await;
+    drop(first);
+
+    let p2 = ScriptedProvider::new([text_answer("ok")]);
+    let mut second = agent(&p2, &store, &steps);
+    second
+        .run_durable(&key, "go", &mut Vec::<LoopEvent>::new())
+        .await
+        .unwrap();
+    assert_eq!(*log.lock().unwrap(), ["Look", "Scan", "Look", "Scan"]);
+    assert!(code_result(&p2).contains("→ done"), "{}", code_result(&p2));
+    // Nothing was recorded for it: it only reads.
+    assert!(
+        !store.lines(&key).iter().any(|l| l.contains("tool_state")),
+        "{:?}",
+        store.lines(&key)
+    );
+}

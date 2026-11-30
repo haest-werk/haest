@@ -5,6 +5,7 @@ mod policy;
 mod prompt;
 mod render;
 mod report;
+mod resume;
 mod signature;
 #[cfg(test)]
 mod tests;
@@ -92,6 +93,15 @@ pub(crate) const CODE_TOOL_NAME: &str = "Code";
 /// row of its own ([`ToolServices::on_inner_call`](haest_core::ToolServices::on_inner_call)),
 /// with the id `<code call id>.<n>`; a run longer than a second also logs a
 /// heartbeat through [`ToolServices::debug`](haest_core::ToolServices::debug).
+///
+/// In a durable run ([`haest_core::run`]), a Code call a stop cut off runs
+/// again on resume when the program may call only read-only tools. One that
+/// may call another is not run again: its program records each inner call
+/// ([`ToolContext::record`](haest_core::ToolContext::record): one with side
+/// effects before it starts, every one when it ends), and the resumed run
+/// answers the Code call from those records
+/// ([`Tool::on_resume_call`](haest_core::Tool::on_resume_call)) with the
+/// calls that finished and the ones that may have run.
 ///
 /// The result is the fenced printout (below), an error result when the
 /// program threw or was stopped, the pictures from

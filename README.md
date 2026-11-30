@@ -408,11 +408,15 @@ Sessions:
   resume (it ran once, never twice). Written means handed to the file
   system: a kill keeps it, a power cut may not.
 - A durable run does not replay a Code program. A Code call that a stop
-  cut off runs again when its program may call only read-only tools, and
-  is otherwise answered as interrupted when the run resumes ("may or may
-  not have run"), so a program that may write never runs twice. The calls
-  it had already made stay done: a file it wrote stays written, a command
-  it ran stays run.
+  cut off runs again when its program may call only read-only tools.
+  Otherwise it is not run again, so no inner call runs twice: the program
+  records its inner calls as it goes (one with side effects before it
+  starts, every one when it ends), and the resumed run answers the Code
+  call with that list, the calls that finished (ok or failed) and the
+  ones that started and may have run, and says the program did not
+  finish. The calls it made stay done: a file it wrote stays written, a
+  command it ran stays run. A read's end is not waited for, so a kill can
+  leave a read that finished off the list.
 
 Code a host plugs in is trusted to keep its contract; haest does not
 guard against it:
