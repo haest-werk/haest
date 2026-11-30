@@ -80,25 +80,8 @@ impl<'a> Ts<'a> {
         if let Some(Value::Array(e)) = m.get("enum") {
             return union(e.iter().map(literal).collect());
         }
-        for key in ["anyOf", "oneOf"] {
-            if let Some(Value::Array(alts)) = m.get(key) {
-                let mut parts = Vec::new();
-                for a in alts {
-                    parts.push(self.ty(a, level, indent));
-                }
-                return union(parts);
-            }
-        }
-        if let Some(Value::Array(all)) = m.get("allOf") {
-            let mut parts = Vec::new();
-            for a in all {
-                parts.push(grouped(self.ty(a, level, indent)));
-            }
-            return if parts.is_empty() {
-                "unknown".into()
-            } else {
-                parts.join(" & ")
-            };
+        if let Some(combined) = self.combined(m, level, indent) {
+            return combined;
         }
         match m.get("type") {
             Some(Value::String(t)) => self.typed(t, m, level, indent),
@@ -113,6 +96,57 @@ impl<'a> Ts<'a> {
             _ if m.contains_key("items") => self.typed("array", m, level, indent),
             _ => "unknown".into(),
         }
+    }
+
+    /// `m`'s `anyOf` / `oneOf` / `allOf` as a type, None when it has none.
+    /// Alternatives alone are their union. Beside properties of its own (a
+    /// base it extends, "one of these two is required"), the object is
+    /// joined with what they add: `{ a?: string } & { b?: number }`.
+    fn combined(
+        &mut self,
+        m: &'a Map<String, Value>,
+        level: usize,
+        indent: usize,
+    ) -> Option<String> {
+        let list = |key: &str| match m.get(key) {
+            Some(Value::Array(schemas)) => Some(schemas),
+            _ => None,
+        };
+        let (alts, all) = (list("anyOf").or_else(|| list("oneOf")), list("allOf"));
+        if alts.is_none() && all.is_none() {
+            return None;
+        }
+        let own = matches!(m.get("properties"), Some(Value::Object(p)) if !p.is_empty());
+        let mut parts = Vec::new();
+        if own {
+            parts.push(self.object(m, level, indent));
+        }
+        if let Some(alts) = alts {
+            let mut each = Vec::new();
+            for a in alts {
+                each.push(self.ty(a, level, indent));
+            }
+            let alts = union(each);
+            if !own {
+                return Some(alts);
+            }
+            parts.push(alts);
+        }
+        for a in all.into_iter().flatten() {
+            parts.push(self.ty(a, level, indent));
+        }
+        // `X & unknown` is X: a part that says nothing of the shape (only
+        // which fields it requires) adds nothing to it.
+        parts.retain(|p| p != "unknown");
+        Some(match parts.len() {
+            0 => "unknown".into(),
+            1 => parts.remove(0),
+            _ => parts
+                .into_iter()
+                .map(grouped)
+                .collect::<Vec<_>>()
+                .join(" & "),
+        })
     }
 
     fn typed(&mut self, t: &str, m: &'a Map<String, Value>, level: usize, indent: usize) -> String {

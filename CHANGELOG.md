@@ -62,6 +62,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   of another type) throws before the tool runs, and does not count as a
   call: what is wrong, then `Expected: <signature line>`. A required field
   whose schema takes null (`anyOf: [string, null]`) is given as `null`.
+  A schema with an `allOf`, `anyOf`, `oneOf` or `$ref` beside its
+  properties is refused no field, since those may name more, and its
+  signature shows its own fields with theirs.
   An unknown name throws
   `Unknown tool X. Did you mean:` with up to three near tools' signature
   lines (another case, a part of the name, a few letters off), or the

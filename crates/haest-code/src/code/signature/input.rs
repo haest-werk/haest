@@ -12,7 +12,8 @@ const REF_HOPS: usize = 8;
 impl Shape {
     /// Whether `input` fits the tool's input schema, as far as the top
     /// level says: every required field there (as `null` only where its
-    /// schema takes null), no field it does not name (unless it takes any),
+    /// schema takes null), no field it does not name (unless it takes any,
+    /// or an `allOf` / `anyOf` / `oneOf` / `$ref` beside them may name more),
     /// each value one of its `enum` and of its `type` (a number or a flag as
     /// text passes; `null` is left out).
     /// Err says what is wrong; the caller adds the signature.
@@ -42,10 +43,14 @@ impl Shape {
         if !missing.is_empty() {
             return Err(format!("{}: missing {}", self.name, listed(&missing)));
         }
+        // A combinator or a reference beside the properties may name
+        // fields of its own: which, only the tool can say.
         let open = matches!(
             self.parameters.get("additionalProperties"),
             Some(Value::Bool(true) | Value::Object(_))
-        );
+        ) || ["allOf", "anyOf", "oneOf", "$ref"]
+            .iter()
+            .any(|k| self.parameters.get(*k).is_some());
         let unknown: Vec<&str> = input
             .keys()
             .map(String::as_str)

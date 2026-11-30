@@ -2,6 +2,7 @@
 //! What a wrong call is told is in [`wrong`].
 
 mod bounds;
+mod combined;
 mod wrong;
 
 use serde_json::{Value, json};
