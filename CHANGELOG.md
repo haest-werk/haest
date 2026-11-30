@@ -82,7 +82,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   throws later, and a call never awaited still runs to its end.
 - The tool calls one Code run may make is a setting:
   `[limits.javascript] code_calls` (a whole number, 1 at least; default
-  100, as before), also `HAEST_LIMITS` and `--limits`. haest-code:
+  300, was a fixed 100), also `HAEST_LIMITS` and `--limits`. Once a
+  program's Glob lists every match, a program that reads each file hit 100
+  in most of the Code errors the eval in `evals/code` measured; at 300
+  they are gone, at the same cost. haest-code:
   `VmCaps::max_calls` and `VmCaps::with_max_calls` (default `MAX_CALLS`);
   the Code tool's description states the cap. haest-settings:
   `JsLimits::code_calls`.

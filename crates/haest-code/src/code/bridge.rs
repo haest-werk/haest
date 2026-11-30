@@ -28,9 +28,10 @@ use crate::{call_gate::CallGate, vm::VmSpec};
 mod see;
 
 /// The most tool calls one Code run may make unless its caps say otherwise
-/// ([`VmCaps::max_calls`](crate::VmCaps::max_calls)): 100. A call past the cap
-/// throws in the program, telling it to return what it has.
-pub const MAX_CALLS: usize = 100;
+/// ([`VmCaps::max_calls`](crate::VmCaps::max_calls)): 300, room for a program
+/// that reads a few hundred files one call each. A call past the cap throws
+/// in the program, telling it to return what it has.
+pub const MAX_CALLS: usize = 300;
 /// Pictures one run may put in front of the model with `see()` (Claude Code's REPL: 4 a result).
 pub const MAX_SEEN: usize = 4;
 const READ_CONCURRENCY: usize = 8;

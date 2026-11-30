@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 ///
 /// - [`VmCaps::default`], the Code tool's: ten minutes,
 ///   [`VM_MEMORY_BYTES`](super::VM_MEMORY_BYTES) (64 MiB), 100,000
-///   characters of output, [`MAX_CALLS`](crate::MAX_CALLS) (100) tool calls.
+///   characters of output, [`MAX_CALLS`](crate::MAX_CALLS) (300) tool calls.
 /// - [`VmCaps::sandbox`], the `js` command's: five minutes
 ///   ([`JS_TIMEOUT`](crate::JS_TIMEOUT)), 64 MiB, a million characters
 ///   ([`JS_MAX_OUTPUT`](crate::JS_MAX_OUTPUT)).

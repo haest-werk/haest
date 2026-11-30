@@ -16,7 +16,7 @@ use crate::{
 /// ```toml
 /// [limits.javascript]
 /// code_memory    = "64MiB"    # a Code tool run's heap
-/// code_calls     = 100        # the tool calls one Code tool run may make
+/// code_calls     = 300        # the tool calls one Code tool run may make
 /// sandbox_memory = "64MiB"    # the sandbox `js` command's heap
 /// mod_memory     = "128MiB"   # each mod file's heap, for as long as it is loaded
 /// ```
@@ -38,7 +38,7 @@ pub struct JsLimits {
     #[serde(deserialize_with = "de_memory")]
     pub code_memory: usize,
     /// The tool calls one Code tool run may make; a call past it throws in
-    /// the program. Default 100.
+    /// the program. Default 300.
     #[serde(deserialize_with = "de_calls")]
     pub code_calls: usize,
     /// The sandbox `js` command's heap. Default 64 MiB.
@@ -53,7 +53,7 @@ impl Default for JsLimits {
     fn default() -> Self {
         Self {
             code_memory: 64 << 20,
-            code_calls: 100,
+            code_calls: 300,
             sandbox_memory: 64 << 20,
             mod_memory: 128 << 20,
         }
