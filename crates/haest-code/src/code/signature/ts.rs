@@ -24,7 +24,7 @@ impl Style {
     /// The most schemas one rendering spells out. A schema is a server's
     /// to write, and `$ref`s to shared definitions grow it without bound
     /// (22 definitions that each name the next twice are four million
-    /// fields): past this, a type reads `unknown` and an object's other
+    /// fields): past this, a type reads [`CUT`] and an object's other
     /// fields `…`.
     fn nodes(self) -> usize {
         match self {
@@ -35,8 +35,11 @@ impl Style {
 }
 
 /// The most `$ref`s followed one inside another: a longer chain reads
-/// `unknown` where it would run the stack out.
+/// [`CUT`] where it would run the stack out.
 const REF_DEPTH: usize = 16;
+/// A type the rendering stopped at: the schema says more than is spelled
+/// out. Plain `unknown` is a type the schema itself leaves open.
+const CUT: &str = "unknown /* … */";
 
 /// One schema's rendering: its root (where a local `$ref` points), the
 /// `$ref`s being expanded, so one met again inside itself is a cycle, and
@@ -68,7 +71,7 @@ impl<'a> Ts<'a> {
     /// indented `indent` steps.
     fn ty(&mut self, s: &'a Value, level: usize, indent: usize) -> String {
         if self.left == 0 {
-            return "unknown".into();
+            return CUT.into();
         }
         self.left -= 1;
         let Value::Object(m) = s else {
@@ -175,14 +178,15 @@ impl<'a> Ts<'a> {
         }
     }
 
-    /// A local `$ref` (`#/...`) as the schema it points at; any other, a
-    /// cycle, or one more than [`REF_DEPTH`] references deep is `unknown`.
+    /// A local `$ref` (`#/...`) as the schema it points at. One met inside
+    /// itself, or more than [`REF_DEPTH`] references deep, is [`CUT`]; one
+    /// that points nowhere here is `unknown`.
     fn reference(&mut self, r: &'a str, level: usize, indent: usize) -> String {
         let Some(pointer) = r.strip_prefix('#') else {
             return "unknown".into();
         };
         if self.open.contains(&r) || self.open.len() >= REF_DEPTH {
-            return "unknown".into();
+            return CUT.into();
         }
         let Some(target) = self.root.pointer(pointer) else {
             return "unknown".into();

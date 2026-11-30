@@ -110,3 +110,54 @@ fn the_result_type_is_whole_three_objects_down_and_elided_deeper() {
     assert!(sig(&s).ends_with("{…} } } } }"), "{}", sig(&s));
     assert!(s.declaration().contains("f?: string"));
 }
+
+/// A type the rendering stopped at (too many schemas, a chain of references
+/// too long, a definition met inside itself) is not one the schema leaves
+/// open: it reads differently, so a declaration cut short does not pass for
+/// the whole.
+#[test]
+fn a_type_a_bound_stopped_does_not_read_as_one_the_schema_leaves_open() {
+    let links = 40;
+    let mut defs = Map::new();
+    for i in 0..links {
+        defs.insert(
+            format!("D{i}"),
+            json!({"$ref": format!("#/$defs/D{}", i + 1)}),
+        );
+    }
+    defs.insert(format!("D{links}"), json!({"type": "string"}));
+    defs.insert(
+        "Node".into(),
+        json!({"type": "object", "properties": {"next": {"$ref": "#/$defs/Node"}}}),
+    );
+    let params = json!({
+        "type": "object",
+        "properties": {
+            "open": {},
+            "far": {"$ref": "#/$defs/D0"},
+            "node": {"$ref": "#/$defs/Node"}
+        },
+        "$defs": defs
+    });
+    let s = shape("mcp__s__t", "", params, None);
+    for text in [sig(&s), s.declaration()] {
+        let open = field(&text, "open");
+        assert_eq!(open, "unknown", "{text}");
+        assert_ne!(field(&text, "far"), open, "{text}");
+        assert_ne!(field(&text, "next"), open, "{text}");
+    }
+    // Every leaf of this schema is a string: no field of it is open, also
+    // where the declaration ran out of schemas to spell.
+    let declared = shape(
+        "mcp__s__tree",
+        "",
+        json!({"type": "object"}),
+        Some(doubling(22)),
+    )
+    .declaration();
+    let open: Vec<&str> = (declared.lines())
+        .filter(|l| l.trim_end().ends_with(": unknown;"))
+        .collect();
+    assert!(declared.lines().count() > 1_000);
+    assert_eq!(open.len(), 0, "{}", open[..open.len().min(3)].join("\n"));
+}

@@ -213,7 +213,9 @@ better (`evals/code/RESULTS.md`: 0.44 to 0.07 Code errors a run).
   tools give the same bytes. A schema's rendering is bounded, whatever a
   server sends: a line spells out a result three objects deep and 200
   schemas in all, `describe()` 2,000, and either follows `$ref`s 16 deep;
-  past that a type reads `unknown` and an object `{…}`. To adapt: a host
+  past that, and where a definition is met inside itself, a type reads
+  `unknown /* … */` (plain `unknown` is a type the schema itself leaves
+  open) and an object `{…}`. To adapt: a host
   that needs the description
   small sets `CodeTool::with_catalog_tokens`; the `code_catalog` setting
   (above) leaves held-back MCP tools out of it.

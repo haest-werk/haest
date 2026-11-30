@@ -116,7 +116,7 @@ fn no_required_field_makes_the_args_optional() {
 }
 
 #[test]
-fn a_local_ref_resolves_and_a_remote_one_or_a_cycle_is_unknown() {
+fn a_local_ref_resolves_a_remote_one_is_unknown_and_a_cycle_ends() {
     let params = json!({
         "type": "object",
         "$defs": {
@@ -129,17 +129,18 @@ fn a_local_ref_resolves_and_a_remote_one_or_a_cycle_is_unknown() {
             "gone": {"$ref": "#/$defs/Missing"}
         }
     });
-    let s = shape("Go", "", params, None);
-    assert_eq!(
-        sig(&s),
-        "Go(args?: { at?: { x: number }; far?: unknown; gone?: unknown }): string"
-    );
+    let line = sig(&shape("Go", "", params, None));
+    assert_eq!(field(&line, "x"), "number");
+    assert_eq!(field(&line, "far"), "unknown");
+    assert_eq!(field(&line, "gone"), "unknown");
     let cyclic = json!({
         "$defs": {"Node": {"type": "object", "properties": {"next": {"$ref": "#/$defs/Node"}}}},
         "$ref": "#/$defs/Node"
     });
-    let s = shape("Walk", "", json!({"type": "object"}), Some(cyclic));
-    assert_eq!(sig(&s), "Walk(args?: {}): { next?: unknown }");
+    // Met inside itself it ends, and not as a type nothing is known of.
+    let walk = sig(&shape("Walk", "", json!({"type": "object"}), Some(cyclic)));
+    assert!(!field(&walk, "next").is_empty(), "{walk}");
+    assert_ne!(field(&walk, "next"), "unknown", "{walk}");
 }
 
 #[test]
