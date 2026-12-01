@@ -93,8 +93,17 @@ fn code_answer(p: &ScriptedProvider) -> ToolResultMessage {
 /// Run `code` over `steps` until `hung` says a call hangs, kill the run
 /// there, and resume it in a new agent: the resumed model's Code result.
 async fn killed_then_resumed(steps: &[ToolRef], code: &str, hung: &Notify) -> ToolResultMessage {
+    call_killed_then_resumed(steps, json!({"code": code}), hung).await
+}
+
+/// [`killed_then_resumed`] for the Code call with `input`.
+async fn call_killed_then_resumed(
+    steps: &[ToolRef],
+    input: Value,
+    hung: &Notify,
+) -> ToolResultMessage {
     let (store, key) = (MemoryRunStore::new(), RunKey::new("job"));
-    let p = ScriptedProvider::new([program(code)]);
+    let p = ScriptedProvider::new([tool_answer(&[("c1", "Code", input)])]);
     let mut first = agent(&p, &store, steps);
     let killed = kill_when(&mut first, &key, hung);
     tokio::time::timeout(std::time::Duration::from_secs(10), killed)

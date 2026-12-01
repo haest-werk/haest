@@ -14,8 +14,9 @@ use serde_json::{Value, json};
 use tokio::sync::Notify;
 
 use super::{
-    agent, code_answer, code_result, kill_when, killed_then_resumed, own_lines, program,
-    stand_ins::{Flag, Log, Step, Sub, count},
+    agent, call_killed_then_resumed, code_answer, code_result, kill_when, killed_then_resumed,
+    own_lines, program,
+    stand_ins::{Flag, Log, Stall, Step, Sub, count},
 };
 
 /// A program of subagents cut off runs again on resume, from the start:
@@ -118,6 +119,28 @@ async fn a_replay_that_never_makes_a_recorded_call_again_says_so() {
         "{}",
         answer.content
     );
+}
+
+/// A replay that is itself cut off (here by its deadline) before it gets
+/// to a call it had made has not gone another way: it says it was stopped,
+/// and does not say it "did not make again" a call it never reached.
+#[tokio::test]
+async fn a_replay_that_was_cut_off_does_not_say_what_it_did_not_make_again() {
+    let log = Log::default();
+    let hung = Arc::new(Notify::new());
+    let steps = [
+        ToolRef::new(Stall::default()),
+        ToolRef::new(Sub::new(&log, 0, &hung)),
+    ];
+    let code = "await tools.Stall({}); return await tools.Sub({ text: 'slow' })";
+    let input = json!({"code": code, "timeout": 1000});
+    let answer = call_killed_then_resumed(&steps, input, &hung).await;
+    let told = &answer.content;
+    assert!(answer.is_error, "{told}");
+    let own = own_lines(told);
+    assert!(own.contains("[stopped:"), "{told}");
+    assert!(!told.contains("[resumed:"), "{told}");
+    assert_eq!(count(&log, "on:slow"), 0, "it never got there: {log:?}");
 }
 
 /// One call of a fan-out refused before it started (a subagent over the

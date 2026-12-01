@@ -573,10 +573,12 @@ async fn finish(
         ));
     }
     let mut tally = std::mem::take(&mut *bridge.tally());
-    // A program run again on resume says which calls it had made it did
-    // not make again; one that went another way lists them all instead.
+    // A program run again on resume that got to its end (returned or
+    // threw) says which calls it had made it did not make again. One that
+    // went another way lists them all instead, and one that was itself
+    // stopped did not choose to leave any out: its stop line says enough.
     tally.resumed = (bridge.replay())
-        .filter(|replay| !replay.diverged())
+        .filter(|replay| run.stopped.is_none() && !replay.diverged())
         .and_then(Replay::unmade);
     let nonzero = |v: f64| (v != 0.0).then_some(v);
     let seen = tally.seen.len();

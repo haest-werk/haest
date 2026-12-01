@@ -230,6 +230,36 @@ impl Tool for Flag {
     }
 }
 
+/// A read that answers at once the first time, and every time after works
+/// until its context is cancelled.
+#[derive(Default)]
+pub(super) struct Stall(AtomicBool);
+
+#[async_trait]
+impl Tool for Stall {
+    fn name(&self) -> &str {
+        "Stall"
+    }
+    fn kind(&self) -> &str {
+        "test.stall"
+    }
+    fn description(&self) -> String {
+        "Stall".into()
+    }
+    fn parameters(&self) -> Value {
+        json!({"type": "object", "properties": {}})
+    }
+    fn read_only(&self) -> bool {
+        true
+    }
+    async fn execute(&self, _: JsonMap, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+        if self.0.swap(true, Ordering::SeqCst) {
+            ctx.cancel().cancelled().await;
+        }
+        Ok(ToolOutput::text("read"))
+    }
+}
+
 pub(super) fn count(log: &Log, line: &str) -> usize {
     log.lock().unwrap().iter().filter(|l| *l == line).count()
 }
