@@ -133,6 +133,31 @@ async fn a_schema_needs_the_foreground_and_an_object() {
     assert!(heard.lock().unwrap().is_empty(), "no subagent ran");
 }
 
+/// A `type` JSON Schema does not have, at any depth, would fail every
+/// answer after the whole task: it is refused before anything runs, named.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_schema_type_json_schema_does_not_have_is_refused_before_the_spawn() {
+    let heard = Arc::default();
+    let r = rig(&["{\"n\": 1}"], &heard);
+    let ctx = ToolContext::new("/p", ShutWorkspace).with_program(true);
+    for (schema, named) in [
+        (
+            json!({"type": "object", "properties": {"n": {"type": "int"}}}),
+            "int",
+        ),
+        (json!({"type": "OBJECT"}), "OBJECT"),
+        (
+            json!({"type": "object", "properties": {"n": {"type": ["integer", "nil"]}}}),
+            "nil",
+        ),
+    ] {
+        let input = asked(schema).as_object().cloned().unwrap();
+        let err = agent_tool(&r).execute(input, &ctx).await.unwrap_err();
+        assert!(err.to_string().contains(named), "{err}");
+    }
+    assert!(heard.lock().unwrap().is_empty(), "no subagent ran");
+}
+
 /// The model reads Agent as it always did; `schema` is a program's.
 #[tokio::test(flavor = "multi_thread")]
 async fn only_a_program_reads_or_passes_a_schema() {

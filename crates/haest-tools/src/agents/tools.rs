@@ -3,6 +3,7 @@
 
 use async_trait::async_trait;
 use haest_core::{
+    __private::{TYPE_NAMES, VALUE_VISITS, unknown_type},
     ToolCall,
     run::{RecordError, ToolRecord},
     tool::{
@@ -136,7 +137,7 @@ impl Tool for AgentTool {
         let mut params = self.parameters();
         params["properties"]["schema"] = json!({
             "type": "object",
-            "description": format!("A JSON Schema for the answer: the subagent ends with one JSON value that matches it (told what is wrong and asked again, at most {SCHEMA_RETRIES} times, when it does not), and the call resolves to that value; one that never matches throws, saying why. Foreground only")
+            "description": format!("A JSON Schema for the answer: the subagent ends with one JSON value that matches it (told what is wrong and asked again, at most {SCHEMA_RETRIES} times, when it does not), and the call resolves to that value; one that never matches throws, saying why. Foreground only. A very large answer is checked up to its first {VALUE_VISITS} schemas; the rest passes")
         });
         params
     }
@@ -228,6 +229,18 @@ fn answer_schema(
         return Err(ToolError::Input(
             "schema needs the answer as the call's result: drop run_in_background".into(),
         ));
+    }
+    // Every answer would fail it, after the whole task: refused first.
+    if let Some(bad) = unknown_type(schema) {
+        let at = match bad.at.as_str() {
+            "" => "at its top".to_string(),
+            at => format!("at {at}"),
+        };
+        return Err(ToolError::Input(format!(
+            "schema: `type` {} {at} is not a JSON Schema type; the types are {}",
+            bad.name,
+            TYPE_NAMES.join(", ")
+        )));
     }
     Ok(Some(schema.clone()))
 }

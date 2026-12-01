@@ -46,6 +46,12 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   The answer is held to the same schema check a program's input to a tool
   is, read strictly and at every level; `Tool::program_parameters` may now
   add a field only a program passes, and a program's call may carry it.
+  A schema whose `type` JSON Schema does not have (`int`, `OBJECT`), at
+  any depth, is refused before the subagent starts, naming it and where.
+  The check follows a recursive schema to every leaf (each field and item
+  follows its own `$ref`s), judges up to 65,536 schemas of an answer
+  before the rest passes, and leaves a field `patternProperties` may name
+  unjudged (`additionalProperties: false` beside it no longer refuses it).
   The session file: a durable Agent call's `started` record keeps its
   `schema` when it has one; an older haest skips the key.
 - Opt-in, off by default: Code programs in the background. With the

@@ -713,8 +713,13 @@ The Code tool:
 - A program's Agent `schema` is checked for types, `enum`, `const`,
   `required`, `properties`, `additionalProperties`, `items`, a local
   `$ref` and `anyOf`/`oneOf`/`allOf` (a `oneOf` is not held to exactly
-  one). String formats and patterns, lengths, counts, ranges, `not` and
-  `if`/`then` are not checked, and pass. The value is the answer's last
+  one). String formats and patterns, lengths, counts, ranges, `not`,
+  `if`/`then` and `patternProperties` are not checked, and pass; beside
+  `patternProperties`, neither is `additionalProperties`, since a field may
+  be one a pattern names. A `type` JSON Schema does not have (`int`,
+  `OBJECT`) is refused before the subagent starts. A very large answer is
+  checked up to its first 65,536 schemas (an item of three fields takes
+  four), and the rest passes. The value is the answer's last
   ```` ```json ```` fence, else the whole answer, else the first JSON value
   in it. A subagent is told what is wrong at most twice; each try is one
   more model call of its turn, under its caps. A host's own
