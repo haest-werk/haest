@@ -538,6 +538,49 @@ mod tests {
         );
     }
 
+    /// Two /clears on: the runs of each earlier session stay in that
+    /// session's own dir, the newest file holds none of them, and the first
+    /// session's records read back in the order they were written.
+    #[tokio::test]
+    async fn runs_of_two_sessions_before_stay_in_their_own_dirs() {
+        let (store, file1, fs) = session().await;
+        let at = RunStoreRef::new(store.clone());
+        Recorder::for_call(&at, &RunKey::new("s1/1"), "c1")
+            .record(&json!({"agent": "started", "n": 1}))
+            .await
+            .unwrap();
+        for id in ["s2", "s3"] {
+            let file = Arc::new(JsonlSessionFile::new(fs.clone(), "/data", id).unwrap());
+            file.create(id, Path::new("/p"), 0).await.unwrap();
+            store.set_file(file.path(), file.clone());
+        }
+        for key in ["s1/1/a/b", "s2/4/x"] {
+            let key = RunKey::new(key);
+            let sink = store.sink(&key);
+            sink.append(&started(&key));
+            sink.flush().await.unwrap();
+        }
+        Recorder::for_call(&at, &RunKey::new("s1/1"), "c1")
+            .record(&json!({"agent": "handed", "n": 2}))
+            .await
+            .unwrap();
+
+        let text = store.text().await.unwrap();
+        assert!(!text.contains("s1/") && !text.contains("s2/"), "{text}");
+        for own in [
+            "/data/sessions/s1.d/runs/1%2Fa%2Fb.jsonl",
+            "/data/sessions/s2.d/runs/4%2Fx.jsonl",
+            "/data/sessions/s1.d/runs/1.jsonl",
+        ] {
+            assert!(fs.exists(Path::new(own)).await, "{own} is missing");
+        }
+        let old = SessionRunStore::new(fs.clone(), file1.path().to_path_buf(), file1.clone());
+        let order: Vec<_> = (old.tool_records().await.unwrap().into_iter())
+            .map(|r| r.state["n"].clone())
+            .collect();
+        assert_eq!(order, [json!(1), json!(2)]);
+    }
+
     /// A job a subagent started is recorded in the subagent's run: a resume
     /// reads it back with the turn's.
     #[tokio::test]
