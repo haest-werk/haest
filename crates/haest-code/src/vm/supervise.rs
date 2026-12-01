@@ -104,7 +104,9 @@ pub(super) async fn supervise(
 /// `run` ended with calls still answering (it was stopped, or its engine
 /// failed): the spec's `on_cut` is told, and they have the time it gives to
 /// end before they are dropped. Their answers reach no guest; what they
-/// did on haest's side (a call's spend) is kept.
+/// did on haest's side (a call's spend) is kept. The spec is asked again
+/// as each one ends, and the rest are dropped once it gives no more time:
+/// a call nobody waits for does not hold the result back.
 async fn wind_up(spec: &VmSpec, run: &VmRun, answering: &mut Answering) {
     let Some(on_cut) = &spec.on_cut else { return };
     if answering.is_empty() {
@@ -114,6 +116,12 @@ async fn wind_up(spec: &VmSpec, run: &VmRun, answering: &mut Answering) {
     if grace.is_zero() {
         return;
     }
-    let all = async { while answering.next().await.is_some() {} };
-    let _ = timeout(grace, all).await;
+    let waited_for = async {
+        while answering.next().await.is_some() {
+            if on_cut(run.stopped).is_zero() {
+                break;
+            }
+        }
+    };
+    let _ = timeout(grace, waited_for).await;
 }

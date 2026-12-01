@@ -9,6 +9,7 @@ mod catalog;
 mod durable;
 mod fence;
 mod fit;
+mod grace;
 mod output;
 mod program;
 mod spill;

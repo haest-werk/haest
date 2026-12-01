@@ -133,7 +133,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   run side by side (subagents) are still running tells them to stop and
   gives them 2 seconds to end before its result is made, so what they
   spent is on the Code call (`child_cost_usd`) and the turn's total and
-  USD cap see it. Other calls are dropped at once, as before.
+  USD cap see it. Only the side-by-side calls already running get that
+  time: a call still waiting for its turn (a write queued behind a
+  subagent) never starts, and every other call is dropped once they have
+  ended.
 - Each call a Code program makes is told the turn time left when it is
   made (`ToolContext::turn_time_left`), not what was left when the
   program started: a subagent's budget is fitted to it.

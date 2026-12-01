@@ -24,7 +24,8 @@ pub(crate) type NativeFn = Arc<dyn Fn(Vec<String>) -> NativeFuture + Send + Sync
 
 /// Asked when a run ends with native functions still answering (it was
 /// stopped, or its engine failed): told what stopped it, it says how long
-/// they have to end before they are dropped.
+/// they have to end before they are dropped. It is asked again each time
+/// one of them ends: once it says zero, the rest are dropped.
 pub(crate) type CutFn = Arc<dyn Fn(Option<VmStop>) -> Duration + Send + Sync>;
 
 /// A guest function answered at once, on the engine's thread: its args as

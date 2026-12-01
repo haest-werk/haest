@@ -52,6 +52,8 @@ const READ_CONCURRENCY: usize = 8;
 /// end once a cut-off run has told them to stop, before they are dropped
 /// and what they spent is not on the Code call: 2 seconds.
 const CUT_GRACE: Duration = Duration::from_secs(2);
+/// What a call answers that got its turn only after its run was stopped.
+const NOT_STARTED: &str = "Not run: the program was stopped first.";
 
 #[derive(Default)]
 pub(crate) struct Tally {
@@ -107,7 +109,7 @@ pub(crate) struct Bridge {
     /// the others (a write): a resume would not run it again.
     wrote: AtomicBool,
     /// How many calls that run beside the others though they have side
-    /// effects (a subagent's) are running now.
+    /// effects (a subagent's) are running now: through the gate, started.
     beside: AtomicUsize,
     /// Cancelled where the run's stop is final ([`BridgeOpts::for_good`]).
     for_good: CancellationToken,
@@ -189,11 +191,14 @@ impl Bridge {
 
     /// The run was cut off (`why`) with calls still running: every inner
     /// call is told to stop, and the ones that run beside the others though
-    /// they have side effects (a subagent's) get [`CUT_GRACE`] to end, so
-    /// what they spent until then is on the Code call. Any other is dropped
-    /// at once, as it always was. A stop that did not come from outside
-    /// (the program's deadline, an engine that failed) is final: no resume
-    /// goes on with the program, so none goes on with its calls.
+    /// they have side effects (a subagent's) and are running now get
+    /// [`CUT_GRACE`] to end, so what they spent until then is on the Code
+    /// call. Asked again as each call ends: with none of those left
+    /// running, every other call is dropped. A call that was still waiting
+    /// for its turn (a write behind a subagent) never starts
+    /// ([`Self::invoke`]). A stop that did not come from outside (the
+    /// program's deadline, an engine that failed) is final: no resume goes
+    /// on with the program, so none goes on with its calls.
     fn cut(&self, why: Option<VmStop>) -> Duration {
         if why != Some(VmStop::Interrupted) {
             self.for_good.cancel();
@@ -309,8 +314,14 @@ impl Bridge {
             _ => None,
         };
         let run = async {
+            // Through the gate only after the run's stop (it waited for a
+            // call the stop has now ended): it does not start, and nothing
+            // of it is on record.
+            if self.inner.cancel().is_cancelled() {
+                return None;
+            }
             if let Some(out) = answered {
-                return out;
+                return Some(out);
             }
             // In a durable run, a call with side effects is on record before
             // it starts: a resume then knows it may have run. One whose
@@ -323,18 +334,26 @@ impl Bridge {
                     hash: hash.clone(),
                 };
                 if let Err(e) = self.record.record(&start).await {
-                    return ToolOutput::error(format!(
+                    return Some(ToolOutput::error(format!(
                         "Not run: its record could not be saved first ({}).",
                         haest_core::error::report(&e)
-                    ));
+                    )));
                 }
             }
-            run_unspilled(&self.tools, &call, &ctx).await
+            // Counted only while it runs: a cut gives its time to the calls
+            // beside the others that are running, not to one still waiting.
+            let beside = usize::from(pass == Pass::Beside);
+            self.beside.fetch_add(beside, Ordering::SeqCst);
+            let out = run_unspilled(&self.tools, &call, &ctx).await;
+            self.beside.fetch_sub(beside, Ordering::SeqCst);
+            Some(out)
         };
-        let beside = usize::from(pass == Pass::Beside);
-        self.beside.fetch_add(beside, Ordering::SeqCst);
-        let out = self.gate.run(pass, run).await;
-        self.beside.fetch_sub(beside, Ordering::SeqCst);
+        let Some(out) = self.gate.run(pass, run).await else {
+            if let Some(row) = row {
+                row.end(&ToolOutput::error(NOT_STARTED));
+            }
+            return Err(NOT_STARTED.into());
+        };
         if let Some(row) = row {
             row.end(&out);
         }
