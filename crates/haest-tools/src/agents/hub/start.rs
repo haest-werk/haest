@@ -10,7 +10,7 @@ use super::{
 };
 use crate::agents::{
     AgentError, AgentRef, Ending, MemberEnd, MemberStart, SpawnInput, SpawnOutcome, Spend, budget,
-    run::Run,
+    run::Run, schema,
 };
 
 impl SubagentHub {
@@ -58,6 +58,7 @@ impl SubagentHub {
                 stop: m.stop.clone(),
                 suspend: m.suspend.clone(),
                 key: None,
+                schema: input.schema.clone(),
             }
         };
         // Given back however this spawn or the member's run stops.
@@ -93,6 +94,7 @@ impl SubagentHub {
                 subagent_type: start.input.subagent_type.clone(),
                 budget: budget_of(&start.input),
                 background: start.input.background,
+                schema: start.input.schema.clone(),
             });
             // Write-ahead: a member whose start did not land never runs, so
             // a resume never runs one twice.
@@ -123,7 +125,11 @@ impl SubagentHub {
             }
         }
         let seat = seat.started();
-        let prompt = start.input.prompt;
+        // A typed answer: the brief says how to give it.
+        let prompt = match &start.input.schema {
+            Some(schema) => format!("{}{}", start.input.prompt, schema::instruction(schema)),
+            None => start.input.prompt,
+        };
         let hub = self.clone();
         if !start.input.background {
             // On a task of its own, so a caller that drops this future (a

@@ -688,6 +688,16 @@ The Code tool:
   one workspace: two that write the same file race, and nothing locks a
   file between them. How many run at once is the `subagents` caps' (a call
   over `max_concurrent` throws at once in the program).
+- A program's Agent `schema` is checked for types, `enum`, `const`,
+  `required`, `properties`, `additionalProperties`, `items`, a local
+  `$ref` and `anyOf`/`oneOf`/`allOf` (a `oneOf` is not held to exactly
+  one). String formats and patterns, lengths, counts, ranges, `not` and
+  `if`/`then` are not checked, and pass. The value is the answer's last
+  ```` ```json ```` fence, else the whole answer, else the first JSON value
+  in it. A subagent is told what is wrong at most twice; each try is one
+  more model call of its turn, under its caps. A host's own
+  `AgentDirectory` gets the schema in `SpawnInput::schema` and must hand
+  the value back in `SpawnOutcome::value`, or the call fails.
 
 Elsewhere:
 

@@ -14,6 +14,7 @@ use crate::agents::{
     Ending, Member, MemberCaps, MemberEnd, MemberStart, SpawnOutcome, SubagentBudget,
     SubagentEvent,
     run::{ChildCaps, ChildHooks, ChildPrompt, ChildServices, Run, drive},
+    schema::{SchemaHooks, answer_value},
 };
 
 /// A member's place in the hub's table, given back however its spawn or its
@@ -152,6 +153,14 @@ impl SubagentHub {
             };
             base.with_hooks(hooks).with_services(services)
         });
+        // A typed answer is checked before its turn ends, whoever runs it.
+        let base = match &start.input.schema {
+            Some(schema) => {
+                let hooks = SchemaHooks::new(base.hooks().clone(), schema.clone());
+                base.with_hooks(hooks)
+            }
+            None => base,
+        };
         let child_caps = ChildCaps {
             caps: base.turn_caps().clone(),
             subagent: caps,
@@ -224,7 +233,18 @@ impl SubagentHub {
             ),
             _ => String::new(),
         };
-        let text = format!("{}{unread}", out.text);
+        // A typed answer: the value its answer is, or why it is none.
+        let (value, mismatch) = match (&run.schema, out.ok()) {
+            (Some(schema), true) => match answer_value(&out.text, schema) {
+                Ok(value) => (Some(value), String::new()),
+                Err(why) => (
+                    None,
+                    format!("\n\n[its answer does not match the schema: {why}]"),
+                ),
+            },
+            _ => (None, String::new()),
+        };
+        let text = format!("{}{mismatch}{unread}", out.text);
         let cost_usd = out.spend.usd();
         let end = MemberEnd {
             ending: out.ending,
@@ -245,6 +265,7 @@ impl SubagentHub {
             text,
             cost_usd,
             resumable,
+            value,
         };
         (out, kept.then_some(late))
     }

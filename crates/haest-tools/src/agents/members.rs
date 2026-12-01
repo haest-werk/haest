@@ -337,6 +337,7 @@ mod tests {
             background: true,
             subagent_type: None,
             budget: None,
+            schema: None,
         }
     }
 

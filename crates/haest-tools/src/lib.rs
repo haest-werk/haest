@@ -96,6 +96,13 @@
 //! whose [`subagent_tools`](SubagentParent::subagent_tools) then says what
 //! each kind may use.
 //!
+//! From a Code program, Agent's calls run side by side
+//! ([`Tool::runs_together`](haest_core::Tool::runs_together)), and a call
+//! may pass `schema` ([`SpawnInput::schema`]): the subagent ends with one
+//! JSON value that matches it, is told what is wrong at most
+//! [`SCHEMA_RETRIES`] times when it does not, and the call resolves to the
+//! value ([`SpawnOutcome::value`]). The model's own Agent has no `schema`.
+//!
 //! # Example
 //!
 //! The built-ins over a sandboxed shell on files in memory: what Write puts
@@ -175,8 +182,9 @@ pub use haest_http as http;
 pub use agents::{
     AGENT_TOOLS, AgentDirectory, AgentDirectoryRef, AgentError, AgentMessage, AgentRef,
     AgentToolOptions, Ending, Halted, MAIN_AGENT, Member, MemberCaps, MemberEnd, MemberRun,
-    MemberStart, Sender, SpawnInput, SpawnOutcome, Spend, SubagentBudget, SubagentEvent,
-    SubagentHub, SubagentParent, SubagentParentRef, SubagentTypes, agent_tools, subagent_note,
+    MemberStart, SCHEMA_RETRIES, Sender, SpawnInput, SpawnOutcome, Spend, SubagentBudget,
+    SubagentEvent, SubagentHub, SubagentParent, SubagentParentRef, SubagentTypes, agent_tools,
+    subagent_note,
 };
 pub use bash::{BASH_MAX_TIMEOUT, BASH_TIMEOUT, BashOptions, BashTool};
 pub use bash_jobs::job_tools;

@@ -34,6 +34,8 @@ pub(super) struct Run {
     pub suspend: CancellationToken,
     /// Its turn is a durable run under this key: its call's run, with its name.
     pub key: Option<RunKey>,
+    /// The JSON Schema its answer is held to ([`SpawnInput::schema`]).
+    pub schema: Option<serde_json::Value>,
 }
 
 /// How one subagent's turn ended.

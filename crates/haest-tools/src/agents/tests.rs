@@ -9,6 +9,7 @@ mod loop_hooks;
 mod options;
 mod post;
 mod rules;
+mod schema;
 mod script;
 mod seam;
 mod support;

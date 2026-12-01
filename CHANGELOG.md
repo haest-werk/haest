@@ -24,6 +24,23 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   before. `ToolWrapper` forwards `runs_together`. haest-tools'
   `AGENT_TOOLS` names the agent tools, and haest-code's `CODE_TOOL_NAME` is
   public.
+- Typed answers: a program's Agent call may pass `schema`, a JSON Schema
+  for the answer, and resolves to the JSON value the subagent answers
+  with, so `const { bugs } = await tools.Agent({..., schema})` reads a
+  field. The subagent's brief says how to answer; one whose answer does
+  not match is told what is wrong and answers again in the same turn, at
+  most twice (`SCHEMA_RETRIES`); one that never matches fails the call
+  with why. Only a program reads the field: the model's Agent has no
+  `schema`, its description and parameters are as before, and a `schema`
+  in a model's own call is ignored as it was. In a program, Agent's
+  signature line says it resolves to its text or the value. haest-tools'
+  `SpawnInput` gains `schema` (`with_schema`) and `SpawnOutcome` gains
+  `value` (`with_value`); both are `non_exhaustive`, so nothing breaks.
+  The answer is held to the same schema check a program's input to a tool
+  is, read strictly and at every level; `Tool::program_parameters` may now
+  add a field only a program passes, and a program's call may carry it.
+  The session file: a durable Agent call's `started` record keeps its
+  `schema` when it has one; an older haest skips the key.
 
 ### Fixes
 

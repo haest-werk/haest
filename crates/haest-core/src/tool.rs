@@ -205,7 +205,9 @@ pub trait Tool: Send + Sync {
     ///
     /// A tool leaves out here a field that does nothing for a program's
     /// call. Only what a program reads changes: a call that carries the
-    /// field is taken as before.
+    /// field is taken as before. A tool may also add a field only a
+    /// program passes (Agent's `schema`): a program's call may carry it,
+    /// and the tool reads it only when [`ToolContext::is_program`] says so.
     fn program_parameters(&self) -> Value {
         self.parameters()
     }

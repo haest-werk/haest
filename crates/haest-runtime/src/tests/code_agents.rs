@@ -73,6 +73,11 @@ impl Provider for Fan {
         }
         self.arrived.fetch_add(1, Ordering::SeqCst);
         let (arrived, need) = (self.arrived.clone(), self.need);
+        // A brief with a schema gets its answer as JSON.
+        let typed = (req.messages.iter()).any(|m| match m {
+            Message::User(u) => u.content.contains("matches this JSON Schema"),
+            _ => false,
+        });
         Box::pin(stream::once(async move {
             let all_in = async {
                 while arrived.load(Ordering::SeqCst) < need {
@@ -85,7 +90,12 @@ impl Provider for Fan {
             } else {
                 "alone"
             };
-            ProviderEvent::Done(text_answer(said))
+            let answer = if typed {
+                json!({ "said": said }).to_string()
+            } else {
+                said.to_string()
+            };
+            ProviderEvent::Done(text_answer(&answer))
         }))
     }
 }
@@ -164,6 +174,34 @@ async fn a_program_over_the_subagent_cap_is_refused_at_once() {
     assert_eq!(told.matches("together").count(), 2, "{told}");
     assert!(told.contains("refused: "), "{told}");
     assert!(told.contains("at most 2 at once"), "{told}");
+    rt.shut_down().await;
+}
+
+/// With a schema, each call of the fan-out resolves to its subagent's
+/// answer as an object, and Code's list says Agent takes one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_gets_its_subagents_answers_as_values() {
+    let program = "const schema = { type: 'object', properties: { said: { type: 'string' } }, required: ['said'] }
+         const rs = await Promise.all([0, 1, 2].map(i =>
+           tools.Agent({ description: 'look ' + i, prompt: 'find ' + i, schema })))
+         return rs.map(r => typeof r === 'object' ? r.said : 'text: ' + r).join(' | ')";
+    let model = Fan::new([code(program)], 3);
+    let mut rt = built(settings(SubagentCaps::default()), &model).await;
+    let code_tool = (rt.agent().deps().tools().tools().iter())
+        .find(|t| t.name() == "Code")
+        .map(|t| t.description())
+        .unwrap();
+    let line = (code_tool.lines())
+        .find(|l| l.starts_with("Agent("))
+        .unwrap_or_default();
+    assert!(line.contains("schema?: "), "{line}");
+    assert!(
+        line.contains("): string | unknown  // Run a subagent"),
+        "{line}"
+    );
+    let _ = rt.human_turn("go", &mut |_: LoopEvent| {}).await;
+    let told = code_result(&rt);
+    assert!(told.contains("→ together | together | together"), "{told}");
     rt.shut_down().await;
 }
 

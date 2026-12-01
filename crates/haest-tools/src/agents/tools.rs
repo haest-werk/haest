@@ -12,8 +12,8 @@ use haest_core::{
 use serde_json::{Value, json};
 
 use super::{
-    AgentDirectoryRef, AgentError, AgentMessage, AgentRef, AgentToolOptions, Sender, SpawnInput,
-    SubagentBudget, budget,
+    AgentDirectoryRef, AgentError, AgentMessage, AgentRef, AgentToolOptions, SCHEMA_RETRIES,
+    Sender, SpawnInput, SubagentBudget, budget,
 };
 use haest_core::Tools;
 
@@ -118,6 +118,29 @@ impl Tool for AgentTool {
         }
         params
     }
+    /// The model's description, after a first sentence that says what a
+    /// call resolves to: a program's line shows only that sentence.
+    fn program_description(&self) -> String {
+        format!("{PROGRAM_SUMMARY} {}", self.description())
+    }
+    /// The model's parameters, and `schema`: a program's alone.
+    fn program_parameters(&self) -> Value {
+        let mut params = self.parameters();
+        params["properties"]["schema"] = json!({
+            "type": "object",
+            "description": format!("A JSON Schema for the answer: the subagent ends with one JSON value that matches it (told what is wrong and asked again, at most {SCHEMA_RETRIES} times, when it does not), and the call resolves to that value; one that never matches throws, saying why. Foreground only")
+        });
+        params
+    }
+    /// Its text, or, with `schema`, the value: what a program's call resolves to.
+    fn output_schema(&self) -> Option<Value> {
+        Some(json!({
+            "anyOf": [
+                {"type": "string", "description": "Its final answer"},
+                {"description": "With `schema`: its answer, the JSON value that matches it"}
+            ]
+        }))
+    }
     /// A call that started a member in a durable run goes on with it
     /// ([`AgentDirectory::spawn_in`](super::AgentDirectory::spawn_in)); one
     /// that recorded nothing is reported as interrupted, as before.
@@ -133,27 +156,76 @@ impl Tool for AgentTool {
         if ctx.resumed_records().is_empty() {
             refuse_while_winding_down(ctx)?;
         }
+        let background = opt_bool(&input, "run_in_background")?;
+        let schema = answer_schema(&input, ctx, background)?;
+        let typed = schema.is_some();
         let spawn = SpawnInput {
             description: req_str(&input, "description")?.into(),
             prompt: req_str(&input, "prompt")?.into(),
             name: opt_str(&input, "name")?.map(Into::into),
             model_spec: opt_str(&input, "model")?.map(Into::into),
-            background: opt_bool(&input, "run_in_background")?,
+            background,
             subagent_type: self.subagent_type(&input)?,
             budget: self.budget(&input, ctx)?,
+            schema,
         };
         let out = self
             .hub
             .spawn_in(&self.me, spawn, ctx)
             .await
             .map_err(|e| ToolError::Input(e.to_string()))?;
-        Ok(ToolOutput {
-            content: out.text,
+        let base = ToolOutput {
             child_cost_usd: Some(out.cost_usd),
             open_if_suspended: out.resumable,
             ..Default::default()
+        };
+        Ok(match (typed, out.value) {
+            (false, _) => ToolOutput {
+                content: out.text,
+                ..base
+            },
+            (true, Some(value)) => ToolOutput {
+                content: value.to_string(),
+                structured: Some(value),
+                ..base
+            },
+            (true, None) => ToolOutput {
+                content: format!("No answer that matches the schema.\n\n{}", out.text),
+                is_error: true,
+                ..base
+            },
         })
     }
+}
+
+/// The first sentence of Agent's description for a program: what its call
+/// resolves to.
+const PROGRAM_SUMMARY: &str = "Run a subagent on one self-contained task; resolves to its answer: its text, or with `schema` the JSON value that matches it.";
+
+/// The call's `schema`: a program's only (a model's own call reads as it
+/// always did, a `schema` in it unread), in the foreground, and a JSON
+/// Schema object.
+fn answer_schema(
+    input: &JsonMap,
+    ctx: &ToolContext,
+    background: bool,
+) -> Result<Option<Value>, ToolError> {
+    let schema = match input.get("schema") {
+        Some(Value::Null) | None => return Ok(None),
+        Some(_) if !ctx.is_program() => return Ok(None),
+        Some(schema) => schema,
+    };
+    if !schema.is_object() {
+        return Err(ToolError::Input(
+            "schema is a JSON Schema: an object, e.g. {type: 'object', properties: {...}}".into(),
+        ));
+    }
+    if background {
+        return Err(ToolError::Input(
+            "schema needs the answer as the call's result: drop run_in_background".into(),
+        ));
+    }
+    Ok(Some(schema.clone()))
 }
 
 /// No new subagent while the caller's turn winds down

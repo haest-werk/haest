@@ -27,11 +27,12 @@ pub(crate) struct Shape {
 
 impl Shape {
     pub(crate) fn of(t: &dyn Tool) -> Self {
+        let shown = t.program_parameters();
         Self {
             name: t.name().to_string(),
             description: t.program_description(),
-            parameters: t.parameters(),
-            shown: t.program_parameters(),
+            parameters: with_program_fields(t.parameters(), &shown),
+            shown,
             output: t.output_schema(),
         }
     }
@@ -112,6 +113,23 @@ impl Shape {
             d => format!("{d}\n\n{sig}"),
         }
     }
+}
+
+/// The model's input schema `params`, and every field the program's
+/// (`shown`) names that it does not: one only a program passes (Agent's
+/// `schema`) is a field a program's call may carry. A field the program's
+/// leaves out stays: a call that carries it is taken as before.
+fn with_program_fields(mut params: Value, shown: &Value) -> Value {
+    let program = shown.get("properties").and_then(Value::as_object);
+    let model = params.get_mut("properties").and_then(Value::as_object_mut);
+    if let (Some(program), Some(model)) = (program, model) {
+        for (name, field) in program {
+            if !model.contains_key(name) {
+                model.insert(name.clone(), field.clone());
+            }
+        }
+    }
+    params
 }
 
 /// The first sentence of a description, on one line, held to [`SUMMARY_CHARS`].

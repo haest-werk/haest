@@ -9,6 +9,7 @@ mod member;
 mod members;
 mod parent;
 mod run;
+mod schema;
 #[cfg(test)]
 mod tests;
 mod tools;
@@ -25,6 +26,7 @@ pub use hub::{Halted, SubagentHub};
 pub use member::{Ending, Member, MemberCaps, MemberEnd, MemberRun, MemberStart, Spend};
 pub use parent::{SubagentParent, SubagentParentRef};
 pub use run::subagent_note;
+pub use schema::SCHEMA_RETRIES;
 pub use tools::{AGENT_TOOLS, agent_tools};
 
 /// The conversation's own agent.
@@ -97,6 +99,13 @@ pub struct SpawnInput {
     /// runs the subagent under it and holds its USD on the conversation's
     /// ledger while it runs; a host's own directory applies it as it sees fit.
     pub budget: Option<SubagentBudget>,
+    /// A JSON Schema for the answer (the Agent tool's `schema`, which only a
+    /// Code program passes): the subagent is told to end with one JSON value
+    /// that matches it, and told what is wrong and asked again, at most
+    /// twice, when its answer does not. The default [`SubagentHub`] hands
+    /// the value back in [`SpawnOutcome::value`]; a host's own directory
+    /// fills that itself, or the call fails. A foreground call only.
+    pub schema: Option<serde_json::Value>,
 }
 
 impl SpawnInput {
@@ -151,6 +160,14 @@ impl SpawnInput {
     #[must_use]
     pub fn with_background(mut self, background: bool) -> Self {
         self.background = background;
+        self
+    }
+
+    /// The same, its answer one JSON value that matches `schema` (a JSON
+    /// Schema) and handed back as [`SpawnOutcome::value`].
+    #[must_use]
+    pub fn with_schema(mut self, schema: serde_json::Value) -> Self {
+        self.schema = Some(schema);
         self
     }
 }
@@ -379,6 +396,10 @@ pub struct SpawnOutcome {
     /// ([`ToolOutput::open_if_suspended`](haest_core::tool::ToolOutput::open_if_suspended))
     /// and its resume goes on with the member. False by default.
     pub resumable: bool,
+    /// The answer as the JSON value that matches the call's
+    /// [`schema`](SpawnInput::schema), when it had one and the answer did;
+    /// `text` then says why not. None without a schema.
+    pub value: Option<serde_json::Value>,
 }
 
 impl SpawnOutcome {
@@ -388,7 +409,15 @@ impl SpawnOutcome {
             text: text.into(),
             cost_usd,
             resumable: false,
+            value: None,
         }
+    }
+
+    /// The same, the answer being `value` (the call's schema matched).
+    #[must_use]
+    pub fn with_value(mut self, value: serde_json::Value) -> Self {
+        self.value = Some(value);
+        self
     }
 }
 

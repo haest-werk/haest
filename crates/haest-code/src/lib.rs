@@ -112,6 +112,24 @@
 //! nothing locks a file between them. Give each its own files, or have them
 //! report and write the result in the program.
 //!
+//! A program's Agent call may pass `schema`, a JSON Schema for the answer
+//! (the model's own Agent has no such field; haest-tools reads it only from
+//! a program). The subagent is told to end with one JSON value that matches
+//! it; when its answer does not, it is told what is wrong and answers again
+//! in the same turn, at most twice (haest-tools' `SCHEMA_RETRIES`). The
+//! call resolves to the value, so the program reads fields:
+//!
+//! ```js
+//! const schema = { type: 'object', properties: { bugs: { type: 'integer' } }, required: ['bugs'] }
+//! const counts = await Promise.all(dirs.map(d =>
+//!   tools.Agent({ description: `count ${d}`, prompt: `Count the bugs in ${d}`, schema })))
+//! return counts.reduce((n, c) => n + c.bugs, 0)
+//! ```
+//!
+//! An answer that never matches throws, saying why. A tool may add a field
+//! only a program passes this way ([`program_parameters`](haest_core::Tool::program_parameters)):
+//! a program's call is held to the model's schema and those fields.
+//!
 //! # The sandbox `js` command
 //!
 //! [`sandbox_commands`] is `js`, plus a pointer to it under the names a model

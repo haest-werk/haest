@@ -80,6 +80,9 @@ pub(crate) struct MemberRecord {
     pub budget: Option<Budget>,
     #[serde(default)]
     pub background: bool,
+    /// The JSON Schema its answer is held to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema: Option<serde_json::Value>,
 }
 
 /// A [`SubagentBudget`] as a record holds it.
@@ -104,6 +107,7 @@ impl MemberRecord {
             background: self.background,
             subagent_type: self.subagent_type.clone(),
             budget,
+            schema: self.schema.clone(),
         }
     }
 }
