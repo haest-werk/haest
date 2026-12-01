@@ -37,6 +37,7 @@ mod thread;
 mod types;
 
 use std::{
+    borrow::Cow,
     sync::{
         Arc, LazyLock,
         atomic::{AtomicBool, Ordering},
@@ -44,7 +45,10 @@ use std::{
     time::Duration,
 };
 
-use tokio::sync::Semaphore;
+use tokio::{
+    sync::{Semaphore, SemaphorePermit, TryAcquireError},
+    time::{Instant, sleep_until},
+};
 use tokio_util::sync::CancellationToken;
 
 pub use spec::VmSpec;
@@ -54,6 +58,7 @@ pub use types::{VmBeat, VmCaps, VmRun, VmStop};
 use spec::NativeFn;
 pub(crate) use spec::SyncFn;
 
+use parts::later;
 use thread::spawn_engine;
 use types::VmJob;
 
@@ -61,7 +66,7 @@ use types::VmJob;
 /// the sandbox `js` command's).
 pub const VM_MEMORY_BYTES: usize = 64 * 1024 * 1024;
 /// The most runs at once in this process (4); [`run_in_vm`] waits for a free
-/// one.
+/// one, no longer than the run's deadline.
 pub const MAX_ENGINES: usize = 4;
 /// How long a run asked to stop has before it is abandoned and reported
 /// [`killed`](VmRun::killed).
@@ -79,6 +84,9 @@ static ENGINES: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(MAX_ENGINE
 /// with an error saying so.
 ///
 /// The spec's [caps](VmSpec::with_caps) bound it: time, memory, output.
+/// Its time counts from the call: the wait for one of the [`MAX_ENGINES`]
+/// engines is part of it, and a run that finds none free before its
+/// deadline fails without running, saying why.
 ///
 /// `cancel` is the human's interrupt: it stops the run, even a CPU loop,
 /// within one interrupt poll, and what it printed is kept
@@ -141,6 +149,49 @@ impl Drop for StopOnDrop {
     }
 }
 
+/// What a run says when the pool is gone (the process is ending).
+const POOL_CLOSED: &str = "haest's JS engine pool is closed";
+
+/// What a run that found no engine free before its deadline says: the
+/// engines are held by programs still running, a program that waits for
+/// its subagents holding its own all the while.
+fn no_engine_free() -> String {
+    format!(
+        "no JavaScript engine came free before the deadline: all {MAX_ENGINES} are held by programs still running, some perhaps waiting for their subagents. Try again once one has ended, or do this without Code"
+    )
+}
+
+/// One of `slots` for a run of `spec`, waited for no longer than the run's
+/// deadline: the spec the run then gets, its deadline less the wait. Err:
+/// how the run ended without one (interrupted, its deadline, the pool
+/// closed).
+async fn engine_slot<'a>(
+    slots: &'a Semaphore,
+    spec: &'a VmSpec,
+    cancel: &CancellationToken,
+) -> Result<(SemaphorePermit<'a>, Cow<'a, VmSpec>), VmRun> {
+    match slots.try_acquire() {
+        Ok(slot) => return Ok((slot, Cow::Borrowed(spec))),
+        Err(TryAcquireError::Closed) => return Err(VmRun::failed(POOL_CLOSED)),
+        Err(TryAcquireError::NoPermits) => {}
+    }
+    let asked = Instant::now();
+    let slot = tokio::select! {
+        biased;
+        slot = slots.acquire() => match slot {
+            Ok(slot) => slot,
+            Err(_) => return Err(VmRun::failed(POOL_CLOSED)),
+        },
+        () = cancel.cancelled() => return Err(VmRun::stopped(VmStop::Interrupted)),
+        () = sleep_until(later(asked, spec.caps.timeout)) => {
+            return Err(VmRun::failed(no_engine_free()));
+        }
+    };
+    let left = spec.caps.timeout.saturating_sub(asked.elapsed());
+    let spec = spec.clone().with_caps(spec.caps.with_timeout(left));
+    Ok((slot, Cow::Owned(spec)))
+}
+
 pub(crate) async fn run_with_slots(
     slots: &Semaphore,
     code: &str,
@@ -148,14 +199,11 @@ pub(crate) async fn run_with_slots(
     cancel: &CancellationToken,
     on_beat: &(dyn Fn(VmBeat) + Send + Sync),
 ) -> VmRun {
-    let _slot = tokio::select! {
-        biased;
-        slot = slots.acquire() => match slot {
-            Ok(slot) => slot,
-            Err(_) => return VmRun::failed("haest's JS engine pool is closed"),
-        },
-        () = cancel.cancelled() => return VmRun::stopped(VmStop::Interrupted),
+    let (_slot, spec) = match engine_slot(slots, spec, cancel).await {
+        Ok(got) => got,
+        Err(ended) => return ended,
     };
+    let spec = spec.as_ref();
     let stop = Arc::new(AtomicBool::new(false));
     let _stop_on_drop = StopOnDrop(stop.clone());
     let job = VmJob {

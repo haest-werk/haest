@@ -702,6 +702,14 @@ The Code tool:
   one workspace: two that write the same file race, and nothing locks a
   file between them. How many run at once is the `subagents` caps' (a call
   over `max_concurrent` throws at once in the program).
+- A program that waits for its subagents keeps one of the process's 4
+  JavaScript engines all the while, and a subagent's own program needs
+  another. Nested programs (`max_agent_depth` above 1), or the programs of
+  several conversations in one process, can hold all 4: a program that
+  finds none free waits at most its own deadline (the wait counts against
+  it), then fails saying why. Nested ones on the same deadline still end at
+  the outer program's, which comes first; an inner program with a shorter
+  `timeout` fails sooner.
 - A program's Agent `schema` is checked for types, `enum`, `const`,
   `required`, `properties`, `additionalProperties`, `items`, a local
   `$ref` and `anyOf`/`oneOf`/`allOf` (a `oneOf` is not held to exactly

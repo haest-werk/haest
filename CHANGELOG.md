@@ -115,6 +115,13 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   allowed, Code is as it was. A pattern that matches them (`*`) now
   includes Agent, SendMessage and StopAgent: with `agents` on, a program
   may start subagents, and Code's description lists them.
+- haest-code: a run that finds all 4 JavaScript engines held (`run_in_vm`,
+  the Code tool, the sandbox's `js`) waits for one no longer than its own
+  deadline, and the wait counts against it. Past it, it fails without
+  running, saying the engines are held by programs still running; it used
+  to wait until interrupted, then get its whole time. A program that
+  waits for its subagents holds its engine, so programs nested that way
+  could stall each other without a word.
 
 ## 0.8.0 (2026-12-01)
 
