@@ -188,7 +188,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   running, saying the engines are held by programs still running; it used
   to wait until interrupted, then get its whole time. A program that
   waits for its subagents holds its engine, so programs nested that way
-  could stall each other without a word.
+  could stall each other without a word. They still can, up to the
+  waiting program's deadline, and then it fails saying why: a host
+  running many conversations with such programs, or nested ones, should
+  expect that (README, Limitations).
 
 ## 0.8.0 (2026-12-01)
 
