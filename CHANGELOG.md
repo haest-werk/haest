@@ -46,7 +46,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `HAEST_CODE_BACKGROUND`, `--code-background`), main's Code takes
   `run_in_background`: the call returns the program's id (`c1`) at once,
   and what the program printed, the same result a foreground run returns,
-  arrives as a turn of its own when it ends. StopCode stops one, unheard;
+  arrives as a message when it ends: steered into a running turn, else a
+  turn of its own, and headed `finished`, `failed` (it threw) or `did not
+  finish` (its deadline). StopCode stops one, unheard;
   the end of the conversation and print mode's Ctrl+C stop them too, and
   print mode waits for one as for a background subagent. Each runs up to
   `timeouts.javascript.code_background` (default `"30m"`), outside the turn
@@ -56,40 +58,71 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   own tool spend), `StopCodeTool`, `MAX_BACKGROUND_PROGRAMS` and
   `CodeTool::with_background`. haest-runtime: `Runtime::background_code`,
   and `ShutDown::programs` counts the programs it stopped.
-- EXPERIMENTAL, durable turns only: a Code program of subagents that a
-  stop cut off is run again on resume. When each call it had made was a
-  read or ran beside the others (Agent), the program runs again from the
-  start, each call matched against its record by its place, tool and
-  input hash: a subagent that finished answers from its own run with no
-  model call, one cut off goes on from where it stopped, and the program
-  returns as if nothing had stopped it. At the first call that does not
-  match (the program went another way) it stops, and its call is answered
-  with what its calls did, before the stop and since. A program that wrote
-  any other way is answered from its records as before. A program's Agent
-  calls now keep their members' own runs in the durable run (each under
-  `<Code call id>.<n>`), as the model's own Agent calls do. haest-core:
-  `ToolContext::with_durable_run_of`, and a resumed call is handed its
-  inner calls' records with its own (`Tool::on_resume_call`,
+- EXPERIMENTAL, durable turns only (the `durable` setting is the opt-in;
+  there is no switch of its own): a Code program of subagents that a stop
+  cut off is run again on resume, after a kill and after a suspended turn
+  alike (the Code call asks to stay open, `open_if_suspended`; the human's
+  interrupt still answers it). When each call it had made was a read, or
+  ran beside the others and is one its tool can answer, go on with or run
+  again (Agent, StopAgent), the program runs again from the start. A read
+  runs again. A call beside the others is matched by its tool and its
+  input's hash among the calls on record not yet matched, whatever order
+  the program makes its calls in now: a subagent that finished answers
+  from its own run with no model call, one cut off goes on from where it
+  stopped, a call on no record is a new call, and the program returns as
+  if nothing had stopped it. The calls on record it did not make again
+  are named on a `[resumed: ...]` line after the fence. A call with side
+  effects that does not run beside the others, made before every such
+  call on record was made again, stops the program there, and its call is
+  answered with what its calls did, before the stop and since. A program
+  that wrote, or that made a call its tool can only report (SendMessage:
+  never sent again), is answered from its records as before, and nothing
+  goes on. A program's Agent calls now keep their members' own runs in
+  the durable run (each under `<Code call id>.<n>`), as the model's own
+  Agent calls do. A stop that is final for the program (its deadline,
+  StopCode, a replay that stopped, a quit after its turn ended) stops
+  those members instead of suspending them. haest-core:
+  `ToolContext::with_durable_run_of`, `ToolContext::final_stop`
+  (`with_final_stop`), `run::call_records`, `run::inner_of`,
+  `run::json_input_hash`, and a resumed call is handed its inner calls'
+  records with its own (`Tool::on_resume_call`,
   `ToolContext::resumed_records`). The session file: a Code call's inner
-  records gain `hash`; an older haest skips the key, and a record without
-  one is not replayed.
+  records gain `hash`, of the input's JSON with its keys sorted (not
+  salted); an older haest skips the key, and a record without one is not
+  replayed.
 - EXPERIMENTAL, durable turns with `code_background`: a program in the
-  background is on record before it starts (`inner: background`), and one
-  cut off when haest stopped (killed, or quit while a durable turn was not
-  over) runs again when the session is resumed, under its id, as above,
-  its result arriving as usual. One stopped for good (StopCode, the end of
-  the conversation after its turn ended, Ctrl+C) or whose result main took
-  in is done with (`inner: background_end`). haest-code:
-  `CodeTool::adopt`, `BackgroundCode::suspend_all` and
-  `BackgroundCode::taken_in`. haest-runtime: the resumed session takes the
-  programs on and says which; `ShutDown::suspended_programs` counts the
-  ones a quit suspended.
+  background is on record before it starts (`inner: background`) and when
+  it ends, before its result is delivered (`inner: background_done`, with
+  the text). One cut off when haest stopped (killed, or quit while a
+  durable turn was not over) runs again when the session is resumed, under
+  its id, as above, its result arriving as usual; one that had ended has
+  the result on record handed on again and is not run. One stopped for
+  good (StopCode, the end of the conversation after its turn ended,
+  Ctrl+C) or whose result main took in is done with (`inner:
+  background_end`). haest-code: `CodeTool::adopt` (it returns
+  `AdoptedPrograms`: which run again, which had ended, which were cut
+  off), `BackgroundCode::suspend_all`, `BackgroundCode::taken_in` and
+  `BackgroundCode::left`. haest-runtime: the resumed session takes the
+  programs on and says which went which way; resumed with
+  `code_background` or `durable` off, it warns of each program it leaves;
+  `ShutDown::suspended_programs` counts the ones a quit suspended.
+- A Code program cut off (its deadline, an interrupt) while calls that
+  run side by side (subagents) are still running tells them to stop and
+  gives them 2 seconds to end before its result is made, so what they
+  spent is on the Code call (`child_cost_usd`) and the turn's total and
+  USD cap see it. Other calls are dropped at once, as before.
+- Each call a Code program makes is told the turn time left when it is
+  made (`ToolContext::turn_time_left`), not what was left when the
+  program started: a subagent's budget is fitted to it.
 
 ### Changed
 
 - EXPERIMENTAL, durable turns only: a cut-off Code program that may write
   and had recorded no call yet now runs again on resume, where it was
   answered as interrupted: nothing with side effects had started.
+- EXPERIMENTAL, durable turns only: a StopAgent call a stop cut off runs
+  again on resume, where it was answered as interrupted: stopping twice
+  is harmless, and a subagent already gone is "not running".
 
 ### Breaking changes
 

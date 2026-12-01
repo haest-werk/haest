@@ -602,33 +602,55 @@ Sessions:
   then refuses it until it is removed. A fallback socket a crash left
   there is never cleared, and a reader (`haest ctl list`) creates the
   dir when it is missing.
-- A durable run replays a Code program only when every call it had made
-  was a read or a subagent's. A program records its inner calls as it
-  goes (one with side effects before it starts, every one when it ends:
-  its tool, its inputs' names and its input's hash, never a value). A
-  Code call that a stop cut off runs again from the start when its
-  program may call only read-only tools, or when each call on record was
-  a read or ran beside the others (Agent): each call is matched by its
-  place in the program and its input's hash, a subagent that finished
-  answers from its record with no model call, and one cut off goes on
-  from its own run. Anything else is not run again, so no inner call runs
-  twice: the resumed run answers the Code call with that list, the calls
-  that finished (ok or failed) and the ones that started and may have
-  run, and says the program did not finish. The calls it made stay done:
-  a file it wrote stays written, a command it ran stays run. A read's end
-  is not waited for, so a kill can leave a read that finished off the
-  list. A program that finished, cut off before its result landed, is
-  answered as one that did not finish: the records cannot tell the two
-  apart (its list is right either way).
-- A replayed program must make the same calls in the same order. One
+- EXPERIMENTAL: a durable run replays a Code program only when every
+  call it had made was a read or a subagent's. A program records its
+  inner calls as it goes (one with side effects before it starts, every
+  one when it ends: its tool, its inputs' names and its input's hash,
+  never a value; the hash is of the input's JSON with its keys sorted,
+  and is not salted: an input that is easy to guess can be guessed from
+  it). A Code call that a stop cut off (a kill, or a suspended turn) runs
+  again from the start when its program may call only read-only tools, or
+  when each call on record was a read, or ran beside the others and is
+  one its tool can answer, go on with or run again (Agent, StopAgent): a
+  subagent that finished answers from its record with no model call, and
+  one cut off goes on from its own run. Anything else is not run again,
+  so no inner call runs twice: a program that wrote a file or ran a
+  command, and one that sent a message (SendMessage is never sent again).
+  The resumed run answers that Code call with a list, the calls that
+  finished (ok or failed) and the ones that started and may have run, and
+  says the program did not finish. The calls it made stay done: a file it
+  wrote stays written, a command it ran stays run. A read's end is not
+  waited for, so a kill can leave a read that finished off the list. A
+  program that finished, cut off before its result landed, is answered as
+  one that did not finish: the records cannot tell the two apart (its
+  list is right either way).
+- EXPERIMENTAL: a replayed program need not make its calls in the same
+  order. A call that runs beside the others (a subagent's) is matched by
+  its tool and its input's hash among the calls on record not yet
+  matched: one on record is the same call, one on no record is a new
+  call, and two with the same tool and input are interchangeable. A read
+  just runs again, and may answer differently than before. So a program
   that goes another way (an input worked out from `Date.now()`,
-  `Math.random()` or a file that changed since) stops at the first call
-  that differs, and its call is answered as above, saying it ran again
-  from the start. A read runs again on replay, and may answer differently
-  than before. A call's place is the order the program made it in: a
-  program whose later calls depend on which earlier call answered first
-  (two chains in a `Promise.all`, a `Promise.race`) may make them in
-  another order on replay, and stop.
+  `Math.random()` or a file that changed since) does not stop: it makes
+  new calls, and the calls on record it did not make again are named on
+  a `[resumed: ...]` line after the fence (tool, inputs' names, and ok,
+  failed or may have run). Their work is done and paid for, and the
+  program never saw it. Only a call with side effects that does not run
+  beside the others (a write, a shell command) is held to its place: made
+  before the program has made again every call with side effects on
+  record, the program stops there, and its call is answered as above,
+  saying it ran again from the start.
+- EXPERIMENTAL: each replay adds records, a start and an end for every
+  call it goes on with and an end for every call it answers (at most 2
+  for each of a run's 300 calls), and nothing trims them: a session
+  resumed many times while one program is cut off grows by that much each
+  time.
+- EXPERIMENTAL: a stop that is final for a program (its deadline,
+  StopCode, a replay that stopped, a quit after its turn ended) stops the
+  durable subagents it has running, and no resume waits for them. A
+  suspend, or a kill, of a program that is then not run again (it wrote,
+  or sent a message) leaves the subagents it had running with their runs
+  unfinished, and nothing goes on with them.
 - Read-only is the tool's own word: a built-in's, an MCP server's
   `readOnlyHint`, a mod's flag. A cut-off call to a read-only tool runs
   again on resume, and so does a Code program that may call only
@@ -718,12 +740,27 @@ The Code tool:
   pictures it put up with `see()` do not reach the model. Its own tools'
   spend goes on the conversation's spend when it ends, not as each call
   answers, so the conversation's USD cap sees it late. Its inner calls
-  show no rows of their own. With durable turns, one cut off when haest
-  stopped runs again from the start at the resume, as a cut-off
-  foreground program does (above): a program whose calls cannot be
-  matched so is not run again, and what its records say arrives as its
-  result. One stopped for good (StopCode, the end of the conversation
-  after its turn ended) is not taken on.
+  show no rows of their own. One that hit its deadline or threw is headed
+  `did not finish` or `failed`, not `finished`. EXPERIMENTAL, with
+  durable turns: one cut off when haest stopped runs again from the start
+  at the resume, as a cut-off foreground program does (above): a program
+  that is not run again so has what its records say arrive as its result.
+  One that had ended, its result not yet read by the model, has that
+  result handed on again and is not run. One stopped for good (StopCode,
+  the end of the conversation after its turn ended) is not taken on. A
+  program taken on sees the tools known when the session opens: an MCP
+  server that connects later is missing from it (a call to its tool on
+  record means the program is not run again; a new call to it throws as
+  unknown). A session resumed with `code_background` or `durable` off
+  takes none on, and says which it leaves; a later resume with both on
+  still takes them on.
+- A program cut off (its deadline, an interrupt) with subagents still
+  running stops them and waits up to 2 seconds for them to end, so what
+  they spent is on the Code call and the turn's total. One that takes
+  longer to stop is left behind: its spend is on the conversation's
+  ledger only. The answers of the subagents that had finished are lost
+  with the program's `return` unless it printed them: a long fan-out
+  should `console.log` each batch.
 
 Elsewhere:
 

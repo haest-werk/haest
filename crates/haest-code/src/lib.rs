@@ -137,8 +137,10 @@
 //! lets the model pass `run_in_background: true`: the call returns the
 //! program's id (`c1`) at once, the program runs on its own task, and what
 //! it printed (the same result a foreground run returns, after a
-//! `[Code program c1 finished: <description>]` line) goes to the host's
-//! `deliver` when it ends: haest-runtime's inbox, a turn of its own. It is
+//! `[Code program c1 finished: <description>]` line; `failed` for one that
+//! threw, `did not finish` for one stopped at its deadline) goes to the
+//! host's `deliver` when it ends: haest-runtime's inbox, which steers it
+//! into a running turn, else gives it a turn of its own. It is
 //! not under the turn that started it: its own deadline
 //! ([`BackgroundCode::timeout`]), its own stop ([`StopCodeTool`],
 //! [`BackgroundCode::stop_all`]), no wind-down and no turn time for its
@@ -161,29 +163,53 @@
 //! id `<Code call id>.<n>`, so its tool records its own state there: Agent
 //! keeps its subagent's own run.
 //!
-//! When the process dies while a program runs, the resumed run decides
-//! from those records ([`Tool::on_resume_call`](haest_core::Tool::on_resume_call)):
+//! When the process dies while a program runs, or its turn is suspended
+//! (the Code call then asks to stay open,
+//! [`ToolOutput::open_if_suspended`](haest_core::ToolOutput::open_if_suspended)),
+//! the resumed run decides from those records
+//! ([`Tool::on_resume_call`](haest_core::Tool::on_resume_call)):
 //!
-//! - A program each of whose recorded calls was a read or ran beside the
-//!   others runs again from the start. Each call is matched by its number,
-//!   tool and input hash against its record: a read runs again; a subagent
-//!   that finished answers from its record, with no model call; one cut
-//!   off goes on from its own run. The program then returns as if nothing
-//!   had stopped it.
-//! - At the first call that does not match (the program went another way:
-//!   another tool, another input, or a call whose tool cannot tell what
-//!   happened), the program stops there. Its call answers that it did not
-//!   finish, with the calls that finished and the ones that may have run.
-//! - Any other program (one that wrote a file, ran a shell command) is not
-//!   run again: its call answers with what its records say, as before.
+//! - A program each of whose recorded calls was a read, or ran beside the
+//!   others and is one its tool can answer, go on with or run again from
+//!   the call's own records, runs again from the start. A read just runs
+//!   again. A call that runs beside the others is matched by its tool and
+//!   its input's hash among the calls on record not yet matched, whatever
+//!   order the program makes its calls in now (two with the same tool and
+//!   input are interchangeable): a subagent that finished answers from its
+//!   record, with no model call; one cut off goes on from its own run; a
+//!   call on no record is a new call. The program then returns as if
+//!   nothing had stopped it. A call on record it never made again is named
+//!   after the fence, on a line of haest's own (`[resumed: ...]`): its
+//!   tool, its inputs' names, and how it fared (ok, failed, may have run).
+//! - A call with side effects that does NOT run beside the others (a
+//!   write, a shell command) may only come after the program has made
+//!   again every call with side effects on record. One that comes earlier
+//!   means the program went another way: it stops there, and its call
+//!   answers that it did not finish, with the calls that finished and the
+//!   ones that may have run.
+//! - Any other program is not run again: one that wrote a file or ran a
+//!   shell command before the stop, or one with a call on record that its
+//!   tool can only report (a message sent). Its call answers with what its
+//!   records say, and nothing goes on.
 //!
-//! A program in the background records itself before it starts. When the
-//! process dies, or quits while a durable turn is not over
-//! ([`BackgroundCode::suspend_all`]), [`CodeTool::adopt`] runs it again at
-//! the resume, under its id, in the same way, and its result arrives as
-//! usual. One stopped for good ([`BackgroundCode::stop`],
+//! The hash is of the input's canonical JSON (keys sorted), so it is the
+//! same in every build. It is not salted: do not treat it as a secret.
+//!
+//! A program in the background records itself before it starts, and its
+//! end before its result is delivered. When the process dies, or quits
+//! while a durable turn is not over ([`BackgroundCode::suspend_all`]),
+//! [`CodeTool::adopt`] takes it on at the resume, under its id: one still
+//! running then runs again in the same way, and its result arrives as
+//! usual; one that had ended has the result on record handed on again and
+//! is not run. One stopped for good ([`BackgroundCode::stop`],
 //! [`BackgroundCode::stop_all`]) or whose result main took in
 //! ([`BackgroundCode::taken_in`]) is done with.
+//!
+//! A stop that is final (the program's deadline, StopCode, a replay that
+//! went another way, a quit after an ended turn) stops the subagents the
+//! program has running: their runs end, and no resume waits for them
+//! ([`ToolContext::final_stop`](haest_core::ToolContext::final_stop)). A
+//! suspend keeps them to go on with.
 //!
 //! # The sandbox `js` command
 //!
