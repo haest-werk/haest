@@ -684,6 +684,10 @@ The Code tool:
 - A host's own tool whose name holds a newline can put a line of its own
   among haest's lines after the fence. An MCP server cannot: its tools'
   names are held to letters, digits, `_` and `-`.
+- A program's subagents (`code_tools` naming `Agent`) run side by side on
+  one workspace: two that write the same file race, and nothing locks a
+  file between them. How many run at once is the `subagents` caps' (a call
+  over `max_concurrent` throws at once in the program).
 
 Elsewhere:
 

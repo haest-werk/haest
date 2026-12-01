@@ -25,7 +25,10 @@ use super::{
     resume::{Inner, input_keys},
     signature::Shapes,
 };
-use crate::{call_gate::CallGate, vm::VmSpec};
+use crate::{
+    call_gate::{CallGate, Pass},
+    vm::VmSpec,
+};
 
 mod see;
 
@@ -169,6 +172,9 @@ impl Bridge {
             .map(|services| InnerRow::start(services.clone(), &self.parent_id, &call));
         let ctx = self.inner.clone().with_tool_call_id(call.id.clone());
         let writes = !tool.read_only();
+        // A call with side effects that runs together (a subagent) is still
+        // on record before it starts: only whether it waits changes.
+        let pass = Pass::of(tool.as_ref());
         let keys = if self.record.is_on() {
             input_keys(&call.input)
         } else {
@@ -193,7 +199,7 @@ impl Bridge {
             }
             run_unspilled(&self.tools, &call, &ctx).await
         };
-        let out = self.gate.run(writes, run).await;
+        let out = self.gate.run(pass, run).await;
         if let Some(row) = row {
             row.end(&out);
         }

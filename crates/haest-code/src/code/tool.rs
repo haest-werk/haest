@@ -54,7 +54,16 @@ impl Tool for CodeTool {
             self.unlisted.clone()
         };
         let catalog = shapes.with_unlisted(&unlisted).catalog(self.catalog_tokens);
-        description(&catalog, &unlisted_section(&unlisted), &self.caps)
+        let together: Vec<String> = (tools.iter())
+            .filter(|t| !t.read_only() && t.runs_together())
+            .map(|t| t.name().to_string())
+            .collect();
+        description(
+            &catalog,
+            &unlisted_section(&unlisted),
+            &self.caps,
+            &together,
+        )
     }
     fn parameters(&self) -> Value {
         let most = self.caps.timeout.as_millis();

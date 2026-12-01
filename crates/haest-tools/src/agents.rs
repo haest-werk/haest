@@ -25,7 +25,7 @@ pub use hub::{Halted, SubagentHub};
 pub use member::{Ending, Member, MemberCaps, MemberEnd, MemberRun, MemberStart, Spend};
 pub use parent::{SubagentParent, SubagentParentRef};
 pub use run::subagent_note;
-pub use tools::agent_tools;
+pub use tools::{AGENT_TOOLS, agent_tools};
 
 /// The conversation's own agent.
 pub const MAIN_AGENT: &str = "main";

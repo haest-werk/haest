@@ -17,6 +17,11 @@ use super::{
 };
 use haest_core::Tools;
 
+/// The names of the agent tools ([`agent_tools`]), in their order: a host
+/// that builds a list around them (a Code tool that may call them) finds
+/// them by these.
+pub const AGENT_TOOLS: [&str; 3] = ["Agent", "SendMessage", "StopAgent"];
+
 #[derive(Debug)]
 struct AgentTool {
     hub: AgentDirectoryRef,
@@ -70,10 +75,16 @@ impl AgentTool {
 #[async_trait]
 impl Tool for AgentTool {
     fn name(&self) -> &str {
-        "Agent"
+        AGENT_TOOLS[0]
     }
     fn kind(&self) -> &str {
         "task.spawn"
+    }
+    /// A program's calls run side by side: each is a subagent's own turn,
+    /// held to the hub's caps (one over its count is refused, not queued).
+    /// They share the workspace: two that edit the same file race.
+    fn runs_together(&self) -> bool {
+        true
     }
     fn description(&self) -> String {
         "Start a subagent: a separate agent with its own context that does one self-contained task and returns its final answer to you. Use it to keep a big search or a side task out of your own context, or (run_in_background) to work in parallel -- its answer then arrives as a message. Give it a complete brief: it sees nothing of this conversation.".into()
@@ -163,7 +174,7 @@ struct SendMessageTool {
 #[async_trait]
 impl Tool for SendMessageTool {
     fn name(&self) -> &str {
-        "SendMessage"
+        AGENT_TOOLS[1]
     }
     fn kind(&self) -> &str {
         "agent.unknown"
@@ -207,7 +218,7 @@ struct StopAgentTool {
 #[async_trait]
 impl Tool for StopAgentTool {
     fn name(&self) -> &str {
-        "StopAgent"
+        AGENT_TOOLS[2]
     }
     fn kind(&self) -> &str {
         "agent.unknown"

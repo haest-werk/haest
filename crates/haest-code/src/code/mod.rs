@@ -23,7 +23,7 @@ pub use signature::{CATALOG_TOKENS, UnlistedTools};
 use crate::vm::VmCaps;
 
 /// The Code tool's name, as the model calls it.
-pub(crate) const CODE_TOOL_NAME: &str = "Code";
+pub const CODE_TOOL_NAME: &str = "Code";
 
 /// The Code tool: the model writes a short JavaScript program that calls
 /// haest's own tools (`await tools.Grep({...})`, `await tools.Read({...})`,

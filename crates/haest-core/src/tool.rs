@@ -218,6 +218,21 @@ pub trait Tool: Send + Sync {
     fn read_only(&self) -> bool {
         false
     }
+    /// A program's calls of this tool may run together with its other
+    /// calls (a Code program's `Promise.all`), though it is not
+    /// [`read_only`](Self::read_only): each call is work of its own that
+    /// another call does not wait on (a subagent's turn). Default
+    /// [`read_only`](Self::read_only).
+    ///
+    /// Only a program's calls read it: the agent loop runs one model
+    /// response's calls together by `read_only` alone. A call that is not
+    /// read-only stays one with side effects (a durable run records it
+    /// before it starts); this changes only whether it waits for the
+    /// program's other calls. A tool that says true while it writes files
+    /// lets two of its calls write the same file at once.
+    fn runs_together(&self) -> bool {
+        self.read_only()
+    }
     /// What a resumed durable run ([`crate::run`]) does with a call of this
     /// tool that may have run before the stop: it started, and its result
     /// never landed.

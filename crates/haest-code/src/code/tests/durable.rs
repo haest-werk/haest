@@ -27,6 +27,9 @@ type Log = Arc<Mutex<Vec<String>>>;
 struct Step {
     name: &'static str,
     read_only: bool,
+    /// Its calls run together though it is not read-only; with Some(n),
+    /// every call hangs, and the one that makes the log n long says so.
+    together: Option<usize>,
     log: Log,
     hang: Option<Arc<Notify>>,
     hung: AtomicBool,
@@ -37,6 +40,7 @@ impl Step {
         Self {
             name,
             read_only,
+            together: None,
             log: log.clone(),
             hang: None,
             hung: AtomicBool::new(false),
@@ -44,6 +48,13 @@ impl Step {
     }
 
     fn hangs(mut self, signal: &Arc<Notify>) -> Self {
+        self.hang = Some(signal.clone());
+        self
+    }
+
+    /// Its calls run together, and each hangs: `signal` once `n` have run.
+    fn together(mut self, n: usize, signal: &Arc<Notify>) -> Self {
+        self.together = Some(n);
         self.hang = Some(signal.clone());
         self
     }
@@ -66,8 +77,21 @@ impl Tool for Step {
     fn read_only(&self) -> bool {
         self.read_only
     }
+    fn runs_together(&self) -> bool {
+        self.together.is_some() || self.read_only
+    }
     async fn execute(&self, _: JsonMap, _: &ToolContext) -> Result<ToolOutput, ToolError> {
-        self.log.lock().unwrap().push(self.name.into());
+        let ran = {
+            let mut log = self.log.lock().unwrap();
+            log.push(self.name.into());
+            log.len()
+        };
+        if let (Some(n), Some(signal)) = (self.together, &self.hang) {
+            if ran == n {
+                signal.notify_one();
+            }
+            std::future::pending::<()>().await;
+        }
         if let Some(signal) = &self.hang
             && !self.hung.swap(true, Ordering::SeqCst)
         {
@@ -197,6 +221,41 @@ async fn a_cut_off_program_over_read_only_tools_runs_again_on_resume() {
         "{:?}",
         store.lines(&key)
     );
+}
+
+/// Calls that run side by side (subagents) are still calls with side
+/// effects: each is on record before it starts, so the resumed model is
+/// told the one cut off may have run.
+#[tokio::test]
+async fn calls_that_run_together_are_on_record_before_they_start() {
+    let (store, key, log) = (MemoryRunStore::new(), RunKey::new("job"), Log::default());
+    let hung = Arc::new(Notify::new());
+    let steps = [ToolRef::new(
+        Step::new("Fan", false, &log).together(2, &hung),
+    )];
+    let code =
+        "await Promise.all([tools.Fan({ text: 'a' }), tools.Fan({ text: 'b' })]); return 'done'";
+    let p = ScriptedProvider::new([program(code)]);
+    let mut first = agent(&p, &store, &steps);
+    // Both run while neither has ended: one waiting for the other never gets here.
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        kill_when(&mut first, &key, &hung),
+    )
+    .await
+    .expect("the two calls ran together");
+    drop(first);
+
+    let p2 = ScriptedProvider::new([text_answer("ok")]);
+    let mut second = agent(&p2, &store, &steps);
+    second
+        .run_durable(&key, "go", &mut Vec::<LoopEvent>::new())
+        .await
+        .unwrap();
+    let told = code_result(&p2);
+    assert!(told.contains("may have run"), "{told}");
+    assert!(told.contains("- Fan {text}"), "{told}");
+    assert_eq!(log.lock().unwrap().len(), 2, "not run again");
 }
 
 /// What a program hands its inner calls may be a secret it worked out (a

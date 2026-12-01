@@ -134,6 +134,8 @@ impl ToolServices for Recorder {
 pub(crate) struct Probe {
     pub name: String,
     pub read_only: bool,
+    /// Its calls run together though it is not read-only (a subagent).
+    pub together: bool,
     pub ms: u64,
     pub answer: ToolOutput,
     /// Its input schema; default an object with no fields.
@@ -150,6 +152,7 @@ impl Probe {
         Self {
             name: name.into(),
             read_only,
+            together: false,
             ms,
             answer: ToolOutput::text("ok"),
             parameters: json!({"type": "object", "properties": {}}),
@@ -188,6 +191,9 @@ impl Tool for Probe {
     }
     fn read_only(&self) -> bool {
         self.read_only
+    }
+    fn runs_together(&self) -> bool {
+        self.together || self.read_only
     }
     async fn execute(&self, _: JsonMap, _: &ToolContext) -> Result<ToolOutput, ToolError> {
         self.calls.fetch_add(1, Ordering::SeqCst);

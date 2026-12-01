@@ -1,6 +1,8 @@
 //! A run's tool calls: the cap on them, the gate they share, what they
 //! spent, and what the result says of them.
 
+use std::sync::Arc;
+
 use serde_json::json;
 
 use haest_core::{
@@ -153,6 +155,43 @@ async fn writes_run_one_at_a_time_reads_in_parallel() {
     assert!(!out.is_error, "{}", out.content);
     assert_eq!(w.peak(), 1);
     assert_eq!(r.peak(), 4);
+}
+
+/// A tool whose calls are each work of their own (a subagent) runs them
+/// side by side though it is not read-only, past the read cap: its own
+/// caps hold it.
+#[tokio::test]
+async fn calls_of_a_tool_that_runs_together_overlap_though_it_writes() {
+    let mut fan = Probe::new("mcp__s__fan", false, 30);
+    fan.together = true;
+    let fan = Arc::new(fan);
+    let code = "await Promise.all([...Array(10)].map(() => tools.mcp__s__fan({})))";
+    let out = run(&code_over(vec![arc(&fan)], &["mcp__s__fan"]), code).await;
+    assert!(!out.is_error, "{}", out.content);
+    assert_eq!(fan.calls(), 10);
+    assert_eq!(fan.peak(), 10);
+}
+
+/// The description says how such calls run, and that they share the files,
+/// only when one is callable: without one it reads as it always did.
+#[test]
+fn the_description_tells_of_calls_side_by_side_only_when_one_is_callable() {
+    let line = "run side by side";
+    let plain = code_over(
+        vec![arc(&probe("mcp__s__write", false, 0))],
+        &["mcp__s__write"],
+    );
+    assert!(!plain.description().contains(line));
+    let mut fan = Probe::new("mcp__s__fan", false, 0);
+    fan.together = true;
+    let fans = code_over(Tools::from_iter([ToolRef::new(fan)]), &["mcp__s__fan"]);
+    let said = fans.description();
+    assert!(
+        said.contains(&format!("Calls of mcp__s__fan {line}")),
+        "{said}"
+    );
+    assert!(said.contains("tools.mcp__s__fan({...})"), "{said}");
+    assert!(said.contains("two that write the same file race"), "{said}");
 }
 
 #[tokio::test]

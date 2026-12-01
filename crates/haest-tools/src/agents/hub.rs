@@ -116,6 +116,7 @@ use settle::{Open, Work};
 /// let tools = hub.tools_for(&AgentRef::main());
 /// let names: Vec<&str> = tools.iter().map(|t| t.name()).collect();
 /// assert_eq!(names, ["Agent", "SendMessage", "StopAgent"]);
+/// assert_eq!(names, haest_tools::AGENT_TOOLS);
 ///
 /// // What the Agent tool does: one subagent turn, its final answer back.
 /// let input = SpawnInput::new("How many files are there?").with_description("count files");

@@ -26,7 +26,7 @@
 //! | Piece | What |
 //! |---|---|
 //! | [`run_in_vm`] | one engine run on a thread of its own: caps, stop, heartbeat |
-//! | the Code tool's call gate | writes alone, reads together, for one run's tool calls |
+//! | the Code tool's call gate | writes alone, reads together, calls of a tool that [`runs_together`](haest_core::Tool::runs_together) beside them, for one run's tool calls |
 //! | [`CodeTool`] | the Code tool: a short program that calls haest's tools |
 //! | [`js_command`], [`sandbox_commands`] | the sandbox shell's `js <file>` command over a haest [`Fs`](haest_core::Fs) |
 //!
@@ -85,6 +85,32 @@
 //! # Ok(())
 //! # }
 //! ```
+//!
+//! ## Subagents from a program
+//!
+//! A program may orchestrate subagents when the host hands Code the agent
+//! tools too (haest-runtime: the `code_tools` setting names `Agent`; Code
+//! then reaches the agent tools of the agent that holds it, main's or a
+//! subagent's). A tool that changes things runs alone in a program, but one
+//! whose calls are each work of their own says
+//! [`runs_together`](haest_core::Tool::runs_together), as Agent does: its
+//! calls run side by side, so
+//!
+//! ```js
+//! const answers = await Promise.all(dirs.map(d =>
+//!   tools.Agent({ description: `audit ${d}`, prompt: `Audit ${d} for ...` })))
+//! ```
+//!
+//! runs one subagent per directory at once. The gate does not cap them: the
+//! subagent hub's caps do (`max_concurrent`, budgets), and a call over one is
+//! refused at once with the reason, never held back until another ends.
+//! Each is still a call with side effects: in a durable run it is on record
+//! before it starts. Code's description says how they run only when such a
+//! tool is callable.
+//!
+//! Subagents share the workspace: two that write the same file race, and
+//! nothing locks a file between them. Give each its own files, or have them
+//! report and write the result in the program.
 //!
 //! # The sandbox `js` command
 //!
@@ -147,8 +173,8 @@ pub mod __private {
 }
 
 pub use code::{
-    CATALOG_TOKENS, CodeOutput, CodeTool, MAX_CALLS, MAX_SEEN, UnlistedTools, code_callable,
-    code_tool_names,
+    CATALOG_TOKENS, CODE_TOOL_NAME, CodeOutput, CodeTool, MAX_CALLS, MAX_SEEN, UnlistedTools,
+    code_callable, code_tool_names,
 };
 pub use sandbox_js::{
     JS_MAX_OUTPUT, JS_TIMEOUT, JsEnv, NOT_HERE, js_command, run_js, sandbox_commands,
