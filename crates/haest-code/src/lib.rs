@@ -151,6 +151,40 @@
 //! a [`BackgroundCode`], Code's description and parameters are as they
 //! always were.
 //!
+//! ## In a durable run (EXPERIMENTAL)
+//!
+//! In a durable run (haest-core's `run`) a program records its inner calls
+//! under its call: a call with side effects before it starts, every call
+//! when it returns, each as its number in the program, its tool, its
+//! inputs' names and its input's hash, never a value. A call that runs
+//! beside the others (a subagent's) runs in the durable run too, under the
+//! id `<Code call id>.<n>`, so its tool records its own state there: Agent
+//! keeps its subagent's own run.
+//!
+//! When the process dies while a program runs, the resumed run decides
+//! from those records ([`Tool::on_resume_call`](haest_core::Tool::on_resume_call)):
+//!
+//! - A program each of whose recorded calls was a read or ran beside the
+//!   others runs again from the start. Each call is matched by its number,
+//!   tool and input hash against its record: a read runs again; a subagent
+//!   that finished answers from its record, with no model call; one cut
+//!   off goes on from its own run. The program then returns as if nothing
+//!   had stopped it.
+//! - At the first call that does not match (the program went another way:
+//!   another tool, another input, or a call whose tool cannot tell what
+//!   happened), the program stops there. Its call answers that it did not
+//!   finish, with the calls that finished and the ones that may have run.
+//! - Any other program (one that wrote a file, ran a shell command) is not
+//!   run again: its call answers with what its records say, as before.
+//!
+//! A program in the background records itself before it starts. When the
+//! process dies, or quits while a durable turn is not over
+//! ([`BackgroundCode::suspend_all`]), [`CodeTool::adopt`] runs it again at
+//! the resume, under its id, in the same way, and its result arrives as
+//! usual. One stopped for good ([`BackgroundCode::stop`],
+//! [`BackgroundCode::stop_all`]) or whose result main took in
+//! ([`BackgroundCode::taken_in`]) is done with.
+//!
 //! # The sandbox `js` command
 //!
 //! [`sandbox_commands`] is `js`, plus a pointer to it under the names a model

@@ -56,6 +56,40 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   own tool spend), `StopCodeTool`, `MAX_BACKGROUND_PROGRAMS` and
   `CodeTool::with_background`. haest-runtime: `Runtime::background_code`,
   and `ShutDown::programs` counts the programs it stopped.
+- EXPERIMENTAL, durable turns only: a Code program of subagents that a
+  stop cut off is run again on resume. When each call it had made was a
+  read or ran beside the others (Agent), the program runs again from the
+  start, each call matched against its record by its place, tool and
+  input hash: a subagent that finished answers from its own run with no
+  model call, one cut off goes on from where it stopped, and the program
+  returns as if nothing had stopped it. At the first call that does not
+  match (the program went another way) it stops, and its call is answered
+  with what its calls did, before the stop and since. A program that wrote
+  any other way is answered from its records as before. A program's Agent
+  calls now keep their members' own runs in the durable run (each under
+  `<Code call id>.<n>`), as the model's own Agent calls do. haest-core:
+  `ToolContext::with_durable_run_of`, and a resumed call is handed its
+  inner calls' records with its own (`Tool::on_resume_call`,
+  `ToolContext::resumed_records`). The session file: a Code call's inner
+  records gain `hash`; an older haest skips the key, and a record without
+  one is not replayed.
+- EXPERIMENTAL, durable turns with `code_background`: a program in the
+  background is on record before it starts (`inner: background`), and one
+  cut off when haest stopped (killed, or quit while a durable turn was not
+  over) runs again when the session is resumed, under its id, as above,
+  its result arriving as usual. One stopped for good (StopCode, the end of
+  the conversation after its turn ended, Ctrl+C) or whose result main took
+  in is done with (`inner: background_end`). haest-code:
+  `CodeTool::adopt`, `BackgroundCode::suspend_all` and
+  `BackgroundCode::taken_in`. haest-runtime: the resumed session takes the
+  programs on and says which; `ShutDown::suspended_programs` counts the
+  ones a quit suspended.
+
+### Changed
+
+- EXPERIMENTAL, durable turns only: a cut-off Code program that may write
+  and had recorded no call yet now runs again on resume, where it was
+  answered as interrupted: nothing with side effects had started.
 
 ### Breaking changes
 

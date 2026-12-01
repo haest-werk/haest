@@ -602,19 +602,33 @@ Sessions:
   then refuses it until it is removed. A fallback socket a crash left
   there is never cleared, and a reader (`haest ctl list`) creates the
   dir when it is missing.
-- A durable run does not replay a Code program. A Code call that a stop
-  cut off runs again when its program may call only read-only tools.
-  Otherwise it is not run again, so no inner call runs twice: the program
-  records its inner calls as it goes (one with side effects before it
-  starts, every one when it ends: its tool and its inputs' names, never
-  a value), and the resumed run answers the Code
-  call with that list, the calls that finished (ok or failed) and the
-  ones that started and may have run, and says the program did not
-  finish. The calls it made stay done: a file it wrote stays written, a
-  command it ran stays run. A read's end is not waited for, so a kill can
-  leave a read that finished off the list. A program that finished, cut
-  off before its result landed, is answered as one that did not finish:
-  the records cannot tell the two apart (its list is right either way).
+- A durable run replays a Code program only when every call it had made
+  was a read or a subagent's. A program records its inner calls as it
+  goes (one with side effects before it starts, every one when it ends:
+  its tool, its inputs' names and its input's hash, never a value). A
+  Code call that a stop cut off runs again from the start when its
+  program may call only read-only tools, or when each call on record was
+  a read or ran beside the others (Agent): each call is matched by its
+  place in the program and its input's hash, a subagent that finished
+  answers from its record with no model call, and one cut off goes on
+  from its own run. Anything else is not run again, so no inner call runs
+  twice: the resumed run answers the Code call with that list, the calls
+  that finished (ok or failed) and the ones that started and may have
+  run, and says the program did not finish. The calls it made stay done:
+  a file it wrote stays written, a command it ran stays run. A read's end
+  is not waited for, so a kill can leave a read that finished off the
+  list. A program that finished, cut off before its result landed, is
+  answered as one that did not finish: the records cannot tell the two
+  apart (its list is right either way).
+- A replayed program must make the same calls in the same order. One
+  that goes another way (an input worked out from `Date.now()`,
+  `Math.random()` or a file that changed since) stops at the first call
+  that differs, and its call is answered as above, saying it ran again
+  from the start. A read runs again on replay, and may answer differently
+  than before. A call's place is the order the program made it in: a
+  program whose later calls depend on which earlier call answered first
+  (two chains in a `Promise.all`, a `Promise.race`) may make them in
+  another order on replay, and stop.
 - Read-only is the tool's own word: a built-in's, an MCP server's
   `readOnlyHint`, a mod's flag. A cut-off call to a read-only tool runs
   again on resume, and so does a Code program that may call only
@@ -704,8 +718,12 @@ The Code tool:
   pictures it put up with `see()` do not reach the model. Its own tools'
   spend goes on the conversation's spend when it ends, not as each call
   answers, so the conversation's USD cap sees it late. Its inner calls
-  show no rows of their own. A durable turn does not take one on at a
-  resume: it is stopped with the process.
+  show no rows of their own. With durable turns, one cut off when haest
+  stopped runs again from the start at the resume, as a cut-off
+  foreground program does (above): a program whose calls cannot be
+  matched so is not run again, and what its records say arrives as its
+  result. One stopped for good (StopCode, the end of the conversation
+  after its turn ended) is not taken on.
 
 Elsewhere:
 
