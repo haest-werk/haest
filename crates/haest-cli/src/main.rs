@@ -489,6 +489,7 @@ async fn main() -> ExitCode {
         }
     };
     let opts = cli.build_options();
+    let durable = loaded.config.settings.durable;
     let inputs = haest::runtime_inputs(loaded);
     let mut rt = match haest::runtime::build(inputs, ui.clone(), prompter, opts).await {
         Ok(rt) => rt,
@@ -498,7 +499,7 @@ async fn main() -> ExitCode {
         Ok(watch) => watch,
         Err((code, why)) => return ended(hub, shown, code, why).await,
     };
-    let brakes = Arc::new(Brakes::of(&rt));
+    let brakes = Arc::new(Brakes::of(&rt, durable));
     // Held here, the sandbox lives until haest exits, also when a peer
     // closes the conversation first.
     let sandbox = Sandbox::of(&rt);

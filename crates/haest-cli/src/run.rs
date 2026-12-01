@@ -30,21 +30,38 @@ const QUIT_POLL: Duration = Duration::from_millis(20);
 
 /// The second Ctrl+C, before haest exits: the turn, cancelled at the first, gets
 /// `grace` to end (`ended` resolves when it has), so a tool that heeds the stop
-/// is answered and the answer queued; then the background jobs are killed and
-/// the session writer's queue lands, within `grace` too. What does not make it
-/// in time is left (replay repairs a call left unanswered): haest exits promptly.
+/// is answered and the answer queued; then the subagents are stopped, the
+/// background jobs are killed and the session writer's queue lands, within
+/// `grace` too. What does not make it in time is left (replay repairs a call
+/// left unanswered): haest exits promptly.
 ///
 /// `release`: the turn was suspended, not ended (a supervisor's SIGINT), so a
 /// durable turn's jobs are let go instead, to run on for its resume
 /// ([`release_jobs`]); the rest are killed all the same.
+///
+/// `subagents`, with durable turns on (none else: they go with the process,
+/// as they always did): a suspended turn's are suspended
+/// ([`SubagentHub::suspend_all`]), an ended turn's durable background ones
+/// are done with ([`SubagentHub::end_all`]: noted so, landing with the
+/// session writer's queue), so no resume takes one on again. None is waited
+/// for.
 async fn wind_down(
     ended: impl Future<Output = ()>,
     hooks: &RuntimeHooks,
-    jobs: Option<&JobHub>,
+    (jobs, subagents): (Option<&JobHub>, Option<&SubagentHub>),
     release: bool,
     grace: Duration,
 ) {
     let _ = tokio::time::timeout(grace, ended).await;
+    match subagents {
+        Some(subagents) if release => {
+            subagents.suspend_all();
+        }
+        Some(subagents) => {
+            subagents.end_all();
+        }
+        None => {}
+    }
     match jobs {
         Some(jobs) if release => {
             release_jobs(jobs).await;
@@ -77,16 +94,20 @@ pub(crate) struct Brakes {
     /// ([`AgentControl::suspend`]). With a terminal it is the human's
     /// interrupt, which ends it.
     supervised: bool,
+    /// Durable turns are on (the `durable` setting): the second Ctrl+C
+    /// settles the subagents' runs too ([`wind_down`]).
+    durable: bool,
 }
 
 impl Brakes {
-    pub(crate) fn of(rt: &Runtime) -> Self {
+    pub(crate) fn of(rt: &Runtime, durable: bool) -> Self {
         Self {
             control: rt.agent().control(),
             hooks: rt.hooks().clone(),
             jobs: rt.jobs().cloned(),
             subagents: rt.subagents().clone(),
             supervised: !std::io::stdin().is_terminal(),
+            durable,
         }
     }
 
@@ -140,8 +161,9 @@ pub(crate) fn watch_interrupts(brakes: Arc<Brakes>, mut stream: Subscription) ->
                     brakes.stop_turn();
                     if asked {
                         let ended = turn_ended(&brakes.control);
-                        let jobs = brakes.jobs.as_ref();
-                        wind_down(ended, &brakes.hooks, jobs, brakes.supervised, QUIT_GRACE).await;
+                        let agents = brakes.durable.then_some(&brakes.subagents);
+                        let work = (brakes.jobs.as_ref(), agents);
+                        wind_down(ended, &brakes.hooks, work, brakes.supervised, QUIT_GRACE).await;
                         std::process::exit(130);
                     }
                     asked = true;
@@ -305,7 +327,7 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(30)).await;
             turn.append(&answer(LATE));
         };
-        wind_down(ends, &hooks, None, false, Duration::from_secs(5)).await;
+        wind_down(ends, &hooks, (None, None), false, Duration::from_secs(5)).await;
         let file = fs.read_to_string(&file).await.unwrap();
         assert!(file.contains(QUEUED) && file.contains(LATE), "{file}");
 
@@ -313,7 +335,7 @@ mod tests {
         wind_down(
             std::future::pending(),
             &hooks,
-            None,
+            (None, None),
             false,
             Duration::from_millis(50),
         )
@@ -386,7 +408,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
 
         let (jobs, detach, process, files) = durable_job(&dir, "c1", "sleep 20").await;
-        wind_down(async {}, &hooks, Some(&jobs), true, QUIT_GRACE).await;
+        wind_down(async {}, &hooks, (Some(&jobs), None), true, QUIT_GRACE).await;
         assert!(jobs.running().is_empty(), "let go");
         let state = detach.state(&process, &files).await;
         // This test's own job: killed while it is still the same process.
@@ -394,10 +416,93 @@ mod tests {
         assert_eq!(state, DetachedState::Running, "it runs on");
 
         let (jobs, detach, process, files) = durable_job(&dir, "c2", "sleep 20").await;
-        wind_down(async {}, &hooks, Some(&jobs), false, QUIT_GRACE).await;
+        wind_down(async {}, &hooks, (Some(&jobs), None), false, QUIT_GRACE).await;
         let killed = detach.kill(&process, &files).await;
         assert!(!killed, "killed by the second Ctrl+C already");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Main's first model call starts a background subagent, its next one
+    /// answers; the subagent's model call waits until it is stopped.
+    #[derive(Clone, Default)]
+    struct Spawner(Arc<std::sync::atomic::AtomicUsize>);
+
+    impl haest::core::Provider for Spawner {
+        fn id(&self) -> &str {
+            "scripted"
+        }
+
+        fn stream(&self, req: haest::core::ProviderRequest) -> haest::core::ProviderStream {
+            use haest::core::{AssistantMessage, AssistantPart, ToolCall};
+            use std::sync::atomic::Ordering;
+            let sub = req.system.contains("# You are a subagent");
+            let first = !sub && self.0.fetch_add(1, Ordering::SeqCst) == 0;
+            let cancel = req.cancel.clone();
+            haest::core::answer_stream(move |_| async move {
+                let mut m = AssistantMessage::start("scripted", "m");
+                if sub {
+                    cancel.cancelled().await;
+                    m.stop_reason = StopReason::Aborted;
+                } else if first {
+                    let input = serde_json::json!({"description": "scout", "prompt": "find it", "run_in_background": true});
+                    m.content.push(AssistantPart::ToolCall(ToolCall {
+                        id: "call-1".into(),
+                        name: "Agent".into(),
+                        input: input.as_object().cloned().unwrap_or_default(),
+                    }));
+                    m.stop_reason = StopReason::ToolUse;
+                } else {
+                    let text = "carry on".into();
+                    m.content.push(AssistantPart::Text { text });
+                }
+                m
+            })
+        }
+    }
+
+    /// The second Ctrl+C at a terminal ended the turn: its durable
+    /// background subagent is done with (noted handed in the session file
+    /// before haest exits), so no resume takes it on again.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_second_ctrl_c_after_an_ended_turn_is_done_with_its_subagents() {
+        use haest::{core::LoopEvent, core::ResolvedModel, settings::BuiltinTools};
+
+        let fs = Arc::new(MemFs::new());
+        let settings = Settings {
+            durable: true,
+            agents: true,
+            approvals: false,
+            tools: BuiltinTools::NONE,
+            data_dir: "/data".into(),
+            ..Settings::bare("/w", "/h")
+        };
+        let model = Spawner::default();
+        let inputs = RuntimeInputs::new(settings, World::files(fs.clone()))
+            .with_models(move |_: &str| Ok(ResolvedModel::new(model.clone(), "m")));
+        let asks = SessionPrompter::new(Hub::new("t"));
+        let mut rt = build(inputs, TermUi::new(false), asks, BuildOptions::default())
+            .await
+            .unwrap();
+        let file = Path::new("/data/sessions").join(format!("{}.jsonl", rt.session_id()));
+        let end = rt.human_turn("go", &mut |_: LoopEvent| {}).await;
+        assert_eq!(end.stop_reason, StopReason::EndTurn);
+        let agents = rt.subagents().clone();
+        let at = Instant::now();
+        while agents.running().is_empty() && at.elapsed() < Duration::from_secs(5) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(agents.running(), ["scout-1"]);
+
+        wind_down(
+            async {},
+            rt.hooks(),
+            (None, Some(&agents)),
+            false,
+            QUIT_GRACE,
+        )
+        .await;
+        let text = fs.read_to_string(&file).await.unwrap();
+        assert!(text.contains(r#""agent":"handed""#), "{text}");
     }
 
     /// Ctrl+C on a command that heeds its token (`/compact`): the token fires
