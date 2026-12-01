@@ -22,8 +22,8 @@ const REF_HOPS: usize = 8;
 const NULL_VISITS: usize = 64;
 /// How many schemas [`fit_value`] checks for one value; past them, the rest
 /// passes unjudged. An item of three fields takes four; a schema's `enum`,
-/// `required` and `type` lists count one more for every [`NAMES_PER_VISIT`]
-/// names, since each is read whole.
+/// `required` and `type` lists count one more for every 64 names, since
+/// each is read whole.
 pub const VALUE_VISITS: usize = 65_536;
 /// How many names of a schema's lists count as one more schema checked.
 const NAMES_PER_VISIT: usize = 64;
