@@ -5,7 +5,7 @@
 //! hooks' own setters are crate-private, so these are the only way to make
 //! one all three see.
 
-use std::{fmt, sync::Arc};
+use std::{fmt, sync::Arc, time::Duration};
 
 use haest_core::{
     Agent, Effort, EventSink, ModelError, TurnOutcome,
@@ -31,6 +31,10 @@ use crate::{
 };
 
 mod durable;
+
+/// How long a shutdown waits for the subagents it suspended to stop: each
+/// one's run records what it did up to there.
+const SUSPEND_GRACE: Duration = Duration::from_secs(3);
 
 /// A built conversation: the agent, and everything it runs on.
 ///
@@ -252,11 +256,12 @@ impl<U> Runtime<U> {
     /// turn is not over (it was suspended, failed, or waits: a resume goes
     /// on with it), its background jobs are let go instead
     /// ([`release_jobs`](crate::release_jobs)): they run on, and the resumed
-    /// session takes them on again. A turn that ended (an answer, a cap, the
-    /// human's interrupt) takes its jobs with it.
+    /// session takes them on again. Its subagents are suspended
+    /// ([`SubagentHub::suspend_all`], waited for at most 3 seconds): each
+    /// goes on from its own run when the session is resumed. A turn that
+    /// ended (an answer, a cap, the human's interrupt) takes its jobs and
+    /// subagents with it.
     pub async fn shut_down(&self) -> ShutDown {
-        let subagents = self.subagents.running().len();
-        self.subagents.stop_all();
         #[cfg(feature = "durable")]
         let keep = self
             .durable
@@ -264,6 +269,18 @@ impl<U> Runtime<U> {
             .is_some_and(crate::durable::Durable::turn_open);
         #[cfg(not(feature = "durable"))]
         let keep = false;
+        let running = self.subagents.running().len();
+        let (subagents, suspended) = if keep {
+            self.subagents.suspend_all();
+            (0, running)
+        } else {
+            self.subagents.stop_all();
+            (running, 0)
+        };
+        if suspended > 0 {
+            // Each one's run keeps what it did up to here.
+            self.subagents.settled(SUSPEND_GRACE).await;
+        }
         let (jobs, released) = match &self.jobs {
             Some(jobs) if keep => {
                 let running = jobs.running().len();
@@ -277,12 +294,14 @@ impl<U> Runtime<U> {
         self.hooks.flush().await;
         #[cfg(feature = "durable")]
         if let Some(durable) = &self.durable {
+            durable.flush_runs().await;
             durable.disarm();
         }
         ShutDown {
             subagents,
             jobs,
             released,
+            suspended,
         }
     }
 
@@ -399,4 +418,8 @@ pub struct ShutDown {
     /// EXPERIMENTAL (feature `durable`): a durable turn's background jobs
     /// let go, running on for the session's resume.
     pub released: usize,
+    /// EXPERIMENTAL (feature `durable`): subagents of a durable turn that
+    /// was not over, suspended: each goes on from its own run when the
+    /// session is resumed. Not counted in `subagents`.
+    pub suspended: usize,
 }

@@ -232,7 +232,8 @@ async fn shut_down_leaves_no_job_running_and_the_session_on_disk() {
         ShutDown {
             subagents: 0,
             jobs: 1,
-            released: 0
+            released: 0,
+            suspended: 0,
         }
     );
     assert!(jobs.running().is_empty(), "the job is gone");

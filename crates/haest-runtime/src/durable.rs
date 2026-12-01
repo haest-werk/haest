@@ -15,7 +15,7 @@ use haest_core::{
     run::{RecordError, RunError, RunKey, RunOutcome, RunStore, RunStoreRef, WakerRef},
 };
 use haest_durable::{DurableSession, MAX_PAYLOAD_BYTES, Waiting, Woken};
-use haest_tools::{DurableJobs, JobHub};
+use haest_tools::{DurableJobs, JobHub, SubagentHub};
 use serde_json::Value;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -149,6 +149,39 @@ impl Durable {
                 job.id,
                 job.state(),
                 job.command
+            ));
+        }
+    }
+
+    /// The subagents an earlier process of a resumed session left part way
+    /// (haest-tools' [`SubagentHub::adopt`]), from the records of every run
+    /// of the session: each background one goes on from its own run, and
+    /// the human is told which. A foreground one goes on with its turn.
+    pub(crate) async fn adopt_subagents(&self, hub: &SubagentHub) {
+        let records = match self.session.store().tool_records().await {
+            Ok(records) => records,
+            Err(e) => {
+                self.hooks.warn(&format!(
+                    "The subagents of this session's earlier runs were not looked for: its records cannot be read ({}).",
+                    report(&e)
+                ));
+                return;
+            }
+        };
+        for name in hub.adopt(&records, &self.run_store()) {
+            self.hooks.info(&format!(
+                "Subagent {name} goes on where it stopped, in the background."
+            ));
+        }
+    }
+
+    /// Once every record of a subagent's run has landed (each keeps a file
+    /// of its own beside the session file).
+    pub(crate) async fn flush_runs(&self) {
+        if let Err(e) = self.session.store().flush_runs().await {
+            self.hooks.warn(&format!(
+                "A subagent's run was not all written: {}.",
+                report(&e)
             ));
         }
     }

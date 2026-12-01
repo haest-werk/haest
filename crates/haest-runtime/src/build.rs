@@ -271,7 +271,7 @@ where
     .hub();
     let main_hub = s.agents.then(|| subagents.clone());
     // Main's own tools beyond the conversation's: Wait, when its turns are
-    // durable (a subagent's are not, so it never waits).
+    // durable (a subagent's run goes on with its turn's, so it never waits).
     let main_only = Tools::new();
     #[cfg(feature = "durable")]
     let main_only = if durable.is_some() {
@@ -334,6 +334,11 @@ where
     #[cfg(feature = "durable")]
     if let (true, Some(durable), Some(jobs)) = (resumed, &durable, &jobs) {
         durable.adopt_jobs(jobs, &workspace).await;
+    }
+    // Its subagents too: each background one goes on from its own run.
+    #[cfg(feature = "durable")]
+    if let (true, Some(durable)) = (resumed, &durable) {
+        durable.adopt_subagents(&subagents).await;
     }
     Ok(Runtime {
         agent,
