@@ -6,7 +6,20 @@ versioned on its own, is not in the workspace. Wire formats change only where an
 entry says so: the session file, `--json` NDJSON, `providers.json`,
 `.mcp.json`, the settings keys and the `HAEST_*` variables.
 
-## Unreleased
+## 0.8.0 (2026-12-01)
+
+haest-issues 0.7.0 goes with it: nothing in it changed, and its haest-core
+and haest-http are 0.8.0's. haest-gui 0.1.2 goes with it too: nothing in it
+changed, and it depends on haest 0.8.0. haest-durable is new and
+EXPERIMENTAL.
+
+Tools return their results as data, and a Code program reads them as
+values: the Code tool lists what it can call as TypeScript signatures,
+tells a program that calls wrong what is right, and fails a fifth as often
+in the eval in `evals/code` (Breaking changes, below). Durable turns
+(EXPERIMENTAL, opt-in, off by default) outlive the process: a turn a kill,
+a crash or a supervisor stopped goes on where it stopped with `--resume`,
+with its timers, callbacks, background jobs and subagents.
 
 ### Added
 
@@ -421,19 +434,6 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   that matches nothing throws, saying so; for an unlisted group's pattern,
   that its tools are not there (not connected, or none Code may call).
 
-### Fixed
-
-- haest-transport: a control dir too deep for a socket's path (a socket
-  address has room for about 100 bytes; `--data-dir` deep in a project
-  has more) failed to bind its control socket. Its sockets are now in
-  `/tmp/haest-<uid>/<hash of the path>.sock`, a dir that must be the
-  user's own and 0700; the session and every reader (`haest ctl`) work
-  the path out from the dir, so none dials a path a discovery file names.
-- haest-core: a durable run wrote two `turn` records with the same counts
-  after every step that ran tools (the last result's, then the step
-  boundary's). The boundary writes one only when it changed a count (a
-  threshold fired); a resumed run reads the same state as before.
-
 ### Breaking changes
 
 The first six change the Code tool for every program and every user who has
@@ -559,6 +559,16 @@ cost).
   the end line with the run's token ends it. A printed line that starts as
   either line does is printed with `-` for those `=` as well, so the bytes
   of a fence line are in a result once. haest-code: `CodeOutput`.
+- haest-transport: a control dir too deep for a socket's path (a socket
+  address has room for about 100 bytes; `--data-dir` deep in a project
+  has more) failed to bind its control socket. Its sockets are now in
+  `/tmp/haest-<uid>/<hash of the path>.sock`, a dir that must be the
+  user's own and 0700; the session and every reader (`haest ctl`) work
+  the path out from the dir, so none dials a path a discovery file names.
+- haest-core: a durable run wrote two `turn` records with the same counts
+  after every step that ran tools (the last result's, then the step
+  boundary's). The boundary writes one only when it changed a count (a
+  threshold fired); a resumed run reads the same state as before.
 
 ## haest-gui 0.1.1 (2026-11-24)
 

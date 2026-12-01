@@ -17,7 +17,7 @@
 //!
 //! ```toml
 //! [dependencies]
-//! haest = "0.7"
+//! haest = "0.8"
 //! tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 //! ```
 //!
@@ -173,7 +173,7 @@
 //!
 //! ```toml
 //! [dev-dependencies]
-//! haest = { version = "0.7", features = ["testing"] }
+//! haest = { version = "0.8", features = ["testing"] }
 //! ```
 //!
 //! # Features
@@ -215,11 +215,11 @@
 //!
 //! ```toml
 //! # a host with its own HTTP client, files and tools:
-//! haest = { version = "0.7", default-features = false, features = [
+//! haest = { version = "0.8", default-features = false, features = [
 //!     "providers", "workspace", "tools", "settings",
 //! ] }
 //! # the whole conversation from haest's own files, variables and flags (the CLI):
-//! haest = { version = "0.7", features = ["runtime", "config"] }
+//! haest = { version = "0.8", features = ["runtime", "config"] }
 //! ```
 //!
 //! # Going further
