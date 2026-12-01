@@ -180,6 +180,7 @@ pub mod provider;
 pub mod remedy;
 mod request_prefix;
 pub mod run;
+mod schema_fit;
 pub mod session;
 pub mod shell_command;
 pub mod skills;
@@ -230,6 +231,11 @@ pub mod __private {
     /// is the one check that a text is one, wherever a setting takes it,
     /// told by `PatternOf` whether it names tools or models.
     pub use crate::pattern::{BadPattern, PatternOf, check as check_pattern, name_matches};
+    /// The one check of a value against a JSON Schema: haest-code's Code
+    /// holds a program's input to a tool to it (`fit_input`, the top level,
+    /// leniently), haest-tools' Agent a subagent's typed answer (`fit_value`,
+    /// every level, strictly).
+    pub use crate::schema_fit::{fit_input, fit_value};
     /// The one way a duration setting is spelled as a number of a unit:
     /// haest-settings' minutes (`keep_warm_minutes`), haest-config's
     /// (`max_turn_minutes`, `subagent_minutes`), the `hooks` setting's
