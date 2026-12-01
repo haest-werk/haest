@@ -590,6 +590,74 @@ async fn a_replayed_pipeline_matches_its_calls_whatever_order_they_come_in() {
     assert_eq!(count(log, "on:slow-answer:b"), 1, "it goes on: {log:?}");
 }
 
+/// Run `code` over `steps` until `hung` says a call hangs, suspend the run
+/// there (a host stopping to go on later), and resume it in a new agent:
+/// the resumed model's Code result.
+async fn suspended_then_resumed(
+    steps: &[ToolRef],
+    code: &str,
+    hung: &Notify,
+) -> ToolResultMessage {
+    let (store, key) = (MemoryRunStore::new(), RunKey::new("job"));
+    let p = ScriptedProvider::new([program(code)]);
+    let mut first = agent(&p, &store, steps);
+    let control = first.control();
+    let mut events = Vec::<LoopEvent>::new();
+    let suspend = async {
+        hung.notified().await;
+        control.suspend();
+    };
+    let run = async { tokio::join!(first.run_durable(&key, "go", &mut events), suspend) };
+    let (end, ()) = tokio::time::timeout(std::time::Duration::from_secs(10), run)
+        .await
+        .expect("the suspended run ends");
+    assert_eq!(end.unwrap().stop_reason, StopReason::Aborted);
+    drop(first);
+    let p2 = ScriptedProvider::new([text_answer("ok")]);
+    let mut second = agent(&p2, &store, steps);
+    second
+        .run_durable(&key, "go", &mut Vec::<LoopEvent>::new())
+        .await
+        .unwrap();
+    code_answer(&p2)
+}
+
+/// A suspended turn leaves a program open only when a resume would run it
+/// again: a fan-out of subagents is replayed as after a kill, and a
+/// program that wrote is answered where it was stopped, as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_suspended_program_stays_open_only_when_a_resume_runs_it_again() {
+    let log = Log::default();
+    let hung = Arc::new(Notify::new());
+    let steps = [ToolRef::new(Sub::new(&log, 2, &hung))];
+    let fan = "const r = await Promise.all(['a', 'b', 'slow'].map((text) => tools.Sub({ text }))); return r.join('|')";
+    let answer = suspended_then_resumed(&steps, fan, &hung).await;
+    assert!(!answer.is_error, "{}", answer.content);
+    assert!(
+        answer.content.contains("answer:a|answer:b|answer:slow"),
+        "{}",
+        answer.content
+    );
+    assert_eq!(count(&log, "on:slow"), 1, "{log:?}");
+    assert_eq!(count(&log, "work:a"), 1, "{log:?}");
+
+    let log = Log::default();
+    let steps = [
+        ToolRef::new(Step::new("Note", false, &log)),
+        ToolRef::new(Sub::new(&log, 0, &hung)),
+    ];
+    let wrote = "await tools.Note({ text: 'n' }); return await tools.Sub({ text: 'slow' })";
+    let answer = suspended_then_resumed(&steps, wrote, &hung).await;
+    assert!(answer.is_error, "{}", answer.content);
+    assert!(
+        answer.content.contains("[stopped: interrupted]"),
+        "{}",
+        answer.content
+    );
+    assert_eq!(count(&log, "on:slow"), 0, "not gone on with: {log:?}");
+    assert_eq!(count(&log, "Note"), 1, "{log:?}");
+}
+
 /// A call with side effects that does not run beside the others keeps the
 /// old rule: made before the program has made again every call with side
 /// effects on record, the program went another way, and stops there.

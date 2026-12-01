@@ -209,6 +209,83 @@ async fn a_killed_turns_program_asks_no_subagent_that_answered_again() {
     }
 }
 
+/// The suspend twin: a host that suspends the turn (a supervisor's SIGINT,
+/// a closing session) leaves the Code call open, as a kill does, so the
+/// resume runs the program again and asks only the subagent cut off. The
+/// human's interrupt still answers the call.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_suspended_turns_program_asks_no_subagent_that_answered_again() {
+    let fs = Arc::new(MemFs::new());
+    let first = Briefs::new([fan(false)], true);
+    let (mut rt, _) = built(&fs, &first, false, Resume::New).await;
+    let id = rt.session_id();
+    let session = format!("/data/sessions/{id}.jsonl");
+    let control = rt.agent().control();
+    {
+        let mut sink = |_: LoopEvent| {};
+        let turn = rt.human_turn("go", &mut sink);
+        tokio::pin!(turn);
+        tokio::select! {
+            end = &mut turn => panic!("the turn ended: {end:?}"),
+            () = two_answered_one_waits(&fs, &first, &session) => {}
+        }
+        control.suspend();
+        assert_eq!(turn.await.stop_reason, StopReason::Aborted);
+    }
+    rt.shut_down().await;
+    drop(rt);
+    let answered = |r: &Value| r["message"]["toolCallId"] == "call-1";
+    let saved = records(&fs, &session).await;
+    assert_eq!(count(&saved, answered), 0, "the Code call stays open");
+
+    let second = Briefs::new([text_answer("thanks")], false);
+    let (mut rt, _) = built(&fs, &second, false, Resume::Id(id.clone())).await;
+    let input = rt.next_agent_turn().expect("the suspended turn goes on");
+    let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    assert_eq!(end.stop_reason, StopReason::EndTurn);
+    rt.shut_down().await;
+    assert_eq!(second.asked(), ["slow"], "only the one cut off is asked");
+    let saved = records(&fs, &session).await;
+    let code_result = (saved.iter())
+        .filter(|r| answered(r))
+        .filter_map(|r| r["message"]["content"].as_str())
+        .next_back()
+        .expect("the Code call's result")
+        .to_string();
+    for found in ["found alpha", "found beta", "found slow"] {
+        assert!(code_result.contains(found), "{found}: {code_result}");
+    }
+}
+
+/// The human's interrupt of the same turn answers the Code call: the turn
+/// ended, and nothing goes on with the program.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_interrupted_turns_program_is_answered_not_left_open() {
+    let fs = Arc::new(MemFs::new());
+    let first = Briefs::new([fan(false)], true);
+    let (mut rt, _) = built(&fs, &first, false, Resume::New).await;
+    let session = format!("/data/sessions/{}.jsonl", rt.session_id());
+    let control = rt.agent().control();
+    {
+        let mut sink = |_: LoopEvent| {};
+        let turn = rt.human_turn("go", &mut sink);
+        tokio::pin!(turn);
+        tokio::select! {
+            end = &mut turn => panic!("the turn ended: {end:?}"),
+            () = two_answered_one_waits(&fs, &first, &session) => {}
+        }
+        control.abort();
+        assert_eq!(turn.await.stop_reason, StopReason::Aborted);
+    }
+    rt.shut_down().await;
+    let saved = records(&fs, &session).await;
+    let stopped = |r: &Value| {
+        r["message"]["toolCallId"] == "call-1"
+            && (r["message"]["content"].as_str()).is_some_and(|c| c.contains("[stopped: interrupted]"))
+    };
+    assert_eq!(count(&saved, stopped), 1, "the Code call is answered");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_killed_sessions_program_in_the_background_is_taken_on_and_main_hears_it() {
     let fs = Arc::new(MemFs::new());

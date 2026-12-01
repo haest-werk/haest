@@ -24,7 +24,7 @@ use super::{
     resume::{self, Inner},
     signature::{Shapes, unlisted_section},
 };
-use crate::vm::{VmBeat, VmCaps, run_in_vm};
+use crate::vm::{VmBeat, VmCaps, VmStop, run_in_vm};
 
 /// The shortest deadline the model may ask for, in milliseconds.
 const MIN_TIMEOUT_MS: u128 = 1_000;
@@ -189,9 +189,27 @@ impl Tool for CodeTool {
             Err(e) => return Ok(ToolOutput::error(e)),
         };
         let bridge = self.bridge(ctx, stop.clone(), true, replay);
-        let (out, _) = finish(code, &bridge, &self.caps, timeout_ms, ctx, &stop).await;
-        Ok(answer(&bridge, out))
+        let ran = finish(code, &bridge, &self.caps, timeout_ms, ctx, &stop).await;
+        // EXPERIMENTAL, a durable run: a program the turn's stop cut off,
+        // which a resume would run again (each call it made was a read or
+        // ran beside the others), asks to stay open. The loop leaves it so
+        // only when the turn was suspended, and the resume then runs it
+        // again as after a kill; the human's interrupt still answers it.
+        let cut = ran.stopped == Some(VmStop::Interrupted) && ctx.cancel().is_cancelled();
+        let diverged = bridge.replay().is_some_and(Replay::diverged);
+        let open = cut && !diverged && ctx.recorder().is_on() && bridge.replays();
+        Ok(answer(&bridge, ran.out).with_open_if_suspended(open))
     }
+}
+
+/// How a run ended ([`finish`]).
+struct Ran {
+    /// The Code result.
+    out: ToolOutput,
+    /// How many pictures see() put up.
+    seen: usize,
+    /// What stopped it, if anything did.
+    stopped: Option<VmStop>,
 }
 
 /// A program to run in the background, as its call gave it.
@@ -425,7 +443,8 @@ impl CodeTool {
         let (caps, background, stop) = (self.caps, background.clone(), stop.clone());
         tokio::spawn(async move {
             let _halt = halt.clone().drop_guard();
-            let (out, seen) = finish(&run.code, &bridge, &caps, run.timeout_ms, &own, &halt).await;
+            let Ran { out, seen, .. } =
+                finish(&run.code, &bridge, &caps, run.timeout_ms, &own, &halt).await;
             background.charge(out.cost_usd.unwrap_or(0.0));
             if stop.is_cancelled() {
                 // Stopped (StopCode, the session's end): never delivered.
@@ -466,8 +485,8 @@ fn own_context(ctx: &ToolContext, stop: &CancellationToken) -> ToolContext {
 }
 
 /// Run `code` over `bridge` to its end, held to `caps` and `timeout_ms`, in
-/// `ctx`, stopped by `stop`; the Code result, and how many pictures see()
-/// put up.
+/// `ctx`, stopped by `stop`: the Code result, how many pictures see() put
+/// up, and what stopped it.
 async fn finish(
     code: &str,
     bridge: &Arc<Bridge>,
@@ -475,7 +494,7 @@ async fn finish(
     timeout_ms: u64,
     ctx: &ToolContext,
     stop: &CancellationToken,
-) -> (ToolOutput, usize) {
+) -> Ran {
     let spec = bridge
         .spec()
         .with_caps(caps.with_timeout(Duration::from_millis(timeout_ms)));
@@ -512,5 +531,9 @@ async fn finish(
         child_cost_usd: nonzero(tally.child_cost_usd),
         ..Default::default()
     };
-    (out, seen)
+    Ran {
+        out,
+        seen,
+        stopped: run.stopped,
+    }
 }

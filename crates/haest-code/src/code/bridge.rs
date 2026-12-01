@@ -7,7 +7,10 @@
 //! transcript shows it as a row of its own -- the "transparent wrapper" Claude
 //! Code's REPL tool used, adapted: the Code row stays, its calls appear beneath it.
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{
+    Arc, Mutex, MutexGuard,
+    atomic::{AtomicBool, Ordering},
+};
 
 use haest_core::{
     __private::{ToolIndex, add_cost, run_unspilled},
@@ -92,6 +95,9 @@ pub(crate) struct Bridge {
     record: Recorder,
     /// A cut-off program run again on resume.
     replay: Option<Replay>,
+    /// The program made a call with side effects that does not run beside
+    /// the others (a write): a resume would not run it again.
+    wrote: AtomicBool,
 }
 
 /// How one run's bridge works, beside the tools and the context it runs in.
@@ -154,12 +160,20 @@ impl Bridge {
             tally: Mutex::default(),
             record: opts.record,
             replay: opts.replay,
+            wrote: AtomicBool::new(false),
         })
     }
 
     /// The replay this run is, when a resume runs a cut-off program again.
     pub(super) fn replay(&self) -> Option<&Replay> {
         self.replay.as_ref()
+    }
+
+    /// Whether a resume would run this program again, by the calls it has
+    /// made so far: each was a read or ran beside the others, the test
+    /// [`CodeTool`](super::CodeTool) makes of a cut-off program's records.
+    pub(super) fn replays(&self) -> bool {
+        !self.wrote.load(Ordering::SeqCst)
     }
 
     /// What the program reads about the tools it may call.
@@ -220,6 +234,9 @@ impl Bridge {
         };
         if let Some(Step::Diverged) = step {
             return Err("Stopped: on resume this program no longer made the calls it had made before the stop.".into());
+        }
+        if pass == Pass::Alone {
+            self.wrote.store(true, Ordering::SeqCst);
         }
         let row = self
             .report
