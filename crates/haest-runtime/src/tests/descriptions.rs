@@ -20,6 +20,26 @@ const GOLDEN: &str = concat!(
     "/src/tests/golden/tools-0.8.0.json"
 );
 
+/// `v` with every object's keys in order, so the bytes are the same
+/// whether serde_json keeps insertion order or not: a workspace build turns
+/// its `preserve_order` on (haest-acp's protocol crate does), a build of
+/// this crate alone does not.
+fn keys_sorted(v: Value) -> Value {
+    match v {
+        Value::Object(m) => {
+            let mut fields: Vec<(String, Value)> = m.into_iter().collect();
+            fields.sort_by(|a, b| a.0.cmp(&b.0));
+            Value::Object(
+                (fields.into_iter())
+                    .map(|(k, v)| (k, keys_sorted(v)))
+                    .collect(),
+            )
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(keys_sorted).collect()),
+        other => other,
+    }
+}
+
 #[tokio::test]
 async fn with_no_new_setting_on_every_tool_reads_as_in_0_8_0() {
     let settings = Settings {
@@ -49,7 +69,7 @@ async fn with_no_new_setting_on_every_tool_reads_as_in_0_8_0() {
             })
         })
         .collect();
-    let now = serde_json::to_string_pretty(&specs).unwrap() + "\n";
+    let now = serde_json::to_string_pretty(&keys_sorted(Value::Array(specs))).unwrap() + "\n";
     if std::env::var_os("HAEST_BLESS").is_some() {
         std::fs::write(GOLDEN, &now).unwrap();
     }
