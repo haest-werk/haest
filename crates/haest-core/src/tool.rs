@@ -252,7 +252,10 @@ pub trait Tool: Send + Sync {
     /// What a resumed durable run does with `call`, a call of this tool
     /// that may have run before the stop, given what the call recorded of
     /// its own state ([`ToolContext::record`]), oldest first (empty when it
-    /// recorded nothing).
+    /// recorded nothing). With them, in the order written, come the records
+    /// of the calls it made itself, if it did (ids `<call id>.<n>`, in its
+    /// run: [`ToolContext::with_durable_run_of`]); [`ToolRecord::call_id`]
+    /// tells them apart. A call that makes none gets its own alone.
     ///
     /// The default: [`Self::on_resume`]. A tool that records its progress
     /// decides from it: run again, report, look up, or answer with what its

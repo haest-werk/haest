@@ -140,8 +140,8 @@ impl ToolContext {
     /// stop, in the order written, when a resumed durable run runs it again
     /// ([`ResumeCall::Lookup`](super::ResumeCall::Lookup) or
     /// [`Rerun`](super::ResumeCall::Rerun)): the same records
-    /// [`Tool::on_resume_call`](super::Tool::on_resume_call) was given.
-    /// Empty on a first run.
+    /// [`Tool::on_resume_call`](super::Tool::on_resume_call) was given (its
+    /// inner calls' too). Empty on a first run.
     pub fn resumed_records(&self) -> &[ToolRecord] {
         &self.records
     }
@@ -284,6 +284,21 @@ impl ToolContext {
         let store = store.into();
         self.journal = Some(Journal::new(key.clone(), store.sink(&key)));
         self.run_key = Some(key);
+        self
+    }
+
+    /// EXPERIMENTAL: this context inside the durable run `call` is in, if it
+    /// is in one: its [`run_key`](Self::run_key), and its records written
+    /// where `call`'s are. For a call a tool makes of its own (a Code
+    /// program's): give it the id `<call's id>.<n>`
+    /// ([`with_tool_call_id`](Self::with_tool_call_id)), and a resumed run
+    /// hands the caller the inner calls' records with its own
+    /// ([`Tool::on_resume_call`](super::Tool::on_resume_call)). Outside a
+    /// durable run it is in none either.
+    #[must_use]
+    pub fn with_durable_run_of(mut self, call: &ToolContext) -> Self {
+        self.journal = call.journal.clone();
+        self.run_key = call.run_key.clone();
         self
     }
 

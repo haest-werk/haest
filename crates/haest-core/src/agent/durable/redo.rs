@@ -14,7 +14,7 @@ impl Agent {
     /// in call order and the loop flushes before every batch with side
     /// effects, so the first batch of pending calls may have run (each
     /// follows its tool's [`Tool::on_resume_call`](crate::Tool::on_resume_call), given the records it
-    /// wrote, or is reported when its tool is gone); a later batch with side effects cannot have started, and a
+    /// and its inner calls wrote, or is reported when its tool is gone); a later batch with side effects cannot have started, and a
     /// later read-only one is safe to run again: they run as usual.
     pub(super) fn redo_plan(&self, run: &ReplayedRun) -> (Vec<Redo>, Vec<ToolCall>) {
         let pending = &run.pending;
@@ -24,10 +24,14 @@ impl Agent {
             .iter()
             .map(|call| {
                 let key = run.key.effect_key(&call.id);
-                let records: Vec<ToolRecord> = (run.records.iter())
-                    .filter(|r| r.key == key)
-                    .cloned()
-                    .collect();
+                // Its own, and its inner calls' (`<id>.<n>`), in this run.
+                let mine = |r: &ToolRecord| {
+                    r.key == key
+                        || (inner_of(&r.call_id, &call.id)
+                            && r.key == run.key.effect_key(&r.call_id))
+                };
+                let records: Vec<ToolRecord> =
+                    (run.records.iter()).filter(|r| mine(r)).cloned().collect();
                 Redo {
                     call: call.clone(),
                     // A tool that is gone now (its MCP server did not
@@ -42,4 +46,12 @@ impl Agent {
             .collect();
         (redo, pending[first..].to_vec())
     }
+}
+
+/// Whether `id` is an inner call of call `of`: `<of>.<n>`, a number after
+/// the dot ([`ToolContext::with_durable_run_of`](crate::ToolContext::with_durable_run_of)).
+fn inner_of(id: &str, of: &str) -> bool {
+    id.strip_prefix(of)
+        .and_then(|rest| rest.strip_prefix('.'))
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }

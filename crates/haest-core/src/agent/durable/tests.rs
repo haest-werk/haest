@@ -9,6 +9,7 @@ mod edges;
 mod effects;
 mod hooks;
 mod ids;
+mod inner;
 mod records;
 mod resume;
 mod shortcut;
