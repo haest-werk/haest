@@ -88,7 +88,9 @@
 //! ([`AgentControl::suspend`](haest_core::AgentControl::suspend)), not
 //! stopped: their runs stay unfinished, and a foreground Agent call keeps
 //! no result ([`ToolOutput::open_if_suspended`](haest_core::ToolOutput::open_if_suspended)).
-//! A resumed session goes on with each under the same name:
+//! What had reached one that it had not read, foreground or background, is
+//! recorded with it and read first when it goes on. A resumed session goes
+//! on with each under the same name:
 //!
 //! - a foreground subagent when its Agent call does, in the resumed turn
 //!   (the call looks it up, `ResumeCall::Lookup`): from its own run, so a
@@ -100,8 +102,9 @@
 //!   from [`SessionRunStore::tool_records`], which reads the run files
 //!   too); its Agent call answers from its record, and its answer reaches
 //!   main once (a record says it was handed over, written when its starter
-//!   read it); what had reached a subagent that it had not read when it
-//!   was suspended is read when it goes on;
+//!   read it); an answer for a foreground subagent not back yet waits for
+//!   it, and goes to main at once for one whose call had its answer before
+//!   the stop (it does not come back);
 //! - SendMessage and StopAgent reach a subagent that went on, a new
 //!   subagent never gets the name of one from before the stop, and a
 //!   subagent's background jobs survive as main's do.
@@ -109,7 +112,11 @@
 //! When a subagent ends with the turn: the rule is the jobs' rule. After a
 //! turn that ENDED the host stops its subagents for good, as it always did
 //! (none comes back at a resume); after one NOT OVER it suspends them
-//! (haest-runtime's `ShutDown::suspended`). After a fresh session
+//! (haest-runtime's `ShutDown::suspended`). Either way it waits for them,
+//! 3 s at most, so each one's run records where it stopped. A turn the
+//! host suspended stays the conversation's last turn: haest-runtime starts
+//! no turn of main's own after it (an answer that comes waits for the
+//! resume), so the resume goes on with it. After a fresh session
 //! ([`SessionRunStore::set_file`]), a run of the old session keeps its file
 //! in the old session's dir, never in the new session's file.
 //! A subagent's run goes on with its turn's, so it never waits: `Wait` is
@@ -161,7 +168,17 @@
 //!   tested. A resume of an old session in another process while this one
 //!   still runs that session's subagents (after a `/clear`) has two
 //!   writers on their files. A run file is never removed: it stays beside
-//!   the session file, as the session file stays.
+//!   the session file, as the session file stays. What a subagent had not
+//!   read at a kill (no suspend) is lost, and what was kept for it is read
+//!   again when it is killed before its next suspend. A background answer
+//!   that reaches a foreground subagent after it finished goes into that
+//!   answer unread and is not noted handed over: a later suspend and resume
+//!   gives it to main again. At depth 3 or more, or after a kill with no
+//!   turn left open, an answer for a foreground subagent of a background
+//!   one that goes on can reach main before it is back. A host's
+//!   `start_member` that refuses a subagent that goes on drops the answers
+//!   that waited for it. An answer that waits for a foreground subagent not
+//!   back yet does not end main's `Wait` early.
 
 mod session;
 mod store;

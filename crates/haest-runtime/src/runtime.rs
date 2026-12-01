@@ -475,7 +475,8 @@ impl EventSink for TakenIn<'_> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ShutDown {
-    /// Subagents that were still running.
+    /// Subagents stopped: still running, or (durable turns on) stopped
+    /// before and not ended yet.
     pub subagents: usize,
     /// Background jobs that were still running, now killed.
     pub jobs: usize,

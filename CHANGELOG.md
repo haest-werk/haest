@@ -175,25 +175,37 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   one is taken on as the session opens (haest says so) and its answer
   reaches main once (it counts as handed over when main, or the subagent
   that started it, reads it, so a turn suspended before that gets it at
-  the resume). A message a suspended subagent had not read is read when it
-  goes on, and an answer for a foreground subagent not back yet waits for
-  it. A subagent that goes on is not refused by its budget's time or
+  the resume). What a suspended subagent had not read, foreground or
+  background, is read when it goes on, and an answer for a foreground
+  subagent not back yet waits for it (one whose call had its answer
+  before the stop does not come back: the answer goes to main). A
+  subagent that goes on is not refused by its budget's time or
   spend check. SendMessage and StopAgent reach a subagent that went
   on; a new subagent never gets the name of one from before the stop; a
-  subagent's background jobs survive as main's do. After a turn that
+  subagent's background jobs survive as main's do. After a suspend no
+  turn of main's starts on its own (a background answer, a job's end
+  waits for the resume), and `-p` exits once the suspended turn stopped,
+  so the resume goes on with that turn. After a turn that
   ended, the subagents are stopped for good (none comes back at a
   resume); after one that is not over, haest says how many it suspended.
-  After `/clear`, the old session's subagents keep their runs in the old
-  session's dir, never in the new session's file. haest-core:
+  Either way haest waits for them, 3 s at most, those `-p` stopped at a
+  Ctrl+C included (counted in "Stopped N subagents"), so each one's run
+  records where it stopped; the second Ctrl+C settles them the same way
+  without waiting. With durable turns off the quit waits for none, as
+  before. After `/clear`, the old session's subagents keep their runs in
+  the old session's dir, never in the new session's file. haest-core:
   `ToolOutput::open_if_suspended` (a result a suspended durable run leaves
   open, for a resume to look up again). haest-tools:
   `AgentDirectory::spawn_in`, `SpawnOutcome::resumable`,
   `Ending::Suspended`, `SubagentHub::adopt`, `SubagentHub::suspend_all`
-  (how many it suspended), `SubagentHub::taken_in`,
-  `SubagentHub::stop_awaiting` and `SubagentHub::end_all`; the Agent
+  and `SubagentHub::end_all` (each returns `Halted`: how many it stopped
+  and how many it suspended), `SubagentHub::taken_in` and
+  `SubagentHub::stop_awaiting`; the Agent
   tool's `on_resume_call`. haest-durable: a run under a turn keeps a file
   of its own, read by `SessionRunStore::tool_records` too;
-  `SessionRunStore::flush_runs`. haest-runtime: `ShutDown::suspended`.
+  `SessionRunStore::flush_runs`. haest-runtime: `ShutDown::suspended`;
+  `ShutDown::subagents` counts the subagents stopped before the quit and
+  not ended yet too.
 - haest-code: a Code call cut off in a durable run whose program may
   write is answered from what it recorded, and not run again. The program
   records its inner calls through the tool recorder (a call with side

@@ -411,7 +411,11 @@ Sessions:
   a turn: a resume does not go on with it. A SIGINT to a haest whose
   stdin is not a terminal (`-p` in CI, `timeout -s INT`, a parent over
   `--stdio`) comes from a supervisor: it suspends the turn, as a kill
-  stops it, and a resume goes on with it. A
+  stops it, and a resume goes on with it. After a suspend no turn starts
+  on its own (on a background answer, a job's end): what came waits for
+  the resume, and `-p` exits once the turn has stopped. A turn you start
+  after a suspend (over `--stdio`) starts after it, as after an error:
+  the suspended turn is not gone on with. A
   `parallel` or `pipeline` flow is not durable: a resumed turn answers a
   call of one a stop cut off as interrupted. A tool result still queued for the session file when the
   process is killed is lost, and its call is answered as interrupted on
@@ -516,16 +520,24 @@ Sessions:
   background one is taken on as the session opens (haest says so), and
   its answer reaches main once: it counts as handed over when main (or
   the subagent that started it) reads it, so a turn suspended before that
-  gets it again at the resume. A message that reached a subagent it had
-  not read when it was suspended is read when it goes on. An answer for a
-  foreground subagent that is not back yet waits for it, until the
-  resumed turn is over (then main gets it). SendMessage and StopAgent
-  reach a subagent that went on, and a new subagent never gets the name
-  of one from before the stop. When haest stops after a turn that ended,
-  its subagents are stopped for good, as without durable turns (none comes
-  back at a resume, its answer read or not); when the turn is not over,
-  they are suspended (haest says how many) and go on at the resume.
-  A subagent's background jobs survive as main's do.
+  gets it again at the resume. What reached a subagent that it had not
+  read when it was suspended (a SendMessage, an answer of a background
+  subagent it started), background or foreground, is recorded with the
+  suspend and read first when it goes on; a kill records nothing, so what
+  a subagent had not read then is lost. An answer for a foreground
+  subagent that is not back yet waits for it, until the resumed turn is
+  over (then main gets it); one whose Agent call had its answer before
+  the stop does not come back, so an answer for it goes to main at once.
+  SendMessage and StopAgent reach a subagent that went on, and a new
+  subagent never gets the name of one from before the stop. When haest
+  stops after a turn that ended, its subagents are stopped for good (none
+  comes back at a resume, its answer read or not); when the turn is not
+  over, they are suspended (haest says how many) and go on at the resume.
+  Either way haest waits for them, 3 s at most, so each one's run records
+  where it stopped (those `-p` stopped at a Ctrl+C between turns too,
+  counted in "Stopped N subagents"); the second Ctrl+C in a turn does the
+  same and exits without waiting. With durable turns off haest stops them and waits for none, as
+  it always did. A subagent's background jobs survive as main's do.
 - Durable subagents, as built: a background answer is noted handed over
   as its starter reads it, without waiting for the disk, so a kill right
   after may hand it over again at the resume. A SendMessage to main
@@ -543,8 +555,21 @@ Sessions:
   same path; one test covers a foreground subagent's background one. A
   foreground subagent of a background one at a suspend, and a session file
   renamed by hand (its subagents' runs then go into the file itself), are
-  untested. When the session's records cannot be read at a resume (haest
-  warns), no old name is remembered. After `/clear` the old session's
+  untested. A subagent that read what was kept for it and is killed
+  before its next suspend reads it again at the following resume. A
+  background answer that reaches a foreground subagent after it finished
+  goes into that subagent's answer, unread, and does not count as handed
+  over: a later suspend and resume gives it to main again. At depth 3 or
+  more, or after a kill with no turn left open, an answer for a foreground
+  subagent of a background one that goes on can reach main before that
+  subagent is back. When a host's `start_member` refuses a subagent that
+  goes on, the answers that waited for it are dropped with it, and noted
+  handed over at the next quit. An answer that waits for a foreground
+  subagent not back yet does not end main's Wait early. The second Ctrl+C
+  at a terminal notes main's background subagents done with in the
+  session file before it exits; a note for one a subagent started may not
+  land, so a resume may take that one on again. When the session's records cannot be read
+  at a resume (haest warns), no old name is remembered. After `/clear` the old session's
   subagents run on and keep their runs in the old session's dir; a resume
   of the old session in another haest while they run has two writers on
   those files. A run file is never removed, as the session file is not.
