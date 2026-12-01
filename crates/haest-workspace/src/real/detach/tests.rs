@@ -18,6 +18,7 @@ fn detach() -> RealDetach {
     RealDetach {
         env: env(),
         cap: OUTPUT_CAP,
+        tool_dirs: TOOL_DIRS.to_string(),
     }
 }
 
@@ -435,8 +436,8 @@ async fn a_job_that_prints_past_the_cap_is_cut_back_and_told_so() {
     let dir = tempfile::tempdir().unwrap();
     let files = JobFiles::new(dir.path().join("job"));
     let small = RealDetach {
-        env: env(),
         cap: 100_000,
+        ..detach()
     };
     // 1 MB at once, then a second for the watchdog to look.
     let command = "head -c 1000000 /dev/zero | tr '\\0' x; sleep 3; echo last";
@@ -459,4 +460,132 @@ async fn a_job_that_prints_past_the_cap_is_cut_back_and_told_so() {
     let all = String::from_utf8(all).unwrap();
     assert!(all.contains("was cut"), "{all:?}");
     assert!(all.ends_with("last\n"), "{all:?}");
+}
+
+#[tokio::test]
+async fn a_job_whose_path_has_no_cat_keeps_its_output() {
+    let bin = tempfile::tempdir().unwrap();
+    let bash = exec::which("bash", bin.path(), &env()).unwrap();
+    std::os::unix::fs::symlink(&bash, bin.path().join("bash")).unwrap();
+    let only_bash = ChildEnv::new([("PATH".to_string(), bin.path().display().to_string())]);
+    let d = RealDetach {
+        env: only_bash,
+        ..detach()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let files = JobFiles::new(dir.path().join("job"));
+    let process = d
+        .start("echo hi; echo there; exit 3", dir.path(), &files, HOUR)
+        .await
+        .unwrap();
+    let job = Started {
+        process,
+        files,
+        _dir: dir,
+    };
+    let end = end_of(&job, Duration::from_secs(10)).await;
+    let out = d.read(&job.files, 0, 400).await.unwrap();
+    assert_eq!(
+        (end, String::from_utf8_lossy(&out).as_ref()),
+        (DetachedState::Exited(3), "hi\nthere\n")
+    );
+}
+
+/// A system whose own dirs hold no `sleep`, `mkfifo` or `cat` (NixOS,
+/// Guix): the wrapper finds them on the job's PATH, so its lease still
+/// holds and its output still goes through the pipe.
+#[tokio::test]
+async fn a_system_without_tools_in_its_own_dirs_finds_them_on_the_jobs_path() {
+    let none = tempfile::tempdir().unwrap();
+    let d = RealDetach {
+        tool_dirs: none.path().display().to_string(),
+        ..detach()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let files = JobFiles::new(dir.path().join("job"));
+    let command = "echo $$ > cmd; echo line-1; echo warning > /dev/stderr; echo line-2; sleep 30";
+    let process = d
+        .start(command, dir.path(), &files, Duration::from_secs(2))
+        .await
+        .unwrap();
+    let job = Started {
+        process,
+        files,
+        _dir: dir,
+    };
+    let cmd = pid_in(job.files.dir().parent().unwrap(), "cmd").await;
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    let runs_on = alive(cmd);
+    let state = d.state(&job.process, &job.files).await;
+    let out = d.read(&job.files, 0, 400).await.unwrap();
+    signal_group(job.process.pid, libc::SIGKILL);
+    assert_eq!(
+        (runs_on, state, String::from_utf8_lossy(&out).as_ref()),
+        (false, DetachedState::Expired, "line-1\nwarning\nline-2\n"),
+        "4 s past its lease: (the command runs on, the job stands as, its output)"
+    );
+}
+
+/// Every other common signal sent to the job's group (TERM is tested
+/// above; KILL and STOP no process can catch) is the command's to answer:
+/// the watchdog outlives it, and still kills the job when its lease runs out.
+#[tokio::test]
+async fn the_other_common_signals_to_the_jobs_group_leave_its_watchdog() {
+    let signals = [
+        ("QUIT", libc::SIGQUIT),
+        ("USR1", libc::SIGUSR1),
+        ("USR2", libc::SIGUSR2),
+        ("PIPE", libc::SIGPIPE),
+        ("ALRM", libc::SIGALRM),
+        ("HUP", libc::SIGHUP),
+        ("INT", libc::SIGINT),
+    ];
+    let command = "trap '' QUIT USR1 USR2 PIPE ALRM HUP INT; echo $$ > cmd; sleep 30";
+    let mut jobs = Vec::new();
+    for _ in signals {
+        jobs.push(start(command, Duration::from_secs(2)).await);
+    }
+    let mut cmds = Vec::new();
+    for (job, (_, signal)) in jobs.iter().zip(signals) {
+        cmds.push(pid_in(job.files.dir().parent().unwrap(), "cmd").await);
+        signal_group(job.process.pid, signal);
+    }
+    tokio::time::sleep(Duration::from_secs(8)).await;
+    let mut ran_on = Vec::new();
+    for ((job, cmd), (name, _)) in jobs.iter().zip(&cmds).zip(signals) {
+        let state = detach().state(&job.process, &job.files).await;
+        if alive(*cmd) || state != DetachedState::Expired {
+            ran_on.push((name, state));
+        }
+        signal_group(job.process.pid, libc::SIGKILL);
+    }
+    assert!(
+        ran_on.is_empty(),
+        "6 s past their lease, these jobs' commands run on or their end is wrong: {ran_on:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_cut_keeps_the_files_end_after_its_line() {
+    let job = start("printf abcdefghij; exit 0", HOUR).await;
+    assert_eq!(
+        end_of(&job, Duration::from_secs(5)).await,
+        DetachedState::Exited(0)
+    );
+    let size = detach().cut(&job.files, 6, b"[cut]\n").await.unwrap();
+    let all = detach().read(&job.files, 0, 100).await.unwrap();
+    assert_eq!(
+        (size, String::from_utf8_lossy(&all).as_ref()),
+        (10, "[cut]\nghij")
+    );
+    let mode = std::fs::metadata(job.files.output()).unwrap().permissions();
+    assert_eq!(mode.mode() & 0o777, 0o600, "the owner's alone");
+    let left: Vec<_> = std::fs::read_dir(job.files.dir())
+        .unwrap()
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .collect();
+    assert!(
+        !left.iter().any(|n| n.contains("cut")),
+        "a file of the cut stayed: {left:?}"
+    );
 }

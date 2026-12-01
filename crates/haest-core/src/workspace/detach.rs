@@ -179,6 +179,22 @@ pub trait Detach: Send + Sync {
     ///
     /// The OS's, removing them.
     async fn remove(&self, files: &JobFiles) -> io::Result<()>;
+
+    /// Cut the output file of a job that has ended (nothing writes it any
+    /// more) down to its bytes from `from` on, after `head` (a line that
+    /// says what went, or nothing): the file then holds `head` and those
+    /// bytes, and its offsets start over. All or nothing: a stop part way
+    /// leaves the file as it was. Returns its new size. The default cuts
+    /// nothing.
+    ///
+    /// # Errors
+    ///
+    /// The OS's, reading or writing the file;
+    /// [`Unsupported`](io::ErrorKind::Unsupported) from the default.
+    async fn cut(&self, files: &JobFiles, from: u64, head: &[u8]) -> io::Result<u64> {
+        let _ = (files, from, head);
+        Err(io::ErrorKind::Unsupported.into())
+    }
 }
 
 crate::plug_ref! {

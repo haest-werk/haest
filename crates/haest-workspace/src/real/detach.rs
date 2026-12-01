@@ -14,11 +14,17 @@
 //! conversation is never resumed does not run for good) and cuts the output
 //! file back once it grows past its cap.
 //!
-//! The wrapper, the watchdog and the `cat` outlive a TERM, HUP or INT sent to
-//! the group (the command's `kill 0`, a supervisor's TERM): such a signal is
-//! the command's to answer, and the job still ends with its exit code and
-//! its lease. Whoever writes the exit file first wins (`set -C`): the
-//! wrapper's code, the watchdog's `expired` or a kill's `killed`.
+//! The wrapper, the watchdog and the `cat` outlive a TERM, HUP, INT, QUIT,
+//! USR1, USR2, PIPE or ALRM sent to the group (the command's `kill 0`, a
+//! supervisor's TERM): such a signal is the command's to answer, and the
+//! job still ends with its exit code and its lease. Any other signal sent to
+//! the group (KILL, which no process can catch, or one not named here) can
+//! end them with the command. Whoever writes the exit file first wins
+//! (`set -C`): the wrapper's code, the watchdog's `expired` or a kill's
+//! `killed`.
+//!
+//! Once a job has ended, its output file can be cut down to its end
+//! ([`Detach::cut`]): written whole beside it, then renamed over it.
 
 use std::{
     io::{self, SeekFrom, Write},
@@ -33,23 +39,25 @@ use haest_core::{
     ChildEnv, now_ms,
     workspace::{Detach, DetachedProcess, DetachedState, JobFiles},
 };
-use tokio::io::{AsyncReadExt, AsyncSeekExt};
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
 use super::{exec, process};
 
 /// The wrapper: `$1` the exit file, `$2` the lease file, `$3` the lease in
 /// seconds, `$4` the command, `$5` the output file, `$6` its cap in bytes,
-/// `$7` where the pipe's name goes while it opens. Its stdout is the output
-/// file (appended), its stderr nothing: its own notices (bash's
-/// `Terminated` for a command a signal ended) are not the command's output.
-/// The watchdog looks every second; its tools and the wrapper's come from
-/// the system's own dirs, whatever the job's PATH is (the command keeps it).
-/// Where no pipe can be made, the command writes to the file itself.
-const WRAPPER: &str = r#"exit_file=$1 lease=$2 ttl=$3 out=$5 cap=$6 fifo=$7
-trap ':' TERM HUP INT
+/// `$7` where the pipe's name goes while it opens, `$8` where its own tools
+/// are looked for first. Its stdout is the output file (appended), its
+/// stderr nothing: its own notices (bash's `Terminated` for a command a
+/// signal ended) are not the command's output. The watchdog looks every
+/// second; its tools, the writer's and the wrapper's come from the system's
+/// own dirs, then the job's PATH (a system that keeps them elsewhere, NixOS
+/// or Guix); the command keeps the job's PATH. Where no pipe can be made,
+/// the command writes to the file itself.
+const WRAPPER: &str = r#"exit_file=$1 lease=$2 ttl=$3 out=$5 cap=$6 fifo=$7 tools=$8${PATH:+:$PATH}
+trap ':' TERM HUP INT QUIT USR1 USR2 PIPE ALRM
 (
-  trap '' TERM HUP INT
-  PATH=/bin:/usr/bin
+  trap '' TERM HUP INT QUIT USR1 USR2 PIPE ALRM
+  PATH=$tools
   last= idle=0
   while sleep 1; do
     now=
@@ -67,12 +75,12 @@ trap ':' TERM HUP INT
   done
 ) </dev/null >/dev/null 2>&1 &
 writer=
-PATH=/bin:/usr/bin rm -f "$fifo"
-if PATH=/bin:/usr/bin mkfifo -m 600 "$fifo" 2>/dev/null; then
-  ( trap '' TERM HUP INT; exec cat < "$fifo" ) &
+PATH=$tools rm -f "$fifo"
+if PATH=$tools mkfifo -m 600 "$fifo" 2>/dev/null; then
+  ( trap '' TERM HUP INT QUIT USR1 USR2 PIPE ALRM; PATH=$tools; exec cat < "$fifo" ) &
   writer=$!
   exec 3> "$fifo"
-  PATH=/bin:/usr/bin rm -f "$fifo"
+  PATH=$tools rm -f "$fifo"
   "$BASH" -c "$4" >&3 2>&3 3>&-
   code=$?
   exec 3>&-
@@ -83,7 +91,7 @@ fi
 kill -TERM 0
 n=0
 while [ -n "$writer" ] && [ "$n" -lt 20 ] && kill -0 "$writer" 2>/dev/null; do
-  PATH=/bin:/usr/bin sleep 0.05
+  PATH=$tools sleep 0.05
   n=$((n + 1))
 done
 (set -C; printf '%s\n' "$code" > "$exit_file") 2>/dev/null
@@ -92,6 +100,9 @@ kill -KILL 0
 
 /// How big a job's output file grows before its watchdog cuts it back: 64 MB.
 pub(crate) const OUTPUT_CAP: u64 = 64 * 1024 * 1024;
+
+/// Where the wrapper looks for its own tools first: the system's dirs.
+pub(crate) const TOOL_DIRS: &str = "/bin:/usr/bin";
 
 /// How long a kill waits for the job's process to be gone.
 const KILL_WAIT: Duration = Duration::from_secs(2);
@@ -103,6 +114,8 @@ pub(crate) struct RealDetach {
     pub(crate) env: ChildEnv,
     /// How big a job's output file grows before it is cut back (bytes).
     pub(crate) cap: u64,
+    /// Where the wrapper looks for its own tools first ([`TOOL_DIRS`]).
+    pub(crate) tool_dirs: String,
 }
 
 /// How the exit file says the job ended; None while it says nothing (not
@@ -161,6 +174,7 @@ impl Detach for RealDetach {
             .arg(files.output())
             .arg(self.cap.to_string())
             .arg(files.dir().join("pipe"))
+            .arg(&self.tool_dirs)
             .current_dir(cwd)
             .stdin(Stdio::null())
             .stdout(out)
@@ -258,6 +272,38 @@ impl Detach for RealDetach {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
             done => done,
         }
+    }
+
+    async fn cut(&self, files: &JobFiles, from: u64, head: &[u8]) -> io::Result<u64> {
+        let mut old = tokio::fs::File::open(files.output()).await?;
+        old.seek(SeekFrom::Start(from)).await?;
+        // Written whole beside it, then renamed over it: a stop part way
+        // leaves the old file.
+        let part = files.dir().join("output.cut");
+        let mut new = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&part)
+            .await?;
+        let written = async {
+            new.write_all(head).await?;
+            let kept = tokio::io::copy(&mut old, &mut new).await?;
+            new.flush().await?;
+            io::Result::Ok(head.len() as u64 + kept)
+        }
+        .await;
+        let renamed = match written {
+            Ok(size) => tokio::fs::rename(&part, files.output())
+                .await
+                .map(|()| size),
+            Err(e) => Err(e),
+        };
+        if renamed.is_err() {
+            let _ = tokio::fs::remove_file(&part).await;
+        }
+        renamed
     }
 }
 

@@ -239,6 +239,7 @@ impl Workspace for RealWorkspace {
             DetachRef::new(detach::RealDetach {
                 env: self.env.clone(),
                 cap: detach::OUTPUT_CAP,
+                tool_dirs: detach::TOOL_DIRS.to_string(),
             })
         })
     }
