@@ -20,7 +20,7 @@ use super::{
     bridge::{Bridge, BridgeOpts},
     prompt::description,
     render::render_code_output,
-    replay::Replay,
+    replay::{Replay, on_record},
     resume::{self, Inner},
     signature::{Shapes, unlisted_section},
 };
@@ -137,7 +137,7 @@ impl Tool for CodeTool {
         if let Some(program) = behind {
             return Ok(ResumeCall::Answer(ToolOutput::text(started_text(program))));
         }
-        if self.replays(&told) {
+        if self.replays(&call.id, &told, records) {
             return Ok(ResumeCall::Rerun);
         }
         Ok(ResumeCall::Answer(ToolOutput::error(resume::cut_off(
@@ -270,20 +270,40 @@ impl CodeTool {
         Bridge::new(tools, shapes, ctx, opts)
     }
 
-    /// Whether a program whose call recorded `told` runs again on resume:
-    /// each call it made has its input's hash on record, and its tool is
-    /// still callable and only reads, or runs beside the others (a
-    /// subagent's: its own records tell where it got to).
-    fn replays(&self, told: &[Inner]) -> bool {
+    /// Whether a program whose call `id` recorded `told` runs again on
+    /// resume: each call it made has its input's hash on record, and its
+    /// tool is still callable and only reads, or runs beside the others
+    /// and can answer the call, go on with it or run it again from what the
+    /// call itself recorded (`records`: a subagent's own records tell where
+    /// it got to). One call a tool can only report (a message sent) and the
+    /// program is not run again: asked here, before anything goes on, so
+    /// no replay stops at it after a subagent before it has gone on.
+    fn replays(&self, id: &str, told: &[Inner], records: &[ToolRecord]) -> bool {
         let (tools, _) = self.callable_now();
-        let again = |c: &resume::Told| {
-            c.hash.is_some()
-                && (&tools)
-                    .into_iter()
-                    .find(|t| t.name() == c.name)
-                    .is_some_and(|t| t.read_only() || t.runs_together())
+        let again = |(n, c): (&usize, &resume::Told)| {
+            let Some(tool) = (&tools).into_iter().find(|t| t.name() == c.name) else {
+                return false;
+            };
+            if c.hash.is_none() || !(tool.read_only() || tool.runs_together()) {
+                return false;
+            }
+            if tool.read_only() {
+                return true;
+            }
+            // Its input is not on record: its tool is asked with its id,
+            // its name and what it recorded.
+            let call = ToolCall {
+                id: format!("{id}.{n}"),
+                name: c.name.clone(),
+                input: JsonMap::new(),
+            };
+            let own: Vec<ToolRecord> = (records.iter())
+                .filter(|r| r.call_id == call.id)
+                .cloned()
+                .collect();
+            on_record(tool.as_ref(), &call, own, c.fared).is_ok()
         };
-        resume::calls(told).values().all(again)
+        resume::calls(told).iter().all(again)
     }
 
     /// The replay a resumed run of a cut-off program is
@@ -401,7 +421,7 @@ impl CodeTool {
             };
             let described = run.description.clone();
             let ran = match resume::read(&own) {
-                Ok(told) if self.replays(&told) => {
+                Ok(told) if self.replays(&b.call_id, &told, &mine) => {
                     let own = own_context(&call, &stops.token);
                     self.run_behind(background, seat, stops, run, own, Some(mine))
                 }

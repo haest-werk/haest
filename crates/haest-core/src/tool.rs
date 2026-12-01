@@ -261,6 +261,12 @@ pub trait Tool: Send + Sync {
     /// decides from it: run again, report, look up, or answer with what its
     /// records say ([`ResumeCall::Answer`]).
     ///
+    /// A call a Code program made is asked about twice: once before the
+    /// program is run again, to learn whether it can be (with the call's
+    /// id and name and an EMPTY input: a program's inputs are not on
+    /// record), and again, with its input, when the program makes it.
+    /// Decide from the records, not from the input.
+    ///
     /// # Errors
     ///
     /// A record the tool cannot read ([`ToolRecord::read`]: an older

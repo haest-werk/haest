@@ -306,6 +306,12 @@ impl Tool for StopAgentTool {
             "required": ["name"]
         })
     }
+    /// A call that may have run before a stop runs again on resume:
+    /// stopping twice is harmless, and a member already gone is "not
+    /// running".
+    fn on_resume_call(&self, _: &ToolCall, _: &[ToolRecord]) -> Result<ResumeCall, RecordError> {
+        Ok(ResumeCall::Rerun)
+    }
     async fn execute(&self, input: JsonMap, _: &ToolContext) -> Result<ToolOutput, ToolError> {
         let name = req_str(&input, "name")?;
         Ok(ToolOutput::text(if self.hub.stop(name) {

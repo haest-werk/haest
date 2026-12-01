@@ -801,6 +801,26 @@ async fn a_member_whose_callers_stop_is_final_is_stopped_not_suspended() {
     }
 }
 
+/// A StopAgent call that may have run before a stop runs again on resume:
+/// stopping twice is harmless, and a member already gone is "not running".
+/// A SendMessage call is reported, never sent again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_agent_call_runs_again_on_resume_and_a_message_is_not_sent_again() {
+    let r = Rig::new(now(|_, _| say("-")), now(|_, _| say("-")), caps());
+    let tools = r.hub.tools_for(&AgentRef::main());
+    let how = |name: &str| {
+        let tool = tools.iter().find(|t| t.name() == name).expect(name);
+        let call = ToolCall {
+            id: "c".into(),
+            name: name.into(),
+            input: JsonMap::new(),
+        };
+        tool.on_resume_call(&call, &[]).unwrap()
+    };
+    assert!(matches!(how("StopAgent"), ResumeCall::Rerun));
+    assert!(matches!(how("SendMessage"), ResumeCall::Report));
+}
+
 /// A run store whose records for the call's run never land.
 struct Unwritable(MemoryRunStore);
 

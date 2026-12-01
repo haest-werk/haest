@@ -146,13 +146,13 @@ impl Replay {
         if locked(&self.diverged).is_some() {
             return (0, Step::Diverged);
         }
-        let Some((n, on_record)) = self.place(call, tool) else {
+        let Some((n, made_before)) = self.place(call, tool) else {
             let what = format!("a call of {}", call.name);
             let why = "has side effects, and came before the program had made again every call with side effects it had made before the stop";
             return (0, self.diverge(&what, why));
         };
         call.id = format!("{}.{n}", self.id);
-        if tool.read_only() || !on_record {
+        if tool.read_only() || !made_before {
             return (n, Step::Run);
         }
         let fared = self.calls[&n].fared;
@@ -160,16 +160,10 @@ impl Replay {
             .filter(|r| r.call_id == call.id)
             .cloned()
             .collect();
-        let what = format!("its call {n} ({})", call.name);
-        let step = match tool.on_resume_call(call, &records) {
-            Ok(ResumeCall::Answer(out)) => Step::Answer(out),
-            Ok(ResumeCall::Rerun | ResumeCall::Lookup) => Step::Resume(records),
-            // It ended failed and wrote no record of its own: it was refused
-            // before it started anything, so it runs as a new call.
-            Ok(_) if records.is_empty() && fared == Fared::Failed => Step::Run,
-            Ok(_) => self.diverge(&what, cannot_tell(fared)),
-            Err(e) => self.diverge(&what, &format!("left a record that cannot be read ({e})")),
-        };
+        let step = on_record(tool, call, records, fared).unwrap_or_else(|why| {
+            let what = format!("its call {n} ({})", call.name);
+            self.diverge(&what, &why)
+        });
         (n, step)
     }
 
@@ -232,6 +226,38 @@ impl Replay {
             unmade.len(),
             list.join("; ")
         ))
+    }
+}
+
+/// What a replay does with `call`, a call on record with side effects that
+/// its `tool` runs beside the others, from the `records` it wrote under its
+/// own id and how its record says it `fared`: its tool answers it, goes on
+/// with it or runs it again ([`Tool::on_resume_call`]), and one refused
+/// before it started anything runs as a new call.
+///
+/// [`CodeTool`](super::CodeTool) asks this of every such call on record
+/// before it runs a program again (with the call's id and name: its input
+/// is not on record), so a replay never stops here after it has gone on
+/// with a call before this one.
+///
+/// # Errors
+///
+/// Why the replay cannot go past this call: its tool can only report it,
+/// or its record does not read.
+pub(crate) fn on_record(
+    tool: &dyn Tool,
+    call: &ToolCall,
+    records: Vec<ToolRecord>,
+    fared: Fared,
+) -> Result<Step, String> {
+    match tool.on_resume_call(call, &records) {
+        Ok(ResumeCall::Answer(out)) => Ok(Step::Answer(out)),
+        Ok(ResumeCall::Rerun | ResumeCall::Lookup) => Ok(Step::Resume(records)),
+        // It ended failed and wrote no record of its own: it was refused
+        // before it started anything, so it runs as a new call.
+        Ok(_) if records.is_empty() && fared == Fared::Failed => Ok(Step::Run),
+        Ok(_) => Err(cannot_tell(fared).to_string()),
+        Err(e) => Err(format!("left a record that cannot be read ({e})")),
     }
 }
 
