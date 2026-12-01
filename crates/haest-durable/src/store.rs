@@ -10,7 +10,7 @@ use std::{
 use async_trait::async_trait;
 use haest_core::{
     fs::FsRef,
-    run::{ReplayedRun, RunKey, RunStore, replay_session_run},
+    run::{ReplayedRun, RunKey, RunStore, ToolRecord, replay_session_run},
     session::{SessionRecord, SessionSink, SessionSinkRef},
 };
 
@@ -134,6 +134,42 @@ impl SessionRunStore {
         self.file().path
     }
 
+    /// The session's own dir, beside its file (`<id>.jsonl` -> `<id>.d`):
+    /// where what a durable run keeps that is no record goes (a background
+    /// job's output). Not made here: whoever writes into it makes it.
+    ///
+    /// ```
+    /// use std::path::Path;
+    ///
+    /// use std::sync::Arc;
+    ///
+    /// use haest_core::{FsRef, MemFs, session::JsonlSessionFile};
+    /// use haest_durable::SessionRunStore;
+    ///
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() -> Result<(), haest_core::BoxError> {
+    /// let fs = FsRef::new(MemFs::new());
+    /// let file = Arc::new(JsonlSessionFile::new(fs.clone(), "/data", "s1")?);
+    /// let store = SessionRunStore::new(fs, file.path(), file.clone());
+    /// assert_eq!(store.dir(), Path::new("/data/sessions/s1.d"));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn dir(&self) -> PathBuf {
+        self.path().with_extension("d")
+    }
+
+    /// Every tool record ([`Recorder`](haest_core::run::Recorder)) of every
+    /// run kept here, in the order written: what a host reads back of its
+    /// tools' state at a resume (a background job a run started).
+    ///
+    /// # Errors
+    ///
+    /// The file system's, reading the file.
+    pub async fn tool_records(&self) -> io::Result<Vec<ToolRecord>> {
+        Ok(tool_records_in(&self.text().await?))
+    }
+
     /// The session file's text, once every record written so far has landed;
     /// empty when the file is not there yet.
     ///
@@ -156,6 +192,27 @@ impl SessionRunStore {
 /// Held only to copy or replace the two handles, so a poisoned lock is a bug here.
 fn lock(file: &Mutex<File>) -> MutexGuard<'_, File> {
     file.lock().expect("the session run store's lock poisoned")
+}
+
+/// The `tool_state` records of `text`, one JSON record a line; any other
+/// line is skipped.
+fn tool_records_in(text: &str) -> Vec<ToolRecord> {
+    let tool_state = |line: &&str| line.contains("\"tool_state\"");
+    (text.split('\n').filter(tool_state))
+        .filter_map(|line| match serde_json::from_str(line) {
+            Ok(SessionRecord::ToolState {
+                key,
+                call_id,
+                state,
+                t,
+            }) => {
+                let mut record = ToolRecord::new(key, call_id, state);
+                record.t = t;
+                Some(record)
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 /// `path`'s text; empty when it is not there.
@@ -192,5 +249,53 @@ impl SessionSink for RunRecords {
 
     async fn flush(&self) -> io::Result<()> {
         self.0.flush().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{path::Path, sync::Arc};
+
+    use haest_core::{
+        MemFs,
+        run::{Recorder, RunStoreRef},
+        session::{JsonlSessionFile, SessionSink},
+    };
+    use serde_json::json;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn the_tool_records_of_every_run_come_back_in_the_order_written() {
+        let fs = FsRef::new(MemFs::new());
+        let file = Arc::new(JsonlSessionFile::new(fs.clone(), "/data", "s1").unwrap());
+        file.create("s1", Path::new("/p"), 0).await.unwrap();
+        let store = SessionRunStore::new(fs, file.path(), file.clone());
+        let at = RunStoreRef::new(store.clone());
+        let (one, two) = (RunKey::new("s1/1"), RunKey::new("s1/2"));
+        let first = Recorder::for_call(&at, &one, "c1");
+        first.record(&json!({"step": 1})).await.unwrap();
+        file.append(&SessionRecord::Run {
+            t: 5,
+            key: two.clone(),
+            input_hash: "0f".into(),
+            base: 0,
+        });
+        Recorder::for_call(&at, &two, "c2")
+            .record(&json!({"step": 2}))
+            .await
+            .unwrap();
+        // A run long over still records (a job it started ended).
+        first.record(&json!({"step": 3})).await.unwrap();
+
+        let records = store.tool_records().await.unwrap();
+        let steps: Vec<_> = records.iter().map(|r| r.state["step"].clone()).collect();
+        assert_eq!(steps, [json!(1), json!(2), json!(3)]);
+        assert_eq!(records[0].key, one.effect_key("c1"));
+        assert_eq!(records[1].call_id, "c2");
+        assert!(
+            records.iter().all(|r| r.t > 0),
+            "each keeps when it was written"
+        );
     }
 }
