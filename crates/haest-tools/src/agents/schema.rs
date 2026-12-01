@@ -72,7 +72,12 @@ fn last_fence(text: &str) -> Option<&str> {
     let parts: Vec<&str> = text.split("```").collect();
     // Fenced is every odd part that has a closing fence after it.
     let closed = parts.len().checked_sub(2)?;
-    let block = parts[if closed % 2 == 1 { closed } else { closed.checked_sub(1)? }];
+    let last = if closed % 2 == 1 {
+        closed
+    } else {
+        closed.checked_sub(1)?
+    };
+    let block = parts[last];
     let body = match block.split_once('\n') {
         Some((word, rest)) if !word.trim().contains(['{', '[']) => rest,
         _ => block,
