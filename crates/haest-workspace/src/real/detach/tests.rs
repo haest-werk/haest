@@ -104,12 +104,21 @@ async fn a_job_prints_to_its_file_and_leaves_its_exit_code() {
     );
     let all = detach().read(&job.files, 0, 1024).await.unwrap();
     assert_eq!(String::from_utf8(all).unwrap(), "hi\noops\n");
+    assert_eq!(detach().size(&job.files).await.unwrap(), 8);
     let rest = detach().read(&job.files, 3, 1024).await.unwrap();
     assert_eq!(rest, b"oops\n", "read from an offset");
     assert!(detach().read(&job.files, 8, 1024).await.unwrap().is_empty());
     assert!(
         !detach().kill(&job.process, &job.files).await,
         "an ended job is not killed"
+    );
+    detach().remove(&job.files).await.unwrap();
+    assert!(!job.files.dir().exists());
+    detach().remove(&job.files).await.unwrap();
+    assert_eq!(
+        detach().size(&job.files).await.unwrap(),
+        0,
+        "no file, no size"
     );
 }
 

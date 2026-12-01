@@ -176,8 +176,23 @@ impl Detach for RealDetach {
         Ok(bytes)
     }
 
+    async fn size(&self, files: &JobFiles) -> io::Result<u64> {
+        match tokio::fs::metadata(files.output()).await {
+            Ok(m) => Ok(m.len()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(0),
+            Err(e) => Err(e),
+        }
+    }
+
     async fn hold(&self, files: &JobFiles) -> io::Result<()> {
         tokio::fs::write(files.lease(), now_ms().to_string()).await
+    }
+
+    async fn remove(&self, files: &JobFiles) -> io::Result<()> {
+        match tokio::fs::remove_dir_all(files.dir()).await {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            done => done,
+        }
     }
 }
 

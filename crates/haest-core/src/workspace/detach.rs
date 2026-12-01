@@ -153,12 +153,28 @@ pub trait Detach: Send + Sync {
     /// The OS's, reading the file.
     async fn read(&self, files: &JobFiles, from: u64, max: usize) -> io::Result<Vec<u8>>;
 
+    /// How many bytes it has printed so far: 0 before its output file is
+    /// there.
+    ///
+    /// # Errors
+    ///
+    /// The OS's, looking at the file.
+    async fn size(&self, files: &JobFiles) -> io::Result<u64>;
+
     /// Renew its lease: a process holds it.
     ///
     /// # Errors
     ///
     /// The OS's, writing the lease.
     async fn hold(&self, files: &JobFiles) -> io::Result<()>;
+
+    /// Remove its files, once it has ended and that is kept elsewhere: no
+    /// later process needs them. Files already gone are no error.
+    ///
+    /// # Errors
+    ///
+    /// The OS's, removing them.
+    async fn remove(&self, files: &JobFiles) -> io::Result<()>;
 }
 
 crate::plug_ref! {
