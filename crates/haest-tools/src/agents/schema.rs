@@ -2,8 +2,10 @@
 //! Agent tool's `schema` from a program): the subagent's brief asks it to
 //! end with one JSON value that matches the schema; when its answer does
 //! not, it is told what is wrong and answers again, at most
-//! [`SCHEMA_RETRIES`] times, in the same turn; the value its last answer
-//! holds is the call's result, or the call fails with why it is not.
+//! [`SCHEMA_RETRIES`] times unless the host says otherwise
+//! ([`AgentToolOptions::with_schema_retries`](super::AgentToolOptions::with_schema_retries)),
+//! in the same turn; the value its last answer holds is the call's result,
+//! or the call fails with why it is not.
 //!
 //! The answer is held to haest-core's one schema check, read strictly
 //! (`fit_value`).
@@ -22,8 +24,14 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 /// How many times a subagent whose answer does not match its schema is
-/// told why and asked again, in its turn.
+/// told why and asked again, in its turn, by default
+/// ([`AgentToolOptions::with_schema_retries`](super::AgentToolOptions::with_schema_retries)).
 pub const SCHEMA_RETRIES: usize = 2;
+
+/// Why a typed answer cannot be in the background, for the Agent tool and
+/// the hub alike.
+pub(super) const NOT_IN_BACKGROUND: &str =
+    "schema needs the answer as the call's result: drop run_in_background";
 
 /// What the brief gets after it: the schema, and how to answer.
 pub(super) fn instruction(schema: &Value) -> String {
@@ -34,12 +42,45 @@ pub(super) fn instruction(schema: &Value) -> String {
 }
 
 /// The JSON value `answer` holds, when it matches `schema`; Err says why
-/// not. The value is a ```json fence's (the last), else the whole answer,
-/// else the first one in it.
+/// not. The value is the whole answer, else its last fence's, else the
+/// first one in it ([`json_in`]).
 pub(super) fn answer_value(answer: &str, schema: &Value) -> Result<Value, String> {
-    let value = json_in(answer).ok_or_else(|| "it holds no JSON value".to_string())?;
+    let value = json_in(answer)?;
     fit_value(schema, &value)?;
     Ok(value)
+}
+
+/// How many places that start with `{` or `[` [`json_in`] tries, so an
+/// answer full of braces that are no JSON (code) stays cheap.
+const STARTS_TRIED: usize = 64;
+
+/// The JSON value `text` holds: the whole of it, else what its last fence
+/// holds, else the first value from a `{` or `[` on (one that starts no
+/// JSON, a placeholder in the prose, is passed over). Err says why there
+/// is none, with the parser's own words for a fence, or a whole answer,
+/// that looks like JSON and is not.
+fn json_in(text: &str) -> Result<Value, String> {
+    let text = text.trim();
+    let whole = serde_json::from_str::<Value>(text);
+    if let Ok(v) = whole {
+        return Ok(v);
+    }
+    let fenced = last_fence(text).map(serde_json::from_str::<Value>);
+    if let Some(Ok(v)) = fenced {
+        return Ok(v);
+    }
+    let starts = text.match_indices(['{', '[']).take(STARTS_TRIED);
+    for (at, _) in starts {
+        let mut values = serde_json::Deserializer::from_str(&text[at..]).into_iter::<Value>();
+        if let Some(Ok(v)) = values.next() {
+            return Ok(v);
+        }
+    }
+    Err(match (fenced, whole) {
+        (Some(Err(e)), _) => format!("its last fence holds no JSON value ({e})"),
+        (None, Err(e)) if text.starts_with(['{', '[']) => format!("it is not JSON ({e})"),
+        _ => "it holds no JSON value".into(),
+    })
 }
 
 /// What a subagent whose answer does not match is told, `left` tries after this.
@@ -52,19 +93,6 @@ fn told(why: &str, left: usize) -> String {
     format!(
         "Your answer does not match the JSON Schema you were given: {why}. Answer again with only the JSON value that matches it ({tries})."
     )
-}
-
-fn json_in(text: &str) -> Option<Value> {
-    let text = text.trim();
-    if let Some(v) = last_fence(text).and_then(|block| serde_json::from_str(block).ok()) {
-        return Some(v);
-    }
-    if let Ok(v) = serde_json::from_str(text) {
-        return Some(v);
-    }
-    let start = text.find(['{', '['])?;
-    let mut values = serde_json::Deserializer::from_str(&text[start..]).into_iter::<Value>();
-    values.next()?.ok()
 }
 
 /// What the last closed ``` fence of `text` holds, past its language word.
@@ -88,19 +116,22 @@ fn last_fence(text: &str) -> Option<&str> {
 /// A member's hooks with its answer held to `schema`: the host's (or the
 /// conversation's) for everything, and before its turn ends, its answer
 /// checked; one that does not match keeps the turn going with why, at most
-/// [`SCHEMA_RETRIES`] times.
+/// `retries` times.
 pub(super) struct SchemaHooks {
     pub hooks: AgentHooksRef,
     pub schema: Value,
+    /// How many times an answer that does not match is asked again.
+    pub retries: usize,
     /// Answers told to try again so far.
     pub retried: AtomicUsize,
 }
 
 impl SchemaHooks {
-    pub(super) fn new(hooks: AgentHooksRef, schema: Value) -> Self {
+    pub(super) fn new(hooks: AgentHooksRef, schema: Value, retries: usize) -> Self {
         Self {
             hooks,
             schema,
+            retries,
             retried: AtomicUsize::new(0),
         }
     }
@@ -151,7 +182,7 @@ impl AgentHooks for SchemaHooks {
             return Ok(None);
         };
         let retried = self.retried.fetch_add(1, Ordering::SeqCst);
-        Ok((retried < SCHEMA_RETRIES).then(|| told(&why, SCHEMA_RETRIES - retried - 1)))
+        Ok((retried < self.retries).then(|| told(&why, self.retries - retried - 1)))
     }
     async fn before_effects(&self) {
         self.hooks.before_effects().await;
@@ -198,6 +229,34 @@ mod tests {
                 "{answer}"
             );
         }
+    }
+
+    /// An answer that is JSON as a whole is that value, whatever fence one
+    /// of its strings holds.
+    #[test]
+    fn the_whole_answer_is_read_before_a_fence_inside_it() {
+        let answer = "{\"n\": 1, \"note\": \"```[1,2]```\"}";
+        assert_eq!(
+            answer_value(answer, &json!({"type": "object"})),
+            Ok(json!({"n": 1, "note": "```[1,2]```"}))
+        );
+    }
+
+    /// A brace that starts no JSON (a placeholder in the prose) is passed
+    /// over for the next one.
+    #[test]
+    fn a_brace_that_starts_no_json_is_passed_over() {
+        assert_eq!(
+            answer_value("Use {x} as the placeholder. {\"n\": 1}", &schema()),
+            Ok(json!({"n": 1}))
+        );
+    }
+
+    /// A fence that is not JSON says where it breaks, for the retry to fix.
+    #[test]
+    fn a_fence_that_is_not_json_says_where_it_breaks() {
+        let why = answer_value("```json\n{\"n\": 1,}\n```", &schema()).unwrap_err();
+        assert!(why.contains("column"), "{why}");
     }
 
     #[test]

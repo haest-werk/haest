@@ -3,6 +3,7 @@
 
 use async_trait::async_trait;
 use haest_core::{
+    __private::{TYPE_NAMES, VALUE_VISITS, unknown_type},
     ToolCall,
     run::{RecordError, ToolRecord},
     tool::{
@@ -12,8 +13,8 @@ use haest_core::{
 use serde_json::{Value, json};
 
 use super::{
-    AgentDirectoryRef, AgentError, AgentMessage, AgentRef, AgentToolOptions, SCHEMA_RETRIES,
-    Sender, SpawnInput, SubagentBudget, budget,
+    AgentDirectoryRef, AgentError, AgentMessage, AgentRef, AgentToolOptions, Sender, SpawnInput,
+    SubagentBudget, budget, schema::NOT_IN_BACKGROUND,
 };
 use haest_core::Tools;
 
@@ -118,17 +119,26 @@ impl Tool for AgentTool {
         }
         params
     }
-    /// The model's description, after a first sentence that says what a
-    /// call resolves to: a program's line shows only that sentence.
+    /// The model's description, after a first sentence that says how many
+    /// run at once and what a call resolves to: a program's line shows only
+    /// that sentence.
     fn program_description(&self) -> String {
-        format!("{PROGRAM_SUMMARY} {}", self.description())
+        let at_once = match self.opts.max_concurrent {
+            Some(n) => format!(", at most {n} at once"),
+            None => String::new(),
+        };
+        format!(
+            "Run a subagent on one task{at_once}; resolves to its text, or with `schema` the JSON value matching it. {}",
+            self.description()
+        )
     }
     /// The model's parameters, and `schema`: a program's alone.
     fn program_parameters(&self) -> Value {
         let mut params = self.parameters();
+        let retries = self.opts.schema_retries;
         params["properties"]["schema"] = json!({
             "type": "object",
-            "description": format!("A JSON Schema for the answer: the subagent ends with one JSON value that matches it (told what is wrong and asked again, at most {SCHEMA_RETRIES} times, when it does not), and the call resolves to that value; one that never matches throws, saying why. Foreground only")
+            "description": format!("A JSON Schema for the answer: the subagent ends with one JSON value that matches it (told what is wrong and asked again, at most {retries} times, when it does not), and the call resolves to that value; one that never matches throws, saying why. Foreground only. A very large answer is checked up to its first {VALUE_VISITS} schemas; the rest passes")
         });
         params
     }
@@ -189,18 +199,15 @@ impl Tool for AgentTool {
                 structured: Some(value),
                 ..base
             },
+            // The text says why: a mismatch, or the subagent never answered.
             (true, None) => ToolOutput {
-                content: format!("No answer that matches the schema.\n\n{}", out.text),
+                content: out.text,
                 is_error: true,
                 ..base
             },
         })
     }
 }
-
-/// The first sentence of Agent's description for a program: what its call
-/// resolves to.
-const PROGRAM_SUMMARY: &str = "Run a subagent on one self-contained task; resolves to its answer: its text, or with `schema` the JSON value that matches it.";
 
 /// The call's `schema`: a program's only (a model's own call reads as it
 /// always did, a `schema` in it unread), in the foreground, and a JSON
@@ -221,9 +228,19 @@ fn answer_schema(
         ));
     }
     if background {
-        return Err(ToolError::Input(
-            "schema needs the answer as the call's result: drop run_in_background".into(),
-        ));
+        return Err(ToolError::Input(NOT_IN_BACKGROUND.into()));
+    }
+    // Every answer would fail it, after the whole task: refused first.
+    if let Some(bad) = unknown_type(schema) {
+        let at = match bad.at.as_str() {
+            "" => "at its top".to_string(),
+            at => format!("at {at}"),
+        };
+        return Err(ToolError::Input(format!(
+            "schema: `type` {} {at} is not a JSON Schema type; the types are {}",
+            bad.name,
+            TYPE_NAMES.join(", ")
+        )));
     }
     Ok(Some(schema.clone()))
 }
@@ -250,6 +267,11 @@ impl Tool for SendMessageTool {
     }
     fn kind(&self) -> &str {
         "agent.unknown"
+    }
+    /// A program steers a subagent it started while that one runs: one
+    /// hand-over under the hub's lock, waiting on nothing.
+    fn runs_together(&self) -> bool {
+        true
     }
     fn description(&self) -> String {
         "Send a message to another running agent of this conversation: \"main\" (the conversation's own agent) or a subagent by name. It reads it at its next step.".into()
@@ -294,6 +316,11 @@ impl Tool for StopAgentTool {
     }
     fn kind(&self) -> &str {
         "agent.unknown"
+    }
+    /// A program stops a subagent it started while that one runs: one
+    /// change under the hub's lock, waiting on nothing.
+    fn runs_together(&self) -> bool {
+        true
     }
     fn description(&self) -> String {
         "Stop a running subagent by name. A stopped foreground agent returns what it had so far."

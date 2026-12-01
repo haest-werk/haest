@@ -102,9 +102,11 @@ pub struct SpawnInput {
     /// A JSON Schema for the answer (the Agent tool's `schema`, which only a
     /// Code program passes): the subagent is told to end with one JSON value
     /// that matches it, and told what is wrong and asked again, at most
-    /// twice, when its answer does not. The default [`SubagentHub`] hands
-    /// the value back in [`SpawnOutcome::value`]; a host's own directory
-    /// fills that itself, or the call fails. A foreground call only.
+    /// twice ([`AgentToolOptions::with_schema_retries`]), when its answer
+    /// does not. The default [`SubagentHub`] hands the value back in
+    /// [`SpawnOutcome::value`]; a host's own directory fills that itself, or
+    /// the call fails. A foreground call only: the hub refuses it in the
+    /// background ([`AgentError::Refused`]).
     pub schema: Option<serde_json::Value>,
 }
 
@@ -264,6 +266,10 @@ pub struct AgentToolOptions {
     model_description: Option<String>,
     /// None = no `budget` parameter.
     budget_caps: Option<SubagentBudget>,
+    /// None = a program's Agent line names no number.
+    max_concurrent: Option<usize>,
+    /// How many times a typed answer that does not match is asked again.
+    schema_retries: usize,
 }
 
 impl Default for AgentToolOptions {
@@ -273,6 +279,8 @@ impl Default for AgentToolOptions {
             types: None,
             model_description: None,
             budget_caps: None,
+            max_concurrent: None,
+            schema_retries: SCHEMA_RETRIES,
         }
     }
 }
@@ -311,6 +319,28 @@ impl AgentToolOptions {
     #[must_use]
     pub fn with_budget_caps(mut self, caps: SubagentBudget) -> Self {
         self.budget_caps = Some(caps);
+        self
+    }
+
+    /// How many subagents run at once at most, across the whole tree: a
+    /// Code program's Agent line says it, so a fan-out knows its batch.
+    /// The model's own Agent reads as before. Without it the line names no
+    /// number; [`SubagentHub::tools_for`] sets it from
+    /// [`SubagentCaps::max_concurrent`].
+    #[must_use]
+    pub fn with_max_concurrent(mut self, max: usize) -> Self {
+        self.max_concurrent = Some(max);
+        self
+    }
+
+    /// How many times a typed answer (a program's Agent `schema`) that does
+    /// not match is told why and asked again, in the same turn: each try is
+    /// one more model call. [`SCHEMA_RETRIES`] (2) by default; the
+    /// [`SubagentHub`] reads it from its parent's
+    /// [`agent_tool_options`](SubagentParent::agent_tool_options).
+    #[must_use]
+    pub fn with_schema_retries(mut self, retries: usize) -> Self {
+        self.schema_retries = retries;
         self
     }
 }
@@ -398,7 +428,10 @@ pub struct SpawnOutcome {
     pub resumable: bool,
     /// The answer as the JSON value that matches the call's
     /// [`schema`](SpawnInput::schema), when it had one and the answer did;
-    /// `text` then says why not. None without a schema.
+    /// None without a schema. Without one, `text` says why: the default
+    /// hub's opens with "No answer that matches the schema." when the
+    /// answer was checked and did not match, and is how the member ended
+    /// (stopped, failed) when it never answered.
     pub value: Option<serde_json::Value>,
 }
 

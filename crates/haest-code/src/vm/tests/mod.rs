@@ -120,6 +120,61 @@ async fn no_more_than_four_engines_run_at_once_the_rest_wait_their_turn() {
     assert_eq!(peak.load(Ordering::SeqCst), 4);
 }
 
+/// `MAX_ENGINES` runs on `slots` that each hold their engine for `ms`.
+async fn hold_every_engine(slots: &Semaphore, ms: u64) -> Vec<VmRun> {
+    let hold = native_fn(move |_| async move {
+        tokio::time::sleep(Duration::from_millis(ms)).await;
+        Ok("ok".to_string())
+    });
+    let spec = spec([("__hold", hold)]).with_caps(caps(30_000));
+    let never = CancellationToken::new();
+    let runs = (0..MAX_ENGINES)
+        .map(|_| run_with_slots(slots, "return await __hold()", &spec, &never, &|_| {}));
+    futures::future::join_all(runs).await
+}
+
+/// A run that finds every engine held (programs waiting on their
+/// subagents hold theirs) waits no longer than its own deadline, and
+/// says why it never ran.
+#[tokio::test]
+async fn a_run_that_finds_no_engine_free_fails_at_its_deadline_saying_why() {
+    let slots = Semaphore::new(MAX_ENGINES);
+    let started = Instant::now();
+    let waiting = async {
+        tokio::task::yield_now().await;
+        let spec = VmSpec::default().with_caps(caps(200));
+        let never = CancellationToken::new();
+        let r = run_with_slots(&slots, "return 1", &spec, &never, &|_| {}).await;
+        (r, started.elapsed())
+    };
+    let (busy, (r, took)) = tokio::join!(hold_every_engine(&slots, 1_500), waiting);
+    assert!(busy.iter().all(|r| r.value.as_deref() == Some("ok")));
+    assert_eq!(r.value, None, "it never ran");
+    assert!(
+        r.error.as_deref().is_some_and(|e| e.contains("engine")),
+        "{r:?}"
+    );
+    assert!(took < Duration::from_millis(1_000), "{took:?}");
+}
+
+/// The wait for an engine counts against the run's deadline: what is left
+/// of it is what the run gets.
+#[tokio::test]
+async fn the_wait_for_an_engine_counts_against_the_deadline() {
+    let slots = Semaphore::new(MAX_ENGINES);
+    let started = Instant::now();
+    let waiting = async {
+        tokio::task::yield_now().await;
+        let spec = VmSpec::default().with_caps(caps(2_000));
+        let never = CancellationToken::new();
+        let r = run_with_slots(&slots, "while (true) {}", &spec, &never, &|_| {}).await;
+        (r, started.elapsed())
+    };
+    let (_, (r, took)) = tokio::join!(hold_every_engine(&slots, 1_000), waiting);
+    assert_eq!(r.stopped, Some(VmStop::Timeout));
+    assert!(took < Duration::from_millis(2_600), "{took:?}");
+}
+
 #[tokio::test]
 async fn a_run_waiting_for_a_slot_can_be_interrupted_without_ever_starting() {
     let hold = native_fn(|_| async {

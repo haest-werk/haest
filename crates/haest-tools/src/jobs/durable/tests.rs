@@ -709,8 +709,11 @@ async fn a_kill_reaches_a_job_that_prints_faster_than_it_is_read() {
     assert!(rig.hub.kill("b1"));
     until(25_000, || !alive(process.pid as i32)).await;
     let took = asked.elapsed();
+    // What this shows: the kill does not wait out the job's `sleep 25`.
+    // 5 s is far below that and leaves room for a loaded machine (a 1 s
+    // budget once failed at 1.02 s under a full test run).
     assert!(
-        took < Duration::from_secs(1),
+        took < Duration::from_secs(5),
         "the kill took {took:?} to reach the job"
     );
 }

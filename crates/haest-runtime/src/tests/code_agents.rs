@@ -14,7 +14,7 @@ use std::{
 use futures::stream;
 use haest_core::{
     AssistantMessage, LoopEvent, Message, Provider, ProviderEvent, ProviderRequest, ProviderStream,
-    ResolvedModel,
+    ResolvedModel, StopReason,
     caps::SubagentCaps,
     fs::MemFs,
     provider::ModelError,
@@ -78,13 +78,22 @@ impl Provider for Fan {
             Message::User(u) => u.content.contains("matches this JSON Schema"),
             _ => false,
         });
+        let cancel = req.cancel.clone();
         Box::pin(stream::once(async move {
             let all_in = async {
                 while arrived.load(Ordering::SeqCst) < need {
                     tokio::time::sleep(Duration::from_millis(5)).await;
                 }
             };
-            let together = tokio::time::timeout(Duration::from_secs(5), all_in).await;
+            // Stopped (StopAgent), it ends its stream as a provider does.
+            let together = tokio::select! {
+                waited = tokio::time::timeout(Duration::from_secs(5), all_in) => waited,
+                () = cancel.cancelled() => {
+                    let mut stopped = AssistantMessage::start("scripted", "m");
+                    stopped.stop_reason = StopReason::Aborted;
+                    return ProviderEvent::Done(stopped);
+                }
+            };
             let said = if together.is_ok() {
                 "together"
             } else {
@@ -177,6 +186,33 @@ async fn a_program_over_the_subagent_cap_is_refused_at_once() {
     rt.shut_down().await;
 }
 
+/// Code's list gives the cap's number on Agent's line, and teaches a
+/// fan-out that survives it: settled batches, never one `Promise.all`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_is_told_how_many_subagents_run_at_once() {
+    let caps = SubagentCaps {
+        max_concurrent: 3,
+        ..SubagentCaps::default()
+    };
+    let model = Fan::new([], 1);
+    let rt = built(settings(caps), &model).await;
+    let code_tool = (rt.agent().deps().tools().tools().iter())
+        .find(|t| t.name() == "Code")
+        .map(|t| t.description())
+        .unwrap();
+    let line = (code_tool.lines())
+        .find(|l| l.starts_with("Agent("))
+        .unwrap_or_default();
+    assert!(line.contains("at most 3 at once"), "{line}");
+    assert!(!line.ends_with('…'), "the summary is whole: {line}");
+    assert!(
+        code_tool.contains("Promise.allSettled(batch"),
+        "{code_tool}"
+    );
+    assert!(!code_tool.contains("Promise.all("), "{code_tool}");
+    rt.shut_down().await;
+}
+
 /// With a schema, each call of the fan-out resolves to its subagent's
 /// answer as an object, and Code's list says Agent takes one.
 #[tokio::test(flavor = "multi_thread")]
@@ -202,6 +238,28 @@ async fn a_program_gets_its_subagents_answers_as_values() {
     let _ = rt.human_turn("go", &mut |_: LoopEvent| {}).await;
     let told = code_result(&rt);
     assert!(told.contains("→ together | together | together"), "{told}");
+    rt.shut_down().await;
+}
+
+/// A program steers and stops a subagent it started while that one still
+/// runs: SendMessage and StopAgent go beside its Agent call, not after it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_steers_and_stops_a_subagent_it_started() {
+    let program = "const a = tools.Agent({ name: 'a', description: 'wait', prompt: 'wait' })
+         await tools.SendMessage({ to: 'a', message: 'hurry' })
+         await tools.StopAgent({ name: 'a' })
+         const answer = await a
+         return answer.includes('alone') ? 'it ran to its end' : 'stopped while it ran'";
+    // Its one subagent waits for a second that never comes (5 s at most).
+    let model = Fan::new([code(program)], 2);
+    let settings = Settings {
+        code_tools: ["Agent", "SendMessage", "StopAgent"].map(Into::into).into(),
+        ..settings(SubagentCaps::default())
+    };
+    let mut rt = built(settings, &model).await;
+    let _ = rt.human_turn("go", &mut |_: LoopEvent| {}).await;
+    let told = code_result(&rt);
+    assert!(told.contains("→ stopped while it ran"), "{told}");
     rt.shut_down().await;
 }
 

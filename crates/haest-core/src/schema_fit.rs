@@ -14,14 +14,15 @@ use serde_json::Value;
 
 use crate::tool::JsonMap;
 
-/// How many local `$ref`s in a row are followed.
+/// How many local `$ref`s in a row are followed at one place in a value;
+/// each field and item has its own.
 const REF_HOPS: usize = 8;
 /// How many schemas [`takes_null`] looks at for one field: alternatives
 /// that refer to each other multiply at every hop.
 const NULL_VISITS: usize = 64;
 /// How many schemas [`fit_value`] checks for one value; past them, the rest
-/// passes unjudged.
-const VALUE_VISITS: usize = 4_096;
+/// passes unjudged. An item of three fields takes four.
+pub const VALUE_VISITS: usize = 65_536;
 /// The most of a value a message quotes.
 const QUOTED_CHARS: usize = 60;
 
@@ -102,8 +103,10 @@ pub fn fit_input(schema: &Value, input: &JsonMap) -> Result<(), String> {
 /// (every part fits).
 ///
 /// Not judged, so passing: string formats and patterns, lengths and
-/// counts, ranges, `not`, `if`/`then`, a `$ref` that is not local, and a
-/// schema past the first 4,096 a value takes to check.
+/// counts, ranges, `not`, `if`/`then`, `patternProperties` (and so
+/// `additionalProperties` beside it: a field `properties` does not name
+/// may be one a pattern names), a `$ref` that is not local, and a schema
+/// past the first [`VALUE_VISITS`] (65,536) a value takes to check.
 ///
 /// # Errors
 ///
@@ -188,20 +191,21 @@ impl Check<'_> {
             }
         }
         match value {
-            Value::Object(fields) => self.object(m, fields, at, hops),
-            Value::Array(items) => self.array(m, items, at, hops),
+            Value::Object(fields) => self.object(m, fields, at),
+            Value::Array(items) => self.array(m, items, at),
             _ => Ok(()),
         }
     }
 
     /// An object's fields: the required ones there, each named one fitting
-    /// its schema, each other one fitting `additionalProperties`.
+    /// its schema, each other one fitting `additionalProperties` unless
+    /// `patternProperties` may name it. Each field follows references of
+    /// its own.
     fn object(
         &mut self,
         m: &serde_json::Map<String, Value>,
         fields: &JsonMap,
         at: &str,
-        hops: usize,
     ) -> Result<(), String> {
         let required = m.get("required").and_then(Value::as_array);
         let missing: Vec<String> = (required.into_iter().flatten())
@@ -214,15 +218,17 @@ impl Check<'_> {
             return Err(format!("missing {}", listed(&names)));
         }
         let props = m.get("properties").and_then(Value::as_object);
+        let patterned = m.contains_key("patternProperties");
         for (key, v) in fields {
             let here = field(at, key);
             match (
                 props.and_then(|p| p.get(key)),
                 m.get("additionalProperties"),
             ) {
-                (Some(prop), _) => self.value(prop, v, &here, hops)?,
+                (Some(prop), _) => self.value(prop, v, &here, REF_HOPS)?,
+                (None, _) if patterned => {}
                 (None, Some(Value::Bool(false))) => return Err(format!("no field `{here}`")),
-                (None, Some(other @ Value::Object(_))) => self.value(other, v, &here, hops)?,
+                (None, Some(other @ Value::Object(_))) => self.value(other, v, &here, REF_HOPS)?,
                 (None, _) => {}
             }
         }
@@ -230,12 +236,12 @@ impl Check<'_> {
     }
 
     /// An array's items: each fitting `items`, or the schema for its place.
+    /// Each item follows references of its own.
     fn array(
         &mut self,
         m: &serde_json::Map<String, Value>,
         items: &[Value],
         at: &str,
-        hops: usize,
     ) -> Result<(), String> {
         for (i, item) in items.iter().enumerate() {
             let schema = match m.get("items") {
@@ -244,7 +250,7 @@ impl Check<'_> {
                 None => None,
             };
             if let Some(schema) = schema {
-                self.value(schema, item, &format!("{at}[{i}]"), hops)?;
+                self.value(schema, item, &format!("{at}[{i}]"), REF_HOPS)?;
             }
         }
         Ok(())
@@ -269,14 +275,37 @@ fn named(at: &str) -> String {
     }
 }
 
-/// `value` as JSON, cut to [`QUOTED_CHARS`].
+/// `value` as JSON, cut to [`QUOTED_CHARS`]. Only its head is ever
+/// written: a check that fails often on a big value stays cheap.
 fn quoted(value: &Value) -> String {
-    let text = value.to_string();
+    let mut head = Head(Vec::new());
+    // Err only when the head is full: the rest is not wanted.
+    let _ = serde_json::to_writer(&mut head, value);
+    let text = String::from_utf8_lossy(&head.0);
     if text.chars().count() <= QUOTED_CHARS {
-        return text;
+        return text.into_owned();
     }
     let head: String = text.chars().take(QUOTED_CHARS).collect();
     format!("{head}…")
+}
+
+/// The first bytes written to it, enough for one more character than
+/// [`QUOTED_CHARS`]; past them, a write fails.
+struct Head(Vec<u8>);
+
+impl std::io::Write for Head {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let room = (QUOTED_CHARS + 1) * 4 - self.0.len();
+        if room == 0 {
+            return Err(std::io::ErrorKind::WriteZero.into());
+        }
+        let n = buf.len().min(room);
+        self.0.extend_from_slice(&buf[..n]);
+        Ok(n)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 /// How a scalar is read against a schema.
@@ -406,3 +435,6 @@ fn null_fits(root: &Value, schema: &Value, hops: usize, visits: &mut usize) -> b
 
 #[cfg(test)]
 mod tests;
+mod types;
+
+pub use types::{TYPE_NAMES, UnknownType, unknown_type};

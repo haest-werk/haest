@@ -78,6 +78,8 @@ pub(super) struct Host {
     pub note: Option<fn(&MemberStart) -> String>,
     /// Its `on_subagent` panics on a member's loop event (a host bug).
     pub panic_on_loop: bool,
+    /// How many times a typed answer is asked again; None = haest's.
+    pub schema_retries: Option<usize>,
 }
 
 pub(super) struct FakeParent {
@@ -166,9 +168,13 @@ impl SubagentParent for FakeParent {
         ("fake:main-model".into(), None)
     }
     fn agent_tool_options(&self) -> AgentToolOptions {
-        AgentToolOptions {
+        let opts = AgentToolOptions {
             types: self.host.kinds.clone(),
             ..Default::default()
+        };
+        match self.host.schema_retries {
+            Some(n) => opts.with_schema_retries(n),
+            None => opts,
         }
     }
     fn subagent_tools(&self, subagent_type: Option<&str>) -> Tools {

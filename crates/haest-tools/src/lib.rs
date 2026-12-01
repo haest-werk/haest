@@ -100,7 +100,8 @@
 //! ([`Tool::runs_together`](haest_core::Tool::runs_together)), and a call
 //! may pass `schema` ([`SpawnInput::schema`]): the subagent ends with one
 //! JSON value that matches it, is told what is wrong at most
-//! [`SCHEMA_RETRIES`] times when it does not, and the call resolves to the
+//! [`SCHEMA_RETRIES`] times when it does not (or as many as
+//! [`AgentToolOptions::with_schema_retries`] says), and the call resolves to the
 //! value ([`SpawnOutcome::value`]). The model's own Agent has no `schema`.
 //!
 //! # Example

@@ -18,10 +18,17 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   says true, so with `code_tools` naming `Agent`,
   `await Promise.all(xs.map(x => tools.Agent({...})))` runs one subagent
   per item at once, held to the hub's caps: a call over `max_subagents` is
-  refused at once with the reason, never queued. Subagents share the
+  refused at once with the reason, never queued. SendMessage and StopAgent
+  say true too, so a program steers or stops a subagent it started while
+  that one still runs. Subagents share the
   workspace, so two that write the same file race. Code's description says
   how such calls run only when one is callable; with none, it reads as
-  before. `ToolWrapper` forwards `runs_together`. haest-tools'
+  before. It then teaches a fan-out in batches no larger than the cap,
+  each settled with `Promise.allSettled` (subagents nested or in the
+  background hold places too), and Agent's line in it gives the cap's
+  number: haest-tools' `AgentToolOptions::with_max_concurrent`, which
+  `SubagentHub::tools_for` sets from its caps; the model's own Agent reads
+  as before. `ToolWrapper` forwards `runs_together`. haest-tools'
   `AGENT_TOOLS` names the agent tools, and haest-code's `CODE_TOOL_NAME` is
   public.
 - Typed answers: a program's Agent call may pass `schema`, a JSON Schema
@@ -39,6 +46,22 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   The answer is held to the same schema check a program's input to a tool
   is, read strictly and at every level; `Tool::program_parameters` may now
   add a field only a program passes, and a program's call may carry it.
+  A schema whose `type` JSON Schema does not have (`int`, `OBJECT`), at
+  any depth, is refused before the subagent starts, naming it and where.
+  The check follows a recursive schema to every leaf (each field and item
+  follows its own `$ref`s), judges up to 65,536 schemas of an answer
+  before the rest passes, and leaves a field `patternProperties` may name
+  unjudged (`additionalProperties: false` beside it no longer refuses it).
+  The value is the whole answer, else what its last fence holds, else the
+  first JSON value from a `{` or `[` that starts one; a fence or an
+  answer that looks like JSON and is not tells the subagent the parser's
+  own words. The call's error opens with "No answer that matches the
+  schema." only when an answer was checked and did not match; a subagent
+  that never answered (stopped, failed) says that. The `SubagentHub`
+  refuses `schema` with `background` (`AgentError::Refused`), as the Agent
+  tool does. `AgentToolOptions::with_schema_retries` sets how many times
+  an answer is asked again (default `SCHEMA_RETRIES`, 2); the hub reads
+  it from its parent's `agent_tool_options`.
   The session file: a durable Agent call's `started` record keeps its
   `schema` when it has one; an older haest skips the key.
 - Opt-in, off by default: Code programs in the background. With the
@@ -138,7 +161,16 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   built the Code tool over the tools without the agent tools, so a program
   got "Unknown tool Agent". Code now reaches the agent tools `code_tools`
   allows of the agent that holds it, main's or a subagent's. With none
-  allowed, Code is as it was.
+  allowed, Code is as it was. A pattern that matches them (`*`) now
+  includes Agent, SendMessage and StopAgent: with `agents` on, a program
+  may start subagents, and Code's description lists them.
+- haest-code: a run that finds all 4 JavaScript engines held (`run_in_vm`,
+  the Code tool, the sandbox's `js`) waits for one no longer than its own
+  deadline, and the wait counts against it. Past it, it fails without
+  running, saying the engines are held by programs still running; it used
+  to wait until interrupted, then get its whole time. A program that
+  waits for its subagents holds its engine, so programs nested that way
+  could stall each other without a word.
 
 ## 0.8.0 (2026-12-01)
 

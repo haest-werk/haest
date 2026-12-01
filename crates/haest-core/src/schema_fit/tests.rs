@@ -143,6 +143,58 @@ fn a_schema_that_refers_to_itself_ends() {
     assert_eq!(fit_value(&schema, &json!(1)), Ok(()));
 }
 
+/// `patternProperties` is not judged, so a field it may name is not judged
+/// either: `additionalProperties` holds only where there are no patterns.
+#[test]
+fn a_field_a_pattern_may_name_is_not_refused() {
+    let schema = json!({
+        "type": "object",
+        "patternProperties": {"^src/": {"type": "integer"}},
+        "additionalProperties": false
+    });
+    assert_eq!(fit_value(&schema, &json!({"src/a.rs": 3})), Ok(()));
+}
+
+/// Each place in the value follows its own references: a recursive schema
+/// judges a leaf however deep it lies.
+#[test]
+fn a_deep_leaf_of_a_recursive_schema_is_judged() {
+    let schema = json!({
+        "$defs": {"node": {
+            "type": "object",
+            "properties": {
+                "v": {"type": "integer"},
+                "kids": {"type": "array", "items": {"$ref": "#/$defs/node"}}
+            }
+        }},
+        "$ref": "#/$defs/node"
+    });
+    let mut tree = json!({"v": "leaf"});
+    for _ in 0..12 {
+        tree = json!({"v": 1, "kids": [tree]});
+    }
+    assert!(
+        fit_value(&schema, &tree).is_err(),
+        "the wrong leaf is found"
+    );
+}
+
+/// A long answer is judged to its end: an item of thousands is checked.
+#[test]
+fn every_item_of_a_long_answer_is_judged() {
+    let schema = json!({
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {"a": {"type": "string"}, "b": {"type": "string"}, "c": {"type": "integer"}}
+        }
+    });
+    let mut items = vec![json!({"a": "x", "b": "y", "c": 1}); 3_000];
+    items.push(json!({"a": "x", "b": "y", "c": "one"}));
+    let said = fit_value(&schema, &Value::Array(items)).unwrap_err();
+    assert!(said.contains("[3000]"), "{said}");
+}
+
 /// The input reading is lenient where the value reading is strict.
 #[test]
 fn the_input_reading_is_the_lenient_one() {
