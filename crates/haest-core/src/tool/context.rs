@@ -55,6 +55,7 @@ pub struct ToolContext {
     pub(crate) turn_time_left: Option<Duration>,
     pub(crate) wind_down: WindDownWatch,
     pub(crate) program: bool,
+    pub(crate) final_stop: Option<CancellationToken>,
 }
 
 impl ToolContext {
@@ -78,6 +79,7 @@ impl ToolContext {
             turn_time_left: None,
             wind_down: WindDownWatch::default(),
             program: false,
+            final_stop: None,
         }
     }
 
@@ -170,6 +172,37 @@ impl ToolContext {
     /// False for the model's own calls.
     pub fn is_program(&self) -> bool {
         self.program
+    }
+
+    /// EXPERIMENTAL, a durable run: cancelled, before [`cancel`](Self::cancel)
+    /// fires, when the stop is final: nothing goes on with this call later
+    /// (a Code program's deadline, StopCode, a resumed program that went
+    /// another way). A tool that keeps work to go on with after a stop (a
+    /// subagent's run) ends it instead. None, or not cancelled: the stop
+    /// may be a suspend, as it always was.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use haest_core::{ShutWorkspace, ToolContext};
+    /// use tokio_util::sync::CancellationToken;
+    ///
+    /// let for_good = CancellationToken::new();
+    /// let ctx = ToolContext::new("/project", ShutWorkspace).with_final_stop(for_good.clone());
+    /// for_good.cancel();
+    /// assert!(ctx.final_stop().is_some_and(CancellationToken::is_cancelled));
+    /// assert!(ToolContext::new("/project", ShutWorkspace).final_stop().is_none());
+    /// ```
+    pub fn final_stop(&self) -> Option<&CancellationToken> {
+        self.final_stop.as_ref()
+    }
+
+    /// This context, its stop final once `for_good` is cancelled
+    /// ([`Self::final_stop`]).
+    #[must_use]
+    pub fn with_final_stop(mut self, for_good: CancellationToken) -> Self {
+        self.final_stop = Some(for_good);
+        self
     }
 
     /// This context for a call a program makes ([`Self::is_program`]), or

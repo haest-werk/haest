@@ -395,6 +395,33 @@ async fn a_resume_with_the_setting_off_says_which_programs_it_leaves() {
     rt.shut_down().await;
 }
 
+/// A program's deadline is a stop for good: the subagent it cut off is
+/// stopped, not suspended, and its call's record says it does not come
+/// back, so no resume waits for it. What it had spent is not lost with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_programs_deadline_stops_its_subagent_for_good() {
+    let fs = Arc::new(MemFs::new());
+    let input = json!({"code": FAN, "timeout": 1000});
+    let first = Briefs::new([tool_answer(&[("call-1", "Code", input)])], true);
+    let (mut rt, _) = built(&fs, &first, false, Resume::New).await;
+    let session = format!("/data/sessions/{}.jsonl", rt.session_id());
+    let end = rt.human_turn("go", &mut |_: LoopEvent| {}).await;
+    assert_eq!(end.stop_reason, StopReason::EndTurn);
+    rt.shut_down().await;
+    let saved = records(&fs, &session).await;
+    let said = |what: &str| count(&saved, |r| r["state"]["agent"] == what);
+    assert_eq!(
+        (said("started"), said("handed"), said("suspended")),
+        (3, 3, 0),
+        "each call has its answer: none comes back"
+    );
+    let timed_out = |r: &Value| {
+        r["message"]["toolCallId"] == "call-1"
+            && (r["message"]["content"].as_str()).is_some_and(|c| c.contains("[stopped: the run hit its"))
+    };
+    assert_eq!(count(&saved, timed_out), 1, "the Code call is answered");
+}
+
 /// A program still running when haest quits after its turn ended is done
 /// with: the resumed session does not take it on again.
 #[tokio::test(flavor = "multi_thread")]

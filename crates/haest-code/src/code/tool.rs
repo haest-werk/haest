@@ -184,11 +184,18 @@ impl Tool for CodeTool {
         // it ends, or where a resumed one goes another way.
         let stop = ctx.cancel().child_token();
         let _stop = stop.clone().drop_guard();
-        let replay = match self.replay_of(ctx, &stop) {
+        // Cancelled first where the program's stop is final (its deadline,
+        // a replay that went another way): the turn's own stop may be a
+        // suspend, and says nothing.
+        let stops = Stops {
+            token: stop.clone(),
+            for_good: CancellationToken::new(),
+        };
+        let replay = match self.replay_of(ctx, &stops) {
             Ok(replay) => replay,
             Err(e) => return Ok(ToolOutput::error(e)),
         };
-        let bridge = self.bridge(ctx, stop.clone(), true, replay);
+        let bridge = self.bridge(ctx, stops, true, replay);
         let ran = finish(code, &bridge, &self.caps, timeout_ms, ctx, &stop).await;
         // EXPERIMENTAL, a durable run: a program the turn's stop cut off,
         // which a resume would run again (each call it made was a read or
@@ -235,12 +242,12 @@ fn answer(bridge: &Bridge, out: ToolOutput) -> ToolOutput {
 
 impl CodeTool {
     /// A bridge for one run in `ctx`: the tools callable now, its inner
-    /// calls stopped by `inner` and recorded where `ctx`'s call records,
+    /// calls stopped by `stops` and recorded where `ctx`'s call records,
     /// rows reported when `report` says so, run again as `replay` says.
     fn bridge(
         &self,
         ctx: &ToolContext,
-        inner: CancellationToken,
+        stops: Stops,
         report: bool,
         replay: Option<Replay>,
     ) -> Arc<Bridge> {
@@ -253,7 +260,8 @@ impl CodeTool {
         };
         let shapes = Shapes::of(&tools, others).with_unlisted(&self.unlisted);
         let opts = BridgeOpts {
-            cancel: inner,
+            cancel: stops.token,
+            for_good: stops.for_good,
             max_calls: self.caps.max_calls,
             record,
             report,
@@ -279,13 +287,9 @@ impl CodeTool {
     }
 
     /// The replay a resumed run of a cut-off program is
-    /// ([`Self::on_resume_call`]), stopped by `stop` where it goes another
-    /// way; None on a first run, or with nothing on record.
-    fn replay_of(
-        &self,
-        ctx: &ToolContext,
-        stop: &CancellationToken,
-    ) -> Result<Option<Replay>, String> {
+    /// ([`Self::on_resume_call`]), stopped by `stops`, for good, where it
+    /// goes another way; None on a first run, or with nothing on record.
+    fn replay_of(&self, ctx: &ToolContext, stops: &Stops) -> Result<Option<Replay>, String> {
         let (Some(id), true) = (ctx.tool_call_id(), ctx.resumed()) else {
             return Ok(None);
         };
@@ -293,7 +297,7 @@ impl CodeTool {
         if !records.iter().any(|r| r.call_id == id) {
             return Ok(None);
         }
-        Replay::of(id, records, stop.clone(), CancellationToken::new())
+        Replay::of(id, records, stops.token.clone(), stops.for_good.clone())
             .map(Some)
             .map_err(|e| unreadable(&e))
     }
@@ -438,6 +442,10 @@ impl CodeTool {
         // The program and its inner calls stop with it, or where a resumed
         // one goes another way: that one's result is still delivered.
         let halt = stops.token.child_token();
+        let inner = Stops {
+            token: halt.clone(),
+            for_good: stops.for_good.clone(),
+        };
         let replay = match (records, own.tool_call_id()) {
             (Some(records), Some(id)) => {
                 match Replay::of(id, &records, halt.clone(), stops.for_good.clone()) {
@@ -447,7 +455,7 @@ impl CodeTool {
             }
             _ => None,
         };
-        let bridge = self.bridge(&own, halt.clone(), false, replay);
+        let bridge = self.bridge(&own, inner, false, replay);
         let (caps, background, stop) = (self.caps, background.clone(), stops.token);
         tokio::spawn(async move {
             let _halt = halt.clone().drop_guard();

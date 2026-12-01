@@ -2,7 +2,7 @@
 
 use std::{
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
@@ -98,8 +98,29 @@ async fn the_caller_aborting_stops_a_run_parked_on_a_slow_tool() {
 /// A stand-in for a subagent's call: it runs beside the others though it is
 /// not read-only, works until its context is cancelled, then takes a moment
 /// to wind down and answers with what its work cost.
-struct Member {
+pub(super) struct Member {
     running: AtomicUsize,
+    /// Whether each call's stop was final when it came
+    /// ([`ToolContext::final_stop`]).
+    finals: Mutex<Vec<bool>>,
+}
+
+impl Member {
+    pub(super) fn new() -> Arc<Self> {
+        Arc::new(Self {
+            running: AtomicUsize::new(0),
+            finals: Mutex::default(),
+        })
+    }
+
+    /// How many calls have started.
+    pub(super) fn running(&self) -> usize {
+        self.running.load(Ordering::SeqCst)
+    }
+
+    pub(super) fn finals(&self) -> Vec<bool> {
+        self.finals.lock().unwrap().clone()
+    }
 }
 
 #[async_trait]
@@ -122,6 +143,10 @@ impl Tool for Member {
     async fn execute(&self, _: JsonMap, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         self.running.fetch_add(1, Ordering::SeqCst);
         ctx.cancel().cancelled().await;
+        let last = ctx
+            .final_stop()
+            .is_some_and(CancellationToken::is_cancelled);
+        self.finals.lock().unwrap().push(last);
         tokio::time::sleep(Duration::from_millis(30)).await;
         let mut out = ToolOutput::error("stopped");
         out.child_cost_usd = Some(1.0);
@@ -135,11 +160,7 @@ impl Tool for Member {
 #[tokio::test]
 async fn two_side_by_side_calls_in_flight_at_the_deadline_report_their_spend() {
     let code = "await Promise.all([1, 2].map(() => tools.mcp__s__member({})))";
-    let member = || {
-        Arc::new(Member {
-            running: AtomicUsize::new(0),
-        })
-    };
+    let member = Member::new;
     let over = |m: &Arc<Member>| code_over(vec![ToolRef::from(m.clone())], &["mcp__s__member"]);
 
     let at_deadline = member();
@@ -163,6 +184,34 @@ async fn two_side_by_side_calls_in_flight_at_the_deadline_report_their_spend() {
     let out = run_in(&over(&stopped), code, json!({}), &c).await;
     assert!(out.is_error, "{}", out.content);
     assert_eq!(out.child_cost_usd, Some(2.0), "at the caller's stop");
+}
+
+/// A program's deadline is a stop for good: a call that runs side by side
+/// (a subagent's) is told so before its stop comes, and ends its work
+/// instead of keeping it to go on with. The caller's stop may be a suspend:
+/// it says nothing of the kind.
+#[tokio::test]
+async fn a_programs_deadline_is_a_final_stop_and_its_callers_stop_is_not() {
+    let code = "await tools.mcp__s__member({})";
+    let over = |m: &Arc<Member>| code_over(vec![ToolRef::from(m.clone())], &["mcp__s__member"]);
+
+    let at_deadline = Member::new();
+    let c = ctx(MemWorkspace::from_files::<&str, &str>([]));
+    run_in(&over(&at_deadline), code, json!({"timeout": 1000}), &c).await;
+    assert_eq!(at_deadline.finals(), [true], "at the deadline");
+
+    let stopped = Member::new();
+    let cancel = CancellationToken::new();
+    let c = ctx(MemWorkspace::from_files::<&str, &str>([])).with_cancel(cancel.clone());
+    let running = stopped.clone();
+    tokio::spawn(async move {
+        while running.running.load(Ordering::SeqCst) < 1 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        cancel.cancel();
+    });
+    run_in(&over(&stopped), code, json!({}), &c).await;
+    assert_eq!(stopped.finals(), [false], "at the caller's stop");
 }
 
 /// A call that never answers its stop holds the result back only for the

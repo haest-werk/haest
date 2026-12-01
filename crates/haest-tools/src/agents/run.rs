@@ -32,6 +32,10 @@ pub(super) struct Run {
     pub description: String,
     pub stop: CancellationToken,
     pub suspend: CancellationToken,
+    /// Cancelled when its caller's stop is final
+    /// ([`ToolContext::final_stop`](haest_core::tool::ToolContext::final_stop)):
+    /// it is stopped then, as `stop` stops it, not suspended.
+    pub for_good: Option<CancellationToken>,
     /// Its turn is a durable run under this key: its call's run, with its name.
     pub key: Option<RunKey>,
     /// The JSON Schema its answer is held to ([`SpawnInput::schema`]).
@@ -256,10 +260,16 @@ async fn cancelled(t: Option<&CancellationToken>) {
     }
 }
 
+/// Its caller's stop is final: nothing goes on with its call.
+fn stopped_for_good(run: &Run) -> bool {
+    (run.for_good.as_ref()).is_some_and(CancellationToken::is_cancelled)
+}
+
 /// What stopped a member from outside, if anything did. A suspend outside
-/// a durable run (`durable`) is a stop: there is no run to go on with.
+/// a durable run (`durable`) is a stop: there is no run to go on with, and
+/// so is a caller's stop that is final (`run.for_good`).
 fn aborted(run: &Run, caller: Option<&CancellationToken>, durable: bool) -> Option<Ending> {
-    if run.stop.is_cancelled() {
+    if run.stop.is_cancelled() || stopped_for_good(run) {
         Some(Ending::Stopped)
     } else if run.suspend.is_cancelled() {
         Some(if durable {
@@ -284,7 +294,8 @@ fn aborted(run: &Run, caller: Option<&CancellationToken>, durable: bool) -> Opti
 /// ([`Agent::run_durable`]): one that ran before goes on, one that ended
 /// returns how it ended, and a suspend or a caller that stops suspends it
 /// instead ([`AgentControl::suspend`](haest_core::AgentControl::suspend)),
-/// so its run is kept for a resume. A caller the human interrupted has
+/// so its run is kept for a resume; a caller whose stop is final
+/// (`run.for_good`) stops it as `run.stop` does. A caller the human interrupted has
 /// ended its own run: nothing resumes the member's. Each user message it
 /// takes in goes to `taken_in` too.
 pub(super) async fn drive(
@@ -307,7 +318,7 @@ pub(super) async fn drive(
     }
     let control = agent.control();
     let pause = || {
-        if durable {
+        if durable && !stopped_for_good(run) {
             control.suspend();
         } else {
             control.abort();
@@ -356,6 +367,7 @@ pub(super) async fn drive(
             biased;
             r = &mut turn => r,
             _ = run.stop.cancelled() => { control.abort(); turn.await }
+            _ = cancelled(run.for_good.as_ref()) => { control.abort(); turn.await }
             _ = run.suspend.cancelled() => { pause(); turn.await }
             _ = cancelled(caller) => { pause(); turn.await }
         }

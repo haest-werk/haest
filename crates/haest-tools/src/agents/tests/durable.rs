@@ -761,6 +761,46 @@ async fn only_a_member_of_a_durable_run_counts_as_suspended() {
     assert!(r.hub.settled(std::time::Duration::from_secs(5)).await);
 }
 
+/// A foreground member whose caller's stop is final (a Code program's
+/// deadline, StopCode: [`ToolContext::final_stop`]) is stopped, not
+/// suspended: its run ends, and its call's record says it does not come
+/// back, so no resume waits for it. With no final stop, the same caller's
+/// stop suspends it, as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_member_whose_callers_stop_is_final_is_stopped_not_suspended() {
+    use tokio_util::sync::CancellationToken;
+    for last in [true, false] {
+        let store = MemoryRunStore::new();
+        let at = RunStoreRef::new(store.clone());
+        let reached = Arc::new(Notify::new());
+        let spawn = input(json!({"description": "scout", "prompt": "find txt"}));
+        let mut r = Rig::new(now(|_, _| say("-")), globs_then_hangs(&reached), caps());
+        let s = store.clone();
+        r.adjust(move |d| d.with_run_store(s.clone()));
+        let tool = r.hub.tools_for(&AgentRef::main())[0].clone();
+        let (turn, for_good) = (CancellationToken::new(), CancellationToken::new());
+        let ctx = agent_call(&r, &at, None)
+            .with_cancel(turn.clone())
+            .with_final_stop(for_good.clone());
+        let stopper = async {
+            reached.notified().await;
+            if last {
+                for_good.cancel();
+            }
+            turn.cancel();
+        };
+        let (out, ()) = tokio::join!(tool.execute(spawn, &ctx), stopper);
+        out.unwrap();
+        let ended = load(&store, "s1/1/scout-1").await.unwrap().end.is_some();
+        let said = |what: &str| lines_with(&store, &key(), &format!("\"agent\":\"{what}\""));
+        assert_eq!(
+            (ended, said("handed"), said("suspended")),
+            if last { (true, 1, 0) } else { (false, 0, 1) },
+            "a final stop: {last}"
+        );
+    }
+}
+
 /// A run store whose records for the call's run never land.
 struct Unwritable(MemoryRunStore);
 

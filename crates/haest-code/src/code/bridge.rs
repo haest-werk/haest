@@ -35,7 +35,7 @@ use super::{
 };
 use crate::{
     call_gate::{CallGate, Pass},
-    vm::VmSpec,
+    vm::{VmSpec, VmStop},
 };
 
 mod see;
@@ -109,6 +109,8 @@ pub(crate) struct Bridge {
     /// How many calls that run beside the others though they have side
     /// effects (a subagent's) are running now.
     beside: AtomicUsize,
+    /// Cancelled where the run's stop is final ([`BridgeOpts::for_good`]).
+    for_good: CancellationToken,
     /// When the run's context was made, and the turn time it had left then:
     /// each call is told what is left when it is made.
     started: Instant,
@@ -119,6 +121,9 @@ pub(crate) struct Bridge {
 pub(super) struct BridgeOpts {
     /// Stops every inner call: the run ended.
     pub cancel: CancellationToken,
+    /// Cancelled before `cancel` where the run's stop is final: nothing
+    /// goes on with its calls later ([`ToolContext::final_stop`]).
+    pub for_good: CancellationToken,
     /// The most calls this run may make.
     pub max_calls: usize,
     /// Where it records its inner calls.
@@ -155,7 +160,9 @@ impl Bridge {
         if let Some(dir) = ctx.spill_dir() {
             inner = inner.with_spill_dir(dir);
         }
-        let durable = inner.clone().with_durable_run_of(ctx);
+        let durable = (inner.clone())
+            .with_durable_run_of(ctx)
+            .with_final_stop(opts.for_good.clone());
         let report = opts.report && ctx.tool_call_id().is_some();
         Arc::new(Self {
             tools,
@@ -174,17 +181,23 @@ impl Bridge {
             replay: opts.replay,
             wrote: AtomicBool::new(false),
             beside: AtomicUsize::new(0),
+            for_good: opts.for_good,
             started: Instant::now(),
             turn_left: ctx.turn_time_left(),
         })
     }
 
-    /// The run was cut off with calls still running: every inner call is
-    /// told to stop, and the ones that run beside the others though they
-    /// have side effects (a subagent's) get [`CUT_GRACE`] to end, so what
-    /// they spent until then is on the Code call. Any other is dropped at
-    /// once, as it always was.
-    fn cut(&self) -> Duration {
+    /// The run was cut off (`why`) with calls still running: every inner
+    /// call is told to stop, and the ones that run beside the others though
+    /// they have side effects (a subagent's) get [`CUT_GRACE`] to end, so
+    /// what they spent until then is on the Code call. Any other is dropped
+    /// at once, as it always was. A stop that did not come from outside
+    /// (the program's deadline, an engine that failed) is final: no resume
+    /// goes on with the program, so none goes on with its calls.
+    fn cut(&self, why: Option<VmStop>) -> Duration {
+        if why != Some(VmStop::Interrupted) {
+            self.for_good.cancel();
+        }
         self.inner.cancel().cancel();
         if self.beside.load(Ordering::SeqCst) > 0 {
             CUT_GRACE
@@ -421,7 +434,7 @@ impl Bridge {
         let (me, also_me, shapes) = (self.clone(), self.clone(), self.shapes.clone());
         let cut = self.clone();
         VmSpec::new()
-            .with_on_cut(move |_| cut.cut())
+            .with_on_cut(move |why| cut.cut(why))
             .with_prelude(GUEST_API)
             .with_value("__names", self.shapes.names())
             .with_sync_fn("__describe", move |args| shapes.describe(arg(&args, 0)))

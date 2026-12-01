@@ -57,6 +57,7 @@ impl SubagentHub {
                 description: input.description.clone(),
                 stop: m.stop.clone(),
                 suspend: m.suspend.clone(),
+                for_good: journal.as_ref().and_then(|j| j.for_good.clone()),
                 key: None,
                 schema: input.schema.clone(),
             }

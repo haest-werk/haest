@@ -16,7 +16,7 @@ use haest_core::{
 };
 use serde_json::json;
 
-use super::{arc, printed, probe, run_in};
+use super::{arc, printed, probe, run_in, stop::Member};
 use crate::{
     BackgroundCode, CodeTool, MAX_BACKGROUND_PROGRAMS, StopCodeTool,
     testkit::{MemWorkspace, Probe, ctx, input},
@@ -165,6 +165,28 @@ async fn stop_code_stops_a_program_and_its_result_never_arrives() {
         out.content,
         "No Code program c9 runs in the background (none runs now)."
     );
+}
+
+/// StopCode is a stop for good: a call the program has running side by
+/// side (a subagent's) is told so before its stop comes, and ends its work
+/// instead of keeping it to go on with.
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_code_is_a_final_stop_for_the_programs_calls() {
+    let member = Member::new();
+    let (bg, _) = background(Duration::from_secs(60));
+    let code = code_with(
+        Tools::from_iter([haest_core::ToolRef::from(member.clone())]),
+        &bg,
+    );
+    in_background(&code, "await tools.mcp__s__member({})").await;
+    while member.running() < 1 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let stop = StopCodeTool::new(bg.clone());
+    let c = ctx(MemWorkspace::from_files::<&str, &str>([]));
+    stop.execute(input(json!({"id": "c1"})), &c).await.unwrap();
+    all_ended(&bg).await;
+    assert_eq!(member.finals(), [true]);
 }
 
 /// A stop that lands as the program ends wins: StopCode said it stopped

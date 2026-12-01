@@ -131,6 +131,10 @@ pub(crate) struct Journal {
     /// What had reached the member it recorded and it had not read when it
     /// was suspended: steered in when it goes on.
     pub unread: Option<String>,
+    /// Cancelled when the call's stop is final
+    /// ([`ToolContext::final_stop`]): the member is stopped then, not
+    /// suspended, since nothing goes on with its call.
+    pub for_good: Option<CancellationToken>,
 }
 
 impl Journal {
@@ -152,6 +156,7 @@ impl Journal {
             recorder,
             resumed,
             unread,
+            for_good: ctx.final_stop().cloned(),
         }))
     }
 
@@ -290,6 +295,7 @@ impl SubagentHub {
                 recorder: Recorder::for_call(store, &member.run, &call_id),
                 resumed: Some(member.clone()),
                 unread,
+                for_good: None,
             };
             self.lock_members().owe(&name, journal.recorder.clone());
             let hub = self.clone();
