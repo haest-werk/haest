@@ -2,7 +2,8 @@
 //! it: `golden/tools-0.8.0.json` holds the name, description and schema of
 //! each tool of a conversation with every built-in, Code and subagents on,
 //! as 0.8.0's build wrote them. A change that moves a byte of them is a
-//! change of what every model reads, and belongs behind a setting.
+//! change of what every model reads, and belongs behind a setting. The
+//! order of an object's keys is not compared: it follows the build.
 //!
 //! `HAEST_BLESS=1 cargo test -p haest-runtime descriptions` rewrites it.
 
@@ -19,6 +20,23 @@ const GOLDEN: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/src/tests/golden/tools-0.8.0.json"
 );
+
+/// `value` with every object's keys in order, so its text is the same
+/// whether or not this build's serde_json keeps the order keys were put in
+/// (`preserve_order`: on in the workspace's build, off in this crate's
+/// own). The golden file was written with the keys in order.
+fn sorted(value: Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let mut fields: Vec<(String, Value)> =
+                map.into_iter().map(|(k, v)| (k, sorted(v))).collect();
+            fields.sort_by(|a, b| a.0.cmp(&b.0));
+            Value::Object(fields.into_iter().collect())
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(sorted).collect()),
+        other => other,
+    }
+}
 
 #[tokio::test]
 async fn with_no_new_setting_on_every_tool_reads_as_in_0_8_0() {
@@ -49,6 +67,7 @@ async fn with_no_new_setting_on_every_tool_reads_as_in_0_8_0() {
             })
         })
         .collect();
+    let specs = sorted(Value::Array(specs));
     let now = serde_json::to_string_pretty(&specs).unwrap() + "\n";
     if std::env::var_os("HAEST_BLESS").is_some() {
         std::fs::write(GOLDEN, &now).unwrap();
