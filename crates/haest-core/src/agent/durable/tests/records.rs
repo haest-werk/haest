@@ -179,6 +179,70 @@ async fn a_record_the_tool_cannot_read_is_reported_and_the_run_goes_on() {
     assert!(said.contains("c1"), "the error names the call: {said}");
 }
 
+/// Records where it is, then hangs on its first run; looked up on resume,
+/// it answers from the records its context hands back.
+struct Looker {
+    hang: Arc<Notify>,
+    first: AtomicBool,
+}
+
+#[async_trait]
+impl Tool for Looker {
+    fn name(&self) -> &str {
+        "Look"
+    }
+    fn description(&self) -> String {
+        "Start a remote job.".into()
+    }
+    fn parameters(&self) -> Value {
+        json!({"type": "object"})
+    }
+    fn kind(&self) -> &str {
+        "test.look"
+    }
+    fn on_resume(&self) -> OnResume {
+        OnResume::Lookup
+    }
+    async fn execute(&self, _input: JsonMap, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+        if !ctx.resumed() {
+            assert!(ctx.resumed_records().is_empty(), "a first run has none");
+            ctx.record(&Step { sent: 7 })
+                .await
+                .map_err(|e| ToolError::Failed(e.to_string()))?;
+            self.first.store(true, Ordering::SeqCst);
+            self.hang.notify_one();
+            std::future::pending::<()>().await;
+        }
+        let steps: Vec<Step> = (ctx.resumed_records().iter())
+            .map(|r| r.read().unwrap())
+            .collect();
+        Ok(ToolOutput::text(format!("looked up: {steps:?}")))
+    }
+}
+
+#[tokio::test]
+async fn a_call_run_again_on_resume_gets_the_records_it_wrote() {
+    let (store, key) = (MemoryRunStore::new(), RunKey::new("job"));
+    let hung = Arc::new(Notify::new());
+    let tool = || Looker {
+        hang: hung.clone(),
+        first: AtomicBool::new(false),
+    };
+    let p = ScriptedProvider::new([tool_answer(&[("c1", "Look", json!({}))])]);
+    let (mut agent, _) = durable(&p, &store, &[ToolRef::new(tool())], None);
+    kill_when(&hung, agent.run_durable(&key, "look", &mut no_events())).await;
+    drop(agent);
+
+    let p2 = ScriptedProvider::new([text_answer("ok")]);
+    let (mut agent, _) = durable(&p2, &store, &[ToolRef::new(tool())], None);
+    let end = agent
+        .run_durable(&key, "look", &mut no_events())
+        .await
+        .unwrap();
+    assert_eq!(end.stop_reason, StopReason::EndTurn);
+    assert_eq!(result_text(&p2, 0), "looked up: [Step { sent: 7 }]");
+}
+
 #[tokio::test]
 async fn outside_a_durable_run_a_call_records_nothing_and_runs_as_before() {
     let store = MemoryRunStore::new();

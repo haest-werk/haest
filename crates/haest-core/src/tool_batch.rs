@@ -146,6 +146,9 @@ pub(crate) struct Redo {
     pub(crate) call: ToolCall,
     /// What its tool said to do, or the record it could not read.
     pub(crate) how: Result<ResumeCall, RecordError>,
+    /// What the call recorded before the stop: a call run again gets them
+    /// ([`ToolContext::resumed_records`]).
+    pub(crate) records: std::sync::Arc<[crate::run::ToolRecord]>,
 }
 
 /// Answer each of `redo` in order, one at a time: [`ResumeCall::Report`] as
@@ -160,7 +163,7 @@ pub(crate) async fn redo_calls(
     usage: &mut Usage,
     to: &mut Delivery<'_>,
 ) {
-    for Redo { call, how } in redo {
+    for Redo { call, how, records } in redo {
         if to.waiting() || to.suspended(ctx.cancel()) {
             break;
         }
@@ -181,6 +184,7 @@ pub(crate) async fn redo_calls(
                         ctx.context_room_tokens = to.room();
                         ctx.tool_call_id = Some(call.id.clone());
                         ctx.attempt = Attempt::Resumed;
+                        ctx.records = records.clone();
                         run_call(tools, call, &ctx).await
                     }
                     Err(e) => ToolOutput::error(unsaved(&e)),

@@ -36,6 +36,7 @@ impl Agent {
                     how: tools
                         .get(&call.name)
                         .map_or(Ok(ResumeCall::Report), |t| t.on_resume_call(call, &records)),
+                    records: records.into(),
                 }
             })
             .collect();

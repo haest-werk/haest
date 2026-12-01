@@ -2,6 +2,7 @@
 
 use std::{
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 
@@ -11,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 use super::{Attempt, NoServices, ToolServicesRef};
 use crate::{
     fs::resolve_path,
-    run::{EffectKey, Journal, RecordError, Recorder, RunKey},
+    run::{EffectKey, Journal, RecordError, Recorder, RunKey, RunStoreRef, ToolRecord},
     wind_down::WindDownWatch,
     workspace::WorkspaceRef,
 };
@@ -49,6 +50,8 @@ pub struct ToolContext {
     /// The durable run's journal, where [`Self::recorder`] writes.
     pub(crate) journal: Option<Journal>,
     pub(crate) attempt: Attempt,
+    /// What the call recorded before a stop, on a resumed run of it.
+    pub(crate) records: Arc<[ToolRecord]>,
     pub(crate) turn_time_left: Option<Duration>,
     pub(crate) wind_down: WindDownWatch,
     pub(crate) program: bool,
@@ -71,6 +74,7 @@ impl ToolContext {
             run_key: None,
             journal: None,
             attempt: Attempt::First,
+            records: Arc::new([]),
             turn_time_left: None,
             wind_down: WindDownWatch::default(),
             program: false,
@@ -130,6 +134,16 @@ impl ToolContext {
     /// [`Attempt::Resumed`]. False for every first run.
     pub fn resumed(&self) -> bool {
         self.attempt == Attempt::Resumed
+    }
+
+    /// EXPERIMENTAL: what this call recorded ([`Self::record`]) before the
+    /// stop, in the order written, when a resumed durable run runs it again
+    /// ([`ResumeCall::Lookup`](super::ResumeCall::Lookup) or
+    /// [`Rerun`](super::ResumeCall::Rerun)): the same records
+    /// [`Tool::on_resume_call`](super::Tool::on_resume_call) was given.
+    /// Empty on a first run.
+    pub fn resumed_records(&self) -> &[ToolRecord] {
+        &self.records
     }
 
     /// What was left of the turn's wall-clock cap
@@ -228,6 +242,48 @@ impl ToolContext {
     #[must_use]
     pub fn with_attempt(mut self, attempt: Attempt) -> Self {
         self.attempt = attempt;
+        self
+    }
+
+    /// EXPERIMENTAL: this context for a resumed run of a call that recorded
+    /// `records` before the stop ([`Self::resumed_records`]); the attempt is
+    /// [`Attempt::Resumed`].
+    #[must_use]
+    pub fn with_resumed_records(mut self, records: impl Into<Arc<[ToolRecord]>>) -> Self {
+        self.attempt = Attempt::Resumed;
+        self.records = records.into();
+        self
+    }
+
+    /// EXPERIMENTAL: this context inside the durable run `key` kept in
+    /// `store`: [`Self::run_key`] is `key`, and [`Self::recorder`] writes
+    /// the call's records there. For a host that runs a tool outside the
+    /// loop as part of a durable run of its own, and for tests.
+    ///
+    /// ```
+    /// use haest_core::{
+    ///     ShutWorkspace, ToolContext,
+    ///     run::{MemoryRunStore, RunKey},
+    /// };
+    ///
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() -> Result<(), haest_core::run::RecordError> {
+    /// let store = MemoryRunStore::new();
+    /// let key = RunKey::new("job");
+    /// let ctx = ToolContext::new("/", ShutWorkspace)
+    ///     .with_tool_call_id("c1")
+    ///     .with_durable_run(key.clone(), store.clone());
+    /// assert!(ctx.recorder().is_on());
+    /// ctx.record(&"started").await?;
+    /// assert!(store.lines(&key)[0].contains("\"tool_state\""));
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn with_durable_run(mut self, key: RunKey, store: impl Into<RunStoreRef>) -> Self {
+        let store = store.into();
+        self.journal = Some(Journal::new(key.clone(), store.sink(&key)));
+        self.run_key = Some(key);
         self
     }
 
