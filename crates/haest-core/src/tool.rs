@@ -236,6 +236,12 @@ pub trait Tool: Send + Sync {
     /// before it starts); this changes only whether it waits for the
     /// program's other calls. A tool that says true while it writes files
     /// lets two of its calls write the same file at once.
+    ///
+    /// EXPERIMENTAL, a durable run: a program whose calls all run together
+    /// or only read is run again on resume, each such call handed to
+    /// [`on_resume_call`](Self::on_resume_call); a call that failed and
+    /// recorded nothing of its own runs again unless that answers it (see
+    /// there).
     fn runs_together(&self) -> bool {
         self.read_only()
     }
@@ -270,6 +276,15 @@ pub trait Tool: Send + Sync {
     /// id and name and an EMPTY input: a program's inputs are not on
     /// record), and again, with its input, when the program makes it.
     /// Decide from the records, not from the input.
+    ///
+    /// EXPERIMENTAL: for one call a Code program made, "report it"
+    /// ([`ResumeCall::Report`], the default) is not what happens. A call
+    /// of a tool that [`runs_together`](Self::runs_together) which ended
+    /// failed and recorded nothing of its own is taken for one refused
+    /// before it started anything, and a replay runs it again as a new
+    /// call. A tool of a host's own that keeps no records and failed part
+    /// way is so run again. To have such a call reported, record before
+    /// the work starts ([`ToolContext::record`]).
     ///
     /// # Errors
     ///

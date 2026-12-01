@@ -618,7 +618,12 @@ Sessions:
   command, and one that sent a message (SendMessage is never sent again).
   The resumed run answers that Code call with a list, the calls that
   finished (ok or failed) and the ones that started and may have run, and
-  says the program did not finish. The calls it made stay done: a file it
+  says the program did not finish. (At a suspend such a program is
+  answered there and then instead, with what it printed and
+  `[stopped: interrupted]`: the Code call asks of its records what a
+  resume would, and stays open only for a program that will run again.)
+  A call that ended only after the stop reads as one that may have run,
+  whatever it answered. The calls it made stay done: a file it
   wrote stays written, a command it ran stays run. A read's end is not
   waited for, so a kill can leave a read that finished off the list. A
   program that finished, cut off before its result landed, is answered as
@@ -634,8 +639,9 @@ Sessions:
   `Math.random()` or a file that changed since) does not stop: it makes
   new calls, and the calls on record it did not make again are named on
   a `[resumed: ...]` line after the fence (tool, inputs' names, and ok,
-  failed or may have run). Their work is done and paid for, and the
-  program never saw it. Only a call with side effects that does not run
+  failed or may have run). Their work is paid for, done or (for one cut
+  off) half done, and the program never saw it. A replay that is itself
+  stopped has no such line. Only a call with side effects that does not run
   beside the others (a write, a shell command) is held to its place: made
   before the program has made again every call with side effects on
   record, the program stops there, and its call is answered as above,
@@ -650,7 +656,27 @@ Sessions:
   durable subagents it has running, and no resume waits for them. A
   suspend, or a kill, of a program that is then not run again (it wrote,
   or sent a message) leaves the subagents it had running with their runs
-  unfinished, and nothing goes on with them.
+  unfinished, and nothing goes on with them. So does the human's
+  interrupt of a program: it may be a suspend, so the subagents are
+  suspended, and the Code call is answered. And so does a replay that
+  never makes a cut-off call again (it went another way): the call is
+  named on the `[resumed: ...]` line, and its subagent is neither gone on
+  with nor stopped. Such a subagent's name stays taken, and its run stays
+  unfinished in the session file.
+- EXPERIMENTAL: a program stopped (a kill, a suspend) in the moment
+  between Code's record of a subagent call's start and the subagent's own
+  first record is not replayed: that call may have run and has nothing of
+  its own on record to go on from, so the whole program is answered
+  instead (from its records after a kill, where it was stopped at a
+  suspend). The window is one subagent's start-up.
+- EXPERIMENTAL: on a replay, a recorded call that ended failed and wrote
+  no record of its own runs again as a new call: haest takes it for one
+  refused before it started anything (a subagent over the cap). That
+  holds for Agent, which is on record before its subagent starts. A
+  host's own tool that says `runs_together`, keeps no records and failed
+  part way is run again too. To have such a call reported instead, the
+  tool records before its work starts (`ToolContext::record`): with a
+  record of its own, what `Tool::on_resume_call` says holds.
 - Read-only is the tool's own word: a built-in's, an MCP server's
   `readOnlyHint`, a mod's flag. A cut-off call to a read-only tool runs
   again on resume, and so does a Code program that may call only
