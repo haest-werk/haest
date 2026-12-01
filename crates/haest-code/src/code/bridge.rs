@@ -357,10 +357,12 @@ impl Bridge {
         if let Some(row) = row {
             row.end(&out);
         }
-        // A call the run's stop cut off that answers with an error did not
-        // fail, and threw nothing the program saw: it may have run, and
-        // with no end on record a resume reads it so.
-        let cut = out.is_error && self.inner.cancel().is_cancelled();
+        // A call that ended only after the run's stop was cut off, whatever
+        // it answered its stop with (an error, a text as a stopped
+        // subagent's, a value): it neither finished nor failed, and threw
+        // nothing the program saw. It may have run, and with no end on
+        // record a resume reads it so.
+        let cut = self.inner.cancel().is_cancelled();
         if !cut {
             let end = Inner::End {
                 n,

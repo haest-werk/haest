@@ -19,7 +19,7 @@ use haest_core::{
     run::{MemoryRunStore, RunKey},
     testing::{ScriptedProvider, text_answer, tool_answer},
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::sync::Notify;
 
 use crate::{BackgroundCode, CodeTool, testkit::MemWorkspace};
@@ -116,10 +116,10 @@ fn own_lines(content: &str) -> String {
     super::own_lines(content).join("\n")
 }
 
-/// Run `code` over `steps` until `hung` says a call hangs, suspend the run
-/// there (a host stopping to go on later), and resume it in a new agent:
-/// the resumed model's Code result.
-async fn suspended_then_resumed(steps: &[ToolRef], code: &str, hung: &Notify) -> ToolResultMessage {
+/// Run `code` over `steps` until `hung` says a call hangs, and suspend the
+/// run there (a host stopping to go on later): the store it is kept in, and
+/// its key.
+async fn suspended(steps: &[ToolRef], code: &str, hung: &Notify) -> (MemoryRunStore, RunKey) {
     let (store, key) = (MemoryRunStore::new(), RunKey::new("job"));
     let p = ScriptedProvider::new([program(code)]);
     let mut first = agent(&p, &store, steps);
@@ -134,7 +134,13 @@ async fn suspended_then_resumed(steps: &[ToolRef], code: &str, hung: &Notify) ->
         .await
         .expect("the suspended run ends");
     assert_eq!(end.unwrap().stop_reason, StopReason::Aborted);
-    drop(first);
+    (store, key)
+}
+
+/// [`suspended`], then resumed in a new agent: the resumed model's Code
+/// result.
+async fn suspended_then_resumed(steps: &[ToolRef], code: &str, hung: &Notify) -> ToolResultMessage {
+    let (store, key) = suspended(steps, code, hung).await;
     let p2 = ScriptedProvider::new([text_answer("ok")]);
     let mut second = agent(&p2, &store, steps);
     second
@@ -142,4 +148,23 @@ async fn suspended_then_resumed(steps: &[ToolRef], code: &str, hung: &Notify) ->
         .await
         .unwrap();
     code_answer(&p2)
+}
+
+/// What the Code call of the run `key` in `store` recorded of its inner
+/// calls, oldest first, each as `start <tool>`, `end <tool> ok` or
+/// `end <tool> failed`.
+fn inner_records(store: &MemoryRunStore, key: &RunKey) -> Vec<String> {
+    let lines = store.lines(key);
+    let records = (lines.iter()).filter_map(|l| serde_json::from_str::<Value>(l).ok());
+    records
+        .filter_map(|r| {
+            let state = &r["state"];
+            let (inner, name) = (state["inner"].as_str()?, state["name"].as_str()?);
+            Some(match state["ok"].as_bool() {
+                Some(true) => format!("{inner} {name} ok"),
+                Some(false) => format!("{inner} {name} failed"),
+                None => format!("{inner} {name}"),
+            })
+        })
+        .collect()
 }

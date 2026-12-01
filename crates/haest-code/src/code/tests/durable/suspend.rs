@@ -2,7 +2,7 @@
 //! resume to run it again, and what a call the stop cut off leaves on
 //! record.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use haest_core::{
@@ -13,8 +13,9 @@ use serde_json::{Value, json};
 use tokio::sync::Notify;
 
 use super::{
-    stand_ins::{Log, Step, Sub, count},
-    suspended_then_resumed,
+    inner_records, own_lines,
+    stand_ins::{Flag, Log, Step, Sub, count},
+    suspended, suspended_then_resumed,
 };
 
 /// A suspended turn leaves a program open only when a resume would run it
@@ -54,10 +55,32 @@ async fn a_suspended_program_stays_open_only_when_a_resume_runs_it_again() {
 }
 
 /// A call beside the others that keeps no record of its own: its first run
-/// works until its context is cancelled, then answers that it was stopped.
+/// works until its context is cancelled, then answers `stopped`. On resume
+/// it can only be reported, or with `again` it runs again.
 struct Cut {
     log: Log,
     hang: Arc<Notify>,
+    stopped: ToolOutput,
+    again: bool,
+}
+
+impl Cut {
+    /// One that answers its stop with `stopped`, and is only reported on
+    /// resume.
+    fn answering(stopped: ToolOutput, log: &Log, hang: &Arc<Notify>) -> Self {
+        Self {
+            log: log.clone(),
+            hang: hang.clone(),
+            stopped,
+            again: false,
+        }
+    }
+}
+
+/// What a subagent's untyped call answers when its member was stopped: a
+/// text, not an error.
+fn stopped_early() -> ToolOutput {
+    ToolOutput::text("(no answer)\n\n[the agent stopped early: aborted]")
 }
 
 #[async_trait]
@@ -74,8 +97,19 @@ impl Tool for Cut {
     fn parameters(&self) -> Value {
         json!({"type": "object", "properties": {}})
     }
+    fn output_schema(&self) -> Option<Value> {
+        let value = self.stopped.structured.is_some();
+        value.then(|| json!({"type": "object"}))
+    }
     fn runs_together(&self) -> bool {
         true
+    }
+    fn on_resume(&self) -> haest_core::tool::OnResume {
+        if self.again {
+            haest_core::tool::OnResume::Rerun
+        } else {
+            haest_core::tool::OnResume::Report
+        }
     }
     async fn execute(&self, _: JsonMap, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let first = {
@@ -88,7 +122,7 @@ impl Tool for Cut {
         }
         self.hang.notify_one();
         ctx.cancel().cancelled().await;
-        Ok(ToolOutput::error("stopped"))
+        Ok(self.stopped.clone())
     }
 }
 
@@ -99,14 +133,58 @@ impl Tool for Cut {
 async fn a_call_the_stop_cut_off_is_on_record_as_may_have_run_not_as_failed() {
     let log = Log::default();
     let hung = Arc::new(Notify::new());
-    let steps = [ToolRef::new(Cut {
-        log: log.clone(),
-        hang: hung.clone(),
-    })];
+    let cut = Cut::answering(ToolOutput::error("stopped"), &log, &hung);
+    let steps = [ToolRef::new(cut)];
     let code = "await tools.Cut({}); return 'done'";
     let answer = suspended_then_resumed(&steps, code, &hung).await;
     let told = &answer.content;
     assert!(answer.is_error, "{told}");
     assert!(told.contains("may have run"), "{told}");
     assert_eq!(count(&log, "Cut"), 1, "not run again: {log:?}");
+}
+
+/// A call the stop cut off may have run whatever it answered its stop
+/// with: a text (as a subagent's untyped call does) or a value, as well as
+/// an error. Its start is on record and no end, so nothing later reads it
+/// as finished, or as failed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_the_stop_cut_off_has_no_end_on_record_whatever_it_answered() {
+    let value = ToolOutput::text("{}").with_structured(json!({"done": false}));
+    for stopped in [ToolOutput::error("stopped"), stopped_early(), value] {
+        let said = stopped.content.clone();
+        let hung = Arc::new(Notify::new());
+        let steps = [ToolRef::new(Cut::answering(
+            stopped,
+            &Log::default(),
+            &hung,
+        ))];
+        let code = "await tools.Cut({}); return 'done'";
+        let (store, key) = suspended(&steps, code, &hung).await;
+        let records = inner_records(&store, &key);
+        assert_eq!(records, ["start Cut"], "it answered {said:?}");
+    }
+}
+
+/// So a replay that never makes that call again names it as one that may
+/// have run, not as one that finished ok.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cut_off_call_a_replay_never_makes_again_is_named_as_may_have_run() {
+    let log = Log::default();
+    let hung = Arc::new(Notify::new());
+    let cut = Cut {
+        again: true,
+        ..Cut::answering(stopped_early(), &log, &hung)
+    };
+    let steps = [
+        ToolRef::new(Flag(Mutex::new(vec!["x", "y"]))),
+        ToolRef::new(cut),
+    ];
+    let code = "const f = await tools.Flag({}); if (f === 'x') { await tools.Cut({}); } return 'done ' + f";
+    let answer = suspended_then_resumed(&steps, code, &hung).await;
+    let told = &answer.content;
+    assert!(told.contains("→ done y"), "{told}");
+    let own = own_lines(told);
+    assert!(own.contains("Cut {} (may have run)"), "{told}");
+    assert!(!own.contains("(ok)"), "{told}");
+    assert_eq!(count(&log, "Cut"), 1, "not made again: {log:?}");
 }

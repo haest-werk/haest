@@ -136,7 +136,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   USD cap see it. Only the side-by-side calls already running get that
   time: a call still waiting for its turn (a write queued behind a
   subagent) never starts, and every other call is dropped once they have
-  ended.
+  ended. EXPERIMENTAL, durable turns only: a call that ended only after
+  the stop is on record as started, with no end, whatever it answered its
+  stop with (an error, a text, a value), so a resume reads it as a call
+  that may have run, never as one that finished or failed.
 - Each call a Code program makes is told the turn time left when it is
   made (`ToolContext::turn_time_left`), not what was left when the
   program started: a subagent's budget is fitted to it.
