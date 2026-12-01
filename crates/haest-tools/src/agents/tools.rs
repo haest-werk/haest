@@ -3,7 +3,7 @@
 
 use async_trait::async_trait;
 use haest_core::{
-    __private::{TYPE_NAMES, VALUE_VISITS, unknown_type},
+    __private::{TYPE_NAMES, VALUE_DEPTH, VALUE_VISITS, unknown_type},
     ToolCall,
     run::{RecordError, ToolRecord},
     tool::{
@@ -138,7 +138,7 @@ impl Tool for AgentTool {
         let retries = self.opts.schema_retries;
         params["properties"]["schema"] = json!({
             "type": "object",
-            "description": format!("A JSON Schema for the answer: the subagent ends with one JSON value that matches it (told what is wrong and asked again, at most {retries} times, when it does not), and the call resolves to that value; one that never matches throws, saying why. Foreground only. A very large answer is checked up to its first {VALUE_VISITS} schemas; the rest passes")
+            "description": format!("A JSON Schema for the answer: the subagent ends with one JSON value that matches it (told what is wrong and asked again, at most {retries} times, when it does not), and the call resolves to that value; one that never matches throws, saying why. Foreground only. A very large or deeply nested answer is checked up to its first {VALUE_VISITS} schemas, {VALUE_DEPTH} deep; the rest passes")
         });
         params
     }

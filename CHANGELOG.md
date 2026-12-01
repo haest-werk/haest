@@ -49,7 +49,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   A schema whose `type` JSON Schema does not have (`int`, `OBJECT`), at
   any depth, is refused before the subagent starts, naming it and where.
   The check follows a recursive schema to every leaf (each field and item
-  follows its own `$ref`s), judges up to 65,536 schemas of an answer
+  follows its own `$ref`s), judges up to 65,536 schemas of an answer,
+  and no more than 256 checked inside each other (so a schema that refers
+  to itself cannot take the check past the stack of a runtime's thread),
   before the rest passes, and leaves a field `patternProperties` may name
   unjudged (`additionalProperties: false` beside it no longer refuses it).
   The value is the whole answer, else what its last fence holds, else the

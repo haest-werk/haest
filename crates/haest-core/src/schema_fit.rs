@@ -23,6 +23,11 @@ const NULL_VISITS: usize = 64;
 /// How many schemas [`fit_value`] checks for one value; past them, the rest
 /// passes unjudged. An item of three fields takes four.
 pub const VALUE_VISITS: usize = 65_536;
+/// How many schemas [`fit_value`] checks inside each other; deeper, a value
+/// passes unjudged. A level of a recursive tree takes about three, so an
+/// honest answer stays far above it; the cap keeps the check's stack within
+/// a runtime's worker thread (2 MiB) whatever the schema refers to.
+pub const VALUE_DEPTH: usize = 256;
 /// The most of a value a message quotes.
 const QUOTED_CHARS: usize = 60;
 
@@ -105,8 +110,10 @@ pub fn fit_input(schema: &Value, input: &JsonMap) -> Result<(), String> {
 /// Not judged, so passing: string formats and patterns, lengths and
 /// counts, ranges, `not`, `if`/`then`, `patternProperties` (and so
 /// `additionalProperties` beside it: a field `properties` does not name
-/// may be one a pattern names), a `$ref` that is not local, and a schema
-/// past the first [`VALUE_VISITS`] (65,536) a value takes to check.
+/// may be one a pattern names), a `$ref` that is not local, a schema past
+/// the first [`VALUE_VISITS`] (65,536) a value takes to check, and one
+/// nested deeper than [`VALUE_DEPTH`] (256) schemas checked inside each
+/// other.
 ///
 /// # Errors
 ///
@@ -117,20 +124,23 @@ pub fn fit_value(schema: &Value, value: &Value) -> Result<(), String> {
     let mut check = Check {
         root: schema,
         visits: VALUE_VISITS,
+        depth: VALUE_DEPTH,
     };
     check.value(schema, value, "", REF_HOPS)
 }
 
-/// One [`fit_value`]: the whole schema (where a local `$ref` points) and
-/// how many schemas it may still check.
+/// One [`fit_value`]: the whole schema (where a local `$ref` points), how
+/// many schemas it may still check, and how many deeper.
 struct Check<'a> {
     root: &'a Value,
     visits: usize,
+    depth: usize,
 }
 
 impl Check<'_> {
     /// Whether `value`, at `at` in the whole value ("" for the whole), fits
-    /// `schema`, `hops` references still to follow.
+    /// `schema`, `hops` references still to follow. Past the visits or the
+    /// depth, it passes unjudged.
     fn value(
         &mut self,
         schema: &Value,
@@ -142,10 +152,25 @@ impl Check<'_> {
             // `true`, or no schema at all: anything goes.
             return Ok(());
         };
-        if self.visits == 0 {
+        if self.visits == 0 || self.depth == 0 {
             return Ok(());
         }
         self.visits -= 1;
+        self.depth -= 1;
+        let judged = self.schema(m, schema, value, at, hops);
+        self.depth += 1;
+        judged
+    }
+
+    /// [`value`](Self::value) of one schema object `m` (`schema` whole).
+    fn schema(
+        &mut self,
+        m: &serde_json::Map<String, Value>,
+        schema: &Value,
+        value: &Value,
+        at: &str,
+        hops: usize,
+    ) -> Result<(), String> {
         let nullable = m.get("nullable") == Some(&Value::Bool(true));
         if value.is_null() && nullable {
             return Ok(());
