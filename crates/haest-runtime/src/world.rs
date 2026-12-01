@@ -143,11 +143,12 @@ pub async fn release_jobs(jobs: &JobHub) -> usize {
 }
 
 /// Wait, at most [`KILL_WAIT`], until each job of `ids` that is still the
-/// hub's has its exit code.
+/// hub's has its exit code, and no watch of a durable run's job runs on
+/// (one holds its run's recorder, and so the session file, until it ends).
 async fn wait_killed(jobs: &JobHub, ids: &[String]) {
     let alive = |id: &String| jobs.get(id).is_some_and(|j| j.exit_code.is_none());
     let deadline = Instant::now() + KILL_WAIT;
-    while ids.iter().any(alive) && Instant::now() < deadline {
+    while (ids.iter().any(alive) || jobs.watching() > 0) && Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }

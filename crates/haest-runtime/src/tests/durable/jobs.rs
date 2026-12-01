@@ -262,6 +262,11 @@ async fn a_suspended_turns_job_runs_on_and_the_resumed_session_takes_it_on() {
         (0, 1),
         "let go, not killed"
     );
+    assert_eq!(
+        rt.jobs().unwrap().watching(),
+        0,
+        "a watch still holds the session"
+    );
     drop(rt);
     let pid = job_pid(&dir, &id);
     assert!(alive(pid), "the job runs on with haest gone");
@@ -356,7 +361,65 @@ async fn a_job_that_ended_while_haest_was_gone_reaches_the_model_on_resume() {
             .any(|i| i.contains("b1 exited with code 4 while haest was not running")),
         "{infos:?}"
     );
-    assert!(!files.exists(), "reported and recorded: its files go");
+    // The notice held all it printed: taken in, its files go.
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while files.exists() && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(!files.exists(), "reported and taken in: its files go");
+}
+
+/// The notice of a job's end that main took in is told once: the next
+/// process of the session does not tell it again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_jobs_end_main_took_in_is_not_told_again_by_the_resume() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = std::fs::canonicalize(tmp.path()).unwrap();
+    let first = ScriptedProvider::new([
+        start("echo done-42; exit 3"),
+        text_answer("started"),
+        text_answer("noted"),
+        text_answer("noted"),
+    ]);
+    let (mut rt, _) = built(&dir, first.resolver(), Resume::New).await;
+    let id = rt.session_id();
+    let _reap = Reap {
+        dir: dir.clone(),
+        id: id.clone(),
+    };
+    let end = rt.human_turn("start it", &mut |_: LoopEvent| {}).await;
+    assert_eq!(end.stop_reason, StopReason::EndTurn);
+    let ended = |rt: &Runtime<Arc<Recorded>>| {
+        let jobs = rt.jobs().unwrap();
+        jobs.get("b1").is_some_and(|j| j.exit_code.is_some())
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !ended(&rt) && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    // Its end reaches main: steered into the turn, or a turn of its own.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    while let Some(input) = rt.next_agent_turn() {
+        let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+        assert_eq!(end.error, None, "{end:?}");
+    }
+    let sent = format!("{:?}", first.requests());
+    assert!(
+        sent.contains("Background job b1 exited with code 3"),
+        "{sent}"
+    );
+    rt.shut_down().await;
+    drop(rt);
+
+    let second = ScriptedProvider::new([text_answer("again?")]);
+    let (mut rt, ui) = built(&dir, second.resolver(), Resume::Id(id)).await;
+    let again = rt.next_agent_turn();
+    assert_eq!(
+        again,
+        None,
+        "the resume tells main again (the human hears {:?})",
+        ui.infos()
+    );
 }
 
 /// A subagent's job is a durable run's job as main's are: recorded in the

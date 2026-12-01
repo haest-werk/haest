@@ -23,7 +23,8 @@ use tokio_util::sync::CancellationToken;
 
 use super::{
     DurableJobs, Job, JobEventsRef, JobOutput, JobStatus,
-    entry::{Jobs, Leftover},
+    durable::JobRecord,
+    entry::{Jobs, Leftover, Owed},
 };
 use crate::inbox::InboxRef;
 
@@ -45,6 +46,12 @@ pub(super) struct Shared {
     /// EXPERIMENTAL: where a durable run's jobs keep their files; None:
     /// every job runs on pipes.
     pub(super) durable: Mutex<Option<DurableJobs>>,
+    /// EXPERIMENTAL: the notices of durable run's jobs' ends the model has
+    /// not taken in yet.
+    pub(super) owed: Mutex<Vec<Owed>>,
+    /// EXPERIMENTAL: one clone held by each durable run's job's watch while
+    /// it runs (it holds its run's recorder).
+    pub(super) live: Arc<()>,
 }
 
 /// The text the model gets, through the [`Inbox`](crate::Inbox), for a job
@@ -97,6 +104,50 @@ impl Shared {
         self.durable
             .lock()
             .expect("the job hub's durable lock poisoned")
+    }
+
+    /// The notices owed. Held only to add or take some, so a poisoned lock
+    /// is a bug here.
+    pub(super) fn lock_owed(&self) -> MutexGuard<'_, Vec<Owed>> {
+        self.owed.lock().expect("the job hub's owed lock poisoned")
+    }
+
+    /// `notice` to the model; `owed`, a durable run's job's end, is noted
+    /// told once the model takes it in.
+    pub(super) fn tell(&self, notice: String, owed: Option<Owed>) {
+        self.lock_owed().extend(owed);
+        self.inbox.submit(notice);
+    }
+
+    /// Job `id`'s end is known to the model (BashOutput said how it
+    /// ended): a notice of it owed is told.
+    pub(super) fn told(&self, id: &str) {
+        let done: Vec<Owed> = {
+            let mut owed = self.lock_owed();
+            let (done, rest) = mem::take(&mut *owed).into_iter().partition(|o| o.id == id);
+            *owed = rest;
+            done
+        };
+        for o in done {
+            // Noted, not waited for: one lost to a kill is told again.
+            let _ = o.recorder.note(&JobRecord::Told);
+        }
+    }
+
+    /// How far into its file the model read job `id`; None when it is not
+    /// this hub's, or not a durable run's.
+    pub(super) fn read_to(&self, id: &str) -> Option<u64> {
+        let jobs = self.lock_jobs();
+        jobs.get(id)?.detached.as_ref().map(|d| d.read_to)
+    }
+
+    /// Job `id`'s file was cut down to the `size` bytes the model has not
+    /// read.
+    pub(super) fn cut(&self, id: &str, size: u64) {
+        let mut jobs = self.lock_jobs();
+        if let Some(d) = jobs.get_mut(id).and_then(|e| e.detached.as_mut()) {
+            (d.file_end, d.read_to) = (size, 0);
+        }
     }
 
     pub(super) fn kill(&self, id: &str) -> bool {
@@ -182,7 +233,9 @@ impl Shared {
     /// [`end`](Self::end) for a durable run's job whose end landed: its
     /// files (`leftover`) are kept while the model has output of it to
     /// read, so a later process takes the job on from them; removed now
-    /// when it has none.
+    /// when it has none. The notice of its end is owed till the model takes
+    /// it in. A job let go meanwhile ([`release_all`](super::JobHub::release_all))
+    /// keeps its files for the process that takes it on.
     pub(super) fn end_kept(
         &self,
         id: &str,
@@ -190,17 +243,18 @@ impl Shared {
         status: JobStatus,
         leftover: Option<Leftover>,
     ) {
-        let (job, gone) = {
+        let (job, gone, owe) = {
             let mut jobs = self.lock_jobs();
             let Some(e) = jobs.get_mut(id) else {
-                drop(jobs);
-                leftover.into_iter().for_each(Leftover::remove);
                 return;
             };
             e.job.exit_code = Some(code.unwrap_or(EXIT_UNKNOWN));
             if e.job.status == JobStatus::Running {
                 e.job.status = status;
             }
+            let owe = (leftover.as_ref())
+                .and(e.detached.as_ref())
+                .map(|d| d.recorder.clone());
             let mut gone = Vec::new();
             let unread = e.has_unread();
             match (e.detached.as_mut(), leftover) {
@@ -210,7 +264,7 @@ impl Shared {
             let job = e.job.clone();
             gone.extend(jobs.forget_old_finished());
             self.running.put(jobs.running());
-            (job, gone)
+            (job, gone, owe)
         };
         gone.into_iter().for_each(Leftover::remove);
         if code.is_some() {
@@ -219,7 +273,14 @@ impl Shared {
         self.report_running();
         self.events().on_exit(&job);
         if job.status != JobStatus::Killed {
-            self.inbox.submit(exit_notice(&job));
+            let notice = exit_notice(&job);
+            let owed = owe.map(|recorder| Owed {
+                id: job.id.clone(),
+                notice: notice.clone(),
+                recorder,
+                whole: false,
+            });
+            self.tell(notice, owed);
         }
     }
 }

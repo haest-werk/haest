@@ -33,7 +33,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{
     Job, JobError, JobHub, JobStatus, MAX_BUFFER, MAX_JOBS, NewJob,
-    entry::{AdoptedEntry, Detached, Leftover},
+    entry::{AdoptedEntry, Detached, Leftover, Owed},
     task::Shared,
 };
 
@@ -127,6 +127,8 @@ pub(crate) enum JobRecord {
     Read { upto: u64 },
     /// It ended, and the model was told (or it never started).
     Ended { end: JobEnd },
+    /// The model took in the notice of its end.
+    Told,
 }
 
 /// How a durable run's job ended.
@@ -181,6 +183,10 @@ pub struct Adopted {
     /// Ended while no process held them, or how they ended is not known:
     /// the model is told, with the end of what they printed.
     pub ended: Vec<Job>,
+    /// Ended before the stop, and the model had not taken in the notice of
+    /// it (haest stopped first): the model is told again, with the end of
+    /// what they printed that it had not read.
+    pub told_again: Vec<Job>,
 }
 
 impl JobHub {
@@ -239,6 +245,7 @@ impl JobHub {
                 e.detached = Some(Detached {
                     recorder: how.recorder.clone(),
                     file_end: 0,
+                    read_to: 0,
                     release: release.clone(),
                     leftover: None,
                 });
@@ -303,6 +310,7 @@ impl JobHub {
             lease: how.lease,
             offset: 0,
             pending: Vec::new(),
+            _live: shared.live.clone(),
         };
         tokio::spawn(follow(watch, stop, release));
         shared.running.put(shared.running());
@@ -327,16 +335,20 @@ impl JobHub {
     /// - One whose end is not known (its process is gone and it left no
     ///   exit code, or haest stopped while starting it) is reported as such,
     ///   never guessed.
+    /// - One whose end was recorded is taken on as ended, with what it
+    ///   printed that the model has not read, for BashOutput. The model is
+    ///   told of its end again when it never took the notice in (haest
+    ///   stopped first: [`taken_in`](Self::taken_in)); a job a hub killed,
+    ///   or one that never started, has nothing to tell. One read whole and
+    ///   told is left.
     ///
-    /// - One whose end was recorded (the model was told) is taken on as
-    ///   ended, with what it printed that the model has not read, for
-    ///   BashOutput; nothing is said of it. One read whole is left.
-    ///
-    /// A job reported ended is recorded so. An ended job's files go once
-    /// the model has read all it printed (or the job is forgotten,
+    /// A job reported ended is recorded so, and noted told once the model
+    /// takes the notice in. An ended job's files go once the model has
+    /// read all it printed (or the job is forgotten,
     /// [`MAX_FINISHED`](super::MAX_FINISHED)), so a stop before that leaves
-    /// them for the next process; one whose start was cut off keeps them:
-    /// it may run yet. Nothing is adopted without `workspace`'s
+    /// them for the next process, cut down to what it has not read; one
+    /// whose start was cut off keeps them: it may run yet. Nothing is
+    /// adopted without `workspace`'s
     /// [`detach`](haest_core::workspace::Workspace::detach).
     pub async fn adopt(
         &self,
@@ -366,31 +378,38 @@ impl JobHub {
                 started: since(found.t),
             };
             if let Some(end) = found.ended {
-                // The model was told it ended. Output it has not read is
-                // BashOutput's to give, its files kept till it is read;
-                // a job read whole (or never started) is left, its files
-                // removed if a stop came before they were.
-                if end == JobEnd::NotStarted || !unread.any() {
+                // Its end is recorded. The model is told it again when it
+                // never took the notice in; a job a hub killed (the model,
+                // or the end of its turn) or one never started has nothing
+                // to tell. Output it has not read is BashOutput's to give,
+                // its files kept till it is read; a job told and read whole
+                // is left, its files removed if a stop came before they were.
+                let tell = !found.told && !matches!(end, JobEnd::Killed | JobEnd::NotStarted);
+                if end == JobEnd::NotStarted || (!tell && !unread.any()) {
                     let _ = detach.remove(&start.files).await;
                     continue;
                 }
                 let (status, code) = end.status();
                 (job.status, job.exit_code) = (status, Some(code));
+                let detached = kept(&detach, &start.files, &recorder, &unread).await;
                 let entry = AdoptedEntry {
                     stop: CancellationToken::new(),
-                    detached: Some(Detached {
-                        recorder,
-                        file_end: unread.offset,
-                        release: CancellationToken::new(),
-                        leftover: Some(Leftover {
-                            detach: detach.clone(),
-                            files: start.files.clone(),
-                        }),
-                    }),
+                    detached: Some(detached),
                 };
-                let missed = unread.missed;
-                let text = unread.all();
-                shared.lock_jobs().adopt(job, text, missed, entry);
+                let (missed, text) = (unread.missed, unread.all());
+                let told = tell.then(|| told_again(&job, &text, missed));
+                shared.lock_jobs().adopt(job.clone(), text, missed, entry);
+                if let Some((notice, whole)) = told {
+                    shared.events().on_exit(&job);
+                    let owed = Owed {
+                        id: job.id.clone(),
+                        notice: notice.clone(),
+                        recorder,
+                        whole,
+                    };
+                    shared.tell(notice, Some(owed));
+                    adopted.told_again.push(job);
+                }
                 continue;
             }
             let state = match &found.process {
@@ -404,6 +423,7 @@ impl JobHub {
                 let detached = Detached {
                     recorder: recorder.clone(),
                     file_end: unread.offset - unread.pending.len() as u64,
+                    read_to: unread.from,
                     release: release.clone(),
                     leftover: None,
                 };
@@ -425,6 +445,7 @@ impl JobHub {
                     lease,
                     offset: unread.offset,
                     pending: unread.pending,
+                    _live: shared.live.clone(),
                 };
                 tokio::spawn(follow(watch, stop, release));
                 adopted.running.push(job);
@@ -437,34 +458,30 @@ impl JobHub {
             };
             let (status, code) = end.status();
             (job.status, job.exit_code) = (status, Some(code));
-            let (missed, file_end) = (unread.missed, unread.offset);
-            let text = unread.all();
-            let notice = while_away(&job, cut_off, &text);
             let landed = (recorder.record(&JobRecord::Ended { end }).await).is_ok();
-            // Recorded, its files go once the model has read it all: at once
-            // when the notice holds all of it, else once BashOutput read it
-            // (a job cut off keeps them: it may run yet).
-            let whole = missed == 0 && text.len() <= TAIL;
-            let kept = landed && !cut_off && !whole;
-            if landed && !cut_off && whole {
-                let _ = detach.remove(&start.files).await;
-            }
-            let detached = kept.then(|| Detached {
-                recorder,
-                file_end,
-                release: CancellationToken::new(),
-                leftover: Some(Leftover {
-                    detach: detach.clone(),
-                    files: start.files.clone(),
-                }),
-            });
+            // Recorded, its files go once the model has read it all: when
+            // it takes in the notice that holds all of it, else once
+            // BashOutput read it (a job cut off keeps them: it may run yet).
+            let detached = if landed && !cut_off {
+                Some(kept(&detach, &start.files, &recorder, &unread).await)
+            } else {
+                None
+            };
+            let (missed, text) = (unread.missed, unread.all());
+            let (notice, whole) = while_away(&job, cut_off, &text, missed);
             let entry = AdoptedEntry {
                 stop: CancellationToken::new(),
                 detached,
             };
             shared.lock_jobs().adopt(job.clone(), text, missed, entry);
             shared.events().on_exit(&job);
-            shared.inbox.submit(notice);
+            let owed = landed.then(|| Owed {
+                id: job.id.clone(),
+                notice: notice.clone(),
+                recorder,
+                whole,
+            });
+            shared.tell(notice, owed);
             adopted.ended.push(job);
         }
         let gone = {
@@ -476,6 +493,60 @@ impl JobHub {
         gone.into_iter().for_each(Leftover::remove);
         shared.report_running();
         adopted
+    }
+
+    /// EXPERIMENTAL: what main took in (a user message's text, as its loop
+    /// hands it on: [`LoopEvent::User`](haest_core::LoopEvent::User)). The
+    /// end of a durable run's job whose notice it holds is noted told now,
+    /// so a resume does not tell it again; until then (a stop before main
+    /// read it), a resume tells it again ([`adopt`](Self::adopt)). A
+    /// notice that held all the job printed takes its files with it once
+    /// the telling landed. A host with durable turns calls it for each of
+    /// main's user messages.
+    pub fn taken_in(&self, text: &str) {
+        let shared = self.shared();
+        let done: Vec<Owed> = {
+            let mut owed = shared.lock_owed();
+            let (done, rest) = std::mem::take(&mut *owed)
+                .into_iter()
+                .partition(|o| text.contains(&o.notice));
+            *owed = rest;
+            done
+        };
+        for o in done {
+            let leftover = if o.whole {
+                let mut jobs = shared.lock_jobs();
+                let d = jobs.get_mut(&o.id).and_then(|e| e.detached.as_mut());
+                d.and_then(|d| d.leftover.take())
+            } else {
+                None
+            };
+            let rt = tokio::runtime::Handle::try_current();
+            match (leftover, rt) {
+                // Its files go once the telling landed: a stop before
+                // keeps them for the next telling.
+                (Some(left), Ok(rt)) => {
+                    rt.spawn(async move {
+                        if o.recorder.record(&JobRecord::Told).await.is_ok() {
+                            let _ = left.detach.remove(&left.files).await;
+                        }
+                    });
+                }
+                // Noted, not waited for: one lost to a kill is told again.
+                _ => {
+                    let _ = o.recorder.note(&JobRecord::Told);
+                }
+            }
+        }
+    }
+
+    /// EXPERIMENTAL: how many durable run's jobs a watch of this hub still
+    /// follows. A watch holds its job's run's recorder (and so the session
+    /// file) until it ends: a job that ended, was killed, or was let go
+    /// ([`release_all`](Self::release_all)) ends its watch at its next look.
+    /// A host that stops waits for 0 before it lets the session go.
+    pub fn watching(&self) -> usize {
+        Arc::strong_count(&self.shared().live) - 1
     }
 
     /// EXPERIMENTAL: let every durable run's job go: its watch ends, it
@@ -566,8 +637,10 @@ struct Found {
     start: Option<JobStart>,
     process: Option<DetachedProcess>,
     upto: u64,
-    /// How it ended, once the model was told.
+    /// How it ended, once that was recorded.
     ended: Option<JobEnd>,
+    /// The model took in the notice of its end.
+    told: bool,
 }
 
 /// The jobs `records` tell of, one per call, in the order they started.
@@ -588,6 +661,7 @@ fn found_jobs(records: &[ToolRecord]) -> Vec<Found> {
                     process: None,
                     upto: 0,
                     ended: None,
+                    told: false,
                 });
                 found.len() - 1
             }
@@ -596,8 +670,11 @@ fn found_jobs(records: &[ToolRecord]) -> Vec<Found> {
         match record {
             JobRecord::Starting(start) => f.start = Some(start),
             JobRecord::Started { process } => f.process = Some(process),
-            JobRecord::Read { upto } => f.upto = f.upto.max(upto),
+            // The last stands: the file may have been cut back since an
+            // earlier one (its cap, or its end), and offsets start over.
+            JobRecord::Read { upto } => f.upto = upto,
             JobRecord::Ended { end } => f.ended = Some(end),
+            JobRecord::Told => f.told = true,
         }
     }
     found
@@ -614,6 +691,8 @@ struct Unread {
     offset: u64,
     /// A character cut off at the end, waiting for its next bytes.
     pending: Vec<u8>,
+    /// Where the model had read the file to (0 when it was cut back since).
+    from: u64,
 }
 
 impl Unread {
@@ -643,6 +722,7 @@ impl Unread {
             missed: usize::try_from(start - upto).unwrap_or(usize::MAX) + lead,
             offset: start + bytes.len() as u64,
             pending,
+            from: upto,
         }
     }
 
@@ -659,11 +739,89 @@ impl Unread {
     }
 }
 
+/// How much of an ended job's file is kept at most: what BashOutput can
+/// give, less room for the line that says what went.
+const KEPT: u64 = MAX_BUFFER as u64 - 256;
+
+/// An ended job's output file, which the model has read to `read_to`, cut
+/// down to what it has not read, the last [`KEPT`] bytes of it at most,
+/// once it holds more than [`MAX_BUFFER`]: a kept file holds no more than
+/// BashOutput can give. A line at its start says how much went unread.
+/// The model's read is recorded as starting over first, so a stop before
+/// the cut shows the file's end again, never less than it had not read.
+/// Returns the file's new size; None when nothing was cut.
+async fn keep_last(
+    detach: &DetachRef,
+    files: &JobFiles,
+    recorder: &Recorder,
+    read_to: u64,
+) -> Option<u64> {
+    let size = detach.size(files).await.ok()?;
+    if size <= MAX_BUFFER as u64 || read_to >= size {
+        return None;
+    }
+    let mut from = read_to.max(size - KEPT);
+    if from > read_to {
+        // A cut into the middle of a character drops its tail too.
+        let next = detach.read(files, from, 3).await.ok()?;
+        from += next.iter().take_while(|b| **b & 0xC0 == 0x80).count() as u64;
+    }
+    let missed = from - read_to;
+    let head = if missed > 0 {
+        format!(
+            "[haest: the {missed} bytes this job printed before this line were cut once it ended]\n"
+        )
+    } else {
+        String::new()
+    };
+    recorder.record(&JobRecord::Read { upto: 0 }).await.ok()?;
+    match detach.cut(files, from, head.as_bytes()).await {
+        Ok(size) => Some(size),
+        Err(_) => {
+            // Nothing cut: the read stands where it stood.
+            let _ = recorder.record(&JobRecord::Read { upto: read_to }).await;
+            None
+        }
+    }
+}
+
+/// What the hub keeps of an ended job taken on with `unread`: its files
+/// while the model has output of it to read (cut down to that,
+/// [`keep_last`]); else none, and they are removed.
+async fn kept(
+    detach: &DetachRef,
+    files: &JobFiles,
+    recorder: &Recorder,
+    unread: &Unread,
+) -> Detached {
+    let (mut file_end, mut read_to) = (unread.offset, unread.from);
+    let leftover = if unread.any() {
+        if let Some(size) = keep_last(detach, files, recorder, read_to).await {
+            (file_end, read_to) = (size, 0);
+        }
+        Some(Leftover {
+            detach: detach.clone(),
+            files: files.clone(),
+        })
+    } else {
+        let _ = detach.remove(files).await;
+        None
+    };
+    Detached {
+        recorder: recorder.clone(),
+        file_end,
+        read_to,
+        release: CancellationToken::new(),
+        leftover,
+    }
+}
+
 /// What the model is told of `job`, which ended while no process held it:
 /// how (`cut_off`: haest stopped while starting it), and the end of
-/// `unread`.
-fn while_away(job: &Job, cut_off: bool, unread: &str) -> String {
-    let (id, command) = (&job.id, &job.command);
+/// `unread` (`missed` bytes before it the buffer could not hold). Also
+/// whether the notice holds all of it.
+fn while_away(job: &Job, cut_off: bool, unread: &str, missed: usize) -> (String, bool) {
+    let id = &job.id;
     let how = match (cut_off, job.status, job.exit_code) {
         (true, ..) => format!(
             "haest stopped while starting background job {id}, so whether it ran, and how it ended, is not known"
@@ -681,6 +839,22 @@ fn while_away(job: &Job, cut_off: bool, unread: &str) -> String {
             "Background job {id} ended while this conversation was not running, and how it ended is not known"
         ),
     };
+    told(&how, job, unread, missed)
+}
+
+/// What the model is told again of `job`, whose end was recorded before
+/// a stop that came before the model took the notice in: how it ended, and
+/// the end of `unread`. Also whether the notice holds all of it.
+fn told_again(job: &Job, unread: &str, missed: usize) -> (String, bool) {
+    let how = format!("Background job {} {}", job.id, job.state());
+    told(&how, job, unread, missed)
+}
+
+/// The notice of `job`'s end, `how` it ended first, then the end of
+/// `unread`; and whether it holds all of it (`missed` bytes before it the
+/// buffer could not hold).
+fn told(how: &str, job: &Job, unread: &str, missed: usize) -> (String, bool) {
+    let (id, command) = (&job.id, &job.command);
     let tail = match unread.len() {
         0 => "It printed nothing you have not read.".to_string(),
         n if n <= TAIL => format!("What it printed that you have not read:\n{unread}"),
@@ -695,9 +869,10 @@ fn while_away(job: &Job, cut_off: bool, unread: &str) -> String {
             )
         }
     };
-    format!(
+    let notice = format!(
         "[{how}: {command}]\n{tail}\nRead what it printed with BashOutput (bash_id \"{id}\") if it matters for the task."
-    )
+    );
+    (notice, missed == 0 && unread.len() <= TAIL)
 }
 
 /// How many bytes at the end of `bytes` are a character not yet whole.
@@ -744,6 +919,8 @@ struct Watch {
     offset: u64,
     /// A character cut off at `offset`.
     pending: Vec<u8>,
+    /// Counts it among the hub's live watches ([`JobHub::watching`]).
+    _live: Arc<()>,
 }
 
 /// Watch the job until it ends, `stop` fires (it is killed) or `release`
@@ -771,7 +948,7 @@ impl Watch {
             let state = self.detach.state(&self.process, &self.files).await;
             if state != DetachedState::Running {
                 self.drain(true).await;
-                return self.ended(JobEnd::of(state), release).await;
+                return self.ended(JobEnd::of(state), false, release).await;
             }
             if held.elapsed() >= renew {
                 let _ = self.detach.hold(&self.files).await;
@@ -787,7 +964,7 @@ impl Watch {
                         JobEnd::of(self.detach.state(&self.process, &self.files).await)
                     };
                     self.drain(true).await;
-                    return self.ended(end, release).await;
+                    return self.ended(end, true, release).await;
                 }
                 () = tokio::time::sleep(POLL) => {}
             }
@@ -858,18 +1035,32 @@ impl Watch {
     }
 
     /// The job ended so: recorded (unless it was let go: then the next
-    /// process reports it), and reported. Once its end landed, its files
-    /// go when the model has read all it printed: kept till then, so a
-    /// later process still has its output to give ([`JobHub::adopt`]).
-    async fn ended(&mut self, end: JobEnd, release: &CancellationToken) {
+    /// process reports it), and reported. Once its end landed, the files
+    /// of a job the hub `stopped` (KillShell, or the end of its turn) are
+    /// removed: nothing reads them again. Any other's go when the model has
+    /// read all it printed: kept till then, cut down to what it has not
+    /// read ([`keep_last`]), so a later process still has its output to
+    /// give ([`JobHub::adopt`]).
+    async fn ended(&mut self, end: JobEnd, stopped: bool, release: &CancellationToken) {
         if release.is_cancelled() {
             return;
         }
         let landed = (self.recorder.record(&JobRecord::Ended { end }).await).is_ok();
-        let leftover = landed.then(|| Leftover {
-            detach: self.detach.clone(),
-            files: self.files.clone(),
-        });
+        let mut leftover = None;
+        if landed && stopped {
+            let _ = self.detach.remove(&self.files).await;
+        } else if landed {
+            if let Some(read_to) = self.shared.read_to(&self.id)
+                && let Some(size) =
+                    keep_last(&self.detach, &self.files, &self.recorder, read_to).await
+            {
+                self.shared.cut(&self.id, size);
+            }
+            leftover = Some(Leftover {
+                detach: self.detach.clone(),
+                files: self.files.clone(),
+            });
+        }
         let (status, code) = end.status();
         self.shared.end_kept(&self.id, Some(code), status, leftover);
     }

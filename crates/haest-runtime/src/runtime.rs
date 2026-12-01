@@ -224,14 +224,21 @@ impl<U> Runtime<U> {
             hooks,
             inbox,
             subagents,
+            jobs,
             #[cfg(feature = "durable")]
             durable,
             ..
         } = self;
         let end = {
             // What main takes in may hold a durable background subagent's
-            // answer: noted handed then, not before.
-            let mut sink = TakenIn { subagents, sink };
+            // answer, or the notice of a durable run's job's end: noted
+            // handed (told) then, not before.
+            let jobs = jobs.as_ref();
+            let mut sink = TakenIn {
+                subagents,
+                jobs,
+                sink,
+            };
             let sink = &mut sink;
             // A durable run when the `durable` setting is on (a resumed
             // session's unfinished turn first), else a plain one.
@@ -425,11 +432,13 @@ impl<U> Runtime<U> {
 }
 
 /// Main's events on their way to the host's sink: each user message main
-/// takes in goes to the subagent hub first
-/// ([`SubagentHub::taken_in`]), so a durable background answer it holds is
-/// noted handed only once main has it.
+/// takes in goes to the subagent hub and the job hub first
+/// ([`SubagentHub::taken_in`], [`JobHub::taken_in`]), so a durable
+/// background answer it holds is noted handed, and a durable run's job's
+/// end told, only once main has it.
 struct TakenIn<'a> {
     subagents: &'a SubagentHub,
+    jobs: Option<&'a JobHub>,
     sink: &'a mut dyn EventSink,
 }
 
@@ -437,6 +446,9 @@ impl EventSink for TakenIn<'_> {
     fn emit(&mut self, ev: haest_core::LoopEvent) {
         if let haest_core::LoopEvent::User { message } = &ev {
             self.subagents.taken_in(&message.content);
+            if let Some(jobs) = self.jobs {
+                jobs.taken_in(&message.content);
+            }
         }
         self.sink.emit(ev);
     }

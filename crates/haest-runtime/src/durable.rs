@@ -151,6 +151,14 @@ impl Durable {
                 job.command
             ));
         }
+        for job in &adopted.told_again {
+            self.hooks.info(&format!(
+                "Background job {} {} before haest stopped, and the model had not heard: it is told again ({}).",
+                job.id,
+                job.state(),
+                job.command
+            ));
+        }
     }
 
     /// The subagents an earlier process of a resumed session left part way

@@ -209,7 +209,7 @@ fn resumed_start(records: &[ToolRecord]) -> Result<ResumeCall, RecordError> {
         match r.read::<JobRecord>() {
             Ok(JobRecord::Starting(s)) => start = Some(s.id),
             Ok(JobRecord::Started { .. }) => running = true,
-            Ok(JobRecord::Ended { .. } | JobRecord::Read { .. }) | Err(_) => {}
+            Ok(JobRecord::Ended { .. } | JobRecord::Read { .. } | JobRecord::Told) | Err(_) => {}
         }
     }
     Ok(match (start, running) {

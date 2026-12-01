@@ -31,6 +31,8 @@ pub(super) struct Detached {
     pub recorder: Recorder,
     /// The output file's offset the buffer's end stands for.
     pub file_end: u64,
+    /// The output file's offset the model has read to.
+    pub read_to: u64,
     /// Fired when the hub lets the job go ([`super::JobHub::release_all`]):
     /// its watch ends, and it runs on.
     pub release: CancellationToken,
@@ -43,6 +45,20 @@ pub(super) struct Detached {
 pub(super) struct Leftover {
     pub detach: DetachRef,
     pub files: JobFiles,
+}
+
+/// EXPERIMENTAL: the notice of a durable run's job's end, sent to the model
+/// and not taken in yet: noted told once it is
+/// ([`JobHub::taken_in`](super::JobHub::taken_in)), or once BashOutput
+/// read the ended job.
+pub(super) struct Owed {
+    pub id: String,
+    pub notice: String,
+    /// The job's Bash call's: the telling is noted on it.
+    pub recorder: Recorder,
+    /// The notice holds all the job printed that the model had not read:
+    /// its files go once it is taken in.
+    pub whole: bool,
 }
 
 impl Leftover {

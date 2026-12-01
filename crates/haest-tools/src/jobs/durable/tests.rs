@@ -330,12 +330,16 @@ async fn a_job_that_ended_while_nothing_held_it_is_reported_with_its_exit_and_ou
         "{notice}"
     );
     assert!(notice.contains("out\n"), "{notice}");
-    assert_eq!(again.take("b1").unwrap().fresh, "out\n");
+    assert!(start.files.dir().exists(), "kept till the model has it");
+    // Main took the notice in: it held all the job printed.
+    again.taken_in(&notice);
+    until(3000, || !start.files.dir().exists()).await;
     assert!(
         !start.files.dir().exists(),
-        "reported whole and recorded: its files go"
+        "reported whole and taken in: its files go"
     );
-    // Reported once: a third process leaves it.
+    assert_eq!(again.take("b1").unwrap().fresh, "out\n");
+    // Told once: a third process leaves it.
     let (third, mut told) = hub(&rig.jobs_dir, LEASE);
     let adopted = rig.adopt(&third, &rig.records()).await;
     assert!(adopted.ended.is_empty() && adopted.running.is_empty());
@@ -367,6 +371,13 @@ async fn a_job_that_ended_away_printing_more_than_its_notice_shows_keeps_its_fil
     assert_eq!(rig.adopt(&again, &rig.records()).await.ended.len(), 1);
     let notice = Rig::notice(&mut notices).await;
     assert!(notice.contains("The end of what it printed"), "{notice}");
+    again.taken_in(&notice);
+    until(3000, || {
+        rig.job_records()
+            .iter()
+            .any(|r| matches!(r, JobRecord::Told))
+    })
+    .await;
     assert!(
         start.files.dir().exists(),
         "not all of it read: its files stay"
@@ -843,6 +854,287 @@ async fn a_start_dropped_part_way_leaves_no_job_the_hub_cannot_kill() {
         running.is_empty(),
         "a start cut off left {running:?} running"
     );
+}
+
+/// The files of a job, by name, or none when its dir is gone.
+fn files_left(files: &JobFiles) -> Vec<String> {
+    std::fs::read_dir(files.dir())
+        .map(|d| {
+            d.filter_map(|e| e.ok()?.file_name().into_string().ok())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_the_hub_killed_leaves_no_files() {
+    let rig = Rig::new(LEASE);
+    rig.launch("echo unread; sleep 30", "call-1").await;
+    until(3000, || {
+        rig.hub.buffer("b1").is_some_and(|b| b.contains("unread"))
+    })
+    .await;
+    let (start, process) = rig.first_job();
+    // The turn ended: shut_down kills the jobs, and haest exits.
+    rig.hub.kill_all();
+    until(3000, || {
+        rig.hub.get("b1").is_some_and(|j| j.exit_code.is_some())
+    })
+    .await;
+    assert!(gone(process.pid as i32).await);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let left = files_left(&start.files);
+    assert!(
+        left.is_empty(),
+        "the session is over, the job is killed, and its files stay: {left:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ended_jobs_kept_file_holds_no_more_than_bash_output_can_give() {
+    let rig = Rig::new(LEASE);
+    rig.launch(
+        "head -c 3000000 /dev/zero | tr '\\0' x; echo; echo the-end; exit 3",
+        "call-1",
+    )
+    .await;
+    until(10_000, || {
+        rig.hub.get("b1").is_some_and(|j| j.exit_code.is_some())
+    })
+    .await;
+    let (start, _) = rig.first_job();
+    let size = std::fs::metadata(start.files.output()).map_or(0, |m| m.len());
+    assert!(
+        size <= crate::jobs::MAX_BUFFER as u64,
+        "its kept file holds {size} bytes"
+    );
+    // The next process gives what the model had not read: the end, and
+    // how much went before it.
+    let (again, _notices) = hub(&rig.jobs_dir, LEASE);
+    rig.adopt(&again, &rig.records()).await;
+    let taken = again.take("b1").unwrap();
+    let end: String = taken.fresh.chars().rev().take(40).collect();
+    assert!(taken.fresh.ends_with("xx\nthe-end\n"), "ends {end:?}");
+    let head = taken.fresh.lines().next().unwrap_or_default();
+    assert!(
+        head.starts_with("[haest: the 2000") && head.contains("were cut"),
+        "{head:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_whose_end_notice_died_with_the_process_is_told_on_resume() {
+    let rig = Rig::new(LEASE);
+    rig.launch("echo result-42; exit 3", "call-1").await;
+    until(5000, || {
+        rig.hub.get("b1").is_some_and(|j| j.exit_code.is_some())
+    })
+    .await;
+    // rig.notices holds the exit notice; nothing took it in. haest dies.
+    let (again, mut notices) = hub(&rig.jobs_dir, LEASE);
+    let adopted = rig.adopt(&again, &rig.records()).await;
+    let told = notices.try_recv().unwrap_or_default();
+    assert!(
+        told.contains("Background job b1 exited with code 3") && told.contains("result-42"),
+        "the resumed model is told {told:?} of b1's end (adopted: {} running, {} ended; b1 stands as {:?})",
+        adopted.running.len(),
+        adopted.ended.len(),
+        again.get("b1").map(|j| (j.status, j.exit_code))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_that_ended_away_is_told_again_when_the_first_resume_stopped_unheard() {
+    let rig = Rig::new(LEASE);
+    rig.launch("echo result-42; sleep 0.3; exit 3", "call-1")
+        .await;
+    rig.hub.release_all();
+    let (start, _) = rig.first_job();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while rig.state().await == DetachedState::Running && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let (second, notices2) = hub(&rig.jobs_dir, LEASE);
+    let first = rig.adopt(&second, &rig.records()).await;
+    assert_eq!(first.ended.len(), 1);
+    drop(notices2); // never taken in: the process stops
+    second.release_all();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let (third, mut notices3) = hub(&rig.jobs_dir, LEASE);
+    rig.adopt(&third, &rig.records()).await;
+    let told = notices3.try_recv().unwrap_or_default();
+    assert!(
+        told.contains("b1") && told.contains("result-42"),
+        "the model was told {told:?} of b1's end; BashOutput knows {:?}, and its output file is {}",
+        third.take("b1").map(|t| t.fresh),
+        if start.files.output().exists() {
+            "kept"
+        } else {
+            "deleted"
+        }
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_end_the_model_took_in_is_not_told_again() {
+    let mut rig = Rig::new(LEASE);
+    rig.launch("echo result-42; exit 3", "call-1").await;
+    let notice = Rig::notice(&mut rig.notices).await;
+    // Steered into main's turn with what else came.
+    rig.hub
+        .taken_in(&format!("[Agent \"x\" finished] ok\n\n{notice}"));
+    until(3000, || {
+        rig.job_records()
+            .iter()
+            .any(|r| matches!(r, JobRecord::Told))
+    })
+    .await;
+    let (start, _) = rig.first_job();
+    let (again, mut notices) = hub(&rig.jobs_dir, LEASE);
+    let adopted = rig.adopt(&again, &rig.records()).await;
+    assert!(
+        notices.try_recv().is_err() && adopted.ended.is_empty(),
+        "told again"
+    );
+    // Its output, not read yet, is BashOutput's to give.
+    assert_eq!(again.take("b1").unwrap().fresh, "result-42\n");
+    until(3000, || !start.files.dir().exists()).await;
+    assert!(!start.files.dir().exists(), "read: its files go");
+}
+
+/// A run store whose flushes wait while `shut` is set.
+mod gate {
+    use std::{
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
+        time::Duration,
+    };
+
+    use async_trait::async_trait;
+    use haest_core::{
+        run::{MemoryRunStore, ReplayedRun, RunKey, RunStore},
+        session::{SessionRecord, SessionSink, SessionSinkRef},
+    };
+
+    #[derive(Clone)]
+    pub(super) struct Gate {
+        pub(super) inner: MemoryRunStore,
+        pub(super) shut: Arc<AtomicBool>,
+    }
+
+    struct Sink(SessionSinkRef, Gate);
+
+    #[async_trait]
+    impl SessionSink for Sink {
+        fn append(&self, record: &SessionRecord) {
+            self.0.append(record);
+        }
+        async fn flush(&self) -> std::io::Result<()> {
+            while self.1.shut.load(Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            self.0.flush().await
+        }
+    }
+
+    #[async_trait]
+    impl RunStore for Gate {
+        fn sink(&self, key: &RunKey) -> SessionSinkRef {
+            SessionSinkRef::new(Sink(self.inner.sink(key), self.clone()))
+        }
+        async fn load(&self, key: &RunKey) -> std::io::Result<Option<ReplayedRun>> {
+            self.inner.load(key).await
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_that_ends_as_the_hub_lets_go_keeps_its_files_for_the_resume() {
+    use std::sync::atomic::Ordering;
+    let rig = Rig::new(LEASE);
+    let gate = gate::Gate {
+        inner: rig.store.clone(),
+        shut: Arc::default(),
+    };
+    let ctx = ToolContext::new(&rig.dir, rig.workspace.clone())
+        .with_durable_run(rig.run.clone(), RunStoreRef::new(gate.clone()))
+        .with_tool_call_id("call-1");
+    let job = NewJob::new("echo result-42; sleep 0.5; exit 3");
+    rig.hub.launch(job, &ctx).await.unwrap();
+    gate.shut.store(true, Ordering::SeqCst);
+    until(5000, || {
+        rig.job_records()
+            .iter()
+            .any(|r| matches!(r, JobRecord::Ended { .. }))
+    })
+    .await;
+    // haest stops as the job's end is written: the job is let go.
+    assert_eq!(rig.hub.release_all().len(), 1);
+    gate.shut.store(false, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let (start, _) = rig.first_job();
+    let (again, mut notices) = hub(&rig.jobs_dir, LEASE);
+    let adopted = rig.adopt(&again, &rig.records()).await;
+    let told = notices.try_recv().ok();
+    let read = again.take("b1").map(|t| t.fresh);
+    assert!(
+        told.is_some() || read.is_some(),
+        "haest left b1 running; the resume has no word of it (adopted: {} running, {} ended), BashOutput knows no b1, and its output file is {}",
+        adopted.running.len(),
+        adopted.ended.len(),
+        if start.files.output().exists() {
+            "kept"
+        } else {
+            "deleted"
+        }
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_last_read_stands_after_the_file_was_cut_back() {
+    let rig = Rig::new(Duration::from_secs(30));
+    rig.launch(
+        "head -c 68000000 /dev/zero; echo; echo before-cut; sleep 3; echo after-cut-1; sleep 2; echo after-cut-2; sleep 30",
+        "call-1",
+    )
+    .await;
+    let has = |text: &str| rig.hub.buffer("b1").is_some_and(|b| b.contains(text));
+    until(10_000, || has("before-cut")).await;
+    rig.hub.take("b1");
+    until(10_000, || has("after-cut-1")).await;
+    rig.hub.take("b1");
+    until(10_000, || has("after-cut-2")).await;
+    rig.hub.release_all();
+    let (again, _notices) = hub(&rig.jobs_dir, Duration::from_secs(30));
+    rig.adopt(&again, &rig.records()).await;
+    let taken = again.take("b1").map(|t| t.fresh);
+    again.kill_all();
+    let reads: Vec<u64> = (rig.job_records().into_iter())
+        .filter_map(|r| match r {
+            JobRecord::Read { upto } => Some(upto),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        taken.as_deref(),
+        Some("after-cut-2\n"),
+        "reads recorded: {reads:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_watch_is_counted_until_it_ends() {
+    let rig = Rig::new(LEASE);
+    rig.launch("sleep 30", "call-1").await;
+    rig.launch("true", "call-2").await;
+    assert!(rig.hub.watching() >= 1, "{}", rig.hub.watching());
+    until(3000, || rig.hub.watching() == 1).await;
+    assert_eq!(rig.hub.watching(), 1, "the ended job's watch ended");
+    rig.hub.release_all();
+    until(3000, || rig.hub.watching() == 0).await;
+    assert_eq!(rig.hub.watching(), 0, "the let-go job's watch ended");
 }
 
 #[test]

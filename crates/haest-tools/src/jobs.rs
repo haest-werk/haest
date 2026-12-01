@@ -151,6 +151,8 @@ impl JobHub {
             inbox: inbox.into(),
             running: Newest::new(),
             durable: Mutex::new(None),
+            owed: Mutex::default(),
+            live: Arc::new(()),
         }))))
     }
 
@@ -223,19 +225,23 @@ impl JobHub {
     /// New output since the last call, and the job as it stands; None for an
     /// unknown id. What it returns counts as read (a durable run's job notes
     /// how far, for a later process that [adopts](Self::adopt) it; one that
-    /// ended has then been read whole, and its files go).
+    /// ended has then been read whole, and its files go; its end is known
+    /// to the model then, so a notice of it still owed is told).
     pub fn take(&self, id: &str) -> Option<Taken> {
-        let (taken, read, leftover) = {
+        let (taken, read, leftover, ended) = {
             let mut jobs = self.shared().lock_jobs();
             let e = jobs.get_mut(id)?;
             let taken = e.take();
             let ended = e.job.exit_code.is_some();
-            let d = e.detached.as_mut();
-            let leftover = d.and_then(|d| if ended { d.leftover.take() } else { None });
-            let read = (e.detached.as_ref())
-                .filter(|_| !ended || leftover.is_some())
-                .map(|d| (d.recorder.clone(), d.file_end));
-            (taken, read, leftover)
+            let (mut read, mut leftover) = (None, None);
+            if let Some(d) = e.detached.as_mut() {
+                leftover = if ended { d.leftover.take() } else { None };
+                if !ended || leftover.is_some() {
+                    d.read_to = d.file_end;
+                    read = Some((d.recorder.clone(), d.file_end));
+                }
+            }
+            (taken, read, leftover, ended)
         };
         // Noted, not waited for: a read lost to a kill is read again.
         if let Some((recorder, upto)) = read {
@@ -243,6 +249,9 @@ impl JobHub {
         }
         if let Some(leftover) = leftover {
             leftover.remove();
+        }
+        if ended {
+            self.shared().told(id);
         }
         Some(taken)
     }
