@@ -11,6 +11,11 @@ pub(crate) fn started(pid: u32) -> Option<String> {
     imp::started(pid)
 }
 
+/// Whether this system says when a process started: macOS and Linux. On
+/// any other, a job cannot be found again after a restart, so none is
+/// started detached.
+pub(crate) const KNOWS_STARTS: bool = cfg!(any(target_os = "macos", target_os = "linux"));
+
 #[cfg(target_os = "macos")]
 mod imp {
     use std::mem::{MaybeUninit, size_of};

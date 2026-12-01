@@ -228,3 +228,12 @@ async fn a_job_survives_the_death_of_what_started_it() {
     );
     assert_eq!(detach().read(&job.files, 0, 64).await.unwrap(), b"done\n");
 }
+
+#[test]
+fn the_real_workspace_detaches_only_where_the_system_says_when_a_process_started() {
+    use haest_core::workspace::Workspace;
+
+    let ws = crate::RealWorkspace::new(env());
+    let knows = cfg!(any(target_os = "macos", target_os = "linux"));
+    assert_eq!(ws.detach().is_some(), knows);
+}

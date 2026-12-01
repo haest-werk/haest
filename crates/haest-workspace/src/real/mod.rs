@@ -231,11 +231,13 @@ impl Workspace for RealWorkspace {
     /// what it left in its group killed then, and a watchdog that kills the
     /// group once nothing renewed its lease for the lease's time. A job is
     /// found again by its pid and the time its process started, so a pid the
-    /// OS gave another process since is never signalled (macOS and Linux;
-    /// elsewhere a job cannot start detached).
+    /// OS gave another process since is never signalled. macOS and Linux
+    /// only: elsewhere this is None, and a durable run's job runs on pipes.
     fn detach(&self) -> Option<DetachRef> {
-        Some(DetachRef::new(detach::RealDetach {
-            env: self.env.clone(),
-        }))
+        process::KNOWS_STARTS.then(|| {
+            DetachRef::new(detach::RealDetach {
+                env: self.env.clone(),
+            })
+        })
     }
 }
