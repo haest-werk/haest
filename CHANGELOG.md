@@ -6,7 +6,21 @@ versioned on its own, is not in the workspace. Wire formats change only where an
 entry says so: the session file, `--json` NDJSON, `providers.json`,
 `.mcp.json`, the settings keys and the `HAEST_*` variables.
 
-## Unreleased
+## 0.9.0 (2026-12-01)
+
+haest-issues 0.8.0 goes with it: nothing in it changed, and its haest-core
+and haest-http are 0.9.0's. haest-gui 0.1.3 goes with it too: nothing in it
+changed, and it depends on haest 0.9.0.
+
+A Code program can run a workflow of subagents: with `code_tools` naming
+`Agent`, it fans out subagents side by side, in batches as large as the cap
+its description gives, and with `schema` each one answers with a JSON value
+the program reads fields of. With `code_background` on (off by default), a
+program runs in the background and its result comes back as a message. In a
+durable turn (EXPERIMENTAL, opt-in), a program of subagents that a kill or a
+suspend cut off runs again on resume: the subagents that finished answer
+from their records, and the ones cut off go on from where they stopped.
+With none of these settings on, the model reads every tool as in 0.8.0.
 
 ### Added
 
