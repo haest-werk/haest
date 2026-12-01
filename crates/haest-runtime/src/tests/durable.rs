@@ -272,6 +272,7 @@ async fn with_durable_off_a_turn_writes_no_run_records() {
 }
 
 mod agents;
+mod code;
 mod jobs;
 mod resumes;
 mod stops;

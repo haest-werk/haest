@@ -21,8 +21,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::{
     render::{CallRecord, PartialCall},
+    replay::{Replay, Step},
     report::InnerRow,
-    resume::{Inner, input_keys},
+    resume::{Inner, call_hash, input_keys},
     signature::Shapes,
 };
 use crate::{
@@ -71,6 +72,11 @@ pub(crate) struct Bridge {
     /// The context every inner call runs in: the Code call's cwd, workspace and
     /// spill directory, cancelled when the run ends.
     inner: ToolContext,
+    /// The same, inside the Code call's durable run (when it is in one):
+    /// for the calls that run beside the others though they have side
+    /// effects (a subagent's), each under its own id, so a resume finds
+    /// what it recorded ([`Replay`]).
+    durable: ToolContext,
     parent_id: String,
     /// Inner calls are reported only inside the loop, where there is a call to hang them under.
     report: Option<ToolServicesRef>,
@@ -81,29 +87,45 @@ pub(crate) struct Bridge {
     /// Where the Code call records its inner calls in a durable run (off in
     /// any other, and for a program that may only read: it runs again).
     record: Recorder,
+    /// A cut-off program run again on resume.
+    replay: Option<Replay>,
+}
+
+/// How one run's bridge works, beside the tools and the context it runs in.
+pub(super) struct BridgeOpts {
+    /// Stops every inner call: the run ended.
+    pub cancel: CancellationToken,
+    /// The most calls this run may make.
+    pub max_calls: usize,
+    /// Where it records its inner calls.
+    pub record: Recorder,
+    /// The inner calls are reported as rows under the Code call (when it
+    /// has an id); a program in the background reports none, its call long
+    /// answered.
+    pub report: bool,
+    /// A cut-off program run again on resume.
+    pub replay: Option<Replay>,
 }
 
 impl Bridge {
-    /// A bridge to `callable`, which `shapes` describes. `report`: the inner
-    /// calls are reported as rows under the Code call (when it has an id);
-    /// a program in the background reports none, its call long answered.
+    /// A bridge to `callable`, which `shapes` describes, for a run in `ctx`
+    /// (the Code call's, or a program's own in the background: the durable
+    /// run it is in, if any).
     pub(super) fn new(
         callable: Tools,
         shapes: Shapes,
         ctx: &ToolContext,
-        cancel: CancellationToken,
-        max_calls: usize,
-        record: Recorder,
-        report: bool,
+        opts: BridgeOpts,
     ) -> Arc<Self> {
         let shapes = Arc::new(shapes);
         let tools = ToolIndex::new(callable);
-        // A program's inner calls have no stable ids: no effect keys for them
-        // (no run key). A tool Code calls winds down with the turn that called
-        // Code, and knows a program called it: its result is data the program
-        // filters, so the caps that keep the model's context small are lifted.
+        // A tool Code calls winds down with the turn that called Code, and
+        // knows a program called it: its result is data the program
+        // filters, so the caps that keep the model's context small are
+        // lifted. Only a call that runs beside the others is in the
+        // durable run (its id is its number in the program).
         let mut inner = ToolContext::new(ctx.cwd(), ctx.workspace().clone())
-            .with_cancel(cancel)
+            .with_cancel(opts.cancel)
             .with_wind_down(ctx.wind_down().clone())
             .with_program(true);
         if let Some(dir) = ctx.spill_dir() {
@@ -112,20 +134,29 @@ impl Bridge {
         if let Some(left) = ctx.turn_time_left() {
             inner = inner.with_turn_time_left(left);
         }
+        let durable = inner.clone().with_durable_run_of(ctx);
+        let report = opts.report && ctx.tool_call_id().is_some();
         Arc::new(Self {
             tools,
             shapes,
             inner,
+            durable,
             parent_id: ctx
                 .tool_call_id()
                 .map(String::from)
                 .unwrap_or_else(|| "code".into()),
-            report: (report && ctx.tool_call_id().is_some()).then(|| ctx.services().clone()),
+            report: report.then(|| ctx.services().clone()),
             gate: CallGate::new(READ_CONCURRENCY),
-            max_calls,
+            max_calls: opts.max_calls,
             tally: Mutex::default(),
-            record,
+            record: opts.record,
+            replay: opts.replay,
         })
+    }
+
+    /// The replay this run is, when a resume runs a cut-off program again.
+    pub(super) fn replay(&self) -> Option<&Replay> {
+        self.replay.as_ref()
     }
 
     /// What the program reads about the tools it may call.
@@ -169,21 +200,43 @@ impl Bridge {
             name: name.to_string(),
             input,
         };
-        let row = self
-            .report
-            .as_ref()
-            .map(|services| InnerRow::start(services.clone(), &self.parent_id, &call));
-        let ctx = self.inner.clone().with_tool_call_id(call.id.clone());
         let writes = !tool.read_only();
         // A call with side effects that runs together (a subagent) is still
         // on record before it starts: only whether it waits changes.
         let pass = Pass::of(tool.as_ref());
-        let keys = if self.record.is_on() {
-            input_keys(&call.input)
+        // A resumed program's call is the one it made before, or the
+        // program went another way and stops here.
+        let step = (self.replay.as_ref()).map(|r| r.step(n, &call, tool.as_ref()));
+        if let Some(Step::Diverged) = step {
+            return Err("Stopped: on resume this program no longer made the calls it had made before the stop.".into());
+        }
+        let row = self
+            .report
+            .as_ref()
+            .map(|services| InnerRow::start(services.clone(), &self.parent_id, &call));
+        let mut ctx = if pass == Pass::Beside {
+            self.durable.clone()
         } else {
-            Vec::new()
+            self.inner.clone()
+        }
+        .with_tool_call_id(call.id.clone());
+        let (keys, hash) = if self.record.is_on() {
+            (input_keys(&call.input), Some(call_hash(&call.input)))
+        } else {
+            (Vec::new(), None)
+        };
+        let answered = match step {
+            Some(Step::Answer(out)) => Some(out),
+            Some(Step::Resume(records)) => {
+                ctx = ctx.with_resumed_records(records);
+                None
+            }
+            _ => None,
         };
         let run = async {
+            if let Some(out) = answered {
+                return out;
+            }
             // In a durable run, a call with side effects is on record before
             // it starts: a resume then knows it may have run. One whose
             // record did not land does not run.
@@ -192,6 +245,7 @@ impl Bridge {
                     n,
                     name: name.to_string(),
                     keys: keys.clone(),
+                    hash: hash.clone(),
                 };
                 if let Err(e) = self.record.record(&start).await {
                     return ToolOutput::error(format!(
@@ -211,8 +265,12 @@ impl Bridge {
             name: name.to_string(),
             keys,
             ok: !out.is_error,
+            hash,
         };
         self.recorded(self.record.note(&end).map(|_| ()));
+        if let Some(replay) = &self.replay {
+            replay.ended(end);
+        }
         let mut tally = self.tally();
         // A cost that is no real amount is no price: it neither lowers the
         // others nor makes the sum a NaN (or an `inf`) the loop then counts

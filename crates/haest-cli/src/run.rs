@@ -141,6 +141,23 @@ impl Brakes {
         }
         self.subagents.stop_all();
     }
+
+    /// The second Ctrl+C, with durable turns on: a suspended turn's Code
+    /// programs in the background are suspended, to run again at its
+    /// resume; an ended turn's are done with (noted so, landing with the
+    /// session writer's queue in [`wind_down`]), so no resume runs one
+    /// again. Without durable turns they go with the process.
+    fn halt_programs(&self) {
+        match &self.programs {
+            Some(programs) if self.durable && self.supervised => {
+                programs.suspend_all();
+            }
+            Some(programs) if self.durable => {
+                programs.stop_all();
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Whether `frame` says a turn of the conversation's own has started.
@@ -177,6 +194,7 @@ pub(crate) fn watch_interrupts(brakes: Arc<Brakes>, mut stream: Subscription) ->
                     }
                     brakes.stop_turn();
                     if asked {
+                        brakes.halt_programs();
                         let ended = turn_ended(&brakes.control);
                         let agents = brakes.durable.then_some(&brakes.subagents);
                         let work = (brakes.jobs.as_ref(), agents);

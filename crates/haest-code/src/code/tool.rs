@@ -5,7 +5,7 @@ use std::{sync::Arc, time::Duration};
 use async_trait::async_trait;
 use haest_core::{
     messages::ToolCall,
-    run::{RecordError, Recorder, ToolRecord},
+    run::{RecordError, Recorder, RunStoreRef, ToolRecord},
     tool::{
         JsonMap, OnResume, ResumeCall, Tool, ToolContext, ToolError, ToolOutput, opt_bool, opt_num,
         opt_str, req_str,
@@ -16,11 +16,12 @@ use tokio_util::sync::CancellationToken;
 
 use super::{
     BackgroundCode, CODE_TOOL_NAME, CodeTool,
-    background::finished,
-    bridge::Bridge,
+    background::{Seat, cut_short, finished, started_text},
+    bridge::{Bridge, BridgeOpts},
     prompt::description,
     render::render_code_output,
-    resume,
+    replay::Replay,
+    resume::{self, Inner},
     signature::{Shapes, unlisted_section},
 };
 use crate::vm::{VmBeat, VmCaps, run_in_vm};
@@ -107,21 +108,41 @@ impl Tool for CodeTool {
             OnResume::Report
         }
     }
-    /// A program that may write is not run again: the call is answered with
-    /// what its records say, the inner calls that finished (ok or failed)
-    /// and the ones with side effects that started and may have run, and
-    /// that the program did not finish. One that may only read, and made no
-    /// record, runs again ([`Self::on_resume`]).
+    /// A program that may only read, and made no record, runs again
+    /// ([`Self::on_resume`]). So does one each of whose recorded calls was
+    /// a read or ran beside the others (a subagent's): from the start, each
+    /// call matched against its record. A program started in
+    /// the background is answered as it was ([`Self::adopt`] takes it on).
+    /// Any other is not run again: the call is answered with what its
+    /// records say, the inner calls that finished (ok or failed) and the
+    /// ones with side effects that started and may have run, and that the
+    /// program did not finish.
     fn on_resume_call(
         &self,
-        _call: &ToolCall,
+        call: &ToolCall,
         records: &[ToolRecord],
     ) -> Result<ResumeCall, RecordError> {
-        if records.is_empty() && self.on_resume() == OnResume::Rerun {
+        let own: Vec<ToolRecord> = (records.iter())
+            .filter(|r| r.call_id == call.id)
+            .cloned()
+            .collect();
+        if own.is_empty() && self.on_resume() == OnResume::Rerun {
             return Ok(ResumeCall::Rerun);
         }
-        let told = resume::cut_off(&resume::read(records)?);
-        Ok(ResumeCall::Answer(ToolOutput::error(told)))
+        let told = resume::read(&own)?;
+        let behind = told.iter().find_map(|r| match r {
+            Inner::Background { program, .. } => Some(program),
+            _ => None,
+        });
+        if let Some(program) = behind {
+            return Ok(ResumeCall::Answer(ToolOutput::text(started_text(program))));
+        }
+        if self.replays(&told) {
+            return Ok(ResumeCall::Rerun);
+        }
+        Ok(ResumeCall::Answer(ToolOutput::error(resume::cut_off(
+            &told,
+        ))))
     }
     fn canonical_input(&self, input: &JsonMap) -> JsonMap {
         let keys: &[&str] = if self.background.is_some() {
@@ -152,81 +173,266 @@ impl Tool for CodeTool {
             as u64;
         if let Some(background) = background {
             let description = opt_str(&input, "description")?.map(String::from);
-            return Ok(self.in_background(background, code, description, timeout_ms, ctx));
+            let run = Behind {
+                code: code.to_string(),
+                description,
+                timeout_ms,
+            };
+            return Ok(self.in_background(background, run, ctx).await);
         }
-        // The inner calls stop with the run, whichever way it ends.
-        let inner = ctx.cancel().child_token();
-        let _stop_inner = inner.clone().drop_guard();
-        let bridge = self.bridge(ctx, inner, ctx.recorder(), true);
-        let (out, _) = finish(code, &bridge, &self.caps, timeout_ms, ctx).await;
-        Ok(out)
+        // The program and its inner calls stop with the run, whichever way
+        // it ends, or where a resumed one goes another way.
+        let stop = ctx.cancel().child_token();
+        let _stop = stop.clone().drop_guard();
+        let replay = match self.replay_of(ctx, &stop) {
+            Ok(replay) => replay,
+            Err(e) => return Ok(ToolOutput::error(e)),
+        };
+        let bridge = self.bridge(ctx, stop.clone(), true, replay);
+        let (out, _) = finish(code, &bridge, &self.caps, timeout_ms, ctx, &stop).await;
+        Ok(answer(&bridge, out))
+    }
+}
+
+/// A program to run in the background, as its call gave it.
+struct Behind {
+    code: String,
+    description: Option<String>,
+    timeout_ms: u64,
+}
+
+/// The answer to a run over `bridge` that ended with `out`: what the
+/// program's calls did, when it was run again on resume and went another
+/// way.
+fn answer(bridge: &Bridge, out: ToolOutput) -> ToolOutput {
+    match bridge.replay() {
+        Some(replay) if replay.diverged() => ToolOutput {
+            content: replay.answer(),
+            is_error: true,
+            ..out
+        },
+        _ => out,
     }
 }
 
 impl CodeTool {
     /// A bridge for one run in `ctx`: the tools callable now, its inner
-    /// calls stopped by `inner` and recorded with `recorder`, rows reported
-    /// when `report` says so.
+    /// calls stopped by `inner` and recorded where `ctx`'s call records,
+    /// rows reported when `report` says so, run again as `replay` says.
     fn bridge(
         &self,
         ctx: &ToolContext,
         inner: CancellationToken,
-        recorder: Recorder,
         report: bool,
+        replay: Option<Replay>,
     ) -> Arc<Bridge> {
         let (tools, others) = self.callable_now();
         // A program that may only read runs again on resume: nothing to record.
         let record = if (&tools).into_iter().all(|t| t.read_only()) {
             Recorder::off()
         } else {
-            recorder
+            ctx.recorder()
         };
         let shapes = Shapes::of(&tools, others).with_unlisted(&self.unlisted);
-        let max_calls = self.caps.max_calls;
-        Bridge::new(tools, shapes, ctx, inner, max_calls, record, report)
+        let opts = BridgeOpts {
+            cancel: inner,
+            max_calls: self.caps.max_calls,
+            record,
+            report,
+            replay,
+        };
+        Bridge::new(tools, shapes, ctx, opts)
     }
 
-    /// Start `code` as a program in `background`: its id at once, or why
-    /// not (the cap). It runs in a context of its own: the call's cwd,
-    /// workspace, services and spill directory, but not its turn's stop,
-    /// time left or wind-down; its own stop and deadline instead. Its inner
-    /// calls report no rows (the call is answered); in a durable run they
-    /// are recorded under the call as a foreground run's are.
-    fn in_background(
+    /// Whether a program whose call recorded `told` runs again on resume:
+    /// each call it made has its input's hash on record, and its tool is
+    /// still callable and only reads, or runs beside the others (a
+    /// subagent's: its own records tell where it got to).
+    fn replays(&self, told: &[Inner]) -> bool {
+        let (tools, _) = self.callable_now();
+        let again = |c: &resume::Told| {
+            c.hash.is_some()
+                && (&tools)
+                    .into_iter()
+                    .find(|t| t.name() == c.name)
+                    .is_some_and(|t| t.read_only() || t.runs_together())
+        };
+        resume::calls(told).values().all(again)
+    }
+
+    /// The replay a resumed run of a cut-off program is
+    /// ([`Self::on_resume_call`]), stopped by `stop` where it goes another
+    /// way; None on a first run, or with nothing on record.
+    fn replay_of(
+        &self,
+        ctx: &ToolContext,
+        stop: &CancellationToken,
+    ) -> Result<Option<Replay>, String> {
+        let (Some(id), true) = (ctx.tool_call_id(), ctx.resumed()) else {
+            return Ok(None);
+        };
+        let records = ctx.resumed_records();
+        if !records.iter().any(|r| r.call_id == id) {
+            return Ok(None);
+        }
+        Replay::of(id, records, stop.clone())
+            .map(Some)
+            .map_err(|e| format!("Interrupted: its saved state could not be read ({e})."))
+    }
+
+    /// Start `run` as a program in `background`: its id at once, or why not
+    /// (the cap, or its record did not land). It runs in a context of its
+    /// own ([`own_context`]); in a durable run it is on record before it
+    /// starts, for a resume to take it on ([`Self::adopt`]).
+    async fn in_background(
         &self,
         background: &BackgroundCode,
-        code: &str,
-        description: Option<String>,
-        timeout_ms: u64,
+        run: Behind,
         ctx: &ToolContext,
     ) -> ToolOutput {
-        let (seat, stop) = match background.start() {
+        let (seat, stop) = match background.start(ctx.recorder()) {
             Ok(started) => started,
             Err(refused) => return ToolOutput::error(refused),
         };
         let id = seat.id().to_string();
-        let mut own = ToolContext::new(ctx.cwd(), ctx.workspace().clone())
-            .with_cancel(stop.clone())
-            .with_services(ctx.services().clone());
-        if let Some(call) = ctx.tool_call_id() {
-            own = own.with_tool_call_id(call);
+        let record = ctx.recorder();
+        if let (Some(key), true) = (ctx.run_key(), record.is_on()) {
+            let started = Inner::Background {
+                program: id.clone(),
+                run: key.clone(),
+                code: run.code.clone(),
+                description: run.description.clone(),
+                timeout_ms: run.timeout_ms,
+            };
+            if let Err(e) = record.record(&started).await {
+                return ToolOutput::error(format!(
+                    "Not run: its record could not be saved first ({}).",
+                    haest_core::error::report(&e)
+                ));
+            }
         }
-        if let Some(dir) = ctx.spill_dir() {
-            own = own.with_spill_dir(dir);
+        let own = own_context(ctx, &stop);
+        self.run_behind(background, seat, &stop, run, own, None);
+        ToolOutput::text(started_text(&id))
+    }
+
+    /// EXPERIMENTAL: take on the programs in the background that a durable
+    /// run's process left running (`records`: the tool records of every
+    /// run of the conversation, kept in `store`): each one started there,
+    /// not stopped and whose result was not taken in runs again under its
+    /// id, in a context of its own made from `ctx` (its cwd, workspace,
+    /// services and spill directory). It runs from the start, each call
+    /// matched against its record as a resumed foreground program's is
+    /// ([`Self::on_resume_call`]): a subagent that finished answers from
+    /// its record, one cut off goes on from its own run. One whose calls
+    /// cannot be matched so is not run again: what its records say arrives
+    /// as its result. No new program gets an id an earlier one had. Returns
+    /// the ids taken on; none without a [`BackgroundCode`].
+    ///
+    /// # Panics
+    ///
+    /// Outside a tokio runtime: each program runs on a task of its own.
+    pub fn adopt(
+        &self,
+        records: &[ToolRecord],
+        store: &RunStoreRef,
+        ctx: &ToolContext,
+    ) -> Vec<String> {
+        let Some(background) = &self.background else {
+            return Vec::new();
+        };
+        let found = resume::behind(records);
+        background.reserve(found.iter().map(|b| b.program.as_str()));
+        let mut adopted = Vec::new();
+        for b in found.into_iter().filter(|b| !b.ended) {
+            let call = (ctx.clone())
+                .with_durable_run(b.run.clone(), store.clone())
+                .with_tool_call_id(&b.call_id);
+            let (seat, stop) = background.again(&b.program, call.recorder());
+            let mine = resume::of_call(records, &b.run, &b.call_id);
+            let own: Vec<ToolRecord> = (mine.iter())
+                .filter(|r| r.call_id == b.call_id)
+                .cloned()
+                .collect();
+            let run = Behind {
+                code: b.code,
+                description: b.description,
+                timeout_ms: b.timeout_ms,
+            };
+            match resume::read(&own) {
+                Ok(told) if self.replays(&told) => {
+                    let own = own_context(&call, &stop);
+                    self.run_behind(background, seat, &stop, run, own, Some(mine));
+                }
+                // Not run again: what its records say is its result.
+                Ok(told) => {
+                    let text = cut_short(
+                        &b.program,
+                        run.description.as_deref(),
+                        &resume::cut_off(&told),
+                    );
+                    background.deliver(seat, text);
+                }
+                Err(e) => {
+                    let why = format!("Interrupted: its saved state could not be read ({e}).");
+                    background.deliver(
+                        seat,
+                        cut_short(&b.program, run.description.as_deref(), &why),
+                    );
+                }
+            }
+            adopted.push(b.program);
         }
-        let inner = stop.child_token();
-        // The program's own context, the call's record.
-        let bridge = self.bridge(&own, inner.clone(), ctx.recorder(), false);
-        let (caps, code, background) = (self.caps, code.to_string(), background.clone());
+        adopted
+    }
+
+    /// Run `run` on its task as program `seat` of `background`, in `own`
+    /// (stopped by `stop`), its result delivered when it ends on its own:
+    /// run again over `records` (its call's and its inner calls') when it
+    /// is taken on at a resume. Its inner calls report no rows (the call
+    /// is answered); in a durable run they are recorded under the call as a
+    /// foreground run's are.
+    fn run_behind(
+        &self,
+        background: &BackgroundCode,
+        seat: Seat,
+        stop: &CancellationToken,
+        run: Behind,
+        own: ToolContext,
+        records: Option<Vec<ToolRecord>>,
+    ) {
+        // The program and its inner calls stop with it, or where a resumed
+        // one goes another way: that one's result is still delivered.
+        let halt = stop.child_token();
+        let replay = match (records, own.tool_call_id()) {
+            (Some(records), Some(id)) => match Replay::of(id, &records, halt.clone()) {
+                Ok(replay) => Some(replay),
+                Err(e) => {
+                    let why = format!("Interrupted: its saved state could not be read ({e}).");
+                    let text = cut_short(seat.id(), run.description.as_deref(), &why);
+                    background.deliver(seat, text);
+                    return;
+                }
+            },
+            _ => None,
+        };
+        let bridge = self.bridge(&own, halt.clone(), false, replay);
+        let (caps, background, stop) = (self.caps, background.clone(), stop.clone());
         tokio::spawn(async move {
-            let _stop_inner = inner.drop_guard();
-            let (out, seen) = finish(&code, &bridge, &caps, timeout_ms, &own).await;
+            let _halt = halt.clone().drop_guard();
+            let (out, seen) = finish(&run.code, &bridge, &caps, run.timeout_ms, &own, &halt).await;
             background.charge(out.cost_usd.unwrap_or(0.0));
             if stop.is_cancelled() {
                 // Stopped (StopCode, the session's end): never delivered.
                 return;
             }
-            let mut text = finished(seat.id(), description.as_deref(), &out.content);
+            let out = answer(&bridge, out);
+            let diverged = bridge.replay().is_some_and(Replay::diverged);
+            let mut text = if diverged {
+                cut_short(seat.id(), run.description.as_deref(), &out.content)
+            } else {
+                finished(seat.id(), run.description.as_deref(), &out.content)
+            };
             if seen > 0 {
                 text.push_str(&format!(
                     "\n[see() put up {seen} picture(s); none reaches you from the background: Read their files to look]"
@@ -234,27 +440,42 @@ impl CodeTool {
             }
             background.deliver(seat, text);
         });
-        ToolOutput::text(format!(
-            "Code program {id} runs in the background: what it prints arrives as a message when it ends. StopCode stops it."
-        ))
     }
 }
 
+/// A program's own context in the background: the call's cwd, workspace,
+/// services, spill directory and durable run, but not its turn's stop,
+/// time left or wind-down; its own `stop` instead.
+fn own_context(ctx: &ToolContext, stop: &CancellationToken) -> ToolContext {
+    let mut own = ToolContext::new(ctx.cwd(), ctx.workspace().clone())
+        .with_cancel(stop.clone())
+        .with_services(ctx.services().clone())
+        .with_durable_run_of(ctx);
+    if let Some(call) = ctx.tool_call_id() {
+        own = own.with_tool_call_id(call);
+    }
+    if let Some(dir) = ctx.spill_dir() {
+        own = own.with_spill_dir(dir);
+    }
+    own
+}
+
 /// Run `code` over `bridge` to its end, held to `caps` and `timeout_ms`, in
-/// `ctx` (stopped by its cancel); the Code result, and how many pictures
-/// see() put up.
+/// `ctx`, stopped by `stop`; the Code result, and how many pictures see()
+/// put up.
 async fn finish(
     code: &str,
     bridge: &Arc<Bridge>,
     caps: &VmCaps,
     timeout_ms: u64,
     ctx: &ToolContext,
+    stop: &CancellationToken,
 ) -> (ToolOutput, usize) {
     let spec = bridge
         .spec()
         .with_caps(caps.with_timeout(Duration::from_millis(timeout_ms)));
     let beat = |b: VmBeat| ctx.services().debug(&beat_line(ctx, b));
-    let mut run = run_in_vm(code, &spec, ctx.cancel(), beat).await;
+    let mut run = run_in_vm(code, &spec, stop, beat).await;
     // A tool called as a global (`Glob(...)`) is told how to call it.
     if let Some(hint) = run
         .error

@@ -5,6 +5,7 @@ mod bridge;
 mod policy;
 mod prompt;
 mod render;
+mod replay;
 mod report;
 mod resume;
 mod signature;

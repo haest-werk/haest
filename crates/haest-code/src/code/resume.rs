@@ -4,7 +4,10 @@
 
 use std::collections::BTreeMap;
 
-use haest_core::{run::ToolRecord, tool::JsonMap};
+use haest_core::{
+    run::{RunKey, ToolRecord},
+    tool::JsonMap,
+};
 use serde::{Deserialize, Serialize};
 
 /// The most input names an inner call's record keeps, and the most
@@ -16,7 +19,13 @@ const KEY_CHARS: usize = 40;
 /// in the run (`n`, its id's last part): a `start` before a call with side
 /// effects runs (write-ahead), an `end` when any call returns. The tool and
 /// its inputs' names, never a value: what a program hands a call may be a
-/// secret it worked out, and the record lands in the session file.
+/// secret it worked out, and the record lands in the session file. The
+/// input's hash ([`call_hash`]) tells a resumed run that runs the program
+/// again whether it makes the same call there.
+///
+/// A program in the background records itself too: `background` before it
+/// starts, what a resume needs to take it on, and `background_end` once it
+/// is done with (its result handed on, or stopped for good).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "inner", rename_all = "snake_case")]
 pub(crate) enum Inner {
@@ -28,6 +37,9 @@ pub(crate) enum Inner {
         name: String,
         /// Its inputs' names ([`input_keys`]).
         keys: Vec<String>,
+        /// Its input's hash; None in a record from before there was one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hash: Option<String>,
     },
     /// A call returned.
     End {
@@ -39,7 +51,30 @@ pub(crate) enum Inner {
         keys: Vec<String>,
         /// It did not fail.
         ok: bool,
+        /// Its input's hash; None in a record from before there was one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hash: Option<String>,
     },
+    /// The call started its program in the background, as `program` (`c1`).
+    Background {
+        program: String,
+        /// The durable run the call is in, where the program records.
+        run: RunKey,
+        /// The program.
+        code: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        description: Option<String>,
+        /// Its deadline.
+        timeout_ms: u64,
+    },
+    /// The program in the background is done with: no resume takes it on.
+    BackgroundEnd { program: String },
+}
+
+/// The hash a record keeps of an inner call's input: the same input, the
+/// same hash, in every process ([`haest_core::run::input_hash`]).
+pub(crate) fn call_hash(input: &JsonMap) -> String {
+    haest_core::run::input_hash(&serde_json::to_string(input).unwrap_or_default())
 }
 
 /// The names of `input`'s fields, in order, never their values: at most
@@ -61,37 +96,67 @@ pub(crate) enum Fared {
     MayHaveRun,
 }
 
-/// One inner call as its records tell it: the tool, its inputs' names, and
-/// how it fared.
+/// One inner call as its records tell it: the tool, its inputs' names, how
+/// it fared, and its input's hash.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Told {
     pub(crate) name: String,
     pub(crate) keys: Vec<String>,
     pub(crate) fared: Fared,
+    pub(crate) hash: Option<String>,
 }
 
-/// Each inner call `records` (oldest first) tell of, in call order: an end
+/// Each inner call `records` (oldest first) tell of, by its number: an end
 /// says how it fared, a start alone that it may have run.
-pub(crate) fn tally(records: &[Inner]) -> Vec<Told> {
+pub(crate) fn calls(records: &[Inner]) -> BTreeMap<usize, Told> {
     let mut calls: BTreeMap<usize, Told> = BTreeMap::new();
     for record in records {
         match record {
-            Inner::Start { n, name, keys } => {
+            Inner::Start {
+                n,
+                name,
+                keys,
+                hash,
+            } => {
                 calls.entry(*n).or_insert_with(|| Told {
                     name: name.clone(),
                     keys: keys.clone(),
                     fared: Fared::MayHaveRun,
+                    hash: hash.clone(),
                 });
             }
-            Inner::End { n, name, keys, ok } => {
+            Inner::End {
+                n,
+                name,
+                keys,
+                ok,
+                hash,
+            } => {
                 let fared = if *ok { Fared::Ok } else { Fared::Failed };
-                let (name, keys) = (name.clone(), keys.clone());
-                calls.insert(*n, Told { name, keys, fared });
+                let (name, keys, hash) = (name.clone(), keys.clone(), hash.clone());
+                calls.insert(
+                    *n,
+                    Told {
+                        name,
+                        keys,
+                        fared,
+                        hash,
+                    },
+                );
             }
+            Inner::Background { .. } | Inner::BackgroundEnd { .. } => {}
         }
     }
-    calls.into_values().collect()
+    calls
 }
+
+/// Each inner call `records` (oldest first) tell of, in call order.
+pub(crate) fn tally(records: &[Inner]) -> Vec<Told> {
+    calls(records).into_values().collect()
+}
+
+/// What the answer to a cut-off program opens with when it is not run again.
+const NOT_RUN_AGAIN: &str = "Interrupted: haest stopped before this Code program finished. It did not finish, and it is not run again.";
 
 /// The answer to a Code call a stop cut off, from what its program
 /// recorded (`records`, oldest first, [`tally`]): the program did not
@@ -99,10 +164,13 @@ pub(crate) fn tally(records: &[Inner]) -> Vec<Told> {
 /// effects that started and may have run, each as its tool and its inputs'
 /// names. A record that does not read as [`Inner`] is the caller's error.
 pub(crate) fn cut_off(records: &[Inner]) -> String {
+    told_after(NOT_RUN_AGAIN, records)
+}
+
+/// `opening`, then what `records` say of the program's calls ([`cut_off`]).
+pub(crate) fn told_after(opening: &str, records: &[Inner]) -> String {
     let calls = tally(records);
-    let mut text = String::from(
-        "Interrupted: haest stopped before this Code program finished. It did not finish, and it is not run again.",
-    );
+    let mut text = String::from(opening);
     let line = |c: &Told| format!("\n- {} {{{}}}", c.name, c.keys.join(", "));
     let finished: Vec<String> = (calls.iter())
         .filter_map(|c| match c.fared {
@@ -139,8 +207,79 @@ pub(crate) fn read(records: &[ToolRecord]) -> Result<Vec<Inner>, haest_core::run
     records.iter().map(ToolRecord::read).collect()
 }
 
+/// Whether `id` is an inner call of call `of`: `<of>.<n>`, its number in
+/// the program after the dot.
+pub(crate) fn inner_of(id: &str, of: &str) -> bool {
+    id.strip_prefix(of)
+        .and_then(|rest| rest.strip_prefix('.'))
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// What call `call_id` of run `run` recorded, and its inner calls, from
+/// `records` (any run's, any tool's), oldest first: what a resume hands
+/// the call ([`Tool::on_resume_call`](haest_core::Tool::on_resume_call)).
+pub(crate) fn of_call(records: &[ToolRecord], run: &RunKey, call_id: &str) -> Vec<ToolRecord> {
+    let mine = |r: &&ToolRecord| {
+        (r.call_id == call_id || inner_of(&r.call_id, call_id))
+            && r.key == run.effect_key(&r.call_id)
+    };
+    records.iter().filter(mine).cloned().collect()
+}
+
+/// A program a Code call started in the background, as its records tell it.
+#[derive(Debug, Clone)]
+pub(crate) struct Behind {
+    /// The Code call.
+    pub(crate) call_id: String,
+    /// Its id (`c1`).
+    pub(crate) program: String,
+    /// The run the call is in.
+    pub(crate) run: RunKey,
+    pub(crate) code: String,
+    pub(crate) description: Option<String>,
+    pub(crate) timeout_ms: u64,
+    /// Done with: no resume takes it on.
+    pub(crate) ended: bool,
+}
+
+/// Every program `records` (any run's, any tool's, oldest first) say a
+/// Code call started in the background.
+pub(crate) fn behind(records: &[ToolRecord]) -> Vec<Behind> {
+    let mut found: Vec<Behind> = Vec::new();
+    for record in records {
+        // Another tool's record is none of these.
+        match record.read::<Inner>() {
+            Ok(Inner::Background {
+                program,
+                run,
+                code,
+                description,
+                timeout_ms,
+            }) => found.push(Behind {
+                call_id: record.call_id.clone(),
+                program,
+                run,
+                code,
+                description,
+                timeout_ms,
+                ended: false,
+            }),
+            Ok(Inner::BackgroundEnd { program }) => {
+                let of = |b: &&mut Behind| b.call_id == record.call_id && b.program == program;
+                if let Some(b) = found.iter_mut().rev().find(of) {
+                    b.ended = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     fn start(n: usize, name: &str) -> Inner {
@@ -148,6 +287,7 @@ mod tests {
             n,
             name: name.into(),
             keys: vec!["n".into()],
+            hash: None,
         }
     }
 
@@ -157,12 +297,30 @@ mod tests {
             name: name.into(),
             keys: vec!["n".into()],
             ok,
+            hash: None,
         }
     }
 
     fn told(name: &str, fared: Fared) -> Told {
         let (name, keys) = (name.into(), vec!["n".into()]);
-        Told { name, keys, fared }
+        Told {
+            name,
+            keys,
+            fared,
+            hash: None,
+        }
+    }
+
+    /// A record from before the hash reads, as one with it; the same input
+    /// hashes the same.
+    #[test]
+    fn a_record_without_a_hash_reads_and_a_hash_is_stable() {
+        let old = json!({"inner": "start", "n": 1, "name": "Agent", "keys": ["prompt"]});
+        let read: Inner = serde_json::from_value(old).unwrap();
+        assert!(matches!(read, Inner::Start { hash: None, .. }));
+        let input = |p: &str| json!({"prompt": p}).as_object().cloned().unwrap();
+        assert_eq!(call_hash(&input("a")), call_hash(&input("a")));
+        assert_ne!(call_hash(&input("a")), call_hash(&input("b")));
     }
 
     /// An end says how a call fared; a start alone, that it may have run.

@@ -8,11 +8,13 @@
 
 use std::io;
 
+use haest_code::CodeTool;
 use haest_core::{
     Agent, EventSink, Message, StopReason, TurnOutcome, WorkspaceRef,
     error::report,
     now_ms,
     run::{RecordError, RunError, RunKey, RunOutcome, RunStore, RunStoreRef, WakerRef},
+    tool::ToolContext,
 };
 use haest_durable::{DurableSession, MAX_PAYLOAD_BYTES, Waiting, Woken};
 use haest_tools::{DurableJobs, JobHub, SubagentHub};
@@ -192,6 +194,28 @@ impl Durable {
         for name in hub.adopt(&records, &self.run_store()) {
             self.hooks.info(&format!(
                 "Subagent {name} goes on where it stopped, in the background."
+            ));
+        }
+    }
+
+    /// The Code programs in the background an earlier process of a resumed
+    /// session left running (haest-code's [`CodeTool::adopt`]), from the
+    /// records of every run of the session: each runs again under its id,
+    /// in a context made from `ctx`, and the human is told which.
+    pub(crate) async fn adopt_programs(&self, code: &CodeTool, ctx: &ToolContext) {
+        let records = match self.session.store().tool_records().await {
+            Ok(records) => records,
+            Err(e) => {
+                self.hooks.warn(&format!(
+                    "The Code programs of this session's earlier runs were not looked for: its records cannot be read ({}).",
+                    report(&e)
+                ));
+                return;
+            }
+        };
+        for id in code.adopt(&records, &self.run_store(), ctx) {
+            self.hooks.info(&format!(
+                "Code program {id} goes on where it stopped, in the background: it runs again from the start, and a subagent call it made that ended answers from its record."
             ));
         }
     }

@@ -235,6 +235,7 @@ async fn shut_down_leaves_no_job_running_and_the_session_on_disk() {
             released: 0,
             suspended: 0,
             programs: 0,
+            suspended_programs: 0,
         }
     );
     assert!(jobs.running().is_empty(), "the job is gone");

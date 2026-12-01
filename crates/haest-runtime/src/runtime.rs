@@ -246,18 +246,20 @@ impl<U> Runtime<U> {
             inbox,
             subagents,
             jobs,
+            background_code,
             #[cfg(feature = "durable")]
             durable,
             ..
         } = self;
         let end = {
             // What main takes in may hold a durable background subagent's
-            // answer, or the notice of a durable run's job's end: noted
-            // handed (told) then, not before.
+            // answer, a durable program's result, or the notice of a
+            // durable run's job's end: noted handed (told) then, not before.
             let jobs = jobs.as_ref();
             let mut sink = TakenIn {
                 subagents,
                 jobs,
+                programs: background_code.as_ref(),
                 sink,
             };
             let sink = &mut sink;
@@ -302,10 +304,11 @@ impl<U> Runtime<U> {
     /// session takes them on again. Its subagents are suspended
     /// ([`SubagentHub::suspend_all`]): each goes on from its own run when
     /// the session is resumed (one outside a durable run is stopped, and
-    /// counted so). A turn that ended (an answer, a cap, the human's
-    /// interrupt) takes its jobs and subagents with it: they are stopped
-    /// for good ([`SubagentHub::end_all`]), so no resume takes one on
-    /// again. Either way every subagent whose turn has not ended is waited
+    /// counted so), and so are its Code programs in the background
+    /// ([`BackgroundCode::suspend_all`]: each runs again at the resume). A
+    /// turn that ended (an answer, a cap, the human's interrupt) takes its
+    /// jobs, subagents and programs with it: they are stopped for good
+    /// ([`SubagentHub::end_all`]), so no resume takes one on again. Either way every subagent whose turn has not ended is waited
     /// for, at most 3 seconds, so each one's run records where it stopped:
     /// one stopped before this ([`SubagentHub::stop_all`]) too, and counted
     /// in [`ShutDown::subagents`]. With the `durable` setting off the
@@ -318,8 +321,10 @@ impl<U> Runtime<U> {
         };
         #[cfg(not(feature = "durable"))]
         let (durable, keep) = (false, false);
-        // The programs first: a subagent one still runs is stopped with them.
-        let programs = self.stop_programs().await;
+        // The programs first: a subagent one still runs is stopped with them
+        // (suspended, in a durable run: it goes on when its program does).
+        let stopped = self.stop_programs(keep).await;
+        let (programs, suspended_programs) = if keep { (0, stopped) } else { (stopped, 0) };
         let (subagents, suspended) = if durable {
             let halted = if keep {
                 self.subagents.suspend_all()
@@ -327,7 +332,7 @@ impl<U> Runtime<U> {
                 // Done with for good: none is taken on again by a resume.
                 self.subagents.end_all()
             };
-            if halted.total() > 0 {
+            if halted.total() > 0 || stopped > 0 {
                 // Each one's run keeps what it did up to here, or ends.
                 self.subagents.settled(SUSPEND_GRACE).await;
             }
@@ -360,16 +365,23 @@ impl<U> Runtime<U> {
             released,
             suspended,
             programs,
+            suspended_programs,
         }
     }
 
-    /// Stop main's Code programs in the background, and wait for them (at
-    /// most 3 seconds) to let their engines and calls go: how many ran.
-    async fn stop_programs(&self) -> usize {
+    /// Stop main's Code programs in the background, for good, or (`keep`:
+    /// a durable turn not over) suspended for a resume to run again, and
+    /// wait for them (at most 3 seconds) to let their engines and calls go:
+    /// how many ran.
+    async fn stop_programs(&self, keep: bool) -> usize {
         let Some(programs) = &self.background_code else {
             return 0;
         };
-        let running = programs.stop_all();
+        let running = if keep {
+            programs.suspend_all()
+        } else {
+            programs.stop_all()
+        };
         if running > 0 {
             let _ = tokio::time::timeout(SUSPEND_GRACE, programs.stopped()).await;
         }
@@ -478,13 +490,15 @@ impl<U> Runtime<U> {
 }
 
 /// Main's events on their way to the host's sink: each user message main
-/// takes in goes to the subagent hub and the job hub first
-/// ([`SubagentHub::taken_in`], [`JobHub::taken_in`]), so a durable
-/// background answer it holds is noted handed, and a durable run's job's
-/// end told, only once main has it.
+/// takes in goes to the subagent hub, the job hub and the programs in the
+/// background first ([`SubagentHub::taken_in`], [`JobHub::taken_in`],
+/// [`BackgroundCode::taken_in`]), so a durable background answer it holds
+/// is noted handed, a durable program's result done with, and a durable
+/// run's job's end told, only once main has it.
 struct TakenIn<'a> {
     subagents: &'a SubagentHub,
     jobs: Option<&'a JobHub>,
+    programs: Option<&'a BackgroundCode>,
     sink: &'a mut dyn EventSink,
 }
 
@@ -494,6 +508,9 @@ impl EventSink for TakenIn<'_> {
             self.subagents.taken_in(&message.content);
             if let Some(jobs) = self.jobs {
                 jobs.taken_in(&message.content);
+            }
+            if let Some(programs) = self.programs {
+                programs.taken_in(&message.content);
             }
         }
         self.sink.emit(ev);
@@ -520,4 +537,8 @@ pub struct ShutDown {
     /// Code programs that were still running in the background, now
     /// stopped: what they would have printed never arrives.
     pub programs: usize,
+    /// EXPERIMENTAL (feature `durable`): Code programs in the background of
+    /// a session whose durable turn was not over, suspended: each runs
+    /// again when the session is resumed. Not counted in `programs`.
+    pub suspended_programs: usize,
 }

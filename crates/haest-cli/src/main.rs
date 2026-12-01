@@ -358,6 +358,13 @@ async fn shutdown(rt: &Runtime) {
         let line = format!("Suspended {agents}: each goes on at this turn's resume (--resume).");
         rt.hooks().info(&line);
     }
+    if stopped.suspended_programs > 0 {
+        let programs = count(stopped.suspended_programs, "Code program");
+        let line = format!(
+            "Suspended {programs} running in the background: each runs again at this turn's resume (--resume)."
+        );
+        rt.hooks().info(&line);
+    }
 }
 
 /// What a failed build tells the human; a model it cannot use says what to

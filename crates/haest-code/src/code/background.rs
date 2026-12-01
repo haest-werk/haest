@@ -14,11 +14,14 @@ use async_trait::async_trait;
 use haest_core::{
     ledger::Ledger,
     messages::Usage,
+    run::Recorder,
     tool::{JsonMap, Tool, ToolContext, ToolError, ToolOutput, req_str},
 };
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
+
+use super::resume::Inner;
 
 /// The most Code programs that run in the background at once: fewer than
 /// [`MAX_ENGINES`](crate::MAX_ENGINES), so a foreground run and the mod
@@ -78,11 +81,39 @@ struct Table {
     /// The last id given: `c1`, `c2`, ...
     last: usize,
     running: Vec<Program>,
+    /// In a durable run: what a program printed, delivered and not taken
+    /// in yet ([`BackgroundCode::taken_in`]).
+    owed: Vec<Owed>,
+}
+
+/// A durable program's result, delivered and not taken in yet.
+struct Owed {
+    id: String,
+    text: String,
+    /// Where its Code call records.
+    record: Recorder,
 }
 
 struct Program {
     id: String,
     stop: CancellationToken,
+    /// Where its Code call records: off outside a durable run.
+    record: Recorder,
+}
+
+impl Program {
+    /// Done with for good: no resume takes it on again. Noted, landing with
+    /// the run's next record (a host's flush before it exits).
+    fn end(&self) {
+        end(&self.id, &self.record);
+    }
+}
+
+/// Program `id`, whose call records with `record`, is done with: noted.
+fn end(id: &str, record: &Recorder) {
+    let _ = record.note(&Inner::BackgroundEnd {
+        program: id.to_string(),
+    });
 }
 
 impl fmt::Debug for BackgroundCode {
@@ -152,23 +183,64 @@ impl BackgroundCode {
 
     /// Stop program `id`: its run ends at once, and its result is not
     /// delivered. What its calls did stays done. False when no program of
-    /// that id runs.
+    /// that id runs. In a durable run it is done with for good: no resume
+    /// takes it on again.
     pub fn stop(&self, id: &str) -> bool {
         let table = self.table();
         let Some(p) = table.running.iter().find(|p| p.id == id) else {
             return false;
         };
+        p.end();
         p.stop.cancel();
         true
     }
 
-    /// Stop every program running ([`stop`](Self::stop)); how many there were.
+    /// Stop every program running ([`stop`](Self::stop)); how many there
+    /// were. In a durable run each is done with for good, and so is every
+    /// result delivered and not taken in yet: no resume takes one on again.
     pub fn stop_all(&self) -> usize {
+        let mut table = self.table();
+        for p in &table.running {
+            p.end();
+            p.stop.cancel();
+        }
+        for owed in std::mem::take(&mut table.owed) {
+            end(&owed.id, &owed.record);
+        }
+        table.running.len()
+    }
+
+    /// EXPERIMENTAL: suspend every program running, to be taken on when the
+    /// durable run is resumed ([`CodeTool::adopt`](super::CodeTool::adopt)):
+    /// stopped as [`stop`](Self::stop) stops it, but not done with, and a
+    /// result delivered and not taken in stays owed, so the resume runs it
+    /// again. One outside a durable run is stopped for good. Returns how
+    /// many ran.
+    pub fn suspend_all(&self) -> usize {
         let table = self.table();
         for p in &table.running {
             p.stop.cancel();
         }
         table.running.len()
+    }
+
+    /// EXPERIMENTAL: what main took in (a user message's text): a durable
+    /// program's result it holds is done with now, so no resume runs it
+    /// again; until then (a turn suspended before main read it), a resume
+    /// does. A host with durable turns calls it for each of main's user
+    /// messages.
+    pub fn taken_in(&self, text: &str) {
+        let done: Vec<Owed> = {
+            let mut table = self.table();
+            let (done, owed) = std::mem::take(&mut table.owed)
+                .into_iter()
+                .partition(|o| text.contains(&o.text));
+            table.owed = owed;
+            done
+        };
+        for owed in done {
+            end(&owed.id, &owed.record);
+        }
     }
 
     /// Resolves once no program runs ([`idle`](Self::idle)).
@@ -191,9 +263,9 @@ impl BackgroundCode {
             .expect("the background programs' lock poisoned")
     }
 
-    /// A seat for a new program: its id and its stop. Err when
-    /// [`MAX_BACKGROUND_PROGRAMS`] run already.
-    pub(super) fn start(&self) -> Result<(Seat, CancellationToken), String> {
+    /// A seat for a new program whose call records with `record`: its id
+    /// and its stop. Err when [`MAX_BACKGROUND_PROGRAMS`] run already.
+    pub(super) fn start(&self, record: Recorder) -> Result<(Seat, CancellationToken), String> {
         let mut table = self.table();
         if table.running.len() >= MAX_BACKGROUND_PROGRAMS {
             let ids: Vec<String> = table.running.iter().map(|p| p.id.clone()).collect();
@@ -205,16 +277,38 @@ impl BackgroundCode {
         }
         table.last += 1;
         let id = format!("c{}", table.last);
+        Ok(self.seat(&mut table, id, record))
+    }
+
+    /// A seat for program `id`, taken on again at a resume: past the cap,
+    /// which held when it started.
+    pub(super) fn again(&self, id: &str, record: Recorder) -> (Seat, CancellationToken) {
+        let mut table = self.table();
+        self.seat(&mut table, id.to_string(), record)
+    }
+
+    /// No new program gets one of `ids` (the ones an earlier process gave).
+    pub(super) fn reserve<'a>(&self, ids: impl IntoIterator<Item = &'a str>) {
+        let mut table = self.table();
+        for id in ids {
+            if let Some(n) = id.strip_prefix('c').and_then(|n| n.parse::<usize>().ok()) {
+                table.last = table.last.max(n);
+            }
+        }
+    }
+
+    fn seat(&self, table: &mut Table, id: String, record: Recorder) -> (Seat, CancellationToken) {
         let stop = CancellationToken::new();
         table.running.push(Program {
             id: id.clone(),
             stop: stop.clone(),
+            record,
         });
         let seat = Seat {
             code: self.clone(),
             id,
         };
-        Ok((seat, stop))
+        (seat, stop)
     }
 
     /// Charge `spent`, what a program's tools spent of their own, to the
@@ -229,8 +323,23 @@ impl BackgroundCode {
     }
 
     /// Hand `text`, what program `seat` printed, to the host, then give its
-    /// seat back: idle only once its result is delivered.
+    /// seat back: idle only once its result is delivered. In a durable run
+    /// it is owed till main takes it in ([`taken_in`](Self::taken_in)).
     pub(super) fn deliver(&self, seat: Seat, text: String) {
+        {
+            let mut table = self.table();
+            let record = (table.running.iter())
+                .find(|p| p.id == seat.id)
+                .map(|p| p.record.clone())
+                .filter(Recorder::is_on);
+            if let Some(record) = record {
+                table.owed.push(Owed {
+                    id: seat.id.clone(),
+                    text: text.clone(),
+                    record,
+                });
+            }
+        }
         (self.0.deliver)(text);
         drop(seat);
     }
@@ -243,14 +352,32 @@ impl Seat {
     }
 }
 
+/// What a Code call that started program `id` in the background answers.
+pub(super) fn started_text(id: &str) -> String {
+    format!(
+        "Code program {id} runs in the background: what it prints arrives as a message when it ends. StopCode stops it."
+    )
+}
+
 /// The text the model gets when program `id` ended: which, what for, and
 /// what it printed (`content`, the Code result).
 pub(super) fn finished(id: &str, description: Option<&str>, content: &str) -> String {
+    ended(id, "finished", description, content)
+}
+
+/// The text the model gets when a stop cut program `id` off and a resume
+/// could not run it to its end: which, what for, and what its calls did
+/// (`content`).
+pub(super) fn cut_short(id: &str, description: Option<&str>, content: &str) -> String {
+    ended(id, "did not finish", description, content)
+}
+
+fn ended(id: &str, how: &str, description: Option<&str>, content: &str) -> String {
     match description {
         Some(d) if !d.trim().is_empty() => {
-            format!("[Code program {id} finished: {}]\n\n{content}", d.trim())
+            format!("[Code program {id} {how}: {}]\n\n{content}", d.trim())
         }
-        _ => format!("[Code program {id} finished]\n\n{content}"),
+        _ => format!("[Code program {id} {how}]\n\n{content}"),
     }
 }
 

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use haest_code::{BackgroundCode, code_tool_names};
+use haest_code::{BackgroundCode, CodeTool, code_tool_names};
 use haest_core::{
     __private::openrouter_base_url, KeySource, ToolRef, ToolSourceRef, Tools, skills::Skills,
     task_board::TaskBoard, tool::ToolSource,
@@ -148,27 +148,40 @@ impl WrappedTools {
     /// `background`: where its programs run in the background (main's
     /// alone); None, it runs none there.
     fn wrap(&self, mut tools: Tools, agents: &Tools, background: Option<&BackgroundCode>) -> Tools {
-        if let Some(code) = &self.code {
-            let hidden = self.mods.disabled_tools();
-            let mut names = code_tool_names(&tools, &code.allowed);
-            names.extend(code_tool_names(agents, &code.allowed));
-            names.retain(|name| !hidden.contains(name));
-            let wrapped = ModTools::new(self.base.clone(), self.mods.clone());
-            let callable = if agents.is_empty() {
-                ToolSourceRef::new(wrapped)
-            } else {
-                ToolSourceRef::new(WithAgents {
-                    wrapped,
-                    agents: agents.clone(),
-                })
-            };
-            let mut tool = code.tool(names, callable);
-            if let Some(background) = background {
-                tool = tool.with_background(background.clone());
-            }
-            tools.push(tool);
+        if let Some(code) = self.code_tool(&tools, agents, background) {
+            tools.push(code);
         }
         ModTools::wrap(&self.mods, tools)
+    }
+
+    /// The Code tool beside `tools` (the base's) and `agents`, as
+    /// [`wrap`](Self::wrap) adds it, before the mods' hooks: None when Code
+    /// is off.
+    fn code_tool(
+        &self,
+        tools: &Tools,
+        agents: &Tools,
+        background: Option<&BackgroundCode>,
+    ) -> Option<CodeTool> {
+        let code = self.code.as_ref()?;
+        let hidden = self.mods.disabled_tools();
+        let mut names = code_tool_names(tools, &code.allowed);
+        names.extend(code_tool_names(agents, &code.allowed));
+        names.retain(|name| !hidden.contains(name));
+        let wrapped = ModTools::new(self.base.clone(), self.mods.clone());
+        let callable = if agents.is_empty() {
+            ToolSourceRef::new(wrapped)
+        } else {
+            ToolSourceRef::new(WithAgents {
+                wrapped,
+                agents: agents.clone(),
+            })
+        };
+        let tool = code.tool(names, callable);
+        Some(match background {
+            Some(background) => tool.with_background(background.clone()),
+            None => tool,
+        })
     }
 
     /// The Code tool for an agent whose own agent tools are `agents`, as
@@ -273,16 +286,33 @@ impl MainTools {
         let hidden = self.wrapped.mods.disabled_tools();
         let shown = |t: &ToolRef| !hidden.iter().any(|h| h == t.name());
         wrapped.extend((&self.own).into_iter().filter(|t| shown(t)).cloned());
-        let agents: Tools = (self.hub.iter())
-            .flat_map(|hub| hub.tools_for(&AgentRef::main()))
-            .filter(shown)
-            .collect();
+        let agents = self.agents();
         let background = self.background.as_ref();
         if let Some(code) = self.wrapped.code_for(&agents, callable, background) {
             wrapped.push(code);
         }
         wrapped.extend(agents);
         wrapped
+    }
+
+    /// Main's agent tools, less those a mod hides.
+    fn agents(&self) -> Tools {
+        let hidden = self.wrapped.mods.disabled_tools();
+        (self.hub.iter())
+            .flat_map(|hub| hub.tools_for(&AgentRef::main()))
+            .filter(|t| !hidden.iter().any(|h| h == t.name()))
+            .collect()
+    }
+
+    /// Main's Code tool, for the programs in the background a resume takes
+    /// on: it may call what a call of main's Code may (read per run), each
+    /// call through the mods' hooks as a program's is. None when no program
+    /// runs there (`code_background` off).
+    #[cfg(feature = "durable")]
+    pub(crate) fn code_behind(&self) -> Option<CodeTool> {
+        let background = self.background.as_ref()?;
+        let base = self.wrapped.base.callable();
+        (self.wrapped).code_tool(&base, &self.agents(), Some(background))
     }
 }
 

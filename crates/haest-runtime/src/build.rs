@@ -244,6 +244,9 @@ where
 
     #[cfg(feature = "durable")]
     let workspace = found.workspace.clone();
+    // Where a program in the background a resume takes on spills.
+    #[cfg(feature = "durable")]
+    let program_spill = spill.clone();
     // What every agent of the conversation runs on; tools and prompt are each
     // agent's own (the hub gives every subagent its own, main's hold the hub).
     // The mods' loop events run after the runtime's own hooks, for main only:
@@ -289,10 +292,11 @@ where
         None => main_only,
     };
     let main_only = ModTools::wrap(&mods, main_only);
-    let deferred = DeferredTools::new(
-        MainTools::new(wrapped, main_hub, main_only, background_code.clone()),
-        ToolDeferral::new(s.deferred_tools),
-    );
+    let main_tools = MainTools::new(wrapped, main_hub, main_only, background_code.clone());
+    // Main's Code, for the programs in the background a resume takes on.
+    #[cfg(feature = "durable")]
+    let code_behind = main_tools.code_behind();
+    let deferred = DeferredTools::new(main_tools, ToolDeferral::new(s.deferred_tools));
     let deferral = deferred.deferral().clone();
     let tools = ToolSourceRef::new(deferred);
     let main_prompt = AgentPrompt {
@@ -353,6 +357,15 @@ where
         if !durable.turn_open() {
             subagents.stop_awaiting();
         }
+    }
+    // And main's Code programs in the background: each runs again, its
+    // subagents that ended answering from their records.
+    #[cfg(feature = "durable")]
+    if let (true, Some(durable), Some(code)) = (resumed, &durable, &code_behind) {
+        let ctx = haest_core::ToolContext::new(hooks.settings().cwd.clone(), workspace.clone())
+            .with_services(hooks.clone())
+            .with_spill_dir(program_spill);
+        durable.adopt_programs(code, &ctx).await;
     }
     Ok(Runtime {
         agent,
