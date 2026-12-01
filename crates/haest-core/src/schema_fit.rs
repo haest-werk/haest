@@ -21,15 +21,21 @@ const REF_HOPS: usize = 8;
 /// that refer to each other multiply at every hop.
 const NULL_VISITS: usize = 64;
 /// How many schemas [`fit_value`] checks for one value; past them, the rest
-/// passes unjudged. An item of three fields takes four.
+/// passes unjudged. An item of three fields takes four; a schema's `enum`,
+/// `required` and `type` lists count one more for every [`NAMES_PER_VISIT`]
+/// names, since each is read whole.
 pub const VALUE_VISITS: usize = 65_536;
+/// How many names of a schema's lists count as one more schema checked.
+const NAMES_PER_VISIT: usize = 64;
 /// How many schemas [`fit_value`] checks inside each other; deeper, a value
 /// passes unjudged. A level of a recursive tree takes about three, so an
-/// honest answer stays far above it; the cap keeps the check's stack within
-/// a runtime's worker thread (2 MiB) whatever the schema refers to.
+/// honest answer stays well within it; the cap keeps the check's stack
+/// within a runtime's worker thread (2 MiB) whatever the schema refers to.
 pub const VALUE_DEPTH: usize = 256;
 /// The most of a value a message quotes.
 const QUOTED_CHARS: usize = 60;
+/// How many of an `enum`'s members a message names.
+const WORDS_SHOWN: usize = 8;
 
 /// Whether `input` fits the tool input schema `schema`, as far as its top
 /// level says: every required field there (as `null` only where its schema
@@ -125,19 +131,27 @@ pub fn fit_value(schema: &Value, value: &Value) -> Result<(), String> {
         root: schema,
         visits: VALUE_VISITS,
         depth: VALUE_DEPTH,
+        quiet: false,
     };
     check.value(schema, value, "", REF_HOPS)
 }
 
 /// One [`fit_value`]: the whole schema (where a local `$ref` points), how
-/// many schemas it may still check, and how many deeper.
+/// many schemas it may still check, how many deeper, and whether what is
+/// wrong goes unsaid (an `anyOf` alternative's: only whether it fits counts).
 struct Check<'a> {
     root: &'a Value,
     visits: usize,
     depth: usize,
+    quiet: bool,
 }
 
 impl Check<'_> {
+    /// Err with `why`, unless nobody reads it.
+    fn fail(&self, why: impl FnOnce() -> String) -> Result<(), String> {
+        Err(if self.quiet { String::new() } else { why() })
+    }
+
     /// Whether `value`, at `at` in the whole value ("" for the whole), fits
     /// `schema`, `hops` references still to follow. Past the visits or the
     /// depth, it passes unjudged.
@@ -155,7 +169,10 @@ impl Check<'_> {
         if self.visits == 0 || self.depth == 0 {
             return Ok(());
         }
-        self.visits -= 1;
+        let names: usize = (["enum", "required", "type"].iter())
+            .filter_map(|k| Some(m.get(*k)?.as_array()?.len()))
+            .sum();
+        self.visits = self.visits.saturating_sub(1 + names / NAMES_PER_VISIT);
         self.depth -= 1;
         let judged = self.schema(m, schema, value, at, hops);
         self.depth += 1;
@@ -184,30 +201,31 @@ impl Check<'_> {
         if let Some(c) = m.get("const")
             && !same(c, value, Reading::Strict)
         {
-            return Err(format!("{} is {}, not {c}", named(at), quoted(value)));
+            return self.fail(|| format!("{} is {}, not {}", named(at), quoted(value), quoted(c)));
         }
         if let Some(allowed) = m.get("enum").and_then(Value::as_array)
             && !allowed.iter().any(|a| same(a, value, Reading::Strict))
         {
-            return Err(format!(
-                "{} is {}, not one of {}",
-                named(at),
-                quoted(value),
-                words(allowed)
-            ));
+            return self.fail(|| {
+                let (at, value) = (named(at), quoted(value));
+                format!("{at} is {value}, not one of {}", words(allowed))
+            });
         }
         if let Some(want) = wrong_type(schema, value, Reading::Strict) {
-            return Err(format!("{} is {}, not {want}", named(at), quoted(value)));
+            return self.fail(|| format!("{} is {}, not {want}", named(at), quoted(value)));
         }
         for key in ["anyOf", "oneOf"] {
-            if let Some(Value::Array(alts)) = m.get(key)
-                && !alts.iter().any(|a| self.value(a, value, at, hops).is_ok())
-            {
-                return Err(format!(
-                    "{} is {}, which fits none of its alternatives",
-                    named(at),
-                    quoted(value)
-                ));
+            let Some(Value::Array(alts)) = m.get(key) else {
+                continue;
+            };
+            let quiet = std::mem::replace(&mut self.quiet, true);
+            let fits = alts.iter().any(|a| self.value(a, value, at, hops).is_ok());
+            self.quiet = quiet;
+            if !fits {
+                return self.fail(|| {
+                    let (at, value) = (named(at), quoted(value));
+                    format!("{at} is {value}, which fits none of its alternatives")
+                });
             }
         }
         if let Some(Value::Array(parts)) = m.get("allOf") {
@@ -233,14 +251,17 @@ impl Check<'_> {
         at: &str,
     ) -> Result<(), String> {
         let required = m.get("required").and_then(Value::as_array);
-        let missing: Vec<String> = (required.into_iter().flatten())
-            .filter_map(Value::as_str)
-            .filter(|r| !fields.contains_key(*r))
-            .map(|r| field(at, r))
-            .collect();
-        if !missing.is_empty() {
-            let names: Vec<&str> = missing.iter().map(String::as_str).collect();
-            return Err(format!("missing {}", listed(&names)));
+        let missing = || {
+            (required.into_iter().flatten())
+                .filter_map(Value::as_str)
+                .filter(|r| !fields.contains_key(*r))
+        };
+        if missing().next().is_some() {
+            return self.fail(|| {
+                let names: Vec<String> = missing().map(|r| field(at, r)).collect();
+                let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                format!("missing {}", listed(&names))
+            });
         }
         let props = m.get("properties").and_then(Value::as_object);
         let patterned = m.contains_key("patternProperties");
@@ -252,7 +273,7 @@ impl Check<'_> {
             ) {
                 (Some(prop), _) => self.value(prop, v, &here, REF_HOPS)?,
                 (None, _) if patterned => {}
-                (None, Some(Value::Bool(false))) => return Err(format!("no field `{here}`")),
+                (None, Some(Value::Bool(false))) => return self.fail(|| format!("no field `{here}`")),
                 (None, Some(other @ Value::Object(_))) => self.value(other, v, &here, REF_HOPS)?,
                 (None, _) => {}
             }
@@ -396,10 +417,14 @@ fn listed(names: &[&str]) -> String {
     quoted.join(", ")
 }
 
-/// An `enum`'s members, as JSON.
+/// An `enum`'s first [`WORDS_SHOWN`] members, each [`quoted`], and how
+/// many more there are.
 fn words(allowed: &[Value]) -> String {
-    let words: Vec<String> = allowed.iter().map(Value::to_string).collect();
-    words.join(", ")
+    let words: Vec<String> = allowed.iter().take(WORDS_SHOWN).map(quoted).collect();
+    match allowed.len().saturating_sub(WORDS_SHOWN) {
+        0 => words.join(", "),
+        more => format!("{} and {more} more", words.join(", ")),
+    }
 }
 
 /// Whether `schema` (in the schema `root`) takes `null`: by its `nullable`

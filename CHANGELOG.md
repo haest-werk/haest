@@ -49,10 +49,14 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   A schema whose `type` JSON Schema does not have (`int`, `OBJECT`), at
   any depth, is refused before the subagent starts, naming it and where.
   The check follows a recursive schema to every leaf (each field and item
-  follows its own `$ref`s), judges up to 65,536 schemas of an answer,
-  and no more than 256 checked inside each other (so a schema that refers
-  to itself cannot take the check past the stack of a runtime's thread),
-  before the rest passes, and leaves a field `patternProperties` may name
+  follows its own `$ref`s), judges up to 65,536 schemas of an answer (an
+  `enum`, `required` or `type` list counting one more for every 64 names,
+  so a long one cannot make the check slow), and no more than 256 checked
+  inside each other (so a schema that refers to itself cannot take the
+  check past the stack of a runtime's thread), before the rest passes.
+  A miss of a long `enum` names its first 8 members and how many more
+  there are, and an `anyOf` builds no message for an alternative that
+  fails. The check leaves a field `patternProperties` may name
   unjudged (`additionalProperties: false` beside it no longer refuses it).
   The value is the whole answer, else what its last fence holds, else the
   first JSON value from a `{` or `[` that starts one; a fence or an
@@ -142,6 +146,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 
 ### Changed
 
+- A Code program's call refused for a value that is not one of a field's
+  `enum` names its first 8 members and how many more there are, where it
+  named every one; the `Expected:` line after it still gives the whole
+  signature.
 - EXPERIMENTAL, durable turns only: a cut-off Code program that may write
   and had recorded no call yet now runs again on resume, where it was
   answered as interrupted: nothing with side effects had started.

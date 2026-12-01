@@ -223,6 +223,27 @@ fn a_value_nested_through_a_schema_that_refers_to_itself_ends_on_a_small_stack()
     }
 }
 
+/// An `enum` miss names its first members only, as a value is quoted cut,
+/// and an `anyOf` builds no message for an alternative that fails: a long
+/// `enum` beside a type, over an answer of many items, is judged quickly.
+#[test]
+fn a_long_enum_is_told_cut_and_judged_quickly() {
+    let allowed: Vec<Value> = (0..10_000).map(|i| json!(format!("member-{i}"))).collect();
+    let said = fit_value(&json!({ "enum": allowed }), &json!("x")).unwrap_err();
+    assert!(said.chars().count() < 300, "{said}");
+    assert!(said.starts_with("the value is \"x\", not one of \"member-0\", "), "{said}");
+    assert!(said.ends_with(" and 9992 more"), "{said}");
+    let schema = json!({
+        "type": "array",
+        "items": {"anyOf": [{ "enum": allowed }, {"type": "integer"}]}
+    });
+    let answer = Value::Array(vec![json!(1); 60_000]);
+    let started = std::time::Instant::now();
+    assert_eq!(fit_value(&schema, &answer), Ok(()));
+    let took = started.elapsed();
+    assert!(took < std::time::Duration::from_millis(500), "{took:?}");
+}
+
 /// The input reading is lenient where the value reading is strict.
 #[test]
 fn the_input_reading_is_the_lenient_one() {
