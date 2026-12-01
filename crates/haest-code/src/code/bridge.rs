@@ -7,9 +7,12 @@
 //! transcript shows it as a row of its own -- the "transparent wrapper" Claude
 //! Code's REPL tool used, adapted: the Code row stays, its calls appear beneath it.
 
-use std::sync::{
-    Arc, Mutex, MutexGuard,
-    atomic::{AtomicBool, Ordering},
+use std::{
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
+    time::Duration,
 };
 
 use haest_core::{
@@ -20,6 +23,7 @@ use haest_core::{
     tool::{JsonMap, Tool, ToolContext, ToolOutput, ToolServicesRef},
 };
 use serde_json::Value;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use super::{
@@ -44,6 +48,10 @@ pub const MAX_CALLS: usize = 300;
 /// Pictures one run may put in front of the model with `see()` (Claude Code's REPL: 4 a result).
 pub const MAX_SEEN: usize = 4;
 const READ_CONCURRENCY: usize = 8;
+/// How long the calls that run beside the others (a subagent's) have to
+/// end once a cut-off run has told them to stop, before they are dropped
+/// and what they spent is not on the Code call: 2 seconds.
+const CUT_GRACE: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
 pub(crate) struct Tally {
@@ -98,6 +106,13 @@ pub(crate) struct Bridge {
     /// The program made a call with side effects that does not run beside
     /// the others (a write): a resume would not run it again.
     wrote: AtomicBool,
+    /// How many calls that run beside the others though they have side
+    /// effects (a subagent's) are running now.
+    beside: AtomicUsize,
+    /// When the run's context was made, and the turn time it had left then:
+    /// each call is told what is left when it is made.
+    started: Instant,
+    turn_left: Option<Duration>,
 }
 
 /// How one run's bridge works, beside the tools and the context it runs in.
@@ -140,9 +155,6 @@ impl Bridge {
         if let Some(dir) = ctx.spill_dir() {
             inner = inner.with_spill_dir(dir);
         }
-        if let Some(left) = ctx.turn_time_left() {
-            inner = inner.with_turn_time_left(left);
-        }
         let durable = inner.clone().with_durable_run_of(ctx);
         let report = opts.report && ctx.tool_call_id().is_some();
         Arc::new(Self {
@@ -161,7 +173,24 @@ impl Bridge {
             record: opts.record,
             replay: opts.replay,
             wrote: AtomicBool::new(false),
+            beside: AtomicUsize::new(0),
+            started: Instant::now(),
+            turn_left: ctx.turn_time_left(),
         })
+    }
+
+    /// The run was cut off with calls still running: every inner call is
+    /// told to stop, and the ones that run beside the others though they
+    /// have side effects (a subagent's) get [`CUT_GRACE`] to end, so what
+    /// they spent until then is on the Code call. Any other is dropped at
+    /// once, as it always was.
+    fn cut(&self) -> Duration {
+        self.inner.cancel().cancel();
+        if self.beside.load(Ordering::SeqCst) > 0 {
+            CUT_GRACE
+        } else {
+            Duration::ZERO
+        }
     }
 
     /// The replay this run is, when a resume runs a cut-off program again.
@@ -248,6 +277,11 @@ impl Bridge {
             self.inner.clone()
         }
         .with_tool_call_id(call.id.clone());
+        // The turn time left now, not when the program started: a
+        // subagent's budget is fitted to it.
+        if let Some(left) = self.turn_left {
+            ctx = ctx.with_turn_time_left(left.saturating_sub(self.started.elapsed()));
+        }
         let (keys, hash) = if self.record.is_on() {
             (input_keys(&call.input), Some(call_hash(&call.input)))
         } else {
@@ -284,20 +318,29 @@ impl Bridge {
             }
             run_unspilled(&self.tools, &call, &ctx).await
         };
+        let beside = usize::from(pass == Pass::Beside);
+        self.beside.fetch_add(beside, Ordering::SeqCst);
         let out = self.gate.run(pass, run).await;
+        self.beside.fetch_sub(beside, Ordering::SeqCst);
         if let Some(row) = row {
             row.end(&out);
         }
-        let end = Inner::End {
-            n,
-            name: name.to_string(),
-            keys,
-            ok: !out.is_error,
-            hash,
-        };
-        self.recorded(self.record.note(&end).map(|_| ()));
-        if let Some(replay) = &self.replay {
-            replay.ended(end);
+        // A call the run's stop cut off that answers with an error did not
+        // fail, and threw nothing the program saw: it may have run, and
+        // with no end on record a resume reads it so.
+        let cut = out.is_error && self.inner.cancel().is_cancelled();
+        if !cut {
+            let end = Inner::End {
+                n,
+                name: name.to_string(),
+                keys,
+                ok: !out.is_error,
+                hash,
+            };
+            self.recorded(self.record.note(&end).map(|_| ()));
+            if let Some(replay) = &self.replay {
+                replay.ended(end);
+            }
         }
         let mut tally = self.tally();
         // A cost that is no real amount is no price: it neither lowers the
@@ -307,7 +350,8 @@ impl Bridge {
         tally.child_cost_usd = add_cost(tally.child_cost_usd, out.child_cost_usd);
         // Failed means it threw in the program: a failed call that resolves
         // to its value (Bash's non-zero exit) is data the program reads.
-        tally.calls[at - 1].failed = out.is_error && value_of(tool.as_ref(), &out).is_none();
+        tally.calls[at - 1].failed =
+            !cut && out.is_error && value_of(tool.as_ref(), &out).is_none();
         Ok(out)
     }
 
@@ -375,7 +419,9 @@ impl Bridge {
     /// the two native functions.
     pub(super) fn spec(self: &Arc<Self>) -> VmSpec {
         let (me, also_me, shapes) = (self.clone(), self.clone(), self.shapes.clone());
+        let cut = self.clone();
         VmSpec::new()
+            .with_on_cut(move |_| cut.cut())
             .with_prelude(GUEST_API)
             .with_value("__names", self.shapes.names())
             .with_sync_fn("__describe", move |args| shapes.describe(arg(&args, 0)))

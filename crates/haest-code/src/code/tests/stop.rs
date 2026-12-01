@@ -1,13 +1,23 @@
 //! A run stops at its deadline, and when the caller aborts.
 
-use std::time::{Duration, Instant};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::{Duration, Instant},
+};
 
-use haest_core::{Tools, tool::Tool};
-use serde_json::json;
+use async_trait::async_trait;
+use haest_core::{
+    ToolRef, Tools,
+    tool::{JsonMap, Tool, ToolContext, ToolError, ToolOutput},
+};
+use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use super::{arc, code_over, own_lines, probe, run_in};
-use crate::testkit::{MemWorkspace, ctx};
+use super::{arc, code_over, own_lines, probe, returned, run_in};
+use crate::testkit::{MemWorkspace, Probe, ctx};
 
 #[tokio::test]
 async fn a_cpu_loop_is_stopped_at_the_deadline() {
@@ -83,6 +93,145 @@ async fn the_caller_aborting_stops_a_run_parked_on_a_slow_tool() {
     .await;
     assert!(out.is_error);
     assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+/// A stand-in for a subagent's call: it runs beside the others though it is
+/// not read-only, works until its context is cancelled, then takes a moment
+/// to wind down and answers with what its work cost.
+struct Member {
+    running: AtomicUsize,
+}
+
+#[async_trait]
+impl Tool for Member {
+    fn name(&self) -> &str {
+        "mcp__s__member"
+    }
+    fn kind(&self) -> &str {
+        "test.member"
+    }
+    fn description(&self) -> String {
+        "A member".into()
+    }
+    fn parameters(&self) -> Value {
+        json!({"type": "object", "properties": {}})
+    }
+    fn runs_together(&self) -> bool {
+        true
+    }
+    async fn execute(&self, _: JsonMap, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+        self.running.fetch_add(1, Ordering::SeqCst);
+        ctx.cancel().cancelled().await;
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        let mut out = ToolOutput::error("stopped");
+        out.child_cost_usd = Some(1.0);
+        Ok(out)
+    }
+}
+
+/// Calls that run side by side and are still running when the program is
+/// cut (its deadline, the caller's stop) are stopped, and what they spent
+/// until then is on the Code call: the turn's total and its cap see it.
+#[tokio::test]
+async fn two_side_by_side_calls_in_flight_at_the_deadline_report_their_spend() {
+    let code = "await Promise.all([1, 2].map(() => tools.mcp__s__member({})))";
+    let member = || {
+        Arc::new(Member {
+            running: AtomicUsize::new(0),
+        })
+    };
+    let over = |m: &Arc<Member>| code_over(vec![ToolRef::from(m.clone())], &["mcp__s__member"]);
+
+    let at_deadline = member();
+    let c = ctx(MemWorkspace::from_files::<&str, &str>([]));
+    let started = Instant::now();
+    let out = run_in(&over(&at_deadline), code, json!({"timeout": 1000}), &c).await;
+    assert!(out.is_error, "{}", out.content);
+    assert!(started.elapsed() < Duration::from_secs(5), "cut off");
+    assert_eq!(out.child_cost_usd, Some(2.0), "at the deadline");
+
+    let stopped = member();
+    let cancel = CancellationToken::new();
+    let c = ctx(MemWorkspace::from_files::<&str, &str>([])).with_cancel(cancel.clone());
+    let running = stopped.clone();
+    tokio::spawn(async move {
+        while running.running.load(Ordering::SeqCst) < 2 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        cancel.cancel();
+    });
+    let out = run_in(&over(&stopped), code, json!({}), &c).await;
+    assert!(out.is_error, "{}", out.content);
+    assert_eq!(out.child_cost_usd, Some(2.0), "at the caller's stop");
+}
+
+/// A call that never answers its stop holds the result back only for the
+/// grace: the run still ends.
+#[tokio::test]
+async fn a_side_by_side_call_that_does_not_stop_is_dropped_after_the_grace() {
+    let mut deaf = Probe::new("mcp__s__deaf", false, 60_000);
+    deaf.together = true;
+    let code = code_over(Tools::from_iter([ToolRef::new(deaf)]), &["mcp__s__deaf"]);
+    let c = ctx(MemWorkspace::from_files::<&str, &str>([]));
+    let started = Instant::now();
+    let out = run_in(
+        &code,
+        "await tools.mcp__s__deaf({})",
+        json!({"timeout": 1000}),
+        &c,
+    )
+    .await;
+    assert!(out.is_error, "{}", out.content);
+    assert!(started.elapsed() < Duration::from_secs(8), "ended");
+    assert_eq!(out.child_cost_usd, None);
+}
+
+/// Says the turn time its context has left.
+struct TimeLeft;
+
+#[async_trait]
+impl Tool for TimeLeft {
+    fn name(&self) -> &str {
+        "mcp__s__left"
+    }
+    fn kind(&self) -> &str {
+        "test.left"
+    }
+    fn description(&self) -> String {
+        "The turn time left".into()
+    }
+    fn parameters(&self) -> Value {
+        json!({"type": "object", "properties": {}})
+    }
+    fn read_only(&self) -> bool {
+        true
+    }
+    async fn execute(&self, _: JsonMap, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+        let left = ctx.turn_time_left().map_or(-1, |d| d.as_millis() as i64);
+        Ok(ToolOutput::text(left.to_string()))
+    }
+}
+
+/// A call made late in a program is told the turn time left THEN, not what
+/// was left when the program started: a subagent's budget is fitted to it.
+#[tokio::test]
+async fn a_late_call_is_told_the_turn_time_left_when_it_is_made() {
+    let slow = probe("mcp__s__slow", true, 300);
+    let tools = vec![arc(&slow), ToolRef::new(TimeLeft)];
+    let code = "const first = Number(await tools.mcp__s__left({}))
+        await tools.mcp__s__slow({})
+        return [first, Number(await tools.mcp__s__left({}))]";
+    let c = ctx(MemWorkspace::from_files::<&str, &str>([]))
+        .with_turn_time_left(Duration::from_secs(10));
+    let out = run_in(&code_over(tools.clone(), &[]), code, json!({}), &c).await;
+    let said = returned(&out).expect("two figures");
+    let (first, later) = (said[0].as_i64().unwrap(), said[1].as_i64().unwrap());
+    assert!(first <= 10_000 && first > 9_000, "{first}");
+    assert!(later <= first - 300, "300 ms later: {first} then {later}");
+    // A context with no turn time gives none.
+    let c = ctx(MemWorkspace::from_files::<&str, &str>([]));
+    let out = run_in(&code_over(tools, &[]), code, json!({}), &c).await;
+    assert_eq!(returned(&out), Some(json!([-1, -1])));
 }
 
 /// A call still running when the run is stopped did not fail: nothing

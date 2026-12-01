@@ -9,7 +9,7 @@ use std::sync::{
 };
 
 use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
-use tokio::time::{Instant, sleep_until};
+use tokio::time::{Instant, sleep_until, timeout};
 use tokio_util::sync::CancellationToken;
 
 use super::{
@@ -67,10 +67,10 @@ pub(super) async fn supervise(
         reason: None,
         kill_at: None,
     };
-    loop {
+    let run = loop {
         tokio::select! {
             msg = from_vm.recv() => match msg {
-                Some(FromVm::Done(run)) => return stopper.finish(run),
+                Some(FromVm::Done(run)) => break stopper.finish(run),
                 Some(FromVm::Beat(b)) => on_beat(b),
                 Some(FromVm::Call { call_id, name, args }) => match spec.native_fns.get(&name) {
                     Some(f) => answering.push(f(args).map(move |r| (call_id, r.map_err(|e| e.to_string()))).boxed()),
@@ -80,7 +80,7 @@ pub(super) async fn supervise(
                     }
                 },
                 None => {
-                    return stopper.finish(VmRun::failed("haest's JS engine ended without a result"));
+                    break stopper.finish(VmRun::failed("haest's JS engine ended without a result"));
                 }
             },
             Some((call_id, answer)) = answering.next(), if !answering.is_empty() => {
@@ -93,8 +93,27 @@ pub(super) async fn supervise(
             () = cancel.cancelled(), if stopper.reason.is_none() => stopper.request(VmStop::Interrupted),
             () = sleep_until(deadline), if stopper.reason.is_none() => stopper.request(VmStop::Timeout),
             () = sleep_until(stopper.kill_at.unwrap_or(deadline)), if stopper.kill_at.is_some() => {
-                return stopper.finish(VmRun { killed: true, ..VmRun::default() });
+                break stopper.finish(VmRun { killed: true, ..VmRun::default() });
             }
         }
+    };
+    wind_up(spec, &run, &mut answering).await;
+    run
+}
+
+/// `run` ended with calls still answering (it was stopped, or its engine
+/// failed): the spec's `on_cut` is told, and they have the time it gives to
+/// end before they are dropped. Their answers reach no guest; what they
+/// did on haest's side (a call's spend) is kept.
+async fn wind_up(spec: &VmSpec, run: &VmRun, answering: &mut Answering) {
+    let Some(on_cut) = &spec.on_cut else { return };
+    if answering.is_empty() {
+        return;
     }
+    let grace = on_cut(run.stopped);
+    if grace.is_zero() {
+        return;
+    }
+    let all = async { while answering.next().await.is_some() {} };
+    let _ = timeout(grace, all).await;
 }

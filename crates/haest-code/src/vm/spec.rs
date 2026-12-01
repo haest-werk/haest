@@ -4,15 +4,16 @@ use std::{
     collections::{BTreeMap, HashMap},
     fmt,
     sync::Arc,
+    time::Duration,
 };
 
 use futures::{FutureExt, future::BoxFuture};
 use haest_core::error::BoxError;
 use serde_json::{Map, Value};
 
-use super::VmCaps;
 #[cfg(doc)]
 use super::VmRun;
+use super::{VmCaps, VmStop};
 
 /// What a native function answers: `Ok` resolves the guest's promise with the
 /// text, `Err` rejects it with an `Error` whose message is the error's text.
@@ -20,6 +21,11 @@ pub(crate) type NativeFuture = BoxFuture<'static, Result<String, BoxError>>;
 /// A guest function haest answers later: a promise in the guest, its args as
 /// strings (each one `String(arg)`; pass objects as JSON text).
 pub(crate) type NativeFn = Arc<dyn Fn(Vec<String>) -> NativeFuture + Send + Sync>;
+
+/// Asked when a run ends with native functions still answering (it was
+/// stopped, or its engine failed): told what stopped it, it says how long
+/// they have to end before they are dropped.
+pub(crate) type CutFn = Arc<dyn Fn(Option<VmStop>) -> Duration + Send + Sync>;
 
 /// A guest function answered at once, on the engine's thread: its args as
 /// strings, `Ok` its return value, `Err` an `Error` thrown in the guest. It
@@ -57,6 +63,9 @@ pub struct VmSpec {
     pub(crate) modules: Option<HashMap<String, String>>,
     /// Shown in stacks and error lines; default `code.js`.
     pub(crate) filename: Option<String>,
+    /// What a run cut off with native functions still answering does about
+    /// them; None drops them at once.
+    pub(crate) on_cut: Option<CutFn>,
 }
 
 impl VmSpec {
@@ -124,6 +133,19 @@ impl VmSpec {
         f: impl Fn(Vec<String>) -> Result<String, String> + Send + Sync + 'static,
     ) -> Self {
         self.sync_fns.insert(name.into(), SyncFn(Arc::new(f)));
+        self
+    }
+
+    /// A run that ends with native functions still answering (it was
+    /// stopped, or its engine failed) calls `f` with what stopped it, then
+    /// gives them the time `f` returns to end before it drops them; their
+    /// answers reach no guest. Without one they are dropped at once.
+    #[must_use]
+    pub(crate) fn with_on_cut(
+        mut self,
+        f: impl Fn(Option<VmStop>) -> Duration + Send + Sync + 'static,
+    ) -> Self {
+        self.on_cut = Some(Arc::new(f));
         self
     }
 

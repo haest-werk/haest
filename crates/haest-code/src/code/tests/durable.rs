@@ -658,6 +658,64 @@ async fn a_suspended_program_stays_open_only_when_a_resume_runs_it_again() {
     assert_eq!(count(&log, "Note"), 1, "{log:?}");
 }
 
+/// A call beside the others that keeps no record of its own: its first run
+/// works until its context is cancelled, then answers that it was stopped.
+struct Cut {
+    log: Log,
+    hang: Arc<Notify>,
+}
+
+#[async_trait]
+impl Tool for Cut {
+    fn name(&self) -> &str {
+        "Cut"
+    }
+    fn kind(&self) -> &str {
+        "test.cut"
+    }
+    fn description(&self) -> String {
+        "Cut".into()
+    }
+    fn parameters(&self) -> Value {
+        json!({"type": "object", "properties": {}})
+    }
+    fn runs_together(&self) -> bool {
+        true
+    }
+    async fn execute(&self, _: JsonMap, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+        let first = {
+            let mut log = self.log.lock().unwrap();
+            log.push("Cut".into());
+            log.len() == 1
+        };
+        if !first {
+            return Ok(ToolOutput::text("Cut ok"));
+        }
+        self.hang.notify_one();
+        ctx.cancel().cancelled().await;
+        Ok(ToolOutput::error("stopped"))
+    }
+}
+
+/// A call the stop cut off answers its stop with an error: its record does
+/// not say it failed (which would run it again as a call refused before it
+/// started), it says the call may have run.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_the_stop_cut_off_is_on_record_as_may_have_run_not_as_failed() {
+    let log = Log::default();
+    let hung = Arc::new(Notify::new());
+    let steps = [ToolRef::new(Cut {
+        log: log.clone(),
+        hang: hung.clone(),
+    })];
+    let code = "await tools.Cut({}); return 'done'";
+    let answer = suspended_then_resumed(&steps, code, &hung).await;
+    let told = &answer.content;
+    assert!(answer.is_error, "{told}");
+    assert!(told.contains("may have run"), "{told}");
+    assert_eq!(count(&log, "Cut"), 1, "not run again: {log:?}");
+}
+
 /// A call with side effects that does not run beside the others keeps the
 /// old rule: made before the program has made again every call with side
 /// effects on record, the program went another way, and stops there.
