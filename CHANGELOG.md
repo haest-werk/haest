@@ -130,7 +130,13 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   that ended, the jobs are killed as before; after a turn that is not over
   (suspended by a supervisor's SIGINT, failed, or waiting) they run on,
   and haest says how many it left. A job nothing holds kills itself after
-  an hour (its lease). macOS and Linux; elsewhere a job runs on pipes.
+  an hour (its lease). A job keeps its end and its output whatever its
+  command does to its own group (a `kill 0`, a write to `/dev/stderr`),
+  and its output file is cut back past 64 MB, with a line that says so.
+  A KillShell reaches a job however fast it prints (the model is told how
+  much it skipped). An ended job whose output the model has not all read
+  is still listed after a stop and a resume, for BashOutput. macOS and
+  Linux; elsewhere a job runs on pipes.
   haest-core: `workspace::Detach` (`DetachRef`, `DetachedProcess`,
   `DetachedState`, `JobFiles`), a plug point a workspace offers through
   `Workspace::detach` (default None; haest-workspace's real workspace
@@ -158,17 +164,26 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   again, a cut-off call is answered as any durable turn's is), and one
   whose run had ended answers how it ended, no model asked; a background
   one is taken on as the session opens (haest says so) and its answer
-  reaches main once. SendMessage and StopAgent reach a subagent that went
+  reaches main once (it counts as handed over when main, or the subagent
+  that started it, reads it, so a turn suspended before that gets it at
+  the resume). A message a suspended subagent had not read is read when it
+  goes on, and an answer for a foreground subagent not back yet waits for
+  it. A subagent that goes on is not refused by its budget's time or
+  spend check. SendMessage and StopAgent reach a subagent that went
   on; a new subagent never gets the name of one from before the stop; a
   subagent's background jobs survive as main's do. After a turn that
-  ended, the subagents are stopped as before; after one that is not over,
-  haest says how many it suspended. haest-core:
+  ended, the subagents are stopped for good (none comes back at a
+  resume); after one that is not over, haest says how many it suspended.
+  After `/clear`, the old session's subagents keep their runs in the old
+  session's dir, never in the new session's file. haest-core:
   `ToolOutput::open_if_suspended` (a result a suspended durable run leaves
   open, for a resume to look up again). haest-tools:
   `AgentDirectory::spawn_in`, `SpawnOutcome::resumable`,
-  `Ending::Suspended`, `SubagentHub::adopt` and `SubagentHub::suspend_all`;
-  the Agent tool's `on_resume_call`. haest-durable: a run under a turn
-  keeps a file of its own, read by `SessionRunStore::tool_records` too;
+  `Ending::Suspended`, `SubagentHub::adopt`, `SubagentHub::suspend_all`
+  (how many it suspended), `SubagentHub::taken_in`,
+  `SubagentHub::stop_awaiting` and `SubagentHub::end_all`; the Agent
+  tool's `on_resume_call`. haest-durable: a run under a turn keeps a file
+  of its own, read by `SessionRunStore::tool_records` too;
   `SessionRunStore::flush_runs`. haest-runtime: `ShutDown::suspended`.
 - haest-code: a Code call cut off in a durable run whose program may
   write is answered from what it recorded, and not run again. The program

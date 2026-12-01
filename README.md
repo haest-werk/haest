@@ -465,14 +465,28 @@ Sessions:
 - Durable background jobs, as built: macOS and Linux only (elsewhere a
   job runs on pipes, and dies with haest). A job's end is recorded as it
   is queued for the model: a haest stopped before the turn that tells it
-  ran loses the telling, and the resumed session does not list the job. A
-  read is noted without waiting for the disk, so one lost to a kill shows
-  its output again. The output file grows for as long as the job runs (the
-  model reads the last 1 MB at most) and is removed once the job's end is
-  recorded. A job is taken on only by a resume of its own session (one
-  started before `/clear` stays with the old one). A job ends when its command does, and what it left
-  running in its group (`server &`) is killed with it. Each job runs under
-  a small bash wrapper with a watchdog beside it: two processes more.
+  ran loses the telling; the resumed session still lists the job when it
+  printed something the model has not read (BashOutput gives it), and
+  says nothing of it. A read is noted without waiting for the disk, so one
+  lost to a kill shows its output again. The model reads the last 1 MB of
+  the output at most: a job that prints faster than haest reads is skipped
+  ahead, and BashOutput says how much was missed. The output file is cut
+  back once it passes 64 MB, starting with a line that says so; it is
+  checked each second, so a job printing hundreds of MB a second
+  overshoots by that much, and after a cut a resume may read from the
+  middle of the new file. An ended job's files stay until the model has
+  read all it printed (at once when its notice showed all of it), or 16
+  newer jobs have ended; a session never resumed leaves them in its dir. A
+  job is taken on only by a resume of its own session (one started before
+  `/clear` stays with the old one). A job ends when its command does, and
+  what it left running in its group (`server &`) is killed with it, a
+  second later at most; a signal to the job's group reaches the command,
+  never the wrapper. Each job runs under a small bash wrapper with a
+  watchdog and an output writer beside it: three processes more. A haest
+  killed between a job's start and its record of the process leaves a job
+  that runs on until its lease, reported as not known. A pid the system
+  hands to another process between haest's check and its signal (a window
+  of microseconds) is beyond what signalling by pid can rule out.
 - A durable turn's subagents (EXPERIMENTAL) go on after a stop: with the
   `durable` setting on, each subagent keeps its own run in a file beside
   the session file (`<id>.d/runs/<n>%2F<name>.jsonl`, its turn's number
@@ -484,23 +498,40 @@ Sessions:
   foreground subagent goes on when its Agent call does, in the resumed
   turn; one whose run had ended answers how it ended, no model asked. A
   background one is taken on as the session opens (haest says so), and
-  its answer reaches main once. SendMessage and StopAgent reach a
-  subagent that went on, and a new subagent never gets the name of one
-  from before the stop. When haest stops after a turn that ended, its
-  subagents are stopped, as without durable turns; when the turn is not
-  over, they are suspended (haest says how many) and go on at the resume.
+  its answer reaches main once: it counts as handed over when main (or
+  the subagent that started it) reads it, so a turn suspended before that
+  gets it again at the resume. A message that reached a subagent it had
+  not read when it was suspended is read when it goes on. An answer for a
+  foreground subagent that is not back yet waits for it, until the
+  resumed turn is over (then main gets it). SendMessage and StopAgent
+  reach a subagent that went on, and a new subagent never gets the name
+  of one from before the stop. When haest stops after a turn that ended,
+  its subagents are stopped for good, as without durable turns (none comes
+  back at a resume, its answer read or not); when the turn is not over,
+  they are suspended (haest says how many) and go on at the resume.
   A subagent's background jobs survive as main's do.
-- Durable subagents, as built: a background answer is recorded as handed
-  over as it is queued for main, without waiting for the disk, so a stop
-  right after may hand it over again at the resume. A foreground subagent
+- Durable subagents, as built: a background answer is noted handed over
+  as its starter reads it, without waiting for the disk, so a kill right
+  after may hand it over again at the resume. A message for main (a
+  SendMessage to main, a job's end) queued when its turn is suspended is
+  not kept; a background answer is. A foreground subagent
   whose turn the human interrupted keeps an unfinished run nothing goes on
   with (its call already has the answer it had so far). A subagent that
   goes on takes its seat again without the caps' check (it counted when it
-  started). A host that runs a subagent on deps of its own
+  started), its time is not fitted again, and its spend hold takes what
+  still fits of its budget. A foreground subagent that goes on with no
+  `model` in its call runs on main's model of now; a background one on the
+  model it started on. A host that runs a subagent on deps of its own
   (`MemberRun::deps`) makes it durable only when those deps have a run
   store. A subagent's own subagents (`max_agent_depth` above 1) take the
-  same path, but no test covers them. A run file is never removed, as the
-  session file is not.
+  same path; one test covers a foreground subagent's background one. A
+  foreground subagent of a background one at a suspend, and a session file
+  renamed by hand (its subagents' runs then go into the file itself), are
+  untested. When the session's records cannot be read at a resume (haest
+  warns), no old name is remembered. After `/clear` the old session's
+  subagents run on and keep their runs in the old session's dir; a resume
+  of the old session in another haest while they run has two writers on
+  those files. A run file is never removed, as the session file is not.
 - Waits, as built: an event sent before the turn waits is refused
   (`WakeError::NotWaiting`; over a session, "send it again once the turn
   waits"), not kept for it. Events carry no id: a second send of one the
