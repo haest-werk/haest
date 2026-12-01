@@ -352,6 +352,12 @@ impl Tool for Sub {
     }
     async fn execute(&self, input: JsonMap, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let text = input["text"].as_str().unwrap_or_default().to_string();
+        // Refused before it starts anything, as a subagent over the cap is:
+        // nothing of its own is on record.
+        if text.starts_with("bad") {
+            self.logged(format!("refused:{text}"));
+            return Err(ToolError::Input("over the cap".into()));
+        }
         let record = ctx.recorder();
         assert!(record.is_on(), "a subagent's call is in the durable run");
         if ctx.resumed_records().is_empty() {
@@ -360,6 +366,9 @@ impl Tool for Sub {
             self.logged(format!("on:{text}"));
         }
         self.logged(format!("work:{text}"));
+        if text.starts_with("late") {
+            tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        }
         if text.starts_with("slow") && !self.hung.swap(true, Ordering::SeqCst) {
             while self.done() < self.wait {
                 tokio::time::sleep(std::time::Duration::from_millis(2)).await;
@@ -443,42 +452,168 @@ async fn a_resumed_program_of_subagents_asks_none_that_finished_again() {
     assert_eq!(count(log, "on:slow"), 1, "the one cut off goes on: {log:?}");
 }
 
-/// A resumed program that makes another call where it had made one with
-/// side effects stops there: it went another way, and its call is answered
-/// with what its calls did, before the stop and since.
+/// Run `code` over `steps` until `hung` says a call hangs, kill the run
+/// there, and resume it in a new agent: the resumed model's Code result.
+async fn killed_then_resumed(steps: &[ToolRef], code: &str, hung: &Notify) -> ToolResultMessage {
+    let (store, key) = (MemoryRunStore::new(), RunKey::new("job"));
+    let p = ScriptedProvider::new([program(code)]);
+    let mut first = agent(&p, &store, steps);
+    let killed = kill_when(&mut first, &key, hung);
+    tokio::time::timeout(std::time::Duration::from_secs(10), killed)
+        .await
+        .expect("a call hung");
+    drop(first);
+    let p2 = ScriptedProvider::new([text_answer("ok")]);
+    let mut second = agent(&p2, &store, steps);
+    let end = second
+        .run_durable(&key, "go", &mut Vec::<LoopEvent>::new())
+        .await
+        .unwrap();
+    assert_eq!(end.stop_reason, StopReason::EndTurn);
+    code_answer(&p2)
+}
+
+/// haest's own lines of a Code result, after the fence.
+fn own_lines(content: &str) -> String {
+    super::own_lines(content).join("\n")
+}
+
+/// A call beside the others is matched by its tool and input, not by its
+/// place: a resumed program that makes one with another input makes a new
+/// call, and its result says which call on record it did not make again.
 #[tokio::test]
-async fn a_resumed_program_that_goes_another_way_stops_there() {
-    let (store, key, log) = (MemoryRunStore::new(), RunKey::new("job"), Log::default());
+async fn a_resumed_program_whose_call_differs_makes_a_new_one_and_says_what_it_left() {
+    let log = Log::default();
     let hung = Arc::new(Notify::new());
     let steps = [
         ToolRef::new(Flag(Mutex::new(vec!["x", "y"]))),
         ToolRef::new(Sub::new(&log, 1, &hung)),
     ];
-    let code = "const f = await tools.Flag({}); await tools.Sub({ text: 'a' }); await tools.Sub({ text: 'slow-' + f }); return 'done'";
-    let p = ScriptedProvider::new([program(code)]);
-    let mut first = agent(&p, &store, &steps);
-    kill_when(&mut first, &key, &hung).await;
-    drop(first);
-
-    let p2 = ScriptedProvider::new([text_answer("ok")]);
-    let mut second = agent(&p2, &store, &steps);
-    second
-        .run_durable(&key, "go", &mut Vec::<LoopEvent>::new())
-        .await
-        .unwrap();
-    let told = code_result(&p2);
-    assert!(code_answer(&p2).is_error, "{told}");
-    assert!(told.contains("ran again from the start"), "{told}");
+    let code = "const f = await tools.Flag({}); await tools.Sub({ text: 'a' }); return await tools.Sub({ text: 'slow-' + f })";
+    let answer = killed_then_resumed(&steps, code, &hung).await;
+    let told = &answer.content;
+    assert!(!answer.is_error, "{told}");
+    assert!(told.contains("→ answer:slow-y"), "{told}");
+    let own = own_lines(told);
     assert!(
-        told.contains("its call 3 (Sub) is not the call it made there before"),
+        own.contains("did not make again 1 call(s)") && own.contains("Sub {text} (may have run)"),
         "{told}"
     );
+    let log = &log;
+    assert_eq!(count(log, "work:a"), 1, "answered from its record: {log:?}");
+    assert_eq!(count(log, "work:slow-y"), 1, "a new call: {log:?}");
+}
+
+/// A replay that never reaches a call with side effects it had made
+/// finishes, and says so after the fence: the call's tool, its inputs'
+/// names, and how it fared. Nothing is said when it made them all again.
+#[tokio::test]
+async fn a_replay_that_never_makes_a_recorded_call_again_says_so() {
+    let log = Log::default();
+    let hung = Arc::new(Notify::new());
+    let steps = [
+        ToolRef::new(Flag(Mutex::new(vec!["x", "y"]))),
+        ToolRef::new(Sub::new(&log, 1, &hung)),
+    ];
+    let code = "const f = await tools.Flag({}); await tools.Sub({ text: 'a' }); if (f === 'x') { await tools.Sub({ text: 'slow' }); } return 'done ' + f";
+    let answer = killed_then_resumed(&steps, code, &hung).await;
+    let told = &answer.content;
+    assert!(!answer.is_error, "{told}");
+    assert!(told.contains("→ done y"), "{told}");
+    let own = own_lines(told);
+    assert!(
+        own.contains("did not make again 1 call(s)") && own.contains("Sub {text} (may have run)"),
+        "{told}"
+    );
+    let resumed = own.lines().find(|l| l.starts_with("[resumed:")).unwrap();
+    assert!(!resumed.contains("Flag"), "a read is not named: {told}");
+
+    // The same program going the same way: nothing to say.
+    let log = Log::default();
+    let steps = [
+        ToolRef::new(Flag(Mutex::new(vec!["x", "x"]))),
+        ToolRef::new(Sub::new(&log, 1, &hung)),
+    ];
+    let answer = killed_then_resumed(&steps, code, &hung).await;
+    assert!(answer.content.contains("→ done x"), "{}", answer.content);
+    assert!(
+        !answer.content.contains("did not make again"),
+        "{}",
+        answer.content
+    );
+}
+
+/// One call of a fan-out refused before it started (a subagent over the
+/// cap: it failed at once and recorded nothing of its own) does not stop
+/// the replay: it runs as a new call, and the rest replay.
+#[tokio::test]
+async fn a_call_refused_before_it_started_runs_again_on_replay() {
+    let log = Log::default();
+    let hung = Arc::new(Notify::new());
+    let steps = [ToolRef::new(Sub::new(&log, 1, &hung))];
+    let code = "const r = await Promise.allSettled(['a', 'bad', 'slow'].map((text) => tools.Sub({ text }))); return r.map((x) => x.status).join('|')";
+    let answer = killed_then_resumed(&steps, code, &hung).await;
+    let told = &answer.content;
+    assert!(!answer.is_error, "{told}");
+    assert!(told.contains("→ fulfilled|rejected|fulfilled"), "{told}");
+    assert!(!told.contains("did not make again"), "{told}");
+    let log = &log;
+    assert_eq!(count(log, "refused:bad"), 2, "asked again: {log:?}");
+    assert_eq!(count(log, "work:a"), 1, "{log:?}");
+    assert_eq!(count(log, "on:slow"), 1, "{log:?}");
+}
+
+/// A pipeline (each item: one subagent, then another over its answer)
+/// replays whatever order its steps finish in: the second steps were made
+/// in one order before the stop and come in the other on replay, and each
+/// still finds its own record.
+#[tokio::test]
+async fn a_replayed_pipeline_matches_its_calls_whatever_order_they_come_in() {
+    let log = Log::default();
+    let hung = Arc::new(Notify::new());
+    // The first `slow` call hangs once three calls are done: `b`, the late
+    // one, and the late one's second step.
+    let steps = [ToolRef::new(Sub::new(&log, 3, &hung))];
+    let code = "const r = await Promise.all(['late', 'b'].map(async (t) => { const x = await tools.Sub({ text: t }); return tools.Sub({ text: 'slow-' + x }) })); return r.join('|')";
+    let answer = killed_then_resumed(&steps, code, &hung).await;
+    let told = &answer.content;
+    assert!(!answer.is_error, "{told}");
+    assert!(
+        told.contains("→ answer:slow-answer:late|answer:slow-answer:b"),
+        "{told}"
+    );
+    assert!(!told.contains("did not make again"), "{told}");
+    let log = &log;
+    for once in ["work:late", "work:b", "work:slow-answer:late"] {
+        assert_eq!(count(log, once), 1, "{once}: {log:?}");
+    }
+    assert_eq!(count(log, "on:slow-answer:b"), 1, "it goes on: {log:?}");
+}
+
+/// A call with side effects that does not run beside the others keeps the
+/// old rule: made before the program has made again every call with side
+/// effects on record, the program went another way, and stops there.
+#[tokio::test]
+async fn a_replayed_program_that_writes_before_its_recorded_calls_stops_there() {
+    let log = Log::default();
+    let hung = Arc::new(Notify::new());
+    let steps = [
+        ToolRef::new(Flag(Mutex::new(vec!["x", "y"]))),
+        ToolRef::new(Step::new("Note", false, &log)),
+        ToolRef::new(Sub::new(&log, 0, &hung)),
+    ];
+    let code = "const f = await tools.Flag({}); if (f === 'y') { await tools.Note({ text: 'n' }); } await tools.Sub({ text: 'slow' }); return 'done'";
+    let answer = killed_then_resumed(&steps, code, &hung).await;
+    let told = &answer.content;
+    assert!(answer.is_error, "{told}");
+    assert!(told.contains("ran again from the start"), "{told}");
+    assert!(told.contains("it was stopped there"), "{told}");
+    assert!(told.contains("Note"), "{told}");
     let at = |needle: &str| (told.find(needle)).unwrap_or_else(|| panic!("{needle}: {told}"));
-    assert!(at("- Flag {} (ok)") < at("- Sub {text} (ok)"));
     assert!(at("may have run") < told.rfind("- Sub {text}").unwrap());
     let log = &log;
-    assert_eq!(count(log, "work:a"), 1, "{log:?}");
-    assert_eq!(count(log, "work:slow-y"), 0, "not run: {log:?}");
+    assert_eq!(count(log, "Note"), 0, "the write did not run: {log:?}");
+    assert_eq!(count(log, "on:slow"), 0, "{log:?}");
 }
 
 /// What a program hands its inner calls may be a secret it worked out (a

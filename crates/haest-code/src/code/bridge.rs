@@ -57,6 +57,9 @@ pub(crate) struct Tally {
     /// cap with `seen`, so two calls at once cannot pass it together.
     pub held: usize,
     pub notes: Vec<String>,
+    /// haest's own line for a program run again on resume that did not
+    /// make again every call it had made ([`Replay::unmade`]).
+    pub resumed: Option<String>,
 }
 
 /// A run's tally. Its lock is held only for the sums, never across an await
@@ -194,9 +197,9 @@ impl Bridge {
 
     /// Run one inner call: gated, capped, charged, reported. Err only for a call that never ran.
     async fn invoke(&self, name: &str, input: JsonMap) -> Result<ToolOutput, String> {
-        let (tool, n) = self.admit(name)?;
-        let call = ToolCall {
-            id: format!("{}.{n}", self.parent_id),
+        let (tool, at) = self.admit(name)?;
+        let mut call = ToolCall {
+            id: format!("{}.{at}", self.parent_id),
             name: name.to_string(),
             input,
         };
@@ -204,9 +207,17 @@ impl Bridge {
         // A call with side effects that runs together (a subagent) is still
         // on record before it starts: only whether it waits changes.
         let pass = Pass::of(tool.as_ref());
-        // A resumed program's call is the one it made before, or the
-        // program went another way and stops here.
-        let step = (self.replay.as_ref()).map(|r| r.step(n, &call, tool.as_ref()));
+        // A call's number in the records is its place in the run. A resumed
+        // program's call is one it made before (it takes that one's number
+        // and id), a new one, or the program went another way and stops
+        // here.
+        let (n, step) = match &self.replay {
+            Some(replay) => {
+                let (n, step) = replay.step(&mut call, tool.as_ref());
+                (n, Some(step))
+            }
+            None => (at, None),
+        };
         if let Some(Step::Diverged) = step {
             return Err("Stopped: on resume this program no longer made the calls it had made before the stop.".into());
         }
@@ -279,7 +290,7 @@ impl Bridge {
         tally.child_cost_usd = add_cost(tally.child_cost_usd, out.child_cost_usd);
         // Failed means it threw in the program: a failed call that resolves
         // to its value (Bash's non-zero exit) is data the program reads.
-        tally.calls[n - 1].failed = out.is_error && value_of(tool.as_ref(), &out).is_none();
+        tally.calls[at - 1].failed = out.is_error && value_of(tool.as_ref(), &out).is_none();
         Ok(out)
     }
 

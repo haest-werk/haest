@@ -199,6 +199,7 @@ pub(crate) async fn render_code_output(
         call_summary(&tally.calls),
         refused_line(tally.refused, tally.calls.len()),
         partial_line(&tally.partial),
+        tally.resumed.clone().unwrap_or_default(),
         stopped,
         killed.to_string(),
     ];

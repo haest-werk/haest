@@ -100,13 +100,16 @@ pub(crate) enum Fared {
 }
 
 /// One inner call as its records tell it: the tool, its inputs' names, how
-/// it fared, and its input's hash.
+/// it fared, its input's hash, and whether it has side effects.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Told {
     pub(crate) name: String,
     pub(crate) keys: Vec<String>,
     pub(crate) fared: Fared,
     pub(crate) hash: Option<String>,
+    /// It has side effects: a `start` was written for it (a read has only
+    /// an `end`).
+    pub(crate) effects: bool,
 }
 
 /// Each inner call `records` (oldest first) tell of, by its number: an end
@@ -121,12 +124,14 @@ pub(crate) fn calls(records: &[Inner]) -> BTreeMap<usize, Told> {
                 keys,
                 hash,
             } => {
-                calls.entry(*n).or_insert_with(|| Told {
+                let told = calls.entry(*n).or_insert_with(|| Told {
                     name: name.clone(),
                     keys: keys.clone(),
                     fared: Fared::MayHaveRun,
                     hash: hash.clone(),
+                    effects: true,
                 });
+                told.effects = true;
             }
             Inner::End {
                 n,
@@ -137,6 +142,7 @@ pub(crate) fn calls(records: &[Inner]) -> BTreeMap<usize, Told> {
             } => {
                 let fared = if *ok { Fared::Ok } else { Fared::Failed };
                 let (name, keys, hash) = (name.clone(), keys.clone(), hash.clone());
+                let effects = calls.get(n).is_some_and(|c| c.effects);
                 calls.insert(
                     *n,
                     Told {
@@ -144,6 +150,7 @@ pub(crate) fn calls(records: &[Inner]) -> BTreeMap<usize, Told> {
                         keys,
                         fared,
                         hash,
+                        effects,
                     },
                 );
             }
@@ -286,12 +293,15 @@ mod tests {
     }
 
     fn told(name: &str, fared: Fared) -> Told {
+        // The tests' tools with side effects each have a `start` on record.
+        let effects = name != "Read";
         let (name, keys) = (name.into(), vec!["n".into()]);
         Told {
             name,
             keys,
             fared,
             hash: None,
+            effects,
         }
     }
 

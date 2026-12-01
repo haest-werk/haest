@@ -275,7 +275,7 @@ impl CodeTool {
         if !records.iter().any(|r| r.call_id == id) {
             return Ok(None);
         }
-        Replay::of(id, records, stop.clone())
+        Replay::of(id, records, stop.clone(), CancellationToken::new())
             .map(Some)
             .map_err(|e| format!("Interrupted: its saved state could not be read ({e})."))
     }
@@ -405,7 +405,12 @@ impl CodeTool {
         // one goes another way: that one's result is still delivered.
         let halt = stop.child_token();
         let replay = match (records, own.tool_call_id()) {
-            (Some(records), Some(id)) => match Replay::of(id, &records, halt.clone()) {
+            (Some(records), Some(id)) => match Replay::of(
+                id,
+                &records,
+                halt.clone(),
+                CancellationToken::new(),
+            ) {
                 Ok(replay) => Some(replay),
                 Err(e) => {
                     let why = format!("Interrupted: its saved state could not be read ({e}).");
@@ -490,7 +495,12 @@ async fn finish(
             ctx.tool_call_id().unwrap_or("-")
         ));
     }
-    let tally = std::mem::take(&mut *bridge.tally());
+    let mut tally = std::mem::take(&mut *bridge.tally());
+    // A program run again on resume says which calls it had made it did
+    // not make again; one that went another way lists them all instead.
+    tally.resumed = (bridge.replay())
+        .filter(|replay| !replay.diverged())
+        .and_then(Replay::unmade);
     let nonzero = |v: f64| (v != 0.0).then_some(v);
     let seen = tally.seen.len();
     let out = ToolOutput {
