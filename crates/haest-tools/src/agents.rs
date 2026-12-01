@@ -264,6 +264,8 @@ pub struct AgentToolOptions {
     model_description: Option<String>,
     /// None = no `budget` parameter.
     budget_caps: Option<SubagentBudget>,
+    /// None = a program's Agent line names no number.
+    max_concurrent: Option<usize>,
 }
 
 impl Default for AgentToolOptions {
@@ -273,6 +275,7 @@ impl Default for AgentToolOptions {
             types: None,
             model_description: None,
             budget_caps: None,
+            max_concurrent: None,
         }
     }
 }
@@ -311,6 +314,17 @@ impl AgentToolOptions {
     #[must_use]
     pub fn with_budget_caps(mut self, caps: SubagentBudget) -> Self {
         self.budget_caps = Some(caps);
+        self
+    }
+
+    /// How many subagents run at once at most, across the whole tree: a
+    /// Code program's Agent line says it, so a fan-out knows its batch.
+    /// The model's own Agent reads as before. Without it the line names no
+    /// number; [`SubagentHub::tools_for`] sets it from
+    /// [`SubagentCaps::max_concurrent`].
+    #[must_use]
+    pub fn with_max_concurrent(mut self, max: usize) -> Self {
+        self.max_concurrent = Some(max);
         self
     }
 }

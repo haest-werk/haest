@@ -19,14 +19,16 @@ fn spoken(d: Duration) -> String {
 
 /// The line for the callable tools that are not read-only but run side by
 /// side (`together`, e.g. Agent); empty for none, so a list without one
-/// reads as it always did.
+/// reads as it always did. It teaches a fan-out that survives the tool's
+/// cap (Agent's line gives the number): settled batches no larger than it,
+/// since a call over it throws at once and calls elsewhere hold places too.
 fn together_line(together: &[String]) -> String {
     let Some(first) = together.first() else {
         return String::new();
     };
     let names = together.join(", ");
     format!(
-        "\n- Calls of {names} run side by side, with each other and with reads: fan out with `await Promise.all(xs.map(x => tools.{first}({{...}})))`. The most at once is the tool's own cap; a call over it throws at once. They share the files: two that write the same file race, so give each its own."
+        "\n- Calls of {names} run side by side, with each other and with reads. Fan out in batches no larger than the tool's cap, where its line gives one, each `await Promise.allSettled(batch.map(x => tools.{first}({{...}})))`: a call over the cap throws at once, and subagents nested or in the background hold places too, so a full batch may still see one refused. They share the files: two that write the same file race, so give each its own."
     )
 }
 

@@ -23,7 +23,12 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   that one still runs. Subagents share the
   workspace, so two that write the same file race. Code's description says
   how such calls run only when one is callable; with none, it reads as
-  before. `ToolWrapper` forwards `runs_together`. haest-tools'
+  before. It then teaches a fan-out in batches no larger than the cap,
+  each settled with `Promise.allSettled` (subagents nested or in the
+  background hold places too), and Agent's line in it gives the cap's
+  number: haest-tools' `AgentToolOptions::with_max_concurrent`, which
+  `SubagentHub::tools_for` sets from its caps; the model's own Agent reads
+  as before. `ToolWrapper` forwards `runs_together`. haest-tools'
   `AGENT_TOOLS` names the agent tools, and haest-code's `CODE_TOOL_NAME` is
   public.
 - Typed answers: a program's Agent call may pass `schema`, a JSON Schema
@@ -107,7 +112,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   built the Code tool over the tools without the agent tools, so a program
   got "Unknown tool Agent". Code now reaches the agent tools `code_tools`
   allows of the agent that holds it, main's or a subagent's. With none
-  allowed, Code is as it was.
+  allowed, Code is as it was. A pattern that matches them (`*`) now
+  includes Agent, SendMessage and StopAgent: with `agents` on, a program
+  may start subagents, and Code's description lists them.
 
 ## 0.8.0 (2026-12-01)
 

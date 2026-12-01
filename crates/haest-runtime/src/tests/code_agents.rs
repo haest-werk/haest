@@ -186,6 +186,33 @@ async fn a_program_over_the_subagent_cap_is_refused_at_once() {
     rt.shut_down().await;
 }
 
+/// Code's list gives the cap's number on Agent's line, and teaches a
+/// fan-out that survives it: settled batches, never one `Promise.all`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_is_told_how_many_subagents_run_at_once() {
+    let caps = SubagentCaps {
+        max_concurrent: 3,
+        ..SubagentCaps::default()
+    };
+    let model = Fan::new([], 1);
+    let rt = built(settings(caps), &model).await;
+    let code_tool = (rt.agent().deps().tools().tools().iter())
+        .find(|t| t.name() == "Code")
+        .map(|t| t.description())
+        .unwrap();
+    let line = (code_tool.lines())
+        .find(|l| l.starts_with("Agent("))
+        .unwrap_or_default();
+    assert!(line.contains("at most 3 at once"), "{line}");
+    assert!(!line.ends_with('…'), "the summary is whole: {line}");
+    assert!(
+        code_tool.contains("Promise.allSettled(batch"),
+        "{code_tool}"
+    );
+    assert!(!code_tool.contains("Promise.all("), "{code_tool}");
+    rt.shut_down().await;
+}
+
 /// With a schema, each call of the fan-out resolves to its subagent's
 /// answer as an object, and Code's list says Agent takes one.
 #[tokio::test(flavor = "multi_thread")]

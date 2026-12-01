@@ -94,20 +94,22 @@
 //! then reaches the agent tools of the agent that holds it, main's or a
 //! subagent's). A tool that changes things runs alone in a program, but one
 //! whose calls are each work of their own says
-//! [`runs_together`](haest_core::Tool::runs_together), as Agent does: its
-//! calls run side by side, so
+//! [`runs_together`](haest_core::Tool::runs_together), as Agent does (and
+//! SendMessage and StopAgent, so a program steers or stops a subagent while
+//! it runs): its calls run side by side, so
 //!
 //! ```js
-//! const answers = await Promise.all(dirs.map(d =>
+//! const answers = await Promise.allSettled(dirs.map(d =>
 //!   tools.Agent({ description: `audit ${d}`, prompt: `Audit ${d} for ...` })))
 //! ```
 //!
 //! runs one subagent per directory at once. The gate does not cap them: the
 //! subagent hub's caps do (`max_concurrent`, budgets), and a call over one is
-//! refused at once with the reason, never held back until another ends.
-//! Each is still a call with side effects: in a durable run it is on record
-//! before it starts. Code's description says how they run only when such a
-//! tool is callable.
+//! refused at once with the reason, never held back until another ends, so
+//! Code's description teaches batches no larger than the cap (Agent's line
+//! gives it). Each is still a call with side effects: in a durable run it
+//! is on record before it starts. Code's description says how they run only
+//! when such a tool is callable.
 //!
 //! Subagents share the workspace: two that write the same file race, and
 //! nothing locks a file between them. Give each its own files, or have them

@@ -118,10 +118,18 @@ impl Tool for AgentTool {
         }
         params
     }
-    /// The model's description, after a first sentence that says what a
-    /// call resolves to: a program's line shows only that sentence.
+    /// The model's description, after a first sentence that says how many
+    /// run at once and what a call resolves to: a program's line shows only
+    /// that sentence.
     fn program_description(&self) -> String {
-        format!("{PROGRAM_SUMMARY} {}", self.description())
+        let at_once = match self.opts.max_concurrent {
+            Some(n) => format!(", at most {n} at once"),
+            None => String::new(),
+        };
+        format!(
+            "Run a subagent on one task{at_once}; resolves to its text, or with `schema` the JSON value matching it. {}",
+            self.description()
+        )
     }
     /// The model's parameters, and `schema`: a program's alone.
     fn program_parameters(&self) -> Value {
@@ -197,10 +205,6 @@ impl Tool for AgentTool {
         })
     }
 }
-
-/// The first sentence of Agent's description for a program: what its call
-/// resolves to.
-const PROGRAM_SUMMARY: &str = "Run a subagent on one self-contained task; resolves to its answer: its text, or with `schema` the JSON value that matches it.";
 
 /// The call's `schema`: a program's only (a model's own call reads as it
 /// always did, a `schema` in it unread), in the foreground, and a JSON

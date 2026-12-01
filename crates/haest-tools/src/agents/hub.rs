@@ -177,12 +177,14 @@ impl SubagentHub {
     /// `max_concurrent` is not 0), SendMessage and StopAgent always. The Agent
     /// tool offers the parent's kinds of subagent
     /// ([`SubagentParent::agent_tool_options`](super::SubagentParent::agent_tool_options)),
-    /// and a `budget` when [`SubagentCaps::budgets`] is on.
+    /// and a `budget` when [`SubagentCaps::budgets`] is on; a program's
+    /// Agent line says `max_concurrent`.
     pub fn tools_for(&self, me: &AgentRef) -> Tools {
         let caps = &self.0.caps;
         let opts = AgentToolOptions {
             can_spawn: me.depth < caps.max_depth && caps.max_concurrent > 0,
             budget_caps: caps.budgets.then(|| self.budget_caps()),
+            max_concurrent: Some(caps.max_concurrent),
             ..self.0.parent.agent_tool_options()
         };
         agent_tools(self.clone(), me.clone(), opts)
