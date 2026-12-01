@@ -174,8 +174,9 @@ impl SubagentHub {
     /// when it has one), reporting it to the parent, then give back its
     /// `seat` and close its run (`member`); the answer, with any message that
     /// arrived after it finished appended unread, and, when it was suspended
-    /// to go on later, what had reached it that it had not read
-    /// (`Some(None)`: nothing).
+    /// to go on later (by a suspend, or in a durable run by its caller's
+    /// stop), what had reached it that it had not read (`Some(None)`:
+    /// nothing).
     pub(super) async fn run_member(
         &self,
         seat: Seat,
@@ -205,6 +206,10 @@ impl SubagentHub {
         )
         .await;
         let suspended = out.ending == Ending::Suspended;
+        // A durable member whose caller stopped was suspended too (`drive`):
+        // when its caller was, its call keeps no result, so what it had not
+        // read is kept for it as well as told in its answer.
+        let kept = suspended || (out.ending == Ending::CallerCancelled && run.key.is_some());
         self.0
             .parent
             .on_subagent(&run.id, SubagentEvent::Stopped { ok: out.ok() });
@@ -241,6 +246,6 @@ impl SubagentHub {
             cost_usd,
             resumable,
         };
-        (out, suspended.then_some(late))
+        (out, kept.then_some(late))
     }
 }

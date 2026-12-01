@@ -71,13 +71,29 @@ impl<U> Runtime<U> {
         }
     }
 
+    /// Whether the last turn this process ran was a durable turn it
+    /// suspended (feature `durable`): it stays the conversation's last turn,
+    /// so no turn of main's own starts on top of it, until the human's next.
+    pub(crate) fn turn_suspended(&self) -> bool {
+        #[cfg(feature = "durable")]
+        if let Some(durable) = &self.durable {
+            return durable.suspended();
+        }
+        false
+    }
+
     /// The next time something comes for a turn the human did not start: an
     /// arrival in the inbox, or (feature `durable`) the alarm of a turn that
-    /// waits. Cancel-safe; never, once nothing can come.
+    /// waits. Cancel-safe; never, once nothing can come, nor while a
+    /// suspended turn is the last one ([`Self::turn_suspended`]: what
+    /// arrives waits for the human's next turn).
     #[cfg(feature = "session")]
     pub(crate) async fn next_arrival(&mut self) {
         #[cfg(feature = "durable")]
         if let Some(durable) = self.durable.as_mut() {
+            if durable.suspended() {
+                return std::future::pending().await;
+            }
             tokio::select! {
                 more = self.inbox.wait() => if !more {
                     durable.alarm().await;

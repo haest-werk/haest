@@ -15,7 +15,27 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use super::{Open, SubagentHub};
-use crate::agents::{AgentError, AgentRef, SpawnInput, SubagentBudget};
+use crate::agents::{AgentError, AgentRef, SpawnInput, SubagentBudget, members::Status};
+
+/// EXPERIMENTAL: the members [`SubagentHub::suspend_all`] or
+/// [`SubagentHub::end_all`] found with their turn not ended, as each left
+/// them. A host waits for them (each one's run then records where it
+/// stopped) and tells the human.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Halted {
+    /// Stopping, for good: stopped then, or before and not ended yet.
+    pub stopped: usize,
+    /// Suspended: each goes on from its own run at a resume.
+    pub suspended: usize,
+}
+
+impl Halted {
+    /// How many in all.
+    pub fn total(&self) -> usize {
+        self.stopped + self.suspended
+    }
+}
 
 /// What an Agent call records of its member (`agent` names which).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -24,7 +44,8 @@ pub(crate) enum AgentRecord {
     /// The member is about to run: written before it does.
     Started(MemberRecord),
     /// A background member's answer was taken in by its starter (or the
-    /// conversation's turn ended): nothing to take on.
+    /// conversation's turn ended): nothing to take on. A foreground
+    /// member's: its Agent call has its answer, so it does not come back.
     Handed,
     /// The member was suspended to go on later, with what had reached it
     /// that it had not read: it reads that when it goes on. The last one a
@@ -241,7 +262,8 @@ impl SubagentHub {
                 members.remember(&f.member.name);
                 // A foreground one comes back when its call goes on: an
                 // answer for it waits for it till then (stop_awaiting).
-                if !f.member.background || adopting(f) {
+                // One whose call has its answer does not come back.
+                if !f.handed {
                     members.await_back(&f.member.name);
                 }
             }
@@ -290,19 +312,27 @@ impl SubagentHub {
     /// background one hands nothing back; what had reached it that it had
     /// not read is recorded, for it to read when it goes on. A member
     /// outside a durable run is stopped, as [`stop_all`](Self::stop_all)
-    /// stops it. Returns how many were suspended (the ones stopped not
-    /// counted).
-    pub fn suspend_all(&self) -> usize {
-        let mut members = self.lock_members();
-        let names: Vec<String> = members.running().map(|m| m.me.name.clone()).collect();
-        let mut suspended = 0;
-        for name in &names {
-            if let Some(m) = members.get_mut(name) {
-                suspended += usize::from(m.durable);
-                m.suspend();
+    /// stops it. Returns the members whose turn had not ended: how many it
+    /// suspended, and how many are stopping (stopped here, or before and
+    /// not ended yet), counted as it went.
+    pub fn suspend_all(&self) -> Halted {
+        let mut halted = Halted::default();
+        for m in self.lock_members().live_mut() {
+            match m.status {
+                Status::Running if m.durable => {
+                    m.suspend();
+                    halted.suspended += 1;
+                }
+                // Outside a durable run, the suspend stops it.
+                Status::Running => {
+                    m.suspend();
+                    halted.stopped += 1;
+                }
+                Status::Stopped => halted.stopped += 1,
+                Status::Done | Status::Suspended => {}
             }
         }
-        suspended
+        halted
     }
 
     /// EXPERIMENTAL: what main took in (a user message's text, as its
@@ -336,13 +366,23 @@ impl SubagentHub {
     /// every running member is stopped, as [`stop_all`](Self::stop_all)
     /// does, and every durable background member is done with: noted
     /// handed, its answer read or not, so no resume takes it on again.
-    pub fn end_all(&self) {
-        self.stop_all();
-        let owed = self.lock_members().owed_none();
+    /// Returns the members whose turn had not ended, all stopping (stopped
+    /// here, or before and not ended yet), counted as it went.
+    pub fn end_all(&self) -> Halted {
+        let mut halted = Halted::default();
+        let owed = {
+            let mut members = self.lock_members();
+            for m in members.live_mut() {
+                m.stop();
+                halted.stopped += usize::from(m.status == Status::Stopped);
+            }
+            members.owed_none()
+        };
         for recorder in owed {
             // Lands with the host's flush before it exits.
             let _ = recorder.note(&AgentRecord::Handed);
         }
+        halted
     }
 
     /// The durable member of `journal` was suspended with `unread` (what

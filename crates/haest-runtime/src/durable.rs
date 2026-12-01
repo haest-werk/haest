@@ -39,6 +39,8 @@ pub(crate) struct Durable {
     /// The last turn this process ran stopped without ending (suspended,
     /// failed, waiting): a resume goes on with it.
     stopped_open: bool,
+    /// The last turn this process ran was suspended ([`Self::suspended`]).
+    suspended: bool,
 }
 
 impl Durable {
@@ -78,6 +80,7 @@ impl Durable {
             hooks: hooks.clone(),
             armed: std::sync::Mutex::default(),
             stopped_open: false,
+            suspended: false,
         };
         if let Some(waiting) = durable.session.waiting() {
             let now = now_ms();
@@ -114,6 +117,16 @@ impl Durable {
     /// waits. A resume goes on with it, so its background jobs run on.
     pub(crate) fn turn_open(&self) -> bool {
         self.stopped_open || self.session.unfinished().is_some() || self.session.waiting().is_some()
+    }
+
+    /// Whether the last turn this process ran was suspended (a host stopped
+    /// it to go on with it later: [`AgentControl::suspend`](haest_core::AgentControl::suspend))
+    /// and its run is still open. It stays the conversation's last turn, so
+    /// a resume goes on with it: no turn of main's own starts on top of it,
+    /// until the human's next turn (which starts after it, as after an
+    /// error). A turn that waits is not suspended: a message ends its wait.
+    pub(crate) fn suspended(&self) -> bool {
+        self.suspended
     }
 
     /// Where the session's durable background jobs keep their files.
@@ -240,6 +253,7 @@ impl Durable {
     pub(crate) fn switch(&mut self, hooks: &RuntimeHooks) {
         self.session.take_waiting();
         self.stopped_open = false;
+        self.suspended = false;
         self.disarm();
         let file = hooks.store();
         let id = file.session_id().to_string();
@@ -316,6 +330,7 @@ impl Durable {
             }
             _ => false,
         };
+        self.suspended = end.stop_reason == StopReason::Aborted && self.stopped_open;
         if end.stop_reason != StopReason::Waiting {
             return end;
         }

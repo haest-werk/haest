@@ -76,8 +76,13 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
         Runtime::next_agent_turn(self)
     }
 
-    /// What the last turn left unread, and what reached the inbox since.
+    /// What the last turn left unread, and what reached the inbox since;
+    /// None after a durable turn this process suspended, as
+    /// [`Runtime::next_agent_turn`]: it rides in with the human's next turn.
     fn take_unread(&mut self) -> Option<String> {
+        if self.turn_suspended() {
+            return None;
+        }
         let control = self.agent().control();
         self.inbox.take(&control)
     }
@@ -94,8 +99,10 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
     }
 
     /// A subagent's answer is still due: between turns, a background one's.
+    /// None is after a durable turn this process suspended: no turn starts
+    /// on an answer then, so a host that waits for them stops waiting.
     fn expecting(&self) -> bool {
-        !self.subagents.idle()
+        !self.turn_suspended() && !self.subagents.idle()
     }
 
     /// Main's prompt cache's next tick ([`Agent::next_cache_tick`]).

@@ -21,7 +21,7 @@ use tokio_util::sync::CancellationToken;
 
 pub use budget::SubagentBudget;
 pub use events::{AgentMessage, Sender, SubagentEvent};
-pub use hub::SubagentHub;
+pub use hub::{Halted, SubagentHub};
 pub use member::{Ending, Member, MemberCaps, MemberEnd, MemberRun, MemberStart, Spend};
 pub use parent::{SubagentParent, SubagentParentRef};
 pub use run::subagent_note;

@@ -36,8 +36,8 @@ type Script = Arc<Mutex<VecDeque<Option<AssistantMessage>>>>;
 pub(super) struct Roles {
     main: Script,
     sub: Script,
-    hung: Arc<AtomicUsize>,
-    pulse: Arc<Notify>,
+    pub(super) hung: Arc<AtomicUsize>,
+    pub(super) pulse: Arc<Notify>,
     sub_asked: Arc<AtomicUsize>,
 }
 
@@ -61,7 +61,7 @@ impl Roles {
     }
 
     /// Once `n` calls wait.
-    async fn hung(&self, n: usize) {
+    pub(super) async fn hung(&self, n: usize) {
         while self.hung.load(Ordering::SeqCst) < n {
             let pulse = self.pulse.notified();
             if self.hung.load(Ordering::SeqCst) >= n {
@@ -100,7 +100,7 @@ impl Provider for Roles {
 }
 
 /// Durable turns and subagents, no other tools, sessions under `/data`.
-fn settings() -> Settings {
+pub(super) fn settings() -> Settings {
     Settings {
         durable: true,
         approvals: false,
@@ -111,7 +111,7 @@ fn settings() -> Settings {
     }
 }
 
-async fn built(
+pub(super) async fn built(
     fs: &Arc<MemFs>,
     model: &Roles,
     resume: Resume,
@@ -139,14 +139,14 @@ pub(super) fn say(text: &str) -> Option<AssistantMessage> {
 }
 
 /// The records of the file at `path`, as JSON.
-async fn records(fs: &MemFs, path: &str) -> Vec<Value> {
+pub(super) async fn records(fs: &MemFs, path: &str) -> Vec<Value> {
     let text = String::from_utf8(fs.read(path.as_ref()).await.unwrap()).unwrap();
     text.lines()
         .filter_map(|l| serde_json::from_str(l).ok())
         .collect()
 }
 
-fn count(records: &[Value], what: impl Fn(&Value) -> bool) -> usize {
+pub(super) fn count(records: &[Value], what: impl Fn(&Value) -> bool) -> usize {
     records.iter().filter(|r| what(r)).count()
 }
 
@@ -243,7 +243,7 @@ async fn a_suspended_turns_background_member_is_taken_on_by_the_resumed_session(
 
 /// Everything `fs` holds now, copied: what a process that exited right
 /// here left on disk.
-async fn snapshot(fs: &MemFs) -> Arc<MemFs> {
+pub(super) async fn snapshot(fs: &MemFs) -> Arc<MemFs> {
     let mut files = Vec::new();
     let mut dirs = vec![std::path::PathBuf::from("/")];
     while let Some(dir) = dirs.pop() {

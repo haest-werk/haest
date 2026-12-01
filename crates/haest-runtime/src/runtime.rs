@@ -188,7 +188,15 @@ impl<U> Runtime<U> {
     /// when nothing waits, or when the gate holds what does: it then rides in
     /// with the human's next turn. Run each with [`run`](Self::run) until
     /// this is None.
+    ///
+    /// EXPERIMENTAL (feature `durable`): None too after a durable turn this
+    /// process suspended ([`AgentControl::suspend`](haest_core::AgentControl::suspend)):
+    /// it stays the conversation's last turn, so a resume goes on with it,
+    /// and what waits rides in with the human's next turn.
     pub fn next_agent_turn(&mut self) -> Option<String> {
+        if self.turn_suspended() {
+            return None;
+        }
         // A resumed session's durable turn that never ended goes on first,
         // past the gate: the human started it.
         #[cfg(feature = "durable")]
@@ -283,34 +291,42 @@ impl<U> Runtime<U> {
     /// counted so). A turn that ended (an answer, a cap, the human's
     /// interrupt) takes its jobs and subagents with it: they are stopped
     /// for good ([`SubagentHub::end_all`]), so no resume takes one on
-    /// again. Either way the subagents are waited for, at most 3 seconds,
-    /// so each one's run records where it stopped.
+    /// again. Either way every subagent whose turn has not ended is waited
+    /// for, at most 3 seconds, so each one's run records where it stopped:
+    /// one stopped before this ([`SubagentHub::stop_all`]) too, and counted
+    /// in [`ShutDown::subagents`]. With the `durable` setting off the
+    /// subagents are stopped and not waited for.
     pub async fn shut_down(&self) -> ShutDown {
         #[cfg(feature = "durable")]
-        let keep = self
-            .durable
-            .as_ref()
-            .is_some_and(crate::durable::Durable::turn_open);
+        let (durable, keep) = match &self.durable {
+            Some(durable) => (true, durable.turn_open()),
+            None => (false, false),
+        };
         #[cfg(not(feature = "durable"))]
-        let keep = false;
-        let running = self.subagents.running().len();
-        let (subagents, suspended) = if keep {
-            let suspended = self.subagents.suspend_all();
-            (running - suspended, suspended)
+        let (durable, keep) = (false, false);
+        let (subagents, suspended) = if durable {
+            let halted = if keep {
+                self.subagents.suspend_all()
+            } else {
+                // Done with for good: none is taken on again by a resume.
+                self.subagents.end_all()
+            };
+            if halted.total() > 0 {
+                // Each one's run keeps what it did up to here, or ends.
+                self.subagents.settled(SUSPEND_GRACE).await;
+            }
+            (halted.stopped, halted.suspended)
         } else {
-            // Done with for good: none is taken on again by a resume.
-            self.subagents.end_all();
+            let running = self.subagents.running().len();
+            self.subagents.stop_all();
             (running, 0)
         };
-        if running > 0 {
-            // Each one's run keeps what it did up to here, or ends.
-            self.subagents.settled(SUSPEND_GRACE).await;
-        }
         let (jobs, released) = match &self.jobs {
             Some(jobs) if keep => {
                 let running = jobs.running().len();
                 let released = release_jobs(jobs).await;
-                (running - released, released)
+                // A job a member started meanwhile may be let go too.
+                (running.saturating_sub(released), released)
             }
             Some(jobs) => (kill_jobs(jobs).await, 0),
             None => (0, 0),

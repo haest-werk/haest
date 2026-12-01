@@ -579,6 +579,71 @@ async fn a_nested_background_answer_goes_to_the_member_that_started_it() {
     assert!(r.for_main().is_empty(), "{:?}", r.for_main());
 }
 
+/// Main -> foreground "a" -> background "b"; "a" answers its call, and the
+/// turn is suspended after, with "b" still at work. "a" never comes back
+/// (its call has its answer), so the next process hands "b"'s answer to
+/// main at once instead of holding it for "a".
+#[tokio::test(flavor = "multi_thread")]
+async fn a_nested_background_answer_whose_starter_answered_before_the_stop_goes_to_main() {
+    let store = MemoryRunStore::new();
+    let at = RunStoreRef::new(store.clone());
+    let reached = Arc::new(Notify::new());
+    let hit = reached.clone();
+    let main: Script = Box::new(move |_, n| {
+        let hit = hit.clone();
+        Box::pin(async move {
+            if n == 0 {
+                let a = json!({"description": "a", "name": "a", "prompt": "pa"});
+                return vec![call("a1", "Agent", a)];
+            }
+            hit.notify_one();
+            std::future::pending::<Vec<AssistantPart>>().await
+        })
+    });
+    let sub: Script = Box::new(move |req, _| {
+        Box::pin(async move {
+            let a = req.system.contains("You are agent \"a\"");
+            let asked = req.messages.iter().any(|m| matches!(m, Message::Tool(_)));
+            match (a, asked) {
+                (true, false) => {
+                    let b = json!({"description": "b", "name": "b", "prompt": "pb", "run_in_background": true});
+                    vec![call("b1", "Agent", b)]
+                }
+                (true, true) => say("a-done"),
+                _ => std::future::pending::<Vec<AssistantPart>>().await,
+            }
+        })
+    });
+    let mut r = durable(main, sub, &store);
+    let control = r.main.control();
+    let stopper = async {
+        reached.notified().await;
+        control.suspend();
+    };
+    let turn = key();
+    let (end, ()) = tokio::join!(r.main.run_durable(&turn, "go", &mut r.events), stopper);
+    assert_eq!(end.unwrap().stop_reason, StopReason::Aborted);
+    r.hub.suspend_all();
+    assert!(r.hub.settled(std::time::Duration::from_secs(5)).await);
+    assert!(
+        load(&store, "s1/1/a").await.unwrap().end.is_some(),
+        "a ended"
+    );
+    assert!(load(&store, "s1/1/a/b").await.unwrap().end.is_none());
+
+    // Another process.
+    let sub = now(|_, _| say("b-done"));
+    let r = durable(now(|_, _| say("thanks")), sub, &store);
+    assert_eq!(r.hub.adopt(&all_records(&store), &at), ["b"]);
+    assert!(r.hub.settled(std::time::Duration::from_secs(5)).await);
+    let told = r.for_main();
+    assert!(
+        told.iter()
+            .any(|t| matches!(t, ForMain::Answer(a) if a.contains("b-done"))),
+        "held for a starter that never comes back: {told:?}"
+    );
+}
+
 /// A message delivered to a member ("it reads it at its next step") that
 /// is suspended before that step is read when it goes on.
 #[tokio::test(flavor = "multi_thread")]
@@ -618,6 +683,52 @@ async fn a_message_delivered_before_a_suspend_is_read_after_the_resume() {
     );
 }
 
+/// The same for a foreground member, suspended with its starter's turn (its
+/// caller stops): its call keeps no result, so what it had not read is kept
+/// for its resume, not only put in that answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_delivered_to_a_foreground_member_before_its_turn_was_suspended_is_read_after_the_resume()
+ {
+    let store = MemoryRunStore::new();
+    let at = RunStoreRef::new(store.clone());
+    let reached = Arc::new(Notify::new());
+    let fg = json!({"description": "scout", "prompt": "find txt"});
+    let mut r = durable(spawns(fg, "thanks"), globs_then_hangs(&reached), &store);
+    let control = r.main.control();
+    let hub = r.hub.clone();
+    let stopper = async {
+        reached.notified().await;
+        let message = crate::agents::AgentMessage::new(agent("main"), "scout-1", "hurry: only /p");
+        hub.deliver(message).unwrap();
+        // A host that closes: main's turn first (the Agent call's caller).
+        control.suspend();
+    };
+    let turn = key();
+    let (end, ()) = tokio::join!(r.main.run_durable(&turn, "go", &mut r.events), stopper);
+    assert_eq!(end.unwrap().stop_reason, StopReason::Aborted);
+    r.hub.suspend_all();
+    assert!(r.hub.settled(std::time::Duration::from_secs(5)).await);
+    assert!(load(&store, "s1/1/scout-1").await.unwrap().end.is_none());
+
+    let read: Arc<Mutex<Vec<String>>> = Arc::default();
+    let seen = read.clone();
+    let sub = now(move |req, _| {
+        seen.lock()
+            .unwrap()
+            .extend(super::support::texts(&req.messages));
+        say("found a.txt")
+    });
+    let mut r = durable(now(|_, _| say("thanks")), sub, &store);
+    assert!(r.hub.adopt(&records(&store, &key()), &at).is_empty());
+    let out = r.main.resume_durable(&key(), &mut r.events).await.unwrap();
+    assert_eq!(out.text, "thanks");
+    assert!(
+        read.lock().unwrap().iter().any(|t| t.contains("hurry")),
+        "the delivered message was lost with the suspend: {:?}",
+        read.lock().unwrap()
+    );
+}
+
 /// Only a member that goes on later counts as suspended: one outside a
 /// durable run is stopped, as `stop_all` stops it.
 #[tokio::test(flavor = "multi_thread")]
@@ -632,7 +743,9 @@ async fn only_a_member_of_a_durable_run_counts_as_suspended() {
     );
     r.turn("go").await;
     reached.notified().await;
-    assert_eq!(r.hub.suspend_all(), 0, "a member outside a durable run");
+    let halted = r.hub.suspend_all();
+    let counted = (halted.stopped, halted.suspended);
+    assert_eq!(counted, (1, 0), "a member outside a durable run is stopped");
     assert!(r.hub.settled(std::time::Duration::from_secs(5)).await);
 
     let reached = Arc::new(Notify::new());
@@ -642,7 +755,9 @@ async fn only_a_member_of_a_durable_run_counts_as_suspended() {
         .await
         .unwrap();
     reached.notified().await;
-    assert_eq!(r.hub.suspend_all(), 1, "a member of a durable run");
+    let halted = r.hub.suspend_all();
+    let counted = (halted.stopped, halted.suspended);
+    assert_eq!(counted, (0, 1), "a member of a durable run");
     assert!(r.hub.settled(std::time::Duration::from_secs(5)).await);
 }
 

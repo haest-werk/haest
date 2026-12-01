@@ -136,9 +136,16 @@ impl SubagentHub {
                 let member_run = hub.run_member(seat, run, agent, member, prompt, Some(caller));
                 let (out, suspended) = member_run.await;
                 drop(held);
-                // Suspended, its call goes on with it after a restart.
-                if let (Some(unread), Some(j)) = (suspended, &journal) {
-                    hub.keep_unread(j, unread).await;
+                match (suspended, &journal) {
+                    // Suspended, its call goes on with it after a restart.
+                    (Some(unread), Some(j)) => hub.keep_unread(j, unread).await,
+                    // Its call has its answer: a resume does not wait for it
+                    // to come back (noted, not waited for: one lost to a
+                    // kill is waited for, as before).
+                    (None, Some(j)) => {
+                        let _ = j.recorder.note(&AgentRecord::Handed);
+                    }
+                    (_, None) => {}
                 }
                 out
             });

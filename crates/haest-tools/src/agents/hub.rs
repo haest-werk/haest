@@ -23,6 +23,7 @@ mod post;
 mod settle;
 mod start;
 
+pub use durable::Halted;
 use durable::Journal;
 pub(crate) use durable::on_resume;
 use member_run::Seat;
@@ -308,14 +309,7 @@ impl AgentDirectory for SubagentHub {
     /// StopAgent: stop the subagent `name`; false when it is not running.
     fn stop(&self, name: &str) -> bool {
         let mut members = self.lock_members();
-        match members.get_mut(name) {
-            Some(m) if m.status == Status::Running => {
-                m.status = Status::Stopped;
-                m.abort();
-                true
-            }
-            _ => false,
-        }
+        members.get_mut(name).is_some_and(|m| m.stop())
     }
 }
 

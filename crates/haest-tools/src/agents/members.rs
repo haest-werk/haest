@@ -60,6 +60,17 @@ impl Member {
         }
     }
 
+    /// StopAgent: a running member's turn stops; false when it is not
+    /// running.
+    pub(super) fn stop(&mut self) -> bool {
+        if self.status != Status::Running {
+            return false;
+        }
+        self.status = Status::Stopped;
+        self.abort();
+        true
+    }
+
     /// Its turn stops to go on later: its driver suspends it.
     pub(super) fn suspend(&mut self) {
         self.status = Status::Suspended;
@@ -99,6 +110,11 @@ pub(super) struct Members {
 impl Members {
     pub(super) fn running(&self) -> impl Iterator<Item = &Member> {
         self.live.iter().filter(|m| m.status == Status::Running)
+    }
+
+    /// Every member whose turn has not ended (running, or stopping).
+    pub(super) fn live_mut(&mut self) -> impl Iterator<Item = &mut Member> {
+        self.live.iter_mut()
     }
 
     pub(super) fn get_mut(&mut self, name: &str) -> Option<&mut Member> {

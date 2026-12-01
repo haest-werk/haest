@@ -174,8 +174,8 @@ pub use haest_http as http;
 
 pub use agents::{
     AgentDirectory, AgentDirectoryRef, AgentError, AgentMessage, AgentRef, AgentToolOptions,
-    Ending, MAIN_AGENT, Member, MemberCaps, MemberEnd, MemberRun, MemberStart, Sender, SpawnInput,
-    SpawnOutcome, Spend, SubagentBudget, SubagentEvent, SubagentHub, SubagentParent,
+    Ending, Halted, MAIN_AGENT, Member, MemberCaps, MemberEnd, MemberRun, MemberStart, Sender,
+    SpawnInput, SpawnOutcome, Spend, SubagentBudget, SubagentEvent, SubagentHub, SubagentParent,
     SubagentParentRef, SubagentTypes, agent_tools, subagent_note,
 };
 pub use bash::{BASH_MAX_TIMEOUT, BASH_TIMEOUT, BashOptions, BashTool};
