@@ -143,6 +143,33 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   and `JobStatus::Lost`; Bash's resumed call answers from its records.
   haest-durable: `SessionRunStore::dir` and `SessionRunStore::tool_records`.
   haest-runtime: `release_jobs`, and `ShutDown::released`.
+- EXPERIMENTAL, with durable turns on: a durable turn's subagents go on
+  after a stop. Each keeps its own run under its Agent call's run's key
+  and its name (`<id>/<n>/<name>`), in a file beside the session file
+  (`<id>.d/runs/<n>%2F<name>.jsonl`, the same records as the session's),
+  and its Agent call records it (name, key, model, prompt, budget,
+  foreground or background) before it runs: one whose start cannot be
+  recorded never runs. When a turn is suspended (a supervisor's SIGINT)
+  its subagents are suspended with it, not stopped: their runs stay
+  unfinished and a foreground Agent call keeps no result. `haest --resume
+  <id> --durable -w real` goes on with each under the same name: a
+  foreground one when its Agent call does (a model call whose answer
+  landed is not paid again, a tool call whose result landed does not run
+  again, a cut-off call is answered as any durable turn's is), and one
+  whose run had ended answers how it ended, no model asked; a background
+  one is taken on as the session opens (haest says so) and its answer
+  reaches main once. SendMessage and StopAgent reach a subagent that went
+  on; a new subagent never gets the name of one from before the stop; a
+  subagent's background jobs survive as main's do. After a turn that
+  ended, the subagents are stopped as before; after one that is not over,
+  haest says how many it suspended. haest-core:
+  `ToolOutput::open_if_suspended` (a result a suspended durable run leaves
+  open, for a resume to look up again). haest-tools:
+  `AgentDirectory::spawn_in`, `SpawnOutcome::resumable`,
+  `Ending::Suspended`, `SubagentHub::adopt` and `SubagentHub::suspend_all`;
+  the Agent tool's `on_resume_call`. haest-durable: a run under a turn
+  keeps a file of its own, read by `SessionRunStore::tool_records` too;
+  `SessionRunStore::flush_runs`. haest-runtime: `ShutDown::suspended`.
 - haest-code: a Code call cut off in a durable run whose program may
   write is answered from what it recorded, and not run again. The program
   records its inner calls through the tool recorder (a call with side

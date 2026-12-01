@@ -412,9 +412,8 @@ Sessions:
   stdin is not a terminal (`-p` in CI, `timeout -s INT`, a parent over
   `--stdio`) comes from a supervisor: it suspends the turn, as a kill
   stops it, and a resume goes on with it. A
-  subagent's turn is not durable, and neither is a `parallel` or `pipeline`
-  flow: a resumed turn answers a subagent call a stop cut off as
-  interrupted. A tool result still queued for the session file when the
+  `parallel` or `pipeline` flow is not durable: a resumed turn answers a
+  call of one a stop cut off as interrupted. A tool result still queued for the session file when the
   process is killed is lost, and its call is answered as interrupted on
   resume (it ran once, never twice). Written means handed to the file
   system: a kill keeps it, a power cut may not. A shell command still
@@ -471,10 +470,37 @@ Sessions:
   its output again. The output file grows for as long as the job runs (the
   model reads the last 1 MB at most) and is removed once the job's end is
   recorded. A job is taken on only by a resume of its own session (one
-  started before `/clear` stays with the old one). A job a subagent starts
-  runs on pipes. A job ends when its command does, and what it left
+  started before `/clear` stays with the old one). A job ends when its command does, and what it left
   running in its group (`server &`) is killed with it. Each job runs under
   a small bash wrapper with a watchdog beside it: two processes more.
+- A durable turn's subagents (EXPERIMENTAL) go on after a stop: with the
+  `durable` setting on, each subagent keeps its own run in a file beside
+  the session file (`<id>.d/runs/<n>%2F<name>.jsonl`, its turn's number
+  and its name), and its Agent call records it before it runs. A resume
+  goes on with it under the same name: a model call whose answer landed
+  is not paid again, a tool call whose result landed does not run again,
+  and a call a stop cut off is answered as any durable turn's is
+  (interrupted, unless its tool can run again or look up what happened). A
+  foreground subagent goes on when its Agent call does, in the resumed
+  turn; one whose run had ended answers how it ended, no model asked. A
+  background one is taken on as the session opens (haest says so), and
+  its answer reaches main once. SendMessage and StopAgent reach a
+  subagent that went on, and a new subagent never gets the name of one
+  from before the stop. When haest stops after a turn that ended, its
+  subagents are stopped, as without durable turns; when the turn is not
+  over, they are suspended (haest says how many) and go on at the resume.
+  A subagent's background jobs survive as main's do.
+- Durable subagents, as built: a background answer is recorded as handed
+  over as it is queued for main, without waiting for the disk, so a stop
+  right after may hand it over again at the resume. A foreground subagent
+  whose turn the human interrupted keeps an unfinished run nothing goes on
+  with (its call already has the answer it had so far). A subagent that
+  goes on takes its seat again without the caps' check (it counted when it
+  started). A host that runs a subagent on deps of its own
+  (`MemberRun::deps`) makes it durable only when those deps have a run
+  store. A subagent's own subagents (`max_agent_depth` above 1) take the
+  same path, but no test covers them. A run file is never removed, as the
+  session file is not.
 - Waits, as built: an event sent before the turn waits is refused
   (`WakeError::NotWaiting`; over a session, "send it again once the turn
   waits"), not kept for it. Events carry no id: a second send of one the

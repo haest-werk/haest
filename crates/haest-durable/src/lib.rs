@@ -68,10 +68,49 @@
 //! process group once nothing renewed it for an hour (`JOB_LEASE`). A job
 //! that ends kills what it left running in its group.
 //!
+//! # Subagents that go on
+//!
+//! A durable turn's subagents keep durable runs of their own. haest-tools'
+//! `SubagentHub` runs each under its Agent call's run's key and its name
+//! ([`RunKey::child`](haest_core::run::RunKey::child), `<id>/<n>/<name>`),
+//! and [`SessionRunStore`] keeps such a run, a key under one of its turns,
+//! in a file of its own beside the session file (`<id>.d/runs/`, the key
+//! below the session id, escaped: `1%2Fscout-1.jsonl`), the same records
+//! as a turn's: the session file holds one run at a time, the turn's. The
+//! Agent call records the subagent before it runs (its name, key, model,
+//! prompt, budget, and whether it runs in the background); one whose start
+//! cannot be recorded never runs.
+//!
+//! When a turn is suspended, its subagents are suspended with it
+//! ([`AgentControl::suspend`](haest_core::AgentControl::suspend)), not
+//! stopped: their runs stay unfinished, and a foreground Agent call keeps
+//! no result ([`ToolOutput::open_if_suspended`](haest_core::ToolOutput::open_if_suspended)).
+//! A resumed session goes on with each under the same name:
+//!
+//! - a foreground subagent when its Agent call does, in the resumed turn
+//!   (the call looks it up, `ResumeCall::Lookup`): from its own run, so a
+//!   model call whose answer landed is not paid again, a tool call whose
+//!   result landed does not run again, and a call cut off is answered by
+//!   its tool's `OnResume`; one whose run had ended answers how it ended,
+//!   no model asked;
+//! - a background subagent as the session opens (`SubagentHub::adopt`,
+//!   from [`SessionRunStore::tool_records`], which reads the run files
+//!   too); its Agent call answers from its record, and its answer reaches
+//!   main once (a record says it was handed over);
+//! - SendMessage and StopAgent reach a subagent that went on, a new
+//!   subagent never gets the name of one from before the stop, and a
+//!   subagent's background jobs survive as main's do.
+//!
+//! When a subagent ends with the turn: the rule is the jobs' rule. After a
+//! turn that ENDED the host stops its subagents, as it always did; after
+//! one NOT OVER it suspends them (haest-runtime's `ShutDown::suspended`).
+//! A subagent's run goes on with its turn's, so it never waits: `Wait` is
+//! main's only.
+//!
 //! # Limitations
 //!
-//! - One session file holds one conversation's turns: a subagent's turn is
-//!   not durable, and neither is a `parallel` or `pipeline` flow.
+//! - A `parallel` or `pipeline` flow is not durable: a resumed turn answers
+//!   a call of one a stop cut off as interrupted.
 //! - A record lands when the session file's writer has written it: a tool
 //!   with side effects runs only after its call is written, but a result
 //!   still queued when the process is killed is lost, and its call is then
@@ -94,10 +133,20 @@
 //!   reported so (`killed when its lease ran out`); the lease is fixed at
 //!   one hour. A job is taken on only by a resume of the session it was
 //!   started in: one started before a `/clear` stays with the old session.
-//!   A job a subagent starts runs on pipes (a subagent's turn is not
-//!   durable). Each job runs under a small bash wrapper with a watchdog
-//!   beside it, two processes more than a job on pipes; on systems other
-//!   than macOS and Linux every job runs on pipes.
+//!   Each job runs under a small bash wrapper with a watchdog beside it,
+//!   two processes more than a job on pipes; on systems other than macOS
+//!   and Linux every job runs on pipes.
+//! - Subagents, as built: a background answer is recorded as handed over
+//!   as it is queued for main, without waiting for the disk, so a stop
+//!   right after may hand it over again at the resume. A foreground
+//!   subagent whose turn the human interrupted keeps an unfinished run
+//!   nothing goes on with (its call already has the answer it had so far).
+//!   A subagent that goes on takes its seat again without the caps' check
+//!   (it counted when it started). A host that runs a subagent on deps of
+//!   its own (`MemberRun::deps`) makes it durable only when those deps have
+//!   a run store. A subagent's own subagents (`max_agent_depth` above 1)
+//!   take the same path, but no test covers them. A run file is never
+//!   removed: it stays beside the session file, as the session file stays.
 
 mod session;
 mod store;
