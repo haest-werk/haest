@@ -62,6 +62,7 @@
 
 mod in_session;
 mod journal;
+pub(crate) mod kept;
 mod outcome;
 mod record;
 mod replay;

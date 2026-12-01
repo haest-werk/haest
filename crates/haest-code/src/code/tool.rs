@@ -4,6 +4,7 @@ use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use haest_core::{
+    __private::{KeptRecords, keep_records},
     messages::ToolCall,
     run::{RecordError, Recorder, RunStoreRef, ToolRecord},
     tool::{
@@ -122,10 +123,7 @@ impl Tool for CodeTool {
         call: &ToolCall,
         records: &[ToolRecord],
     ) -> Result<ResumeCall, RecordError> {
-        let own: Vec<ToolRecord> = (records.iter())
-            .filter(|r| r.call_id == call.id)
-            .cloned()
-            .collect();
+        let own = own_records(records, &call.id);
         if own.is_empty() && self.on_resume() == OnResume::Rerun {
             return Ok(ResumeCall::Rerun);
         }
@@ -191,6 +189,9 @@ impl Tool for CodeTool {
             token: stop.clone(),
             for_good: CancellationToken::new(),
         };
+        // EXPERIMENTAL, a durable run: what the program and its calls
+        // record is kept at hand as well, for the question below.
+        let (ctx, kept) = &keep_records(ctx);
         let replay = match self.replay_of(ctx, &stops) {
             Ok(replay) => replay,
             Err(e) => return Ok(ToolOutput::error(e)),
@@ -199,15 +200,23 @@ impl Tool for CodeTool {
         let timeout = (timeout_ms, Limit::Asked);
         let ran = finish(code, &bridge, &self.caps, timeout, ctx, &stop).await;
         // EXPERIMENTAL, a durable run: a program the turn's stop cut off,
-        // which a resume would run again (each call it made was a read or
-        // ran beside the others), asks to stay open. The loop leaves it so
-        // only when the turn was suspended, and the resume then runs it
-        // again as after a kill; the human's interrupt still answers it.
+        // which a resume would run again, asks to stay open: the question
+        // a resume asks of its records ([`Self::replays`]), asked of the
+        // same records now. The loop leaves it open only when the turn was
+        // suspended, and the resume then runs it again as after a kill;
+        // the human's interrupt still answers it. Any other program is
+        // answered here, with what it printed and what it spent.
         let cut = ran.stopped == Some(VmStop::Interrupted) && ctx.cancel().is_cancelled();
         let diverged = bridge.replay().is_some_and(Replay::diverged);
-        let open = cut && !diverged && ctx.recorder().is_on() && bridge.replays();
+        let open = cut && !diverged && ctx.recorder().is_on() && self.replays_now(ctx, kept);
         Ok(answer(&bridge, ran.out).with_open_if_suspended(open))
     }
+}
+
+/// The records among `records` that call `id` wrote itself.
+fn own_records(records: &[ToolRecord], id: &str) -> Vec<ToolRecord> {
+    let own = records.iter().filter(|r| r.call_id == id);
+    own.cloned().collect()
 }
 
 /// How a run ended ([`finish`]).
@@ -279,6 +288,10 @@ impl CodeTool {
     /// it got to). One call a tool can only report (a message sent) and the
     /// program is not run again: asked here, before anything goes on, so
     /// no replay stops at it after a subagent before it has gone on.
+    ///
+    /// The one check, asked twice of the same records: by a resume
+    /// ([`Self::on_resume_call`], [`Self::adopt`]), and at a suspend, to
+    /// learn whether to leave the call open for one ([`Self::replays_now`]).
     fn replays(&self, id: &str, told: &[Inner], records: &[ToolRecord]) -> bool {
         let (tools, _) = self.callable_now();
         let again = |(n, c): (&usize, &resume::Told)| {
@@ -298,13 +311,25 @@ impl CodeTool {
                 name: c.name.clone(),
                 input: JsonMap::new(),
             };
-            let own: Vec<ToolRecord> = (records.iter())
-                .filter(|r| r.call_id == call.id)
-                .cloned()
-                .collect();
+            let own = own_records(records, &call.id);
             on_record(tool.as_ref(), &call, own, c.fared).is_ok()
         };
         resume::calls(told).iter().all(again)
+    }
+
+    /// Whether a resume would run again the program of `ctx`'s call, stopped
+    /// now: [`Self::replays`] over the records a resume would hand the call,
+    /// the ones a resumed run of it was handed
+    /// ([`ToolContext::resumed_records`]) and then the ones it and its
+    /// inner calls wrote since (`kept`). False when one does not read: the
+    /// call is answered.
+    fn replays_now(&self, ctx: &ToolContext, kept: &KeptRecords) -> bool {
+        let Some(id) = ctx.tool_call_id() else {
+            return false;
+        };
+        let mut records = ctx.resumed_records().to_vec();
+        records.extend(kept.records());
+        resume::read(&own_records(&records, id)).is_ok_and(|told| self.replays(id, &told, &records))
     }
 
     /// The replay a resumed run of a cut-off program is
@@ -411,10 +436,7 @@ impl CodeTool {
                 continue;
             }
             let mine = haest_core::run::call_records(records, &b.run, &b.call_id);
-            let own: Vec<ToolRecord> = (mine.iter())
-                .filter(|r| r.call_id == b.call_id)
-                .cloned()
-                .collect();
+            let own = own_records(&mine, &b.call_id);
             let run = Behind {
                 code: b.code,
                 description: b.description,

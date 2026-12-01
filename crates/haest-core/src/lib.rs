@@ -231,6 +231,11 @@ pub mod __private {
     /// is the one check that a text is one, wherever a setting takes it,
     /// told by `PatternOf` whether it names tools or models.
     pub use crate::pattern::{BadPattern, PatternOf, check as check_pattern, name_matches};
+    /// EXPERIMENTAL: a call's tool records, and its inner calls', kept in
+    /// memory as they are written. haest-code's Code asks at a suspend what
+    /// a resume will ask of the same records: whether its program is run
+    /// again.
+    pub use crate::run::kept::{KeptRecords, keep_records};
     /// The one check of a value against a JSON Schema: haest-code's Code
     /// holds a program's input to a tool to it (`fit_input`, the top level,
     /// leniently), haest-tools' Agent a subagent's typed answer (`fit_value`,

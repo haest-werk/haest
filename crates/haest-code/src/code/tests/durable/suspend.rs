@@ -14,7 +14,7 @@ use tokio::sync::Notify;
 
 use super::{
     inner_records, own_lines,
-    stand_ins::{Flag, Log, Step, Sub, count},
+    stand_ins::{Aside, Flag, Log, Step, Sub, count},
     suspended, suspended_then_resumed,
 };
 
@@ -126,20 +126,47 @@ impl Tool for Cut {
     }
 }
 
-/// A call the stop cut off answers its stop with an error: its record does
-/// not say it failed (which would run it again as a call refused before it
-/// started), it says the call may have run.
+/// A program that sent a message made no write, and still is not one a
+/// resume runs again (the message's tool can only report it). So its call
+/// is not left open: the suspend answers it where it was stopped, with
+/// what it had printed, and no resume answers it from its records later.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_call_the_stop_cut_off_is_on_record_as_may_have_run_not_as_failed() {
+async fn a_suspended_program_that_sent_a_message_is_answered_with_what_it_printed() {
+    let log = Log::default();
+    let hung = Arc::new(Notify::new());
+    let tell = Aside {
+        name: "Tell",
+        again: false,
+        log: log.clone(),
+    };
+    // The slow call hangs once the message is sent.
+    let steps = [ToolRef::new(Sub::new(&log, 1, &hung)), ToolRef::new(tell)];
+    let code = "console.log('batch 1: the answers so far'); await tools.Tell({ text: 'hi' }); return await tools.Sub({ text: 'slow' })";
+    let answer = suspended_then_resumed(&steps, code, &hung).await;
+    let told = &answer.content;
+    assert!(answer.is_error, "{told}");
+    assert!(told.contains("batch 1: the answers so far"), "{told}");
+    assert!(own_lines(told).contains("[stopped: interrupted]"), "{told}");
+    assert!(!told.contains("it is not run again"), "{told}");
+    assert_eq!(count(&log, "on:slow"), 0, "not gone on with: {log:?}");
+    assert_eq!(count(&log, "done:Tell"), 1, "sent once: {log:?}");
+}
+
+/// The same for a program whose one call the stop cut off, of a tool that
+/// keeps no record and can only report it on resume: the question a resume
+/// asks of its records is asked at the suspend, and the answer is no.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_suspended_program_whose_cut_off_call_can_only_be_reported_is_answered_there() {
     let log = Log::default();
     let hung = Arc::new(Notify::new());
     let cut = Cut::answering(ToolOutput::error("stopped"), &log, &hung);
     let steps = [ToolRef::new(cut)];
-    let code = "await tools.Cut({}); return 'done'";
+    let code = "console.log('so far'); await tools.Cut({}); return 'done'";
     let answer = suspended_then_resumed(&steps, code, &hung).await;
     let told = &answer.content;
     assert!(answer.is_error, "{told}");
-    assert!(told.contains("may have run"), "{told}");
+    assert!(told.contains("so far"), "{told}");
+    assert!(own_lines(told).contains("[stopped: interrupted]"), "{told}");
     assert_eq!(count(&log, "Cut"), 1, "not run again: {log:?}");
 }
 

@@ -4,7 +4,7 @@ use std::{fmt, io};
 
 use serde_json::Value;
 
-use super::{EffectKey, RunEnd, RunKey, TurnState};
+use super::{EffectKey, RunEnd, RunKey, ToolRecord, TurnState, kept::KeptRecords};
 use crate::{
     deps::now_ms,
     messages::Message,
@@ -17,6 +17,9 @@ use crate::{
 pub(crate) struct Journal {
     key: RunKey,
     sink: SessionSinkRef,
+    /// Where the tool records it writes are kept as well, for a call that
+    /// reads its own back before any resume ([`KeptRecords`]).
+    kept: Option<KeptRecords>,
 }
 
 /// The run it writes.
@@ -28,7 +31,15 @@ impl fmt::Debug for Journal {
 
 impl Journal {
     pub(crate) fn new(key: RunKey, sink: SessionSinkRef) -> Self {
-        Self { key, sink }
+        let kept = None;
+        Self { key, sink, kept }
+    }
+
+    /// This journal, the tool records it writes from here on kept in
+    /// `kept` as well.
+    pub(crate) fn keeping(mut self, kept: KeptRecords) -> Self {
+        self.kept = Some(kept);
+        self
     }
 
     /// The run's key: every tool call's [`ToolContext::run_key`](crate::ToolContext::run_key).
@@ -62,6 +73,9 @@ impl Journal {
 
     /// A tool call's own state ([`Recorder`](super::Recorder)).
     pub(crate) fn tool_state(&self, key: &EffectKey, call_id: &str, state: Value) {
+        if let Some(kept) = &self.kept {
+            kept.push(ToolRecord::new(key.clone(), call_id, state.clone()));
+        }
         self.sink.append(&SessionRecord::ToolState {
             t: now_ms(),
             key: key.clone(),

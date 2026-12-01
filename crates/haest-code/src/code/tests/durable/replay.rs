@@ -3,20 +3,18 @@
 
 use std::sync::{Arc, Mutex};
 
-use async_trait::async_trait;
 use haest_core::{
     LoopEvent, StopReason, ToolRef,
     run::{MemoryRunStore, RunKey},
     testing::{ScriptedProvider, text_answer},
-    tool::{JsonMap, Tool, ToolContext, ToolError, ToolOutput},
 };
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio::sync::Notify;
 
 use super::{
     agent, call_killed_then_resumed, code_answer, code_result, kill_when, killed_then_resumed,
     own_lines, program,
-    stand_ins::{Flag, Log, Stall, Step, Sub, count},
+    stand_ins::{Aside, Flag, Log, Stall, Step, Sub, count},
 };
 
 /// A program of subagents cut off runs again on resume, from the start:
@@ -188,45 +186,6 @@ async fn a_replayed_pipeline_matches_its_calls_whatever_order_they_come_in() {
         assert_eq!(count(log, once), 1, "{once}: {log:?}");
     }
     assert_eq!(count(log, "on:slow-answer:b"), 1, "it goes on: {log:?}");
-}
-
-/// A call beside the others that keeps no record of its own and ends at
-/// once (a message sent, a subagent stopped): on resume it can only be
-/// reported, or with `again` it runs again. It logs `done:<name>`.
-struct Aside {
-    name: &'static str,
-    again: bool,
-    log: Log,
-}
-
-#[async_trait]
-impl Tool for Aside {
-    fn name(&self) -> &str {
-        self.name
-    }
-    fn kind(&self) -> &str {
-        "test.aside"
-    }
-    fn description(&self) -> String {
-        self.name.into()
-    }
-    fn parameters(&self) -> Value {
-        json!({"type": "object", "properties": {"text": {"type": "string"}}})
-    }
-    fn runs_together(&self) -> bool {
-        true
-    }
-    fn on_resume(&self) -> haest_core::tool::OnResume {
-        if self.again {
-            haest_core::tool::OnResume::Rerun
-        } else {
-            haest_core::tool::OnResume::Report
-        }
-    }
-    async fn execute(&self, _: JsonMap, _: &ToolContext) -> Result<ToolOutput, ToolError> {
-        self.log.lock().unwrap().push(format!("done:{}", self.name));
-        Ok(ToolOutput::text("ok"))
-    }
 }
 
 /// A program that made a call beside the others which its tool can only

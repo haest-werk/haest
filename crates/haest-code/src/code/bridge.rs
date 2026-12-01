@@ -10,7 +10,7 @@
 use std::{
     sync::{
         Arc, Mutex, MutexGuard,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicUsize, Ordering},
     },
     time::Duration,
 };
@@ -105,9 +105,6 @@ pub(crate) struct Bridge {
     record: Recorder,
     /// A cut-off program run again on resume.
     replay: Option<Replay>,
-    /// The program made a call with side effects that does not run beside
-    /// the others (a write): a resume would not run it again.
-    wrote: AtomicBool,
     /// How many calls that run beside the others though they have side
     /// effects (a subagent's) are running now: through the gate, started.
     beside: AtomicUsize,
@@ -181,7 +178,6 @@ impl Bridge {
             tally: Mutex::default(),
             record: opts.record,
             replay: opts.replay,
-            wrote: AtomicBool::new(false),
             beside: AtomicUsize::new(0),
             for_good: opts.for_good,
             started: Instant::now(),
@@ -214,13 +210,6 @@ impl Bridge {
     /// The replay this run is, when a resume runs a cut-off program again.
     pub(super) fn replay(&self) -> Option<&Replay> {
         self.replay.as_ref()
-    }
-
-    /// Whether a resume would run this program again, by the calls it has
-    /// made so far: each was a read or ran beside the others, the test
-    /// [`CodeTool`](super::CodeTool) makes of a cut-off program's records.
-    pub(super) fn replays(&self) -> bool {
-        !self.wrote.load(Ordering::SeqCst)
     }
 
     /// What the program reads about the tools it may call.
@@ -281,9 +270,6 @@ impl Bridge {
         };
         if let Some(Step::Diverged) = step {
             return Err("Stopped: on resume this program no longer made the calls it had made before the stop.".into());
-        }
-        if pass == Pass::Alone {
-            self.wrote.store(true, Ordering::SeqCst);
         }
         let row = self
             .report

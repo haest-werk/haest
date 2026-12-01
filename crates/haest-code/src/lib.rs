@@ -165,11 +165,14 @@
 //! id `<Code call id>.<n>`, so its tool records its own state there: Agent
 //! keeps its subagent's own run.
 //!
-//! When the process dies while a program runs, or its turn is suspended
-//! (the Code call then asks to stay open,
-//! [`ToolOutput::open_if_suspended`](haest_core::ToolOutput::open_if_suspended)),
+//! When the process dies while a program runs, or its turn is suspended,
 //! the resumed run decides from those records
-//! ([`Tool::on_resume_call`](haest_core::Tool::on_resume_call)):
+//! ([`Tool::on_resume_call`](haest_core::Tool::on_resume_call)). At a
+//! suspend the Code call asks the same of the same records itself: it asks
+//! to stay open
+//! ([`ToolOutput::open_if_suspended`](haest_core::ToolOutput::open_if_suspended))
+//! only when a resume would run its program again, and is answered there,
+//! with what the program printed, when not. What a resume decides:
 //!
 //! - A program each of whose recorded calls was a read, or ran beside the
 //!   others and is one its tool can answer, go on with or run again from
@@ -183,6 +186,7 @@
 //!   nothing had stopped it. A call on record it never made again is named
 //!   after the fence, on a line of haest's own (`[resumed: ...]`): its
 //!   tool, its inputs' names, and how it fared (ok, failed, may have run).
+//!   A replay that is itself stopped has no such line.
 //! - A call with side effects that does NOT run beside the others (a
 //!   write, a shell command) may only come after the program has made
 //!   again every call with side effects on record. One that comes earlier

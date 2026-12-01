@@ -85,7 +85,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   there is no switch of its own): a Code program of subagents that a stop
   cut off is run again on resume, after a kill and after a suspended turn
   alike (the Code call asks to stay open, `open_if_suspended`; the human's
-  interrupt still answers it). When each call it had made was a read, or
+  interrupt still answers it). The call stays open only for a program a
+  resume would run again, by the check the resume itself makes of the
+  same records: any other (it wrote, or sent a message) is answered at the
+  suspend, with what it printed and what it spent. When each call it had
+  made was a read, or
   ran beside the others and is one its tool can answer, go on with or run
   again (Agent, StopAgent), the program runs again from the start. A read
   runs again. A call beside the others is matched by its tool and its
