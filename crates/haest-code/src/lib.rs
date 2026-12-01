@@ -246,8 +246,9 @@ pub mod __private {
 }
 
 pub use code::{
-    BackgroundCode, CATALOG_TOKENS, CODE_TOOL_NAME, CodeOutput, CodeTool, MAX_BACKGROUND_PROGRAMS,
-    MAX_CALLS, MAX_SEEN, StopCodeTool, UnlistedTools, code_callable, code_tool_names,
+    AdoptedPrograms, BackgroundCode, CATALOG_TOKENS, CODE_TOOL_NAME, CodeOutput, CodeTool,
+    MAX_BACKGROUND_PROGRAMS, MAX_CALLS, MAX_SEEN, StopCodeTool, UnlistedTools, code_callable,
+    code_tool_names,
 };
 pub use sandbox_js::{
     JS_MAX_OUTPUT, JS_TIMEOUT, JsEnv, NOT_HERE, js_command, run_js, sandbox_commands,

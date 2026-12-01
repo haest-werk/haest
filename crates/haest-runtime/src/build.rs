@@ -342,30 +342,50 @@ where
     } else {
         record_start(&hooks, &agent);
     }
-    // The background jobs an earlier process of a resumed session started:
-    // the ones still running are watched again, the model hears of the rest.
-    #[cfg(feature = "durable")]
-    if let (true, Some(durable), Some(jobs)) = (resumed, &durable, &jobs) {
-        durable.adopt_jobs(jobs, &workspace).await;
-    }
-    // Its subagents too: each background one goes on from its own run. An
-    // answer for a foreground one waits for it while the turn that holds
-    // its call is still to go on; with none, nothing comes back to wait for.
+    // What an earlier process of a resumed session left, from its records,
+    // read once for all three.
     #[cfg(feature = "durable")]
     if let (true, Some(durable)) = (resumed, &durable) {
-        durable.adopt_subagents(&subagents).await;
+        let records = durable.earlier_records().await;
+        let records = records.as_deref();
+        // Its background jobs: the ones still running are watched again,
+        // the model hears of the rest.
+        if let (Some(records), Some(jobs)) = (records, &jobs) {
+            durable.adopt_jobs(records, jobs, &workspace).await;
+        }
+        // Its subagents: each background one goes on from its own run. An
+        // answer for a foreground one waits for it while the turn that
+        // holds its call is still to go on; with none, nothing comes back
+        // to wait for.
+        if let Some(records) = records {
+            durable.adopt_subagents(records, &subagents);
+        }
         if !durable.turn_open() {
             subagents.stop_awaiting();
         }
+        // And main's Code programs in the background: one still running
+        // then runs again, its subagents that ended answering from their
+        // records. With `code_background` off now, none is taken on, and
+        // the human is told which.
+        match (records, &code_behind) {
+            (Some(records), Some(code)) => {
+                let cwd = hooks.settings().cwd.clone();
+                let ctx = haest_core::ToolContext::new(cwd, workspace.clone())
+                    .with_services(hooks.clone())
+                    .with_spill_dir(program_spill);
+                durable.adopt_programs(records, code, &ctx);
+            }
+            (Some(records), None) => {
+                crate::durable::programs_left(&hooks, records, "code_background");
+            }
+            (None, _) => {}
+        }
     }
-    // And main's Code programs in the background: each runs again, its
-    // subagents that ended answering from their records.
+    // Durable turns are off now: a program the session left is not taken
+    // on either.
     #[cfg(feature = "durable")]
-    if let (true, Some(durable), Some(code)) = (resumed, &durable, &code_behind) {
-        let ctx = haest_core::ToolContext::new(hooks.settings().cwd.clone(), workspace.clone())
-            .with_services(hooks.clone())
-            .with_spill_dir(program_spill);
-        durable.adopt_programs(code, &ctx).await;
+    if resumed && durable.is_none() {
+        crate::durable::programs_left_without_durable(&hooks, &fs).await;
     }
     Ok(Runtime {
         agent,

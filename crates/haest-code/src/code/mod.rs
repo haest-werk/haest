@@ -17,7 +17,7 @@ use std::collections::HashSet;
 
 use haest_core::{Tools, tool::ToolSourceRef};
 
-pub use background::{BackgroundCode, MAX_BACKGROUND_PROGRAMS, StopCodeTool};
+pub use background::{AdoptedPrograms, BackgroundCode, MAX_BACKGROUND_PROGRAMS, StopCodeTool};
 pub use bridge::{MAX_CALLS, MAX_SEEN};
 pub use policy::{code_callable, code_tool_names};
 pub use render::CodeOutput;

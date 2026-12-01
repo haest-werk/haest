@@ -15,8 +15,8 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    BackgroundCode, CODE_TOOL_NAME, CodeTool,
-    background::{Seat, cut_short, finished, started_text},
+    AdoptedPrograms, BackgroundCode, CODE_TOOL_NAME, CodeTool,
+    background::{Seat, Stops, cut_short, finished, started_text},
     bridge::{Bridge, BridgeOpts},
     prompt::description,
     render::render_code_output,
@@ -295,7 +295,7 @@ impl CodeTool {
         }
         Replay::of(id, records, stop.clone(), CancellationToken::new())
             .map(Some)
-            .map_err(|e| format!("Interrupted: its saved state could not be read ({e})."))
+            .map_err(|e| unreadable(&e))
     }
 
     /// Start `run` as a program in `background`: its id at once, or why not
@@ -308,7 +308,7 @@ impl CodeTool {
         run: Behind,
         ctx: &ToolContext,
     ) -> ToolOutput {
-        let (seat, stop) = match background.start(ctx.recorder()) {
+        let (seat, stops) = match background.start(ctx.recorder()) {
             Ok(started) => started,
             Err(refused) => return ToolOutput::error(refused),
         };
@@ -329,23 +329,33 @@ impl CodeTool {
                 ));
             }
         }
-        let own = own_context(ctx, &stop);
-        self.run_behind(background, seat, &stop, run, own, None);
+        let own = own_context(ctx, &stops.token);
+        // A first run has no records to read: nothing fails here.
+        let _ = self.run_behind(background, seat, stops, run, own, None);
         ToolOutput::text(started_text(&id))
     }
 
     /// EXPERIMENTAL: take on the programs in the background that a durable
-    /// run's process left running (`records`: the tool records of every
-    /// run of the conversation, kept in `store`): each one started there,
-    /// not stopped and whose result was not taken in runs again under its
-    /// id, in a context of its own made from `ctx` (its cwd, workspace,
-    /// services and spill directory). It runs from the start, each call
-    /// matched against its record as a resumed foreground program's is
-    /// ([`Self::on_resume_call`]): a subagent that finished answers from
-    /// its record, one cut off goes on from its own run. One whose calls
-    /// cannot be matched so is not run again: what its records say arrives
-    /// as its result. No new program gets an id an earlier one had. Returns
-    /// the ids taken on; none without a [`BackgroundCode`].
+    /// run's process left (`records`: the tool records of every run of the
+    /// conversation, kept in `store`), each one that started there and is
+    /// not done with (stopped for good, or its result taken in), under its
+    /// id:
+    ///
+    /// - One still running at the stop runs again, in a context of its own
+    ///   made from `ctx` (its cwd, workspace, services and spill
+    ///   directory): from the start, each call matched against its records
+    ///   as a resumed foreground program's is ([`Self::on_resume_call`]), a
+    ///   subagent that finished answering from its record, one cut off
+    ///   going on from its own run.
+    /// - One that had ended (its result delivered, and not taken in) is not
+    ///   run: the result on record is handed on again.
+    /// - One whose calls cannot be matched (it wrote) is not run either:
+    ///   what its records say is handed on as its result.
+    ///
+    /// No new program gets an id an earlier one had, and one taken on
+    /// already is left alone. Returns which went which way
+    /// ([`AdoptedPrograms`]): only the ones in `running` run. Nothing
+    /// without a [`BackgroundCode`].
     ///
     /// # Panics
     ///
@@ -355,18 +365,26 @@ impl CodeTool {
         records: &[ToolRecord],
         store: &RunStoreRef,
         ctx: &ToolContext,
-    ) -> Vec<String> {
+    ) -> AdoptedPrograms {
+        let mut adopted = AdoptedPrograms::default();
         let Some(background) = &self.background else {
-            return Vec::new();
+            return adopted;
         };
         let found = resume::behind(records);
         background.reserve(found.iter().map(|b| b.program.as_str()));
-        let mut adopted = Vec::new();
         for b in found.into_iter().filter(|b| !b.ended) {
             let call = (ctx.clone())
                 .with_durable_run(b.run.clone(), store.clone())
                 .with_tool_call_id(&b.call_id);
-            let (seat, stop) = background.again(&b.program, call.recorder());
+            let Some((seat, stops)) = background.again(&b.program, call.recorder()) else {
+                continue;
+            };
+            let id = b.program;
+            if let Some(text) = b.done {
+                background.hand_on(seat, text);
+                adopted.ended.push(id);
+                continue;
+            }
             let mine = haest_core::run::call_records(records, &b.run, &b.call_id);
             let own: Vec<ToolRecord> = (mine.iter())
                 .filter(|r| r.call_id == b.call_id)
@@ -377,70 +395,60 @@ impl CodeTool {
                 description: b.description,
                 timeout_ms: b.timeout_ms,
             };
-            match resume::read(&own) {
+            let described = run.description.clone();
+            let ran = match resume::read(&own) {
                 Ok(told) if self.replays(&told) => {
-                    let own = own_context(&call, &stop);
-                    self.run_behind(background, seat, &stop, run, own, Some(mine));
+                    let own = own_context(&call, &stops.token);
+                    self.run_behind(background, seat, stops, run, own, Some(mine))
                 }
                 // Not run again: what its records say is its result.
-                Ok(told) => {
-                    let text = cut_short(
-                        &b.program,
-                        run.description.as_deref(),
-                        &resume::cut_off(&told),
-                    );
-                    background.deliver(seat, text);
-                }
-                Err(e) => {
-                    let why = format!("Interrupted: its saved state could not be read ({e}).");
-                    background.deliver(
-                        seat,
-                        cut_short(&b.program, run.description.as_deref(), &why),
-                    );
+                Ok(told) => Err((seat, resume::cut_off(&told))),
+                Err(e) => Err((seat, unreadable(&e))),
+            };
+            match ran {
+                Ok(()) => adopted.running.push(id),
+                Err((seat, why)) => {
+                    background.deliver_noted(seat, cut_short(&id, described.as_deref(), &why));
+                    adopted.cut.push(id);
                 }
             }
-            adopted.push(b.program);
         }
         adopted
     }
 
     /// Run `run` on its task as program `seat` of `background`, in `own`
-    /// (stopped by `stop`), its result delivered when it ends on its own:
+    /// (stopped by `stops`), its result delivered when it ends on its own:
     /// run again over `records` (its call's and its inner calls') when it
     /// is taken on at a resume. Its inner calls report no rows (the call
     /// is answered); in a durable run they are recorded under the call as a
     /// foreground run's are.
+    ///
+    /// # Errors
+    ///
+    /// `records` that do not read: the seat back, and why. Nothing runs.
     fn run_behind(
         &self,
         background: &BackgroundCode,
         seat: Seat,
-        stop: &CancellationToken,
+        stops: Stops,
         run: Behind,
         own: ToolContext,
         records: Option<Vec<ToolRecord>>,
-    ) {
+    ) -> Result<(), (Seat, String)> {
         // The program and its inner calls stop with it, or where a resumed
         // one goes another way: that one's result is still delivered.
-        let halt = stop.child_token();
+        let halt = stops.token.child_token();
         let replay = match (records, own.tool_call_id()) {
-            (Some(records), Some(id)) => match Replay::of(
-                id,
-                &records,
-                halt.clone(),
-                CancellationToken::new(),
-            ) {
-                Ok(replay) => Some(replay),
-                Err(e) => {
-                    let why = format!("Interrupted: its saved state could not be read ({e}).");
-                    let text = cut_short(seat.id(), run.description.as_deref(), &why);
-                    background.deliver(seat, text);
-                    return;
+            (Some(records), Some(id)) => {
+                match Replay::of(id, &records, halt.clone(), stops.for_good.clone()) {
+                    Ok(replay) => Some(replay),
+                    Err(e) => return Err((seat, unreadable(&e))),
                 }
-            },
+            }
             _ => None,
         };
         let bridge = self.bridge(&own, halt.clone(), false, replay);
-        let (caps, background, stop) = (self.caps, background.clone(), stop.clone());
+        let (caps, background, stop) = (self.caps, background.clone(), stops.token);
         tokio::spawn(async move {
             let _halt = halt.clone().drop_guard();
             let Ran { out, seen, .. } =
@@ -448,6 +456,7 @@ impl CodeTool {
             background.charge(out.cost_usd.unwrap_or(0.0));
             if stop.is_cancelled() {
                 // Stopped (StopCode, the session's end): never delivered.
+                // `deliver` asks again under the table's lock.
                 return;
             }
             let out = answer(&bridge, out);
@@ -462,9 +471,15 @@ impl CodeTool {
                     "\n[see() put up {seen} picture(s); none reaches you from the background: Read their files to look]"
                 ));
             }
-            background.deliver(seat, text);
+            background.deliver(seat, text).await;
         });
+        Ok(())
     }
+}
+
+/// Why a program is not run again: one of its records does not read.
+fn unreadable(e: &RecordError) -> String {
+    format!("Interrupted: its saved state could not be read ({e}).")
 }
 
 /// A program's own context in the background: the call's cwd, workspace,

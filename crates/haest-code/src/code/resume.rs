@@ -26,8 +26,10 @@ const KEY_CHARS: usize = 40;
 /// PIN, a branch name) against it.
 ///
 /// A program in the background records itself too: `background` before it
-/// starts, what a resume needs to take it on, and `background_end` once it
-/// is done with (its result handed on, or stopped for good).
+/// starts, what a resume needs to take it on; `background_done` when it
+/// ends on its own, with the result, before the host is handed it; and
+/// `background_end` once it is done with (its result taken in, or stopped
+/// for good).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "inner", rename_all = "snake_case")]
 pub(crate) enum Inner {
@@ -69,6 +71,10 @@ pub(crate) enum Inner {
         /// Its deadline.
         timeout_ms: u64,
     },
+    /// The program in the background ended on its own, and `text` is what
+    /// was handed to the host as its result: written before it is. A
+    /// resume hands the same text on again, and runs nothing.
+    BackgroundDone { program: String, text: String },
     /// The program in the background is done with: no resume takes it on.
     BackgroundEnd { program: String },
 }
@@ -154,7 +160,9 @@ pub(crate) fn calls(records: &[Inner]) -> BTreeMap<usize, Told> {
                     },
                 );
             }
-            Inner::Background { .. } | Inner::BackgroundEnd { .. } => {}
+            Inner::Background { .. }
+            | Inner::BackgroundDone { .. }
+            | Inner::BackgroundEnd { .. } => {}
         }
     }
     calls
@@ -229,6 +237,8 @@ pub(crate) struct Behind {
     pub(crate) code: String,
     pub(crate) description: Option<String>,
     pub(crate) timeout_ms: u64,
+    /// It ended on its own: the result that was handed on.
+    pub(crate) done: Option<String>,
     /// Done with: no resume takes it on.
     pub(crate) ended: bool,
 }
@@ -253,8 +263,15 @@ pub(crate) fn behind(records: &[ToolRecord]) -> Vec<Behind> {
                 code,
                 description,
                 timeout_ms,
+                done: None,
                 ended: false,
             }),
+            Ok(Inner::BackgroundDone { program, text }) => {
+                let of = |b: &&mut Behind| b.call_id == record.call_id && b.program == program;
+                if let Some(b) = found.iter_mut().rev().find(of) {
+                    b.done = Some(text);
+                }
+            }
             Ok(Inner::BackgroundEnd { program }) => {
                 let of = |b: &&mut Behind| b.call_id == record.call_id && b.program == program;
                 if let Some(b) = found.iter_mut().rev().find(of) {

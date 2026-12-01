@@ -8,12 +8,14 @@
 
 use std::io;
 
-use haest_code::CodeTool;
+use haest_code::{BackgroundCode, CodeTool};
 use haest_core::{
     Agent, EventSink, Message, StopReason, TurnOutcome, WorkspaceRef,
     error::report,
     now_ms,
-    run::{RecordError, RunError, RunKey, RunOutcome, RunStore, RunStoreRef, WakerRef},
+    run::{
+        RecordError, RunError, RunKey, RunOutcome, RunStore, RunStoreRef, ToolRecord, WakerRef,
+    },
     tool::ToolContext,
 };
 use haest_durable::{DurableSession, MAX_PAYLOAD_BYTES, Waiting, Woken};
@@ -136,22 +138,34 @@ impl Durable {
         DurableJobs::new(self.session.store().dir().join("jobs"))
     }
 
-    /// Take on the background jobs an earlier process of this session
-    /// started (haest-tools' [`JobHub::adopt`]), from the session file's
-    /// records; the human is told which run on and which ended meanwhile
-    /// (the model hears of the ended ones through the inbox).
-    pub(crate) async fn adopt_jobs(&self, jobs: &JobHub, workspace: &WorkspaceRef) {
-        let records = match self.session.store().tool_records().await {
-            Ok(records) => records,
+    /// The tool records of every run of a resumed session, read once for
+    /// everything a resume takes on (its jobs, subagents and Code
+    /// programs); None, with a warning, when they cannot be read: nothing
+    /// is taken on then.
+    pub(crate) async fn earlier_records(&self) -> Option<Vec<ToolRecord>> {
+        match self.session.store().tool_records().await {
+            Ok(records) => Some(records),
             Err(e) => {
                 self.hooks.warn(&format!(
-                    "The background jobs of this session's earlier runs were not looked for: the session file cannot be read ({}).",
+                    "The background jobs, subagents and Code programs of this session's earlier runs were not looked for: its records cannot be read ({}).",
                     report(&e)
                 ));
-                return;
+                None
             }
-        };
-        let adopted = jobs.adopt(&records, workspace, &self.run_store()).await;
+        }
+    }
+
+    /// Take on the background jobs an earlier process of this session
+    /// started (haest-tools' [`JobHub::adopt`]), from the session's
+    /// `records`; the human is told which run on and which ended meanwhile
+    /// (the model hears of the ended ones through the inbox).
+    pub(crate) async fn adopt_jobs(
+        &self,
+        records: &[ToolRecord],
+        jobs: &JobHub,
+        workspace: &WorkspaceRef,
+    ) {
+        let adopted = jobs.adopt(records, workspace, &self.run_store()).await;
         for job in &adopted.running {
             self.hooks.info(&format!(
                 "Background job {} still runs: watched again ({}).",
@@ -177,21 +191,11 @@ impl Durable {
     }
 
     /// The subagents an earlier process of a resumed session left part way
-    /// (haest-tools' [`SubagentHub::adopt`]), from the records of every run
-    /// of the session: each background one goes on from its own run, and
-    /// the human is told which. A foreground one goes on with its turn.
-    pub(crate) async fn adopt_subagents(&self, hub: &SubagentHub) {
-        let records = match self.session.store().tool_records().await {
-            Ok(records) => records,
-            Err(e) => {
-                self.hooks.warn(&format!(
-                    "The subagents of this session's earlier runs were not looked for: its records cannot be read ({}).",
-                    report(&e)
-                ));
-                return;
-            }
-        };
-        for name in hub.adopt(&records, &self.run_store()) {
+    /// (haest-tools' [`SubagentHub::adopt`]), from the session's `records`:
+    /// each background one goes on from its own run, and the human is told
+    /// which. A foreground one goes on with its turn.
+    pub(crate) fn adopt_subagents(&self, records: &[ToolRecord], hub: &SubagentHub) {
+        for name in hub.adopt(records, &self.run_store()) {
             self.hooks.info(&format!(
                 "Subagent {name} goes on where it stopped, in the background."
             ));
@@ -199,23 +203,25 @@ impl Durable {
     }
 
     /// The Code programs in the background an earlier process of a resumed
-    /// session left running (haest-code's [`CodeTool::adopt`]), from the
-    /// records of every run of the session: each runs again under its id,
-    /// in a context made from `ctx`, and the human is told which.
-    pub(crate) async fn adopt_programs(&self, code: &CodeTool, ctx: &ToolContext) {
-        let records = match self.session.store().tool_records().await {
-            Ok(records) => records,
-            Err(e) => {
-                self.hooks.warn(&format!(
-                    "The Code programs of this session's earlier runs were not looked for: its records cannot be read ({}).",
-                    report(&e)
-                ));
-                return;
-            }
-        };
-        for id in code.adopt(&records, &self.run_store(), ctx) {
+    /// session left (haest-code's [`CodeTool::adopt`]), from the session's
+    /// `records`: one still running then runs again under its id, in a
+    /// context made from `ctx`; one that had ended, or cannot be run again,
+    /// has its result handed on. The human is told which went which way.
+    pub(crate) fn adopt_programs(&self, records: &[ToolRecord], code: &CodeTool, ctx: &ToolContext) {
+        let adopted = code.adopt(records, &self.run_store(), ctx);
+        for id in &adopted.running {
             self.hooks.info(&format!(
                 "Code program {id} goes on where it stopped, in the background: it runs again from the start, and a subagent call it made that ended answers from its record."
+            ));
+        }
+        for id in &adopted.ended {
+            self.hooks.info(&format!(
+                "Code program {id} had ended before haest stopped, and the model had not heard: its result is handed on again."
+            ));
+        }
+        for id in &adopted.cut {
+            self.hooks.info(&format!(
+                "Code program {id} was cut off when haest stopped, and is not run again (it made a call that cannot be matched): what its records say is handed on as its result."
             ));
         }
     }
@@ -375,6 +381,30 @@ impl Durable {
 
     fn run_store(&self) -> RunStoreRef {
         RunStoreRef::new(self.session.store().clone())
+    }
+}
+
+/// EXPERIMENTAL: the Code programs in the background `records` (a resumed
+/// session's) hold that are not done with, when this conversation cannot
+/// take them on: `setting` is off now. The model was told each one's
+/// result would arrive, so the human is told it will not.
+pub(crate) fn programs_left(hooks: &RuntimeHooks, records: &[ToolRecord], setting: &str) {
+    for id in BackgroundCode::left(records) {
+        hooks.warn(&format!(
+            "Code program {id} of this session is not taken on, and its result will not arrive: `{setting}` is off now. A resume with it on takes it on."
+        ));
+    }
+}
+
+/// [`programs_left`] for a session resumed with durable turns off: its
+/// records are read from the session file `hooks` writes, through `fs`. A
+/// file that cannot be read says nothing here.
+pub(crate) async fn programs_left_without_durable(hooks: &RuntimeHooks, fs: &haest_core::fs::FsRef) {
+    let file = hooks.store();
+    let path = file.path().to_path_buf();
+    let store = haest_durable::SessionRunStore::new(fs.clone(), path, file);
+    if let Ok(records) = store.tool_records().await {
+        programs_left(hooks, &records, "durable");
     }
 }
 

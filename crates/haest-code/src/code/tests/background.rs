@@ -167,6 +167,23 @@ async fn stop_code_stops_a_program_and_its_result_never_arrives() {
     );
 }
 
+/// A stop that lands as the program ends wins: StopCode said it stopped
+/// the program, so its result does not arrive after all.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_stopped_as_it_ends_is_not_delivered() {
+    let (bg, inbox) = background(Duration::from_secs(60));
+    let (seat, _) = bg.start(haest_core::run::Recorder::off()).unwrap();
+    assert!(bg.stop("c1"), "it runs: stopped");
+    bg.deliver(seat, "late".into()).await;
+    assert!(inbox.lock().unwrap().is_empty(), "{inbox:?}");
+    assert!(bg.idle());
+    // One that ended first is delivered, and a stop after says so.
+    let (seat, _) = bg.start(haest_core::run::Recorder::off()).unwrap();
+    bg.deliver(seat, "in time".into()).await;
+    assert!(!bg.stop("c2"), "it has ended: nothing to stop");
+    assert_eq!(*inbox.lock().unwrap(), ["in time"]);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn stop_all_stops_every_program_unheard() {
     let stuck = probe("Stuck", true, 30_000);

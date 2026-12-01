@@ -101,8 +101,13 @@ impl Provider for Briefs {
 /// Durable turns, Code that may call Agent (in the background too, with
 /// `background`), sessions under `/data`.
 fn settings(background: bool) -> Settings {
+    settings_with(background, true)
+}
+
+/// [`settings`], with durable turns only when `durable` says so.
+fn settings_with(background: bool, durable: bool) -> Settings {
     Settings {
-        durable: true,
+        durable,
         code: true,
         code_tools: vec!["Agent".into()],
         code_background: background,
@@ -120,9 +125,18 @@ async fn built(
     background: bool,
     resume: Resume,
 ) -> (Runtime<Arc<Recorded>>, Arc<Recorded>) {
+    built_with(fs, model, settings(background), resume).await
+}
+
+async fn built_with(
+    fs: &Arc<MemFs>,
+    model: &Briefs,
+    settings: Settings,
+    resume: Resume,
+) -> (Runtime<Arc<Recorded>>, Arc<Recorded>) {
     let ui = Arc::new(Recorded::default());
-    let inputs = RuntimeInputs::new(settings(background), World::files(fs.clone()))
-        .with_models(model.resolver());
+    let inputs =
+        RuntimeInputs::new(settings, World::files(fs.clone())).with_models(model.resolver());
     let opts = BuildOptions {
         resume,
         ..BuildOptions::default()
@@ -331,6 +345,54 @@ async fn a_killed_sessions_program_in_the_background_is_taken_on_and_main_hears_
     }
     let done_with = |r: &Value| r["state"]["inner"] == "background_end";
     assert_eq!(count(&saved, done_with), 1, "taken in: done with");
+}
+
+/// A session resumed with `code_background` or `durable` off does not take
+/// its programs on, and says so: the model was told a result would arrive.
+/// One with nothing left on record says nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resume_with_the_setting_off_says_which_programs_it_leaves() {
+    let fs = Arc::new(MemFs::new());
+    let first = Briefs::new([fan(true), text_answer("started")], true);
+    let (mut rt, _) = built(&fs, &first, true, Resume::New).await;
+    let id = rt.session_id();
+    let session = format!("/data/sessions/{id}.jsonl");
+    let end = rt.human_turn("go", &mut |_: LoopEvent| {}).await;
+    assert_eq!(end.stop_reason, StopReason::EndTurn);
+    two_answered_one_waits(&fs, &first, &session).await;
+    // The process is killed here.
+    let disk = snapshot(&fs).await;
+    rt.shut_down().await;
+    drop(rt);
+
+    let left = |warnings: &[String], setting: &str| {
+        let about = |w: &&String| w.contains("Code program c1") && w.contains(setting);
+        warnings.iter().filter(about).count()
+    };
+    for (background, durable, setting) in [
+        (false, true, "`code_background`"),
+        (true, false, "`durable`"),
+        (false, false, "`durable`"),
+    ] {
+        let again = snapshot(&disk).await;
+        let second = Briefs::new([], false);
+        let settings = settings_with(background, durable);
+        let (rt, ui) = built_with(&again, &second, settings, Resume::Id(id.clone())).await;
+        let warnings = ui.warnings();
+        assert_eq!(left(&warnings, setting), 1, "{setting}: {warnings:?}");
+        assert!(rt.background_code().is_none_or(haest_code::BackgroundCode::idle));
+        rt.shut_down().await;
+    }
+
+    // Both on: taken on, nothing to warn of.
+    let second = Briefs::new([], false);
+    let (rt, ui) = built(&disk, &second, true, Resume::Id(id.clone())).await;
+    let warnings = ui.warnings();
+    assert!(
+        !warnings.iter().any(|w| w.contains("Code program")),
+        "{warnings:?}"
+    );
+    rt.shut_down().await;
 }
 
 /// A program still running when haest quits after its turn ended is done
