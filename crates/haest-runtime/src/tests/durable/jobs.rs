@@ -26,6 +26,7 @@ use haest_workspace::RealWorkspace;
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 
+use super::agents::{Roles, say, spawn, suspended as members_suspended};
 use crate::{
     BuildOptions, Resume, Runtime, RuntimeInputs, World, build,
     testkit::{Deny, Recorded},
@@ -100,10 +101,18 @@ async fn built(
     models: impl Fn(&str) -> Result<ResolvedModel, ModelError> + Send + Sync + 'static,
     resume: Resume,
 ) -> (Runtime<Arc<Recorded>>, Arc<Recorded>) {
+    built_with(settings(dir), models, resume).await
+}
+
+async fn built_with(
+    settings: Settings,
+    models: impl Fn(&str) -> Result<ResolvedModel, ModelError> + Send + Sync + 'static,
+    resume: Resume,
+) -> (Runtime<Arc<Recorded>>, Arc<Recorded>) {
     let ui = Arc::new(Recorded::default());
     let path = std::env::var("PATH").unwrap_or_default();
     let world = World::disk(ChildEnv::new([("PATH", path)]));
-    let inputs = RuntimeInputs::new(settings(dir), world).with_models(models);
+    let inputs = RuntimeInputs::new(settings, world).with_models(models);
     let opts = BuildOptions {
         resume,
         ..BuildOptions::default()
@@ -121,11 +130,22 @@ fn start(command: &str) -> haest_core::AssistantMessage {
     )])
 }
 
-/// The session file's records, as JSON.
+/// The records of the session file, then of its subagents' runs (each in
+/// a file of its own), as JSON; a file not there has none.
 fn records(dir: &Path, id: &str) -> Vec<Value> {
-    let file = dir.join("data/sessions").join(format!("{id}.jsonl"));
-    let text = std::fs::read_to_string(file).unwrap();
-    text.lines()
+    let sessions = dir.join("data/sessions");
+    let mut files = vec![sessions.join(format!("{id}.jsonl"))];
+    if let Ok(runs) = std::fs::read_dir(sessions.join(format!("{id}.d/runs"))) {
+        let mut runs: Vec<PathBuf> = runs.filter_map(|e| Some(e.ok()?.path())).collect();
+        runs.sort();
+        files.extend(runs);
+    }
+    let text: Vec<String> = files
+        .iter()
+        .filter_map(|f| std::fs::read_to_string(f).ok())
+        .collect();
+    text.iter()
+        .flat_map(|t| t.lines())
         .filter_map(|l| serde_json::from_str(l).ok())
         .collect()
 }
@@ -167,7 +187,8 @@ async fn gone(pid: libc::pid_t) -> bool {
 }
 
 /// Kills, when the test ends (passed or not), every job the session's
-/// records say started, each only while it is still the same process.
+/// records (its subagents' too) say started, each only while it is still
+/// the same process.
 struct Reap {
     dir: PathBuf,
     id: String,
@@ -175,19 +196,9 @@ struct Reap {
 
 impl Drop for Reap {
     fn drop(&mut self) {
-        let file = self
-            .dir
-            .join("data/sessions")
-            .join(format!("{}.jsonl", self.id));
-        let Ok(text) = std::fs::read_to_string(file) else {
-            return;
-        };
         let mut files = None;
         let mut started = Vec::new();
-        for r in text
-            .lines()
-            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        {
+        for r in records(&self.dir, &self.id) {
             let state = &r["state"];
             if state["job"] == "starting" {
                 files = serde_json::from_value::<JobFiles>(state["files"].clone()).ok();
@@ -346,4 +357,65 @@ async fn a_job_that_ended_while_haest_was_gone_reaches_the_model_on_resume() {
         "{infos:?}"
     );
     assert!(!files.exists(), "reported and recorded: its files go");
+}
+
+/// A subagent's job is a durable run's job as main's are: recorded in the
+/// subagent's own run, it runs on when the turn is suspended, and the
+/// resumed session takes it on again; the subagent, gone on, does not
+/// start it again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagents_job_runs_on_and_the_resumed_session_takes_it_on() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = std::fs::canonicalize(tmp.path()).unwrap();
+    let with_agents = || Settings {
+        agents: true,
+        ..settings(&dir)
+    };
+    let first = Roles::new([spawn(false)], [Some(start("echo one; sleep 8")), None]);
+    let (mut rt, _) = built_with(with_agents(), first.resolver(), Resume::New).await;
+    let id = rt.session_id();
+    let _reap = Reap {
+        dir: dir.clone(),
+        id: id.clone(),
+    };
+    members_suspended(&mut rt, &first, 1).await;
+    let stopped = rt.shut_down().await;
+    assert_eq!(
+        (stopped.jobs, stopped.released),
+        (0, 1),
+        "let go, not killed"
+    );
+    drop(rt);
+    let own = dir.join(format!("data/sessions/{id}.d/runs/1%2Fscout-1.jsonl"));
+    let own = std::fs::read_to_string(own).unwrap();
+    assert!(
+        own.lines().any(|l| l.contains("\"job\":\"started\"")),
+        "recorded in the subagent's own run"
+    );
+    let pid = job_pid(&dir, &id);
+    assert!(alive(pid), "the job runs on with haest gone");
+
+    let main = [say("thanks"), say("noted"), say("noted")];
+    let second = Roles::new(main, [say("started it")]);
+    let (mut rt, ui) = built_with(with_agents(), second.resolver(), Resume::Id(id.clone())).await;
+    let jobs = rt.jobs().cloned().unwrap();
+    let running: Vec<_> = jobs.running().into_iter().map(|j| j.id).collect();
+    assert_eq!(running, ["b1"], "taken on again");
+    let infos = ui.infos();
+    assert!(
+        infos
+            .iter()
+            .any(|i| i.contains("Background job b1 still runs")),
+        "{infos:?}"
+    );
+    assert!(jobs.kill("b1"));
+    assert!(gone(pid).await, "the job runs on");
+    while let Some(input) = rt.next_agent_turn() {
+        let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
+        assert_eq!(end.stop_reason, StopReason::EndTurn);
+    }
+    rt.shut_down().await;
+    let starting = |r: &&Value| r["state"]["job"] == "starting";
+    let started = records(&dir, &id).iter().filter(starting).count();
+    assert_eq!(started, 1, "the subagent, gone on, starts it once");
 }

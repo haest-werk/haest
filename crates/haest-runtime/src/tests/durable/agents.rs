@@ -33,7 +33,7 @@ type Script = Arc<Mutex<VecDeque<Option<AssistantMessage>>>>;
 /// request says so in its system prompt); a `None` waits until its turn is
 /// stopped, and counts in `hung`.
 #[derive(Clone, Default)]
-struct Roles {
+pub(super) struct Roles {
     main: Script,
     sub: Script,
     hung: Arc<AtomicUsize>,
@@ -42,7 +42,7 @@ struct Roles {
 }
 
 impl Roles {
-    fn new(
+    pub(super) fn new(
         main: impl IntoIterator<Item = Option<AssistantMessage>>,
         sub: impl IntoIterator<Item = Option<AssistantMessage>>,
     ) -> Self {
@@ -53,7 +53,7 @@ impl Roles {
         }
     }
 
-    fn resolver(
+    pub(super) fn resolver(
         &self,
     ) -> impl Fn(&str) -> Result<ResolvedModel, ModelError> + Send + Sync + 'static {
         let model = self.clone();
@@ -127,13 +127,14 @@ async fn built(
     (rt, ui)
 }
 
-fn spawn(background: bool) -> Option<AssistantMessage> {
+/// Main's call that starts subagent "scout-1".
+pub(super) fn spawn(background: bool) -> Option<AssistantMessage> {
     let input =
         json!({"description": "scout", "prompt": "find it", "run_in_background": background});
     Some(tool_answer(&[("call-1", "Agent", input)]))
 }
 
-fn say(text: &str) -> Option<AssistantMessage> {
+pub(super) fn say(text: &str) -> Option<AssistantMessage> {
     Some(text_answer(text))
 }
 
@@ -151,7 +152,7 @@ fn count(records: &[Value], what: impl Fn(&Value) -> bool) -> usize {
 
 /// Run a human turn of `rt` until `waits` model calls wait, then suspend
 /// it, as a supervisor's SIGINT does.
-async fn suspended(rt: &mut Runtime<Arc<Recorded>>, model: &Roles, waits: usize) {
+pub(super) async fn suspended(rt: &mut Runtime<Arc<Recorded>>, model: &Roles, waits: usize) {
     let control = rt.agent().control();
     let mut sink = |_: LoopEvent| {};
     let turn = rt.human_turn("go", &mut sink);
