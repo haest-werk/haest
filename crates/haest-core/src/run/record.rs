@@ -230,3 +230,44 @@ impl ToolRecord {
         })
     }
 }
+
+/// Whether `id` is an inner call of call `of`: `<of>.<n>`, a number after
+/// the dot ([`ToolContext::with_durable_run_of`](crate::ToolContext::with_durable_run_of)).
+///
+/// ```
+/// use haest_core::run::inner_of;
+///
+/// assert!(inner_of("call-1.12", "call-1"));
+/// assert!(!inner_of("call-1", "call-1") && !inner_of("call-1.x", "call-1"));
+/// assert!(!inner_of("call-10.2", "call-1"));
+/// ```
+pub fn inner_of(id: &str, of: &str) -> bool {
+    id.strip_prefix(of)
+        .and_then(|rest| rest.strip_prefix('.'))
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// What call `call_id` of run `run` recorded, and its inner calls
+/// ([`inner_of`]), from `records` (any run's, any call's), oldest first:
+/// what a resume hands the call
+/// ([`Tool::on_resume_call`](crate::Tool::on_resume_call)).
+///
+/// ```
+/// use haest_core::run::{RunKey, ToolRecord, call_records};
+/// use serde_json::json;
+///
+/// let (run, other) = (RunKey::new("job"), RunKey::new("other"));
+/// let record = |run: &RunKey, id: &str| ToolRecord::new(run.effect_key(id), id, json!({}));
+/// let all = [record(&run, "c1"), record(&run, "c1.2"), record(&run, "c2"), record(&other, "c1")];
+/// let mine: Vec<String> = (call_records(&all, &run, "c1").into_iter())
+///     .map(|r| r.call_id)
+///     .collect();
+/// assert_eq!(mine, ["c1", "c1.2"]);
+/// ```
+pub fn call_records(records: &[ToolRecord], run: &RunKey, call_id: &str) -> Vec<ToolRecord> {
+    let mine = |r: &&ToolRecord| {
+        (r.call_id == call_id || inner_of(&r.call_id, call_id))
+            && r.key == run.effect_key(&r.call_id)
+    };
+    records.iter().filter(mine).cloned().collect()
+}

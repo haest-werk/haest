@@ -3,7 +3,7 @@
 use crate::{
     agent::Agent,
     messages::ToolCall,
-    run::{ReplayedRun, ToolRecord},
+    run::{ReplayedRun, call_records},
     tool::ResumeCall,
     tool_batch::{Redo, tool_batches},
     tool_exec::ToolIndex,
@@ -23,15 +23,8 @@ impl Agent {
         let redo = pending[..first]
             .iter()
             .map(|call| {
-                let key = run.key.effect_key(&call.id);
                 // Its own, and its inner calls' (`<id>.<n>`), in this run.
-                let mine = |r: &ToolRecord| {
-                    r.key == key
-                        || (inner_of(&r.call_id, &call.id)
-                            && r.key == run.key.effect_key(&r.call_id))
-                };
-                let records: Vec<ToolRecord> =
-                    (run.records.iter()).filter(|r| mine(r)).cloned().collect();
+                let records = call_records(&run.records, &run.key, &call.id);
                 Redo {
                     call: call.clone(),
                     // A tool that is gone now (its MCP server did not
@@ -46,12 +39,4 @@ impl Agent {
             .collect();
         (redo, pending[first..].to_vec())
     }
-}
-
-/// Whether `id` is an inner call of call `of`: `<of>.<n>`, a number after
-/// the dot ([`ToolContext::with_durable_run_of`](crate::ToolContext::with_durable_run_of)).
-fn inner_of(id: &str, of: &str) -> bool {
-    id.strip_prefix(of)
-        .and_then(|rest| rest.strip_prefix('.'))
-        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }

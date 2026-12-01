@@ -22,7 +22,8 @@ pub(super) fn canonical(v: &Value, out: &mut String) {
     }
 }
 
-fn canonical_object(o: &Map<String, Value>, out: &mut String) {
+/// [`canonical`] of an object: its keys sorted, at every depth.
+pub(crate) fn canonical_object(o: &Map<String, Value>, out: &mut String) {
     let mut keys: Vec<&String> = o.keys().collect();
     keys.sort();
     out.push('{');

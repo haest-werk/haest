@@ -32,6 +32,7 @@ mod turn_site;
 
 use std::{collections::HashSet, time::Duration};
 
+pub(crate) use signature::canonical_object;
 use signature::signature;
 pub(crate) use turn_site::SharedWatch;
 

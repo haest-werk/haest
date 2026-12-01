@@ -80,7 +80,7 @@ pub use in_session::{last_session_run, replay_session_run};
 pub(crate) use journal::Journal;
 pub(crate) use outcome::finished;
 pub use outcome::{RunEnd, RunError, RunOutcome, Served};
-pub use record::{RecordError, Recorder, ToolRecord};
+pub use record::{RecordError, Recorder, ToolRecord, call_records, inner_of};
 pub use replay::{ReplayedRun, replay_run};
 pub use store::{MemoryRunStore, RunStore, RunStoreRef};
 pub use wake::{Alarm, Waker, WakerRef};
@@ -187,6 +187,28 @@ impl fmt::Display for EffectKey {
 /// differently is refused.
 pub fn input_hash(input: &str) -> String {
     hex128(&[b"input", input.as_bytes()])
+}
+
+/// [`input_hash`] of a call's JSON input, its keys sorted at every depth
+/// first: the same input hashes the same whatever order its keys came in,
+/// and in a build with serde_json's `preserve_order` as in one without.
+/// The hash is not keyed: whoever reads it can check a guess of a short
+/// input against it.
+///
+/// ```
+/// use haest_core::run::{input_hash, json_input_hash};
+/// use serde_json::json;
+///
+/// let a = json!({"b": 1, "a": {"y": [1, 2], "x": null}});
+/// let b = json!({"a": {"x": null, "y": [1, 2]}, "b": 1});
+/// let hash = json_input_hash(a.as_object().unwrap());
+/// assert_eq!(hash, json_input_hash(b.as_object().unwrap()));
+/// assert_eq!(hash, input_hash(r#"{"a":{"x":null,"y":[1,2]},"b":1}"#));
+/// ```
+pub fn json_input_hash(input: &serde_json::Map<String, serde_json::Value>) -> String {
+    let mut canonical = String::new();
+    crate::guard::canonical_object(input, &mut canonical);
+    input_hash(&canonical)
 }
 
 /// What the turn caps count, as a `turn` record keeps it: absolute, the last

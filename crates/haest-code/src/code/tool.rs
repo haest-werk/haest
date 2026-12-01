@@ -349,7 +349,7 @@ impl CodeTool {
                 .with_durable_run(b.run.clone(), store.clone())
                 .with_tool_call_id(&b.call_id);
             let (seat, stop) = background.again(&b.program, call.recorder());
-            let mine = resume::of_call(records, &b.run, &b.call_id);
+            let mine = haest_core::run::call_records(records, &b.run, &b.call_id);
             let own: Vec<ToolRecord> = (mine.iter())
                 .filter(|r| r.call_id == b.call_id)
                 .cloned()

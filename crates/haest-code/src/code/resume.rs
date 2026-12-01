@@ -21,7 +21,9 @@ const KEY_CHARS: usize = 40;
 /// its inputs' names, never a value: what a program hands a call may be a
 /// secret it worked out, and the record lands in the session file. The
 /// input's hash ([`call_hash`]) tells a resumed run that runs the program
-/// again whether it makes the same call there.
+/// again whether it makes the same call. The hash is not keyed (no salt):
+/// whoever reads the session file can check a guess of a short input (a
+/// PIN, a branch name) against it.
 ///
 /// A program in the background records itself too: `background` before it
 /// starts, what a resume needs to take it on, and `background_end` once it
@@ -72,9 +74,10 @@ pub(crate) enum Inner {
 }
 
 /// The hash a record keeps of an inner call's input: the same input, the
-/// same hash, in every process ([`haest_core::run::input_hash`]).
+/// same hash, in every process and every build, whatever order its keys
+/// came in ([`haest_core::run::json_input_hash`]).
 pub(crate) fn call_hash(input: &JsonMap) -> String {
-    haest_core::run::input_hash(&serde_json::to_string(input).unwrap_or_default())
+    haest_core::run::json_input_hash(input)
 }
 
 /// The names of `input`'s fields, in order, never their values: at most
@@ -207,25 +210,6 @@ pub(crate) fn read(records: &[ToolRecord]) -> Result<Vec<Inner>, haest_core::run
     records.iter().map(ToolRecord::read).collect()
 }
 
-/// Whether `id` is an inner call of call `of`: `<of>.<n>`, its number in
-/// the program after the dot.
-pub(crate) fn inner_of(id: &str, of: &str) -> bool {
-    id.strip_prefix(of)
-        .and_then(|rest| rest.strip_prefix('.'))
-        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-}
-
-/// What call `call_id` of run `run` recorded, and its inner calls, from
-/// `records` (any run's, any tool's), oldest first: what a resume hands
-/// the call ([`Tool::on_resume_call`](haest_core::Tool::on_resume_call)).
-pub(crate) fn of_call(records: &[ToolRecord], run: &RunKey, call_id: &str) -> Vec<ToolRecord> {
-    let mine = |r: &&ToolRecord| {
-        (r.call_id == call_id || inner_of(&r.call_id, call_id))
-            && r.key == run.effect_key(&r.call_id)
-    };
-    records.iter().filter(mine).cloned().collect()
-}
-
 /// A program a Code call started in the background, as its records tell it.
 #[derive(Debug, Clone)]
 pub(crate) struct Behind {
@@ -321,6 +305,26 @@ mod tests {
         let input = |p: &str| json!({"prompt": p}).as_object().cloned().unwrap();
         assert_eq!(call_hash(&input("a")), call_hash(&input("a")));
         assert_ne!(call_hash(&input("a")), call_hash(&input("b")));
+    }
+
+    /// The order an input's keys came in is not the input: the hash is the
+    /// same in a build that keeps that order (serde_json's
+    /// `preserve_order`) and in one that sorts them.
+    #[test]
+    fn a_hash_does_not_follow_the_order_of_the_inputs_keys() {
+        let (mut a, mut b) = (JsonMap::new(), JsonMap::new());
+        let (mut x, mut y) = (JsonMap::new(), JsonMap::new());
+        x.insert("y".into(), 1.into());
+        x.insert("x".into(), 2.into());
+        y.insert("x".into(), 2.into());
+        y.insert("y".into(), 1.into());
+        a.insert("prompt".into(), "p".into());
+        a.insert("deep".into(), x.into());
+        b.insert("deep".into(), y.into());
+        b.insert("prompt".into(), "p".into());
+        assert_eq!(call_hash(&a), call_hash(&b));
+        let sorted = r#"{"deep":{"x":2,"y":1},"prompt":"p"}"#;
+        assert_eq!(call_hash(&a), haest_core::run::input_hash(sorted));
     }
 
     /// An end says how a call fared; a start alone, that it may have run.
