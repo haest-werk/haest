@@ -92,13 +92,31 @@ pub(crate) async fn until(ms: u64, cond: impl Fn() -> bool) {
     }
 }
 
+/// Whether `pid` runs: it is there, and not a zombie (one that ended and
+/// that nothing reaped yet: under a parent that never reaps, a container
+/// with no init, it stays one for good).
 #[expect(
     unsafe_code,
     reason = "kill(2) with signal 0 asks whether a pid lives; std cannot"
 )]
 pub(crate) fn alive(pid: libc::pid_t) -> bool {
     // SAFETY: signal 0 only asks whether the process exists.
-    unsafe { libc::kill(pid, 0) == 0 }
+    let there = unsafe { libc::kill(pid, 0) == 0 };
+    there && !zombie(pid)
+}
+
+/// Whether `pid` ended and waits to be reaped, as `/proc` says (Linux; a
+/// zombie on macOS is reaped by launchd at once).
+fn zombie(pid: libc::pid_t) -> bool {
+    let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+        return false;
+    };
+    // The state follows the command's closing paren (a command may hold
+    // spaces and parens).
+    let state = stat
+        .rfind(')')
+        .and_then(|at| stat[at + 1..].split_whitespace().next());
+    matches!(state, Some("Z" | "X"))
 }
 
 /// The pid a job wrote to `child.pid` (a process it left in the background).
