@@ -94,7 +94,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   from its own run with no model call, one cut off goes on from where it
   stopped, a call on no record is a new call, and the program returns as
   if nothing had stopped it. The calls on record it did not make again
-  are named on a `[resumed: ...]` line after the fence. A call with side
+  are named on a `[resumed: ...]` line after the fence. A call a replay
+  ran again that a second stop cut off reads as one that may have run,
+  whatever the end of its first run said. A call with side
   effects that does not run beside the others, made before every such
   call on record was made again, stops the program there, and its call is
   answered with what its calls did, before the stop and since. A program

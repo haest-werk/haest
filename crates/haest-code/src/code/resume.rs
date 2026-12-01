@@ -119,7 +119,8 @@ pub(crate) struct Told {
 }
 
 /// Each inner call `records` (oldest first) tell of, by its number: an end
-/// says how it fared, a start alone that it may have run.
+/// says how it fared, a start with no end after it that it may have run (a
+/// replay that ran the call again wrote a start after the first run's end).
 pub(crate) fn calls(records: &[Inner]) -> BTreeMap<usize, Told> {
     let mut calls: BTreeMap<usize, Told> = BTreeMap::new();
     for record in records {
@@ -138,6 +139,9 @@ pub(crate) fn calls(records: &[Inner]) -> BTreeMap<usize, Told> {
                     effects: true,
                 });
                 told.effects = true;
+                // After an end, it is a later run of the call: that end
+                // says nothing of this run.
+                told.fared = Fared::MayHaveRun;
             }
             Inner::End {
                 n,
@@ -374,6 +378,17 @@ mod tests {
                 told("Bash", Fared::MayHaveRun),
             ]
         );
+    }
+
+    /// A start after an end is a later run of the same call (a replay ran
+    /// it again): until that run's end lands it may have run, whatever the
+    /// earlier end said.
+    #[test]
+    fn a_start_after_an_end_replaces_the_end() {
+        let again = [start(1, "Fan"), end(1, "Fan", false), start(1, "Fan")];
+        assert_eq!(tally(&again), [told("Fan", Fared::MayHaveRun)]);
+        let ended = [again.as_slice(), &[end(1, "Fan", true)]].concat();
+        assert_eq!(tally(&ended), [told("Fan", Fared::Ok)]);
     }
 
     /// The answer lists each call once, under what it fared, as its tool
