@@ -23,9 +23,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   that one still runs. Subagents share the
   workspace, so two that write the same file race. Code's description says
   how such calls run only when one is callable; with none, it reads as
-  before. It then teaches a fan-out in batches no larger than the cap,
-  each settled with `Promise.allSettled` (subagents nested or in the
-  background hold places too), and Agent's line in it gives the cap's
+  before. It then teaches, for a tool whose line gives a cap, a fan-out
+  in batches no larger than it, each settled with `Promise.allSettled`
+  (subagents nested or in the background hold places too), naming no
+  tool: an agent at the depth cap, with SendMessage and StopAgent but no
+  Agent, is taught no fan-out of them. Agent's line gives the cap's
   number: haest-tools' `AgentToolOptions::with_max_concurrent`, which
   `SubagentHub::tools_for` sets from its caps; the model's own Agent reads
   as before. `ToolWrapper` forwards `runs_together`. haest-tools'

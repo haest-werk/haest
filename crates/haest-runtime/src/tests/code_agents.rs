@@ -263,6 +263,37 @@ async fn a_program_steers_and_stops_a_subagent_it_started() {
     rt.shut_down().await;
 }
 
+/// At the depth cap a subagent has no Agent, only SendMessage and
+/// StopAgent: its Code says they run side by side and teaches no fan-out
+/// of either.
+#[tokio::test(flavor = "multi_thread")]
+async fn at_the_depth_cap_code_teaches_no_fan_out_of_messages() {
+    let caps = SubagentCaps {
+        max_depth: 1,
+        ..SubagentCaps::default()
+    };
+    let model = Fan::new([code(&fan_out(1))], 1);
+    let settings = Settings {
+        code_tools: vec!["*".into()],
+        ..settings(caps)
+    };
+    let mut rt = built(settings, &model).await;
+    let _ = rt.human_turn("go", &mut |_: LoopEvent| {}).await;
+    let offered = model.sub_code.lock().unwrap().clone();
+    assert_eq!(offered.len(), 1, "one subagent, Code offered");
+    let code_tool = &offered[0];
+    assert!(
+        !code_tool.lines().any(|l| l.starts_with("Agent(")),
+        "{code_tool}"
+    );
+    assert!(code_tool.contains("SendMessage"), "{code_tool}");
+    assert!(code_tool.contains("run side by side"), "{code_tool}");
+    for taught in ["tools.SendMessage(", "tools.StopAgent("] {
+        assert!(!code_tool.contains(taught), "{taught}: {code_tool}");
+    }
+    rt.shut_down().await;
+}
+
 /// A subagent's Code tool reaches its own Agent tool, as main's does.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_subagents_code_tool_may_call_its_own_agent_tool() {
