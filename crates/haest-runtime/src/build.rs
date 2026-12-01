@@ -214,6 +214,12 @@ where
     let board = task_board(&hooks);
     let (sender, inbox) = inbox::inbox(&hooks, s.max_agent_turns);
     let jobs = jobs_for(s, sender.clone());
+    // A durable turn's background jobs outlive the process: their files go
+    // beside the session file.
+    #[cfg(feature = "durable")]
+    if let (Some(durable), Some(jobs)) = (&durable, &jobs) {
+        jobs.set_durable(Some(durable.jobs()));
+    }
     let image = match image_options(s, &*keys) {
         Ok(opts) => opts.map(|o| o.with_http(http)),
         Err(e) => {
@@ -232,6 +238,8 @@ where
     let ledger = Ledger::new(s.conversation_caps(), hooks.clone());
     ledger.set_remedies(hooks.remedies());
 
+    #[cfg(feature = "durable")]
+    let workspace = found.workspace.clone();
     // What every agent of the conversation runs on; tools and prompt are each
     // agent's own (the hub gives every subagent its own, main's hold the hub).
     // The mods' loop events run after the runtime's own hooks, for main only:
@@ -320,6 +328,12 @@ where
         record_given(&hooks, &agent, &opts);
     } else {
         record_start(&hooks, &agent);
+    }
+    // The background jobs an earlier process of a resumed session started:
+    // the ones still running are watched again, the model hears of the rest.
+    #[cfg(feature = "durable")]
+    if let (true, Some(durable), Some(jobs)) = (resumed, &durable, &jobs) {
+        durable.adopt_jobs(jobs, &workspace).await;
     }
     Ok(Runtime {
         agent,

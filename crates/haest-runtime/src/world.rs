@@ -125,12 +125,31 @@ pub(crate) fn jobs_for(s: &Settings, inbox: impl Into<InboxRef>) -> Option<JobHu
 pub async fn kill_jobs(jobs: &JobHub) -> usize {
     let ids: Vec<String> = jobs.running().into_iter().map(|j| j.id).collect();
     jobs.kill_all();
+    wait_killed(jobs, &ids).await;
+    ids.len()
+}
+
+/// EXPERIMENTAL: the end of a host whose durable turn is not over (it was
+/// suspended, or it waits): a durable turn's background jobs are let go, to
+/// run on for the session's resume (or until their lease runs out:
+/// haest-tools' [`JOB_LEASE`](haest_tools::JOB_LEASE)), and every other job
+/// is killed and waited for, as [`kill_jobs`] does. Returns how many were
+/// let go.
+pub async fn release_jobs(jobs: &JobHub) -> usize {
+    let ids: Vec<String> = jobs.running().into_iter().map(|j| j.id).collect();
+    let released = jobs.release_all();
+    wait_killed(jobs, &ids).await;
+    released.len()
+}
+
+/// Wait, at most [`KILL_WAIT`], until each job of `ids` that is still the
+/// hub's has its exit code.
+async fn wait_killed(jobs: &JobHub, ids: &[String]) {
     let alive = |id: &String| jobs.get(id).is_some_and(|j| j.exit_code.is_none());
     let deadline = Instant::now() + KILL_WAIT;
     while ids.iter().any(alive) && Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    ids.len()
 }
 
 /// Why the workspace the settings pick could not open

@@ -343,6 +343,11 @@ async fn shutdown(rt: &Runtime) {
         let line = format!("Killed {}.", count(stopped.jobs, "background job"));
         rt.hooks().info(&line);
     }
+    if stopped.released > 0 {
+        let jobs = count(stopped.released, "background job");
+        let line = format!("Left {jobs} running for this turn's resume (--resume).");
+        rt.hooks().info(&line);
+    }
 }
 
 /// What a failed build tells the human; a model it cannot use says what to

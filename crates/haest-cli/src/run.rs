@@ -8,7 +8,7 @@ use std::{io::IsTerminal, process::ExitCode, sync::Arc, time::Duration};
 
 use haest::{
     AgentControl, StopReason, TurnOutcome,
-    runtime::{RuntimeHooks, kill_jobs},
+    runtime::{RuntimeHooks, kill_jobs, release_jobs},
     session::{Body, Frame, Input, SessionHandle, Subscription},
     tools::{JobHub, SubagentHub},
     wire::{Outbound, State},
@@ -33,15 +33,26 @@ const QUIT_POLL: Duration = Duration::from_millis(20);
 /// is answered and the answer queued; then the background jobs are killed and
 /// the session writer's queue lands, within `grace` too. What does not make it
 /// in time is left (replay repairs a call left unanswered): haest exits promptly.
+///
+/// `release`: the turn was suspended, not ended (a supervisor's SIGINT), so a
+/// durable turn's jobs are let go instead, to run on for its resume
+/// ([`release_jobs`]); the rest are killed all the same.
 async fn wind_down(
     ended: impl Future<Output = ()>,
     hooks: &RuntimeHooks,
     jobs: Option<&JobHub>,
+    release: bool,
     grace: Duration,
 ) {
     let _ = tokio::time::timeout(grace, ended).await;
-    if let Some(jobs) = jobs {
-        kill_jobs(jobs).await;
+    match jobs {
+        Some(jobs) if release => {
+            release_jobs(jobs).await;
+        }
+        Some(jobs) => {
+            kill_jobs(jobs).await;
+        }
+        None => {}
     }
     let _ = tokio::time::timeout(grace, hooks.flush()).await;
 }
@@ -129,7 +140,8 @@ pub(crate) fn watch_interrupts(brakes: Arc<Brakes>, mut stream: Subscription) ->
                     brakes.stop_turn();
                     if asked {
                         let ended = turn_ended(&brakes.control);
-                        wind_down(ended, &brakes.hooks, brakes.jobs.as_ref(), QUIT_GRACE).await;
+                        let jobs = brakes.jobs.as_ref();
+                        wind_down(ended, &brakes.hooks, jobs, brakes.supervised, QUIT_GRACE).await;
                         std::process::exit(130);
                     }
                     asked = true;
@@ -293,7 +305,7 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(30)).await;
             turn.append(&answer(LATE));
         };
-        wind_down(ends, &hooks, None, Duration::from_secs(5)).await;
+        wind_down(ends, &hooks, None, false, Duration::from_secs(5)).await;
         let file = fs.read_to_string(&file).await.unwrap();
         assert!(file.contains(QUEUED) && file.contains(LATE), "{file}");
 
@@ -302,6 +314,7 @@ mod tests {
             std::future::pending(),
             &hooks,
             None,
+            false,
             Duration::from_millis(50),
         )
         .await;
@@ -309,6 +322,82 @@ mod tests {
             started.elapsed() < Duration::from_secs(2),
             "a turn that never ends holds the exit only for the grace"
         );
+    }
+
+    /// A durable turn's job, started through Bash in `dir`: the hub, the
+    /// job's process and its files, as its call recorded them.
+    async fn durable_job(
+        dir: &Path,
+        call_id: &str,
+        command: &str,
+    ) -> (
+        JobHub,
+        haest::core::workspace::DetachRef,
+        haest::core::workspace::DetachedProcess,
+        haest::core::workspace::JobFiles,
+    ) {
+        use haest::{
+            core::{
+                ChildEnv, ToolContext,
+                run::{MemoryRunStore, RunKey},
+                tool::{JsonMap, Tool},
+                workspace::Workspace,
+            },
+            tools::{BashOptions, BashTool, DurableJobs, NoInbox},
+            workspace::RealWorkspace,
+        };
+        let jobs = JobHub::new(NoInbox);
+        let lease = Duration::from_secs(5);
+        jobs.set_durable(Some(DurableJobs::new(dir.join("jobs")).with_lease(lease)));
+        let path = std::env::var("PATH").unwrap_or_default();
+        let ws = RealWorkspace::new(ChildEnv::new([("PATH", path)]));
+        let detach = ws.detach().unwrap();
+        let (store, run) = (MemoryRunStore::new(), RunKey::new("s/1"));
+        let ctx = ToolContext::new(dir, ws)
+            .with_durable_run(run.clone(), store.clone())
+            .with_tool_call_id(call_id);
+        let bash = BashTool::new(BashOptions::default().with_jobs(jobs.clone()));
+        let input = serde_json::json!({"command": command, "run_in_background": true});
+        let input: JsonMap = serde_json::from_value(input).unwrap();
+        bash.execute(input, &ctx).await.unwrap();
+        let states: Vec<serde_json::Value> = (store.lines(&run).iter())
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .map(|r| r["state"].clone())
+            .collect();
+        let of = |job: &str, field: &str| {
+            let state = states.iter().find(|s| s["job"] == job).unwrap();
+            state[field].clone()
+        };
+        let process = serde_json::from_value(of("started", "process")).unwrap();
+        let files = serde_json::from_value(of("starting", "files")).unwrap();
+        (jobs, detach, process, files)
+    }
+
+    /// The second Ctrl+C under a supervisor suspended the turn: a durable
+    /// turn's job runs on for the resume. At a terminal it ended the turn:
+    /// the job is killed.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_second_ctrl_c_lets_a_suspended_durable_turns_job_run_on() {
+        use haest::core::workspace::DetachedState;
+
+        let fs = Arc::new(MemFs::new());
+        let (hooks, _) = hooks_over(&fs).await;
+        let dir = std::env::temp_dir().join(format!("haest-wind-down-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let (jobs, detach, process, files) = durable_job(&dir, "c1", "sleep 20").await;
+        wind_down(async {}, &hooks, Some(&jobs), true, QUIT_GRACE).await;
+        assert!(jobs.running().is_empty(), "let go");
+        let state = detach.state(&process, &files).await;
+        // This test's own job: killed while it is still the same process.
+        detach.kill(&process, &files).await;
+        assert_eq!(state, DetachedState::Running, "it runs on");
+
+        let (jobs, detach, process, files) = durable_job(&dir, "c2", "sleep 20").await;
+        wind_down(async {}, &hooks, Some(&jobs), false, QUIT_GRACE).await;
+        let killed = detach.kill(&process, &files).await;
+        assert!(!killed, "killed by the second Ctrl+C already");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Ctrl+C on a command that heeds its token (`/compact`): the token fires

@@ -9,12 +9,13 @@
 use std::io;
 
 use haest_core::{
-    Agent, EventSink, Message, StopReason, TurnOutcome,
+    Agent, EventSink, Message, StopReason, TurnOutcome, WorkspaceRef,
     error::report,
     now_ms,
-    run::{RecordError, RunError, RunKey, RunOutcome, RunStoreRef, WakerRef},
+    run::{RecordError, RunError, RunKey, RunOutcome, RunStore, RunStoreRef, WakerRef},
 };
 use haest_durable::{DurableSession, MAX_PAYLOAD_BYTES, Waiting, Woken};
+use haest_tools::{DurableJobs, JobHub};
 use serde_json::Value;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -35,6 +36,9 @@ pub(crate) struct Durable {
     /// The run whose alarm the waker holds now: disarmed once, when the
     /// wait ends or the conversation does.
     armed: std::sync::Mutex<Option<RunKey>>,
+    /// The last turn this process ran stopped without ending (suspended,
+    /// failed, waiting): a resume goes on with it.
+    stopped_open: bool,
 }
 
 impl Durable {
@@ -73,6 +77,7 @@ impl Durable {
             rang,
             hooks: hooks.clone(),
             armed: std::sync::Mutex::default(),
+            stopped_open: false,
         };
         if let Some(waiting) = durable.session.waiting() {
             let now = now_ms();
@@ -102,6 +107,50 @@ impl Durable {
     /// The turn that stopped part way.
     pub(crate) fn unfinished(&self) -> Option<&RunKey> {
         self.session.unfinished()
+    }
+
+    /// Whether the conversation's last turn is not over: it stopped part
+    /// way (in this process or before it, and was not gone on with) or it
+    /// waits. A resume goes on with it, so its background jobs run on.
+    pub(crate) fn turn_open(&self) -> bool {
+        self.stopped_open || self.session.unfinished().is_some() || self.session.waiting().is_some()
+    }
+
+    /// Where the session's durable background jobs keep their files.
+    pub(crate) fn jobs(&self) -> DurableJobs {
+        DurableJobs::new(self.session.store().dir().join("jobs"))
+    }
+
+    /// Take on the background jobs an earlier process of this session
+    /// started (haest-tools' [`JobHub::adopt`]), from the session file's
+    /// records; the human is told which run on and which ended meanwhile
+    /// (the model hears of the ended ones through the inbox).
+    pub(crate) async fn adopt_jobs(&self, jobs: &JobHub, workspace: &WorkspaceRef) {
+        let records = match self.session.store().tool_records().await {
+            Ok(records) => records,
+            Err(e) => {
+                self.hooks.warn(&format!(
+                    "The background jobs of this session's earlier runs were not looked for: the session file cannot be read ({}).",
+                    report(&e)
+                ));
+                return;
+            }
+        };
+        let adopted = jobs.adopt(&records, workspace, &self.run_store()).await;
+        for job in &adopted.running {
+            self.hooks.info(&format!(
+                "Background job {} still runs: watched again ({}).",
+                job.id, job.command
+            ));
+        }
+        for job in &adopted.ended {
+            self.hooks.info(&format!(
+                "Background job {} {} while haest was not running ({}).",
+                job.id,
+                job.state(),
+                job.command
+            ));
+        }
     }
 
     /// What the conversation's last turn waits for, when it waits.
@@ -149,6 +198,7 @@ impl Durable {
     /// A fresh session from now on (/clear): nothing waits.
     pub(crate) fn switch(&mut self, hooks: &RuntimeHooks) {
         self.session.take_waiting();
+        self.stopped_open = false;
         self.disarm();
         let file = hooks.store();
         let id = file.session_id().to_string();
@@ -216,6 +266,15 @@ impl Durable {
     /// armed, and the human told what it waits for.
     async fn ended(&mut self, key: &RunKey, run: Result<RunOutcome, RunError>) -> TurnOutcome {
         let end = outcome(run, &self.hooks);
+        self.stopped_open = match end.stop_reason {
+            StopReason::Waiting => true,
+            // Stopped by a host, or failed: the file says whether it ended.
+            StopReason::Aborted | StopReason::Error => {
+                let run = self.session.store().load(key).await;
+                run.is_ok_and(|run| run.is_some_and(|run| run.end.is_none()))
+            }
+            _ => false,
+        };
         if end.stop_reason != StopReason::Waiting {
             return end;
         }

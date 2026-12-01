@@ -27,7 +27,7 @@ use crate::{
     inbox::InboxQueue,
     mods,
     store::{new_session, record_start},
-    world::kill_jobs,
+    world::{kill_jobs, release_jobs},
 };
 
 mod durable;
@@ -247,12 +247,31 @@ impl<U> Runtime<U> {
     /// host), the MCP servers closed, the session file flushed and (feature
     /// `durable`) the alarm of a turn that waits disarmed. Returns
     /// what was still running, for the host to tell the human.
+    ///
+    /// EXPERIMENTAL (feature `durable`): when the conversation's last durable
+    /// turn is not over (it was suspended, failed, or waits: a resume goes
+    /// on with it), its background jobs are let go instead
+    /// ([`release_jobs`](crate::release_jobs)): they run on, and the resumed
+    /// session takes them on again. A turn that ended (an answer, a cap, the
+    /// human's interrupt) takes its jobs with it.
     pub async fn shut_down(&self) -> ShutDown {
         let subagents = self.subagents.running().len();
         self.subagents.stop_all();
-        let jobs = match &self.jobs {
-            Some(jobs) => kill_jobs(jobs).await,
-            None => 0,
+        #[cfg(feature = "durable")]
+        let keep = self
+            .durable
+            .as_ref()
+            .is_some_and(crate::durable::Durable::turn_open);
+        #[cfg(not(feature = "durable"))]
+        let keep = false;
+        let (jobs, released) = match &self.jobs {
+            Some(jobs) if keep => {
+                let running = jobs.running().len();
+                let released = release_jobs(jobs).await;
+                (running - released, released)
+            }
+            Some(jobs) => (kill_jobs(jobs).await, 0),
+            None => (0, 0),
         };
         self.mcp.close().await;
         self.hooks.flush().await;
@@ -260,7 +279,11 @@ impl<U> Runtime<U> {
         if let Some(durable) = &self.durable {
             durable.disarm();
         }
-        ShutDown { subagents, jobs }
+        ShutDown {
+            subagents,
+            jobs,
+            released,
+        }
     }
 
     /// Compact main's conversation now (the human's /compact): the older
@@ -339,6 +362,11 @@ impl<U> Runtime<U> {
         #[cfg(feature = "durable")]
         if let Some(durable) = self.durable.as_mut() {
             durable.switch(&self.hooks);
+            // The new session's jobs go beside its file; the old one's run
+            // on, watched, and stay in its file.
+            if let Some(jobs) = &self.jobs {
+                jobs.set_durable(Some(durable.jobs()));
+            }
         }
         mods::name_session(&self.mods, &self.hooks);
         self.agent.replace_history(Vec::new());
@@ -368,4 +396,7 @@ pub struct ShutDown {
     pub subagents: usize,
     /// Background jobs that were still running, now killed.
     pub jobs: usize,
+    /// EXPERIMENTAL (feature `durable`): a durable turn's background jobs
+    /// let go, running on for the session's resume.
+    pub released: usize,
 }

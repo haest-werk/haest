@@ -193,4 +193,4 @@ pub use runtime::{Runtime, ShutDown};
 pub use session::{HubUi, subagent_frame};
 pub use sessions::{SessionInfo, list_sessions};
 pub use ui::Ui;
-pub use world::{WorkspaceError, World, kill_jobs};
+pub use world::{WorkspaceError, World, kill_jobs, release_jobs};

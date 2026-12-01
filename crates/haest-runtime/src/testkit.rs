@@ -17,18 +17,24 @@ pub(crate) fn settings() -> Settings {
     Settings::bare("/w", "/h")
 }
 
-/// Keeps what the runtime warned about.
+/// Keeps what the runtime warned about, and what it told the human.
 #[derive(Default)]
-pub(crate) struct Recorded(Mutex<Vec<String>>);
+pub(crate) struct Recorded(Mutex<Vec<String>>, Mutex<Vec<String>>);
 
 impl Recorded {
     pub(crate) fn warnings(&self) -> Vec<String> {
         self.0.lock().unwrap().clone()
     }
+
+    pub(crate) fn infos(&self) -> Vec<String> {
+        self.1.lock().unwrap().clone()
+    }
 }
 
 impl Ui for Recorded {
-    fn info(&self, _: &str) {}
+    fn info(&self, text: &str) {
+        self.1.lock().unwrap().push(text.into());
+    }
     fn warn(&self, text: &str) {
         self.0.lock().unwrap().push(text.into());
     }
