@@ -232,11 +232,13 @@ impl Workspace for RealWorkspace {
     /// group once nothing renewed its lease for the lease's time. A job is
     /// found again by its pid and the time its process started, so a pid the
     /// OS gave another process since is never signalled. macOS and Linux
-    /// only: elsewhere this is None, and a durable run's job runs on pipes.
+    /// (with `/proc`) only: elsewhere this is None, and a durable run's job
+    /// runs on pipes.
     fn detach(&self) -> Option<DetachRef> {
-        process::KNOWS_STARTS.then(|| {
+        process::knows_starts().then(|| {
             DetachRef::new(detach::RealDetach {
                 env: self.env.clone(),
+                cap: detach::OUTPUT_CAP,
             })
         })
     }

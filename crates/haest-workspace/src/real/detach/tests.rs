@@ -15,7 +15,10 @@ fn env() -> ChildEnv {
 }
 
 fn detach() -> RealDetach {
-    RealDetach { env: env() }
+    RealDetach {
+        env: env(),
+        cap: OUTPUT_CAP,
+    }
 }
 
 /// A job this test started: killed (its whole group) when the test ends,
@@ -212,10 +215,9 @@ async fn a_job_whose_lease_nobody_renews_kills_itself() {
 }
 
 #[tokio::test]
-async fn a_job_survives_the_death_of_what_started_it() {
-    // The job outlives the call that started it: dropping everything of
-    // this process's (the spawn's child handle is already let go) leaves
-    // it running, and a later look finds it by its identity alone.
+async fn a_job_is_found_again_by_its_process_alone() {
+    // A later look finds the job by its identity alone (its pid and start),
+    // as a process that took it over from its records does.
     let job = start("sleep 0.5; echo done", HOUR).await;
     let found = DetachedProcess::new(job.process.pid, job.process.started.clone());
     assert_eq!(
@@ -234,6 +236,227 @@ fn the_real_workspace_detaches_only_where_the_system_says_when_a_process_started
     use haest_core::workspace::Workspace;
 
     let ws = crate::RealWorkspace::new(env());
-    let knows = cfg!(any(target_os = "macos", target_os = "linux"));
+    let knows = process::started(std::process::id()).is_some();
     assert_eq!(ws.detach().is_some(), knows);
+    assert_eq!(
+        knows,
+        cfg!(any(target_os = "macos", target_os = "linux")),
+        "this system says when a process started"
+    );
+}
+
+/// Where the child process of
+/// `a_job_outlives_the_process_that_started_it_killed_for_real` starts its
+/// job (unset: the helper test does nothing).
+const STARTER_DIR: &str = "HAEST_TEST_DETACH_STARTER_DIR";
+
+/// Run in a child process of its own by
+/// `a_job_outlives_the_process_that_started_it_killed_for_real`: start a
+/// job, say which on stdout, and wait to be killed. Run on its own (no
+/// `STARTER_DIR`), it does nothing.
+#[tokio::test]
+async fn in_a_child_a_job_is_started_and_its_starter_waits_to_be_killed() {
+    let Ok(dir) = std::env::var(STARTER_DIR) else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let files = JobFiles::new(dir.join("job"));
+    let command = "echo $$ > cmd; sleep 30";
+    let process = detach().start(command, &dir, &files, HOUR).await.unwrap();
+    println!("STARTED {} {}", process.pid, process.started);
+    tokio::time::sleep(Duration::from_secs(60)).await;
+}
+
+/// A child process of this test's, killed when the test ends.
+struct Child(std::process::Child);
+
+impl Drop for Child {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[tokio::test]
+async fn a_job_outlives_the_process_that_started_it_killed_for_real() {
+    use std::io::BufRead;
+
+    let dir = tempfile::tempdir().unwrap();
+    let starter = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "real::detach::tests::in_a_child_a_job_is_started_and_its_starter_waits_to_be_killed",
+            "--nocapture",
+        ])
+        .env(STARTER_DIR, dir.path())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut starter = Child(starter);
+    let out = starter.0.stdout.take().unwrap();
+    let said = std::io::BufReader::new(out)
+        .lines()
+        .map_while(Result::ok)
+        .find_map(|l| l.strip_prefix("STARTED ").map(str::to_string))
+        .expect("the starter never said which job it started");
+    let (pid, started) = said.split_once(' ').unwrap();
+    let job = Started {
+        process: DetachedProcess::new(pid.parse().unwrap(), started),
+        files: JobFiles::new(dir.path().join("job")),
+        _dir: dir,
+    };
+    let starter_pid = starter.0.id();
+    starter.0.kill().unwrap();
+    starter.0.wait().unwrap();
+    assert!(
+        !alive(i32::try_from(starter_pid).unwrap()),
+        "the starter lives"
+    );
+
+    let cmd = pid_in(job.files.dir().parent().unwrap(), "cmd").await;
+    assert!(alive(cmd), "the job's command died with its starter");
+    assert_eq!(
+        detach().state(&job.process, &job.files).await,
+        DetachedState::Running
+    );
+    assert!(detach().kill(&job.process, &job.files).await);
+    assert!(gone(cmd).await);
+}
+
+#[expect(unsafe_code, reason = "killpg(2) on a job group this test started")]
+fn signal_group(pgid: u32, signal: libc::c_int) {
+    // SAFETY: plain integers: the group of a job this test started, which
+    // still has members.
+    unsafe {
+        libc::killpg(libc::pid_t::try_from(pgid).unwrap(), signal);
+    }
+}
+
+#[tokio::test]
+async fn a_sigterm_to_the_jobs_group_leaves_its_watchdog() {
+    let job = start(
+        "trap '' TERM; echo $$ > cmd; sleep 30",
+        Duration::from_secs(2),
+    )
+    .await;
+    let cmd = pid_in(job.files.dir().parent().unwrap(), "cmd").await;
+    signal_group(job.process.pid, libc::SIGTERM);
+    tokio::time::sleep(Duration::from_secs(8)).await;
+    let runs_on = alive(cmd);
+    let state = detach().state(&job.process, &job.files).await;
+    signal_group(job.process.pid, libc::SIGKILL);
+    assert!(
+        !runs_on,
+        "6 s past its lease the command still runs, with no watchdog; the job stands as {state:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_command_that_signals_its_own_group_still_leaves_an_end() {
+    let job = start("trap 'kill 0' EXIT; echo work; exit 5", HOUR).await;
+    let end = end_of(&job, Duration::from_secs(5)).await;
+    assert!(
+        matches!(end, DetachedState::Exited(_)),
+        "how it ended is not known: {end:?}"
+    );
+    let out = detach().read(&job.files, 0, 400).await.unwrap();
+    assert_eq!(out, b"work\n", "only what the command printed");
+}
+
+#[tokio::test]
+async fn a_job_that_writes_to_dev_stderr_keeps_its_output() {
+    let job = start(
+        "echo line-1; echo line-2; echo warning > /dev/stderr; echo line-3",
+        HOUR,
+    )
+    .await;
+    assert_eq!(
+        end_of(&job, Duration::from_secs(10)).await,
+        DetachedState::Exited(0)
+    );
+    let all = detach().read(&job.files, 0, 1024).await.unwrap();
+    assert_eq!(
+        String::from_utf8(all).unwrap(),
+        "line-1\nline-2\nwarning\nline-3\n"
+    );
+}
+
+#[tokio::test]
+async fn a_job_whose_files_are_given_relative_leaves_its_exit_code() {
+    let cwd = tempfile::tempdir().unwrap();
+    let rel = std::path::PathBuf::from(format!("haest-rel-{}", std::process::id()));
+    let files = JobFiles::new(rel.join("job"));
+    let process = detach()
+        .start("echo hi; exit 3", cwd.path(), &files, HOUR)
+        .await
+        .unwrap();
+    let job = Started {
+        process,
+        files,
+        _dir: cwd,
+    };
+    let end = end_of(&job, Duration::from_secs(5)).await;
+    let out = detach().read(&job.files, 0, 400).await.unwrap();
+    let _ = std::fs::remove_dir_all(&rel);
+    assert_eq!(
+        (end, String::from_utf8_lossy(&out).as_ref()),
+        (DetachedState::Exited(3), "hi\n")
+    );
+}
+
+#[tokio::test]
+async fn an_end_written_first_is_never_written_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = JobFiles::new(dir.path().join("job"));
+    // The command writes the job's end itself, as the watchdog would at the
+    // same moment, then exits with a code of its own.
+    let exit = files.exit().display().to_string();
+    let command = format!("printf 'expired\\n' > '{exit}'; exit 3");
+    let process = detach()
+        .start(&command, dir.path(), &files, HOUR)
+        .await
+        .unwrap();
+    let job = Started {
+        process,
+        files,
+        _dir: dir,
+    };
+    assert!(gone(job.process.pid as i32).await, "the job never ended");
+    assert_eq!(
+        detach().state(&job.process, &job.files).await,
+        DetachedState::Expired,
+        "the wrapper wrote its code over the end there"
+    );
+}
+
+#[tokio::test]
+async fn a_job_that_prints_past_the_cap_is_cut_back_and_told_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = JobFiles::new(dir.path().join("job"));
+    let small = RealDetach {
+        env: env(),
+        cap: 100_000,
+    };
+    // 1 MB at once, then a second for the watchdog to look.
+    let command = "head -c 1000000 /dev/zero | tr '\\0' x; sleep 3; echo last";
+    let process = small
+        .start(command, dir.path(), &files, HOUR)
+        .await
+        .unwrap();
+    let job = Started {
+        process,
+        files,
+        _dir: dir,
+    };
+    assert_eq!(
+        end_of(&job, Duration::from_secs(10)).await,
+        DetachedState::Exited(0)
+    );
+    let size = small.size(&job.files).await.unwrap();
+    assert!(size < 100_000, "the file was never cut back: {size} bytes");
+    let all = small.read(&job.files, 0, 100_000).await.unwrap();
+    let all = String::from_utf8(all).unwrap();
+    assert!(all.contains("was cut"), "{all:?}");
+    assert!(all.ends_with("last\n"), "{all:?}");
 }
