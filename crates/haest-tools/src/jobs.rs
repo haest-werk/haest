@@ -222,18 +222,27 @@ impl JobHub {
 
     /// New output since the last call, and the job as it stands; None for an
     /// unknown id. What it returns counts as read (a durable run's job notes
-    /// how far, for a later process that [adopts](Self::adopt) it).
+    /// how far, for a later process that [adopts](Self::adopt) it; one that
+    /// ended has then been read whole, and its files go).
     pub fn take(&self, id: &str) -> Option<Taken> {
-        let (taken, read) = {
+        let (taken, read, leftover) = {
             let mut jobs = self.shared().lock_jobs();
             let e = jobs.get_mut(id)?;
             let taken = e.take();
-            let read = (e.detached.as_ref()).map(|d| (d.recorder.clone(), d.file_end));
-            (taken, read)
+            let ended = e.job.exit_code.is_some();
+            let d = e.detached.as_mut();
+            let leftover = d.and_then(|d| if ended { d.leftover.take() } else { None });
+            let read = (e.detached.as_ref())
+                .filter(|_| !ended || leftover.is_some())
+                .map(|d| (d.recorder.clone(), d.file_end));
+            (taken, read, leftover)
         };
         // Noted, not waited for: a read lost to a kill is read again.
         if let Some((recorder, upto)) = read {
             let _ = recorder.note(&JobRecord::Read { upto });
+        }
+        if let Some(leftover) = leftover {
+            leftover.remove();
         }
         Some(taken)
     }

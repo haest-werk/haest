@@ -2,7 +2,10 @@
 
 use std::time::Instant;
 
-use haest_core::run::Recorder;
+use haest_core::{
+    run::Recorder,
+    workspace::{DetachRef, JobFiles},
+};
 use tokio_util::sync::CancellationToken;
 
 use super::{Job, JobStatus, MAX_BUFFER, MAX_FINISHED, Taken};
@@ -31,9 +34,42 @@ pub(super) struct Detached {
     /// Fired when the hub lets the job go ([`super::JobHub::release_all`]):
     /// its watch ends, and it runs on.
     pub release: CancellationToken,
+    /// An ended job's files, kept while the model has not read all it
+    /// printed: a later process takes it on from them. Removed once read.
+    pub leftover: Option<Leftover>,
+}
+
+/// An ended job's files, and what removes them.
+pub(super) struct Leftover {
+    pub detach: DetachRef,
+    pub files: JobFiles,
+}
+
+impl Leftover {
+    /// Removed, on a task of its own (a hub's calls are not async).
+    pub(super) fn remove(self) {
+        if let Ok(rt) = tokio::runtime::Handle::try_current() {
+            rt.spawn(async move {
+                let _ = self.detach.remove(&self.files).await;
+            });
+        }
+    }
 }
 
 impl Entry {
+    /// Whether it holds output the model has not been given.
+    pub(super) fn has_unread(&self) -> bool {
+        self.read < self.dropped + self.output.len()
+    }
+
+    /// `n` bytes of its output went by unheard (a watch far behind its
+    /// file): what the buffer holds goes with them, and the model is told
+    /// how much it missed.
+    pub(super) fn skip(&mut self, n: usize) {
+        self.dropped += self.output.len() + n;
+        self.output.clear();
+    }
+
     pub(super) fn append(&mut self, chunk: &str) {
         self.output.push_str(chunk);
         if self.output.len() <= MAX_BUFFER {
@@ -143,17 +179,22 @@ impl Jobs {
     }
 
     /// Keep the last [`MAX_FINISHED`] that ENDED (a killed job still dying is kept:
-    /// its end has yet to be reported).
-    pub(super) fn forget_old_finished(&mut self) {
+    /// its end has yet to be reported). Returns the files the forgotten ones
+    /// kept, for the caller to remove.
+    #[must_use = "a forgotten job's files are the caller's to remove"]
+    pub(super) fn forget_old_finished(&mut self) -> Vec<Leftover> {
         let ended = self.entries.iter().filter(|e| e.ended()).count();
         let mut excess = ended.saturating_sub(MAX_FINISHED);
-        self.entries.retain(|e| {
+        let mut leftovers = Vec::new();
+        self.entries.retain_mut(|e| {
             let forget = excess > 0 && e.ended();
             if forget {
                 excess -= 1;
+                leftovers.extend(e.detached.as_mut().and_then(|d| d.leftover.take()));
             }
             !forget
         });
+        leftovers
     }
 }
 

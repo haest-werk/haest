@@ -21,7 +21,10 @@ use haest_core::{
 };
 use tokio_util::sync::CancellationToken;
 
-use super::{DurableJobs, Job, JobEventsRef, JobOutput, JobStatus, entry::Jobs};
+use super::{
+    DurableJobs, Job, JobEventsRef, JobOutput, JobStatus,
+    entry::{Jobs, Leftover},
+};
 use crate::inbox::InboxRef;
 
 /// A job has no timeout; this only keeps the deadline arithmetic finite.
@@ -139,6 +142,19 @@ impl Shared {
         self.events().on_output(&job, JobOutput::Chunk(chunk));
     }
 
+    /// `n` bytes of job `id`'s output went by unheard: its watch skipped to
+    /// what the buffer can hold, and the buffer's end now stands for
+    /// `file_end` of its file. The buffer starts over, and the model is
+    /// told how much it missed.
+    pub(super) fn skipped(&self, id: &str, n: usize, file_end: u64) {
+        if let Some(e) = self.lock_jobs().get_mut(id) {
+            e.skip(n);
+            if let Some(d) = e.detached.as_mut() {
+                d.file_end = file_end;
+            }
+        }
+    }
+
     /// Hand the listener in place the running set put last, unless another
     /// caller is handing it over: then that one hands this one's over too.
     /// The listener is looked up for each set, so a delivery that began before
@@ -160,22 +176,43 @@ impl Shared {
     /// running (a killed one stays killed). Every end but a kill tells the
     /// model.
     pub(super) fn end(&self, id: &str, code: Option<i32>, status: JobStatus) {
-        let job = {
+        self.end_kept(id, code, status, None);
+    }
+
+    /// [`end`](Self::end) for a durable run's job whose end landed: its
+    /// files (`leftover`) are kept while the model has output of it to
+    /// read, so a later process takes the job on from them; removed now
+    /// when it has none.
+    pub(super) fn end_kept(
+        &self,
+        id: &str,
+        code: Option<i32>,
+        status: JobStatus,
+        leftover: Option<Leftover>,
+    ) {
+        let (job, gone) = {
             let mut jobs = self.lock_jobs();
             let Some(e) = jobs.get_mut(id) else {
+                drop(jobs);
+                leftover.into_iter().for_each(Leftover::remove);
                 return;
             };
             e.job.exit_code = Some(code.unwrap_or(EXIT_UNKNOWN));
             if e.job.status == JobStatus::Running {
                 e.job.status = status;
             }
-            // Its watch is over: nothing is let go any more.
-            e.detached = None;
+            let mut gone = Vec::new();
+            let unread = e.has_unread();
+            match (e.detached.as_mut(), leftover) {
+                (Some(d), Some(l)) if unread => d.leftover = Some(l),
+                (_, l) => gone.extend(l),
+            }
             let job = e.job.clone();
-            jobs.forget_old_finished();
+            gone.extend(jobs.forget_old_finished());
             self.running.put(jobs.running());
-            job
+            (job, gone)
         };
+        gone.into_iter().for_each(Leftover::remove);
         if code.is_some() {
             self.events().on_output(&job, JobOutput::Done);
         }

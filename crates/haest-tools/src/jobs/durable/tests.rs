@@ -5,6 +5,7 @@
 
 use std::{
     path::PathBuf,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -210,7 +211,11 @@ async fn a_durable_runs_job_goes_to_a_file_and_is_recorded_before_it_is_reported
         Some(JobEnd::Exited { code: 0 }),
         "its end is recorded"
     );
-    assert!(!dir.exists(), "its files go once its end is recorded");
+    until(3000, || !dir.exists()).await;
+    assert!(
+        !dir.exists(),
+        "its files go once its end is recorded and read"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -325,10 +330,12 @@ async fn a_job_that_ended_while_nothing_held_it_is_reported_with_its_exit_and_ou
         "{notice}"
     );
     assert!(notice.contains("out\n"), "{notice}");
+    assert!(start.files.dir().exists(), "not read yet: its files stay");
     assert_eq!(again.take("b1").unwrap().fresh, "out\n");
+    until(3000, || !start.files.dir().exists()).await;
     assert!(
         !start.files.dir().exists(),
-        "reported and recorded: its files go"
+        "reported, recorded and read: its files go"
     );
     // Reported once: a third process leaves it.
     let (third, mut told) = hub(&rig.jobs_dir, LEASE);
@@ -357,7 +364,7 @@ async fn a_job_gone_without_a_word_is_reported_as_not_known() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_recorded_pid_that_another_process_holds_now_is_never_taken_for_the_job() {
+async fn a_recorded_process_whose_start_differs_is_never_taken_for_the_job() {
     let rig = Rig::new(LEASE);
     rig.launch("sleep 30", "call-1").await;
     rig.hub.release_all();
@@ -478,6 +485,328 @@ async fn a_watched_job_is_held_past_its_lease() {
     let notice = Rig::notice(&mut rig.notices).await;
     assert!(notice.contains("exited with code 0"), "{notice}");
     assert_eq!(rig.hub.take("b1").unwrap().fresh, "held\n");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kill_stops_a_job_that_prints_without_end() {
+    // The 4 s lease bounds the test: a job the hub lost hold of ends then.
+    let rig = Rig::new(Duration::from_secs(4));
+    rig.launch("yes", "call-1").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let (start, process) = rig.first_job();
+    let asked = Instant::now();
+    assert!(rig.hub.kill("b1"));
+    // haest-runtime's kill_jobs waits 3 s for the jobs, then haest exits.
+    tokio::time::sleep(Duration::from_millis(3500)).await;
+    let ran_on = alive(process.pid as i32);
+    until(20_000, || !alive(process.pid as i32)).await;
+    let how = std::fs::read_to_string(start.files.exit()).unwrap_or_default();
+    assert!(
+        !ran_on,
+        "3.5 s after the kill the job still printed; it was gone after {:?}, its exit file said {how:?}",
+        asked.elapsed()
+    );
+}
+
+/// A workspace whose detached jobs print without end, faster than any
+/// read: every read hands back all it is asked for, and the file grows by
+/// 10 MB at each look. Nothing runs; its kill and its lease are counted.
+mod endless {
+    use std::{
+        io,
+        path::Path,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+        },
+        time::Duration,
+    };
+
+    use async_trait::async_trait;
+    use haest_core::{
+        fs::FsRef,
+        workspace::{
+            Detach, DetachRef, DetachedProcess, DetachedState, ExecOptions, ExecResult, JobFiles,
+            OutputChunks, Workspace, WorkspaceMode, WorkspaceRef,
+        },
+    };
+
+    #[derive(Clone, Default)]
+    pub(super) struct Endless {
+        size: Arc<AtomicU64>,
+        holds: Arc<AtomicUsize>,
+        killed: Arc<AtomicBool>,
+    }
+
+    impl Endless {
+        pub(super) fn holds(&self) -> usize {
+            self.holds.load(Ordering::SeqCst)
+        }
+        pub(super) fn killed(&self) -> bool {
+            self.killed.load(Ordering::SeqCst)
+        }
+    }
+
+    #[async_trait]
+    impl Detach for Endless {
+        async fn start(
+            &self,
+            _command: &str,
+            _cwd: &Path,
+            _files: &JobFiles,
+            _lease: Duration,
+        ) -> io::Result<DetachedProcess> {
+            Ok(DetachedProcess::new(4_000_000, "endless"))
+        }
+        async fn state(&self, _: &DetachedProcess, _: &JobFiles) -> DetachedState {
+            if self.killed() {
+                DetachedState::Killed
+            } else {
+                DetachedState::Running
+            }
+        }
+        async fn kill(&self, _: &DetachedProcess, _: &JobFiles) -> bool {
+            !self.killed.swap(true, Ordering::SeqCst)
+        }
+        async fn read(&self, _: &JobFiles, _from: u64, max: usize) -> io::Result<Vec<u8>> {
+            tokio::task::yield_now().await;
+            Ok(vec![b'y'; max])
+        }
+        async fn size(&self, _: &JobFiles) -> io::Result<u64> {
+            tokio::task::yield_now().await;
+            Ok(self.size.fetch_add(10_000_000, Ordering::SeqCst) + 10_000_000)
+        }
+        async fn hold(&self, _: &JobFiles) -> io::Result<()> {
+            self.holds.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+        async fn remove(&self, _: &JobFiles) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// The real workspace, its jobs `Endless`.
+    pub(super) struct With(pub(super) WorkspaceRef, pub(super) Endless);
+
+    #[async_trait]
+    impl Workspace for With {
+        fn mode(&self) -> WorkspaceMode {
+            self.0.mode()
+        }
+        fn fs(&self) -> FsRef {
+            self.0.fs()
+        }
+        async fn shell(&self, command: &str, opts: ExecOptions) -> ExecResult {
+            self.0.shell(command, opts).await
+        }
+        async fn shell_streaming(
+            &self,
+            command: &str,
+            opts: ExecOptions,
+            on_output: OutputChunks,
+        ) -> ExecResult {
+            self.0.shell_streaming(command, opts, on_output).await
+        }
+        async fn run(&self, argv: &[String], opts: ExecOptions) -> ExecResult {
+            self.0.run(argv, opts).await
+        }
+        fn prompt_note(&self) -> String {
+            String::new()
+        }
+        fn detach(&self) -> Option<DetachRef> {
+            Some(DetachRef::new(self.1.clone()))
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_watch_behind_a_job_that_prints_without_end_renews_its_lease_and_hears_a_kill() {
+    let rig = Rig::new(Duration::from_secs(4));
+    let fake = endless::Endless::default();
+    let ws = endless::With(rig.workspace.clone(), fake.clone());
+    let ctx = ToolContext::new(&rig.dir, ws)
+        .with_durable_run(rig.run.clone(), rig.store.clone())
+        .with_tool_call_id("call-1");
+    rig.hub.launch(NewJob::new("yes"), &ctx).await.unwrap();
+    // A watch renews every second for a 4 s lease.
+    until(3000, || fake.holds() >= 2).await;
+    assert!(
+        fake.holds() >= 2,
+        "the lease was renewed {} times",
+        fake.holds()
+    );
+    assert!(rig.hub.kill("b1"));
+    until(1000, || fake.killed()).await;
+    assert!(fake.killed(), "the kill never reached the job");
+    until(1000, || {
+        rig.hub.get("b1").is_some_and(|j| j.exit_code.is_some())
+    })
+    .await;
+    let taken = rig.hub.take("b1").unwrap();
+    assert!(
+        taken.fresh.len() <= crate::jobs::MAX_BUFFER,
+        "{}",
+        taken.fresh.len()
+    );
+    assert!(taken.missed > 0, "what it skipped is said");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kill_reaches_a_job_that_prints_faster_than_it_is_read() {
+    let rig = Rig::new(Duration::from_secs(30));
+    rig.launch("head -c 600000000 /dev/zero; sleep 25", "call-1")
+        .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let (_, process) = rig.first_job();
+    let asked = Instant::now();
+    assert!(rig.hub.kill("b1"));
+    until(25_000, || !alive(process.pid as i32)).await;
+    let took = asked.elapsed();
+    assert!(
+        took < Duration::from_secs(1),
+        "the kill took {took:?} to reach the job"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_that_ended_before_a_stop_is_still_known_after_the_resume() {
+    let rig = Rig::new(LEASE);
+    rig.launch("echo result-42; exit 3", "call-1").await;
+    until(5000, || {
+        rig.hub.get("b1").is_some_and(|j| j.exit_code.is_some())
+    })
+    .await;
+    let (start, _) = rig.first_job();
+    // The turn is suspended before the model read it, and haest stops.
+    rig.hub.release_all();
+    let (again, _notices) = hub(&rig.jobs_dir, LEASE);
+    rig.adopt(&again, &rig.records()).await;
+    let read = again.take("b1");
+    assert_eq!(
+        read.as_ref().map(|t| (t.fresh.as_str(), t.job.exit_code)),
+        Some(("result-42\n", Some(3))),
+        "BashOutput no longer knows b1; its output file is {}",
+        if start.files.output().exists() {
+            "kept"
+        } else {
+            "deleted"
+        }
+    );
+    // Read now: its files go.
+    until(3000, || !start.files.dir().exists()).await;
+    assert!(!start.files.dir().exists(), "read, its files stay");
+    let (third, _told) = hub(&rig.jobs_dir, LEASE);
+    rig.adopt(&third, &rig.records()).await;
+    assert!(
+        third.get("b1").is_none(),
+        "read once: a third process leaves it"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_adopted_job_is_held_from_the_moment_it_is_adopted() {
+    // The watchdog looks every second; a watch renews every 2 s.
+    let lease = Duration::from_secs(8);
+    let rig = Rig::new(lease);
+    rig.launch("sleep 40", "call-1").await;
+    rig.hub.release_all();
+    // Adopted a second before the lease runs out: a watch's first renewal
+    // two seconds on comes too late.
+    tokio::time::sleep(Duration::from_millis(7500)).await;
+    assert_eq!(
+        rig.state().await,
+        DetachedState::Running,
+        "still within its lease"
+    );
+    let (again, mut notices) = hub(&rig.jobs_dir, lease);
+    let adopted = rig.adopt(&again, &rig.records()).await;
+    assert_eq!(adopted.running.len(), 1, "adopted as running");
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    let job = again.get("b1").unwrap();
+    let notice = notices.try_recv().unwrap_or_default();
+    assert_eq!(
+        job.status,
+        JobStatus::Running,
+        "a job a process held was killed by its lease; the model was told: {notice}"
+    );
+    again.kill_all();
+}
+
+/// A run store whose first `after` flushes land and whose later ones never
+/// return: a start cut off part way.
+mod hangs {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    use async_trait::async_trait;
+    use haest_core::{
+        run::{MemoryRunStore, ReplayedRun, RunKey, RunStore},
+        session::{SessionRecord, SessionSink, SessionSinkRef},
+    };
+
+    #[derive(Clone)]
+    pub(super) struct Hangs {
+        pub(super) inner: MemoryRunStore,
+        pub(super) flushes: Arc<AtomicUsize>,
+        pub(super) after: usize,
+    }
+
+    struct Sink(SessionSinkRef, Hangs);
+
+    #[async_trait]
+    impl SessionSink for Sink {
+        fn append(&self, record: &SessionRecord) {
+            self.0.append(record);
+        }
+        async fn flush(&self) -> std::io::Result<()> {
+            if self.1.flushes.fetch_add(1, Ordering::SeqCst) >= self.1.after {
+                std::future::pending::<()>().await;
+            }
+            self.0.flush().await
+        }
+    }
+
+    #[async_trait]
+    impl RunStore for Hangs {
+        fn sink(&self, key: &RunKey) -> SessionSinkRef {
+            SessionSinkRef::new(Sink(self.inner.sink(key), self.clone()))
+        }
+        async fn load(&self, key: &RunKey) -> std::io::Result<Option<ReplayedRun>> {
+            self.inner.load(key).await
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_dropped_part_way_leaves_no_job_the_hub_cannot_kill() {
+    let rig = Rig::new(Duration::from_secs(20));
+    let hangs = hangs::Hangs {
+        inner: rig.store.clone(),
+        flushes: Arc::default(),
+        after: 1,
+    };
+    let ctx = ToolContext::new(&rig.dir, rig.workspace.clone())
+        .with_durable_run(rig.run.clone(), RunStoreRef::new(hangs))
+        .with_tool_call_id("call-1");
+    let start = rig.hub.launch(NewJob::new("sleep 15"), &ctx);
+    let dropped = tokio::time::timeout(Duration::from_millis(500), start).await;
+    assert!(dropped.is_err(), "the start was not cut off");
+    let (_, process) = rig.first_job();
+    let running: Vec<_> = rig.hub.running().into_iter().map(|j| j.id).collect();
+    let said = rig.hub.kill("b1");
+    rig.hub.kill_all();
+    until(3000, || !alive(process.pid as i32)).await;
+    let state = rig.hub.get("b1").map(|j| (j.status, j.exit_code));
+    assert!(
+        !alive(process.pid as i32),
+        "the hub listed {running:?} as running, the kill said {said}, the job stands as {state:?}, and its process still runs"
+    );
+    assert!(
+        running.is_empty(),
+        "a start cut off left {running:?} running"
+    );
 }
 
 #[test]

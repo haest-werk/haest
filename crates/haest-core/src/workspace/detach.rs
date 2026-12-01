@@ -122,8 +122,10 @@ pub enum DetachedState {
 #[async_trait]
 pub trait Detach: Send + Sync {
     /// Start `command` in `cwd`, detached, in its own process group, its
-    /// files under `files` (the dir is made); it kills itself once nothing
-    /// renewed its lease for `lease`. Returns which process it is.
+    /// files under `files` (the dir is made; a relative one is taken from
+    /// this process's current dir, so the job finds it from its own `cwd`);
+    /// it kills itself once nothing renewed its lease for `lease`. Returns
+    /// which process it is.
     ///
     /// # Errors
     ///
@@ -153,8 +155,10 @@ pub trait Detach: Send + Sync {
     /// The OS's, reading the file.
     async fn read(&self, files: &JobFiles, from: u64, max: usize) -> io::Result<Vec<u8>>;
 
-    /// How many bytes it has printed so far: 0 before its output file is
-    /// there.
+    /// How many bytes its output file holds: 0 before the file is there. A
+    /// workspace may cut the file back once it grows past a cap (the real
+    /// one does, and starts it with a line that says so), so it can shrink:
+    /// a reader past its end reads from its start again.
     ///
     /// # Errors
     ///
