@@ -354,6 +354,18 @@ mod tests {
         assert!(!live(&members).contains(&names[1]));
     }
 
+    /// A member that ran before a restart and is refused when it comes back
+    /// keeps its name taken: a newcomer never gets it (or its run key).
+    #[test]
+    fn a_member_refused_when_it_comes_back_keeps_its_name_taken() {
+        let mut members = Members::default();
+        members.remember("scout-1");
+        members.restore("scout-1", 1, "r", None).unwrap();
+        members.forget("scout-1");
+        assert!(members.known("scout-1"), "its name is free again");
+        assert_ne!(reserve(&mut members, "scout-1"), "scout-1");
+    }
+
     /// A member StopAgent stopped runs until its turn ends (a tool that
     /// ignores its cancel keeps it going), but it no longer counted toward
     /// `max_concurrent`: one more started beside it.
