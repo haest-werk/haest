@@ -21,7 +21,7 @@ use haest_core::{
 };
 use tokio_util::sync::CancellationToken;
 
-use super::{Job, JobEventsRef, JobOutput, JobStatus, entry::Jobs};
+use super::{DurableJobs, Job, JobEventsRef, JobOutput, JobStatus, entry::Jobs};
 use crate::inbox::InboxRef;
 
 /// A job has no timeout; this only keeps the deadline arithmetic finite.
@@ -39,6 +39,9 @@ pub(super) struct Shared {
     /// lock and handed to `on_change` with it released: in order, the
     /// newest last.
     pub(super) running: Newest<Vec<Job>>,
+    /// EXPERIMENTAL: where a durable run's jobs keep their files; None:
+    /// every job runs on pipes.
+    pub(super) durable: Mutex<Option<DurableJobs>>,
 }
 
 /// The text the model gets, through the [`Inbox`](crate::Inbox), for a job
@@ -85,6 +88,14 @@ impl Shared {
         self.lock_jobs().running()
     }
 
+    /// Where a durable run's jobs keep their files. Held only to copy or
+    /// swap them, so a poisoned lock is a bug here.
+    pub(super) fn durable(&self) -> MutexGuard<'_, Option<DurableJobs>> {
+        self.durable
+            .lock()
+            .expect("the job hub's durable lock poisoned")
+    }
+
     pub(super) fn kill(&self, id: &str) -> bool {
         let mut jobs = self.lock_jobs();
         match jobs.get_mut(id) {
@@ -111,6 +122,23 @@ impl Shared {
         Some(e.job.clone())
     }
 
+    /// `chunk` of job `id`'s output, kept, then heard. A durable run's job
+    /// says where in its output file the chunk ends (`file_end`).
+    pub(super) fn heard(&self, id: &str, chunk: &str, file_end: Option<u64>) {
+        let job = {
+            let mut jobs = self.lock_jobs();
+            let Some(e) = jobs.get_mut(id) else {
+                return;
+            };
+            e.append(chunk);
+            if let (Some(d), Some(end)) = (e.detached.as_mut(), file_end) {
+                d.file_end = end;
+            }
+            e.job.clone()
+        };
+        self.events().on_output(&job, JobOutput::Chunk(chunk));
+    }
+
     /// Hand the listener in place the running set put last, unless another
     /// caller is handing it over: then that one hands this one's over too.
     /// The listener is looked up for each set, so a delivery that began before
@@ -124,7 +152,14 @@ impl Shared {
     /// it: Done (unless the run panicked), the running set, the end, the
     /// model's notice. Each event goes to the listener in place when it is
     /// made.
-    fn finish(&self, id: &str, code: Option<i32>) {
+    pub(super) fn finish(&self, id: &str, code: Option<i32>) {
+        self.end(id, code, JobStatus::Exited);
+    }
+
+    /// [`finish`](Self::finish), with `status` for a job still marked
+    /// running (a killed one stays killed). Every end but a kill tells the
+    /// model.
+    pub(super) fn end(&self, id: &str, code: Option<i32>, status: JobStatus) {
         let job = {
             let mut jobs = self.lock_jobs();
             let Some(e) = jobs.get_mut(id) else {
@@ -132,8 +167,10 @@ impl Shared {
             };
             e.job.exit_code = Some(code.unwrap_or(EXIT_UNKNOWN));
             if e.job.status == JobStatus::Running {
-                e.job.status = JobStatus::Exited;
+                e.job.status = status;
             }
+            // Its watch is over: nothing is let go any more.
+            e.detached = None;
             let job = e.job.clone();
             jobs.forget_old_finished();
             self.running.put(jobs.running());
@@ -144,7 +181,7 @@ impl Shared {
         }
         self.report_running();
         self.events().on_exit(&job);
-        if job.status == JobStatus::Exited {
+        if job.status != JobStatus::Killed {
             self.inbox.submit(exit_notice(&job));
         }
     }

@@ -2,6 +2,7 @@
 
 use std::time::Instant;
 
+use haest_core::run::Recorder;
 use tokio_util::sync::CancellationToken;
 
 use super::{Job, JobStatus, MAX_BUFFER, MAX_FINISHED, Taken};
@@ -15,6 +16,21 @@ pub(super) struct Entry {
     /// Bytes dropped off the front of `output` (the buffer cap).
     dropped: usize,
     pub stop: CancellationToken,
+    /// A durable run's job ([`super::durable`]); None for one on pipes.
+    pub detached: Option<Detached>,
+}
+
+/// What the table keeps of a durable run's job: its call's recorder, and
+/// how far into its output file the buffer reaches.
+pub(super) struct Detached {
+    /// The Bash call's: a read is noted on it, so a resume knows what the
+    /// model has seen.
+    pub recorder: Recorder,
+    /// The output file's offset the buffer's end stands for.
+    pub file_end: u64,
+    /// Fired when the hub lets the job go ([`super::JobHub::release_all`]):
+    /// its watch ends, and it runs on.
+    pub release: CancellationToken,
 }
 
 impl Entry {
@@ -94,8 +110,36 @@ impl Jobs {
             read: 0,
             dropped: 0,
             stop,
+            detached: None,
         });
         job
+    }
+
+    /// A job another process started, under its own id, with `unread` (what
+    /// the model has not seen of its output) in the buffer and `missed`
+    /// bytes before it that the buffer could not hold. Later ids follow it.
+    pub(super) fn adopt(&mut self, job: Job, unread: String, missed: usize, entry: AdoptedEntry) {
+        self.see_id(&job.id);
+        self.entries.push(Entry {
+            job,
+            output: unread,
+            read: 0,
+            dropped: missed,
+            stop: entry.stop,
+            detached: entry.detached,
+        });
+    }
+
+    /// An id another process gave: the next new one comes after it.
+    pub(super) fn see_id(&mut self, id: &str) {
+        let n = id.strip_prefix('b').and_then(|n| n.parse::<u64>().ok());
+        self.next = self.next.max(n.unwrap_or(0));
+    }
+
+    /// Job `id` out of the table: one that never started, or one let go.
+    pub(super) fn remove(&mut self, id: &str) -> Option<Entry> {
+        let at = self.entries.iter().position(|e| e.job.id == id)?;
+        Some(self.entries.remove(at))
     }
 
     /// Keep the last [`MAX_FINISHED`] that ENDED (a killed job still dying is kept:
@@ -111,4 +155,11 @@ impl Jobs {
             !forget
         });
     }
+}
+
+/// How an adopted job is held: its stop, and its durable part (None once it
+/// ended).
+pub(super) struct AdoptedEntry {
+    pub stop: CancellationToken,
+    pub detached: Option<Detached>,
 }

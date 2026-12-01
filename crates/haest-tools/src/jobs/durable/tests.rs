@@ -1,0 +1,509 @@
+//! A durable run's jobs over the real workspace: real detached processes.
+//! Every test kills, when it ends (passed or not), the jobs its records say
+//! it started, each only while it is still the same process; and its jobs
+//! have a short lease, so even a process this misses ends on its own.
+
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+
+use haest_core::{
+    run::{MemoryRunStore, RunKey, RunStoreRef, ToolRecord},
+    session::SessionRecord,
+    tool::{JsonMap, ResumeCall, Tool, ToolContext},
+    workspace::{DetachedProcess, DetachedState, JobFiles},
+};
+use haest_workspace::RealWorkspace;
+use serde_json::json;
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+
+use super::{JobEnd, JobRecord, JobStart, whole_chars};
+use crate::{
+    BashOptions, BashTool, DurableJobs, JobHub, JobStatus, NewJob,
+    jobs::tests::{alive, gone, until},
+};
+
+/// The lease of a test's jobs: one that leaks ends within seconds.
+const LEASE: Duration = Duration::from_secs(5);
+
+/// A conversation's durable run, its job hub and its records.
+struct Rig {
+    hub: JobHub,
+    notices: UnboundedReceiver<String>,
+    store: MemoryRunStore,
+    run: RunKey,
+    jobs_dir: PathBuf,
+    dir: PathBuf,
+    workspace: haest_core::workspace::WorkspaceRef,
+    _tmp: tempfile::TempDir,
+}
+
+impl Rig {
+    fn new(lease: Duration) -> Self {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = std::fs::canonicalize(tmp.path()).unwrap();
+        let jobs_dir = dir.join("store/jobs");
+        let (hub, notices) = hub(&jobs_dir, lease);
+        Self {
+            hub,
+            notices,
+            store: MemoryRunStore::new(),
+            run: RunKey::new("s1/1"),
+            jobs_dir,
+            workspace: RealWorkspace::new(std::env::vars().collect()).into(),
+            dir,
+            _tmp: tmp,
+        }
+    }
+
+    /// Call `call_id` of the durable run.
+    fn call(&self, call_id: &str) -> ToolContext {
+        ToolContext::new(&self.dir, self.workspace.clone())
+            .with_durable_run(self.run.clone(), self.store.clone())
+            .with_tool_call_id(call_id)
+    }
+
+    /// A call outside any durable run.
+    fn plain(&self) -> ToolContext {
+        ToolContext::new(&self.dir, self.workspace.clone()).with_tool_call_id("plain")
+    }
+
+    /// Every tool record the run's calls wrote, in order.
+    fn records(&self) -> Vec<ToolRecord> {
+        self.store
+            .lines(&self.run)
+            .iter()
+            .filter_map(|line| match serde_json::from_str(line) {
+                Ok(SessionRecord::ToolState {
+                    key,
+                    call_id,
+                    state,
+                    ..
+                }) => Some(ToolRecord::new(key, call_id, state)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn job_records(&self) -> Vec<JobRecord> {
+        let records = self.records();
+        records.iter().filter_map(|r| r.read().ok()).collect()
+    }
+
+    /// The first job's start and process, as recorded.
+    fn first_job(&self) -> (JobStart, DetachedProcess) {
+        let records = self.job_records();
+        let start = records.iter().find_map(|r| match r {
+            JobRecord::Starting(s) => Some(s.clone()),
+            _ => None,
+        });
+        let process = records.iter().find_map(|r| match r {
+            JobRecord::Started { process } => Some(process.clone()),
+            _ => None,
+        });
+        (start.unwrap(), process.unwrap())
+    }
+
+    async fn launch(&self, command: &str, call_id: &str) -> crate::Job {
+        let ctx = self.call(call_id);
+        self.hub.launch(NewJob::new(command), &ctx).await.unwrap()
+    }
+
+    /// The next notice to the model, within 10 seconds.
+    async fn notice(notices: &mut UnboundedReceiver<String>) -> String {
+        tokio::time::timeout(Duration::from_secs(10), notices.recv())
+            .await
+            .expect("no notice came")
+            .expect("the inbox closed")
+    }
+
+    async fn adopt(&self, hub: &JobHub, records: &[ToolRecord]) -> crate::Adopted {
+        let store = RunStoreRef::new(self.store.clone());
+        hub.adopt(records, &self.workspace, &store).await
+    }
+
+    /// How the first job stands, by its recorded process and files.
+    async fn state(&self) -> DetachedState {
+        let (start, process) = self.first_job();
+        let detach = self.workspace.detach().unwrap();
+        detach.state(&process, &start.files).await
+    }
+}
+
+/// A hub whose durable jobs go under `dir`, and its inbox's notices.
+fn hub(dir: &std::path::Path, lease: Duration) -> (JobHub, UnboundedReceiver<String>) {
+    let (tx, notices) = unbounded_channel();
+    let hub = JobHub::new(tx);
+    hub.set_durable(Some(DurableJobs::new(dir).with_lease(lease)));
+    (hub, notices)
+}
+
+/// Every job the run's records say started is killed, while it is still
+/// the same process.
+impl Drop for Rig {
+    fn drop(&mut self) {
+        let Some(detach) = self.workspace.detach() else {
+            return;
+        };
+        let records = self.records();
+        let mut files: Option<JobFiles> = None;
+        let mut started = Vec::new();
+        for r in &records {
+            match r.read::<JobRecord>() {
+                Ok(JobRecord::Starting(s)) => files = Some(s.files),
+                Ok(JobRecord::Started { process }) => {
+                    if let Some(files) = files.clone() {
+                        started.push((process, files));
+                    }
+                }
+                _ => {}
+            }
+        }
+        tokio::task::block_in_place(|| {
+            tokio::runtime::Handle::current().block_on(async {
+                for (process, files) in &started {
+                    detach.kill(process, files).await;
+                }
+            });
+        });
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_durable_runs_job_goes_to_a_file_and_is_recorded_before_it_is_reported() {
+    let mut rig = Rig::new(LEASE);
+    let bash = BashTool::new(BashOptions::default().with_jobs(rig.hub.clone()));
+    let ctx = rig.call("call-1");
+    let input: JsonMap = serde_json::from_value(json!({
+        "command": "echo hi; sleep 0.3; echo bye",
+        "run_in_background": true
+    }))
+    .unwrap();
+    let out = bash.execute(input, &ctx).await.unwrap();
+    assert!(
+        out.content.starts_with("Started background job b1."),
+        "{}",
+        out.content
+    );
+    // Recorded before Bash answered: which job, and which process runs it.
+    let (start, process) = rig.first_job();
+    assert_eq!((start.id.as_str(), start.run.as_str()), ("b1", "s1/1"));
+    assert_eq!(start.command, "echo hi; sleep 0.3; echo bye");
+    let dir = rig.jobs_dir.join(ctx.effect_key().unwrap().as_str());
+    assert_eq!(start.files.dir(), dir);
+    assert!(process.pid > 0);
+    assert!(start.files.output().exists(), "its output goes to a file");
+
+    let notice = Rig::notice(&mut rig.notices).await;
+    assert!(
+        notice.contains("b1") && notice.contains("exited with code 0"),
+        "{notice}"
+    );
+    assert_eq!(rig.hub.take("b1").unwrap().fresh, "hi\nbye\n");
+    let ended = rig.job_records().into_iter().find_map(|r| match r {
+        JobRecord::Ended { end } => Some(end),
+        _ => None,
+    });
+    assert_eq!(
+        ended,
+        Some(JobEnd::Exited { code: 0 }),
+        "its end is recorded"
+    );
+    assert!(!dir.exists(), "its files go once its end is recorded");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_outside_a_durable_run_runs_on_pipes_as_ever() {
+    let mut rig = Rig::new(LEASE);
+    let job = (rig.hub.launch(NewJob::new("echo plain"), &rig.plain()))
+        .await
+        .unwrap();
+    let notice = Rig::notice(&mut rig.notices).await;
+    assert!(notice.contains(&job.id));
+    assert_eq!(rig.hub.take(&job.id).unwrap().fresh, "plain\n");
+    assert!(rig.records().is_empty(), "nothing recorded");
+    assert!(!rig.jobs_dir.exists(), "no file");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hub_with_no_durable_files_starts_a_durable_runs_job_on_pipes() {
+    let rig = Rig::new(LEASE);
+    rig.hub.set_durable(None);
+    let job = rig.launch("echo piped", "call-1").await;
+    until(3000, || {
+        rig.hub.get(&job.id).is_some_and(|j| j.exit_code.is_some())
+    })
+    .await;
+    assert_eq!(rig.hub.take(&job.id).unwrap().fresh, "piped\n");
+    assert!(rig.records().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_let_go_runs_on_and_a_new_hub_takes_it_on_where_the_model_read_to() {
+    let rig = Rig::new(LEASE);
+    rig.launch("echo one; sleep 0.6; echo two; sleep 30", "call-1")
+        .await;
+    until(3000, || {
+        rig.hub.buffer("b1").is_some_and(|b| b.contains("one"))
+    })
+    .await;
+    assert_eq!(rig.hub.take("b1").unwrap().fresh, "one\n");
+    // A job on pipes in the same hub cannot run on: it is killed.
+    let piped = rig
+        .hub
+        .start(NewJob::new("sleep 30"), &rig.plain())
+        .unwrap();
+
+    let released = rig.hub.release_all();
+    assert_eq!(
+        released.iter().map(|j| j.id.as_str()).collect::<Vec<_>>(),
+        ["b1"]
+    );
+    assert!(rig.hub.running().is_empty());
+    assert_eq!(rig.hub.get(&piped.id).unwrap().status, JobStatus::Killed);
+    assert!(rig.hub.get("b1").is_none(), "let go: no longer this hub's");
+    let (_, process) = rig.first_job();
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    assert_eq!(rig.state().await, DetachedState::Running, "it runs on");
+
+    // Another process's hub, from the run's records.
+    let (again, mut notices) = hub(&rig.jobs_dir, LEASE);
+    let adopted = rig.adopt(&again, &rig.records()).await;
+    assert_eq!(adopted.running.len(), 1);
+    assert!(adopted.ended.is_empty());
+    let taken = again.take("b1").unwrap();
+    assert_eq!(taken.fresh, "two\n", "only what the model had not read");
+    assert_eq!(taken.job.status, JobStatus::Running);
+    assert!(
+        notices.try_recv().is_err(),
+        "a running job says nothing yet"
+    );
+    // A new job follows the adopted one's id.
+    let next = again.launch(NewJob::new("true"), &rig.call("call-2")).await;
+    assert_eq!(next.unwrap().id, "b2");
+
+    // KillShell through the new hub takes its whole group.
+    assert!(again.kill("b1"));
+    until(3000, || {
+        again.get("b1").is_some_and(|j| j.exit_code.is_some())
+    })
+    .await;
+    assert_eq!(again.get("b1").unwrap().exit_code, Some(128 + 9));
+    assert!(gone(process.pid as i32).await, "the job's shell runs on");
+    let ends: Vec<_> = (rig.job_records().into_iter())
+        .filter_map(|r| match r {
+            JobRecord::Ended { end } => Some(end),
+            _ => None,
+        })
+        .collect();
+    assert!(ends.contains(&JobEnd::Killed), "{ends:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_that_ended_while_nothing_held_it_is_reported_with_its_exit_and_output() {
+    let rig = Rig::new(LEASE);
+    rig.launch("echo out; sleep 0.3; exit 3", "call-1").await;
+    rig.hub.release_all();
+    let (start, _) = rig.first_job();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while rig.state().await == DetachedState::Running && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(rig.state().await, DetachedState::Exited(3));
+
+    let (again, mut notices) = hub(&rig.jobs_dir, LEASE);
+    let adopted = rig.adopt(&again, &rig.records()).await;
+    assert_eq!(adopted.ended.len(), 1);
+    let job = &adopted.ended[0];
+    assert_eq!((job.status, job.exit_code), (JobStatus::Exited, Some(3)));
+    let notice = Rig::notice(&mut notices).await;
+    assert!(
+        notice.contains(
+            "Background job b1 exited with code 3 while this conversation was not running"
+        ),
+        "{notice}"
+    );
+    assert!(notice.contains("out\n"), "{notice}");
+    assert_eq!(again.take("b1").unwrap().fresh, "out\n");
+    assert!(
+        !start.files.dir().exists(),
+        "reported and recorded: its files go"
+    );
+    // Reported once: a third process leaves it.
+    let (third, mut told) = hub(&rig.jobs_dir, LEASE);
+    let adopted = rig.adopt(&third, &rig.records()).await;
+    assert!(adopted.ended.is_empty() && adopted.running.is_empty());
+    assert!(told.try_recv().is_err());
+    let next = third.launch(NewJob::new("true"), &rig.call("call-2")).await;
+    assert_eq!(next.unwrap().id, "b2", "its id stays taken");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_gone_without_a_word_is_reported_as_not_known() {
+    let rig = Rig::new(LEASE);
+    rig.launch("sleep 30", "call-1").await;
+    rig.hub.release_all();
+    let (_, process) = rig.first_job();
+    kill_group(process.pid as i32);
+    assert!(gone(process.pid as i32).await);
+
+    let (again, mut notices) = hub(&rig.jobs_dir, LEASE);
+    let adopted = rig.adopt(&again, &rig.records()).await;
+    let job = &adopted.ended[0];
+    assert_eq!((job.status, job.exit_code), (JobStatus::Lost, Some(-1)));
+    let notice = Rig::notice(&mut notices).await;
+    assert!(notice.contains("how it ended is not known"), "{notice}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_recorded_pid_that_another_process_holds_now_is_never_taken_for_the_job() {
+    let rig = Rig::new(LEASE);
+    rig.launch("sleep 30", "call-1").await;
+    rig.hub.release_all();
+    let (_, process) = rig.first_job();
+    // The records as they would read had the system given the job's pid to
+    // another process since: the same pid, another start.
+    let forged: Vec<ToolRecord> = (rig.records().into_iter())
+        .map(|r| match r.read::<JobRecord>() {
+            Ok(JobRecord::Started { process }) => {
+                let other = DetachedProcess::new(process.pid, "another start");
+                let state = serde_json::to_value(JobRecord::Started { process: other }).unwrap();
+                ToolRecord::new(r.key, r.call_id, state)
+            }
+            _ => r,
+        })
+        .collect();
+    let (again, mut notices) = hub(&rig.jobs_dir, LEASE);
+    let adopted = rig.adopt(&again, &forged).await;
+    assert!(adopted.running.is_empty(), "not re-attached");
+    assert_eq!(adopted.ended[0].status, JobStatus::Lost);
+    assert!(Rig::notice(&mut notices).await.contains("not known"));
+    assert!(!again.kill("b1"), "nothing to kill");
+    assert!(alive(process.pid as i32), "the other process was signalled");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_cut_off_is_reported_as_not_known_and_its_call_answers_so() {
+    let rig = Rig::new(LEASE);
+    let ctx = rig.call("call-1");
+    let start = JobRecord::Starting(JobStart {
+        id: "b4".into(),
+        command: "make serve".into(),
+        description: "serve".into(),
+        files: JobFiles::new(rig.jobs_dir.join("cut-off")),
+        run: rig.run.clone(),
+    });
+    let records = [ToolRecord::new(
+        ctx.effect_key().unwrap(),
+        "call-1",
+        serde_json::to_value(&start).unwrap(),
+    )];
+    let (again, mut notices) = hub(&rig.jobs_dir, LEASE);
+    let adopted = rig.adopt(&again, &records).await;
+    assert_eq!(adopted.ended[0].status, JobStatus::Lost);
+    let notice = Rig::notice(&mut notices).await;
+    assert!(
+        notice.contains("haest stopped while starting background job b4, so whether it ran"),
+        "{notice}"
+    );
+    // The Bash call itself, resumed, says the same.
+    let bash = BashTool::new(BashOptions::default().with_jobs(again.clone()));
+    let call = haest_core::ToolCall {
+        id: "call-1".into(),
+        name: "Bash".into(),
+        input: JsonMap::new(),
+    };
+    match bash.on_resume_call(&call, &records).unwrap() {
+        ResumeCall::Answer(out) => {
+            assert!(out.is_error);
+            assert!(out.content.contains("was being started"), "{}", out.content);
+        }
+        other => panic!("{other:?}"),
+    }
+    let next = again.launch(NewJob::new("true"), &rig.call("call-2")).await;
+    assert_eq!(next.unwrap().id, "b5");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bash_call_that_started_a_job_answers_from_its_records_on_resume() {
+    let rig = Rig::new(LEASE);
+    rig.launch("sleep 30", "call-1").await;
+    let records = rig.records();
+    let bash = BashTool::new(BashOptions::default().with_jobs(rig.hub.clone()));
+    let call = haest_core::ToolCall {
+        id: "call-1".into(),
+        name: "Bash".into(),
+        input: JsonMap::new(),
+    };
+    match bash.on_resume_call(&call, &records).unwrap() {
+        ResumeCall::Answer(out) => {
+            assert!(!out.is_error);
+            assert!(
+                out.content.starts_with("Started background job b1."),
+                "{}",
+                out.content
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    let ran = bash.on_resume_call(&call, &[]).unwrap();
+    assert!(
+        matches!(ran, ResumeCall::Report),
+        "a command in the foreground: {ran:?}"
+    );
+    rig.hub.kill_all();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_nothing_holds_kills_itself_when_its_lease_runs_out() {
+    let rig = Rig::new(Duration::from_secs(2));
+    rig.launch("sleep 60", "call-1").await;
+    rig.hub.release_all();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while rig.state().await == DetachedState::Running && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(rig.state().await, DetachedState::Expired);
+    let (again, mut notices) = hub(&rig.jobs_dir, LEASE);
+    let adopted = rig.adopt(&again, &rig.records()).await;
+    assert_eq!(adopted.ended[0].status, JobStatus::Expired);
+    assert!(Rig::notice(&mut notices).await.contains("lease ran out"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_watched_job_is_held_past_its_lease() {
+    let mut rig = Rig::new(Duration::from_secs(2));
+    rig.launch("sleep 4; echo held", "call-1").await;
+    let notice = Rig::notice(&mut rig.notices).await;
+    assert!(notice.contains("exited with code 0"), "{notice}");
+    assert_eq!(rig.hub.take("b1").unwrap().fresh, "held\n");
+}
+
+#[test]
+fn a_character_cut_between_two_reads_waits_for_its_end() {
+    let mut bytes = b"caf\xC3".to_vec();
+    assert_eq!(whole_chars(&mut bytes), "caf");
+    assert_eq!(bytes, [0xC3]);
+    bytes.extend_from_slice(b"\xA9!");
+    assert_eq!(whole_chars(&mut bytes), "\u{e9}!");
+    assert!(bytes.is_empty());
+    let mut bad = b"a\xFFb".to_vec();
+    assert_eq!(
+        whole_chars(&mut bad),
+        "a\u{FFFD}b",
+        "a byte that is no character"
+    );
+}
+
+#[expect(
+    unsafe_code,
+    reason = "killpg(2): a test kills its own job from outside"
+)]
+fn kill_group(pgid: libc::pid_t) {
+    // SAFETY: the group of a job this test started, still the same process
+    // (it was let go a moment ago, with a 30 s sleep).
+    unsafe {
+        libc::killpg(pgid, libc::SIGKILL);
+    }
+}

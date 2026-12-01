@@ -191,8 +191,8 @@ pub use image::{
 };
 pub use inbox::{Inbox, InboxRef, NoInbox};
 pub use jobs::{
-    Job, JobError, JobEvents, JobEventsRef, JobHub, JobOutput, JobState, JobStatus, MAX_FINISHED,
-    MAX_JOBS, NewJob, NoJobEvents, Taken,
+    Adopted, DurableJobs, JOB_LEASE, Job, JobError, JobEvents, JobEventsRef, JobHub, JobOutput,
+    JobState, JobStatus, MAX_FINISHED, MAX_JOBS, NewJob, NoJobEvents, Taken,
 };
 pub use net_guard::{
     Resolve, ResolveRef, SystemResolve, UrlRefused, assert_public_url, is_blocked,

@@ -19,9 +19,15 @@
 //! [`Inbox`](crate::Inbox), as a turn the human did not start. A job the model
 //! killed says nothing (it knows), nor does one killed at shutdown.
 //!
+//! EXPERIMENTAL: in a durable run, with durable files set
+//! ([`JobHub::set_durable`]), a job is started detached instead: its output
+//! goes to a file, it outlives haest, and a later process takes it on again
+//! from the run's records ([`JobHub::adopt`]).
+//!
 //! Start from [`JobHub`]: the host makes one per conversation and hands it to
 //! Bash through [`BashOptions::with_jobs`](crate::BashOptions::with_jobs).
 
+mod durable;
 mod entry;
 mod events;
 mod job;
@@ -30,6 +36,8 @@ mod task;
 #[cfg(test)]
 pub(crate) mod tests;
 
+pub(crate) use durable::JobRecord;
+pub use durable::{Adopted, DurableJobs, JOB_LEASE};
 pub use events::{JobEvents, JobEventsRef, JobOutput, NoJobEvents};
 pub use job::{Job, JobState, JobStatus};
 pub use new_job::NewJob;
@@ -43,7 +51,6 @@ use haest_core::{newest::Newest, tool::ToolContext};
 use tokio_util::sync::CancellationToken;
 
 use crate::inbox::InboxRef;
-use entry::Entry;
 use task::{Shared, run};
 
 /// Rolling output kept per job, in bytes; older output is dropped from the front.
@@ -143,6 +150,7 @@ impl JobHub {
             events: Mutex::new(JobEventsRef::new(NoJobEvents)),
             inbox: inbox.into(),
             running: Newest::new(),
+            durable: Mutex::new(None),
         }))))
     }
 
@@ -213,10 +221,21 @@ impl JobHub {
     }
 
     /// New output since the last call, and the job as it stands; None for an
-    /// unknown id. What it returns counts as read.
+    /// unknown id. What it returns counts as read (a durable run's job notes
+    /// how far, for a later process that [adopts](Self::adopt) it).
     pub fn take(&self, id: &str) -> Option<Taken> {
-        let mut jobs = self.shared().lock_jobs();
-        jobs.get_mut(id).map(Entry::take)
+        let (taken, read) = {
+            let mut jobs = self.shared().lock_jobs();
+            let e = jobs.get_mut(id)?;
+            let taken = e.take();
+            let read = (e.detached.as_ref()).map(|d| (d.recorder.clone(), d.file_end));
+            (taken, read)
+        };
+        // Noted, not waited for: a read lost to a kill is read again.
+        if let Some((recorder, upto)) = read {
+            let _ = recorder.note(&JobRecord::Read { upto });
+        }
+        Some(taken)
     }
 
     /// Stop job `id`: it is marked killed and its run is cancelled, which the

@@ -10,15 +10,19 @@ mod shell;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use haest_core::tool::{
-    JsonMap, TRUNCATE_CHARS, Tool, ToolContext, ToolError, ToolOutput, opt_bool, opt_count,
-    opt_str, req_str,
+use haest_core::{
+    ToolCall,
+    run::{RecordError, ToolRecord},
+    tool::{
+        JsonMap, ResumeCall, TRUNCATE_CHARS, Tool, ToolContext, ToolError, ToolOutput, opt_bool,
+        opt_count, opt_str, req_str,
+    },
 };
 use serde_json::{Value, json};
 
 use crate::{
     canonical::pick,
-    jobs::{JobError, JobHub, NewJob},
+    jobs::{JobHub, JobRecord, NewJob},
 };
 use shell::{run_now, shell_schema};
 
@@ -169,8 +173,9 @@ impl Default for BashTool {
     }
 }
 
-/// Start the command as a background job and return at once.
-fn run_in_background(
+/// Start the command as a background job and return at once (detached in a
+/// durable run: [`JobHub::set_durable`]).
+async fn run_in_background(
     jobs: &JobHub,
     command: &str,
     input: &JsonMap,
@@ -180,13 +185,40 @@ fn run_in_background(
     if let Some(description) = opt_str(input, "description")? {
         job = job.with_description(description);
     }
-    let job = jobs
-        .start(job, ctx)
-        .map_err(|e: JobError| ToolError::Failed(e.to_string()))?;
-    Ok(ToolOutput::text(format!(
-        "Started background job {id}. Read its output with BashOutput (bash_id \"{id}\"), stop it with KillShell. You will be told when it exits -- do not poll in a loop.",
-        id = job.id
-    )))
+    let job = jobs.launch(job, ctx).await?;
+    Ok(ToolOutput::text(started(&job.id)))
+}
+
+/// What the model is told of a job it started.
+fn started(id: &str) -> String {
+    format!(
+        "Started background job {id}. Read its output with BashOutput (bash_id \"{id}\"), stop it with KillShell. You will be told when it exits -- do not poll in a loop."
+    )
+}
+
+/// A durable run's call that started a background job, resumed: what its
+/// records say it did. A job recorded started was started (the hub that
+/// [adopts](JobHub::adopt) it tells how it stands); one cut off while
+/// starting may or may not run; with no job record the call ran a command
+/// in the foreground, and is reported as interrupted.
+fn resumed_start(records: &[ToolRecord]) -> Result<ResumeCall, RecordError> {
+    let mut start = None;
+    let mut running = false;
+    for r in records {
+        // A record of another shape is no job's: the call recorded none.
+        match r.read::<JobRecord>() {
+            Ok(JobRecord::Starting(s)) => start = Some(s.id),
+            Ok(JobRecord::Started { .. }) => running = true,
+            Ok(JobRecord::Ended { .. } | JobRecord::Read { .. }) | Err(_) => {}
+        }
+    }
+    Ok(match (start, running) {
+        (Some(id), true) => ResumeCall::Answer(ToolOutput::text(started(&id))),
+        (Some(id), false) => ResumeCall::Answer(ToolOutput::error(format!(
+            "Background job {id} was being started when this conversation stopped: whether it ran is not known. You will be told what is known of it."
+        ))),
+        (None, _) => ResumeCall::Report,
+    })
 }
 
 #[async_trait]
@@ -266,11 +298,21 @@ impl Tool for BashTool {
             ],
         )
     }
+    /// A call cut off by a stop is reported as interrupted (a command may
+    /// have run); one that started a durable run's background job answers
+    /// from its records: started, or cut off while starting.
+    fn on_resume_call(
+        &self,
+        _call: &ToolCall,
+        records: &[ToolRecord],
+    ) -> Result<ResumeCall, RecordError> {
+        resumed_start(records)
+    }
     async fn execute(&self, input: JsonMap, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let command = req_str(&input, "command")?;
         let background = opt_bool(&input, "run_in_background")?;
         match &self.jobs {
-            Some(jobs) if background => run_in_background(jobs, command, &input, ctx),
+            Some(jobs) if background => run_in_background(jobs, command, &input, ctx).await,
             _ => run_now(command, self.timeout(&input)?, ctx).await,
         }
     }

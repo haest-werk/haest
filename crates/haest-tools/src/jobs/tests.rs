@@ -96,7 +96,7 @@ pub(crate) async fn until(ms: u64, cond: impl Fn() -> bool) {
     unsafe_code,
     reason = "kill(2) with signal 0 asks whether a pid lives; std cannot"
 )]
-fn alive(pid: libc::pid_t) -> bool {
+pub(crate) fn alive(pid: libc::pid_t) -> bool {
     // SAFETY: signal 0 only asks whether the process exists.
     unsafe { libc::kill(pid, 0) == 0 }
 }
@@ -115,7 +115,7 @@ async fn child_pid(dir: &Path) -> libc::pid_t {
         .unwrap()
 }
 
-async fn gone(pid: libc::pid_t) -> bool {
+pub(crate) async fn gone(pid: libc::pid_t) -> bool {
     until(3000, || !alive(pid)).await;
     !alive(pid)
 }
