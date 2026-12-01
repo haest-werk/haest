@@ -15,6 +15,10 @@ use super::{MAX_TOOL_OUTPUT, Tool, ToolError};
 /// [`ToolOutput::error`] cover most tools.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one flag per thing a tool says of its result, each independent, each on the wire"
+)]
 pub struct ToolOutput {
     /// What the model receives.
     pub content: String,
