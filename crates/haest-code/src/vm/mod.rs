@@ -73,7 +73,14 @@ pub const MAX_ENGINES: usize = 4;
 pub const STOP_GRACE: Duration = Duration::from_millis(500);
 
 /// At most MAX_ENGINES runs at once; the rest wait their turn (or their abort).
-static ENGINES: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(MAX_ENGINES));
+static ENGINES: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(PROCESS_ENGINES));
+
+/// The process pool's size. This crate's unit tests run side by side in one
+/// process and would hold each other's engines: a run waits no longer than
+/// its deadline (M1), so a test with a short one failed for want of an
+/// engine another test held. They get room; the tests of the wait itself
+/// (`vm::tests`) hand `run_with_slots` a pool of `MAX_ENGINES` of their own.
+const PROCESS_ENGINES: usize = if cfg!(test) { 64 } else { MAX_ENGINES };
 
 /// Runs `code` against `spec` on an engine thread of its own and waits for it
 /// to end. Never fails: every way a run can end is a [`VmRun`].
