@@ -22,6 +22,8 @@ pub(super) enum Status {
     Running,
     Done,
     Stopped,
+    /// Suspended to go on later ([`SubagentHub::suspend_all`](super::SubagentHub::suspend_all)).
+    Suspended,
 }
 
 pub(super) struct Member {
@@ -30,6 +32,8 @@ pub(super) struct Member {
     pub status: Status,
     /// Stops its turn (StopAgent).
     pub stop: CancellationToken,
+    /// Suspends its turn, to go on later.
+    pub suspend: CancellationToken,
     /// None until its agent is built.
     control: Option<AgentControl>,
     /// Messages that arrived before its agent existed: steered in once it does.
@@ -49,6 +53,12 @@ impl Member {
         if let Some(c) = &self.control {
             c.abort();
         }
+    }
+
+    /// Its turn stops to go on later: its driver suspends it.
+    pub(super) fn suspend(&mut self) {
+        self.status = Status::Suspended;
+        self.suspend.cancel();
     }
 }
 
@@ -121,18 +131,45 @@ impl Members {
                 .find(|n| !self.known(n))
                 .expect("a u64 of suffixes outlasts the names ever used");
         }
+        Ok(self.seat(name, from.depth + 1, run_id))
+    }
+
+    /// A member that ran before a restart takes its seat again under its
+    /// own `name`, at `depth`: it already counted toward the caps when it
+    /// started. Refused while a member of that name runs here.
+    pub(super) fn restore(
+        &mut self,
+        name: &str,
+        depth: u32,
+        run_id: &str,
+    ) -> Result<&Member, AgentError> {
+        if self.live.iter().any(|m| m.me.name == name) {
+            return Err(AgentError::Refused(format!(
+                "agent \"{name}\" is already running"
+            )));
+        }
+        self.finished.remove(name);
+        Ok(self.seat(name.to_string(), depth, run_id))
+    }
+
+    /// `name` was a member's before a restart: no new member gets it.
+    pub(super) fn remember(&mut self, name: &str) {
+        if !self.live.iter().any(|m| m.me.name == name) {
+            self.finished.insert(name.to_string());
+        }
+    }
+
+    fn seat(&mut self, name: String, depth: u32, run_id: &str) -> &Member {
         self.live.push(Member {
             id: format!("haest-{name}-{run_id}"),
-            me: AgentRef {
-                name,
-                depth: from.depth + 1,
-            },
+            me: AgentRef { name, depth },
             status: Status::Running,
             stop: CancellationToken::new(),
+            suspend: CancellationToken::new(),
             control: None,
             pending: Vec::new(),
         });
-        Ok(self.live.last().expect("just pushed"))
+        self.live.last().expect("just pushed")
     }
 
     /// Its agent exists: what waited for it is steered in.

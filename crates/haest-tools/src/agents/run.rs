@@ -14,6 +14,7 @@ use haest_core::{
     compaction::CompactionResult,
     messages::{MediaPart, Message},
     provider::Effort,
+    run::RunKey,
     tool::{InnerCallEvent, ToolServices, ToolServicesRef, ToolSourceRef},
 };
 use tokio_util::sync::CancellationToken;
@@ -30,6 +31,9 @@ pub(super) struct Run {
     pub parent: String,
     pub description: String,
     pub stop: CancellationToken,
+    pub suspend: CancellationToken,
+    /// Its turn is a durable run under this key: its call's run, with its name.
+    pub key: Option<RunKey>,
 }
 
 /// How one subagent's turn ended.
@@ -250,10 +254,17 @@ async fn cancelled(t: Option<&CancellationToken>) {
     }
 }
 
-/// What stopped a member from outside, if anything did.
-fn aborted(stop: &CancellationToken, caller: Option<&CancellationToken>) -> Option<Ending> {
-    if stop.is_cancelled() {
+/// What stopped a member from outside, if anything did. A suspend outside
+/// a durable run (`durable`) is a stop: there is no run to go on with.
+fn aborted(run: &Run, caller: Option<&CancellationToken>, durable: bool) -> Option<Ending> {
+    if run.stop.is_cancelled() {
         Some(Ending::Stopped)
+    } else if run.suspend.is_cancelled() {
+        Some(if durable {
+            Ending::Suspended
+        } else {
+            Ending::Stopped
+        })
     } else if caller.is_some_and(CancellationToken::is_cancelled) {
         Some(Ending::CallerCancelled)
     } else {
@@ -262,18 +273,27 @@ fn aborted(stop: &CancellationToken, caller: Option<&CancellationToken>) -> Opti
 }
 
 /// Run the turn to its end, every event to the parent; never fails -- a crash
-/// comes back as the agent's answer. `stop` (StopAgent) and `caller` (the
-/// spawning turn, for a foreground agent) both abort it; stopped before it
-/// began (while its run started), it never runs.
+/// comes back as the agent's answer. `run.stop` (StopAgent) aborts it, and
+/// so does `caller` (the spawning turn, for a foreground agent) and
+/// `run.suspend` outside a durable run; stopped before it began (while its
+/// run started), it never runs.
+///
+/// With `run.key` the turn is a durable run under it
+/// ([`Agent::run_durable`]): one that ran before goes on, one that ended
+/// returns how it ended, and a suspend or a caller that stops suspends it
+/// instead ([`AgentControl::suspend`](haest_core::AgentControl::suspend)),
+/// so its run is kept for a resume. A caller the human interrupted has
+/// ended its own run: nothing resumes the member's.
 pub(super) async fn drive(
     agent: &mut Agent,
     prompt: &str,
-    stop: &CancellationToken,
+    run: &Run,
     caller: Option<&CancellationToken>,
     parent: &dyn SubagentParent,
-    id: &str,
 ) -> RunOutcome {
-    if let Some(ending) = aborted(stop, caller) {
+    let key = run.key.as_ref();
+    let durable = key.is_some();
+    if let Some(ending) = aborted(run, caller, durable) {
         let never = (StopReason::Aborted, None);
         return RunOutcome {
             text: answer("", Some(&never), false),
@@ -282,6 +302,13 @@ pub(super) async fn drive(
         };
     }
     let control = agent.control();
+    let pause = || {
+        if durable {
+            control.suspend();
+        } else {
+            control.abort();
+        }
+    };
     let mut text = String::new();
     let mut end = None;
     let mut spend = Spend::default();
@@ -306,27 +333,54 @@ pub(super) async fn drive(
                 }
                 _ => {}
             }
-            parent.on_subagent(id, SubagentEvent::Loop(ev));
+            parent.on_subagent(&run.id, SubagentEvent::Loop(ev));
         };
-        let run = AssertUnwindSafe(agent.run(prompt, &mut sink)).catch_unwind();
-        tokio::pin!(run);
+        let turn = async {
+            match key {
+                Some(key) => Some(agent.run_durable(key, prompt, &mut sink).await),
+                None => {
+                    // Its end came as the TurnEnd event.
+                    let _ = agent.run(prompt, &mut sink).await;
+                    None
+                }
+            }
+        };
+        let turn = AssertUnwindSafe(turn).catch_unwind();
+        tokio::pin!(turn);
         tokio::select! {
             biased;
-            r = &mut run => r,
-            _ = stop.cancelled() => { control.abort(); run.await }
-            _ = cancelled(caller) => { control.abort(); run.await }
+            r = &mut turn => r,
+            _ = run.stop.cancelled() => { control.abort(); turn.await }
+            _ = run.suspend.cancelled() => { pause(); turn.await }
+            _ = cancelled(caller) => { pause(); turn.await }
         }
     };
     // StopAgent aborts the loop directly too, so the run may end before
     // either token is seen above: ask the tokens, not the branch.
-    let aborted = aborted(stop, caller);
-    if let Err(p) = result {
-        let why = panic_message(p.as_ref()).unwrap_or("a panic").to_string();
-        return RunOutcome {
-            text: format!("[the agent crashed: {why}]"),
-            ending: Ending::Crashed(why),
-            spend,
-        };
+    let aborted = aborted(run, caller, durable);
+    let ran = match result {
+        Ok(ran) => ran,
+        Err(p) => {
+            let why = panic_message(p.as_ref()).unwrap_or("a panic").to_string();
+            return RunOutcome {
+                text: format!("[the agent crashed: {why}]"),
+                ending: Ending::Crashed(why),
+                spend,
+            };
+        }
+    };
+    match ran {
+        // A stored result emits nothing, and a resumed run's end counts what
+        // it spent before the stop: the run's own outcome says how it went.
+        Some(Ok(out)) => {
+            end = Some((out.stop_reason, out.error.clone()));
+            spend.usage = out.usage.clone();
+            if text.is_empty() {
+                text = out.text.trim().to_string();
+            }
+        }
+        Some(Err(e)) => end = Some((StopReason::Error, Some(e.to_string()))),
+        None => {}
     }
     let ending = ending(end.as_ref(), aborted);
     RunOutcome {

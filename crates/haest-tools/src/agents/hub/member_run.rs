@@ -11,7 +11,8 @@ use tokio_util::sync::CancellationToken;
 
 use super::SubagentHub;
 use crate::agents::{
-    Member, MemberCaps, MemberEnd, MemberStart, SpawnOutcome, SubagentBudget, SubagentEvent,
+    Ending, Member, MemberCaps, MemberEnd, MemberStart, SpawnOutcome, SubagentBudget,
+    SubagentEvent,
     run::{ChildCaps, ChildHooks, ChildPrompt, ChildServices, Run, drive},
 };
 
@@ -169,9 +170,11 @@ impl SubagentHub {
         Agent::new(deps, opts)
     }
 
-    /// Run `agent`'s one turn on `prompt`, reporting it to the parent, then
-    /// give back its `seat` and close its run (`member`); the answer, with any
-    /// message that arrived after it finished appended unread.
+    /// Run `agent`'s one turn on `prompt` (a durable run under `run.key`,
+    /// when it has one), reporting it to the parent, then give back its
+    /// `seat` and close its run (`member`); the answer, with any message that
+    /// arrived after it finished appended unread, and whether it was
+    /// suspended to go on later.
     pub(super) async fn run_member(
         &self,
         seat: Seat,
@@ -180,7 +183,7 @@ impl SubagentHub {
         member: Member,
         prompt: String,
         caller: Option<CancellationToken>,
-    ) -> SpawnOutcome {
+    ) -> (SpawnOutcome, bool) {
         self.report_activity();
         let started = SubagentEvent::Started {
             name: run.me.name.clone(),
@@ -189,15 +192,8 @@ impl SubagentHub {
         };
         self.0.parent.on_subagent(&run.id, started);
         let parent = &*self.0.parent;
-        let out = drive(
-            &mut agent,
-            &prompt,
-            &run.stop,
-            caller.as_ref(),
-            parent,
-            &run.id,
-        )
-        .await;
+        let out = drive(&mut agent, &prompt, &run, caller.as_ref(), parent).await;
+        let suspended = out.ending == Ending::Suspended;
         self.0
             .parent
             .on_subagent(&run.id, SubagentEvent::Stopped { ok: out.ok() });
@@ -227,6 +223,12 @@ impl SubagentHub {
             let log = format!("subagent {}: its run's end panicked: {why}", run.id);
             self.0.parent.deps().services().debug(&log);
         }
-        SpawnOutcome { text, cost_usd }
+        let resumable = run.key.is_some();
+        let out = SpawnOutcome {
+            text,
+            cost_usd,
+            resumable,
+        };
+        (out, suspended)
     }
 }

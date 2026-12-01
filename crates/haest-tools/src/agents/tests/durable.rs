@@ -1,0 +1,404 @@
+//! Durable subagents: a member of a durable run keeps its own run under its
+//! turn's key and its name, and goes on from it after a stop.
+
+use std::{
+    io,
+    sync::{Arc, Mutex},
+};
+
+use async_trait::async_trait;
+use haest_core::{
+    AssistantPart, LoopEvent, Message, StopReason, ToolCall,
+    run::{MemoryRunStore, ReplayedRun, RunKey, RunStore, RunStoreRef, Served, ToolRecord},
+    session::{SessionRecord, SessionSink, SessionSinkRef},
+    tool::{JsonMap, ResumeCall, ToolContext},
+};
+use serde_json::{Value, json};
+use tokio::sync::Notify;
+
+use super::{
+    caps,
+    support::{ForMain, Rig, Script, agent, call, now, say, spawns},
+};
+use crate::{
+    agents::{AgentDirectory, AgentRef},
+    jobs::tests::until,
+};
+
+fn key() -> RunKey {
+    RunKey::new("s1/1")
+}
+
+/// The member's script: it globs, then its next model call waits until its
+/// turn stops, saying it got there.
+fn globs_then_hangs(reached: &Arc<Notify>) -> Script {
+    let reached = reached.clone();
+    Box::new(move |_, n| {
+        let reached = reached.clone();
+        Box::pin(async move {
+            if n == 0 {
+                return vec![call("g1", "Glob", json!({"pattern": "*.txt"}))];
+            }
+            reached.notify_one();
+            std::future::pending::<Vec<AssistantPart>>().await
+        })
+    })
+}
+
+/// The member's script after a restart: it answers `text`, and counts the
+/// tool results each request carried.
+fn answers(text: &'static str, seen: &Arc<Mutex<Vec<usize>>>) -> Script {
+    let seen = seen.clone();
+    now(move |req, _| {
+        let results = req
+            .messages
+            .iter()
+            .filter(|m| matches!(m, Message::Tool(_)));
+        seen.lock().unwrap().push(results.count());
+        say(text)
+    })
+}
+
+/// A conversation whose agents keep their runs in `store`.
+fn durable(main: Script, sub: Script, store: &MemoryRunStore) -> Rig {
+    let mut r = Rig::new(main, sub, caps());
+    let store = store.clone();
+    r.adjust(move |d| d.with_run_store(store.clone()));
+    r
+}
+
+async fn load(store: &MemoryRunStore, key: &str) -> Option<ReplayedRun> {
+    store.load(&RunKey::new(key)).await.unwrap()
+}
+
+fn lines_with(store: &MemoryRunStore, key: &RunKey, text: &str) -> usize {
+    store.lines(key).iter().filter(|l| l.contains(text)).count()
+}
+
+/// Every tool record of the run `key`, as a resume reads them back.
+fn records(store: &MemoryRunStore, key: &RunKey) -> Vec<ToolRecord> {
+    let lines = store.lines(key);
+    let records = lines.iter().filter_map(|l| match serde_json::from_str(l) {
+        Ok(SessionRecord::ToolState {
+            key,
+            call_id,
+            state,
+            ..
+        }) => Some(ToolRecord::new(key, call_id, state)),
+        _ => None,
+    });
+    records.collect()
+}
+
+fn input(value: Value) -> JsonMap {
+    value.as_object().cloned().unwrap()
+}
+
+/// The Agent call `a` of main's durable run `s1/1`, run outside the loop;
+/// `resumed` = what it recorded before a stop, for its run again.
+fn agent_call(r: &Rig, store: &RunStoreRef, resumed: Option<Vec<ToolRecord>>) -> ToolContext {
+    let ctx = ToolContext::new("/p", r.parent.ws.clone())
+        .with_tool_call_id("a")
+        .with_durable_run(key(), store.clone());
+    match resumed {
+        Some(records) => ctx.with_resumed_records(records),
+        None => ctx,
+    }
+}
+
+/// A turn suspended (a host that closes) while its foreground member ran:
+/// the Agent call keeps no result, the member's run is kept under the turn's
+/// key and its name, and the resume goes on with it there: the Glob it ran
+/// is not run again, and its answer is the call's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_foreground_member_cut_off_with_its_turn_goes_on_from_its_own_run() {
+    let store = MemoryRunStore::new();
+    let reached = Arc::new(Notify::new());
+    let main = spawns(
+        json!({"description": "scout", "prompt": "find txt"}),
+        "thanks",
+    );
+    let mut r = durable(main, globs_then_hangs(&reached), &store);
+    let control = r.main.control();
+    let stopper = async {
+        reached.notified().await;
+        control.suspend();
+    };
+    let turn = key();
+    let (end, ()) = tokio::join!(r.main.run_durable(&turn, "go", &mut r.events), stopper);
+    assert_eq!(end.unwrap().stop_reason, StopReason::Aborted);
+
+    assert!(load(&store, "s1/1").await.unwrap().end.is_none());
+    assert_eq!(lines_with(&store, &key(), "\"toolCallId\":\"a\""), 0);
+    assert_eq!(lines_with(&store, &key(), "\"agent\":\"started\""), 1);
+    let child = load(&store, "s1/1/scout-1")
+        .await
+        .expect("the member's run");
+    assert!(child.end.is_none(), "suspended, not ended");
+    assert_eq!(
+        lines_with(
+            &store,
+            &RunKey::new("s1/1/scout-1"),
+            "\"toolCallId\":\"g1\""
+        ),
+        1
+    );
+
+    // Another process: the same store.
+    let seen = Arc::default();
+    let mut r = durable(
+        now(|_, _| say("thanks")),
+        answers("found a.txt", &seen),
+        &store,
+    );
+    let out = r.main.resume_durable(&key(), &mut r.events).await.unwrap();
+    assert_eq!((out.served, out.text.as_str()), (Served::Resumed, "thanks"));
+    assert!(
+        r.tool_results()
+            .contains(&("found a.txt".to_string(), false)),
+        "{:?}",
+        r.tool_results()
+    );
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [1],
+        "one model call, the Glob's result in it"
+    );
+    assert!(load(&store, "s1/1/scout-1").await.unwrap().end.is_some());
+    assert!(
+        r.ids("started")[0].starts_with("haest-scout-1-"),
+        "it keeps its name"
+    );
+}
+
+/// A member whose run ended before the stop (its answer never reached the
+/// call): the call, run again, answers from the member's run, no model asked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_member_whose_run_ended_answers_from_it_without_a_model_call() {
+    let store = MemoryRunStore::new();
+    let at = RunStoreRef::new(store.clone());
+    let spawn = input(json!({"description": "scout", "prompt": "find txt"}));
+    let r = durable(now(|_, _| say("-")), now(|_, _| say("found it")), &store);
+    let tool = r.hub.tools_for(&AgentRef::main())[0].clone();
+    let first = tool
+        .execute(spawn.clone(), &agent_call(&r, &at, None))
+        .await
+        .unwrap();
+    assert_eq!(first.content, "found it");
+    assert!(
+        first.open_if_suspended,
+        "a durable member's call is looked up again"
+    );
+
+    let saved = records(&store, &key());
+    let a = ToolCall {
+        id: "a".into(),
+        name: "Agent".into(),
+        input: spawn.clone(),
+    };
+    assert!(matches!(
+        tool.on_resume_call(&a, &saved),
+        Ok(ResumeCall::Lookup)
+    ));
+    assert!(matches!(
+        tool.on_resume_call(&a, &[]),
+        Ok(ResumeCall::Report)
+    ));
+
+    let seen = Arc::default();
+    let r = durable(now(|_, _| say("-")), answers("asked again", &seen), &store);
+    let tool = r.hub.tools_for(&AgentRef::main())[0].clone();
+    let again = tool
+        .execute(spawn, &agent_call(&r, &at, Some(saved)))
+        .await
+        .unwrap();
+    assert_eq!(again.content, "found it");
+    assert!(seen.lock().unwrap().is_empty(), "no model was asked");
+    assert_eq!(
+        lines_with(&store, &key(), "\"agent\":\"started\""),
+        1,
+        "recorded once"
+    );
+}
+
+/// A background member cut off by a stop is taken on by the next process
+/// ([`SubagentHub::adopt`]) under its own name: it goes on from its run,
+/// SendMessage and StopAgent reach it, and its answer goes to main once,
+/// recorded so a later resume does not take it on again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_background_member_cut_off_is_taken_on_again_and_answers_once() {
+    let store = MemoryRunStore::new();
+    let at = RunStoreRef::new(store.clone());
+    let reached = Arc::new(Notify::new());
+    let bg = json!({"description": "scout", "prompt": "find txt", "run_in_background": true});
+    let mut r = durable(spawns(bg, "carry on"), globs_then_hangs(&reached), &store);
+    let end = r
+        .main
+        .run_durable(&key(), "go", &mut r.events)
+        .await
+        .unwrap();
+    assert_eq!(end.text, "carry on");
+    reached.notified().await;
+    r.hub.suspend_all();
+    assert!(r.hub.settled(std::time::Duration::from_secs(5)).await);
+    assert!(
+        r.for_main().is_empty(),
+        "a suspended member hands nothing back"
+    );
+    assert_eq!(lines_with(&store, &key(), "\"agent\":\"handed\""), 0);
+    assert!(load(&store, "s1/1/scout-1").await.unwrap().end.is_none());
+
+    // Another process: it waits for a word, then is stopped.
+    let seen: Arc<Mutex<Vec<usize>>> = Arc::default();
+    let s = seen.clone();
+    let hangs: Script = Box::new(move |req, _| {
+        let results = req
+            .messages
+            .iter()
+            .filter(|m| matches!(m, Message::Tool(_)));
+        s.lock().unwrap().push(results.count());
+        Box::pin(std::future::pending::<Vec<AssistantPart>>())
+    });
+    let mut r = durable(now(|_, _| say("ok")), hangs, &store);
+    let saved = records(&store, &key());
+    assert_eq!(r.hub.adopt(&saved, &at), ["scout-1"]);
+    until(5000, || !seen.lock().unwrap().is_empty()).await;
+    assert_eq!(*seen.lock().unwrap(), [1], "it went on after its Glob");
+    assert_eq!(r.hub.running(), ["scout-1"]);
+    let delivered = r.deliver(agent("main"), "scout-1", "hurry").unwrap();
+    assert!(
+        delivered.starts_with("Delivered to \"scout-1\""),
+        "{delivered}"
+    );
+    assert!(r.hub.stop("scout-1"));
+    r.settle(|r| !r.for_main().is_empty()).await;
+    let ForMain::Answer(answer) = &r.for_main()[0] else {
+        panic!("{:?}", r.for_main());
+    };
+    assert!(
+        answer.starts_with("[Agent \"scout-1\" finished]"),
+        "{answer}"
+    );
+    until(5000, || {
+        lines_with(&store, &key(), "\"agent\":\"handed\"") == 1
+    })
+    .await;
+    assert_eq!(lines_with(&store, &key(), "\"agent\":\"handed\""), 1);
+
+    let r = durable(now(|_, _| say("ok")), now(|_, _| say("-")), &store);
+    assert!(r.hub.adopt(&records(&store, &key()), &at).is_empty());
+}
+
+/// The Agent call of a background member, cut off before its result
+/// landed: the resume answers it from its record, and starts nothing (the
+/// member is taken on with the others, [`SubagentHub::adopt`]).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_background_call_cut_off_is_answered_from_its_record() {
+    let store = MemoryRunStore::new();
+    let at = RunStoreRef::new(store.clone());
+    let spawn = input(json!({"description": "scout", "prompt": "p", "run_in_background": true}));
+    let r = durable(now(|_, _| say("-")), now(|_, _| say("done")), &store);
+    let tool = r.hub.tools_for(&AgentRef::main())[0].clone();
+    let first = tool
+        .execute(spawn.clone(), &agent_call(&r, &at, None))
+        .await
+        .unwrap();
+    assert!(r.hub.settled(std::time::Duration::from_secs(5)).await);
+    let a = ToolCall {
+        id: "a".into(),
+        name: "Agent".into(),
+        input: spawn,
+    };
+    let Ok(ResumeCall::Answer(out)) = tool.on_resume_call(&a, &records(&store, &key())) else {
+        panic!("a background call answers from its record");
+    };
+    assert_eq!(out.content, first.content);
+}
+
+/// A name a member had before a restart is not given to a new one: a
+/// message for the old name never reaches a newcomer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_name_used_before_a_restart_is_not_given_again() {
+    let store = MemoryRunStore::new();
+    let at = RunStoreRef::new(store.clone());
+    let spawn = input(json!({"description": "scout", "prompt": "p"}));
+    let r = durable(now(|_, _| say("-")), now(|_, _| say("one")), &store);
+    let tool = r.hub.tools_for(&AgentRef::main())[0].clone();
+    tool.execute(spawn.clone(), &agent_call(&r, &at, None))
+        .await
+        .unwrap();
+
+    let r = durable(now(|_, _| say("-")), now(|_, _| say("two")), &store);
+    assert!(r.hub.adopt(&records(&store, &key()), &at).is_empty());
+    let tool = r.hub.tools_for(&AgentRef::main())[0].clone();
+    let ctx = ToolContext::new("/p", r.parent.ws.clone())
+        .with_tool_call_id("b")
+        .with_durable_run(key(), at.clone());
+    tool.execute(spawn, &ctx).await.unwrap();
+    let runs: Vec<String> = store.keys().iter().map(ToString::to_string).collect();
+    assert_eq!(runs, ["s1/1", "s1/1/scout-1", "s1/1/scout-1-1"]);
+    let one = load(&store, "s1/1/scout-1").await.unwrap();
+    assert_eq!(
+        one.end.unwrap().text,
+        "one",
+        "the old member's run is its own"
+    );
+}
+
+/// Outside a durable run nothing changes: nothing is recorded, the member
+/// keeps no run, and its answer lands as ever.
+#[tokio::test(flavor = "multi_thread")]
+async fn outside_a_durable_run_a_member_keeps_no_run_and_its_call_stays_as_ever() {
+    let store = MemoryRunStore::new();
+    let main = spawns(json!({"description": "scout", "prompt": "p"}), "thanks");
+    let mut r = durable(main, now(|_, _| say("found")), &store);
+    r.turn("go").await;
+    assert!(r.texts().contains(&"found".to_string()));
+    assert!(store.keys().is_empty(), "{:?}", store.keys());
+    let result = r.events.iter().find_map(|e| match e {
+        LoopEvent::ToolResult { output, .. } => Some(output.clone()),
+        _ => None,
+    });
+    assert!(!result.unwrap().open_if_suspended);
+}
+
+/// A run store whose records for the call's run never land.
+struct Unwritable(MemoryRunStore);
+
+struct Lost;
+
+#[async_trait]
+impl SessionSink for Lost {
+    fn append(&self, _record: &SessionRecord) {}
+    async fn flush(&self) -> io::Result<()> {
+        Err(io::Error::other("the disk is full"))
+    }
+}
+
+#[async_trait]
+impl RunStore for Unwritable {
+    fn sink(&self, _key: &RunKey) -> SessionSinkRef {
+        Lost.into()
+    }
+    async fn load(&self, key: &RunKey) -> io::Result<Option<ReplayedRun>> {
+        self.0.load(key).await
+    }
+}
+
+/// The member's start is recorded before it runs: when the record does not
+/// land, the spawn is refused and the member never runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_member_whose_start_cannot_be_recorded_never_runs() {
+    let store = MemoryRunStore::new();
+    let seen = Arc::default();
+    let r = durable(now(|_, _| say("-")), answers("ran", &seen), &store);
+    let tool = r.hub.tools_for(&AgentRef::main())[0].clone();
+    let lost = RunStoreRef::new(Unwritable(MemoryRunStore::new()));
+    let spawn = input(json!({"description": "scout", "prompt": "p"}));
+    let refused = tool.execute(spawn, &agent_call(&r, &lost, None)).await;
+    let err = refused.expect_err("refused").to_string();
+    assert!(err.contains("could not be recorded"), "{err}");
+    assert!(seen.lock().unwrap().is_empty(), "the member ran");
+    assert!(store.keys().is_empty());
+    assert!(r.hub.running().is_empty());
+}

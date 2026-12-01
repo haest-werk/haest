@@ -2,8 +2,12 @@
 //! the `from` on every message it sends.
 
 use async_trait::async_trait;
-use haest_core::tool::{
-    JsonMap, Tool, ToolContext, ToolError, ToolOutput, opt_bool, opt_str, req_str,
+use haest_core::{
+    ToolCall,
+    run::{RecordError, ToolRecord},
+    tool::{
+        JsonMap, ResumeCall, Tool, ToolContext, ToolError, ToolOutput, opt_bool, opt_str, req_str,
+    },
 };
 use serde_json::{Value, json};
 
@@ -99,8 +103,21 @@ impl Tool for AgentTool {
         }
         params
     }
+    /// A call that started a member in a durable run goes on with it
+    /// ([`AgentDirectory::spawn_in`](super::AgentDirectory::spawn_in)); one
+    /// that recorded nothing is reported as interrupted, as before.
+    fn on_resume_call(
+        &self,
+        _call: &ToolCall,
+        records: &[ToolRecord],
+    ) -> Result<ResumeCall, RecordError> {
+        super::hub::on_resume(records)
+    }
     async fn execute(&self, input: JsonMap, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
-        refuse_while_winding_down(ctx)?;
+        // A member that ran before a stop goes on: no new work starts.
+        if ctx.resumed_records().is_empty() {
+            refuse_while_winding_down(ctx)?;
+        }
         let spawn = SpawnInput {
             description: req_str(&input, "description")?.into(),
             prompt: req_str(&input, "prompt")?.into(),
@@ -112,12 +129,13 @@ impl Tool for AgentTool {
         };
         let out = self
             .hub
-            .spawn(&self.me, spawn, ctx.cancel())
+            .spawn_in(&self.me, spawn, ctx)
             .await
             .map_err(|e| ToolError::Input(e.to_string()))?;
         Ok(ToolOutput {
             content: out.text,
             child_cost_usd: Some(out.cost_usd),
+            open_if_suspended: out.resumable,
             ..Default::default()
         })
     }

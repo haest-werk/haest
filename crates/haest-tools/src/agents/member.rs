@@ -92,6 +92,12 @@ pub enum Ending {
         /// The panic's message.
         String,
     ),
+    /// EXPERIMENTAL: the hub suspended it to go on later
+    /// ([`SubagentHub::suspend_all`](super::SubagentHub::suspend_all): a host
+    /// that closes while its durable turn is not over). Its run is kept
+    /// unfinished, and a background one's answer is not handed back: the
+    /// member goes on when the conversation is resumed.
+    Suspended,
 }
 
 /// What a member's turn spent, already charged to the ledger by its own loop.

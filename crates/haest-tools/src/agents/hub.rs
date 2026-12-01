@@ -7,21 +7,24 @@ use std::{
 };
 
 use async_trait::async_trait;
-use haest_core::{Tools, newest::Newest};
+use haest_core::{Tools, newest::Newest, tool::ToolContext};
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    AgentDirectory, AgentError, AgentMessage, AgentRef, AgentToolOptions, MAIN_AGENT, MemberStart,
-    SpawnInput, SpawnOutcome, SubagentCaps, SubagentEvent, SubagentParentRef, budget,
+    AgentDirectory, AgentError, AgentMessage, AgentRef, AgentToolOptions, MAIN_AGENT, SpawnInput,
+    SpawnOutcome, SubagentCaps, SubagentEvent, SubagentParentRef,
     members::{Members, Status, run_id},
-    run::Run,
     tools::agent_tools,
 };
 
+mod durable;
 mod member_run;
 mod post;
 mod settle;
+mod start;
 
+use durable::Journal;
+pub(crate) use durable::on_resume;
 use member_run::Seat;
 use settle::{Open, Work};
 
@@ -233,92 +236,31 @@ impl AgentDirectory for SubagentHub {
         input: SpawnInput,
         cancel: &CancellationToken,
     ) -> Result<SpawnOutcome, AgentError> {
-        // In flight until its answer is back, however it ends (refused too).
-        let open = Open::begin(&self.0.work);
-        // A budget only tightens, whoever built the input; its USD is held
-        // first, released when the member ends (or never starts).
-        let budget = (input.budget).map(|b| budget::clamp(b, &self.budget_caps()));
-        let held = match &budget {
-            Some(b) => budget::hold(self.0.parent.deps().ledger(), b)?,
-            None => None,
-        };
-        let run = {
-            let mut members = self.lock_members();
-            let m = members.reserve(from, &input, &self.0.caps, &self.0.run_id)?;
-            Run {
-                me: m.me.clone(),
-                id: m.id.clone(),
-                parent: from.name.clone(),
-                description: input.description.clone(),
-                stop: m.stop.clone(),
-            }
-        };
-        // Given back however this spawn or the member's run stops.
-        let seat = Seat::reserved(self, &run.me.name);
-        // The parent is asked with the table unlocked: it may call the hub back.
-        let (main_spec, effort) = self.0.parent.default_model();
-        let start = MemberStart {
-            name: run.me.name.clone(),
-            id: run.id.clone(),
-            parent: run.parent.clone(),
-            depth: run.me.depth,
-            model_spec: input.model_spec.clone().unwrap_or(main_spec),
-            caps: self.member_caps(budget.as_ref()),
-            input: SpawnInput { budget, ..input },
-        };
-        // A refusal, a panic in the host's start or this future dropped while
-        // it runs: the seat is forgotten, the name free again.
-        let member = self.0.parent.start_member(&start, cancel).await?;
-        let agent = self.build(&run, &start, effort, &member);
-        let name = run.me.name.clone();
-        self.lock_members().attach(&name, agent.control());
-        let seat = seat.started();
-        let prompt = start.input.prompt;
-        let hub = self.clone();
-        if !start.input.background {
-            // On a task of its own, so a caller that drops this future (a
-            // timeout, a select!) stops the member as a cancelled caller
-            // does: its run still ends, its end heard and its seat given back.
-            let caller = cancel.child_token();
-            let _stop_when_dropped = caller.clone().drop_guard();
-            let task = tokio::spawn(async move {
-                let _open = open;
-                let out = (hub.run_member(seat, run, agent, member, prompt, Some(caller))).await;
-                drop(held);
-                out
-            });
-            return match task.await {
-                Ok(out) => Ok(out),
-                // A host callback panicked under it: the caller's panic, as
-                // when the member ran on the caller's task.
-                Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
-                // The runtime is shutting down.
-                Err(_) => Ok(SpawnOutcome {
-                    text: "(no answer)\n\n[the agent stopped early: its runtime shut down]".into(),
-                    cost_usd: 0.0,
-                }),
-            };
-        }
-        let text = format!(
-            "Started agent \"{name}\" ({}) in the background. Its answer will arrive as a message; SendMessage reaches it while it runs.",
-            agent.model_spec()
-        );
-        tokio::spawn(async move {
-            // Dropped last: the hub is idle only once the answer is handed back.
-            let _open = open;
-            let parent = run.parent.clone();
-            let out = hub.run_member(seat, run, agent, member, prompt, None).await;
-            // Its USD is free again before its answer is read.
-            drop(held);
-            hub.hand_back(
-                &parent,
-                format!("[Agent \"{name}\" finished]\n\n{}", out.text),
-            );
-        });
-        Ok(SpawnOutcome {
-            text,
-            cost_usd: 0.0,
-        })
+        self.start(from, input, cancel, None).await
+    }
+
+    /// EXPERIMENTAL: the Agent tool's spawn. In a durable run (`ctx` has
+    /// a run key and records) whose members keep their runs (the member's
+    /// deps have a run store), the member's start is recorded through the
+    /// call's [`Recorder`](haest_core::run::Recorder) before it runs, and its
+    /// turn is a durable run of its own under the call's run key and its
+    /// name ([`RunKey::child`](haest_core::run::RunKey::child)). Run again
+    /// after a stop ([`ToolContext::resumed_records`]), the call goes on with
+    /// that member: the same name, its run going on where it stopped, or
+    /// answering how it ended. Anywhere else, [`spawn`](Self::spawn).
+    ///
+    /// # Errors
+    ///
+    /// As [`spawn`](Self::spawn); and [`AgentError::Refused`] when the
+    /// start could not be recorded: the member never ran.
+    async fn spawn_in(
+        &self,
+        from: &AgentRef,
+        input: SpawnInput,
+        ctx: &ToolContext,
+    ) -> Result<SpawnOutcome, AgentError> {
+        let journal = Journal::of(ctx)?;
+        self.start(from, input, ctx.cancel(), journal).await
     }
 
     /// Hand `message` to the agent it is for, main or a running subagent,

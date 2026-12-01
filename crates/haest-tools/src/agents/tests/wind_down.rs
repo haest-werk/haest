@@ -40,10 +40,7 @@ impl AgentDirectory for Counting {
         _: &CancellationToken,
     ) -> Result<SpawnOutcome, AgentError> {
         *self.0.lock().unwrap() += 1;
-        Ok(SpawnOutcome {
-            text: "done".into(),
-            cost_usd: 0.0,
-        })
+        Ok(SpawnOutcome::new("done", 0.0))
     }
     fn deliver(&self, _: crate::AgentMessage) -> Result<String, AgentError> {
         Ok(String::new())

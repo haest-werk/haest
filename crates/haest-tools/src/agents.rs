@@ -16,7 +16,7 @@ mod tools;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use haest_core::{caps::SubagentCaps, wind_down::WindingDown};
+use haest_core::{caps::SubagentCaps, tool::ToolContext, wind_down::WindingDown};
 use tokio_util::sync::CancellationToken;
 
 pub use budget::SubagentBudget;
@@ -373,6 +373,12 @@ pub struct SpawnOutcome {
     pub text: String,
     /// What it spent, already charged to the ledger by its own loop.
     pub cost_usd: f64,
+    /// EXPERIMENTAL: the member's run is kept, and its call recorded it
+    /// ([`AgentDirectory::spawn_in`] in a durable run): when the caller's run
+    /// is suspended while it runs, the Agent call is left open
+    /// ([`ToolOutput::open_if_suspended`](haest_core::tool::ToolOutput::open_if_suspended))
+    /// and its resume goes on with the member. False by default.
+    pub resumable: bool,
 }
 
 impl SpawnOutcome {
@@ -381,6 +387,7 @@ impl SpawnOutcome {
         Self {
             text: text.into(),
             cost_usd,
+            resumable: false,
         }
     }
 }
@@ -459,6 +466,25 @@ pub trait AgentDirectory: Send + Sync {
         input: SpawnInput,
         cancel: &CancellationToken,
     ) -> Result<SpawnOutcome, AgentError>;
+    /// EXPERIMENTAL: Agent, as the Agent tool calls it: `ctx` is the call's
+    /// own context, its turn's cancel, its durable run
+    /// ([`ToolContext::run_key`], [`ToolContext::recorder`]) and what it
+    /// recorded before a stop ([`ToolContext::resumed_records`]). Default:
+    /// [`spawn`](Self::spawn) with the call's cancel, the run unused. The
+    /// [`SubagentHub`] keeps a durable run's members in it, and goes on with
+    /// one after a stop.
+    ///
+    /// # Errors
+    ///
+    /// As [`spawn`](Self::spawn).
+    async fn spawn_in(
+        &self,
+        from: &AgentRef,
+        input: SpawnInput,
+        ctx: &ToolContext,
+    ) -> Result<SpawnOutcome, AgentError> {
+        self.spawn(from, input, ctx.cancel()).await
+    }
     /// SendMessage: hand `message` to the agent it is for, and say what to
     /// tell its sender ([`Sender::Agent`], the agent that called the tool).
     /// The SendMessage tool refuses a message to its own sender itself.

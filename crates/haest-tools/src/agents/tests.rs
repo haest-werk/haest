@@ -2,6 +2,7 @@
 //! `tests/rules.rs`.
 
 mod budgets;
+mod durable;
 mod fake;
 mod lifecycle;
 mod loop_hooks;

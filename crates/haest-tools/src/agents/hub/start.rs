@@ -1,0 +1,162 @@
+//! One spawn: the caps, the seat, the parent's start, the member's agent,
+//! and its run, in the foreground or the background; durable when its call
+//! is ([`Journal`]).
+
+use tokio_util::sync::CancellationToken;
+
+use super::{
+    Open, Seat, SubagentHub,
+    durable::{AgentRecord, Journal, MemberRecord, budget_of, started_text},
+};
+use crate::agents::{
+    AgentError, AgentRef, Ending, MemberEnd, MemberStart, SpawnInput, SpawnOutcome, Spend, budget,
+    run::Run,
+};
+
+impl SubagentHub {
+    /// Run a member for `from` ([`AgentDirectory::spawn`](crate::AgentDirectory::spawn)),
+    /// kept in its call's durable run when `journal` says so: recorded
+    /// before it runs, its turn a durable run of its own, or, for a call
+    /// run again, the member it recorded going on.
+    pub(super) async fn start(
+        &self,
+        from: &AgentRef,
+        input: SpawnInput,
+        cancel: &CancellationToken,
+        journal: Option<Journal>,
+    ) -> Result<SpawnOutcome, AgentError> {
+        // In flight until its answer is back, however it ends (refused too).
+        let open = Open::begin(&self.0.work);
+        // A budget only tightens, whoever built the input; its USD is held
+        // first, released when the member ends (or never starts).
+        let budget = (input.budget).map(|b| budget::clamp(b, &self.budget_caps()));
+        let held = match &budget {
+            Some(b) => budget::hold(self.0.parent.deps().ledger(), b)?,
+            None => None,
+        };
+        let resumed = journal.as_ref().and_then(|j| j.resumed.clone());
+        let mut run = {
+            let mut members = self.lock_members();
+            let m = match &resumed {
+                // It ran before a restart: its own name, its seat again.
+                Some(r) => members.restore(&r.name, r.depth, &self.0.run_id)?,
+                None => members.reserve(from, &input, &self.0.caps, &self.0.run_id)?,
+            };
+            Run {
+                me: m.me.clone(),
+                id: m.id.clone(),
+                parent: from.name.clone(),
+                description: input.description.clone(),
+                stop: m.stop.clone(),
+                suspend: m.suspend.clone(),
+                key: None,
+            }
+        };
+        // Given back however this spawn or the member's run stops.
+        let seat = Seat::reserved(self, &run.me.name);
+        // The parent is asked with the table unlocked: it may call the hub back.
+        let (main_spec, effort) = self.0.parent.default_model();
+        let start = MemberStart {
+            name: run.me.name.clone(),
+            id: run.id.clone(),
+            parent: run.parent.clone(),
+            depth: run.me.depth,
+            model_spec: input.model_spec.clone().unwrap_or(main_spec),
+            caps: self.member_caps(budget.as_ref()),
+            input: SpawnInput { budget, ..input },
+        };
+        // A refusal, a panic in the host's start or this future dropped while
+        // it runs: the seat is forgotten, the name free again.
+        let member = self.0.parent.start_member(&start, cancel).await?;
+        let agent = self.build(&run, &start, effort, &member);
+        // Durable only where the member's run can be kept.
+        let journal = journal.filter(|_| agent.deps().shared().run_store().is_some());
+        let key = journal.as_ref().map(|j| j.key_for(&run.me.name));
+        if let (Some(j), Some(key), None) = (&journal, &key, &resumed) {
+            let record = AgentRecord::Started(MemberRecord {
+                name: run.me.name.clone(),
+                key: key.clone(),
+                run: j.run.clone(),
+                parent: run.parent.clone(),
+                depth: run.me.depth,
+                model_spec: agent.model_spec().to_string(),
+                description: start.input.description.clone(),
+                prompt: start.input.prompt.clone(),
+                subagent_type: start.input.subagent_type.clone(),
+                budget: budget_of(&start.input),
+                background: start.input.background,
+            });
+            // Write-ahead: a member whose start did not land never runs, so
+            // a resume never runs one twice.
+            if let Err(e) = j.recorder.record(&record).await {
+                let why = format!(
+                    "agent \"{}\" could not be recorded before it started, so it did not: {}",
+                    run.me.name,
+                    haest_core::error::report(&e)
+                );
+                let end = MemberEnd {
+                    ending: Ending::Failed(why.clone()),
+                    answer: String::new(),
+                    spend: Spend::default(),
+                };
+                member.into_run().end(end).await;
+                return Err(AgentError::Refused(why));
+            }
+        }
+        run.key = key;
+        let name = run.me.name.clone();
+        self.lock_members().attach(&name, agent.control());
+        let seat = seat.started();
+        let prompt = start.input.prompt;
+        let hub = self.clone();
+        if !start.input.background {
+            // On a task of its own, so a caller that drops this future (a
+            // timeout, a select!) stops the member as a cancelled caller
+            // does: its run still ends, its end heard and its seat given back.
+            let caller = cancel.child_token();
+            let _stop_when_dropped = caller.clone().drop_guard();
+            let task = tokio::spawn(async move {
+                let _open = open;
+                let member_run = hub.run_member(seat, run, agent, member, prompt, Some(caller));
+                let (out, _suspended) = member_run.await;
+                drop(held);
+                out
+            });
+            return match task.await {
+                Ok(out) => Ok(out),
+                // A host callback panicked under it: the caller's panic, as
+                // when the member ran on the caller's task.
+                Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
+                // The runtime is shutting down.
+                Err(_) => Ok(SpawnOutcome::new(
+                    "(no answer)\n\n[the agent stopped early: its runtime shut down]",
+                    0.0,
+                )),
+            };
+        }
+        let text = started_text(&name, agent.model_spec());
+        tokio::spawn(async move {
+            // Dropped last: the hub is idle only once the answer is handed back.
+            let _open = open;
+            let parent = run.parent.clone();
+            let member_run = hub.run_member(seat, run, agent, member, prompt, None);
+            let (out, suspended) = member_run.await;
+            // Its USD is free again before its answer is read.
+            drop(held);
+            // Suspended, it goes on after a restart: its answer comes then.
+            if suspended {
+                return;
+            }
+            hub.hand_back(
+                &parent,
+                format!("[Agent \"{name}\" finished]\n\n{}", out.text),
+            );
+            if let Some(j) = journal {
+                // Noted, not waited for: one lost to a kill is handed back
+                // again by the next resume.
+                let _ = j.recorder.note(&AgentRecord::Handed);
+            }
+        });
+        Ok(SpawnOutcome::new(text, 0.0))
+    }
+}
