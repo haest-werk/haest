@@ -330,12 +330,10 @@ async fn a_job_that_ended_while_nothing_held_it_is_reported_with_its_exit_and_ou
         "{notice}"
     );
     assert!(notice.contains("out\n"), "{notice}");
-    assert!(start.files.dir().exists(), "not read yet: its files stay");
     assert_eq!(again.take("b1").unwrap().fresh, "out\n");
-    until(3000, || !start.files.dir().exists()).await;
     assert!(
         !start.files.dir().exists(),
-        "reported, recorded and read: its files go"
+        "reported whole and recorded: its files go"
     );
     // Reported once: a third process leaves it.
     let (third, mut told) = hub(&rig.jobs_dir, LEASE);
@@ -344,6 +342,44 @@ async fn a_job_that_ended_while_nothing_held_it_is_reported_with_its_exit_and_ou
     assert!(told.try_recv().is_err());
     let next = third.launch(NewJob::new("true"), &rig.call("call-2")).await;
     assert_eq!(next.unwrap().id, "b2", "its id stays taken");
+}
+
+/// A job that ended while nothing held it, having printed more than its
+/// notice shows: its files stay until BashOutput read the rest, so a stop
+/// before that leaves the job known to the next process.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_that_ended_away_printing_more_than_its_notice_shows_keeps_its_files_till_read() {
+    let rig = Rig::new(LEASE);
+    rig.launch(
+        "head -c 5000 /dev/zero | tr '\\0' x; echo; exit 3",
+        "call-1",
+    )
+    .await;
+    rig.hub.release_all();
+    let (start, _) = rig.first_job();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while rig.state().await == DetachedState::Running && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(rig.state().await, DetachedState::Exited(3));
+
+    let (again, mut notices) = hub(&rig.jobs_dir, LEASE);
+    assert_eq!(rig.adopt(&again, &rig.records()).await.ended.len(), 1);
+    let notice = Rig::notice(&mut notices).await;
+    assert!(notice.contains("The end of what it printed"), "{notice}");
+    assert!(
+        start.files.dir().exists(),
+        "not all of it read: its files stay"
+    );
+    // Stopped before BashOutput: the next process still knows it, silently.
+    let (third, mut told) = hub(&rig.jobs_dir, LEASE);
+    rig.adopt(&third, &rig.records()).await;
+    assert!(told.try_recv().is_err(), "told once");
+    let taken = third.take("b1").unwrap();
+    assert_eq!(taken.fresh.len(), 5001);
+    assert_eq!(taken.job.exit_code, Some(3));
+    until(3000, || !start.files.dir().exists()).await;
+    assert!(!start.files.dir().exists(), "read: its files go");
 }
 
 #[tokio::test(flavor = "multi_thread")]

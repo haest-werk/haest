@@ -437,14 +437,16 @@ impl JobHub {
             };
             let (status, code) = end.status();
             (job.status, job.exit_code) = (status, Some(code));
-            let (missed, file_end, any) = (unread.missed, unread.offset, unread.any());
+            let (missed, file_end) = (unread.missed, unread.offset);
             let text = unread.all();
             let notice = while_away(&job, cut_off, &text);
             let landed = (recorder.record(&JobRecord::Ended { end }).await).is_ok();
-            // Recorded, its files go once the model has read it all (a job
-            // cut off keeps them: it may run yet).
-            let kept = landed && !cut_off && any;
-            if landed && !cut_off && !any {
+            // Recorded, its files go once the model has read it all: at once
+            // when the notice holds all of it, else once BashOutput read it
+            // (a job cut off keeps them: it may run yet).
+            let whole = missed == 0 && text.len() <= TAIL;
+            let kept = landed && !cut_off && !whole;
+            if landed && !cut_off && whole {
                 let _ = detach.remove(&start.files).await;
             }
             let detached = kept.then(|| Detached {
