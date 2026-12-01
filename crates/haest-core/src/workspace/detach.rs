@@ -1,0 +1,167 @@
+//! EXPERIMENTAL: background jobs that outlive the process ([`Detach`]), for
+//! durable runs ([`crate::run`]).
+
+use std::{
+    io,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
+
+/// EXPERIMENTAL: which process a detached job is, as the OS tells it: its
+/// id, and when it started. A process with the same id and another start
+/// is another process (the id was reused), and is never signalled.
+///
+/// Built by [`Detach::start`], kept in the job's durable record, and handed
+/// back to [`Detach::state`] and [`Detach::kill`] by a later process.
+///
+/// ```
+/// use haest_core::workspace::DetachedProcess;
+///
+/// let job = DetachedProcess::new(4242, "1764580000.123456");
+/// assert_eq!((job.pid, job.started.as_str()), (4242, "1764580000.123456"));
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct DetachedProcess {
+    /// The job's shell: it leads the job's own process group.
+    pub pid: u32,
+    /// When it started, as the OS keeps it, in a form of the [`Detach`]'s
+    /// own: compared, never read.
+    pub started: String,
+}
+
+impl DetachedProcess {
+    /// The process `pid`, which started at `started`.
+    pub fn new(pid: u32, started: impl Into<String>) -> Self {
+        Self {
+            pid,
+            started: started.into(),
+        }
+    }
+}
+
+/// EXPERIMENTAL: where one detached job keeps what a later process needs, in
+/// a dir of its own: what it prints ([`output`](Self::output)), how it ended
+/// ([`exit`](Self::exit)) and its lease ([`lease`](Self::lease)).
+///
+/// ```
+/// use std::path::Path;
+///
+/// use haest_core::workspace::JobFiles;
+///
+/// let files = JobFiles::new("/data/sessions/s1.d/jobs/3f");
+/// assert_eq!(files.output(), Path::new("/data/sessions/s1.d/jobs/3f/output"));
+/// assert_eq!(files.exit(), Path::new("/data/sessions/s1.d/jobs/3f/exit"));
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct JobFiles {
+    dir: PathBuf,
+}
+
+impl JobFiles {
+    /// The files of the job kept in `dir`.
+    pub fn new(dir: impl Into<PathBuf>) -> Self {
+        Self { dir: dir.into() }
+    }
+
+    /// The job's dir.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// What it prints, stdout and stderr together, as it prints it.
+    pub fn output(&self) -> PathBuf {
+        self.dir.join("output")
+    }
+
+    /// How it ended, once it has: its exit code, `killed` (haest stopped
+    /// it) or `expired` (its lease ran out).
+    pub fn exit(&self) -> PathBuf {
+        self.dir.join("exit")
+    }
+
+    /// Renewed while a process holds the job ([`Detach::hold`]): one that
+    /// nothing renews for the lease is killed by the job itself.
+    pub fn lease(&self) -> PathBuf {
+        self.dir.join("lease")
+    }
+}
+
+/// EXPERIMENTAL: how a detached job stands ([`Detach::state`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DetachedState {
+    /// Its process is still the one that started it, and runs.
+    Running,
+    /// It ended on its own with this exit code.
+    Exited(i32),
+    /// haest killed it ([`Detach::kill`]).
+    Killed,
+    /// Nothing renewed its lease for the lease's time: it killed itself.
+    Expired,
+    /// Its process is gone and it left no word of how it ended (killed from
+    /// outside, or the machine went down): how it ended is not known.
+    Unknown,
+}
+
+/// EXPERIMENTAL PLUG POINT: start a background job that outlives this
+/// process, and find it again from another one. A workspace with real
+/// processes offers one ([`Workspace::detach`](super::Workspace::detach));
+/// haest-tools' job hub uses it for a durable run's jobs.
+///
+/// A detached job's output goes to a file ([`JobFiles::output`]), not a
+/// pipe, so it runs on when the process that started it dies; it writes how
+/// it ended to [`JobFiles::exit`] as it ends; and it kills itself once no
+/// process renewed its lease ([`hold`](Self::hold)) for the lease given at
+/// its start, so a job whose conversation is never resumed is not left
+/// running for good.
+#[async_trait]
+pub trait Detach: Send + Sync {
+    /// Start `command` in `cwd`, detached, in its own process group, its
+    /// files under `files` (the dir is made); it kills itself once nothing
+    /// renewed its lease for `lease`. Returns which process it is.
+    ///
+    /// # Errors
+    ///
+    /// The OS's, making the dir or starting the process.
+    async fn start(
+        &self,
+        command: &str,
+        cwd: &Path,
+        files: &JobFiles,
+        lease: Duration,
+    ) -> io::Result<DetachedProcess>;
+
+    /// How the job stands: what its exit file says, else whether
+    /// `process` is still the one that started it.
+    async fn state(&self, process: &DetachedProcess, files: &JobFiles) -> DetachedState;
+
+    /// Kill the job's process group, only while `process` is still the one
+    /// that started it, and say so in its exit file (`killed`). False when
+    /// it was not running.
+    async fn kill(&self, process: &DetachedProcess, files: &JobFiles) -> bool;
+
+    /// Up to `max` bytes of what it printed, from byte `from` on; empty
+    /// when there is no more yet.
+    ///
+    /// # Errors
+    ///
+    /// The OS's, reading the file.
+    async fn read(&self, files: &JobFiles, from: u64, max: usize) -> io::Result<Vec<u8>>;
+
+    /// Renew its lease: a process holds it.
+    ///
+    /// # Errors
+    ///
+    /// The OS's, writing the lease.
+    async fn hold(&self, files: &JobFiles) -> io::Result<()>;
+}
+
+crate::plug_ref! {
+    /// A [`Detach`], shared: what [`Workspace::detach`](super::Workspace::detach) hands out.
+    pub struct DetachRef(dyn Detach);
+}

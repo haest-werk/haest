@@ -7,10 +7,12 @@
 //! whole tree, not just bash. Every child runs with the [`ChildEnv`] the host
 //! handed in and nothing else; a program is found on THAT env's `PATH`.
 
+mod detach;
 mod exec;
 mod fs;
 mod lock;
 mod pipe;
+mod process;
 mod replace;
 #[cfg(test)]
 mod testing;
@@ -20,7 +22,9 @@ use async_trait::async_trait;
 use haest_core::{
     ChildEnv,
     fs::FsRef,
-    workspace::{EXIT_NOT_FOUND, ExecOptions, ExecResult, OutputChunks, Workspace, WorkspaceMode},
+    workspace::{
+        DetachRef, EXIT_NOT_FOUND, ExecOptions, ExecResult, OutputChunks, Workspace, WorkspaceMode,
+    },
 };
 
 pub use fs::RealFs;
@@ -220,5 +224,18 @@ impl Workspace for RealWorkspace {
 
     fn prompt_note(&self) -> String {
         String::new()
+    }
+
+    /// EXPERIMENTAL: jobs that outlive this process, for a durable run:
+    /// output appended to a file, the exit code written as the job ends,
+    /// what it left in its group killed then, and a watchdog that kills the
+    /// group once nothing renewed its lease for the lease's time. A job is
+    /// found again by its pid and the time its process started, so a pid the
+    /// OS gave another process since is never signalled (macOS and Linux;
+    /// elsewhere a job cannot start detached).
+    fn detach(&self) -> Option<DetachRef> {
+        Some(DetachRef::new(detach::RealDetach {
+            env: self.env.clone(),
+        }))
     }
 }

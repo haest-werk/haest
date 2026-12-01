@@ -20,6 +20,10 @@ use tokio_util::sync::CancellationToken;
 
 use crate::fs::{FsRef, ShutFs};
 
+mod detach;
+
+pub use detach::{Detach, DetachRef, DetachedProcess, DetachedState, JobFiles};
+
 crate::word_enum! {
     /// What kind of world a [`Workspace`] is (the `workspace` setting's words).
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -389,6 +393,12 @@ pub trait Workspace: Send + Sync {
     fn prompt_note(&self) -> String;
     /// The sandbox's in-memory edits to the project; None for every other mode.
     fn changes(&self) -> Option<ChangeSetRef> {
+        None
+    }
+    /// EXPERIMENTAL: what starts a background job that outlives this
+    /// process ([`Detach`]), for a durable run's jobs; None (the default)
+    /// for a workspace whose jobs die with it.
+    fn detach(&self) -> Option<DetachRef> {
         None
     }
 }
