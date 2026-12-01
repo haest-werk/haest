@@ -71,6 +71,15 @@ pub struct ToolOutput {
     /// with an error: the turn cannot wait.
     #[serde(default, skip_serializing_if = "is_false")]
     pub waits: bool,
+    /// EXPERIMENTAL. In a durable run a host suspended while the call ran
+    /// ([`AgentControl::suspend`](crate::AgentControl::suspend)): its result
+    /// does not land, as after a kill, so the resumed run asks its tool
+    /// again ([`Tool::on_resume_call`]). For a call whose tool keeps what
+    /// it did and can go on with it (a subagent cut off with its caller, its
+    /// own run kept). Anywhere else, the human's interrupt included, the
+    /// result lands as any result does.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub open_if_suspended: bool,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -139,6 +148,21 @@ impl ToolOutput {
     #[must_use]
     pub fn with_title(mut self, title: impl Into<String>) -> Self {
         self.title = Some(title.into());
+        self
+    }
+    /// EXPERIMENTAL: the same output, left with no result when its durable
+    /// run was suspended while the call ran (`open`:
+    /// [`ToolOutput::open_if_suspended`]).
+    ///
+    /// ```
+    /// use haest_core::ToolOutput;
+    ///
+    /// let out = ToolOutput::text("(cut short)").with_open_if_suspended(true);
+    /// assert!(out.open_if_suspended);
+    /// ```
+    #[must_use]
+    pub fn with_open_if_suspended(mut self, open: bool) -> Self {
+        self.open_if_suspended = open;
         self
     }
 }

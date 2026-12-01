@@ -82,7 +82,8 @@ fn has_effects(tools: &ToolIndex, call: &ToolCall) -> bool {
 /// [`Delivery::room`]. Every call is answered, failures and panics included; a
 /// call that starts after `ctx.cancel()` fired is answered as interrupted
 /// without running, unless the run was suspended ([`Delivery::suspended`]):
-/// the calls of the batches after are then left with no result. Before a batch that holds a call with side effects,
+/// the calls of the batches after are then left with no result, and so is a
+/// call whose answer asks it ([`ToolOutput::open_if_suspended`]). Before a batch that holds a call with side effects,
 /// [`Delivery::before_effects`] is awaited; when the run's records did not
 /// land, the batch is answered as not run.
 pub(crate) async fn run_tool_batches(
@@ -127,6 +128,9 @@ pub(crate) async fn run_tool_batches(
             })
             .collect();
         while let Some((call, output, duration_ms)) = running.next().await {
+            if to.leaves_open(&output, ctx.cancel()) {
+                continue;
+            }
             fold_spend(usage, &output);
             let answer = Answer {
                 call: call.clone(),
@@ -191,6 +195,9 @@ pub(crate) async fn redo_calls(
                 }
             }
         };
+        if to.leaves_open(&output, ctx.cancel()) {
+            continue;
+        }
         fold_spend(usage, &output);
         let answer = Answer {
             call: call.clone(),

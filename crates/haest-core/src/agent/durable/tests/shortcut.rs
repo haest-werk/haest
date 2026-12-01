@@ -326,6 +326,64 @@ async fn a_suspend_leaves_the_calls_it_kept_from_starting_to_the_resume() {
     );
 }
 
+/// A call whose answer asks to stay open ([`ToolOutput::open_if_suspended`]:
+/// a subagent cut off with its caller) has no result after a suspend, as
+/// after a kill, so the resume asks its tool again; after the human's
+/// interrupt its answer lands as any call's does.
+#[tokio::test]
+async fn a_call_that_stays_open_has_no_result_after_a_suspend_and_its_answer_after_an_interrupt() {
+    for (stop, lands) in [
+        (
+            crate::AgentControl::suspend as fn(&crate::AgentControl),
+            false,
+        ),
+        (crate::AgentControl::abort, true),
+    ] {
+        let (store, key) = (MemoryRunStore::new(), RunKey::new("job"));
+        let started = Arc::new(Notify::new());
+        let signal = started.clone();
+        let sub = FnTool::arc("Sub", false, move |_, ctx| {
+            let signal = signal.clone();
+            async move {
+                signal.notify_one();
+                ctx.cancel().cancelled().await;
+                Ok(ToolOutput::text("cut short").with_open_if_suspended(true))
+            }
+        });
+        let p = ScriptedProvider::new([tool_answer(&[("c1", "Sub", json!({}))])]);
+        let (mut agent, _) = durable(&p, &store, &[sub], None);
+        let control = agent.control();
+        let mut events = no_events();
+        let run = agent.run_durable(&key, "go", &mut events);
+        let stopper = async {
+            started.notified().await;
+            stop(&control);
+        };
+        let (end, ()) = tokio::join!(run, stopper);
+        assert_eq!(end.unwrap().stop_reason, StopReason::Aborted);
+        let answered = store.lines(&key).iter().any(|l| l.contains("cut short"));
+        assert_eq!(
+            answered,
+            lands,
+            "stopped by {}",
+            ["suspend", "abort"][usize::from(lands)]
+        );
+        let shown = events
+            .iter()
+            .any(|e| matches!(e, LoopEvent::ToolResult { .. }));
+        assert_eq!(shown, lands, "a result that did not land is not shown");
+    }
+}
+
+#[test]
+fn an_answer_stays_open_only_when_asked() {
+    assert!(!ToolOutput::text("x").open_if_suspended);
+    let open = ToolOutput::text("x").with_open_if_suspended(true);
+    assert!(open.open_if_suspended);
+    let json = serde_json::to_value(ToolOutput::text("x")).unwrap();
+    assert!(json.get("openIfSuspended").is_none(), "{json}");
+}
+
 /// A turn suspended while the model answered (its stream cut, the partial
 /// answer kept, the run not ended): the resume's request does not end on
 /// that partial answer, which a provider would read as text to go on from.

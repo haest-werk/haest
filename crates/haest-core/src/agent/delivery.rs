@@ -127,6 +127,14 @@ impl Delivery<'_> {
         suspended(self.journal.is_some(), cancel, self.control)
     }
 
+    /// Whether `output` lands nothing: it asks to stay open
+    /// ([`ToolOutput::open_if_suspended`]) and the run was suspended. The
+    /// call is left with no result, as a kill leaves it, and its spend with
+    /// it: the resume's answer carries it.
+    pub(crate) fn leaves_open(&self, output: &ToolOutput, cancel: &CancellationToken) -> bool {
+        output.open_if_suspended && self.suspended(cancel)
+    }
+
     /// Tokens the next batch may add to the context; read once per batch, after
     /// every answer before it was delivered. None = uncapped.
     pub(crate) fn room(&self) -> Option<u64> {
