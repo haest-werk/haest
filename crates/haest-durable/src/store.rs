@@ -10,9 +10,13 @@ use std::{
 use async_trait::async_trait;
 use haest_core::{
     fs::FsRef,
-    run::{ReplayedRun, RunKey, RunStore, ToolRecord, replay_session_run},
+    run::{ReplayedRun, RunKey, RunStore, ToolRecord, replay_run, replay_session_run},
     session::{SessionRecord, SessionSink, SessionSinkRef},
 };
+
+mod runs;
+
+use runs::{RunFiles, own_file, runs_dir};
 
 /// The file a store reads and the sink it writes through.
 #[derive(Clone)]
@@ -38,6 +42,18 @@ struct File {
 ///
 /// Cheap to clone: the clones are the one store, and
 /// [`set_file`](Self::set_file) moves every one of them to another session.
+///
+/// # A subagent's run
+///
+/// A run under one of the session's turns (`<id>/<n>/<rest>`, `<id>` the
+/// file's session id: a subagent's run, its turn's key
+/// [`child`](RunKey::child) its name) keeps a file of its own,
+/// `<id>.d/runs/<rest>.jsonl` ([`dir`](Self::dir)), every record in it, its
+/// messages too: they are not the conversation's, and the turn's run in the
+/// session file goes on as if it were not there. `load` rebuilds it with
+/// [`replay_run`](haest_core::run::replay_run). Any other key's run is
+/// kept in the session file. Its writer is a task of its own, so the store
+/// is used inside a tokio runtime.
 ///
 /// # Examples
 ///
@@ -90,6 +106,8 @@ struct File {
 pub struct SessionRunStore {
     fs: FsRef,
     file: Arc<Mutex<File>>,
+    /// The writers of the runs with a file of their own.
+    runs: RunFiles,
 }
 
 /// The file it keeps runs in.
@@ -116,6 +134,7 @@ impl SessionRunStore {
         Self {
             fs: fs.into(),
             file: Arc::new(Mutex::new(file)),
+            runs: RunFiles::default(),
         }
     }
 
@@ -160,14 +179,45 @@ impl SessionRunStore {
     }
 
     /// Every tool record ([`Recorder`](haest_core::run::Recorder)) of every
-    /// run kept here, in the order written: what a host reads back of its
-    /// tools' state at a resume (a background job a run started).
+    /// run kept here: what a host reads back of its tools' state at a resume
+    /// (a background job a run started, a subagent). The session file's
+    /// first, then each file of a run of its own; each file's in the order
+    /// written.
     ///
     /// # Errors
     ///
-    /// The file system's, reading the file.
+    /// The file system's, reading the files.
     pub async fn tool_records(&self) -> io::Result<Vec<ToolRecord>> {
-        Ok(tool_records_in(&self.text().await?))
+        let mut records = tool_records_in(&self.text().await?);
+        let _ = self.runs.flush_all().await;
+        let dir = runs_dir(&self.dir());
+        let mut files = match self.fs.read_dir(&dir).await {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => return Err(e),
+        };
+        files.sort_by(|a, b| a.name.cmp(&b.name));
+        // Only this store writes there, always `.jsonl`.
+        let run_file = |e: &&haest_core::fs::DirEntry| {
+            Path::new(&e.name).extension().is_some_and(|x| x == "jsonl")
+        };
+        for entry in files.iter().filter(run_file) {
+            records.extend(tool_records_in(
+                &read(&self.fs, &dir.join(&entry.name)).await?,
+            ));
+        }
+        Ok(records)
+    }
+
+    /// Once every record of a run with a file of its own written so far
+    /// has landed: what a host awaits before it exits, as it flushes the
+    /// session file.
+    ///
+    /// # Errors
+    ///
+    /// The first record that did not land since the flush before.
+    pub async fn flush_runs(&self) -> io::Result<()> {
+        self.runs.flush_all().await
     }
 
     /// The session file's text, once every record written so far has landed;
@@ -186,6 +236,11 @@ impl SessionRunStore {
 
     fn file(&self) -> File {
         lock(&self.file).clone()
+    }
+
+    /// The file the run `key` keeps of its own, if it keeps one.
+    fn own_file(&self, key: &RunKey) -> Option<PathBuf> {
+        own_file(&self.path(), &self.dir(), key)
     }
 }
 
@@ -226,12 +281,20 @@ async fn read(fs: &FsRef, path: &Path) -> io::Result<String> {
 
 #[async_trait]
 impl RunStore for SessionRunStore {
-    fn sink(&self, _key: &RunKey) -> SessionSinkRef {
-        RunRecords(self.file().sink).into()
+    fn sink(&self, key: &RunKey) -> SessionSinkRef {
+        match self.own_file(key) {
+            Some(path) => self.runs.file(&self.fs, &path).into(),
+            None => RunRecords(self.file().sink).into(),
+        }
     }
 
     async fn load(&self, key: &RunKey) -> io::Result<Option<ReplayedRun>> {
-        Ok(replay_session_run(&self.text().await?, key))
+        let Some(path) = self.own_file(key) else {
+            return Ok(replay_session_run(&self.text().await?, key));
+        };
+        // What did not land is not in the file: the replay is of what is.
+        let _ = self.runs.flush(&path).await;
+        Ok(replay_run(&read(&self.fs, &path).await?))
     }
 }
 
@@ -297,5 +360,117 @@ mod tests {
             records.iter().all(|r| r.t > 0),
             "each keeps when it was written"
         );
+    }
+
+    /// A store over a fresh session file `s1`, and the file.
+    async fn session() -> (SessionRunStore, Arc<JsonlSessionFile>, FsRef) {
+        let fs = FsRef::new(MemFs::new());
+        let file = Arc::new(JsonlSessionFile::new(fs.clone(), "/data", "s1").unwrap());
+        file.create("s1", Path::new("/p"), 0).await.unwrap();
+        let store = SessionRunStore::new(fs.clone(), file.path(), file.clone());
+        (store, file, fs)
+    }
+
+    fn started(key: &RunKey) -> SessionRecord {
+        SessionRecord::Run {
+            t: 1,
+            key: key.clone(),
+            input_hash: "0f".into(),
+            base: 0,
+        }
+    }
+
+    fn said(text: &str) -> SessionRecord {
+        SessionRecord::Message {
+            t: 2,
+            message: haest_core::Message::user(text),
+        }
+    }
+
+    /// A subagent's run sits under its turn's key: it keeps a file of its
+    /// own, every record in it (its messages are not the conversation's),
+    /// and the turn's run in the session file goes on as if it were not there.
+    #[tokio::test]
+    async fn a_run_under_a_turn_keeps_a_file_of_its_own_with_every_record() {
+        let (store, file, fs) = session().await;
+        let (turn, child) = (RunKey::new("s1/1"), RunKey::new("s1/1/helper-1"));
+        file.append(&started(&turn));
+        file.append(&said("main's input"));
+        let sink = store.sink(&child);
+        sink.append(&started(&child));
+        sink.append(&said("the helper's brief"));
+        sink.flush().await.unwrap();
+        file.append(&said("main goes on"));
+
+        let own = store.dir().join("runs").join("1%2Fhelper-1.jsonl");
+        let text = String::from_utf8(fs.read(&own).await.unwrap()).unwrap();
+        assert!(text.contains("the helper's brief"), "{text}");
+        let session = store.text().await.unwrap();
+        assert!(!session.contains("helper"), "{session}");
+
+        let run = store.load(&child).await.unwrap().expect("the helper's run");
+        assert_eq!(
+            run.messages,
+            [haest_core::Message::user("the helper's brief")]
+        );
+        let main = store.load(&turn).await.unwrap().expect("main's run");
+        assert_eq!(main.messages.len(), 2, "main's run holds its own messages");
+        assert!(
+            store
+                .load(&RunKey::new("s1/1/other"))
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    /// Only a key under one of the session's turns (`<id>/<n>/...`) keeps a
+    /// file of its own; any other key stays in the session file.
+    #[tokio::test]
+    async fn only_a_key_under_a_turn_of_this_session_keeps_a_file_of_its_own() {
+        let (store, _file, fs) = session().await;
+        for key in ["s1/1", "job-1", "job-1/x", "s2/1/x", "s1/x/y", "s1/1/"] {
+            store
+                .sink(&RunKey::new(key))
+                .append(&started(&RunKey::new(key)));
+        }
+        store
+            .sink(&RunKey::new("s1/2/a/b"))
+            .append(&started(&RunKey::new("s1/2/a/b")));
+        let session = store.text().await.unwrap();
+        for key in ["s1/1", "job-1", "job-1/x", "s2/1/x", "s1/x/y", "s1/1/"] {
+            assert!(
+                session.contains(&format!("\"key\":\"{key}\"")),
+                "{key}: {session}"
+            );
+        }
+        assert!(!session.contains("s1/2/a/b"), "{session}");
+        let own = store.dir().join("runs").join("2%2Fa%2Fb.jsonl");
+        store.flush_runs().await.unwrap();
+        assert!(
+            fs.exists(&own).await,
+            "a subagent's subagent keeps its own file too"
+        );
+    }
+
+    /// A job a subagent started is recorded in the subagent's run: a resume
+    /// reads it back with the turn's.
+    #[tokio::test]
+    async fn the_tool_records_of_a_run_under_a_turn_come_back_too() {
+        let (store, _file, _fs) = session().await;
+        let at = RunStoreRef::new(store.clone());
+        let (turn, child) = (RunKey::new("s1/1"), RunKey::new("s1/1/helper-1"));
+        Recorder::for_call(&at, &turn, "c1")
+            .record(&json!({"step": "main"}))
+            .await
+            .unwrap();
+        Recorder::for_call(&at, &child, "c2")
+            .record(&json!({"step": "helper"}))
+            .await
+            .unwrap();
+        let records = store.tool_records().await.unwrap();
+        let steps: Vec<_> = records.iter().map(|r| r.state["step"].clone()).collect();
+        assert_eq!(steps, [json!("main"), json!("helper")]);
+        assert_eq!(records[1].key, child.effect_key("c2"));
     }
 }
