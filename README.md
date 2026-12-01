@@ -750,13 +750,15 @@ The Code tool:
   one workspace: two that write the same file race, and nothing locks a
   file between them. How many run at once is the `subagents` caps' (a call
   over `max_concurrent` throws at once in the program).
-- A program that waits for its subagents keeps one of the process's 4
-  JavaScript engines all the while, and a subagent's own program needs
-  another. Nested programs (`max_agent_depth` above 1), or the programs of
-  several conversations in one process, can hold all 4: a program that
-  finds none free waits at most its own deadline (the wait counts against
-  it), then fails saying why. Nested ones on the same deadline still end at
-  the outer program's, which comes first; an inner program with a shorter
+- A program that waits on its subagents holds one of the process's 4
+  JavaScript engines for as long as it waits, and a subagent's own program
+  needs another. A host that runs many conversations with such programs
+  in one process, or nested programs (a subagent's Code calling Agent,
+  which the default `max_agent_depth` of 2 allows), should expect a
+  further program to find no engine free: it waits up to its own deadline
+  (the wait counts against it), then fails, saying why. Nested programs on
+  the same deadline end at the outer program's, which comes first, so the
+  wait frees nothing sooner there; an inner program with a shorter
   `timeout` fails sooner.
 - A program's Agent `schema` is checked for types, `enum`, `const`,
   `required`, `properties`, `additionalProperties`, `items`, a local
@@ -765,12 +767,22 @@ The Code tool:
   `if`/`then` and `patternProperties` are not checked, and pass; beside
   `patternProperties`, neither is `additionalProperties`, since a field may
   be one a pattern names. A `type` JSON Schema does not have (`int`,
-  `OBJECT`) is refused before the subagent starts. A very large answer is
-  checked up to its first 65,536 schemas (an item of three fields takes
-  four), and the rest passes. The value is the whole answer, else what its
-  last fence holds (of any language), else the first JSON value in it
-  from a `{` or `[` (one that starts no JSON is passed over, up to 64). A
-  subagent is told what is wrong at most twice (a host's
+  `OBJECT`), at any depth or where a local `$ref` points, is refused
+  before the subagent starts, by the hub, whoever spawns. A very large
+  answer is checked up to its first 65,536 schemas (an item of three
+  fields takes four; a schema's `enum`, `required` or `type` list counts
+  one more for every 64 names in it), and a deeply nested one up to 256
+  schemas checked inside each other (a level of a recursive tree takes
+  about three); the rest passes. A value not in a long `enum` is told its first
+  8 members and how many more there are. The value is the whole answer,
+  else what its last fence holds (of any language), else the value the
+  fence or the answer starts with. A fence or an answer that starts with
+  `{` or `[` is read as JSON from there: one that breaks (a bracketed
+  word at the start too) is told the parser's words, and is not searched
+  for a value inside it. Only an answer that is prose around a value is
+  searched: the first JSON value in it from a `{` or `[` (one that starts
+  no JSON is passed over, up to 64), so in prose a value that breaks may
+  be passed over for a value inside it. A subagent is told what is wrong at most twice (a host's
   `AgentToolOptions::with_schema_retries` changes it); each try is one
   more model call of its turn, under its caps. A host's own
   `AgentDirectory` gets the schema in `SpawnInput::schema` and must hand

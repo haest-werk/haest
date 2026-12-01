@@ -120,13 +120,18 @@
 //! a program). The subagent is told to end with one JSON value that matches
 //! it; when its answer does not, it is told what is wrong and answers again
 //! in the same turn, at most twice (haest-tools' `SCHEMA_RETRIES`). The
-//! call resolves to the value, so the program reads fields:
+//! call resolves to the value, so the program reads fields, here in
+//! batches as large as the cap Agent's line gives (4):
 //!
 //! ```js
 //! const schema = { type: 'object', properties: { bugs: { type: 'integer' } }, required: ['bugs'] }
-//! const counts = await Promise.all(dirs.map(d =>
-//!   tools.Agent({ description: `count ${d}`, prompt: `Count the bugs in ${d}`, schema })))
-//! return counts.reduce((n, c) => n + c.bugs, 0)
+//! let bugs = 0
+//! for (let i = 0; i < dirs.length; i += 4) {
+//!   const batch = await Promise.allSettled(dirs.slice(i, i + 4).map(d =>
+//!     tools.Agent({ description: `count ${d}`, prompt: `Count the bugs in ${d}`, schema })))
+//!   for (const r of batch) if (r.status === 'fulfilled') bugs += r.value.bugs
+//! }
+//! return bugs
 //! ```
 //!
 //! An answer that never matches throws, saying why. A tool may add a field

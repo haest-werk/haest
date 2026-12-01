@@ -19,16 +19,19 @@ fn spoken(d: Duration) -> String {
 
 /// The line for the callable tools that are not read-only but run side by
 /// side (`together`, e.g. Agent); empty for none, so a list without one
-/// reads as it always did. It teaches a fan-out that survives the tool's
-/// cap (Agent's line gives the number): settled batches no larger than it,
-/// since a call over it throws at once and calls elsewhere hold places too.
+/// reads as it always did. It holds for any of them: for a tool whose
+/// line gives a cap (Agent's), a fan-out that survives it, settled batches
+/// no larger than it, since a call over it throws at once and calls
+/// elsewhere hold places too; and it names none to fan out, so a list of
+/// SendMessage and StopAgent alone (an agent at the depth cap) is taught
+/// no fan-out of them.
 fn together_line(together: &[String]) -> String {
-    let Some(first) = together.first() else {
+    if together.is_empty() {
         return String::new();
-    };
+    }
     let names = together.join(", ");
     format!(
-        "\n- Calls of {names} run side by side, with each other and with reads. Fan out in batches no larger than the tool's cap, where its line gives one, each `await Promise.allSettled(batch.map(x => tools.{first}({{...}})))`: a call over the cap throws at once, and subagents nested or in the background hold places too, so a full batch may still see one refused. They share the files: two that write the same file race, so give each its own."
+        "\n- Calls of {names} run side by side, with each other and with reads. A tool whose line gives a cap (`at most N at once`) throws at once for a call over it, and calls made elsewhere (subagents nested or in the background) hold places too: fan it out in batches no larger than the cap, each `await Promise.allSettled(batch.map(x => tools.Name({{...}})))`, so a full batch may see one refused and keeps the other answers. Two calls that write the same file race, so give each its own."
     )
 }
 

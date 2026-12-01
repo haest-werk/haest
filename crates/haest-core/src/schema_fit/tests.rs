@@ -195,6 +195,58 @@ fn every_item_of_a_long_answer_is_judged() {
     assert!(said.contains("[3000]"), "{said}");
 }
 
+/// A schema that refers to itself through a chain of parts and through a
+/// field, and a value nested the same way: each field follows references
+/// of its own, so the check went as deep as the two multiplied. It is
+/// judged no deeper than [`VALUE_DEPTH`](super::VALUE_DEPTH) nested schemas,
+/// the rest passing, so it ends on the stack of a runtime's worker thread
+/// (2 MiB), where it once overflowed and took the process down.
+#[test]
+fn a_value_nested_through_a_schema_that_refers_to_itself_ends_on_a_small_stack() {
+    for chain in ["allOf", "anyOf"] {
+        let mut part = json!({"$ref": "#"});
+        for _ in 0..10 {
+            part = json!({ chain: [part] });
+        }
+        let schema = json!({ chain: [part], "properties": {"a": {"$ref": "#"}} });
+        // Read back as a program's schema and a subagent's answer are.
+        let schema: Value = serde_json::from_str(&schema.to_string()).unwrap();
+        let text = format!("{}1{}", "{\"a\":".repeat(60), "}".repeat(60));
+        let value: Value = serde_json::from_str(&text).unwrap();
+        let judged = std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(move || fit_value(&schema, &value))
+            .unwrap()
+            .join()
+            .unwrap();
+        assert_eq!(judged, Ok(()), "{chain}");
+    }
+}
+
+/// An `enum` miss names its first members only, as a value is quoted cut,
+/// and an `anyOf` builds no message for an alternative that fails: a long
+/// `enum` beside a type, over an answer of many items, is judged quickly.
+#[test]
+fn a_long_enum_is_told_cut_and_judged_quickly() {
+    let allowed: Vec<Value> = (0..10_000).map(|i| json!(format!("member-{i}"))).collect();
+    let said = fit_value(&json!({ "enum": allowed }), &json!("x")).unwrap_err();
+    assert!(said.chars().count() < 300, "{said}");
+    assert!(
+        said.starts_with("the value is \"x\", not one of \"member-0\", "),
+        "{said}"
+    );
+    assert!(said.ends_with(" and 9992 more"), "{said}");
+    let schema = json!({
+        "type": "array",
+        "items": {"anyOf": [{ "enum": allowed }, {"type": "integer"}]}
+    });
+    let answer = Value::Array(vec![json!(1); 60_000]);
+    let started = std::time::Instant::now();
+    assert_eq!(fit_value(&schema, &answer), Ok(()));
+    let took = started.elapsed();
+    assert!(took < std::time::Duration::from_millis(500), "{took:?}");
+}
+
 /// The input reading is lenient where the value reading is strict.
 #[test]
 fn the_input_reading_is_the_lenient_one() {

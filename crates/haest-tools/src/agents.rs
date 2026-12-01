@@ -106,7 +106,9 @@ pub struct SpawnInput {
     /// does not. The default [`SubagentHub`] hands the value back in
     /// [`SpawnOutcome::value`]; a host's own directory fills that itself, or
     /// the call fails. A foreground call only: the hub refuses it in the
-    /// background ([`AgentError::Refused`]).
+    /// background ([`AgentError::Refused`]), and refuses one with a `type`
+    /// JSON Schema does not have, at any depth or where a local `$ref`
+    /// points, before the member starts.
     pub schema: Option<serde_json::Value>,
 }
 

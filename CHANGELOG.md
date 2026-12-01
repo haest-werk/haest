@@ -15,17 +15,20 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   says true run beside its other calls though the tool is not read-only,
   each call being work of its own. Only whether a call waits changes: a
   durable run still records each one before it starts. haest-tools' Agent
-  says true, so with `code_tools` naming `Agent`,
-  `await Promise.all(xs.map(x => tools.Agent({...})))` runs one subagent
-  per item at once, held to the hub's caps: a call over `max_subagents` is
-  refused at once with the reason, never queued. SendMessage and StopAgent
+  says true, so with `code_tools` naming `Agent`, a batch
+  `await Promise.allSettled(batch.map(x => tools.Agent({...})))` runs one
+  subagent per item at once, held to the hub's caps: a call over
+  `max_subagents` is refused at once with the reason, never queued, and
+  the batch keeps its other answers. SendMessage and StopAgent
   say true too, so a program steers or stops a subagent it started while
   that one still runs. Subagents share the
   workspace, so two that write the same file race. Code's description says
   how such calls run only when one is callable; with none, it reads as
-  before. It then teaches a fan-out in batches no larger than the cap,
-  each settled with `Promise.allSettled` (subagents nested or in the
-  background hold places too), and Agent's line in it gives the cap's
+  before. It then teaches, for a tool whose line gives a cap, a fan-out
+  in batches no larger than it, each settled with `Promise.allSettled`
+  (subagents nested or in the background hold places too), naming no
+  tool: an agent at the depth cap, with SendMessage and StopAgent but no
+  Agent, is taught no fan-out of them. Agent's line gives the cap's
   number: haest-tools' `AgentToolOptions::with_max_concurrent`, which
   `SubagentHub::tools_for` sets from its caps; the model's own Agent reads
   as before. `ToolWrapper` forwards `runs_together`. haest-tools'
@@ -47,15 +50,26 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   is, read strictly and at every level; `Tool::program_parameters` may now
   add a field only a program passes, and a program's call may carry it.
   A schema whose `type` JSON Schema does not have (`int`, `OBJECT`), at
-  any depth, is refused before the subagent starts, naming it and where.
+  any depth or where a local `$ref` points (outside `$defs` too), is
+  refused before the subagent starts, naming it and where: the
+  `SubagentHub` refuses it (`AgentError::Refused`) whoever spawns, and
+  the Agent tool's refusal is the hub's.
   The check follows a recursive schema to every leaf (each field and item
-  follows its own `$ref`s), judges up to 65,536 schemas of an answer
-  before the rest passes, and leaves a field `patternProperties` may name
+  follows its own `$ref`s), judges up to 65,536 schemas of an answer (an
+  `enum`, `required` or `type` list counting one more for every 64 names,
+  so a long one cannot make the check slow), and no more than 256 checked
+  inside each other (so a schema that refers to itself cannot take the
+  check past the stack of a runtime's thread), before the rest passes.
+  A miss of a long `enum` names its first 8 members and how many more
+  there are, and an `anyOf` builds no message for an alternative that
+  fails. The check leaves a field `patternProperties` may name
   unjudged (`additionalProperties: false` beside it no longer refuses it).
   The value is the whole answer, else what its last fence holds, else the
-  first JSON value from a `{` or `[` that starts one; a fence or an
-  answer that looks like JSON and is not tells the subagent the parser's
-  own words. The call's error opens with "No answer that matches the
+  value the fence or the answer starts with, else, in an answer that is
+  prose around a value, the first JSON value from a `{` or `[` that
+  starts one. A fence or an answer that starts as JSON and breaks tells
+  the subagent the parser's own words, and is never searched for a value
+  inside it. The call's error opens with "No answer that matches the
   schema." only when an answer was checked and did not match; a subagent
   that never answered (stopped, failed) says that. The `SubagentHub`
   refuses `schema` with `background` (`AgentError::Refused`), as the Agent
@@ -154,6 +168,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 
 ### Changed
 
+- A Code program's call refused for a value that is not one of a field's
+  `enum` names its first 8 members and how many more there are, where it
+  named every one; the `Expected:` line after it still gives the whole
+  signature.
 - EXPERIMENTAL, durable turns only: a cut-off Code program that may write
   and had recorded no call yet now runs again on resume, where it was
   answered as interrupted: nothing with side effects had started.
@@ -184,7 +202,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   running, saying the engines are held by programs still running; it used
   to wait until interrupted, then get its whole time. A program that
   waits for its subagents holds its engine, so programs nested that way
-  could stall each other without a word.
+  could stall each other without a word. They still can, up to the
+  waiting program's deadline, and then it fails saying why: a host
+  running many conversations with such programs, or nested ones, should
+  expect that (README, Limitations).
 
 ## 0.8.0 (2026-12-01)
 

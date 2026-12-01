@@ -161,6 +161,33 @@ async fn the_host_sets_how_many_times_an_answer_is_asked_again() {
     assert_eq!(heard.lock().unwrap().len(), 1, "no try after the first");
 }
 
+/// What a program reads about `schema` says how many times an answer is
+/// asked again as a sentence reads: none, once, or at most that many.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_schema_field_says_how_many_tries_in_words() {
+    let said = |retries: usize| {
+        let host = Host {
+            schema_retries: Some(retries),
+            ..Host::default()
+        };
+        let r = rig_of(&["{}"], &Arc::default(), host);
+        let params = agent_tool(&r).program_parameters();
+        params["properties"]["schema"]["description"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let none = said(0);
+    assert!(!none.contains("asked again"), "{none}");
+    assert!(none.contains("one that does not match throws"), "{none}");
+    assert!(said(1).contains("asked again once"), "{}", said(1));
+    assert!(
+        said(3).contains("asked again, at most 3 times"),
+        "{}",
+        said(3)
+    );
+}
+
 /// A typed call whose subagent never answered (stopped, failed) says what
 /// happened to it, not that an answer missed the schema.
 #[tokio::test(flavor = "multi_thread")]
@@ -222,11 +249,35 @@ async fn a_schema_type_json_schema_does_not_have_is_refused_before_the_spawn() {
             json!({"type": "object", "properties": {"n": {"type": ["integer", "nil"]}}}),
             "nil",
         ),
+        // Behind a `$ref` to a place outside `$defs`.
+        (
+            json!({"$ref": "#/components/Node", "components": {"Node": {"type": "float"}}}),
+            "float at /components/Node",
+        ),
     ] {
         let input = asked(schema).as_object().cloned().unwrap();
         let err = agent_tool(&r).execute(input, &ctx).await.unwrap_err();
         assert!(err.to_string().contains(named), "{err}");
     }
+    assert!(heard.lock().unwrap().is_empty(), "no subagent ran");
+}
+
+/// The hub refuses such a schema whoever spawns: the Agent tool's refusal
+/// is the hub's.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_hub_refuses_a_schema_type_json_schema_does_not_have() {
+    let heard = Arc::default();
+    let r = rig(&["{\"n\": 1}"], &heard);
+    let schema = json!({"type": "object", "properties": {"n": {"type": "int"}}});
+    let input = SpawnInput::new("count the files").with_schema(schema);
+    let spawned = r
+        .hub
+        .spawn(&AgentRef::main(), input, &CancellationToken::new())
+        .await;
+    let Err(AgentError::Refused(why)) = spawned else {
+        panic!("{spawned:?}");
+    };
+    assert!(why.contains("`type` int at /properties/n"), "{why}");
     assert!(heard.lock().unwrap().is_empty(), "no subagent ran");
 }
 

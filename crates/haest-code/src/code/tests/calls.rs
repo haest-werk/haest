@@ -173,7 +173,9 @@ async fn calls_of_a_tool_that_runs_together_overlap_though_it_writes() {
 }
 
 /// The description says how such calls run, and that they share the files,
-/// only when one is callable: without one it reads as it always did.
+/// only when one is callable: without one it reads as it always did. Its
+/// fan-out names no tool (`tools.Name`): it holds for one with a cap, and
+/// teaches none of a tool without.
 #[test]
 fn the_description_tells_of_calls_side_by_side_only_when_one_is_callable() {
     let line = "run side by side";
@@ -190,8 +192,9 @@ fn the_description_tells_of_calls_side_by_side_only_when_one_is_callable() {
         said.contains(&format!("Calls of mcp__s__fan {line}")),
         "{said}"
     );
-    assert!(said.contains("tools.mcp__s__fan({...})"), "{said}");
-    assert!(said.contains("two that write the same file race"), "{said}");
+    assert!(said.contains("tools.Name({...})"), "{said}");
+    assert!(!said.contains("tools.mcp__s__fan("), "{said}");
+    assert!(said.contains("write the same file race"), "{said}");
 }
 
 #[tokio::test]
