@@ -41,7 +41,9 @@ impl AgentTool {
     }
 
     /// The call's budget within the caps, when budgets are on; refused when
-    /// its time does not fit what is left of this agent's turn.
+    /// its time does not fit what is left of this agent's turn. A member
+    /// that ran before a stop goes on: its time was fitted when it started,
+    /// and its turn's caps go on counting from there.
     fn budget(
         &self,
         input: &JsonMap,
@@ -57,8 +59,10 @@ impl AgentTool {
         } else {
             "subagent_minutes"
         };
-        budget::fit_time(&asked, ctx.turn_time_left(), setting)
-            .map_err(|e| ToolError::Input(e.to_string()))?;
+        if ctx.resumed_records().is_empty() {
+            budget::fit_time(&asked, ctx.turn_time_left(), setting)
+                .map_err(|e| ToolError::Input(e.to_string()))?;
+        }
         Ok(Some(asked))
     }
 }

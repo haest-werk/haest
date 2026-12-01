@@ -197,6 +197,19 @@ pub(super) fn hold(
         })
 }
 
+/// [`hold`] for a member that ran before a stop and goes on: what it spent
+/// so far is on `ledger` already, so it holds what still fits of
+/// `budget.usd` (nothing when nothing does), never refused. Its own spend
+/// cap still stops it at its budget.
+pub(super) fn hold_resumed(ledger: Option<&Ledger>, budget: &SubagentBudget) -> Option<Hold> {
+    let ledger = ledger?;
+    let usd = match ledger.available() {
+        Some(available) => budget.usd.min(available),
+        None => budget.usd,
+    };
+    ledger.reserve(usd).ok()
+}
+
 /// [`AgentError::OverBudget`]'s text: the amounts as the ledger's own
 /// refusal says them (what is left rounded down, since that is what fits).
 pub(super) fn over_budget(asked: f64, available: f64) -> String {

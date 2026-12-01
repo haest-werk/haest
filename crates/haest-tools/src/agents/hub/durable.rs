@@ -14,7 +14,7 @@ use haest_core::{
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
-use super::SubagentHub;
+use super::{Open, SubagentHub};
 use crate::agents::{AgentError, AgentRef, SpawnInput, SubagentBudget};
 
 /// What an Agent call records of its member (`agent` names which).
@@ -231,7 +231,11 @@ impl SubagentHub {
                 resumed: Some(member.clone()),
             };
             let hub = self.clone();
+            // In flight from now: the hub is not idle until its answer is
+            // back (its start holds its own from there).
+            let open = Open::begin(&self.0.work);
             tokio::spawn(async move {
+                let _open = open;
                 let input = member.input();
                 let cancel = CancellationToken::new();
                 if let Err(e) = hub

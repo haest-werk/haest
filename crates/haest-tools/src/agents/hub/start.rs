@@ -27,14 +27,18 @@ impl SubagentHub {
     ) -> Result<SpawnOutcome, AgentError> {
         // In flight until its answer is back, however it ends (refused too).
         let open = Open::begin(&self.0.work);
-        // A budget only tightens, whoever built the input; its USD is held
-        // first, released when the member ends (or never starts).
-        let budget = (input.budget).map(|b| budget::clamp(b, &self.budget_caps()));
-        let held = match &budget {
-            Some(b) => budget::hold(self.0.parent.deps().ledger(), b)?,
-            None => None,
-        };
         let resumed = journal.as_ref().and_then(|j| j.resumed.clone());
+        // A budget only tightens, whoever built the input; its USD is held
+        // first, released when the member ends (or never starts). One that
+        // goes on after a stop is never refused for it: it fitted when it
+        // started.
+        let budget = (input.budget).map(|b| budget::clamp(b, &self.budget_caps()));
+        let deps = self.0.parent.deps();
+        let held = match (&budget, &resumed) {
+            (Some(b), None) => budget::hold(deps.ledger(), b)?,
+            (Some(b), Some(_)) => budget::hold_resumed(deps.ledger(), b),
+            (None, _) => None,
+        };
         let mut run = {
             let mut members = self.lock_members();
             let m = match &resumed {

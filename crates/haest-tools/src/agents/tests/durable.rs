@@ -362,6 +362,136 @@ async fn outside_a_durable_run_a_member_keeps_no_run_and_its_call_stays_as_ever(
     assert!(!result.unwrap().open_if_suspended);
 }
 
+/// Budgets on, each member at most $0.40 and 15 minutes.
+fn budgeted() -> crate::agents::SubagentCaps {
+    crate::agents::SubagentCaps {
+        usd: 0.4,
+        time: std::time::Duration::from_secs(15 * 60),
+        budgets: true,
+        ..caps()
+    }
+}
+
+/// A foreground member that globbed, then was suspended with its turn: the
+/// first process's Agent call, `ctx` its context; the store keeps it.
+async fn suspended_foreground(store: &MemoryRunStore, ctx: impl Fn(&Rig) -> ToolContext) {
+    let reached = Arc::new(Notify::new());
+    let spawn = input(json!({"description": "scout", "prompt": "find txt"}));
+    let mut r = Rig::new(now(|_, _| say("-")), globs_then_hangs(&reached), budgeted());
+    let s = store.clone();
+    r.adjust(move |d| d.with_run_store(s.clone()));
+    let tool = r.hub.tools_for(&AgentRef::main())[0].clone();
+    let turn = tokio_util::sync::CancellationToken::new();
+    let ctx = ctx(&r).with_cancel(turn.clone());
+    let stopper = async {
+        reached.notified().await;
+        turn.cancel();
+    };
+    let (first, ()) = tokio::join!(tool.execute(spawn, &ctx), stopper);
+    assert!(first.unwrap().open_if_suspended);
+    assert!(load(store, "s1/1/scout-1").await.unwrap().end.is_none());
+}
+
+/// The member's Agent call run again in another process, `ctx` its
+/// context there: what it answers.
+async fn resumed_foreground(
+    store: &MemoryRunStore,
+    adjust: impl Fn(&Rig),
+    ctx: impl Fn(&Rig, &RunStoreRef, Vec<ToolRecord>) -> ToolContext,
+) -> Result<String, String> {
+    let at = RunStoreRef::new(store.clone());
+    let seen = Arc::default();
+    let mut r = Rig::new(
+        now(|_, _| say("-")),
+        answers("found a.txt", &seen),
+        budgeted(),
+    );
+    let s = store.clone();
+    r.adjust(move |d| d.with_run_store(s.clone()));
+    adjust(&r);
+    let tool = r.hub.tools_for(&AgentRef::main())[0].clone();
+    let spawn = input(json!({"description": "scout", "prompt": "find txt"}));
+    let ctx = ctx(&r, &at, records(store, &key()));
+    let again = tool.execute(spawn, &ctx).await;
+    again.map(|out| out.content).map_err(|e| e.to_string())
+}
+
+/// A foreground member that ran 8 of its 15 minutes before a stop goes on
+/// with 12 minutes left of its turn: its time was fitted when it started,
+/// not again when it goes on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resumed_member_is_not_refused_by_its_starts_time_fit() {
+    use std::time::Duration;
+    let store = MemoryRunStore::new();
+    let at = RunStoreRef::new(store.clone());
+    suspended_foreground(&store, |r| {
+        agent_call(r, &at, None).with_turn_time_left(Duration::from_secs(20 * 60))
+    })
+    .await;
+    let again = resumed_foreground(
+        &store,
+        |_| {},
+        |r, at, saved| {
+            agent_call(r, at, Some(saved)).with_turn_time_left(Duration::from_secs(12 * 60))
+        },
+    )
+    .await;
+    assert_eq!(again.as_deref(), Ok("found a.txt"));
+    assert!(load(&store, "s1/1/scout-1").await.unwrap().end.is_some());
+}
+
+/// A foreground member whose $0.40 was held when it started goes on when
+/// less is left of the conversation's budget: what it spent so far is on
+/// the ledger already, so it holds what still fits, never refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resumed_member_is_not_refused_by_its_starts_spend_hold() {
+    use haest_core::{Usage, caps::ConversationCap};
+    let store = MemoryRunStore::new();
+    let at = RunStoreRef::new(store.clone());
+    suspended_foreground(&store, |r| {
+        r.parent.ledger.set_cap(ConversationCap::Usd(1.0));
+        agent_call(r, &at, None)
+    })
+    .await;
+    // Another process: $0.70 of the $1 is spent, $0.30 is left.
+    let again = resumed_foreground(
+        &store,
+        |r| {
+            r.parent.ledger.set_cap(ConversationCap::Usd(1.0));
+            r.parent.ledger.charge(&Usage {
+                cost_usd: Some(0.7),
+                ..Usage::default()
+            });
+        },
+        |r, at, saved| agent_call(r, at, Some(saved)),
+    )
+    .await;
+    assert_eq!(again.as_deref(), Ok("found a.txt"));
+}
+
+/// The hub is not idle from the moment adopt names a member it took on:
+/// a host that waits for its subagents waits for that one too.
+#[tokio::test]
+async fn a_hub_that_took_a_member_on_is_busy_from_then_on() {
+    let store = MemoryRunStore::new();
+    let at = RunStoreRef::new(store.clone());
+    let reached = Arc::new(Notify::new());
+    let bg = json!({"description": "scout", "prompt": "find txt", "run_in_background": true});
+    let mut r = durable(spawns(bg, "carry on"), globs_then_hangs(&reached), &store);
+    r.main
+        .run_durable(&key(), "go", &mut r.events)
+        .await
+        .unwrap();
+    reached.notified().await;
+    r.hub.suspend_all();
+    assert!(r.hub.settled(std::time::Duration::from_secs(5)).await);
+
+    let r = durable(now(|_, _| say("ok")), now(|_, _| say("done")), &store);
+    assert_eq!(r.hub.adopt(&records(&store, &key()), &at), ["scout-1"]);
+    assert!(!r.hub.idle(), "idle right after it took scout-1 on");
+    assert!(r.hub.settled(std::time::Duration::from_secs(5)).await);
+}
+
 /// A run store whose records for the call's run never land.
 struct Unwritable(MemoryRunStore);
 
