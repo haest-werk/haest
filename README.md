@@ -418,9 +418,10 @@ Sessions:
   process is killed is lost, and its call is answered as interrupted on
   resume (it ran once, never twice). Written means handed to the file
   system: a kill keeps it, a power cut may not. A shell command still
-  running at a kill runs on (it has its own process group, and nothing is
-  left to stop it): the resumed turn answers its call as interrupted, may
-  or may not have run, while it may still be running.
+  running in the foreground at a kill runs on (it has its own process
+  group, and nothing is left to stop it): the resumed turn answers its
+  call as interrupted, may or may not have run, while it may still be
+  running. A background job is another matter (below).
 - A durable turn can wait (EXPERIMENTAL): with the `durable` setting on,
   main has the Wait tool, which waits until a time (`seconds`, `until`)
   and/or for an event (`event`), with a `reason`. The turn ends waiting
@@ -442,10 +443,38 @@ Sessions:
   exits with code 75 and says how to go on. The timer lives in the
   process (`TimerWaker`, a `run::Waker` a host may replace): nothing wakes
   a conversation while no haest runs it, and after the clock steps or the
-  machine sleeps a ring may come up to a minute late. A background job
-  started before a restart is out of haest's reach after it, so a wait
-  for one never hears it end; Wait is offered to main only, never to a
-  subagent. Schedules (cron) are not built.
+  machine sleeps a ring may come up to a minute late. Wait is offered to
+  main only, never to a subagent. Schedules (cron) are not built.
+- A durable turn's background jobs (EXPERIMENTAL) outlive haest: with the
+  `durable` setting on, Bash's `run_in_background` starts the job with its
+  output going to a file beside the session file (`<id>.d/jobs/`), not a
+  pipe, and records it (its pid and the time the system says that process
+  started) before the model hears it started. A resume takes the jobs on
+  again: one still running is watched again (BashOutput reads what is new
+  since the model last read, KillShell kills it, its end reaches the
+  model, so a Wait for it hears it); one that ended meanwhile is reported
+  to the model with its exit code and the end of its output; one whose
+  end is not known (gone with no exit code: killed from outside, the
+  machine went down) is reported as not known. A pid the system has given
+  another process since is never taken for the job, and never signalled.
+  When haest stops after a turn that ended (an answer, a cap, the human's
+  interrupt), the turn's jobs are killed, as without durable turns; when
+  the turn is not over (a supervisor's SIGINT suspended it, it failed, or
+  it waits), they run on for the resume, and haest says how many it left
+  running. A job nothing holds kills itself after an hour (its lease), so
+  a session not resumed by then finds it `killed when its lease ran out`.
+- Durable background jobs, as built: macOS and Linux only (elsewhere a
+  job runs on pipes, and dies with haest). A job's end is recorded as it
+  is queued for the model: a haest stopped before the turn that tells it
+  ran loses the telling, and the resumed session does not list the job. A
+  read is noted without waiting for the disk, so one lost to a kill shows
+  its output again. The output file grows for as long as the job runs (the
+  model reads the last 1 MB at most) and is removed once the job's end is
+  recorded. A job is taken on only by a resume of its own session (one
+  started before `/clear` stays with the old one). A job a subagent starts
+  runs on pipes. A job ends when its command does, and what it left
+  running in its group (`server &`) is killed with it. Each job runs under
+  a small bash wrapper with a watchdog beside it: two processes more.
 - Waits, as built: an event sent before the turn waits is refused
   (`WakeError::NotWaiting`; over a session, "send it again once the turn
   waits"), not kept for it. Events carry no id: a second send of one the

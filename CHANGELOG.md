@@ -113,8 +113,36 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   and replay leaves the last answer's calls with no result open only
   then, as the live compaction left them; every other compaction record
   replays as before. Not built:
-  schedules (cron); a background job started before a restart is gone
-  after it.
+  schedules (cron). A background job started before a restart is taken
+  on again by the resume (below), so a wait for it hears it end.
+- EXPERIMENTAL, with durable turns on: a durable turn's background jobs
+  (Bash `run_in_background`) outlive haest. The job's output goes to a
+  file beside the session file (`<id>.d/jobs/<effect key>/`), not a pipe,
+  and the Bash call records it (its id, command, files, and its process:
+  the pid and the time the system says it started) before the model hears
+  it started. `haest --resume <id> --durable -w real` takes the jobs on
+  again and says so: one still running is watched again (BashOutput reads
+  what is new since the model last read, KillShell kills its group, its
+  end reaches the model); one that ended meanwhile is reported to the
+  model with its exit code and the end of its unread output; one whose end
+  is not known is reported as such. A pid the system has given another
+  process since is never taken for the job. When haest stops after a turn
+  that ended, the jobs are killed as before; after a turn that is not over
+  (suspended by a supervisor's SIGINT, failed, or waiting) they run on,
+  and haest says how many it left. A job nothing holds kills itself after
+  an hour (its lease). macOS and Linux; elsewhere a job runs on pipes.
+  haest-core: `workspace::Detach` (`DetachRef`, `DetachedProcess`,
+  `DetachedState`, `JobFiles`), a plug point a workspace offers through
+  `Workspace::detach` (default None; haest-workspace's real workspace
+  implements it); `ToolContext::resumed_records` (a call run again on
+  resume gets back what it recorded), `ToolContext::with_resumed_records`
+  and `ToolContext::with_durable_run` (a host or test runs a tool as a
+  durable run's call). haest-tools: `JobHub::set_durable` with
+  `DurableJobs` (where the files go, and the lease, `JOB_LEASE`),
+  `JobHub::adopt` (`Adopted`), `JobHub::release_all`, `JobStatus::Expired`
+  and `JobStatus::Lost`; Bash's resumed call answers from its records.
+  haest-durable: `SessionRunStore::dir` and `SessionRunStore::tool_records`.
+  haest-runtime: `release_jobs`, and `ShutDown::released`.
 - haest-code: a Code call cut off in a durable run whose program may
   write is answered from what it recorded, and not run again. The program
   records its inner calls through the tool recorder (a call with side
