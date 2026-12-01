@@ -13,8 +13,8 @@ use haest_core::{
 use serde_json::{Value, json};
 
 use super::{
-    AgentDirectoryRef, AgentError, AgentMessage, AgentRef, AgentToolOptions, SCHEMA_RETRIES,
-    Sender, SpawnInput, SubagentBudget, budget,
+    AgentDirectoryRef, AgentError, AgentMessage, AgentRef, AgentToolOptions, Sender, SpawnInput,
+    SubagentBudget, budget, schema::NOT_IN_BACKGROUND,
 };
 use haest_core::Tools;
 
@@ -135,9 +135,10 @@ impl Tool for AgentTool {
     /// The model's parameters, and `schema`: a program's alone.
     fn program_parameters(&self) -> Value {
         let mut params = self.parameters();
+        let retries = self.opts.schema_retries;
         params["properties"]["schema"] = json!({
             "type": "object",
-            "description": format!("A JSON Schema for the answer: the subagent ends with one JSON value that matches it (told what is wrong and asked again, at most {SCHEMA_RETRIES} times, when it does not), and the call resolves to that value; one that never matches throws, saying why. Foreground only. A very large answer is checked up to its first {VALUE_VISITS} schemas; the rest passes")
+            "description": format!("A JSON Schema for the answer: the subagent ends with one JSON value that matches it (told what is wrong and asked again, at most {retries} times, when it does not), and the call resolves to that value; one that never matches throws, saying why. Foreground only. A very large answer is checked up to its first {VALUE_VISITS} schemas; the rest passes")
         });
         params
     }
@@ -198,8 +199,9 @@ impl Tool for AgentTool {
                 structured: Some(value),
                 ..base
             },
+            // The text says why: a mismatch, or the subagent never answered.
             (true, None) => ToolOutput {
-                content: format!("No answer that matches the schema.\n\n{}", out.text),
+                content: out.text,
                 is_error: true,
                 ..base
             },
@@ -226,9 +228,7 @@ fn answer_schema(
         ));
     }
     if background {
-        return Err(ToolError::Input(
-            "schema needs the answer as the call's result: drop run_in_background".into(),
-        ));
+        return Err(ToolError::Input(NOT_IN_BACKGROUND.into()));
     }
     // Every answer would fail it, after the whole task: refused first.
     if let Some(bad) = unknown_type(schema) {

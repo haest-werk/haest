@@ -719,9 +719,11 @@ The Code tool:
   be one a pattern names. A `type` JSON Schema does not have (`int`,
   `OBJECT`) is refused before the subagent starts. A very large answer is
   checked up to its first 65,536 schemas (an item of three fields takes
-  four), and the rest passes. The value is the answer's last
-  ```` ```json ```` fence, else the whole answer, else the first JSON value
-  in it. A subagent is told what is wrong at most twice; each try is one
+  four), and the rest passes. The value is the whole answer, else what its
+  last fence holds (of any language), else the first JSON value in it
+  from a `{` or `[` (one that starts no JSON is passed over, up to 64). A
+  subagent is told what is wrong at most twice (a host's
+  `AgentToolOptions::with_schema_retries` changes it); each try is one
   more model call of its turn, under its caps. A host's own
   `AgentDirectory` gets the schema in `SpawnInput::schema` and must hand
   the value back in `SpawnOutcome::value`, or the call fails.

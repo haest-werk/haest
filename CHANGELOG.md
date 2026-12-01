@@ -52,6 +52,16 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   follows its own `$ref`s), judges up to 65,536 schemas of an answer
   before the rest passes, and leaves a field `patternProperties` may name
   unjudged (`additionalProperties: false` beside it no longer refuses it).
+  The value is the whole answer, else what its last fence holds, else the
+  first JSON value from a `{` or `[` that starts one; a fence or an
+  answer that looks like JSON and is not tells the subagent the parser's
+  own words. The call's error opens with "No answer that matches the
+  schema." only when an answer was checked and did not match; a subagent
+  that never answered (stopped, failed) says that. The `SubagentHub`
+  refuses `schema` with `background` (`AgentError::Refused`), as the Agent
+  tool does. `AgentToolOptions::with_schema_retries` sets how many times
+  an answer is asked again (default `SCHEMA_RETRIES`, 2); the hub reads
+  it from its parent's `agent_tool_options`.
   The session file: a durable Agent call's `started` record keeps its
   `schema` when it has one; an older haest skips the key.
 - Opt-in, off by default: Code programs in the background. With the

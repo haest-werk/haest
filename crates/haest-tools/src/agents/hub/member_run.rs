@@ -153,10 +153,12 @@ impl SubagentHub {
             };
             base.with_hooks(hooks).with_services(services)
         });
-        // A typed answer is checked before its turn ends, whoever runs it.
+        // A typed answer is checked before its turn ends, whoever runs it,
+        // as many times as the host says.
         let base = match &start.input.schema {
             Some(schema) => {
-                let hooks = SchemaHooks::new(base.hooks().clone(), schema.clone());
+                let retries = self.0.parent.agent_tool_options().schema_retries;
+                let hooks = SchemaHooks::new(base.hooks().clone(), schema.clone(), retries);
                 base.with_hooks(hooks)
             }
             None => base,
@@ -236,19 +238,25 @@ impl SubagentHub {
         // A typed answer: the value its answer is, or why it is none.
         let (value, mismatch) = match (&run.schema, out.ok()) {
             (Some(schema), true) => match answer_value(&out.text, schema) {
-                Ok(value) => (Some(value), String::new()),
-                Err(why) => (
-                    None,
-                    format!("\n\n[its answer does not match the schema: {why}]"),
-                ),
+                Ok(value) => (Some(value), None),
+                Err(why) => (None, Some(why)),
             },
-            _ => (None, String::new()),
+            _ => (None, None),
         };
-        let text = format!("{}{mismatch}{unread}", out.text);
+        let why = (mismatch.as_ref())
+            .map(|why| format!("\n\n[its answer does not match the schema: {why}]"))
+            .unwrap_or_default();
+        let answer = format!("{}{why}{unread}", out.text);
+        // The call's text opens with that only when an answer was checked
+        // and did not match: one that never answered says what happened.
+        let text = match mismatch {
+            Some(_) => format!("No answer that matches the schema.\n\n{answer}"),
+            None => answer.clone(),
+        };
         let cost_usd = out.spend.usd();
         let end = MemberEnd {
             ending: out.ending,
-            answer: text.clone(),
+            answer,
             spend: out.spend,
         };
         // A host's end that panics must not lose the answer (a background one is handed back next).

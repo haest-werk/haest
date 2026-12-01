@@ -25,6 +25,11 @@ impl SubagentHub {
         cancel: &CancellationToken,
         journal: Option<Journal>,
     ) -> Result<SpawnOutcome, AgentError> {
+        // A typed answer is the call's result: in the background it would
+        // have nowhere to go.
+        if input.schema.is_some() && input.background {
+            return Err(AgentError::Refused(schema::NOT_IN_BACKGROUND.into()));
+        }
         // In flight until its answer is back, however it ends (refused too).
         let open = Open::begin(&self.0.work);
         let resumed = journal.as_ref().and_then(|j| j.resumed.clone());

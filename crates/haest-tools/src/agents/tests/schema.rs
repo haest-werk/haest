@@ -6,12 +6,16 @@ use std::sync::{Arc, Mutex};
 
 use haest_core::{Message, ShutWorkspace, ToolContext, ToolOutput, ToolRef};
 use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
 
 use super::{
     caps,
-    support::{Rig, now, say},
+    support::{Host, Rig, Script, now, say},
 };
-use crate::agents::SCHEMA_RETRIES;
+use crate::{
+    agents::{AgentDirectory, AgentError, AgentRef, SCHEMA_RETRIES, SpawnInput},
+    jobs::tests::until,
+};
 
 fn schema() -> Value {
     json!({
@@ -24,6 +28,11 @@ fn schema() -> Value {
 /// A conversation whose subagents say `answers` in turn (the last one
 /// again after), each request's last user message kept in `heard`.
 fn rig(answers: &'static [&'static str], heard: &Arc<Mutex<Vec<String>>>) -> Rig {
+    rig_of(answers, heard, Host::default())
+}
+
+/// [`rig`], its host doing what `host` says.
+fn rig_of(answers: &'static [&'static str], heard: &Arc<Mutex<Vec<String>>>, host: Host) -> Rig {
     let heard = heard.clone();
     let sub = now(move |req, n| {
         let last = req.messages.iter().rev().find_map(|m| match m {
@@ -33,7 +42,7 @@ fn rig(answers: &'static [&'static str], heard: &Arc<Mutex<Vec<String>>>) -> Rig
         heard.lock().unwrap().push(last.unwrap_or_default());
         say(answers[n.min(answers.len() - 1)])
     });
-    Rig::new(now(|_, _| say("ok")), sub, caps())
+    Rig::with_host(now(|_, _| say("ok")), sub, caps(), host)
 }
 
 fn agent_tool(r: &Rig) -> ToolRef {
@@ -130,6 +139,69 @@ async fn a_schema_needs_the_foreground_and_an_object() {
         .unwrap_err()
         .to_string();
     assert!(err.contains("JSON Schema"), "{err}");
+    assert!(heard.lock().unwrap().is_empty(), "no subagent ran");
+}
+
+/// The host sets how many times an answer is asked again: with none, one
+/// that does not match fails the call after its one model call.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_host_sets_how_many_times_an_answer_is_asked_again() {
+    let heard = Arc::default();
+    let host = Host {
+        schema_retries: Some(0),
+        ..Host::default()
+    };
+    let r = rig_of(
+        &["{\"files\": \"many\", \"worst\": \"a.rs\"}"],
+        &heard,
+        host,
+    );
+    let out = from_a_program(&r, asked(schema())).await;
+    assert!(out.is_error, "{}", out.content);
+    assert_eq!(heard.lock().unwrap().len(), 1, "no try after the first");
+}
+
+/// A typed call whose subagent never answered (stopped, failed) says what
+/// happened to it, not that an answer missed the schema.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagent_that_never_answered_is_not_said_to_miss_the_schema() {
+    let hangs: Script = Box::new(|_, _| Box::pin(std::future::pending()));
+    let r = Rig::new(now(|_, _| say("ok")), hangs, caps());
+    let (hub, tool) = (r.hub.clone(), agent_tool(&r));
+    let call = tokio::spawn(async move {
+        let ctx = ToolContext::new("/p", ShutWorkspace).with_program(true);
+        let input = asked(schema()).as_object().cloned().unwrap();
+        tool.execute(input, &ctx).await
+    });
+    until(5_000, || !hub.running().is_empty()).await;
+    assert!(hub.stop(&hub.running()[0]));
+    let out = call.await.unwrap().unwrap();
+    assert!(out.is_error, "{}", out.content);
+    assert!(
+        !out.content.contains("matches the schema"),
+        "{}",
+        out.content
+    );
+}
+
+/// The hub, not only the Agent tool, refuses a typed answer in the
+/// background: its value would have nowhere to go.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_hub_refuses_a_schema_in_the_background() {
+    let heard = Arc::default();
+    let r = rig(&["{}"], &heard);
+    let input = SpawnInput::new("count the files")
+        .with_schema(schema())
+        .with_background(true);
+    let spawned = r
+        .hub
+        .spawn(&AgentRef::main(), input, &CancellationToken::new())
+        .await;
+    assert!(
+        matches!(spawned, Err(AgentError::Refused(_))),
+        "{spawned:?}"
+    );
+    assert!(r.hub.running().is_empty());
     assert!(heard.lock().unwrap().is_empty(), "no subagent ran");
 }
 
