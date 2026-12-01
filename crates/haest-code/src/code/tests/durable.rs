@@ -593,11 +593,7 @@ async fn a_replayed_pipeline_matches_its_calls_whatever_order_they_come_in() {
 /// Run `code` over `steps` until `hung` says a call hangs, suspend the run
 /// there (a host stopping to go on later), and resume it in a new agent:
 /// the resumed model's Code result.
-async fn suspended_then_resumed(
-    steps: &[ToolRef],
-    code: &str,
-    hung: &Notify,
-) -> ToolResultMessage {
+async fn suspended_then_resumed(steps: &[ToolRef], code: &str, hung: &Notify) -> ToolResultMessage {
     let (store, key) = (MemoryRunStore::new(), RunKey::new("job"));
     let p = ScriptedProvider::new([program(code)]);
     let mut first = agent(&p, &store, steps);
@@ -1033,7 +1029,10 @@ async fn a_finished_programs_result_is_handed_on_again_not_run_again() {
     let (bg, inbox) = behind();
     let code = "await tools.Note({ text: 'x' }); return 'the result 42'";
     let input = json!({"code": code, "run_in_background": true, "description": "writes"});
-    let p = ScriptedProvider::new([tool_answer(&[("k1", "Code", input)]), text_answer("started")]);
+    let p = ScriptedProvider::new([
+        tool_answer(&[("k1", "Code", input)]),
+        text_answer("started"),
+    ]);
     let mut first = agent_behind(&p, &store, &steps, Some(&bg));
     first
         .run_durable(&key, "go", &mut Vec::<LoopEvent>::new())
@@ -1076,8 +1075,12 @@ async fn taking_a_program_on_twice_seats_it_once() {
     let hung = Arc::new(Notify::new());
     let steps = [ToolRef::new(Sub::new(&log, 0, &hung))];
     let (bg, _) = behind();
-    let input = json!({"code": "return await tools.Sub({ text: 'slow' })", "run_in_background": true});
-    let p = ScriptedProvider::new([tool_answer(&[("k1", "Code", input)]), text_answer("started")]);
+    let input =
+        json!({"code": "return await tools.Sub({ text: 'slow' })", "run_in_background": true});
+    let p = ScriptedProvider::new([
+        tool_answer(&[("k1", "Code", input)]),
+        text_answer("started"),
+    ]);
     let mut first = agent_behind(&p, &store, &steps, Some(&bg));
     first
         .run_durable(&key, "go", &mut Vec::<LoopEvent>::new())

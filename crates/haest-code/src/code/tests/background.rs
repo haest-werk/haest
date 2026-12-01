@@ -116,11 +116,51 @@ async fn a_program_that_throws_or_hits_its_deadline_is_delivered_as_it_ended() {
     let extra = json!({"run_in_background": true, "timeout": 600_000});
     run_in(&code, "while (true) {}", extra, &c).await;
     all_ended(&bg).await;
-    let said = inbox.lock().unwrap().join("\n---\n");
+    // One that asked for less than the most it may have.
+    let extra = json!({"run_in_background": true, "timeout": 1000});
+    run_in(&code, "while (true) {}", extra, &c).await;
+    all_ended(&bg).await;
+    let heard = inbox.lock().unwrap().clone();
+    let said = heard.join("\n---\n");
     assert!(said.contains("✗ Uncaught Error: no luck"), "{said}");
     assert!(
         said.contains("[stopped: the run hit its 1.5s deadline"),
         "{said}"
+    );
+    // Neither is headed as finished: one failed, the others did not finish.
+    assert!(!said.contains("finished"), "{said}");
+    let headed = |head: &str| heard.iter().any(|s| s.starts_with(head));
+    assert!(headed("[Code program c1 failed: count]"), "{said}");
+    assert!(headed("[Code program c2 did not finish]"), "{said}");
+    assert!(headed("[Code program c3 did not finish]"), "{said}");
+    // A program at the most it may have cannot pass a larger timeout: it
+    // is not told to. One under it is, as a foreground run is.
+    let line = |id: &str| {
+        let head = format!("[Code program {id} ");
+        let s = heard.iter().find(|s| s.starts_with(&head)).unwrap();
+        s.lines().find(|l| l.starts_with("[stopped:")).unwrap()
+    };
+    assert!(!line("c2").contains("larger timeout"), "{}", line("c2"));
+    assert!(line("c2").contains("do less per run"), "{}", line("c2"));
+    assert!(
+        line("c3").contains("pass a larger timeout"),
+        "{}",
+        line("c3")
+    );
+}
+
+/// A foreground run's deadline line reads as it always did, at the most it
+/// may have too.
+#[tokio::test]
+async fn a_foreground_runs_deadline_line_is_unchanged() {
+    let caps = crate::VmCaps::default().with_timeout(Duration::from_secs(1));
+    let code = super::code_over(Tools::new(), &[]).with_caps(caps);
+    let c = ctx(MemWorkspace::from_files::<&str, &str>([]));
+    let out = run_in(&code, "while (true) {}", json!({}), &c).await;
+    let own = super::own_lines(&out.content);
+    assert_eq!(
+        own,
+        ["[stopped: the run hit its 1s deadline -- pass a larger timeout or do less per run]"]
     );
 }
 

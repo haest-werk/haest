@@ -16,10 +16,10 @@ use tokio_util::sync::CancellationToken;
 
 use super::{
     AdoptedPrograms, BackgroundCode, CODE_TOOL_NAME, CodeTool,
-    background::{Seat, Stops, cut_short, finished, started_text},
+    background::{Seat, Stops, cut_short, failed, finished, started_text},
     bridge::{Bridge, BridgeOpts},
     prompt::description,
-    render::render_code_output,
+    render::{Limit, render_code_output},
     replay::{Replay, on_record},
     resume::{self, Inner},
     signature::{Shapes, unlisted_section},
@@ -196,7 +196,8 @@ impl Tool for CodeTool {
             Err(e) => return Ok(ToolOutput::error(e)),
         };
         let bridge = self.bridge(ctx, stops, true, replay);
-        let ran = finish(code, &bridge, &self.caps, timeout_ms, ctx, &stop).await;
+        let timeout = (timeout_ms, Limit::Asked);
+        let ran = finish(code, &bridge, &self.caps, timeout, ctx, &stop).await;
         // EXPERIMENTAL, a durable run: a program the turn's stop cut off,
         // which a resume would run again (each call it made was a read or
         // ran beside the others), asks to stay open. The loop leaves it so
@@ -477,10 +478,18 @@ impl CodeTool {
         };
         let bridge = self.bridge(&own, inner, false, replay);
         let (caps, background, stop) = (self.caps, background.clone(), stops.token);
+        // At the most a program in the background may have, it cannot be
+        // told to pass a larger timeout.
+        let limit = if u128::from(run.timeout_ms) >= background.timeout().as_millis() {
+            Limit::Most
+        } else {
+            Limit::Asked
+        };
         tokio::spawn(async move {
             let _halt = halt.clone().drop_guard();
-            let Ran { out, seen, .. } =
-                finish(&run.code, &bridge, &caps, run.timeout_ms, &own, &halt).await;
+            let timeout = (run.timeout_ms, limit);
+            let ran = finish(&run.code, &bridge, &caps, timeout, &own, &halt).await;
+            let Ran { out, seen, stopped } = ran;
             background.charge(out.cost_usd.unwrap_or(0.0));
             if stop.is_cancelled() {
                 // Stopped (StopCode, the session's end): never delivered.
@@ -489,11 +498,15 @@ impl CodeTool {
             }
             let out = answer(&bridge, out);
             let diverged = bridge.replay().is_some_and(Replay::diverged);
-            let mut text = if diverged {
-                cut_short(seat.id(), run.description.as_deref(), &out.content)
+            // Headed as it ended: stopped before its end, thrown, or done.
+            let head = if diverged || stopped.is_some() {
+                cut_short
+            } else if out.is_error {
+                failed
             } else {
-                finished(seat.id(), run.description.as_deref(), &out.content)
+                finished
             };
+            let mut text = head(seat.id(), run.description.as_deref(), &out.content);
             if seen > 0 {
                 text.push_str(&format!(
                     "\n[see() put up {seen} picture(s); none reaches you from the background: Read their files to look]"
@@ -527,17 +540,19 @@ fn own_context(ctx: &ToolContext, stop: &CancellationToken) -> ToolContext {
     own
 }
 
-/// Run `code` over `bridge` to its end, held to `caps` and `timeout_ms`, in
-/// `ctx`, stopped by `stop`: the Code result, how many pictures see() put
-/// up, and what stopped it.
+/// Run `code` over `bridge` to its end, held to `caps` and `timeout` (in
+/// milliseconds, and whether more could have been asked for), in `ctx`,
+/// stopped by `stop`: the Code result, how many pictures see() put up, and
+/// what stopped it.
 async fn finish(
     code: &str,
     bridge: &Arc<Bridge>,
     caps: &VmCaps,
-    timeout_ms: u64,
+    timeout: (u64, Limit),
     ctx: &ToolContext,
     stop: &CancellationToken,
 ) -> Ran {
+    let (timeout_ms, _) = timeout;
     let spec = bridge
         .spec()
         .with_caps(caps.with_timeout(Duration::from_millis(timeout_ms)));
@@ -566,7 +581,7 @@ async fn finish(
     let nonzero = |v: f64| (v != 0.0).then_some(v);
     let seen = tally.seen.len();
     let out = ToolOutput {
-        content: render_code_output(&run, &tally, timeout_ms, ctx).await,
+        content: render_code_output(&run, &tally, timeout, ctx).await,
         is_error: run.error.is_some() || run.stopped.is_some(),
         sized: true,
         media: tally.seen,

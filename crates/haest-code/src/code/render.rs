@@ -163,13 +163,27 @@ fn refused_line(refused: usize, cap: usize) -> String {
     )
 }
 
-fn stopped_line(why: VmStop, timeout_ms: u64) -> String {
-    match why {
-        VmStop::Timeout => format!(
-            "[stopped: the run hit its {}s deadline -- pass a larger timeout or do less per run]",
-            timeout_ms as f64 / 1000.0
+/// Whether a run's deadline is one its caller could have raised.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Limit {
+    /// What the call asked for, or the default: a foreground run's line
+    /// says to pass a larger timeout, as it always did.
+    Asked,
+    /// The most a program in the background may have: no larger one can be
+    /// passed, so the line does not say to.
+    Most,
+}
+
+fn stopped_line(why: VmStop, (timeout_ms, limit): (u64, Limit)) -> String {
+    let secs = timeout_ms as f64 / 1000.0;
+    match (why, limit) {
+        (VmStop::Timeout, Limit::Asked) => format!(
+            "[stopped: the run hit its {secs}s deadline -- pass a larger timeout or do less per run]"
         ),
-        VmStop::Interrupted => "[stopped: interrupted]".into(),
+        (VmStop::Timeout, Limit::Most) => format!(
+            "[stopped: the run hit its {secs}s deadline, the most a program in the background may have -- do less per run]"
+        ),
+        (VmStop::Interrupted, _) => "[stopped: interrupted]".into(),
     }
 }
 
@@ -183,7 +197,7 @@ fn stopped_line(why: VmStop, timeout_ms: u64) -> String {
 pub(crate) async fn render_code_output(
     run: &VmRun,
     tally: &Tally,
-    timeout_ms: u64,
+    timeout: (u64, Limit),
     ctx: &ToolContext,
 ) -> String {
     let killed = if run.killed {
@@ -193,7 +207,7 @@ pub(crate) async fn render_code_output(
     };
     let stopped = run
         .stopped
-        .map(|why| stopped_line(why, timeout_ms))
+        .map(|why| stopped_line(why, timeout))
         .unwrap_or_default();
     let own = [
         call_summary(&tally.calls),

@@ -509,11 +509,18 @@ pub(super) fn finished(id: &str, description: Option<&str>, content: &str) -> St
     ended(id, "finished", description, content)
 }
 
-/// The text the model gets when a stop cut program `id` off and a resume
-/// could not run it to its end: which, what for, and what its calls did
+/// The text the model gets when program `id` was stopped before its end
+/// (its deadline; or a stop cut it off and a resume could not run it to
+/// its end): which, what for, and what it printed or its calls did
 /// (`content`).
 pub(super) fn cut_short(id: &str, description: Option<&str>, content: &str) -> String {
     ended(id, "did not finish", description, content)
+}
+
+/// The text the model gets when program `id` threw: which, what for, and
+/// what it printed (`content`, the Code result).
+pub(super) fn failed(id: &str, description: Option<&str>, content: &str) -> String {
+    ended(id, "failed", description, content)
 }
 
 fn ended(id: &str, how: &str, description: Option<&str>, content: &str) -> String {

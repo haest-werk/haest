@@ -13,9 +13,7 @@ use haest_core::{
     Agent, EventSink, Message, StopReason, TurnOutcome, WorkspaceRef,
     error::report,
     now_ms,
-    run::{
-        RecordError, RunError, RunKey, RunOutcome, RunStore, RunStoreRef, ToolRecord, WakerRef,
-    },
+    run::{RecordError, RunError, RunKey, RunOutcome, RunStore, RunStoreRef, ToolRecord, WakerRef},
     tool::ToolContext,
 };
 use haest_durable::{DurableSession, MAX_PAYLOAD_BYTES, Waiting, Woken};
@@ -207,7 +205,12 @@ impl Durable {
     /// `records`: one still running then runs again under its id, in a
     /// context made from `ctx`; one that had ended, or cannot be run again,
     /// has its result handed on. The human is told which went which way.
-    pub(crate) fn adopt_programs(&self, records: &[ToolRecord], code: &CodeTool, ctx: &ToolContext) {
+    pub(crate) fn adopt_programs(
+        &self,
+        records: &[ToolRecord],
+        code: &CodeTool,
+        ctx: &ToolContext,
+    ) {
         let adopted = code.adopt(records, &self.run_store(), ctx);
         for id in &adopted.running {
             self.hooks.info(&format!(
@@ -399,7 +402,10 @@ pub(crate) fn programs_left(hooks: &RuntimeHooks, records: &[ToolRecord], settin
 /// [`programs_left`] for a session resumed with durable turns off: its
 /// records are read from the session file `hooks` writes, through `fs`. A
 /// file that cannot be read says nothing here.
-pub(crate) async fn programs_left_without_durable(hooks: &RuntimeHooks, fs: &haest_core::fs::FsRef) {
+pub(crate) async fn programs_left_without_durable(
+    hooks: &RuntimeHooks,
+    fs: &haest_core::fs::FsRef,
+) {
     let file = hooks.store();
     let path = file.path().to_path_buf();
     let store = haest_durable::SessionRunStore::new(fs.clone(), path, file);

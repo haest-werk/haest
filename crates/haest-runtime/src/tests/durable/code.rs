@@ -295,7 +295,8 @@ async fn an_interrupted_turns_program_is_answered_not_left_open() {
     let saved = records(&fs, &session).await;
     let stopped = |r: &Value| {
         r["message"]["toolCallId"] == "call-1"
-            && (r["message"]["content"].as_str()).is_some_and(|c| c.contains("[stopped: interrupted]"))
+            && (r["message"]["content"].as_str())
+                .is_some_and(|c| c.contains("[stopped: interrupted]"))
     };
     assert_eq!(count(&saved, stopped), 1, "the Code call is answered");
 }
@@ -380,7 +381,10 @@ async fn a_resume_with_the_setting_off_says_which_programs_it_leaves() {
         let (rt, ui) = built_with(&again, &second, settings, Resume::Id(id.clone())).await;
         let warnings = ui.warnings();
         assert_eq!(left(&warnings, setting), 1, "{setting}: {warnings:?}");
-        assert!(rt.background_code().is_none_or(haest_code::BackgroundCode::idle));
+        assert!(
+            rt.background_code()
+                .is_none_or(haest_code::BackgroundCode::idle)
+        );
         rt.shut_down().await;
     }
 
@@ -417,7 +421,8 @@ async fn a_programs_deadline_stops_its_subagent_for_good() {
     );
     let timed_out = |r: &Value| {
         r["message"]["toolCallId"] == "call-1"
-            && (r["message"]["content"].as_str()).is_some_and(|c| c.contains("[stopped: the run hit its"))
+            && (r["message"]["content"].as_str())
+                .is_some_and(|c| c.contains("[stopped: the run hit its"))
     };
     assert_eq!(count(&saved, timed_out), 1, "the Code call is answered");
 }
