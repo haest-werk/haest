@@ -16,18 +16,25 @@ impl SubagentHub {
             .map_or_else(|| MAIN_AGENT.to_string(), |m| m.id.clone())
     }
 
-    /// A background agent's answer goes to whoever started it -- or to main
+    /// Background agent `from`'s answer goes to whoever started it
+    /// (`parent`) -- or to main
     /// ([`Inbox::submit_answer`](crate::Inbox::submit_answer)) when main
-    /// started it or its starter has finished meanwhile. Never fails: an
+    /// started it or its starter has finished meanwhile. One for a starter a
+    /// resume brings back, not back yet, waits for it. Never fails: an
     /// answer must not be lost to a race.
-    pub(super) fn hand_back(&self, parent: &str, text: String) {
+    pub(super) fn hand_back(&self, from: &str, parent: &str, text: String) {
         let mut members = self.lock_members();
-        match members.get_mut(parent) {
-            Some(p) if p.status == Status::Running => p.steer(text),
-            _ => {
-                drop(members);
-                self.0.parent.submit_answer(text);
-            }
+        members.answered(from, &text);
+        if let Some(p) = members
+            .get_mut(parent)
+            .filter(|p| p.status == Status::Running)
+        {
+            p.steer(text);
+        } else if members.awaits(parent) {
+            members.hold(parent, text);
+        } else {
+            drop(members);
+            self.0.parent.submit_answer(text);
         }
     }
 }

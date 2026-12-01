@@ -23,8 +23,16 @@ use crate::agents::{AgentError, AgentRef, SpawnInput, SubagentBudget};
 pub(crate) enum AgentRecord {
     /// The member is about to run: written before it does.
     Started(MemberRecord),
-    /// A background member's answer was handed back: nothing to take on.
+    /// A background member's answer was taken in by its starter (or the
+    /// conversation's turn ended): nothing to take on.
     Handed,
+    /// The member was suspended to go on later, with what had reached it
+    /// that it had not read: it reads that when it goes on. The last one a
+    /// call recorded stands.
+    Suspended {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unread: Option<String>,
+    },
 }
 
 /// A member as its Agent call recorded it: enough to run it again.
@@ -95,6 +103,9 @@ pub(crate) struct Journal {
     pub run: RunKey,
     pub recorder: Recorder,
     pub resumed: Option<MemberRecord>,
+    /// What had reached the member it recorded and it had not read when it
+    /// was suspended: steered in when it goes on.
+    pub unread: Option<String>,
 }
 
 impl Journal {
@@ -109,12 +120,13 @@ impl Journal {
         let (Some(run), true) = (ctx.run_key(), recorder.is_on()) else {
             return Ok(None);
         };
-        let resumed = started(ctx.resumed_records())
+        let (resumed, unread) = started(ctx.resumed_records())
             .map_err(|e| AgentError::Refused(haest_core::error::report(&e)))?;
         Ok(Some(Self {
             run: run.clone(),
             recorder,
             resumed,
+            unread,
         }))
     }
 
@@ -124,14 +136,18 @@ impl Journal {
     }
 }
 
-/// The member a call recorded it started, if it did.
-fn started(records: &[ToolRecord]) -> Result<Option<MemberRecord>, RecordError> {
+/// The member a call recorded it started, if it did, and what it had not
+/// read when it was last suspended.
+fn started(records: &[ToolRecord]) -> Result<(Option<MemberRecord>, Option<String>), RecordError> {
+    let (mut member, mut unread) = (None, None);
     for record in records {
-        if let AgentRecord::Started(m) = record.read()? {
-            return Ok(Some(m));
+        match record.read()? {
+            AgentRecord::Started(m) if member.is_none() => member = Some(m),
+            AgentRecord::Suspended { unread: u } => unread = u,
+            _ => {}
         }
     }
-    Ok(None)
+    Ok((member, unread))
 }
 
 /// What a background spawn's call answers: the member started.
@@ -147,7 +163,7 @@ pub(crate) fn started_text(name: &str, model_spec: &str) -> String {
 /// background is answered as it was (the member is taken on by
 /// [`SubagentHub::adopt`]); one that recorded nothing is reported.
 pub(crate) fn on_resume(records: &[ToolRecord]) -> Result<ResumeCall, RecordError> {
-    Ok(match started(records)? {
+    Ok(match started(records)?.0 {
         Some(m) if m.background => {
             ResumeCall::Answer(ToolOutput::text(started_text(&m.name, &m.model_spec)))
         }
@@ -161,22 +177,30 @@ struct Found {
     call_id: String,
     member: MemberRecord,
     handed: bool,
+    /// What it had not read when it was last suspended.
+    unread: Option<String>,
 }
 
 /// Every member `records` started, with whether its answer was handed back.
 fn found(records: &[ToolRecord]) -> Vec<Found> {
     let mut found: Vec<Found> = Vec::new();
     for record in records {
+        let of = |f: &&mut Found| f.member.run.effect_key(&f.call_id) == record.key;
         match record.read::<AgentRecord>() {
             Ok(AgentRecord::Started(member)) => found.push(Found {
                 call_id: record.call_id.clone(),
                 member,
                 handed: false,
+                unread: None,
             }),
             Ok(AgentRecord::Handed) => {
-                let of = |f: &&mut Found| f.member.run.effect_key(&f.call_id) == record.key;
                 if let Some(f) = found.iter_mut().rev().find(of) {
                     f.handed = true;
+                }
+            }
+            Ok(AgentRecord::Suspended { unread }) => {
+                if let Some(f) = found.iter_mut().rev().find(of) {
+                    f.unread = unread;
                 }
             }
             // Another tool's record.
@@ -194,31 +218,41 @@ impl SubagentHub {
     ///
     /// Every name a member had is taken, so a new member never gets one (a
     /// message for it never reaches a newcomer). Each background member whose
-    /// answer was not handed back goes on from its own run, in the
-    /// background, under its name: SendMessage and StopAgent reach it, and
+    /// answer was not taken in goes on from its own run, in the
+    /// background, under its name, reading first what had reached it that
+    /// it had not read: SendMessage and StopAgent reach it, and
     /// its answer goes to its starter, or to main, as any background
     /// answer's does. One whose run had ended hands back the answer it
     /// ended with. A foreground member goes on when its Agent call does, in
-    /// its resumed turn. Returns the names of those taken on.
+    /// its resumed turn: an answer for it (from a member it started) waits
+    /// for it till then, or till the host says it will not come back
+    /// ([`stop_awaiting`](Self::stop_awaiting): then main gets it). Returns
+    /// the names of those taken on.
     ///
     /// # Panics
     ///
     /// Outside a tokio runtime: each member runs on a task of its own.
     pub fn adopt(&self, records: &[ToolRecord], store: &RunStoreRef) -> Vec<String> {
         let found = found(records);
+        let adopting = |f: &Found| f.member.background && !f.handed;
         {
             let mut members = self.lock_members();
             for f in &found {
                 members.remember(&f.member.name);
+                // A foreground one comes back when its call goes on: an
+                // answer for it waits for it till then (stop_awaiting).
+                if !f.member.background || adopting(f) {
+                    members.await_back(&f.member.name);
+                }
             }
         }
         let mut adopted = Vec::new();
-        for f in found
-            .into_iter()
-            .filter(|f| f.member.background && !f.handed)
-        {
+        for f in found.into_iter().filter(adopting) {
             let Found {
-                call_id, member, ..
+                call_id,
+                member,
+                unread,
+                ..
             } = f;
             let name = member.name.clone();
             let from = AgentRef {
@@ -229,7 +263,9 @@ impl SubagentHub {
                 run: member.run.clone(),
                 recorder: Recorder::for_call(store, &member.run, &call_id),
                 resumed: Some(member.clone()),
+                unread,
             };
+            self.lock_members().owe(&name, journal.recorder.clone());
             let hub = self.clone();
             // In flight from now: the hub is not idle until its answer is
             // back (its start holds its own from there).
@@ -238,13 +274,9 @@ impl SubagentHub {
                 let _open = open;
                 let input = member.input();
                 let cancel = CancellationToken::new();
-                if let Err(e) = hub
-                    .start(&from, input, &cancel, Some(journal.clone()))
-                    .await
-                {
+                if let Err(e) = hub.start(&from, input, &cancel, Some(journal)).await {
                     let text = format!("[Agent \"{}\" could not go on]\n\n{e}", member.name);
-                    hub.hand_back(&member.parent, text);
-                    let _ = journal.recorder.note(&AgentRecord::Handed);
+                    hub.hand_back(&member.name, &member.parent, text);
                 }
             });
             adopted.push(name);
@@ -255,15 +287,75 @@ impl SubagentHub {
     /// Suspend every running member, to go on later (a host that closes
     /// while its durable turn is not over): each one's run stays unfinished
     /// for [`adopt`](Self::adopt) or its resumed Agent call, and a
-    /// background one hands nothing back. A member outside a durable run
-    /// is stopped, as [`stop_all`](Self::stop_all) stops it.
-    pub fn suspend_all(&self) {
+    /// background one hands nothing back; what had reached it that it had
+    /// not read is recorded, for it to read when it goes on. A member
+    /// outside a durable run is stopped, as [`stop_all`](Self::stop_all)
+    /// stops it. Returns how many were suspended (the ones stopped not
+    /// counted).
+    pub fn suspend_all(&self) -> usize {
         let mut members = self.lock_members();
         let names: Vec<String> = members.running().map(|m| m.me.name.clone()).collect();
-        for name in names {
-            if let Some(m) = members.get_mut(&name) {
+        let mut suspended = 0;
+        for name in &names {
+            if let Some(m) = members.get_mut(name) {
+                suspended += usize::from(m.durable);
                 m.suspend();
             }
+        }
+        suspended
+    }
+
+    /// EXPERIMENTAL: what main took in (a user message's text, as its
+    /// loop hands it on: [`LoopEvent::User`](haest_core::LoopEvent::User)).
+    /// A durable background member's answer it holds is noted handed now,
+    /// so a resume does not hand it back again; until then (a turn suspended
+    /// before main read it), a resume hands it back. A host with durable
+    /// turns calls it for each of main's user messages; a member's are
+    /// heard here already.
+    pub fn taken_in(&self, text: &str) {
+        let done = self.lock_members().taken_in(text);
+        for recorder in done {
+            // Noted, not waited for: one lost to a kill is handed back
+            // again by the next resume.
+            let _ = recorder.note(&AgentRecord::Handed);
+        }
+    }
+
+    /// EXPERIMENTAL: the members [`adopt`](Self::adopt) took on, and the
+    /// ones whose calls go on with them, are as back as they will come (the
+    /// turn that held their calls is over): an answer held for a starter
+    /// that did not come back goes to main now, and from now on at once.
+    pub fn stop_awaiting(&self) {
+        let held = self.lock_members().stop_awaiting();
+        for text in held {
+            self.0.parent.submit_answer(text);
+        }
+    }
+
+    /// EXPERIMENTAL: the conversation's turn ended and the host stops:
+    /// every running member is stopped, as [`stop_all`](Self::stop_all)
+    /// does, and every durable background member is done with: noted
+    /// handed, its answer read or not, so no resume takes it on again.
+    pub fn end_all(&self) {
+        self.stop_all();
+        let owed = self.lock_members().owed_none();
+        for recorder in owed {
+            // Lands with the host's flush before it exits.
+            let _ = recorder.note(&AgentRecord::Handed);
+        }
+    }
+
+    /// The durable member of `journal` was suspended with `unread` (what
+    /// had reached it that it had not read): recorded for it to read when
+    /// it goes on, and once that landed, what it holds counts as taken in.
+    pub(super) async fn keep_unread(&self, journal: &Journal, unread: Option<String>) {
+        let record = AgentRecord::Suspended {
+            unread: unread.clone(),
+        };
+        if journal.recorder.record(&record).await.is_ok()
+            && let Some(text) = unread
+        {
+            self.taken_in(&text);
         }
     }
 }

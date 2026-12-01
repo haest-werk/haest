@@ -240,3 +240,114 @@ async fn a_suspended_turns_background_member_is_taken_on_by_the_resumed_session(
     assert_eq!(count(&saved, told), 1, "main hears the answer once");
     assert_eq!(count(&saved, handed), 1);
 }
+
+/// Everything `fs` holds now, copied: what a process that exited right
+/// here left on disk.
+async fn snapshot(fs: &MemFs) -> Arc<MemFs> {
+    let mut files = Vec::new();
+    let mut dirs = vec![std::path::PathBuf::from("/")];
+    while let Some(dir) = dirs.pop() {
+        for e in fs.read_dir(&dir).await.unwrap_or_default() {
+            let p = dir.join(&e.name);
+            match fs.read(&p).await {
+                Ok(bytes) => files.push((p, bytes)),
+                Err(_) => dirs.push(p),
+            }
+        }
+    }
+    Arc::new(MemFs::from_files(files))
+}
+
+/// A background member's answer is steered into main's running turn, and
+/// the turn is suspended before main's next step reads it: it was never
+/// taken in, so the resumed session hands it to main again, once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_background_answer_steered_into_a_turn_suspended_before_it_was_read_still_reaches_main() {
+    let fs = Arc::new(MemFs::new());
+    // Main spawns in the background, then its model call hangs; the member
+    // answers at once.
+    let first = Roles::new([spawn(true), None], [say("found it")]);
+    let (mut rt, _) = built(&fs, &first, Resume::New).await;
+    let id = rt.session_id();
+    let hub = rt.subagents().clone();
+    let control = rt.agent().control();
+    {
+        let mut sink = |_: LoopEvent| {};
+        let turn = rt.human_turn("go", &mut sink);
+        tokio::pin!(turn);
+        let ready = async {
+            first.hung(1).await;
+            assert!(hub.settled(std::time::Duration::from_secs(5)).await);
+            // The turn's loop steers it in.
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        };
+        tokio::select! {
+            end = &mut turn => panic!("the turn ended: {end:?}"),
+            () = ready => {}
+        }
+        control.suspend();
+        assert_eq!(turn.await.stop_reason, StopReason::Aborted);
+    }
+    rt.shut_down().await;
+    drop(rt);
+    let session = format!("/data/sessions/{id}.jsonl");
+    let handed = |r: &Value| r["state"]["agent"] == "handed";
+    let told = |r: &Value| {
+        let text = r["message"]["content"].as_str().unwrap_or_default();
+        text.contains("[Agent \"scout-1\" finished]") && text.contains("found it")
+    };
+    let saved = records(&fs, &session).await;
+    assert_eq!((count(&saved, handed), count(&saved, told)), (0, 0));
+
+    let second = Roles::new([say("on it"), say("noted"), say("more")], [say("again")]);
+    let (mut rt, _) = built(&fs, &second, Resume::Id(id.clone())).await;
+    rt.subagents()
+        .settled(std::time::Duration::from_secs(5))
+        .await;
+    while let Some(input) = rt.next_agent_turn() {
+        let _ = rt.run(&input, &mut |_: LoopEvent| {}).await;
+    }
+    rt.shut_down().await;
+    let saved = records(&fs, &session).await;
+    assert_eq!(count(&saved, told), 1, "main hears the answer once");
+    assert_eq!(count(&saved, handed), 1, "and it is noted handed then");
+    assert_eq!(second.sub_asked.load(Ordering::SeqCst), 0, "not run again");
+}
+
+/// A turn that ended leaves a background member running; haest quits,
+/// which stops it: on disk at the exit, it is done with, so the resumed
+/// session neither takes it on again nor gives main a turn for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_member_stopped_at_the_quit_after_an_ended_turn_is_not_taken_on_again() {
+    let fs = Arc::new(MemFs::new());
+    let first = Roles::new([spawn(true), say("carry on")], [None]);
+    let (mut rt, _) = built(&fs, &first, Resume::New).await;
+    let id = rt.session_id();
+    let end = rt.human_turn("go", &mut |_: LoopEvent| {}).await;
+    assert_eq!(end.stop_reason, StopReason::EndTurn);
+    first.hung(1).await;
+    let stopped = rt.shut_down().await;
+    assert_eq!((stopped.subagents, stopped.suspended), (1, 0), "stopped");
+    // The process exits here.
+    let disk = snapshot(&fs).await;
+    drop(rt);
+
+    let second = Roles::new([say("noted"), say("more")], [say("I ran again")]);
+    let (mut rt, ui) = built(&disk, &second, Resume::Id(id.clone())).await;
+    let infos = ui.infos();
+    rt.subagents()
+        .settled(std::time::Duration::from_secs(5))
+        .await;
+    let mut turns = 0;
+    while let Some(input) = rt.next_agent_turn() {
+        let _ = rt.run(&input, &mut |_: LoopEvent| {}).await;
+        turns += 1;
+    }
+    rt.shut_down().await;
+    assert!(
+        !infos.iter().any(|i| i.contains("Subagent scout-1 goes on")),
+        "the stopped member was taken on again: {infos:?}"
+    );
+    assert_eq!(second.sub_asked.load(Ordering::SeqCst), 0, "it ran again");
+    assert_eq!(turns, 0, "main was given a turn by it");
+}

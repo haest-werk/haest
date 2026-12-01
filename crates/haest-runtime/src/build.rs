@@ -335,10 +335,15 @@ where
     if let (true, Some(durable), Some(jobs)) = (resumed, &durable, &jobs) {
         durable.adopt_jobs(jobs, &workspace).await;
     }
-    // Its subagents too: each background one goes on from its own run.
+    // Its subagents too: each background one goes on from its own run. An
+    // answer for a foreground one waits for it while the turn that holds
+    // its call is still to go on; with none, nothing comes back to wait for.
     #[cfg(feature = "durable")]
     if let (true, Some(durable)) = (resumed, &durable) {
         durable.adopt_subagents(&subagents).await;
+        if !durable.turn_open() {
+            subagents.stop_awaiting();
+        }
     }
     Ok(Runtime {
         agent,

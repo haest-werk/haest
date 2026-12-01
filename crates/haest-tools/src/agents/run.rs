@@ -283,13 +283,15 @@ fn aborted(run: &Run, caller: Option<&CancellationToken>, durable: bool) -> Opti
 /// returns how it ended, and a suspend or a caller that stops suspends it
 /// instead ([`AgentControl::suspend`](haest_core::AgentControl::suspend)),
 /// so its run is kept for a resume. A caller the human interrupted has
-/// ended its own run: nothing resumes the member's.
+/// ended its own run: nothing resumes the member's. Each user message it
+/// takes in goes to `taken_in` too.
 pub(super) async fn drive(
     agent: &mut Agent,
     prompt: &str,
     run: &Run,
     caller: Option<&CancellationToken>,
     parent: &dyn SubagentParent,
+    taken_in: &(dyn Fn(&str) + Sync),
 ) -> RunOutcome {
     let key = run.key.as_ref();
     let durable = key.is_some();
@@ -316,6 +318,7 @@ pub(super) async fn drive(
         let mut sink = |ev: LoopEvent| {
             match &ev {
                 LoopEvent::ModelStart { .. } => spend.model_calls += 1,
+                LoopEvent::User { message } => taken_in(&message.content),
                 LoopEvent::Assistant { message } => {
                     let said = message.text().trim().to_string();
                     if !said.is_empty() {

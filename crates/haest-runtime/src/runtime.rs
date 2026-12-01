@@ -223,11 +223,16 @@ impl<U> Runtime<U> {
             agent,
             hooks,
             inbox,
+            subagents,
             #[cfg(feature = "durable")]
             durable,
             ..
         } = self;
         let end = {
+            // What main takes in may hold a durable background subagent's
+            // answer: noted handed then, not before.
+            let mut sink = TakenIn { subagents, sink };
+            let sink = &mut sink;
             // A durable run when the `durable` setting is on (a resumed
             // session's unfinished turn first), else a plain one.
             #[cfg(feature = "durable")]
@@ -242,6 +247,15 @@ impl<U> Runtime<U> {
                 }
             }
         };
+        // The turn that held the calls of the subagents a resume brought
+        // back is over: an answer still waiting for one goes to main.
+        #[cfg(feature = "durable")]
+        if !durable
+            .as_ref()
+            .is_some_and(crate::durable::Durable::turn_open)
+        {
+            subagents.stop_awaiting();
+        }
         hooks.flush().await;
         end
     }
@@ -257,10 +271,13 @@ impl<U> Runtime<U> {
     /// on with it), its background jobs are let go instead
     /// ([`release_jobs`](crate::release_jobs)): they run on, and the resumed
     /// session takes them on again. Its subagents are suspended
-    /// ([`SubagentHub::suspend_all`], waited for at most 3 seconds): each
-    /// goes on from its own run when the session is resumed. A turn that
-    /// ended (an answer, a cap, the human's interrupt) takes its jobs and
-    /// subagents with it.
+    /// ([`SubagentHub::suspend_all`]): each goes on from its own run when
+    /// the session is resumed (one outside a durable run is stopped, and
+    /// counted so). A turn that ended (an answer, a cap, the human's
+    /// interrupt) takes its jobs and subagents with it: they are stopped
+    /// for good ([`SubagentHub::end_all`]), so no resume takes one on
+    /// again. Either way the subagents are waited for, at most 3 seconds,
+    /// so each one's run records where it stopped.
     pub async fn shut_down(&self) -> ShutDown {
         #[cfg(feature = "durable")]
         let keep = self
@@ -271,14 +288,15 @@ impl<U> Runtime<U> {
         let keep = false;
         let running = self.subagents.running().len();
         let (subagents, suspended) = if keep {
-            self.subagents.suspend_all();
-            (0, running)
+            let suspended = self.subagents.suspend_all();
+            (running - suspended, suspended)
         } else {
-            self.subagents.stop_all();
+            // Done with for good: none is taken on again by a resume.
+            self.subagents.end_all();
             (running, 0)
         };
-        if suspended > 0 {
-            // Each one's run keeps what it did up to here.
+        if running > 0 {
+            // Each one's run keeps what it did up to here, or ends.
             self.subagents.settled(SUSPEND_GRACE).await;
         }
         let (jobs, released) = match &self.jobs {
@@ -403,6 +421,24 @@ impl<U> Runtime<U> {
         let found = skills_in(self.fs.as_ref(), &self.skill_roots).await;
         self.skills.replace(found.clone());
         found
+    }
+}
+
+/// Main's events on their way to the host's sink: each user message main
+/// takes in goes to the subagent hub first
+/// ([`SubagentHub::taken_in`]), so a durable background answer it holds is
+/// noted handed only once main has it.
+struct TakenIn<'a> {
+    subagents: &'a SubagentHub,
+    sink: &'a mut dyn EventSink,
+}
+
+impl EventSink for TakenIn<'_> {
+    fn emit(&mut self, ev: haest_core::LoopEvent) {
+        if let haest_core::LoopEvent::User { message } = &ev {
+            self.subagents.taken_in(&message.content);
+        }
+        self.sink.emit(ev);
     }
 }
 

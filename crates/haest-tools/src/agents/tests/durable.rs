@@ -279,6 +279,10 @@ async fn a_background_member_cut_off_is_taken_on_again_and_answers_once() {
         answer.starts_with("[Agent \"scout-1\" finished]"),
         "{answer}"
     );
+    // Handed back, not taken in yet: a resume would hand it back again.
+    assert_eq!(lines_with(&store, &key(), "\"agent\":\"handed\""), 0);
+    // Main takes it in (a host calls this for each of main's user messages).
+    r.hub.taken_in(&format!("{answer}\n\nand something else"));
     until(5000, || {
         lines_with(&store, &key(), "\"agent\":\"handed\"") == 1
     })
@@ -489,6 +493,156 @@ async fn a_hub_that_took_a_member_on_is_busy_from_then_on() {
     let r = durable(now(|_, _| say("ok")), now(|_, _| say("done")), &store);
     assert_eq!(r.hub.adopt(&records(&store, &key()), &at), ["scout-1"]);
     assert!(!r.hub.idle(), "idle right after it took scout-1 on");
+    assert!(r.hub.settled(std::time::Duration::from_secs(5)).await);
+}
+
+/// Every tool record of every run in `store`.
+fn all_records(store: &MemoryRunStore) -> Vec<ToolRecord> {
+    let keys = store.keys();
+    keys.iter().flat_map(|k| records(store, k)).collect()
+}
+
+/// Main -> foreground "a" -> background "b", suspended. The next process
+/// takes "b" on at once; its answer waits for "a", which comes back when
+/// main's turn goes on, and "a" reads it: main never gets it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_nested_background_answer_goes_to_the_member_that_started_it() {
+    let store = MemoryRunStore::new();
+    let at = RunStoreRef::new(store.clone());
+    let reached = Arc::new(Notify::new());
+    let main = spawns(
+        json!({"description": "a", "name": "a", "prompt": "pa"}),
+        "thanks",
+    );
+    let hit = reached.clone();
+    let sub: Script = Box::new(move |req, _| {
+        let hit = hit.clone();
+        Box::pin(async move {
+            let a = req.system.contains("You are agent \"a\"");
+            let asked = req.messages.iter().any(|m| matches!(m, Message::Tool(_)));
+            if a && !asked {
+                let b = json!({"description": "b", "name": "b", "prompt": "pb", "run_in_background": true});
+                return vec![call("b1", "Agent", b)];
+            }
+            if a {
+                hit.notify_one();
+            }
+            std::future::pending::<Vec<AssistantPart>>().await
+        })
+    });
+    let mut r = durable(main, sub, &store);
+    let control = r.main.control();
+    let stopper = async {
+        reached.notified().await;
+        control.suspend();
+    };
+    let turn = key();
+    let (end, ()) = tokio::join!(r.main.run_durable(&turn, "go", &mut r.events), stopper);
+    assert_eq!(end.unwrap().stop_reason, StopReason::Aborted);
+    r.hub.suspend_all();
+    assert!(r.hub.settled(std::time::Duration::from_secs(5)).await);
+    let runs: Vec<String> = store.keys().iter().map(ToString::to_string).collect();
+    assert_eq!(runs, ["s1/1", "s1/1/a", "s1/1/a/b"]);
+    assert!(r.for_main().is_empty());
+
+    // Another process.
+    let a_read: Arc<Mutex<Vec<String>>> = Arc::default();
+    let seen = a_read.clone();
+    let sub = now(move |req, _| {
+        if req.system.contains("You are agent \"a\"") {
+            seen.lock()
+                .unwrap()
+                .extend(super::support::texts(&req.messages));
+            say("a-done")
+        } else {
+            say("b-done")
+        }
+    });
+    let mut r = durable(now(|_, _| say("thanks")), sub, &store);
+    assert_eq!(r.hub.adopt(&all_records(&store), &at), ["b"]);
+    // "b" answers at once; main's turn has not gone on yet.
+    until(2000, || {
+        store
+            .lines(&RunKey::new("s1/1/a/b"))
+            .iter()
+            .any(|l| l.contains("run_end"))
+    })
+    .await;
+    assert!(r.hub.settled(std::time::Duration::from_secs(5)).await);
+    assert!(r.for_main().is_empty(), "{:?}", r.for_main());
+    let out = r.main.resume_durable(&key(), &mut r.events).await.unwrap();
+    assert_eq!(out.text, "thanks");
+    assert!(
+        a_read.lock().unwrap().iter().any(|t| t.contains("b-done")),
+        "\"a\" never heard its own background member's answer"
+    );
+    assert!(r.for_main().is_empty(), "{:?}", r.for_main());
+}
+
+/// A message delivered to a member ("it reads it at its next step") that
+/// is suspended before that step is read when it goes on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_delivered_before_a_suspend_is_read_after_the_resume() {
+    let store = MemoryRunStore::new();
+    let at = RunStoreRef::new(store.clone());
+    let reached = Arc::new(Notify::new());
+    let bg = json!({"description": "scout", "prompt": "find txt", "run_in_background": true});
+    let mut r = durable(spawns(bg, "carry on"), globs_then_hangs(&reached), &store);
+    r.main
+        .run_durable(&key(), "go", &mut r.events)
+        .await
+        .unwrap();
+    reached.notified().await;
+    let said = r
+        .deliver(agent("main"), "scout-1", "hurry: only /p")
+        .unwrap();
+    assert!(said.contains("reads it at its next step"), "{said}");
+    r.hub.suspend_all();
+    assert!(r.hub.settled(std::time::Duration::from_secs(5)).await);
+
+    let read: Arc<Mutex<Vec<String>>> = Arc::default();
+    let seen = read.clone();
+    let sub = now(move |req, _| {
+        seen.lock()
+            .unwrap()
+            .extend(super::support::texts(&req.messages));
+        say("done")
+    });
+    let mut r = durable(now(|_, _| say("ok")), sub, &store);
+    assert_eq!(r.hub.adopt(&records(&store, &key()), &at), ["scout-1"]);
+    r.settle(|r| !r.for_main().is_empty()).await;
+    assert!(
+        read.lock().unwrap().iter().any(|t| t.contains("hurry")),
+        "the delivered message was lost with the suspend: {:?}",
+        read.lock().unwrap()
+    );
+}
+
+/// Only a member that goes on later counts as suspended: one outside a
+/// durable run is stopped, as `stop_all` stops it.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_member_of_a_durable_run_counts_as_suspended() {
+    let store = MemoryRunStore::new();
+    let bg = json!({"description": "scout", "prompt": "find txt", "run_in_background": true});
+    let reached = Arc::new(Notify::new());
+    let mut r = durable(
+        spawns(bg.clone(), "carry on"),
+        globs_then_hangs(&reached),
+        &store,
+    );
+    r.turn("go").await;
+    reached.notified().await;
+    assert_eq!(r.hub.suspend_all(), 0, "a member outside a durable run");
+    assert!(r.hub.settled(std::time::Duration::from_secs(5)).await);
+
+    let reached = Arc::new(Notify::new());
+    let mut r = durable(spawns(bg, "carry on"), globs_then_hangs(&reached), &store);
+    r.main
+        .run_durable(&key(), "go", &mut r.events)
+        .await
+        .unwrap();
+    reached.notified().await;
+    assert_eq!(r.hub.suspend_all(), 1, "a member of a durable run");
     assert!(r.hub.settled(std::time::Duration::from_secs(5)).await);
 }
 

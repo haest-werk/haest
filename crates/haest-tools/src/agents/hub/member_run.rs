@@ -173,8 +173,9 @@ impl SubagentHub {
     /// Run `agent`'s one turn on `prompt` (a durable run under `run.key`,
     /// when it has one), reporting it to the parent, then give back its
     /// `seat` and close its run (`member`); the answer, with any message that
-    /// arrived after it finished appended unread, and whether it was
-    /// suspended to go on later.
+    /// arrived after it finished appended unread, and, when it was suspended
+    /// to go on later, what had reached it that it had not read
+    /// (`Some(None)`: nothing).
     pub(super) async fn run_member(
         &self,
         seat: Seat,
@@ -183,7 +184,7 @@ impl SubagentHub {
         member: Member,
         prompt: String,
         caller: Option<CancellationToken>,
-    ) -> (SpawnOutcome, bool) {
+    ) -> (SpawnOutcome, Option<Option<String>>) {
         self.report_activity();
         let started = SubagentEvent::Started {
             name: run.me.name.clone(),
@@ -192,7 +193,17 @@ impl SubagentHub {
         };
         self.0.parent.on_subagent(&run.id, started);
         let parent = &*self.0.parent;
-        let out = drive(&mut agent, &prompt, &run, caller.as_ref(), parent).await;
+        // What it takes in may be a durable background answer owed.
+        let taken_in = |text: &str| self.taken_in(text);
+        let out = drive(
+            &mut agent,
+            &prompt,
+            &run,
+            caller.as_ref(),
+            parent,
+            &taken_in,
+        )
+        .await;
         let suspended = out.ending == Ending::Suspended;
         self.0
             .parent
@@ -201,12 +212,13 @@ impl SubagentHub {
         seat.leave();
         let late = agent.control().take_queued();
         self.report_activity();
-        let unread = late.map_or_else(String::new, |late| {
-            format!(
+        let unread = match &late {
+            Some(late) if !suspended => format!(
                 "\n\n[messages that reached \"{}\" after it finished, unread:]\n{late}",
                 run.me.name
-            )
-        });
+            ),
+            _ => String::new(),
+        };
         let text = format!("{}{unread}", out.text);
         let cost_usd = out.spend.usd();
         let end = MemberEnd {
@@ -229,6 +241,6 @@ impl SubagentHub {
             cost_usd,
             resumable,
         };
-        (out, suspended)
+        (out, suspended.then_some(late))
     }
 }

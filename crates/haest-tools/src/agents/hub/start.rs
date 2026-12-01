@@ -42,8 +42,12 @@ impl SubagentHub {
         let mut run = {
             let mut members = self.lock_members();
             let m = match &resumed {
-                // It ran before a restart: its own name, its seat again.
-                Some(r) => members.restore(&r.name, r.depth, &self.0.run_id)?,
+                // It ran before a restart: its own name, its seat again,
+                // and first what it had not read when it stopped.
+                Some(r) => {
+                    let unread = journal.as_ref().and_then(|j| j.unread.clone());
+                    members.restore(&r.name, r.depth, &self.0.run_id, unread)?
+                }
                 None => members.reserve(from, &input, &self.0.caps, &self.0.run_id)?,
             };
             Run {
@@ -107,9 +111,17 @@ impl SubagentHub {
                 return Err(AgentError::Refused(why));
             }
         }
+        let durable = key.is_some();
         run.key = key;
         let name = run.me.name.clone();
-        self.lock_members().attach(&name, agent.control());
+        {
+            let mut members = self.lock_members();
+            members.attach(&name, agent.control(), durable);
+            // Its answer is owed till its starter takes it in.
+            if let (Some(j), true) = (&journal, start.input.background) {
+                members.owe(&name, j.recorder.clone());
+            }
+        }
         let seat = seat.started();
         let prompt = start.input.prompt;
         let hub = self.clone();
@@ -122,8 +134,12 @@ impl SubagentHub {
             let task = tokio::spawn(async move {
                 let _open = open;
                 let member_run = hub.run_member(seat, run, agent, member, prompt, Some(caller));
-                let (out, _suspended) = member_run.await;
+                let (out, suspended) = member_run.await;
                 drop(held);
+                // Suspended, its call goes on with it after a restart.
+                if let (Some(unread), Some(j)) = (suspended, &journal) {
+                    hub.keep_unread(j, unread).await;
+                }
                 out
             });
             return match task.await {
@@ -148,18 +164,15 @@ impl SubagentHub {
             // Its USD is free again before its answer is read.
             drop(held);
             // Suspended, it goes on after a restart: its answer comes then.
-            if suspended {
+            if let Some(unread) = suspended {
+                if let Some(j) = &journal {
+                    hub.keep_unread(j, unread).await;
+                }
                 return;
             }
-            hub.hand_back(
-                &parent,
-                format!("[Agent \"{name}\" finished]\n\n{}", out.text),
-            );
-            if let Some(j) = journal {
-                // Noted, not waited for: one lost to a kill is handed back
-                // again by the next resume.
-                let _ = j.recorder.note(&AgentRecord::Handed);
-            }
+            // Noted handed once its starter takes it in (`taken_in`).
+            let text = format!("[Agent \"{name}\" finished]\n\n{}", out.text);
+            hub.hand_back(&name, &parent, text);
         });
         Ok(SpawnOutcome::new(text, 0.0))
     }
