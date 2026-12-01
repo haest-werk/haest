@@ -1,0 +1,180 @@
+//! Subagents from a Code program: with `code_tools` naming Agent, main's
+//! program (and a subagent's) calls it, its calls run side by side, and the
+//! hub's cap on running subagents refuses one over it at once.
+
+use std::{
+    collections::VecDeque,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
+
+use futures::stream;
+use haest_core::{
+    AssistantMessage, LoopEvent, Message, Provider, ProviderEvent, ProviderRequest, ProviderStream,
+    ResolvedModel,
+    caps::SubagentCaps,
+    fs::MemFs,
+    provider::ModelError,
+    testing::{text_answer, tool_answer},
+};
+use haest_settings::{BuiltinTools, Settings};
+use serde_json::json;
+
+use crate::{
+    BuildOptions, Runtime, RuntimeInputs, World, build,
+    testkit::{Deny, Recorded},
+};
+
+/// Main answers from its script; each subagent waits until `need` of them
+/// are asking at once (5 s at most), then answers "together", else
+/// "alone". What each subagent's Code tool says is kept.
+#[derive(Clone)]
+pub(super) struct Fan {
+    main: Arc<Mutex<VecDeque<AssistantMessage>>>,
+    need: usize,
+    arrived: Arc<AtomicUsize>,
+    pub(super) sub_code: Arc<Mutex<Vec<String>>>,
+}
+
+impl Fan {
+    pub(super) fn new(main: impl IntoIterator<Item = AssistantMessage>, need: usize) -> Self {
+        Self {
+            main: Arc::new(Mutex::new(main.into_iter().collect())),
+            need,
+            arrived: Arc::default(),
+            sub_code: Arc::default(),
+        }
+    }
+
+    fn resolver(
+        &self,
+    ) -> impl Fn(&str) -> Result<ResolvedModel, ModelError> + Send + Sync + 'static {
+        let model = self.clone();
+        move |_: &str| Ok(ResolvedModel::new(model.clone(), "m"))
+    }
+}
+
+impl Provider for Fan {
+    fn id(&self) -> &str {
+        "scripted"
+    }
+
+    fn stream(&self, req: ProviderRequest) -> ProviderStream {
+        if !req.system.contains("# You are a subagent") {
+            let next = self.main.lock().unwrap().pop_front();
+            let next = next.unwrap_or_else(|| text_answer("done"));
+            return Box::pin(stream::once(async move { ProviderEvent::Done(next) }));
+        }
+        if let Some(code) = req.tools.iter().find(|t| t.name == "Code") {
+            self.sub_code.lock().unwrap().push(code.description.clone());
+        }
+        self.arrived.fetch_add(1, Ordering::SeqCst);
+        let (arrived, need) = (self.arrived.clone(), self.need);
+        Box::pin(stream::once(async move {
+            let all_in = async {
+                while arrived.load(Ordering::SeqCst) < need {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            };
+            let together = tokio::time::timeout(Duration::from_secs(5), all_in).await;
+            let said = if together.is_ok() {
+                "together"
+            } else {
+                "alone"
+            };
+            ProviderEvent::Done(text_answer(said))
+        }))
+    }
+}
+
+/// Code with Agent among its tools, subagents capped by `caps`, nothing else.
+pub(super) fn settings(caps: SubagentCaps) -> Settings {
+    Settings {
+        code: true,
+        code_tools: vec!["Agent".into()],
+        agents: true,
+        subagents: caps,
+        approvals: false,
+        tools: BuiltinTools::NONE,
+        data_dir: "/data".into(),
+        ..Settings::bare("/w", "/h")
+    }
+}
+
+pub(super) async fn built(settings: Settings, model: &Fan) -> Runtime<Recorded> {
+    let fs = Arc::new(MemFs::new());
+    let inputs = RuntimeInputs::new(settings, World::files(fs)).with_models(model.resolver());
+    build(inputs, Recorded::default(), Deny, BuildOptions::default())
+        .await
+        .unwrap()
+}
+
+/// Main's call of Code with `program`.
+pub(super) fn code(program: &str) -> AssistantMessage {
+    tool_answer(&[("c1", "Code", json!({ "code": program }))])
+}
+
+/// The Code call's result, as main's model read it.
+pub(super) fn code_result(rt: &Runtime<Recorded>) -> String {
+    (rt.agent().history().iter())
+        .find_map(|m| match m {
+            Message::Tool(r) if r.tool_call_id == "c1" => Some(r.content.clone()),
+            _ => None,
+        })
+        .expect("the Code call's result")
+}
+
+/// `n` subagents at once, each settled to what it answered or why it was refused.
+fn fan_out(n: usize) -> String {
+    format!(
+        "const rs = await Promise.allSettled([...Array({n}).keys()].map(i =>
+           tools.Agent({{ description: 'look ' + i, prompt: 'find ' + i }})))
+         return rs.map(r => r.status === 'fulfilled'
+           ? (r.value.includes('together') ? 'together' : r.value)
+           : 'refused: ' + r.reason.message).join(' | ')"
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_runs_its_subagents_side_by_side() {
+    let model = Fan::new([code(&fan_out(3))], 3);
+    let mut rt = built(settings(SubagentCaps::default()), &model).await;
+    let end = rt.human_turn("go", &mut |_: LoopEvent| {}).await;
+    assert!(end.error.is_none(), "{:?}", end.error);
+    let told = code_result(&rt);
+    assert!(told.contains("→ together | together | together"), "{told}");
+    rt.shut_down().await;
+}
+
+/// The hub's cap on subagents running at once holds for a program's calls
+/// too: one over it is refused at once, never held back until one ends.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_over_the_subagent_cap_is_refused_at_once() {
+    let caps = SubagentCaps {
+        max_concurrent: 2,
+        ..SubagentCaps::default()
+    };
+    let model = Fan::new([code(&fan_out(3))], 2);
+    let mut rt = built(settings(caps), &model).await;
+    let _ = rt.human_turn("go", &mut |_: LoopEvent| {}).await;
+    let told = code_result(&rt);
+    assert_eq!(told.matches("together").count(), 2, "{told}");
+    assert!(told.contains("refused: "), "{told}");
+    assert!(told.contains("at most 2 at once"), "{told}");
+    rt.shut_down().await;
+}
+
+/// A subagent's Code tool reaches its own Agent tool, as main's does.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagents_code_tool_may_call_its_own_agent_tool() {
+    let model = Fan::new([code(&fan_out(1))], 1);
+    let mut rt = built(settings(SubagentCaps::default()), &model).await;
+    let _ = rt.human_turn("go", &mut |_: LoopEvent| {}).await;
+    let offered = model.sub_code.lock().unwrap().clone();
+    assert_eq!(offered.len(), 1, "one subagent, Code offered");
+    assert!(offered[0].contains("Agent("), "{}", offered[0]);
+    rt.shut_down().await;
+}

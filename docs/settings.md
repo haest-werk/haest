@@ -218,6 +218,7 @@ flag          --code
 ### `code_tools`
 
 Extra tool names Code may call (exact, or prefix*).
+`Agent` (with `agents` on) lets a program run subagents: Code reaches the agent tools of the agent that holds it, and a program's Agent calls run side by side (`await Promise.all(xs.map(x => tools.Agent({...})))`), as many at once as `max_subagents` allows; a call over it throws at once. They share the workspace: two that write the same file race.
 
 - Takes: a list of names, each exact (`Bash`) or a prefix ending in `*` (`mcp__github__*`): comma-separated, or a TOML array; `none` is empty. A regular expression is refused (`Edit|Write` is two names), and so is a `*` anywhere but the end
 - Default: none

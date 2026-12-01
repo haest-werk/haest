@@ -1,0 +1,61 @@
+//! With no new setting on, the model reads every tool as haest 0.8.0 sent
+//! it: `golden/tools-0.8.0.json` holds the name, description and schema of
+//! each tool of a conversation with every built-in, Code and subagents on,
+//! as 0.8.0's build wrote them. A change that moves a byte of them is a
+//! change of what every model reads, and belongs behind a setting.
+//!
+//! `HAEST_BLESS=1 cargo test -p haest-runtime descriptions` rewrites it.
+
+use std::sync::Arc;
+
+use haest_core::fs::MemFs;
+use haest_settings::{BuiltinTools, Settings};
+use serde_json::{Value, json};
+
+use super::openrouter_key;
+use crate::{BuildOptions, RuntimeInputs, World, build, testkit::Recorded};
+
+const GOLDEN: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/src/tests/golden/tools-0.8.0.json"
+);
+
+#[tokio::test]
+async fn with_no_new_setting_on_every_tool_reads_as_in_0_8_0() {
+    let settings = Settings {
+        code: true,
+        agents: true,
+        tools: BuiltinTools::ALL,
+        data_dir: "/data".into(),
+        ..Settings::bare("/w", "/h")
+    };
+    let inputs = RuntimeInputs::new(settings, World::files(Arc::new(MemFs::new())))
+        .with_keys(openrouter_key());
+    let rt = build(
+        inputs,
+        Recorded::default(),
+        crate::testkit::Deny,
+        BuildOptions::default(),
+    )
+    .await
+    .unwrap();
+    let tools = rt.agent().deps().tools().tools();
+    let specs: Vec<Value> = (tools.iter())
+        .map(|t| {
+            json!({
+                "name": t.name(),
+                "description": t.description(),
+                "parameters": t.parameters(),
+            })
+        })
+        .collect();
+    let now = serde_json::to_string_pretty(&specs).unwrap() + "\n";
+    if std::env::var_os("HAEST_BLESS").is_some() {
+        std::fs::write(GOLDEN, &now).unwrap();
+    }
+    let then = std::fs::read_to_string(GOLDEN).unwrap();
+    assert!(
+        now == then,
+        "a tool reads otherwise than in 0.8.0 (HAEST_BLESS=1 rewrites {GOLDEN})"
+    );
+}

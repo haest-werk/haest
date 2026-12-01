@@ -13,7 +13,7 @@ use haest_core::{
     tool::ToolSource,
 };
 use haest_mods::{ModSystemPrompt, Mods};
-use haest_tools::{DeferredTools, Inbox, SubagentEvent, SubagentHub, SubagentParent};
+use haest_tools::{AGENT_TOOLS, DeferredTools, Inbox, SubagentEvent, SubagentHub, SubagentParent};
 
 use crate::{
     RuntimeHooks,
@@ -92,8 +92,18 @@ impl SubagentParent for RuntimeParent {
         (self.hooks.model_spec(), self.hooks.effort())
     }
 
-    /// The agent's fixed list behind its own deferral (ToolSearch loads per agent).
-    fn tool_source(&self, tools: Tools) -> ToolSourceRef {
+    /// The agent's fixed list behind its own deferral (ToolSearch loads per
+    /// agent). Its Code tool calls its own agent tools `code_tools` allows.
+    fn tool_source(&self, mut tools: Tools) -> ToolSourceRef {
+        let agents: Tools = (tools.iter())
+            .filter(|t| AGENT_TOOLS.contains(&t.name()))
+            .cloned()
+            .collect();
+        if let Some(code) = self.tools.code_for(&agents, false)
+            && tools.contains(code.name())
+        {
+            tools.push(code);
+        }
         let deferral = ToolDeferral::new(self.hooks.settings().deferred_tools);
         DeferredTools::new(tools, deferral).into()
     }

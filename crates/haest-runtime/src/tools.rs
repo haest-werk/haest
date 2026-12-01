@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use haest_code::code_tool_names;
 use haest_core::{
-    __private::openrouter_base_url, KeySource, ToolRef, Tools, skills::Skills,
+    __private::openrouter_base_url, KeySource, ToolRef, ToolSourceRef, Tools, skills::Skills,
     task_board::TaskBoard, tool::ToolSource,
 };
 use haest_mcp::McpHub;
@@ -141,25 +141,77 @@ impl WrappedTools {
     /// the mods' hooks, less the tools a mod hides. Code calls the WRAPPED
     /// siblings, read per run, so every call it makes passes the hooks too,
     /// and it neither names nor reaches a hidden one.
-    fn wrap(&self, mut tools: Tools) -> Tools {
+    ///
+    /// `agents` are the agent tools of the agent the list is for: Code calls
+    /// those `code_tools` allows too, outside the mods' hooks as the
+    /// model's own calls of them are. None: Code is as it always was.
+    fn wrap(&self, mut tools: Tools, agents: &Tools) -> Tools {
         if let Some(code) = &self.code {
             let hidden = self.mods.disabled_tools();
             let mut names = code_tool_names(&tools, &code.allowed);
+            names.extend(code_tool_names(agents, &code.allowed));
             names.retain(|name| !hidden.contains(name));
-            let callable = ModTools::new(self.base.clone(), self.mods.clone());
+            let wrapped = ModTools::new(self.base.clone(), self.mods.clone());
+            let callable = if agents.is_empty() {
+                ToolSourceRef::new(wrapped)
+            } else {
+                ToolSourceRef::new(WithAgents {
+                    wrapped,
+                    agents: agents.clone(),
+                })
+            };
             tools.push(code.tool(names, callable));
         }
         ModTools::wrap(&self.mods, tools)
+    }
+
+    /// The Code tool for an agent whose own agent tools are `agents`, as
+    /// [`tools`](ToolSource::tools) (or, `callable`, as
+    /// [`callable`](ToolSource::callable)) makes it, able to call those
+    /// `code_tools` allows. None when there is no Code tool or it may call
+    /// none of them: the agent's list keeps the Code it has, byte for byte.
+    pub(crate) fn code_for(&self, agents: &Tools, callable: bool) -> Option<ToolRef> {
+        let code = self.code.as_ref()?;
+        if code_tool_names(agents, &code.allowed).is_empty() {
+            return None;
+        }
+        let base = if callable {
+            self.base.callable()
+        } else {
+            self.base.tools()
+        };
+        self.wrap(base, agents)
+            .get(haest_code::CODE_TOOL_NAME)
+            .cloned()
     }
 }
 
 #[warn(clippy::missing_trait_methods)]
 impl ToolSource for WrappedTools {
     fn tools(&self) -> Tools {
-        self.wrap(self.base.tools())
+        self.wrap(self.base.tools(), &Tools::new())
     }
     fn callable(&self) -> Tools {
-        self.wrap(self.base.callable())
+        self.wrap(self.base.callable(), &Tools::new())
+    }
+}
+
+/// What a Code tool that may call an agent's agent tools reaches: the
+/// wrapped tools as they are at each run, then those agent tools.
+struct WithAgents {
+    wrapped: ModTools,
+    agents: Tools,
+}
+
+#[warn(clippy::missing_trait_methods)]
+impl ToolSource for WithAgents {
+    fn tools(&self) -> Tools {
+        self.wrapped.tools().with_all(self.agents.iter().cloned())
+    }
+    fn callable(&self) -> Tools {
+        self.wrapped
+            .callable()
+            .with_all(self.agents.iter().cloned())
     }
 }
 
@@ -181,16 +233,29 @@ impl MainTools {
         Self { wrapped, hub, own }
     }
 
-    /// `wrapped`, then main's own and its agent tools, less those a mod
-    /// hides (the agent tools are not inside the mods' hooks, but a mod
-    /// hides any tool).
-    fn with_agents(&self, mut wrapped: Tools) -> Tools {
+    /// The wrapped tools (as [`callable`](ToolSource::callable) has them
+    /// when `callable`), then main's own and its agent tools, less those a
+    /// mod hides (the agent tools are not inside the mods' hooks, but a mod
+    /// hides any tool). Code calls main's agent tools `code_tools` allows.
+    fn with_agents(&self, callable: bool) -> Tools {
+        let mut wrapped = if callable {
+            self.wrapped.callable()
+        } else {
+            self.wrapped.tools()
+        };
         let hidden = self.wrapped.mods.disabled_tools();
         let shown = |t: &ToolRef| !hidden.iter().any(|h| h == t.name());
         wrapped.extend((&self.own).into_iter().filter(|t| shown(t)).cloned());
         if let Some(hub) = &self.hub {
-            let agents = hub.tools_for(&AgentRef::main());
-            wrapped.extend(agents.into_iter().filter(shown));
+            let agents: Tools = hub
+                .tools_for(&AgentRef::main())
+                .into_iter()
+                .filter(shown)
+                .collect();
+            if let Some(code) = self.wrapped.code_for(&agents, callable) {
+                wrapped.push(code);
+            }
+            wrapped.extend(agents);
         }
         wrapped
     }
@@ -199,10 +264,10 @@ impl MainTools {
 #[warn(clippy::missing_trait_methods)]
 impl ToolSource for MainTools {
     fn tools(&self) -> Tools {
-        self.with_agents(self.wrapped.tools())
+        self.with_agents(false)
     }
     fn callable(&self) -> Tools {
-        self.with_agents(self.wrapped.callable())
+        self.with_agents(true)
     }
 }
 

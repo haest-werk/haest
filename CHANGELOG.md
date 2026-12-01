@@ -6,6 +6,33 @@ versioned on its own, is not in the workspace. Wire formats change only where an
 entry says so: the session file, `--json` NDJSON, `providers.json`,
 `.mcp.json`, the settings keys and the `HAEST_*` variables.
 
+## Unreleased
+
+### Added
+
+- A Code program runs subagents side by side. haest-core's `Tool` gains
+  `runs_together` (default: `read_only`): a program's calls of a tool that
+  says true run beside its other calls though the tool is not read-only,
+  each call being work of its own. Only whether a call waits changes: a
+  durable run still records each one before it starts. haest-tools' Agent
+  says true, so with `code_tools` naming `Agent`,
+  `await Promise.all(xs.map(x => tools.Agent({...})))` runs one subagent
+  per item at once, held to the hub's caps: a call over `max_subagents` is
+  refused at once with the reason, never queued. Subagents share the
+  workspace, so two that write the same file race. Code's description says
+  how such calls run only when one is callable; with none, it reads as
+  before. `ToolWrapper` forwards `runs_together`. haest-tools'
+  `AGENT_TOOLS` names the agent tools, and haest-code's `CODE_TOOL_NAME` is
+  public.
+
+### Fixes
+
+- `code_tools = ["Agent"]` never let a program call Agent: haest-runtime
+  built the Code tool over the tools without the agent tools, so a program
+  got "Unknown tool Agent". Code now reaches the agent tools `code_tools`
+  allows of the agent that holds it, main's or a subagent's. With none
+  allowed, Code is as it was.
+
 ## 0.8.0 (2026-12-01)
 
 haest-issues 0.7.0 goes with it: nothing in it changed, and its haest-core
