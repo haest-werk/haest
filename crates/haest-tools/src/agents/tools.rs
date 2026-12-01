@@ -3,7 +3,7 @@
 
 use async_trait::async_trait;
 use haest_core::{
-    __private::{TYPE_NAMES, VALUE_DEPTH, VALUE_VISITS, unknown_type},
+    __private::{VALUE_DEPTH, VALUE_VISITS},
     ToolCall,
     run::{RecordError, ToolRecord},
     tool::{
@@ -211,7 +211,7 @@ impl Tool for AgentTool {
 
 /// The call's `schema`: a program's only (a model's own call reads as it
 /// always did, a `schema` in it unread), in the foreground, and a JSON
-/// Schema object.
+/// Schema object. Its types are the hub's to check, whoever spawns.
 fn answer_schema(
     input: &JsonMap,
     ctx: &ToolContext,
@@ -229,18 +229,6 @@ fn answer_schema(
     }
     if background {
         return Err(ToolError::Input(NOT_IN_BACKGROUND.into()));
-    }
-    // Every answer would fail it, after the whole task: refused first.
-    if let Some(bad) = unknown_type(schema) {
-        let at = match bad.at.as_str() {
-            "" => "at its top".to_string(),
-            at => format!("at {at}"),
-        };
-        return Err(ToolError::Input(format!(
-            "schema: `type` {} {at} is not a JSON Schema type; the types are {}",
-            bad.name,
-            TYPE_NAMES.join(", ")
-        )));
     }
     Ok(Some(schema.clone()))
 }

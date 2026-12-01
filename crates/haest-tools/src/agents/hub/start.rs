@@ -26,9 +26,17 @@ impl SubagentHub {
         journal: Option<Journal>,
     ) -> Result<SpawnOutcome, AgentError> {
         // A typed answer is the call's result: in the background it would
-        // have nowhere to go.
-        if input.schema.is_some() && input.background {
-            return Err(AgentError::Refused(schema::NOT_IN_BACKGROUND.into()));
+        // have nowhere to go. A type JSON Schema does not have would fail
+        // every answer, after the whole task.
+        if let Some(s) = &input.schema {
+            let why = if input.background {
+                Some(schema::NOT_IN_BACKGROUND.to_string())
+            } else {
+                schema::unknown_type_in(s)
+            };
+            if let Some(why) = why {
+                return Err(AgentError::Refused(why));
+            }
         }
         // In flight until its answer is back, however it ends (refused too).
         let open = Open::begin(&self.0.work);

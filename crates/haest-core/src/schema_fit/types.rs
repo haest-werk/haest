@@ -2,6 +2,8 @@
 //! have would fail every value [`fit_value`](super::fit_value) judges, so
 //! a caller refuses the schema first ([`unknown_type`]).
 
+use std::collections::HashSet;
+
 use serde_json::Value;
 
 /// The seven type names JSON Schema has.
@@ -46,8 +48,31 @@ pub struct UnknownType {
 /// The first `type` in `schema`, at any depth, that is not one of
 /// [`TYPE_NAMES`] (`int`, `OBJECT`, a number), or None. Only the places
 /// that hold a schema are looked at: an `enum`, `const`, `default` or
-/// `examples` is data, whatever its keys are.
+/// `examples` is data, whatever its keys are. Where a local `$ref` points
+/// is looked at too, wherever it is in the schema (as the check follows
+/// it), once.
 pub fn unknown_type(schema: &Value) -> Option<UnknownType> {
+    let mut seen = HashSet::from([String::new()]);
+    let mut todo = vec![(String::new(), schema)];
+    let mut refs = Vec::new();
+    while let Some((at, here)) = todo.pop() {
+        if let Some(found) = walk(here, &at, &mut refs) {
+            return Some(found);
+        }
+        for to in refs.drain(..) {
+            if let Some(target) = schema.pointer(&to)
+                && seen.insert(to.clone())
+            {
+                todo.push((to, target));
+            }
+        }
+    }
+    None
+}
+
+/// [`unknown_type`] of the schema at `at`, without following references:
+/// each local one's pointer goes in `refs`.
+fn walk(schema: &Value, at: &str, refs: &mut Vec<String>) -> Option<UnknownType> {
     let Value::Object(m) = schema else {
         return None;
     };
@@ -64,8 +89,11 @@ pub fn unknown_type(schema: &Value) -> Option<UnknownType> {
     if let Some(name) = name {
         return Some(UnknownType {
             name,
-            at: String::new(),
+            at: at.to_string(),
         });
+    }
+    if let Some(to) = (m.get("$ref").and_then(Value::as_str)).and_then(|r| r.strip_prefix('#')) {
+        refs.push(to.to_string());
     }
     let one = ONE.iter().filter_map(|k| Some((*k, m.get(*k)?)));
     let list = LIST
@@ -80,11 +108,8 @@ pub fn unknown_type(schema: &Value) -> Option<UnknownType> {
         }))
         .chain(named.flat_map(|(k, ss)| ss.iter().map(move |(n, s)| (pointer(&[k, n]), s))));
     for (here, schema) in inner {
-        if let Some(found) = unknown_type(schema) {
-            return Some(UnknownType {
-                at: format!("{here}{}", found.at),
-                ..found
-            });
+        if let Some(found) = walk(schema, &format!("{at}{here}"), refs) {
+            return Some(found);
         }
     }
     None
@@ -126,6 +151,23 @@ mod tests {
         );
         let defs = json!({"$defs": {"a/b": {"type": "float"}}});
         assert_eq!(found(&defs), Some(("float".into(), "/$defs/a~1b".into())));
+    }
+
+    /// A local `$ref` may point anywhere in the schema, as the check
+    /// follows it: its target is looked at where it is, once.
+    #[test]
+    fn a_type_behind_a_reference_is_found_where_it_points() {
+        let schema = json!({
+            "type": "object",
+            "properties": {"a": {"$ref": "#/components/schemas/Node"}},
+            "components": {"schemas": {"Node": {"items": {"type": "int"}}}}
+        });
+        let at = "/components/schemas/Node/items".to_string();
+        assert_eq!(found(&schema), Some(("int".into(), at)));
+        // A cycle ends; a reference that points nowhere is not followed.
+        let cycle = json!({"$ref": "#/x", "x": {"anyOf": [{"$ref": "#"}, {"$ref": "#/x"}]}});
+        assert_eq!(found(&cycle), None);
+        assert_eq!(found(&json!({"$ref": "#/nowhere"})), None);
     }
 
     #[test]

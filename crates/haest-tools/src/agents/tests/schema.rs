@@ -222,11 +222,35 @@ async fn a_schema_type_json_schema_does_not_have_is_refused_before_the_spawn() {
             json!({"type": "object", "properties": {"n": {"type": ["integer", "nil"]}}}),
             "nil",
         ),
+        // Behind a `$ref` to a place outside `$defs`.
+        (
+            json!({"$ref": "#/components/Node", "components": {"Node": {"type": "float"}}}),
+            "float at /components/Node",
+        ),
     ] {
         let input = asked(schema).as_object().cloned().unwrap();
         let err = agent_tool(&r).execute(input, &ctx).await.unwrap_err();
         assert!(err.to_string().contains(named), "{err}");
     }
+    assert!(heard.lock().unwrap().is_empty(), "no subagent ran");
+}
+
+/// The hub refuses such a schema whoever spawns: the Agent tool's refusal
+/// is the hub's.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_hub_refuses_a_schema_type_json_schema_does_not_have() {
+    let heard = Arc::default();
+    let r = rig(&["{\"n\": 1}"], &heard);
+    let schema = json!({"type": "object", "properties": {"n": {"type": "int"}}});
+    let input = SpawnInput::new("count the files").with_schema(schema);
+    let spawned = r
+        .hub
+        .spawn(&AgentRef::main(), input, &CancellationToken::new())
+        .await;
+    let Err(AgentError::Refused(why)) = spawned else {
+        panic!("{spawned:?}");
+    };
+    assert!(why.contains("`type` int at /properties/n"), "{why}");
     assert!(heard.lock().unwrap().is_empty(), "no subagent ran");
 }
 

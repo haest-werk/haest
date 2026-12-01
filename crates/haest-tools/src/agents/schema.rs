@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use async_trait::async_trait;
 use haest_core::{
-    __private::fit_value,
+    __private::{TYPE_NAMES, fit_value, unknown_type},
     Agent, AgentHooks, AgentHooksRef, AssistantMessage, BoxError, StopReason, TurnOutcome,
     compaction::CompactionResult,
     messages::{MediaPart, Message},
@@ -32,6 +32,22 @@ pub const SCHEMA_RETRIES: usize = 2;
 /// the hub alike.
 pub(super) const NOT_IN_BACKGROUND: &str =
     "schema needs the answer as the call's result: drop run_in_background";
+
+/// Why the hub refuses `schema` before the spawn: a `type` JSON Schema
+/// does not have, at any depth, would fail every answer after the whole
+/// task. None for a schema it takes.
+pub(super) fn unknown_type_in(schema: &Value) -> Option<String> {
+    let bad = unknown_type(schema)?;
+    let at = match bad.at.as_str() {
+        "" => "at its top".to_string(),
+        at => format!("at {at}"),
+    };
+    Some(format!(
+        "schema: `type` {} {at} is not a JSON Schema type; the types are {}",
+        bad.name,
+        TYPE_NAMES.join(", ")
+    ))
+}
 
 /// What the brief gets after it: the schema, and how to answer.
 pub(super) fn instruction(schema: &Value) -> String {

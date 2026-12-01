@@ -739,12 +739,13 @@ The Code tool:
   `if`/`then` and `patternProperties` are not checked, and pass; beside
   `patternProperties`, neither is `additionalProperties`, since a field may
   be one a pattern names. A `type` JSON Schema does not have (`int`,
-  `OBJECT`) is refused before the subagent starts. A very large answer is
-  checked up to its first 65,536 schemas (an item of three fields takes
-  four; a schema's `enum`, `required` or `type` list counts one more for
-  every 64 names in it), and a deeply nested one up to 256 schemas
-  checked inside each other (a level of a recursive tree takes about
-  three); the rest passes. A value not in a long `enum` is told its first
+  `OBJECT`), at any depth or where a local `$ref` points, is refused
+  before the subagent starts, by the hub, whoever spawns. A very large
+  answer is checked up to its first 65,536 schemas (an item of three
+  fields takes four; a schema's `enum`, `required` or `type` list counts
+  one more for every 64 names in it), and a deeply nested one up to 256
+  schemas checked inside each other (a level of a recursive tree takes
+  about three); the rest passes. A value not in a long `enum` is told its first
   8 members and how many more there are. The value is the whole answer,
   else what its last fence holds (of any language), else the value the
   fence or the answer starts with. A fence or an answer that starts with

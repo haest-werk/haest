@@ -47,7 +47,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   is, read strictly and at every level; `Tool::program_parameters` may now
   add a field only a program passes, and a program's call may carry it.
   A schema whose `type` JSON Schema does not have (`int`, `OBJECT`), at
-  any depth, is refused before the subagent starts, naming it and where.
+  any depth or where a local `$ref` points (outside `$defs` too), is
+  refused before the subagent starts, naming it and where: the
+  `SubagentHub` refuses it (`AgentError::Refused`) whoever spawns, and
+  the Agent tool's refusal is the hub's.
   The check follows a recursive schema to every leaf (each field and item
   follows its own `$ref`s), judges up to 65,536 schemas of an answer (an
   `enum`, `required` or `type` list counting one more for every 64 names,
