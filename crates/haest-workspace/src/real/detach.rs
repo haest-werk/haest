@@ -53,6 +53,9 @@ printf '%s\n' "$code" > "$exit_file"
 kill -KILL 0
 "#;
 
+/// How long a kill waits for the job's process to be gone.
+const KILL_WAIT: Duration = Duration::from_secs(2);
+
 /// The real workspace's [`Detach`]: its children get the workspace's
 /// [`ChildEnv`] and nothing else, as every child it starts.
 #[derive(Debug)]
@@ -87,6 +90,14 @@ impl Detach for RealDetach {
         lease: Duration,
     ) -> io::Result<DetachedProcess> {
         private_dir(files.dir())?;
+        // A job that ran here before is over: its end and its output are
+        // not this one's.
+        for old in [files.exit(), files.output()] {
+            match std::fs::remove_file(old) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
+        }
         std::fs::write(files.lease(), now_ms().to_string())?;
         let out = std::fs::OpenOptions::new()
             .create(true)
@@ -152,6 +163,14 @@ impl Detach for RealDetach {
             return false;
         }
         exec::kill_group(process.pid);
+        // Its end is reported once it is gone (and reaped, when this
+        // process started it), as a job on pipes: a short wait.
+        let deadline = std::time::Instant::now() + KILL_WAIT;
+        while process::started(process.pid).as_deref() == Some(process.started.as_str())
+            && std::time::Instant::now() < deadline
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
         // Said so, unless the job's own end got there first.
         let said = std::fs::OpenOptions::new()
             .write(true)

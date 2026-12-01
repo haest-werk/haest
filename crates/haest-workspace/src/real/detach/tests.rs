@@ -138,15 +138,40 @@ async fn a_kill_takes_the_jobs_whole_group_and_says_so() {
     let job = start("sleep 30 & echo $! > child; wait", HOUR).await;
     let child = pid_in(job.files.dir().parent().unwrap(), "child").await;
     assert!(detach().kill(&job.process, &job.files).await);
-    assert!(gone(child).await, "the job's child runs on");
     assert!(
-        gone(job.process.pid as i32).await,
-        "the job's shell runs on"
+        !alive(job.process.pid as i32),
+        "the kill returned before the job's shell was gone"
     );
+    assert!(gone(child).await, "the job's child runs on");
     assert_eq!(
         detach().state(&job.process, &job.files).await,
         DetachedState::Killed
     );
+}
+
+#[tokio::test]
+async fn a_job_started_where_another_ended_is_not_taken_for_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = JobFiles::new(dir.path().join("job"));
+    std::fs::create_dir_all(files.dir()).unwrap();
+    std::fs::write(files.exit(), "killed\n").unwrap();
+    std::fs::write(files.output(), "old output\n").unwrap();
+    let process = detach()
+        .start("sleep 30", dir.path(), &files, HOUR)
+        .await
+        .unwrap();
+    let job = Started {
+        process,
+        files,
+        _dir: dir,
+    };
+    assert_eq!(
+        detach().state(&job.process, &job.files).await,
+        DetachedState::Running,
+        "the old job's end is not this one's"
+    );
+    assert!(detach().read(&job.files, 0, 64).await.unwrap().is_empty());
+    assert!(detach().kill(&job.process, &job.files).await);
 }
 
 #[tokio::test]
