@@ -131,24 +131,33 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   (suspended by a supervisor's SIGINT, failed, or waiting) they run on,
   and haest says how many it left. A job nothing holds kills itself after
   an hour (its lease). A job keeps its end and its output whatever its
-  command does to its own group (a `kill 0`, a write to `/dev/stderr`),
-  and its output file is cut back past 64 MB, with a line that says so.
-  A KillShell reaches a job however fast it prints (the model is told how
-  much it skipped). An ended job whose output the model has not all read
-  is still listed after a stop and a resume, for BashOutput. macOS and
-  Linux; elsewhere a job runs on pipes.
+  command does to its own group (a `kill 0`, a write to `/dev/stderr`, a
+  TERM, HUP, INT, QUIT, USR1, USR2, PIPE or ALRM), on a system whose
+  coreutils are not in `/bin:/usr/bin` too (NixOS), and its output file
+  is cut back past 64 MB, with a line that says so. A KillShell reaches a
+  job however fast it prints (the model is told how much it skipped). A
+  job's end counts as told once main took the notice in (or BashOutput
+  read the ended job): a stop before that, even a kill, tells it again at
+  the resume. An ended job whose output the model has not all read is
+  still listed after a stop and a resume, for BashOutput, its file cut
+  down to the last 1 MB the model has not read; a job haest killed leaves
+  no files. macOS and Linux; elsewhere a job runs on pipes.
   haest-core: `workspace::Detach` (`DetachRef`, `DetachedProcess`,
   `DetachedState`, `JobFiles`), a plug point a workspace offers through
   `Workspace::detach` (default None; haest-workspace's real workspace
-  implements it); `ToolContext::resumed_records` (a call run again on
+  implements it, `Detach::cut` too, which cuts nothing by default);
+  `ToolContext::resumed_records` (a call run again on
   resume gets back what it recorded), `ToolContext::with_resumed_records`
   and `ToolContext::with_durable_run` (a host or test runs a tool as a
   durable run's call). haest-tools: `JobHub::set_durable` with
   `DurableJobs` (where the files go, and the lease, `JOB_LEASE`),
-  `JobHub::adopt` (`Adopted`), `JobHub::release_all`, `JobStatus::Expired`
-  and `JobStatus::Lost`; Bash's resumed call answers from its records.
+  `JobHub::adopt` (`Adopted`), `JobHub::release_all`, `JobHub::taken_in`,
+  `JobHub::watching`, `JobStatus::Expired` and `JobStatus::Lost`; Bash's
+  resumed call answers from its records.
   haest-durable: `SessionRunStore::dir` and `SessionRunStore::tool_records`.
-  haest-runtime: `release_jobs`, and `ShutDown::released`.
+  haest-runtime: `release_jobs`, and `ShutDown::released`; `kill_jobs`
+  and `release_jobs` wait (3 s at most, as before) until no job's watch
+  holds the session file.
 - EXPERIMENTAL, with durable turns on: a durable turn's subagents go on
   after a stop. Each keeps its own run under its Agent call's run's key
   and its name (`<id>/<n>/<name>`), in a file beside the session file

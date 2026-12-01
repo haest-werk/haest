@@ -463,30 +463,46 @@ Sessions:
   running. A job nothing holds kills itself after an hour (its lease), so
   a session not resumed by then finds it `killed when its lease ran out`.
 - Durable background jobs, as built: macOS and Linux only (elsewhere a
-  job runs on pipes, and dies with haest). A job's end is recorded as it
-  is queued for the model: a haest stopped before the turn that tells it
-  ran loses the telling; the resumed session still lists the job when it
-  printed something the model has not read (BashOutput gives it), and
-  says nothing of it. A read is noted without waiting for the disk, so one
-  lost to a kill shows its output again. The model reads the last 1 MB of
-  the output at most: a job that prints faster than haest reads is skipped
-  ahead, and BashOutput says how much was missed. The output file is cut
-  back once it passes 64 MB, starting with a line that says so; it is
-  checked each second, so a job printing hundreds of MB a second
-  overshoots by that much, and after a cut a resume may read from the
-  middle of the new file. An ended job's files stay until the model has
-  read all it printed (at once when its notice showed all of it), or 16
-  newer jobs have ended; a session never resumed leaves them in its dir. A
-  job is taken on only by a resume of its own session (one started before
-  `/clear` stays with the old one). A job ends when its command does, and
-  what it left running in its group (`server &`) is killed with it, a
-  second later at most; a signal to the job's group reaches the command,
-  never the wrapper. Each job runs under a small bash wrapper with a
-  watchdog and an output writer beside it: three processes more. A haest
-  killed between a job's start and its record of the process leaves a job
-  that runs on until its lease, reported as not known. A pid the system
-  hands to another process between haest's check and its signal (a window
-  of microseconds) is beyond what signalling by pid can rule out.
+  job runs on pipes, and dies with haest). A job's end counts as told
+  once main took its notice in (or read the ended job with BashOutput):
+  a haest stopped before that tells it again at the resume, so a kill
+  right after main took it in, before the note landed, may tell it twice.
+  A read is noted without waiting for the disk, so one lost to a kill
+  shows its output again. The model reads the last 1 MB of the output at
+  most: a job that prints faster than haest reads is skipped ahead, and
+  BashOutput says how much was missed. The output file is cut back once
+  it passes 64 MB, starting with a line that says so; it is checked each
+  second, so a job printing hundreds of MB a second overshoots by that
+  much, and a cut that comes after the model's last read and before a
+  stop, once the file grew past that read again, makes the resume start
+  from that offset of the new file. A job haest killed (KillShell, or the
+  end of its turn) leaves no files. An ended job's other files stay until
+  the model has read all it printed (when its notice showed all of it:
+  once main took the notice in), or 16 newer jobs have ended, cut down to
+  the last 1 MB the model has not read; a session never resumed leaves
+  them in its dir. A job is taken on only by a resume of its own session
+  (one started before `/clear` stays with the old one). A job ends when
+  its command does, and what it left running in its group (`server &`) is
+  killed with it, a second later at most. A TERM, HUP, INT, QUIT, USR1,
+  USR2, PIPE or ALRM sent to the job's group is the command's to answer:
+  the wrapper, its watchdog and its output writer outlive it. Any other
+  signal sent to the group (KILL, or one not named here) can end them
+  with the command: a command that outlives it then runs on with no
+  lease, or (only the writer killed) dies at its next print, reported as
+  `exited with code 141`. Each job runs under a small bash wrapper with a watchdog and an
+  output writer beside it: three processes more; their tools (`sleep`,
+  `mkfifo`, `cat`) come from `/bin:/usr/bin`, then the job's PATH. The
+  wrapper waits for its writer in steps of `sleep 0.05`: a `sleep` that
+  takes no fractions (some busybox builds) does not wait, and the end of
+  the output can be lost. A writer that dies before it opens the pipe
+  leaves the wrapper waiting for it, the job running its lease out without
+  running its command (not seen). A job whose wrapper ended before haest
+  looked at it (it ran and exited within microseconds of its start) is
+  reported as not started (not seen in 640 starts). A haest killed between
+  a job's start and its record of the process leaves a job that runs on
+  until its lease, reported as not known. A pid the system hands to
+  another process between haest's check and its signal (a window of
+  microseconds) is beyond what signalling by pid can rule out.
 - A durable turn's subagents (EXPERIMENTAL) go on after a stop: with the
   `durable` setting on, each subagent keeps its own run in a file beside
   the session file (`<id>.d/runs/<n>%2F<name>.jsonl`, its turn's number
@@ -512,9 +528,9 @@ Sessions:
   A subagent's background jobs survive as main's do.
 - Durable subagents, as built: a background answer is noted handed over
   as its starter reads it, without waiting for the disk, so a kill right
-  after may hand it over again at the resume. A message for main (a
-  SendMessage to main, a job's end) queued when its turn is suspended is
-  not kept; a background answer is. A foreground subagent
+  after may hand it over again at the resume. A SendMessage to main
+  queued when its turn is suspended is not kept; a background answer is,
+  and so is a job's end (it is told again). A foreground subagent
   whose turn the human interrupted keeps an unfinished run nothing goes on
   with (its call already has the answer it had so far). A subagent that
   goes on takes its seat again without the caps' check (it counted when it

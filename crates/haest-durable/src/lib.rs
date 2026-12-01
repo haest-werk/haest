@@ -54,7 +54,10 @@
 //!   reaches the model through the inbox, as any job's;
 //! - a job that ended while no process held it is reported to the model
 //!   with its exit code and the end of what it printed that the model had
-//!   not read;
+//!   not read; so is one whose end was recorded but whose notice the model
+//!   never took in (a stop came first): an end counts as told once main
+//!   takes its notice in (`JobHub::taken_in`, which haest-runtime calls
+//!   for each of main's user messages) or BashOutput reads the ended job;
 //! - a job whose end is not known (its process is gone and it left no exit
 //!   code: killed from outside, the machine went down; or the process died
 //!   while starting it) is reported as not known, never guessed.
@@ -126,39 +129,39 @@
 //!   conversation while no process runs it; the next one that does arms it
 //!   again, and a wait whose time passed goes on at once. Schedules (cron)
 //!   are not built.
-//! - Background jobs, as built: a job's end the model is told of is
-//!   recorded as it is queued for the model; a process stopped before the
-//!   turn that tells it ran loses the telling (a resume does not tell it
-//!   again; the job is in the new process's list only while the model has
-//!   output of it to read). A read is noted without waiting for the disk,
-//!   so one lost to a kill shows its output again. The model reads the last
-//!   1 MB of a job's output at most, and the file is cut back past 64 MB
-//!   (checked each second). An ended job's files stay until the model has
-//!   read all it printed, or 16 newer jobs ended, and are kept when the
-//!   start was cut off (the job may run yet). A job whose session is not
-//!   resumed within its lease is killed and reported so (`killed when its
-//!   lease ran out`); the lease is fixed at one hour. A job is taken on
-//!   only by a resume of the session it was started in: one started before
-//!   a `/clear` stays with the old session. Each job runs under a small
-//!   bash wrapper with a watchdog and an output writer beside it, three
-//!   processes more than a job on pipes; on systems other than macOS and
-//!   Linux every job runs on pipes.
+//! - Background jobs, as built: a job's told end is noted without waiting
+//!   for the disk, so a kill right after main took it in may tell it
+//!   again. A read is noted so too: one lost to a kill shows its output
+//!   again. The model reads the last 1 MB of a job's output at most, and
+//!   the file is cut back past 64 MB (checked each second). A job haest
+//!   killed leaves no files; any other ended job's files stay until the
+//!   model has read all it printed, or 16 newer jobs ended, cut down to the
+//!   last 1 MB it has not read, and are kept when the start was cut off
+//!   (the job may run yet). A job whose session is not resumed within its
+//!   lease is killed and reported so (`killed when its lease ran out`); the
+//!   lease is fixed at one hour. A job is taken on only by a resume of the
+//!   session it was started in: one started before a `/clear` stays with
+//!   the old session. Each job runs under a small bash wrapper with a
+//!   watchdog and an output writer beside it, three processes more than a
+//!   job on pipes; a signal sent to the job's group other than TERM, HUP,
+//!   INT, QUIT, USR1, USR2, PIPE or ALRM can end them. On systems other
+//!   than macOS and Linux every job runs on pipes.
 //! - Subagents, as built: a background answer is noted handed over as its
 //!   starter reads it, without waiting for the disk, so a kill right after
-//!   may hand it over again at the resume. A message for main queued when
-//!   its turn is suspended (a SendMessage to main, a job's end) is not
-//!   kept. A foreground subagent whose turn the human interrupted keeps an
-//!   unfinished run nothing goes on with (its call already has the answer
-//!   it had so far). A subagent that goes on takes its seat again without
-//!   the caps' check (it counted when it started), and its budget's time
-//!   and spend are not checked again. A host that runs a subagent on deps
-//!   of its own (`MemberRun::deps`) makes it durable only when those deps
-//!   have a run store. A subagent's own subagents (`max_agent_depth` above
-//!   1) take the same path, one level of it tested. A resume of an old
-//!   session in another process while this one still runs that session's
-//!   subagents (after a `/clear`) has two writers on their files. A run
-//!   file is never removed: it stays beside the session file, as the
-//!   session file stays.
+//!   may hand it over again at the resume. A SendMessage to main queued
+//!   when its turn is suspended is not kept (a job's end is: it is told
+//!   again). A foreground subagent whose turn the human interrupted keeps
+//!   an unfinished run nothing goes on with (its call already has the
+//!   answer it had so far). A subagent that goes on takes its seat again
+//!   without the caps' check (it counted when it started), and its
+//!   budget's time and spend are not checked again. A host that runs a
+//!   subagent on deps of its own (`MemberRun::deps`) makes it durable only
+//!   when those deps have a run store. A subagent's own subagents (a
+//!   `max_agent_depth` above one) take the same path, one level of it
+//!   tested. A resume of an old session in another process while this one
+//!   still runs that session's subagents (after a `/clear`) has two
+//!   writers on their files. A run file is never removed: it stays beside
+//!   the session file, as the session file stays.
 
 mod session;
 mod store;
