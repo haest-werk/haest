@@ -93,13 +93,14 @@ impl SubagentParent for RuntimeParent {
     }
 
     /// The agent's fixed list behind its own deferral (ToolSearch loads per
-    /// agent). Its Code tool calls its own agent tools `code_tools` allows.
+    /// agent). Its Code tool calls its own agent tools `code_tools` allows,
+    /// and runs nothing in the background (main's alone does).
     fn tool_source(&self, mut tools: Tools) -> ToolSourceRef {
         let agents: Tools = (tools.iter())
             .filter(|t| AGENT_TOOLS.contains(&t.name()))
             .cloned()
             .collect();
-        if let Some(code) = self.tools.code_for(&agents, false)
+        if let Some(code) = self.tools.code_for(&agents, false, None)
             && tools.contains(code.name())
         {
             tools.push(code);

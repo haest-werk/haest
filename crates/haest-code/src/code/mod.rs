@@ -1,5 +1,6 @@
 //! The Code tool: its docs are on [`CodeTool`].
 
+mod background;
 mod bridge;
 mod policy;
 mod prompt;
@@ -15,6 +16,7 @@ use std::collections::HashSet;
 
 use haest_core::{Tools, tool::ToolSourceRef};
 
+pub use background::{BackgroundCode, MAX_BACKGROUND_PROGRAMS, StopCodeTool};
 pub use bridge::{MAX_CALLS, MAX_SEEN};
 pub use policy::{code_callable, code_tool_names};
 pub use render::CodeOutput;
@@ -62,7 +64,10 @@ pub const CODE_TOOL_NAME: &str = "Code";
 /// fresh engine; `timeout` is a deadline in milliseconds that stops it
 /// sooner, held between 1 s and the caps' `timeout` (ten minutes unless
 /// [`with_caps`](CodeTool::with_caps) sets another), which is also the
-/// deadline when the model sends none. Inside, the program has:
+/// deadline when the model sends none. With a host's [`BackgroundCode`]
+/// ([`with_background`](CodeTool::with_background)) it may also send
+/// `run_in_background` (the [crate docs](crate#programs-in-the-background)).
+/// Inside, the program has:
 ///
 /// | Name | What |
 /// |---|---|
@@ -140,6 +145,9 @@ pub struct CodeTool {
     unlisted: Vec<UnlistedTools>,
     /// The unlisted leave the list only as far as its budget needs.
     to_fit: bool,
+    /// Where programs run in the background (`run_in_background`); none
+    /// unless the host gives one.
+    background: Option<BackgroundCode>,
 }
 
 impl CodeTool {
@@ -163,7 +171,21 @@ impl CodeTool {
             catalog_tokens: CATALOG_TOKENS,
             unlisted: Vec::new(),
             to_fit: false,
+            background: None,
         }
+    }
+
+    /// Programs may run in the background, in `background`: the tool takes
+    /// `run_in_background` (its description and parameters say so), and
+    /// such a call returns the program's id at once; what the program
+    /// printed, the same printout a foreground run returns, reaches the
+    /// host through `background` when it ends ([`BackgroundCode`]). Give
+    /// the agent [`StopCodeTool`] over the same `background` to stop one.
+    /// None by default: the tool reads and runs as it always did.
+    #[must_use]
+    pub fn with_background(mut self, background: BackgroundCode) -> Self {
+        self.background = Some(background);
+        self
     }
 
     /// The callable tools each of `unlisted` matches leave the

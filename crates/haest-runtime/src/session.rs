@@ -98,11 +98,13 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
         self.next_arrival().await;
     }
 
-    /// A subagent's answer is still due: between turns, a background one's.
+    /// A subagent's answer is still due: between turns, a background one's;
+    /// or a Code program's in the background ([`Runtime::background_code`]).
     /// None is after a durable turn this process suspended: no turn starts
     /// on an answer then, so a host that waits for them stops waiting.
     fn expecting(&self) -> bool {
-        !self.turn_suspended() && !self.subagents.idle()
+        let programs = (self.background_code.as_ref()).is_some_and(|b| !b.idle());
+        !self.turn_suspended() && (!self.subagents.idle() || programs)
     }
 
     /// Main's prompt cache's next tick ([`Agent::next_cache_tick`]).

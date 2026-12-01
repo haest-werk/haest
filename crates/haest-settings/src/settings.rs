@@ -93,6 +93,11 @@ pub struct Settings {
     pub code: bool,
     /// Extra tool names Code may call (exact, or `prefix*`); read only when `code` is on.
     pub code_tools: Vec<String>,
+    /// Main's Code may run a program in the background (`run_in_background`),
+    /// with StopCode to stop one: its result arrives as a turn of its own.
+    /// Each runs up to `timeouts.javascript.code_background`. Read only when
+    /// `code` is on. Off by default: Code reads as it always did.
+    pub code_background: bool,
     /// What Code's description lists of the tools a program may call
     /// ([`CodeCatalog`]). Bare: all of them.
     pub code_catalog: CodeCatalog,
@@ -205,6 +210,7 @@ impl Settings {
             tools: BuiltinTools::NONE,
             code: false,
             code_tools: Vec::new(),
+            code_background: false,
             code_catalog: CodeCatalog::All,
             code_catalog_tokens: 3_000,
             agents: false,

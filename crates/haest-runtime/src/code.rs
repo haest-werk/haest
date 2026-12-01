@@ -1,14 +1,15 @@
 //! What the Code tool is built with ([`CodeSetup`]): the names it may call
 //! beyond the file tools, its caps, its list's budget, and the tools its
-//! description leaves unlisted (the `code_catalog` settings).
+//! description leaves unlisted (the `code_catalog` settings); and where
+//! main's runs programs in the background ([`code_background`]).
 
-use haest_code::{CodeTool, UnlistedTools, VmCaps};
+use haest_code::{BackgroundCode, CodeTool, UnlistedTools, VmCaps};
 use haest_core::deferred_tools::DeferMode;
 use haest_mcp::{McpServerConfig, mcp_tool_prefix};
 use haest_settings::{CodeCatalog, Settings};
-use haest_tools::FILE_TOOLS;
+use haest_tools::{FILE_TOOLS, Inbox};
 
-use crate::caps::code_caps;
+use crate::{caps::code_caps, inbox::InboxSender};
 
 /// The Code tool's parts the settings decide.
 pub(crate) struct CodeSetup {
@@ -61,6 +62,23 @@ pub(crate) fn code_setup<'a>(
         },
         unlisted: server_groups(s, servers),
         to_fit: s.code_catalog == CodeCatalog::Auto,
+    })
+}
+
+/// Where main's Code runs programs in the background: None unless the
+/// Code tool is on (`code_on`) and `code_background` too. Each runs up to
+/// `timeouts.javascript.code_background`; what it printed goes to `inbox`,
+/// a turn of main's own, as a background subagent's answer does.
+pub(crate) fn code_background(
+    s: &Settings,
+    code_on: bool,
+    inbox: &InboxSender,
+) -> Option<BackgroundCode> {
+    let inbox = inbox.clone();
+    (code_on && s.code_background).then(|| {
+        BackgroundCode::new(s.timeouts.javascript.code_background, move |text| {
+            inbox.submit(text);
+        })
     })
 }
 

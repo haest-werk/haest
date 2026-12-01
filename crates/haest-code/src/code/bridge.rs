@@ -84,7 +84,9 @@ pub(crate) struct Bridge {
 }
 
 impl Bridge {
-    /// A bridge to `callable`, which `shapes` describes.
+    /// A bridge to `callable`, which `shapes` describes. `report`: the inner
+    /// calls are reported as rows under the Code call (when it has an id);
+    /// a program in the background reports none, its call long answered.
     pub(super) fn new(
         callable: Tools,
         shapes: Shapes,
@@ -92,6 +94,7 @@ impl Bridge {
         cancel: CancellationToken,
         max_calls: usize,
         record: Recorder,
+        report: bool,
     ) -> Arc<Self> {
         let shapes = Arc::new(shapes);
         let tools = ToolIndex::new(callable);
@@ -117,7 +120,7 @@ impl Bridge {
                 .tool_call_id()
                 .map(String::from)
                 .unwrap_or_else(|| "code".into()),
-            report: ctx.tool_call_id().is_some().then(|| ctx.services().clone()),
+            report: (report && ctx.tool_call_id().is_some()).then(|| ctx.services().clone()),
             gate: CallGate::new(READ_CONCURRENCY),
             max_calls,
             tally: Mutex::default(),

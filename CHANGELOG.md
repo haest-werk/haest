@@ -41,6 +41,29 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   add a field only a program passes, and a program's call may carry it.
   The session file: a durable Agent call's `started` record keeps its
   `schema` when it has one; an older haest skips the key.
+- Opt-in, off by default: Code programs in the background. With the
+  `code_background` setting (`code_background = true`,
+  `HAEST_CODE_BACKGROUND`, `--code-background`), main's Code takes
+  `run_in_background`: the call returns the program's id (`c1`) at once,
+  and what the program printed, the same result a foreground run returns,
+  arrives as a turn of its own when it ends. StopCode stops one, unheard;
+  the end of the conversation and print mode's Ctrl+C stop them too, and
+  print mode waits for one as for a background subagent. Each runs up to
+  `timeouts.javascript.code_background` (default `"30m"`), outside the turn
+  that started it; at most 2 run at once, a third is refused. A subagent's
+  Code never runs one. Off, Code's description and parameters are as
+  before. haest-code: `BackgroundCode` (`with_ledger` charges a program's
+  own tool spend), `StopCodeTool`, `MAX_BACKGROUND_PROGRAMS` and
+  `CodeTool::with_background`. haest-runtime: `Runtime::background_code`,
+  and `ShutDown::programs` counts the programs it stopped.
+
+### Breaking changes
+
+- haest-settings: `Settings` gains `code_background` and `JsTimeouts`
+  gains `code_background`. To adapt: a struct literal of either that names
+  every field adds the new one (`code_background: false`, and for the
+  default deadline `code_background: Duration::from_secs(30 * 60)`), or
+  ends with `..Settings::bare(cwd, home)` / `..JsTimeouts::default()`.
 
 ### Fixes
 

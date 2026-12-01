@@ -8,6 +8,7 @@ use std::{io::IsTerminal, process::ExitCode, sync::Arc, time::Duration};
 
 use haest::{
     AgentControl, StopReason, TurnOutcome,
+    code::BackgroundCode,
     runtime::{RuntimeHooks, kill_jobs, release_jobs},
     session::{Body, Frame, Input, SessionHandle, Subscription},
     tools::{JobHub, SubagentHub},
@@ -88,6 +89,8 @@ pub(crate) struct Brakes {
     hooks: RuntimeHooks,
     jobs: Option<JobHub>,
     subagents: SubagentHub,
+    /// Main's Code programs in the background (`code_background`).
+    programs: Option<BackgroundCode>,
     /// No terminal on stdin: a SIGINT comes from a supervisor (a CI cancel,
     /// `timeout -s INT`, a parent over `--stdio`), not a person, and
     /// suspends a durable turn so a resume goes on with it
@@ -106,6 +109,7 @@ impl Brakes {
             hooks: rt.hooks().clone(),
             jobs: rt.jobs().cloned(),
             subagents: rt.subagents().clone(),
+            programs: rt.background_code().cloned(),
             supervised: !std::io::stdin().is_terminal(),
             durable,
         }
@@ -123,6 +127,19 @@ impl Brakes {
     /// `text` on the terminal, as a warning.
     pub(crate) fn warn(&self, text: &str) {
         self.hooks.warn(text);
+    }
+
+    /// Ctrl+C between turns in print mode: what the wait waits for stops,
+    /// the Code programs in the background (unheard) and the subagents.
+    fn stop_background(&self) {
+        let programs = self.programs.as_ref().map_or(0, BackgroundCode::stop_all);
+        if programs > 0 {
+            self.hooks
+                .warn("Stopping the subagents and the Code programs in the background.");
+        } else {
+            self.hooks.warn("Stopping the subagents.");
+        }
+        self.subagents.stop_all();
     }
 }
 
@@ -239,8 +256,7 @@ pub(crate) async fn settle(session: &Session, brakes: &Brakes) {
                     // The interrupt watch stops the turn; the wait goes on.
                     continue;
                 }
-                brakes.hooks.warn("Stopping the subagents.");
-                brakes.subagents.stop_all();
+                brakes.stop_background();
                 return;
             }
         }
@@ -503,6 +519,73 @@ mod tests {
         .await;
         let text = fs.read_to_string(&file).await.unwrap();
         assert!(text.contains(r#""agent":"handed""#), "{text}");
+    }
+
+    /// Main's first model call starts a Code program in the background that
+    /// never ends; its next one answers.
+    #[derive(Clone, Default)]
+    struct Behind(Arc<std::sync::atomic::AtomicUsize>);
+
+    impl haest::core::Provider for Behind {
+        fn id(&self) -> &str {
+            "scripted"
+        }
+
+        fn stream(&self, _: haest::core::ProviderRequest) -> haest::core::ProviderStream {
+            use haest::core::{AssistantMessage, AssistantPart, ToolCall};
+            use std::sync::atomic::Ordering;
+            let first = self.0.fetch_add(1, Ordering::SeqCst) == 0;
+            haest::core::answer_stream(move |_| async move {
+                let mut m = AssistantMessage::start("scripted", "m");
+                if first {
+                    let input =
+                        serde_json::json!({"code": "while (true) {}", "run_in_background": true});
+                    m.content.push(AssistantPart::ToolCall(ToolCall {
+                        id: "call-1".into(),
+                        name: "Code".into(),
+                        input: input.as_object().cloned().unwrap_or_default(),
+                    }));
+                    m.stop_reason = StopReason::ToolUse;
+                } else {
+                    let text = "carry on".into();
+                    m.content.push(AssistantPart::Text { text });
+                }
+                m
+            })
+        }
+    }
+
+    /// Ctrl+C between turns in print mode stops what the wait waits for:
+    /// a Code program in the background too.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn ctrl_c_between_turns_stops_the_code_programs_in_the_background() {
+        use haest::{core::LoopEvent, core::ResolvedModel, settings::BuiltinTools};
+
+        let settings = Settings {
+            code: true,
+            code_background: true,
+            approvals: false,
+            tools: BuiltinTools::NONE,
+            data_dir: "/data".into(),
+            ..Settings::bare("/w", "/h")
+        };
+        let model = Behind::default();
+        let inputs = RuntimeInputs::new(settings, World::files(Arc::new(MemFs::new())))
+            .with_models(move |_: &str| Ok(ResolvedModel::new(model.clone(), "m")));
+        let asks = SessionPrompter::new(Hub::new("t"));
+        let ui = Arc::new(TermUi::new(false));
+        let mut rt = build(inputs, ui, asks, BuildOptions::default())
+            .await
+            .unwrap();
+        let end = rt.human_turn("go", &mut |_: LoopEvent| {}).await;
+        assert_eq!(end.stop_reason, StopReason::EndTurn);
+        let programs = rt.background_code().unwrap().clone();
+        assert_eq!(programs.running(), ["c1"]);
+
+        Brakes::of(&rt, false).stop_background();
+        let stopped = tokio::time::timeout(Duration::from_secs(5), programs.stopped()).await;
+        assert!(stopped.is_ok(), "the program stopped");
+        rt.shut_down().await;
     }
 
     /// Ctrl+C on a command that heeds its token (`/compact`): the token fires

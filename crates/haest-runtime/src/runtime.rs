@@ -7,6 +7,7 @@
 
 use std::{fmt, sync::Arc, time::Duration};
 
+use haest_code::BackgroundCode;
 use haest_core::{
     Agent, Effort, EventSink, ModelError, TurnOutcome,
     compaction::CompactionError,
@@ -71,6 +72,9 @@ pub struct Runtime<U> {
     pub(crate) inbox: InboxQueue,
     pub(crate) subagents: SubagentHub,
     pub(crate) jobs: Option<JobHub>,
+    /// Main's Code programs in the background; None unless the
+    /// `code_background` setting (and `code`) is on.
+    pub(crate) background_code: Option<BackgroundCode>,
     /// Durable turns, when the `durable` setting is on (feature `durable`).
     #[cfg(feature = "durable")]
     pub(crate) durable: Option<crate::durable::Durable>,
@@ -90,6 +94,7 @@ impl<U> fmt::Debug for Runtime<U> {
             .field("inbox", &self.inbox)
             .field("subagents", &self.subagents)
             .field("jobs", &self.jobs)
+            .field("background_code", &self.background_code)
             .finish_non_exhaustive()
     }
 }
@@ -170,6 +175,14 @@ impl<U> Runtime<U> {
     /// [`kill_jobs`](crate::kill_jobs).
     pub fn jobs(&self) -> Option<&JobHub> {
         self.jobs.as_ref()
+    }
+
+    /// Main's Code programs running in the background (`run_in_background`);
+    /// None unless the `code_background` setting is on. What each printed
+    /// arrives in the [`inbox`](Self::inbox) when it ends;
+    /// [`shut_down`](Self::shut_down) stops them unheard.
+    pub fn background_code(&self) -> Option<&BackgroundCode> {
+        self.background_code.as_ref()
     }
 
     /// A turn the human started: `text` through the mods' prompt rewrite
@@ -275,7 +288,8 @@ impl<U> Runtime<U> {
         end
     }
 
-    /// The end of the conversation: the subagents stopped, the background
+    /// The end of the conversation: main's Code programs in the background
+    /// stopped (unheard), the subagents stopped, the background
     /// jobs killed (and waited for, at most 3 seconds, so none outlives the
     /// host), the MCP servers closed, the session file flushed and (feature
     /// `durable`) the alarm of a turn that waits disarmed. Returns
@@ -304,6 +318,8 @@ impl<U> Runtime<U> {
         };
         #[cfg(not(feature = "durable"))]
         let (durable, keep) = (false, false);
+        // The programs first: a subagent one still runs is stopped with them.
+        let programs = self.stop_programs().await;
         let (subagents, suspended) = if durable {
             let halted = if keep {
                 self.subagents.suspend_all()
@@ -343,7 +359,21 @@ impl<U> Runtime<U> {
             jobs,
             released,
             suspended,
+            programs,
         }
+    }
+
+    /// Stop main's Code programs in the background, and wait for them (at
+    /// most 3 seconds) to let their engines and calls go: how many ran.
+    async fn stop_programs(&self) -> usize {
+        let Some(programs) = &self.background_code else {
+            return 0;
+        };
+        let running = programs.stop_all();
+        if running > 0 {
+            let _ = tokio::time::timeout(SUSPEND_GRACE, programs.stopped()).await;
+        }
+        running
     }
 
     /// Compact main's conversation now (the human's /compact): the older
@@ -487,4 +517,7 @@ pub struct ShutDown {
     /// was not over, suspended: each goes on from its own run when the
     /// session is resumed. Not counted in `subagents`.
     pub suspended: usize,
+    /// Code programs that were still running in the background, now
+    /// stopped: what they would have printed never arrives.
+    pub programs: usize,
 }

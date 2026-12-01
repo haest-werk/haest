@@ -28,6 +28,7 @@
 //! | [`run_in_vm`] | one engine run on a thread of its own: caps, stop, heartbeat |
 //! | the Code tool's call gate | writes alone, reads together, calls of a tool that [`runs_together`](haest_core::Tool::runs_together) beside them, for one run's tool calls |
 //! | [`CodeTool`] | the Code tool: a short program that calls haest's tools |
+//! | [`BackgroundCode`], [`StopCodeTool`] | Code programs that run in the background, and the tool that stops one |
 //! | [`js_command`], [`sandbox_commands`] | the sandbox shell's `js <file>` command over a haest [`Fs`](haest_core::Fs) |
 //!
 //! Feature `typescript` (default): `js file.ts` strips the types first
@@ -130,6 +131,26 @@
 //! only a program passes this way ([`program_parameters`](haest_core::Tool::program_parameters)):
 //! a program's call is held to the model's schema and those fields.
 //!
+//! ## Programs in the background
+//!
+//! A host that gives Code a [`BackgroundCode`] ([`CodeTool::with_background`])
+//! lets the model pass `run_in_background: true`: the call returns the
+//! program's id (`c1`) at once, the program runs on its own task, and what
+//! it printed (the same result a foreground run returns, after a
+//! `[Code program c1 finished: <description>]` line) goes to the host's
+//! `deliver` when it ends: haest-runtime's inbox, a turn of its own. It is
+//! not under the turn that started it: its own deadline
+//! ([`BackgroundCode::timeout`]), its own stop ([`StopCodeTool`],
+//! [`BackgroundCode::stop_all`]), no wind-down and no turn time for its
+//! subagents. At most [`MAX_BACKGROUND_PROGRAMS`] run at once, each holding
+//! one of the [`MAX_ENGINES`] engines; one more is refused at once. A
+//! program stopped is never delivered. Its inner calls report no rows (the
+//! call is answered long before), pictures from `see()` do not reach the
+//! model (the result is text), and its own tools' spend is charged to the
+//! ledger given with [`BackgroundCode::with_ledger`] when it ends. Without
+//! a [`BackgroundCode`], Code's description and parameters are as they
+//! always were.
+//!
 //! # The sandbox `js` command
 //!
 //! [`sandbox_commands`] is `js`, plus a pointer to it under the names a model
@@ -191,8 +212,8 @@ pub mod __private {
 }
 
 pub use code::{
-    CATALOG_TOKENS, CODE_TOOL_NAME, CodeOutput, CodeTool, MAX_CALLS, MAX_SEEN, UnlistedTools,
-    code_callable, code_tool_names,
+    BackgroundCode, CATALOG_TOKENS, CODE_TOOL_NAME, CodeOutput, CodeTool, MAX_BACKGROUND_PROGRAMS,
+    MAX_CALLS, MAX_SEEN, StopCodeTool, UnlistedTools, code_callable, code_tool_names,
 };
 pub use sandbox_js::{
     JS_MAX_OUTPUT, JS_TIMEOUT, JsEnv, NOT_HERE, js_command, run_js, sandbox_commands,

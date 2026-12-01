@@ -698,6 +698,14 @@ The Code tool:
   more model call of its turn, under its caps. A host's own
   `AgentDirectory` gets the schema in `SpawnInput::schema` and must hand
   the value back in `SpawnOutcome::value`, or the call fails.
+- A program in the background (`code_background`) runs in main's Code
+  only, at most 2 at once, each holding one of the 4 JavaScript engines
+  the process has until it ends. What it printed comes back as text:
+  pictures it put up with `see()` do not reach the model. Its own tools'
+  spend goes on the conversation's spend when it ends, not as each call
+  answers, so the conversation's USD cap sees it late. Its inner calls
+  show no rows of their own. A durable turn does not take one on at a
+  resume: it is stopped with the process.
 
 Elsewhere:
 

@@ -117,6 +117,7 @@ mod tests {
             timeouts: TimeoutSettings {
                 javascript: JsTimeouts {
                     code: mins(20),
+                    code_background: mins(45),
                     sandbox: mins(7),
                     mod_load: mins(1),
                     mod_call: mins(2),

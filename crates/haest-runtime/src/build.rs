@@ -5,6 +5,7 @@
 
 use std::{path::Path, sync::Arc};
 
+use haest_code::StopCodeTool;
 use haest_core::{
     Agent, AgentDeps, AgentOptions, ChildEnv, SharedDeps, ToolSourceRef, Tools, WorkspaceRef,
     deferred_tools::ToolDeferral,
@@ -23,7 +24,7 @@ use haest_tools::DeferredTools;
 use crate::{
     BuildError, BuildOptions, Runtime, RuntimeHooks, RuntimeInputs, Ui,
     caps::builtin_options,
-    code::code_setup,
+    code::{code_background, code_setup},
     inbox, mods,
     parent::RuntimeParent,
     prompt::{AgentPrompt, RuntimePrompt, skill_options},
@@ -234,9 +235,12 @@ where
         found.skills.clone(),
         image,
     );
+    let background_code = code_background(s, code.is_some(), &sender);
     let wrapped = Arc::new(WrappedTools::new(own, mcp.clone(), mods.clone(), code));
     let ledger = Ledger::new(s.conversation_caps(), hooks.clone());
     ledger.set_remedies(hooks.remedies());
+    // A program's own tool spend goes on the conversation's, as a turn's does.
+    let background_code = background_code.map(|b| b.with_ledger(ledger.clone()));
 
     #[cfg(feature = "durable")]
     let workspace = found.workspace.clone();
@@ -279,9 +283,14 @@ where
     } else {
         main_only
     };
+    // StopCode, beside a Code that runs programs in the background.
+    let main_only = match &background_code {
+        Some(programs) => main_only.with(StopCodeTool::new(programs.clone())),
+        None => main_only,
+    };
     let main_only = ModTools::wrap(&mods, main_only);
     let deferred = DeferredTools::new(
-        MainTools::new(wrapped, main_hub, main_only),
+        MainTools::new(wrapped, main_hub, main_only, background_code.clone()),
         ToolDeferral::new(s.deferred_tools),
     );
     let deferral = deferred.deferral().clone();
@@ -359,6 +368,7 @@ where
         inbox,
         subagents,
         jobs,
+        background_code,
         #[cfg(feature = "durable")]
         durable,
     })

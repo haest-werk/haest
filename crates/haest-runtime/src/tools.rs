@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use haest_code::code_tool_names;
+use haest_code::{BackgroundCode, code_tool_names};
 use haest_core::{
     __private::openrouter_base_url, KeySource, ToolRef, ToolSourceRef, Tools, skills::Skills,
     task_board::TaskBoard, tool::ToolSource,
@@ -145,7 +145,9 @@ impl WrappedTools {
     /// `agents` are the agent tools of the agent the list is for: Code calls
     /// those `code_tools` allows too, outside the mods' hooks as the
     /// model's own calls of them are. None: Code is as it always was.
-    fn wrap(&self, mut tools: Tools, agents: &Tools) -> Tools {
+    /// `background`: where its programs run in the background (main's
+    /// alone); None, it runs none there.
+    fn wrap(&self, mut tools: Tools, agents: &Tools, background: Option<&BackgroundCode>) -> Tools {
         if let Some(code) = &self.code {
             let hidden = self.mods.disabled_tools();
             let mut names = code_tool_names(&tools, &code.allowed);
@@ -160,7 +162,11 @@ impl WrappedTools {
                     agents: agents.clone(),
                 })
             };
-            tools.push(code.tool(names, callable));
+            let mut tool = code.tool(names, callable);
+            if let Some(background) = background {
+                tool = tool.with_background(background.clone());
+            }
+            tools.push(tool);
         }
         ModTools::wrap(&self.mods, tools)
     }
@@ -168,11 +174,18 @@ impl WrappedTools {
     /// The Code tool for an agent whose own agent tools are `agents`, as
     /// [`tools`](ToolSource::tools) (or, `callable`, as
     /// [`callable`](ToolSource::callable)) makes it, able to call those
-    /// `code_tools` allows. None when there is no Code tool or it may call
-    /// none of them: the agent's list keeps the Code it has, byte for byte.
-    pub(crate) fn code_for(&self, agents: &Tools, callable: bool) -> Option<ToolRef> {
+    /// `code_tools` allows, its programs in `background` when there is one.
+    /// None when there is no Code tool, or it may call none of them and
+    /// runs nothing in the background: the agent's list keeps the Code it
+    /// has, byte for byte.
+    pub(crate) fn code_for(
+        &self,
+        agents: &Tools,
+        callable: bool,
+        background: Option<&BackgroundCode>,
+    ) -> Option<ToolRef> {
         let code = self.code.as_ref()?;
-        if code_tool_names(agents, &code.allowed).is_empty() {
+        if code_tool_names(agents, &code.allowed).is_empty() && background.is_none() {
             return None;
         }
         let base = if callable {
@@ -180,7 +193,7 @@ impl WrappedTools {
         } else {
             self.base.tools()
         };
-        self.wrap(base, agents)
+        self.wrap(base, agents, background)
             .get(haest_code::CODE_TOOL_NAME)
             .cloned()
     }
@@ -189,10 +202,10 @@ impl WrappedTools {
 #[warn(clippy::missing_trait_methods)]
 impl ToolSource for WrappedTools {
     fn tools(&self) -> Tools {
-        self.wrap(self.base.tools(), &Tools::new())
+        self.wrap(self.base.tools(), &Tools::new(), None)
     }
     fn callable(&self) -> Tools {
-        self.wrap(self.base.callable(), &Tools::new())
+        self.wrap(self.base.callable(), &Tools::new(), None)
     }
 }
 
@@ -215,28 +228,42 @@ impl ToolSource for WithAgents {
     }
 }
 
-/// Main's list: the wrapped tools, main's own (Wait, with durable turns)
-/// and main's agent tools (none when `agents` is off). The build puts it
-/// behind haest-tools' `DeferredTools`, which defers as the
-/// `deferred_tools` setting says.
+/// Main's list: the wrapped tools, main's own (Wait, with durable turns;
+/// StopCode, with programs in the background) and main's agent tools (none
+/// when `agents` is off). The build puts it behind haest-tools'
+/// `DeferredTools`, which defers as the `deferred_tools` setting says.
 pub(crate) struct MainTools {
     wrapped: Arc<WrappedTools>,
     hub: Option<SubagentHub>,
     own: Tools,
+    /// Where main's Code runs programs in the background (`code_background`).
+    background: Option<BackgroundCode>,
 }
 
 impl MainTools {
     /// Main's list over `wrapped`, with `own` (main's alone, inside the
-    /// mods' hooks already) and `hub`'s agent tools for main (None = no
-    /// agent tools).
-    pub(crate) fn new(wrapped: Arc<WrappedTools>, hub: Option<SubagentHub>, own: Tools) -> Self {
-        Self { wrapped, hub, own }
+    /// mods' hooks already), `hub`'s agent tools for main (None = no agent
+    /// tools), and main's Code running programs in `background` (None =
+    /// none there).
+    pub(crate) fn new(
+        wrapped: Arc<WrappedTools>,
+        hub: Option<SubagentHub>,
+        own: Tools,
+        background: Option<BackgroundCode>,
+    ) -> Self {
+        Self {
+            wrapped,
+            hub,
+            own,
+            background,
+        }
     }
 
     /// The wrapped tools (as [`callable`](ToolSource::callable) has them
     /// when `callable`), then main's own and its agent tools, less those a
     /// mod hides (the agent tools are not inside the mods' hooks, but a mod
-    /// hides any tool). Code calls main's agent tools `code_tools` allows.
+    /// hides any tool). Code calls main's agent tools `code_tools` allows,
+    /// and runs its programs in the background when main's may.
     fn with_agents(&self, callable: bool) -> Tools {
         let mut wrapped = if callable {
             self.wrapped.callable()
@@ -246,17 +273,15 @@ impl MainTools {
         let hidden = self.wrapped.mods.disabled_tools();
         let shown = |t: &ToolRef| !hidden.iter().any(|h| h == t.name());
         wrapped.extend((&self.own).into_iter().filter(|t| shown(t)).cloned());
-        if let Some(hub) = &self.hub {
-            let agents: Tools = hub
-                .tools_for(&AgentRef::main())
-                .into_iter()
-                .filter(shown)
-                .collect();
-            if let Some(code) = self.wrapped.code_for(&agents, callable) {
-                wrapped.push(code);
-            }
-            wrapped.extend(agents);
+        let agents: Tools = (self.hub.iter())
+            .flat_map(|hub| hub.tools_for(&AgentRef::main()))
+            .filter(shown)
+            .collect();
+        let background = self.background.as_ref();
+        if let Some(code) = self.wrapped.code_for(&agents, callable, background) {
+            wrapped.push(code);
         }
+        wrapped.extend(agents);
         wrapped
     }
 }

@@ -138,7 +138,7 @@ pub(super) fn code_result(rt: &Runtime<Recorded>) -> String {
 }
 
 /// `n` subagents at once, each settled to what it answered or why it was refused.
-fn fan_out(n: usize) -> String {
+pub(super) fn fan_out(n: usize) -> String {
     format!(
         "const rs = await Promise.allSettled([...Array({n}).keys()].map(i =>
            tools.Agent({{ description: 'look ' + i, prompt: 'find ' + i }})))

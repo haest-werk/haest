@@ -46,6 +46,37 @@ async fn the_code_tool_of_a_built_conversation_has_the_settings_caps() {
     assert!(said.contains("32 MB, 90s"), "{said}");
 }
 
+/// `javascript.code_background` is a background program's deadline, and
+/// only theirs: the foreground keeps `javascript.code`.
+#[tokio::test]
+async fn a_background_programs_deadline_is_its_setting() {
+    let s = Settings {
+        code: true,
+        code_background: true,
+        timeouts: timeouts(JsTimeouts {
+            code: Duration::from_secs(90),
+            code_background: Duration::from_secs(7 * 60),
+            ..JsTimeouts::default()
+        }),
+        ..hardcoded()
+    };
+    let rt = keyed_with(&Arc::new(MemFs::new()), s, BuildOptions::default()).await;
+    let tools = rt.agent().deps().tools().tools();
+    let code = tools.iter().find(|t| t.name() == "Code").unwrap();
+    let said = code.description();
+    assert!(said.contains("64 MB, 90s"), "{said}");
+    assert!(said.contains("for up to 7 min"), "{said}");
+    let timeout = code.parameters()["properties"]["timeout"]["description"].to_string();
+    assert!(
+        timeout.contains("max 90000; 420000 in the background"),
+        "{timeout}"
+    );
+    assert_eq!(
+        rt.background_code().map(|b| b.timeout()),
+        Some(Duration::from_secs(7 * 60))
+    );
+}
+
 /// A mod file whose default export never returns stops loading at
 /// `mod_load`, and the human is told; the conversation goes on without it.
 #[tokio::test]

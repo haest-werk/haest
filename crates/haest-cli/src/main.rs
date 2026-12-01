@@ -335,6 +335,11 @@ fn count(n: usize, noun: &str) -> String {
 /// stop said.
 async fn shutdown(rt: &Runtime) {
     let stopped = rt.shut_down().await;
+    if stopped.programs > 0 {
+        let programs = count(stopped.programs, "Code program");
+        let line = format!("Stopped {programs} running in the background.");
+        rt.hooks().info(&line);
+    }
     if stopped.subagents > 0 {
         let line = format!("Stopped {}.", count(stopped.subagents, "subagent"));
         rt.hooks().info(&line);

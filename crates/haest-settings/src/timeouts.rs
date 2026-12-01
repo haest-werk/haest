@@ -27,6 +27,7 @@ use crate::units::{de_duration, de_some_duration, duration_text};
 ///
 /// [timeouts.javascript]
 /// code      = "10m"    # a Code tool run, the tools it calls included
+/// code_background = "30m"  # a Code tool run in the background (code_background)
 /// sandbox   = "5m"     # the sandbox `js` command
 /// mod_load  = "30s"    # a mod file's default export, as the mod loads
 /// mod_call  = "60s"    # one call into a mod file; the human's time on haest.ask excluded
@@ -139,6 +140,12 @@ pub struct JsTimeouts {
     /// may ask for less on a call, never for more. Default ten minutes.
     #[serde(deserialize_with = "de_duration")]
     pub code: Duration,
+    /// A Code tool run in the background (the `code_background` setting),
+    /// wall clock, the tools it calls included: it holds no turn, so it has
+    /// a deadline of its own. The model may ask for less on a call, never
+    /// for more. Default thirty minutes.
+    #[serde(deserialize_with = "de_duration")]
+    pub code_background: Duration,
     /// The sandbox `js` command (`js script.js`, `node -e`), and never
     /// past the shell call it runs in. Default five minutes.
     #[serde(deserialize_with = "de_duration")]
@@ -164,6 +171,7 @@ impl Default for JsTimeouts {
     fn default() -> Self {
         Self {
             code: Duration::from_secs(10 * 60),
+            code_background: Duration::from_secs(30 * 60),
             sandbox: Duration::from_secs(5 * 60),
             mod_load: Duration::from_secs(30),
             mod_call: Duration::from_secs(60),
@@ -231,6 +239,11 @@ impl Serialize for JsTimeouts {
             s,
             &[
                 ("code", t(self.code), t(d.code)),
+                (
+                    "code_background",
+                    t(self.code_background),
+                    t(d.code_background),
+                ),
                 ("sandbox", t(self.sandbox), t(d.sandbox)),
                 ("mod_load", t(self.mod_load), t(d.mod_load)),
                 ("mod_call", t(self.mod_call), t(d.mod_call)),
@@ -291,6 +304,20 @@ mod tests {
         assert_eq!(timeouts(&written).unwrap(), stall);
         assert!(timeouts("model_stall = 90").is_err());
         assert_eq!(timeouts(&toml::to_string(&t).unwrap()).unwrap(), t);
+    }
+
+    #[test]
+    fn a_background_programs_deadline_is_its_own() {
+        assert_eq!(
+            JsTimeouts::default().code_background,
+            Duration::from_secs(30 * 60)
+        );
+        let t = timeouts("[javascript]\ncode_background = \"2h\"").unwrap();
+        assert_eq!(t.javascript.code_background, Duration::from_secs(7_200));
+        assert_eq!(t.javascript.code, JsTimeouts::default().code);
+        let written = toml::to_string(&t).unwrap();
+        assert!(written.contains("code_background = \"2h\""), "{written}");
+        assert_eq!(timeouts(&written).unwrap(), t);
     }
 
     #[test]
