@@ -16,7 +16,7 @@ use haest_core::{
 
 mod runs;
 
-use runs::{RunFiles, own_file, runs_dir};
+use runs::{RunFiles, left_file, own_file, runs_dir};
 
 /// The file a store reads and the sink it writes through.
 #[derive(Clone)]
@@ -51,9 +51,11 @@ struct File {
 /// `<id>.d/runs/<rest>.jsonl` ([`dir`](Self::dir)), every record in it, its
 /// messages too: they are not the conversation's, and the turn's run in the
 /// session file goes on as if it were not there. `load` rebuilds it with
-/// [`replay_run`](haest_core::run::replay_run). Any other key's run is
-/// kept in the session file. Its writer is a task of its own, so the store
-/// is used inside a tokio runtime.
+/// [`replay_run`](haest_core::run::replay_run). A run of a session the
+/// store kept before ([`set_file`](Self::set_file)) keeps one in that
+/// session's dir. Any other key's run is kept in the session file. Its
+/// writer is a task of its own, so the store is used inside a tokio
+/// runtime.
 ///
 /// # Examples
 ///
@@ -106,6 +108,8 @@ struct File {
 pub struct SessionRunStore {
     fs: FsRef,
     file: Arc<Mutex<File>>,
+    /// The session files it kept runs in before ([`Self::set_file`]).
+    left: Arc<Mutex<Vec<PathBuf>>>,
     /// The writers of the runs with a file of their own.
     runs: RunFiles,
 }
@@ -134,6 +138,7 @@ impl SessionRunStore {
         Self {
             fs: fs.into(),
             file: Arc::new(Mutex::new(file)),
+            left: Arc::default(),
             runs: RunFiles::default(),
         }
     }
@@ -141,11 +146,26 @@ impl SessionRunStore {
     /// Every clone keeps runs in another session file from now on (a
     /// conversation that starts a fresh session). A run's sink handed out
     /// before keeps writing where it did.
+    ///
+    /// A run of the session it kept before (its key starts with that
+    /// file's id: a subagent of its turn that runs on, or starts one) never
+    /// goes into the new file: it keeps a file of its own in the old
+    /// session's dir, as a run under its turn did there, so a resume of the
+    /// old session reads it with its own. A resume of the old session in
+    /// another process while this one still runs its subagents has two
+    /// writers on those files: haest does not guard against that.
     pub fn set_file(&self, path: impl Into<PathBuf>, sink: impl Into<SessionSinkRef>) {
-        *lock(&self.file) = File {
-            path: path.into(),
-            sink: sink.into(),
-        };
+        let old = std::mem::replace(
+            &mut *lock(&self.file),
+            File {
+                path: path.into(),
+                sink: sink.into(),
+            },
+        );
+        let mut left = lock(&self.left);
+        if !left.contains(&old.path) {
+            left.push(old.path);
+        }
     }
 
     /// The session file's path now.
@@ -238,15 +258,25 @@ impl SessionRunStore {
         lock(&self.file).clone()
     }
 
-    /// The file the run `key` keeps of its own, if it keeps one.
+    /// The file the run `key` keeps of its own, if it keeps one: a run
+    /// under one of the session's turns, or any run of a session the store
+    /// kept before.
     fn own_file(&self, key: &RunKey) -> Option<PathBuf> {
-        own_file(&self.path(), &self.dir(), key)
+        let path = self.path();
+        if let Some(own) = own_file(&path, &path.with_extension("d"), key) {
+            return Some(own);
+        }
+        let left = lock(&self.left);
+        (left.iter())
+            .filter(|old| **old != path)
+            .find_map(|old| left_file(old, key))
     }
 }
 
-/// Held only to copy or replace the two handles, so a poisoned lock is a bug here.
-fn lock(file: &Mutex<File>) -> MutexGuard<'_, File> {
-    file.lock().expect("the session run store's lock poisoned")
+/// Held only to copy or replace the two handles (or the files left), so a
+/// poisoned lock is a bug here.
+fn lock<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
+    held.lock().expect("the session run store's lock poisoned")
 }
 
 /// The `tool_state` records of `text`, one JSON record a line; any other
@@ -450,6 +480,61 @@ mod tests {
         assert!(
             fs.exists(&own).await,
             "a subagent's subagent keeps its own file too"
+        );
+    }
+
+    /// After a fresh session (/clear), a subagent of the old session's turn
+    /// that starts one of its own keeps that run in the old session's dir:
+    /// the new session's file holds only its own runs, so its turn's replay
+    /// and what a resume of it goes on with are its own.
+    #[tokio::test]
+    async fn a_run_under_the_old_sessions_turn_stays_out_of_the_new_sessions_file() {
+        let (store, file, fs) = session().await;
+        let old_dir = store.dir();
+        let file2 = Arc::new(JsonlSessionFile::new(fs.clone(), "/data", "s2").unwrap());
+        file2.create("s2", Path::new("/p"), 0).await.unwrap();
+        store.set_file(file2.path(), file2.clone());
+        let turn = RunKey::new("s2/1");
+        file2.append(&started(&turn));
+        file2.append(&said("main's input in s2"));
+        // Old member "a" (run s1/1/a) starts "b" now.
+        let child = RunKey::new("s1/1/a/b");
+        let sink = store.sink(&child);
+        sink.append(&started(&child));
+        sink.append(&said("b's brief"));
+        sink.flush().await.unwrap();
+        // The old turn's own records (a job it started, read) go there too.
+        let old_turn = RunKey::new("s1/1");
+        Recorder::for_call(&RunStoreRef::new(store.clone()), &old_turn, "c1")
+            .record(&json!({"step": "old"}))
+            .await
+            .unwrap();
+        file2.append(&said("main goes on in s2"));
+
+        let text = store.text().await.unwrap();
+        assert!(
+            !text.contains("s1/1"),
+            "the old session's runs went into the new session's file:\n{text}"
+        );
+        let main = store.load(&turn).await.unwrap().expect("main's run");
+        assert_eq!(main.messages.len(), 2, "main's run holds its own messages");
+        let again = crate::DurableSession::open(fs.clone(), file2.path(), file2.clone(), "s2")
+            .await
+            .unwrap();
+        assert_eq!(again.unfinished(), Some(&turn));
+        let b = store.load(&child).await.unwrap().expect("b's run");
+        assert_eq!(b.messages, [haest_core::Message::user("b's brief")]);
+        let own = old_dir.join("runs").join("1%2Fa%2Fb.jsonl");
+        assert!(fs.exists(&own).await, "b's run is in the old session's dir");
+        let path = file.path().to_path_buf();
+        let old = SessionRunStore::new(fs.clone(), path, file);
+        let steps: Vec<_> = (old.tool_records().await.unwrap().into_iter())
+            .map(|r| r.state["step"].clone())
+            .collect();
+        assert_eq!(
+            steps,
+            [json!("old")],
+            "a resume of the old session reads it"
         );
     }
 

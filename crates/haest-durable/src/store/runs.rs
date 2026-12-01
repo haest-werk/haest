@@ -23,14 +23,33 @@ use tokio::sync::{mpsc, oneshot};
 /// written `%XX`, so no key reaches outside the dir and no two share a file.
 /// None for any other key: its run is kept in the session file.
 pub(super) fn own_file(session: &Path, dir: &Path, key: &RunKey) -> Option<PathBuf> {
+    let (rest, under) = of_session(session, key)?;
+    under.then(|| run_file(dir, rest))
+}
+
+/// The file the run `key` keeps when it is a run of the session at
+/// `session`, one a store kept runs for before it moved to another (a
+/// fresh session): any key of it (`<id>/<n>`, or under one), in that
+/// session's own dir as [`own_file`] names it. Its records never go into
+/// the session the store keeps now, and a resume of the old one reads them
+/// with its own (its file's writer is not the store's any more).
+pub(super) fn left_file(session: &Path, key: &RunKey) -> Option<PathBuf> {
+    let (rest, _) = of_session(session, key)?;
+    Some(run_file(&session.with_extension("d"), rest))
+}
+
+/// What of `key` follows the session's id (`<n>`, or `<n>/<under>`), and
+/// whether it is under a turn; None for a key of no turn of that session.
+fn of_session<'a>(session: &Path, key: &'a RunKey) -> Option<(&'a str, bool)> {
     let id = session.file_stem()?.to_str()?;
     let rest = key.as_str().strip_prefix(id)?.strip_prefix('/')?;
-    let (turn, under) = rest.split_once('/')?;
+    let (turn, under) = rest.split_once('/').unwrap_or((rest, ""));
     let turn = !turn.is_empty() && turn.bytes().all(|b| b.is_ascii_digit());
-    if !turn || under.is_empty() {
-        return None;
-    }
-    Some(runs_dir(dir).join(format!("{}.jsonl", escaped(rest))))
+    turn.then_some((rest, !under.is_empty()))
+}
+
+fn run_file(dir: &Path, rest: &str) -> PathBuf {
+    runs_dir(dir).join(format!("{}.jsonl", escaped(rest)))
 }
 
 /// Where the runs with a file of their own are.
