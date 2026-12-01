@@ -745,11 +745,15 @@ The Code tool:
   every 64 names in it), and a deeply nested one up to 256 schemas
   checked inside each other (a level of a recursive tree takes about
   three); the rest passes. A value not in a long `enum` is told its first
-  8 members and how many more there are.
-  The value is the whole answer, else what its
-  last fence holds (of any language), else the first JSON value in it
-  from a `{` or `[` (one that starts no JSON is passed over, up to 64). A
-  subagent is told what is wrong at most twice (a host's
+  8 members and how many more there are. The value is the whole answer,
+  else what its last fence holds (of any language), else the value the
+  fence or the answer starts with. A fence or an answer that starts with
+  `{` or `[` is read as JSON from there: one that breaks (a bracketed
+  word at the start too) is told the parser's words, and is not searched
+  for a value inside it. Only an answer that is prose around a value is
+  searched: the first JSON value in it from a `{` or `[` (one that starts
+  no JSON is passed over, up to 64), so in prose a value that breaks may
+  be passed over for a value inside it. A subagent is told what is wrong at most twice (a host's
   `AgentToolOptions::with_schema_retries` changes it); each try is one
   more model call of its turn, under its caps. A host's own
   `AgentDirectory` gets the schema in `SpawnInput::schema` and must hand

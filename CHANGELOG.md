@@ -59,9 +59,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   fails. The check leaves a field `patternProperties` may name
   unjudged (`additionalProperties: false` beside it no longer refuses it).
   The value is the whole answer, else what its last fence holds, else the
-  first JSON value from a `{` or `[` that starts one; a fence or an
-  answer that looks like JSON and is not tells the subagent the parser's
-  own words. The call's error opens with "No answer that matches the
+  value the fence or the answer starts with, else, in an answer that is
+  prose around a value, the first JSON value from a `{` or `[` that
+  starts one. A fence or an answer that starts as JSON and breaks tells
+  the subagent the parser's own words, and is never searched for a value
+  inside it. The call's error opens with "No answer that matches the
   schema." only when an answer was checked and did not match; a subagent
   that never answered (stopped, failed) says that. The `SubagentHub`
   refuses `schema` with `background` (`AgentError::Refused`), as the Agent

@@ -43,7 +43,8 @@ pub(super) fn instruction(schema: &Value) -> String {
 
 /// The JSON value `answer` holds, when it matches `schema`; Err says why
 /// not. The value is the whole answer, else its last fence's, else the
-/// first one in it ([`json_in`]).
+/// one the fence or the answer starts with, else the first one in its
+/// prose ([`json_in`]).
 pub(super) fn answer_value(answer: &str, schema: &Value) -> Result<Value, String> {
     let value = json_in(answer)?;
     fit_value(schema, &value)?;
@@ -55,32 +56,49 @@ pub(super) fn answer_value(answer: &str, schema: &Value) -> Result<Value, String
 const STARTS_TRIED: usize = 64;
 
 /// The JSON value `text` holds: the whole of it, else what its last fence
-/// holds, else the first value from a `{` or `[` on (one that starts no
-/// JSON, a placeholder in the prose, is passed over). Err says why there
-/// is none, with the parser's own words for a fence, or a whole answer,
-/// that looks like JSON and is not.
+/// holds, else the value the fence or the answer starts with (text may
+/// follow it). An answer that is prose around a value: the first value
+/// from a `{` or `[` on (one that starts no JSON, a placeholder in the
+/// prose, is passed over). Err says why there is none: a fence or an
+/// answer that starts as JSON and breaks gets the parser's own words, and
+/// is never searched for a value inside it.
 fn json_in(text: &str) -> Result<Value, String> {
     let text = text.trim();
-    let whole = serde_json::from_str::<Value>(text);
-    if let Ok(v) = whole {
+    if let Ok(v) = serde_json::from_str::<Value>(text) {
         return Ok(v);
     }
-    let fenced = last_fence(text).map(serde_json::from_str::<Value>);
+    let fence = last_fence(text);
+    let fenced = fence.map(serde_json::from_str::<Value>);
     if let Some(Ok(v)) = fenced {
         return Ok(v);
     }
+    match (fence.and_then(leading), leading(text)) {
+        (Some(Ok(v)), _) | (_, Some(Ok(v))) => return Ok(v),
+        (Some(Err(e)), _) => return Err(format!("its last fence holds no JSON value ({e})")),
+        (None, Some(Err(e))) => return Err(format!("it is not JSON ({e})")),
+        (None, None) => {}
+    }
     let starts = text.match_indices(['{', '[']).take(STARTS_TRIED);
     for (at, _) in starts {
-        let mut values = serde_json::Deserializer::from_str(&text[at..]).into_iter::<Value>();
-        if let Some(Ok(v)) = values.next() {
+        if let Some(Ok(v)) = leading(&text[at..]) {
             return Ok(v);
         }
     }
-    Err(match (fenced, whole) {
-        (Some(Err(e)), _) => format!("its last fence holds no JSON value ({e})"),
-        (None, Err(e)) if text.starts_with(['{', '[']) => format!("it is not JSON ({e})"),
+    Err(match fenced {
+        Some(Err(e)) => format!("its last fence holds no JSON value ({e})"),
         _ => "it holds no JSON value".into(),
     })
+}
+
+/// The value `text` starts with, when it starts as one (`{` or `[`), read
+/// up to its end; None when it does not start so.
+fn leading(text: &str) -> Option<Result<Value, serde_json::Error>> {
+    if !text.starts_with(['{', '[']) {
+        return None;
+    }
+    serde_json::Deserializer::from_str(text)
+        .into_iter::<Value>()
+        .next()
 }
 
 /// What a subagent whose answer does not match is told, `left` tries after this.
@@ -257,6 +275,27 @@ mod tests {
     fn a_fence_that_is_not_json_says_where_it_breaks() {
         let why = answer_value("```json\n{\"n\": 1,}\n```", &schema()).unwrap_err();
         assert!(why.contains("column"), "{why}");
+    }
+
+    /// An answer, or its last fence, that starts as a JSON value and breaks
+    /// gets the parser's words: it is never searched for a value inside it,
+    /// which would be the wrong value, or a wrong reason to try again.
+    #[test]
+    fn a_broken_value_is_not_searched_for_one_inside_it() {
+        let loose = json!({"type": "object"});
+        for answer in [
+            "{\"meta\": {\"draft\": true}, \"n\": 2,}",
+            "{\"files\": [\"a.rs\"], \"n\": 1,}",
+            "Here:\n```json\n{\"files\": [\"a.rs\"], \"n\": 1,}\n```",
+        ] {
+            let why = answer_value(answer, &loose).unwrap_err();
+            assert!(why.contains("trailing comma"), "{answer}: {why}");
+        }
+        // A value that starts the answer is read up to its end.
+        assert_eq!(
+            answer_value("{\"n\": 1}\n\nThat is the count.", &schema()),
+            Ok(json!({"n": 1}))
+        );
     }
 
     #[test]
