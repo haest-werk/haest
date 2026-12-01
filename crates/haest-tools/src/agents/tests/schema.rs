@@ -161,6 +161,29 @@ async fn the_host_sets_how_many_times_an_answer_is_asked_again() {
     assert_eq!(heard.lock().unwrap().len(), 1, "no try after the first");
 }
 
+/// What a program reads about `schema` says how many times an answer is
+/// asked again as a sentence reads: none, once, or at most that many.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_schema_field_says_how_many_tries_in_words() {
+    let said = |retries: usize| {
+        let host = Host {
+            schema_retries: Some(retries),
+            ..Host::default()
+        };
+        let r = rig_of(&["{}"], &Arc::default(), host);
+        let params = agent_tool(&r).program_parameters();
+        params["properties"]["schema"]["description"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let none = said(0);
+    assert!(!none.contains("asked again"), "{none}");
+    assert!(none.contains("one that does not match throws"), "{none}");
+    assert!(said(1).contains("asked again once"), "{}", said(1));
+    assert!(said(3).contains("asked again, at most 3 times"), "{}", said(3));
+}
+
 /// A typed call whose subagent never answered (stopped, failed) says what
 /// happened to it, not that an answer missed the schema.
 #[tokio::test(flavor = "multi_thread")]

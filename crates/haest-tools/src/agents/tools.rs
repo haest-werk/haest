@@ -135,10 +135,20 @@ impl Tool for AgentTool {
     /// The model's parameters, and `schema`: a program's alone.
     fn program_parameters(&self) -> Value {
         let mut params = self.parameters();
-        let retries = self.opts.schema_retries;
+        let (again, fails) = match self.opts.schema_retries {
+            0 => (String::new(), "one that does not match"),
+            1 => (
+                " (told what is wrong and asked again once when it does not)".to_string(),
+                "one that never matches",
+            ),
+            n => (
+                format!(" (told what is wrong and asked again, at most {n} times, when it does not)"),
+                "one that never matches",
+            ),
+        };
         params["properties"]["schema"] = json!({
             "type": "object",
-            "description": format!("A JSON Schema for the answer: the subagent ends with one JSON value that matches it (told what is wrong and asked again, at most {retries} times, when it does not), and the call resolves to that value; one that never matches throws, saying why. Foreground only. A very large or deeply nested answer is checked up to its first {VALUE_VISITS} schemas, {VALUE_DEPTH} deep; the rest passes")
+            "description": format!("A JSON Schema for the answer: the subagent ends with one JSON value that matches it{again}, and the call resolves to that value; {fails} throws, saying why. Foreground only. A very large or deeply nested answer is checked up to its first {VALUE_VISITS} schemas, {VALUE_DEPTH} deep; the rest passes")
         });
         params
     }

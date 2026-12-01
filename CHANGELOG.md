@@ -15,10 +15,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   says true run beside its other calls though the tool is not read-only,
   each call being work of its own. Only whether a call waits changes: a
   durable run still records each one before it starts. haest-tools' Agent
-  says true, so with `code_tools` naming `Agent`,
-  `await Promise.all(xs.map(x => tools.Agent({...})))` runs one subagent
-  per item at once, held to the hub's caps: a call over `max_subagents` is
-  refused at once with the reason, never queued. SendMessage and StopAgent
+  says true, so with `code_tools` naming `Agent`, a batch
+  `await Promise.allSettled(batch.map(x => tools.Agent({...})))` runs one
+  subagent per item at once, held to the hub's caps: a call over
+  `max_subagents` is refused at once with the reason, never queued, and
+  the batch keeps its other answers. SendMessage and StopAgent
   say true too, so a program steers or stops a subagent it started while
   that one still runs. Subagents share the
   workspace, so two that write the same file race. Code's description says
