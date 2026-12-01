@@ -226,6 +226,10 @@ pub trait Tool: Send + Sync {
     /// another call does not wait on (a subagent's turn). Default
     /// [`read_only`](Self::read_only).
     ///
+    /// A read-only tool always runs together with the program's other
+    /// calls, whatever this says: the flag is read only for a tool that is
+    /// not read-only.
+    ///
     /// Only a program's calls read it: the agent loop runs one model
     /// response's calls together by `read_only` alone. A call that is not
     /// read-only stays one with side effects (a durable run records it

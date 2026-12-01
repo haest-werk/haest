@@ -18,7 +18,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   says true, so with `code_tools` naming `Agent`,
   `await Promise.all(xs.map(x => tools.Agent({...})))` runs one subagent
   per item at once, held to the hub's caps: a call over `max_subagents` is
-  refused at once with the reason, never queued. Subagents share the
+  refused at once with the reason, never queued. SendMessage and StopAgent
+  say true too, so a program steers or stops a subagent it started while
+  that one still runs. Subagents share the
   workspace, so two that write the same file race. Code's description says
   how such calls run only when one is callable; with none, it reads as
   before. `ToolWrapper` forwards `runs_together`. haest-tools'

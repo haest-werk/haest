@@ -251,6 +251,11 @@ impl Tool for SendMessageTool {
     fn kind(&self) -> &str {
         "agent.unknown"
     }
+    /// A program steers a subagent it started while that one runs: one
+    /// hand-over under the hub's lock, waiting on nothing.
+    fn runs_together(&self) -> bool {
+        true
+    }
     fn description(&self) -> String {
         "Send a message to another running agent of this conversation: \"main\" (the conversation's own agent) or a subagent by name. It reads it at its next step.".into()
     }
@@ -294,6 +299,11 @@ impl Tool for StopAgentTool {
     }
     fn kind(&self) -> &str {
         "agent.unknown"
+    }
+    /// A program stops a subagent it started while that one runs: one
+    /// change under the hub's lock, waiting on nothing.
+    fn runs_together(&self) -> bool {
+        true
     }
     fn description(&self) -> String {
         "Stop a running subagent by name. A stopped foreground agent returns what it had so far."
