@@ -181,7 +181,11 @@ async fn the_schema_field_says_how_many_tries_in_words() {
     assert!(!none.contains("asked again"), "{none}");
     assert!(none.contains("one that does not match throws"), "{none}");
     assert!(said(1).contains("asked again once"), "{}", said(1));
-    assert!(said(3).contains("asked again, at most 3 times"), "{}", said(3));
+    assert!(
+        said(3).contains("asked again, at most 3 times"),
+        "{}",
+        said(3)
+    );
 }
 
 /// A typed call whose subagent never answered (stopped, failed) says what

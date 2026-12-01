@@ -273,7 +273,9 @@ impl Check<'_> {
             ) {
                 (Some(prop), _) => self.value(prop, v, &here, REF_HOPS)?,
                 (None, _) if patterned => {}
-                (None, Some(Value::Bool(false))) => return self.fail(|| format!("no field `{here}`")),
+                (None, Some(Value::Bool(false))) => {
+                    return self.fail(|| format!("no field `{here}`"));
+                }
                 (None, Some(other @ Value::Object(_))) => self.value(other, v, &here, REF_HOPS)?,
                 (None, _) => {}
             }

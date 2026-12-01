@@ -142,7 +142,9 @@ impl Tool for AgentTool {
                 "one that never matches",
             ),
             n => (
-                format!(" (told what is wrong and asked again, at most {n} times, when it does not)"),
+                format!(
+                    " (told what is wrong and asked again, at most {n} times, when it does not)"
+                ),
                 "one that never matches",
             ),
         };

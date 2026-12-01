@@ -231,7 +231,10 @@ fn a_long_enum_is_told_cut_and_judged_quickly() {
     let allowed: Vec<Value> = (0..10_000).map(|i| json!(format!("member-{i}"))).collect();
     let said = fit_value(&json!({ "enum": allowed }), &json!("x")).unwrap_err();
     assert!(said.chars().count() < 300, "{said}");
-    assert!(said.starts_with("the value is \"x\", not one of \"member-0\", "), "{said}");
+    assert!(
+        said.starts_with("the value is \"x\", not one of \"member-0\", "),
+        "{said}"
+    );
     assert!(said.ends_with(" and 9992 more"), "{said}");
     let schema = json!({
         "type": "array",
