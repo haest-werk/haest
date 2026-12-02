@@ -378,7 +378,7 @@ impl Link {
         let id = inbound.id;
         let req = inbound.request;
         if req.needs_command() && self.grant.access == Access::Watch {
-            let why = "this connection may only watch: turns, controls and approval answers need command access";
+            let why = "this connection may only watch: turns, controls, approval answers and side questions need command access";
             return self.reply(Outbound::refused(id, why));
         }
         if self.held.load(Ordering::Relaxed) >= MAX_IN_FLIGHT && !answered_at_once(&req) {
