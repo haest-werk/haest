@@ -226,6 +226,19 @@ async fn a_cancelled_question_is_cancelled() {
     );
 }
 
+/// A question with nothing in it is refused before any call.
+#[tokio::test]
+async fn an_empty_question_is_refused_before_any_call() {
+    let provider = ScriptedProvider::new([text_answer("No question came through.")]);
+    let (agent, _) = agent_with(&provider, Opts::default());
+    for blank in ["", " \n\t "] {
+        let err = ask(&agent.view(), blank).await.unwrap_err();
+        assert!(matches!(err, SideQuestionError::NoQuestion), "{err:?}");
+        assert_eq!(err.usage(), Usage::default(), "nothing spent");
+    }
+    assert!(provider.requests().is_empty());
+}
+
 /// A model spec no provider serves is refused before any call.
 #[tokio::test]
 async fn a_model_no_provider_serves_is_refused_before_any_call() {

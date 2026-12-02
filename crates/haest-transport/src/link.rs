@@ -454,15 +454,22 @@ impl Link {
                         origin: turn_origin(self.grant.origin, origin),
                     }),
                     wire::Control::StopJob { job } => Ok(Control::StopJob(job)),
-                    // A verb a newer haest-wire reads and this transport does not serve.
-                    _ => Err("this end does not serve that verb".to_string()),
+                    // A verb a newer haest-wire reads and this transport does
+                    // not serve: not invalid, so no code.
+                    _ => {
+                        return self
+                            .reply(Outbound::refused(id, "this end does not serve that verb"));
+                    }
                 };
+                // What is left is a field this end cannot take as it is.
                 match change {
                     Ok(change) => self.spawn(id, true, |b| async move {
                         b.control(change).await?;
                         Ok(None)
                     }),
-                    Err(why) => self.reply(Outbound::refused(id, why)),
+                    Err(why) => {
+                        self.reply(Outbound::refused(id, why).with_code(wire::INVALID_REQUEST));
+                    }
                 }
             }
             _ => {

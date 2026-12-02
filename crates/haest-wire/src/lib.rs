@@ -137,6 +137,7 @@
 
 mod words;
 
+mod codes;
 mod envelope;
 mod frames;
 mod inbound;
@@ -147,11 +148,9 @@ mod side;
 mod status;
 mod work;
 
+pub use codes::{CLOSED, INVALID_REQUEST, MODEL_ERROR, NO_ANSWER, NO_MODEL, RETRY_LATER};
 pub use envelope::{Envelope, Framer, Path, WIRE_V, now_ms};
-pub use frames::{
-    Access, Answerer, CLOSED, CompactTrigger, Level, MODEL_ERROR, NO_ANSWER, NO_MODEL, Origin,
-    Outbound, RETRY_LATER, Token,
-};
+pub use frames::{Access, Answerer, CompactTrigger, Level, Origin, Outbound, Token};
 pub use inbound::{Answer, Control, DecodeError, Inbound, Request, decode, decode_value};
 pub use inventory::{Inventory, McpServerInfo, McpState};
 pub use lines::{LineDecoder, LineTooLong, encode_line};

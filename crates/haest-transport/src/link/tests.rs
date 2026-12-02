@@ -504,13 +504,13 @@ async fn a_change_replies_after_the_status_that_shows_it() {
     )
     .await;
     let reply = peer.reply("b").await.pop().unwrap();
-    assert_eq!(reply["ok"], false);
+    assert_eq!(reply["code"], "invalid_request", "{reply}");
     // A blank model is refused here; no model at all is not a request.
     let blank = json!({"v": 1, "id": "n", "type": "control", "verb": "set_model", "model": " "});
     peer.send(blank).await;
     let error = |reply: &Value| reply["error"].as_str().unwrap_or_default().to_string();
     let reply = peer.reply("n").await.pop().unwrap();
-    assert!(error(&reply).contains("needs a model"), "{reply}");
+    assert_eq!(reply["code"], "invalid_request", "{reply}");
     peer.send(json!({"v": 1, "id": "o", "type": "control", "verb": "set_model"}))
         .await;
     let reply = peer.reply("o").await.pop().unwrap();
@@ -533,7 +533,7 @@ async fn a_wake_reaches_the_conversation_which_refuses_it_when_nothing_waits() {
     peer.send(blank).await;
     let reply = peer.reply("b").await.pop().unwrap();
     assert_eq!(reply["ok"], false, "{reply}");
-    assert!(!error(&reply).is_empty(), "{reply}");
+    assert_eq!(reply["code"], "invalid_request", "{reply}");
 }
 
 #[tokio::test]

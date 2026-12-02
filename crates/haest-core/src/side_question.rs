@@ -73,6 +73,9 @@ pub struct SideAnswer {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum SideQuestionError {
+    /// The question is empty, or only white space: no call was made.
+    #[error("the side question is empty")]
+    NoQuestion,
     /// The conversation's model spec resolves to no provider: no call was
     /// made.
     #[error(transparent)]
@@ -106,7 +109,7 @@ impl SideQuestionError {
     /// What the call cost before it failed; nothing when none was made.
     pub fn usage(&self) -> Usage {
         match self {
-            Self::Model(_) => Usage::default(),
+            Self::NoQuestion | Self::Model(_) => Usage::default(),
             Self::Failed { usage, .. }
             | Self::NoAnswer { usage, .. }
             | Self::Cancelled { usage } => usage.clone(),
@@ -134,8 +137,10 @@ impl AgentView {
     ///
     /// # Errors
     ///
-    /// [`SideQuestionError::Model`] when the model spec resolves to no
-    /// provider (no call made); [`SideQuestionError::Failed`] with the
+    /// [`SideQuestionError::NoQuestion`] when `question` is empty or only
+    /// white space, and [`SideQuestionError::Model`] when the model spec
+    /// resolves to no provider (no call made either way);
+    /// [`SideQuestionError::Failed`] with the
     /// provider's words; [`SideQuestionError::NoAnswer`] when the reply is
     /// no whole text; [`SideQuestionError::Cancelled`] when `cancel` fired.
     ///
@@ -173,6 +178,9 @@ impl AgentView {
         earlier: &[SideExchange],
         cancel: &CancellationToken,
     ) -> Result<SideAnswer, SideQuestionError> {
+        if question.trim().is_empty() {
+            return Err(SideQuestionError::NoQuestion);
+        }
         let seen = self.seen();
         // Quiet and toolless: the conversation's hooks hear nothing of it
         // (an effort fitted, media withheld), and no tool is offered.

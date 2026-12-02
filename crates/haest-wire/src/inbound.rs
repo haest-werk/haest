@@ -91,8 +91,9 @@ pub enum Request {
     /// conversation, its stream or its spend. Answered while a turn runs
     /// too, without waiting for it or stopping it. It spends money, so it
     /// needs `command` access. A failure's code: [`MODEL_ERROR`](crate::MODEL_ERROR),
-    /// [`NO_ANSWER`](crate::NO_ANSWER), [`NO_MODEL`](crate::NO_MODEL) or
-    /// [`CLOSED`](crate::CLOSED).
+    /// [`NO_ANSWER`](crate::NO_ANSWER), [`NO_MODEL`](crate::NO_MODEL),
+    /// [`CLOSED`](crate::CLOSED), or [`INVALID_REQUEST`](crate::INVALID_REQUEST)
+    /// for a question with nothing in it (no model is asked).
     SideQuestion {
         /// What is asked.
         question: String,

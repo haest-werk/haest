@@ -149,12 +149,19 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   while a turn runs, published before each model call and as each answer
   lands, and only while a view exists) and the `side_question` module
   (`AgentView::side_question`, `SideExchange`, `SideAnswer`,
-  `SideQuestionError`). haest-wire gains the `side_question` request
+  `SideQuestionError`; an empty or blank question is refused as
+  `SideQuestionError::NoQuestion` before any model call). haest-wire gains
+  the `side_question` request
   (`Request::SideQuestion {question, history}`, `history` the side
   thread's earlier `{question, response}` pairs, oldest first, optional),
   its result `SideAnswer` (`{"response", "modelSpec"}`) and the refusal
-  codes `model_error`, `no_answer`, `no_model` and `closed` beside
-  `retry_later`. It needs command access. haest-session gains
+  codes `invalid_request`, `model_error`, `no_answer`, `no_model` and
+  `closed` beside `retry_later`, declared together in one place
+  (`INVALID_REQUEST`, `MODEL_ERROR`, ...). `invalid_request` marks a
+  request to fix before sending again: a blank side question, and the
+  transport's own refusals of a `set_model` with no model, a `wake` with
+  no event and a `set_effort` level it does not read. `side_question`
+  needs command access. haest-session gains
   `Backend::side_question` (default: refused as
   `SessionError::Unsupported`), `Driven::view` (default None; a bare
   `Agent` hands its own), `SessionHandle::side_question` (answered on the
@@ -164,8 +171,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   variants, and `SessionError::code`, the refusal's wire code.
   haest-transport serves `side_question` on every connection with command
   access (a watch connection is refused), and every refusal now carries
-  `SessionError::code` (`retry_later` as before, and `closed`, `no_model`,
-  `model_error`, `no_answer`). haest-runtime hands its agent's view to the
+  `SessionError::code` (`retry_later` as before, and `closed`,
+  `invalid_request`, `no_model`, `model_error`, `no_answer`). haest-runtime
+  hands its agent's view to the
   session (`Driven::view`), `SlashBackend` forwards `side_question`, and
   `/btw <question>` is a built-in slash command: at a prompt it asks
   between turns; from a program's `SlashBackend` it is answered at once,

@@ -61,6 +61,27 @@ async fn a_side_question_is_answered_while_a_turn_runs_and_the_turn_goes_on() {
     assert!(!kept.contains("It waits on its tool."), "{kept}");
 }
 
+/// A question with nothing in it is refused as an invalid request before
+/// any model is asked.
+#[tokio::test]
+async fn an_empty_side_question_is_refused_with_no_model_call() {
+    let model = ScriptedProvider::new([text_answer("No question came through.")]);
+    let (s, _) = session(&model, hub());
+    let mut peer = Peer::parent(s);
+
+    for (id, question) in [("q1", ""), ("q2", " \n\t ")] {
+        peer.send(side_question(id, question, json!([]))).await;
+        let reply = peer.reply(id).await.pop().unwrap();
+        let refused = (&reply["ok"], &reply["code"]);
+        assert_eq!(
+            refused,
+            (&json!(false), &json!("invalid_request")),
+            "{reply}"
+        );
+    }
+    assert!(model.requests().is_empty(), "no model call");
+}
+
 /// A failed model call and a reply with no text each come back refused,
 /// with their codes; the conversation is not touched by either.
 #[tokio::test]

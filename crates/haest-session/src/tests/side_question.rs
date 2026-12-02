@@ -8,7 +8,7 @@ use haest_core::{
     Message, ModelError, Tools, Usage,
     side_question::{SideExchange, SideQuestionError},
 };
-use haest_wire::{CLOSED, MODEL_ERROR, NO_ANSWER, NO_MODEL, RETRY_LATER, State};
+use haest_wire::{CLOSED, INVALID_REQUEST, MODEL_ERROR, NO_ANSWER, NO_MODEL, RETRY_LATER, State};
 
 use super::{
     hub,
@@ -108,6 +108,7 @@ fn each_failure_has_its_code() {
     assert_eq!(side(nothing), Some(NO_ANSWER));
     let cancelled = SideQuestionError::Cancelled { usage: usage() };
     assert_eq!(side(cancelled), Some(CLOSED));
+    assert_eq!(side(SideQuestionError::NoQuestion), Some(INVALID_REQUEST));
     assert_eq!(SessionError::TurnRuns.code(), Some(RETRY_LATER));
     assert_eq!(SessionError::Held.code(), None);
 }

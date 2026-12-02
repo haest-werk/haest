@@ -1,0 +1,29 @@
+//! A refusal's [`code`](crate::Outbound::Reply): what kind of refusal it
+//! is, for a program to act on. A reply that did it carries none, and so
+//! does a refusal of any other kind; the `error` beside it is for a person.
+//! A new code is additive: a program treats one it does not know as a
+//! refusal with no code.
+
+/// The same request may be taken later, sent again as it is (a `wake`
+/// while a turn runs).
+pub const RETRY_LATER: &str = "retry_later";
+
+/// The request is not one to take as it is: a field it needs is empty (a
+/// `side_question` with no question, a `set_model` with no model, a `wake`
+/// with no event) or holds a word this end does not read (a `set_effort`
+/// level). Sent again unchanged, it is refused again.
+pub const INVALID_REQUEST: &str = "invalid_request";
+
+/// The conversation has ended, so nothing more runs.
+pub const CLOSED: &str = "closed";
+
+/// The model call failed; the error carries the provider's words (a
+/// `side_question`).
+pub const MODEL_ERROR: &str = "model_error";
+
+/// The model answered with no text (a `side_question`).
+pub const NO_ANSWER: &str = "no_answer";
+
+/// The conversation's model spec resolves to no provider (no key, an
+/// unknown provider), so no call was made (a `side_question`).
+pub const NO_MODEL: &str = "no_model";

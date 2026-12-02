@@ -7,7 +7,8 @@ use haest_core::{
     side_question::{SideAnswer, SideExchange, SideQuestionError},
 };
 use haest_wire::{
-    Answer, CLOSED, Inventory, MODEL_ERROR, NO_ANSWER, NO_MODEL, Origin, RETRY_LATER, Snapshot,
+    Answer, CLOSED, INVALID_REQUEST, Inventory, MODEL_ERROR, NO_ANSWER, NO_MODEL, Origin,
+    RETRY_LATER, Snapshot,
 };
 
 use crate::Subscription;
@@ -211,15 +212,17 @@ impl SessionError {
 
     /// The refusal's code on the wire, for a program: [`RETRY_LATER`] for
     /// [`TurnRuns`](Self::TurnRuns), [`CLOSED`] for [`Closed`](Self::Closed),
-    /// and a side question's by why it has no answer ([`NO_MODEL`],
-    /// [`MODEL_ERROR`], [`NO_ANSWER`], and [`CLOSED`] when it was cancelled,
-    /// which a session does only as it closes). None for the rest.
+    /// and a side question's by why it has no answer ([`INVALID_REQUEST`]
+    /// for an empty one, [`NO_MODEL`], [`MODEL_ERROR`], [`NO_ANSWER`], and
+    /// [`CLOSED`] when it was cancelled, which a session does only as it
+    /// closes). None for the rest.
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Self::TurnRuns => Some(RETRY_LATER),
             Self::Closed => Some(CLOSED),
             Self::SideQuestion(why) => match why {
+                SideQuestionError::NoQuestion => Some(INVALID_REQUEST),
                 SideQuestionError::Model(_) => Some(NO_MODEL),
                 SideQuestionError::Failed { .. } => Some(MODEL_ERROR),
                 SideQuestionError::NoAnswer { .. } => Some(NO_ANSWER),
