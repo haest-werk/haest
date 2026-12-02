@@ -11,18 +11,16 @@ use agent_client_protocol::v1::schema::{
     SessionId, SessionUpdate, StateUpdate, SubagentUpdate, ToolCall as AcpCall, ToolCallStatus,
     ToolCallUpdate,
 };
-use haest_core::{
-    AssistantPart, Effort, LoopEvent, StopReason, ToolSourceRef, task_board::TaskBoard,
-};
+use haest_core::{AssistantPart, Effort, LoopEvent, StopReason, ToolSourceRef};
 use haest_session::{Body, Frame, Subscription};
-use haest_wire::{Level, Outbound, Snapshot};
+use haest_wire::{Level, Outbound, Snapshot, TaskInfo};
 use tokio::sync::{oneshot, watch};
 
 use crate::{
     config,
     state::Announced,
     tell::{Teller, agent_text, agent_thought},
-    translate::{call_fields, new_call, plan, result_fields, tool_kind},
+    translate::{call_fields, new_call, result_fields, stream_plan, tool_kind},
 };
 
 /// What one agent's stream (main's, or a subagent's) has said of the model
@@ -45,7 +43,6 @@ struct Child {
 pub(crate) struct Forwarder {
     tell: Teller,
     tools: ToolSourceRef,
-    board: TaskBoard,
     cwd: PathBuf,
     announced: Announced,
     /// The model and effort the client was last told.
@@ -63,22 +60,21 @@ pub(crate) struct Forwarder {
 }
 
 impl Forwarder {
-    /// A session's forwarder: `tools` say each call's kind, `board` is the
-    /// task list, `cwd` what a relative path is against; `shown` the model
-    /// and effort and `plan` the task list the client already has.
+    /// A session's forwarder: `tools` say each call's kind, `cwd` what a
+    /// relative path is against; `shown` the model and effort and `plan`
+    /// the task list the client already has. The task list's changes come
+    /// on the stream (its `tasks` frames).
     pub(crate) fn new(
         tell: Teller,
         tools: ToolSourceRef,
-        board: TaskBoard,
         cwd: PathBuf,
         announced: Announced,
         shown: (String, Option<String>),
+        plan: Plan,
     ) -> Self {
-        let plan = plan(&board.list());
         Self {
             tell,
             tools,
-            board,
             cwd,
             announced,
             shown,
@@ -135,6 +131,7 @@ impl Forwarder {
                 self.tell.notice(Level::Info, &text);
             }
             Body::Wire(Outbound::Status(now)) => self.status(now),
+            Body::Wire(Outbound::Tasks { tasks }) => self.task_list(tasks),
             // Frames were lost: each answer says all of itself again.
             Body::Wire(Outbound::Gap { .. }) => self.said.clear(),
             _ => {}
@@ -205,8 +202,8 @@ impl Forwarder {
     }
 
     /// The task list, when it is not what the client was last told.
-    fn task_list(&mut self) {
-        let now = plan(&self.board.list());
+    fn task_list(&mut self, tasks: &[TaskInfo]) {
+        let now = stream_plan(tasks);
         if now != self.plan {
             self.plan = now.clone();
             self.tell.send(&self.tell.session, SessionUpdate::Plan(now));
@@ -302,9 +299,6 @@ impl Forwarder {
                 let update = ToolCallUpdate::new(call.id.clone(), fields);
                 self.tell
                     .send(session, SessionUpdate::ToolCallUpdate(update));
-                if main && kind == "todo.write" {
-                    self.task_list();
-                }
             }
             LoopEvent::Guard { text } if main => self.tell.notice(Level::Warning, text),
             // A cap or the budget stopped the turn: the human hears why. A

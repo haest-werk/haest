@@ -14,6 +14,7 @@ use haest_core::{
     remedy::Limit,
     task_board::{Task, TaskStatus},
 };
+use haest_wire::{TaskInfo, TaskState};
 use serde_json::Value;
 
 /// The protocol's kind for a tool of haest's `kind` ([`Tool::kind`]): how a
@@ -156,17 +157,35 @@ pub(crate) fn result_fields(
 
 /// The task list as the protocol's plan: every task, in order, with its status.
 pub(crate) fn plan(tasks: &[Task]) -> Plan {
+    plan_of(tasks.iter().map(|t| {
+        let status = match t.status {
+            TaskStatus::InProgress => PlanEntryStatus::InProgress,
+            TaskStatus::Completed => PlanEntryStatus::Completed,
+            // Pending, and a status newer than this crate: not started.
+            _ => PlanEntryStatus::Pending,
+        };
+        (t.subject.as_str(), status)
+    }))
+}
+
+/// The task list as the stream's `tasks` frame carries it, as the plan the
+/// client shows: the same entries [`plan`] makes of the board's.
+pub(crate) fn stream_plan(tasks: &[TaskInfo]) -> Plan {
+    plan_of(tasks.iter().map(|t| {
+        let status = match t.status {
+            TaskState::InProgress => PlanEntryStatus::InProgress,
+            TaskState::Completed => PlanEntryStatus::Completed,
+            // Pending, and a state newer than this crate: not started.
+            _ => PlanEntryStatus::Pending,
+        };
+        (t.subject.as_str(), status)
+    }))
+}
+
+/// One plan entry per task, in order.
+fn plan_of<'t>(tasks: impl Iterator<Item = (&'t str, PlanEntryStatus)>) -> Plan {
     let entries = tasks
-        .iter()
-        .map(|t| {
-            let status = match t.status {
-                TaskStatus::InProgress => PlanEntryStatus::InProgress,
-                TaskStatus::Completed => PlanEntryStatus::Completed,
-                // Pending, and a status newer than this crate: not started.
-                _ => PlanEntryStatus::Pending,
-            };
-            PlanEntry::new(t.subject.clone(), PlanEntryPriority::Medium, status)
-        })
+        .map(|(subject, status)| PlanEntry::new(subject, PlanEntryPriority::Medium, status))
         .collect();
     Plan::new(entries)
 }

@@ -7,6 +7,7 @@ use agent_client_protocol::v1::schema::{
     PlanEntryStatus, StopReason as AcpStop, ToolCallContent, ToolCallStatus, ToolKind,
 };
 use haest_core::{JsonMap, StopReason, ToolCall, remedy::Limit, task_board::Task};
+use haest_wire::{TaskInfo, TaskState};
 use serde_json::{Value, json};
 
 use super::*;
@@ -115,20 +116,34 @@ fn the_task_list_is_a_plan_in_order() {
         task("2", "in_progress"),
         task("3", "pending"),
     ];
-    let plan = plan(&tasks);
-    let shown: Vec<(&str, PlanEntryStatus)> = plan
-        .entries
+    let want = [
+        ("task 1", PlanEntryStatus::Completed),
+        ("task 2", PlanEntryStatus::InProgress),
+        ("task 3", PlanEntryStatus::Pending),
+    ];
+    let shown = |plan: &agent_client_protocol::v1::schema::Plan| -> Vec<(String, PlanEntryStatus)> {
+        (plan.entries.iter())
+            .map(|e| (e.content.clone(), e.status.clone()))
+            .collect()
+    };
+    let want: Vec<(String, PlanEntryStatus)> = want
         .iter()
-        .map(|e| (e.content.as_str(), e.status.clone()))
+        .map(|(s, st)| (s.to_string(), st.clone()))
         .collect();
-    assert_eq!(
-        shown,
-        [
-            ("task 1", PlanEntryStatus::Completed),
-            ("task 2", PlanEntryStatus::InProgress),
-            ("task 3", PlanEntryStatus::Pending),
-        ]
-    );
+    assert_eq!(shown(&plan(&tasks)), want, "the board's");
+
+    // The stream's tasks frame makes the same plan.
+    let streamed: Vec<TaskInfo> = (tasks.iter())
+        .map(|t| {
+            let state = match t.status.as_str() {
+                "completed" => TaskState::Completed,
+                "in_progress" => TaskState::InProgress,
+                _ => TaskState::Pending,
+            };
+            TaskInfo::new(t.id.clone(), t.subject.clone(), state)
+        })
+        .collect();
+    assert_eq!(shown(&stream_plan(&streamed)), want, "the stream's");
 }
 
 #[test]

@@ -40,7 +40,6 @@ use crate::{
     tell::Teller,
 };
 
-/// The built-in command that compacts the conversation.
 /// What the client asked to open.
 pub(crate) struct Request {
     pub(crate) cwd: PathBuf,
@@ -161,7 +160,8 @@ pub(crate) async fn open(
     }
     let (ready, go) = oneshot::channel();
     let shown = (model_spec.clone(), effort.map(|e| e.as_str().to_string()));
-    let forwarder = Forwarder::new(tell.clone(), tools, board, cwd, announced, shown);
+    let told_plan = crate::translate::plan(&board.list());
+    let forwarder = Forwarder::new(tell.clone(), tools, cwd, announced, shown, told_plan);
     let forward = tokio::spawn(forwarder.run(sub, go, told));
     let live = Arc::new(Live {
         id,
