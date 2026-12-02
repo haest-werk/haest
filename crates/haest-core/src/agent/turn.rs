@@ -15,7 +15,7 @@ use super::{
 };
 use crate::{
     agent::Agent,
-    caps::estimate_request_tokens,
+    caps::estimate_request_parts,
     deps::AgentHooks,
     error::report,
     events::{EventSink, LoopEvent, TurnOutcome},
@@ -275,12 +275,11 @@ impl Agent {
         let mut req = prefix.request(resolved.model().to_string(), messages, t.cancel.clone());
         // Sized before it is announced: a request too big to send never
         // went out, so no ModelStart says it did.
-        let estimate = estimate_request_tokens(&req.system, &req.messages, req.sent_tools());
-        if let Some(too_big) = t.guard.too_big(estimate, self.turn_caps().as_ref()) {
+        let parts = estimate_request_parts(&req.system, &req.messages, req.sent_tools());
+        if let Some(too_big) = t.guard.too_big(parts.total, self.turn_caps().as_ref()) {
             t.refused_by = too_big.limit;
             return refuse(resolved.model(), &too_big.text, t);
         }
-        self.prefix = Some(PrefixSize::of(&req.system, req.sent_tools(), estimate));
         t.sink.emit(LoopEvent::ModelStart {
             provider: resolved.provider().id().to_string(),
             model: resolved.model().to_string(),
@@ -311,6 +310,9 @@ impl Agent {
             if t.journal.is_some() {
                 t.call_ids.unique(&mut msg, &self.history);
             }
+            // Measured with its own request: a failed call leaves the last
+            // answered call's pair.
+            self.prefix = Some(PrefixSize::answered(parts, &msg.usage));
             self.cache.answered(sent_at);
             self.cache.tool_baseline = baseline.map(|tools| (self.model_spec.clone(), tools));
             // Recorded with its answer, right before it: a call that failed

@@ -237,7 +237,7 @@ impl Agent {
     /// it went out, scaled by how it measured. None before this agent's
     /// first call (a resumed conversation's included).
     pub fn prefix_tokens(&self) -> Option<PrefixTokens> {
-        Some(self.prefix?.measured(&self.history))
+        Some(self.prefix?.measured())
     }
 
     /// How many times [`compact`](crate::compaction::compact) summarised

@@ -1,53 +1,40 @@
 //! How much of the context the system prompt and the tool definitions
-//! take: estimated on each request as it goes out, scaled by how that
-//! request measured.
+//! take: estimated on each request as it goes out, scaled by how that same
+//! request measured once its answer landed.
 
-use crate::{
-    compaction::calibrated,
-    messages::{Message, StopReason},
-    provider::ToolSpec,
-};
+use crate::{caps::RequestParts, compaction::calibrated, messages::Usage};
 
-/// The last request's system prompt and tools, at the request-size cap's
-/// estimate (~4 characters a token), beside the whole request's estimate.
+/// The last answered request's system prompt and tools, at the
+/// request-size estimate (~4 characters a token), beside the whole
+/// request's estimate and what the call measured.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct PrefixSize {
     system: u64,
     tools: u64,
     request: u64,
+    /// What the call measured as input (0: unmeasured).
+    input: u64,
 }
 
 impl PrefixSize {
-    /// The prefix of a request estimated at `request` tokens in all.
-    pub(crate) fn of(system: &str, tools: &[ToolSpec], request: u64) -> Self {
-        let tools = serde_json::to_string(tools).unwrap_or_default();
-        let tokens = |chars: usize| (chars as u64).div_ceil(4);
+    /// A request estimated as `parts`, answered with `usage`: its input is
+    /// the measure (the output is not the prefix's).
+    pub(crate) fn answered(parts: RequestParts, usage: &Usage) -> Self {
         Self {
-            system: tokens(system.chars().count()),
-            tools: tokens(tools.chars().count()),
-            request,
+            system: parts.system,
+            tools: parts.tools,
+            request: parts.total,
+            input: usage
+                .input
+                .saturating_add(usage.cache_read)
+                .saturating_add(usage.cache_write),
         }
     }
 
-    /// Scaled by how the newest answered call in `history` measured against
-    /// this request's estimate (its input; the output is not the prefix's).
-    pub(crate) fn measured(&self, history: &[Message]) -> PrefixTokens {
-        let input = history.iter().rev().find_map(|m| match m {
-            Message::Assistant(a) if a.stop_reason != StopReason::Error => {
-                let u = &a.usage;
-                Some(
-                    u.input
-                        .saturating_add(u.cache_read)
-                        .saturating_add(u.cache_write),
-                )
-            }
-            _ => None,
-        });
-        let scale = |n: u64| calibrated(n, input.unwrap_or(0), self.request);
-        PrefixTokens {
-            system: scale(self.system),
-            tools: scale(self.tools),
-        }
+    /// Scaled by how the call measured against its own estimate.
+    pub(crate) fn measured(&self) -> PrefixTokens {
+        let scale = |n: u64| calibrated(n, self.input, self.request);
+        PrefixTokens::new(scale(self.system), scale(self.tools))
     }
 }
 
@@ -61,4 +48,13 @@ pub struct PrefixTokens {
     pub system: u64,
     /// The tool definitions sent with it.
     pub tools: u64,
+}
+
+impl PrefixTokens {
+    /// `system` tokens of system prompt and `tools` of tool definitions: a
+    /// host's own conversation (a `Driven` outside haest-core) says its
+    /// prefix with this.
+    pub fn new(system: u64, tools: u64) -> Self {
+        Self { system, tools }
+    }
 }
