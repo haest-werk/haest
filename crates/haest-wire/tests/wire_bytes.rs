@@ -4,9 +4,9 @@
 //! is, and each line must read back as the value that wrote it.
 
 use haest_wire::{
-    Access, Answer, Answerer, CompactTrigger, Control, Envelope, Framer, Inbound, JobEnd, JobInfo,
-    Level, Origin, Outbound, Path, Request, Snapshot, State, TaskInfo, TaskState, UnknownWord,
-    decode,
+    Access, Answer, Answerer, CompactTrigger, Control, Envelope, Framer, Inbound, Inventory,
+    JobEnd, JobInfo, Level, McpServerInfo, Origin, Outbound, Path, Request, Snapshot, State,
+    TaskInfo, TaskState, UnknownWord, decode,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::json;
@@ -105,6 +105,10 @@ fn every_request_is_the_line_it_was() {
         ),
         (Request::Snapshot, r#"{"v":1,"id":"r1","type":"snapshot"}"#),
         (Request::History, r#"{"v":1,"id":"r1","type":"history"}"#),
+        (
+            Request::Inventory,
+            r#"{"v":1,"id":"r1","type":"inventory"}"#,
+        ),
         (
             Request::Events {
                 after: 5,
@@ -445,4 +449,22 @@ fn the_tasks_frame_is_the_line_it_is() {
     for (frame, line) in frames.into_iter().zip(lines) {
         pinned(&framer.stamp(Path::main(), frame), line);
     }
+}
+
+/// The inventory a reply carries: camelCase keys, an MCP server's state as
+/// a word, its error only when it failed.
+#[test]
+fn the_inventory_is_the_json_it_is() {
+    let mut offered = Inventory::new("0.9.0");
+    offered.tools = vec!["Read".into()];
+    offered.commands = vec!["model".into(), "plan".into()];
+    offered.skills = vec!["review".into()];
+    offered.mcp_servers = vec![
+        McpServerInfo::connected("echo"),
+        McpServerInfo::failed("broken", "spawn /no/such/program"),
+    ];
+    pinned(
+        &offered,
+        r#"{"version":"0.9.0","tools":["Read"],"commands":["model","plan"],"skills":["review"],"agents":[],"mcpServers":[{"name":"echo","status":"connected"},{"name":"broken","status":"failed","error":"spawn /no/such/program"}]}"#,
+    );
 }

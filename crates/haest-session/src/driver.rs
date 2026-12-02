@@ -35,6 +35,7 @@ pub(crate) enum Command<D> {
     },
     Snapshot(oneshot::Sender<Snapshot>),
     History(oneshot::Sender<History>),
+    Inventory(oneshot::Sender<haest_wire::Inventory>),
     With(Job<D>),
     Hold(oneshot::Sender<()>),
     Release,
@@ -252,6 +253,9 @@ impl<D: Driven> Driver<D> {
                 let seq = self.hub.last_seq();
                 let messages = self.driven.history();
                 let _ = tx.send(History::new(seq, messages));
+            }
+            Command::Inventory(tx) => {
+                let _ = tx.send(self.driven.inventory());
             }
             // After a close was asked it is dropped unstarted, and its
             // caller reads Closed: the close comes first.

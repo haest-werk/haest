@@ -16,6 +16,12 @@ pub(crate) enum Outcome {
     Exit,
 }
 
+/// haest's own slash commands, as [`resolve`] runs them (`quit` is
+/// `exit`'s other name): what a peer offers to complete.
+pub(crate) const BUILTIN: &[&str] = &[
+    "model", "effort", "budget", "compact", "clear", "skills", "changes", "apply", "help", "exit",
+];
+
 const HELP: &str = "Commands: /model [provider:model], /effort [level|default], /budget [usd | tokens <n>], /compact, /clear, /skills, /changes and /apply (sandbox edits to disk), /<skill> [args], /exit";
 
 /// Resolve one input line. Plain text passes through unchanged. `cancel`
@@ -233,5 +239,23 @@ mod tests {
         // A whole number, in the doc's own spelling, is still a cap.
         resolve(&mut rt, "/budget tokens 4e7", &cancel).await;
         assert_eq!(ledger.caps().max_unpriced_tokens, 40_000_000);
+    }
+
+    /// Every command a peer is offered to complete is one haest runs: none
+    /// of them goes to the model as text. A name no command has does.
+    #[tokio::test]
+    async fn every_offered_command_is_one_haest_runs() {
+        let hub = Hub::new("t");
+        let mut rt = runtime(&hub).await;
+        let cancel = CancellationToken::new();
+        for name in BUILTIN {
+            let outcome = resolve(&mut rt, &format!("/{name}"), &cancel).await;
+            assert!(
+                !matches!(outcome, Outcome::Send(_)),
+                "/{name} went to the model"
+            );
+        }
+        let unknown = resolve(&mut rt, "/no-such-command", &cancel).await;
+        assert!(matches!(unknown, Outcome::Send(_)));
     }
 }

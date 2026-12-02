@@ -167,6 +167,9 @@ impl Backend for Hooked {
     async fn history(&self) -> Result<History, SessionError> {
         (self.history)(self.inner.clone()).await
     }
+    async fn inventory(&self) -> Result<haest_wire::Inventory, SessionError> {
+        self.inner.inventory().await
+    }
     async fn close(&self) {
         self.inner.close().await;
     }

@@ -1,0 +1,86 @@
+//! [`Inventory`]: what a conversation has to offer, as the `inventory`
+//! request's reply carries it.
+
+use serde::{Deserialize, Serialize};
+
+use crate::words::word_enum;
+
+/// What a conversation has to offer a peer that shows it: the reply to an
+/// `inventory` request.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct Inventory {
+    /// haest's version.
+    pub version: String,
+    /// The tools the model is offered now, by name, in the order it sees
+    /// them. A deferred tool not yet loaded is not among them.
+    pub tools: Vec<String>,
+    /// The slash commands a turn's text may start with, without the `/`:
+    /// haest's own, then the mods'. A skill is one too ([`skills`](Self::skills)).
+    pub commands: Vec<String>,
+    /// The skills found, by name; `/<name>` runs one.
+    pub skills: Vec<String>,
+    /// The subagent kinds the Agent tool may name; empty when it names none.
+    pub agents: Vec<String>,
+    /// The MCP servers it was set up with: each connected one in the order it
+    /// was added, then each that failed.
+    pub mcp_servers: Vec<McpServerInfo>,
+}
+
+impl Inventory {
+    /// An empty inventory of haest `version`.
+    pub fn new(version: impl Into<String>) -> Self {
+        Self {
+            version: version.into(),
+            ..Self::default()
+        }
+    }
+}
+
+word_enum! {
+    /// Where an MCP server stands ([`McpServerInfo`]). More may come: a
+    /// `match` has a `_` arm.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    #[non_exhaustive]
+    pub enum McpState ("MCP server state") {
+        /// Connected: its tools are offered.
+        Connected = "connected",
+        /// It did not connect; its tools are not offered.
+        Failed = "failed",
+    }
+}
+
+/// One MCP server, as [`Inventory::mcp_servers`] lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct McpServerInfo {
+    /// Its name in the settings.
+    pub name: String,
+    /// Whether it connected.
+    pub status: McpState,
+    /// Why it failed, when it did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+impl McpServerInfo {
+    /// The server `name`, connected.
+    pub fn connected(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            status: McpState::Connected,
+            error: None,
+        }
+    }
+
+    /// The server `name`, failed for `error`.
+    pub fn failed(name: impl Into<String>, error: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            status: McpState::Failed,
+            error: Some(error.into()),
+        }
+    }
+}

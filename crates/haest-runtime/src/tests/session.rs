@@ -69,7 +69,7 @@ pub(super) async fn built(
 /// An MCP server in this process with one tool; the handle ends when its
 /// client leaves.
 #[derive(Clone)]
-struct Echo;
+pub(super) struct Echo;
 
 impl ServerHandler for Echo {
     fn get_info(&self) -> InitializeResult {

@@ -14,12 +14,12 @@ use haest::{
     StopReason, TurnOutcome,
     runtime::Ui,
     session::{Backend, Control, History, Input, Meta, SessionError, Subscription},
-    wire::{Answer, Snapshot},
+    wire::{Answer, Inventory, Snapshot},
 };
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    commands::{Outcome, resolve},
+    commands::{BUILTIN, Outcome, resolve},
     run::Session,
     term::TermUi,
 };
@@ -125,6 +125,14 @@ impl Backend for SlashBackend {
 
     async fn history(&self) -> Result<History, SessionError> {
         Backend::history(&self.session).await
+    }
+
+    /// The session's, haest's own slash commands first.
+    async fn inventory(&self) -> Result<Inventory, SessionError> {
+        let mut offered = Backend::inventory(&self.session).await?;
+        let own = BUILTIN.iter().map(|c| (*c).to_string());
+        offered.commands.splice(0..0, own);
+        Ok(offered)
     }
 
     async fn close(&self) {

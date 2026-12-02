@@ -397,6 +397,10 @@ impl Link {
                 let h = b.history().await?;
                 Ok(Some(json!({"seq": h.seq, "messages": h.messages})))
             }),
+            Request::Inventory => self.spawn(id, false, |b| async move {
+                let offered = b.inventory().await?;
+                Ok(Some(serde_json::to_value(offered).unwrap_or(Value::Null)))
+            }),
             Request::Turn { text, origin } => {
                 let input = Input::new(text, turn_origin(self.grant.origin, origin));
                 self.spawn(id, true, |b| async move {

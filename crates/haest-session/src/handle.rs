@@ -248,6 +248,16 @@ impl<D: Driven> SessionHandle<D> {
         self.ask(Command::History).await
     }
 
+    /// What the conversation has to offer ([`Driven::inventory`]). Asked
+    /// during a turn, it answers when that turn ends.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Closed`].
+    pub async fn inventory(&self) -> Result<haest_wire::Inventory, SessionError> {
+        self.ask(Command::Inventory).await
+    }
+
     /// End the conversation: the running turn is stopped, then everything it
     /// started is stopped and its session saved. Returns once that is done
     /// (at once when it has already ended). A durable turn stopped so is
@@ -440,6 +450,10 @@ impl<D: Driven> Backend for SessionHandle<D> {
 
     async fn history(&self) -> Result<History, SessionError> {
         SessionHandle::history(self).await
+    }
+
+    async fn inventory(&self) -> Result<haest_wire::Inventory, SessionError> {
+        SessionHandle::inventory(self).await
     }
 
     async fn close(&self) {

@@ -245,6 +245,12 @@ impl McpHub {
             .collect()
     }
 
+    /// Every connected server's name, in the order they were added. Empty
+    /// after [`close`](Self::close).
+    pub fn servers(&self) -> Vec<String> {
+        self.lock_servers().iter().map(|s| s.name.clone()).collect()
+    }
+
     /// Every server that did not connect since the hub was made, in the order
     /// they failed.
     pub fn failures(&self) -> Vec<McpFailure> {

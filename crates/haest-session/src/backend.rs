@@ -3,7 +3,7 @@
 
 use async_trait::async_trait;
 use haest_core::{Effort, Message, TurnOutcome};
-use haest_wire::{Answer, Origin, Snapshot};
+use haest_wire::{Answer, Inventory, Origin, Snapshot};
 
 use crate::Subscription;
 
@@ -263,6 +263,18 @@ pub trait Backend: Send + Sync {
     ///
     /// [`SessionError::Closed`].
     async fn history(&self) -> Result<History, SessionError>;
+
+    /// What the conversation has to offer: its tools, slash commands,
+    /// skills, subagent kinds and MCP servers. Asked during a turn, it
+    /// answers when that turn ends. Default: an empty one, for a backend
+    /// that keeps no inventory; a backend that wraps another forwards it.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Closed`].
+    async fn inventory(&self) -> Result<Inventory, SessionError> {
+        Ok(Inventory::default())
+    }
 
     /// End the conversation: the running turn is stopped, then everything it
     /// started is stopped and its session saved. Returns once that is done.

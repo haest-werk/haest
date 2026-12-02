@@ -21,7 +21,9 @@ use haest_core::{
 use haest_mods::Mods;
 use haest_session::{Driven, DrivenStatus, Hub, RewritePrompt, RewritePromptRef};
 use haest_tools::{Job, JobStatus, SubagentEvent};
-use haest_wire::{CompactTrigger, JobEnd, JobInfo, Level, Outbound, Path, TaskInfo, TaskState};
+use haest_wire::{
+    CompactTrigger, Inventory, JobEnd, JobInfo, Level, Outbound, Path, TaskInfo, TaskState,
+};
 use tokio_util::sync::CancellationToken;
 
 use crate::{Runtime, Ui, ui::compacted_line};
@@ -156,6 +158,12 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
 
     fn set_model_spec(&mut self, spec: &str) -> Result<(), BoxError> {
         Ok(Runtime::set_model_spec(self, spec)?)
+    }
+
+    /// The tools the model is offered now, the mods' commands, the skills
+    /// and the MCP servers. The Agent tool here names no subagent kinds.
+    fn inventory(&self) -> Inventory {
+        crate::inventory::of(self)
     }
 
     /// For this process: the settings stay the record.

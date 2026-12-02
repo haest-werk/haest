@@ -225,6 +225,13 @@ pub trait Driven: Send + 'static {
         None
     }
 
+    /// What it has to offer a peer that shows it: its tools, slash
+    /// commands, skills, subagent kinds and MCP servers. Asked between
+    /// turns. Default: an empty one.
+    fn inventory(&self) -> haest_wire::Inventory {
+        haest_wire::Inventory::default()
+    }
+
     /// The messages, oldest first.
     fn history(&self) -> Vec<Message>;
 

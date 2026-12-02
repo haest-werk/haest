@@ -79,6 +79,11 @@ pub enum Request {
     /// The messages, and the seq they are current to: the reply's result is
     /// `{"seq": n, "messages": [...]}`. Follow from that seq.
     History,
+    /// What the conversation has to offer: the reply's result is an
+    /// [`Inventory`](crate::Inventory) (its tools, slash commands, skills,
+    /// subagent kinds and MCP servers). Asked during a turn, it answers when
+    /// that turn ends.
+    Inventory,
     /// The stream frames after `after`, from the ring (a `gap` first if it
     /// lost some), then the reply; with `follow`, every new frame after it.
     Events {

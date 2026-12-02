@@ -1,6 +1,6 @@
 //! What a host that relays a person and other agents asks: whose a turn is
-//! (never more than its grant allows), and its controls of the
-//! conversation's background work.
+//! (never more than its grant allows), its controls of the conversation's
+//! background work and its compaction, and what the conversation offers.
 
 use super::*;
 use haest_session::Control;
@@ -107,4 +107,23 @@ async fn the_compaction_verbs_reach_the_session() {
         Control::SetIdleCompact(false),
     ];
     assert_eq!(asked, want);
+}
+
+/// `inventory` is answered with what the session offers, on a connection
+/// that may only watch too: it changes nothing.
+#[tokio::test]
+async fn the_inventory_request_is_answered_with_the_session_s_inventory() {
+    let (s, _) = session(&answers(&[]), hub());
+    let mut peer = Peer::attach(s.clone(), Grant::watch(Origin::Human), Start::default());
+    peer.send(json!({"v": 1, "id": "i", "type": "inventory"}))
+        .await;
+    let reply = peer.reply("i").await.pop().unwrap();
+    s.close().await;
+    assert_eq!(reply["ok"], true, "{reply}");
+    let offered: haest_wire::Inventory = serde_json::from_value(reply["result"].clone()).unwrap();
+    assert_eq!(
+        offered,
+        haest_wire::Inventory::default(),
+        "a bare agent offers nothing"
+    );
 }

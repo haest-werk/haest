@@ -1,0 +1,24 @@
+//! What a conversation has to offer a peer ([`of`]): the `inventory`
+//! request's reply.
+
+use haest_core::error::report;
+use haest_wire::{Inventory, McpServerInfo};
+
+use crate::{Runtime, Ui};
+
+/// `rt`'s inventory: the tools the model is offered now (a deferred tool
+/// not yet loaded is not one), the mods' commands, the skills, and each MCP
+/// server, connected or failed. Its Agent tool names no subagent kinds.
+pub(crate) fn of<U: Ui>(rt: &Runtime<U>) -> Inventory {
+    let mut offered = Inventory::new(env!("CARGO_PKG_VERSION"));
+    let tools = rt.agent().deps().tools().tools();
+    offered.tools = tools.iter().map(|t| t.name().to_string()).collect();
+    offered.commands = rt.mods().commands();
+    offered.skills = rt.skills().list().into_iter().map(|s| s.name).collect();
+    let mcp = rt.mcp();
+    let connected = mcp.servers().into_iter().map(McpServerInfo::connected);
+    let failed =
+        (mcp.failures().into_iter()).map(|f| McpServerInfo::failed(f.name(), report(f.error())));
+    offered.mcp_servers = connected.chain(failed).collect();
+    offered
+}

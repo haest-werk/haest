@@ -166,6 +166,8 @@ mod error;
 mod hooks;
 mod inbox;
 mod inputs;
+#[cfg(feature = "session")]
+mod inventory;
 mod job_events;
 mod mods;
 mod parent;
