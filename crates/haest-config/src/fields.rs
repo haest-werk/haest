@@ -111,6 +111,10 @@ pub struct Config {
     /// Be driven by a parent process over stdin and stdout, with no
     /// terminal (haest-transport's `Stdio`). The environment and flags only.
     pub stdio: bool,
+    /// An interactive run starts its conversation in the background and
+    /// attaches the terminal to it, so the conversation goes on once the
+    /// terminal detaches. Default off; never from a project's file.
+    pub background_session: bool,
     /// The control socket another program on this machine watches (or
     /// drives) the conversation through. Default off.
     pub control_socket: ControlSocket,
@@ -226,6 +230,7 @@ impl From<Settings> for Config {
             provider_routing: None,
             event_ring: 1000,
             stdio: false,
+            background_session: false,
             control_socket: ControlSocket::Off,
             control_dir: None,
             broker_url: None,
@@ -253,6 +258,7 @@ impl fmt::Debug for Config {
             provider_routing,
             event_ring,
             stdio,
+            background_session,
             control_socket,
             control_dir,
             broker_url,
@@ -270,6 +276,7 @@ impl fmt::Debug for Config {
             .field("provider_routing", provider_routing)
             .field("event_ring", event_ring)
             .field("stdio", stdio)
+            .field("background_session", background_session)
             .field("control_socket", control_socket)
             .field("control_dir", control_dir)
             .field("broker_url", &broker_url.as_deref().map(UrlDebug))

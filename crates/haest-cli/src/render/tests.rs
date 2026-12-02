@@ -158,6 +158,51 @@ fn while_the_prompt_is_open_a_notice_goes_above_it_and_after_it_back_to_stderr()
     assert!(out.is_empty());
 }
 
+/// `haest attach` keeps the prompt open while a turn runs: the answer goes
+/// above it a whole line at a time, never onto the line being typed, and
+/// what is left of it once it ends.
+#[test]
+fn while_the_prompt_is_open_the_answer_goes_above_it_line_by_line() {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let (tx, rx) = std::sync::mpsc::channel();
+    {
+        let mut r = Renderer::new(&mut out, &mut err, false, false);
+        r.set_above(Some(tx));
+        for text in ["first ", "line\nsecond", " line"] {
+            r.event(&LoopEvent::TextDelta { text: text.into() });
+        }
+        assert_eq!(rx.try_iter().collect::<Vec<_>>(), ["first line"]);
+        r.event(&answer("first line\nsecond line"));
+    }
+    assert_eq!(rx.try_iter().collect::<Vec<_>>(), ["second line"]);
+    assert!(out.is_empty(), "{}", String::from_utf8_lossy(&out));
+    assert!(err.is_empty());
+}
+
+/// A watcher that types into the conversation (`haest attach`) does not
+/// see its own line twice; another terminal's input is still shown.
+#[test]
+fn a_watcher_does_not_echo_its_own_line_but_shows_anothers() {
+    let user = |text: &str| LoopEvent::User {
+        message: haest::UserMessage {
+            content: text.into(),
+            media: vec![],
+        },
+    };
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    {
+        let mut r = Renderer::new(&mut out, &mut err, false, false).watching();
+        r.sent("mine");
+        r.event(&user("theirs"));
+        r.event(&user("mine"));
+        // A slash command's input is what it expanded to.
+        r.sent("/review a.rs");
+        r.event(&user("Review a.rs carefully."));
+        r.event(&user("mine"));
+    }
+    assert_eq!(String::from_utf8(err).unwrap(), "> theirs\n> mine\n");
+}
+
 #[test]
 fn a_notice_falls_back_to_stderr_when_the_printer_is_gone() {
     let (mut out, mut err) = (Vec::new(), Vec::new());
@@ -182,7 +227,7 @@ fn a_summary_picks_the_input_that_says_what_happened() {
     assert_eq!(call_summary(&call("Thing", json!({"n": 1}))), "Thing");
 }
 
-pub(super) fn wire_frame(seq: u64, body: Outbound) -> Frame {
+pub(crate) fn wire_frame(seq: u64, body: Outbound) -> Frame {
     haest::wire::Envelope {
         v: 1,
         sid: "s".into(),

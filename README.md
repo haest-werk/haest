@@ -106,6 +106,10 @@ haest -r <id> --durable -w real --wake deploy='{"ok":true}' -p   # EXPERIMENTAL:
 haest ctl wake <id> deploy '{"ok":true}'   # the same, to a haest running with control_socket = "command"
 haest --stdio                         # driven by a parent process: wire requests on stdin, frames on stdout
 haest ctl events <id> --follow        # watch a haest running with control_socket = "watch" (haest ctl list finds it)
+haest --bg -w real "fix the build"    # the conversation runs on in the background: prints its id
+haest attach [id]                     # open it in this terminal (several may): Ctrl+D detaches, /stop ends it
+haest ctl logs <id> --follow          # its log; haest ctl stop <id> ends it
+HAEST_BACKGROUND_SESSION=true haest -w real   # every interactive haest runs in the background and attaches
 haest --broker-url wss://broker.example/agents   # a broker watches the conversation; its token is HAEST_BROKER_TOKEN
 haest acp --profile claude            # an editor's agent (Zed, JetBrains): docs/howto.md, "Use haest from Zed (ACP)"
 haest settings                        # every setting, its value and where it came from

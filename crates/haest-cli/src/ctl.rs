@@ -9,6 +9,9 @@
     reason = "`haest ctl` answers on the terminal"
 )]
 
+#[cfg(feature = "daemon")]
+mod logs;
+
 use std::{path::Path, process::ExitCode, time::Duration};
 
 use haest::{
@@ -28,7 +31,17 @@ use crate::{
 /// How long a question that is not a turn may take.
 const ANSWER_WAIT: Duration = Duration::from_secs(10);
 
-pub(crate) async fn run(cmd: Ctl, dir: &Path) -> ExitCode {
+/// `cmd`, with the control sockets in `dir` and haest's data (the
+/// background sessions' logs) in `data_dir`.
+pub(crate) async fn run(
+    cmd: Ctl,
+    dir: &Path,
+    #[cfg_attr(
+        not(feature = "daemon"),
+        expect(unused_variables, reason = "only background sessions' logs are in it")
+    )]
+    data_dir: &Path,
+) -> ExitCode {
     let done = match cmd {
         Ctl::List { json } => {
             list(dir, json).await;
@@ -43,6 +56,9 @@ pub(crate) async fn run(cmd: Ctl, dir: &Path) -> ExitCode {
         } => events(dir, &id, after, follow, json).await,
         Ctl::Send { id, text } => send(dir, &id, &text.join(" ")).await,
         Ctl::Interrupt { id } => interrupt(dir, &id).await,
+        Ctl::Stop { id } => stop(dir, &id).await,
+        #[cfg(feature = "daemon")]
+        Ctl::Logs { id, follow } => logs::show(dir, data_dir, &id, follow).await,
         Ctl::Wake(WakeCtl { id, event, payload }) => {
             match wake(dir, &id, &event, payload_of(payload.as_deref())).await {
                 Ok(code) => return code,
@@ -73,6 +89,7 @@ async fn list(dir: &Path, json: bool) {
                     "pid": r.discovery.pid,
                     "access": r.discovery.access,
                     "startedMs": r.discovery.started_ms,
+                    "background": r.discovery.detached,
                 })
             })
             .collect();
@@ -85,13 +102,18 @@ async fn list(dir: &Path, json: bool) {
     for r in &found {
         let when = iso_utc(r.discovery.started_ms);
         let row = format!(
-            "{} {}Z  {}  {:7}  {}  pid {}",
+            "{} {}Z  {}  {:7}  {}  pid {}{}",
             &when[..10],
             &when[11..16],
             r.discovery.sid,
             r.discovery.access,
             r.model_spec(),
-            r.discovery.pid
+            r.discovery.pid,
+            if r.discovery.detached {
+                "  background"
+            } else {
+                ""
+            }
         );
         println!("{}", inert(&row));
     }
@@ -179,6 +201,31 @@ async fn interrupt(dir: &Path, id: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// How long a stop waits: the running turn stops, then everything it
+/// started, and the session is saved.
+const STOP_WAIT: Duration = Duration::from_secs(30);
+
+/// End the conversation: its running turn stops and its session is saved.
+async fn stop(dir: &Path, id: &str) -> Result<(), String> {
+    let mut peer = connect(dir, id).await?;
+    let session = match &peer.hello().body {
+        Body::Wire(Outbound::Hello { session, .. }) => session.clone(),
+        _ => String::new(),
+    };
+    let close = Request::Control(Control::Close);
+    let reply = tokio::time::timeout(STOP_WAIT, peer.call(close, |_| {})).await;
+    match reply {
+        Ok(Ok(_) | Err(TransportError::Ended)) => {}
+        Ok(Err(e)) => return Err(report(&e)),
+        Err(_) => return Err(format!("no answer in {} s", STOP_WAIT.as_secs())),
+    }
+    eprintln!(
+        "Stopped: its session is saved (haest --resume {} goes on with it).",
+        inert(&session)
+    );
+    Ok(())
+}
+
 /// Send `event` to its turn that waits for it: once recorded, that turn
 /// goes on there. How `haest ctl wake` exits: 0 sent, 75 ([`WAITING`])
 /// refused for now (a turn runs: send it again once it waits); Err for any
@@ -206,7 +253,9 @@ async fn wake(dir: &Path, id: &str, event: &str, payload: Value) -> Result<ExitC
     Ok(ExitCode::SUCCESS)
 }
 
-async fn connect(dir: &Path, id: &str) -> Result<UnixPeer, String> {
+/// The session in `dir` whose id is `id`, or starts with it when only one's
+/// does.
+pub(crate) async fn connect(dir: &Path, id: &str) -> Result<UnixPeer, String> {
     connect_session(dir, id).await.map_err(|e| match e {
         TransportError::NoSession(_) => format!("{e} (haest ctl list lists them)"),
         e => report(&e),

@@ -1,0 +1,220 @@
+//! `haest attach` and the `background_session` setting, at a terminal: a
+//! person types into a background session, detaches, comes back.
+
+#![cfg(feature = "daemon")]
+
+mod support;
+
+use std::{
+    os::fd::OwnedFd,
+    process::{Child, Stdio},
+    time::Duration,
+};
+
+use serde_json::json;
+use support::{
+    ControlDir, FakeModel, Home, LOCAL_KEY, Reply,
+    background::{Background, Peer},
+    bash,
+    pty::Pty,
+    ty,
+};
+
+/// `haest <args>` on the terminal whose other end is `end`, its control
+/// sockets in `dir`.
+fn on_the_terminal(home: &Home, dir: &ControlDir, args: &[&str], end: &OwnedFd) -> Child {
+    let flag = dir.flag();
+    let tty = || Stdio::from(end.try_clone().unwrap());
+    home.command(&[args, &[flag.as_str()]].concat())
+        .env(LOCAL_KEY.0, LOCAL_KEY.1)
+        .stdin(tty())
+        .stdout(tty())
+        .stderr(tty())
+        .spawn()
+        .unwrap()
+}
+
+/// Waits up to 20 s for `child` to exit: true when it has.
+fn exits(child: &mut Child) -> bool {
+    for _ in 0..200 {
+        if child.try_wait().unwrap().is_some() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    false
+}
+
+/// Waits until `pty` shows `text` with the prompt after it; then past the
+/// prompt's own start (it asks the terminal where its cursor is).
+fn prompt_after(pty: &Pty, text: &str) {
+    let ready = pty.wait_for(Duration::from_secs(30), |s| {
+        s.rfind(text).is_some_and(|at| s[at..].contains("> "))
+    });
+    assert!(ready, "no prompt after {text:?}:\n{}", pty.screen());
+    std::thread::sleep(Duration::from_millis(300));
+}
+
+/// Waits until the session's turns have ended with `messages` in history.
+fn idle_with(dir: &ControlDir, sid: &str, messages: u64) {
+    let mut peer = Peer::connect(dir, sid);
+    peer.send(json!({"type": "events", "after": 0, "follow": true}));
+    peer.until(|f| ty(f) == "status" && f["state"] == "idle" && f["messages"] == messages);
+}
+
+/// A person attaches, sees what ran without them, types a turn, and
+/// detaches: the session goes on. Attached again, /stop ends it.
+#[test]
+fn attach_shows_what_ran_takes_a_turn_and_detaching_leaves_it_running() {
+    let home = Home::new("attach-turn");
+    let dir = ControlDir::new("atturn");
+    let model = FakeModel::new([
+        Reply::Text("answered while nobody watched".into()),
+        Reply::Text("second answer".into()),
+    ]);
+    home.serve(&model);
+    let (bg, _) = Background::start(&home, &dir, &["first question"]);
+    idle_with(&dir, &bg.sid, 2);
+
+    let (mut pty, end) = Pty::open();
+    let mut child = on_the_terminal(&home, &dir, &["attach", bg.id()], &end);
+    prompt_after(&pty, "answered while nobody watched");
+    assert!(pty.screen().contains("Attached to"), "{}", pty.screen());
+    pty.type_keys("again\n");
+    prompt_after(&pty, "second answer");
+    pty.type_keys("\x04");
+    assert!(
+        exits(&mut child),
+        "Ctrl+D did not detach:\n{}",
+        pty.screen()
+    );
+    assert!(pty.screen().contains("Detached"), "{}", pty.screen());
+    assert!(bg.runs(), "detaching ended the session");
+
+    // Attached again (the one background session here: no id needed).
+    let (mut pty, end) = Pty::open();
+    let mut child = on_the_terminal(&home, &dir, &["attach"], &end);
+    prompt_after(&pty, "second answer");
+    pty.type_keys("/stop\n");
+    assert!(exits(&mut child), "/stop did not leave:\n{}", pty.screen());
+    assert!(pty.screen().contains("Stopped"), "{}", pty.screen());
+    assert!(bg.ends(), "/stop did not end the session");
+    assert_eq!(home.sessions().len(), 1);
+}
+
+/// Two terminals on one session: each sees the other's input and the
+/// answer to it.
+#[test]
+fn two_terminals_see_each_others_input() {
+    let home = Home::new("attach-two");
+    let dir = ControlDir::new("attwo");
+    let model = FakeModel::new([Reply::Text("an answer for both".into())]);
+    home.serve(&model);
+    let (bg, _) = Background::start(&home, &dir, &[]);
+
+    let (mut one, end_one) = Pty::open();
+    let mut first = on_the_terminal(&home, &dir, &["attach", bg.id()], &end_one);
+    let (mut two, end_two) = Pty::open();
+    let mut second = on_the_terminal(&home, &dir, &["attach", bg.id()], &end_two);
+    prompt_after(&one, "Attached to");
+    prompt_after(&two, "Attached to");
+    one.type_keys("from the first terminal\n");
+    prompt_after(&two, "an answer for both");
+    assert!(
+        two.screen().contains("> from the first terminal"),
+        "the other terminal's input is not shown:\n{}",
+        two.screen()
+    );
+    prompt_after(&one, "an answer for both");
+    for (pty, child) in [(&mut one, &mut first), (&mut two, &mut second)] {
+        pty.type_keys("/detach\n");
+        assert!(exits(child), "{}", pty.screen());
+    }
+    assert!(bg.runs());
+}
+
+/// An approval the session asks is asked at the attached prompt, and the
+/// next line answers it.
+#[test]
+fn an_approval_is_answered_at_the_attached_prompt() {
+    let home = Home::new("attach-approve");
+    let dir = ControlDir::new("atappr");
+    let model = FakeModel::new([bash("rm -rf build"), Reply::Text("cleaned".into())]);
+    home.serve(&model);
+    std::fs::create_dir_all(home.0.join("w/build")).unwrap();
+    let args = ["--tools", "bash", "--approvals", "clean up"];
+    let (bg, _) = Background::start(&home, &dir, &args);
+
+    let (mut pty, end) = Pty::open();
+    let mut child = on_the_terminal(&home, &dir, &["attach", bg.id()], &end);
+    prompt_after(&pty, "y (yes)");
+    assert!(pty.screen().contains("rm -rf build"), "{}", pty.screen());
+    pty.type_keys("y\n");
+    prompt_after(&pty, "cleaned");
+    assert!(
+        !home.0.join("w/build").exists(),
+        "the allowed command did not run"
+    );
+    pty.type_keys("/detach\n");
+    assert!(exits(&mut child), "{}", pty.screen());
+}
+
+/// With `background_session` on (here its variable), a plain interactive
+/// haest runs its conversation in the background and attaches: Ctrl+D
+/// leaves it running.
+#[test]
+fn background_session_runs_an_interactive_haest_in_the_background() {
+    let home = Home::new("attach-setting");
+    let dir = ControlDir::new("atset");
+    let model = FakeModel::new([Reply::Text("hello from a background session".into())]);
+    home.serve(&model);
+
+    let (mut pty, end) = Pty::open();
+    let flag = dir.flag();
+    let tty = || Stdio::from(end.try_clone().unwrap());
+    let mut child = home
+        .command(&["-m", "local:m", "-w", "real", flag.as_str()])
+        .env(LOCAL_KEY.0, LOCAL_KEY.1)
+        .env("HAEST_BACKGROUND_SESSION", "true")
+        .stdin(tty())
+        .stdout(tty())
+        .stderr(tty())
+        .spawn()
+        .unwrap();
+    prompt_after(&pty, "Attached to");
+    pty.type_keys("hi\n");
+    prompt_after(&pty, "hello from a background session");
+    pty.type_keys("\x04");
+    assert!(exits(&mut child), "{}", pty.screen());
+
+    let bg = Background::found(&dir, "");
+    assert!(bg.runs(), "Ctrl+D ended the background session");
+
+    // Its flag, resuming that session: it attaches to the one running.
+    let mut peer = Peer::connect(&dir, &bg.sid);
+    let id = peer.send(json!({"type": "snapshot"}));
+    let session = peer.reply(&id)["result"]["session"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (mut pty, end) = Pty::open();
+    let args = [
+        "--background-session",
+        "-m",
+        "local:m",
+        "-w",
+        "real",
+        "--resume",
+        &session,
+    ];
+    let mut child = on_the_terminal(&home, &dir, &args, &end);
+    prompt_after(&pty, "hello from a background session");
+    assert!(pty.screen().contains(bg.id()), "{}", pty.screen());
+    pty.type_keys("/detach\n");
+    assert!(exits(&mut child), "{}", pty.screen());
+    let found = std::fs::read_dir(&dir.0).unwrap().filter(|e| {
+        let name = e.as_ref().unwrap().file_name();
+        name.to_string_lossy().ends_with(".json")
+    });
+    assert_eq!(found.count(), 1, "a second background session started");
+}

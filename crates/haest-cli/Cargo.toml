@@ -20,6 +20,13 @@ path = "src/main.rs"
 # `cargo doc --workspace` write two haest/index.html over each other.
 doc = false
 
+[features]
+default = ["daemon"]
+# Background sessions: `haest --bg`, `haest attach`, `haest ctl logs` and the
+# `background_session` setting. Off, the binary has none of them, and the
+# setting on is a note.
+daemon = []
+
 [dependencies]
 haest = { workspace = true, features = ["runtime", "config", "wire", "session", "transport-stdio", "transport-unix", "transport-broker", "acp", "durable"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "signal"] }

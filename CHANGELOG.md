@@ -21,6 +21,26 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   source's: each `mcp_config` file in order, then the project's
   `.mcp.json`. haest-mcp gains `load_mcp_config_file` (a named file: one
   that is not there is `McpConfigError::NotFound`, a new variant).
+- Background sessions in the CLI. `haest --bg "..."` starts the
+  conversation in a process of its own, with no terminal, prints its id
+  and returns; the conversation goes on when the terminal closes.
+  `haest attach [id]` opens it in a terminal (several at once, each seeing
+  the others' input): what ran while nobody watched, then a prompt that
+  takes turns and slash commands as haest's own does. Ctrl+D or `/detach`
+  leaves it running, `/stop` ends it, and an approval is asked at every
+  attached prompt (`y`, `a`, `n`; the first answer counts). `haest ctl
+  stop <id>` ends any conversation with a command socket, `haest ctl logs
+  <id> [--follow]` shows a background session's log, and `haest ctl list`
+  marks background sessions. The `background_session` setting
+  (`HAEST_BACKGROUND_SESSION`, `--background-session`; your own config
+  file, never a project's) makes every interactive haest run this way and
+  attach; `--resume <id>` of one already running attaches to it. One
+  process per conversation. It needs `workspace = real`, and with nobody
+  attached an approval waits for an answer unless you set `timeouts`.
+  Unix only, in haest-cli's `daemon` feature (on by default). haest-config
+  gains `Config::background_session`; haest-transport gains
+  `UnixSocket::with_detached` and `SocketDiscovery::detached` (a discovery
+  file without it reads as not detached).
 
 ## 0.9.0 (2026-12-01)
 

@@ -6,6 +6,8 @@
 //!   haest --json -p "..."     every loop event as one JSON line
 //!   haest --stdio             driven by the parent process: requests on stdin, frames on stdout
 //!   haest -r [id]             continue a session (the latest here without an id)
+//!   haest --bg "..."          the conversation in the background: prints the id
+//!   haest attach [id]         a background session in this terminal (Ctrl+D detaches)
 //!   haest models | sessions   what haest knows / what it has saved
 //!   haest settings            every setting, its value and where it came from
 //!   haest ctl list | events <id> --follow | send <id> "..."   another haest here, by its control socket
@@ -23,11 +25,16 @@ mod acp;
 mod agents;
 mod args;
 mod ask;
+#[cfg(feature = "daemon")]
+mod attach;
 mod changes;
 mod commands;
 mod ctl;
+#[cfg(feature = "daemon")]
+mod daemon;
 mod models;
 mod mods;
+mod prompt;
 mod remedy;
 mod render;
 mod repl;
@@ -98,7 +105,11 @@ async fn subcommand(cmd: Command, loaded: &Loaded) -> ExitCode {
         Command::Settings => show::settings_report(loaded)
             .iter()
             .for_each(|l| println!("{}", render::inert(l))),
-        Command::Ctl(cmd) => return ctl::run(cmd, &loaded.config.control_dir()).await,
+        Command::Ctl(cmd) => {
+            return ctl::run(cmd, &loaded.config.control_dir(), &s.data_dir).await;
+        }
+        #[cfg(feature = "daemon")]
+        Command::Attach { id } => return attach::run(id.as_deref(), loaded).await,
         // Served before the load (main): each session loads its own directory's.
         Command::Acp => unreachable!("haest acp is served before the load"),
     }
@@ -234,6 +245,12 @@ async fn stdio_lost(ui: &TermUi, sandbox: &Sandbox) {
     let _ = writeln!(std::io::stderr().lock(), "{}", render::inert(&text));
 }
 
+/// A stream id as the terminal shows it: its first 8 characters, which
+/// every command that takes an id reads as a prefix.
+pub(crate) fn short(sid: &str) -> &str {
+    sid.get(..8).unwrap_or(sid)
+}
+
 /// The control socket, when the setting opens one: another program here
 /// reaches the conversation through it (`haest ctl`), its input another
 /// program's. Detached when the returned value drops. One that cannot open
@@ -252,7 +269,7 @@ fn control_socket(
     let sid = &session.meta().sid;
     match UnixSocket::new(&dir).attach(session.clone(), grant) {
         Ok(attached) => {
-            let id = &sid[..8.min(sid.len())];
+            let id = short(sid);
             ui.info(&format!(
                 "Control socket open ({open}): haest ctl events {id} --follow"
             ));
@@ -441,7 +458,7 @@ async fn main() -> ExitCode {
         return acp::serve(env, cli.settings, cwd, home).await;
     }
     let defaults = Settings::bare(cwd, home);
-    let loaded = match Loader::standard(defaults, env, cli.settings.clone())
+    let mut loaded = match Loader::standard(defaults, env, cli.settings.clone())
         .load(&RealFs)
         .await
     {
@@ -452,7 +469,22 @@ async fn main() -> ExitCode {
         return subcommand(cmd, &loaded).await;
     }
     let stdio = loaded.config.stdio;
+    // The background session's own process: its terminal is whoever attaches.
+    let daemon = args.daemon();
+    let print =
+        !stdio && daemon.is_none() && (args.print || args.json || !std::io::stdin().is_terminal());
+    #[cfg(feature = "daemon")]
+    if let Some(code) = daemon::route(args, &mut loaded, stdio, print).await {
+        return code;
+    }
+    #[cfg(not(feature = "daemon"))]
+    if loaded.config.background_session && !stdio && !print {
+        let note = "background_session is on, but this haest was built without its daemon feature: the conversation runs in this terminal";
+        loaded.notes.push(note.into());
+    }
     let control = (loaded.config.control_socket, loaded.config.control_dir());
+    #[cfg(feature = "daemon")]
+    let control_dir = control.1.clone();
     let broker: BrokerLink = (
         loaded.config.broker_url.clone(),
         loaded.config.broker_access,
@@ -464,14 +496,18 @@ async fn main() -> ExitCode {
             "--stdio takes its requests on stdin: no prompt, -p or --json with it",
         );
     }
-    let print = !stdio && (args.print || args.json || !std::io::stdin().is_terminal());
     // The stream first: what the build says is in it, and the terminal shows
-    // it (over stdio, the parent reads it from the start).
+    // it (over stdio, the parent reads it from the start; in the background,
+    // the log has it). A background session's id is the one it was started
+    // under, whose socket the starter waits for.
     let opts = HubOptions {
         ring: loaded.config.event_ring,
         ..HubOptions::default()
     };
-    let hub = Hub::new_with_options(uuid::Uuid::new_v4().to_string(), opts);
+    let sid = daemon
+        .clone()
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let hub = Hub::new_with_options(sid, opts);
     let ui = TermUi::with_hub(args.json, hub.clone());
     let ui = Arc::new(if stdio { ui.over_stdio() } else { ui });
     let shown = (!stdio).then(|| term::show(&ui, hub.subscribe(0)));
@@ -489,7 +525,7 @@ async fn main() -> ExitCode {
         }
         asked => asked.flatten(),
     };
-    let prompter = if stdio {
+    let prompter = if stdio || daemon.is_some() {
         CliPrompter::Session(SessionPrompter::new(hub.clone()))
     } else {
         let interactive = ask::interactive(args.json);
@@ -516,11 +552,23 @@ async fn main() -> ExitCode {
     // closes the conversation first.
     let sandbox = Sandbox::of(&rt);
     let session = start(rt, hub.clone());
-    let interrupts = run::watch_interrupts(brakes.clone(), hub.subscribe(hub.last_seq()));
-    let _control = control_socket(&session, control, &ui);
+    // In the background no Ctrl+C comes: SIGINT and SIGTERM stop it (serve).
+    let interrupts = daemon
+        .is_none()
+        .then(|| run::watch_interrupts(brakes.clone(), hub.subscribe(hub.last_seq())));
+    // The background session opens its own socket, whatever the setting.
+    let _control = match daemon {
+        Some(_) => None,
+        None => control_socket(&session, control, &ui),
+    };
     let link = broker_link(&session, broker, &ui);
     // The REPL quits with the session held: what waits never starts.
     let (code, held) = match input {
+        #[cfg(feature = "daemon")]
+        _ if daemon.is_some() => {
+            let code = daemon::serve(&session, &ui, &control_dir, args.prompt_text()).await;
+            (code, None)
+        }
         _ if stdio => (stdio_mode(&session).await, None),
         Some(input) => {
             let on = (&*brakes, &hub);
@@ -553,7 +601,9 @@ async fn main() -> ExitCode {
     if let Some(shown) = shown {
         let _ = shown.await;
     }
-    interrupts.abort();
+    if let Some(interrupts) = interrupts {
+        interrupts.abort();
+    }
     code
 }
 

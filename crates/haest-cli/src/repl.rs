@@ -17,20 +17,21 @@
 //! would drop. The sandbox is haest's until it exits, so /changes and /apply
 //! still work then; every other line, and Ctrl+D, leaves, guarded as a quit.
 
-use std::sync::{Arc, Mutex, mpsc::Sender};
+use std::sync::Arc;
 
 use haest::{
     runtime::Ui,
     session::{Hold, SessionError},
     wire::Level,
 };
-use rustyline::{DefaultEditor, ExternalPrinter, error::ReadlineError};
+use rustyline::error::ReadlineError;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
     changes::{self, Sandbox},
     commands::{Outcome, resolve},
+    prompt::Prompt,
     run::{self, Session},
     term::{Runtime, TermUi},
 };
@@ -64,47 +65,11 @@ async fn handle(session: &Session, ui: &TermUi, line: &str) -> anyhow::Result<bo
     }
 }
 
-/// Where a line goes while the prompt waits: rustyline prints it above the
-/// prompt and redraws the half-typed line below. A thread of its own, since a
-/// print may wait on the editor. None when the terminal cannot (lines then go
-/// to stderr as ever).
-fn above_prompt(editor: &mut DefaultEditor) -> Option<Sender<String>> {
-    let mut printer = editor.create_external_printer().ok()?;
-    let (tx, rx) = std::sync::mpsc::channel::<String>();
-    std::thread::spawn(move || {
-        for line in rx {
-            if printer.print(line).is_err() {
-                break;
-            }
-        }
-    });
-    Some(tx)
-}
-
-/// The prompt's line editor, and where a line goes while it waits for one.
-struct Prompt {
-    editor: Arc<Mutex<DefaultEditor>>,
-    above: Option<Sender<String>>,
-}
-
-impl Prompt {
-    /// The next line the human types. The terminal is the prompt's
-    /// meanwhile (an approval ask waits for it to return), and a line printed
-    /// now lands above it.
-    async fn read(&self, ui: &TermUi) -> anyhow::Result<rustyline::Result<String>> {
-        let terminal = ui.stdin.lock().await;
-        ui.term.lock().unwrap().set_above(self.above.clone());
-        let editor = self.editor.clone();
-        let line = tokio::task::spawn_blocking(move || editor.lock().unwrap().readline("> ")).await;
-        ui.term.lock().unwrap().set_above(None);
-        drop(terminal);
-        Ok(line?)
-    }
-
-    /// `line` in the history, for the arrow keys.
-    fn remember(&self, line: &str) {
-        let _ = self.editor.lock().unwrap().add_history_entry(line);
-    }
+/// The next line at `prompt`: the terminal is the prompt's meanwhile (an
+/// approval ask waits for it to return), and a line printed now lands above
+/// it.
+async fn read(prompt: &Prompt, ui: &TermUi) -> anyhow::Result<rustyline::Result<String>> {
+    prompt.read(&ui.term, &ui.stdin).await
 }
 
 /// The quit warning for changes only in the sandbox ([`Sandbox::unapplied`]).
@@ -236,7 +201,7 @@ async fn converse(
                 None => return Ok(Stopped::Quit(hold)),
             }
         }
-        let line = prompt.read(ui).await?;
+        let line = read(prompt, ui).await?;
         untaken = match &line {
             Ok(line) => Some(line.clone()),
             Err(ReadlineError::Eof) => Some(String::new()),
@@ -300,7 +265,7 @@ async fn after_the_end(
     loop {
         let read = match line.take() {
             Some(line) => Ok(line),
-            None => prompt.read(ui).await?,
+            None => read(prompt, ui).await?,
         };
         let typed = match read {
             Ok(typed) => typed,
@@ -370,15 +335,7 @@ pub(crate) async fn repl(
         Err(SessionError::Closed) => None,
         Err(e) => return Err(e.into()),
     };
-    let mut editor = DefaultEditor::new()?;
-    if let Some(history) = &history {
-        let _ = editor.load_history(history);
-    }
-    let above = above_prompt(&mut editor);
-    let prompt = Prompt {
-        editor: Arc::new(Mutex::new(editor)),
-        above,
-    };
+    let prompt = Prompt::new(history.as_deref())?;
     let stopped = match history {
         Some(_) => converse(session, ui, &prompt, first).await,
         None => Ok(Stopped::Ended(None)),
@@ -391,10 +348,7 @@ pub(crate) async fn repl(
         Err(e) => Err(e),
     };
     if let Some(history) = &history {
-        if let Some(dir) = history.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let _ = prompt.editor.lock().unwrap().save_history(history);
+        prompt.save(history);
     }
     quit
 }

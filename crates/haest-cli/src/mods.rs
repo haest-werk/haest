@@ -20,6 +20,8 @@ use haest::{
     session::{OpenAsk, SessionPrompter},
 };
 
+#[cfg(feature = "daemon")]
+pub(crate) use self::question::asked;
 use self::question::question;
 use crate::{
     ask::{self, NoTerminal},

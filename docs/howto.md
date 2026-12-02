@@ -20,6 +20,7 @@ New to haest? Start with [quickstart.md](quickstart.md).
 | Run a hook as a service | [Hook a URL](#hook-a-url) |
 | Use haest in an editor's agent panel | [Use haest from Zed (ACP)](#use-haest-from-zed-acp) |
 | Watch, drive and approve haest from a window | [Watch and drive haest from a window (experimental)](#watch-and-drive-haest-from-a-window-experimental) |
+| Leave a conversation running, come back to it from any terminal | [Keep a conversation running in the background](#keep-a-conversation-running-in-the-background) |
 
 ## Guard a tool
 
@@ -268,3 +269,48 @@ builds through its own manifest (it is not in the workspace, so GPUI never build
 `cargo run --release --manifest-path crates/haest-gui/Cargo.toml`. Its
 [README](https://github.com/haest-werk/haest/blob/main/crates/haest-gui/README.md) has the rest:
 the flags, replaying a recording, screenshots without a display.
+
+## Keep a conversation running in the background
+
+`haest --bg` starts the conversation in a process of its own, with no terminal, and returns
+its id. The conversation goes on when you close the terminal, log out of the ssh session or
+start another haest. `haest attach` opens it in a terminal; several terminals may attach to
+one conversation at once.
+
+```sh
+haest --bg --profile claude -w real "fix the build"   # prints its id, e.g. 3f9a0c1e
+haest attach                  # the one running (or: haest attach 3f9a)
+haest ctl list                # every haest on this machine; a background one says so
+haest ctl logs 3f9a --follow  # what its terminal would have shown, and why it stopped
+haest ctl stop 3f9a           # ends it; its session is saved (haest --resume goes on with it)
+```
+
+At an attached prompt you see what ran while nobody watched, then type as at haest's own
+prompt: a turn, or a slash command (`/model`, `/compact`, your skills), which runs in the
+background conversation. Ctrl+D or `/detach` leaves it running; `/stop` ends it; Ctrl+C stops
+the turn that runs. Each terminal sees the input the others type. An approval is asked at every
+attached prompt: `y`, `a` (always) or `n` answers it, and the first answer from any terminal
+counts.
+
+To make every interactive haest run this way, turn on
+[`background_session`](settings.md#background_session) in your own config file
+(`background_session = true`), with `HAEST_BACKGROUND_SESSION=true` or with
+`--background-session`: `haest` starts the conversation in the background and attaches. A
+`--resume <id>` of a session that already runs in the background attaches to it instead of
+starting a second one. `-p`, `--json` and `--stdio` run as always.
+
+What holds for a background conversation:
+
+- It needs the real workspace (`-w real` or `workspace = "real"`): the sandbox keeps its edits
+  in memory, where nothing attached could `/apply` them. haest refuses to start one in the
+  sandbox.
+- With nobody attached, an approval waits until someone attaches and answers it. If you set
+  [`timeouts`](settings.md#timeouts) yourself, its `ask` applies instead.
+- Each conversation is its own process: one that crashes takes no other with it. SIGTERM ends
+  it as `haest ctl stop` does; SIGHUP does nothing.
+- Only you reach it: its control socket is in [`control_dir`](settings.md#control_dir),
+  readable by you alone, and what an attached terminal types counts as your own input.
+- Its log is `<data_dir>/background/<id>.log`, kept after it ends. Nothing removes old logs
+  yet.
+- Unix only (macOS, Linux), as the CLI is. All of it is haest-cli's `daemon` feature, on by
+  default: `cargo install haest-cli --no-default-features` builds a haest without it.

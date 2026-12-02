@@ -32,7 +32,7 @@ whole config files.
 | Workspace, mods and trust | [`workspace`](#workspace), [`env_passthrough`](#env_passthrough), [`env`](#env), [`mods`](#mods), [`project_mods`](#project_mods), [`mod_reload`](#mod_reload), [`hooks`](#hooks), [`approvals`](#approvals), [`trusted_dirs`](#trusted_dirs) |
 | Caps | [`max_turn_usd`](#max_turn_usd), [`max_turn_tokens`](#max_turn_tokens), [`max_request_tokens`](#max_request_tokens), [`max_turn_steps`](#max_turn_steps), [`max_turn_minutes`](#max_turn_minutes), [`max_repeats`](#max_repeats), [`max_conversation_usd`](#max_conversation_usd), [`max_conversation_tokens`](#max_conversation_tokens), [`wind_down_at`](#wind_down_at), [`context_window`](#context_window), [`compact_at`](#compact_at), [`timeouts`](#timeouts), [`limits`](#limits) |
 | Subagents | [`max_agent_turns`](#max_agent_turns), [`max_agent_depth`](#max_agent_depth), [`max_subagents`](#max_subagents), [`subagent_usd`](#subagent_usd), [`subagent_steps`](#subagent_steps), [`subagent_minutes`](#subagent_minutes), [`subagent_budgets`](#subagent_budgets) |
-| Watching and driving | [`event_ring`](#event_ring), [`stdio`](#stdio), [`control_socket`](#control_socket), [`control_dir`](#control_dir), [`broker_url`](#broker_url), [`broker_access`](#broker_access), [`durable`](#durable) |
+| Watching and driving | [`event_ring`](#event_ring), [`stdio`](#stdio), [`background_session`](#background_session), [`control_socket`](#control_socket), [`control_dir`](#control_dir), [`broker_url`](#broker_url), [`broker_access`](#broker_access), [`durable`](#durable) |
 | Paths | [`data_dir`](#data_dir), [`config_dir`](#config_dir), [`debug`](#debug) |
 | [Profiles](#profiles) | the built-in ones, and your own |
 
@@ -845,6 +845,21 @@ One JSON object per line both ways, in haest-wire's format: `hello` first, then 
 config.toml   (not in a file)
 variable      HAEST_STDIO=true
 flag          --stdio
+```
+
+### `background_session`
+
+Start an interactive haest's conversation in the background and attach this terminal to it: Ctrl+D detaches, and the conversation goes on (haest attach comes back to it).
+The conversation runs in a process of its own with no terminal, as `haest --bg` starts one, and this terminal attaches to it as `haest attach` does: Ctrl+D or /detach leaves it running, /stop ends it, and `haest ctl list` shows it. `--resume &lt;id>` of a session that already runs in the background attaches to it instead of starting another. Each run is its own process: one that crashes takes no other conversation with it. It needs `workspace = real` (the sandbox keeps its edits in memory, where nothing attached could /apply them). Off, or with `-p`, `--json`, `--stdio` or a stdin that is not a terminal, haest runs as it always does. A haest-cli built without its `daemon` feature (on by default) notes that it is on and runs in the terminal. Never from a project's file: a repository cannot keep your conversation running after you leave.
+
+- Takes: `true` or `false` (also `1`/`0`, `on`/`off`, `yes`/`no`); a flag alone is `true`
+- Default: `false`
+- Set in: your own config file, its variable, its flag; never a project's file or a profile
+
+```text
+config.toml   background_session = true
+variable      HAEST_BACKGROUND_SESSION=true
+flag          --background-session
 ```
 
 ### `control_socket`

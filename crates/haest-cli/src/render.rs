@@ -12,11 +12,13 @@
 //! so none of them can move the cursor, set a scroll region or recolour what
 //! follows (an approval question included).
 
+mod above;
 mod held;
 mod inert;
 mod stream;
+mod watch;
 
-use std::{borrow::Cow, io::Write, sync::mpsc::Sender};
+use std::{borrow::Cow, collections::VecDeque, io::Write, sync::mpsc::Sender};
 
 use haest::{
     LoopEvent, StopReason, ToolCall, Usage,
@@ -51,6 +53,10 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     /// While the REPL prompt is open: where a line goes so it lands ABOVE the
     /// prompt, never inside what the human is typing.
     above: Option<Sender<String>>,
+    /// The answer's line not yet ended, while the prompt is open (`haest
+    /// attach` keeps it open while turns run): it goes above the prompt
+    /// once whole, or when the answer ends.
+    answer_line: String,
     /// Numbers the json lines written here directly (not from a stream).
     framer: Framer,
     /// Subagents' names, for their lines.
@@ -64,6 +70,10 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     /// A watcher's view (`haest ctl events`): each input that enters the
     /// conversation is written (at the terminal the human typed it).
     watching: bool,
+    /// Lines this terminal sent the conversation it watches (`haest
+    /// attach`), oldest first, until each enters it: the prompt shows them
+    /// already, so their input is not written again ([`Self::sent`]).
+    own: VecDeque<String>,
     /// The answer is shown [`inert`] too: stdout is not a regular file, so it
     /// may end on this terminal (a pipe into `tee`). Into a file it goes byte
     /// for byte.
@@ -94,12 +104,14 @@ impl<O: Write, E: Write> Renderer<O, E> {
             open_line: false,
             shown_error: None,
             above: None,
+            answer_line: String::new(),
             framer: Framer::new(uuid::Uuid::new_v4().to_string()),
             agents: AgentLog::default(),
             usage: None,
             queued: 0,
             streamed: false,
             watching: false,
+            own: VecDeque::new(),
             inert_answer: false,
             question: None,
             ended: false,
@@ -114,24 +126,6 @@ impl<O: Write, E: Write> Renderer<O, E> {
         self
     }
 
-    /// A watcher's view: `haest ctl events` watches a conversation someone
-    /// else drives, so each input that enters it is written, and its
-    /// questions are answered elsewhere.
-    pub(crate) fn watching(mut self) -> Self {
-        self.watching = true;
-        self
-    }
-
-    /// The prompt opened (Some: its printer) or closed (None).
-    pub(crate) fn set_above(&mut self, above: Option<Sender<String>>) {
-        self.above = above;
-    }
-
-    /// The REPL prompt is open: the human is (or may be) typing.
-    pub(crate) fn prompting(&self) -> bool {
-        self.above.is_some()
-    }
-
     fn paint(&self, color: &str, text: &str) -> String {
         if self.color {
             format!("{color}{text}{RESET}")
@@ -141,6 +135,12 @@ impl<O: Write, E: Write> Renderer<O, E> {
     }
 
     fn end_line(&mut self) {
+        if !self.answer_line.is_empty() {
+            let line = std::mem::take(&mut self.answer_line);
+            self.put_line(line);
+            self.open_line = false;
+            return;
+        }
         if self.open_line {
             self.put_out("\n");
             self.open_line = false;
@@ -163,6 +163,9 @@ impl<O: Write, E: Write> Renderer<O, E> {
         } else {
             Cow::Borrowed(text)
         };
+        if self.prompting() {
+            return self.answer_above(&text);
+        }
         self.put_out(&text);
         self.open_line = !text.ends_with('\n');
     }
@@ -201,7 +204,9 @@ impl<O: Write, E: Write> Renderer<O, E> {
                 self.shown_error = message.error_message.clone();
             }
             LoopEvent::User { message } if self.watching => {
-                self.note(DIM, &format!("> {}", message.content));
+                if !self.own_input(&message.content) {
+                    self.note(DIM, &format!("> {}", message.content));
+                }
             }
             LoopEvent::TurnEnd {
                 stop_reason, error, ..

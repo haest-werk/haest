@@ -80,12 +80,25 @@ pub type UnixPeer = Peer<NdjsonSource<OwnedReadHalf>, NdjsonSink<OwnedWriteHalf>
 #[derive(Debug, Clone)]
 pub struct UnixSocket {
     dir: PathBuf,
+    detached: bool,
 }
 
 impl UnixSocket {
     /// Sockets in `dir` (made, and made 0700, when the transport attaches).
     pub fn new(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: dir.into() }
+        Self {
+            dir: dir.into(),
+            detached: false,
+        }
+    }
+
+    /// Whether the session has no terminal of its own (a background
+    /// session): its discovery file says so ([`SocketDiscovery::detached`]),
+    /// so a program that lists the sessions can offer to attach to it.
+    #[must_use]
+    pub fn with_detached(mut self, detached: bool) -> Self {
+        self.detached = detached;
+        self
     }
 }
 
@@ -104,6 +117,11 @@ pub struct SocketDiscovery {
     pub access: Access,
     /// The socket.
     pub socket: PathBuf,
+    /// The session has no terminal of its own: it runs in the background,
+    /// and a program attaches to it to drive it. Absent in a file an older
+    /// haest wrote: false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub detached: bool,
 }
 
 /// [`UnixSocket::attach`].
@@ -160,6 +178,7 @@ impl UnixSocket {
             started_ms: meta.started_ms,
             access: grant.access,
             socket: std::path::absolute(&socket).unwrap_or(socket),
+            detached: self.detached,
         };
         files.0.push(file.clone());
         write_private(&file, &discovery)?;

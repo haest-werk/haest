@@ -11,15 +11,21 @@ const LONG: usize = 500;
 /// The command, then what is asked, last, right above the answer: the screen
 /// always shows what is asked, and how much command is above it.
 pub(super) fn question(req: &ApprovalRequest) -> String {
+    format!("{}\n[y]es / [a]lways / [N]o: ", asked(req))
+}
+
+/// What [`question`] asks, without the answers it takes: the command (when
+/// the call has one beside its description), then `Allow <tool>? <what>`.
+/// `haest attach` asks it too, answered on the prompt's next line.
+pub(crate) fn asked(req: &ApprovalRequest) -> String {
     let asked = format!(
         "Allow {}? {}",
         shown(&req.tool_name),
         shown(&req.description)
     );
-    let answers = "[y]es / [a]lways / [N]o: ";
     let preview = req.input_preview.trim();
     if preview.is_empty() || preview == req.description.trim() {
-        return format!("{asked}\n{answers}");
+        return asked;
     }
     let command = visible(&squeezed(&inert(preview)));
     let (lines, chars) = (command.lines().count(), command.chars().count());
@@ -30,7 +36,7 @@ pub(super) fn question(req: &ApprovalRequest) -> String {
         (n, true) => format!(" ({n} lines, {chars} characters above)"),
     };
     let command = command.replace('\n', "\n  ");
-    format!("  {command}\n{asked}{above}\n{answers}")
+    format!("  {command}\n{asked}{above}")
 }
 
 /// `text` as the terminal shows it, each further line indented under the

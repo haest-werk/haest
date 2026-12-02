@@ -40,6 +40,16 @@ pub(crate) struct Args {
     #[command(flatten)]
     pub wake: crate::waits::WakeFlag,
 
+    /// Start the conversation in the background and return: prints the id that haest attach, haest ctl logs and haest ctl stop take (haest ctl list lists them). With --resume, a session that already runs in the background is not started twice.
+    #[cfg(feature = "daemon")]
+    #[arg(long)]
+    pub bg: bool,
+
+    /// The background session's own process: serves the conversation under this stream id on its control socket, with no terminal. `--bg` starts it.
+    #[cfg(feature = "daemon")]
+    #[arg(long, hide = true, value_name = "ID")]
+    pub daemon: Option<String>,
+
     /// Work in this directory instead of the current one.
     #[arg(short = 'C', long, global = true)]
     pub cwd: Option<PathBuf>,
@@ -63,6 +73,12 @@ pub(crate) enum Command {
     /// Watch or drive a haest running here with its control socket on (the control_socket setting).
     #[command(subcommand)]
     Ctl(Ctl),
+    /// Open a background session in this terminal: Ctrl+D detaches and it goes on, /stop ends it. Several terminals may attach to one.
+    #[cfg(feature = "daemon")]
+    Attach {
+        /// Its id, as haest --bg printed it or haest ctl list shows it (a prefix only it has will do). Without it: the one background session running here.
+        id: Option<String>,
+    },
     /// Serve an editor over the Agent Client Protocol on stdin and stdout (Zed's agent panel, JetBrains, any ACP client).
     Acp,
 }
@@ -112,6 +128,20 @@ pub(crate) enum Ctl {
         /// Its id, as `haest ctl list` shows it.
         id: String,
     },
+    /// End the conversation: the running turn stops and the session is saved (haest --resume goes on with it). A command socket only.
+    Stop {
+        /// Its id, as `haest ctl list` shows it.
+        id: String,
+    },
+    /// Show a background session's log: what its terminal would have shown, and why it stopped. Also once it has ended.
+    #[cfg(feature = "daemon")]
+    Logs {
+        /// Its id, as haest --bg printed it (a prefix only it has will do).
+        id: String,
+        /// Keep showing what it writes until it ends (or Ctrl+C).
+        #[arg(short, long)]
+        follow: bool,
+    },
     /// EXPERIMENTAL: send an event to its durable turn that waits for it, which then goes on (a command socket only). Exits 0 once it is sent, 75 when a turn runs (nothing waits yet: send it again once the turn waits), 1 for any other refusal.
     Wake(crate::waits::WakeCtl),
 }
@@ -121,6 +151,15 @@ impl Args {
     pub(crate) fn prompt_text(&self) -> Option<String> {
         let text = self.prompt.join(" ");
         (!text.trim().is_empty()).then_some(text)
+    }
+
+    /// The background session this process serves (`--daemon=<id>`), if
+    /// it is one. None in a build without the `daemon` feature.
+    pub(crate) fn daemon(&self) -> Option<String> {
+        #[cfg(feature = "daemon")]
+        return self.daemon.clone();
+        #[cfg(not(feature = "daemon"))]
+        None
     }
 }
 

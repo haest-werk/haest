@@ -161,6 +161,7 @@ async fn running_lists_the_live_sessions_and_clears_what_a_crashed_run_left() {
         started_ms: 1,
         access: Access::Watch,
         socket: dead.clone(),
+        detached: false,
     };
     std::fs::write(
         dir.0.join("dead-1.json"),
@@ -195,9 +196,30 @@ fn discovery_file(dir: &Path, sid: &str, socket: &Path) -> PathBuf {
         started_ms: 1,
         access: Access::Watch,
         socket: socket.into(),
+        detached: false,
     };
     std::fs::write(&file, serde_json::to_vec(&d).unwrap()).unwrap();
     file
+}
+
+/// A session with no terminal of its own says so in its discovery file, so
+/// a lister can offer to attach to it; a file an older haest wrote, without
+/// the field, reads as a session that has one.
+#[tokio::test]
+async fn a_detached_session_says_so_and_an_older_file_reads_as_not_detached() {
+    let dir = Dir::new("detached");
+    let (s, _) = session(&answers(&[]), Hub::new("bg-1"));
+    let _attached = UnixSocket::new(&dir.0)
+        .with_detached(true)
+        .attach(s, Grant::command(Origin::Human))
+        .unwrap();
+    let found = running_sessions(&dir.0).await;
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].discovery.detached);
+
+    let older = r#"{"sid":"x","pid":1,"startedMs":1,"access":"watch","socket":"/x.sock"}"#;
+    let read: SocketDiscovery = serde_json::from_str(older).unwrap();
+    assert!(!read.detached);
 }
 
 /// Only a socket nothing answers on, at the path the transport gives it
