@@ -321,6 +321,10 @@ impl<D: Driven> Driver<D> {
             Control::Wake { event, payload } => {
                 (self.driven.wake(&event, payload).await).map_err(failed("wake"))
             }
+            // The handle serves these through the aside, never the driver.
+            Control::StopAgent(_) | Control::MessageAgent { .. } | Control::StopJob(_) => Err(
+                failed("reach the background work")("the session serves it at once".into()),
+            ),
         }
     }
 

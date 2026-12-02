@@ -51,6 +51,32 @@ fn every_request_is_the_line_it_was() {
             r#"{"v":1,"id":"r1","type":"control","verb":"close"}"#,
         ),
         (
+            Request::Control(Control::StopAgent {
+                name: "helper".into(),
+            }),
+            r#"{"v":1,"id":"r1","type":"control","verb":"stop_agent","name":"helper"}"#,
+        ),
+        (
+            Request::Control(Control::MessageAgent {
+                name: "helper".into(),
+                text: "hi".into(),
+                from: None,
+            }),
+            r#"{"v":1,"id":"r1","type":"control","verb":"message_agent","name":"helper","text":"hi"}"#,
+        ),
+        (
+            Request::Control(Control::MessageAgent {
+                name: "helper".into(),
+                text: "hi".into(),
+                from: Some("Ana".into()),
+            }),
+            r#"{"v":1,"id":"r1","type":"control","verb":"message_agent","name":"helper","text":"hi","from":"Ana"}"#,
+        ),
+        (
+            Request::Control(Control::StopJob { job: "b1".into() }),
+            r#"{"v":1,"id":"r1","type":"control","verb":"stop_job","job":"b1"}"#,
+        ),
+        (
             Request::turn("hi"),
             r#"{"v":1,"id":"r1","type":"turn","text":"hi"}"#,
         ),

@@ -165,6 +165,33 @@ pub enum Control {
     },
     /// End the conversation.
     Close,
+    /// Stop the running subagent `name` (its `subagent_started` name), as
+    /// its StopAgent tool would: at once, a turn running or not. Refused
+    /// when no subagent by that name runs.
+    StopAgent {
+        /// The subagent's name.
+        name: String,
+    },
+    /// Hand `text` to the running subagent `name` as the person's: it reads
+    /// it at its next step, a turn running or not. Refused when it cannot be
+    /// reached (finished, or never ran here); main reads a person's input
+    /// as a `turn`.
+    MessageAgent {
+        /// The subagent's name.
+        name: String,
+        /// What the person writes.
+        text: String,
+        /// The name the subagent reads it is from; None for haest's own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
+    },
+    /// Stop the background job `job` (a shell command run in the
+    /// background, by its id), as KillShell would: at once. Refused when no
+    /// job by that id runs. (`job`, since `id` is the request's.)
+    StopJob {
+        /// The job's id.
+        job: String,
+    },
 }
 
 word_enum! {

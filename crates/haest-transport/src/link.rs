@@ -423,6 +423,11 @@ impl Link {
                         Err("wake needs an event".to_string())
                     }
                     wire::Control::Wake { event, payload } => Ok(Control::Wake { event, payload }),
+                    wire::Control::StopAgent { name } => Ok(Control::StopAgent(name)),
+                    wire::Control::MessageAgent { name, text, from } => {
+                        Ok(Control::MessageAgent { name, text, from })
+                    }
+                    wire::Control::StopJob { job } => Ok(Control::StopJob(job)),
                     // A verb a newer haest-wire reads and this transport does not serve.
                     _ => Err("this end does not serve that verb".to_string()),
                 };
@@ -737,7 +742,13 @@ fn answered_at_once(req: &Request) -> bool {
         Request::ApprovalAnswer { .. }
             | Request::Snapshot
             | Request::Events { .. }
-            | Request::Control(wire::Control::Interrupt | wire::Control::Close)
+            | Request::Control(
+                wire::Control::Interrupt
+                    | wire::Control::Close
+                    | wire::Control::StopAgent { .. }
+                    | wire::Control::MessageAgent { .. }
+                    | wire::Control::StopJob { .. }
+            )
     )
 }
 

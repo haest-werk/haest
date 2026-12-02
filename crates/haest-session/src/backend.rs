@@ -70,6 +70,22 @@ pub enum Control {
         /// What came with it.
         payload: serde_json::Value,
     },
+    /// Stop the running subagent with this name, at once, a turn running
+    /// or not ([`Aside::stop_agent`](crate::Aside::stop_agent)).
+    StopAgent(String),
+    /// Hand `text` to the running subagent `name` as the person's, at once
+    /// ([`Aside::message_agent`](crate::Aside::message_agent)).
+    MessageAgent {
+        /// The subagent's name.
+        name: String,
+        /// What the person writes.
+        text: String,
+        /// The name the host shows for the person; None for its default.
+        from: Option<String>,
+    },
+    /// Stop the background job with this id, at once
+    /// ([`Aside::stop_job`](crate::Aside::stop_job)).
+    StopJob(String),
 }
 
 /// What a backend says about itself once, for a peer's `hello` and a
@@ -203,9 +219,11 @@ pub trait Backend: Send + Sync {
     /// held it.
     async fn turn(&self, input: Input) -> Result<TurnOutcome, SessionError>;
 
-    /// Change the conversation. [`Control::Interrupt`] acts at once, and
-    /// [`Control::Wake`] is refused at once while a turn runs; the rest wait
-    /// for the running turn to end.
+    /// Change the conversation. [`Control::Interrupt`] acts at once, as do
+    /// the controls of its background work ([`Control::StopAgent`],
+    /// [`Control::MessageAgent`], [`Control::StopJob`]), and [`Control::Wake`]
+    /// is refused at once while a turn runs; the rest wait for the running
+    /// turn to end.
     ///
     /// # Errors
     ///

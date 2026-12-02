@@ -76,6 +76,8 @@ pub(crate) struct Hooked {
     subscribe_panics: bool,
     /// Whose each turn and submit was, in order.
     origins: Arc<Mutex<Vec<Origin>>>,
+    /// Every control asked, in order.
+    controls: Arc<Mutex<Vec<Control>>>,
 }
 
 impl Hooked {
@@ -91,7 +93,17 @@ impl Hooked {
             history: Box::new(history),
             subscribe_panics: false,
             origins: Arc::default(),
+            controls: Arc::default(),
         }
+    }
+
+    /// A backend that passes everything on, and notes every control asked.
+    pub(crate) fn noting_controls(inner: SessionHandle<Agent>) -> (Self, Arc<Mutex<Vec<Control>>>) {
+        let hooked = Self::new(inner, |inner| {
+            Box::pin(async move { inner.history().await })
+        });
+        let controls = hooked.controls.clone();
+        (hooked, controls)
     }
 
     /// A backend that passes everything on, and notes whose each turn was.
@@ -136,6 +148,7 @@ impl Backend for Hooked {
         self.inner.turn(input).await
     }
     async fn control(&self, control: Control) -> Result<(), SessionError> {
+        self.controls.lock().unwrap().push(control.clone());
         self.inner.control(control).await
     }
     async fn answer(&self, ask: u64, answer: Answer) -> Result<(), SessionError> {

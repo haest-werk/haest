@@ -106,6 +106,7 @@
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
+mod aside;
 mod backend;
 mod body;
 mod driven;
@@ -118,6 +119,7 @@ mod subscription;
 #[cfg(test)]
 mod tests;
 
+pub use aside::{Aside, AsideRef};
 pub use backend::{Backend, BackendRef, Control, History, Input, Meta, SessionError};
 pub use body::{Body, Frame};
 pub use driven::{Driven, DrivenStatus, RewritePrompt, RewritePromptRef};

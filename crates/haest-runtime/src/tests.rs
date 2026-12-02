@@ -316,6 +316,8 @@ async fn model_calls_and_generate_image_go_through_the_hosts_client() {
 }
 
 mod approvals;
+#[cfg(feature = "session")]
+mod aside;
 mod code_agents;
 mod code_background;
 mod code_catalog;

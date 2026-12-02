@@ -215,6 +215,13 @@ pub trait Driven: Send + 'static {
         let _ = cancel;
     }
 
+    /// Its background work, for a peer to stop or write to while a turn
+    /// runs ([`Aside`](crate::Aside)). Asked once, when the session starts.
+    /// Default: None, and the session refuses those controls.
+    fn aside(&self) -> Option<crate::AsideRef> {
+        None
+    }
+
     /// The messages, oldest first.
     fn history(&self) -> Vec<Message>;
 

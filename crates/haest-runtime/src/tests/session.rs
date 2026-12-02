@@ -37,7 +37,7 @@ use crate::{
 
 /// A host's client whose requests never answer: a model call waits until it
 /// is stopped.
-struct Hang;
+pub(super) struct Hang;
 
 #[async_trait]
 impl HttpClient for Hang {
@@ -47,7 +47,7 @@ impl HttpClient for Hang {
 }
 
 /// A conversation over `fs` whose UI is the hub's, its model calls sent to `http`.
-async fn built(
+pub(super) async fn built(
     fs: &Arc<MemFs>,
     settings: Settings,
     http: impl Into<HttpClientRef>,

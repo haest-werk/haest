@@ -154,6 +154,8 @@
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
+#[cfg(feature = "session")]
+mod aside;
 mod build;
 mod caps;
 mod code;

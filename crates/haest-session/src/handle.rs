@@ -6,12 +6,13 @@ use std::{
 };
 
 use async_trait::async_trait;
-use haest_core::TurnOutcome;
+use haest_core::{TurnOutcome, error::BoxError};
 use haest_wire::{Answer, Snapshot, now_ms};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::{
-    Backend, BoxFuture, Control, Driven, History, Hub, Input, Meta, SessionError, Subscription,
+    AsideRef, Backend, BoxFuture, Control, Driven, History, Hub, Input, Meta, SessionError,
+    Subscription,
     driver::{Command, Driver, Job},
 };
 
@@ -31,8 +32,14 @@ use crate::{
 pub fn start<D: Driven>(driven: D, hub: Hub) -> SessionHandle<D> {
     let (tx, rx) = mpsc::unbounded_channel();
     let meta = Meta::new(hub.sid(), std::process::id(), now_ms());
+    let aside = driven.aside();
     tokio::spawn(Driver::new(driven, hub.clone(), rx).run());
-    SessionHandle { tx, hub, meta }
+    SessionHandle {
+        tx,
+        hub,
+        meta,
+        aside,
+    }
 }
 
 /// A running session: the local [`Backend`], plus what only the host that
@@ -83,6 +90,8 @@ pub struct SessionHandle<D> {
     tx: mpsc::UnboundedSender<Command<D>>,
     hub: Hub,
     meta: Meta,
+    /// The conversation's background work ([`Driven::aside`]).
+    aside: Option<AsideRef>,
 }
 
 impl<D> Clone for SessionHandle<D> {
@@ -91,6 +100,7 @@ impl<D> Clone for SessionHandle<D> {
             tx: self.tx.clone(),
             hub: self.hub.clone(),
             meta: self.meta.clone(),
+            aside: self.aside.clone(),
         }
     }
 }
@@ -163,9 +173,11 @@ impl<D: Driven> SessionHandle<D> {
         self.send_input(input)?.await
     }
 
-    /// Change the conversation. [`Control::Interrupt`] acts at once, and
-    /// [`Control::Wake`] is refused at once while a turn runs; the rest wait
-    /// for the running turn to end.
+    /// Change the conversation. [`Control::Interrupt`] acts at once, as do
+    /// the controls of its background work ([`Control::StopAgent`],
+    /// [`Control::MessageAgent`], [`Control::StopJob`]), and [`Control::Wake`]
+    /// is refused at once while a turn runs; the rest wait for the running
+    /// turn to end.
     ///
     /// Dropped before it resolves, the change is still made (a change that
     /// waits for the running turn is made when it ends): only the wait is
@@ -176,8 +188,28 @@ impl<D: Driven> SessionHandle<D> {
     /// [`SessionError::Closed`]; [`SessionError::Control`] when the change
     /// failed (nothing changed then).
     pub async fn control(&self, control: Control) -> Result<(), SessionError> {
-        self.ask(|reply| Command::Control { control, reply })
-            .await?
+        let aside = |what: &'static str, done: Result<(), BoxError>| {
+            if self.tx.is_closed() {
+                return Err(SessionError::Closed);
+            }
+            done.map_err(|source| SessionError::Control { what, source })
+        };
+        let none = || -> BoxError { "this conversation has no background work to reach".into() };
+        let found = self.aside.as_ref().ok_or_else(none);
+        match control {
+            Control::StopAgent(name) => {
+                aside("stop the subagent", found.and_then(|a| a.stop_agent(&name)))
+            }
+            Control::MessageAgent { name, text, from } => aside(
+                "write to the subagent",
+                found.and_then(|a| a.message_agent(&name, &text, from.as_deref())),
+            ),
+            Control::StopJob(id) => aside("stop the job", found.and_then(|a| a.stop_job(&id))),
+            control => {
+                self.ask(|reply| Command::Control { control, reply })
+                    .await?
+            }
+        }
     }
 
     /// A peer's answer to an approval ask. Never waits.

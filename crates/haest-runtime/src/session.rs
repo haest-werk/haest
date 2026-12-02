@@ -54,6 +54,15 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
         self.agent().control()
     }
 
+    /// Main's subagents and background jobs, reachable while a turn runs.
+    fn aside(&self) -> Option<haest_session::AsideRef> {
+        let aside = crate::aside::RuntimeAside {
+            subagents: self.subagents.clone(),
+            jobs: self.jobs.clone(),
+        };
+        Some(aside.into())
+    }
+
     /// [`Runtime::run`]: what reaches the inbox meanwhile is steered in, and
     /// the session file is flushed when it ends.
     async fn run(&mut self, input: &str, sink: &mut dyn EventSink) -> TurnOutcome {

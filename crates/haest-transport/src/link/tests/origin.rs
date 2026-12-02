@@ -1,7 +1,10 @@
-//! Whose a turn is: a host that relays a person and other agents over one
-//! connection says so per turn, and never more than its grant allows.
+//! What a host that relays a person and other agents asks: whose a turn is
+//! (never more than its grant allows), and its controls of the
+//! conversation's background work.
 
 use super::*;
+use haest_session::Control;
+
 use crate::testing::Hooked;
 
 fn turn_of(id: &str, text: &str, origin: &str) -> Value {
@@ -47,4 +50,37 @@ async fn an_agent_s_connection_never_sends_a_person_s_turn() {
     ];
     let origins = origins_of(Grant::command(Origin::Agent), &lines).await;
     assert_eq!(origins, [Origin::Agent, Origin::Agent]);
+}
+
+/// The background work's verbs reach the session as its controls, the
+/// subagent's name, the person's text and the job's id with them.
+#[tokio::test]
+async fn the_background_work_s_verbs_reach_the_session() {
+    let (s, _) = session(&answers(&[]), hub());
+    let (backend, controls) = Hooked::noting_controls(s.clone());
+    let mut peer = Peer::attach(backend, Grant::command(Origin::Human), Start::default());
+    let lines = [
+        json!({"v": 1, "id": "a", "type": "control", "verb": "stop_agent", "name": "helper"}),
+        json!({"v": 1, "id": "b", "type": "control", "verb": "message_agent",
+               "name": "helper", "text": "hi", "from": "Ana"}),
+        json!({"v": 1, "id": "c", "type": "control", "verb": "stop_job", "job": "b1"}),
+    ];
+    for line in lines {
+        let id = line["id"].as_str().unwrap().to_string();
+        peer.send(line).await;
+        let _ = peer.reply(&id).await;
+    }
+    s.close().await;
+    let asked = controls.lock().unwrap().clone();
+    let message = Control::MessageAgent {
+        name: "helper".into(),
+        text: "hi".into(),
+        from: Some("Ana".into()),
+    };
+    let want = [
+        Control::StopAgent("helper".into()),
+        message,
+        Control::StopJob("b1".into()),
+    ];
+    assert_eq!(asked, want);
 }
