@@ -83,6 +83,7 @@ impl<'s> Turn<'s> {
             usage: self.usage.clone(),
             duration_ms: started.elapsed().as_millis() as u64,
             error: end.error.clone(),
+            limit: end.limit,
         });
         end
     }

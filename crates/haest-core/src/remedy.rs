@@ -31,6 +31,8 @@
 //! assert_eq!(remedies.add_to("Stopped.", Limit::TurnSteps(40)), "Stopped.");
 //! ```
 
+mod wire;
+
 use std::{fmt, sync::Arc, time::Duration};
 
 use crate::caps::ConversationCap;

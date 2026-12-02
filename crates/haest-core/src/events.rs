@@ -119,6 +119,11 @@ pub enum LoopEvent {
         /// Why the turn stopped, for an error or a cap.
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<String>,
+        /// The cap that stopped it, when one did ([`TurnOutcome::limit`]):
+        /// the setting that sets it and its value,
+        /// `{"setting": "max_turn_steps", "value": 40}`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<Limit>,
     },
 }
 
@@ -254,6 +259,14 @@ mod tests {
                 usage: Usage::default(),
                 duration_ms: 9,
                 error: None,
+                limit: None,
+            },
+            LoopEvent::TurnEnd {
+                stop_reason: StopReason::MaxTokens,
+                usage: Usage::default(),
+                duration_ms: 9,
+                error: Some("40 model calls".into()),
+                limit: Some(Limit::TurnSteps(40)),
             },
         ];
         for ev in events {

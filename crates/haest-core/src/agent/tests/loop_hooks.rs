@@ -163,10 +163,17 @@ async fn the_hook_before_a_turn_ends_is_not_asked_when_a_cap_stops_it() {
     });
     let mut agent = asked(&p, &host, Some(turn_caps(|c| c.max_turn_steps = 1)));
 
-    let ended = agent.run("go", &mut Vec::new()).await;
+    let mut events = Vec::new();
+    let ended = agent.run("go", &mut events).await;
 
     assert_eq!(ended.limit, Some(Limit::TurnSteps(1)));
     assert_eq!(seen(&host), [answer(&["a"]), tool("a")]);
+    // The stream's turn end names the cap too, for a host that reads only it.
+    let streamed = match events.last() {
+        Some(LoopEvent::TurnEnd { limit, .. }) => *limit,
+        other => panic!("no turn end: {other:?}"),
+    };
+    assert_eq!(streamed, Some(Limit::TurnSteps(1)));
 }
 
 #[tokio::test]

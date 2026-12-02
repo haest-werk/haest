@@ -69,6 +69,7 @@ pub(super) fn turn_end(stop_reason: StopReason, error: Option<&str>) -> LoopEven
         usage: Usage::default(),
         duration_ms: 1,
         error: error.map(Into::into),
+        limit: None,
     }
 }
 
