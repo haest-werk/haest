@@ -1,0 +1,180 @@
+//! A side question in a whole conversation: answered from main's messages
+//! while its turn runs, through a program's backend too, and nothing of it
+//! reaches the session file, the stream or the ledger. A person's `/btw`
+//! asks one without waiting for the turn.
+
+use std::{
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+
+use futures::stream;
+use haest_core::{
+    AssistantMessage, Message, ModelError, Provider, ProviderEvent, ProviderRequest, ResolvedModel,
+    StopReason,
+    fs::{Fs, MemFs},
+    provider::ProviderStream,
+    side_question::SideExchange,
+    testing::{ScriptedProvider, text_answer},
+};
+use haest_session::{Backend, Body, Hub, Input, start};
+use haest_wire::{Level, Outbound};
+use tokio::sync::Notify;
+
+use super::hardcoded;
+use crate::{
+    BuildOptions, HubUi, Runtime, RuntimeInputs, SlashBackend, World, build, testkit::Deny,
+};
+
+/// A model whose turn calls (the ones offered tools) wait until let go or
+/// stopped, and whose calls with no tools (side questions) answer from
+/// `side` at once.
+struct Held {
+    started: AtomicBool,
+    go: Arc<Notify>,
+    side: ScriptedProvider,
+}
+
+impl Held {
+    fn new(side: &[&str]) -> Arc<Self> {
+        Arc::new(Self {
+            started: AtomicBool::new(false),
+            go: Arc::new(Notify::new()),
+            side: ScriptedProvider::new(side.iter().map(|t| text_answer(t))),
+        })
+    }
+
+    /// Resolves once the turn's call is out.
+    async fn turn_started(&self) {
+        let wait = async {
+            while !self.started.load(Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), wait)
+            .await
+            .expect("the turn's call never went out");
+    }
+}
+
+impl Provider for Held {
+    fn id(&self) -> &str {
+        "held"
+    }
+    fn stream(&self, req: ProviderRequest) -> ProviderStream {
+        if req.tools.is_empty() {
+            return self.side.stream(req);
+        }
+        self.started.store(true, Ordering::SeqCst);
+        let go = self.go.clone();
+        Box::pin(stream::once(async move {
+            tokio::select! {
+                () = go.notified() => ProviderEvent::Done(text_answer("turn done")),
+                () = req.cancel.cancelled() => {
+                    let mut m = AssistantMessage::start("held", &req.model);
+                    m.stop_reason = StopReason::Aborted;
+                    ProviderEvent::Done(m)
+                }
+            }
+        }))
+    }
+}
+
+/// A conversation over `fs` on `held`, its UI the hub's.
+async fn over(fs: &Arc<MemFs>, held: &Arc<Held>, hub: &Hub) -> Runtime<HubUi> {
+    let p = held.clone();
+    let resolve = move |spec: &str| -> Result<ResolvedModel, ModelError> {
+        let model = spec.split_once(':').map_or(spec, |(_, m)| m).to_string();
+        Ok(ResolvedModel::new(p.clone(), model))
+    };
+    let inputs = RuntimeInputs::new(hardcoded(), World::files(fs.clone())).with_models(resolve);
+    let ui = HubUi::new(hub.clone());
+    build(inputs, ui, Deny, BuildOptions::default())
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_side_question_mid_turn_is_answered_and_leaves_no_trace() {
+    let fs = Arc::new(MemFs::new());
+    let held = Held::new(&["Summarizing, still."]);
+    let hub = Hub::new("s1");
+    let rt = over(&fs, &held, &hub).await;
+    let (file, spec) = (rt.session_id(), rt.agent().model_spec().to_string());
+    let ledger = rt.agent().deps().shared().ledger().cloned().unwrap();
+    let session = start(rt, hub.clone());
+    let backend = SlashBackend::new(session.clone(), HubUi::new(hub.clone()), "no exit");
+
+    backend
+        .submit(Input::human("summarize the plan"))
+        .await
+        .unwrap();
+    held.turn_started().await;
+    let seq = hub.last_seq();
+    let earlier = [SideExchange::new("are you there?", "Yes.")];
+    let asked = Backend::side_question(&backend, "what are you doing?", &earlier);
+    let answered = tokio::time::timeout(Duration::from_secs(5), asked).await;
+    let answer = answered.expect("it waited for the turn").unwrap();
+    assert_eq!(answer.response, "Summarizing, still.");
+    assert_eq!(answer.model_spec, spec);
+    assert_eq!(hub.last_seq(), seq, "no frame in the stream");
+    let charged = || (ledger.usd(), ledger.unpriced_tokens());
+    assert_eq!(charged(), (0.0, 0), "nothing on the ledger");
+
+    let sent = &held.side.requests()[0];
+    assert!(sent.tools.is_empty(), "no tools offered");
+    assert!(!sent.system.is_empty(), "the conversation's system prompt");
+    let first = &sent.messages[0];
+    assert!(matches!(first, Message::User(u) if u.content.contains("summarize the plan")));
+    let last = sent.messages.last().unwrap();
+    assert!(matches!(last, Message::User(u) if u.content.contains("what are you doing?")));
+
+    held.go.notify_one();
+    session.idle().await;
+    assert_ne!(charged(), (0.0, 0), "the turn's own call is charged");
+    session.close().await;
+    let path = Path::new("/data/sessions").join(format!("{file}.jsonl"));
+    let saved = fs.read_to_string(&path).await.unwrap();
+    assert!(saved.contains("summarize the plan"), "{saved}");
+    assert!(!saved.contains("what are you doing?"), "{saved}");
+    assert!(!saved.contains("Summarizing, still."), "{saved}");
+}
+
+/// A person's `/btw` from a program's backend is answered while the turn
+/// runs: the answer is a line for the person, and the turn never takes it.
+#[tokio::test]
+async fn a_persons_btw_is_answered_while_the_turn_runs() {
+    let fs = Arc::new(MemFs::new());
+    let held = Held::new(&["Halfway there."]);
+    let hub = Hub::new("s1");
+    let rt = over(&fs, &held, &hub).await;
+    let session = start(rt, hub.clone());
+    let backend = SlashBackend::new(session.clone(), HubUi::new(hub.clone()), "no exit");
+
+    backend.submit(Input::human("work on it")).await.unwrap();
+    held.turn_started().await;
+    let mut sub = hub.subscribe(hub.last_seq());
+    let asked = backend.submit(Input::human("/btw how far along?"));
+    tokio::time::timeout(Duration::from_secs(5), asked)
+        .await
+        .expect("it waited for the turn")
+        .unwrap();
+    let frame = tokio::time::timeout(Duration::from_secs(5), sub.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    let said = matches!(&frame.body,
+        Body::Wire(Outbound::Notice { level: Level::Info, text }) if text == "Halfway there.");
+    assert!(said, "{frame:?}");
+    assert!(held.side.requests()[0].tools.is_empty());
+
+    held.go.notify_one();
+    session.idle().await;
+    let kept = format!("{:?}", backend.history().await.unwrap().messages);
+    assert!(!kept.contains("how far along?"), "{kept}");
+    session.close().await;
+}

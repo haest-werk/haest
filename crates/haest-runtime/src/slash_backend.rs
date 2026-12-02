@@ -7,14 +7,20 @@
 use std::sync::Mutex;
 
 use async_trait::async_trait;
-use haest_core::{StopReason, TurnOutcome};
+use haest_core::{
+    StopReason, TurnOutcome,
+    side_question::{SideAnswer, SideExchange},
+};
 use haest_session::{
     Backend, Control, History, Input, Meta, SessionError, SessionHandle, Subscription,
 };
 use haest_wire::{Answer, Inventory, Origin, Snapshot};
 use tokio_util::sync::CancellationToken;
 
-use crate::{Runtime, Slash, Ui};
+use crate::{
+    Runtime, Slash, Ui,
+    slash::{BTW_USAGE, no_side_answer, split_command},
+};
 
 /// The session, with a person's slash commands resolved on their way in.
 pub struct SlashBackend<U: Ui + 'static> {
@@ -60,6 +66,10 @@ impl<U: Ui + 'static> SlashBackend<U> {
         if !person || !input.text.trim_start().starts_with('/') {
             return Ok(Some(input));
         }
+        if let Some(("btw", question)) = split_command(&input.text) {
+            self.btw(question).await;
+            return Ok(None);
+        }
         let Input { text, origin, .. } = input;
         let stop = CancellationToken::new();
         *self.running.lock().unwrap() = stop.clone();
@@ -83,6 +93,20 @@ impl<U: Ui + 'static> SlashBackend<U> {
             // Done, or an outcome newer than this crate: the command had its say.
             _ => None,
         })
+    }
+
+    /// A person's `/btw`, answered beside the session at once, a running
+    /// turn's included, and said on the UI: not a command the runtime runs
+    /// between turns, which would wait for the turn to end.
+    async fn btw(&self, question: &str) {
+        if question.is_empty() {
+            return self.ui.error(BTW_USAGE);
+        }
+        match self.session.side_question(question, &[]).await {
+            Ok(answer) => self.ui.info(&answer.response),
+            Err(SessionError::SideQuestion(why)) => self.ui.error(&no_side_answer(&why)),
+            Err(e) => self.ui.error(&no_side_answer(&e)),
+        }
     }
 }
 
@@ -137,6 +161,14 @@ impl<U: Ui + 'static> Backend for SlashBackend<U> {
 
     async fn inventory(&self) -> Result<Inventory, SessionError> {
         Backend::inventory(&self.session).await
+    }
+
+    async fn side_question(
+        &self,
+        question: &str,
+        earlier: &[SideExchange],
+    ) -> Result<SideAnswer, SessionError> {
+        Backend::side_question(&self.session, question, earlier).await
     }
 
     async fn close(&self) {

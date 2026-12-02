@@ -67,6 +67,11 @@ pub const BUILTIN_COMMANDS: &[BuiltinCommand] = &[
         "Summarise the conversation so far, to free its context window",
         None,
     ),
+    builtin(
+        "btw",
+        "Ask a side question: answered from the conversation, kept nowhere",
+        Some("question"),
+    ),
     builtin("clear", "Start a fresh session", None),
     builtin("skills", "List the skills, looked for again", None),
     builtin(
@@ -79,7 +84,26 @@ pub const BUILTIN_COMMANDS: &[BuiltinCommand] = &[
     builtin("exit", "End the conversation", None),
 ];
 
-const HELP: &str = "Commands: /model [provider:model], /effort [level|default], /budget [usd | tokens <n>], /compact, /clear, /skills, /changes and /apply (sandbox edits to disk), /<skill> [args], /exit";
+const HELP: &str = "Commands: /model [provider:model], /effort [level|default], /budget [usd | tokens <n>], /compact, /btw <question>, /clear, /skills, /changes and /apply (sandbox edits to disk), /<skill> [args], /exit";
+
+/// What `/btw` with no question says.
+pub(crate) const BTW_USAGE: &str =
+    "Usage: /btw <question>. Asked beside the conversation; the answer is kept nowhere.";
+
+/// A slash line's command name and what follows it, trimmed; None when the
+/// line is no slash command.
+pub(crate) fn split_command(line: &str) -> Option<(&str, &str)> {
+    let rest = line.trim().strip_prefix('/')?;
+    Some(
+        rest.split_once(char::is_whitespace)
+            .map_or((rest, ""), |(n, a)| (n, a.trim())),
+    )
+}
+
+/// What `/btw` says when its question has no answer.
+pub(crate) fn no_side_answer(why: &dyn std::error::Error) -> String {
+    format!("No answer to the side question: {}", report(why))
+}
 
 impl<U: Ui + 'static> Runtime<U> {
     /// One input line as the conversation takes it: plain text passes
@@ -89,12 +113,9 @@ impl<U: Ui + 'static> Runtime<U> {
     /// [`Ui`]. `cancel` stops a command that heeds it (`/compact`'s summary
     /// call).
     pub async fn slash(&mut self, line: &str, cancel: &CancellationToken) -> Slash {
-        let Some(rest) = line.trim().strip_prefix('/') else {
+        let Some((name, args)) = split_command(line) else {
             return Slash::Send(line.to_string());
         };
-        let (name, args) = rest
-            .split_once(char::is_whitespace)
-            .map_or((rest, ""), |(n, a)| (n, a.trim()));
         match name {
             "model" => model(self, args),
             "effort" => effort(self, args),
@@ -103,6 +124,7 @@ impl<U: Ui + 'static> Runtime<U> {
                 // A failure was said to the UI; /compact has nothing more to do.
                 let _ = self.compact(cancel).await;
             }
+            "btw" => btw(self, args, cancel).await,
             "clear" => clear(self).await,
             "skills" => skills(self).await,
             "changes" => sandbox::show(self).await,
@@ -133,6 +155,19 @@ fn help<U: Ui>(rt: &Runtime<U>) {
     }
     rt.hooks()
         .info(&format!("{HELP}\nFrom mods: {}", mods.join(", ")));
+}
+
+/// `/btw <question>`: the conversation's model asked beside the conversation
+/// ([`AgentView::side_question`](haest_core::AgentView::side_question)); the
+/// answer is said and kept nowhere. `cancel` gives the call up.
+async fn btw<U: Ui>(rt: &Runtime<U>, question: &str, cancel: &CancellationToken) {
+    if question.is_empty() {
+        return rt.hooks().error(BTW_USAGE);
+    }
+    match rt.agent().view().side_question(question, &[], cancel).await {
+        Ok(answer) => rt.hooks().info(&answer.response),
+        Err(e) => rt.hooks().error(&no_side_answer(&e)),
+    }
 }
 
 fn model<U: Ui>(rt: &mut Runtime<U>, spec: &str) {

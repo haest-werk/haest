@@ -67,6 +67,13 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
         Some(aside.into())
     }
 
+    /// Main's agent as it stands, for side questions while a turn runs. The
+    /// runtime keeps one agent for its life (`/clear` and a model switch
+    /// change it in place), so the view taken at start stays current.
+    fn view(&self) -> Option<haest_core::AgentView> {
+        Some(self.agent().view())
+    }
+
     /// [`Runtime::run`]: what reaches the inbox meanwhile is steered in, and
     /// the session file is flushed when it ends.
     async fn run(&mut self, input: &str, sink: &mut dyn EventSink) -> TurnOutcome {

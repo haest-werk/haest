@@ -341,6 +341,8 @@ mod mods;
 mod send;
 #[cfg(feature = "session")]
 mod session;
+#[cfg(feature = "session")]
+mod side_question;
 mod slash;
 #[cfg(feature = "session")]
 mod slash_backend;

@@ -35,8 +35,6 @@ impl Recorded {
         self.2.lock().unwrap().clone()
     }
 
-    /// Read by the durable turns' tests only.
-    #[cfg(feature = "durable")]
     pub(crate) fn infos(&self) -> Vec<String> {
         self.1.lock().unwrap().clone()
     }

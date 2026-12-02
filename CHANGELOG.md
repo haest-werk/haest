@@ -165,7 +165,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   haest-transport serves `side_question` on every connection with command
   access (a watch connection is refused), and every refusal now carries
   `SessionError::code` (`retry_later` as before, and `closed`, `no_model`,
-  `model_error`, `no_answer`).
+  `model_error`, `no_answer`). haest-runtime hands its agent's view to the
+  session (`Driven::view`), `SlashBackend` forwards `side_question`, and
+  `/btw <question>` is a built-in slash command: at a prompt it asks
+  between turns; from a program's `SlashBackend` it is answered at once,
+  while a turn runs too, its answer a line for the person (PLAN D75).
 
 Every wire addition above is additive: `WIRE_V` stays 1.
 

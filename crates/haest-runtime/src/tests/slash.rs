@@ -7,8 +7,11 @@ use std::sync::Arc;
 use haest_core::fs::MemFs;
 use tokio_util::sync::CancellationToken;
 
-use super::keyed;
-use crate::{BUILTIN_COMMANDS, Resume, Slash};
+use super::{hardcoded, keyed};
+use crate::{
+    BUILTIN_COMMANDS, BuildOptions, Resume, RuntimeInputs, Slash, World, build,
+    testkit::{Deny, Recorded},
+};
 
 /// Every command a peer is offered to complete is one haest runs: none of
 /// them goes to the model as text. A name no command has does.
@@ -54,4 +57,42 @@ async fn budget_tokens_refuses_a_fraction_and_keeps_the_cap() {
     // A whole number, in the doc's own spelling, is still a cap.
     rt.slash("/budget tokens 4e7", &cancel).await;
     assert_eq!(ledger.caps().max_unpriced_tokens, 40_000_000);
+}
+
+/// `/btw` at a prompt: the conversation's model answers from its messages,
+/// the person reads the answer, and the conversation keeps none of it. No
+/// question, no call.
+#[tokio::test]
+async fn btw_answers_from_the_conversation_and_keeps_nothing() {
+    use haest_core::{
+        LoopEvent, Message,
+        testing::{ScriptedProvider, text_answer},
+    };
+
+    let model = ScriptedProvider::new([text_answer("hi there"), text_answer("You said hi.")]);
+    let inputs =
+        RuntimeInputs::new(hardcoded(), World::files(MemFs::new())).with_models(model.resolver());
+    let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
+        .await
+        .unwrap();
+    let turn = rt.human_turn("hi", &mut |_: LoopEvent| {}).await;
+    assert_eq!(turn.error, None, "{turn:?}");
+    let cancel = CancellationToken::new();
+
+    let errors = rt.ui().warnings().len();
+    assert_eq!(rt.slash("/btw", &cancel).await, Slash::Done);
+    assert!(rt.ui().warnings().len() > errors, "/btw alone says how");
+    assert_eq!(model.requests().len(), 1, "no call for no question");
+
+    let outcome = rt.slash("/btw what did I say?", &cancel).await;
+    assert_eq!(outcome, Slash::Done);
+    assert!(rt.ui().infos().contains(&"You said hi.".to_string()));
+    let asked = &model.requests()[1];
+    assert!(asked.tools.is_empty());
+    assert!(matches!(&asked.messages[0], Message::User(u) if u.content.contains("hi")));
+    assert_eq!(
+        rt.agent().history().len(),
+        2,
+        "the turn's two messages only"
+    );
 }
