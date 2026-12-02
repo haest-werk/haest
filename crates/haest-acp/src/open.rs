@@ -24,7 +24,9 @@ use agent_client_protocol::{
 };
 use haest_core::{Message, ToolSourceRef, error::report, task_board::Task};
 use haest_mods::{PLAN_COMMAND, PlanMod};
-use haest_runtime::{BuildError, BuildOptions, HubUi, Resume, Runtime, SessionFileError, build};
+use haest_runtime::{
+    BUILTIN_COMMANDS, BuildError, BuildOptions, HubUi, Resume, Runtime, SessionFileError, build,
+};
 use haest_session::{Hub, start};
 use tokio::sync::oneshot;
 
@@ -39,8 +41,6 @@ use crate::{
 };
 
 /// The built-in command that compacts the conversation.
-pub(crate) const COMPACT: &str = "compact";
-
 /// What the client asked to open.
 pub(crate) struct Request {
     pub(crate) cwd: PathBuf,
@@ -194,10 +194,17 @@ fn build_failed(e: BuildError) -> Error {
 fn commands(rt: &Runtime<HubUi>) -> Vec<AvailableCommand> {
     let args =
         |hint: &str| AvailableCommandInput::Unstructured(UnstructuredCommandInput::new(hint));
-    let mut out = vec![AvailableCommand::new(
-        COMPACT,
-        "Summarise the conversation so far, to free its context window",
-    )];
+    // A client ends a session itself: haest's /exit is not offered here.
+    let own = BUILTIN_COMMANDS.iter().filter(|c| c.name != "exit");
+    let mut out: Vec<AvailableCommand> = own
+        .map(|c| {
+            let command = AvailableCommand::new(c.name, c.about);
+            match c.args {
+                Some(hint) => command.input(args(hint)),
+                None => command,
+            }
+        })
+        .collect();
     for name in rt.mods().commands() {
         let what = if name == PLAN_COMMAND {
             "Plan mode: haest reads and plans, and changes nothing until /plan off"

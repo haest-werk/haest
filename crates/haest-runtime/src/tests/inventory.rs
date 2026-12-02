@@ -49,9 +49,17 @@ async fn the_inventory_lists_what_the_conversation_offers() {
         "{:?}",
         offered.tools
     );
+    let own: Vec<String> = (crate::BUILTIN_COMMANDS.iter())
+        .map(|c| c.name.to_string())
+        .collect();
+    assert!(
+        offered.commands.starts_with(&own),
+        "haest's own first: {:?}",
+        offered.commands
+    );
     assert!(
         offered.commands.contains(&"plan".to_string()),
-        "{:?}",
+        "then the mods': {:?}",
         offered.commands
     );
     assert_eq!(offered.skills, ["review"]);

@@ -1,6 +1,6 @@
 //! A conversation served to a program instead of a terminal: the session
 //! itself, but a line that starts with `/` is a slash command, resolved as
-//! haest's own prompt resolves one ([`resolve`]): haest's (`/model`,
+//! every haest host resolves one ([`Runtime::slash`](haest::runtime::Runtime::slash)): haest's (`/model`,
 //! `/compact`, `/budget`, `/apply`, ...), a mod's, a skill's. Two serve
 //! it: a background session on its control socket (a terminal attached
 //! there, and `haest ctl send`, type them as at haest's own prompt), and
@@ -12,17 +12,13 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use haest::{
     StopReason, TurnOutcome,
-    runtime::Ui,
+    runtime::{Slash, Ui},
     session::{Backend, Control, History, Input, Meta, SessionError, Subscription},
     wire::{Answer, Inventory, Snapshot},
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::{
-    commands::{BUILTIN, Outcome, resolve},
-    run::Session,
-    term::TermUi,
-};
+use crate::{run::Session, term::TermUi};
 
 /// The session, with slash commands resolved on its way in.
 pub(crate) struct SlashBackend {
@@ -60,7 +56,7 @@ impl SlashBackend {
         let heed = stop.clone();
         let command = self
             .session
-            .with(move |rt| Box::pin(async move { resolve(rt, &text, &heed).await }));
+            .with(move |rt| Box::pin(async move { rt.slash(&text, &heed).await }));
         let outcome = tokio::select! {
             outcome = command => outcome?,
             () = stop.cancelled() => {
@@ -69,12 +65,13 @@ impl SlashBackend {
             }
         };
         Ok(match outcome {
-            Outcome::Send(text) => Some(Input::new(text, origin)),
-            Outcome::Done => None,
-            Outcome::Exit => {
+            Slash::Send(text) => Some(Input::new(text, origin)),
+            Slash::Exit => {
                 self.ui.info(self.no_exit);
                 None
             }
+            // Done, or an outcome newer than this host: the command had its say.
+            _ => None,
         })
     }
 }
@@ -127,12 +124,8 @@ impl Backend for SlashBackend {
         Backend::history(&self.session).await
     }
 
-    /// The session's, haest's own slash commands first.
     async fn inventory(&self) -> Result<Inventory, SessionError> {
-        let mut offered = Backend::inventory(&self.session).await?;
-        let own = BUILTIN.iter().map(|c| (*c).to_string());
-        offered.commands.splice(0..0, own);
-        Ok(offered)
+        Backend::inventory(&self.session).await
     }
 
     async fn close(&self) {

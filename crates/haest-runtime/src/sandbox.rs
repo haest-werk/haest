@@ -1,17 +1,18 @@
 //! /changes and /apply: reviewing what a SANDBOX conversation changed in the
-//! project, and putting it on the real disk. Both are the human's commands --
-//! the model can ask for them, never run them.
+//! project, and putting it on the real disk. Both are the human's commands
+//! ([`Runtime::slash`](crate::Runtime::slash)) -- the model can ask for them,
+//! never run them.
 //!
-//! The sandbox lives in this process: what is not applied when haest exits is
-//! gone, so [`Sandbox::unapplied`] is asked before every exit. haest holds the
-//! [`Sandbox`] apart from the conversation, so it outlives a conversation a
-//! peer closed, until haest exits.
+//! The sandbox lives in the process: what is not applied when it exits is
+//! gone, so a host asks [`Sandbox::unapplied`] before every exit. A host may
+//! hold the [`Sandbox`] apart from the conversation, so it outlives a
+//! conversation a peer closed.
 
 use std::path::{Path, PathBuf};
 
-use haest::core::workspace::{ApplyReport, Change, ChangeKind, ChangeSet, ChangeSetRef};
+use haest_core::workspace::{ApplyReport, Change, ChangeKind, ChangeSet, ChangeSetRef};
 
-use crate::term::Runtime;
+use crate::{Runtime, Ui};
 
 /// Diff text shown by /changes before it is cut; the full list is always shown.
 const MAX_DIFF_CHARS: usize = 12_000;
@@ -63,21 +64,30 @@ async fn diffs_of(set: &dyn ChangeSet, list: &[Change]) -> String {
 /// to. Cheap to clone: every clone is the same sandbox, and it lives as long
 /// as one does.
 #[derive(Clone)]
-pub(crate) struct Sandbox {
+pub struct Sandbox {
     set: ChangeSetRef,
     cwd: PathBuf,
 }
 
+/// The project it applies to; the change set is left out.
+impl std::fmt::Debug for Sandbox {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Sandbox")
+            .field("cwd", &self.cwd)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Sandbox {
     /// `rt`'s sandbox; None when its workspace is another.
-    pub(crate) fn of(rt: &Runtime) -> Option<Self> {
+    pub fn of<U>(rt: &Runtime<U>) -> Option<Self> {
         let set = rt.agent().deps().shared().workspace().changes()?;
         let cwd = rt.hooks().settings().cwd.clone();
         Some(Self { set, cwd })
     }
 
     /// What /changes shows: each change, and its diff.
-    pub(crate) async fn changes(&self) -> String {
+    pub async fn changes(&self) -> String {
         let list = self.set.list().await;
         if list.is_empty() {
             return "The sandbox has changed nothing in the project.".to_string();
@@ -92,13 +102,13 @@ impl Sandbox {
 
     /// /apply: every change it can put on the disk, and what it says of
     /// them; true when some were left in the sandbox (a warning).
-    pub(crate) async fn apply(&self) -> (String, bool) {
+    pub async fn apply(&self) -> (String, bool) {
         let report = self.set.apply().await;
         apply_message(&report, &self.cwd)
     }
 
     /// What exiting now would throw away, as the warning to print; None = nothing.
-    pub(crate) async fn unapplied(&self) -> Option<String> {
+    pub async fn unapplied(&self) -> Option<String> {
         let list = self.set.list().await;
         if list.is_empty() {
             return None;
@@ -112,9 +122,10 @@ impl Sandbox {
 }
 
 /// What /changes and /apply say when there is no sandbox.
-pub(crate) const REAL_FS: &str = "This conversation runs on the real file system: every edit is already on disk, there is nothing to apply.";
+pub const REAL_FS: &str = "This conversation runs on the real file system: every edit is already on disk, there is nothing to apply.";
 
-pub(crate) async fn show(rt: &Runtime) {
+/// /changes: what the sandbox changed, told to the UI.
+pub(crate) async fn show<U: Ui>(rt: &Runtime<U>) {
     match Sandbox::of(rt) {
         Some(sandbox) => rt.hooks().info(&sandbox.changes().await),
         None => rt.hooks().info(REAL_FS),
@@ -157,7 +168,8 @@ fn apply_message(report: &ApplyReport, cwd: &Path) -> (String, bool) {
     (text, left)
 }
 
-pub(crate) async fn apply(rt: &Runtime) {
+/// /apply: the sandbox's changes on the disk, told to the UI.
+pub(crate) async fn apply<U: Ui>(rt: &Runtime<U>) {
     let Some(sandbox) = Sandbox::of(rt) else {
         return rt.hooks().info(REAL_FS);
     };
@@ -165,11 +177,6 @@ pub(crate) async fn apply(rt: &Runtime) {
         (text, true) => rt.hooks().warn(&text),
         (text, false) => rt.hooks().info(&text),
     }
-}
-
-/// What exiting now would throw away, as the warning to print; None = nothing.
-pub(crate) async fn unapplied(rt: &Runtime) -> Option<String> {
-    Sandbox::of(rt)?.unapplied().await
 }
 
 #[cfg(test)]
@@ -186,7 +193,7 @@ mod tests {
 
     #[test]
     fn apply_names_every_failed_change_and_warns_while_any_is_left() {
-        use haest::core::workspace::{ApplyFailureCode, FailedChange};
+        use haest_core::workspace::{ApplyFailureCode, FailedChange};
         let change = |path: &str| Change::new(path, ChangeKind::Added);
         let failed = |path: &str| FailedChange::new(change(path), ApplyFailureCode::Symlink, "why");
         let report = ApplyReport {

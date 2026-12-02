@@ -9,11 +9,11 @@ use agent_client_protocol::{
     v1::schema::{ContentBlock, EmbeddedResourceResource, PromptResponse, StopReason as AcpStop},
 };
 use haest_core::error::report;
-use haest_mods::CommandOutcome;
+use haest_runtime::Slash;
 use haest_session::{Control, Input, SessionError};
 use tokio_util::sync::CancellationToken;
 
-use crate::{open::COMPACT, state::Live, translate::stop_reason};
+use crate::{state::Live, translate::stop_reason};
 
 /// The prompt's blocks as the human's text: text as it is, a link to a
 /// resource as its path (its URI when it is no file), and an embedded text
@@ -55,35 +55,35 @@ fn not_taken(what: &str) -> Error {
     ))
 }
 
+/// What a client is told of `/exit`: it ends the session itself.
+const NO_EXIT: &str = "/exit ends a terminal's conversation: close the session from your client.";
+
 /// What a line comes to: text for the model, or nothing (a command did its
-/// work).
+/// work). haest's own commands, the mods' and the skills' run as on every
+/// host ([`Runtime::slash`](haest_runtime::Runtime::slash)).
 async fn resolve(live: &Live, text: String) -> Result<Option<String>, Error> {
-    let Some(rest) = text.trim().strip_prefix('/') else {
+    // Plain text never waits for the conversation: it may steer a turn.
+    if !text.trim().starts_with('/') {
         return Ok(Some(text));
-    };
-    let (name, args) = rest
-        .split_once(char::is_whitespace)
-        .map_or((rest, ""), |(n, a)| (n, a.trim()));
-    let (name, args) = (name.to_string(), args.to_string());
-    if name == COMPACT {
-        let cancel = CancellationToken::new();
-        // A compaction that fails says why in the stream.
-        let _ = live
-            .session
-            .with(move |rt| Box::pin(async move { rt.compact(&cancel).await }))
-            .await
-            .map_err(session_failed)?;
-        return Ok(None);
     }
+    let cancel = CancellationToken::new();
     let outcome = live
         .session
-        .with(move |rt| Box::pin(async move { rt.command(&name, &args).await }))
+        .with(move |rt| {
+            Box::pin(async move {
+                let outcome = rt.slash(&text, &cancel).await;
+                if outcome == Slash::Exit {
+                    rt.hooks().info(NO_EXIT);
+                }
+                outcome
+            })
+        })
         .await
         .map_err(session_failed)?;
     Ok(match outcome {
-        CommandOutcome::Unknown => Some(text),
-        CommandOutcome::Prompt(text) => Some(text),
-        // Handled, or an outcome newer than this crate: the command had its say.
+        Slash::Send(text) => Some(text),
+        // Done, Exit, or an outcome newer than this crate: the command had
+        // its say.
         _ => None,
     })
 }

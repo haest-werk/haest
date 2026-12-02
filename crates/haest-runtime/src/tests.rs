@@ -341,6 +341,7 @@ mod mods;
 mod send;
 #[cfg(feature = "session")]
 mod session;
+mod slash;
 #[cfg(feature = "session")]
 mod tasks_wire;
 mod timeouts;

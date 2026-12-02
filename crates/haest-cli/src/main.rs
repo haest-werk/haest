@@ -27,8 +27,6 @@ mod args;
 mod ask;
 #[cfg(feature = "daemon")]
 mod attach;
-mod changes;
-mod commands;
 mod ctl;
 #[cfg(feature = "daemon")]
 mod daemon;
@@ -57,7 +55,7 @@ use std::{
 use haest::{
     config::{BrokerAccess, ConfigError, ControlSocket, Loaded, Loader, env_var},
     core::{ModelError, error::report, session::sessions_dir},
-    runtime::{BuildError, SessionFileError, Ui, WorkspaceError, list_sessions},
+    runtime::{BuildError, Sandbox, SessionFileError, Slash, Ui, WorkspaceError, list_sessions},
     session::{Hub, HubOptions, SessionPrompter, start},
     settings::Settings,
     transport::{Attached, Broker, Ended, Grant, Stdio, UnixSocket},
@@ -68,8 +66,6 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     args::{Args, Command},
-    changes::Sandbox,
-    commands::Outcome,
     mods::{CliPrompter, TermPrompter},
     run::{Brakes, Session},
     slash::SlashBackend,
@@ -166,7 +162,11 @@ async fn print_mode(
                 if waits {
                     waits::tell_it_waits(rt);
                 }
-                if let Some(lost) = changes::unapplied(rt).await {
+                let lost = match Sandbox::of(rt) {
+                    Some(sandbox) => sandbox.unapplied().await,
+                    None => None,
+                };
+                if let Some(lost) = lost {
                     rt.hooks().warn(&format!("{lost}\n{PRINT_HINT}"));
                 }
             })
@@ -193,7 +193,7 @@ async fn print_turn(session: &Session, brakes: &Brakes, input: &str) -> ExitCode
     let stop = cancel.clone();
     let outcome = run::unless_interrupted(
         &cancel,
-        session.with(move |rt| Box::pin(async move { commands::resolve(rt, &input, &stop).await })),
+        session.with(move |rt| Box::pin(async move { rt.slash(&input, &stop).await })),
     )
     .await;
     match outcome {
@@ -201,7 +201,7 @@ async fn print_turn(session: &Session, brakes: &Brakes, input: &str) -> ExitCode
             brakes.warn("Stopped the command.");
             ExitCode::from(130)
         }
-        Some(Ok(Outcome::Send(text))) => match run::human(session, text).await {
+        Some(Ok(Slash::Send(text))) => match run::human(session, text).await {
             Some(end) => {
                 // Interrupted: the human wants out, not the background work's answers.
                 if end.stop_reason != haest::StopReason::Aborted {
@@ -211,7 +211,8 @@ async fn print_turn(session: &Session, brakes: &Brakes, input: &str) -> ExitCode
             }
             None => ExitCode::FAILURE,
         },
-        Some(Ok(Outcome::Done | Outcome::Exit)) => ExitCode::SUCCESS,
+        // Done, Exit, or an outcome newer than this host: nothing to run.
+        Some(Ok(_)) => ExitCode::SUCCESS,
         Some(Err(_)) => ExitCode::FAILURE,
     }
 }

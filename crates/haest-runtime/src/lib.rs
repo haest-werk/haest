@@ -173,9 +173,11 @@ mod mods;
 mod parent;
 mod prompt;
 mod runtime;
+mod sandbox;
 #[cfg(feature = "session")]
 mod session;
 mod sessions;
+mod slash;
 mod store;
 #[cfg(test)]
 mod testkit;
@@ -193,9 +195,11 @@ pub use hooks::RuntimeHooks;
 pub use inbox::InboxQueue;
 pub use inputs::{BuildOptions, OnResume, Prefer, Resume, RuntimeInputs};
 pub use runtime::{Runtime, ShutDown};
+pub use sandbox::{REAL_FS, Sandbox};
 #[cfg(feature = "session")]
 #[cfg_attr(docsrs, doc(cfg(feature = "session")))]
 pub use session::{HubUi, subagent_frame};
 pub use sessions::{SessionInfo, list_sessions};
+pub use slash::{BUILTIN_COMMANDS, BuiltinCommand, Slash};
 pub use ui::Ui;
 pub use world::{WorkspaceError, World, kill_jobs, release_jobs};

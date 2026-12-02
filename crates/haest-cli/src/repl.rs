@@ -20,7 +20,7 @@
 use std::sync::Arc;
 
 use haest::{
-    runtime::Ui,
+    runtime::{REAL_FS, Sandbox, Slash, Ui},
     session::{Hold, SessionError},
     wire::Level,
 };
@@ -29,8 +29,6 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    changes::{self, Sandbox},
-    commands::{Outcome, resolve},
     prompt::Prompt,
     run::{self, Session},
     term::{Runtime, TermUi},
@@ -46,22 +44,23 @@ async fn handle(session: &Session, ui: &TermUi, line: &str) -> anyhow::Result<bo
     let line = line.to_string();
     let cancel = CancellationToken::new();
     let stop = cancel.clone();
-    let resolved = session.with(move |rt| Box::pin(async move { resolve(rt, &line, &stop).await }));
+    let resolved = session.with(move |rt| Box::pin(async move { rt.slash(&line, &stop).await }));
     let Some(outcome) = run::unless_interrupted(&cancel, resolved).await else {
         ui.warn("Stopped the command.");
         return Ok(true);
     };
     let outcome = outcome?;
     match outcome {
-        Outcome::Send(text) => {
+        Slash::Send(text) => {
             let turn = session.send_input(haest::session::Input::human(text))?;
             drop(hold);
             // Its end, or the gate's refusal: either way the prompt is back.
             let _ = turn.await;
             Ok(true)
         }
-        Outcome::Done => Ok(true),
-        Outcome::Exit => Ok(false),
+        Slash::Exit => Ok(false),
+        // Done, or an outcome newer than this host: the prompt is back.
+        _ => Ok(true),
     }
 }
 
@@ -80,7 +79,9 @@ fn drops(changes: &str) -> String {
 /// What quitting now would lose ([`QuitGuard`] says when it is said).
 async fn before_quitting(rt: &Runtime) -> Option<String> {
     let mut lost = Vec::new();
-    if let Some(changes) = changes::unapplied(rt).await {
+    if let Some(sandbox) = Sandbox::of(rt)
+        && let Some(changes) = sandbox.unapplied().await
+    {
         lost.push(drops(&changes));
     }
     let waiting = rt.inbox().waiting();
@@ -283,7 +284,7 @@ async fn after_the_end(
                 (text, true) => Some((Level::Warning, text)),
                 (text, false) => Some((Level::Info, text)),
             },
-            ("/changes" | "/apply", None) => Some((Level::Info, changes::REAL_FS.to_string())),
+            ("/changes" | "/apply", None) => Some((Level::Info, REAL_FS.to_string())),
             _ => None,
         };
         if let Some((level, text)) = said {
