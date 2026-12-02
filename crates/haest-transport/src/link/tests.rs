@@ -282,6 +282,7 @@ async fn a_watch_connection_may_read_but_not_drive() {
         control("c1", "interrupt"),
         json!({"v": 1, "id": "w1", "type": "control", "verb": "wake", "event": "go"}),
         json!({"v": 1, "id": "a1", "type": "approval_answer", "ask": 1, "answer": "allow"}),
+        json!({"v": 1, "id": "q1", "type": "side_question", "question": "what now?"}),
     ];
     for request in drives {
         let id = request["id"].as_str().unwrap().to_string();
@@ -775,6 +776,7 @@ mod dropped;
 mod order;
 mod origin;
 mod panics;
+mod side;
 mod sources;
 
 #[test]

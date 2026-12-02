@@ -17,7 +17,7 @@ use std::{
 };
 
 use futures::StreamExt;
-use haest_core::{Effort, TurnOutcome, error::report};
+use haest_core::{Effort, TurnOutcome, error::report, side_question::SideExchange};
 use haest_session::{BackendRef, Body, Control, Frame, Input, SessionError, Subscription};
 use haest_wire::{self as wire, Access, Envelope, Outbound, Request, Token, decode};
 use serde_json::{Value, json};
@@ -401,6 +401,16 @@ impl Link {
                 let offered = b.inventory().await?;
                 Ok(Some(serde_json::to_value(offered).unwrap_or(Value::Null)))
             }),
+            // Answered beside the conversation, a running turn's included:
+            // it adds no frame, so its reply waits for none.
+            Request::SideQuestion { question, history } => self.spawn(id, false, |b| async move {
+                let earlier: Vec<SideExchange> = (history.into_iter())
+                    .map(|e| SideExchange::new(e.question, e.response))
+                    .collect();
+                let a = b.side_question(&question, &earlier).await?;
+                let answer = wire::SideAnswer::new(a.response, a.model_spec);
+                Ok(Some(serde_json::to_value(answer).unwrap_or(Value::Null)))
+            }),
             Request::Turn { text, origin } => {
                 let input = Input::new(text, turn_origin(self.grant.origin, origin));
                 self.spawn(id, true, |b| async move {
@@ -508,10 +518,10 @@ impl Link {
         self.tasks.spawn(async move {
             let reply = match placed(run(backend.clone()), start, &held).await {
                 Ok(result) => Outbound::done(id, result),
-                Err(e) if e.retry_later() => {
-                    Outbound::refused(id, report(&e)).with_code(wire::RETRY_LATER)
-                }
-                Err(e) => Outbound::refused(id, report(&e)),
+                Err(e) => match e.code() {
+                    Some(code) => Outbound::refused(id, report(&e)).with_code(code),
+                    None => Outbound::refused(id, report(&e)),
+                },
             };
             if after_frames && let Ok(now) = backend.snapshot().await {
                 let _ = written.wait_for(|w| w.seq >= now.last_seq).await;

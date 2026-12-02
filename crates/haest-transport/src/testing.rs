@@ -8,6 +8,7 @@ use async_trait::async_trait;
 use haest_core::{
     Agent, AgentDeps, AgentOptions, JsonMap, ShutWorkspace, Tool, ToolContext, ToolError,
     ToolOutput, ToolRef, Tools, TurnOutcome,
+    side_question::{SideAnswer, SideExchange},
     testing::{ScriptedProvider, text_answer},
 };
 use haest_session::{
@@ -170,6 +171,13 @@ impl Backend for Hooked {
     }
     async fn inventory(&self) -> Result<haest_wire::Inventory, SessionError> {
         self.inner.inventory().await
+    }
+    async fn side_question(
+        &self,
+        question: &str,
+        earlier: &[SideExchange],
+    ) -> Result<SideAnswer, SessionError> {
+        self.inner.side_question(question, earlier).await
     }
     async fn close(&self) {
         self.inner.close().await;

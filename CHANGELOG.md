@@ -162,6 +162,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   the driver, so it never waits for a turn; given up as `Closed` when the
   session ends first), the `SessionError::SideQuestion` and `Unsupported`
   variants, and `SessionError::code`, the refusal's wire code.
+  haest-transport serves `side_question` on every connection with command
+  access (a watch connection is refused), and every refusal now carries
+  `SessionError::code` (`retry_later` as before, and `closed`, `no_model`,
+  `model_error`, `no_answer`).
 
 Every wire addition above is additive: `WIRE_V` stays 1.
 
