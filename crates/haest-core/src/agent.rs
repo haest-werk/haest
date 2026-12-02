@@ -27,6 +27,7 @@ mod prefix;
 pub(crate) mod test_support;
 mod tool_changes;
 mod turn;
+mod view;
 
 use std::{fmt, time::Instant};
 
@@ -49,9 +50,12 @@ use crate::{
 pub use control::AgentControl;
 use control::Running;
 pub(crate) use delivery::Delivery;
+pub(crate) use durable::open_calls_answered;
 pub(crate) use prefix::PrefixSize;
 pub use prefix::PrefixTokens;
 use turn::Turn;
+pub use view::AgentView;
+use view::Published;
 
 /// How a new [`Agent`] starts: its model, its effort, any history to resume,
 /// how the provider caches its prompt ([`with_cache_policy`](Self::with_cache_policy))
@@ -197,6 +201,8 @@ pub struct Agent {
     pub(crate) compactions: u32,
     /// The last request's system prompt and tools, estimated as it went out.
     pub(crate) prefix: Option<PrefixSize>,
+    /// What its views read ([`AgentView`]).
+    published: Published,
 }
 
 /// The model, the effort, how long the history is and whether a turn runs;
@@ -229,6 +235,7 @@ impl Agent {
             holds_open: false,
             compactions: 0,
             prefix: None,
+            published: Published::default(),
         }
     }
 
@@ -263,6 +270,7 @@ impl Agent {
     /// a spec that does not resolve ends the next turn with an error.
     pub fn set_model_spec(&mut self, spec: impl Into<String>) {
         self.model_spec = spec.into();
+        self.publish();
     }
 
     /// The reasoning effort the next model call asks for; None asks for none.
@@ -274,6 +282,7 @@ impl Agent {
     /// uses its default.
     pub fn set_effort(&mut self, effort: Option<Effort>) {
         self.effort = effort;
+        self.publish();
     }
 
     /// What the last successful model call put in the context window, in
@@ -333,6 +342,7 @@ impl Agent {
     pub fn replace_history(&mut self, history: Vec<Message>) {
         self.history = history;
         self.holds_open = false;
+        self.publish();
     }
 
     /// History to edit in place: compaction swaps a prefix for its summary.
@@ -394,6 +404,7 @@ impl Agent {
         let mut turn = Turn::new(cancel, self.guard(), sink);
         self.add_user(input, &mut turn).await;
         let end = self.steps(&mut turn).await;
+        self.publish();
         turn.finish(end, started)
     }
 
@@ -446,18 +457,25 @@ impl Agent {
     /// `model` is the provider's model id, named in the note. Reports what was
     /// withheld to [`AgentHooks::on_media_withheld`](crate::AgentHooks::on_media_withheld).
     pub(crate) fn sendable(&self, messages: &[Message], model: &str) -> Vec<Message> {
-        let accepts = self
-            .deps
-            .shared()
-            .facts()
-            .input_modalities(&self.model_spec);
-        fit_for_model(
-            messages,
-            accepts.as_ref(),
-            model,
-            self.deps.shared().hooks().as_ref(),
-        )
+        sendable_for(&self.deps, &self.model_spec, messages, model)
     }
+}
+
+/// [`Agent::sendable`] for `spec` on `deps`: `messages` as that model may
+/// receive them, what was withheld told to the deps' hooks.
+pub(crate) fn sendable_for(
+    deps: &AgentDeps,
+    spec: &str,
+    messages: &[Message],
+    model: &str,
+) -> Vec<Message> {
+    let accepts = deps.shared().facts().input_modalities(spec);
+    fit_for_model(
+        messages,
+        accepts.as_ref(),
+        model,
+        deps.shared().hooks().as_ref(),
+    )
 }
 
 #[cfg(test)]

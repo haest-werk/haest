@@ -234,6 +234,7 @@ impl Agent {
                 self.resume(run, input, &mut turn).await,
             ),
         };
+        self.publish();
         let end = turn.finish(end, started);
         // A run that waits holds its open calls open until it goes on.
         self.holds_open = end.stop_reason == StopReason::Waiting;
@@ -330,6 +331,8 @@ impl Agent {
 
 pub(super) mod cut;
 mod hold;
+
+pub(crate) use hold::open_calls_answered;
 mod redo;
 #[cfg(test)]
 mod tests;

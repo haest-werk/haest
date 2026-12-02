@@ -262,6 +262,9 @@ impl Agent {
     }
 
     async fn call_model(&mut self, t: &mut Turn<'_>) -> AssistantMessage {
+        // What the call is about to read, for a view (a side question
+        // asked while it runs); the answer is published once it lands.
+        self.publish();
         let resolved = match self.deps.shared().models().resolve(&self.model_spec) {
             Ok(r) => r,
             Err(e) => return refuse(&self.model_spec, &report(&e), t),
@@ -332,6 +335,7 @@ impl Agent {
             t.journal.as_ref(),
             Message::Assistant(msg.clone()),
         );
+        self.publish();
         t.sink.emit(LoopEvent::Assistant {
             message: msg.clone(),
         });

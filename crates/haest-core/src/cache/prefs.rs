@@ -188,6 +188,7 @@ impl Agent {
     /// `key` as the routing key from the next model call on.
     pub fn set_routing_key(&mut self, key: impl Into<String>) {
         self.cache.routing_key = Some(key.into());
+        self.publish();
     }
 
     /// The cache plan the loop's last model call sent, as checked; None

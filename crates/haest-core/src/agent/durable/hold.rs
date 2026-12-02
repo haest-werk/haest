@@ -37,16 +37,24 @@ impl Agent {
         if !self.holds_open {
             return Cow::Borrowed(&self.history);
         }
-        let repaired = split_pending(self.history.clone());
-        let mut messages = repaired.messages;
-        messages.extend(
-            repaired
-                .pending
-                .into_iter()
-                .map(|c| Message::Tool(still_open(c))),
-        );
-        Cow::Owned(messages)
+        Cow::Owned(open_calls_answered(self.history.clone()))
     }
+}
+
+/// `messages` with the calls of the last answer that have no result answered,
+/// in this copy only, as still open: what a request outside the loop sends
+/// (a compaction's summary while a run waits, a side question while a turn
+/// runs the calls), so every provider takes it.
+pub(crate) fn open_calls_answered(messages: Vec<Message>) -> Vec<Message> {
+    let repaired = split_pending(messages);
+    let mut messages = repaired.messages;
+    messages.extend(
+        repaired
+            .pending
+            .into_iter()
+            .map(|c| Message::Tool(still_open(c))),
+    );
+    messages
 }
 
 /// What a request outside the loop reads for a call held open: it has no

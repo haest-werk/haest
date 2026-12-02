@@ -390,6 +390,7 @@ pub async fn compact(
     // The head the tools' baseline was sent with is gone: the next request
     // sends the current tools as the new one.
     agent.cache.tool_baseline = None;
+    agent.publish();
     let context_after = sizer.map_or(0, |s| {
         let next = s.tokens(&agent.history_to_send());
         calibrated(next, context_before, estimated_before.unwrap_or(0))

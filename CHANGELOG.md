@@ -139,6 +139,17 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `SlashBackend` (haest-runtime, `session` feature) serves a conversation
   to a program with a person's slash commands resolved: `--stdio` and the
   daemon both use it.
+- Side questions: the conversation's model asked something beside the
+  conversation, with the conversation as it stands as its context, while
+  a turn runs too. One model call with the conversation's system prompt,
+  model and effort, no tools and no provider-side web search; nothing is
+  added to the conversation, its hooks hear nothing, and the cost goes on
+  no ledger (the answer carries it). haest-core gains `AgentView`
+  (`Agent::view`: the history, model spec and effort another task reads
+  while a turn runs, published before each model call and as each answer
+  lands, and only while a view exists) and the `side_question` module
+  (`AgentView::side_question`, `SideExchange`, `SideAnswer`,
+  `SideQuestionError`).
 
 Every wire addition above is additive: `WIRE_V` stays 1.
 

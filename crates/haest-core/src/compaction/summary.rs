@@ -6,8 +6,9 @@ use tokio_util::sync::CancellationToken;
 use super::{CompactionError, SummaryPath};
 use crate::{
     agent::Agent,
-    messages::{AssistantMessage, Message, StopReason, Usage},
+    messages::{Message, Usage},
     provider::{ProviderRequest, ResolvedModel},
+    text_reply::ask_text,
 };
 
 const SUMMARY_PROMPT: &str = "Summarize the conversation so far so work can continue without it. Include: the user's goals and constraints, decisions made, files read or changed (with paths), commands run and their outcomes, errors hit and how they were resolved, and exactly what remains to be done next. Be specific and complete; omit pleasantries. Reply with the summary only.";
@@ -35,43 +36,13 @@ pub(super) struct Summary {
     pub(super) usage: Usage,
 }
 
-/// The reply's text, if it is a whole summary: the call ended on its own,
-/// called no tool, said something, and the run was not cancelled meanwhile.
-/// Anything else (a stream that died, a reply cut off or cancelled part way,
-/// "let me check X first" and a tool call) is a fragment, and committing it
-/// would replace the head of history with it.
-fn summary_text(msg: &AssistantMessage, cancel: &CancellationToken) -> Result<String, String> {
-    let called_a_tool = msg.tool_calls().next().is_some();
-    let why = match msg.stop_reason {
-        _ if cancel.is_cancelled() => Some("cancelled"),
-        StopReason::EndTurn if !called_a_tool => None,
-        StopReason::EndTurn | StopReason::ToolUse => Some("the reply called a tool"),
-        StopReason::MaxTokens => Some("the reply was cut off at its token limit"),
-        StopReason::Refusal => Some("the model refused"),
-        StopReason::Aborted => Some("cancelled"),
-        StopReason::Waiting => Some("the reply waited"),
-        StopReason::Error => Some(
-            msg.error_message
-                .as_deref()
-                .unwrap_or("the provider failed"),
-        ),
-    };
-    if let Some(why) = why {
-        return Err(why.to_string());
-    }
-    let text = msg.text().trim().to_string();
-    if text.is_empty() {
-        return Err("empty response".into());
-    }
-    Ok(text)
-}
-
+/// The reply as a summary: a whole text answer ([`ask_text`]), since a
+/// fragment committed would replace the head of history with it.
 async fn ask(model: &ResolvedModel, req: ProviderRequest) -> Summary {
-    let cancel = req.cancel.clone();
-    let msg = model.complete(req).await;
+    let reply = ask_text(model, req).await;
     Summary {
-        text: summary_text(&msg, &cancel),
-        usage: msg.usage,
+        text: reply.text.map_err(|why| why.to_string()),
+        usage: reply.usage,
     }
 }
 

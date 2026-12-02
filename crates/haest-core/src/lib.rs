@@ -183,12 +183,14 @@ pub mod run;
 mod schema_fit;
 pub mod session;
 pub mod shell_command;
+pub mod side_question;
 pub mod skills;
 mod slug;
 mod stable_hash;
 pub mod task_board;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
+mod text_reply;
 pub mod threshold;
 mod time_unit;
 pub mod tool;
@@ -270,7 +272,7 @@ pub use prelude::*;
 /// `CancellationToken`) comes from those crates; the `haest` facade's
 /// prelude has both.
 pub mod prelude {
-    pub use crate::agent::{Agent, AgentControl, AgentOptions, PrefixTokens};
+    pub use crate::agent::{Agent, AgentControl, AgentOptions, AgentView, PrefixTokens};
     pub use crate::cache::{
         CachePlan, CachePolicy, CachePolicyRef, CacheTtl, IdleAction, IdleState, PrewarmRefused,
         RequestShape,
