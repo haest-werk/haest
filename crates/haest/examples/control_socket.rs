@@ -54,9 +54,7 @@ async fn main() -> Result<(), BoxError> {
     };
     watcher.call(follow, |_| {}).await?;
     let mut driver = connect_session(&dir, "example-1").await?;
-    let turn = Request::Turn {
-        text: "the build is green".into(),
-    };
+    let turn = Request::turn("the build is green");
     let end = driver
         .call(turn, |_| {})
         .await?

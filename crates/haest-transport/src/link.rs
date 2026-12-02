@@ -397,8 +397,8 @@ impl Link {
                 let h = b.history().await?;
                 Ok(Some(json!({"seq": h.seq, "messages": h.messages})))
             }),
-            Request::Turn { text } => {
-                let input = Input::new(text, self.grant.origin);
+            Request::Turn { text, origin } => {
+                let input = Input::new(text, turn_origin(self.grant.origin, origin));
                 self.spawn(id, true, |b| async move {
                     Ok(Some(outcome(&b.turn(input).await?)))
                 });
@@ -739,6 +739,17 @@ fn answered_at_once(req: &Request) -> bool {
             | Request::Events { .. }
             | Request::Control(wire::Control::Interrupt | wire::Control::Close)
     )
+}
+
+/// Whose a turn is: what it says, never above the connection's grant. A
+/// connection whose turns are a person's may say one is an agent's (a host
+/// relaying another agent's message); one whose turns are an agent's stays
+/// an agent's, so no peer gets past the gate by saying it is a person.
+fn turn_origin(grant: wire::Origin, said: Option<wire::Origin>) -> wire::Origin {
+    match (grant, said) {
+        (wire::Origin::Human, Some(said)) => said,
+        (grant, _) => grant,
+    }
 }
 
 /// A turn's end, as a reply's result: `{"stopReason": ..., "error": ...}`.

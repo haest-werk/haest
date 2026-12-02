@@ -182,7 +182,7 @@ async fn send(dir: &Path, id: &str, text: &str) -> Result<(), String> {
         return Err("nothing to send".into());
     }
     let mut peer = connect(dir, id).await?;
-    let turn = Request::Turn { text: text.into() };
+    let turn = Request::turn(text);
     let end = answered(Ok(peer.call(turn, |_| {}).await))?.unwrap_or_default();
     let stop = end["stopReason"].as_str().unwrap_or("-");
     match end["error"].as_str() {

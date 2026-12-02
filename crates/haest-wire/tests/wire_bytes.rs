@@ -51,8 +51,15 @@ fn every_request_is_the_line_it_was() {
             r#"{"v":1,"id":"r1","type":"control","verb":"close"}"#,
         ),
         (
-            Request::Turn { text: "hi".into() },
+            Request::turn("hi"),
             r#"{"v":1,"id":"r1","type":"turn","text":"hi"}"#,
+        ),
+        (
+            Request::Turn {
+                text: "hi".into(),
+                origin: Some(Origin::Agent),
+            },
+            r#"{"v":1,"id":"r1","type":"turn","text":"hi","origin":"agent"}"#,
         ),
         (
             Request::ApprovalAnswer {

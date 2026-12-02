@@ -168,14 +168,12 @@ async fn attached(mut peer: UnixPeer, history: &Path) -> anyhow::Result<String> 
                     }
                     Line::Help => {
                         term.lock().unwrap().notice(Level::Info, HELP);
-                        Request::Turn {
-                            text: "/help".into(),
-                        }
+                        Request::turn("/help")
                     }
                     Line::Answer { ask, answer } => Request::ApprovalAnswer { ask, answer },
                     Line::Send(text) => {
                         term.lock().unwrap().sent(&text);
-                        Request::Turn { text }
+                        Request::turn(text)
                     }
                 }
             }

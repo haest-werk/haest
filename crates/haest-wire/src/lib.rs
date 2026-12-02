@@ -125,7 +125,7 @@
 //! use haest_wire::{DecodeError, Request, decode};
 //!
 //! let turn = decode(r#"{"v":1,"id":"r1","type":"turn","text":"hi"}"#)?;
-//! assert_eq!(turn.request, Request::Turn { text: "hi".into() });
+//! assert_eq!(turn.request, Request::turn("hi"));
 //!
 //! let old = decode(r#"{"v":0,"id":"r1","type":"turn","text":"hi"}"#);
 //! assert!(matches!(old, Err(DecodeError::Version { got: 0, .. })));

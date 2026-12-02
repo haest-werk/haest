@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{WIRE_V, words::word_enum};
+use crate::{Origin, WIRE_V, words::word_enum};
 
 /// One request from a peer: the wire version, an id the reply echoes, and
 /// what it asks ([`Request`], flattened in).
@@ -57,6 +57,13 @@ pub enum Request {
     Turn {
         /// The text.
         text: String,
+        /// Whose input it is, for the gate that holds turns nobody asked
+        /// for: a host that relays both a person and other agents over one
+        /// connection says so per turn. None: the connection's own origin.
+        /// It never says more than the connection may: on a connection
+        /// whose turns count as an agent's, `human` is read as `agent`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        origin: Option<Origin>,
     },
     /// Change or stop the conversation: `verb`, and that verb's own field.
     Control(Control),
@@ -85,6 +92,20 @@ pub enum Request {
 }
 
 impl Request {
+    /// A turn on `text`, of the connection's own origin.
+    ///
+    /// ```
+    /// use haest_wire::Request;
+    ///
+    /// assert!(matches!(Request::turn("hi"), Request::Turn { origin: None, .. }));
+    /// ```
+    pub fn turn(text: impl Into<String>) -> Self {
+        Request::Turn {
+            text: text.into(),
+            origin: None,
+        }
+    }
+
     /// Whether it needs `command` access: `turn`, `control` and
     /// `approval_answer` do.
     pub fn needs_command(&self) -> bool {
@@ -269,9 +290,7 @@ mod tests {
 
     #[test]
     fn only_turns_controls_and_answers_need_command_access() {
-        let turn = Request::Turn {
-            text: String::new(),
-        };
+        let turn = Request::turn("");
         let answer = Request::ApprovalAnswer {
             ask: 1,
             answer: Answer::Deny,

@@ -323,7 +323,7 @@ async fn a_watch_socket_shows_the_stream_and_refuses_to_drive() {
 
     let mut peer = connect_session(&dir.0, "s1").await.unwrap();
     assert_eq!(peer.access(), Access::Watch);
-    let turn = peer.call(Request::Turn { text: "hi".into() }, |_| {}).await;
+    let turn = peer.call(Request::turn("hi"), |_| {}).await;
     assert!(
         matches!(&turn, Err(TransportError::Refused(why)) if why.contains("may only watch")),
         "{turn:?}"
@@ -381,12 +381,7 @@ async fn a_command_socket_drives_the_conversation() {
     // Input from the socket is a turn, another program's.
     let mut peer = connect_session(&dir.0, "s1").await.unwrap();
     let end = peer
-        .call(
-            Request::Turn {
-                text: "X Y Z".into(),
-            },
-            |_| {},
-        )
+        .call(Request::turn("X Y Z"), |_| {})
         .await
         .unwrap()
         .unwrap();

@@ -2,7 +2,7 @@
 //! tool that runs until it is let go or stopped; and a host's own backend
 //! over one.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use haest_core::{
@@ -14,7 +14,7 @@ use haest_session::{
     Backend, BoxFuture, Control, History, Hub, Input, Meta, SessionError, SessionHandle,
     Subscription, start,
 };
-use haest_wire::{Answer, Snapshot};
+use haest_wire::{Answer, Origin, Snapshot};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 
@@ -74,6 +74,8 @@ pub(crate) struct Hooked {
     /// `subscribe` panics for the frames a peer asks for; the transport's
     /// own wait for the end (from `u64::MAX`) still subscribes.
     subscribe_panics: bool,
+    /// Whose each turn and submit was, in order.
+    origins: Arc<Mutex<Vec<Origin>>>,
 }
 
 impl Hooked {
@@ -88,7 +90,17 @@ impl Hooked {
             inner,
             history: Box::new(history),
             subscribe_panics: false,
+            origins: Arc::default(),
         }
+    }
+
+    /// A backend that passes everything on, and notes whose each turn was.
+    pub(crate) fn noting_origins(inner: SessionHandle<Agent>) -> (Self, Arc<Mutex<Vec<Origin>>>) {
+        let hooked = Self::new(inner, |inner| {
+            Box::pin(async move { inner.history().await })
+        });
+        let origins = hooked.origins.clone();
+        (hooked, origins)
     }
 
     /// A backend whose `history` panics: a host's own bug.
@@ -116,9 +128,11 @@ impl Backend for Hooked {
         self.inner.meta().clone()
     }
     async fn submit(&self, input: Input) -> Result<(), SessionError> {
+        self.origins.lock().unwrap().push(input.origin);
         self.inner.submit(input)
     }
     async fn turn(&self, input: Input) -> Result<TurnOutcome, SessionError> {
+        self.origins.lock().unwrap().push(input.origin);
         self.inner.turn(input).await
     }
     async fn control(&self, control: Control) -> Result<(), SessionError> {

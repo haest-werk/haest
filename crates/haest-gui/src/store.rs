@@ -295,7 +295,7 @@ impl Store {
         if text.trim().is_empty() {
             return false;
         }
-        self.command(&sid, Request::Turn { text }, Tag::Turn)
+        self.command(&sid, Request::turn(text), Tag::Turn)
     }
 
     /// Stop the shown haest's running turn.
