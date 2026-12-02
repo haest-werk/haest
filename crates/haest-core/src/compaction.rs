@@ -19,6 +19,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     agent::Agent,
+    caps::estimate_request_tokens,
     messages::{AssistantMessage, Message, StopReason, Usage},
     provider::ModelError,
     session::summarized,
@@ -213,6 +214,12 @@ pub struct CompactionResult {
     /// The last model call's context tokens before the cut
     /// ([`Agent::context_tokens`]); 0 when no call had measured it.
     pub context_before: u64,
+    /// About how many tokens the next model call sends: the system prompt and
+    /// tools built now, then the summary and the kept messages, at the
+    /// estimate the request-size cap reads (~4 characters a token). No call
+    /// has measured the new context yet; 0 when the model spec resolves to
+    /// no provider.
+    pub context_after: u64,
     /// What every summary call cost, the warm one too when the cold one wrote
     /// it. Already on the conversation's ledger and counted toward the
     /// running turn's caps: [`compact`] books each call as it comes back.
@@ -387,10 +394,23 @@ pub async fn compact(
         held_open: agent.holds_open_calls(),
         path,
         context_before,
+        context_after: next_request_tokens(agent).await,
         usage: res.usage,
     };
     agent.deps().shared().hooks().on_compaction(&done);
     Ok(Some(done))
+}
+
+/// About how many tokens the next model call sends, by the estimate the
+/// request-size cap reads: the prefix built now, then the history. 0 when the
+/// model spec resolves to no provider.
+async fn next_request_tokens(agent: &Agent) -> u64 {
+    let Ok(resolved) = agent.deps().shared().models().resolve(agent.model_spec()) else {
+        return 0;
+    };
+    let prefix = agent.request_prefix(resolved.model()).await;
+    let tools = prefix.tool_baseline.as_deref().unwrap_or(&prefix.tools);
+    estimate_request_tokens(&prefix.system, &agent.history_to_send(), tools)
 }
 
 mod summary;

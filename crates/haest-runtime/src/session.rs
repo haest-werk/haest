@@ -262,6 +262,7 @@ impl Ui for HubUi {
             kept: result.kept as u64,
             summary: result.summary.clone(),
             context_before: Some(result.context_before).filter(|n| *n > 0),
+            context_after: Some(result.context_after).filter(|n| *n > 0),
         };
         self.hub.publish(Path::main(), frame);
         self.info(&compacted_line(result));

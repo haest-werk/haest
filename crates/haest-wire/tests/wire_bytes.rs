@@ -255,23 +255,24 @@ fn the_context_fields_added_since_are_the_line_they_are() {
     );
 }
 
-/// A compaction as it happens: the context before the cut is left out when
-/// no call had measured it.
+/// A compaction as it happens: a context size is left out when nothing
+/// measured or estimated it.
 #[test]
 fn the_compacted_frame_is_the_line_it_is() {
     let mut framer = Framer::new("s1").with_clock(|| 1000);
-    let frame = |context_before| Outbound::Compacted {
+    let frame = |context_before, context_after| Outbound::Compacted {
         trigger: CompactTrigger::Manual,
         kept: 4,
         summary: "Earlier: x.".into(),
         context_before,
+        context_after,
     };
     pinned(
-        &framer.stamp(Path::main(), frame(Some(90_000))),
-        r#"{"v":1,"sid":"s1","seq":1,"ts":1000,"path":["main"],"type":"compacted","trigger":"manual","kept":4,"summary":"Earlier: x.","contextBefore":90000}"#,
+        &framer.stamp(Path::main(), frame(Some(90_000), Some(12_000))),
+        r#"{"v":1,"sid":"s1","seq":1,"ts":1000,"path":["main"],"type":"compacted","trigger":"manual","kept":4,"summary":"Earlier: x.","contextBefore":90000,"contextAfter":12000}"#,
     );
     pinned(
-        &framer.stamp(Path::main(), frame(None)),
+        &framer.stamp(Path::main(), frame(None, None)),
         r#"{"v":1,"sid":"s1","seq":2,"ts":1000,"path":["main"],"type":"compacted","trigger":"manual","kept":4,"summary":"Earlier: x."}"#,
     );
 }

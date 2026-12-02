@@ -62,13 +62,16 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   stream where it ran: `trigger` (`manual` for the human's /compact, `auto`
   for haest's own: the check before a model call, idle compaction, a mod),
   `kept` (messages kept verbatim), `summary` (the text that now stands in
-  for the rest) and `contextBefore` (the last call's context tokens before
-  the cut; absent when none had measured it). The notice line a reader
+  for the rest), `contextBefore` (the last call's context tokens before
+  the cut; absent when none had measured it) and `contextAfter` (about how
+  many tokens the next call sends: system prompt, tools, summary and kept
+  messages, at the request-size cap's estimate; a context meter reads it
+  until a call measures the new context). The notice line a reader
   shows ("Conversation compacted; ...") still follows it. haest-wire gains
   `Outbound::Compacted` and `CompactTrigger`; haest-runtime's `Ui` gains
   `compacted` (by default that notice line), which `HubUi` turns into the
   frame and the line; haest-core's `CompactionResult` gains
-  `context_before`.
+  `context_before` and `context_after`.
 
 ### Breaking changes
 

@@ -174,6 +174,31 @@ async fn compact_replaces_the_head_with_a_summary_and_keeps_the_tail_verbatim() 
     assert_eq!(agent.compactions(), 1, "a host reports it ran");
 }
 
+/// The size a compaction leaves is the next call's, before its own prompt:
+/// the system prompt and tools it sends, then the summary and the kept tail.
+#[tokio::test]
+async fn the_context_after_is_what_the_next_call_sends() {
+    let summary = "s".repeat(4_000);
+    let p = ScriptedProvider::new([text_answer(&summary), text_answer("done")]);
+    let mut agent = agent_with(&p);
+    let res = compact(&mut agent, &CancellationToken::new(), &CFG)
+        .await
+        .unwrap()
+        .unwrap();
+    let _ = agent.run("next", &mut Vec::<LoopEvent>::new()).await;
+    let next = &p.requests()[1];
+    let (prompt, before) = next.messages.split_last().expect("the turn's prompt");
+    assert!(matches!(prompt, Message::User(u) if u.content == "next"));
+    let sent = estimate_request_tokens(&next.system, before, next.sent_tools());
+    assert_eq!(res.context_after, sent);
+    assert!(res.context_after > 1_000, "the summary is counted");
+    let history_alone = estimate_request_tokens("", before, &[]);
+    assert!(
+        res.context_after > history_alone,
+        "so are the prompt and tools"
+    );
+}
+
 #[tokio::test]
 async fn the_warm_summary_request_extends_the_last_loop_request() {
     let p = ScriptedProvider::new([text_answer("answer"), text_answer("THE SUMMARY")]);

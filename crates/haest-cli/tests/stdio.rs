@@ -253,6 +253,7 @@ fn a_parent_runs_slash_commands_as_turns() {
     assert_eq!(compacted["summary"], "Earlier: new.txt was written.");
     assert!(compacted["kept"].as_u64() > Some(0), "{compacted}");
     assert!(compacted["contextBefore"].as_u64() > Some(0), "{compacted}");
+    assert!(compacted["contextAfter"].as_u64() > Some(0), "{compacted}");
     let counted = |f: &Value| ty(f) == "status" && f["compactions"] == 1;
     if !frames.iter().any(counted) {
         parent.until(counted);
