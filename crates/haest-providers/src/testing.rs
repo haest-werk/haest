@@ -314,6 +314,8 @@ pub(crate) fn ok_reply(spec: &str) -> FakeReply {
             json!({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 1}}),
         ]),
         Some("openai") => typed_sse(&[
+            // The message item first: a text delta lands in an item it opened.
+            json!({"type": "response.output_item.added", "output_index": 0, "item": {"type": "message"}}),
             json!({"type": "response.output_text.delta", "output_index": 0, "delta": "ok"}),
             json!({"type": "response.completed", "response": {"usage": {"input_tokens": 10, "output_tokens": 1}}}),
         ]),
