@@ -268,13 +268,14 @@ pub trait Driven: Send + 'static {
         Err("this conversation has no compaction mark to set".into())
     }
 
-    /// Whether it compacts while idle, before its prompt cache expires.
-    /// Default: refused, nothing to set.
+    /// Whether it compacts while idle, before its prompt cache expires
+    /// (None: as its own settings say again). Default: refused, nothing to
+    /// set.
     ///
     /// # Errors
     ///
     /// When it cannot: nothing changes then.
-    fn set_idle_compact(&mut self, on: bool) -> Result<(), BoxError> {
+    fn set_idle_compact(&mut self, on: Option<bool>) -> Result<(), BoxError> {
         let _ = on;
         Err("this conversation does not compact while idle".into())
     }

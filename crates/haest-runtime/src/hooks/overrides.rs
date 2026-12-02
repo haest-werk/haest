@@ -17,9 +17,13 @@ use haest_settings::{CacheSettings, CompactBeforeExpire, MinContext};
 const IDLE_MIN_CONTEXT: MinContext = MinContext::Share(0.25);
 
 /// The peer's choices; 0 = the settings' own.
+/// The lowest mark a peer may set: below it the prompt and the tools alone
+/// pass the mark, and a summary would run before every model call.
+pub(crate) const MIN_COMPACT_PERCENT: u8 = 10;
+
 #[derive(Debug, Default)]
 pub(crate) struct CompactOverrides {
-    /// Compact at this percent of the window (1-99).
+    /// Compact at this percent of the window (10-99; 0 = the settings').
     percent: AtomicU8,
     /// 1 = compact when idle, 2 = never, 0 = as the settings say.
     idle: AtomicU8,
@@ -31,11 +35,13 @@ impl CompactOverrides {
     ///
     /// # Errors
     ///
-    /// Above 99: a conversation must compact before its window is full.
+    /// Above 99 (a conversation must compact before its window is full), or
+    /// below [`MIN_COMPACT_PERCENT`] (the prompt and the tools alone would
+    /// pass the mark, so a summary would run before every model call).
     pub(crate) fn set_percent(&self, percent: u8) -> Result<(), String> {
-        if percent > 99 {
+        if percent != 0 && !(MIN_COMPACT_PERCENT..=99).contains(&percent) {
             return Err(format!(
-                "compact at 1 to 99 percent of the window (0 = the settings'), not {percent}"
+                "compact at {MIN_COMPACT_PERCENT} to 99 percent of the window (0 = the settings'), not {percent}"
             ));
         }
         self.percent.store(percent, Ordering::Relaxed);
@@ -48,9 +54,15 @@ impl CompactOverrides {
         (percent > 0).then(|| f64::from(percent) / 100.0)
     }
 
-    /// Whether an idle conversation compacts before its cache expires.
-    pub(crate) fn set_idle(&self, on: bool) {
-        self.idle.store(if on { 1 } else { 2 }, Ordering::Relaxed);
+    /// Whether an idle conversation compacts before its cache expires;
+    /// None: as the settings say again.
+    pub(crate) fn set_idle(&self, on: Option<bool>) {
+        let code = match on {
+            Some(true) => 1,
+            Some(false) => 2,
+            None => 0,
+        };
+        self.idle.store(code, Ordering::Relaxed);
     }
 
     fn idle(&self) -> Option<bool> {

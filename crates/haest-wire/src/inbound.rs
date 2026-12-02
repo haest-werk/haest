@@ -171,9 +171,10 @@ pub enum Control {
     /// End the conversation.
     Close,
     /// Where the conversation compacts itself, from the next check on:
-    /// `percent` of the window (1-99); 0 = its settings' mark again. For
-    /// this process only (the settings stay the record). The reply comes
-    /// once the change is made, after a running turn.
+    /// `percent` of the window (10-99: lower, the prompt and the tools alone
+    /// would pass it); 0 = its settings' mark again. For this process only
+    /// (the settings stay the record). The reply comes once the change is
+    /// made, after a running turn.
     SetCompactAt {
         /// Percent of the context window.
         percent: u8,
@@ -182,8 +183,9 @@ pub enum Control {
     /// expires (when the summary costs less than writing it all again), for
     /// this process only. The reply comes once the change is made.
     SetIdleCompact {
-        /// On or off.
-        on: bool,
+        /// On or off; absent: as the settings say again.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on: Option<bool>,
     },
     /// Stop the running subagent `name` (its `subagent_started` name), as
     /// its StopAgent tool would: at once, a turn running or not. Refused

@@ -55,7 +55,7 @@ fn over(settings: CacheSettings) -> (OverriddenCache, Arc<CompactOverrides>) {
 fn a_peer_turns_idle_compaction_on_over_settings_that_leave_it_off() {
     let (cache, overrides) = over(CacheSettings::default());
     assert!(!compacts(&cache), "the settings leave it off");
-    overrides.set_idle(true);
+    overrides.set_idle(Some(true));
     assert!(compacts(&cache), "the peer turned it on");
 }
 
@@ -73,6 +73,31 @@ fn a_peer_turns_idle_compaction_off_over_every_model_s_setting() {
     model.compact_before_expire = Some(on);
     let (cache, overrides) = over(settings);
     assert!(compacts(&cache), "the settings turn it on");
-    overrides.set_idle(false);
+    overrides.set_idle(Some(false));
     assert!(!compacts(&cache), "the peer turned it off, the model's too");
+}
+
+/// A peer hands idle compaction back to the settings: they decide again.
+#[test]
+fn a_peer_hands_idle_compaction_back_to_the_settings() {
+    let (cache, overrides) = over(CacheSettings::default());
+    overrides.set_idle(Some(true));
+    assert!(compacts(&cache));
+    overrides.set_idle(None);
+    assert!(!compacts(&cache), "the settings leave it off again");
+}
+
+/// A mark so low that the prompt and the tools alone pass it would compact
+/// before every model call: it is refused, and the mark stays.
+#[test]
+fn a_compaction_mark_below_the_floor_is_refused_and_the_mark_stays() {
+    let overrides = CompactOverrides::default();
+    overrides.set_percent(70).unwrap();
+    for low in [1, 9] {
+        assert!(overrides.set_percent(low).is_err(), "{low}");
+    }
+    assert_eq!(overrides.threshold(), Some(0.7));
+    overrides.set_percent(10).unwrap();
+    overrides.set_percent(0).unwrap();
+    assert_eq!(overrides.threshold(), None, "0 gives it back");
 }

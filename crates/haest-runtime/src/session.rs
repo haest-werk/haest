@@ -173,7 +173,7 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
     }
 
     /// For this process: the settings stay the record.
-    fn set_idle_compact(&mut self, on: bool) -> Result<(), BoxError> {
+    fn set_idle_compact(&mut self, on: Option<bool>) -> Result<(), BoxError> {
         self.hooks().compact_overrides().set_idle(on);
         Ok(())
     }

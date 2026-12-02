@@ -93,8 +93,12 @@ fn every_request_is_the_line_it_was() {
             r#"{"v":1,"id":"r1","type":"control","verb":"set_compact_at","percent":70}"#,
         ),
         (
-            Request::Control(Control::SetIdleCompact { on: true }),
+            Request::Control(Control::SetIdleCompact { on: Some(true) }),
             r#"{"v":1,"id":"r1","type":"control","verb":"set_idle_compact","on":true}"#,
+        ),
+        (
+            Request::Control(Control::SetIdleCompact { on: None }),
+            r#"{"v":1,"id":"r1","type":"control","verb":"set_idle_compact"}"#,
         ),
         (
             Request::turn("hi"),

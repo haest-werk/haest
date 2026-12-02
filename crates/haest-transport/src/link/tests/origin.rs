@@ -105,7 +105,7 @@ async fn the_compaction_verbs_reach_the_session() {
     let asked = controls.lock().unwrap().clone();
     let want = [
         Control::SetCompactPercent(70),
-        Control::SetIdleCompact(false),
+        Control::SetIdleCompact(Some(false)),
     ];
     assert_eq!(asked, want);
 }

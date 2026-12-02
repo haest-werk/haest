@@ -37,7 +37,7 @@ async fn a_peer_s_share_moves_the_compaction_mark_and_zero_gives_it_back() {
     assert_eq!(at().await, before, "the settings' mark again");
 
     session
-        .control(Control::SetIdleCompact(true))
+        .control(Control::SetIdleCompact(Some(true)))
         .await
         .unwrap();
     session.close().await;
