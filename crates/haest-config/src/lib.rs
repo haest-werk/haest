@@ -240,7 +240,8 @@ pub struct Loaded {
     pub routing: Option<RoutingScopes>,
     /// `<config dir>/providers.json`'s entries; empty when there is no file.
     pub providers: CustomProviders,
-    /// A trusted project's `.mcp.json` servers, with `mcp` on; empty otherwise.
+    /// Each `mcp_config` file's servers, then a trusted project's `.mcp.json`
+    /// servers with `mcp` on; a name taken once is not taken again.
     #[cfg(feature = "mcp")]
     #[cfg_attr(docsrs, doc(cfg(feature = "mcp")))]
     pub mcp_servers: Vec<McpServerConfig>,

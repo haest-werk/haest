@@ -15,9 +15,13 @@ use haest_core::{
     fs::Fs,
 };
 #[cfg(feature = "mcp")]
-use haest_mcp::{McpServerConfig, load_project_mcp_config, project_mcp_path};
+use haest_mcp::{
+    McpServerConfig, ProjectMcp, load_mcp_config_file, load_project_mcp_config, project_mcp_path,
+};
 use haest_providers::{RoutingScopes, parse_routing};
 
+#[cfg(feature = "mcp")]
+use crate::value::absolute;
 use crate::{
     fields::{CORE_VARS, EnvPassthrough},
     source::Source,
@@ -88,43 +92,68 @@ async fn note_untrusted(fs: &dyn Fs, path: &Path, root: &Path, notes: &mut Vec<S
     }
 }
 
-/// The project's `.mcp.json` servers: with `mcp` on, in a trusted dir, its
-/// `${NAME}`s filled in from `env`.
+/// The MCP servers a run starts: each `mcp_config` file's, in order (named on
+/// purpose, so read whatever `mcp` and trust say), then the project's
+/// `.mcp.json` with `mcp` on in a trusted dir; `${NAME}`s filled in from
+/// `env`. A name is the first source's: a later server of that name is
+/// skipped, with a note.
 #[cfg(feature = "mcp")]
 pub(crate) async fn mcp_servers(
     fs: &dyn Fs,
-    cwd: &Path,
-    mcp: bool,
+    config: &crate::Config,
     trusted: bool,
     env: &HashMap<String, String>,
     notes: &mut Vec<String>,
 ) -> Vec<McpServerConfig> {
-    if !mcp {
-        return Vec::new();
+    let (cwd, home) = (&config.settings.cwd, &config.settings.home);
+    let vars = |name: &str| env.get(name).cloned();
+    let mut servers: Vec<McpServerConfig> = Vec::new();
+    for written in &config.mcp_config {
+        let path = absolute(written, cwd, home);
+        match load_mcp_config_file(fs, &path, cwd, vars).await {
+            Ok(named) => add_servers(&mut servers, named, notes),
+            Err(e) => notes.push(format!("mcp_config not loaded: {}", report(&e))),
+        }
+    }
+    if !config.mcp {
+        return servers;
     }
     if !trusted {
         note_untrusted(fs, &project_mcp_path(cwd), cwd, notes).await;
-        return Vec::new();
+        return servers;
     }
-    match load_project_mcp_config(fs, cwd, |name: &str| env.get(name).cloned()).await {
-        Ok(project) => {
-            notes.extend(project.notes);
-            project.servers
-        }
-        Err(e) => {
-            notes.push(format!(".mcp.json not loaded: {}", report(&e)));
-            Vec::new()
+    match load_project_mcp_config(fs, cwd, vars).await {
+        Ok(project) => add_servers(&mut servers, project, notes),
+        Err(e) => notes.push(format!(".mcp.json not loaded: {}", report(&e))),
+    }
+    servers
+}
+
+/// `found`'s servers after `servers`, but one whose name is taken; its notes,
+/// and one for each server skipped.
+#[cfg(feature = "mcp")]
+fn add_servers(servers: &mut Vec<McpServerConfig>, found: ProjectMcp, notes: &mut Vec<String>) {
+    notes.extend(found.notes);
+    for server in found.servers {
+        if servers.iter().any(|s| s.name == server.name) {
+            notes.push(format!(
+                "MCP server \"{}\" is listed twice: the first one starts, the later one is skipped.",
+                server.name
+            ));
+        } else {
+            servers.push(server);
         }
     }
 }
 
-/// The note for `mcp` on in a loader built without its `mcp` feature: no
-/// `.mcp.json` is read, so the human hears why the servers are missing.
+/// The note for `mcp` or `mcp_config` set in a loader built without its
+/// `mcp` feature: no MCP config is read, so the human hears why the servers
+/// are missing.
 #[cfg(not(feature = "mcp"))]
-pub(crate) fn no_mcp(mcp: bool, notes: &mut Vec<String>) {
-    if mcp {
+pub(crate) fn no_mcp(config: &crate::Config, notes: &mut Vec<String>) {
+    if config.mcp || !config.mcp_config.is_empty() {
         notes.push(
-            "mcp is on, but this loader is built without its `mcp` feature: .mcp.json is not read."
+            "mcp or mcp_config is set, but this loader is built without its `mcp` feature: no MCP config is read."
                 .to_owned(),
         );
     }

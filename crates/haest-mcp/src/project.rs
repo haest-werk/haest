@@ -34,6 +34,13 @@ pub fn project_mcp_path(cwd: &Path) -> PathBuf {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum McpConfigError {
+    /// A file named on purpose ([`load_mcp_config_file`]) is not there. A
+    /// project's `.mcp.json` that is not there is no servers, never this.
+    #[error("{}: no such file", path.display())]
+    NotFound {
+        /// The file it is about.
+        path: PathBuf,
+    },
     /// The file is there but could not be read.
     #[error("{}: cannot read it", path.display())]
     Read {
@@ -138,15 +145,79 @@ pub async fn load_project_mcp_config(
     vars: impl Fn(&str) -> Option<String>,
 ) -> Result<ProjectMcp, McpConfigError> {
     let path = project_mcp_path(cwd);
-    let read = read_text_if_present(fs, &path).await;
-    let Some(text) = read.map_err(|source| McpConfigError::Read {
-        path: path.clone(),
-        source,
-    })?
-    else {
-        return Ok(ProjectMcp::default());
+    match read_mcp_text(fs, &path).await? {
+        Some(text) => parse_mcp_config(&text, &path, cwd, &vars),
+        None => Ok(ProjectMcp::default()),
+    }
+}
+
+/// Read an MCP config file named on purpose (Claude Code's `--mcp-config`),
+/// in the same format as a project's `.mcp.json` and read the same way
+/// ([`load_project_mcp_config`]): a stdio server runs in `cwd`.
+///
+/// Unlike a project's file, one that is not there is an error: whoever named
+/// it expects its servers.
+///
+/// # Errors
+///
+/// [`McpConfigError::NotFound`] when there is no file at `path`, and every
+/// error [`load_project_mcp_config`] returns.
+///
+/// ```
+/// use std::path::Path;
+///
+/// use haest_core::fs::MemFs;
+/// use haest_mcp::{McpConfigError, load_mcp_config_file};
+///
+/// # #[tokio::main(flavor = "current_thread")]
+/// # async fn main() -> Result<(), haest_core::error::BoxError> {
+/// let fs = MemFs::from_files([(
+///     "/etc/mcp/broker.json",
+///     r#"{"mcpServers": {"broker": {"type": "http", "url": "http://127.0.0.1:9/mcp"}}}"#,
+/// )]);
+/// let no_vars = |_: &str| None;
+/// let named = load_mcp_config_file(&fs, Path::new("/etc/mcp/broker.json"), Path::new("/repo"), no_vars).await?;
+/// assert_eq!(named.servers[0].name, "broker");
+///
+/// let missing = load_mcp_config_file(&fs, Path::new("/etc/mcp/gone.json"), Path::new("/repo"), no_vars).await;
+/// assert!(matches!(missing, Err(McpConfigError::NotFound { .. })));
+/// # Ok(())
+/// # }
+/// ```
+pub async fn load_mcp_config_file(
+    fs: &dyn Fs,
+    path: &Path,
+    cwd: &Path,
+    vars: impl Fn(&str) -> Option<String>,
+) -> Result<ProjectMcp, McpConfigError> {
+    let Some(text) = read_mcp_text(fs, path).await? else {
+        return Err(McpConfigError::NotFound {
+            path: path.to_path_buf(),
+        });
     };
-    let parsed: Value = serde_json::from_str(&text).map_err(|source| McpConfigError::Parse {
+    parse_mcp_config(&text, path, cwd, &vars)
+}
+
+/// The file's text; None when it is not there.
+async fn read_mcp_text(fs: &dyn Fs, path: &Path) -> Result<Option<String>, McpConfigError> {
+    read_text_if_present(fs, path)
+        .await
+        .map_err(|source| McpConfigError::Read {
+            path: path.to_path_buf(),
+            source,
+        })
+}
+
+/// The servers `text` (the file at `path`) lists, read as
+/// [`load_project_mcp_config`] says.
+fn parse_mcp_config(
+    text: &str,
+    path: &Path,
+    cwd: &Path,
+    vars: &dyn Fn(&str) -> Option<String>,
+) -> Result<ProjectMcp, McpConfigError> {
+    let path = path.to_path_buf();
+    let parsed: Value = serde_json::from_str(text).map_err(|source| McpConfigError::Parse {
         path: path.clone(),
         source,
     })?;
@@ -161,7 +232,7 @@ pub async fn load_project_mcp_config(
             problem,
         };
         let mut fill = Fill {
-            vars: &vars,
+            vars,
             unset: Vec::new(),
         };
         if let Some(transport) = parse_server(raw, cwd, &mut fill).map_err(invalid)? {

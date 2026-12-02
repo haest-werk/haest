@@ -287,9 +287,9 @@ impl Loader {
         handed::gate_project_mods(fs, &cwd, project_mods, resolved.trusted, &mut notes).await;
         #[cfg(feature = "mcp")]
         let mcp_servers =
-            handed::mcp_servers(fs, &cwd, config.mcp, resolved.trusted, &env, &mut notes).await;
+            handed::mcp_servers(fs, &config, resolved.trusted, &env, &mut notes).await;
         #[cfg(not(feature = "mcp"))]
-        handed::no_mcp(config.mcp, &mut notes);
+        handed::no_mcp(&config, &mut notes);
         let providers = load_custom_providers(fs, &config.settings.config_dir).await?;
         let routing = config.provider_routing.as_deref();
         let (hooks, hook_notes) = config.hooks.filled(&|name| env.get(name).cloned());

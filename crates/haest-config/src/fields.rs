@@ -99,6 +99,9 @@ pub struct Config {
     pub env: BTreeMap<String, String>,
     /// Start the project's `.mcp.json` servers (a trusted dir only).
     pub mcp: bool,
+    /// MCP config files named on purpose, as written: read into
+    /// [`crate::Loaded::mcp_servers`] whatever `mcp` and trust say.
+    pub mcp_config: Vec<String>,
     /// OpenRouter's provider routing, the JSON as written: parsed into
     /// [`crate::Loaded::routing`].
     pub provider_routing: Option<String>,
@@ -219,6 +222,7 @@ impl From<Settings> for Config {
             env_passthrough: EnvPassthrough::Core,
             env: BTreeMap::new(),
             mcp: false,
+            mcp_config: Vec::new(),
             provider_routing: None,
             event_ring: 1000,
             stdio: false,
@@ -245,6 +249,7 @@ impl fmt::Debug for Config {
             env_passthrough,
             env,
             mcp,
+            mcp_config,
             provider_routing,
             event_ring,
             stdio,
@@ -261,6 +266,7 @@ impl fmt::Debug for Config {
             .field("env_passthrough", env_passthrough)
             .field("env", &env.keys().collect::<Vec<_>>())
             .field("mcp", mcp)
+            .field("mcp_config", mcp_config)
             .field("provider_routing", provider_routing)
             .field("event_ring", event_ring)
             .field("stdio", stdio)

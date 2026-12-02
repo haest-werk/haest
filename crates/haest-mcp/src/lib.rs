@@ -28,7 +28,8 @@
 //!   [`close`](McpHub::close) it at the end.
 //! - [`McpServerConfig`]: one server to connect, written out (a name over
 //!   [`McpTransport::stdio`] or [`McpTransport::http`]) or read from a
-//!   project's `.mcp.json` ([`load_project_mcp_config`]).
+//!   project's `.mcp.json` ([`load_project_mcp_config`]), or a file named on
+//!   purpose ([`load_mcp_config_file`]).
 //! - [`mcp_tool_name`]: the name the model sees for a server's tool, for a
 //!   host that names MCP tools in its own lists (deferral, `code_tools`);
 //!   [`mcp_tool_prefix`], the start all of one server's tool names share.
@@ -226,7 +227,9 @@ mod test_server;
 
 pub use config::{HttpTransport, McpServerConfig, McpTransport, StdioTransport};
 pub use hub::{CALL_TIMEOUT, CONNECT_TIMEOUT, McpFailure, McpHub, McpStartError};
-pub use project::{McpConfigError, ProjectMcp, load_project_mcp_config, project_mcp_path};
+pub use project::{
+    McpConfigError, ProjectMcp, load_mcp_config_file, load_project_mcp_config, project_mcp_path,
+};
 pub use tool::{mcp_tool_name, mcp_tool_prefix};
 
 /// rmcp, re-exported for a host that connects its own transport

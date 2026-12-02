@@ -6,6 +6,22 @@ versioned on its own, is not in the workspace. Wire formats change only where an
 entry says so: the session file, `--json` NDJSON, `providers.json`,
 `.mcp.json`, the settings keys and the `HAEST_*` variables.
 
+## Unreleased
+
+### Added
+
+- `mcp_config` (`HAEST_MCP_CONFIG`, `--mcp-config`): MCP config files whose
+  servers start too, in `.mcp.json`'s format, as Claude Code's
+  `--mcp-config` takes them. They are the human's own (your config file, a
+  variable or a flag; never a project's file or a profile), so they start in
+  any dir and whether `mcp` is on or not. A host that drives haest
+  (`--stdio`) hands it its own MCP server this way, with the credential in a
+  `${NAME}` the file fills in from the environment. A file that is not there
+  or not valid is a note, not an error. A server's name is the first
+  source's: each `mcp_config` file in order, then the project's
+  `.mcp.json`. haest-mcp gains `load_mcp_config_file` (a named file: one
+  that is not there is `McpConfigError::NotFound`, a new variant).
+
 ## 0.9.0 (2026-12-01)
 
 haest-issues 0.8.0 goes with it: nothing in it changed, and its haest-core

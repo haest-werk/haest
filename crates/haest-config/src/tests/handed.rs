@@ -94,6 +94,69 @@ async fn mcp_servers_are_read_only_with_mcp_on_in_a_trusted_dir() {
     assert_eq!(names, ["gh"]);
 }
 
+/// A file named in `mcp_config` is the human's own: its servers start in an
+/// untrusted dir with `mcp` off, `~/` reads under home, `${NAME}` is filled
+/// in, and a name it took first is not taken again by the project's file.
+#[cfg(feature = "mcp")]
+#[tokio::test]
+async fn mcp_config_files_start_anywhere_and_take_a_name_first() {
+    use haest_mcp::McpTransport;
+    let named = (
+        "/h/mcp/broker.json",
+        r#"{"mcpServers": {"broker": {"type": "http", "url": "http://127.0.0.1:9/mcp",
+            "headers": {"Authorization": "Bearer ${BROKER_SECRET}"}},
+            "gh": {"command": "named-gh"}}}"#,
+    );
+    let env = [("BROKER_SECRET", "s3")];
+    let flag = [("mcp_config", "~/mcp/broker.json")];
+    let anywhere = run("/w", &[named], &env, &flag).await.unwrap();
+    let names: Vec<&str> = anywhere
+        .mcp_servers
+        .iter()
+        .map(|s| s.name.as_str())
+        .collect();
+    assert_eq!(names, ["broker", "gh"]);
+    assert!(anywhere.notes.is_empty(), "{:?}", anywhere.notes);
+    let McpTransport::Http(http) = &anywhere.mcp_servers[0].transport else {
+        panic!("a url is an http server");
+    };
+    assert_eq!(http.headers["Authorization"], "Bearer s3");
+
+    let project = ("/w/.mcp.json", MCP_JSON);
+    let both = [flag[0], ("mcp", "true")];
+    let r = run("/w", &[named, project, TRUST], &env, &both)
+        .await
+        .unwrap();
+    let gh = r
+        .mcp_servers
+        .iter()
+        .filter(|s| s.name == "gh")
+        .collect::<Vec<_>>();
+    let McpTransport::Stdio(stdio) = &gh[0].transport else {
+        panic!("a command is a stdio server");
+    };
+    assert_eq!((gh.len(), stdio.command.as_str()), (1, "named-gh"));
+    assert!(
+        r.notes.iter().any(|n| n.contains("\"gh\"")),
+        "{:?}",
+        r.notes
+    );
+}
+
+/// A named file that is not there is a note, and the run goes on; a
+/// project's file cannot name one, since it would start programs.
+#[cfg(feature = "mcp")]
+#[tokio::test]
+async fn a_missing_mcp_config_is_a_note_and_a_project_cannot_set_it() {
+    let r = run("/w", &[], &[], &[("mcp_config", "/nope.json")])
+        .await
+        .unwrap();
+    assert!(r.mcp_servers.is_empty());
+    assert!(r.notes[0].contains("/nope.json"), "{:?}", r.notes);
+    let project = ("/w/.haest/config.toml", "mcp_config = [\"/x.json\"]");
+    assert!(run("/w", &[project, TRUST], &[], &[]).await.is_err());
+}
+
 /// Without the `mcp` feature nothing reads `.mcp.json`, trusted or not, and
 /// `mcp` on says so instead of going quiet.
 #[cfg(not(feature = "mcp"))]
