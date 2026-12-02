@@ -244,7 +244,10 @@ fn a_long_enum_is_told_cut_and_judged_quickly() {
     let started = std::time::Instant::now();
     assert_eq!(fit_value(&schema, &answer), Ok(()));
     let took = started.elapsed();
-    assert!(took < std::time::Duration::from_millis(500), "{took:?}");
+    // About 45ms alone in a debug build. The bound is wide on purpose: under a
+    // full parallel `cargo test --workspace` on a loaded machine it took over
+    // 500ms. A message built per failing alternative is far above it.
+    assert!(took < std::time::Duration::from_secs(2), "{took:?}");
 }
 
 /// The input reading is lenient where the value reading is strict.
