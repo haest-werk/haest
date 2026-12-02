@@ -135,6 +135,7 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
             context: Some(self.agent().context_tokens()).filter(|n| *n > 0),
             window: Some(self.hooks().window(spec)),
             compact_at: self.hooks().compacts_at(spec),
+            compactions: self.agent().compactions(),
         }
     }
 

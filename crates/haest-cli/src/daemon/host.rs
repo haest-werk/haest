@@ -12,8 +12,10 @@ use haest::{
 };
 use tokio::signal::unix::{SignalKind, signal};
 
-use super::slash::SlashBackend;
-use crate::{run::Session, term::TermUi};
+use crate::{run::Session, slash::SlashBackend, term::TermUi};
+
+/// What a background session says to a line that would quit a terminal.
+const NO_EXIT: &str = "/exit leaves a terminal: a background session goes on. /detach leaves it, /stop (or haest ctl stop) ends it.";
 
 /// Serve `session` on its control socket in `dir` until the conversation
 /// ends (a `close`: `/stop`, `haest ctl stop`) or SIGTERM or SIGINT asks
@@ -30,7 +32,7 @@ pub(crate) async fn serve(
     dir: &Path,
     first: Option<String>,
 ) -> ExitCode {
-    let backend = Arc::new(SlashBackend::new(session.clone(), ui.clone()));
+    let backend = Arc::new(SlashBackend::new(session.clone(), ui.clone(), NO_EXIT));
     let grant = Grant::command(Origin::Human);
     let socket = match UnixSocket::new(dir)
         .with_detached(true)

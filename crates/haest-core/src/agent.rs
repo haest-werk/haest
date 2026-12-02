@@ -190,6 +190,8 @@ pub struct Agent {
     /// The calls the last answer left open stay open between turns: a
     /// durable run waits on them ([`Agent::hold_open_calls`]).
     pub(crate) holds_open: bool,
+    /// Compactions of this agent's history ([`crate::compaction::compact`]).
+    pub(crate) compactions: u32,
 }
 
 /// The model, the effort, how long the history is and whether a turn runs;
@@ -220,7 +222,15 @@ impl Agent {
             thresholds: SharedWatch::new(thresholds),
             cache: CacheState::new(opts.cache),
             holds_open: false,
+            compactions: 0,
         }
+    }
+
+    /// How many times [`compact`](crate::compaction::compact) summarised
+    /// this agent's history since it was built: a resumed conversation
+    /// counts from 0. A host reports it, so a peer can tell a compaction ran.
+    pub fn compactions(&self) -> u32 {
+        self.compactions
     }
 
     /// The conversation's history, oldest first: what the next model call

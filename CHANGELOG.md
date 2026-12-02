@@ -45,16 +45,25 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   stands, for a peer's context meter: `context` (what the last model call
   put in the context window), `window` (what it is measured against) and
   `compactAt` (where the conversation compacts itself: 80% of the window,
-  or `compact_at` when lower). Each is absent until known, so a reader of
+  or `compact_at` when lower), and `compactions` (how many times it has
+  since its process started: a rise is the one sign that a compaction
+  ran). Each is absent until known (`compactions` while 0), so a reader of
   the older lines reads them as before (wire additive, `WIRE_V` stays 1).
   haest-wire's `Snapshot` and haest-session's `DrivenStatus` gain the
-  fields `context`, `window` and `compact_at`.
+  fields `context`, `window`, `compact_at` and `compactions`; haest-core's
+  `Agent` gains `compactions()`.
+- `haest --stdio` takes slash commands: a turn whose text starts with `/`
+  runs as at haest's own prompt (`/compact`, `/apply`, `/skills`, `/model`,
+  a mod's command, a skill), and what it says arrives as notice frames. A
+  command that sends nothing on answers as a turn that ended, with no model
+  call; a line no command knows still goes to the model as before. So a
+  parent can compact the conversation and apply the sandbox's edits.
 
 ### Breaking changes
 
 - haest-wire's `Snapshot` and haest-session's `DrivenStatus` gained fields
   (above): a struct literal that names every field needs
-  `..Default::default()` (or the three new ones).
+  `..Default::default()` (or the four new ones).
 
 ## 0.9.0 (2026-12-01)
 

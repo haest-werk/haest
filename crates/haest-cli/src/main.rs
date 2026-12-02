@@ -41,6 +41,7 @@ mod repl;
 mod run;
 mod session;
 mod show;
+mod slash;
 mod term;
 mod waits;
 
@@ -71,6 +72,7 @@ use crate::{
     commands::Outcome,
     mods::{CliPrompter, TermPrompter},
     run::{Brakes, Session},
+    slash::SlashBackend,
     term::{Runtime, TermUi},
 };
 
@@ -214,11 +216,21 @@ async fn print_turn(session: &Session, brakes: &Brakes, input: &str) -> ExitCode
     }
 }
 
+/// What a `--stdio` parent's `/exit` is told: no terminal is there to quit.
+const STDIO_NO_EXIT: &str =
+    "/exit leaves a terminal: over --stdio, close stdin or send close to end the conversation.";
+
 /// Driven by the parent process over stdin and stdout, as a person at a
 /// terminal would drive it, until stdin closes (once what it asked has
-/// finished) or it sends `close`.
-async fn stdio_mode(session: &Session) -> ExitCode {
-    let attached = Stdio::process().attach(session.clone(), Grant::command(Origin::Human));
+/// finished) or it sends `close`. A turn's text that starts with `/` is a
+/// slash command, as at haest's own prompt (`/compact`, `/apply`, a skill).
+async fn stdio_mode(session: &Session, ui: &Arc<TermUi>) -> ExitCode {
+    let backend = Arc::new(SlashBackend::new(
+        session.clone(),
+        ui.clone(),
+        STDIO_NO_EXIT,
+    ));
+    let attached = Stdio::process().attach(backend, Grant::command(Origin::Human));
     match attached.ended().await {
         Ended::PeerLeft | Ended::Closed => ExitCode::SUCCESS,
         Ended::Failed(e) => fail(1, format!("reading stdin: {}", report(&e))),
@@ -227,8 +239,8 @@ async fn stdio_mode(session: &Session) -> ExitCode {
 }
 
 /// A `--stdio` run is over, its conversation closed: what the sandbox still
-/// holds goes when haest exits, now, and the parent cannot apply it (the
-/// wire has no /apply). So it is said, as print mode says it: on stdout as
+/// holds goes when haest exits, now, too late for the parent's `/apply`
+/// (a turn while the conversation is open). So it is said, as print mode says it: on stdout as
 /// the stream's last frame (the connection has ended, so it is written
 /// here) and on stderr. Asked once the conversation has closed, so nothing
 /// changes the sandbox after.
@@ -569,7 +581,7 @@ async fn main() -> ExitCode {
             let code = daemon::serve(&session, &ui, &control_dir, args.prompt_text()).await;
             (code, None)
         }
-        _ if stdio => (stdio_mode(&session).await, None),
+        _ if stdio => (stdio_mode(&session, &ui).await, None),
         Some(input) => {
             let on = (&*brakes, &hub);
             let code = print_mode(&session, on, &input, &ui, sandbox.as_ref(), watch).await;

@@ -171,6 +171,7 @@ async fn compact_replaces_the_head_with_a_summary_and_keeps_the_tail_verbatim() 
     };
     assert!(first.content.contains("THE SUMMARY"));
     assert_eq!(agent.history()[1..], history()[cut..]);
+    assert_eq!(agent.compactions(), 1, "a host reports it ran");
 }
 
 #[tokio::test]
@@ -229,6 +230,7 @@ async fn both_paths_empty_is_an_error_and_leaves_history_untouched() {
     let err = compact(&mut agent, &CancellationToken::new(), &CFG).await;
     assert!(matches!(err, Err(CompactionError::Failed { .. })));
     assert_eq!(agent.history(), history());
+    assert_eq!(agent.compactions(), 0, "a failed compaction is not one");
 }
 
 #[tokio::test]
@@ -239,6 +241,7 @@ async fn nothing_to_cut_sends_nothing() {
     let res = compact(&mut agent, &CancellationToken::new(), &CFG).await;
     assert!(matches!(res, Ok(None)));
     assert!(p.requests().is_empty());
+    assert_eq!(agent.compactions(), 0);
 }
 
 #[test]

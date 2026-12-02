@@ -155,8 +155,8 @@ fn a_close_ends_the_run_while_the_parent_still_holds_stdin() {
 
 /// A run in the sandbox whose model writes `new.txt`, ended by `end` once
 /// that turn is over: the parent is told, in a notice frame and on stderr,
-/// that the file is only in the sandbox, which goes when haest exits. The
-/// wire has no apply, so this is all the parent can learn of it.
+/// that the file is only in the sandbox, which goes when haest exits: too
+/// late for an `/apply`, so this is all the parent can learn of it.
 fn a_sandbox_edit_is_named_when_the_run_ends(name: &str, end: impl FnOnce(&mut Parent)) {
     let home = Home::new(name);
     let model = FakeModel::new([
@@ -197,6 +197,59 @@ fn a_close_on_sandbox_edits_tells_the_parent_what_is_lost() {
     a_sandbox_edit_is_named_when_the_run_ends("stdio-lost-close", |parent| {
         parent.control("x", "close");
     });
+}
+
+/// A turn's text that starts with `/` is a slash command, as at haest's own
+/// prompt: answered in notice frames, no model call, and `/apply` puts the
+/// sandbox's edits on disk while the conversation is open.
+#[test]
+fn a_parent_runs_slash_commands_as_turns() {
+    let home = Home::new("stdio-slash");
+    let model = FakeModel::new([
+        bash("echo sandboxed > new.txt"),
+        Reply::Text("wrote new.txt".into()),
+        // /compact's summary.
+        Reply::Text("Earlier: new.txt was written.".into()),
+    ]);
+    home.serve(&model);
+    let mut parent = Parent::start(&home, &["--tools", "bash"]);
+    parent.turn("t1", "write new.txt");
+    assert_eq!(
+        result(parent.reply("t1").last().unwrap())["stopReason"],
+        "end_turn"
+    );
+
+    parent.turn("s1", "/model");
+    let frames = parent.reply("s1");
+    let said = frames
+        .iter()
+        .any(|f| ty(f) == "notice" && f["text"] == "Model: local:m");
+    assert!(said, "{frames:#?}");
+    assert_eq!(
+        model.requests().len(),
+        2,
+        "the slash command reached the model"
+    );
+
+    assert!(
+        !home.0.join("w/new.txt").exists(),
+        "the sandbox wrote the disk"
+    );
+    parent.turn("s2", "/apply");
+    let frames = parent.reply("s2");
+    assert_eq!(result(frames.last().unwrap())["stopReason"], "end_turn");
+    let applied = std::fs::read_to_string(home.0.join("w/new.txt")).unwrap();
+    assert_eq!(applied, "sandboxed\n", "{frames:#?}");
+    assert_eq!(model.requests().len(), 2);
+
+    // /compact runs the summary call, and the status says one ran: the
+    // only sign on the wire. It may come just before the reply or after.
+    parent.turn("s3", "/compact");
+    let counted = |f: &Value| ty(f) == "status" && f["compactions"] == 1;
+    if !parent.reply("s3").iter().any(counted) {
+        parent.until(counted);
+    }
+    assert_eq!(model.requests().len(), 3, "the summary call");
 }
 
 #[test]

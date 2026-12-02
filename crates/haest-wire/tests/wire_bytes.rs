@@ -231,9 +231,9 @@ fn the_approval_frames_added_since_are_the_lines_they_are() {
 }
 
 /// What a status gained for a host's context meter: the context the last
-/// model call filled, the window it is measured against, and where the
-/// conversation compacts itself. Absent until known, so the status lines
-/// above read as before.
+/// model call filled, the window it is measured against, where the
+/// conversation compacts itself and how many times it has. Absent until
+/// known (the count: while 0), so the status lines above read as before.
 #[test]
 fn the_context_fields_added_since_are_the_line_they_are() {
     let status = Outbound::Status(Snapshot {
@@ -244,13 +244,14 @@ fn the_context_fields_added_since_are_the_line_they_are() {
         context: Some(1200),
         window: Some(200_000),
         compact_at: Some(160_000),
+        compactions: 2,
         last_seq: 3,
         ..Snapshot::default()
     });
     let mut framer = Framer::new("s1").with_clock(|| 1000);
     pinned(
         &framer.stamp(Path::main(), status),
-        r#"{"v":1,"sid":"s1","seq":1,"ts":1000,"path":["main"],"type":"status","state":"idle","session":"x","model":"m","queued":0,"messages":2,"context":1200,"window":200000,"compactAt":160000,"lastSeq":3}"#,
+        r#"{"v":1,"sid":"s1","seq":1,"ts":1000,"path":["main"],"type":"status","state":"idle","session":"x","model":"m","queued":0,"messages":2,"context":1200,"window":200000,"compactAt":160000,"compactions":2,"lastSeq":3}"#,
     );
 }
 

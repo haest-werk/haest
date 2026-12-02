@@ -1,9 +1,11 @@
-//! What a background session serves on its control socket: the session
+//! A conversation served to a program instead of a terminal: the session
 //! itself, but a line that starts with `/` is a slash command, resolved as
 //! haest's own prompt resolves one ([`resolve`]): haest's (`/model`,
-//! `/compact`, `/budget`, ...), a mod's, a skill's. A terminal attached over
-//! the socket types them as it would at haest's own prompt, and so does
-//! `haest ctl send`.
+//! `/compact`, `/budget`, `/apply`, ...), a mod's, a skill's. Two serve
+//! it: a background session on its control socket (a terminal attached
+//! there, and `haest ctl send`, type them as at haest's own prompt), and
+//! `haest --stdio`, whose parent sends them as a turn's text. What a
+//! command says reaches either as notice frames.
 
 use std::sync::{Arc, Mutex};
 
@@ -22,13 +24,13 @@ use crate::{
     term::TermUi,
 };
 
-/// What a background session says to a line that would quit a terminal.
-const NO_EXIT: &str = "/exit leaves a terminal: a background session goes on. /detach leaves it, /stop (or haest ctl stop) ends it.";
-
 /// The session, with slash commands resolved on its way in.
 pub(crate) struct SlashBackend {
     session: Session,
     ui: Arc<TermUi>,
+    /// What a line that would quit a terminal is told instead: no terminal
+    /// is there to quit, and how this conversation ends differs by host.
+    no_exit: &'static str,
     /// Stops the slash command that runs, if one does: an interrupt gives
     /// up a command that does not end (a mod's that never answers), as
     /// Ctrl+C does at haest's own prompt.
@@ -36,10 +38,11 @@ pub(crate) struct SlashBackend {
 }
 
 impl SlashBackend {
-    pub(crate) fn new(session: Session, ui: Arc<TermUi>) -> Self {
+    pub(crate) fn new(session: Session, ui: Arc<TermUi>, no_exit: &'static str) -> Self {
         Self {
             session,
             ui,
+            no_exit,
             running: Mutex::new(CancellationToken::new()),
         }
     }
@@ -69,7 +72,7 @@ impl SlashBackend {
             Outcome::Send(text) => Some(Input::new(text, origin)),
             Outcome::Done => None,
             Outcome::Exit => {
-                self.ui.info(NO_EXIT);
+                self.ui.info(self.no_exit);
                 None
             }
         })

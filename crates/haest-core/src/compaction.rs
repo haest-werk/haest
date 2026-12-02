@@ -373,6 +373,7 @@ pub async fn compact(
         }
     };
     summarized(agent.history_mut(), cut, &summary);
+    agent.compactions += 1;
     // The head the tools' baseline was sent with is gone: the next request
     // sends the current tools as the new one.
     agent.cache.tool_baseline = None;

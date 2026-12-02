@@ -12,7 +12,6 @@
 //! have shown, is `<data_dir>/background/<id>.log`, kept once it ended.
 
 mod host;
-mod slash;
 mod spawn;
 
 use std::{

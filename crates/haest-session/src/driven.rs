@@ -28,6 +28,8 @@ pub struct DrivenStatus {
     pub window: Option<u64>,
     /// Where it compacts itself, in tokens; None when it does not on its own.
     pub compact_at: Option<u64>,
+    /// How many times it compacted since its process started.
+    pub compactions: u32,
 }
 
 /// PLUG POINT: what a person's text becomes before the model reads it (a
@@ -300,6 +302,7 @@ impl Driven for Agent {
             window: self.context_window(),
             // A bare agent compacts only when its host asks.
             compact_at: None,
+            compactions: self.compactions(),
         }
     }
 

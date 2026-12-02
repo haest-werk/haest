@@ -64,6 +64,19 @@ pub struct Snapshot {
     /// does not compact on its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compact_at: Option<u64>,
+    /// How many times the conversation compacted itself since its process
+    /// started (a resumed one counts from 0). A rise is the one sign on the
+    /// wire that a compaction ran; absent while 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub compactions: u32,
     /// The seq of the last stream frame.
     pub last_seq: u64,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes a reference"
+)]
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
