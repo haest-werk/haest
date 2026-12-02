@@ -10,10 +10,10 @@ use std::{
 };
 
 use haest::{
-    core::{compaction::CompactionResult, remedy::Limit},
+    core::{compaction::CompactionResult, remedy::Limit, task_board::Task},
     runtime::{HubUi, Ui},
     session::{Body, Frame, Hub, Subscription},
-    tools::SubagentEvent,
+    tools::{Job, SubagentEvent},
     wire::{Envelope, Level, Outbound, Path, WIRE_V, now_ms},
 };
 use tokio::{
@@ -22,6 +22,9 @@ use tokio::{
 };
 
 use crate::{agents::AgentLog, render::Renderer};
+
+#[cfg(test)]
+mod tests;
 
 pub(crate) type Term = Renderer<Stdout, Stderr>;
 
@@ -218,6 +221,9 @@ pub(crate) fn show(ui: &Arc<TermUi>, mut sub: Subscription) -> JoinHandle<()> {
 
 /// The runtime's lines as any session's ([`HubUi`]); the terminal adds the
 /// remedies, where an arrival waits, and what the subagents are doing.
+/// Every method is written out: a new one left to its default would drop
+/// that frame on `--stdio` and the daemon, which run on this UI.
+#[warn(clippy::missing_trait_methods)]
 impl Ui for TermUi {
     fn info(&self, text: &str) {
         self.lines.info(text);
@@ -229,6 +235,10 @@ impl Ui for TermUi {
 
     fn error(&self, text: &str) {
         self.lines.error(text);
+    }
+
+    fn debug(&self, text: &str) {
+        self.lines.debug(text);
     }
 
     fn remedy(&self, limit: Limit) -> Option<String> {
@@ -255,5 +265,21 @@ impl Ui for TermUi {
         if let Some(text) = self.log.lock().unwrap().activity(ids.len()) {
             self.lines.info(&text);
         }
+    }
+
+    fn jobs_running(&self, jobs: &[Job]) {
+        self.lines.jobs_running(jobs);
+    }
+
+    fn job_output(&self, job: &Job, text: &str) {
+        self.lines.job_output(job, text);
+    }
+
+    fn job_ended(&self, job: &Job) {
+        self.lines.job_ended(job);
+    }
+
+    fn tasks(&self, tasks: &[Task]) {
+        self.lines.tasks(tasks);
     }
 }

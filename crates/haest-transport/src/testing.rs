@@ -135,6 +135,7 @@ impl Hooked {
 }
 
 #[async_trait]
+#[warn(clippy::missing_trait_methods)]
 impl Backend for Hooked {
     fn meta(&self) -> Meta {
         self.inner.meta().clone()

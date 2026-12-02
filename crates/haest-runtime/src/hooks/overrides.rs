@@ -69,6 +69,7 @@ pub(crate) struct OverriddenCache {
     pub(crate) overrides: Arc<CompactOverrides>,
 }
 
+#[warn(clippy::missing_trait_methods)]
 impl CachePolicy for OverriddenCache {
     fn plan(&self, request: &RequestShape<'_>) -> CachePlan {
         self.settings.plan(request)
