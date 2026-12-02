@@ -8,8 +8,8 @@ use haest_core::{
     side_question::{SideAnswer, SideExchange, SideQuestionError},
 };
 use haest_wire::{
-    Answer, CLOSED, INVALID_REQUEST, Inventory, MODEL_ERROR, NO_ANSWER, NO_MODEL, OVER_BUDGET,
-    Origin, RETRY_LATER, Snapshot, UNKNOWN_MESSAGE,
+    Answer, CLOSED, INVALID_REQUEST, Inventory, MODEL_ERROR, NO_ANSWER, NO_MODEL, OTHER_SESSION,
+    OVER_BUDGET, Origin, RETRY_LATER, Snapshot, TURN_OPEN, UNKNOWN_MESSAGE,
 };
 
 use crate::Subscription;
@@ -65,11 +65,19 @@ pub enum Control {
     SetEffort(Option<Effort>),
     /// A fresh session: new id, empty history.
     Clear,
-    /// Cut the conversation back to the message with this number (a
-    /// frame's `msg`): what came after it is dropped from what the model
-    /// reads next ([`Driven::rewind`](crate::Driven::rewind)). Made once the
-    /// running turn ends.
-    Rewind(u64),
+    /// Cut the conversation back to message `to` of `session` (a frame's
+    /// `msg`, under the `session` of the status before it): what came after
+    /// it is dropped from what the model reads next
+    /// ([`Driven::rewind`](crate::Driven::rewind)), and a `rewound` frame
+    /// says so to every peer. Made once the running turn ends; input sent
+    /// after it waits for it, so none of it is cut.
+    Rewind {
+        /// The session the number is of: a /clear numbers a new one from 1
+        /// again, so a rewind naming the old one is refused.
+        session: String,
+        /// The number of the last message to keep.
+        to: u64,
+    },
     /// EXPERIMENTAL: `event` was sent to the conversation, with `payload`
     /// (JSON; `null` for nothing): the turn that waits for it goes on
     /// ([`Driven::wake`](crate::Driven::wake); haest-runtime's durable
@@ -148,13 +156,32 @@ pub struct History {
     pub seq: u64,
     /// The messages, oldest first.
     pub messages: Vec<Message>,
+    /// Each message's number in the session (what a frame's `msg` and a
+    /// `rewind` name), in the same order: None for one the session holds
+    /// no number of (a compaction's summary, a result made up for a call a
+    /// stop left open).
+    pub numbers: Vec<Option<u64>>,
 }
 
 impl History {
-    /// `messages`, oldest first, current to the frame `seq`.
+    /// `messages`, oldest first, current to the frame `seq`; none numbered
+    /// ([`with_numbers`](Self::with_numbers)).
     #[must_use]
     pub fn new(seq: u64, messages: Vec<Message>) -> Self {
-        Self { seq, messages }
+        let numbers = vec![None; messages.len()];
+        Self {
+            seq,
+            messages,
+            numbers,
+        }
+    }
+
+    /// The same history with each message's number, one per message in
+    /// order ([`Driven::numbers_of`](crate::Driven::numbers_of)).
+    #[must_use]
+    pub fn with_numbers(mut self, numbers: Vec<Option<u64>>) -> Self {
+        self.numbers = numbers;
+        self
     }
 }
 
@@ -225,14 +252,23 @@ impl SessionError {
     /// and a side question's by why it has no answer ([`INVALID_REQUEST`]
     /// for an empty one, [`OVER_BUDGET`], [`NO_MODEL`], [`MODEL_ERROR`],
     /// [`NO_ANSWER`], and [`CLOSED`] when it was cancelled, which a session
-    /// does only as it closes), and [`UNKNOWN_MESSAGE`] for a rewind to a
-    /// message the session holds none of. None for the rest.
+    /// does only as it closes), and a rewind's by why it was refused
+    /// ([`UNKNOWN_MESSAGE`], [`OTHER_SESSION`], [`TURN_OPEN`]). None for the
+    /// rest.
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Self::TurnRuns => Some(RETRY_LATER),
             Self::Closed => Some(CLOSED),
-            Self::Rewind(RewindError::UnknownMessage { .. }) => Some(UNKNOWN_MESSAGE),
+            Self::Rewind(why) => match why {
+                RewindError::UnknownMessage { .. } => Some(UNKNOWN_MESSAGE),
+                RewindError::OtherSession { .. } => Some(OTHER_SESSION),
+                RewindError::TurnOpen => Some(TURN_OPEN),
+                // The file could not be read or written, or there is none:
+                // nothing a program does differently. A reason newer than
+                // this crate too.
+                _ => None,
+            },
             Self::SideQuestion(why) => match why {
                 SideQuestionError::NoQuestion => Some(INVALID_REQUEST),
                 SideQuestionError::OverBudget { .. } => Some(OVER_BUDGET),

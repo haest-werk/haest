@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use haest_core::{
     EventSink, LoopEvent, Message,
-    fs::{Fs, MemFs},
+    fs::{Fs, FsRef, MemFs},
     session::{RewindError, replay},
     testing::{ScriptedProvider, text_answer},
 };
@@ -17,9 +17,17 @@ use crate::{
     testkit::{Deny, Recorded},
 };
 
-async fn built(fs: &Arc<MemFs>, model: &ScriptedProvider, resume: Resume) -> Runtime<Recorded> {
-    let inputs =
-        RuntimeInputs::new(hardcoded(), World::files(fs.clone())).with_models(model.resolver());
+mod cases;
+mod faulty;
+mod gaps;
+mod landing;
+
+async fn built(
+    fs: impl Into<FsRef>,
+    model: &ScriptedProvider,
+    resume: Resume,
+) -> Runtime<Recorded> {
+    let inputs = RuntimeInputs::new(hardcoded(), World::files(fs)).with_models(model.resolver());
     let opts = BuildOptions {
         resume,
         ..BuildOptions::default()
@@ -85,7 +93,7 @@ async fn file_text(fs: &MemFs, rt: &Runtime<Recorded>) -> String {
 async fn each_event_names_its_message_by_its_number_in_the_session_file() {
     let fs = Arc::new(MemFs::new());
     let model = ScriptedProvider::new([text_answer("one"), text_answer("two")]);
-    let mut rt = built(&fs, &model, Resume::New).await;
+    let mut rt = built(fs.clone(), &model, Resume::New).await;
     assert_eq!(
         turn(&mut rt, "first").await,
         [("user", Some(1)), ("assistant", Some(2))]
@@ -106,11 +114,11 @@ async fn a_rewind_drops_what_came_after_its_message_now_and_in_a_resume() {
         text_answer("three"),
         text_answer("four"),
     ]);
-    let mut rt = built(&fs, &model, Resume::New).await;
+    let mut rt = built(fs.clone(), &model, Resume::New).await;
     turn(&mut rt, "first").await;
     turn(&mut rt, "second").await;
 
-    rt.rewind(2).await.unwrap();
+    assert_eq!(rt.rewind(&rt.session_id(), 2).await.unwrap(), 2);
     assert_eq!(texts(rt.agent().history()), ["first", "one"]);
     // The next message takes the next number, never a dropped one's.
     assert_eq!(
@@ -123,7 +131,7 @@ async fn a_rewind_drops_what_came_after_its_message_now_and_in_a_resume() {
     let id = rt.session_id();
     rt.hooks().flush().await;
     drop(rt);
-    let mut back = built(&fs, &model, Resume::Id(id)).await;
+    let mut back = built(fs.clone(), &model, Resume::Id(id)).await;
     assert_eq!(
         texts(back.agent().history()),
         ["first", "one", "third", "three"]
@@ -138,11 +146,11 @@ async fn a_rewind_drops_what_came_after_its_message_now_and_in_a_resume() {
 async fn a_rewind_to_a_message_the_session_lacks_is_refused_and_cuts_nothing() {
     let fs = Arc::new(MemFs::new());
     let model = ScriptedProvider::new([text_answer("one")]);
-    let mut rt = built(&fs, &model, Resume::New).await;
+    let mut rt = built(fs.clone(), &model, Resume::New).await;
     turn(&mut rt, "first").await;
     let before = file_text(&fs, &rt).await;
 
-    let refused = rt.rewind(9).await;
+    let refused = rt.rewind(&rt.session_id(), 9).await;
     assert!(
         matches!(refused, Err(RewindError::UnknownMessage { number: 9 })),
         "{refused:?}"
@@ -151,15 +159,38 @@ async fn a_rewind_to_a_message_the_session_lacks_is_refused_and_cuts_nothing() {
     assert_eq!(file_text(&fs, &rt).await, before, "nothing written");
 }
 
+/// The new session after a /clear numbers from 1 again, so message 1 of
+/// the old session and message 1 of the new one are different messages: a
+/// rewind says which session it means, and one that names the old session
+/// is refused rather than cutting the new one.
 #[tokio::test]
 async fn a_cleared_conversation_numbers_its_new_session_from_one() {
     let fs = Arc::new(MemFs::new());
-    let model = ScriptedProvider::new([text_answer("one"), text_answer("two")]);
-    let mut rt = built(&fs, &model, Resume::New).await;
+    let model =
+        ScriptedProvider::new([text_answer("one"), text_answer("two"), text_answer("three")]);
+    let mut rt = built(fs.clone(), &model, Resume::New).await;
     turn(&mut rt, "first").await;
+    let old = rt.session_id();
     rt.clear().await.unwrap();
     assert_eq!(
         turn(&mut rt, "again").await,
         [("user", Some(1)), ("assistant", Some(2))]
     );
+    turn(&mut rt, "more").await;
+    let before = file_text(&fs, &rt).await;
+
+    let refused = rt.rewind(&old, 1).await;
+    assert!(
+        matches!(&refused, Err(RewindError::OtherSession { asked, current })
+            if *asked == old && *current == rt.session_id()),
+        "{refused:?}"
+    );
+    assert_eq!(
+        texts(rt.agent().history()),
+        ["again", "two", "more", "three"]
+    );
+    assert_eq!(file_text(&fs, &rt).await, before, "nothing written");
+    // The new session's own number cuts it.
+    assert_eq!(rt.rewind(&rt.session_id(), 2).await.unwrap(), 2);
+    assert_eq!(texts(rt.agent().history()), ["again", "two"]);
 }

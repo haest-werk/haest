@@ -98,7 +98,11 @@ async fn a_wait_after_compacting_a_resumed_cut_off_call_goes_on() {
         Message::user("build it"),
         Message::Assistant(tool_answer(&[("c1", "Bash", json!({"command": "make"}))])),
     ] {
-        file.append(&SessionRecord::Message { t: 0, message });
+        file.append(&SessionRecord::Message {
+            t: 0,
+            n: None,
+            message,
+        });
     }
     file.flush().await.unwrap();
     drop(file);

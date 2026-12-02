@@ -1,7 +1,10 @@
 //! A session cut back to one of its messages: what replay keeps after a
-//! `rewind` record, and which cuts [`rewind_point`] takes.
+//! `rewind` record, which cuts [`rewind_point`] takes, and when a [`Cut`]'s
+//! record has landed. The numbers a cut is made on: numbers.rs.
 
 use serde_json::json;
+
+mod numbers;
 
 use super::*;
 use crate::{
@@ -16,7 +19,11 @@ fn line(record: &SessionRecord) -> String {
 }
 
 fn message(m: Message) -> String {
-    line(&SessionRecord::Message { t: 1, message: m })
+    line(&SessionRecord::Message {
+        t: 1,
+        n: None,
+        message: m,
+    })
 }
 
 fn user(text: &str) -> String {
@@ -190,6 +197,25 @@ fn a_run_a_rewind_cut_short_is_never_gone_on_with() {
     let last = last_session_run(&file(&lines)).unwrap();
     let end = last.end.expect("the rewind ended the run");
     assert_eq!(end.stop_reason, StopReason::Aborted);
+}
+
+/// A cut's record landed only when it is a whole line after what the file
+/// held: a fragment a full disk left is not it, the line after one is.
+#[test]
+fn a_cut_has_landed_only_once_its_whole_line_follows_what_was_read() {
+    let held = file(&two_turns()) + "\n";
+    let cut = Cut::of(held.as_bytes(), 2, 9).unwrap();
+    assert_eq!(cut.to, 2);
+    let texts: Vec<String> = cut.session.messages.iter().map(text_of).collect();
+    assert_eq!(texts, ["first", "one"]);
+    let whole = line(&cut.record);
+    let torn = format!("{held}{}", &whole[..whole.len() / 2]);
+    assert!(!cut.landed_in(torn.as_bytes()));
+    assert!(cut.landed_in(format!("{torn}\n{whole}\n").as_bytes()));
+    // The same record already in what was read is not this one landing.
+    let before = format!("{held}{whole}\n");
+    let again = Cut::of(before.as_bytes(), 2, 9).unwrap();
+    assert!(!again.landed_in(before.as_bytes()));
 }
 
 #[test]

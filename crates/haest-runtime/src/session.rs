@@ -148,6 +148,13 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
         self.agent().history().to_vec()
     }
 
+    /// The numbers the session file holds them under: None for a
+    /// compaction's summary, a result made up for an interrupted call, and
+    /// a message whose record did not land.
+    fn numbers_of(&self, history: &[Message]) -> Vec<Option<u64>> {
+        self.hooks().numbers_of(history)
+    }
+
     fn status(&self) -> DrivenStatus {
         let spec = self.agent().model_spec();
         DrivenStatus {
@@ -194,8 +201,8 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
         Ok(Runtime::clear(self).await?)
     }
 
-    async fn rewind(&mut self, number: u64) -> Result<(), RewindError> {
-        Runtime::rewind(self, number).await
+    async fn rewind(&mut self, session: &str, number: u64) -> Result<u64, RewindError> {
+        Runtime::rewind(self, session, number).await
     }
 
     /// [`Runtime::wake`] (feature `durable`); without it, refused as any

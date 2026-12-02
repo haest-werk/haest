@@ -1,42 +1,74 @@
 //! The numbers of the session file's messages ([`Numbering`]): what each of
-//! main's events names its message by.
+//! main's events names its message by, and what each message of a history
+//! is numbered.
 
-use haest_core::Message;
+use haest_core::{
+    Message,
+    session::{MessageNumbers, ReplayedSession, SessionRecord, SessionSink},
+};
 
 use super::{RuntimeHooks, held};
 
-/// The numbers of the messages in the session file records go to now: a
-/// message's place among its `message` records, 1 first
-/// ([`rewind_point`](haest_core::session::rewind_point)).
+/// The numbers of the messages in the session file records go to now: each
+/// message record carries its own (`n`), taken as it is queued, so the
+/// number an event names is the one the file holds; a record that does not
+/// land leaves a gap ([`rewind_point`](haest_core::session::rewind_point)).
 #[derive(Default)]
 pub(super) struct Numbering {
-    /// How many message records the file holds: the number of the last.
+    /// The highest number taken: the next message takes this plus 1.
     count: u64,
     /// Main's last message and its number, until its event takes it
     /// ([`RuntimeHooks::take_numbered`]).
     last: Option<(u64, Message)>,
-}
-
-impl Numbering {
-    /// A message record was queued: it takes the next number.
-    pub(super) fn count_one(&mut self) {
-        self.count += 1;
-    }
-
-    /// Main's `message` was queued: it takes the next number, which waits
-    /// for the message's event.
-    pub(super) fn main(&mut self, message: Message) {
-        self.count_one();
-        self.last = Some((self.count, message));
-    }
+    /// The session's messages still in force, by number.
+    live: MessageNumbers,
 }
 
 impl RuntimeHooks {
-    /// The session file held `count` messages before this run wrote one
-    /// (a resume, [`ReplayedSession::numbered`](haest_core::session::ReplayedSession::numbered)):
-    /// they come first, so this run's messages are numbered after them.
-    pub(crate) fn numbered_before(&self, count: u64) {
-        held(&self.0.numbering).count += count;
+    /// `message` into the session file as a record of its own, under the
+    /// next number; `main`: it is main's, and that number waits for its
+    /// event.
+    pub(super) fn write_message(&self, t: u64, message: Message, main: bool) {
+        // Held while the record is queued, so the numbers go into the file
+        // in the order they were taken.
+        let mut numbering = held(&self.0.numbering);
+        numbering.count += 1;
+        let n = numbering.count;
+        numbering.live.push(n, &message);
+        let record = SessionRecord::Message {
+            t,
+            n: Some(n),
+            message,
+        };
+        self.store().append(&record);
+        if main && let SessionRecord::Message { message, .. } = record {
+            numbering.last = Some((n, message));
+        }
+    }
+
+    /// The session's own numbers, from its file (a resume, or the history
+    /// a rewind left): this run's next message takes the one after its
+    /// highest.
+    pub(crate) fn numbered_from(&self, saved: &ReplayedSession) {
+        let mut numbering = held(&self.0.numbering);
+        numbering.count = numbering.count.max(saved.numbered);
+        numbering.live = saved.numbers.clone();
+    }
+
+    /// `numbers` in force from now on (a rewind's cut, or what it undoes);
+    /// the ones they replace come back. The next number stays the next.
+    pub(crate) fn replace_numbers(&self, numbers: MessageNumbers) -> MessageNumbers {
+        std::mem::replace(&mut held(&self.0.numbering).live, numbers)
+    }
+
+    /// The number each of `history`'s messages has in the session file; None
+    /// for one it holds no record of (a compaction's summary, a result made
+    /// up for an interrupted call, a record that did not land). What a
+    /// session's `history` reply numbers its messages by (feature
+    /// `session`).
+    #[cfg(any(test, feature = "session"))]
+    pub(crate) fn numbers_of(&self, history: &[Message]) -> Vec<Option<u64>> {
+        held(&self.0.numbering).live.of(history)
     }
 
     /// Main's last message and its number in the session file, taken: its

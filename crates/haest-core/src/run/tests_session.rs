@@ -23,7 +23,11 @@ fn run(key: &str, base: usize) -> String {
 }
 
 fn message(m: Message) -> String {
-    line(&SessionRecord::Message { t: 1, message: m })
+    line(&SessionRecord::Message {
+        t: 1,
+        n: None,
+        message: m,
+    })
 }
 
 fn user(text: &str) -> String {

@@ -81,7 +81,7 @@ enum Job {
 /// let fs = FsRef::new(MemFs::new());
 /// let file = JsonlSessionFile::new(fs.clone(), "/data", "s1")?;
 /// file.create("conversation-1", Path::new("/project"), 0).await?;
-/// file.append(&SessionRecord::Message { t: 1, message: Message::user("hi") });
+/// file.append(&SessionRecord::Message { t: 1, n: None, message: Message::user("hi") });
 /// file.flush().await?;
 ///
 /// // Later, or in another process: the same file, replayed.
@@ -203,7 +203,7 @@ impl JsonlSessionFile {
         let (done, outcome) = oneshot::channel();
         let stopped = || io::Error::other("the session writer has stopped");
         self.tx
-            .send(Job::Create(line_of(&header), done))
+            .send(Job::Create(record_line(&header), done))
             .map_err(|_closed| stopped())?;
         outcome.await.map_err(|_closed| stopped())?
     }
@@ -231,7 +231,7 @@ impl JsonlSessionFile {
 #[async_trait]
 impl SessionSink for JsonlSessionFile {
     fn append(&self, record: &SessionRecord) {
-        let _ = self.tx.send(Job::Line(line_of(record)));
+        let _ = self.tx.send(Job::Line(record_line(record)));
     }
 
     async fn flush(&self) -> io::Result<()> {
@@ -244,7 +244,8 @@ impl SessionSink for JsonlSessionFile {
     }
 }
 
-fn line_of(record: &SessionRecord) -> String {
+/// `record` as a line of the file: its JSON, then a newline.
+pub(super) fn record_line(record: &SessionRecord) -> String {
     let json = serde_json::to_string(record).expect("a session record always serializes");
     format!("{json}\n")
 }

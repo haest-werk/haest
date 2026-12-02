@@ -108,15 +108,20 @@ fn a_control_reads_only_its_verbs_field() {
             model: "a:b".into()
         })
     );
-    let rewind = r#"{"v":1,"id":"x","type":"control","verb":"rewind","to":4}"#;
+    let rewind = r#"{"v":1,"id":"x","type":"control","verb":"rewind","session":"s","to":4}"#;
     assert_eq!(
         control(rewind).unwrap(),
-        Request::Control(Control::Rewind { to: 4 })
+        Request::Control(Control::Rewind {
+            session: "s".into(),
+            to: 4
+        })
     );
     for refused in [
         r#"{"v":1,"id":"x","type":"control","verb":"set_model"}"#,
-        r#"{"v":1,"id":"x","type":"control","verb":"rewind"}"#,
-        r#"{"v":1,"id":"x","type":"control","verb":"rewind","to":"4"}"#,
+        r#"{"v":1,"id":"x","type":"control","verb":"rewind","session":"s"}"#,
+        r#"{"v":1,"id":"x","type":"control","verb":"rewind","session":"s","to":"4"}"#,
+        // The number alone names no message: a clear numbers from 1 again.
+        r#"{"v":1,"id":"x","type":"control","verb":"rewind","to":4}"#,
         r#"{"v":1,"id":"x","type":"control","verb":"nope"}"#,
         r#"{"v":1,"id":"x","type":"control"}"#,
     ] {

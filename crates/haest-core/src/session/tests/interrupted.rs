@@ -52,13 +52,22 @@ fn shape(messages: &[Message]) -> Vec<String> {
 
 fn appended(s: &JsonlSessionFile, messages: impl IntoIterator<Item = Message>) {
     for message in messages {
-        s.append(&SessionRecord::Message { t: 0, message });
+        s.append(&SessionRecord::Message {
+            t: 0,
+            n: None,
+            message,
+        });
     }
 }
 
 /// `message`'s record, as the file holds it.
 fn line(message: Message) -> String {
-    serde_json::to_string(&SessionRecord::Message { t: 0, message }).unwrap()
+    serde_json::to_string(&SessionRecord::Message {
+        t: 0,
+        n: None,
+        message,
+    })
+    .unwrap()
 }
 
 /// What a disk that filled up mid-record kept of an answer's record.

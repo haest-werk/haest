@@ -77,7 +77,12 @@ pub enum Request {
     /// The conversation now: the reply's result is a [`Snapshot`](crate::Snapshot).
     Snapshot,
     /// The messages, and the seq they are current to: the reply's result is
-    /// `{"seq": n, "messages": [...]}`. Follow from that seq.
+    /// `{"seq": n, "messages": [...], "numbers": [...]}`. Follow from that
+    /// seq. `numbers` holds each message's number in the session (a frame's
+    /// `msg`, what a `rewind` names), in the same order: `null` for one the
+    /// session holds no number of (a compaction's summary, a result made up
+    /// for a call a stop left open). A haest before 0.10 sends no
+    /// `numbers`.
     History,
     /// What the conversation has to offer: the reply's result is an
     /// [`Inventory`](crate::Inventory) (its tools, slash commands, skills,
@@ -199,15 +204,23 @@ pub enum Control {
     /// A fresh session: new id, empty history. Made once the running turn
     /// ends; the reply comes once it is.
     Clear,
-    /// Cut the conversation back to the message numbered `to` (a frame's
-    /// `msg`): every message after it is dropped from what the model reads
-    /// next, in this process and in every resume of the session. An answer
-    /// with tool calls keeps the results right after it. Made once the
-    /// running turn ends; the reply comes once it is. Refused with
+    /// Cut the conversation back to message `to` of `session` (a frame's
+    /// `msg`, under the last `status`'s `session`): every message after it
+    /// is dropped from what the model reads next, in this process and in
+    /// every resume of the session. An answer with tool calls keeps the
+    /// results right after it. Made once the running turn ends, and a
+    /// `turn` sent after it waits for it, so none of it is cut. A
+    /// [`Rewound`](crate::Outbound::Rewound) frame with the last number
+    /// kept goes out, then the reply. Refused with
     /// [`UNKNOWN_MESSAGE`](crate::UNKNOWN_MESSAGE) when the session holds
-    /// no message of that number to stop at.
+    /// no message of that number to stop at,
+    /// [`OTHER_SESSION`](crate::OTHER_SESSION) when the conversation is on
+    /// another session now, [`TURN_OPEN`](crate::TURN_OPEN) while a
+    /// durable turn is not over.
     Rewind {
-        /// The number of the last message kept.
+        /// The session the number is of.
+        session: String,
+        /// The number of the last message to keep.
         to: u64,
     },
     /// EXPERIMENTAL: send `event` to the conversation, with `payload`: the

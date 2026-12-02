@@ -204,31 +204,71 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   left the first running).
 - Rewind: a conversation cut back to one of its messages, everything after
   it dropped from what the model reads next, in this run and in every
-  resume of the session. A message's NUMBER names it: its place among the
-  session file's `message` records, 1 first, the ones a rewind dropped
-  counted too, so it is the same after a restart and never reused.
+  resume of the session. A message's NUMBER names it: the `n` its
+  `message` record now carries, written as the record is queued (a file
+  from before this release numbers by place among its `message` lines,
+  counted before their bodies are read). It is the same after a restart
+  and no two messages of a session share one; a record that did not land
+  leaves its number unused, and the numbers after it stay what the events
+  named. A `/clear` starts a new session numbered from 1 again, so a
+  rewind names the session as well as the number.
   haest-core: the session record `rewind` (`SessionRecord::Rewind`, `to`):
   `replay` and the durable run readers drop the messages written before it
   past `to`, and the compactions written after message `to` (a durable run
-  still open there ends where it stopped); `ReplayedSession::numbered`;
-  `session::rewind_point` (the cut a rewind makes: an answer with tool
-  calls keeps the results right after it, a tool change is no point) and
-  `session::RewindError`; `EventSink::emit_numbered` (default: `emit`).
-  haest-runtime: `Runtime::rewind`, refused while a durable turn is not
-  over; each of main's events whose message the session file holds reaches
-  the host's sink numbered, and `/clear` numbers its new session from 1.
-  haest-session: `Control::Rewind`, `Driven::rewind` (default: refused as
-  `RewindError::NoSession`), `SessionError::Rewind`, `Hub::numbered`.
+  still open there ends where it stopped); `SessionRecord::Message::n`;
+  `ReplayedSession::numbered` (the highest number) and
+  `ReplayedSession::numbers` (`MessageNumbers`: which message of a history
+  holds which number, none for a compaction's summary or a result made up
+  for an interrupted call); `session::rewind_point` (the cut a rewind
+  makes: an answer with tool calls keeps the results right after it, a
+  tool change is no point); `session::Cut` (a rewind made on what the
+  file held, and whether its record landed); `session::RewindError`;
+  `EventSink::emit_numbered` (default: `emit`, the number dropped, for a
+  sink at the end of the line; every sink haest wraps another in forwards
+  it).
+  haest-runtime: `Runtime::rewind(session, number)`, which gives back the
+  number of the last message kept; refused for another session
+  (`RewindError::OtherSession`) and while a durable turn is not over
+  (`RewindError::TurnOpen`). What the conversation holds after it is made
+  from what the file held plus the record, and when the write reports an
+  error the file is read again, so memory, file and reply agree (an error
+  from another record leaves the cut made). Each of main's events whose
+  message the session file holds reaches the host's sink with the number
+  its record carries. Work a dropped turn started that outlives a turn (a
+  background subagent, a job, a program still running, a durable tool's
+  saved state) is not stopped by a rewind: a result it brings later
+  arrives in the cut conversation.
+  haest-session: `Control::Rewind { session, to }`,
+  `Driven::rewind(session, number)` (default: refused as
+  `RewindError::NoSession`), `Driven::numbers_of` (default: none),
+  `History::numbers` and `with_numbers`, `SessionError::Rewind`,
+  `Hub::numbered`. A rewind that is made publishes a `rewound` frame
+  before its reply.
   haest-wire: the envelope's `msg` (`Envelope::msg`, `with_msg`) on every
   main frame whose message entered history (`user`, `assistant`,
-  `tool_result`, `guard`), the control verb `rewind` (`Control::Rewind`,
-  `{"verb":"rewind","to":4}`, made once the running turn ends), and the
-  code `unknown_message` (`UNKNOWN_MESSAGE`) for a number the session holds
-  no message of. haest-transport serves it on every connection with command
-  access, so `haest --stdio` takes it. A haest older than this skips a
-  `rewind` record and resumes the session uncut.
+  `tool_result`, `guard`); the control verb `rewind` (`Control::Rewind`,
+  `{"verb":"rewind","session":"<id>","to":4}`, made once the running turn
+  ends); the stream frame `rewound` (`Outbound::Rewound`, `session`, `to`),
+  kept by the ring, so a peer drops what was cut where it was cut; the
+  `history` reply's `numbers`, one per message (`null` for none); and the
+  codes `unknown_message` (`UNKNOWN_MESSAGE`) for a number the session
+  holds no message of, `other_session` (`OTHER_SESSION`) for a session the
+  conversation is no longer on, and `turn_open` (`TURN_OPEN`) while a
+  durable turn is not over. haest-transport serves it on every connection
+  with command access, so `haest --stdio` takes it.
 
 Every wire addition above is additive: `WIRE_V` stays 1.
+
+Compatibility of a rewound session with haest 0.9 and older: an older
+haest does not know the `rewind` record. It skips it without a word and
+resumes the conversation uncut, so the messages the rewind dropped are back
+in what the model reads. A compaction it then makes counts its kept
+messages on that uncut history, so this release, opening the file again,
+can summarise or keep the wrong messages. With durable turns on, it can
+also go on with a durable run the rewind ended, running that run's
+remaining steps again. Open a rewound session with this release or newer
+only. (The `n` on message records is harmless to an older haest: it skips
+fields it does not know.)
 
 ### Breaking changes
 
@@ -244,13 +284,20 @@ Every wire addition above is additive: `WIRE_V` stays 1.
 - haest-session: `Control::MessageAgent` gained `origin`,
   `Aside::message_agent` takes an `Origin`, and `Control::SetIdleCompact`
   and `Driven::set_idle_compact` take an `Option<bool>`.
-- haest-wire's `Envelope` gained `msg` and haest-core's `ReplayedSession`
-  gained `numbered` (rewind, above): a struct literal needs them
-  (`msg: None`; `..Default::default()`). The session file gained the
-  record kind `rewind`.
+- haest-wire's `Envelope` gained `msg`, haest-core's `ReplayedSession`
+  gained `numbered` and `numbers`, and `SessionRecord::Message` gained `n`
+  (rewind, above): a struct literal needs them (`msg: None`;
+  `..Default::default()`; `n: None`, which the runtime's writer replaces
+  with the next number). The session file gained the record kind `rewind`
+  and the `n` of a `message` record.
 
 ### Fixes
 
+- haest-session: a turn sent while a change waits for the running turn to
+  end (a `set_model`, a `clear`, a `rewind`) runs after that change, as a
+  turn of its own. It used to be steered into the running turn and
+  answered with that turn's end, so a clear then dropped it, a rewind cut
+  it, and a new model never read it.
 - `anthropic:claude-haiku-5-5` and `anthropic:claude-fable-5-2` are in the
   catalog, priced like their OpenRouter rows. A direct run of either booked
   no cost before (Anthropic's API reports none), so `max_turn_usd` and the

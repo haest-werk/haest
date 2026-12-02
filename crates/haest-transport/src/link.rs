@@ -395,7 +395,8 @@ impl Link {
             }),
             Request::History => self.spawn(id, false, |b| async move {
                 let h = b.history().await?;
-                Ok(Some(json!({"seq": h.seq, "messages": h.messages})))
+                let numbered = json!({"seq": h.seq, "messages": h.messages, "numbers": h.numbers});
+                Ok(Some(numbered))
             }),
             Request::Inventory => self.spawn(id, false, |b| async move {
                 let offered = b.inventory().await?;
@@ -427,7 +428,7 @@ impl Link {
                     wire::Control::Close => return self.close(id),
                     wire::Control::Interrupt => Ok(Control::Interrupt),
                     wire::Control::Clear => Ok(Control::Clear),
-                    wire::Control::Rewind { to } => Ok(Control::Rewind(to)),
+                    wire::Control::Rewind { session, to } => Ok(Control::Rewind { session, to }),
                     wire::Control::SetModel { model } if model.trim().is_empty() => {
                         Err("set_model needs a model, provider:model".to_string())
                     }

@@ -245,6 +245,13 @@ pub trait Driven: Send + 'static {
     /// The messages, oldest first.
     fn history(&self) -> Vec<Message>;
 
+    /// The number each message of `history` (as [`history`](Self::history)
+    /// gave it) has in the session, in order, for a peer's `rewind`: None
+    /// for one it holds no number of. Default: None for each.
+    fn numbers_of(&self, history: &[Message]) -> Vec<Option<u64>> {
+        vec![None; history.len()]
+    }
+
     /// What it says about itself now.
     fn status(&self) -> DrivenStatus;
 
@@ -265,18 +272,22 @@ pub trait Driven: Send + 'static {
     /// When the new session cannot be made; nothing changes then.
     async fn clear(&mut self) -> Result<(), BoxError>;
 
-    /// Cut the conversation back to message `number` of its session (a
-    /// frame's `msg`): every message after it is dropped from what the
-    /// model reads next, and from every resume of the session. Default:
+    /// Cut the conversation back to message `number` of `session` (a
+    /// frame's `msg`, under the `session` its status named): every message
+    /// after it is dropped from what the model reads next, and from every
+    /// resume of the session. The number of the last message kept comes
+    /// back: past `number` when results of its calls had to stay. Default:
     /// refused, no session file to cut ([`RewindError::NoSession`]).
     ///
     /// # Errors
     ///
+    /// [`RewindError::OtherSession`] when the conversation is on another
+    /// session now (a /clear numbers its new one from 1 again);
     /// [`RewindError::UnknownMessage`] when the session holds no message of
     /// that number to stop at; the others when the cut could not be made.
     /// Nothing changes then.
-    async fn rewind(&mut self, number: u64) -> Result<(), RewindError> {
-        let _ = number;
+    async fn rewind(&mut self, session: &str, number: u64) -> Result<u64, RewindError> {
+        let _ = (session, number);
         Err(RewindError::NoSession)
     }
 

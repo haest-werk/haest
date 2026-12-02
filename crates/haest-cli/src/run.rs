@@ -341,6 +341,7 @@ mod tests {
         };
         SessionRecord::Message {
             t: 1,
+            n: None,
             message: Message::Tool(result),
         }
     }

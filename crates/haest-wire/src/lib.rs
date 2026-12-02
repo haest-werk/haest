@@ -24,7 +24,7 @@
 //! | `seq` | the frame's place in the stream: 1, 2, 3, ... never reused |
 //! | `ts` | when it was written, ms since the Unix epoch |
 //! | `path` | who it is about: `["main"]`, or `["main", "<subagent id>"]` |
-//! | `msg` | on a main frame whose message entered history (`user`, `assistant`, `tool_result`, `guard`): that message's number in the session, 1, 2, 3, ... never reused, the same after a restart; what a `rewind` names. Absent on every other frame |
+//! | `msg` | on a main frame whose message entered history (`user`, `assistant`, `tool_result`, `guard`): that message's number in its session (the last `status`'s `session`), 1, 2, 3, ... in the order they were written, the same after a restart; what a `rewind` names, with that session. Within a session no two messages share one (a number may be skipped: a message that could not be saved); a `clear` starts a new session, numbered from 1 again. Absent on every other frame |
 //! | `type` | what it is |
 //!
 //! ```text
@@ -41,10 +41,10 @@
 //! - the conversation's events: `user`, `model_start`, `text_delta`,
 //!   `thinking_delta`, `tool_call_start`, `assistant`, `tool_result`, `guard`,
 //!   `turn_end` (haest-core's `LoopEvent`; a subagent's carry its path);
-//! - [`Outbound::Notice`], [`Outbound::Ask`], [`Outbound::Status`],
-//!   [`Outbound::Compacted`], [`Outbound::ApprovalAsk`], [`Outbound::ApprovalWithdrawn`],
-//!   [`Outbound::ApprovalAnswered`], [`Outbound::ApprovalAuto`], [`Outbound::SubagentStarted`],
-//!   [`Outbound::SubagentStopped`].
+//! - every [`Outbound`] frame but the three below: [`Outbound::Notice`],
+//!   [`Outbound::Status`], [`Outbound::Compacted`], [`Outbound::Rewound`],
+//!   the approval frames, the subagent, job and task frames, and the rest
+//!   (a background job's `job_output` is live only, see below).
 //!
 //! ## Connection frames
 //!
@@ -150,8 +150,8 @@ mod status;
 mod work;
 
 pub use codes::{
-    CLOSED, INVALID_REQUEST, MODEL_ERROR, NO_ANSWER, NO_MODEL, OVER_BUDGET, RETRY_LATER,
-    UNKNOWN_MESSAGE,
+    CLOSED, INVALID_REQUEST, MODEL_ERROR, NO_ANSWER, NO_MODEL, OTHER_SESSION, OVER_BUDGET,
+    RETRY_LATER, TURN_OPEN, UNKNOWN_MESSAGE,
 };
 pub use envelope::{Envelope, Framer, Path, WIRE_V, now_ms};
 pub use frames::{Access, Answerer, CompactTrigger, Level, Origin, Outbound, Token};

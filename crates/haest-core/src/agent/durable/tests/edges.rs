@@ -75,6 +75,7 @@ fn replay_messages(messages: &[Message]) -> Vec<Message> {
         .map(|m| {
             serde_json::to_string(&SessionRecord::Message {
                 t: 1,
+                n: None,
                 message: m.clone(),
             })
             .unwrap()

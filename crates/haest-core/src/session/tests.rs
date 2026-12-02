@@ -123,6 +123,7 @@ fn store(fs: &Arc<ModeFs>) -> JsonlSessionFile {
 fn msg(t: u64, text: &str) -> SessionRecord {
     SessionRecord::Message {
         t,
+        n: None,
         message: Message::user(text),
     }
 }

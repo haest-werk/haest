@@ -111,6 +111,7 @@ fn session_text(id: &str, cwd: &str, ask: &str) -> String {
         "{torn".to_string(),
         serde_json::to_string(&SessionRecord::Message {
             t: 1,
+            n: None,
             message: Message::user(ask),
         })
         .unwrap(),

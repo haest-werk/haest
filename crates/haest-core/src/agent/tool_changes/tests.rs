@@ -435,6 +435,7 @@ async fn a_resumed_conversation_sends_the_same_request_again() {
         .map(|m| {
             let record = SessionRecord::Message {
                 t: 1,
+                n: None,
                 message: m.clone(),
             };
             serde_json::to_string(&record).unwrap()
@@ -503,6 +504,7 @@ async fn a_compaction_drops_the_changes_and_starts_the_baseline_over() {
         log.push(
             serde_json::to_string(&SessionRecord::Message {
                 t: 1,
+                n: None,
                 message: m.clone(),
             })
             .unwrap(),
@@ -511,6 +513,7 @@ async fn a_compaction_drops_the_changes_and_starts_the_baseline_over() {
     log.push(
         serde_json::to_string(&SessionRecord::Message {
             t: 1,
+            n: None,
             message: Message::Assistant(text_answer("two")),
         })
         .unwrap(),

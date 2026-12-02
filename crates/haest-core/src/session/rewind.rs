@@ -2,15 +2,20 @@
 //! leaves in force ([`live_lines`]), and the cut one may make
 //! ([`rewind_point`]).
 //!
-//! A message's NUMBER is its place among the `message` records of its
-//! session file, 1 first. Every record counts, the ones a rewind dropped
-//! too, so a number names one message for the file's life: the file is
-//! append-only, so the number is the same after a restart, and a message
-//! after a rewind takes the next one, never a dropped one's.
+//! A message's NUMBER names it in its session file: the `n` its record was
+//! written with, else (a file from before haest wrote one) its place among
+//! the file's `message` lines, 1 first. Every line counts, the ones a
+//! rewind dropped and the ones this haest cannot read the body of too, so a
+//! number names one message for the file's life: the file is append-only,
+//! so the number is the same after a restart, and a message after a rewind
+//! takes the next one, never a dropped one's. A record that did not land
+//! leaves a gap in a numbered file, and shifts nothing after it.
 
 use std::{io, path::PathBuf};
 
-use super::{Line, SessionRecord, parse_line};
+use serde_json::Value;
+
+use super::{Line, ReplayedSession, SessionRecord, file::record_line, line_of, replay};
 use crate::messages::Message;
 
 /// Why a session was not cut back to a message.
@@ -29,6 +34,16 @@ pub enum RewindError {
     /// first (a turn of the human's), then rewind.
     #[error("a durable turn is not over; rewind once it has ended")]
     TurnOpen,
+    /// The rewind names a session the conversation is no longer on (a
+    /// /clear started a new one, numbered from 1 again): its number would
+    /// name another message here, so nothing is cut.
+    #[error("the conversation is on session {current} now, not {asked}")]
+    OtherSession {
+        /// The session the rewind named.
+        asked: String,
+        /// The session the conversation is on.
+        current: String,
+    },
     /// The session file could not be read.
     #[error("could not read the session file {}", path.display())]
     Read {
@@ -54,13 +69,13 @@ pub enum RewindError {
 }
 
 /// A session file's lines still in force once its rewinds are applied, in
-/// file order, and how many message records the file holds.
+/// file order, and the highest message number it holds.
 pub(crate) struct Live {
-    /// Each line, with the number of messages written up to it (for a
+    /// Each line, with the highest message number written up to it (for a
     /// message, its own number). Blank and foreign lines are left out.
     pub(crate) lines: Vec<(u64, Line)>,
-    /// How many message records the file holds, the dropped ones too: the
-    /// number of the last one written.
+    /// The highest number of a message the file holds, the dropped ones
+    /// too.
     pub(crate) numbered: u64,
 }
 
@@ -73,21 +88,55 @@ pub(crate) fn live_lines(text: &str) -> Live {
     let mut lines: Vec<(u64, Line)> = Vec::new();
     let mut numbered = 0;
     for raw in text.split('\n').filter(|l| !l.trim().is_empty()) {
-        let line = parse_line(raw);
-        if let Line::Record(record) = &line {
-            match **record {
-                SessionRecord::Message { .. } => numbered += 1,
-                SessionRecord::Rewind { to, .. } => {
-                    lines.retain(|(at, l)| !dropped(l, *at, to));
-                }
-                _ => {}
+        let value: Option<Value> = serde_json::from_str(raw).ok();
+        // Counted before its body is read, so how well this haest reads
+        // message bodies never moves a number.
+        let at = match counted(value.as_ref()) {
+            Counted::Numbered(n) => {
+                numbered = numbered.max(n);
+                n
             }
+            Counted::Placed => {
+                numbered += 1;
+                numbered
+            }
+            Counted::Other => numbered,
+        };
+        let line = line_of(value);
+        if let Line::Record(record) = &line
+            && let SessionRecord::Rewind { to, .. } = **record
+        {
+            lines.retain(|(at, l)| !dropped(l, *at, to));
         }
         if !matches!(line, Line::Foreign) {
-            lines.push((numbered, line));
+            lines.push((at, line));
         }
     }
     Live { lines, numbered }
+}
+
+/// What a line is to the count of a file's messages.
+enum Counted {
+    /// A `message` line written with its number, `n`.
+    Numbered(u64),
+    /// A `message` line with none (from before haest wrote one): its place
+    /// among the message lines is its number.
+    Placed,
+    /// Any other line, one that is not JSON among them.
+    Other,
+}
+
+/// What `line` (None: not JSON) is to the count, read from its `type` and
+/// `n` alone.
+fn counted(line: Option<&Value>) -> Counted {
+    let Some(line) = line.filter(|l| l.get("type").and_then(Value::as_str) == Some("message"))
+    else {
+        return Counted::Other;
+    };
+    match line.get("n").and_then(Value::as_u64) {
+        Some(n) => Counted::Numbered(n),
+        None => Counted::Placed,
+    }
 }
 
 /// Whether a rewind to `to` drops `line`, written when `at` messages were.
@@ -163,6 +212,69 @@ pub fn rewind_point(text: &str, number: u64) -> Result<u64, RewindError> {
         }
     }
     Ok(last)
+}
+
+/// A rewind made on what a session file held, ready to write
+/// ([`Cut::of`]): its record, the session the file replays to once that
+/// record is in it, and whether it landed ([`Cut::landed_in`]). What the
+/// conversation holds in memory is made from it, so memory and the file
+/// agree without the file being read again.
+#[derive(Debug)]
+pub struct Cut {
+    /// The number of the last message the cut keeps ([`rewind_point`]).
+    pub to: u64,
+    /// The `rewind` record to write.
+    pub record: SessionRecord,
+    /// What the file replays to with the record written after what it held.
+    pub session: ReplayedSession,
+    /// How many bytes the file held: the record lands after them.
+    read: usize,
+}
+
+impl Cut {
+    /// A rewind to message `number` of the session file that held `file`,
+    /// its record stamped `t`.
+    ///
+    /// ```
+    /// use haest_core::session::Cut;
+    ///
+    /// let file = [
+    ///     r#"{"type":"message","t":1,"n":1,"message":{"role":"user","content":"hi"}}"#,
+    ///     r#"{"type":"message","t":2,"n":2,"message":{"role":"user","content":"again"}}"#,
+    /// ]
+    /// .join("\n");
+    /// let cut = Cut::of(file.as_bytes(), 1, 3)?;
+    /// assert_eq!((cut.to, cut.session.messages.len()), (1, 1));
+    /// // Nothing written yet: the record has not landed.
+    /// assert!(!cut.landed_in(file.as_bytes()));
+    /// # Ok::<(), haest_core::session::RewindError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`RewindError::UnknownMessage`], as [`rewind_point`] refuses.
+    pub fn of(file: &[u8], number: u64, t: u64) -> Result<Self, RewindError> {
+        let text = String::from_utf8_lossy(file);
+        let to = rewind_point(&text, number)?;
+        let record = SessionRecord::Rewind { t, to };
+        // A line of its own even after a torn last line, as the writer
+        // starts it.
+        let session = replay(&format!("{text}\n{}", record_line(&record)));
+        Ok(Self {
+            to,
+            record,
+            session,
+            read: file.len(),
+        })
+    }
+
+    /// Whether the record is a line of its own in `file`, the session file
+    /// read again once it was written: it landed, whatever else failed.
+    pub fn landed_in(&self, file: &[u8]) -> bool {
+        let line = record_line(&self.record);
+        let after = String::from_utf8_lossy(file.get(self.read..).unwrap_or_default());
+        after.split('\n').any(|l| l == line.trim_end())
+    }
 }
 
 #[cfg(test)]

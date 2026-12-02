@@ -33,6 +33,19 @@ pub const NO_MODEL: &str = "no_model";
 /// Sent again unchanged, it is refused again.
 pub const UNKNOWN_MESSAGE: &str = "unknown_message";
 
+/// A `rewind` named a session the conversation is no longer on: a `clear`
+/// started a new one, which numbers its messages from 1 again, so the
+/// number would name another message. Ask `history` (or read the last
+/// `status`'s `session`) for the session now. Sent again unchanged, it is
+/// refused again.
+pub const OTHER_SESSION: &str = "other_session";
+
+/// A `rewind` came while a durable turn is not over (it stopped part way,
+/// or it waits for an event): a resume goes on with that turn, so nothing
+/// is cut from under it. Taken again once the turn has ended (a turn of a
+/// person's ends it).
+pub const TURN_OPEN: &str = "turn_open";
+
 /// The conversation has spent its budget, so no call was made (a
 /// `side_question`); the error names the cap and how to raise it. Taken
 /// again once a person raises the cap.

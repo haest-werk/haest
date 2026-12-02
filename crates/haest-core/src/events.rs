@@ -184,7 +184,11 @@ pub trait EventSink: Send {
     /// of the session (its place among the session file's messages,
     /// [`rewind_point`](crate::session::rewind_point)). A host that keeps a
     /// session file numbers them (haest-runtime does); the loop alone
-    /// calls [`emit`](Self::emit). Default: `emit`, the number dropped.
+    /// calls [`emit`](Self::emit). Default: `emit`, the number dropped,
+    /// for a sink at the end of the line that has no use for it (a closure,
+    /// a `Vec`). A sink that hands events on to another must forward this
+    /// one too, or the number is lost on the way: haest's own wrappers
+    /// implement every method (`#[warn(clippy::missing_trait_methods)]`).
     fn emit_numbered(&mut self, ev: LoopEvent, number: u64) {
         let _ = number;
         self.emit(ev);

@@ -153,7 +153,11 @@ fn log_of(records: &[SessionRecord]) -> String {
 }
 
 fn msg(message: Message) -> SessionRecord {
-    SessionRecord::Message { t: 1, message }
+    SessionRecord::Message {
+        t: 1,
+        n: None,
+        message,
+    }
 }
 
 fn start(key: &str) -> SessionRecord {

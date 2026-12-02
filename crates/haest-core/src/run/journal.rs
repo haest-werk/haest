@@ -61,6 +61,7 @@ impl Journal {
     pub(crate) fn message(&self, message: &Message) {
         self.sink.append(&SessionRecord::Message {
             t: now_ms(),
+            n: None,
             message: message.clone(),
         });
     }

@@ -260,8 +260,14 @@ fn compaction_can_run_inside_a_send_hook() {
 #[tokio::test]
 async fn a_compaction_of_a_resumed_cut_off_call_replays_as_it_was() {
     use crate::session::{SessionRecord, replay};
-    let line =
-        |m: Message| serde_json::to_string(&SessionRecord::Message { t: 0, message: m }).unwrap();
+    let line = |m: Message| {
+        serde_json::to_string(&SessionRecord::Message {
+            t: 0,
+            n: None,
+            message: m,
+        })
+        .unwrap()
+    };
     // The file of a plain session killed mid-tool: the last call has no result.
     let mut file: Vec<String> = history()[..7].iter().cloned().map(line).collect();
     // The resumed conversation: replay answers the call in memory, never in the file.

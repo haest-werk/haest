@@ -128,7 +128,7 @@ impl std::fmt::Debug for Token {
 /// The frames the wire adds beside the conversation's events. Tagged by
 /// `type` (`snake_case`), fields `camelCase`, as the events are.
 ///
-/// The first nine are stream frames; [`Hello`](Self::Hello),
+/// All but three are stream frames; [`Hello`](Self::Hello),
 /// [`Gap`](Self::Gap) and [`Reply`](Self::Reply) belong to one connection
 /// (the [crate docs](crate) say what that means for their `seq`). A new frame
 /// type is additive on the wire, so a `match` has a `_` arm.
@@ -183,6 +183,18 @@ pub enum Outbound {
         /// next `status` measures one. None when haest could not estimate it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         context_after: Option<u64>,
+    },
+    /// The conversation was cut back (a `rewind`): every message of
+    /// `session` numbered past `to` is gone from what the model reads next
+    /// and from every resume. A peer that shows the conversation drops the
+    /// frames whose `msg` is past `to` (those of a running turn's tools and
+    /// deltas went with their message). The ring keeps it, so a peer that
+    /// catches up reads the cut where it happened.
+    Rewound {
+        /// The session the numbers are of.
+        session: String,
+        /// The number of the last message kept.
+        to: u64,
     },
     /// A tool call waits for approval; a peer with `command` access answers
     /// it with `approval_answer`. A conversation at a terminal asks there
@@ -328,10 +340,13 @@ pub enum Outbound {
         /// What kind of refusal, for a program: [`RETRY_LATER`](crate::RETRY_LATER)
         /// (the same request may be taken later),
         /// [`INVALID_REQUEST`](crate::INVALID_REQUEST), [`CLOSED`](crate::CLOSED),
-        /// or a side question's [`MODEL_ERROR`](crate::MODEL_ERROR),
+        /// a side question's [`MODEL_ERROR`](crate::MODEL_ERROR),
         /// [`NO_ANSWER`](crate::NO_ANSWER), [`NO_MODEL`](crate::NO_MODEL) or
-        /// [`OVER_BUDGET`](crate::OVER_BUDGET). None for any other refusal,
-        /// and for a reply that did it.
+        /// [`OVER_BUDGET`](crate::OVER_BUDGET), or a rewind's
+        /// [`UNKNOWN_MESSAGE`](crate::UNKNOWN_MESSAGE),
+        /// [`OTHER_SESSION`](crate::OTHER_SESSION) or
+        /// [`TURN_OPEN`](crate::TURN_OPEN). None for any other refusal, and
+        /// for a reply that did it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         code: Option<String>,
     },

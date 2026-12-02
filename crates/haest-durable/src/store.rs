@@ -76,7 +76,7 @@ struct File {
 ///
 /// impl AgentHooks for Saves {
 ///     fn on_message(&self, message: &Message) {
-///         self.0.append(&SessionRecord::Message { t: now_ms(), message: message.clone() });
+///         self.0.append(&SessionRecord::Message { t: now_ms(), n: None, message: message.clone() });
 ///     }
 /// }
 ///
@@ -413,6 +413,7 @@ mod tests {
     fn said(text: &str) -> SessionRecord {
         SessionRecord::Message {
             t: 2,
+            n: None,
             message: haest_core::Message::user(text),
         }
     }

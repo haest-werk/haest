@@ -1,5 +1,6 @@
 //! One turn under the driver: its events to the hub, input that arrives
-//! steered into it, an interrupt and a snapshot at once, every other request
+//! steered into it (unless a change waits for the turn's end: then after
+//! that change), an interrupt and a snapshot at once, every other request
 //! after it. Requests are read whenever it waits on host code (the
 //! rewriter), so an interrupt or a close always reaches it.
 
@@ -11,21 +12,16 @@ use std::{
     },
 };
 
-use futures::{StreamExt, stream::FuturesOrdered};
 use haest_core::{AgentControl, StopReason, TurnOutcome};
 use haest_wire::{Origin, State};
 
-use super::{Command, Driver, Leftover, TurnInput, Waiter, queued, sink::TurnSink, snapshot};
-use crate::{BoxFuture, Control, Driven, Input, RewritePromptRef, SessionError};
-
-/// Input steered into the running turn: it landed if a user message entered
-/// history after it was steered.
-struct Steer {
-    /// User messages the turn had emitted when it was steered.
-    at: usize,
-    human: bool,
-    done: Option<Waiter>,
-}
+use super::{
+    Command, Driver, Leftover, TurnInput, Waiter, queued,
+    sink::TurnSink,
+    snapshot,
+    steering::{Steer, Steering, steer},
+};
+use crate::{Control, Driven, RewritePromptRef, SessionError};
 
 /// How a turn ran: its outcome, the input steered into it, and the user
 /// messages it emitted.
@@ -35,56 +31,12 @@ struct Ran {
     users: usize,
 }
 
-/// Input on its way into the running turn: a person's through the rewriter
-/// first. They go in in the order they came.
-#[derive(Default)]
-struct Steering {
-    /// Each input as the turn should read it.
-    inputs: FuturesOrdered<BoxFuture<'static, Input>>,
-    /// Who waits for each, in the same order.
-    waiters: VecDeque<Option<Waiter>>,
-}
-
-impl Steering {
-    /// `input` on its way in: a person's through `rewriter`.
-    fn push(&mut self, rewriter: Option<RewritePromptRef>, mut input: Input, done: Option<Waiter>) {
-        self.inputs.push_back(Box::pin(async move {
-            if let (Some(rewriter), Origin::Human) = (rewriter, input.origin) {
-                input.text = rewriter.rewrite_prompt(&input.text).await;
-            }
-            input
-        }));
-        self.waiters.push_back(done);
-    }
-
-    /// The next input ready to go in, and who waits for it. Cancel-safe:
-    /// dropped at its await, it took nothing.
-    async fn next(&mut self) -> Option<(Input, Option<Waiter>)> {
-        let input = self.inputs.next().await?;
-        Some((input, self.waiters.pop_front().flatten()))
-    }
-
-    fn is_empty(&self) -> bool {
-        self.inputs.is_empty()
-    }
-
-    /// What is still being rewritten never goes in: who waits for it hears
-    /// it ended aborted. (Dropped instead, they read Closed.)
-    fn stop(self) {
-        for waiter in self.waiters.into_iter().flatten() {
-            let _ = waiter.send(Ok(TurnOutcome::new(StopReason::Aborted)));
-        }
-    }
-}
-
-/// Steer `input` in, and note when.
-fn steer(control: &AgentControl, users: &AtomicUsize, input: Input, done: Option<Waiter>) -> Steer {
-    control.steer(input.text);
-    Steer {
-        at: users.load(Ordering::Relaxed),
-        human: input.origin == Origin::Human,
-        done,
-    }
+/// A change waits in `deferred` for the turn to end (a rewind, a clear, a
+/// new model): input sent after it waits behind it, in order, rather than
+/// be steered into a turn the change comes after. A rewind would cut it, a
+/// clear would drop it, a new model would never have read it.
+fn change_waits<D>(deferred: &VecDeque<Command<D>>) -> bool {
+    (deferred.iter()).any(|cmd| matches!(cmd, Command::Control { .. }))
 }
 
 impl<D: Driven> Driver<D> {
@@ -162,6 +114,9 @@ impl<D: Driven> Driver<D> {
                 biased;
                 text = &mut rewrite => return Some(text),
                 cmd = self.rx.recv() => match cmd {
+                    Some(cmd @ Command::Submit { .. }) if change_waits(&self.deferred) => {
+                        self.deferred.push_back(cmd);
+                    }
                     Some(Command::Submit { input, done }) => {
                         steering.push(Some(rewriter.clone()), input, done);
                     }
@@ -228,6 +183,9 @@ impl<D: Driven> Driver<D> {
                     steered.push(steer(control, &users, input, done));
                 }
                 cmd = self.rx.recv(), if !self.orphaned => match cmd {
+                    Some(cmd @ Command::Submit { .. }) if change_waits(&self.deferred) => {
+                        self.deferred.push_back(cmd);
+                    }
                     Some(Command::Submit { input, done }) => {
                         steering.push(rewriter.clone(), input, done);
                     }

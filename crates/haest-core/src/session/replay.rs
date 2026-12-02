@@ -4,7 +4,9 @@ use std::collections::HashSet;
 
 use serde_json::Value;
 
-use super::{EffortChange, KINDS, SessionRecord, compaction_summary_message, live_lines};
+use super::{
+    EffortChange, KINDS, MessageNumbers, SessionRecord, compaction_summary_message, live_lines,
+};
 use crate::{
     ledger::LedgerSnapshot,
     messages::{Message, ToolCall, ToolResultMessage},
@@ -37,10 +39,13 @@ pub struct ReplayedSession {
     /// records of a kind haest knows that do not parse, and tool results
     /// dropped because the answer with their call was lost ([`replay`]).
     pub corrupt_lines: usize,
-    /// How many `message` records the file holds, the ones a rewind
-    /// dropped too: the number of the last message written, so the next
-    /// one appended is this plus 1 ([`rewind_point`](super::rewind_point)).
+    /// The highest number a message of the file has, the ones a rewind
+    /// dropped too: the next message appended takes this plus 1
+    /// ([`rewind_point`](super::rewind_point)).
     pub numbered: u64,
+    /// The file's messages still in force, by number: which of
+    /// [`messages`](Self::messages) has which ([`MessageNumbers::of`]).
+    pub numbers: MessageNumbers,
 }
 
 /// One line: a record, a line that is someone else's (skipped), or garbage (counted).
@@ -51,7 +56,12 @@ pub(crate) enum Line {
 }
 
 pub(crate) fn parse_line(line: &str) -> Line {
-    let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(line) else {
+    line_of(serde_json::from_str(line).ok())
+}
+
+/// A line read as JSON (None: it is not JSON), as a [`Line`].
+pub(crate) fn line_of(value: Option<Value>) -> Line {
+    let Some(Value::Object(obj)) = value else {
         return Line::Corrupt;
     };
     let known = obj
@@ -256,9 +266,14 @@ pub fn replay(text: &str) -> ReplayedSession {
         numbered: live.numbered,
         ..ReplayedSession::default()
     };
-    for (_, line) in live.lines {
+    for (at, line) in live.lines {
         match line {
-            Line::Record(r) => apply(&mut s, *r),
+            Line::Record(r) => {
+                if let SessionRecord::Message { message, .. } = &*r {
+                    s.numbers.push(at, message);
+                }
+                apply(&mut s, *r);
+            }
             Line::Foreign => {}
             // A torn final line from a crash mid-write is expected; count it, keep going.
             Line::Corrupt => s.corrupt_lines += 1,

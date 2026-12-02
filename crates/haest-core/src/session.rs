@@ -16,9 +16,12 @@
 //! | `run`, `turn`, `run_end` | a durable run's start, turn state and result ([`crate::run`]); [`replay`] skips them |
 //! | `rewind` | the conversation was cut back to message `to`: what came after it is dropped ([`rewind_point`]) |
 //!
-//! A message's NUMBER is its place among the file's `message` records, 1
-//! first, the ones a rewind dropped counted too: it names one message for
-//! the file's life, the same after a restart ([`ReplayedSession::numbered`]).
+//! A message's NUMBER names it in its file: the `n` its record was written
+//! with (haest writes one from 0.10 on), else its place among the file's
+//! `message` lines, 1 first, the ones a rewind dropped and the ones this
+//! haest cannot read counted too. It is the same after a restart and never
+//! taken again in the file; a record that did not land leaves a gap
+//! ([`ReplayedSession::numbered`]).
 //!
 //! The JSON shape stays the same across haest versions, so a newer haest resumes an
 //! older one's file; a change to it is a breaking change.
@@ -56,6 +59,7 @@
 //! ```
 
 mod file;
+mod numbers;
 mod replay;
 mod rewind;
 #[cfg(test)]
@@ -68,13 +72,14 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
 pub use file::{JsonlSessionFile, SessionSink, SessionSinkRef};
+pub use numbers::MessageNumbers;
 pub(crate) use replay::{
-    INTERRUPTED, Line, answer_interrupted, compact, interrupted, parse_line, split_pending,
-    summarized,
+    INTERRUPTED, Line, answer_interrupted, compact, interrupted, line_of, parse_line,
+    split_pending, summarized,
 };
 pub use replay::{ReplayedSession, replay};
 pub(crate) use rewind::live_lines;
-pub use rewind::{RewindError, rewind_point};
+pub use rewind::{Cut, RewindError, rewind_point};
 pub use time::iso_utc;
 
 use crate::{
@@ -116,6 +121,12 @@ pub enum SessionRecord {
         /// When it was written, in ms since the epoch.
         #[serde(deserialize_with = "millis")]
         t: u64,
+        /// Its number in the session ([`rewind_point`]), when the writer
+        /// numbered it (haest-runtime numbers every message it writes);
+        /// None: its place among the file's `message` lines. A haest older
+        /// than this field skips it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        n: Option<u64>,
         /// The message.
         message: Message,
     },

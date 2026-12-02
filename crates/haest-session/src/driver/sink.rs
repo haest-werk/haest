@@ -25,6 +25,8 @@ impl TurnSink {
     }
 }
 
+/// It hands every event on to the hub, a number with it.
+#[warn(clippy::missing_trait_methods)]
 impl EventSink for TurnSink {
     fn emit(&mut self, ev: LoopEvent) {
         self.count(&ev);

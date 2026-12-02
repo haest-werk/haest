@@ -158,11 +158,14 @@ impl RuntimeHooks {
 
     /// Queue `record` for the session file. It returns at once: the write runs
     /// in order on the file's own task, and a failed one goes to
-    /// [`Ui::error`]. A message takes the file's next number.
+    /// [`Ui::error`]. A message is written under the file's next number
+    /// (its `n`), whatever number it came with.
     pub fn append(&self, record: &SessionRecord) {
-        self.store().append(record);
-        if matches!(record, SessionRecord::Message { .. }) {
-            held(&self.0.numbering).count_one();
+        match record {
+            SessionRecord::Message { t, message, .. } => {
+                self.write_message(*t, message.clone(), false);
+            }
+            _ => self.store().append(record),
         }
     }
 
@@ -241,14 +244,7 @@ impl AgentHooks for RuntimeHooks {
     /// waits for the message's event, which names it by that number
     /// ([`EventSink::emit_numbered`](haest_core::EventSink::emit_numbered)).
     fn on_message(&self, msg: &Message) {
-        let record = SessionRecord::Message {
-            t: now_ms(),
-            message: msg.clone(),
-        };
-        self.store().append(&record);
-        if let SessionRecord::Message { message, .. } = record {
-            held(&self.0.numbering).main(message);
-        }
+        self.write_message(now_ms(), msg.clone(), true);
     }
 
     /// The runtime's own compaction, the human's /compact and a mod's alike.

@@ -141,6 +141,7 @@ impl AgentHooks for NotebookHost {
     fn on_message(&self, msg: &Message) {
         self.sessions.append(&SessionRecord::Message {
             t: self.clock.now(),
+            n: None,
             message: msg.clone(),
         });
     }

@@ -1,14 +1,16 @@
 //! The session driver: owns the [`Driven`] on its own task, runs one turn at
 //! a time, makes changes between turns, and decides what runs next.
 
+mod change;
 mod idle;
 mod sink;
+mod steering;
 mod turn;
 
 use std::{collections::VecDeque, panic::AssertUnwindSafe, time::Duration};
 
 use futures::FutureExt as _;
-use haest_core::{TurnOutcome, error::BoxError};
+use haest_core::TurnOutcome;
 use haest_wire::{Origin, Outbound, Path, Snapshot, State};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
@@ -266,7 +268,8 @@ impl<D: Driven> Driver<D> {
             Command::History(tx) => {
                 let seq = self.hub.last_seq();
                 let messages = self.driven.history();
-                let _ = tx.send(History::new(seq, messages));
+                let numbers = self.driven.numbers_of(&messages);
+                let _ = tx.send(History::new(seq, messages).with_numbers(numbers));
             }
             Command::Inventory(tx) => {
                 let _ = tx.send(self.driven.inventory());
@@ -319,39 +322,6 @@ impl<D: Driven> Driver<D> {
                     None => self.orphaned = true,
                 },
             }
-        }
-    }
-
-    /// A change between turns; nothing changes when it fails.
-    async fn change(&mut self, control: Control) -> Result<(), SessionError> {
-        let failed = |what| move |source: BoxError| SessionError::Control { what, source };
-        match control {
-            Control::Interrupt => Ok(()),
-            Control::SetModelSpec(spec) => self
-                .driven
-                .set_model_spec(&spec)
-                .map_err(failed("set the model")),
-            Control::SetEffort(effort) => {
-                self.driven.set_effort(effort);
-                Ok(())
-            }
-            Control::Clear => self.driven.clear().await.map_err(failed("clear")),
-            Control::Rewind(number) => {
-                (self.driven.rewind(number).await).map_err(SessionError::Rewind)
-            }
-            Control::SetCompactPercent(percent) => (self.driven)
-                .set_compact_percent(percent)
-                .map_err(failed("set where it compacts")),
-            Control::SetIdleCompact(on) => (self.driven)
-                .set_idle_compact(on)
-                .map_err(failed("set idle compaction")),
-            Control::Wake { event, payload } => {
-                (self.driven.wake(&event, payload).await).map_err(failed("wake"))
-            }
-            // The handle serves these through the aside, never the driver.
-            Control::StopAgent(_) | Control::MessageAgent { .. } | Control::StopJob(_) => Err(
-                failed("reach the background work")("the session serves it at once".into()),
-            ),
         }
     }
 

@@ -211,7 +211,7 @@ pub(crate) fn restore(
     if let Some(l) = &saved.ledger {
         ledger.restore(l);
     }
-    hooks.numbered_before(saved.numbered);
+    hooks.numbered_from(&saved);
     board.restore(saved.tasks.unwrap_or_default());
     opts.with_history(saved.messages)
 }

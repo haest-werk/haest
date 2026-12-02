@@ -124,9 +124,12 @@ pub struct Envelope<B> {
     /// Who it is about.
     pub path: Path,
     /// The number of the message this frame put in the conversation's
-    /// history: its place among the session's messages (1 first, never
-    /// reused, the same after a restart), which a `rewind` names. On a main
-    /// frame whose message entered history; None (no key) on every other.
+    /// history, in its session (the last `status`'s `session`): 1 first, in
+    /// the order they were written, the same after a restart, never shared
+    /// within the session (one may be skipped). A `clear` starts a new
+    /// session numbered from 1 again, so a `rewind` names the session with
+    /// the number. On a main frame whose message entered history; None (no
+    /// key) on every other.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub msg: Option<u64>,
     /// What it is: its `type` and fields, flattened into the line.
