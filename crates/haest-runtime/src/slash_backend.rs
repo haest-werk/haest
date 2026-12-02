@@ -31,9 +31,12 @@ pub struct SlashBackend<U: Ui + 'static> {
     /// What a line that would quit a terminal is told instead: no terminal
     /// is there to quit, and how this conversation ends differs by host.
     no_exit: &'static str,
-    /// Stops the slash command that runs, if one does: an interrupt gives
-    /// up a command that does not end (a mod's that never answers), as
-    /// Ctrl+C does at haest's own prompt.
+    /// Stops the slash commands that run: each runs under a child of it
+    /// ([`stop`](Self::stop)), and an interrupt cancels it and puts a fresh
+    /// one in its place, so it gives up every command started before it (a
+    /// mod's that never answers, a `/btw` whose model is slow, one queued
+    /// behind another), as Ctrl+C does at haest's own prompt, and none
+    /// started after it.
     running: Mutex<CancellationToken>,
 }
 
@@ -66,13 +69,12 @@ impl<U: Ui + 'static> SlashBackend<U> {
         if !person || !input.text.trim_start().starts_with('/') {
             return Ok(Some(input));
         }
+        let stop = self.stop();
         if let Some(("btw", question)) = split_command(&input.text) {
-            self.btw(question).await;
+            self.btw(question, &stop).await;
             return Ok(None);
         }
         let Input { text, origin, .. } = input;
-        let stop = CancellationToken::new();
-        *self.running.lock().unwrap() = stop.clone();
         let heed = stop.clone();
         let command = self
             .session
@@ -80,7 +82,7 @@ impl<U: Ui + 'static> SlashBackend<U> {
         let outcome = tokio::select! {
             outcome = command => outcome?,
             () = stop.cancelled() => {
-                self.ui.warn("Stopped the command.");
+                self.ui.warn(STOPPED);
                 return Ok(None);
             }
         };
@@ -97,18 +99,31 @@ impl<U: Ui + 'static> SlashBackend<U> {
 
     /// A person's `/btw`, answered beside the session at once, a running
     /// turn's included, and said on the UI: not a command the runtime runs
-    /// between turns, which would wait for the turn to end.
-    async fn btw(&self, question: &str) {
+    /// between turns, which would wait for the turn to end. `stop` (an
+    /// interrupt) gives it up, its model call with it.
+    async fn btw(&self, question: &str, stop: &CancellationToken) {
         if question.is_empty() {
             return self.ui.error(BTW_USAGE);
         }
-        match self.session.side_question(question, &[]).await {
+        let answered = tokio::select! {
+            answered = self.session.side_question(question, &[]) => answered,
+            () = stop.cancelled() => return self.ui.warn(STOPPED),
+        };
+        match answered {
             Ok(answer) => self.ui.info(&answer.response),
             Err(SessionError::SideQuestion(why)) => self.ui.error(&no_side_answer(&why)),
             Err(e) => self.ui.error(&no_side_answer(&e)),
         }
     }
+
+    /// What stops a slash command starting now: the next interrupt.
+    fn stop(&self) -> CancellationToken {
+        self.running.lock().unwrap().child_token()
+    }
 }
+
+/// What a person reads when an interrupt gave up their slash command.
+const STOPPED: &str = "Stopped the command.";
 
 /// The session's, but `submit` and `turn` resolve a person's slash command
 /// first, as [`Runtime::slash`] does, and an interrupt stops a slash command
@@ -138,7 +153,9 @@ impl<U: Ui + 'static> Backend for SlashBackend<U> {
 
     async fn control(&self, control: Control) -> Result<(), SessionError> {
         if matches!(control, Control::Interrupt) {
-            self.running.lock().unwrap().cancel();
+            let fresh = CancellationToken::new();
+            let stopped = std::mem::replace(&mut *self.running.lock().unwrap(), fresh);
+            stopped.cancel();
         }
         Backend::control(&self.session, control).await
     }

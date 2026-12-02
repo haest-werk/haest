@@ -8,7 +8,7 @@ use std::{
     path::Path,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::Duration,
 };
@@ -22,7 +22,7 @@ use haest_core::{
     side_question::SideExchange,
     testing::{ScriptedProvider, text_answer},
 };
-use haest_session::{Backend, Body, Hub, Input, start};
+use haest_session::{Backend, Body, Control, Hub, Input, start};
 use haest_wire::{Level, Outbound};
 use tokio::sync::Notify;
 
@@ -33,11 +33,13 @@ use crate::{
 
 /// A model whose turn calls (the ones offered tools) wait until let go or
 /// stopped, and whose calls with no tools (side questions) answer from
-/// `side` at once.
+/// `side` at once, or, `hangs`, never.
 struct Held {
     started: AtomicBool,
     go: Arc<Notify>,
     side: ScriptedProvider,
+    hangs: bool,
+    side_calls: AtomicUsize,
 }
 
 impl Held {
@@ -46,7 +48,16 @@ impl Held {
             started: AtomicBool::new(false),
             go: Arc::new(Notify::new()),
             side: ScriptedProvider::new(side),
+            hangs: false,
+            side_calls: AtomicUsize::new(0),
         })
+    }
+
+    /// One whose side questions never answer.
+    fn hanging() -> Arc<Self> {
+        let mut held = Self::new([]);
+        Arc::get_mut(&mut held).unwrap().hangs = true;
+        held
     }
 
     /// Resolves once the turn's call is out.
@@ -68,6 +79,10 @@ impl Provider for Held {
     }
     fn stream(&self, req: ProviderRequest) -> ProviderStream {
         if req.tools.is_empty() {
+            self.side_calls.fetch_add(1, Ordering::SeqCst);
+            if self.hangs {
+                return Box::pin(stream::pending());
+            }
             return self.side.stream(req);
         }
         self.started.store(true, Ordering::SeqCst);
@@ -192,4 +207,65 @@ async fn a_persons_btw_is_answered_while_the_turn_runs() {
     let kept = format!("{:?}", backend.history().await.unwrap().messages);
     assert!(!kept.contains("how far along?"), "{kept}");
     session.close().await;
+}
+
+/// A person's `/btw` is a slash command like the others: an interrupt
+/// gives it up, its model call with it, and the person is told. One
+/// interrupt gives up every command started before it, and none started
+/// after.
+#[tokio::test]
+async fn an_interrupt_gives_up_every_btw_started_before_it() {
+    let fs = Arc::new(MemFs::new());
+    let held = Held::hanging();
+    let hub = Hub::new("s1");
+    let rt = over(&fs, &held, &hub).await;
+    let session = start(rt, hub.clone());
+    let backend = SlashBackend::new(session.clone(), HubUi::new(hub.clone()), "no exit");
+    let backend = Arc::new(backend);
+    let btw = |question: &'static str| {
+        let backend = backend.clone();
+        tokio::spawn(async move { backend.turn(Input::human(question)).await })
+    };
+    let calls_out = |n: usize| {
+        let held = held.clone();
+        async move {
+            while held.side_calls.load(Ordering::SeqCst) < n {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        }
+    };
+
+    let (first, second) = (btw("/btw still there?"), btw("/btw and now?"));
+    within(calls_out(2)).await;
+    let mut sub = hub.subscribe(hub.last_seq());
+    backend.control(Control::Interrupt).await.unwrap();
+    for asked in [first, second] {
+        let ended = within(asked).await.unwrap().unwrap();
+        assert_eq!(ended.stop_reason, StopReason::EndTurn, "no turn ran");
+    }
+    let told = within(sub.recv()).await.unwrap();
+    let warned = matches!(
+        &told.body,
+        Body::Wire(Outbound::Notice {
+            level: Level::Warning,
+            ..
+        })
+    );
+    assert!(warned, "{told:?}");
+
+    let after = btw("/btw one more?");
+    within(calls_out(3)).await;
+    let short = tokio::time::timeout(Duration::from_millis(100), after).await;
+    assert!(
+        short.is_err(),
+        "the last interrupt stopped a later /btw too"
+    );
+    session.close().await;
+}
+
+/// What `fut` gives; panics when it has not answered within 5 s.
+async fn within<F: IntoFuture>(fut: F) -> F::Output {
+    tokio::time::timeout(Duration::from_secs(5), fut)
+        .await
+        .expect("no answer within 5 s")
 }

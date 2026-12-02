@@ -188,7 +188,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   session (`Driven::view`), `SlashBackend` forwards `side_question`, and
   `/btw <question>` is a built-in slash command: at a prompt it asks
   between turns; from a program's `SlashBackend` it is answered at once,
-  while a turn runs too, its answer a line for the person (PLAN D75).
+  while a turn runs too, its answer a line for the person (PLAN D75). An
+  interrupt gives it up as it gives up any slash command there, and one
+  interrupt now gives up every slash command started before it (it used
+  to reach only the last one started, so a command queued behind another
+  left the first running).
 
 Every wire addition above is additive: `WIRE_V` stays 1.
 
