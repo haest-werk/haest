@@ -1,6 +1,8 @@
 //! A side question reads the conversation as it stands (between turns, and
 //! while a turn runs a tool), offers the model no tools, and leaves the
-//! conversation, its hooks and its ledger as they were.
+//! conversation and its hooks as they were. What it costs: `spend`.
+
+mod spend;
 
 use std::sync::Arc;
 
@@ -16,9 +18,7 @@ use crate::{
         test_support::{FnTool, Opts, agent_with, roles},
     },
     cache::CachePlan,
-    caps::ConversationCaps,
     events::LoopEvent,
-    ledger::{Ledger, NoLedgerHooks},
     messages::{AssistantMessage, Message, StopReason},
     provider::Effort,
     testing::{ScriptedProvider, text_answer, tool_answer},
@@ -109,32 +109,6 @@ async fn earlier_exchanges_come_between_the_conversation_and_the_question() {
     assert!(user_text(&sent[3]).contains("how big is it?"));
     assert!(matches!(&sent[4], Message::Assistant(a) if a.text() == "Small."));
     assert!(user_text(&sent[5]).contains("which colour?"));
-}
-
-/// No message is added, no hook hears of it, and its cost stays off the
-/// conversation's ledger: the answer carries it.
-#[tokio::test]
-async fn it_leaves_the_conversation_its_hooks_and_its_ledger_alone() {
-    let mut priced = text_answer("Yes.");
-    priced.usage.cost_usd = Some(2.0);
-    let provider = ScriptedProvider::new([priced]);
-    let ledger = Ledger::new(ConversationCaps::default(), NoLedgerHooks);
-    let opts = Opts {
-        history: vec![
-            Message::user("hi"),
-            Message::Assistant(text_answer("hello")),
-        ],
-        ledger: Some(ledger.clone()),
-        ..Opts::default()
-    };
-    let (agent, hooks) = agent_with(&provider, opts);
-
-    let answer = ask(&agent.view(), "did I say hi?").await.unwrap();
-    assert_eq!(answer.usage.cost_usd, Some(2.0));
-    assert_eq!(ledger.usd(), 0.0, "booked nowhere");
-    assert_eq!(agent.history().len(), 2);
-    assert!(hooks.persisted.lock().unwrap().is_empty());
-    assert!(hooks.warnings.lock().unwrap().is_empty());
 }
 
 /// Asked while the turn runs a tool, it reads the turn's messages so far:

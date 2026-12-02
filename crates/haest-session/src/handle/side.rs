@@ -15,7 +15,13 @@ impl<D: Driven> SessionHandle<D> {
     /// and effort, no tools. Answered from the view the conversation handed
     /// the session when it started ([`Driven::view`]), on the caller's task:
     /// it never waits for the running turn, never stops it, and adds nothing
-    /// to the conversation, its stream or its ledger.
+    /// to the conversation's history or its stream.
+    ///
+    /// What the call cost goes on the conversation's ledger (haest-core
+    /// does that), and the stream's status says so: between turns a status
+    /// frame with the new `usd` is published before this returns; while a
+    /// turn runs, the status at its end carries it, as it carries the
+    /// turn's own spend.
     ///
     /// The call is given up when the session ends first. Cancel-safe:
     /// dropped before it resolves, the model call is dropped with it.
@@ -40,13 +46,18 @@ impl<D: Driven> SessionHandle<D> {
             });
         };
         let cancel = CancellationToken::new();
-        tokio::select! {
+        let answered = tokio::select! {
             biased;
             answered = view.side_question(question, earlier, &cancel) => {
                 answered.map_err(SessionError::SideQuestion)
             }
             // The session ended: the model call is dropped here.
-            () = self.tx.closed() => Err(SessionError::Closed),
-        }
+            () = self.tx.closed() => return Err(SessionError::Closed),
+        };
+        // The spend nothing published yet goes out now (between turns; a
+        // running turn's end publishes it), before the answer does. A
+        // session that ended meanwhile has no stream to tell.
+        let _ = self.snapshot().await;
+        answered
     }
 }

@@ -1,7 +1,8 @@
 //! A side question: the conversation's model asked something beside the
 //! conversation, with the conversation as its context
-//! ([`AgentView::side_question`]). One model call, no tools, and nothing of
-//! it kept in the conversation.
+//! ([`AgentView::side_question`]). One model call, no tools, nothing of it
+//! kept in the conversation's history, and its cost on the conversation's
+//! ledger.
 
 use tokio_util::sync::CancellationToken;
 
@@ -9,6 +10,7 @@ use crate::{
     agent::{AgentView, open_calls_answered, sendable_for},
     cache::CachePlan,
     deps::NoHooks,
+    ledger::Ledger,
     messages::{AssistantMessage, AssistantPart, Message, Usage},
     provider::{ModelError, ResolvedModel},
     request_prefix::{RequestPrefix, build_request_prefix},
@@ -62,20 +64,28 @@ pub struct SideAnswer {
     pub response: String,
     /// The model it asked, `provider:model`: the conversation's at the time.
     pub model_spec: String,
-    /// What the call cost. Booked nowhere: neither on the conversation's
-    /// ledger nor toward a turn's caps. A host that keeps a record of spend
-    /// records it from here.
+    /// What the call cost: already on the conversation's ledger, toward no
+    /// turn's caps. A host that logs spend per request logs it from here.
     pub usage: Usage,
 }
 
-/// Why a side question has no answer. Nothing was booked either way: each
-/// variant that made a call carries what it cost.
+/// Why a side question has no answer. Each variant that made a call carries
+/// what it cost, already on the conversation's ledger.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum SideQuestionError {
     /// The question is empty, or only white space: no call was made.
     #[error("the side question is empty")]
     NoQuestion,
+    /// The conversation has spent its budget
+    /// ([`Ledger::exhausted`](crate::ledger::Ledger::exhausted)): no call
+    /// was made, as no turn's is.
+    #[error("{message}")]
+    OverBudget {
+        /// The ledger's words: what was spent, the cap, and the host's way
+        /// to raise it.
+        message: String,
+    },
     /// The conversation's model spec resolves to no provider: no call was
     /// made.
     #[error(transparent)]
@@ -109,7 +119,7 @@ impl SideQuestionError {
     /// What the call cost before it failed; nothing when none was made.
     pub fn usage(&self) -> Usage {
         match self {
-            Self::NoQuestion | Self::Model(_) => Usage::default(),
+            Self::NoQuestion | Self::OverBudget { .. } | Self::Model(_) => Usage::default(),
             Self::Failed { usage, .. }
             | Self::NoAnswer { usage, .. }
             | Self::Cancelled { usage } => usage.clone(),
@@ -128,18 +138,25 @@ impl AgentView {
     /// no tools and no provider-side web search: the model can run nothing.
     /// A tool call of the last answer still running reads as still open.
     ///
-    /// Nothing reaches the conversation: no message is added, its hooks hear
-    /// nothing (media the model cannot take is withheld silently), and the
-    /// cost is booked nowhere ([`SideAnswer::usage`] carries it). No cache
-    /// breakpoint is placed: with no tools the request's prefix matches no
-    /// entry the conversation cached, and writing one for a single answer
-    /// would cost more than reading it.
+    /// Nothing reaches the conversation's history: no message is added, and
+    /// its hooks hear nothing (media the model cannot take is withheld
+    /// silently). What the call cost, answered or not, goes on the
+    /// conversation's ledger ([`SharedDeps::ledger`](crate::SharedDeps::ledger)),
+    /// as every model call of the conversation does, so its caps count it;
+    /// [`SideAnswer::usage`] and [`SideQuestionError::usage`] say what it
+    /// was. It counts toward no turn's caps: it is not the turn's work. A
+    /// conversation whose ledger is spent asks no side question, as it
+    /// starts no model call of a turn. No cache breakpoint is placed: with
+    /// no tools the request's prefix matches no entry the conversation
+    /// cached, and writing one for a single answer would cost more than
+    /// reading it.
     ///
     /// # Errors
     ///
     /// [`SideQuestionError::NoQuestion`] when `question` is empty or only
-    /// white space, and [`SideQuestionError::Model`] when the model spec
-    /// resolves to no provider (no call made either way);
+    /// white space, [`SideQuestionError::OverBudget`] when the ledger is
+    /// spent, and [`SideQuestionError::Model`] when the model spec resolves
+    /// to no provider (no call made by any of them);
     /// [`SideQuestionError::Failed`] with the
     /// provider's words; [`SideQuestionError::NoAnswer`] when the reply is
     /// no whole text; [`SideQuestionError::Cancelled`] when `cancel` fired.
@@ -181,6 +198,10 @@ impl AgentView {
         if question.trim().is_empty() {
             return Err(SideQuestionError::NoQuestion);
         }
+        let ledger = self.deps().shared().ledger();
+        if let Some(message) = ledger.and_then(Ledger::exhausted) {
+            return Err(SideQuestionError::OverBudget { message });
+        }
         let seen = self.seen();
         // Quiet and toolless: the conversation's hooks hear nothing of it
         // (an effort fitted, media withheld), and no tool is offered.
@@ -206,6 +227,11 @@ impl AgentView {
         req.cache = CachePlan::none();
         let reply = ask_text(&resolved, req).await;
         let usage = reply.usage;
+        // The ledger every model call of the conversation is charged to,
+        // the turn's own calls' included: so its caps count this one too.
+        if let Some(ledger) = ledger {
+            ledger.charge(&usage);
+        }
         match reply.text {
             Ok(response) => Ok(SideAnswer {
                 response,

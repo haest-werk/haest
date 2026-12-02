@@ -401,14 +401,15 @@ impl Link {
                 let offered = b.inventory().await?;
                 Ok(Some(serde_json::to_value(offered).unwrap_or(Value::Null)))
             }),
-            // Answered beside the conversation, a running turn's included:
-            // it adds no frame, so its reply waits for none.
-            Request::SideQuestion { question, history } => self.spawn(id, false, |b| async move {
+            // Answered beside the conversation, a running turn's included.
+            // Its reply follows the status that shows what it cost, when
+            // one went out (between turns).
+            Request::SideQuestion { question, history } => self.spawn(id, true, |b| async move {
                 let earlier: Vec<SideExchange> = (history.into_iter())
                     .map(|e| SideExchange::new(e.question, e.response))
                     .collect();
                 let a = b.side_question(&question, &earlier).await?;
-                let answer = wire::SideAnswer::new(a.response, a.model_spec);
+                let answer = wire::SideAnswer::new(a.response, a.model_spec, a.usage);
                 Ok(Some(serde_json::to_value(answer).unwrap_or(Value::Null)))
             }),
             Request::Turn { text, origin } => {

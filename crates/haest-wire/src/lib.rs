@@ -148,7 +148,9 @@ mod side;
 mod status;
 mod work;
 
-pub use codes::{CLOSED, INVALID_REQUEST, MODEL_ERROR, NO_ANSWER, NO_MODEL, RETRY_LATER};
+pub use codes::{
+    CLOSED, INVALID_REQUEST, MODEL_ERROR, NO_ANSWER, NO_MODEL, OVER_BUDGET, RETRY_LATER,
+};
 pub use envelope::{Envelope, Framer, Path, WIRE_V, now_ms};
 pub use frames::{Access, Answerer, CompactTrigger, Level, Origin, Outbound, Token};
 pub use inbound::{Answer, Control, DecodeError, Inbound, Request, decode, decode_value};

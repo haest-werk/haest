@@ -87,13 +87,17 @@ pub enum Request {
     /// Ask the conversation's model `question` beside the conversation: one
     /// model call with the conversation as it stands now as its context,
     /// then `history`, then the question, with no tools. The reply's result
-    /// is a [`SideAnswer`](crate::SideAnswer); nothing enters the
-    /// conversation, its stream or its spend. Answered while a turn runs
-    /// too, without waiting for it or stopping it. It spends money, so it
-    /// needs `command` access. A failure's code: [`MODEL_ERROR`](crate::MODEL_ERROR),
-    /// [`NO_ANSWER`](crate::NO_ANSWER), [`NO_MODEL`](crate::NO_MODEL),
-    /// [`CLOSED`](crate::CLOSED), or [`INVALID_REQUEST`](crate::INVALID_REQUEST)
-    /// for a question with nothing in it (no model is asked).
+    /// is a [`SideAnswer`](crate::SideAnswer), its `usage` what the call
+    /// cost; nothing enters the conversation's history. That cost is the
+    /// conversation's spend: in the `usd` of a `status` frame sent before
+    /// the reply (with the running turn's end, while one runs). Answered
+    /// while a turn runs too, without waiting for it or stopping it. It
+    /// spends money, so it needs `command` access. A failure's code:
+    /// [`MODEL_ERROR`](crate::MODEL_ERROR), [`NO_ANSWER`](crate::NO_ANSWER),
+    /// [`NO_MODEL`](crate::NO_MODEL), [`CLOSED`](crate::CLOSED),
+    /// [`OVER_BUDGET`](crate::OVER_BUDGET) when the conversation has spent
+    /// its budget, or [`INVALID_REQUEST`](crate::INVALID_REQUEST) for a
+    /// question with nothing in it (no model is asked by either).
     SideQuestion {
         /// What is asked.
         question: String,

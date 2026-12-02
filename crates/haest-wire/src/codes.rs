@@ -27,3 +27,8 @@ pub const NO_ANSWER: &str = "no_answer";
 /// The conversation's model spec resolves to no provider (no key, an
 /// unknown provider), so no call was made (a `side_question`).
 pub const NO_MODEL: &str = "no_model";
+
+/// The conversation has spent its budget, so no call was made (a
+/// `side_question`); the error names the cap and how to raise it. Taken
+/// again once a person raises the cap.
+pub const OVER_BUDGET: &str = "over_budget";

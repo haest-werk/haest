@@ -329,8 +329,9 @@ pub enum Outbound {
         /// (the same request may be taken later),
         /// [`INVALID_REQUEST`](crate::INVALID_REQUEST), [`CLOSED`](crate::CLOSED),
         /// or a side question's [`MODEL_ERROR`](crate::MODEL_ERROR),
-        /// [`NO_ANSWER`](crate::NO_ANSWER) or [`NO_MODEL`](crate::NO_MODEL).
-        /// None for any other refusal, and for a reply that did it.
+        /// [`NO_ANSWER`](crate::NO_ANSWER), [`NO_MODEL`](crate::NO_MODEL) or
+        /// [`OVER_BUDGET`](crate::OVER_BUDGET). None for any other refusal,
+        /// and for a reply that did it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         code: Option<String>,
     },

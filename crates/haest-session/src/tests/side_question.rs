@@ -5,16 +5,21 @@
 use std::time::Duration;
 
 use haest_core::{
-    Message, ModelError, Tools, Usage,
+    Agent, AgentDeps, AgentOptions, Message, ModelError, SharedDeps, ShutWorkspace, Tools, Usage,
+    caps::ConversationCaps,
+    ledger::{Ledger, NoLedgerHooks},
     side_question::{SideExchange, SideQuestionError},
+    testing::{ScriptedProvider, text_answer},
 };
-use haest_wire::{CLOSED, INVALID_REQUEST, MODEL_ERROR, NO_ANSWER, NO_MODEL, RETRY_LATER, State};
+use haest_wire::{
+    CLOSED, INVALID_REQUEST, MODEL_ERROR, NO_ANSWER, NO_MODEL, Outbound, RETRY_LATER, State,
+};
 
 use super::{
     hub,
-    support::{Recorded, Stall, agent, answers, eventually, stalling_agent},
+    support::{Recorded, Stall, agent, answers, eventually, stalling_agent, until},
 };
-use crate::{Backend, Control, Input, SessionError, start};
+use crate::{Backend, Body, Control, Frame, Input, SessionError, start};
 
 #[tokio::test]
 async fn a_side_question_is_answered_while_a_turn_runs() {
@@ -111,4 +116,65 @@ fn each_failure_has_its_code() {
     assert_eq!(side(SideQuestionError::NoQuestion), Some(INVALID_REQUEST));
     assert_eq!(SessionError::TurnRuns.code(), Some(RETRY_LATER));
     assert_eq!(SessionError::Held.code(), None);
+}
+
+/// A bare agent over `model` whose spend goes on `ledger`.
+fn charged_agent(model: &ScriptedProvider, ledger: &Ledger) -> Agent {
+    let shared = SharedDeps::new(model.resolver(), "/", ShutWorkspace).with_ledger(ledger.clone());
+    let deps = AgentDeps::new(shared, Tools::new(), "");
+    Agent::new(deps, AgentOptions::new("scripted:m"))
+}
+
+/// What a side question cost is the conversation's: on its ledger, and in
+/// the `usd` of a status frame that goes out before the answer comes back,
+/// so a peer that meters the conversation by its status hears of it.
+#[tokio::test]
+async fn a_side_question_between_turns_publishes_its_spend() {
+    let mut priced = text_answer("Blue.");
+    priced.usage.cost_usd = Some(0.25);
+    let model = ScriptedProvider::new([priced]);
+    let ledger = Ledger::new(ConversationCaps::default(), NoLedgerHooks);
+    let session = start(charged_agent(&model, &ledger), hub());
+    let mut sub = session.subscribe(0);
+    until(&mut sub, |f| {
+        matches!(f.body, Body::Wire(Outbound::Status(_)))
+    })
+    .await;
+    let seq = session.hub().last_seq();
+
+    let answer = session.side_question("which colour?", &[]).await.unwrap();
+    assert_eq!(answer.usage.cost_usd, Some(0.25));
+    assert_eq!(ledger.usd(), 0.25);
+    assert!(
+        session.hub().last_seq() > seq,
+        "published before the answer"
+    );
+    let usd = |f: &Frame| match &f.body {
+        Body::Wire(Outbound::Status(s)) => s.usd,
+        _ => None,
+    };
+    let frames = until(&mut sub, |f| usd(f).is_some()).await;
+    assert_eq!(usd(frames.last().unwrap()), Some(0.25));
+    session.close().await;
+}
+
+/// A conversation over its budget asks the model nothing: refused with the
+/// code a program tells it by.
+#[tokio::test]
+async fn a_side_question_over_the_budget_is_refused_with_its_code() {
+    let model = answers(&["never"]);
+    let caps = ConversationCaps {
+        max_usd: 1.0,
+        ..ConversationCaps::default()
+    };
+    let ledger = Ledger::new(caps, NoLedgerHooks);
+    ledger.charge(&Usage {
+        cost_usd: Some(1.0),
+        ..Usage::default()
+    });
+    let session = start(charged_agent(&model, &ledger), hub());
+    let err = session.side_question("anything?", &[]).await.unwrap_err();
+    assert_eq!(err.code(), Some("over_budget"), "{err:?}");
+    assert!(model.requests().is_empty());
+    session.close().await;
 }

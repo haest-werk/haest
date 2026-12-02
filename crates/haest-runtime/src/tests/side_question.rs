@@ -1,7 +1,8 @@
 //! A side question in a whole conversation: answered from main's messages
 //! while its turn runs, through a program's backend too, and nothing of it
-//! reaches the session file, the stream or the ledger. A person's `/btw`
-//! asks one without waiting for the turn.
+//! reaches the history or the stream; what it cost is on the ledger, in the
+//! session file's ledger record and in the status. A person's `/btw` asks
+//! one without waiting for the turn.
 
 use std::{
     path::Path,
@@ -40,11 +41,11 @@ struct Held {
 }
 
 impl Held {
-    fn new(side: &[&str]) -> Arc<Self> {
+    fn new(side: impl IntoIterator<Item = AssistantMessage>) -> Arc<Self> {
         Arc::new(Self {
             started: AtomicBool::new(false),
             go: Arc::new(Notify::new()),
-            side: ScriptedProvider::new(side.iter().map(|t| text_answer(t))),
+            side: ScriptedProvider::new(side),
         })
     }
 
@@ -99,9 +100,11 @@ async fn over(fs: &Arc<MemFs>, held: &Arc<Held>, hub: &Hub) -> Runtime<HubUi> {
 }
 
 #[tokio::test]
-async fn a_side_question_mid_turn_is_answered_and_leaves_no_trace() {
+async fn a_side_question_mid_turn_is_answered_and_charged_to_the_conversation() {
     let fs = Arc::new(MemFs::new());
-    let held = Held::new(&["Summarizing, still."]);
+    let mut side = text_answer("Summarizing, still.");
+    side.usage.cost_usd = Some(0.3);
+    let held = Held::new([side]);
     let hub = Hub::new("s1");
     let rt = over(&fs, &held, &hub).await;
     let (file, spec) = (rt.session_id(), rt.agent().model_spec().to_string());
@@ -123,7 +126,7 @@ async fn a_side_question_mid_turn_is_answered_and_leaves_no_trace() {
     assert_eq!(answer.model_spec, spec);
     assert_eq!(hub.last_seq(), seq, "no frame in the stream");
     let charged = || (ledger.usd(), ledger.unpriced_tokens());
-    assert_eq!(charged(), (0.0, 0), "nothing on the ledger");
+    assert_eq!(charged(), (0.3, 0), "on the ledger at once, mid-turn");
 
     let sent = &held.side.requests()[0];
     assert!(sent.tools.is_empty(), "no tools offered");
@@ -135,13 +138,25 @@ async fn a_side_question_mid_turn_is_answered_and_leaves_no_trace() {
 
     held.go.notify_one();
     session.idle().await;
-    assert_ne!(charged(), (0.0, 0), "the turn's own call is charged");
+    let (usd, tokens) = charged();
+    assert!(
+        usd == 0.3 && tokens > 0,
+        "the turn's own call too: {usd} {tokens}"
+    );
+    let status = backend.snapshot().await.unwrap();
+    assert_eq!(status.usd, Some(0.3), "the turn's end status carries it");
     session.close().await;
     let path = Path::new("/data/sessions").join(format!("{file}.jsonl"));
     let saved = fs.read_to_string(&path).await.unwrap();
     assert!(saved.contains("summarize the plan"), "{saved}");
     assert!(!saved.contains("what are you doing?"), "{saved}");
     assert!(!saved.contains("Summarizing, still."), "{saved}");
+    let records = saved
+        .lines()
+        .rev()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap());
+    let kept_usd = records.filter_map(|r| r["ledger"]["usd"].as_f64()).next();
+    assert_eq!(kept_usd, Some(0.3), "a resume restores the spend");
 }
 
 /// A person's `/btw` from a program's backend is answered while the turn
@@ -149,7 +164,7 @@ async fn a_side_question_mid_turn_is_answered_and_leaves_no_trace() {
 #[tokio::test]
 async fn a_persons_btw_is_answered_while_the_turn_runs() {
     let fs = Arc::new(MemFs::new());
-    let held = Held::new(&["Halfway there."]);
+    let held = Held::new([text_answer("Halfway there.")]);
     let hub = Hub::new("s1");
     let rt = over(&fs, &held, &hub).await;
     let session = start(rt, hub.clone());

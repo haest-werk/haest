@@ -143,8 +143,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   conversation, with the conversation as it stands as its context, while
   a turn runs too. One model call with the conversation's system prompt,
   model and effort, no tools and no provider-side web search; nothing is
-  added to the conversation, its hooks hear nothing, and the cost goes on
-  no ledger (the answer carries it). haest-core gains `AgentView`
+  added to the conversation's history and its hooks hear nothing. What
+  the call costs, answered or not, goes on the conversation's ledger as
+  every model call of it does, so its caps count it (toward no turn's
+  caps), and a conversation that has spent its budget asks none
+  (`SideQuestionError::OverBudget`, no call made). haest-core gains `AgentView`
   (`Agent::view`: the history, model spec and effort another task reads
   while a turn runs, published before each model call and as each answer
   lands, and only while a view exists) and the `side_question` module
@@ -154,9 +157,12 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   the `side_question` request
   (`Request::SideQuestion {question, history}`, `history` the side
   thread's earlier `{question, response}` pairs, oldest first, optional),
-  its result `SideAnswer` (`{"response", "modelSpec"}`) and the refusal
-  codes `invalid_request`, `model_error`, `no_answer`, `no_model` and
-  `closed` beside `retry_later`, declared together in one place
+  its result `SideAnswer` (`{"response", "modelSpec", "usage"}`, `usage`
+  in a `turn_end`'s shape, `costUsd` included when priced, already in the
+  conversation's `usd`; generic over the usage type, a `serde_json::Value`
+  by default, since haest-wire does not depend on haest-core) and the
+  refusal codes `invalid_request`, `model_error`, `no_answer`, `no_model`,
+  `over_budget` and `closed` beside `retry_later`, declared together in one place
   (`INVALID_REQUEST`, `MODEL_ERROR`, ...). `invalid_request` marks a
   request to fix before sending again: a blank side question, and the
   transport's own refusals of a `set_model` with no model, a `wake` with
@@ -167,12 +173,16 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `Agent` hands its own), `SessionHandle::side_question` (answered on the
   caller's task from the view the session took at start, never through
   the driver, so it never waits for a turn; given up as `Closed` when the
-  session ends first), the `SessionError::SideQuestion` and `Unsupported`
+  session ends first; between turns it publishes the status that shows
+  its spend before it returns, and a running turn's end status carries
+  it), the `SessionError::SideQuestion` and `Unsupported`
   variants, and `SessionError::code`, the refusal's wire code.
   haest-transport serves `side_question` on every connection with command
   access (a watch connection is refused), and every refusal now carries
   `SessionError::code` (`retry_later` as before, and `closed`,
-  `invalid_request`, `no_model`, `model_error`, `no_answer`). haest-runtime
+  `invalid_request`, `over_budget`, `no_model`, `model_error`,
+  `no_answer`); a side question's reply follows the status frame that
+  shows its spend. haest-runtime
   hands its agent's view to the
   session (`Driven::view`), `SlashBackend` forwards `side_question`, and
   `/btw <question>` is a built-in slash command: at a prompt it asks
