@@ -304,6 +304,14 @@ impl SessionModel {
                 let line = format!("{tool}: {} {who}", answered_word(*answer));
                 self.stream_mut(agent).notice(NoticeLevel::Info, line);
             }
+            Outbound::ApprovalAuto {
+                tool_name,
+                description,
+                ..
+            } => {
+                let line = format!("{tool_name}: allowed by an earlier always ({description})");
+                self.stream_mut(agent).notice(NoticeLevel::Info, line);
+            }
             Outbound::SubagentStarted {
                 name,
                 parent,

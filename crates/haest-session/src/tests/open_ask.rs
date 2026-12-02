@@ -145,3 +145,45 @@ async fn an_open_ask_dropped_unanswered_is_withdrawn() {
         [Outbound::ApprovalWithdrawn { ask }]
     );
 }
+
+/// A call an earlier ALWAYS covers runs without an ask: the stream says so
+/// as a frame of its own, naming the call and what the ALWAYS covered, so a
+/// peer's record of what was allowed stays complete and opens no card.
+#[tokio::test]
+async fn an_always_answered_call_is_a_frame_of_its_own() {
+    let hub = Hub::new("s1");
+    let mut sub = hub.subscribe(0);
+    let req = request().with_key("rm -rf build");
+    haest_mods::Prompter::auto_approved(&SessionPrompter::new(hub.clone()), &req);
+    let frames = until(&mut sub, |f| {
+        matches!(f.body, Body::Wire(Outbound::ApprovalAuto { .. }))
+    })
+    .await;
+    let Body::Wire(Outbound::ApprovalAuto {
+        tool_name,
+        tool_call_id,
+        description,
+        key,
+    }) = &frames.last().unwrap().body
+    else {
+        unreachable!()
+    };
+    assert_eq!(
+        (
+            tool_name.as_str(),
+            tool_call_id.as_deref(),
+            description.as_str(),
+            key.as_deref()
+        ),
+        (
+            "Bash",
+            Some("call-7"),
+            "remove the build dir",
+            Some("rm -rf build")
+        )
+    );
+    let asked = frames
+        .iter()
+        .any(|f| matches!(f.body, Body::Wire(Outbound::ApprovalAsk { .. })));
+    assert!(!asked, "nobody is asked");
+}

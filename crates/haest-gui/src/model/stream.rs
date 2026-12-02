@@ -298,6 +298,7 @@ impl Stream {
                 usage,
                 duration_ms,
                 error,
+                ..
             } => {
                 self.close_live();
                 self.call_start = None;

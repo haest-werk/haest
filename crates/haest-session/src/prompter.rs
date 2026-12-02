@@ -193,10 +193,9 @@ impl Prompter for SessionPrompter {
         self.open(req).peer_answer().await
     }
 
-    /// An ask an earlier ALWAYS answered: a notice, so a peer's record of
-    /// what ran stays complete.
+    /// An ask an earlier ALWAYS answered: an `approval_auto` frame, so a
+    /// peer's record of what ran stays complete.
     fn auto_approved(&self, req: &ApprovalRequest) {
-        let text = format!("Allowed {} (always): {}", req.tool_name, req.description);
-        self.hub.notice(haest_wire::Level::Info, text);
+        self.hub.auto_approved(req);
     }
 }

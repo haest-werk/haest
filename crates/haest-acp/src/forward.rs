@@ -126,6 +126,14 @@ impl Forwarder {
                 self.said.insert(String::new(), said);
             }
             Body::Wire(Outbound::Notice { level, text }) => self.tell.notice(*level, text),
+            Body::Wire(Outbound::ApprovalAuto {
+                tool_name,
+                description,
+                ..
+            }) => {
+                let text = format!("Allowed {tool_name} (always): {description}");
+                self.tell.notice(Level::Info, &text);
+            }
             Body::Wire(Outbound::Status(now)) => self.status(now),
             // Frames were lost: each answer says all of itself again.
             Body::Wire(Outbound::Gap { .. }) => self.said.clear(),

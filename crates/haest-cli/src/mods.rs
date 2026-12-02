@@ -96,11 +96,14 @@ impl Prompter for TermPrompter {
     }
 
     fn auto_approved(&self, req: &ApprovalRequest) {
-        self.ui.info(&format!(
-            "Allowed {} (always): {}",
-            req.tool_name, req.description
-        ));
+        self.ui
+            .info(&allowed_always(&req.tool_name, &req.description));
     }
+}
+
+/// The line for a call an earlier ALWAYS let through without asking.
+pub(crate) fn allowed_always(tool_name: &str, description: &str) -> String {
+    format!("Allowed {tool_name} (always): {description}")
 }
 
 /// Who answers approval asks: the human at the terminal, the parent that
@@ -145,9 +148,9 @@ impl Prompter for CliPrompter {
 
     fn auto_approved(&self, req: &ApprovalRequest) {
         match self {
-            // The terminal's line goes into the stream the peers read.
-            Self::Term(p) | Self::Shared(p, _) => p.auto_approved(req),
-            Self::Session(p) => p.auto_approved(req),
+            Self::Term(p) => p.auto_approved(req),
+            // The peers read the frame; the terminal shows it as its line.
+            Self::Session(p) | Self::Shared(_, p) => p.auto_approved(req),
         }
     }
 }

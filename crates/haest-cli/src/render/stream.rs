@@ -96,6 +96,17 @@ impl<O: Write, E: Write> Renderer<O, E> {
                 self.approval_answered(*ask, *answer, *by);
             }
             (
+                Outbound::ApprovalAuto {
+                    tool_name,
+                    description,
+                    ..
+                },
+                _,
+            ) => self.notice(
+                Level::Info,
+                &crate::mods::allowed_always(tool_name, description),
+            ),
+            (
                 Outbound::SubagentStarted {
                     name,
                     parent,

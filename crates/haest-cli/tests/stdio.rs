@@ -76,15 +76,13 @@ fn a_parent_drives_turns_stops_one_mid_tool_and_answers_every_ask() {
     parent.answer("a2", &again["ask"], "always");
 
     let frames = parent.until(|f| ty(f) == "approval_ask");
-    let allowed = frames
-        .iter()
-        .filter(|f| ty(f) == "notice")
-        .map(|f| f["text"].as_str().unwrap());
-    assert!(
-        allowed
-            .clone()
-            .any(|t| t.starts_with("Allowed Bash (always)")),
-        "the third call ran on the always: {frames:#?}"
+    let allowed = frames.iter().find(|f| ty(f) == "approval_auto");
+    let allowed =
+        allowed.unwrap_or_else(|| panic!("the third call ran on the always: {frames:#?}"));
+    assert_eq!(
+        (&allowed["toolName"], &allowed["key"]),
+        (&json!("Bash"), &json!("rm -rf build")),
+        "{allowed}"
     );
     let other = frames.last().unwrap();
     assert_eq!(

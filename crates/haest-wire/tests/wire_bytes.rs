@@ -263,12 +263,19 @@ fn the_approval_frames_added_since_are_the_lines_they_are() {
             answer: Answer::Always,
             by: Answerer::Peer,
         },
+        Outbound::ApprovalAuto {
+            tool_name: "Bash".into(),
+            tool_call_id: Some("call-2".into()),
+            description: "d".into(),
+            key: Some("ls".into()),
+        },
     ];
     let lines = [
         r#"{"v":1,"sid":"s1","seq":1,"ts":1000,"path":["main"],"type":"approval_ask","ask":3,"toolName":"Bash","toolCallId":"call-1","description":"d","preview":"p"}"#,
         r#"{"v":1,"sid":"s1","seq":2,"ts":1000,"path":["main"],"type":"ask","text":"a","approval":3}"#,
         r#"{"v":1,"sid":"s1","seq":3,"ts":1000,"path":["main"],"type":"approval_answered","ask":3,"answer":"deny","by":"terminal"}"#,
         r#"{"v":1,"sid":"s1","seq":4,"ts":1000,"path":["main"],"type":"approval_answered","ask":4,"answer":"always","by":"peer"}"#,
+        r#"{"v":1,"sid":"s1","seq":5,"ts":1000,"path":["main"],"type":"approval_auto","toolName":"Bash","toolCallId":"call-2","description":"d","key":"ls"}"#,
     ];
     let mut framer = Framer::new("s1").with_clock(|| 1000);
     for (frame, line) in frames.into_iter().zip(lines) {

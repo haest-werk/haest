@@ -14,7 +14,6 @@ use agent_client_protocol::v1::schema::{
 use async_trait::async_trait;
 use haest_mods::{ApprovalAnswer, ApprovalRequest, Prompter, SHELL_TOOLS};
 use haest_session::Hub;
-use haest_wire::Level;
 
 use crate::{
     state::{Announced, Relay},
@@ -107,10 +106,9 @@ impl Prompter for AcpPrompter {
         }
     }
 
-    /// An ask an earlier ALWAYS answered: a line in the stream, so the
-    /// record of what ran stays complete.
+    /// An ask an earlier ALWAYS answered: an `approval_auto` frame, so the
+    /// record of what ran stays complete (the client is told it as a line).
     fn auto_approved(&self, req: &ApprovalRequest) {
-        let text = format!("Allowed {} (always): {}", req.tool_name, req.description);
-        self.hub.notice(Level::Info, text);
+        self.hub.auto_approved(req);
     }
 }

@@ -244,6 +244,20 @@ impl Hub {
         (ask, rx)
     }
 
+    /// A call an earlier ALWAYS covers goes on without an ask: the stream
+    /// says so (`approval_auto`), so a peer's record of what ran stays
+    /// complete. Returns its seq.
+    #[cfg(feature = "approvals")]
+    pub fn auto_approved(&self, req: &haest_mods::ApprovalRequest) -> u64 {
+        let frame = Outbound::ApprovalAuto {
+            tool_name: req.tool_name.clone(),
+            tool_call_id: req.tool_use_id.clone(),
+            description: req.description.clone(),
+            key: req.key.clone(),
+        };
+        self.publish(Path::main(), frame)
+    }
+
     /// The ask is given up on (an interrupt, the timeout): an answer now goes
     /// nowhere, and the stream says so. Nothing when it was answered.
     #[cfg(feature = "approvals")]

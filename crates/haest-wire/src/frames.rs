@@ -222,6 +222,24 @@ pub enum Outbound {
         /// Who gave it.
         by: Answerer,
     },
+    /// A call an earlier `always` answer covers goes on without an ask: no
+    /// [`ApprovalAsk`](Self::ApprovalAsk) was opened, so there is no ask
+    /// number and nothing to answer. A peer that records what was allowed
+    /// records this as allowed by that answer.
+    ApprovalAuto {
+        /// The tool that would have asked.
+        tool_name: String,
+        /// The tool call it lets through (its `tool_call_start` id), when
+        /// the ask names one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tool_call_id: Option<String>,
+        /// What the call does.
+        description: String,
+        /// What the `always` answer covered: the same tool with this key.
+        /// None: the description.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key: Option<String>,
+    },
     /// A subagent's turn is about to run; its path holds its id.
     SubagentStarted {
         /// Its address, as the agent tools name it (unique while it runs).

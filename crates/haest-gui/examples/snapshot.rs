@@ -605,6 +605,7 @@ fn long_turn(sid: &str, (seq, ts): (u64, u64)) -> Vec<Frame> {
                 },
                 duration_ms: 47_850,
                 error: None,
+                limit: None,
             },
         ),
     ];

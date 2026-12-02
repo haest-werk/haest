@@ -42,7 +42,7 @@
 //!   `turn_end` (haest-core's `LoopEvent`; a subagent's carry its path);
 //! - [`Outbound::Notice`], [`Outbound::Ask`], [`Outbound::Status`],
 //!   [`Outbound::Compacted`], [`Outbound::ApprovalAsk`], [`Outbound::ApprovalWithdrawn`],
-//!   [`Outbound::ApprovalAnswered`], [`Outbound::SubagentStarted`],
+//!   [`Outbound::ApprovalAnswered`], [`Outbound::ApprovalAuto`], [`Outbound::SubagentStarted`],
 //!   [`Outbound::SubagentStopped`].
 //!
 //! ## Connection frames

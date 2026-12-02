@@ -99,6 +99,7 @@ fn turn_end() -> LoopEvent {
         usage: Usage::default(),
         duration_ms: 0,
         error: None,
+        limit: None,
     }
 }
 
@@ -735,6 +736,7 @@ fn status_frames_keep_the_header_current() {
         queued: 1,
         messages: 4,
         last_seq: 9,
+        ..Snapshot::default()
     };
     s.apply(&frame(1, 1, main_path(), Outbound::Status(now)));
     assert_eq!(s.state, State::Running);
