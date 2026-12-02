@@ -143,15 +143,20 @@ mod inbound;
 mod inventory;
 mod lines;
 mod ring;
+mod side;
 mod status;
 mod work;
 
 pub use envelope::{Envelope, Framer, Path, WIRE_V, now_ms};
-pub use frames::{Access, Answerer, CompactTrigger, Level, Origin, Outbound, RETRY_LATER, Token};
+pub use frames::{
+    Access, Answerer, CLOSED, CompactTrigger, Level, MODEL_ERROR, NO_ANSWER, NO_MODEL, Origin,
+    Outbound, RETRY_LATER, Token,
+};
 pub use inbound::{Answer, Control, DecodeError, Inbound, Request, decode, decode_value};
 pub use inventory::{Inventory, McpServerInfo, McpState};
 pub use lines::{LineDecoder, LineTooLong, encode_line};
 pub use ring::{Classify, FrameKind, Replay, Ring};
+pub use side::{SideAnswer, SideExchange};
 pub use status::{Snapshot, State};
 pub use words::UnknownWord;
 pub use work::{JobEnd, JobInfo, TaskInfo, TaskState};

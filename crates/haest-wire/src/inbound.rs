@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{Origin, WIRE_V, words::word_enum};
+use crate::{Origin, SideExchange, WIRE_V, words::word_enum};
 
 /// One request from a peer: the wire version, an id the reply echoes, and
 /// what it asks ([`Request`], flattened in).
@@ -41,8 +41,8 @@ impl Inbound {
 
 /// What a peer asks. Tagged by `type` (`snake_case`), fields `camelCase`.
 ///
-/// `turn`, `control` and `approval_answer` need `command` access; the rest
-/// only watch. A new request type is additive on the wire, so a `match` has a
+/// `turn`, `control`, `approval_answer` and `side_question` need `command`
+/// access; the rest only watch. A new request type is additive on the wire, so a `match` has a
 /// `_` arm.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
@@ -84,6 +84,23 @@ pub enum Request {
     /// subagent kinds and MCP servers). Asked during a turn, it answers when
     /// that turn ends.
     Inventory,
+    /// Ask the conversation's model `question` beside the conversation: one
+    /// model call with the conversation as it stands now as its context,
+    /// then `history`, then the question, with no tools. The reply's result
+    /// is a [`SideAnswer`](crate::SideAnswer); nothing enters the
+    /// conversation, its stream or its spend. Answered while a turn runs
+    /// too, without waiting for it or stopping it. It spends money, so it
+    /// needs `command` access. A failure's code: [`MODEL_ERROR`](crate::MODEL_ERROR),
+    /// [`NO_ANSWER`](crate::NO_ANSWER), [`NO_MODEL`](crate::NO_MODEL) or
+    /// [`CLOSED`](crate::CLOSED).
+    SideQuestion {
+        /// What is asked.
+        question: String,
+        /// The earlier exchanges of the same side thread, oldest first;
+        /// none for a thread of its own.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        history: Vec<SideExchange>,
+    },
     /// The stream frames after `after`, from the ring (a `gap` first if it
     /// lost some), then the reply; with `follow`, every new frame after it.
     Events {
@@ -111,12 +128,32 @@ impl Request {
         }
     }
 
-    /// Whether it needs `command` access: `turn`, `control` and
-    /// `approval_answer` do.
+    /// A side question on `question`, a thread of its own.
+    ///
+    /// ```
+    /// use haest_wire::{Inbound, Request};
+    ///
+    /// let asked = Inbound::new("q1", Request::side_question("what is it doing?"));
+    /// let line = serde_json::to_string(&asked)?;
+    /// assert_eq!(line, r#"{"v":1,"id":"q1","type":"side_question","question":"what is it doing?"}"#);
+    /// # Ok::<(), serde_json::Error>(())
+    /// ```
+    pub fn side_question(question: impl Into<String>) -> Self {
+        Request::SideQuestion {
+            question: question.into(),
+            history: Vec::new(),
+        }
+    }
+
+    /// Whether it needs `command` access: `turn`, `control`,
+    /// `approval_answer` and `side_question` (which spends money) do.
     pub fn needs_command(&self) -> bool {
         matches!(
             self,
-            Request::Turn { .. } | Request::Control(_) | Request::ApprovalAnswer { .. }
+            Request::Turn { .. }
+                | Request::Control(_)
+                | Request::ApprovalAnswer { .. }
+                | Request::SideQuestion { .. }
         )
     }
 }
@@ -292,99 +329,4 @@ pub fn decode_value(value: Value) -> Result<Inbound, DecodeError> {
 }
 
 #[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    #[test]
-    fn a_line_that_is_not_json_is_a_json_error() {
-        assert!(matches!(decode("{not json"), Err(DecodeError::Json(_))));
-    }
-
-    /// The version is checked before the shape: a frame of another version
-    /// with a shape this end does not know is still a version error.
-    #[test]
-    fn another_version_is_refused_before_its_shape_is_read() {
-        let r = decode_value(json!({"v": 99, "id": "x", "type": "nothing_known"}));
-        assert!(matches!(
-            r,
-            Err(DecodeError::Version {
-                got: 99,
-                want: WIRE_V
-            })
-        ));
-    }
-
-    #[test]
-    fn a_frame_without_a_numeric_version_is_refused_as_that() {
-        let r = decode_value(json!({"id": "x", "type": "turn", "text": "hi"}));
-        assert!(matches!(r, Err(DecodeError::NoVersion)));
-        let r = decode_value(json!({"v": "1", "id": "x", "type": "snapshot"}));
-        assert!(matches!(r, Err(DecodeError::NoVersion)));
-        assert!(matches!(
-            decode_value(Value::Null),
-            Err(DecodeError::NoVersion)
-        ));
-    }
-
-    /// `events` without its fields asks for everything, once.
-    #[test]
-    fn events_defaults_to_everything_without_following() {
-        let r = decode(r#"{"v":1,"id":"e","type":"events"}"#).unwrap();
-        assert_eq!(
-            r.request,
-            Request::Events {
-                after: 0,
-                follow: false
-            }
-        );
-    }
-
-    #[test]
-    fn only_turns_controls_and_answers_need_command_access() {
-        let turn = Request::turn("");
-        let answer = Request::ApprovalAnswer {
-            ask: 1,
-            answer: Answer::Deny,
-        };
-        let control = Request::Control(Control::Clear);
-        assert!(turn.needs_command() && answer.needs_command() && control.needs_command());
-        let events = Request::Events {
-            after: 0,
-            follow: true,
-        };
-        assert!(!Request::Snapshot.needs_command() && !events.needs_command());
-    }
-
-    /// A verb reads only its own field: one it does not use is ignored, as
-    /// before; one it needs is required.
-    #[test]
-    fn a_control_reads_only_its_verbs_field() {
-        let control = |line: &str| decode(line).map(|i| i.request);
-        let interrupt =
-            r#"{"v":1,"id":"x","type":"control","verb":"interrupt","model":"a:b","effort":"high"}"#;
-        assert_eq!(
-            control(interrupt).unwrap(),
-            Request::Control(Control::Interrupt)
-        );
-        let set_model =
-            r#"{"v":1,"id":"x","type":"control","verb":"set_model","model":"a:b","effort":"low"}"#;
-        assert_eq!(
-            control(set_model).unwrap(),
-            Request::Control(Control::SetModel {
-                model: "a:b".into()
-            })
-        );
-        for refused in [
-            r#"{"v":1,"id":"x","type":"control","verb":"set_model"}"#,
-            r#"{"v":1,"id":"x","type":"control","verb":"nope"}"#,
-            r#"{"v":1,"id":"x","type":"control"}"#,
-        ] {
-            assert!(
-                matches!(control(refused), Err(DecodeError::Shape(_))),
-                "{refused}"
-            );
-        }
-    }
-}
+mod tests;

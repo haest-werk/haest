@@ -326,8 +326,9 @@ pub enum Outbound {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
         /// What kind of refusal, for a program: [`RETRY_LATER`] (the same
-        /// request may be taken later). None for any other refusal, and for
-        /// a reply that did it.
+        /// request may be taken later), [`CLOSED`], or a side question's
+        /// [`MODEL_ERROR`], [`NO_ANSWER`] or [`NO_MODEL`]. None for any other
+        /// refusal, and for a reply that did it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         code: Option<String>,
     },
@@ -336,6 +337,23 @@ pub enum Outbound {
 /// A refusal's [`code`](Outbound::Reply): the same request may be taken
 /// later, sent again as it is (a `wake` while a turn runs).
 pub const RETRY_LATER: &str = "retry_later";
+
+/// A refusal's [`code`](Outbound::Reply): the conversation has ended, so
+/// nothing more runs.
+pub const CLOSED: &str = "closed";
+
+/// A refusal's [`code`](Outbound::Reply): the model call failed; the error
+/// carries the provider's words (a `side_question`).
+pub const MODEL_ERROR: &str = "model_error";
+
+/// A refusal's [`code`](Outbound::Reply): the model answered with no text
+/// (a `side_question`).
+pub const NO_ANSWER: &str = "no_answer";
+
+/// A refusal's [`code`](Outbound::Reply): the conversation's model spec
+/// resolves to no provider (no key, an unknown provider), so no call was
+/// made (a `side_question`).
+pub const NO_MODEL: &str = "no_model";
 
 impl Outbound {
     /// A reply that did it, giving back `result` (if any).

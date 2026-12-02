@@ -149,7 +149,12 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   while a turn runs, published before each model call and as each answer
   lands, and only while a view exists) and the `side_question` module
   (`AgentView::side_question`, `SideExchange`, `SideAnswer`,
-  `SideQuestionError`).
+  `SideQuestionError`). haest-wire gains the `side_question` request
+  (`Request::SideQuestion {question, history}`, `history` the side
+  thread's earlier `{question, response}` pairs, oldest first, optional),
+  its result `SideAnswer` (`{"response", "modelSpec"}`) and the refusal
+  codes `model_error`, `no_answer`, `no_model` and `closed` beside
+  `retry_later`. It needs command access.
 
 Every wire addition above is additive: `WIRE_V` stays 1.
 
