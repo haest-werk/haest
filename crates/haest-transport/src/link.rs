@@ -432,9 +432,17 @@ impl Link {
                     }
                     wire::Control::SetIdleCompact { on } => Ok(Control::SetIdleCompact(on)),
                     wire::Control::StopAgent { name } => Ok(Control::StopAgent(name)),
-                    wire::Control::MessageAgent { name, text, from } => {
-                        Ok(Control::MessageAgent { name, text, from })
-                    }
+                    wire::Control::MessageAgent {
+                        name,
+                        text,
+                        from,
+                        origin,
+                    } => Ok(Control::MessageAgent {
+                        name,
+                        text,
+                        from,
+                        origin: turn_origin(self.grant.origin, origin),
+                    }),
                     wire::Control::StopJob { job } => Ok(Control::StopJob(job)),
                     // A verb a newer haest-wire reads and this transport does not serve.
                     _ => Err("this end does not serve that verb".to_string()),

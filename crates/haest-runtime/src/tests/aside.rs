@@ -69,6 +69,7 @@ async fn a_peer_stops_and_writes_to_the_background_work_while_a_turn_runs() {
         name: "helper".into(),
         text: "use the cache".into(),
         from: Some("Ana".into()),
+        origin: haest_wire::Origin::Human,
     };
     at_once(&session, write).await.unwrap();
     at_once(&session, Control::StopAgent("helper".into()))
@@ -88,6 +89,7 @@ async fn a_peer_stops_and_writes_to_the_background_work_while_a_turn_runs() {
             name: "nobody".into(),
             text: "hi".into(),
             from: None,
+            origin: haest_wire::Origin::Human,
         },
     ] {
         let refused = at_once(&session, gone).await;
@@ -97,4 +99,24 @@ async fn a_peer_stops_and_writes_to_the_background_work_while_a_turn_runs() {
         );
     }
     session.close().await;
+}
+
+/// Who a subagent reads a peer's message is from: the person when a
+/// person's connection sent it, else an agent, never the person.
+#[test]
+fn a_peer_s_message_reads_as_its_origin_s() {
+    use haest_tools::Sender;
+    use haest_wire::Origin;
+
+    use crate::aside::sender;
+    assert_eq!(
+        sender(Origin::Human, Some("Ana")),
+        Sender::Person("Ana".into())
+    );
+    assert!(matches!(sender(Origin::Human, None), Sender::Person(_)));
+    assert_eq!(
+        sender(Origin::Agent, Some("Ana")),
+        Sender::Agent("Ana".into())
+    );
+    assert!(matches!(sender(Origin::Agent, None), Sender::Agent(_)));
 }

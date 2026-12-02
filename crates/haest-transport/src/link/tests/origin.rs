@@ -75,6 +75,7 @@ async fn the_background_work_s_verbs_reach_the_session() {
         name: "helper".into(),
         text: "hi".into(),
         from: Some("Ana".into()),
+        origin: Origin::Human,
     };
     let want = [
         Control::StopAgent("helper".into()),
@@ -126,4 +127,34 @@ async fn the_inventory_request_is_answered_with_the_session_s_inventory() {
         haest_wire::Inventory::default(),
         "a bare agent offers nothing"
     );
+}
+
+/// A message to a subagent is whose its connection's turns are, never more:
+/// a person's connection relays an agent's as an agent's, and an agent's
+/// connection that says it is a person's is still an agent's.
+#[tokio::test]
+async fn a_message_to_a_subagent_is_never_more_than_its_grant() {
+    let message_of = |origin: &str| {
+        json!({"v": 1, "id": origin, "type": "control", "verb": "message_agent",
+               "name": "helper", "text": "hi", "origin": origin})
+    };
+    let mut seen = Vec::new();
+    for grant in [Origin::Human, Origin::Agent] {
+        let (s, _) = session(&answers(&[]), hub());
+        let (backend, controls) = Hooked::noting_controls(s.clone());
+        let mut peer = Peer::attach(backend, Grant::command(grant), Start::default());
+        for line in [message_of("agent"), message_of("human")] {
+            let id = line["id"].as_str().unwrap().to_string();
+            peer.send(line).await;
+            let _ = peer.reply(&id).await;
+        }
+        s.close().await;
+        let asked = controls.lock().unwrap().clone();
+        seen.extend(asked.into_iter().map(|c| match c {
+            Control::MessageAgent { origin, .. } => origin,
+            other => panic!("{other:?}"),
+        }));
+    }
+    let want = [Origin::Agent, Origin::Human, Origin::Agent, Origin::Agent];
+    assert_eq!(seen, want);
 }

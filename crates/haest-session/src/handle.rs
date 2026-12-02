@@ -188,10 +188,15 @@ impl<D: Driven> SessionHandle<D> {
     /// [`SessionError::Closed`]; [`SessionError::Control`] when the change
     /// failed (nothing changed then).
     pub async fn control(&self, control: Control) -> Result<(), SessionError> {
+        let reaches_aside = matches!(
+            control,
+            Control::StopAgent(_) | Control::MessageAgent { .. } | Control::StopJob(_)
+        );
+        // A closed session's background work is not stopped or written to.
+        if reaches_aside && self.tx.is_closed() {
+            return Err(SessionError::Closed);
+        }
         let aside = |what: &'static str, done: Result<(), BoxError>| {
-            if self.tx.is_closed() {
-                return Err(SessionError::Closed);
-            }
             done.map_err(|source| SessionError::Control { what, source })
         };
         let none = || -> BoxError { "this conversation has no background work to reach".into() };
@@ -200,9 +205,14 @@ impl<D: Driven> SessionHandle<D> {
             Control::StopAgent(name) => {
                 aside("stop the subagent", found.and_then(|a| a.stop_agent(&name)))
             }
-            Control::MessageAgent { name, text, from } => aside(
+            Control::MessageAgent {
+                name,
+                text,
+                from,
+                origin,
+            } => aside(
                 "write to the subagent",
-                found.and_then(|a| a.message_agent(&name, &text, from.as_deref())),
+                found.and_then(|a| a.message_agent(&name, &text, from.as_deref(), origin)),
             ),
             Control::StopJob(id) => aside("stop the job", found.and_then(|a| a.stop_job(&id))),
             control => {

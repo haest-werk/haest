@@ -4,10 +4,25 @@
 use haest_core::error::BoxError;
 use haest_session::Aside;
 use haest_tools::{AgentDirectory, AgentMessage, JobHub, MAIN_AGENT, Sender, SubagentHub};
+use haest_wire::Origin;
 
 /// Who a person's message to a subagent says it is from, when the peer
 /// names nobody.
 const PERSON: &str = "Operator";
+
+/// Who another agent's message to a subagent says it is from, when the
+/// peer names nobody.
+const PEER_AGENT: &str = "peer";
+
+/// Who a subagent reads a peer's message is from: the person only when it
+/// is a person's ([`Origin::Human`]); anyone else's is an agent's, so no
+/// peer speaks to a subagent as the person it works for.
+pub(crate) fn sender(origin: Origin, from: Option<&str>) -> Sender {
+    match origin {
+        Origin::Human => Sender::Person(from.unwrap_or(PERSON).to_string()),
+        _ => Sender::Agent(from.unwrap_or(PEER_AGENT).to_string()),
+    }
+}
 
 /// Main's subagents and jobs: cheap handles onto the runtime's own.
 pub(crate) struct RuntimeAside {
@@ -24,12 +39,17 @@ impl Aside for RuntimeAside {
         }
     }
 
-    fn message_agent(&self, name: &str, text: &str, from: Option<&str>) -> Result<(), BoxError> {
+    fn message_agent(
+        &self,
+        name: &str,
+        text: &str,
+        from: Option<&str>,
+        origin: Origin,
+    ) -> Result<(), BoxError> {
         if name == MAIN_AGENT {
             return Err("main reads a person's input as a turn: send one".into());
         }
-        let from = Sender::Person(from.unwrap_or(PERSON).to_string());
-        let message = AgentMessage::new(from, name, text);
+        let message = AgentMessage::new(sender(origin, from), name, text);
         self.subagents
             .deliver(message)
             .map(drop)

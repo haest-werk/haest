@@ -62,6 +62,7 @@ fn every_request_is_the_line_it_was() {
                 name: "helper".into(),
                 text: "hi".into(),
                 from: None,
+                origin: None,
             }),
             r#"{"v":1,"id":"r1","type":"control","verb":"message_agent","name":"helper","text":"hi"}"#,
         ),
@@ -70,8 +71,18 @@ fn every_request_is_the_line_it_was() {
                 name: "helper".into(),
                 text: "hi".into(),
                 from: Some("Ana".into()),
+                origin: None,
             }),
             r#"{"v":1,"id":"r1","type":"control","verb":"message_agent","name":"helper","text":"hi","from":"Ana"}"#,
+        ),
+        (
+            Request::Control(Control::MessageAgent {
+                name: "helper".into(),
+                text: "hi".into(),
+                from: Some("peer-7".into()),
+                origin: Some(Origin::Agent),
+            }),
+            r#"{"v":1,"id":"r1","type":"control","verb":"message_agent","name":"helper","text":"hi","from":"peer-7","origin":"agent"}"#,
         ),
         (
             Request::Control(Control::StopJob { job: "b1".into() }),

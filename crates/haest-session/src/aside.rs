@@ -2,6 +2,7 @@
 //! moment, a turn running or not.
 
 use haest_core::error::BoxError;
+use haest_wire::Origin;
 
 /// PLUG POINT: a conversation's background work, reachable while a turn
 /// runs: its subagents and its jobs. [`Driven::aside`](crate::Driven::aside)
@@ -25,15 +26,22 @@ pub trait Aside: Send + Sync {
         Err(format!("no subagent \"{name}\" runs here").into())
     }
 
-    /// Hand `text` to the running subagent `name` as the person's (`from`:
-    /// the name the host shows for them, None for its default): it reads it
-    /// at its next step.
+    /// Hand `text` to the running subagent `name` as `origin`'s (`from`:
+    /// the name the host shows for its writer, None for its default): it
+    /// reads it at its next step, a person's as the person's and an agent's
+    /// as an agent's.
     ///
     /// # Errors
     ///
     /// When it cannot be reached (it finished, or never ran here).
-    fn message_agent(&self, name: &str, text: &str, from: Option<&str>) -> Result<(), BoxError> {
-        let _ = (text, from);
+    fn message_agent(
+        &self,
+        name: &str,
+        text: &str,
+        from: Option<&str>,
+        origin: Origin,
+    ) -> Result<(), BoxError> {
+        let _ = (text, from, origin);
         Err(format!("no subagent \"{name}\" runs here").into())
     }
 

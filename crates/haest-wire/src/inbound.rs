@@ -192,18 +192,22 @@ pub enum Control {
         /// The subagent's name.
         name: String,
     },
-    /// Hand `text` to the running subagent `name` as the person's: it reads
-    /// it at its next step, a turn running or not. Refused when it cannot be
-    /// reached (finished, or never ran here); main reads a person's input
-    /// as a `turn`.
+    /// Hand `text` to the running subagent `name`: it reads it at its next
+    /// step, a turn running or not. Refused when it cannot be reached
+    /// (finished, or never ran here); main reads a person's input as a
+    /// `turn`.
     MessageAgent {
         /// The subagent's name.
         name: String,
-        /// What the person writes.
+        /// What is written.
         text: String,
         /// The name the subagent reads it is from; None for haest's own.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from: Option<String>,
+        /// Whose it is, as a turn's `origin`: never more than the
+        /// connection's grant. None: the grant's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        origin: Option<Origin>,
     },
     /// Stop the background job `job` (a shell command run in the
     /// background, by its id), as KillShell would: at once. Refused when no

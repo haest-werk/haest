@@ -79,15 +79,18 @@ pub enum Control {
     /// Stop the running subagent with this name, at once, a turn running
     /// or not ([`Aside::stop_agent`](crate::Aside::stop_agent)).
     StopAgent(String),
-    /// Hand `text` to the running subagent `name` as the person's, at once
+    /// Hand `text` to the running subagent `name`, at once
     /// ([`Aside::message_agent`](crate::Aside::message_agent)).
     MessageAgent {
         /// The subagent's name.
         name: String,
-        /// What the person writes.
+        /// What is written.
         text: String,
-        /// The name the host shows for the person; None for its default.
+        /// The name the host shows for its writer; None for its default.
         from: Option<String>,
+        /// Whose it is: a person's, or another agent's. The subagent reads
+        /// an agent's as an agent's, never as the person's.
+        origin: Origin,
     },
     /// Stop the background job with this id, at once
     /// ([`Aside::stop_job`](crate::Aside::stop_job)).
