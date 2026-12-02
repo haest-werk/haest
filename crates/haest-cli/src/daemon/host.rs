@@ -5,14 +5,14 @@ use std::{path::Path, process::ExitCode, sync::Arc};
 
 use haest::{
     core::error::report,
-    runtime::Ui,
+    runtime::{SlashBackend, Ui},
     session::{Backend, Input},
     transport::{Ended, Grant, UnixSocket},
     wire::Origin,
 };
 use tokio::signal::unix::{SignalKind, signal};
 
-use crate::{run::Session, slash::SlashBackend, term::TermUi};
+use crate::{run::Session, term::TermUi};
 
 /// What a background session says to a line that would quit a terminal.
 const NO_EXIT: &str = "/exit leaves a terminal: a background session goes on. /detach leaves it, /stop (or haest ctl stop) ends it.";

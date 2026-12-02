@@ -178,6 +178,8 @@ mod sandbox;
 mod session;
 mod sessions;
 mod slash;
+#[cfg(feature = "session")]
+mod slash_backend;
 mod store;
 #[cfg(test)]
 mod testkit;
@@ -201,5 +203,8 @@ pub use sandbox::{REAL_FS, Sandbox};
 pub use session::{HubUi, subagent_frame};
 pub use sessions::{SessionInfo, list_sessions};
 pub use slash::{BUILTIN_COMMANDS, BuiltinCommand, Slash};
+#[cfg(feature = "session")]
+#[cfg_attr(docsrs, doc(cfg(feature = "session")))]
+pub use slash_backend::SlashBackend;
 pub use ui::Ui;
 pub use world::{WorkspaceError, World, kill_jobs, release_jobs};

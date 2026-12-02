@@ -1,29 +1,27 @@
 //! A conversation served to a program instead of a terminal: the session
-//! itself, but a line that starts with `/` is a slash command, resolved as
-//! every haest host resolves one ([`Runtime::slash`](haest::runtime::Runtime::slash)): haest's (`/model`,
-//! `/compact`, `/budget`, `/apply`, ...), a mod's, a skill's. Two serve
-//! it: a background session on its control socket (a terminal attached
-//! there, and `haest ctl send`, type them as at haest's own prompt), and
-//! `haest --stdio`, whose parent sends them as a turn's text. What a
-//! command says reaches either as notice frames.
+//! itself, but a person's line that starts with `/` is a slash command,
+//! resolved as every haest host resolves one ([`Runtime::slash`]). A turn
+//! from another agent never runs one: `/plan off` or `/budget 1000` from an
+//! agent is text the model reads, as any other line an agent sends.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use async_trait::async_trait;
-use haest::{
-    StopReason, TurnOutcome,
-    runtime::{Slash, Ui},
-    session::{Backend, Control, History, Input, Meta, SessionError, Subscription},
-    wire::{Answer, Inventory, Snapshot},
+use haest_core::{StopReason, TurnOutcome};
+use haest_session::{
+    Backend, Control, History, Input, Meta, SessionError, SessionHandle, Subscription,
 };
+use haest_wire::{Answer, Inventory, Origin, Snapshot};
 use tokio_util::sync::CancellationToken;
 
-use crate::{run::Session, term::TermUi};
+use crate::{Runtime, Slash, Ui};
 
-/// The session, with slash commands resolved on its way in.
-pub(crate) struct SlashBackend {
-    session: Session,
-    ui: Arc<TermUi>,
+/// The session, with a person's slash commands resolved on their way in.
+pub struct SlashBackend<U: Ui + 'static> {
+    session: SessionHandle<Runtime<U>>,
+    /// Where a command that is stopped says so: the runtime is busy with
+    /// the command then, so this is the conversation's UI, held apart.
+    ui: U,
     /// What a line that would quit a terminal is told instead: no terminal
     /// is there to quit, and how this conversation ends differs by host.
     no_exit: &'static str,
@@ -33,8 +31,18 @@ pub(crate) struct SlashBackend {
     running: Mutex<CancellationToken>,
 }
 
-impl SlashBackend {
-    pub(crate) fn new(session: Session, ui: Arc<TermUi>, no_exit: &'static str) -> Self {
+impl<U: Ui + 'static> std::fmt::Debug for SlashBackend<U> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SlashBackend")
+            .field("no_exit", &self.no_exit)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<U: Ui + 'static> SlashBackend<U> {
+    /// `session`, its commands' words said on `ui` (the conversation's own),
+    /// and `no_exit` told for `/exit`.
+    pub fn new(session: SessionHandle<Runtime<U>>, ui: U, no_exit: &'static str) -> Self {
         Self {
             session,
             ui,
@@ -43,11 +51,13 @@ impl SlashBackend {
         }
     }
 
-    /// `input` as the conversation takes it: a slash command runs first,
-    /// and what it sends on (a skill's body, a mod's prompt, a line no
-    /// command knows) is the input then. None: the command was all of it.
+    /// `input` as the conversation takes it: a person's slash command runs
+    /// first, and what it sends on (a skill's body, a mod's prompt, a line
+    /// no command knows) is the input then. None: the command was all of
+    /// it. Anyone else's line is the input as it came.
     async fn resolved(&self, input: Input) -> Result<Option<Input>, SessionError> {
-        if !input.text.trim_start().starts_with('/') {
+        let person = matches!(input.origin, Origin::Human);
+        if !person || !input.text.trim_start().starts_with('/') {
             return Ok(Some(input));
         }
         let Input { text, origin, .. } = input;
@@ -70,17 +80,18 @@ impl SlashBackend {
                 self.ui.info(self.no_exit);
                 None
             }
-            // Done, or an outcome newer than this host: the command had its say.
+            // Done, or an outcome newer than this crate: the command had its say.
             _ => None,
         })
     }
 }
 
-/// The session's, but `submit` and `turn` resolve a slash command first
-/// ([`SlashBackend::resolved`]), and an interrupt stops a slash command too.
+/// The session's, but `submit` and `turn` resolve a person's slash command
+/// first ([`SlashBackend::resolved`]), and an interrupt stops a slash
+/// command too.
 #[warn(clippy::missing_trait_methods)]
 #[async_trait]
-impl Backend for SlashBackend {
+impl<U: Ui + 'static> Backend for SlashBackend<U> {
     fn meta(&self) -> Meta {
         Backend::meta(&self.session)
     }

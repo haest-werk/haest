@@ -343,6 +343,8 @@ mod send;
 mod session;
 mod slash;
 #[cfg(feature = "session")]
+mod slash_backend;
+#[cfg(feature = "session")]
 mod tasks_wire;
 mod timeouts;
 mod turns;

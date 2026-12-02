@@ -39,7 +39,6 @@ mod repl;
 mod run;
 mod session;
 mod show;
-mod slash;
 mod term;
 mod waits;
 
@@ -55,7 +54,10 @@ use std::{
 use haest::{
     config::{BrokerAccess, ConfigError, ControlSocket, Loaded, Loader, env_var},
     core::{ModelError, error::report, session::sessions_dir},
-    runtime::{BuildError, Sandbox, SessionFileError, Slash, Ui, WorkspaceError, list_sessions},
+    runtime::{
+        BuildError, Sandbox, SessionFileError, Slash, SlashBackend, Ui, WorkspaceError,
+        list_sessions,
+    },
     session::{Hub, HubOptions, SessionPrompter, start},
     settings::Settings,
     transport::{Attached, Broker, Ended, Grant, Stdio, UnixSocket},
@@ -68,7 +70,6 @@ use crate::{
     args::{Args, Command},
     mods::{CliPrompter, TermPrompter},
     run::{Brakes, Session},
-    slash::SlashBackend,
     term::{Runtime, TermUi},
 };
 
