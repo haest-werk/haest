@@ -2,8 +2,13 @@
 //! values that cross it.
 
 use async_trait::async_trait;
-use haest_core::{Effort, Message, TurnOutcome};
-use haest_wire::{Answer, Inventory, Origin, Snapshot};
+use haest_core::{
+    Effort, Message, TurnOutcome,
+    side_question::{SideAnswer, SideExchange, SideQuestionError},
+};
+use haest_wire::{
+    Answer, CLOSED, Inventory, MODEL_ERROR, NO_ANSWER, NO_MODEL, Origin, RETRY_LATER, Snapshot,
+};
 
 use crate::Subscription;
 
@@ -182,6 +187,17 @@ pub enum SessionError {
         #[source]
         source: haest_core::error::BoxError,
     },
+    /// A side question has no answer ([`Backend::side_question`]): why is
+    /// its source.
+    #[error("the side question has no answer")]
+    SideQuestion(#[source] SideQuestionError),
+    /// This conversation does not do what was asked (a backend that answers
+    /// no side question).
+    #[error("this conversation does not {what}")]
+    Unsupported {
+        /// What it does not do, as a verb phrase ("answer side questions").
+        what: &'static str,
+    },
 }
 
 impl SessionError {
@@ -191,6 +207,28 @@ impl SessionError {
     #[must_use]
     pub fn retry_later(&self) -> bool {
         matches!(self, Self::TurnRuns)
+    }
+
+    /// The refusal's code on the wire, for a program: [`RETRY_LATER`] for
+    /// [`TurnRuns`](Self::TurnRuns), [`CLOSED`] for [`Closed`](Self::Closed),
+    /// and a side question's by why it has no answer ([`NO_MODEL`],
+    /// [`MODEL_ERROR`], [`NO_ANSWER`], and [`CLOSED`] when it was cancelled,
+    /// which a session does only as it closes). None for the rest.
+    #[must_use]
+    pub fn code(&self) -> Option<&'static str> {
+        match self {
+            Self::TurnRuns => Some(RETRY_LATER),
+            Self::Closed => Some(CLOSED),
+            Self::SideQuestion(why) => match why {
+                SideQuestionError::Model(_) => Some(NO_MODEL),
+                SideQuestionError::Failed { .. } => Some(MODEL_ERROR),
+                SideQuestionError::NoAnswer { .. } => Some(NO_ANSWER),
+                SideQuestionError::Cancelled { .. } => Some(CLOSED),
+                // A reason newer than this crate.
+                _ => None,
+            },
+            _ => None,
+        }
     }
 }
 
@@ -277,6 +315,30 @@ pub trait Backend: Send + Sync {
     /// [`SessionError::Closed`].
     async fn inventory(&self) -> Result<Inventory, SessionError> {
         Ok(Inventory::default())
+    }
+
+    /// Ask the conversation's model `question` beside the conversation,
+    /// with the conversation as it stands now as its context, then
+    /// `earlier`'s exchanges, oldest first (haest-core's
+    /// [`AgentView::side_question`](haest_core::AgentView::side_question)).
+    /// Answer while a turn runs too: never wait for it, never stop it, and
+    /// add nothing to the conversation, its stream or its spend. Default:
+    /// refused, for a backend that answers none; a backend that wraps
+    /// another forwards it.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::SideQuestion`] when it has no answer;
+    /// [`SessionError::Closed`]; [`SessionError::Unsupported`] by default.
+    async fn side_question(
+        &self,
+        question: &str,
+        earlier: &[SideExchange],
+    ) -> Result<SideAnswer, SessionError> {
+        let _ = (question, earlier);
+        Err(SessionError::Unsupported {
+            what: "answer side questions",
+        })
     }
 
     /// End the conversation: the running turn is stopped, then everything it

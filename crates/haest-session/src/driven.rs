@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use haest_core::{
-    Agent, AgentControl, Effort, EventSink, Message, TurnOutcome, error::BoxError, ledger::Ledger,
+    Agent, AgentControl, AgentView, Effort, EventSink, Message, TurnOutcome, error::BoxError,
+    ledger::Ledger,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -227,6 +228,13 @@ pub trait Driven: Send + 'static {
         None
     }
 
+    /// The conversation as it stands, for a side question asked while a
+    /// turn runs ([`Agent::view`]). Asked once, when the session starts.
+    /// Default: None, and the session refuses side questions.
+    fn view(&self) -> Option<AgentView> {
+        None
+    }
+
     /// What it has to offer a peer that shows it: its tools, slash
     /// commands, skills, subagent kinds and MCP servers. Asked between
     /// turns. Default: an empty one.
@@ -326,6 +334,10 @@ impl Driven for Agent {
     /// agent's hooks.
     async fn idle_tick(&mut self, cancel: &CancellationToken) {
         self.cache_tick(cancel).await;
+    }
+
+    fn view(&self) -> Option<AgentView> {
+        Some(Agent::view(self))
     }
 
     fn history(&self) -> Vec<Message> {

@@ -3,6 +3,7 @@ mod idle;
 mod job_output;
 #[cfg(feature = "approvals")]
 mod open_ask;
+mod side_question;
 mod status;
 mod support;
 mod wake;

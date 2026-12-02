@@ -154,7 +154,14 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   thread's earlier `{question, response}` pairs, oldest first, optional),
   its result `SideAnswer` (`{"response", "modelSpec"}`) and the refusal
   codes `model_error`, `no_answer`, `no_model` and `closed` beside
-  `retry_later`. It needs command access.
+  `retry_later`. It needs command access. haest-session gains
+  `Backend::side_question` (default: refused as
+  `SessionError::Unsupported`), `Driven::view` (default None; a bare
+  `Agent` hands its own), `SessionHandle::side_question` (answered on the
+  caller's task from the view the session took at start, never through
+  the driver, so it never waits for a turn; given up as `Closed` when the
+  session ends first), the `SessionError::SideQuestion` and `Unsupported`
+  variants, and `SessionError::code`, the refusal's wire code.
 
 Every wire addition above is additive: `WIRE_V` stays 1.
 

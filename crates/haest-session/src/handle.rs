@@ -1,12 +1,18 @@
 //! [`start`] a session, and [`SessionHandle`], the local [`Backend`].
 
+mod side;
+
 use std::{
     pin::Pin,
     task::{Context, Poll},
 };
 
 use async_trait::async_trait;
-use haest_core::{TurnOutcome, error::BoxError};
+use haest_core::{
+    AgentView, TurnOutcome,
+    error::BoxError,
+    side_question::{SideAnswer, SideExchange},
+};
 use haest_wire::{Answer, Snapshot, now_ms};
 use tokio::sync::{mpsc, oneshot};
 
@@ -33,12 +39,14 @@ pub fn start<D: Driven>(driven: D, hub: Hub) -> SessionHandle<D> {
     let (tx, rx) = mpsc::unbounded_channel();
     let meta = Meta::new(hub.sid(), std::process::id(), now_ms());
     let aside = driven.aside();
+    let view = driven.view();
     tokio::spawn(Driver::new(driven, hub.clone(), rx).run());
     SessionHandle {
         tx,
         hub,
         meta,
         aside,
+        view,
     }
 }
 
@@ -92,6 +100,8 @@ pub struct SessionHandle<D> {
     meta: Meta,
     /// The conversation's background work ([`Driven::aside`]).
     aside: Option<AsideRef>,
+    /// The conversation as it stands, for side questions ([`Driven::view`]).
+    view: Option<AgentView>,
 }
 
 impl<D> Clone for SessionHandle<D> {
@@ -101,6 +111,7 @@ impl<D> Clone for SessionHandle<D> {
             hub: self.hub.clone(),
             meta: self.meta.clone(),
             aside: self.aside.clone(),
+            view: self.view.clone(),
         }
     }
 }
@@ -464,6 +475,14 @@ impl<D: Driven> Backend for SessionHandle<D> {
 
     async fn inventory(&self) -> Result<haest_wire::Inventory, SessionError> {
         SessionHandle::inventory(self).await
+    }
+
+    async fn side_question(
+        &self,
+        question: &str,
+        earlier: &[SideExchange],
+    ) -> Result<SideAnswer, SessionError> {
+        SessionHandle::side_question(self, question, earlier).await
     }
 
     async fn close(&self) {
