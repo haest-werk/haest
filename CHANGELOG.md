@@ -172,8 +172,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `SessionError::Unsupported`), `Driven::view` (default None; a bare
   `Agent` hands its own), `SessionHandle::side_question` (answered on the
   caller's task from the view the session took at start, never through
-  the driver, so it never waits for a turn; given up as `Closed` when the
-  session ends first; between turns it publishes the status that shows
+  the driver, so it never waits for a turn; given up as `Closed` as soon
+  as the session begins to end, before the conversation's own close saves
+  it, so nothing it spends lands after that save; between turns it publishes the status that shows
   its spend before it returns, and a running turn's end status carries
   it), the `SessionError::SideQuestion` and `Unsupported`
   variants, and `SessionError::code`, the refusal's wire code.

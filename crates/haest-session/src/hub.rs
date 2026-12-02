@@ -215,14 +215,6 @@ impl Hub {
         state.asks.waiting.clear();
     }
 
-    /// Whether it was [`close`](Self::close)d. The driver closes it before
-    /// it answers a close, so a handle reads the session as ended from then
-    /// on, before the driver's channel is gone.
-    pub(crate) fn is_closed(&self) -> bool {
-        let state = self.inner.state.lock();
-        state.unwrap_or_else(PoisonError::into_inner).tx.is_none()
-    }
-
     /// Publish an approval ask; the receiver gets the answer. After
     /// [`close`](Self::close) nobody can answer: the receiver is closed at
     /// once and nothing is published.

@@ -2,11 +2,21 @@
 //! so far, never waiting for the turn; a session that cannot answer one, or
 //! has ended, says so with the code a program reads.
 
-use std::time::Duration;
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+
+use async_trait::async_trait;
 
 use haest_core::{
-    Agent, AgentDeps, AgentOptions, Message, ModelError, SharedDeps, ShutWorkspace, Tools, Usage,
+    Agent, AgentControl, AgentDeps, AgentOptions, AgentView, Effort, EventSink, Message,
+    ModelError, SharedDeps, ShutWorkspace, Tools, TurnOutcome, Usage,
     caps::ConversationCaps,
+    error::BoxError,
     ledger::{Ledger, NoLedgerHooks},
     side_question::{SideExchange, SideQuestionError},
     testing::{ScriptedProvider, text_answer},
@@ -17,9 +27,11 @@ use haest_wire::{
 
 use super::{
     hub,
-    support::{Recorded, Stall, agent, answers, eventually, stalling_agent, until},
+    support::{Recorded, Stall, agent, answers, eventually, stalling_agent, until, within},
 };
-use crate::{Backend, Body, Control, Frame, Input, SessionError, start};
+use tokio::sync::Notify;
+
+use crate::{Backend, Body, Control, Driven, DrivenStatus, Frame, Input, SessionError, start};
 
 #[tokio::test]
 async fn a_side_question_is_answered_while_a_turn_runs() {
@@ -72,6 +84,77 @@ async fn a_side_question_still_out_when_the_session_closes_ends_closed() {
     let err = asked.await.unwrap().unwrap_err();
     assert!(matches!(err, SessionError::Closed), "{err:?}");
     assert_eq!(err.code(), Some(CLOSED));
+}
+
+/// A conversation whose close waits until let go, saying when it began:
+/// the save at the end of a session, which can take a while.
+struct SlowClose {
+    agent: Agent,
+    closing: Arc<AtomicBool>,
+    release: Arc<Notify>,
+}
+
+#[async_trait]
+impl Driven for SlowClose {
+    fn control(&self) -> AgentControl {
+        self.agent.control()
+    }
+    async fn run(&mut self, input: &str, sink: &mut dyn EventSink) -> TurnOutcome {
+        self.agent.run(input, sink).await
+    }
+    fn view(&self) -> Option<AgentView> {
+        Some(self.agent.view())
+    }
+    fn history(&self) -> Vec<Message> {
+        self.agent.history().to_vec()
+    }
+    fn status(&self) -> DrivenStatus {
+        Driven::status(&self.agent)
+    }
+    fn set_model_spec(&mut self, spec: &str) -> Result<(), BoxError> {
+        Driven::set_model_spec(&mut self.agent, spec)
+    }
+    fn set_effort(&mut self, effort: Option<Effort>) {
+        self.agent.set_effort(effort);
+    }
+    async fn clear(&mut self) -> Result<(), BoxError> {
+        Ok(())
+    }
+    async fn close(&mut self) {
+        self.closing.store(true, Ordering::SeqCst);
+        self.release.notified().await;
+    }
+}
+
+/// A question still out when the close begins ends as closed then, before
+/// the conversation's last save: nothing it would spend lands after it.
+#[tokio::test]
+async fn a_side_question_ends_closed_as_the_close_begins() {
+    let stall = Stall::new(answers(&[]));
+    let (closing, release) = (Arc::new(AtomicBool::new(false)), Arc::new(Notify::new()));
+    let driven = SlowClose {
+        agent: stalling_agent(&stall),
+        closing: closing.clone(),
+        release: release.clone(),
+    };
+    let session = start(driven, hub());
+    let asked = tokio::spawn({
+        let session = session.clone();
+        async move { session.side_question("anything?", &[]).await }
+    });
+    eventually(|| stall.calls() == 1).await;
+    let closed = tokio::spawn({
+        let session = session.clone();
+        async move { session.close().await }
+    });
+    eventually(|| closing.load(Ordering::SeqCst)).await;
+
+    let err = within(asked).await.unwrap().unwrap_err();
+    assert!(matches!(err, SessionError::Closed), "{err:?}");
+    let late = within(session.side_question("anything?", &[])).await;
+    assert!(matches!(late, Err(SessionError::Closed)), "{late:?}");
+    release.notify_one();
+    within(closed).await.unwrap();
 }
 
 #[tokio::test]

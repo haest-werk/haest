@@ -10,6 +10,7 @@ use futures::FutureExt as _;
 use haest_core::{TurnOutcome, error::BoxError};
 use haest_wire::{Origin, Outbound, Path, Snapshot, State};
 use tokio::sync::{mpsc, oneshot};
+use tokio_util::sync::CancellationToken;
 
 use crate::{BoxFuture, Control, Driven, DrivenStatus, History, Hub, Input, SessionError};
 
@@ -56,6 +57,10 @@ pub(crate) struct Driver<D> {
     driven: D,
     hub: Hub,
     rx: mpsc::UnboundedReceiver<Command<D>>,
+    /// Cancelled as the session begins to end, before the conversation's
+    /// own close: what the handles run off the driver (a side question)
+    /// gives up then.
+    ending: CancellationToken,
     /// Every handle is gone: nothing more can arrive.
     orphaned: bool,
     /// A close was asked: a host's job that has not started never will.
@@ -92,12 +97,18 @@ enum Flow {
 }
 
 impl<D: Driven> Driver<D> {
-    pub(crate) fn new(driven: D, hub: Hub, rx: mpsc::UnboundedReceiver<Command<D>>) -> Self {
+    pub(crate) fn new(
+        driven: D,
+        hub: Hub,
+        rx: mpsc::UnboundedReceiver<Command<D>>,
+        ending: CancellationToken,
+    ) -> Self {
         let status = driven.status();
         Self {
             driven,
             hub,
             rx,
+            ending,
             orphaned: false,
             closing: false,
             queue: VecDeque::new(),
@@ -119,6 +130,8 @@ impl<D: Driven> Driver<D> {
     /// a panic in `Driven::close` itself included.
     pub(crate) async fn run(mut self) {
         let _ends = EndsTheStream(self.hub.clone());
+        // However the task ends, a dropped one's included.
+        let _ending = self.ending.clone().drop_guard();
         let (reply, panicked) = match AssertUnwindSafe(self.serve()).catch_unwind().await {
             Ok(reply) => (reply, None),
             Err(panic) => (None, Some(panic)),
@@ -360,6 +373,7 @@ impl<D: Driven> Driver<D> {
     /// The end: what waits is refused, the conversation closes what it
     /// started and saves, the stream closes.
     async fn finish(&mut self, reply: Option<oneshot::Sender<()>>) {
+        self.ending.cancel();
         for (_, waiters) in self.queue.drain(..) {
             fail(waiters, || SessionError::Closed);
         }

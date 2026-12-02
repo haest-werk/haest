@@ -23,21 +23,24 @@ impl<D: Driven> SessionHandle<D> {
     /// turn runs, the status at its end carries it, as it carries the
     /// turn's own spend.
     ///
-    /// The call is given up when the session ends first. Cancel-safe:
-    /// dropped before it resolves, the model call is dropped with it.
+    /// The call is given up as soon as the session begins to end (a close,
+    /// every handle gone, a panic on the driver), before the conversation's
+    /// own close saves it, so nothing it spends lands after that save.
+    /// Cancel-safe: dropped before it resolves, the model call is dropped
+    /// with it.
     ///
     /// # Errors
     ///
-    /// [`SessionError::Closed`] once the session ended, or when it ends
-    /// before the answer; [`SessionError::Unsupported`] when the conversation
-    /// handed it no view; [`SessionError::SideQuestion`] when the model gave
-    /// no answer.
+    /// [`SessionError::Closed`] once the session began to end, or when it
+    /// does before the answer; [`SessionError::Unsupported`] when the
+    /// conversation handed it no view; [`SessionError::SideQuestion`] when
+    /// the model gave no answer.
     pub async fn side_question(
         &self,
         question: &str,
         earlier: &[SideExchange],
     ) -> Result<SideAnswer, SessionError> {
-        if self.tx.is_closed() || self.hub.is_closed() {
+        if self.ending.is_cancelled() {
             return Err(SessionError::Closed);
         }
         let Some(view) = &self.view else {
@@ -51,8 +54,8 @@ impl<D: Driven> SessionHandle<D> {
             answered = view.side_question(question, earlier, &cancel) => {
                 answered.map_err(SessionError::SideQuestion)
             }
-            // The session ended: the model call is dropped here.
-            () = self.tx.closed() => return Err(SessionError::Closed),
+            // The session is ending: the model call is dropped here.
+            () = self.ending.cancelled() => return Err(SessionError::Closed),
         };
         // The spend nothing published yet goes out now (between turns; a
         // running turn's end publishes it), before the answer does. A

@@ -15,6 +15,7 @@ use haest_core::{
 };
 use haest_wire::{Answer, Snapshot, now_ms};
 use tokio::sync::{mpsc, oneshot};
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     AsideRef, Backend, BoxFuture, Control, Driven, History, Hub, Input, Meta, SessionError,
@@ -40,13 +41,15 @@ pub fn start<D: Driven>(driven: D, hub: Hub) -> SessionHandle<D> {
     let meta = Meta::new(hub.sid(), std::process::id(), now_ms());
     let aside = driven.aside();
     let view = driven.view();
-    tokio::spawn(Driver::new(driven, hub.clone(), rx).run());
+    let ending = CancellationToken::new();
+    tokio::spawn(Driver::new(driven, hub.clone(), rx, ending.clone()).run());
     SessionHandle {
         tx,
         hub,
         meta,
         aside,
         view,
+        ending,
     }
 }
 
@@ -102,6 +105,9 @@ pub struct SessionHandle<D> {
     aside: Option<AsideRef>,
     /// The conversation as it stands, for side questions ([`Driven::view`]).
     view: Option<AgentView>,
+    /// Cancelled once the session begins to end, before the conversation's
+    /// own close runs.
+    ending: CancellationToken,
 }
 
 impl<D> Clone for SessionHandle<D> {
@@ -112,6 +118,7 @@ impl<D> Clone for SessionHandle<D> {
             meta: self.meta.clone(),
             aside: self.aside.clone(),
             view: self.view.clone(),
+            ending: self.ending.clone(),
         }
     }
 }
