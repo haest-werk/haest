@@ -144,7 +144,9 @@ mod ring;
 mod status;
 
 pub use envelope::{Envelope, Framer, Path, WIRE_V, now_ms};
-pub use frames::{Access, Answerer, CompactTrigger, Level, Origin, Outbound, RETRY_LATER, Token};
+pub use frames::{
+    Access, Answerer, CompactTrigger, JobEnd, JobInfo, Level, Origin, Outbound, RETRY_LATER, Token,
+};
 pub use inbound::{Answer, Control, DecodeError, Inbound, Request, decode, decode_value};
 pub use lines::{LineDecoder, LineTooLong, encode_line};
 pub use ring::{Classify, FrameKind, Replay, Ring};

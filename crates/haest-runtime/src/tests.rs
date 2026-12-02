@@ -329,6 +329,8 @@ mod durable;
 mod hooks;
 #[cfg(feature = "session")]
 mod idle;
+#[cfg(feature = "session")]
+mod jobs_wire;
 mod lifecycle;
 mod lock;
 mod mods;

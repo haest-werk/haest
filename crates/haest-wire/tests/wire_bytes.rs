@@ -4,8 +4,8 @@
 //! is, and each line must read back as the value that wrote it.
 
 use haest_wire::{
-    Access, Answer, Answerer, CompactTrigger, Control, Envelope, Framer, Inbound, Level, Origin,
-    Outbound, Path, Request, Snapshot, State, UnknownWord, decode,
+    Access, Answer, Answerer, CompactTrigger, Control, Envelope, Framer, Inbound, JobEnd, JobInfo,
+    Level, Origin, Outbound, Path, Request, Snapshot, State, UnknownWord, decode,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::json;
@@ -359,4 +359,40 @@ fn an_unknown_word_names_the_words_there_are() {
         std::error::Error::source(&shape).is_some_and(|cause| cause.to_string().starts_with(said)),
         "{shape:?}"
     );
+}
+
+/// The background jobs' frames: the running set, a job's output, its end.
+#[test]
+fn the_job_frames_are_the_lines_they_are() {
+    let frames = [
+        Outbound::Jobs {
+            running: vec![JobInfo::new("b1", "npm run dev", "dev server")],
+        },
+        Outbound::Jobs { running: vec![] },
+        Outbound::JobOutput {
+            job: "b1".into(),
+            text: "ready\n".into(),
+        },
+        Outbound::JobEnded {
+            job: "b1".into(),
+            how: JobEnd::Killed,
+            code: Some(137),
+        },
+        Outbound::JobEnded {
+            job: "b2".into(),
+            how: JobEnd::Lost,
+            code: None,
+        },
+    ];
+    let lines = [
+        r#"{"v":1,"sid":"s1","seq":1,"ts":1000,"path":["main"],"type":"jobs","running":[{"id":"b1","command":"npm run dev","description":"dev server"}]}"#,
+        r#"{"v":1,"sid":"s1","seq":2,"ts":1000,"path":["main"],"type":"jobs","running":[]}"#,
+        r#"{"v":1,"sid":"s1","seq":3,"ts":1000,"path":["main"],"type":"job_output","job":"b1","text":"ready\n"}"#,
+        r#"{"v":1,"sid":"s1","seq":4,"ts":1000,"path":["main"],"type":"job_ended","job":"b1","how":"killed","code":137}"#,
+        r#"{"v":1,"sid":"s1","seq":5,"ts":1000,"path":["main"],"type":"job_ended","job":"b2","how":"lost"}"#,
+    ];
+    let mut framer = Framer::new("s1").with_clock(|| 1000);
+    for (frame, line) in frames.into_iter().zip(lines) {
+        pinned(&framer.stamp(Path::main(), frame), line);
+    }
 }

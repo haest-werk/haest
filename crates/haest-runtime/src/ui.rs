@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use haest_core::{compaction::CompactionResult, remedy::Limit};
-use haest_tools::SubagentEvent;
+use haest_tools::{Job, SubagentEvent};
 
 /// PLUG POINT: how the human hears from a conversation.
 ///
@@ -73,6 +73,16 @@ pub trait Ui: Send + Sync {
     /// `id` [`subagent`](Self::subagent) gets). Ignored by default.
     fn subagents_running(&self, _ids: &[String]) {}
 
+    /// The background jobs running now, each time that set changes (the
+    /// whole set, never a delta). Ignored by default.
+    fn jobs_running(&self, _jobs: &[Job]) {}
+
+    /// What a background job printed, as it arrives. Ignored by default.
+    fn job_output(&self, _job: &Job, _text: &str) {}
+
+    /// A background job ended: exited, or killed. Ignored by default.
+    fn job_ended(&self, _job: &Job) {}
+
     /// How the human gets past `limit` in this host (its command, its
     /// setting): added after haest's message about it, which names neither.
     /// None by default.
@@ -117,6 +127,15 @@ impl<T: Ui + ?Sized> Ui for Arc<T> {
     }
     fn subagents_running(&self, ids: &[String]) {
         (**self).subagents_running(ids);
+    }
+    fn jobs_running(&self, jobs: &[Job]) {
+        (**self).jobs_running(jobs);
+    }
+    fn job_output(&self, job: &Job, text: &str) {
+        (**self).job_output(job, text);
+    }
+    fn job_ended(&self, job: &Job) {
+        (**self).job_ended(job);
     }
     fn remedy(&self, limit: Limit) -> Option<String> {
         (**self).remedy(limit)

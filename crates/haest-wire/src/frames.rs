@@ -232,6 +232,31 @@ pub enum Outbound {
         /// It ended with an answer: not stopped, not out of budget, no error.
         ok: bool,
     },
+    /// The background jobs running now (shell commands left running), each
+    /// time that set changes: the whole set, never a delta, so the last one
+    /// a peer read is the conversation's. `stop_job` stops one.
+    Jobs {
+        /// Each running job.
+        running: Vec<JobInfo>,
+    },
+    /// What a background job printed, as it arrived.
+    JobOutput {
+        /// The job's id.
+        job: String,
+        /// The output, as it came (lines may be split across frames).
+        text: String,
+    },
+    /// A background job ended: nothing more comes from it.
+    JobEnded {
+        /// The job's id.
+        job: String,
+        /// How it ended.
+        how: JobEnd,
+        /// Its exit code, when known (a killed job's: the code its kill
+        /// left, e.g. 137).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<i32>,
+    },
     /// The first frame on a connection: who this is, and what the peer may do.
     Hello {
         /// The session file's id.
@@ -274,6 +299,52 @@ pub enum Outbound {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         code: Option<String>,
     },
+}
+
+/// A running background job, as [`Outbound::Jobs`] lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct JobInfo {
+    /// Its id, for `stop_job` and its output frames ("b1", "b2", ...).
+    pub id: String,
+    /// The command line, as the model gave it.
+    pub command: String,
+    /// What it is for, in short.
+    pub description: String,
+}
+
+impl JobInfo {
+    /// A job `id` running `command`, for `description`.
+    pub fn new(
+        id: impl Into<String>,
+        command: impl Into<String>,
+        description: impl Into<String>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            command: command.into(),
+            description: description.into(),
+        }
+    }
+}
+
+word_enum! {
+    /// How a background job ended ([`Outbound::JobEnded`]). More may come:
+    /// a `match` has a `_` arm.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    #[non_exhaustive]
+    pub enum JobEnd ("job end") {
+        /// It exited on its own.
+        Exited = "exited",
+        /// It was stopped (`stop_job`, KillShell, the conversation ending).
+        Killed = "killed",
+        /// A durable turn's job no process held for its lease, so it killed
+        /// itself.
+        Expired = "expired",
+        /// It ended while no process held it; how is not known.
+        Lost = "lost",
+    }
 }
 
 /// A refusal's [`code`](Outbound::Reply): the same request may be taken

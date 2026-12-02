@@ -18,8 +18,8 @@ use haest_core::{
 };
 use haest_mods::Mods;
 use haest_session::{Driven, DrivenStatus, Hub, RewritePrompt, RewritePromptRef};
-use haest_tools::SubagentEvent;
-use haest_wire::{CompactTrigger, Level, Outbound, Path};
+use haest_tools::{Job, JobStatus, SubagentEvent};
+use haest_wire::{CompactTrigger, JobEnd, JobInfo, Level, Outbound, Path};
 use tokio_util::sync::CancellationToken;
 
 use crate::{Runtime, Ui, ui::compacted_line};
@@ -279,6 +279,37 @@ impl Ui for HubUi {
 
     fn subagent(&self, id: &str, event: &SubagentEvent) {
         subagent_frame(&self.hub, id, event);
+    }
+
+    fn jobs_running(&self, jobs: &[Job]) {
+        let running = jobs
+            .iter()
+            .map(|j| JobInfo::new(&j.id, &j.command, &j.description))
+            .collect();
+        self.hub.publish(Path::main(), Outbound::Jobs { running });
+    }
+
+    fn job_output(&self, job: &Job, text: &str) {
+        let frame = Outbound::JobOutput {
+            job: job.id.clone(),
+            text: text.to_string(),
+        };
+        self.hub.publish(Path::main(), frame);
+    }
+
+    fn job_ended(&self, job: &Job) {
+        let how = match job.status {
+            JobStatus::Killed => JobEnd::Killed,
+            JobStatus::Expired => JobEnd::Expired,
+            JobStatus::Lost => JobEnd::Lost,
+            _ => JobEnd::Exited,
+        };
+        let frame = Outbound::JobEnded {
+            job: job.id.clone(),
+            how,
+            code: job.exit_code,
+        };
+        self.hub.publish(Path::main(), frame);
     }
 }
 

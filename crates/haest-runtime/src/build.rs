@@ -215,6 +215,9 @@ where
     let board = task_board(&hooks);
     let (sender, inbox) = inbox::inbox(&hooks, s.max_agent_turns);
     let jobs = jobs_for(s, sender.clone());
+    if let Some(jobs) = &jobs {
+        jobs.set_events(crate::job_events::UiJobEvents(ui.clone()));
+    }
     // A durable turn's background jobs outlive the process: their files go
     // beside the session file.
     #[cfg(feature = "durable")]

@@ -166,6 +166,7 @@ mod error;
 mod hooks;
 mod inbox;
 mod inputs;
+mod job_events;
 mod mods;
 mod parent;
 mod prompt;
