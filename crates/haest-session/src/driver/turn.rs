@@ -1,8 +1,9 @@
 //! One turn under the driver: its events to the hub, input that arrives
-//! steered into it (unless a change waits for the turn's end: then after
-//! that change), an interrupt and a snapshot at once, every other request
-//! after it. Requests are read whenever it waits on host code (the
-//! rewriter), so an interrupt or a close always reaches it.
+//! steered into it (unless a rewind, a clear or a new model waits for the
+//! turn's end: then after that change), an interrupt and a snapshot at
+//! once, every other request after it. Requests are read whenever it waits
+//! on host code (the rewriter), so an interrupt or a close always reaches
+//! it.
 
 use std::{
     collections::VecDeque,
@@ -31,12 +32,22 @@ struct Ran {
     users: usize,
 }
 
-/// A change waits in `deferred` for the turn to end (a rewind, a clear, a
-/// new model): input sent after it waits behind it, in order, rather than
-/// be steered into a turn the change comes after. A rewind would cut it, a
-/// clear would drop it, a new model would never have read it.
+/// A change waits in `deferred` for the turn to end that input sent after
+/// it must come after: a rewind would cut it, a clear would drop it, a new
+/// model would never have read it. That input waits behind it, in order,
+/// rather than be steered into the running turn. Any other change (the
+/// effort, where compaction runs) leaves input steering in as ever: "stop,
+/// do this instead" still reaches the model at the next step.
 fn change_waits<D>(deferred: &VecDeque<Command<D>>) -> bool {
-    (deferred.iter()).any(|cmd| matches!(cmd, Command::Control { .. }))
+    (deferred.iter()).any(|cmd| {
+        matches!(
+            cmd,
+            Command::Control {
+                control: Control::Rewind { .. } | Control::Clear | Control::SetModelSpec(_),
+                ..
+            }
+        )
+    })
 }
 
 impl<D: Driven> Driver<D> {

@@ -61,11 +61,17 @@ impl RuntimeHooks {
         std::mem::replace(&mut held(&self.0.numbering).live, numbers)
     }
 
-    /// The number each of `history`'s messages has in the session file; None
-    /// for one it holds no record of (a compaction's summary, a result made
-    /// up for an interrupted call, a record that did not land). What a
-    /// session's `history` reply numbers its messages by (feature
-    /// `session`).
+    /// The number each of `history`'s messages was written under; None for
+    /// one never written as a message (a compaction's summary, a result
+    /// made up for an interrupted call). What a session's `history` reply
+    /// numbers its messages by (feature `session`).
+    ///
+    /// A message takes its number as its record is queued, and keeps it
+    /// here whether or not the record lands: one whose write failed still
+    /// has a number the file lacks, and a rewind to it is refused
+    /// ([`RewindError::UnknownMessage`](haest_core::session::RewindError::UnknownMessage))
+    /// until these numbers are next read from the file (a resume, or a
+    /// rewind that is made). Nothing waits for a write to land first.
     #[cfg(any(test, feature = "session"))]
     pub(crate) fn numbers_of(&self, history: &[Message]) -> Vec<Option<u64>> {
         held(&self.0.numbering).live.of(history)

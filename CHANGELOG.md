@@ -210,8 +210,12 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   counted before their bodies are read). It is the same after a restart
   and no two messages of a session share one; a record that did not land
   leaves its number unused, and the numbers after it stay what the events
-  named. A `/clear` starts a new session numbered from 1 again, so a
-  rewind names the session as well as the number.
+  named. One exception: a message lost at the very end of the file whose
+  write left no bytes, or tore before its `n` was whole, leaves nothing to
+  read, so after a restart its number goes to the next message (a line
+  torn later still counts its `n`). A `/clear` starts a new session
+  numbered from 1 again, so a rewind names the session as well as the
+  number.
   haest-core: the session record `rewind` (`SessionRecord::Rewind`, `to`):
   `replay` and the durable run readers drop the messages written before it
   past `to`, and the compactions written after message `to` (a durable run
@@ -293,11 +297,13 @@ fields it does not know.)
 
 ### Fixes
 
-- haest-session: a turn sent while a change waits for the running turn to
-  end (a `set_model`, a `clear`, a `rewind`) runs after that change, as a
-  turn of its own. It used to be steered into the running turn and
-  answered with that turn's end, so a clear then dropped it, a rewind cut
-  it, and a new model never read it.
+- haest-session: a turn sent while a `set_model`, a `clear` or a `rewind`
+  waits for the running turn to end runs after that change, as a turn of
+  its own. It used to be steered into the running turn and answered with
+  that turn's end, so a clear then dropped it, a rewind cut it, and a new
+  model never read it. Only those three hold a turn back: one sent after
+  a `set_effort`, a `set_compact_at` or a `set_idle_compact` still steers
+  into the running turn at its next step.
 - `anthropic:claude-haiku-5-5` and `anthropic:claude-fable-5-2` are in the
   catalog, priced like their OpenRouter rows. A direct run of either booked
   no cost before (Anthropic's API reports none), so `max_turn_usd` and the

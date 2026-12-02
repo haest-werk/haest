@@ -29,16 +29,26 @@ impl<U> Runtime<U> {
     /// is read again: an error that was another record's leaves the cut
     /// made; a rewind record that did not land is undone in memory too.
     ///
+    /// Two things the file cannot settle. When the write reports an error
+    /// and the file cannot be read back either, the rewind is reported not
+    /// made and memory is left whole, though the record may have landed: a
+    /// resume then finds the cut. And because memory is rebuilt from the
+    /// file, a message below the cut whose own record never landed (a full
+    /// disk) is gone from memory after the rewind too, though the model read
+    /// it before; when it was an answer with tool calls, the results of
+    /// those calls that did land stay, with no call before them.
+    ///
     /// # Errors
     ///
     /// [`RewindError::OtherSession`] when `session` is not the one the
     /// conversation is on (a /clear numbers its new one from 1 again);
     /// [`RewindError::UnknownMessage`] when the session holds no message of
-    /// that number to stop at; [`RewindError::TurnOpen`] when a durable turn
-    /// is not over (feature `durable`); [`RewindError::Read`] or
-    /// [`RewindError::Write`] when the session file could not be read or the
-    /// record did not land (or the file could not be read back to tell).
-    /// Nothing is cut then.
+    /// that number to stop at (a message whose record did not land among
+    /// them); [`RewindError::TurnOpen`] when a durable turn is not over
+    /// (feature `durable`); [`RewindError::Read`] or [`RewindError::Write`]
+    /// when the session file could not be read or the record did not land
+    /// (or the file could not be read back to tell, above). Nothing is cut
+    /// then.
     pub async fn rewind(&mut self, session: &str, number: u64) -> Result<u64, RewindError> {
         #[cfg(feature = "durable")]
         if (self.durable.as_ref()).is_some_and(crate::durable::Durable::turn_open) {

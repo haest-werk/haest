@@ -54,6 +54,28 @@ fn a_lost_line_leaves_a_gap_never_shifts_the_numbers_after_it() {
     assert_eq!(s.numbered, 5);
 }
 
+/// The last message line was torn (a crash, a full disk) after its `n` was
+/// written: the number still counts, so a resume never hands it out again.
+/// One torn before its `n`, or a number deep in a body with none of its
+/// own, gives nothing back.
+#[test]
+fn a_number_torn_at_the_tail_is_never_handed_out_again() {
+    let mut lines = two_turns();
+    lines.push(r#"{"type":"message","t":1,"n":5,"message":{"role":"us"#.to_string());
+    let s = replay(&file(&lines));
+    assert_eq!((s.numbered, s.messages.len(), s.corrupt_lines), (5, 4, 1));
+
+    for torn in [
+        r#"{"type":"message","t":1,"#,
+        r#"{"type":"message","t":1,"message":{"role":"assistant","content":[{"input":{"n":99"#,
+        r#"{"type":"ledger","t":1,"n":9,"#,
+    ] {
+        let mut lines = two_turns();
+        lines.push(torn.to_string());
+        assert_eq!(replay(&file(&lines)).numbered, 4, "{torn}");
+    }
+}
+
 /// A file from before numbers were written counts its message lines by
 /// their `type` alone: a line this haest cannot read the body of (a newer
 /// haest's message shape) still counts, so no later reader that can read

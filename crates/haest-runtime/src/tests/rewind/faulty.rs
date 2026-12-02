@@ -4,7 +4,10 @@
 use std::{
     io,
     path::Path,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use async_trait::async_trait;
@@ -21,6 +24,8 @@ pub(super) struct Faulty {
     pub(super) mem: MemFs,
     /// Writes whose bytes hold this fail; "" = every write.
     refused: Mutex<Option<&'static str>>,
+    /// A refused append leaves its first half ([`Faulty::tear`]).
+    tears: AtomicBool,
     on_read: Mutex<Option<OnRead>>,
 }
 
@@ -29,8 +34,15 @@ impl Faulty {
         Arc::new(Self {
             mem: MemFs::new(),
             refused: Mutex::default(),
+            tears: AtomicBool::new(false),
             on_read: Mutex::default(),
         })
+    }
+
+    /// From now on a refused append leaves the first half of its bytes, as
+    /// a full disk takes what fits: a torn line.
+    pub(super) fn tear(&self) {
+        self.tears.store(true, Ordering::SeqCst);
     }
 
     /// From now on every write whose bytes hold `holding` fails ("" = every
@@ -76,7 +88,12 @@ impl Fs for Faulty {
         self.mem.write(path, data).await
     }
     async fn append(&self, path: &Path, data: &[u8]) -> io::Result<()> {
-        self.check(data)?;
+        if let Err(full) = self.check(data) {
+            if self.tears.load(Ordering::SeqCst) {
+                self.mem.append(path, &data[..data.len() / 2]).await?;
+            }
+            return Err(full);
+        }
         self.mem.append(path, data).await
     }
     async fn create_dir(&self, path: &Path) -> io::Result<()> {

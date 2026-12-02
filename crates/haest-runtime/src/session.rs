@@ -148,9 +148,12 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
         self.agent().history().to_vec()
     }
 
-    /// The numbers the session file holds them under: None for a
-    /// compaction's summary, a result made up for an interrupted call, and
-    /// a message whose record did not land.
+    /// The numbers their records were written under: None for a
+    /// compaction's summary and a result made up for an interrupted call.
+    /// A message whose record did not land still has the number it was
+    /// queued under, which the file lacks: a rewind to it is refused
+    /// `unknown_message` until the numbers are next read from the file (a
+    /// resume, or a rewind that is made).
     fn numbers_of(&self, history: &[Message]) -> Vec<Option<u64>> {
         self.hooks().numbers_of(history)
     }
