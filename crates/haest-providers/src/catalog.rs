@@ -285,6 +285,22 @@ mod tests {
         }
     }
 
+    /// Every Claude model haest offers over OpenRouter is a direct row too,
+    /// at the same price: a direct run of one the catalog lacks books no
+    /// cost (Anthropic's API reports none), so no spending cap ever trips.
+    #[test]
+    fn every_claude_model_over_openrouter_is_a_direct_row_at_its_price() {
+        let c = Catalog::builtin();
+        let direct = c.provider_pricing("anthropic");
+        let missing: Vec<String> = (c.models())
+            .filter_map(|m| Some((m.spec.strip_prefix("openrouter:anthropic/")?, m)))
+            .map(|(id, m)| (id.replace('.', "-"), m.pricing.as_ref()))
+            .filter(|(id, price)| direct.get(id) != *price)
+            .map(|(id, _)| id)
+            .collect();
+        assert_eq!(missing, Vec::<String>::new());
+    }
+
     #[test]
     fn an_unknown_spec_is_unknown_not_text_only() {
         let c = Catalog::builtin();

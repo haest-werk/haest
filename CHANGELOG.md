@@ -159,6 +159,10 @@ Every wire addition above is additive: `WIRE_V` stays 1.
 
 ### Fixes
 
+- `anthropic:claude-haiku-5-5` and `anthropic:claude-fable-5-2` are in the
+  catalog, priced like their OpenRouter rows. A direct run of either booked
+  no cost before (Anthropic's API reports none), so `max_turn_usd` and the
+  other spending caps never tripped on them.
 - ACP: the client's plan follows every change to the task list (a clear, a
   resumed list), read from the stream's `tasks` frame instead of from the
   board after each `todo.write`.
