@@ -7,6 +7,7 @@ use std::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use super::{
+    PrefixSize,
     call_ids::CallIds,
     delivery::suspended,
     durable::cut::past_cut_answers,
@@ -278,6 +279,7 @@ impl Agent {
             t.refused_by = too_big.limit;
             return refuse(resolved.model(), &too_big.text, t);
         }
+        self.prefix = Some(PrefixSize::of(&req.system, req.sent_tools(), estimate));
         t.sink.emit(LoopEvent::ModelStart {
             provider: resolved.provider().id().to_string(),
             model: resolved.model().to_string(),

@@ -393,6 +393,8 @@ fn snapshot(status: &DrivenStatus, state: State, queued: usize, last_seq: u64) -
         window: status.window,
         compact_at: status.compact_at,
         compactions: status.compactions,
+        system_tokens: status.prefix.map(|p| p.system),
+        tool_tokens: status.prefix.map(|p| p.tools),
         last_seq,
     }
 }

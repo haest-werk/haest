@@ -410,7 +410,8 @@ pub async fn compact(
 mod size;
 mod summary;
 
-use size::{Sizer, calibrated};
+use size::Sizer;
+pub(crate) use size::calibrated;
 use summary::summarize;
 
 #[cfg(test)]

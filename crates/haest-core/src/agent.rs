@@ -22,6 +22,7 @@ mod control;
 mod delivery;
 mod durable;
 mod hooks;
+mod prefix;
 #[cfg(test)]
 pub(crate) mod test_support;
 mod tool_changes;
@@ -48,6 +49,8 @@ use crate::{
 pub use control::AgentControl;
 use control::Running;
 pub(crate) use delivery::Delivery;
+pub(crate) use prefix::PrefixSize;
+pub use prefix::PrefixTokens;
 use turn::Turn;
 
 /// How a new [`Agent`] starts: its model, its effort, any history to resume,
@@ -192,6 +195,8 @@ pub struct Agent {
     pub(crate) holds_open: bool,
     /// Compactions of this agent's history ([`crate::compaction::compact`]).
     pub(crate) compactions: u32,
+    /// The last request's system prompt and tools, estimated as it went out.
+    pub(crate) prefix: Option<PrefixSize>,
 }
 
 /// The model, the effort, how long the history is and whether a turn runs;
@@ -223,7 +228,16 @@ impl Agent {
             cache: CacheState::new(opts.cache),
             holds_open: false,
             compactions: 0,
+            prefix: None,
         }
+    }
+
+    /// Of the context the last model call filled, about how much the system
+    /// prompt and the tool definitions took: estimated on that request as
+    /// it went out, scaled by how it measured. None before this agent's
+    /// first call (a resumed conversation's included).
+    pub fn prefix_tokens(&self) -> Option<PrefixTokens> {
+        Some(self.prefix?.measured(&self.history))
     }
 
     /// How many times [`compact`](crate::compaction::compact) summarised

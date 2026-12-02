@@ -69,6 +69,17 @@ pub struct Snapshot {
     /// wire that a compaction ran; absent while 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub compactions: u32,
+    /// Of `context`, about how many tokens the system prompt took
+    /// (instructions, memory, the skills it lists): estimated on the last
+    /// call's request and scaled by how that call measured. With
+    /// `toolTokens`, what a context meter shows apart from the
+    /// conversation itself. None before a call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system_tokens: Option<u64>,
+    /// Of `context`, about how many tokens the tool definitions took,
+    /// estimated as `systemTokens` is. None before a call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_tokens: Option<u64>,
     /// The seq of the last stream frame.
     pub last_seq: u64,
 }

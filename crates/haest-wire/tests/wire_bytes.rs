@@ -286,6 +286,18 @@ fn the_context_fields_added_since_are_the_line_they_are() {
         &framer.stamp(Path::main(), status),
         r#"{"v":1,"sid":"s1","seq":1,"ts":1000,"path":["main"],"type":"status","state":"idle","session":"x","model":"m","queued":0,"messages":2,"context":1200,"window":200000,"compactAt":160000,"compactions":2,"lastSeq":3}"#,
     );
+    let split = Outbound::Status(Snapshot {
+        state: State::Idle,
+        context: Some(1200),
+        system_tokens: Some(300),
+        tool_tokens: Some(500),
+        last_seq: 4,
+        ..Snapshot::default()
+    });
+    pinned(
+        &framer.stamp(Path::main(), split),
+        r#"{"v":1,"sid":"s1","seq":2,"ts":1000,"path":["main"],"type":"status","state":"idle","session":"","model":"","queued":0,"messages":0,"context":1200,"systemTokens":300,"toolTokens":500,"lastSeq":4}"#,
+    );
 }
 
 /// A compaction as it happens: a context size is left out when nothing

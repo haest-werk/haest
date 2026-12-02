@@ -270,7 +270,7 @@ pub use prelude::*;
 /// `CancellationToken`) comes from those crates; the `haest` facade's
 /// prelude has both.
 pub mod prelude {
-    pub use crate::agent::{Agent, AgentControl, AgentOptions};
+    pub use crate::agent::{Agent, AgentControl, AgentOptions, PrefixTokens};
     pub use crate::cache::{
         CachePlan, CachePolicy, CachePolicyRef, CacheTtl, IdleAction, IdleState, PrewarmRefused,
         RequestShape,

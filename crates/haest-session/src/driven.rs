@@ -30,6 +30,9 @@ pub struct DrivenStatus {
     pub compact_at: Option<u64>,
     /// How many times it compacted since its process started.
     pub compactions: u32,
+    /// Of `context`, about how much the system prompt and the tool
+    /// definitions took ([`Agent::prefix_tokens`]); None before a call.
+    pub prefix: Option<haest_core::PrefixTokens>,
 }
 
 /// PLUG POINT: what a person's text becomes before the model reads it (a
@@ -310,6 +313,7 @@ impl Driven for Agent {
             // A bare agent compacts only when its host asks.
             compact_at: None,
             compactions: self.compactions(),
+            prefix: self.prefix_tokens(),
         }
     }
 

@@ -54,7 +54,7 @@ impl Sizer {
 /// `estimate` scaled by `measured / measured_estimate`, the last call's real
 /// size over its estimate (live: 64,584 estimated where the call measured
 /// 102,219). Unscaled when either is 0; the ratio is held within [`RATIO`].
-pub(super) fn calibrated(estimate: u64, measured: u64, measured_estimate: u64) -> u64 {
+pub(crate) fn calibrated(estimate: u64, measured: u64, measured_estimate: u64) -> u64 {
     if measured == 0 || measured_estimate == 0 {
         return estimate;
     }
