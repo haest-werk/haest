@@ -695,7 +695,7 @@
             "image",
             "video"
           ],
-          "contextWindow": 1048575,
+          "contextWindow": 1048576,
           "reasoning": {
             "mandatory": true,
             "efforts": [
@@ -941,7 +941,7 @@
             "image",
             "video"
           ],
-          "contextWindow": 1000000,
+          "contextWindow": 262144,
           "reasoning": {
             "mandatory": true,
             "efforts": [
