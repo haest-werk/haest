@@ -16,11 +16,13 @@ use haest_settings::{CacheSettings, CompactBeforeExpire, MinContext};
 /// summary and the smaller next write cost less than writing it all again.
 const IDLE_MIN_CONTEXT: MinContext = MinContext::Share(0.25);
 
-/// The peer's choices; 0 = the settings' own.
 /// The lowest mark a peer may set: below it the prompt and the tools alone
 /// pass the mark, and a summary would run before every model call.
+#[cfg(any(test, feature = "session"))]
 pub(crate) const MIN_COMPACT_PERCENT: u8 = 10;
 
+/// The peer's choices; 0 = the settings' own. Only a session's peer sets
+/// them (feature `session`); without one they stay the settings'.
 #[derive(Debug, Default)]
 pub(crate) struct CompactOverrides {
     /// Compact at this percent of the window (10-99; 0 = the settings').
@@ -38,6 +40,7 @@ impl CompactOverrides {
     /// Above 99 (a conversation must compact before its window is full), or
     /// below [`MIN_COMPACT_PERCENT`] (the prompt and the tools alone would
     /// pass the mark, so a summary would run before every model call).
+    #[cfg(any(test, feature = "session"))]
     pub(crate) fn set_percent(&self, percent: u8) -> Result<(), String> {
         if percent != 0 && !(MIN_COMPACT_PERCENT..=99).contains(&percent) {
             return Err(format!(
@@ -56,6 +59,7 @@ impl CompactOverrides {
 
     /// Whether an idle conversation compacts before its cache expires;
     /// None: as the settings say again.
+    #[cfg(any(test, feature = "session"))]
     pub(crate) fn set_idle(&self, on: Option<bool>) {
         let code = match on {
             Some(true) => 1,

@@ -10,7 +10,6 @@ use haest_core::{
     error::report,
     now_ms,
     session::SessionRecord,
-    threshold::Threshold,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -46,7 +45,9 @@ impl RuntimeHooks {
 
     /// Where a conversation on the model `spec` compacts itself, in tokens:
     /// the mark [`compaction_for`](Self::compaction_for)'s check reads.
+    #[cfg(any(test, feature = "session"))]
     pub(crate) fn compacts_at(&self, spec: &str) -> Option<u64> {
+        use haest_core::threshold::Threshold;
         let cfg = self.compaction_for(spec);
         let mark = cfg.mark().value(Some(cfg.context_window as f64))?;
         Some(mark as u64)
