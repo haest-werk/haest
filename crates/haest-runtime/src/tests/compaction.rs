@@ -14,8 +14,9 @@ use std::{
 use haest_core::{
     Agent, AgentControl, AgentDeps, AgentOptions, AssistantMessage, LoopEvent, Message, ModelError,
     Provider, ProviderEvent, ProviderRef, ProviderRequest, ResolvedModel, ShutWorkspace,
-    StopReason, Tools, TurnOutcome,
+    StopReason, Tools, TurnOutcome, Usage,
     caps::ConversationCaps,
+    compaction::needs_compaction,
     ledger::Ledger,
     provider::ProviderStream,
     testing::{ScriptedProvider, text_answer},
@@ -137,6 +138,30 @@ impl Provider for EscOnEveryCall {
         }
         self.replies.stream(req)
     }
+}
+
+/// The mark a status reports is where compaction runs: a context that fills
+/// it compacts before the next call, one token under it does not. A
+/// `compact_at` under the window's share is that mark.
+#[tokio::test]
+async fn the_reported_compaction_mark_is_where_compaction_runs() {
+    let mut s = settings();
+    s.caps.compact_at = 100_000;
+    let (hooks, _) = hooks(s);
+    let spec = "scripted:m";
+    let mark = hooks.compacts_at(spec).unwrap();
+    let cfg = hooks.compaction_for(spec);
+    let filled = |input| {
+        let mut a = text_answer("a");
+        a.usage = Usage {
+            input,
+            ..Usage::default()
+        };
+        vec![Message::user("q"), Message::Assistant(a)]
+    };
+    assert!(needs_compaction(&filled(mark), &cfg), "at {mark}");
+    assert!(!needs_compaction(&filled(mark - 1), &cfg), "under {mark}");
+    assert_eq!(mark, 100_000);
 }
 
 #[tokio::test]

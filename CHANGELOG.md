@@ -41,6 +41,20 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   gains `Config::background_session`; haest-transport gains
   `UnixSocket::with_detached` and `SocketDiscovery::detached` (a discovery
   file without it reads as not detached).
+- The wire's `status` frame and `snapshot` reply say where the context
+  stands, for a peer's context meter: `context` (what the last model call
+  put in the context window), `window` (what it is measured against) and
+  `compactAt` (where the conversation compacts itself: 80% of the window,
+  or `compact_at` when lower). Each is absent until known, so a reader of
+  the older lines reads them as before (wire additive, `WIRE_V` stays 1).
+  haest-wire's `Snapshot` and haest-session's `DrivenStatus` gain the
+  fields `context`, `window` and `compact_at`.
+
+### Breaking changes
+
+- haest-wire's `Snapshot` and haest-session's `DrivenStatus` gained fields
+  (above): a struct literal that names every field needs
+  `..Default::default()` (or the three new ones).
 
 ## 0.9.0 (2026-12-01)
 

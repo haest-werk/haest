@@ -1,6 +1,7 @@
 mod idle;
 #[cfg(feature = "approvals")]
 mod open_ask;
+mod status;
 mod support;
 mod wake;
 

@@ -141,10 +141,12 @@ mod frames;
 mod inbound;
 mod lines;
 mod ring;
+mod status;
 
 pub use envelope::{Envelope, Framer, Path, WIRE_V, now_ms};
-pub use frames::{Access, Answerer, Level, Origin, Outbound, RETRY_LATER, Snapshot, State, Token};
+pub use frames::{Access, Answerer, Level, Origin, Outbound, RETRY_LATER, Token};
 pub use inbound::{Answer, Control, DecodeError, Inbound, Request, decode, decode_value};
 pub use lines::{LineDecoder, LineTooLong, encode_line};
 pub use ring::{Classify, FrameKind, Replay, Ring};
+pub use status::{Snapshot, State};
 pub use words::UnknownWord;

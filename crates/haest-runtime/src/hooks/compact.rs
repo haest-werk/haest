@@ -8,6 +8,7 @@ use haest_core::{
     error::report,
     now_ms,
     session::SessionRecord,
+    threshold::Threshold,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -33,6 +34,14 @@ impl RuntimeHooks {
             ceiling: Some(self.settings().caps.compact_at).filter(|n| *n > 0),
             ..CompactionOptions::new(self.window(spec))
         }
+    }
+
+    /// Where a conversation on the model `spec` compacts itself, in tokens:
+    /// the mark [`compaction_for`](Self::compaction_for)'s check reads.
+    pub(crate) fn compacts_at(&self, spec: &str) -> Option<u64> {
+        let cfg = self.compaction_for(spec);
+        let mark = cfg.mark().value(Some(cfg.context_window as f64))?;
+        Some(mark as u64)
     }
 
     /// Compact `agent`'s conversation now: the older messages become one

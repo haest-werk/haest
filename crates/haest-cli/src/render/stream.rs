@@ -156,11 +156,8 @@ mod tests {
             state: State::Idle,
             session: "x".into(),
             model_spec: "m".into(),
-            effort: None,
-            usd: None,
             queued,
-            messages: 0,
-            last_seq: 0,
+            ..haest::wire::Snapshot::default()
         })
     }
 

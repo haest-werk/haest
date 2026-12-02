@@ -243,11 +243,7 @@ mod tests {
                     state,
                     session: "s".into(),
                     model_spec: "m".into(),
-                    effort: None,
-                    usd: None,
-                    queued: 0,
-                    messages: 0,
-                    last_seq: 0,
+                    ..Snapshot::default()
                 }),
             )
         };

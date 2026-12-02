@@ -125,12 +125,16 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
     }
 
     fn status(&self) -> DrivenStatus {
+        let spec = self.agent().model_spec();
         DrivenStatus {
             session: self.session_id(),
-            model_spec: self.agent().model_spec().to_string(),
+            model_spec: spec.to_string(),
             effort: self.agent().effort(),
             usd: session_usd(self.agent()),
             messages: self.agent().history().len(),
+            context: Some(self.agent().context_tokens()).filter(|n| *n > 0),
+            window: Some(self.hooks().window(spec)),
+            compact_at: self.hooks().compacts_at(spec),
         }
     }
 

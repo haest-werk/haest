@@ -22,6 +22,12 @@ pub struct DrivenStatus {
     pub usd: Option<f64>,
     /// Messages in its history.
     pub messages: usize,
+    /// What the last model call put in the context window, in tokens; None before any.
+    pub context: Option<u64>,
+    /// The context window `context` is measured against; None when unknown.
+    pub window: Option<u64>,
+    /// Where it compacts itself, in tokens; None when it does not on its own.
+    pub compact_at: Option<u64>,
 }
 
 /// PLUG POINT: what a person's text becomes before the model reads it (a
@@ -290,6 +296,10 @@ impl Driven for Agent {
             effort: self.effort(),
             usd,
             messages: Agent::history(self).len(),
+            context: Some(self.context_tokens()).filter(|n| *n > 0),
+            window: self.context_window(),
+            // A bare agent compacts only when its host asks.
+            compact_at: None,
         }
     }
 

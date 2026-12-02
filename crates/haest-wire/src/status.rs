@@ -1,0 +1,69 @@
+//! [`Snapshot`]: the conversation now, as a `status` frame and a `snapshot`
+//! reply carry it, and the [`State`] word it uses.
+
+use serde::{Deserialize, Serialize};
+
+use crate::words::word_enum;
+
+word_enum! {
+    /// Whether a turn is running. More states may come (paused, compacting):
+    /// a `match` has a `_` arm.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    #[non_exhaustive]
+    pub enum State ("state") {
+        /// No turn runs: a turn sent now starts at once (unless the host holds it).
+        #[default]
+        Idle = "idle",
+        /// A turn runs: a turn sent now joins it at its next step.
+        Running = "running",
+    }
+}
+
+/// The conversation now: what a [`Outbound::Status`](crate::Outbound::Status)
+/// frame and a `snapshot` reply carry.
+///
+/// ```
+/// use haest_wire::{Snapshot, State};
+///
+/// let s = Snapshot { model_spec: "anthropic:claude-opus-5-5".into(), ..Snapshot::default() };
+/// let json = serde_json::to_value(&s)?;
+/// assert_eq!((json["state"].as_str(), json["lastSeq"].as_u64()), (Some("idle"), Some(0)));
+/// assert_eq!(json["model"], "anthropic:claude-opus-5-5");
+/// # Ok::<(), serde_json::Error>(())
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Snapshot {
+    /// Whether a turn is running.
+    pub state: State,
+    /// The session file's id now (a cleared conversation has a new one).
+    pub session: String,
+    /// The model, `provider:model` (the key `model`).
+    #[serde(rename = "model")]
+    pub model_spec: String,
+    /// The reasoning effort's word; None = the model's own default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    /// What the conversation has cost so far, when its models are priced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usd: Option<f64>,
+    /// Turns waiting to run.
+    pub queued: usize,
+    /// Messages in the history.
+    pub messages: usize,
+    /// What the last model call put in the context window, in tokens; None
+    /// before any (a host's context meter reads it against `window`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<u64>,
+    /// The context window `context` is measured against, in tokens (the one
+    /// compaction measures against); None when the conversation knows none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<u64>,
+    /// Where the conversation compacts itself, in tokens: a share of the
+    /// window, or the `compact_at` setting when that is lower. None when it
+    /// does not compact on its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compact_at: Option<u64>,
+    /// The seq of the last stream frame.
+    pub last_seq: u64,
+}

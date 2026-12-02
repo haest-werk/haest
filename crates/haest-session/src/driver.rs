@@ -385,6 +385,9 @@ fn snapshot(status: &DrivenStatus, state: State, queued: usize, last_seq: u64) -
         usd: status.usd,
         queued,
         messages: status.messages,
+        context: status.context,
+        window: status.window,
+        compact_at: status.compact_at,
         last_seq,
     }
 }

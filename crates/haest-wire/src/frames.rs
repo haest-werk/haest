@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{Answer, words::word_enum};
+use crate::{Answer, Snapshot, words::word_enum};
 
 word_enum! {
     /// What a peer may do: watch the stream, or also send turns, control verbs
@@ -59,56 +59,6 @@ word_enum! {
         /// A peer with `command` access (`approval_answer`).
         Peer = "peer",
     }
-}
-
-word_enum! {
-    /// Whether a turn is running. More states may come (paused, compacting):
-    /// a `match` has a `_` arm.
-    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-    #[non_exhaustive]
-    pub enum State ("state") {
-        /// No turn runs: a turn sent now starts at once (unless the host holds it).
-        #[default]
-        Idle = "idle",
-        /// A turn runs: a turn sent now joins it at its next step.
-        Running = "running",
-    }
-}
-
-/// The conversation now: what a [`Outbound::Status`] frame and a `snapshot`
-/// reply carry.
-///
-/// ```
-/// use haest_wire::{Snapshot, State};
-///
-/// let s = Snapshot { model_spec: "anthropic:claude-opus-5-5".into(), ..Snapshot::default() };
-/// let json = serde_json::to_value(&s)?;
-/// assert_eq!((json["state"].as_str(), json["lastSeq"].as_u64()), (Some("idle"), Some(0)));
-/// assert_eq!(json["model"], "anthropic:claude-opus-5-5");
-/// # Ok::<(), serde_json::Error>(())
-/// ```
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Snapshot {
-    /// Whether a turn is running.
-    pub state: State,
-    /// The session file's id now (a cleared conversation has a new one).
-    pub session: String,
-    /// The model, `provider:model` (the key `model`).
-    #[serde(rename = "model")]
-    pub model_spec: String,
-    /// The reasoning effort's word; None = the model's own default.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub effort: Option<String>,
-    /// What the conversation has cost so far, when its models are priced.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub usd: Option<f64>,
-    /// Turns waiting to run.
-    pub queued: usize,
-    /// Messages in the history.
-    pub messages: usize,
-    /// The seq of the last stream frame.
-    pub last_seq: u64,
 }
 
 /// A credential a frame carries (a broker's token, in `hello`). On the wire
