@@ -6,7 +6,21 @@ versioned on its own, is not in the workspace. Wire formats change only where an
 entry says so: the session file, `--json` NDJSON, `providers.json`,
 `.mcp.json`, the settings keys and the `HAEST_*` variables.
 
-## Unreleased
+## 0.10.0 (2026-12-03)
+
+haest-issues 0.9.0 goes with it: nothing in it changed, and its haest-core
+and haest-http are 0.10.0's. haest-gui 0.1.4 goes with it: a call that an
+earlier ALWAYS let through shows in its stream as a note, and it depends on
+haest 0.10.0.
+
+A program that drives haest over `--stdio` can now do what a person at
+haest's own prompt can: run slash commands, see the context meter, the
+background jobs and the task list, stop or message a subagent, cancel a
+background job, ask a side question, use plan mode, and cut the
+conversation back to one of its messages. The CLI runs a conversation in
+the background (`haest --bg`, `haest attach`). Some public types gained
+fields or variants; Breaking changes lists them. The wire stays `WIRE_V` 1:
+every new field and frame is one an older reader skips.
 
 ### Added
 
