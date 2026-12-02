@@ -242,11 +242,19 @@ fn a_parent_runs_slash_commands_as_turns() {
     assert_eq!(applied, "sandboxed\n", "{frames:#?}");
     assert_eq!(model.requests().len(), 2);
 
-    // /compact runs the summary call, and the status says one ran: the
-    // only sign on the wire. It may come just before the reply or after.
+    // /compact runs the summary call: a `compacted` frame says so as it
+    // happens, the human's, with the summary; the status counts it (it may
+    // come just before the reply or after).
     parent.turn("s3", "/compact");
+    let frames = parent.reply("s3");
+    let compacted = frames.iter().find(|f| ty(f) == "compacted");
+    let compacted = compacted.unwrap_or_else(|| panic!("no compacted frame: {frames:#?}"));
+    assert_eq!(compacted["trigger"], "manual");
+    assert_eq!(compacted["summary"], "Earlier: new.txt was written.");
+    assert!(compacted["kept"].as_u64() > Some(0), "{compacted}");
+    assert!(compacted["contextBefore"].as_u64() > Some(0), "{compacted}");
     let counted = |f: &Value| ty(f) == "status" && f["compactions"] == 1;
-    if !parent.reply("s3").iter().any(counted) {
+    if !frames.iter().any(counted) {
         parent.until(counted);
     }
     assert_eq!(model.requests().len(), 3, "the summary call");

@@ -41,7 +41,7 @@
 //!   `thinking_delta`, `tool_call_start`, `assistant`, `tool_result`, `guard`,
 //!   `turn_end` (haest-core's `LoopEvent`; a subagent's carry its path);
 //! - [`Outbound::Notice`], [`Outbound::Ask`], [`Outbound::Status`],
-//!   [`Outbound::ApprovalAsk`], [`Outbound::ApprovalWithdrawn`],
+//!   [`Outbound::Compacted`], [`Outbound::ApprovalAsk`], [`Outbound::ApprovalWithdrawn`],
 //!   [`Outbound::ApprovalAnswered`], [`Outbound::SubagentStarted`],
 //!   [`Outbound::SubagentStopped`].
 //!
@@ -144,7 +144,7 @@ mod ring;
 mod status;
 
 pub use envelope::{Envelope, Framer, Path, WIRE_V, now_ms};
-pub use frames::{Access, Answerer, Level, Origin, Outbound, RETRY_LATER, Token};
+pub use frames::{Access, Answerer, CompactTrigger, Level, Origin, Outbound, RETRY_LATER, Token};
 pub use inbound::{Answer, Control, DecodeError, Inbound, Request, decode, decode_value};
 pub use lines::{LineDecoder, LineTooLong, encode_line};
 pub use ring::{Classify, FrameKind, Replay, Ring};

@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use haest_core::remedy::Limit;
+use haest_core::{compaction::CompactionResult, remedy::Limit};
 use haest_tools::SubagentEvent;
 
 /// PLUG POINT: how the human hears from a conversation.
@@ -58,6 +58,13 @@ pub trait Ui: Send + Sync {
         self.info(headline);
     }
 
+    /// The conversation was compacted, `manual` when the human's /compact
+    /// asked for it. By default an [`info`](Self::info) line saying how many
+    /// messages were kept; a host that tells a program says the rest.
+    fn compacted(&self, result: &CompactionResult, _manual: bool) {
+        self.info(&compacted_line(result));
+    }
+
     /// A subagent's life, keyed by its id: started, a tool it ran, a guard
     /// notice, stopped. Ignored by default.
     fn subagent(&self, _id: &str, _event: &SubagentEvent) {}
@@ -72,6 +79,14 @@ pub trait Ui: Send + Sync {
     fn remedy(&self, _limit: Limit) -> Option<String> {
         None
     }
+}
+
+/// What the human is told of a compaction ([`Ui::compacted`]'s default).
+pub(crate) fn compacted_line(result: &CompactionResult) -> String {
+    format!(
+        "Conversation compacted; kept the last {} messages.",
+        result.kept
+    )
 }
 
 /// A UI the host shares is one: a host that keeps its UI for itself as well
@@ -93,6 +108,9 @@ impl<T: Ui + ?Sized> Ui for Arc<T> {
     }
     fn arrival(&self, headline: &str) {
         (**self).arrival(headline);
+    }
+    fn compacted(&self, result: &CompactionResult, manual: bool) {
+        (**self).compacted(result, manual);
     }
     fn subagent(&self, id: &str, event: &SubagentEvent) {
         (**self).subagent(id, event);

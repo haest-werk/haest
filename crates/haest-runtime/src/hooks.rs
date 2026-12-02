@@ -9,7 +9,7 @@ mod compact;
 use std::{
     collections::HashSet,
     fmt,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard, atomic::AtomicBool},
 };
 
 use async_trait::async_trait;
@@ -71,6 +71,9 @@ struct Shared {
     effort_notes: Mutex<HashSet<String>>,
     /// What each model is: the built-in catalog with providers.json over it.
     facts: CatalogFacts,
+    /// The human's /compact is running ([`Compact::Manual`]): the compaction
+    /// it makes is theirs, every other one is haest's own.
+    manual_compaction: AtomicBool,
 }
 
 /// Every lock here is held only while this file's own code runs (never the
@@ -103,6 +106,7 @@ impl RuntimeHooks {
             effort: Mutex::new(effort),
             effort_notes: Mutex::default(),
             facts,
+            manual_compaction: AtomicBool::new(false),
         }))
     }
 

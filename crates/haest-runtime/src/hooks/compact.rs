@@ -2,6 +2,8 @@
 //! and how ([`RuntimeHooks::compact_now`]), the spend of the summary calls
 //! included.
 
+use std::sync::atomic::Ordering;
+
 use haest_core::{
     Agent,
     compaction::{CompactionError, CompactionOptions, CompactionResult, compact},
@@ -65,8 +67,12 @@ impl RuntimeHooks {
         by: Compact,
     ) -> Result<(), CompactionError> {
         let cfg = self.compaction_for(agent.model_spec());
-        match compact(agent, cancel, &cfg).await {
-            Ok(None) if by == Compact::Manual => self.info("Nothing to compact yet."),
+        let manual = by == Compact::Manual;
+        self.0.manual_compaction.store(manual, Ordering::Relaxed);
+        let done = compact(agent, cancel, &cfg).await;
+        self.0.manual_compaction.store(false, Ordering::Relaxed);
+        match done {
+            Ok(None) if manual => self.info("Nothing to compact yet."),
             Ok(None | Some(_)) => {}
             Err(e) => {
                 if !cancel.is_cancelled() {
@@ -79,8 +85,9 @@ impl RuntimeHooks {
     }
 
     /// A compaction of the conversation, whoever made it (the runtime's own,
-    /// a mod's): the session file records it, so a resume rebuilds the
-    /// history the agent has now, and the human is told.
+    /// the human's /compact, a mod's): the session file records it, so a
+    /// resume rebuilds the history the agent has now, and the UI is told
+    /// ([`Ui::compacted`](crate::Ui::compacted)).
     pub(super) fn saved(&self, res: &CompactionResult) {
         self.append(&SessionRecord::Compaction {
             t: now_ms(),
@@ -88,10 +95,8 @@ impl RuntimeHooks {
             kept: res.kept,
             held_open: res.held_open,
         });
-        self.info(&format!(
-            "Conversation compacted; kept the last {} messages.",
-            res.kept
-        ));
+        let manual = self.0.manual_compaction.load(Ordering::Relaxed);
+        self.0.ui.compacted(res, manual);
     }
 }
 

@@ -61,6 +61,20 @@ word_enum! {
     }
 }
 
+word_enum! {
+    /// Who asked for a compaction ([`Outbound::Compacted`]). More may come:
+    /// a `match` has a `_` arm.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    #[non_exhaustive]
+    pub enum CompactTrigger ("compact trigger") {
+        /// The human's /compact.
+        Manual = "manual",
+        /// haest's own: the loop's check before a model call, idle
+        /// compaction, a mod's decision.
+        Auto = "auto",
+    }
+}
+
 /// A credential a frame carries (a broker's token, in `hello`). On the wire
 /// it is the plain string; `Debug` never shows it.
 ///
@@ -110,7 +124,7 @@ impl std::fmt::Debug for Token {
 /// The frames the wire adds beside the conversation's events. Tagged by
 /// `type` (`snake_case`), fields `camelCase`, as the events are.
 ///
-/// The first eight are stream frames; [`Hello`](Self::Hello),
+/// The first nine are stream frames; [`Hello`](Self::Hello),
 /// [`Gap`](Self::Gap) and [`Reply`](Self::Reply) belong to one connection
 /// (the [crate docs](crate) say what that means for their `seq`). A new frame
 /// type is additive on the wire, so a `match` has a `_` arm.
@@ -143,6 +157,22 @@ pub enum Outbound {
     /// The conversation's state changed: a turn started or ended, the model,
     /// effort or session changed, a turn was queued.
     Status(Snapshot),
+    /// The conversation was compacted: history now opens with `summary`,
+    /// then the last `kept` messages. Sent as it happens, so it sits in the
+    /// stream where the compaction ran (before the model call it made room
+    /// for).
+    Compacted {
+        /// Who asked for it.
+        trigger: CompactTrigger,
+        /// Messages kept verbatim after the summary.
+        kept: u64,
+        /// The summary that now stands in for everything before them.
+        summary: String,
+        /// The last model call's context tokens before the cut; None when
+        /// no call had measured it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        context_before: Option<u64>,
+    },
     /// A tool call waits for approval; a peer with `command` access answers
     /// it with `approval_answer`. A conversation at a terminal asks there
     /// too ([`Ask`](Self::Ask) with this `approval`): the first answer wins,

@@ -58,12 +58,25 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   command that sends nothing on answers as a turn that ended, with no model
   call; a line no command knows still goes to the model as before. So a
   parent can compact the conversation and apply the sandbox's edits.
+- A `compacted` wire frame, sent as a compaction happens, so it sits in the
+  stream where it ran: `trigger` (`manual` for the human's /compact, `auto`
+  for haest's own: the check before a model call, idle compaction, a mod),
+  `kept` (messages kept verbatim), `summary` (the text that now stands in
+  for the rest) and `contextBefore` (the last call's context tokens before
+  the cut; absent when none had measured it). The notice line a reader
+  shows ("Conversation compacted; ...") still follows it. haest-wire gains
+  `Outbound::Compacted` and `CompactTrigger`; haest-runtime's `Ui` gains
+  `compacted` (by default that notice line), which `HubUi` turns into the
+  frame and the line; haest-core's `CompactionResult` gains
+  `context_before`.
 
 ### Breaking changes
 
 - haest-wire's `Snapshot` and haest-session's `DrivenStatus` gained fields
   (above): a struct literal that names every field needs
   `..Default::default()` (or the four new ones).
+- haest-core's `CompactionResult` gained `context_before`: a struct literal
+  needs it.
 
 ## 0.9.0 (2026-12-01)
 

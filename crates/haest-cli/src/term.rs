@@ -10,7 +10,7 @@ use std::{
 };
 
 use haest::{
-    core::remedy::Limit,
+    core::{compaction::CompactionResult, remedy::Limit},
     runtime::{HubUi, Ui},
     session::{Body, Frame, Hub, Subscription},
     tools::SubagentEvent,
@@ -241,6 +241,10 @@ impl Ui for TermUi {
         } else {
             self.info(headline);
         }
+    }
+
+    fn compacted(&self, result: &CompactionResult, manual: bool) {
+        self.lines.compacted(result, manual);
     }
 
     fn subagent(&self, id: &str, event: &SubagentEvent) {

@@ -210,6 +210,9 @@ pub struct CompactionResult {
     pub held_open: bool,
     /// Which request wrote the summary.
     pub path: SummaryPath,
+    /// The last model call's context tokens before the cut
+    /// ([`Agent::context_tokens`]); 0 when no call had measured it.
+    pub context_before: u64,
     /// What every summary call cost, the warm one too when the cold one wrote
     /// it. Already on the conversation's ledger and counted toward the
     /// running turn's caps: [`compact`] books each call as it comes back.
@@ -361,6 +364,7 @@ pub async fn compact(
         return Ok(None);
     }
     let kept = agent.history().len() - cut;
+    let context_before = agent.context_tokens();
     let asked = cfg.instructions.as_deref();
     let (res, path) = summarize(agent, cut, kept, asked, cancel).await?;
     let summary = match res.text {
@@ -382,6 +386,7 @@ pub async fn compact(
         kept,
         held_open: agent.holds_open_calls(),
         path,
+        context_before,
         usage: res.usage,
     };
     agent.deps().shared().hooks().on_compaction(&done);

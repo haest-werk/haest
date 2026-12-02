@@ -6,7 +6,7 @@ use std::{
 };
 
 use async_trait::async_trait;
-use haest_core::{fs::MemFs, session::JsonlSessionFile};
+use haest_core::{compaction::CompactionResult, fs::MemFs, session::JsonlSessionFile};
 use haest_mods::{ApprovalAnswer, ApprovalRequest, Prompter};
 use haest_providers::CatalogFacts;
 use haest_settings::Settings;
@@ -17,13 +17,22 @@ pub(crate) fn settings() -> Settings {
     Settings::bare("/w", "/h")
 }
 
-/// Keeps what the runtime warned about, and what it told the human.
+/// Keeps what the runtime warned about, what it told the human, and each
+/// compaction it reported: (manual, context before).
 #[derive(Default)]
-pub(crate) struct Recorded(Mutex<Vec<String>>, Mutex<Vec<String>>);
+pub(crate) struct Recorded(
+    Mutex<Vec<String>>,
+    Mutex<Vec<String>>,
+    Mutex<Vec<(bool, u64)>>,
+);
 
 impl Recorded {
     pub(crate) fn warnings(&self) -> Vec<String> {
         self.0.lock().unwrap().clone()
+    }
+
+    pub(crate) fn compactions(&self) -> Vec<(bool, u64)> {
+        self.2.lock().unwrap().clone()
     }
 
     /// Read by the durable turns' tests only.
@@ -42,6 +51,9 @@ impl Ui for Recorded {
     }
     fn error(&self, text: &str) {
         self.warn(text);
+    }
+    fn compacted(&self, result: &CompactionResult, manual: bool) {
+        self.2.lock().unwrap().push((manual, result.context_before));
     }
 }
 

@@ -12,14 +12,17 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use haest_core::{Agent, AgentControl, Effort, EventSink, Message, TurnOutcome, error::BoxError};
+use haest_core::{
+    Agent, AgentControl, Effort, EventSink, Message, TurnOutcome, compaction::CompactionResult,
+    error::BoxError,
+};
 use haest_mods::Mods;
 use haest_session::{Driven, DrivenStatus, Hub, RewritePrompt, RewritePromptRef};
 use haest_tools::SubagentEvent;
-use haest_wire::{Level, Outbound, Path};
+use haest_wire::{CompactTrigger, Level, Outbound, Path};
 use tokio_util::sync::CancellationToken;
 
-use crate::{Runtime, Ui};
+use crate::{Runtime, Ui, ui::compacted_line};
 
 /// The conversation's spend so far, in US dollars, from `agent`'s ledger.
 /// None when the agent has no ledger (one [`build`](crate::build) made always
@@ -244,6 +247,24 @@ impl Ui for HubUi {
 
     fn error(&self, text: &str) {
         self.hub.notice(Level::Error, text);
+    }
+
+    /// The stream's `compacted` frame for a program, then the human's line
+    /// (every reader that shows notices shows it, as before the frame).
+    fn compacted(&self, result: &CompactionResult, manual: bool) {
+        let trigger = if manual {
+            CompactTrigger::Manual
+        } else {
+            CompactTrigger::Auto
+        };
+        let frame = Outbound::Compacted {
+            trigger,
+            kept: result.kept as u64,
+            summary: result.summary.clone(),
+            context_before: Some(result.context_before).filter(|n| *n > 0),
+        };
+        self.hub.publish(Path::main(), frame);
+        self.info(&compacted_line(result));
     }
 
     fn subagent(&self, id: &str, event: &SubagentEvent) {

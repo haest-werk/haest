@@ -164,6 +164,27 @@ async fn the_reported_compaction_mark_is_where_compaction_runs() {
     assert_eq!(mark, 100_000);
 }
 
+/// The UI hears whose compaction it was: the loop's own check before a call
+/// is haest's, the human's /compact is theirs (and nothing stays marked
+/// theirs after it). Each says the context its cut emptied.
+#[tokio::test]
+async fn the_ui_hears_whose_compaction_it_was_and_what_context_it_emptied() {
+    let mut answered = text_answer("answer");
+    answered.usage.input = 3000;
+    let replies =
+        ScriptedProvider::new([text_answer("SUMMARY"), answered, text_answer("SUMMARY 2")]);
+    let (hooks, ui) = hooks(settings());
+    let (mut agent, _) = full(&hooks, replies.clone());
+    let end = turn(&mut agent).await;
+    assert_eq!(end.stop_reason, StopReason::EndTurn, "{:?}", end.error);
+    let cancel = CancellationToken::new();
+    let manual = hooks.compact_now(&mut agent, &cancel, Compact::Manual);
+    manual.await.unwrap();
+    // A scripted answer's own 5 output tokens are context too.
+    assert_eq!(ui.compactions(), [(false, 1_000_005), (true, 3005)]);
+    assert_eq!(replies.requests().len(), 3);
+}
+
 #[tokio::test]
 async fn an_esc_while_the_summary_is_written_ends_the_turn_cancelled_with_no_failure_shown() {
     let replies = ScriptedProvider::new([text_answer("SUMMARY"), text_answer("never")]);

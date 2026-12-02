@@ -4,8 +4,8 @@
 //! is, and each line must read back as the value that wrote it.
 
 use haest_wire::{
-    Access, Answer, Answerer, Control, Envelope, Framer, Inbound, Level, Origin, Outbound, Path,
-    Request, Snapshot, State, UnknownWord, decode,
+    Access, Answer, Answerer, CompactTrigger, Control, Envelope, Framer, Inbound, Level, Origin,
+    Outbound, Path, Request, Snapshot, State, UnknownWord, decode,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::json;
@@ -255,6 +255,27 @@ fn the_context_fields_added_since_are_the_line_they_are() {
     );
 }
 
+/// A compaction as it happens: the context before the cut is left out when
+/// no call had measured it.
+#[test]
+fn the_compacted_frame_is_the_line_it_is() {
+    let mut framer = Framer::new("s1").with_clock(|| 1000);
+    let frame = |context_before| Outbound::Compacted {
+        trigger: CompactTrigger::Manual,
+        kept: 4,
+        summary: "Earlier: x.".into(),
+        context_before,
+    };
+    pinned(
+        &framer.stamp(Path::main(), frame(Some(90_000))),
+        r#"{"v":1,"sid":"s1","seq":1,"ts":1000,"path":["main"],"type":"compacted","trigger":"manual","kept":4,"summary":"Earlier: x.","contextBefore":90000}"#,
+    );
+    pinned(
+        &framer.stamp(Path::main(), frame(None)),
+        r#"{"v":1,"sid":"s1","seq":2,"ts":1000,"path":["main"],"type":"compacted","trigger":"manual","kept":4,"summary":"Earlier: x."}"#,
+    );
+}
+
 /// Each word is the JSON string it was, and its text both ways.
 fn word<T>(value: T, word: &str)
 where
@@ -287,6 +308,8 @@ fn every_word_is_the_word_it_was() {
     word(Level::Error, "error");
     word(Answerer::Terminal, "terminal");
     word(Answerer::Peer, "peer");
+    word(CompactTrigger::Manual, "manual");
+    word(CompactTrigger::Auto, "auto");
 }
 
 /// A word a type does not know is refused the same way as text and as JSON.
