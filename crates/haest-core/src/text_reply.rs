@@ -49,15 +49,31 @@ pub(crate) struct TextReply {
     pub(crate) usage: Usage,
 }
 
-/// The reply's text, if it is whole: the call ended on its own, called no
-/// tool, said something, and the run was not cancelled meanwhile. Anything
-/// else (a stream that died, a reply cut off or cancelled part way, "let me
-/// check X first" and a tool call) is a fragment.
-fn whole_text(msg: &AssistantMessage, cancel: &CancellationToken) -> Result<String, NoText> {
+/// What a reply that called a tool is. No call is run either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ToolCalls {
+    /// A fragment, its text included: "let me check X first" is no summary.
+    Fragment,
+    /// Its text is the answer, when it has some: a side question's model
+    /// sees the conversation's tools and may call one anyway.
+    KeepText,
+}
+
+/// The reply's text, if it is whole: the call ended on its own, said
+/// something, and the run was not cancelled meanwhile. Anything else (a
+/// stream that died, a reply cut off or cancelled part way) is a fragment;
+/// so is a reply that called a tool, unless `calls` keeps its text.
+fn whole_text(
+    msg: &AssistantMessage,
+    calls: ToolCalls,
+    cancel: &CancellationToken,
+) -> Result<String, NoText> {
     let called_a_tool = msg.tool_calls().next().is_some();
+    let kept = calls == ToolCalls::KeepText && !msg.text().trim().is_empty();
     let why = match msg.stop_reason {
         _ if cancel.is_cancelled() => Some(NoText::Cancelled),
         StopReason::EndTurn if !called_a_tool => None,
+        StopReason::EndTurn | StopReason::ToolUse if kept => None,
         StopReason::EndTurn | StopReason::ToolUse => Some(NoText::CalledATool),
         StopReason::MaxTokens => Some(NoText::CutOff),
         StopReason::Refusal => Some(NoText::Refused),
@@ -79,12 +95,17 @@ fn whole_text(msg: &AssistantMessage, cancel: &CancellationToken) -> Result<Stri
     Ok(text)
 }
 
-/// `req` to `model`, and its reply as whole text or why not.
-pub(crate) async fn ask_text(model: &ResolvedModel, req: ProviderRequest) -> TextReply {
+/// `req` to `model`, and its reply as whole text or why not, a tool it
+/// called being what `calls` says.
+pub(crate) async fn ask_text(
+    model: &ResolvedModel,
+    req: ProviderRequest,
+    calls: ToolCalls,
+) -> TextReply {
     let cancel = req.cancel.clone();
     let msg = model.complete(req).await;
     TextReply {
-        text: whole_text(&msg, &cancel),
+        text: whole_text(&msg, calls, &cancel),
         usage: msg.usage,
     }
 }

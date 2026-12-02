@@ -6,15 +6,56 @@ use std::{
     sync::{Arc, Mutex, MutexGuard},
 };
 
-use crate::{agent::Agent, deps::AgentDeps, messages::Message, provider::Effort};
+use super::request::Basis;
+use crate::{
+    agent::Agent,
+    cache::{CachePlan, CachePolicyRef},
+    deps::AgentDeps,
+    messages::Message,
+    provider::{Effort, ToolSpec},
+};
 
-/// What an agent last published of itself for its views.
-#[derive(Debug, Clone, Default)]
+/// What an agent last published of itself for its views: its history and
+/// everything else its next request is built from ([`Seen::basis`]).
+#[derive(Debug, Clone)]
 pub(crate) struct Seen {
     pub(crate) history: Arc<Vec<Message>>,
     pub(crate) model_spec: String,
     pub(crate) effort: Option<Effort>,
     pub(crate) routing_key: Option<String>,
+    sent_baseline: Option<(String, Vec<ToolSpec>)>,
+    policy: CachePolicyRef,
+}
+
+impl Default for Seen {
+    /// Nothing yet, under the default cache policy: what no view ever reads,
+    /// since [`Agent::view`] publishes first.
+    fn default() -> Self {
+        Self {
+            history: Arc::default(),
+            model_spec: String::new(),
+            effort: None,
+            routing_key: None,
+            sent_baseline: None,
+            policy: CachePlan::default().into(),
+        }
+    }
+}
+
+impl Seen {
+    /// What the agent's next request was built from when it published, on
+    /// `deps` (the agent's, its hooks quieted or not).
+    pub(crate) fn basis<'a>(&'a self, deps: &'a AgentDeps) -> Basis<'a> {
+        Basis {
+            deps,
+            model_spec: &self.model_spec,
+            effort: self.effort,
+            routing_key: self.routing_key.as_deref(),
+            history: &self.history,
+            sent_baseline: self.sent_baseline.as_ref(),
+            policy: &self.policy,
+        }
+    }
 }
 
 /// Where an agent publishes and its views read: one per agent, shared by
@@ -35,9 +76,10 @@ impl Published {
 }
 
 /// An agent's conversation as another task reads it, a turn running or not:
-/// its history, its model spec and its effort, as the agent last published
-/// them. [`Agent::view`] makes one; a cheap `Clone`, every clone reading the
-/// same agent.
+/// its history, its model spec and its effort, and the rest its next request
+/// is built from (its routing key, cache policy and tool baseline), as the
+/// agent last published them. [`Agent::view`] makes one; a cheap `Clone`,
+/// every clone reading the same agent.
 ///
 /// A running turn publishes before each model call and once each answer
 /// lands, so a view reads the turn as of its last model call or answer:
@@ -45,8 +87,8 @@ impl Published {
 /// is there, its calls with no result yet. The turn's end publishes, and so
 /// does every change between turns ([`Agent::replace_history`], a
 /// compaction, [`Agent::set_model_spec`], [`Agent::set_effort`],
-/// [`Agent::set_routing_key`]). A turn dropped part way leaves what it last
-/// published until the next turn starts.
+/// [`Agent::set_routing_key`], [`Agent::set_cache_policy`]). A turn dropped
+/// part way leaves what it last published until the next turn starts.
 ///
 /// An agent no view reads publishes nothing: publishing copies the history.
 ///
@@ -137,6 +179,8 @@ impl Agent {
             model_spec: self.model_spec.clone(),
             effort: self.effort,
             routing_key: self.cache.routing_key.clone(),
+            sent_baseline: self.cache.tool_baseline.clone(),
+            policy: self.cache.policy.clone(),
         };
         *self.published.lock() = seen;
     }

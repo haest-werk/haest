@@ -7,11 +7,8 @@ use std::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    PrefixSize,
-    call_ids::CallIds,
-    delivery::suspended,
-    durable::cut::past_cut_answers,
-    tool_changes::{says_something, tool_change},
+    PrefixSize, call_ids::CallIds, delivery::suspended, request::LoopRequest,
+    tool_changes::says_something,
 };
 use crate::{
     agent::Agent,
@@ -269,13 +266,9 @@ impl Agent {
             Ok(r) => r,
             Err(e) => return refuse(&self.model_spec, &report(&e), t),
         };
-        let prefix = self.request_prefix(resolved.model()).await;
-        let mut messages = self.sendable(&past_cut_answers(&self.history), resolved.model());
-        // The one place a tool change is found: on the tools this call
-        // would send, after every hook had its say.
-        let change = tool_change(prefix.tool_baseline.as_deref(), &prefix.tools, &messages);
-        messages.extend(change.clone().map(Message::ToolChange));
-        let mut req = prefix.request(resolved.model().to_string(), messages, t.cancel.clone());
+        let LoopRequest { mut req, change } = (self.basis())
+            .request(resolved.model(), &self.history, t.cancel.clone())
+            .await;
         // Sized before it is announced: a request too big to send never
         // went out, so no ModelStart says it did.
         let parts = estimate_request_parts(&req.system, &req.messages, req.sent_tools());

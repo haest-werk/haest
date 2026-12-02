@@ -1,25 +1,22 @@
 //! A side question: the conversation's model asked something beside the
 //! conversation, with the conversation as its context
-//! ([`AgentView::side_question`]). One model call, no tools, nothing of it
-//! kept in the conversation's history, and its cost on the conversation's
-//! ledger.
+//! ([`AgentView::side_question`]). One model call that runs no tool and
+//! reads the conversation's prompt cache, nothing of it kept in the
+//! conversation's history, and its cost on the conversation's ledger.
 
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    agent::{AgentView, open_calls_answered, sendable_for},
-    cache::CachePlan,
+    agent::{AgentView, open_calls_answered},
     deps::NoHooks,
     ledger::Ledger,
     messages::{AssistantMessage, AssistantPart, Message, Usage},
     provider::{ModelError, ResolvedModel},
-    request_prefix::{RequestPrefix, build_request_prefix},
-    text_reply::{NoText, ask_text},
-    tool::Tools,
+    text_reply::{NoText, ToolCalls, ask_text},
 };
 
 /// What the model reads before each side question.
-const SIDE_QUESTION: &str = "A side question about the conversation above, asked beside it: answer it in this one reply, from what the conversation already holds. You have no tools here and take no action: do not call a tool, do not offer to look something up, and do not promise to do anything later. If the conversation does not hold the answer, say so. The question:";
+const SIDE_QUESTION: &str = "A side question about the conversation above, asked beside it: answer it in this one reply, from what the conversation already holds. No tool runs for this reply, even one offered above, and nothing here reaches the conversation: do not call a tool, do not offer to look something up, and do not promise to do anything later. If the conversation does not hold the answer, say so. The question:";
 
 /// `question` as the model reads it.
 fn asked(question: &str) -> Message {
@@ -99,7 +96,8 @@ pub enum SideQuestionError {
         usage: Usage,
     },
     /// The model answered, but with no whole text: it said nothing, its
-    /// reply was cut off or refused, or it called a tool.
+    /// reply was cut off or refused, or it called a tool and said nothing
+    /// beside it (the call is never run).
     #[error("the model gave no answer: {why}")]
     NoAnswer {
         /// Why the reply is no answer.
@@ -133,23 +131,34 @@ impl AgentView {
     /// now (a turn running or not), then `earlier`'s exchanges, oldest
     /// first, then the question. The answer is the model's whole text.
     ///
-    /// The call is the loop's own request built again (the system prompt
-    /// built now, the conversation's model and effort, its routing key) with
-    /// no tools and no provider-side web search: the model can run nothing.
-    /// A tool call of the last answer still running reads as still open.
+    /// The call is the request the conversation's next turn would send,
+    /// built by the loop's own builder from what the view read: the system
+    /// prompt built now, the tools on offer (the tool baseline, for a model
+    /// that takes tool changes), the provider-side web search, the model,
+    /// effort and routing key, the history, and the cache breakpoints the
+    /// conversation's policy places. Only its last messages are its own: the
+    /// side thread and the question, after the prefix the provider cached.
+    /// A provider caches the tools, then the system prompt, then the
+    /// messages, so a request without the tools, or with another system
+    /// prompt, would read none of that cache (and Anthropic refuses a
+    /// thinking block replayed under other tools). A tool call of the last
+    /// answer still running reads as still open.
+    ///
+    /// The model sees the tools but runs none: the question tells it so,
+    /// and a call it makes anyway is never run. Text it gave beside the call
+    /// is the answer; a call with no text is
+    /// [`SideQuestionError::NoAnswer`].
     ///
     /// Nothing reaches the conversation's history: no message is added, and
     /// its hooks hear nothing (media the model cannot take is withheld
+    /// silently, a cache plan the model's cache cannot take is fixed
     /// silently). What the call cost, answered or not, goes on the
     /// conversation's ledger ([`SharedDeps::ledger`](crate::SharedDeps::ledger)),
     /// as every model call of the conversation does, so its caps count it;
     /// [`SideAnswer::usage`] and [`SideQuestionError::usage`] say what it
     /// was. It counts toward no turn's caps: it is not the turn's work. A
     /// conversation whose ledger is spent asks no side question, as it
-    /// starts no model call of a turn. No cache breakpoint is placed: with
-    /// no tools the request's prefix matches no entry the conversation
-    /// cached, and writing one for a single answer would cost more than
-    /// reading it.
+    /// starts no model call of a turn.
     ///
     /// # Errors
     ///
@@ -159,7 +168,8 @@ impl AgentView {
     /// to no provider (no call made by any of them);
     /// [`SideQuestionError::Failed`] with the
     /// provider's words; [`SideQuestionError::NoAnswer`] when the reply is
-    /// no whole text; [`SideQuestionError::Cancelled`] when `cancel` fired.
+    /// no whole text (a tool call with no text beside it among them);
+    /// [`SideQuestionError::Cancelled`] when `cancel` fired.
     ///
     /// # Examples
     ///
@@ -183,7 +193,8 @@ impl AgentView {
     /// let answer = agent.view().side_question("what are we painting?", &earlier, &CancellationToken::new()).await?;
     /// assert_eq!(answer.response, "The shed.");
     /// assert_eq!(agent.history().len(), 1, "the conversation keeps none of it");
-    /// assert!(provider.requests()[0].tools.is_empty());
+    /// // The conversation first, the side thread and the question after it.
+    /// assert_eq!(provider.requests()[0].messages.len(), 4);
     /// # Ok(())
     /// # }
     /// # #[cfg(not(feature = "testing"))]
@@ -203,29 +214,22 @@ impl AgentView {
             return Err(SideQuestionError::OverBudget { message });
         }
         let seen = self.seen();
-        // Quiet and toolless: the conversation's hooks hear nothing of it
-        // (an effort fitted, media withheld), and no tool is offered.
-        let deps = (self.deps().clone())
-            .with_hooks(NoHooks)
-            .with_tools(Tools::new());
+        // Quiet: the conversation's hooks hear nothing of it (an effort
+        // fitted, media withheld).
+        let deps = self.deps().clone().with_hooks(NoHooks);
+        let basis = seen.basis(&deps);
         let resolved = deps.shared().models().resolve(&seen.model_spec)?;
-        let model = resolved.model().to_string();
-        let built = build_request_prefix(&deps, &seen.model_spec, &model, seen.effort).await;
-        let prefix = RequestPrefix {
-            web_search: None,
-            routing_key: seen.routing_key,
-            ..built
-        };
-        let history = open_calls_answered(seen.history.to_vec());
-        let mut messages = sendable_for(&deps, &seen.model_spec, &history, &model);
+        let mut messages = open_calls_answered(seen.history.to_vec());
         for exchange in earlier {
             messages.push(asked(&exchange.question));
             messages.push(answered(&resolved, &exchange.response));
         }
         messages.push(asked(question));
-        let mut req = prefix.request(model, messages, cancel.clone());
-        req.cache = CachePlan::none();
-        let reply = ask_text(&resolved, req).await;
+        let built = basis.request(resolved.model(), &messages, cancel.clone());
+        let mut req = built.await.req;
+        // What the check fixes, the turn's own calls tell.
+        basis.plan(&mut req);
+        let reply = ask_text(&resolved, req, ToolCalls::KeepText).await;
         let usage = reply.usage;
         // The ledger every model call of the conversation is charged to,
         // the turn's own calls' included: so its caps count this one too.

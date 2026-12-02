@@ -23,6 +23,7 @@ mod delivery;
 mod durable;
 mod hooks;
 mod prefix;
+mod request;
 #[cfg(test)]
 pub(crate) mod test_support;
 mod tool_changes;
@@ -43,7 +44,7 @@ use crate::{
     media::fit_for_model,
     messages::{Message, StopReason, Usage},
     provider::Effort,
-    request_prefix::{RequestPrefix, build_request_prefix},
+    request_prefix::RequestPrefix,
     threshold::Watch,
 };
 
@@ -442,14 +443,10 @@ impl Agent {
     /// system prompt and the tool list afresh; a model that takes
     /// mid-conversation tool changes also gets the conversation's tool
     /// baseline, so every request of the conversation (the loop's, the
-    /// compaction summary, a pre-warm) sends the same `tools`.
+    /// compaction summary, a pre-warm, a side question) sends the same
+    /// `tools`.
     pub(crate) async fn request_prefix(&self, model: &str) -> RequestPrefix {
-        let built = build_request_prefix(&self.deps, &self.model_spec, model, self.effort).await;
-        RequestPrefix {
-            routing_key: self.cache.routing_key.clone(),
-            tool_baseline: self.tool_baseline(&built.tools),
-            ..built
-        }
+        self.basis().prefix(model).await
     }
 
     /// History as the current model may receive it (media it cannot take is withheld, with a note).
@@ -457,7 +454,7 @@ impl Agent {
     /// `model` is the provider's model id, named in the note. Reports what was
     /// withheld to [`AgentHooks::on_media_withheld`](crate::AgentHooks::on_media_withheld).
     pub(crate) fn sendable(&self, messages: &[Message], model: &str) -> Vec<Message> {
-        sendable_for(&self.deps, &self.model_spec, messages, model)
+        self.basis().sendable(messages, model)
     }
 }
 

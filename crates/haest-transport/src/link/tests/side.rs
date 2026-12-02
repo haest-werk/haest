@@ -49,7 +49,11 @@ async fn a_side_question_is_answered_while_a_turn_runs_and_the_turn_goes_on() {
     );
 
     let asked = &model.requests()[1];
-    assert!(asked.tools.is_empty(), "no tools offered");
+    let turn_tools = &model.requests()[0].tools;
+    assert_eq!(
+        &asked.tools, turn_tools,
+        "the turn's tools, so its cache is read"
+    );
     let first = &asked.messages[0];
     assert!(matches!(first, Message::User(u) if u.content == "wait"));
     let call = |m: &Message| matches!(m, Message::Assistant(a) if a.tool_calls().next().is_some());

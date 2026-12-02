@@ -88,7 +88,11 @@ async fn btw_answers_from_the_conversation_and_keeps_nothing() {
     assert_eq!(outcome, Slash::Done);
     assert!(rt.ui().infos().contains(&"You said hi.".to_string()));
     let asked = &model.requests()[1];
-    assert!(asked.tools.is_empty());
+    assert_eq!(
+        asked.tools,
+        model.requests()[0].tools,
+        "the turn's own tools"
+    );
     assert!(matches!(&asked.messages[0], Message::User(u) if u.content.contains("hi")));
     assert_eq!(
         rt.agent().history().len(),

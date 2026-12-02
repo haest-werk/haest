@@ -8,7 +8,7 @@ use crate::{
     agent::Agent,
     messages::{Message, Usage},
     provider::{ProviderRequest, ResolvedModel},
-    text_reply::ask_text,
+    text_reply::{ToolCalls, ask_text},
 };
 
 const SUMMARY_PROMPT: &str = "Summarize the conversation so far so work can continue without it. Include: the user's goals and constraints, decisions made, files read or changed (with paths), commands run and their outcomes, errors hit and how they were resolved, and exactly what remains to be done next. Be specific and complete; omit pleasantries. Reply with the summary only.";
@@ -39,7 +39,7 @@ pub(super) struct Summary {
 /// The reply as a summary: a whole text answer ([`ask_text`]), since a
 /// fragment committed would replace the head of history with it.
 async fn ask(model: &ResolvedModel, req: ProviderRequest) -> Summary {
-    let reply = ask_text(model, req).await;
+    let reply = ask_text(model, req, ToolCalls::Fragment).await;
     Summary {
         text: reply.text.map_err(|why| why.to_string()),
         usage: reply.usage,

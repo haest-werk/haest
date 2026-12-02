@@ -10,7 +10,10 @@ use tokio_util::sync::CancellationToken;
 
 use super::*;
 use crate::{
-    agent::test_support::{FnTool, Opts, TestHooks, agent_with, collect, roles},
+    agent::{
+        Agent,
+        test_support::{FnTool, Opts, TestHooks, agent_with, collect, roles},
+    },
     caps::estimate_request_tokens,
     catalog::{CacheFacts, ModelFacts},
     compaction::{CompactionOptions, compact},

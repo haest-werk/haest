@@ -141,16 +141,25 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   daemon both use it.
 - Side questions: the conversation's model asked something beside the
   conversation, with the conversation as it stands as its context, while
-  a turn runs too. One model call with the conversation's system prompt,
-  model and effort, no tools and no provider-side web search; nothing is
+  a turn runs too. One model call that sends what the conversation's next
+  turn would send but for its last messages (the system prompt, the tools,
+  the provider-side web search, the model, effort and routing key, the
+  history, the cache breakpoints the conversation's policy places), then
+  the side thread and the question, so it reads the prompt cache the turns
+  wrote instead of sending the whole conversation again uncached (and
+  Anthropic's own API takes the thinking blocks it replays, which it
+  refuses under another tool list). It runs no tool: a call the model
+  makes anyway is never run, the text beside it is the answer, and a call
+  with no text is `no_answer`. Nothing is
   added to the conversation's history and its hooks hear nothing. What
   the call costs, answered or not, goes on the conversation's ledger as
   every model call of it does, so its caps count it (toward no turn's
   caps), and a conversation that has spent its budget asks none
   (`SideQuestionError::OverBudget`, no call made). haest-core gains `AgentView`
   (`Agent::view`: the history, model spec and effort another task reads
-  while a turn runs, published before each model call and as each answer
-  lands, and only while a view exists) and the `side_question` module
+  while a turn runs, with the rest the next request is built from,
+  published before each model call and as each answer lands, and only
+  while a view exists) and the `side_question` module
   (`AgentView::side_question`, `SideExchange`, `SideAnswer`,
   `SideQuestionError`; an empty or blank question is refused as
   `SideQuestionError::NoQuestion` before any model call). haest-wire gains

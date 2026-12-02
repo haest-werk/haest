@@ -9,13 +9,13 @@
 //! loop call sent to the model (`CacheState::tool_baseline`): a conversation
 //! whose tools never change leaves history as it was.
 
+use super::request::Basis;
 use crate::{
-    agent::Agent,
     messages::{AssistantMessage, AssistantPart, Message, ToolChange, ToolChangeMessage},
     provider::ToolSpec,
 };
 
-impl Agent {
+impl Basis<'_> {
     /// The `tools` array the next request sends, for a model that takes
     /// mid-conversation tool changes; None for any other, which is sent
     /// `current`, the tools on offer now.
@@ -24,15 +24,16 @@ impl Agent {
     /// call to this same model spec sent; else `current`, which the call
     /// then starts the baseline with.
     pub(crate) fn tool_baseline(&self, current: &[ToolSpec]) -> Option<Vec<ToolSpec>> {
-        let facts = self.deps().shared().facts().cache_facts(self.model_spec());
+        let facts = self.deps.shared().facts().cache_facts(self.model_spec);
         if !facts.is_some_and(|f| f.tool_changes) {
             return None;
         }
-        if let Some((baseline, _)) = recorded(self.history()) {
+        if let Some((baseline, _)) = recorded(self.history) {
             return Some(baseline.to_vec());
         }
-        let sent = self.cache.tool_baseline.as_ref();
-        let sent = sent.filter(|(spec, _)| spec == self.model_spec());
+        let sent = self
+            .sent_baseline
+            .filter(|(spec, _)| spec == self.model_spec);
         Some(sent.map_or_else(|| current.to_vec(), |(_, tools)| tools.clone()))
     }
 }

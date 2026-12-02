@@ -231,6 +231,8 @@ mod driver_tests;
 #[cfg(test)]
 mod media_tests;
 #[cfg(test)]
+mod side_question_tests;
+#[cfg(test)]
 mod tool_changes_tests;
 
 pub use anthropic::{AnthropicOptions, AnthropicProvider};

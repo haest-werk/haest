@@ -7,7 +7,7 @@
 use std::{
     path::Path,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::Duration,
@@ -18,7 +18,7 @@ use haest_core::{
     AssistantMessage, Message, ModelError, Provider, ProviderEvent, ProviderRequest, ResolvedModel,
     StopReason,
     fs::{Fs, MemFs},
-    provider::ProviderStream,
+    provider::{ProviderStream, ToolSpec},
     side_question::SideExchange,
     testing::{ScriptedProvider, text_answer},
 };
@@ -31,15 +31,23 @@ use crate::{
     BuildOptions, HubUi, Runtime, RuntimeInputs, SlashBackend, World, build, testkit::Deny,
 };
 
-/// A model whose turn calls (the ones offered tools) wait until let go or
-/// stopped, and whose calls with no tools (side questions) answer from
-/// `side` at once, or, `hangs`, never.
+/// A model whose turn calls wait until let go or stopped, and whose side
+/// questions' calls answer from `side` at once, or, `hangs`, never.
 struct Held {
     started: AtomicBool,
     go: Arc<Notify>,
     side: ScriptedProvider,
     hangs: bool,
     side_calls: AtomicUsize,
+    /// The tools the turn's call offered.
+    turn_tools: Mutex<Vec<ToolSpec>>,
+}
+
+/// Whether `req` is a side question's. It sends what the turn sends but for
+/// its last message, so only that tells them apart: every turn these tests
+/// start is a statement, every side question a question.
+fn asks_a_side_question(req: &ProviderRequest) -> bool {
+    matches!(req.messages.last(), Some(Message::User(u)) if u.content.trim_end().ends_with('?'))
 }
 
 impl Held {
@@ -50,7 +58,12 @@ impl Held {
             side: ScriptedProvider::new(side),
             hangs: false,
             side_calls: AtomicUsize::new(0),
+            turn_tools: Mutex::default(),
         })
+    }
+
+    fn turn_tools(&self) -> Vec<ToolSpec> {
+        self.turn_tools.lock().unwrap().clone()
     }
 
     /// One whose side questions never answer.
@@ -78,13 +91,14 @@ impl Provider for Held {
         "held"
     }
     fn stream(&self, req: ProviderRequest) -> ProviderStream {
-        if req.tools.is_empty() {
+        if asks_a_side_question(&req) {
             self.side_calls.fetch_add(1, Ordering::SeqCst);
             if self.hangs {
                 return Box::pin(stream::pending());
             }
             return self.side.stream(req);
         }
+        *self.turn_tools.lock().unwrap() = req.tools.clone();
         self.started.store(true, Ordering::SeqCst);
         let go = self.go.clone();
         Box::pin(stream::once(async move {
@@ -144,7 +158,12 @@ async fn a_side_question_mid_turn_is_answered_and_charged_to_the_conversation() 
     assert_eq!(charged(), (0.3, 0), "on the ledger at once, mid-turn");
 
     let sent = &held.side.requests()[0];
-    assert!(sent.tools.is_empty(), "no tools offered");
+    assert!(!sent.tools.is_empty());
+    assert_eq!(
+        sent.tools,
+        held.turn_tools(),
+        "the turn's tools, so its cache is read"
+    );
     assert!(!sent.system.is_empty(), "the conversation's system prompt");
     let first = &sent.messages[0];
     assert!(matches!(first, Message::User(u) if u.content.contains("summarize the plan")));
@@ -200,7 +219,7 @@ async fn a_persons_btw_is_answered_while_the_turn_runs() {
     let said = matches!(&frame.body,
         Body::Wire(Outbound::Notice { level: Level::Info, text }) if text == "Halfway there.");
     assert!(said, "{frame:?}");
-    assert!(held.side.requests()[0].tools.is_empty());
+    assert_eq!(held.side.requests()[0].tools, held.turn_tools());
 
     held.go.notify_one();
     session.idle().await;

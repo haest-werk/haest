@@ -1,8 +1,11 @@
 //! A side question reads the conversation as it stands (between turns, and
-//! while a turn runs a tool), offers the model no tools, and leaves the
-//! conversation and its hooks as they were. What it costs: `spend`.
+//! while a turn runs a tool), runs no tool, and leaves the conversation and
+//! its hooks as they were. What it costs: `spend`; the request it sends:
+//! `prefix`; a tool the model calls anyway: `tools`.
 
+mod prefix;
 mod spend;
+mod tools;
 
 use std::sync::Arc;
 
@@ -45,7 +48,7 @@ fn ask(
 }
 
 #[tokio::test]
-async fn it_asks_the_conversations_model_with_its_messages_and_no_tools() {
+async fn it_asks_the_conversations_model_with_its_messages_and_its_tools() {
     let provider = ScriptedProvider::new([text_answer("It is a lamp.")]);
     let history = vec![
         Message::user("the lamp is broken"),
@@ -65,15 +68,16 @@ async fn it_asks_the_conversations_model_with_its_messages_and_no_tools() {
     let sent = &provider.requests()[0];
     assert_eq!(sent.system, "sys", "the conversation's system prompt");
     assert_eq!(sent.effort, Some(Effort::High), "the conversation's effort");
-    assert!(
-        sent.tools.is_empty() && sent.tool_baseline.is_none(),
-        "no tools"
+    let names: Vec<&str> = sent.tools.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["Echo"],
+        "the conversation's tools, so its cache is read"
     );
-    assert!(sent.web_search.is_none(), "no provider-side tool either");
     assert_eq!(
         sent.cache,
-        CachePlan::none(),
-        "nothing written to the cache"
+        CachePlan::default(),
+        "the conversation's policy"
     );
     assert_eq!(roles(&sent.messages), ["user", "assistant", "user"]);
     assert!(user_text(&sent.messages[2]).contains("what is broken?"));

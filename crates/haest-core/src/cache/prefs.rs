@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use super::{CachePlan, CachePolicyRef, PlanFix, RequestShape};
+use super::{CachePlan, CachePolicyRef, PlanFix};
 use crate::{
     agent::{Agent, AgentOptions},
     provider::{ProviderRequest, ToolSpec},
@@ -178,6 +178,7 @@ impl Agent {
     /// the TTL they were written with.
     pub fn set_cache_policy(&mut self, policy: impl Into<CachePolicyRef>) {
         self.cache.policy = policy.into();
+        self.publish();
     }
 
     /// The routing key the next model call sends; None sends none.
@@ -202,15 +203,8 @@ impl Agent {
     /// human when it [`is_warning`](PlanFix::is_warning), else to the
     /// diagnostic log.
     pub(crate) fn plan_cache(&mut self, req: &mut ProviderRequest) {
+        let fixes = self.basis().plan(req);
         let spec = self.model_spec().to_string();
-        let facts = self.deps().shared().facts().cache_facts(&spec);
-        let shape = RequestShape::new(&spec, req.sent_tools(), &req.system, &req.messages);
-        let shape = match &facts {
-            Some(facts) => shape.with_facts(facts),
-            None => shape,
-        };
-        let (plan, fixes) = self.cache.policy.plan(&shape).checked(&shape);
-        req.cache = plan;
         for fix in fixes {
             self.tell(&spec, &fix);
         }
