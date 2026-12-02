@@ -273,7 +273,8 @@ impl MainTools {
     }
 
     /// The wrapped tools (as [`callable`](ToolSource::callable) has them
-    /// when `callable`), then main's own and its agent tools, less those a
+    /// when `callable`), then main's own, the mods' tools for main alone
+    /// ([`ModTools::wrap_main`]) and its agent tools, less those a
     /// mod hides (the agent tools are not inside the mods' hooks, but a mod
     /// hides any tool). Code calls main's agent tools `code_tools` allows,
     /// and runs its programs in the background when main's may.
@@ -286,6 +287,8 @@ impl MainTools {
         let hidden = self.wrapped.mods.disabled_tools();
         let shown = |t: &ToolRef| !hidden.iter().any(|h| h == t.name());
         wrapped.extend((&self.own).into_iter().filter(|t| shown(t)).cloned());
+        // The mods' tools for main alone (leaving plan mode): never a subagent's.
+        wrapped.extend(ModTools::wrap_main(&self.wrapped.mods));
         let agents = self.agents();
         let background = self.background.as_ref();
         if let Some(code) = self.wrapped.code_for(&agents, callable, background) {

@@ -5,7 +5,7 @@
 
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
 use async_trait::async_trait;
@@ -30,12 +30,20 @@ pub(super) type PlanListener = Arc<dyn Fn(bool) + Send + Sync>;
 #[derive(Default)]
 pub(super) struct Switch {
     on: AtomicBool,
+    /// How many times plan mode has turned on: an ALWAYS on one round's
+    /// plan never ends a later round.
+    rounds: AtomicU64,
     listener: Mutex<Option<PlanListener>>,
 }
 
 impl Switch {
     pub(super) fn is_on(&self) -> bool {
         self.on.load(Ordering::SeqCst)
+    }
+
+    /// Which round of plan mode this is (1 for the first).
+    fn round(&self) -> u64 {
+        self.rounds.load(Ordering::SeqCst)
     }
 
     pub(super) fn has_listener(&self) -> bool {
@@ -49,7 +57,10 @@ impl Switch {
     /// Turn plan mode `on` or off, and tell the listener (with the lock
     /// released, so it may read the switch).
     pub(super) fn set(&self, on: bool) {
-        self.on.store(on, Ordering::SeqCst);
+        let was = self.on.swap(on, Ordering::SeqCst);
+        if on && !was {
+            self.rounds.fetch_add(1, Ordering::SeqCst);
+        }
         let heard = self.listener.lock().unwrap().clone();
         if let Some(f) = heard {
             f(on);
@@ -105,7 +116,9 @@ impl Tool for ExitPlan {
 
 /// Before `ExitPlanMode` runs in plan mode: the human reads the plan and
 /// approves it, whatever the approval settings say (leaving plan mode is
-/// the human's call, never the model's). ALWAYS covers that same plan only.
+/// the human's call, never the model's). ALWAYS covers that same plan in
+/// this round of plan mode only: a later `/plan` asks again, even for the
+/// same plan.
 /// Out of plan mode it passes: the tool says there is nothing to leave.
 pub(super) async fn approve(
     switch: &Switch,
@@ -123,7 +136,7 @@ pub(super) async fn approve(
         "haest has a plan and wants to leave plan mode to carry it out",
     )
     .with_input_preview(plan.clone())
-    .with_key(plan);
+    .with_key(format!("plan mode round {}\n{plan}", switch.round()));
     if let Some(id) = ctx.tool_call_id() {
         req = req.with_tool_use_id(id);
     }

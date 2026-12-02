@@ -118,6 +118,11 @@ impl Mod for HookSet {
         Tools::new()
     }
 
+    /// Hooks add no tools, for main or anyone.
+    fn main_tools(&self) -> Tools {
+        Tools::new()
+    }
+
     /// Hooks hide no tools.
     fn disabled_tools(&self) -> Vec<String> {
         Vec::new()

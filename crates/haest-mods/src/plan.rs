@@ -177,8 +177,11 @@ impl Mod for PlanMod {
         vec![PLAN_COMMAND.into()]
     }
 
-    /// [`EXIT_PLAN_TOOL`] while plan mode is on, nothing else ever.
-    fn tools(&self) -> Tools {
+    /// [`EXIT_PLAN_TOOL`] while plan mode is on, nothing else ever, and to
+    /// the conversation's own agent alone: a subagent's plan is its
+    /// parent's to use, never one that turns the conversation's plan mode
+    /// off.
+    fn main_tools(&self) -> Tools {
         if !self.is_on() {
             return Tools::new();
         }

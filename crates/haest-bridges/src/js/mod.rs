@@ -266,6 +266,12 @@ impl Mod for JsMod {
         fold::turn_end(&handlers, agent, outcome, cancel, haest).await?
     }
 
+    /// A JS mod adds its tools for every agent ([`tools`](Mod::tools)):
+    /// none for main alone.
+    fn main_tools(&self) -> Tools {
+        Tools::new()
+    }
+
     /// The tools as the mod left them: what it added or replaced since the
     /// last look goes into its [`LiveTools`] first, in the order it did it.
     fn tools(&self) -> Tools {

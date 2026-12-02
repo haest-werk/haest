@@ -144,6 +144,10 @@ impl Mod for Mods {
         Mods::tools(self)
     }
 
+    fn main_tools(&self) -> Tools {
+        Mods::main_tools(self)
+    }
+
     fn disabled_tools(&self) -> Vec<String> {
         Mods::disabled_tools(self)
     }

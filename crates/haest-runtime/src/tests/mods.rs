@@ -120,3 +120,22 @@ async fn a_compaction_a_mod_file_asks_for_is_saved_and_a_resume_picks_it_up() {
     let back = built(&fs, &model, Resume::Id(id)).await;
     assert_eq!(back.agent().history(), compacted);
 }
+
+/// Plan mode offers `ExitPlanMode` on main's list while it is on: the one
+/// way a plan leaves plan mode with the human's approval.
+#[tokio::test]
+async fn plan_mode_offers_exit_plan_mode_on_mains_list() {
+    let model = ScriptedProvider::new([]);
+    let rt = built(&Arc::new(MemFs::new()), &model, Resume::New).await;
+    let mains = |rt: &Runtime<Recorded>| -> Vec<String> {
+        let tools = rt.agent().deps().tools().tools();
+        tools.iter().map(|t| t.name().to_string()).collect()
+    };
+    assert!(!mains(&rt).contains(&haest_mods::EXIT_PLAN_TOOL.to_string()));
+    rt.command("plan", "").await;
+    assert!(
+        mains(&rt).contains(&haest_mods::EXIT_PLAN_TOOL.to_string()),
+        "{:?}",
+        mains(&rt)
+    );
+}

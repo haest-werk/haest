@@ -140,6 +140,12 @@ impl Mods {
         self.list().iter().flat_map(|m| m.tools()).collect()
     }
 
+    /// Every tool the mods add for the conversation's own agent alone
+    /// ([`Mod::main_tools`]), unwrapped, hidden ones included.
+    pub fn main_tools(&self) -> Tools {
+        self.list().iter().flat_map(|m| m.main_tools()).collect()
+    }
+
     /// The names of every tool a mod hides ([`Mod::disabled_tools`]), once
     /// each, in load order: what [`ModTools`](crate::ModTools) leaves out. A
     /// host that offers tools outside [`ModTools`](crate::ModTools) leaves

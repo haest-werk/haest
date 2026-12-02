@@ -223,6 +223,15 @@ pub trait Mod: Send + Sync {
         Tools::new()
     }
 
+    /// Tools this mod adds for the conversation's own agent alone, never
+    /// its subagents (asked again before every model call): a tool that
+    /// changes the conversation itself, such as leaving plan mode.
+    /// [`ModTools::wrap_main`](crate::ModTools::wrap_main) runs them inside
+    /// every mod's hooks.
+    fn main_tools(&self) -> Tools {
+        Tools::new()
+    }
+
     /// The names of the tools this mod hides, whoever added them (the host,
     /// an MCP server, a mod): [`ModTools`](crate::ModTools) neither
     /// advertises nor runs them. Asked again before every model call, so a

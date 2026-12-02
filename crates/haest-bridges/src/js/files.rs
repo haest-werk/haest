@@ -228,6 +228,10 @@ impl Mod for ModFiles {
         Mod::tools(&self.mods())
     }
 
+    fn main_tools(&self) -> Tools {
+        Mod::main_tools(&self.mods())
+    }
+
     fn disabled_tools(&self) -> Vec<String> {
         Mod::disabled_tools(&self.mods())
     }

@@ -65,10 +65,22 @@ impl ModTools {
     /// mod hides ([`Mods::disabled_tools`]) is left out. A wrapped tool keeps
     /// its name, description, schema, kind and `read_only`.
     pub fn wrap(mods: &Mods, tools: Tools) -> Tools {
+        Self::hooked(mods, tools.into_iter().chain(mods.tools()))
+    }
+
+    /// The tools the mods add for the conversation's own agent alone
+    /// ([`Mods::main_tools`]), inside every mod's hooks, less those a mod
+    /// hides: main's list adds them after [`wrap`](Self::wrap)'s; a
+    /// subagent's never has them.
+    pub fn wrap_main(mods: &Mods) -> Tools {
+        Self::hooked(mods, mods.main_tools())
+    }
+
+    /// `tools` inside `mods`' hooks, less those a mod hides.
+    fn hooked(mods: &Mods, tools: impl IntoIterator<Item = ToolRef>) -> Tools {
         let hidden = mods.disabled_tools();
         tools
             .into_iter()
-            .chain(mods.tools())
             .filter(|tool| !hidden.iter().any(|name| name == tool.name()))
             .map(|tool| {
                 ToolRef::new(ModTool {
