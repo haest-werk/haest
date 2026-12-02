@@ -65,8 +65,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   for the rest), `contextBefore` (the last call's context tokens before
   the cut; absent when none had measured it) and `contextAfter` (about how
   many tokens the next call sends: system prompt, tools, summary and kept
-  messages, at the request-size cap's estimate; a context meter reads it
-  until a call measures the new context). The notice line a reader
+  messages, at the request-size cap's estimate scaled by how the last
+  measured call compared with its own estimate, since a tokenizer reads code
+  denser than 4 characters a token; a context meter reads it until a call
+  measures the new context). The notice line a reader
   shows ("Conversation compacted; ...") still follows it. haest-wire gains
   `Outbound::Compacted` and `CompactTrigger`; haest-runtime's `Ui` gains
   `compacted` (by default that notice line), which `HubUi` turns into the

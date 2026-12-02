@@ -173,9 +173,10 @@ pub enum Outbound {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         context_before: Option<u64>,
         /// About how many tokens the next model call sends (system prompt,
-        /// tools, summary, kept messages), estimated: no call has measured
-        /// the new context yet. A context meter reads it until the next
-        /// `status` measures one. None when haest could not estimate it.
+        /// tools, summary, kept messages), estimated and scaled by how the
+        /// last measured call compared with its own estimate: no call has
+        /// measured the new context yet. A context meter reads it until the
+        /// next `status` measures one. None when haest could not estimate it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         context_after: Option<u64>,
     },

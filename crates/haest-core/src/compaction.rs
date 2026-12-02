@@ -19,7 +19,6 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     agent::Agent,
-    caps::estimate_request_tokens,
     messages::{AssistantMessage, Message, StopReason, Usage},
     provider::ModelError,
     session::summarized,
@@ -216,9 +215,10 @@ pub struct CompactionResult {
     pub context_before: u64,
     /// About how many tokens the next model call sends: the system prompt and
     /// tools built now, then the summary and the kept messages, at the
-    /// estimate the request-size cap reads (~4 characters a token). No call
-    /// has measured the new context yet; 0 when the model spec resolves to
-    /// no provider.
+    /// estimate the request-size cap reads (~4 characters a token) scaled by
+    /// how the last measured call compared with its own estimate (a
+    /// tokenizer reads code denser than that). No call has measured the new
+    /// context yet; 0 when the model spec resolves to no provider.
     pub context_after: u64,
     /// What every summary call cost, the warm one too when the cold one wrote
     /// it. Already on the conversation's ledger and counted toward the
@@ -372,6 +372,8 @@ pub async fn compact(
     }
     let kept = agent.history().len() - cut;
     let context_before = agent.context_tokens();
+    let sizer = Sizer::of(agent).await;
+    let estimated_before = sizer.as_ref().and_then(|s| s.last_call(agent.history()));
     let asked = cfg.instructions.as_deref();
     let (res, path) = summarize(agent, cut, kept, asked, cancel).await?;
     let summary = match res.text {
@@ -388,33 +390,27 @@ pub async fn compact(
     // The head the tools' baseline was sent with is gone: the next request
     // sends the current tools as the new one.
     agent.cache.tool_baseline = None;
+    let context_after = sizer.map_or(0, |s| {
+        let next = s.tokens(&agent.history_to_send());
+        calibrated(next, context_before, estimated_before.unwrap_or(0))
+    });
     let done = CompactionResult {
         summary,
         kept,
         held_open: agent.holds_open_calls(),
         path,
         context_before,
-        context_after: next_request_tokens(agent).await,
+        context_after,
         usage: res.usage,
     };
     agent.deps().shared().hooks().on_compaction(&done);
     Ok(Some(done))
 }
 
-/// About how many tokens the next model call sends, by the estimate the
-/// request-size cap reads: the prefix built now, then the history. 0 when the
-/// model spec resolves to no provider.
-async fn next_request_tokens(agent: &Agent) -> u64 {
-    let Ok(resolved) = agent.deps().shared().models().resolve(agent.model_spec()) else {
-        return 0;
-    };
-    let prefix = agent.request_prefix(resolved.model()).await;
-    let tools = prefix.tool_baseline.as_deref().unwrap_or(&prefix.tools);
-    estimate_request_tokens(&prefix.system, &agent.history_to_send(), tools)
-}
-
+mod size;
 mod summary;
 
+use size::{Sizer, calibrated};
 use summary::summarize;
 
 #[cfg(test)]
