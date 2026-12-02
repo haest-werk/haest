@@ -22,6 +22,7 @@ fn frame(seq: u64, ts: u64, path: Path, body: impl Into<Body>) -> Frame {
         seq,
         ts,
         path,
+        msg: None,
         body: body.into(),
     }
 }

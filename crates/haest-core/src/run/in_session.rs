@@ -4,7 +4,7 @@
 use super::{ReplayedRun, RunEnd, RunKey};
 use crate::{
     messages::{Message, StopReason},
-    session::{Line, SessionRecord, answer_interrupted, compact, parse_line, split_pending},
+    session::{Line, SessionRecord, answer_interrupted, compact, live_lines, split_pending},
 };
 
 /// The durable run `key` as a session file holds it: its `run`, `turn` and
@@ -92,8 +92,9 @@ impl Found {
     /// The last run of `text` whose key is `wanted`.
     fn of(text: &str, wanted: impl Fn(&RunKey) -> bool) -> Option<ReplayedRun> {
         let mut found = Found::default();
-        for line in text.split('\n').filter(|l| !l.trim().is_empty()) {
-            match parse_line(line) {
+        // What a rewind dropped is not the conversation's, as replay has it.
+        for (_, line) in live_lines(text).lines {
+            match line {
                 Line::Record(r) => found.apply(*r, &wanted),
                 Line::Foreign => {}
                 Line::Corrupt => found.corrupt += 1,
@@ -132,6 +133,14 @@ impl Found {
                 held_open,
                 ..
             } => self.compacted(&summary, kept, held_open),
+            // A rewind is the human's, between turns, and never cuts from
+            // under an open turn: a run still open here was gone past (by
+            // a turn the rewind may have dropped) and ended where it stopped.
+            SessionRecord::Rewind { .. } => {
+                if self.run.as_ref().is_some_and(|run| run.end.is_none()) && self.from.is_some() {
+                    self.gone_past();
+                }
+            }
             other => {
                 if self.from.is_some()
                     && let Some(run) = self.run.as_mut()

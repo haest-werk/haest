@@ -123,6 +123,12 @@ pub struct Envelope<B> {
     pub ts: u64,
     /// Who it is about.
     pub path: Path,
+    /// The number of the message this frame put in the conversation's
+    /// history: its place among the session's messages (1 first, never
+    /// reused, the same after a restart), which a `rewind` names. On a main
+    /// frame whose message entered history; None (no key) on every other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub msg: Option<u64>,
     /// What it is: its `type` and fields, flattened into the line.
     #[serde(flatten)]
     pub body: B,
@@ -138,8 +144,16 @@ impl<B> Envelope<B> {
             seq,
             ts: now_ms(),
             path: Path::main(),
+            msg: None,
             body,
         }
+    }
+
+    /// The frame, naming `msg` as the message it put in history.
+    #[must_use]
+    pub fn with_msg(mut self, msg: u64) -> Self {
+        self.msg = Some(msg);
+        self
     }
 }
 
@@ -206,6 +220,7 @@ impl Framer {
             seq: self.seq,
             ts: (self.clock)(),
             path,
+            msg: None,
             body,
         }
     }

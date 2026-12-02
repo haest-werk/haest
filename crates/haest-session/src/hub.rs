@@ -160,9 +160,16 @@ impl Hub {
     /// it is still numbered and kept, but nobody gets it.
     pub fn publish(&self, path: Path, body: impl Into<Body>) -> u64 {
         // A host's own `From<_> for Body` runs here, never under the lock.
-        let body = body.into();
+        self.publish_frame(path, body.into(), None)
+    }
+
+    /// [`publish`](Self::publish), the frame naming `msg` as the message
+    /// it put in history.
+    fn publish_frame(&self, path: Path, body: Body, msg: Option<u64>) -> u64 {
         let mut state = self.lock();
-        let frame = Arc::new(state.framer.stamp(path, body));
+        let mut frame = state.framer.stamp(path, body);
+        frame.msg = msg;
+        let frame = Arc::new(frame);
         let seq = frame.seq;
         state.ring.push(Arc::clone(&frame));
         if let Some(tx) = &state.tx {
@@ -175,6 +182,13 @@ impl Hub {
     /// One of the conversation's own events, about `["main"]`.
     pub fn event(&self, ev: LoopEvent) -> u64 {
         self.publish(Path::main(), ev)
+    }
+
+    /// One of the conversation's own events whose message entered history
+    /// as message `number` of the session, about `["main"]`: its frame's
+    /// `msg` names it, for a peer's `rewind`.
+    pub fn numbered(&self, ev: LoopEvent, number: u64) -> u64 {
+        self.publish_frame(Path::main(), Body::Loop(ev), Some(number))
     }
 
     /// A line for the human.

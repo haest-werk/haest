@@ -108,8 +108,15 @@ fn a_control_reads_only_its_verbs_field() {
             model: "a:b".into()
         })
     );
+    let rewind = r#"{"v":1,"id":"x","type":"control","verb":"rewind","to":4}"#;
+    assert_eq!(
+        control(rewind).unwrap(),
+        Request::Control(Control::Rewind { to: 4 })
+    );
     for refused in [
         r#"{"v":1,"id":"x","type":"control","verb":"set_model"}"#,
+        r#"{"v":1,"id":"x","type":"control","verb":"rewind"}"#,
+        r#"{"v":1,"id":"x","type":"control","verb":"rewind","to":"4"}"#,
         r#"{"v":1,"id":"x","type":"control","verb":"nope"}"#,
         r#"{"v":1,"id":"x","type":"control"}"#,
     ] {

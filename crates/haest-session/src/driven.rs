@@ -6,7 +6,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use haest_core::{
     Agent, AgentControl, AgentView, Effort, EventSink, Message, TurnOutcome, error::BoxError,
-    ledger::Ledger,
+    ledger::Ledger, session::RewindError,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -264,6 +264,21 @@ pub trait Driven: Send + 'static {
     ///
     /// When the new session cannot be made; nothing changes then.
     async fn clear(&mut self) -> Result<(), BoxError>;
+
+    /// Cut the conversation back to message `number` of its session (a
+    /// frame's `msg`): every message after it is dropped from what the
+    /// model reads next, and from every resume of the session. Default:
+    /// refused, no session file to cut ([`RewindError::NoSession`]).
+    ///
+    /// # Errors
+    ///
+    /// [`RewindError::UnknownMessage`] when the session holds no message of
+    /// that number to stop at; the others when the cut could not be made.
+    /// Nothing changes then.
+    async fn rewind(&mut self, number: u64) -> Result<(), RewindError> {
+        let _ = number;
+        Err(RewindError::NoSession)
+    }
 
     /// Compact at `percent` of the window from the next check on; 0 = its
     /// own settings' mark again. Default: refused, nothing to set.

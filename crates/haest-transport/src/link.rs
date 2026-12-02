@@ -427,6 +427,7 @@ impl Link {
                     wire::Control::Close => return self.close(id),
                     wire::Control::Interrupt => Ok(Control::Interrupt),
                     wire::Control::Clear => Ok(Control::Clear),
+                    wire::Control::Rewind { to } => Ok(Control::Rewind(to)),
                     wire::Control::SetModel { model } if model.trim().is_empty() => {
                         Err("set_model needs a model, provider:model".to_string())
                     }

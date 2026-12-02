@@ -494,6 +494,7 @@ fn frame(sid: &str, seq: u64, ts: u64, path: WirePath, body: impl Into<Body>) ->
         seq,
         ts,
         path,
+        msg: None,
         body: body.into(),
     }
 }

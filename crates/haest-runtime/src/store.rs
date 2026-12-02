@@ -192,8 +192,9 @@ pub(crate) fn record_given(hooks: &RuntimeHooks, agent: &Agent, opts: &BuildOpti
     }
 }
 
-/// A saved session back in place: its ledger, task list and history (the
-/// model and effort are [`start_on`]'s); `opts` with the history.
+/// A saved session back in place: its ledger, task list, history and
+/// message numbers (the model and effort are [`start_on`]'s); `opts` with
+/// the history.
 pub(crate) fn restore(
     hooks: &RuntimeHooks,
     saved: ReplayedSession,
@@ -210,6 +211,7 @@ pub(crate) fn restore(
     if let Some(l) = &saved.ledger {
         ledger.restore(l);
     }
+    hooks.numbered_before(saved.numbered);
     board.restore(saved.tasks.unwrap_or_default());
     opts.with_history(saved.messages)
 }

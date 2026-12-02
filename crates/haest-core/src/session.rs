@@ -14,6 +14,11 @@
 //! | `ledger` | the conversation's spend so far (absolute; the last one wins -- [`crate::ledger`]) |
 //! | `tasks` | the whole task list (absolute; the last one wins -- [`crate::task_board`]) |
 //! | `run`, `turn`, `run_end` | a durable run's start, turn state and result ([`crate::run`]); [`replay`] skips them |
+//! | `rewind` | the conversation was cut back to message `to`: what came after it is dropped ([`rewind_point`]) |
+//!
+//! A message's NUMBER is its place among the file's `message` records, 1
+//! first, the ones a rewind dropped counted too: it names one message for
+//! the file's life, the same after a restart ([`ReplayedSession::numbered`]).
 //!
 //! The JSON shape stays the same across haest versions, so a newer haest resumes an
 //! older one's file; a change to it is a breaking change.
@@ -52,6 +57,7 @@
 
 mod file;
 mod replay;
+mod rewind;
 #[cfg(test)]
 mod tests;
 mod time;
@@ -67,6 +73,8 @@ pub(crate) use replay::{
     summarized,
 };
 pub use replay::{ReplayedSession, replay};
+pub(crate) use rewind::live_lines;
+pub use rewind::{RewindError, rewind_point};
 pub use time::iso_utc;
 
 use crate::{
@@ -198,6 +206,18 @@ pub enum SessionRecord {
         #[serde(flatten)]
         end: RunEnd,
     },
+    /// The conversation was cut back to the message numbered `to` (its
+    /// place among the file's `message` records, 1 first): replay drops the
+    /// messages written before this record whose number is past `to`, and
+    /// the compactions written after message `to` ([`rewind_point`]). A
+    /// haest older than this record skips it and resumes uncut.
+    Rewind {
+        /// When it was written, in ms since the epoch.
+        #[serde(deserialize_with = "millis")]
+        t: u64,
+        /// The number of the last message kept.
+        to: u64,
+    },
     /// What a tool call of a durable run recorded of its own state
     /// ([`Recorder`](crate::run::Recorder)); a resumed run hands it back to
     /// the tool.
@@ -215,7 +235,7 @@ pub enum SessionRecord {
 }
 
 /// The record kinds haest knows; any other `type` belongs to whoever wrote it.
-const KINDS: [&str; 10] = [
+const KINDS: [&str; 11] = [
     "header",
     "message",
     "compaction",
@@ -225,6 +245,7 @@ const KINDS: [&str; 10] = [
     "run",
     "turn",
     "run_end",
+    "rewind",
     "tool_state",
 ];
 

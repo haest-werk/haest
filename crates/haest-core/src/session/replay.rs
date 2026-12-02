@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use serde_json::Value;
 
-use super::{EffortChange, KINDS, SessionRecord, compaction_summary_message};
+use super::{EffortChange, KINDS, SessionRecord, compaction_summary_message, live_lines};
 use crate::{
     ledger::LedgerSnapshot,
     messages::{Message, ToolCall, ToolResultMessage},
@@ -37,6 +37,10 @@ pub struct ReplayedSession {
     /// records of a kind haest knows that do not parse, and tool results
     /// dropped because the answer with their call was lost ([`replay`]).
     pub corrupt_lines: usize,
+    /// How many `message` records the file holds, the ones a rewind
+    /// dropped too: the number of the last message written, so the next
+    /// one appended is this plus 1 ([`rewind_point`](super::rewind_point)).
+    pub numbered: u64,
 }
 
 /// One line: a record, a line that is someone else's (skipped), or garbage (counted).
@@ -182,6 +186,8 @@ fn apply(s: &mut ReplayedSession, r: SessionRecord) {
         }
         SessionRecord::Ledger { ledger, .. } => s.ledger = Some(ledger),
         SessionRecord::Tasks { tasks, .. } => s.tasks = Some(tasks),
+        // What a rewind dropped is gone from the lines already (live_lines).
+        SessionRecord::Rewind { .. } => {}
         // A durable run's own records (crate::run): the conversation is in its messages.
         SessionRecord::Run { .. }
         | SessionRecord::Turn { .. }
@@ -241,13 +247,17 @@ pub(crate) fn summarized(messages: &mut Vec<Message>, cut: usize, summary: &str)
 /// lost, as a full disk loses one) is dropped and counted in
 /// `corrupt_lines`: every provider refuses a result with no call. The repair
 /// is never written, so every replay of the same file gives the same history.
+///
+/// A `rewind` record drops the messages written before it whose number is
+/// past the one it names, and the compactions written after that message.
 pub fn replay(text: &str) -> ReplayedSession {
-    let mut s = ReplayedSession::default();
-    for line in text.split('\n') {
-        if line.trim().is_empty() {
-            continue;
-        }
-        match parse_line(line) {
+    let live = live_lines(text);
+    let mut s = ReplayedSession {
+        numbered: live.numbered,
+        ..ReplayedSession::default()
+    };
+    for (_, line) in live.lines {
+        match line {
             Line::Record(r) => apply(&mut s, *r),
             Line::Foreign => {}
             // A torn final line from a crash mid-write is expected; count it, keep going.

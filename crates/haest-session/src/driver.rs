@@ -2,6 +2,7 @@
 //! a time, makes changes between turns, and decides what runs next.
 
 mod idle;
+mod sink;
 mod turn;
 
 use std::{collections::VecDeque, panic::AssertUnwindSafe, time::Duration};
@@ -335,6 +336,9 @@ impl<D: Driven> Driver<D> {
                 Ok(())
             }
             Control::Clear => self.driven.clear().await.map_err(failed("clear")),
+            Control::Rewind(number) => {
+                (self.driven.rewind(number).await).map_err(SessionError::Rewind)
+            }
             Control::SetCompactPercent(percent) => (self.driven)
                 .set_compact_percent(percent)
                 .map_err(failed("set where it compacts")),

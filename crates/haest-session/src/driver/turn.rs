@@ -12,10 +12,10 @@ use std::{
 };
 
 use futures::{StreamExt, stream::FuturesOrdered};
-use haest_core::{AgentControl, LoopEvent, StopReason, TurnOutcome};
+use haest_core::{AgentControl, StopReason, TurnOutcome};
 use haest_wire::{Origin, State};
 
-use super::{Command, Driver, Leftover, TurnInput, Waiter, queued, snapshot};
+use super::{Command, Driver, Leftover, TurnInput, Waiter, queued, sink::TurnSink, snapshot};
 use crate::{BoxFuture, Control, Driven, Input, RewritePromptRef, SessionError};
 
 /// Input steered into the running turn: it landed if a user message entered
@@ -205,14 +205,9 @@ impl<D: Driven> Driver<D> {
     ) -> Ran {
         let users = Arc::new(AtomicUsize::new(0));
         let mut steered = Vec::new();
-        let mut sink = {
-            let (hub, users) = (self.hub.clone(), users.clone());
-            move |ev: LoopEvent| {
-                if matches!(ev, LoopEvent::User { .. }) {
-                    users.fetch_add(1, Ordering::Relaxed);
-                }
-                hub.event(ev);
-            }
+        let mut sink = TurnSink {
+            hub: self.hub.clone(),
+            users: users.clone(),
         };
         let run = if human {
             self.driven.human_turn(text, &mut sink)

@@ -79,11 +79,13 @@ impl ReplayedRun {
                 state,
             }),
             // Who the session is, its model, ledger and tasks: the host's, not the run's.
+            // A rewind is the conversation's, applied before a run is read.
             SessionRecord::Header { .. }
             | SessionRecord::Config { .. }
             | SessionRecord::Ledger { .. }
             | SessionRecord::Tasks { .. }
-            | SessionRecord::Run { .. } => {}
+            | SessionRecord::Run { .. }
+            | SessionRecord::Rewind { .. } => {}
         }
     }
 

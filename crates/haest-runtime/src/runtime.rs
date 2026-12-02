@@ -32,6 +32,10 @@ use crate::{
 };
 
 mod durable;
+mod rewind;
+mod taken_in;
+
+use self::taken_in::TakenIn;
 
 /// How long a shutdown waits for the subagents it suspended to stop: each
 /// one's run records what it did up to there.
@@ -264,6 +268,7 @@ impl<U> Runtime<U> {
             // durable run's job's end: noted handed (told) then, not before.
             let jobs = jobs.as_ref();
             let mut sink = TakenIn {
+                hooks,
                 subagents,
                 jobs,
                 programs: background_code.as_ref(),
@@ -494,34 +499,6 @@ impl<U> Runtime<U> {
         let found = skills_in(self.fs.as_ref(), &self.skill_roots).await;
         self.skills.replace(found.clone());
         found
-    }
-}
-
-/// Main's events on their way to the host's sink: each user message main
-/// takes in goes to the subagent hub, the job hub and the programs in the
-/// background first ([`SubagentHub::taken_in`], [`JobHub::taken_in`],
-/// [`BackgroundCode::taken_in`]), so a durable background answer it holds
-/// is noted handed, a durable program's result done with, and a durable
-/// run's job's end told, only once main has it.
-struct TakenIn<'a> {
-    subagents: &'a SubagentHub,
-    jobs: Option<&'a JobHub>,
-    programs: Option<&'a BackgroundCode>,
-    sink: &'a mut dyn EventSink,
-}
-
-impl EventSink for TakenIn<'_> {
-    fn emit(&mut self, ev: haest_core::LoopEvent) {
-        if let haest_core::LoopEvent::User { message } = &ev {
-            self.subagents.taken_in(&message.content);
-            if let Some(jobs) = self.jobs {
-                jobs.taken_in(&message.content);
-            }
-            if let Some(programs) = self.programs {
-                programs.taken_in(&message.content);
-            }
-        }
-        self.sink.emit(ev);
     }
 }
 

@@ -179,6 +179,16 @@ pub trait EventSink: Send {
     /// Take one event. Events arrive in the order described in the
     /// [module docs](self).
     fn emit(&mut self, ev: LoopEvent);
+
+    /// Take one event whose message entered history as message `number`
+    /// of the session (its place among the session file's messages,
+    /// [`rewind_point`](crate::session::rewind_point)). A host that keeps a
+    /// session file numbers them (haest-runtime does); the loop alone
+    /// calls [`emit`](Self::emit). Default: `emit`, the number dropped.
+    fn emit_numbered(&mut self, ev: LoopEvent, number: u64) {
+        let _ = number;
+        self.emit(ev);
+    }
 }
 
 impl<F: FnMut(LoopEvent) + Send> EventSink for F {
@@ -205,74 +215,16 @@ impl EventSink for Vec<LoopEvent> {
 /// directly, this sized wrapper can.
 pub(crate) struct Forward<'a, S: ?Sized>(pub(crate) &'a mut S);
 
+#[warn(clippy::missing_trait_methods)]
 impl<S: EventSink + ?Sized> EventSink for Forward<'_, S> {
     fn emit(&mut self, ev: LoopEvent) {
         self.0.emit(ev)
     }
+
+    fn emit_numbered(&mut self, ev: LoopEvent, number: u64) {
+        self.0.emit_numbered(ev, number)
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::testing::{text_answer, tool_answer};
-
-    /// What `--json` writes, a Rust program reads back as the same event.
-    #[test]
-    fn every_event_reads_back_from_its_json_line() {
-        let call = tool_answer(&[("c1", "Read", serde_json::json!({"path": "/a"}))]);
-        let call = call.tool_calls().next().unwrap().clone();
-        let events = [
-            LoopEvent::User {
-                message: UserMessage {
-                    content: "hi".into(),
-                    media: Vec::new(),
-                },
-            },
-            LoopEvent::ModelStart {
-                provider: "p".into(),
-                model: "m".into(),
-            },
-            LoopEvent::TextDelta { text: "t".into() },
-            LoopEvent::ThinkingDelta { text: "r".into() },
-            LoopEvent::ToolCallStart {
-                id: "c1".into(),
-                name: "Read".into(),
-            },
-            LoopEvent::Assistant {
-                message: text_answer("done"),
-            },
-            LoopEvent::ToolResult {
-                call: call.clone(),
-                message: ToolResultMessage {
-                    tool_call_id: call.id.clone(),
-                    tool_name: call.name.clone(),
-                    content: "content".into(),
-                    is_error: false,
-                    media: Vec::new(),
-                },
-                output: ToolOutput::text("content"),
-                duration_ms: 3,
-            },
-            LoopEvent::Guard { text: "g".into() },
-            LoopEvent::TurnEnd {
-                stop_reason: StopReason::EndTurn,
-                usage: Usage::default(),
-                duration_ms: 9,
-                error: None,
-                limit: None,
-            },
-            LoopEvent::TurnEnd {
-                stop_reason: StopReason::MaxTokens,
-                usage: Usage::default(),
-                duration_ms: 9,
-                error: Some("40 model calls".into()),
-                limit: Some(Limit::TurnSteps(40)),
-            },
-        ];
-        for ev in events {
-            let line = serde_json::to_string(&ev).unwrap();
-            let back: LoopEvent = serde_json::from_str(&line).unwrap();
-            assert_eq!(serde_json::to_string(&back).unwrap(), line);
-        }
-    }
-}
+mod tests;

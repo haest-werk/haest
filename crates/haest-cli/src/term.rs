@@ -113,6 +113,7 @@ impl TermUi {
             seq,
             ts: now_ms(),
             path: Path::main(),
+            msg: None,
             body: Body::Wire(ask),
         };
         term.answering(frame, tell);

@@ -4,11 +4,12 @@
 use async_trait::async_trait;
 use haest_core::{
     Effort, Message, TurnOutcome,
+    session::RewindError,
     side_question::{SideAnswer, SideExchange, SideQuestionError},
 };
 use haest_wire::{
     Answer, CLOSED, INVALID_REQUEST, Inventory, MODEL_ERROR, NO_ANSWER, NO_MODEL, OVER_BUDGET,
-    Origin, RETRY_LATER, Snapshot,
+    Origin, RETRY_LATER, Snapshot, UNKNOWN_MESSAGE,
 };
 
 use crate::Subscription;
@@ -64,6 +65,11 @@ pub enum Control {
     SetEffort(Option<Effort>),
     /// A fresh session: new id, empty history.
     Clear,
+    /// Cut the conversation back to the message with this number (a
+    /// frame's `msg`): what came after it is dropped from what the model
+    /// reads next ([`Driven::rewind`](crate::Driven::rewind)). Made once the
+    /// running turn ends.
+    Rewind(u64),
     /// EXPERIMENTAL: `event` was sent to the conversation, with `payload`
     /// (JSON; `null` for nothing): the turn that waits for it goes on
     /// ([`Driven::wake`](crate::Driven::wake); haest-runtime's durable
@@ -192,6 +198,10 @@ pub enum SessionError {
     /// its source.
     #[error("the side question has no answer")]
     SideQuestion(#[source] SideQuestionError),
+    /// The conversation was not cut back ([`Control::Rewind`](crate::Control::Rewind)):
+    /// why is its source. Nothing changed.
+    #[error("the rewind was refused")]
+    Rewind(#[source] RewindError),
     /// This conversation does not do what was asked (a backend that answers
     /// no side question).
     #[error("this conversation does not {what}")]
@@ -215,12 +225,14 @@ impl SessionError {
     /// and a side question's by why it has no answer ([`INVALID_REQUEST`]
     /// for an empty one, [`OVER_BUDGET`], [`NO_MODEL`], [`MODEL_ERROR`],
     /// [`NO_ANSWER`], and [`CLOSED`] when it was cancelled, which a session
-    /// does only as it closes). None for the rest.
+    /// does only as it closes), and [`UNKNOWN_MESSAGE`] for a rewind to a
+    /// message the session holds none of. None for the rest.
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Self::TurnRuns => Some(RETRY_LATER),
             Self::Closed => Some(CLOSED),
+            Self::Rewind(RewindError::UnknownMessage { .. }) => Some(UNKNOWN_MESSAGE),
             Self::SideQuestion(why) => match why {
                 SideQuestionError::NoQuestion => Some(INVALID_REQUEST),
                 SideQuestionError::OverBudget { .. } => Some(OVER_BUDGET),

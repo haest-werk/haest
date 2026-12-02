@@ -235,6 +235,7 @@ pub(crate) fn wire_frame(seq: u64, body: Outbound) -> Frame {
         seq,
         ts: 0,
         path: Path::main(),
+        msg: None,
         body: Body::Wire(body),
     }
 }

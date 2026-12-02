@@ -249,6 +249,30 @@ fn every_outbound_frame_is_the_line_it_was() {
     );
 }
 
+/// The message number a frame gained for `rewind`: a frame that names its
+/// message carries `msg`, one that names none writes no key, so every line
+/// above reads as before; and `rewind` is a verb with its one field.
+#[test]
+fn a_frames_message_number_and_the_rewind_verb_are_the_lines_they_are() {
+    let mut framer = Framer::new("s1").with_clock(|| 1000);
+    let ask = || Outbound::Ask {
+        text: "?".into(),
+        approval: None,
+    };
+    pinned(
+        &framer.stamp(Path::main(), ask()),
+        r#"{"v":1,"sid":"s1","seq":1,"ts":1000,"path":["main"],"type":"ask","text":"?"}"#,
+    );
+    pinned(
+        &framer.stamp(Path::main(), ask()).with_msg(7),
+        r#"{"v":1,"sid":"s1","seq":2,"ts":1000,"path":["main"],"msg":7,"type":"ask","text":"?"}"#,
+    );
+    let rewind = r#"{"v":1,"id":"r1","type":"control","verb":"rewind","to":4}"#;
+    let asked = decode(rewind).unwrap();
+    assert_eq!(asked.request, Request::Control(Control::Rewind { to: 4 }));
+    assert_eq!(serde_json::to_string(&asked).unwrap(), rewind);
+}
+
 /// What the approval asks gained once a conversation at a terminal also
 /// puts them to its peers: the call an ask holds up, the terminal question
 /// that is its other side, and who answered. Each is a field or a frame of

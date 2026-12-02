@@ -28,6 +28,11 @@ pub const NO_ANSWER: &str = "no_answer";
 /// unknown provider), so no call was made (a `side_question`).
 pub const NO_MODEL: &str = "no_model";
 
+/// The session holds no message of the number asked for that a `rewind`
+/// may stop at: never one, one an earlier rewind dropped, or a tool change.
+/// Sent again unchanged, it is refused again.
+pub const UNKNOWN_MESSAGE: &str = "unknown_message";
+
 /// The conversation has spent its budget, so no call was made (a
 /// `side_question`); the error names the cap and how to raise it. Taken
 /// again once a person raises the cap.

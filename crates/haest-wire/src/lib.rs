@@ -24,6 +24,7 @@
 //! | `seq` | the frame's place in the stream: 1, 2, 3, ... never reused |
 //! | `ts` | when it was written, ms since the Unix epoch |
 //! | `path` | who it is about: `["main"]`, or `["main", "<subagent id>"]` |
+//! | `msg` | on a main frame whose message entered history (`user`, `assistant`, `tool_result`, `guard`): that message's number in the session, 1, 2, 3, ... never reused, the same after a restart; what a `rewind` names. Absent on every other frame |
 //! | `type` | what it is |
 //!
 //! ```text
@@ -150,6 +151,7 @@ mod work;
 
 pub use codes::{
     CLOSED, INVALID_REQUEST, MODEL_ERROR, NO_ANSWER, NO_MODEL, OVER_BUDGET, RETRY_LATER,
+    UNKNOWN_MESSAGE,
 };
 pub use envelope::{Envelope, Framer, Path, WIRE_V, now_ms};
 pub use frames::{Access, Answerer, CompactTrigger, Level, Origin, Outbound, Token};

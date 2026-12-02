@@ -5,6 +5,7 @@
 //! call that would overflow (compact.rs).
 
 mod compact;
+mod numbering;
 mod overrides;
 
 use std::{
@@ -21,7 +22,7 @@ use haest_core::{
     compaction::{CompactionResult, needs_compaction},
     error::BoxError,
     ledger::{LedgerHooks, LedgerSnapshot},
-    messages::MediaPart,
+    messages::{MediaPart, Message},
     now_ms,
     remedy::Remedies,
     session::{JsonlSessionFile, SessionRecord, SessionSink},
@@ -32,8 +33,8 @@ use haest_settings::Settings;
 use tokio_util::sync::CancellationToken;
 
 pub(crate) use self::compact::Compact;
-use self::compact::compaction_failed;
 pub(crate) use self::overrides::{CompactOverrides, OverriddenCache};
+use self::{compact::compaction_failed, numbering::Numbering};
 use crate::Ui;
 
 /// The runtime's hooks: what the agent loop, the ledger, the task list and
@@ -78,6 +79,8 @@ struct Shared {
     manual_compaction: AtomicBool,
     /// What a peer changed about compaction while it runs.
     compact_overrides: Arc<CompactOverrides>,
+    /// The numbers of the session file's messages.
+    numbering: Mutex<Numbering>,
 }
 
 /// Every lock here is held only while this file's own code runs (never the
@@ -112,6 +115,7 @@ impl RuntimeHooks {
             facts,
             manual_compaction: AtomicBool::new(false),
             compact_overrides: Arc::default(),
+            numbering: Mutex::default(),
         }))
     }
 
@@ -145,16 +149,21 @@ impl RuntimeHooks {
         held(&self.0.store).clone()
     }
 
-    /// A fresh session file (/clear); records go there from now on.
+    /// A fresh session file (/clear); records go there from now on, its
+    /// messages numbered from 1.
     pub(crate) fn swap_store(&self, store: JsonlSessionFile) {
         *held(&self.0.store) = Arc::new(store);
+        *held(&self.0.numbering) = Numbering::default();
     }
 
     /// Queue `record` for the session file. It returns at once: the write runs
     /// in order on the file's own task, and a failed one goes to
-    /// [`Ui::error`].
+    /// [`Ui::error`]. A message takes the file's next number.
     pub fn append(&self, record: &SessionRecord) {
         self.store().append(record);
+        if matches!(record, SessionRecord::Message { .. }) {
+            held(&self.0.numbering).count_one();
+        }
     }
 
     /// Wait until every record queued so far is written. A host awaits it
@@ -228,11 +237,18 @@ impl ToolServices for RuntimeHooks {
 
 #[async_trait]
 impl AgentHooks for RuntimeHooks {
-    fn on_message(&self, msg: &haest_core::Message) {
-        self.append(&SessionRecord::Message {
+    /// Main's message goes to the session file, numbered there; the number
+    /// waits for the message's event, which names it by that number
+    /// ([`EventSink::emit_numbered`](haest_core::EventSink::emit_numbered)).
+    fn on_message(&self, msg: &Message) {
+        let record = SessionRecord::Message {
             t: now_ms(),
             message: msg.clone(),
-        });
+        };
+        self.store().append(&record);
+        if let SessionRecord::Message { message, .. } = record {
+            held(&self.0.numbering).main(message);
+        }
     }
 
     /// The runtime's own compaction, the human's /compact and a mod's alike.

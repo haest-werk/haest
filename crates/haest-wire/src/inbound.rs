@@ -199,6 +199,17 @@ pub enum Control {
     /// A fresh session: new id, empty history. Made once the running turn
     /// ends; the reply comes once it is.
     Clear,
+    /// Cut the conversation back to the message numbered `to` (a frame's
+    /// `msg`): every message after it is dropped from what the model reads
+    /// next, in this process and in every resume of the session. An answer
+    /// with tool calls keeps the results right after it. Made once the
+    /// running turn ends; the reply comes once it is. Refused with
+    /// [`UNKNOWN_MESSAGE`](crate::UNKNOWN_MESSAGE) when the session holds
+    /// no message of that number to stop at.
+    Rewind {
+        /// The number of the last message kept.
+        to: u64,
+    },
     /// EXPERIMENTAL: send `event` to the conversation, with `payload`: the
     /// turn that waits for it (a durable turn's Wait call) goes on. The reply
     /// comes once the event is recorded, before that turn runs; it is an

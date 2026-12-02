@@ -16,6 +16,7 @@ use haest_core::{
     Agent, AgentControl, Effort, EventSink, Message, TurnOutcome,
     compaction::CompactionResult,
     error::BoxError,
+    session::RewindError,
     task_board::{Task, TaskStatus},
 };
 use haest_mods::Mods;
@@ -191,6 +192,10 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
 
     async fn clear(&mut self) -> Result<(), BoxError> {
         Ok(Runtime::clear(self).await?)
+    }
+
+    async fn rewind(&mut self, number: u64) -> Result<(), RewindError> {
+        Runtime::rewind(self, number).await
     }
 
     /// [`Runtime::wake`] (feature `durable`); without it, refused as any

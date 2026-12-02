@@ -202,6 +202,31 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   interrupt now gives up every slash command started before it (it used
   to reach only the last one started, so a command queued behind another
   left the first running).
+- Rewind: a conversation cut back to one of its messages, everything after
+  it dropped from what the model reads next, in this run and in every
+  resume of the session. A message's NUMBER names it: its place among the
+  session file's `message` records, 1 first, the ones a rewind dropped
+  counted too, so it is the same after a restart and never reused.
+  haest-core: the session record `rewind` (`SessionRecord::Rewind`, `to`):
+  `replay` and the durable run readers drop the messages written before it
+  past `to`, and the compactions written after message `to` (a durable run
+  still open there ends where it stopped); `ReplayedSession::numbered`;
+  `session::rewind_point` (the cut a rewind makes: an answer with tool
+  calls keeps the results right after it, a tool change is no point) and
+  `session::RewindError`; `EventSink::emit_numbered` (default: `emit`).
+  haest-runtime: `Runtime::rewind`, refused while a durable turn is not
+  over; each of main's events whose message the session file holds reaches
+  the host's sink numbered, and `/clear` numbers its new session from 1.
+  haest-session: `Control::Rewind`, `Driven::rewind` (default: refused as
+  `RewindError::NoSession`), `SessionError::Rewind`, `Hub::numbered`.
+  haest-wire: the envelope's `msg` (`Envelope::msg`, `with_msg`) on every
+  main frame whose message entered history (`user`, `assistant`,
+  `tool_result`, `guard`), the control verb `rewind` (`Control::Rewind`,
+  `{"verb":"rewind","to":4}`, made once the running turn ends), and the
+  code `unknown_message` (`UNKNOWN_MESSAGE`) for a number the session holds
+  no message of. haest-transport serves it on every connection with command
+  access, so `haest --stdio` takes it. A haest older than this skips a
+  `rewind` record and resumes the session uncut.
 
 Every wire addition above is additive: `WIRE_V` stays 1.
 
@@ -219,6 +244,10 @@ Every wire addition above is additive: `WIRE_V` stays 1.
 - haest-session: `Control::MessageAgent` gained `origin`,
   `Aside::message_agent` takes an `Origin`, and `Control::SetIdleCompact`
   and `Driven::set_idle_compact` take an `Option<bool>`.
+- haest-wire's `Envelope` gained `msg` and haest-core's `ReplayedSession`
+  gained `numbered` (rewind, above): a struct literal needs them
+  (`msg: None`; `..Default::default()`). The session file gained the
+  record kind `rewind`.
 
 ### Fixes
 
