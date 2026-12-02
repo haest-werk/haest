@@ -87,8 +87,8 @@ impl<U: Ui + 'static> SlashBackend<U> {
 }
 
 /// The session's, but `submit` and `turn` resolve a person's slash command
-/// first ([`SlashBackend::resolved`]), and an interrupt stops a slash
-/// command too.
+/// first, as [`Runtime::slash`] does, and an interrupt stops a slash command
+/// too.
 #[warn(clippy::missing_trait_methods)]
 #[async_trait]
 impl<U: Ui + 'static> Backend for SlashBackend<U> {

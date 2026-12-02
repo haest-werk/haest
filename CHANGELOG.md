@@ -74,14 +74,94 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `compacted` (by default that notice line), which `HubUi` turns into the
   frame and the line; haest-core's `CompactionResult` gains
   `context_before` and `context_after`.
+- A `turn` may say whose it is: `origin` (`"human"` or `"agent"`), lowered
+  to what the connection was granted (`turn_origin`). A person's connection
+  may mark a turn another agent's; an agent's connection stays an agent's
+  whatever it says. Absent, the turn is the connection's own, as before. An
+  agent's turn runs no slash command: its `/plan off` or `/budget 1000` is
+  text the model reads, as Claude Code reads a message from another
+  conversation.
+- Three control verbs, served at once whether a turn runs or not:
+  `stop_agent {name}`, `message_agent {name, text, from?, origin?}` (read at
+  the subagent's next step; `origin` is lowered by the grant as a turn's is,
+  so an agent's connection writes as an agent, never as the person) and
+  `stop_job {job}`. haest-session gains the `Aside` plug
+  (`Driven::aside`, asked once at the start) that serves them beside the
+  driver; the runtime's is its subagent hub and its job hub.
+- Background jobs and the task list on the stream: `jobs` (the whole running
+  set, each time it changes), `job_output` (as printed) and `job_ended` (how,
+  and the exit code); `tasks` (the whole list in order at every change, once
+  at the start of a resumed session that had one, empty after a clear).
+  `job_output` is live only: sent to whoever is connected, never kept in the
+  ring, so a peer that catches up skips its seq with no gap and a chatty job
+  never pushes a turn's frames out (haest-wire's `FrameKind::Live`).
+  haest-runtime's `Ui` gains `jobs_running`, `job_output`, `job_ended` and
+  `tasks` (by default ignored), which `HubUi` publishes; the terminal, the
+  control socket, the daemon and `--stdio` send them too. The job and task
+  shapes move to haest-wire's `work` module.
+- The `status` frame says what the system prompt and the tool definitions
+  take (`systemTokens`, `toolTokens`: each request's own estimate, scaled by
+  how that request measured when it was answered; absent until a call was)
+  and whether plan mode is on (`planMode`, however it was switched).
+  haest-core's `Agent` gains `prefix_tokens` (`PrefixTokens`, with
+  `PrefixTokens::new` for a `Driven` outside haest-core) and
+  `estimate_request_parts`.
+- `set_compact_at {percent}` (10 to 99; 0 is the settings' mark again) and
+  `set_idle_compact {on?}` (absent hands the choice back to the settings)
+  move compaction for this process. The settings stay the record, and a
+  resume starts from them; the status reports the moved mark.
+- An `inventory` request: haest's version, the tools the model is offered
+  now, the slash commands (haest's own, then the mods'), the skills, the
+  subagent kinds and each MCP server, connected or failed with its reason.
+  It changes nothing, so a watch-only connection may ask it; asked during a
+  turn, it answers when that turn ends.
+- `ExitPlanMode` (Claude Code's name, so a host that shows Claude Code's
+  plan approval shows haest's): while plan mode is on, the conversation's
+  own agent, never a subagent, hands in its plan, and the human reads it
+  whole and approves it whatever the approval settings say. Approved, plan
+  mode turns off; not, the model is told to ask what to change. ALWAYS
+  covers that plan in that round of plan mode only. haest-mods' `Mod` gains
+  `main_tools` (tools for the conversation's own agent alone, by default
+  none) and `ModTools::wrap_main`; the runtime gains `Runtime::plan`.
+- `turn_end` names the cap that stopped a turn: `limit`, as the setting and
+  its value in that setting's unit (`{"setting": "max_turn_steps",
+  "value": 40}`), so a program tells 40 model calls from a request too big
+  to send without reading haest's words. haest-core's `Limit` gains
+  `value` and reads back from that JSON as itself.
+- `approval_auto`: a call that an earlier ALWAYS let through is a frame
+  (`toolName`, `toolCallId`, `description`, `key`), so a host keeping a
+  record of what was allowed reads no prose. `Hub::auto_approved` publishes
+  it; the terminal, ACP and the GUI show it as the line they showed before.
+- haest's own slash commands (`/model`, `/effort`, `/budget`, `/compact`,
+  `/clear`, `/skills`, `/changes`, `/apply`, `/help`) move from haest-cli to
+  haest-runtime (`Runtime::slash`, `BUILTIN_COMMANDS`, `Sandbox`), so the
+  ACP server offers every one but `/exit` (the client's to do), and
+  `SlashBackend` (haest-runtime, `session` feature) serves a conversation
+  to a program with a person's slash commands resolved: `--stdio` and the
+  daemon both use it.
+
+Every wire addition above is additive: `WIRE_V` stays 1.
 
 ### Breaking changes
 
 - haest-wire's `Snapshot` and haest-session's `DrivenStatus` gained fields
-  (above): a struct literal that names every field needs
-  `..Default::default()` (or the four new ones).
+  (above, `system_tokens`, `tool_tokens` and `plan_mode` among them; the
+  session's carries `prefix`): a struct literal that names every field
+  needs `..Default::default()` (or the new ones).
 - haest-core's `CompactionResult` gained `context_before`: a struct literal
   needs it.
+- haest-core's `LoopEvent::TurnEnd` gained `limit`: a pattern that names
+  every field needs `..`.
+- haest-wire's `FrameKind` gained `Live`: an exhaustive match needs an arm.
+- haest-session: `Control::MessageAgent` gained `origin`,
+  `Aside::message_agent` takes an `Origin`, and `Control::SetIdleCompact`
+  and `Driven::set_idle_compact` take an `Option<bool>`.
+
+### Fixes
+
+- ACP: the client's plan follows every change to the task list (a clear, a
+  resumed list), read from the stream's `tasks` frame instead of from the
+  board after each `todo.write`.
 
 ## 0.9.0 (2026-12-01)
 
