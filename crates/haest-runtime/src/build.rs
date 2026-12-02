@@ -208,9 +208,17 @@ where
     let config_hooks = mods::config_hooks(&hook_settings, &hooks, &world, &passed_env, &http);
     // From the configured servers this world starts, before any connects.
     let code = code_setup(s, mcp_servers.iter().filter(|c| starts(&world, c)));
+    let plan = plan.unwrap_or_default();
     let (mcp, mods) = tokio::join!(
         connect_mcp(&hooks, &world, &passed_env, mcp_servers),
-        mods::mods_for(&hooks, fs.clone(), &gate, config_hooks, plan, host_mods),
+        mods::mods_for(
+            &hooks,
+            fs.clone(),
+            &gate,
+            config_hooks,
+            plan.clone(),
+            host_mods
+        ),
     );
 
     let board = task_board(&hooks);
@@ -408,6 +416,7 @@ where
         skill_roots: found.skill_roots,
         mcp,
         mods,
+        plan,
         gate,
         inbox,
         subagents,

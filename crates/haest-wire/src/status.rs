@@ -80,6 +80,11 @@ pub struct Snapshot {
     /// estimated as `systemTokens` is. None before a call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_tokens: Option<u64>,
+    /// Plan mode is on: tools that change things are refused until the
+    /// human approves a plan (`ExitPlanMode`) or turns it off (`/plan off`).
+    /// Absent while off.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub plan_mode: bool,
     /// The seq of the last stream frame.
     pub last_seq: u64,
 }
@@ -90,4 +95,12 @@ pub struct Snapshot {
 )]
 fn is_zero(n: &u32) -> bool {
     *n == 0
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes a reference"
+)]
+fn is_false(b: &bool) -> bool {
+    !*b
 }

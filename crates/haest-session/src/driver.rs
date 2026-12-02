@@ -405,6 +405,7 @@ fn snapshot(status: &DrivenStatus, state: State, queued: usize, last_seq: u64) -
         compactions: status.compactions,
         system_tokens: status.prefix.map(|p| p.system),
         tool_tokens: status.prefix.map(|p| p.tools),
+        plan_mode: status.plan_mode,
         last_seq,
     }
 }

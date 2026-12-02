@@ -153,6 +153,7 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
             compact_at: self.hooks().compacts_at(spec),
             compactions: self.agent().compactions(),
             prefix: self.agent().prefix_tokens(),
+            plan_mode: self.plan.is_on(),
         }
     }
 

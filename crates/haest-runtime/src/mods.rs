@@ -33,7 +33,7 @@ pub(crate) async fn mods_for(
     fs: FsRef,
     gate: &ApprovalGate,
     config_hooks: Option<HookSet>,
-    plan: Option<PlanMod>,
+    plan: PlanMod,
     host_mods: Vec<ModRef>,
 ) -> Mods {
     let s = hooks.settings();
@@ -45,10 +45,9 @@ pub(crate) async fn mods_for(
         // Info, and a kind of line newer than this match: shown.
         other => to.info(other.text()),
     }));
-    let mut cfg = ModOptions::new(&s.cwd, s.workspace).with_approvals(s.approvals);
-    if let Some(plan) = plan {
-        cfg = cfg.with_plan(plan);
-    }
+    let mut cfg = ModOptions::new(&s.cwd, s.workspace)
+        .with_approvals(s.approvals)
+        .with_plan(plan);
     if s.mods || s.project_mods {
         let opts = ModFileOptions::new(&s.config_dir)
             .with_user_mods(s.mods)

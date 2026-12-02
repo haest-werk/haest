@@ -33,6 +33,8 @@ pub struct DrivenStatus {
     /// Of `context`, about how much the system prompt and the tool
     /// definitions took ([`Agent::prefix_tokens`]); None before a call.
     pub prefix: Option<haest_core::PrefixTokens>,
+    /// Plan mode is on: tools that change things are refused.
+    pub plan_mode: bool,
 }
 
 /// PLUG POINT: what a person's text becomes before the model reads it (a
@@ -343,6 +345,8 @@ impl Driven for Agent {
             compact_at: None,
             compactions: self.compactions(),
             prefix: self.prefix_tokens(),
+            // A bare agent runs no mods, so no plan mode.
+            plan_mode: false,
         }
     }
 

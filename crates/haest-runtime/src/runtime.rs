@@ -18,7 +18,7 @@ use haest_core::{
     task_board::TaskBoard,
 };
 use haest_mcp::McpHub;
-use haest_mods::{ApprovalGate, Mods};
+use haest_mods::{ApprovalGate, Mods, PlanMod};
 use haest_tools::{JobHub, SubagentHub};
 use tokio_util::sync::CancellationToken;
 
@@ -68,6 +68,8 @@ pub struct Runtime<U> {
     pub(crate) skill_roots: SkillScanRoots,
     pub(crate) mcp: McpHub,
     pub(crate) mods: Mods,
+    /// Plan mode (one of `mods`): a clone shares its switch.
+    pub(crate) plan: PlanMod,
     pub(crate) gate: ApprovalGate,
     pub(crate) inbox: InboxQueue,
     pub(crate) subagents: SubagentHub,
@@ -138,6 +140,11 @@ impl<U> Runtime<U> {
     /// The connected MCP servers. [`shut_down`](Self::shut_down) closes them.
     pub fn mcp(&self) -> &McpHub {
         &self.mcp
+    }
+
+    /// Plan mode, one of [`mods`](Self::mods): whether it is on now.
+    pub fn plan(&self) -> &PlanMod {
+        &self.plan
     }
 
     /// The mods turned on: the approval mod, plan mode, the human's and the

@@ -1,6 +1,7 @@
-//! A peer moves where the conversation compacts, for this process: the
-//! status reports the new mark, 0 gives the settings' mark back, and a mark
-//! at or past the whole window is refused with nothing changed.
+//! What a peer reads in the status and changes for this process: where the
+//! conversation compacts (the new mark reported, 0 the settings' again, a
+//! mark at or past the whole window refused with nothing changed), and
+//! whether plan mode is on.
 
 use std::sync::Arc;
 
@@ -39,5 +40,25 @@ async fn a_peer_s_share_moves_the_compaction_mark_and_zero_gives_it_back() {
         .control(Control::SetIdleCompact(true))
         .await
         .unwrap();
+    session.close().await;
+}
+
+/// Plan mode on, however it was switched, is in the status; off, it is not.
+#[tokio::test]
+async fn the_status_says_when_plan_mode_is_on() {
+    let fs = Arc::new(MemFs::new());
+    let hub = Hub::new("s1");
+    let rt = built(&fs, hardcoded(), Gateway::default(), &hub).await;
+    let session = start(rt, hub);
+    let planning = async || session.snapshot().await.unwrap().plan_mode;
+
+    assert!(!planning().await);
+    let switch = |args: &'static str| {
+        session.with(move |rt| Box::pin(async move { rt.command("plan", args).await }))
+    };
+    switch("").await.unwrap();
+    assert!(planning().await, "on");
+    switch("off").await.unwrap();
+    assert!(!planning().await, "off");
     session.close().await;
 }

@@ -6,17 +6,17 @@
 //!     themselves (by default the task list, subagents, ToolSearch). Subagents
 //!     run through the same mods, so they are read-only too.
 
-use std::{
-    fmt,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-};
+mod exit;
+#[cfg(test)]
+mod tests;
+
+use std::{fmt, sync::Arc};
 
 use async_trait::async_trait;
-use haest_core::{error::BoxError, tool::ToolContext};
+use haest_core::{Tools, error::BoxError, tool::ToolContext};
 
+pub use self::exit::EXIT_PLAN_TOOL;
+use self::exit::{ExitPlan, Switch};
 use crate::{
     api::{Before, Mod, ModToolCall},
     env::ModEnv,
@@ -43,12 +43,11 @@ pub const PLANNING_TOOLS: &[&str] = &[
 /// The planning brief plan mode appends to the system prompt while it is on:
 /// explore read-only, answer with a plan, record the steps as tasks, change
 /// nothing.
-pub const PLAN_PROMPT: &str = "# Plan mode is ON\nThe human wants a plan before any change. Explore with read-only tools (Read, Grep, Glob, WebFetch, subagents), then answer with the plan: the goal in a sentence, the files you would touch and why, the steps in order, the risks, and how you would verify it works. Record the steps with TaskCreate. Do NOT edit files or run commands -- those tools are refused until the human turns plan mode off (/plan off).";
+pub const PLAN_PROMPT: &str = "# Plan mode is ON\nThe human wants a plan before any change. Explore with read-only tools (Read, Grep, Glob, WebFetch, subagents), then answer with the plan: the goal in a sentence, the files you would touch and why, the steps in order, the risks, and how you would verify it works. Record the steps with TaskCreate. Do NOT edit files or run commands -- those tools are refused until plan mode is off. When the plan is complete, hand it to ExitPlanMode: the human reads it, and an approved plan turns plan mode off.";
 
-/// Told whenever plan mode turns on (`true`) or off (`false`).
-type PlanListener = Arc<dyn Fn(bool) + Send + Sync>;
-
-/// PLAN MODE (built in): read-only planning until the human turns it off.
+/// PLAN MODE (built in): read-only planning until the human turns it off,
+/// or approves a plan the model hands to [`EXIT_PLAN_TOOL`]. A clone shares
+/// the switch: a host keeps one to read [`is_on`](Self::is_on).
 ///
 /// `/plan [what to plan]` -- or a host's plan toggle, which runs the same
 /// command through [`Mods::command`](crate::Mods::command) -- turns it on;
@@ -109,9 +108,9 @@ type PlanListener = Arc<dyn Fn(bool) + Send + Sync>;
 /// # Ok(())
 /// # }
 /// ```
+#[derive(Clone)]
 pub struct PlanMod {
-    on: AtomicBool,
-    listener: Option<PlanListener>,
+    switch: Arc<Switch>,
     planning_tools: Vec<String>,
 }
 
@@ -119,7 +118,7 @@ impl fmt::Debug for PlanMod {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("PlanMod")
             .field("on", &self.is_on())
-            .field("listener", &self.listener.is_some())
+            .field("listener", &self.switch.has_listener())
             .field("planning_tools", &self.planning_tools)
             .finish()
     }
@@ -135,8 +134,7 @@ impl PlanMod {
     /// Plan mode, off, with the [`PLANNING_TOOLS`] and no listener.
     pub fn new() -> Self {
         Self {
-            on: AtomicBool::new(false),
-            listener: None,
+            switch: Arc::default(),
             planning_tools: PLANNING_TOOLS.iter().map(|t| t.to_string()).collect(),
         }
     }
@@ -146,8 +144,8 @@ impl PlanMod {
     /// haest's state. `f` is called on the task that ran the command; keep it
     /// short.
     #[must_use]
-    pub fn with_listener(mut self, f: impl Fn(bool) + Send + Sync + 'static) -> Self {
-        self.listener = Some(Arc::new(f));
+    pub fn with_listener(self, f: impl Fn(bool) + Send + Sync + 'static) -> Self {
+        self.switch.listen(Arc::new(f));
         self
     }
 
@@ -165,7 +163,7 @@ impl PlanMod {
 
     /// Whether plan mode is on right now.
     pub fn is_on(&self) -> bool {
-        self.on.load(Ordering::SeqCst)
+        self.switch.is_on()
     }
 }
 
@@ -179,6 +177,14 @@ impl Mod for PlanMod {
         vec![PLAN_COMMAND.into()]
     }
 
+    /// [`EXIT_PLAN_TOOL`] while plan mode is on, nothing else ever.
+    fn tools(&self) -> Tools {
+        if !self.is_on() {
+            return Tools::new();
+        }
+        Tools::new().with(ExitPlan(self.switch.clone()))
+    }
+
     async fn command(
         &self,
         _name: &str,
@@ -187,10 +193,7 @@ impl Mod for PlanMod {
     ) -> Result<Option<String>, BoxError> {
         let args = args.trim();
         let on = args != "off";
-        self.on.store(on, Ordering::SeqCst);
-        if let Some(f) = &self.listener {
-            f(on);
-        }
+        self.switch.set(on);
         haest.info(if on {
             "Plan mode ON: read-only until /plan off."
         } else {
@@ -206,12 +209,15 @@ impl Mod for PlanMod {
     async fn tool_before(
         &self,
         call: &ModToolCall,
-        _ctx: &ToolContext,
-        _haest: &ModEnv,
+        ctx: &ToolContext,
+        haest: &ModEnv,
     ) -> Result<Before, BoxError> {
+        if call.name == EXIT_PLAN_TOOL {
+            return Ok(exit::approve(&self.switch, call, ctx, haest).await);
+        }
         if self.is_on() && !call.read_only && !self.planning_tools.contains(&call.name) {
             return Ok(Before::Deny(format!(
-                "plan mode is on: {} changes things. Finish the plan; the human turns plan mode off with /plan off.",
+                "plan mode is on: {} changes things. Finish the plan and hand it to ExitPlanMode for the human to approve.",
                 call.name
             )));
         }

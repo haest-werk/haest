@@ -315,5 +315,5 @@ pub use payload::{
     AgentView, ModelAfterPayload, ModelBeforePayload, PromptSubmitPayload, SessionView,
     SystemPromptPayload, ToolAfterPayload, ToolBeforePayload, ToolCallContext, TurnEndPayload,
 };
-pub use plan::{PLAN_COMMAND, PLAN_PROMPT, PLANNING_TOOLS, PlanMod};
+pub use plan::{EXIT_PLAN_TOOL, PLAN_COMMAND, PLAN_PROMPT, PLANNING_TOOLS, PlanMod};
 pub use registry::{CommandOutcome, Mods};
