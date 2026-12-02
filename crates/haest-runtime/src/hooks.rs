@@ -5,6 +5,7 @@
 //! call that would overflow (compact.rs).
 
 mod compact;
+mod overrides;
 
 use std::{
     collections::HashSet,
@@ -32,6 +33,7 @@ use tokio_util::sync::CancellationToken;
 
 pub(crate) use self::compact::Compact;
 use self::compact::compaction_failed;
+pub(crate) use self::overrides::{CompactOverrides, OverriddenCache};
 use crate::Ui;
 
 /// The runtime's hooks: what the agent loop, the ledger, the task list and
@@ -74,6 +76,8 @@ struct Shared {
     /// The human's /compact is running ([`Compact::Manual`]): the compaction
     /// it makes is theirs, every other one is haest's own.
     manual_compaction: AtomicBool,
+    /// What a peer changed about compaction while it runs.
+    compact_overrides: Arc<CompactOverrides>,
 }
 
 /// Every lock here is held only while this file's own code runs (never the
@@ -107,7 +111,13 @@ impl RuntimeHooks {
             effort_notes: Mutex::default(),
             facts,
             manual_compaction: AtomicBool::new(false),
+            compact_overrides: Arc::default(),
         }))
+    }
+
+    /// What a peer changed about compaction while the conversation runs.
+    pub(crate) fn compact_overrides(&self) -> &Arc<CompactOverrides> {
+        &self.0.compact_overrides
     }
 
     /// The run's settings, as handed in. Their `model_spec` and `effort` are

@@ -318,6 +318,12 @@ impl<D: Driven> Driver<D> {
                 Ok(())
             }
             Control::Clear => self.driven.clear().await.map_err(failed("clear")),
+            Control::SetCompactPercent(percent) => (self.driven)
+                .set_compact_percent(percent)
+                .map_err(failed("set where it compacts")),
+            Control::SetIdleCompact(on) => (self.driven)
+                .set_idle_compact(on)
+                .map_err(failed("set idle compaction")),
             Control::Wake { event, payload } => {
                 (self.driven.wake(&event, payload).await).map_err(failed("wake"))
             }

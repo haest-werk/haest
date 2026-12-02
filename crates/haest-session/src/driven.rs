@@ -248,6 +248,28 @@ pub trait Driven: Send + 'static {
     /// When the new session cannot be made; nothing changes then.
     async fn clear(&mut self) -> Result<(), BoxError>;
 
+    /// Compact at `percent` of the window from the next check on; 0 = its
+    /// own settings' mark again. Default: refused, nothing to set.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot: nothing changes then.
+    fn set_compact_percent(&mut self, percent: u8) -> Result<(), BoxError> {
+        let _ = percent;
+        Err("this conversation has no compaction mark to set".into())
+    }
+
+    /// Whether it compacts while idle, before its prompt cache expires.
+    /// Default: refused, nothing to set.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot: nothing changes then.
+    fn set_idle_compact(&mut self, on: bool) -> Result<(), BoxError> {
+        let _ = on;
+        Err("this conversation does not compact while idle".into())
+    }
+
     /// EXPERIMENTAL: `event` was sent with `payload` ([`Control::Wake`](crate::Control::Wake)):
     /// the turn that waits for it goes on, handed out by
     /// [`next_agent_turn`](Self::next_agent_turn) after this returns.

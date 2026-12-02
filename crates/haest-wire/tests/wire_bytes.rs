@@ -77,6 +77,14 @@ fn every_request_is_the_line_it_was() {
             r#"{"v":1,"id":"r1","type":"control","verb":"stop_job","job":"b1"}"#,
         ),
         (
+            Request::Control(Control::SetCompactAt { percent: 70 }),
+            r#"{"v":1,"id":"r1","type":"control","verb":"set_compact_at","percent":70}"#,
+        ),
+        (
+            Request::Control(Control::SetIdleCompact { on: true }),
+            r#"{"v":1,"id":"r1","type":"control","verb":"set_idle_compact","on":true}"#,
+        ),
+        (
             Request::turn("hi"),
             r#"{"v":1,"id":"r1","type":"turn","text":"hi"}"#,
         ),

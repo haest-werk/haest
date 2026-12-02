@@ -30,11 +30,17 @@ pub(crate) enum Compact {
 impl RuntimeHooks {
     /// When to compact a conversation on the model `spec`: at 80% of its
     /// [`window`](Self::window), or at the `compact_at` setting when that is
-    /// lower and not 0. About the last 12 messages are kept as they are.
+    /// lower and not 0; at the share a peer set instead, when one did (the
+    /// setting no longer caps it: the peer named the mark). About the last
+    /// 12 messages are kept as they are.
     pub(crate) fn compaction_for(&self, spec: &str) -> CompactionOptions {
-        CompactionOptions {
-            ceiling: Some(self.settings().caps.compact_at).filter(|n| *n > 0),
-            ..CompactionOptions::new(self.window(spec))
+        let base = CompactionOptions::new(self.window(spec));
+        match self.compact_overrides().threshold() {
+            Some(threshold) => CompactionOptions { threshold, ..base },
+            None => CompactionOptions {
+                ceiling: Some(self.settings().caps.compact_at).filter(|n| *n > 0),
+                ..base
+            },
         }
     }
 

@@ -156,6 +156,17 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
         Ok(Runtime::set_model_spec(self, spec)?)
     }
 
+    /// For this process: the settings stay the record.
+    fn set_compact_percent(&mut self, percent: u8) -> Result<(), BoxError> {
+        Ok(self.hooks().compact_overrides().set_percent(percent)?)
+    }
+
+    /// For this process: the settings stay the record.
+    fn set_idle_compact(&mut self, on: bool) -> Result<(), BoxError> {
+        self.hooks().compact_overrides().set_idle(on);
+        Ok(())
+    }
+
     fn set_effort(&mut self, effort: Option<Effort>) {
         Runtime::set_effort(self, effort);
     }

@@ -423,6 +423,10 @@ impl Link {
                         Err("wake needs an event".to_string())
                     }
                     wire::Control::Wake { event, payload } => Ok(Control::Wake { event, payload }),
+                    wire::Control::SetCompactAt { percent } => {
+                        Ok(Control::SetCompactPercent(percent))
+                    }
+                    wire::Control::SetIdleCompact { on } => Ok(Control::SetIdleCompact(on)),
                     wire::Control::StopAgent { name } => Ok(Control::StopAgent(name)),
                     wire::Control::MessageAgent { name, text, from } => {
                         Ok(Control::MessageAgent { name, text, from })

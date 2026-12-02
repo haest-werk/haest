@@ -70,6 +70,12 @@ pub enum Control {
         /// What came with it.
         payload: serde_json::Value,
     },
+    /// Compact at this percent of the window from the next check on (1-99);
+    /// 0 = the conversation's own settings again.
+    SetCompactPercent(u8),
+    /// Whether the conversation compacts while idle, before its prompt
+    /// cache expires.
+    SetIdleCompact(bool),
     /// Stop the running subagent with this name, at once, a turn running
     /// or not ([`Aside::stop_agent`](crate::Aside::stop_agent)).
     StopAgent(String),

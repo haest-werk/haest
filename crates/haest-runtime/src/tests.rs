@@ -321,6 +321,8 @@ mod aside;
 mod code_agents;
 mod code_background;
 mod code_catalog;
+#[cfg(feature = "session")]
+mod compact_controls;
 mod compaction;
 mod deferral;
 mod descriptions;
