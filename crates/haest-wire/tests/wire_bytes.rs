@@ -5,7 +5,8 @@
 
 use haest_wire::{
     Access, Answer, Answerer, CompactTrigger, Control, Envelope, Framer, Inbound, JobEnd, JobInfo,
-    Level, Origin, Outbound, Path, Request, Snapshot, State, UnknownWord, decode,
+    Level, Origin, Outbound, Path, Request, Snapshot, State, TaskInfo, TaskState, UnknownWord,
+    decode,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::json;
@@ -364,6 +365,9 @@ fn every_word_is_the_word_it_was() {
     word(Answerer::Peer, "peer");
     word(CompactTrigger::Manual, "manual");
     word(CompactTrigger::Auto, "auto");
+    word(TaskState::Pending, "pending");
+    word(TaskState::InProgress, "in_progress");
+    word(TaskState::Completed, "completed");
 }
 
 /// A word a type does not know is refused the same way as text and as JSON.
@@ -410,6 +414,32 @@ fn the_job_frames_are_the_lines_they_are() {
         r#"{"v":1,"sid":"s1","seq":3,"ts":1000,"path":["main"],"type":"job_output","job":"b1","text":"ready\n"}"#,
         r#"{"v":1,"sid":"s1","seq":4,"ts":1000,"path":["main"],"type":"job_ended","job":"b1","how":"killed","code":137}"#,
         r#"{"v":1,"sid":"s1","seq":5,"ts":1000,"path":["main"],"type":"job_ended","job":"b2","how":"lost"}"#,
+    ];
+    let mut framer = Framer::new("s1").with_clock(|| 1000);
+    for (frame, line) in frames.into_iter().zip(lines) {
+        pinned(&framer.stamp(Path::main(), frame), line);
+    }
+}
+
+/// The task list's frame: every task in order, only what was said of each;
+/// an empty list after a clear.
+#[test]
+fn the_tasks_frame_is_the_line_it_is() {
+    let mut running = TaskInfo::new("2", "Run the tests", TaskState::InProgress);
+    running.active_form = Some("Running the tests".into());
+    running.blocked_by = vec!["1".into()];
+    let frames = [
+        Outbound::Tasks {
+            tasks: vec![
+                TaskInfo::new("1", "Read the code", TaskState::Completed),
+                running,
+            ],
+        },
+        Outbound::Tasks { tasks: vec![] },
+    ];
+    let lines = [
+        r#"{"v":1,"sid":"s1","seq":1,"ts":1000,"path":["main"],"type":"tasks","tasks":[{"id":"1","subject":"Read the code","status":"completed"},{"id":"2","subject":"Run the tests","status":"in_progress","activeForm":"Running the tests","blockedBy":["1"]}]}"#,
+        r#"{"v":1,"sid":"s1","seq":2,"ts":1000,"path":["main"],"type":"tasks","tasks":[]}"#,
     ];
     let mut framer = Framer::new("s1").with_clock(|| 1000);
     for (frame, line) in frames.into_iter().zip(lines) {

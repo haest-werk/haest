@@ -4,7 +4,11 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{Answer, Snapshot, words::word_enum};
+use crate::{
+    Answer, Snapshot,
+    words::word_enum,
+    work::{JobEnd, JobInfo, TaskInfo},
+};
 
 word_enum! {
     /// What a peer may do: watch the stream, or also send turns, control verbs
@@ -257,6 +261,13 @@ pub enum Outbound {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         code: Option<i32>,
     },
+    /// The conversation's task list (TaskCreate / TaskUpdate), each time it
+    /// changes, and once at the start when a resumed session had one: the
+    /// whole list, in order, never a delta. An empty list: it was cleared.
+    Tasks {
+        /// Each task, in list order.
+        tasks: Vec<TaskInfo>,
+    },
     /// The first frame on a connection: who this is, and what the peer may do.
     Hello {
         /// The session file's id.
@@ -299,52 +310,6 @@ pub enum Outbound {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         code: Option<String>,
     },
-}
-
-/// A running background job, as [`Outbound::Jobs`] lists it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[non_exhaustive]
-pub struct JobInfo {
-    /// Its id, for `stop_job` and its output frames ("b1", "b2", ...).
-    pub id: String,
-    /// The command line, as the model gave it.
-    pub command: String,
-    /// What it is for, in short.
-    pub description: String,
-}
-
-impl JobInfo {
-    /// A job `id` running `command`, for `description`.
-    pub fn new(
-        id: impl Into<String>,
-        command: impl Into<String>,
-        description: impl Into<String>,
-    ) -> Self {
-        Self {
-            id: id.into(),
-            command: command.into(),
-            description: description.into(),
-        }
-    }
-}
-
-word_enum! {
-    /// How a background job ended ([`Outbound::JobEnded`]). More may come:
-    /// a `match` has a `_` arm.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    #[non_exhaustive]
-    pub enum JobEnd ("job end") {
-        /// It exited on its own.
-        Exited = "exited",
-        /// It was stopped (`stop_job`, KillShell, the conversation ending).
-        Killed = "killed",
-        /// A durable turn's job no process held for its lease, so it killed
-        /// itself.
-        Expired = "expired",
-        /// It ended while no process held it; how is not known.
-        Lost = "lost",
-    }
 }
 
 /// A refusal's [`code`](Outbound::Reply): the same request may be taken

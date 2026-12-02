@@ -68,7 +68,7 @@ async fn find(
     })
 }
 
-/// The task list, saved to the session file on every change.
+/// The task list, saved to the session file and shown on every change.
 fn task_board(hooks: &RuntimeHooks) -> TaskBoard {
     let hooks = hooks.clone();
     TaskBoard::new(move |tasks| {
@@ -76,6 +76,7 @@ fn task_board(hooks: &RuntimeHooks) -> TaskBoard {
             t: now_ms(),
             tasks: tasks.to_vec(),
         });
+        hooks.ui().tasks(tasks);
     })
 }
 
@@ -325,6 +326,10 @@ where
     let resumed = session.saved.is_some();
     if let Some(saved) = session.saved {
         agent_opts = restore(&hooks, saved, &ledger, &board, agent_opts);
+        let tasks = board.list();
+        if !tasks.is_empty() {
+            hooks.ui().tasks(&tasks);
+        }
         // The deferred tools it was using stay loaded: no new ToolSearch for them.
         deferral.load_called(agent_opts.history());
     }

@@ -13,13 +13,15 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use haest_core::{
-    Agent, AgentControl, Effort, EventSink, Message, TurnOutcome, compaction::CompactionResult,
+    Agent, AgentControl, Effort, EventSink, Message, TurnOutcome,
+    compaction::CompactionResult,
     error::BoxError,
+    task_board::{Task, TaskStatus},
 };
 use haest_mods::Mods;
 use haest_session::{Driven, DrivenStatus, Hub, RewritePrompt, RewritePromptRef};
 use haest_tools::{Job, JobStatus, SubagentEvent};
-use haest_wire::{CompactTrigger, JobEnd, JobInfo, Level, Outbound, Path};
+use haest_wire::{CompactTrigger, JobEnd, JobInfo, Level, Outbound, Path, TaskInfo, TaskState};
 use tokio_util::sync::CancellationToken;
 
 use crate::{Runtime, Ui, ui::compacted_line};
@@ -323,6 +325,26 @@ impl Ui for HubUi {
         };
         self.hub.publish(Path::main(), frame);
     }
+
+    fn tasks(&self, tasks: &[Task]) {
+        let tasks = tasks.iter().map(task_info).collect();
+        self.hub.publish(Path::main(), Outbound::Tasks { tasks });
+    }
+}
+
+/// A task as the stream carries it.
+fn task_info(t: &Task) -> TaskInfo {
+    let status = match t.status {
+        TaskStatus::Pending => TaskState::Pending,
+        TaskStatus::InProgress => TaskState::InProgress,
+        TaskStatus::Completed => TaskState::Completed,
+    };
+    let mut info = TaskInfo::new(&t.id, &t.subject, status);
+    info.active_form.clone_from(&t.active_form);
+    info.description.clone_from(&t.description);
+    info.blocked_by.clone_from(&t.blocked_by);
+    info.owner.clone_from(&t.owner);
+    info
 }
 
 /// A subagent's event as the stream carries it, under `["main", id]`:

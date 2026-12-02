@@ -339,6 +339,8 @@ mod mods;
 mod send;
 #[cfg(feature = "session")]
 mod session;
+#[cfg(feature = "session")]
+mod tasks_wire;
 mod timeouts;
 mod turns;
 #[cfg(feature = "durable")]
