@@ -1,5 +1,6 @@
 mod aside;
 mod idle;
+mod job_output;
 #[cfg(feature = "approvals")]
 mod open_ask;
 mod status;

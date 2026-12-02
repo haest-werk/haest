@@ -261,7 +261,10 @@ pub enum Outbound {
         /// Each running job.
         running: Vec<JobInfo>,
     },
-    /// What a background job printed, as it arrived.
+    /// What a background job printed, as it arrived. Live only: the
+    /// stream never keeps it, so a peer that catches up skips its seq
+    /// without a gap; the job keeps its output (the model reads it with
+    /// BashOutput).
     JobOutput {
         /// The job's id.
         job: String,

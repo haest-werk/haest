@@ -18,6 +18,10 @@ pub enum FrameKind {
     TurnStart,
     /// The conversation's turn ended: its frames may be evicted again.
     TurnEnd,
+    /// Sent to whoever is connected and never kept (a background job's
+    /// output, whose job keeps it): a peer that catches up skips its seq,
+    /// and that is not a gap.
+    Live,
     /// Anything else.
     Other,
 }
@@ -48,6 +52,8 @@ pub struct Replay<B> {
 /// - A model call's [`Delta`](FrameKind::Delta)s go when its
 ///   [`Answer`](FrameKind::Answer) comes in: the answer holds their text, so
 ///   their seqs are skipped without a gap.
+/// - A [`Live`](FrameKind::Live) frame is never kept: its seq is skipped
+///   without a gap too.
 /// - Only an eviction makes a gap.
 ///
 /// ```
@@ -159,6 +165,7 @@ impl<B: Classify> Ring<B> {
         let frame = frame.into();
         let main = frame.path.is_main();
         match frame.body.kind() {
+            FrameKind::Live => return,
             FrameKind::Answer => drop_deltas(&mut self.frames, &frame.path),
             FrameKind::TurnStart if main => self.running_from = Some(frame.seq),
             FrameKind::TurnEnd if main => self.running_from = None,

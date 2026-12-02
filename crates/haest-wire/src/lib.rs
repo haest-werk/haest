@@ -72,7 +72,8 @@
 //! and a `gap` first when the ring no longer holds all of them. The ring keeps
 //! the running turn whole, and drops a model call's streamed pieces once the
 //! `assistant` frame that holds their text is in: that is not a gap, so a
-//! `seq` may be skipped without one. On a gap a peer asks for `history` (the
+//! `seq` may be skipped without one. A background job's `job_output` is
+//! never kept at all (live only): its `seq` is skipped the same way. On a gap a peer asks for `history` (the
 //! messages, with the `seq` they are current to) and follows from there.
 //!
 //! # Versions

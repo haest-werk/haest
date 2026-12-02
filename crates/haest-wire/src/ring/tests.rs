@@ -9,6 +9,7 @@ enum Ev {
     Answer,
     End,
     Note,
+    Live,
 }
 
 impl Classify for Ev {
@@ -19,6 +20,7 @@ impl Classify for Ev {
             Ev::Answer => FrameKind::Answer,
             Ev::End => FrameKind::TurnEnd,
             Ev::Note => FrameKind::Other,
+            Ev::Live => FrameKind::Live,
         }
     }
 }
@@ -151,4 +153,32 @@ fn a_subagents_turn_does_not_hold_the_ring() {
     evs.extend(notes(4));
     let ring = ring_of(2, &evs);
     assert_eq!(seqs(&ring.since(0)), [4, 5]);
+}
+
+/// A live frame (a job's output) is never kept: a chatty job neither grows
+/// the running turn nor pushes the last turn's frames out, and a peer that
+/// catches up skips its seq without a gap.
+#[test]
+fn a_live_frame_is_never_kept_and_never_a_gap() {
+    let main = Path::main();
+    let mut evs = vec![(main.clone(), Ev::Note), (main.clone(), Ev::Note)];
+    evs.extend(vec![(main.clone(), Ev::Live); 50]);
+    let between = ring_of(2, &evs);
+    assert_eq!(
+        seqs(&between.since(0)),
+        [1, 2],
+        "the last turn's frames stay"
+    );
+    assert!(!between.since(0).gap);
+
+    let mut evs = vec![(main.clone(), Ev::Start)];
+    evs.extend(vec![(main.clone(), Ev::Live); 50]);
+    evs.push((main, Ev::Answer));
+    let mid_turn = ring_of(1, &evs);
+    assert_eq!(
+        seqs(&mid_turn.since(0)),
+        [1, 52],
+        "the turn holds no output"
+    );
+    assert!(!mid_turn.since(0).gap);
 }

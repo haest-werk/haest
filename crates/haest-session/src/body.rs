@@ -66,10 +66,10 @@ impl Classify for Body {
                 | LoopEvent::ThinkingDelta { .. }
                 | LoopEvent::ToolCallStart { .. },
             ) => FrameKind::Delta,
-            // A job's output is not the conversation's: the next answer on
-            // main lets it go, so a chatty job never holds a turn's frames
-            // in the ring. Its job hub keeps what the model reads.
-            Body::Wire(Outbound::JobOutput { .. }) => FrameKind::Delta,
+            // A job's output is not the conversation's: live only, never
+            // kept, so a chatty job neither grows a running turn nor pushes
+            // the last turn out. Its job hub keeps what the model reads.
+            Body::Wire(Outbound::JobOutput { .. }) => FrameKind::Live,
             Body::Loop(LoopEvent::Assistant { .. }) => FrameKind::Answer,
             Body::Loop(LoopEvent::TurnEnd { .. }) => FrameKind::TurnEnd,
             Body::Wire(Outbound::Status(s)) if s.state == State::Running => FrameKind::TurnStart,
