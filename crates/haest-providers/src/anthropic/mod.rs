@@ -1,5 +1,5 @@
 //! Anthropic Messages API adapter (raw SSE event stream). Request shaping
-//! lives in `convert`; `stream` folds the events.
+//! lives in `convert` and `thinking`; `stream` folds the events.
 //!
 //! [`AnthropicProvider`] is the provider; build it from [`AnthropicOptions`],
 //! or let [`ProviderRegistry`](crate::ProviderRegistry) build it for an
@@ -20,6 +20,7 @@ mod tests_prewarm;
 mod tests_thinking;
 #[cfg(test)]
 mod tests_tool_changes;
+mod thinking;
 
 use haest_core::{
     cache::PrewarmRefused,
@@ -27,10 +28,8 @@ use haest_core::{
 };
 use serde_json::{Value, json};
 
-pub(crate) use convert::{
-    sends_tool_changes, thinking_params, thinks_unasked, to_anthropic_messages, to_anthropic_tools,
-    uses_budget_thinking,
-};
+pub(crate) use convert::{sends_tool_changes, to_anthropic_messages, to_anthropic_tools};
+pub(crate) use thinking::{thinking_params, thinks_unasked, uses_budget_thinking};
 
 use haest_http::Request;
 
