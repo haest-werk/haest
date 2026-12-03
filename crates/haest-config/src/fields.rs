@@ -102,7 +102,11 @@ pub const CORE_VARS: &[&str] = &[
 ///
 /// [`get`](Self::get) and [`set`](Self::set) reach any of them by the
 /// setting's name. Its Debug output shows `env` by name only, as `get` does.
+///
+/// A setting joins it in a minor release: build one with [`Config::bare`]
+/// or from [`Settings`], then set the fields you need.
 #[derive(Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Config {
     /// What the runtime is handed.
     pub settings: Settings,

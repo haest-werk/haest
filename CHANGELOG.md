@@ -49,6 +49,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 
 - haest-settings' `Settings` gains the field `anvil` (`AnvilKinds::NONE` in
   `Settings::bare`): a struct literal without `..` names it.
+- haest-config's `Config` gains the field `markdown` and is
+  `#[non_exhaustive]`, so a setting can join it in a minor release: outside
+  haest-config, build one with `Config::bare` or from `Settings` and set its
+  fields. A struct literal, or a pattern without `..`, no longer compiles.
 
 ## 0.10.2 (2026-12-03)
 
