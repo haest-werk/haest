@@ -18,6 +18,14 @@ fn env(pairs: &[(&str, &str)]) -> Keys {
         .collect()
 }
 
+/// `Keys` crossed threads and `catch_unwind` in 0.10.0, when it was a plain
+/// map: a host that relies on that keeps compiling.
+#[test]
+fn keys_crosses_threads_and_unwinding() {
+    fn shareable<T: Send + Sync + std::panic::UnwindSafe + std::panic::RefUnwindSafe>() {}
+    shareable::<Keys>();
+}
+
 /// A Claude Code beside haest bills `ANTHROPIC_API_KEY`: haest's own name
 /// for a key is asked first, so the two never have to share one.
 #[test]

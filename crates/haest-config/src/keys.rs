@@ -4,6 +4,7 @@
 use std::{
     collections::{BTreeMap, HashMap},
     fmt,
+    panic::RefUnwindSafe,
     sync::{Arc, Mutex},
     time::{Duration, SystemTime},
 };
@@ -15,8 +16,9 @@ use crate::{
     key_held::{Held, Runner},
 };
 
-/// What tells the time: the system's clock, or a test's.
-type Clock = Arc<dyn Fn() -> SystemTime + Send + Sync>;
+/// What tells the time: the system's clock, or a test's. RefUnwindSafe so
+/// `Keys` stays UnwindSafe, as it was when it held the variables alone.
+type Clock = Arc<dyn Fn() -> SystemTime + Send + Sync + RefUnwindSafe>;
 
 /// The prefix of haest's own name for a variable: `HAEST_ANTHROPIC_API_KEY`
 /// is asked before `ANTHROPIC_API_KEY`.
@@ -232,7 +234,10 @@ impl fmt::Debug for Keys {
 #[cfg(test)]
 impl Keys {
     /// These keys on a test's clock: an expiry comes when the test says.
-    fn with_clock(mut self, now: impl Fn() -> SystemTime + Send + Sync + 'static) -> Self {
+    fn with_clock(
+        mut self,
+        now: impl Fn() -> SystemTime + Send + Sync + RefUnwindSafe + 'static,
+    ) -> Self {
         self.clock = Arc::new(now);
         self
     }
