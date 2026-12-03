@@ -232,6 +232,25 @@ fn with_no_broker_url_the_tokens_command_never_runs() {
     assert!(!ran.exists(), "the token's command ran with no broker_url");
 }
 
+/// A run refused for its flags reads no token: a vault is not asked for a
+/// touch the run would never use.
+#[test]
+fn a_run_refused_for_its_flags_never_runs_the_tokens_command() {
+    let home = Home::new("broker-token-refused");
+    let ran = home.0.join("token-ran");
+    let mark = format!("touch '{}'; echo tok", ran.display());
+    let args = [
+        "--stdio",
+        "-p",
+        "hi",
+        "--broker-url",
+        "ws://127.0.0.1:9/agents",
+    ];
+    let out = home.haest(&args, &[("HAEST_BROKER_TOKEN_COMMAND", &mark)]);
+    assert_eq!(out.status.code(), Some(2), "{}", support::stderr(&out));
+    assert!(!ran.exists(), "the token's command ran for a refused run");
+}
+
 /// A token whose command failed is said, and the broker is never dialed
 /// without it: the run goes on unlinked.
 #[test]
