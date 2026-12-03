@@ -44,15 +44,55 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 - haest-config: the `markdown` setting (`auto` or `off`, default `auto`;
   `HAEST_MARKDOWN`, `--markdown`), `Config::markdown` and the `Markdown`
   enum. The settings key is new; nothing else in the wire formats changed.
+- haest-cli: a spinner while a turn works. At a terminal, one line on
+  stderr says what the turn does and for how long: `thinking 3s` from the
+  model call going out until its answer streams, the tool call while the
+  model writes it and while it runs (`Bash cargo test 12s`), until its
+  result line takes its place, and `working` when the turn runs and
+  neither shows it (an automatic compaction before the first call, the
+  hooks between two steps) once that has lasted half a second. It is
+  drawn only when stderr is a terminal and stdout is the terminal or a
+  file (so `-p` and `-p ... > out.md` have it; through a pipe such as `|
+  tee out.md` the answer reaches the screen after the spinner has taken
+  its row), never at a `TERM=dumb` terminal, with `--json` or `--stdio`,
+  nor while the prompt is open or haest asks you something, and it is
+  erased before any other line, at the turn's end, and when haest quits.
+  haest-config gains the `spinner` setting (`Config::spinner`,
+  `HAEST_SPINNER`, `--spinner`), on by default: `spinner = false` turns it
+  off.
+- haest-cli: the model's thinking, when its text streams, shows on stderr,
+  dimmed, under a `thinking` line, and a blank line ends it before the
+  answer or the next tool line; while the prompt is open it goes above it
+  a line at a time. It takes the spinner's place while it streams, and the
+  spinner comes back below it once it pauses for a second. A provider that
+  hides the text (Anthropic's newest models by default) shows none.
+- haest-cli: the cost line counts the tokens spent thinking when the
+  provider reports some: `1234 in / 567 out tokens (320 thinking), $0.0123`.
 
 ### Breaking changes
 
 - haest-settings' `Settings` gains the field `anvil` (`AnvilKinds::NONE` in
   `Settings::bare`): a struct literal without `..` names it.
-- haest-config's `Config` gains the field `markdown` and is
-  `#[non_exhaustive]`, so a setting can join it in a minor release: outside
-  haest-config, build one with `Config::bare` or from `Settings` and set its
-  fields. A struct literal, or a pattern without `..`, no longer compiles.
+- haest-config's `Config` is `#[non_exhaustive]`, and gains the fields
+  `spinner` and `markdown`: outside haest-config a `Config` comes from
+  `Config::bare` or the loader and is changed field by field; a struct
+  literal no longer compiles, and a pattern needs `..`. A setting added
+  later no longer breaks anything.
+- haest-cli's spinner and thinking display (under Added) are on without
+  being asked, as an exception to "new behaviour is opt-in" (PLAN.md
+  D77): the spinner at a terminal (`spinner = false` gives the old
+  screen), and the model's thinking text on stderr whenever the stream
+  carries it, with no setting, so a `2> log` capture now holds it
+  (`--json` frames carry it as `thinking_delta`, as before).
+- haest-cli draws the answer as markdown at a terminal (under Added)
+  without being asked, the same exception (PLAN.md D78): `markdown = off`
+  gives the old screen. A file, a pipe and `--json` get what they got.
+
+### Fixes
+
+- haest-cli: input counts that add up past `u64::MAX` (a provider's
+  numbers summed to their cap) stop there on the cost line: a debug build
+  panicked, a release build showed a wrapped-around count.
 
 ## 0.10.2 (2026-12-03)
 

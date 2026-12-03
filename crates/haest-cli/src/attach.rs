@@ -16,7 +16,7 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use haest::{
@@ -121,7 +121,10 @@ async fn attached(
         }) => (session.clone(), model_spec.clone()),
         _ => (String::new(), String::new()),
     };
-    let term = Arc::new(Mutex::new(Renderer::terminal(false, markdown).watching()));
+    // No spinner: the prompt stays open while turns run, and holds the last
+    // row.
+    let term = Renderer::terminal(false, false, markdown).watching();
+    let term = Arc::new(Mutex::new(term));
     term.lock().unwrap().notice(
         Level::Info,
         &format!(
@@ -272,7 +275,7 @@ impl Following {
         }
         let shown = self.view.lock().unwrap().frame(frame);
         match shown {
-            Shown::Frame => self.term.lock().unwrap().frame(frame),
+            Shown::Frame => self.term.lock().unwrap().frame(frame, Instant::now()),
             Shown::Line(level, text) => self.say(level, &text),
             Shown::Nothing => {}
         }

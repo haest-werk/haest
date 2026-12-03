@@ -20,6 +20,7 @@ use crate::{
     failed::build_failed,
     mods::{CliPrompter, TermPrompter},
     print::{print_input, print_mode},
+    render::Renderer,
     repl,
     run::{self, Brakes, Session},
     stdio::{stdio_lost, stdio_mode},
@@ -108,10 +109,10 @@ async fn serve(cli: &Cli, loaded: Loaded, stream: Stream, how: How) -> ExitCode 
     let sandbox = Sandbox::of(&rt);
     let session = start(rt, hub.clone());
     // In the background no Ctrl+C comes: SIGINT and SIGTERM stop it (serve).
-    let interrupts = how
-        .daemon
-        .is_none()
-        .then(|| run::watch_interrupts(brakes.clone(), hub.subscribe(hub.last_seq())));
+    let interrupts = how.daemon.is_none().then(|| {
+        let stream = hub.subscribe(hub.last_seq());
+        run::watch_interrupts(brakes.clone(), stream, ui.term.clone())
+    });
     // The background session opens its own socket, whatever the setting.
     let _control = match how.daemon {
         Some(_) => None,
@@ -192,7 +193,9 @@ impl Stream {
         };
         let sid = daemon.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let hub = Hub::new_with_options(sid, opts);
-        let ui = TermUi::with_hub(cli.args.json, loaded.config.markdown, hub.clone());
+        let config = &loaded.config;
+        let term = Renderer::terminal(cli.args.json, config.spinner, config.markdown);
+        let ui = TermUi::with_hub(term, hub.clone());
         let ui = Arc::new(if stdio { ui.over_stdio() } else { ui });
         let shown = (!stdio).then(|| term::show(&ui, hub.subscribe(0)));
         loaded.notes.iter().for_each(|n| ui.warn(n));

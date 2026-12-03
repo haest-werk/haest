@@ -14,6 +14,7 @@ use haest::{
 };
 
 use super::TermUi;
+use crate::render::Renderer;
 
 #[tokio::test]
 async fn the_task_list_reaches_the_stream_the_terminal_publishes_into() {
@@ -25,7 +26,8 @@ async fn the_task_list_reaches_the_stream_the_terminal_publishes_into() {
     };
     let inputs = RuntimeInputs::new(settings, World::files(Arc::new(MemFs::new())))
         .with_keys(|k: &str| (k == "OPENROUTER_API_KEY").then(|| "k".to_string()));
-    let ui = Arc::new(TermUi::with_hub(false, Markdown::Off, hub.clone()));
+    let term = Renderer::terminal(false, false, Markdown::Off);
+    let ui = Arc::new(TermUi::with_hub(term, hub.clone()));
     let asks = SessionPrompter::new(hub.clone());
     let rt = build(inputs, ui, asks, BuildOptions::default())
         .await

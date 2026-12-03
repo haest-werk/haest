@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use haest::{LoopEvent, StopReason, wire::Outbound};
 use tokio::sync::oneshot::{self, error::TryRecvError};
 
@@ -7,7 +9,7 @@ use crate::render::{
 };
 
 /// Frame `seq` of the stream: the question `text`.
-fn ask_frame(seq: u64, text: &str) -> haest::session::Frame {
+pub(crate) fn ask_frame(seq: u64, text: &str) -> haest::session::Frame {
     let (text, approval) = (text.into(), None);
     wire_frame(seq, Outbound::Ask { text, approval })
 }
@@ -20,7 +22,7 @@ fn notice_frame(seq: u64, text: &str) -> haest::session::Frame {
 
 /// `r` asks the terminal's own question `text` as frame `seq`: what tells
 /// its prompter it was drawn.
-fn asking<O: std::io::Write, E: std::io::Write>(
+pub(crate) fn asking<O: std::io::Write, E: std::io::Write>(
     r: &mut Renderer<O, E>,
     seq: u64,
     text: &str,
@@ -46,14 +48,17 @@ fn nothing_lands_below_the_question_until_it_is_answered() {
     {
         let mut r = Renderer::new(&mut out, &mut err, false, false).inert_answer();
         let mut drawn = asking(&mut r, 1, question);
-        r.frame(&ask_frame(1, question));
+        r.frame(&ask_frame(1, question), Instant::now());
         assert_eq!(drawn.try_recv(), Ok(()), "its prompter is told");
         r.notice(Level::Info, &forged);
-        r.event(&read_result(false));
-        r.event(&LoopEvent::TextDelta {
-            text: "meanwhile".into(),
-        });
-        r.event(&turn_end(StopReason::EndTurn, None));
+        r.event(&read_result(false), Instant::now());
+        r.event(
+            &LoopEvent::TextDelta {
+                text: "meanwhile".into(),
+            },
+            Instant::now(),
+        );
+        r.event(&turn_end(StopReason::EndTurn, None), Instant::now());
         (out_then, err_then) = (r.out.len(), r.err.len());
         r.answered(true);
     }
@@ -79,12 +84,18 @@ fn a_question_given_up_lets_the_lines_go() {
     {
         let mut r = Renderer::new(&mut out, &mut err, false, false);
         let _drawn = asking(&mut r, 1, "Allow Bash? x\n[y]es / [a]lways / [N]o: ");
-        r.frame(&ask_frame(1, "Allow Bash? x\n[y]es / [a]lways / [N]o: "));
+        r.frame(
+            &ask_frame(1, "Allow Bash? x\n[y]es / [a]lways / [N]o: "),
+            Instant::now(),
+        );
         r.notice(Level::Info, "later");
         r.answered(false);
         let _drawn = asking(&mut r, 2, "Allow Bash? y\n[y]es / [a]lways / [N]o: ");
         r.answered(false);
-        r.frame(&ask_frame(2, "Allow Bash? y\n[y]es / [a]lways / [N]o: "));
+        r.frame(
+            &ask_frame(2, "Allow Bash? y\n[y]es / [a]lways / [N]o: "),
+            Instant::now(),
+        );
         r.notice(Level::Info, "at once");
     }
     let err = String::from_utf8(err).unwrap();
@@ -103,9 +114,15 @@ fn the_prompter_is_told_when_its_own_question_is_drawn() {
     {
         let mut r = Renderer::new(&mut out, &mut err, false, false);
         let mut drawn = asking(&mut r, 5, "Allow Bash? new\n[y]es / [a]lways / [N]o: ");
-        r.frame(&ask_frame(4, "Allow Bash? old\n[y]es / [a]lways / [N]o: "));
+        r.frame(
+            &ask_frame(4, "Allow Bash? old\n[y]es / [a]lways / [N]o: "),
+            Instant::now(),
+        );
         assert_eq!(drawn.try_recv(), Err(TryRecvError::Empty), "not yet");
-        r.frame(&ask_frame(5, "Allow Bash? new\n[y]es / [a]lways / [N]o: "));
+        r.frame(
+            &ask_frame(5, "Allow Bash? new\n[y]es / [a]lways / [N]o: "),
+            Instant::now(),
+        );
         assert_eq!(drawn.try_recv(), Ok(()));
     }
     let err = String::from_utf8(err).unwrap();
@@ -118,9 +135,9 @@ fn the_prompter_is_told_when_its_own_question_is_drawn() {
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let mut r = Renderer::new(&mut out, &mut err, true, false);
     let mut drawn = asking(&mut r, 2, "Allow Bash?");
-    r.frame(&notice_frame(1, "before"));
+    r.frame(&notice_frame(1, "before"), Instant::now());
     assert_eq!(drawn.try_recv(), Err(TryRecvError::Empty), "not yet");
-    r.frame(&ask_frame(2, "Allow Bash?"));
+    r.frame(&ask_frame(2, "Allow Bash?"), Instant::now());
     assert_eq!(drawn.try_recv(), Ok(()));
 }
 
@@ -137,9 +154,9 @@ fn a_question_whose_frame_was_lost_is_drawn_before_what_follows() {
             after: 3,
             missed: Some(4),
         };
-        r.frame(&wire_frame(3, lost));
+        r.frame(&wire_frame(3, lost), Instant::now());
         assert_eq!(drawn.try_recv(), Err(TryRecvError::Empty), "not yet");
-        r.frame(&notice_frame(7, "after it"));
+        r.frame(&notice_frame(7, "after it"), Instant::now());
         assert_eq!(drawn.try_recv(), Ok(()));
         r.answered(true);
     }
@@ -160,8 +177,8 @@ fn in_json_a_question_whose_frame_was_lost_is_the_streams_frame() {
             after: 3,
             missed: Some(4),
         };
-        r.frame(&wire_frame(3, lost));
-        r.frame(&notice_frame(7, "after it"));
+        r.frame(&wire_frame(3, lost), Instant::now());
+        r.frame(&notice_frame(7, "after it"), Instant::now());
         assert_eq!(drawn.try_recv(), Ok(()));
     }
     let out = String::from_utf8(out).unwrap();
@@ -211,14 +228,20 @@ fn held_answer_text_is_never_let_go_of() {
     {
         let mut r = Renderer::new(&mut out, &mut err, false, false).inert_answer();
         let _drawn = asking(&mut r, 1, "Allow Bash?");
-        r.frame(&ask_frame(1, "Allow Bash?"));
-        r.event(&LoopEvent::TextDelta {
-            text: "HEAD\n".into(),
-        });
+        r.frame(&ask_frame(1, "Allow Bash?"), Instant::now());
+        r.event(
+            &LoopEvent::TextDelta {
+                text: "HEAD\n".into(),
+            },
+            Instant::now(),
+        );
         r.notice(Level::Info, "oldest a\noldest b\noldest c");
-        r.event(&LoopEvent::TextDelta {
-            text: "MIDDLE\n".into(),
-        });
+        r.event(
+            &LoopEvent::TextDelta {
+                text: "MIDDLE\n".into(),
+            },
+            Instant::now(),
+        );
         for n in 0..2000 {
             r.notice(Level::Info, &format!("line {n}"));
         }
@@ -245,10 +268,13 @@ fn answer_text_into_a_file_is_not_held() {
     {
         let mut r = Renderer::new(&mut out, &mut err, false, false);
         let _drawn = asking(&mut r, 1, "Allow Bash?");
-        r.frame(&ask_frame(1, "Allow Bash?"));
-        r.event(&LoopEvent::TextDelta {
-            text: "meanwhile".into(),
-        });
+        r.frame(&ask_frame(1, "Allow Bash?"), Instant::now());
+        r.event(
+            &LoopEvent::TextDelta {
+                text: "meanwhile".into(),
+            },
+            Instant::now(),
+        );
         out_then = r.out.len();
         r.answered(true);
     }
@@ -266,8 +292,11 @@ fn a_watcher_ends_the_questions_line() {
     let (mut out, mut err) = (Vec::new(), Vec::new());
     {
         let mut r = Renderer::new(&mut out, &mut err, false, false).watching();
-        r.frame(&ask_frame(1, "Allow Bash? x\n[y]es / [a]lways / [N]o: "));
-        r.event(&read_result(false));
+        r.frame(
+            &ask_frame(1, "Allow Bash? x\n[y]es / [a]lways / [N]o: "),
+            Instant::now(),
+        );
+        r.event(&read_result(false), Instant::now());
     }
     let err = String::from_utf8(err).unwrap();
     assert!(err.ends_with("[N]o: \n- Read src/a.rs (3 ms)\n"), "{err:?}");

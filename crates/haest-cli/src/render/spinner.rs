@@ -1,0 +1,141 @@
+//! The spinner: one line on stderr at a terminal while a turn works, saying
+//! what it does ([`TurnStatus`](super::status::TurnStatus)) and for how
+//! long. The renderer draws it on each [`tick`](Renderer::tick) and clears
+//! it before anything else is written, so it is only ever the last line, and
+//! never left behind.
+
+use std::{
+    io::Write,
+    time::{Duration, Instant},
+};
+
+use haest::session::Frame;
+
+use super::{
+    DIM, Renderer, inert,
+    status::{Doing, Phase},
+};
+
+/// How often the spinner is drawn again.
+pub(crate) const SPIN_EVERY: Duration = Duration::from_millis(80);
+
+/// Its frames, one per [`SPIN_EVERY`].
+const FRAMES: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+
+/// The most of a tool call's summary it shows: with the frame and the time,
+/// the line stays inside an 80-column terminal.
+const MAX_LABEL: usize = 56;
+
+/// How long the turn works between steps before the spinner says so: the
+/// usual moment from one step to the next shows nothing, so `working` never
+/// flickers between a tool call and `thinking`.
+const WORKING_SHOWS_AFTER: Duration = Duration::from_millis(500);
+
+/// Back to the start of the line, erase it, and wrap long lines again (a
+/// draw turns wrapping off).
+const CLEAR: &str = "\r\x1b[2K\x1b[?7h";
+
+/// The spinner's state in a [`Renderer`].
+#[derive(Debug, Default)]
+pub(super) struct Spinner {
+    /// It may be drawn ([`Renderer::with_spinner`]).
+    on: bool,
+    /// Its line is on the screen now.
+    drawn: bool,
+}
+
+impl<O: Write, E: Write> Renderer<O, E> {
+    /// The spinner is drawn when `on` (the caller's checks: the `spinner`
+    /// setting, and a stdout that shows the answer in order), stderr is a
+    /// terminal (`color`), and never with --json.
+    pub(super) fn with_spinner(mut self, on: bool) -> Self {
+        self.spinner.on = on && self.color && !self.json;
+        self
+    }
+
+    /// `frame` of the stream, come at `now`, and the spinner drawn as of
+    /// then: what the terminal does with each frame it shows. True while the
+    /// spinner is to be drawn again ([`Self::tick`]).
+    pub(crate) fn show_frame(&mut self, frame: &Frame, now: Instant) -> bool {
+        self.frame(frame, now);
+        self.tick(now)
+    }
+
+    /// Draws the spinner as of `now` if it is to be on the screen, and
+    /// clears it if not. True while it is to be drawn again: the turn does
+    /// something the spinner shows. The answer, as it streams, shows the
+    /// turn working by itself.
+    pub(crate) fn tick(&mut self, now: Instant) -> bool {
+        let spins = |p: &&Phase| self.spinner.on && !self.ended && p.doing != Doing::Answering;
+        let Some(line) = self.status.phase().filter(spins).map(|p| spin_line(p, now)) else {
+            self.unspin();
+            return false;
+        };
+        let quiet =
+            self.thinking_shows(now) || self.prompting() || self.held.is_some() || self.open_line;
+        match line {
+            Some(line) if !quiet => {
+                // Its row of its own: a thought it paused on ends its line.
+                self.end_err_line();
+                // No wrap while it is drawn (`?7l`): a line wider than the
+                // terminal is cut, never a second row the clear would miss.
+                // One write: nothing can come between its parts.
+                let drawn = format!("{CLEAR}\x1b[?7l{}\x1b[?7h", self.paint(DIM, &line));
+                let _ = self.err.write_all(drawn.as_bytes());
+                let _ = self.err.flush();
+                self.spinner.drawn = true;
+            }
+            _ => self.unspin(),
+        }
+        true
+    }
+
+    /// What is written next starts a row of its own: the spinner's line is
+    /// erased, a thought's line ended.
+    pub(super) fn settle(&mut self) {
+        self.unspin();
+        self.end_err_line();
+    }
+
+    /// The spinner's line, if it is on the screen, is erased: whatever is
+    /// written next takes its row.
+    pub(super) fn unspin(&mut self) {
+        if std::mem::take(&mut self.spinner.drawn) {
+            let _ = self.err.write_all(CLEAR.as_bytes());
+            let _ = self.err.flush();
+        }
+    }
+}
+
+/// `⠹ Bash cargo test 12s`: what `phase` does and for how long, as of
+/// `now`. None while there is nothing to draw: the turn has worked between
+/// steps only a moment ([`WORKING_SHOWS_AFTER`]), or the answer streams.
+fn spin_line(phase: &Phase, now: Instant) -> Option<String> {
+    let elapsed = now.saturating_duration_since(phase.since);
+    let label = match &phase.doing {
+        Doing::Tool(summary) => inert(summary),
+        Doing::Thinking => "thinking".into(),
+        Doing::Working if elapsed >= WORKING_SHOWS_AFTER => "working".into(),
+        Doing::Working | Doing::Answering => return None,
+    };
+    let label: String = if label.chars().count() > MAX_LABEL {
+        label.chars().take(MAX_LABEL - 1).chain(['…']).collect()
+    } else {
+        label.into_owned()
+    };
+    let frame = FRAMES[(elapsed.as_millis() / SPIN_EVERY.as_millis()) as usize % FRAMES.len()];
+    Some(format!("{frame} {label} {}", clock(elapsed)))
+}
+
+/// `7s`, `2m 05s`, `1h 02m`.
+fn clock(elapsed: Duration) -> String {
+    let s = elapsed.as_secs();
+    match s {
+        0..60 => format!("{s}s"),
+        60..3600 => format!("{}m {:02}s", s / 60, s % 60),
+        _ => format!("{}h {:02}m", s / 3600, s / 60 % 60),
+    }
+}
+
+#[cfg(test)]
+mod tests;

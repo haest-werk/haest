@@ -103,10 +103,14 @@ pub const CORE_VARS: &[&str] = &[
 /// [`get`](Self::get) and [`set`](Self::set) reach any of them by the
 /// setting's name. Its Debug output shows `env` by name only, as `get` does.
 ///
-/// A setting joins it in a minor release: build one with [`Config::bare`]
-/// or from [`Settings`], then set the fields you need.
+/// Non-exhaustive: a setting joins as a field. Outside this crate one comes
+/// from [`Config::bare`] or the loader, and is changed field by field.
 #[derive(Clone, PartialEq)]
 #[non_exhaustive]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each bool is one on/off setting of its own, reached by its name"
+)]
 pub struct Config {
     /// What the runtime is handed.
     pub settings: Settings,
@@ -167,6 +171,10 @@ pub struct Config {
     /// How the answer shows on a terminal ([`Markdown`]). Default auto:
     /// drawn as markdown when stdout is a terminal.
     pub markdown: Markdown,
+    /// A spinner line on stderr while a turn works, when stderr is a
+    /// terminal (never with `--json` or `--stdio`). Default on: it changes
+    /// no run, no file and no pipe.
+    pub spinner: bool,
 }
 
 impl Config {
@@ -175,7 +183,7 @@ impl Config {
     /// no profile, no trusted dirs, `env_passthrough = core`, no `env`, `mcp`
     /// off, no routing, a ring of 1000 frames, not driven over stdio, no
     /// control socket, no broker link, no hooks, markdown drawn at a
-    /// terminal.
+    /// terminal, the spinner on.
     pub fn bare(cwd: impl Into<PathBuf>, home: impl Into<PathBuf>) -> Self {
         Settings::bare(cwd, home).into()
     }
@@ -264,6 +272,7 @@ impl From<Settings> for Config {
             broker_access: BrokerAccess::Watch,
             hooks: HookSettings::default(),
             markdown: Markdown::Auto,
+            spinner: true,
         }
     }
 }
@@ -293,6 +302,7 @@ impl fmt::Debug for Config {
             broker_access,
             hooks,
             markdown,
+            spinner,
         } = self;
         f.debug_struct("Config")
             .field("settings", settings)
@@ -312,6 +322,7 @@ impl fmt::Debug for Config {
             .field("broker_access", broker_access)
             .field("hooks", hooks)
             .field("markdown", markdown)
+            .field("spinner", spinner)
             .finish()
     }
 }

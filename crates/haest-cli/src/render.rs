@@ -2,10 +2,10 @@
 //!
 //! stdout carries the ANSWER only (the model's text), so `haest -p ... > out.md`
 //! captures exactly that. Everything about the work -- tool calls, thinking,
-//! guard notices, errors, the cost line, subagents -- goes to stderr. `--json`
-//! replaces all of it with one JSON line per frame on stdout, each in
-//! haest-wire's envelope (`v`, `sid`, `seq`, `ts`, `path`, then the frame's
-//! own fields).
+//! guard notices, errors, the cost line, subagents, the spinner -- goes to
+//! stderr. `--json` replaces all of it with one JSON line per frame on stdout,
+//! each in haest-wire's envelope (`v`, `sid`, `seq`, `ts`, `path`, then the
+//! frame's own fields).
 //!
 //! Nothing it writes to a terminal can act on it: the model's text, a tool
 //! call's input, a server's error and a peer's words all go through [`inert`],
@@ -13,32 +13,43 @@
 //! follows (an approval question included).
 //!
 //! At a terminal the answer is drawn as markdown (`markdown = auto`,
-//! [`answer`]); into a file or a pipe it is the model's text as it is.
+//! [`answer`]); into a file it is the model's text byte for byte.
 
 mod above;
 mod answer;
+mod call;
+mod cost;
 mod held;
 mod inert;
+#[cfg(test)]
+mod screen;
+mod spinner;
+mod status;
 mod stream;
+mod thinking;
 mod watch;
 
-use std::{collections::VecDeque, io::Write, sync::mpsc::Sender};
+use std::{collections::VecDeque, io::Write, sync::mpsc::Sender, time::Instant};
 
 use haest::{
-    LoopEvent, StopReason, ToolCall, Usage,
+    LoopEvent, StopReason, Usage,
     wire::{Framer, Outbound, Path, encode_line},
 };
 use serde::Serialize;
-use serde_json::Value;
 
+pub(crate) use call::result_line;
 pub(crate) use haest::wire::Level;
 #[cfg(test)]
 pub(crate) use inert::hides;
 pub(crate) use inert::{inert, is_a_file};
+pub(crate) use spinner::SPIN_EVERY;
 
 use self::{
     answer::Drawing,
     held::{Held, Question},
+    spinner::Spinner,
+    status::TurnStatus,
+    thinking::Thought,
 };
 use crate::agents::AgentLog;
 
@@ -97,6 +108,11 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     /// The answer drawn as markdown (stdout is a terminal); None: the
     /// model's text as it is.
     drawing: Option<Drawing>,
+    /// What the running turn is doing, for the spinner.
+    status: TurnStatus,
+    spinner: Spinner,
+    /// The model's thinking on the screen.
+    thought: Thought,
 }
 
 const DIM: &str = "\x1b[2m";
@@ -127,6 +143,9 @@ impl<O: Write, E: Write> Renderer<O, E> {
             ended: false,
             held: None,
             drawing: None,
+            status: TurnStatus::default(),
+            spinner: Spinner::default(),
+            thought: Thought::default(),
         }
     }
 
@@ -164,15 +183,26 @@ impl<O: Write, E: Write> Renderer<O, E> {
         self.put_line(line);
     }
 
-    pub(crate) fn event(&mut self, ev: &LoopEvent) {
+    /// `ev` of the conversation's own turn, come at `now`.
+    pub(crate) fn event(&mut self, ev: &LoopEvent, now: Instant) {
         if self.json {
             return self.json_line(ev);
         }
+        self.status.on(ev, now);
+        if let LoopEvent::ThinkingDelta { text } = ev {
+            return self.think(text, now);
+        }
+        // Whatever the turn does next ends its thought.
+        self.end_thinking();
         match ev {
             LoopEvent::TextDelta { text } => {
                 self.streamed = true;
                 self.answer(text);
             }
+            // The narration before the call is whole (what the drawing
+            // holds of it is drawn) and ends its line: the spinner takes
+            // the next row while the call is written and runs.
+            LoopEvent::ToolCallStart { .. } => self.end_answer(),
             LoopEvent::ToolResult {
                 call,
                 output,
@@ -218,32 +248,10 @@ impl<O: Write, E: Write> Renderer<O, E> {
                     self.note(YELLOW, "interrupted");
                 }
             }
-            LoopEvent::User { .. }
-            | LoopEvent::ModelStart { .. }
-            | LoopEvent::ThinkingDelta { .. }
-            | LoopEvent::ToolCallStart { .. } => {}
-            // A kind this terminal does not show yet.
+            // A model call shows in the spinner, the human typed the input,
+            // and a kind newer than this terminal is not shown yet.
             _ => {}
         }
-    }
-
-    /// The cost line after a turn, on stderr.
-    pub(crate) fn usage(&mut self, usage: &Usage, total_usd: Option<f64>) {
-        if self.json {
-            return;
-        }
-        let mut line = format!(
-            "{} in / {} out tokens",
-            usage.input + usage.cache_read + usage.cache_write,
-            usage.output
-        );
-        if let Some(c) = usage.cost_usd {
-            line.push_str(&format!(", ${c:.4}"));
-        }
-        if let Some(t) = total_usd {
-            line.push_str(&format!(" (session ${t:.4})"));
-        }
-        self.note(DIM, &line);
     }
 
     /// A line for the human: stderr, or a `notice` line on stdout in json mode.
@@ -266,36 +274,6 @@ impl<O: Write, E: Write> Renderer<O, E> {
         let frame = self.framer.stamp(Path::main(), body);
         let _ = self.out.write_all(encode_line(&frame).as_bytes());
         let _ = self.out.flush();
-    }
-}
-
-/// `- Read src/a.rs (3 ms)`: a tool call's result, `x` for one that failed.
-pub(crate) fn result_line(call: &ToolCall, is_error: bool, duration_ms: u64) -> String {
-    let mark = if is_error { "x" } else { "-" };
-    format!("{mark} {} ({duration_ms} ms)", call_summary(call))
-}
-
-/// `Read src/a.rs`, `Bash cargo test`: the tool and the one input that says what it did.
-fn call_summary(call: &ToolCall) -> String {
-    const KEYS: [&str; 7] = [
-        "path",
-        "file_path",
-        "command",
-        "pattern",
-        "url",
-        "query",
-        "description",
-    ];
-    let arg = KEYS
-        .iter()
-        .find_map(|k| call.input.get(*k).and_then(Value::as_str))
-        .or_else(|| call.input.values().find_map(Value::as_str))
-        .unwrap_or("");
-    let arg: String = arg.lines().next().unwrap_or("").chars().take(80).collect();
-    if arg.is_empty() {
-        call.name.clone()
-    } else {
-        format!("{} {arg}", call.name)
     }
 }
 

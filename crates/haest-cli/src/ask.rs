@@ -182,4 +182,4 @@ fn drop_typed_ahead_on(fd: RawFd) {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

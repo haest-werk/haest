@@ -4,24 +4,24 @@
 //! a JSON line with --json. It is also the one reader of stdin at a time (the
 //! REPL prompt, or one approval ask).
 
+mod show;
+
 use std::{
     io::{Stderr, Stdout},
     sync::{Arc, Mutex},
+    time::Instant,
 };
 
 use haest::{
-    config::Markdown,
     core::{compaction::CompactionResult, remedy::Limit, task_board::Task},
     runtime::{HubUi, Ui},
-    session::{Body, Frame, Hub, Subscription},
+    session::{Body, Frame, Hub},
     tools::{Job, SubagentEvent},
     wire::{Envelope, Level, Outbound, Path, WIRE_V, now_ms},
 };
-use tokio::{
-    sync::{oneshot, watch},
-    task::JoinHandle,
-};
+use tokio::sync::{oneshot, watch};
 
+pub(crate) use self::show::show;
 use crate::{agents::AgentLog, render::Renderer};
 
 #[cfg(test)]
@@ -49,18 +49,19 @@ pub(crate) struct TermUi {
 }
 
 impl TermUi {
-    /// A terminal over a stream of its own (a new id, the default ring).
+    /// A terminal over a stream of its own (a new id, the default ring), no
+    /// spinner.
     #[cfg(test)]
     pub(crate) fn new(json: bool) -> Self {
         let sid = uuid::Uuid::new_v4().to_string();
-        Self::with_hub(json, Markdown::default(), Hub::new(sid))
+        let term = Renderer::terminal(json, false, haest::config::Markdown::default());
+        Self::with_hub(term, Hub::new(sid))
     }
 
-    /// A terminal over `hub`: the stream the session publishes into too.
-    /// `markdown`: whether the answer is drawn as markdown at a terminal.
-    pub(crate) fn with_hub(json: bool, markdown: Markdown, hub: Hub) -> Self {
+    /// `term` showing `hub`: the stream the session publishes into too.
+    pub(crate) fn with_hub(term: Term, hub: Hub) -> Self {
         Self {
-            term: Arc::new(Mutex::new(Renderer::terminal(json, markdown))),
+            term: Arc::new(Mutex::new(term)),
             stdin: tokio::sync::Mutex::new(()),
             lines: HubUi::new(hub),
             log: Mutex::default(),
@@ -159,19 +160,9 @@ impl TermUi {
         let frame = self.last_notice(level, text).await;
         let mut term = self.term.lock().unwrap();
         match frame {
-            Some(frame) => term.frame(&frame),
+            Some(frame) => term.frame(&frame, Instant::now()),
             None => term.notice(level, text),
         }
-    }
-}
-
-/// Tells the [`TermUi`] the stream has been shown to its end when dropped:
-/// when [`show`] is done, or its task ends any other way.
-struct ShownToTheEnd(Arc<TermUi>);
-
-impl Drop for ShownToTheEnd {
-    fn drop(&mut self) {
-        self.0.shown.send_replace(true);
     }
 }
 
@@ -206,20 +197,6 @@ impl Drop for Answering<'_> {
             term.answered(self.enter);
         }
     }
-}
-
-/// `ui`'s terminal shows `sub`, frame by frame, until the stream closes.
-pub(crate) fn show(ui: &Arc<TermUi>, mut sub: Subscription) -> JoinHandle<()> {
-    let done = ShownToTheEnd(ui.clone());
-    tokio::spawn(async move {
-        let term = &done.0.term;
-        while let Some(frame) = sub.recv().await {
-            term.lock().unwrap().frame(&frame);
-        }
-        if let Ok(mut term) = term.lock() {
-            term.ended();
-        }
-    })
 }
 
 /// The runtime's lines as any session's ([`HubUi`]); the terminal adds the

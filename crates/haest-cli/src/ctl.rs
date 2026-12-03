@@ -12,7 +12,11 @@
 #[cfg(feature = "daemon")]
 mod logs;
 
-use std::{path::Path, process::ExitCode, time::Duration};
+use std::{
+    path::Path,
+    process::ExitCode,
+    time::{Duration, Instant},
+};
 
 use haest::{
     config::Markdown,
@@ -58,7 +62,9 @@ pub(crate) async fn run(
             follow,
             json,
         } => {
-            let term = Renderer::terminal(json, markdown).watching();
+            // No spinner: nothing here ticks it, only a conversation's own
+            // terminal (`term::show`).
+            let term = Renderer::terminal(json, false, markdown).watching();
             events(dir, &id, after, follow, term).await
         }
         Ctl::Send { id, text } => send(dir, &id, &text.join(" ")).await,
@@ -199,7 +205,7 @@ fn show(term: &mut Term, frame: &Frame) {
         frame.body,
         Body::Wire(Outbound::Hello { .. } | Outbound::Reply { .. })
     ) {
-        term.frame(frame);
+        term.frame(frame, Instant::now());
     }
 }
 

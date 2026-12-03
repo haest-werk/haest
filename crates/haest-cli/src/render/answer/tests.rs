@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use haest::{LoopEvent, StopReason};
 
 use super::opens_links;
@@ -20,7 +22,7 @@ fn drawn(evs: &[LoopEvent], seen: usize) -> (String, String) {
             if n == seen {
                 early = String::from_utf8(r.out.clone()).unwrap();
             }
-            r.event(ev);
+            r.event(ev, Instant::now());
         }
     }
     (String::from_utf8(out).unwrap(), early)
@@ -55,10 +57,10 @@ fn a_notice_while_a_table_streams_leaves_it_whole() {
         let mut r = Renderer::new(&mut out, &mut err, false, false)
             .inert_answer()
             .markdown(|| 80, false);
-        r.event(&text("| a | b |\n|---|---|\n| 1 |"));
+        r.event(&text("| a | b |\n|---|---|\n| 1 |"), Instant::now());
         r.notice(Level::Info, "job b1 exited");
-        r.event(&text(" 2 |\n| 3 | 4 |\n"));
-        r.event(&turn_end(StopReason::EndTurn, None));
+        r.event(&text(" 2 |\n| 3 | 4 |\n"), Instant::now());
+        r.event(&turn_end(StopReason::EndTurn, None), Instant::now());
     }
     let out = String::from_utf8(out).unwrap();
     let widths: Vec<usize> = out.lines().map(|l| strip(l).chars().count()).collect();
@@ -67,10 +69,9 @@ fn a_notice_while_a_table_streams_leaves_it_whole() {
     assert!(String::from_utf8(err).unwrap().contains("job b1 exited"));
 }
 
-/// `haest attach` keeps the prompt open while turns run: drawn lines go
-/// above it, whole, never onto stdout under what is being typed.
-#[test]
-fn while_the_prompt_is_open_drawn_lines_go_above_it() {
+/// What `evs` put above an open prompt, drawn as markdown at 80 columns,
+/// without its SGR codes; stdout and stderr stay empty.
+fn above(evs: &[LoopEvent]) -> Vec<String> {
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let (tx, rx) = std::sync::mpsc::channel();
     {
@@ -78,17 +79,53 @@ fn while_the_prompt_is_open_drawn_lines_go_above_it() {
             .inert_answer()
             .markdown(|| 80, false);
         r.set_above(Some(tx));
-        r.event(&text("# Title\n\n- one\n- two"));
-        r.event(&turn_end(StopReason::EndTurn, None));
+        evs.iter().for_each(|ev| r.event(ev, Instant::now()));
     }
-    let above: Vec<String> = rx.try_iter().map(|l| strip(&l)).collect();
+    assert!(out.is_empty() && err.is_empty());
+    rx.try_iter().map(|l| strip(&l)).collect()
+}
+
+/// `haest attach` keeps the prompt open while turns run: drawn lines go
+/// above it, whole, never onto stdout under what is being typed.
+#[test]
+fn while_the_prompt_is_open_drawn_lines_go_above_it() {
+    let above = above(&[
+        text("# Title\n\n- one\n- two"),
+        turn_end(StopReason::EndTurn, None),
+    ]);
     assert!(
         above
             .iter()
             .any(|l| l.contains("Title") && !l.contains('#'))
     );
     assert!(above.iter().any(|l| l.contains("two")), "{above:?}");
-    assert!(out.is_empty() && err.is_empty());
+}
+
+/// A thought or a tool call ends the text block before it: what the
+/// drawing holds of it is drawn then (above the thought), and the text
+/// after starts a block of its own.
+#[test]
+fn a_thought_or_a_call_draws_the_text_before_it() {
+    let think = LoopEvent::ThinkingDelta {
+        text: "pondering\n".into(),
+    };
+    let call = LoopEvent::ToolCallStart {
+        id: "a".into(),
+        name: "Bash".into(),
+    };
+    for between in [think, call] {
+        let above = above(&[
+            text("Before."),
+            between,
+            text("After.\n"),
+            turn_end(StopReason::EndTurn, None),
+        ]);
+        let at = |what: &str| above.iter().position(|l| l.contains(what));
+        assert!(at("Before.").is_some(), "{above:?}");
+        assert!(at("Before.") < at("After."), "one block each: {above:?}");
+        let thought = at("pondering");
+        assert!(thought.is_none_or(|t| at("Before.") < Some(t)), "{above:?}");
+    }
 }
 
 #[test]

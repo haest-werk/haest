@@ -7,8 +7,10 @@ use std::{io::Write, sync::mpsc::Sender};
 use super::Renderer;
 
 impl<O: Write, E: Write> Renderer<O, E> {
-    /// The prompt opened (Some: its printer) or closed (None).
+    /// The prompt opened (Some: its printer) or closed (None). The spinner
+    /// leaves its row first: the prompt's line is rustyline's.
     pub(crate) fn set_above(&mut self, above: Option<Sender<String>>) {
+        self.settle();
         self.above = above;
     }
 
