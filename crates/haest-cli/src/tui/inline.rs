@@ -62,10 +62,9 @@ impl<S: Screen> Inline<S> {
         self.size.width
     }
 
-    /// The most rows the pane may take: all but one, so the line above it
-    /// always shows.
+    /// The most rows the pane may take ([`tallest`]).
     pub(super) fn max_height(&self) -> u16 {
-        self.size.height.saturating_sub(1).max(1)
+        tallest(self.size.height)
     }
 
     /// The pane `height` rows tall (up to [`Self::max_height`]), drawn by
@@ -139,8 +138,18 @@ impl<S: Screen> Inline<S> {
             let above = self.area.y;
             let n = usize::from(above).min(rows.len());
             let count = u16::try_from(n).unwrap_or(above);
-            self.screen.scroll_up(above, count)?;
-            self.put(above - count, &rows[..n])?;
+            if above < 2 {
+                // A screen too short to leave the pane two rows: one row
+                // is no scroll region, so the whole screen scrolls, the
+                // pane with it, and the pane is drawn again whole.
+                self.screen.scroll_up(self.size.height, count)?;
+                self.put(above - count, &rows[..n])?;
+                self.screen.clear_from(self.area.y)?;
+                self.shown = Buffer::empty(self.area);
+            } else {
+                self.screen.scroll_up(above, count)?;
+                self.put(above - count, &rows[..n])?;
+            }
             rows = &rows[n..];
         }
         // Writing left the cursor after the last row: back to where
@@ -203,7 +212,7 @@ impl<S: Screen> Inline<S> {
             width: size.width,
             ..self.area
         };
-        area.height = area.height.min(size.height.saturating_sub(1).max(1));
+        area.height = area.height.min(tallest(size.height));
         area.y = area.y.min(size.height.saturating_sub(area.height));
         self.size = size;
         self.screen.clear_from(area.y)?;
@@ -237,6 +246,13 @@ impl<S: Screen> Inline<S> {
     pub(super) fn screen_mut(&mut self) -> &mut S {
         &mut self.screen
     }
+}
+
+/// The most rows a pane may take on a screen `height` rows tall: all but
+/// two, so lines go above it through a scroll region of two rows at least
+/// (a terminal ignores one of one row) and the last of them shows.
+fn tallest(height: u16) -> u16 {
+    height.saturating_sub(2).max(1)
 }
 
 #[cfg(test)]

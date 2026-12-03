@@ -130,8 +130,12 @@ impl Screen for ratatui::backend::TestBackend {
         Ok(())
     }
 
+    /// As a terminal does it: a region of one row is no region (DECSTBM
+    /// wants its top above its bottom), and nothing scrolls.
     fn scroll_up(&mut self, bottom: u16, n: u16) -> io::Result<()> {
-        let Ok(()) = self.scroll_region_up(0..bottom, n);
+        if bottom >= 2 {
+            let Ok(()) = self.scroll_region_up(0..bottom, n);
+        }
         Ok(())
     }
 

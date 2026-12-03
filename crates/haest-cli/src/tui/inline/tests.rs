@@ -50,6 +50,49 @@ fn lines_go_above_the_pane_and_on_into_the_scrollback() {
     );
 }
 
+/// The pane as tall as it may be: lines still go above it, each one once,
+/// in order, none written over another (a terminal ignores a scroll region
+/// of one row, so the pane always leaves two above it).
+#[test]
+fn lines_above_a_pane_at_its_tallest_are_all_kept_in_order() {
+    let mut inline = Inline::new(TestBackend::new(12, 8)).unwrap();
+    pane(&mut inline, &["PANE"]);
+    inline
+        .insert(&lines(&["0", "1", "2", "3", "4", "5", "6"]))
+        .unwrap();
+    let tallest = usize::from(inline.max_height());
+    let names: Vec<String> = (0..tallest).map(|i| format!("P{i}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    pane(&mut inline, &names);
+    inline.insert(&lines(&["a", "b", "c"])).unwrap();
+    pane(&mut inline, &names);
+    let top = usize::from(inline.area().y);
+    let screen = rows(inline.screen().buffer());
+    let mut transcript = rows(inline.screen().scrollback());
+    transcript.extend_from_slice(&screen[..top]);
+    assert_eq!(
+        transcript,
+        ["0", "1", "2", "3", "4", "5", "6", "a", "b", "c"],
+        "{screen:?}"
+    );
+    assert_eq!(&screen[top..], names.as_slice());
+}
+
+/// A screen too short to leave the pane two rows above it (resized to two
+/// rows): every line still reaches the scrollback, in order.
+#[test]
+fn lines_above_the_pane_on_a_two_row_screen_are_all_kept() {
+    let mut inline = Inline::new(TestBackend::new(12, 2)).unwrap();
+    pane(&mut inline, &["PANE"]);
+    inline.insert(&lines(&["a", "b", "c"])).unwrap();
+    pane(&mut inline, &["PANE"]);
+    let mut transcript = rows(inline.screen().scrollback());
+    let screen = rows(inline.screen().buffer());
+    transcript.push(screen[0].clone());
+    assert_eq!(transcript, ["a", "b", "c"], "{screen:?}");
+    assert_eq!(screen[1], "PANE");
+}
+
 /// A line wider than the screen takes as many rows as it needs, nothing
 /// of it lost.
 #[test]
