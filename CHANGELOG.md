@@ -6,7 +6,15 @@ versioned on its own, is not in the workspace. Wire formats change only where an
 entry says so: the session file, `--json` NDJSON, `providers.json`,
 `.mcp.json`, the settings keys and the `HAEST_*` variables.
 
-## Unreleased
+## 0.10.1 (2026-12-03)
+
+haest-issues 0.9.1 and haest-gui 0.1.5 go with it: nothing in either
+changed, and they depend on 0.10.1's crates.
+
+A provider key can now come from haest's own variable (`HAEST_` first) or
+from a command that prints it, and a command may print JSON with an expiry
+that haest renews. Nothing public was removed or changed shape: a host
+that built against 0.10.0 builds against 0.10.1.
 
 ### Added
 

@@ -2,8 +2,9 @@
 name = "haest-gui"
 description = "Experimental: a native window onto the haest sessions running on this machine, over their control sockets: the stream, a turn timeline, the subagent tree and one approval queue"
 # Its own version: experimental, 0.1.0 and 0.1.1 beside haest 0.7.0, 0.1.2
-# beside 0.8.0, 0.1.3 beside 0.9.0, 0.1.4 beside 0.10.0 (PLAN.md D45).
-version = "0.1.4"
+# beside 0.8.0, 0.1.3 beside 0.9.0, 0.1.4 beside 0.10.0, 0.1.5 beside 0.10.1
+# (PLAN.md D45).
+version = "0.1.5"
 edition = "2024"
 license = "MIT"
 rust-version = "1.88"
@@ -91,7 +92,7 @@ gpui-kit-assets = "=0.11.0"
 # haest through its facade, pinned like haest's own crates: the wire's types,
 # the session's frames, the Unix socket, the control dir resolved as
 # `haest ctl` resolves it, and the model catalog for the picker.
-haest = { version = "=0.10.0", path = "../haest", default-features = false, features = [
+haest = { version = "=0.10.1", path = "../haest", default-features = false, features = [
     "transport-unix", "config", "providers", "settings", "workspace",
 ] }
 
