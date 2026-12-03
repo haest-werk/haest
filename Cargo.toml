@@ -125,3 +125,16 @@ match_bool = "warn"
 # build and not the other, and an `expect` on it is unfulfilled in one of them.
 large_enum_variant = "allow"
 result_large_err = "allow"
+
+# Debug info is most of a dev target/: on macOS it stays in the `.o` files beside
+# every linked binary. These two lines halve a `cargo test --no-run -p haest-cli`
+# (4.0 GB to 2.1 GB, same build time). Line tables keep file:line in panics and
+# backtraces for our crates; dependencies get none. A debugger session that needs
+# variables turns full debug info back on for our crates with
+# `--config profile.dev.debug=true`, and for dependencies too with
+# `--config 'profile.dev.package."*".debug=true'`. `test` inherits `dev`.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
