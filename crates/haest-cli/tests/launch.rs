@@ -3,7 +3,7 @@
 
 mod support;
 
-use std::path::PathBuf;
+use std::{path::PathBuf, process::Stdio};
 
 use support::{Home, stderr};
 
@@ -24,6 +24,23 @@ fn a_run_that_cannot_start_leaves_no_session_behind() {
         stderr(&nothing_asked)
     );
     assert_eq!(home.sessions(), Vec::<PathBuf>::new(), "nothing to ask");
+}
+
+/// A run that fails with its stderr gone (the terminal closed, the pipe's
+/// reader quit) still exits with its own code: writing the error line
+/// does not panic (exit 101), so what runs after it still runs.
+#[test]
+fn a_failure_with_stderr_gone_still_exits_with_its_code() {
+    let home = Home::new("stderr-gone");
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let status = home
+        .command(&["-p", "hi"])
+        .stdout(Stdio::null())
+        .stderr(writer)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(2));
 }
 
 /// A setting no one has stops the launch, and the `haest` command names one

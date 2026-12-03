@@ -50,7 +50,7 @@ mod stdio;
 mod term;
 mod waits;
 
-use std::{collections::HashMap, ffi::OsString, path::PathBuf, process::ExitCode};
+use std::{collections::HashMap, ffi::OsString, io::Write, path::PathBuf, process::ExitCode};
 
 use haest::{
     config::{Loaded, Loader, env_var},
@@ -65,9 +65,13 @@ use crate::{
     failed::load_failed,
 };
 
-#[expect(clippy::print_stderr, reason = "the CLI's own error line")]
+/// The CLI's own error line on stderr, and `code`. A stderr that is gone
+/// (the terminal closed) loses the line: `eprintln!` would panic there
+/// (exit 101), and what runs after this (the conversation's close) would
+/// not.
 fn fail(code: u8, msg: impl std::fmt::Display) -> ExitCode {
-    eprintln!("haest: {}", render::inert(&msg.to_string()));
+    let msg = msg.to_string();
+    let _ = writeln!(std::io::stderr(), "haest: {}", render::inert(&msg));
     ExitCode::from(code)
 }
 

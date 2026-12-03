@@ -214,6 +214,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   that arrived, a warning) is no longer drawn over by the prompt, at the
   REPL and in `haest attach`: until the line editor had the terminal, it
   was written without its line end.
+- haest-cli: a run that fails once its stderr is gone (the terminal
+  closed, the reader of a pipe quit) exits with its own code, and the
+  REPL still closes the conversation after it: writing the error line
+  panicked (exit 101) and skipped the close.
 
 ## 0.10.2 (2026-12-03)
 
