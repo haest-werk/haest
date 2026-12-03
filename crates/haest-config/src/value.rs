@@ -14,7 +14,7 @@ use haest_core::{
 };
 use haest_providers::http::check_endpoint_url;
 
-use crate::registry::{Def, Kind, up_to, whole_up_to};
+use crate::registry::{Def, Kind, takes_all, up_to, whole_up_to};
 
 /// The variable `key`'s value in `env`, trimmed; None when it is unset or
 /// empty. How the loader reads every variable, for a host to read its own the
@@ -103,7 +103,7 @@ pub(crate) fn check(def: &Def, raw: &str) -> Result<String, String> {
             .find(|w| w.eq_ignore_ascii_case(word))
             .map(|w| w.to_string())
             .ok_or_else(|| format!("\"{word}\" must be one of {}", words.join(", "))),
-        Kind::List(allowed) => list(word, allowed),
+        Kind::List(allowed) => list(word, allowed, takes_all(def.key)),
         Kind::Patterns => patterns(word),
         // A variable's value keeps its spaces.
         Kind::Vars => var(raw),
@@ -139,7 +139,7 @@ pub(crate) fn var_parts(checked: &str) -> (&str, &str) {
 /// haest-core's one check: what a matcher would read as no name at all is
 /// refused here, where the human can see which setting holds it.
 fn patterns(raw: &str) -> Result<String, String> {
-    let checked = list(raw, None)?;
+    let checked = list(raw, None, false)?;
     for item in split_list(&checked) {
         match check_pattern(&item, PatternOf::Tools) {
             Ok(()) => {}
@@ -159,7 +159,9 @@ fn patterns(raw: &str) -> Result<String, String> {
     Ok(checked)
 }
 
-fn list(raw: &str, allowed: Option<&[&str]>) -> Result<String, String> {
+/// A comma list; with `allowed`, of those words only, `none` and (when
+/// `all_ok`) `all` among them.
+fn list(raw: &str, allowed: Option<&[&str]>, all_ok: bool) -> Result<String, String> {
     let items = split_list(raw);
     let Some(words) = allowed else {
         return Ok(match items.as_slice() {
@@ -171,12 +173,19 @@ fn list(raw: &str, allowed: Option<&[&str]>) -> Result<String, String> {
     for item in &items {
         match item.to_ascii_lowercase().as_str() {
             "none" => {}
-            "all" => out.extend(words.iter()),
+            "all" if all_ok => out.extend(words.iter()),
+            "all" => {
+                return Err(format!(
+                    "\"{item}\" is not taken here: name each one you mean ({}), since `all` would take the ones a later haest adds",
+                    words.join(", ")
+                ));
+            }
             w => match words.iter().find(|a| **a == w) {
                 Some(a) => out.push(a),
                 None => {
+                    let or = if all_ok { "all, none" } else { "none" };
                     return Err(format!(
-                        "\"{item}\" is not one of {} (or all, none)",
+                        "\"{item}\" is not one of {} (or {or})",
                         words.join(", ")
                     ));
                 }

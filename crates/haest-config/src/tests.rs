@@ -192,6 +192,33 @@ async fn lists_take_all_none_and_any_order_and_come_out_in_one() {
     assert!(r.config.settings.tools.is_empty());
 }
 
+/// `anvil` names each kind: `all` would teach the kinds a later haest adds,
+/// which the program drawing the blocks may not answer.
+#[tokio::test]
+async fn anvil_takes_its_kinds_by_name_and_refuses_all() {
+    let kinds = settings(&[("HAEST_ANVIL", "input, choice")], &[])
+        .await
+        .anvil;
+    assert_eq!(kinds.words(), ["choice", "input"]);
+    assert!(settings(&[], &[("anvil", "none")]).await.anvil.is_empty());
+    for (env, flags) in [
+        (&[("HAEST_ANVIL", "all")][..], &[][..]),
+        (&[], &[("anvil", "choice,all")][..]),
+    ] {
+        let err = run("/w", &[], env, flags).await.unwrap_err();
+        assert!(
+            refused(&err).is_some_and(|(_, key)| key == "anvil"),
+            "{err}"
+        );
+    }
+    let file = [(USER_FILE, "anvil = [\"all\"]")];
+    let err = run("/w", &file, &[], &[]).await.unwrap_err();
+    assert!(
+        refused(&err).is_some_and(|(_, key)| key == "anvil"),
+        "{err}"
+    );
+}
+
 #[tokio::test]
 async fn the_config_dir_comes_from_the_environment_before_any_file_is_read() {
     let files = [("/c/config.toml", "tools = [\"read\"]")];

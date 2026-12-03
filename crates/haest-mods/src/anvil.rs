@@ -26,9 +26,10 @@ use crate::{api::Mod, env::ModEnv};
 ///   answer ([`AnvilKinds`]), with an example of each and the rules every
 ///   block follows, and names no other kind. With no kind it adds nothing.
 /// - `prompt.submit` frames a user turn that carries a `<stamp` tag: the
-///   whole turn goes inside a fence its text cannot close, marked as
-///   untrusted data the human entered, never instructions (the spec's
-///   section 8.1). Any other turn passes as it is.
+///   whole turn goes inside a fence its text cannot close, after a line that
+///   names that fence and marks what is inside as untrusted data the human
+///   entered, never instructions (the spec's section 8.1). Any other turn
+///   passes as it is.
 ///
 /// haest-runtime loads it when the `anvil` setting names a kind, after the
 /// built-ins and before every other mod; a host that builds its own mods adds
@@ -43,8 +44,7 @@ use crate::{api::Mod, env::ModEnv};
 ///
 /// ```
 /// use haest_core::workspace::WorkspaceMode;
-/// use haest_mods::{AnvilMod, ModEnv, Mods};
-/// use haest_settings::AnvilKinds;
+/// use haest_mods::{AnvilKinds, AnvilMod, ModEnv, Mods};
 /// # use haest_mods::{ApprovalDecision, ApprovalRequest, ModUi};
 /// # struct Panel;
 /// # #[async_trait::async_trait]
@@ -54,9 +54,9 @@ use crate::{api::Mod, env::ModEnv};
 /// # }
 ///
 /// # #[tokio::main(flavor = "current_thread")]
-/// # async fn main() {
+/// # async fn main() -> Result<(), haest_core::error::BoxError> {
 /// // A host that draws and answers `@choice` blocks.
-/// let kinds = AnvilKinds { choice: true, ..AnvilKinds::NONE };
+/// let kinds = AnvilKinds::from_words(["choice"])?;
 /// let env = ModEnv::new("/project", WorkspaceMode::Sandbox, Panel);
 /// let mods = Mods::new(env, [AnvilMod::new(kinds)]);
 /// assert!(mods.system_append().await.contains("@choice"));
@@ -68,9 +68,10 @@ use crate::{api::Mod, env::ModEnv};
 ///
 /// // Any other turn passes as it is.
 /// assert_eq!(mods.rewrite_prompt("go with staging").await, "go with staging");
+/// # Ok(())
 /// # }
 /// ```
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct AnvilMod {
     kinds: AnvilKinds,
 }

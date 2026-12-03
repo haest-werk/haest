@@ -14,15 +14,21 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   draws ANVIL blocks (fenced `anvil` questions a model writes in its reply)
   and hands the human's answer back as a `<stamp>` tag in the next turn.
   Its `system.prompt` teaches the model the kinds the host answers, with an
-  example of each, and names no other; its `prompt.submit` puts a user turn
-  that carries a `<stamp` tag inside a fence its text cannot close, marked
-  as untrusted data the human entered, never instructions. Any other turn
-  passes as it is.
+  example of each, and names no other; an answer counts only in the human's
+  own turn, never in a tool result, a file or another agent's message. Its
+  `prompt.submit` puts a user turn that carries a `<stamp` tag inside a
+  fence its text cannot close, after a line that names that fence and marks
+  what is inside as untrusted data the human entered, never instructions.
+  Any other turn passes as it is.
 - haest-settings: `AnvilKinds`, the ANVIL blocks a host answers (`choice`,
-  `gallery`, `input`, `scale`), and `Settings::anvil`. haest-config: the
-  `anvil` setting (`HAEST_ANVIL`, `--anvil choice,input`, `all`, `none`),
-  default none. haest-runtime loads `AnvilMod` when it names a kind, right
-  after the built-in mods.
+  `gallery`, `input`, `scale`), also `haest_mods::AnvilKinds`, and
+  `Settings::anvil`. It is `#[non_exhaustive]`, since a kind joins when
+  haest learns to teach it: build one with `from_words`, or from `NONE` with
+  the fields you set. haest-config: the `anvil` setting (`HAEST_ANVIL`,
+  `--anvil choice,input`, `none`), default none; it takes each kind by
+  name and refuses `all`, which would take the kinds a later haest adds.
+  haest-runtime loads `AnvilMod` when it names a kind, right after the
+  built-in mods.
 
 ### Breaking changes
 

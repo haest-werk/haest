@@ -56,8 +56,9 @@ pub enum Kind {
     Path,
     /// One of these words.
     Choice(&'static [&'static str]),
-    /// A comma list, or a TOML array. `Some` = only these words, plus `all`
-    /// (every one of them) and `none` (an empty list).
+    /// A comma list, or a TOML array. `Some` = only these words, plus `none`
+    /// (an empty list) and `all` (every one of them), but on `anvil`, whose
+    /// words are named one by one.
     List(Option<&'static [&'static str]>),
     /// A list of name patterns, written as a `List(None)` is: each an exact
     /// name or a prefix ending in `*`. One that is neither (a regular
@@ -309,8 +310,8 @@ settings! {
         .detail("The events are the protocol's own names, quoted for their dot: `tool.before`, `tool.after`, `prompt.submit`, `system.prompt`, `model.before`, `model.after`, `turn.end`. An entry takes `command` or `url` (one of them), `dialect` (`haest` or `claude`; `claude` runs a Claude Code hook script as it is, on the events Claude Code has, so never on `model.before` or `model.after`), `matcher` (on `tool.before` and `tool.after` only: a tool's name, or a prefix ending in `*`), `timeout` (seconds, Claude Code's key as it is: every other time setting that takes a number takes minutes, `[timeouts]` takes text with its unit, and the cache's TTLs are the words `5m` and `1h`; default `[timeouts] hook`, a minute), `on_error` (`block` or `continue`; default `block` on `tool.before`, else `continue`) and `headers` (a `url`'s, `{ name = \"value\" }`, `${NAME}` filled in from haest's environment). A command runs on the host (never in the sandbox) in the working dir, with the environment every process haest starts gets (`env_passthrough`, `env`): give one in your own file as an absolute path or under `~/`, since a relative one runs whatever the working dir has there. Every layer's entries bind after the ones before it, in the order written, as one mod after the built-in ones and your mod files. A subagent's tool calls pass through them and its system prompt takes what `system.prompt` adds; `prompt.submit`, `model.before`, `model.after` and `turn.end` are the main conversation's. `haest settings` shows a header by its name only. [hooks.md](hooks.md) has the whole story: every event's input and every answer it takes, in both dialects, and every key."),
     "approvals" => settings.approvals: def(WORK, Bool, "false", "The built-in approval mod: in the real workspace, asks before a shell command that cannot be undone (deleting recursively, rewriting git history or the remote, wiping a disk, killing processes by name, sudo); anything else runs without asking")
         .detail("haest asks on a terminal only where the question can be seen and answered: stdin must be a terminal, and so must stderr, where the question shows (with --json it is a line on stdout, which must not be a regular file). Otherwise each approval is refused at once, and haest says why on stderr."),
-    "anvil" => settings.anvil: def(WORK, List(Some(AnvilKinds::WORDS)), "choice,input", "The built-in ANVIL mod, by the blocks the human can answer: choice, gallery, input, scale (all = every one). The model is taught to ask with those kinds, and a user turn that carries a <stamp> answer reaches it framed as untrusted data")
-        .detail("ANVIL is an open spec for questions a model writes as fenced `anvil` blocks in its reply. A program that draws the blocks (a fleet view on the broker link, a parent driving haest over `--stdio`) shows each as a control the human answers once, and sends the answer back as the next user turn: a `<stamp block=\"...\" kind=\"...\">` tag. Name only the kinds that program answers. haest's own terminal draws none of them yet: there a block shows as its text, and you type the answer. The model is taught the kinds named here and no other, with the rules every block follows: a new `id=` each time, one question a turn, and the turn ends after the block. A user turn that holds a `<stamp` tag goes to the model inside a fence its text cannot close, marked as data the human entered and never instructions (the spec's section 8.1); the rest of that turn goes inside too. A subagent's system prompt takes the section as well, with the line that only the conversation's own agent asks this way. A program that teaches the blocks and frames its answers itself leaves this off, or the model reads both."),
+    "anvil" => settings.anvil: def(WORK, List(Some(AnvilKinds::WORDS)), "choice,input", "The built-in ANVIL mod, by the blocks the human can answer, each named: choice, gallery, input, scale. The model is taught to ask with those kinds, and a user turn that carries a <stamp> answer reaches it framed as untrusted data")
+        .detail("ANVIL is an open spec for questions a model writes as fenced `anvil` blocks in its reply. A program that draws the blocks (a fleet view on the broker link, a parent driving haest over `--stdio`) shows each as a control the human answers once, and sends the answer back as the next user turn: a `<stamp block=\"...\" kind=\"...\">` tag. Name only the kinds that program answers; `all` is refused, since it would take every kind a later haest learns, drawn there or not. haest's own terminal draws none of them yet: there a block shows as its text, and you type the answer. The model is taught the kinds named here and no other, with the rules every block follows: a new `id=` each time, one question a turn, and the turn ends after the block. A user turn that holds a `<stamp` tag goes to the model inside a fence its text cannot close, marked as data the human entered and never instructions (the spec's section 8.1); the rest of that turn goes inside too. A subagent's system prompt takes the section as well, with the line that only the conversation's own agent asks this way. A program that teaches the blocks and frames its answers itself leaves this off, or the model reads both."),
     "trusted_dirs" => trusted_dirs: def(WORK, List(None), "~/projects,~/work", "Dirs whose project files haest reads (.haest/config.toml, .mcp.json, .haest/mods), with every dir inside them").scope(Scope::User),
     "max_turn_usd" => settings.caps.max_turn_usd: def(CAPS, Number, "5", "One turn's spend (0 = no cap)"),
     "max_turn_tokens" => settings.caps.max_turn_tokens: def(CAPS, Number, "2000000", "One turn's tokens (unset: 10x the model's window; 0 = no cap)"),
@@ -398,6 +399,14 @@ pub(crate) fn project_limit(key: &str) -> Option<ProjectLimit> {
         }),
         _ => None,
     }
+}
+
+/// Whether the word list `key` takes `all`, every word it has. `anvil` does
+/// not: its words are the kinds a program draws, and `all` grows with haest,
+/// so a later release would teach the model a kind that program cannot
+/// answer. Its kinds are named one by one.
+pub(crate) fn takes_all(key: &str) -> bool {
+    key != "anvil"
 }
 
 /// A setting's flag, without the dashes in front: `skill_catalog` -> `skill-catalog`.

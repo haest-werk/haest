@@ -57,13 +57,25 @@ haest_core::word_set! {
     /// ([`WordSet`](haest_core::words::WordSet)), as a config file, a
     /// `HAEST_ANVIL` list and `--anvil` spell it.
     ///
+    /// A kind joins the set when haest learns to teach it, in a minor
+    /// release: build one from words, or from [`NONE`](Self::NONE) with the
+    /// fields you set, never as a struct literal.
+    ///
     /// ```
     /// use haest_settings::AnvilKinds;
     ///
-    /// let kinds = AnvilKinds { choice: true, input: true, ..AnvilKinds::NONE };
+    /// # fn main() -> Result<(), haest_core::words::UnknownWord> {
+    /// let kinds = AnvilKinds::from_words(["input", "choice"])?;
     /// assert_eq!(kinds.words(), ["choice", "input"]);
+    ///
+    /// let mut scale = AnvilKinds::NONE;
+    /// scale.scale = true;
+    /// assert_eq!(scale.words(), ["scale"]);
     /// assert!(AnvilKinds::default().is_empty());
+    /// # Ok(())
+    /// # }
     /// ```
+    #[non_exhaustive]
     pub AnvilKinds ("anvil kind") {
         /// `@choice`: one row of a few, or several (`select=many`).
         choice,

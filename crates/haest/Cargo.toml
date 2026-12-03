@@ -36,9 +36,9 @@ mcp = ["dep:haest-mcp", "haest-config?/mcp"]
 rmcp = ["mcp", "haest-mcp/rmcp"]
 # The QuickJS engine: the Code tool and the sandbox `js` command.
 code = ["dep:haest-code"]
-# Mods: native Rust mods and hooks on tools, prompts and commands; approvals
-# and plan mode. No script engine. With `session` too: approval asks answered
-# over the session.
+# Mods: native Rust mods and hooks on tools, prompts and commands; approvals,
+# plan mode and ANVIL questions. No script engine. With `session` too:
+# approval asks answered over the session.
 mods = ["dep:haest-mods", "haest-session?/approvals"]
 # The JS bridge: `.js` / `.ts` mod files in embedded QuickJS, a conversation's
 # mod files reloaded as they change. Turns on `mods`. The engine is haest-code's

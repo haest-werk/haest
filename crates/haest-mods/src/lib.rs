@@ -319,6 +319,10 @@ pub use decorate::{ModSystemPrompt, ModTools};
 pub use env::{ModEnv, ModUi, ModUiRef};
 pub use events::{Event, ModEvent, ToolEvent};
 pub use gate::{ASK_TIMEOUT, ApprovalAnswer, ApprovalGate, ModLine, Prompter, PrompterRef};
+/// The `anvil` setting's word set, haest-settings' own: the kinds
+/// [`AnvilMod`] teaches.
+#[doc(no_inline)]
+pub use haest_settings::AnvilKinds;
 pub use hook::{Binding, DEFAULT_HOOK_TIMEOUT, Hook, HookError, OnError};
 pub use hook_set::HookSet;
 pub use hook_settings::{HookDialect, HookEntry, HookEntryError, HookSettings};
