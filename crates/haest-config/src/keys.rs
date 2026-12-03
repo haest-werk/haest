@@ -4,16 +4,13 @@
 use std::{
     collections::{BTreeMap, HashMap},
     fmt,
-    sync::{Arc, Mutex},
-    time::{Duration, SystemTime},
+    sync::Arc,
+    time::Duration,
 };
 
 use haest_core::KeySource;
 
-use crate::{
-    key_command,
-    key_held::{Held, Runner},
-};
+use crate::{key_command, key_held::KeyCommand};
 
 /// The prefix of haest's own name for a variable: `HAEST_ANTHROPIC_API_KEY`
 /// is asked before `ANTHROPIC_API_KEY`.
@@ -41,9 +38,16 @@ const COMMAND: &str = "_COMMAND";
 /// A name that starts with `HAEST_` is asked as it is, and its `_COMMAND`.
 /// An empty value counts as unset, as every key source answers.
 ///
+/// The two `_COMMAND` places are asked only once the host turned commands
+/// on with [`with_commands`](Self::with_commands), saying the variables are
+/// the user's own: [`Loader::env`](crate::Loader::env) does. Until then a
+/// `_COMMAND` variable is a value like any other, and nothing runs.
+///
 /// A command runs with `sh -c`, in these variables alone, the first time its
 /// key is asked, and its answer is kept (each [`clone`](Clone::clone) shares
-/// it). It prints the key itself, trimmed; or a JSON object,
+/// it). Asking blocks while it runs, up to the
+/// [timeout](Self::with_command_timeout); only asks for the same key wait
+/// for it. It prints the key itself, trimmed; or a JSON object,
 /// `{"key": "...", "expires_at": ..., "renew_command": "..."}`, where
 /// `expires_at` is Unix seconds or an RFC 3339 time (or `expires_in`,
 /// seconds from now), `renew_command` is optional and an optional
@@ -55,23 +59,24 @@ const COMMAND: &str = "_COMMAND";
 /// until it expires and is tried again ten seconds later.
 ///
 /// A command that fails, prints nothing (or JSON with no `key`) or outlasts
-/// the [timeout](Self::with_command_timeout) answers None, and
-/// [`why_none`](KeySource::why_none) says why: the place that was set
-/// answers, even when it fails, so a later one (a key that may be another
-/// program's) never stands in for it.
+/// the timeout answers None, and [`why_none`](KeySource::why_none) says why:
+/// the place that was set answers, even when it fails, so a later one (a
+/// key that may be another program's) never stands in for it. The command
+/// runs again at an ask ten seconds or more later.
 ///
 /// ```
 /// use haest_config::Keys;
 /// use haest_core::KeySource;
 ///
-/// let keys: Keys = [
+/// let keys = [
 ///     ("HAEST_ANTHROPIC_API_KEY_COMMAND", "echo sk-ant-example"),
 ///     ("ANTHROPIC_API_KEY", "a key Claude Code bills"),
 ///     ("OPENROUTER_API_KEY", "sk-or-example"),
 ///     ("EMPTY", ""),
 /// ]
 /// .into_iter()
-/// .collect();
+/// .collect::<Keys>()
+/// .with_commands(true);
 /// assert_eq!(keys.key("ANTHROPIC_API_KEY").as_deref(), Some("sk-ant-example"));
 /// assert_eq!(keys.key("OPENROUTER_API_KEY").as_deref(), Some("sk-or-example"));
 /// assert_eq!(keys.get("ANTHROPIC_API_KEY"), Some("a key Claude Code bills"));
@@ -81,9 +86,12 @@ const COMMAND: &str = "_COMMAND";
 #[derive(Clone)]
 pub struct Keys {
     vars: BTreeMap<String, String>,
-    /// Each command's answer by its variable: run once, renewed when due.
-    ran: Arc<Mutex<HashMap<String, Held>>>,
+    /// Each set `_COMMAND` variable's command and its answer so far. Shared
+    /// by every clone (the `Arc`), so a command runs once however many ask;
+    /// a lock each, so a slow command holds up only its own key.
+    commands: Arc<BTreeMap<String, KeyCommand>>,
     timeout: Duration,
+    run_commands: bool,
 }
 
 impl Keys {
@@ -97,6 +105,17 @@ impl Keys {
     #[must_use]
     pub fn with_command_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
+        self
+    }
+
+    /// Whether a `<NAME>_COMMAND` variable runs, with `sh -c`, for its key
+    /// ([the type](Self) says how); off unless set. Turn it on only for
+    /// variables the user set (the process's own environment, as
+    /// [`Loader::env`](crate::Loader::env) has them): with it on, each
+    /// value is a command run as the user.
+    #[must_use]
+    pub fn with_commands(mut self, run: bool) -> Self {
+        self.run_commands = run;
         self
     }
 
@@ -146,43 +165,29 @@ impl Keys {
                 if let Some(v) = self.get(var) {
                     return Some(Ok(v.to_string()));
                 }
-                let command_var = format!("{var}{COMMAND}");
-                let command = self.get(&command_var)?;
-                Some(self.run(&command_var, command))
+                if !self.run_commands {
+                    return None;
+                }
+                let var = format!("{var}{COMMAND}");
+                let key = self.commands.get(&var)?.key(&self.vars, self.timeout);
+                Some(key.map_err(|why| format!("{var}: {why}")))
             })
-    }
-
-    /// `command`'s key: run the first time `var` is asked, renewed when due.
-    fn run(&self, var: &str, command: &str) -> Result<String, String> {
-        // Held while it runs: two asks at once run it once. The time is read
-        // once the lock is held, so a wait for another command is not counted.
-        let mut ran = self.ran.lock().unwrap_or_else(|e| e.into_inner());
-        let run = Runner {
-            env: &self.vars,
-            timeout: self.timeout,
-            now: SystemTime::now(),
-        };
-        ran.entry(var.to_string())
-            .or_insert_with(|| Held::fetch(&run, var, command))
-            .key(&run, var, command)
     }
 }
 
 impl Default for Keys {
     fn default() -> Self {
-        Self {
-            vars: BTreeMap::new(),
-            ran: Arc::default(),
-            timeout: key_command::DEFAULT_TIMEOUT,
-        }
+        std::iter::empty::<(String, String)>().collect()
     }
 }
 
-/// The variables and the command timeout decide: two with the same are
-/// equal, whatever their commands answered so far.
+/// The variables, the command timeout and whether commands run decide: two
+/// with the same are equal, whatever their commands answered so far.
 impl PartialEq for Keys {
     fn eq(&self, other: &Self) -> bool {
-        self.vars == other.vars && self.timeout == other.timeout
+        self.vars == other.vars
+            && self.timeout == other.timeout
+            && self.run_commands == other.run_commands
     }
 }
 
@@ -200,12 +205,20 @@ impl KeySource for Keys {
 
 impl<K: Into<String>, V: Into<String>> FromIterator<(K, V)> for Keys {
     fn from_iter<I: IntoIterator<Item = (K, V)>>(iter: I) -> Self {
+        let vars: BTreeMap<String, String> = iter
+            .into_iter()
+            .map(|(k, v)| (k.into(), v.into()))
+            .collect();
+        let commands = vars
+            .iter()
+            .filter(|(name, command)| name.ends_with(COMMAND) && !command.is_empty())
+            .map(|(name, command)| (name.clone(), KeyCommand::new(command.clone())))
+            .collect();
         Self {
-            vars: iter
-                .into_iter()
-                .map(|(k, v)| (k.into(), v.into()))
-                .collect(),
-            ..Self::default()
+            vars,
+            commands: Arc::new(commands),
+            timeout: key_command::DEFAULT_TIMEOUT,
+            run_commands: false,
         }
     }
 }
@@ -219,9 +232,8 @@ impl From<HashMap<String, String>> for Keys {
 /// The names only: a value is a key.
 impl fmt::Debug for Keys {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_tuple("Keys")
-            .field(&self.names().collect::<Vec<_>>())
-            .finish()
+        let names = fmt::from_fn(|f| f.debug_list().entries(self.names()).finish());
+        f.debug_tuple("Keys").field(&names).finish()
     }
 }
 

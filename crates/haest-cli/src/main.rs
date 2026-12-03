@@ -297,8 +297,9 @@ fn control_socket(
 }
 
 /// The broker link: `broker_url`, `broker_access`, and the token (the key
-/// `HAEST_BROKER_TOKEN`).
-type BrokerLink = (Option<String>, BrokerAccess, Option<String>);
+/// `HAEST_BROKER_TOKEN`, read once at the start), or why it could not be
+/// read.
+type BrokerLink = (Option<String>, BrokerAccess, Result<Option<String>, String>);
 
 /// How long a closing run waits for the broker link to hand over the last
 /// frames.
@@ -307,8 +308,10 @@ const BROKER_DRAIN: std::time::Duration = std::time::Duration::from_secs(2);
 /// The broker link, when `broker_url` names one: a fleet view elsewhere
 /// watches the conversation through it (or drives it, with `broker_access =
 /// command`), its input another program's. A broker that refuses the token
-/// is said and not dialed again; a URL that is not one is said, and the run
-/// goes on without the link. It ends when the conversation does.
+/// is said and not dialed again; a URL that is not one, or a token whose
+/// command failed, is said, and the run goes on without the link (never
+/// dialed without the token that was meant). It ends when the conversation
+/// does.
 ///
 /// The "Broker link" line is said once the link is set up, and the dial
 /// already runs on a task of its own then: a broker may have its catch-up
@@ -320,6 +323,13 @@ fn broker_link(
     ui: &Arc<TermUi>,
 ) -> Option<tokio::task::JoinHandle<()>> {
     let url = url.filter(|u| !u.trim().is_empty())?;
+    let token = match token {
+        Ok(token) => token,
+        Err(why) => {
+            ui.warn(&format!("No broker link: {why}"));
+            return None;
+        }
+    };
     let grant = match access {
         BrokerAccess::Command => Grant::command(Origin::Agent),
         // Watch, and a level this command does not know yet: the least access.
@@ -506,7 +516,7 @@ async fn main() -> ExitCode {
     let broker: BrokerLink = (
         loaded.config.broker_url.clone(),
         loaded.config.broker_access,
-        loaded.keys.key("HAEST_BROKER_TOKEN"),
+        haest::core::__private::read_key(&loaded.keys, "HAEST_BROKER_TOKEN"),
     );
     if stdio && (args.print || args.json || args.prompt_text().is_some()) {
         return fail(

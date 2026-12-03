@@ -377,8 +377,7 @@ impl CustomProviderConfig {
         if self.api_key.is_some() {
             return None;
         }
-        let name = self.api_key_env.as_deref()?;
-        keys.key(name).is_none().then(|| keys.why_none(name))?
+        haest_core::__private::read_key(keys, self.api_key_env.as_deref()?).err()
     }
 
     /// [`key`](Self::key), or the placeholder.

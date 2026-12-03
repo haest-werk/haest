@@ -1,8 +1,7 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::{Answer, read};
-
-const VAR: &str = "ANTHROPIC_API_KEY_COMMAND";
+use crate::key_failure::{JsonFault, KeyFailure};
 
 /// 2026-12-03T10:00:00Z.
 fn now() -> SystemTime {
@@ -14,13 +13,21 @@ fn at(secs: u64) -> Option<SystemTime> {
 }
 
 fn ok(printed: &str) -> Answer {
-    read(VAR, printed, now()).unwrap_or_else(|e| panic!("{printed}: {e}"))
+    read(printed, now()).unwrap_or_else(|e| panic!("{printed}: {e}"))
 }
 
-fn refused(printed: &str) -> String {
-    match read(VAR, printed, now()) {
+fn refused(printed: &str) -> KeyFailure {
+    match read(printed, now()) {
         Ok(a) => panic!("{printed} was read as {:?}", a.key),
         Err(e) => e,
+    }
+}
+
+/// What is wrong with the JSON `printed`.
+fn fault(printed: &str) -> JsonFault {
+    match refused(printed) {
+        KeyFailure::Json(fault) => fault,
+        other => panic!("{printed}: {other:?}"),
     }
 }
 
@@ -63,30 +70,70 @@ fn an_expiry_is_unix_seconds_rfc_3339_or_seconds_from_now() {
     }
 }
 
+/// An expiry later than the clock can hold is no expiry: a helper's answer
+/// never panics the process that reads it.
+#[test]
+fn an_expiry_past_what_the_clock_holds_is_none() {
+    // {"alg":"none"} . {"exp":1e19} . sig
+    let jwt = "eyJhbGciOiJub25lIn0.eyJleHAiOjFlMTl9.c2ln";
+    for printed in [
+        r#"{"key": "k", "expires_in": 1e300}"#,
+        r#"{"key": "k", "expires_at": 1e19}"#,
+        jwt,
+    ] {
+        assert_eq!(ok(printed).expires_at, None, "{printed}");
+    }
+}
+
+/// A date no calendar has is not a time.
+#[test]
+fn an_rfc_3339_date_that_does_not_exist_is_refused() {
+    for date in ["2027-02-29", "2027-02-31", "2027-04-31", "2100-02-29"] {
+        let printed = format!(r#"{{"key": "k", "expires_at": "{date}T00:00:00Z"}}"#);
+        assert_eq!(fault(&printed), JsonFault::ExpiresAt, "{date}");
+    }
+    let leap = ok(r#"{"key": "k", "expires_at": "2028-02-29T00:00:00Z"}"#);
+    assert!(leap.expires_at.is_some());
+}
+
+/// JSON with no key string is refused, and the refusal never carries what
+/// was printed (it may be a key).
 #[test]
 fn json_with_no_key_string_is_refused_without_echoing_it() {
-    for printed in [
-        r#"{"token": "sk-secret"}"#,
-        r#"{"key": ""}"#,
-        r#"{"key": 42}"#,
+    for (printed, want) in [
+        (r#"{"token": "sk-secret"}"#, JsonFault::NoKey),
+        (r#"{"key": ""}"#, JsonFault::NotText("key")),
+        (r#"{"key": 42}"#, JsonFault::NotText("key")),
     ] {
         let why = refused(printed);
-        assert!(why.contains(VAR) && why.contains("key"), "{why}");
-        assert!(!why.contains("sk-secret"), "{why}");
+        assert_eq!(why, KeyFailure::Json(want), "{printed}");
+        assert!(!why.to_string().contains("sk-secret"), "{why}");
     }
 }
 
 #[test]
-fn json_haest_cannot_read_is_refused_naming_the_variable() {
-    for printed in [
-        r#"{"key": "k", "#,
-        r#"{"key": "k", "version": 2}"#,
-        r#"{"key": "k", "expires_at": "next tuesday"}"#,
-        r#"{"key": "k", "expires_at": 1796295600, "expires_in": 60}"#,
-        r#"{"key": "k", "renew_command": ""}"#,
+fn json_haest_cannot_read_is_refused() {
+    assert!(matches!(
+        fault(r#"{"key": "k", "#),
+        JsonFault::Unreadable(_)
+    ));
+    for (printed, want) in [
+        (r#"{"key": "k", "version": 2}"#, JsonFault::Version),
+        (
+            r#"{"key": "k", "expires_at": "next tuesday"}"#,
+            JsonFault::ExpiresAt,
+        ),
+        (
+            r#"{"key": "k", "expires_at": 1796295600, "expires_in": 60}"#,
+            JsonFault::BothExpiries,
+        ),
+        (r#"{"key": "k", "expires_in": -5}"#, JsonFault::ExpiresIn),
+        (
+            r#"{"key": "k", "renew_command": ""}"#,
+            JsonFault::NotText("renew_command"),
+        ),
     ] {
-        let why = refused(printed);
-        assert!(why.contains(VAR), "{printed}: {why}");
+        assert_eq!(fault(printed), want, "{printed}");
     }
     assert_eq!(ok(r#"{"key": "k", "version": 1}"#).key, "k");
 }
@@ -96,7 +143,12 @@ fn json_haest_cannot_read_is_refused_naming_the_variable() {
 #[test]
 fn a_key_that_expired_already_is_refused() {
     let why = refused(r#"{"key": "k", "expires_at": "2026-12-03T09:59:00Z"}"#);
-    assert!(why.contains(VAR) && why.contains("expired"), "{why}");
+    assert_eq!(why, KeyFailure::ExpiredAlready(Duration::from_secs(60)));
+}
+
+#[test]
+fn nothing_printed_is_refused() {
+    assert_eq!(refused(" \n"), KeyFailure::Empty);
 }
 
 /// A JWT says when it expires (`exp`): no JSON needed around it.

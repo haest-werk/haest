@@ -11,7 +11,7 @@ use haest_settings::Settings;
 
 use self::resolve::resolve;
 use crate::{
-    ConfigError, Loaded, handed,
+    ConfigError, Keys, Loaded, handed,
     registry::{DEFS, flag_name},
     source::Source,
     stack::{Given, Pending, Slot, Stack},
@@ -214,7 +214,9 @@ impl Loader {
     /// an empty value counts as unset). `env` is also what [`Loaded`] takes
     /// the provider keys, a child process's environment and every `${NAME}`
     /// from: without `.env()` those are empty. A second `.env()` adds to the
-    /// first, a name in both keeping the later value.
+    /// first, a name in both keeping the later value. Its `<NAME>_COMMAND`
+    /// variables run for their keys ([`Keys::with_commands`]): give it the
+    /// user's own variables, never ones another party wrote.
     pub fn env<K, V>(mut self, env: impl IntoIterator<Item = (K, V)>) -> Self
     where
         K: Into<String>,
@@ -298,7 +300,7 @@ impl Loader {
             child_env: handed::child_env(config.env_passthrough, &env),
             passed_env: handed::passed_env(&config.env, &env, &mut notes),
             routing: handed::routing(routing, &resolved.source("provider_routing"), &mut notes),
-            keys: env.into(),
+            keys: Keys::from(env).with_commands(true),
             config,
             resolved,
             providers,

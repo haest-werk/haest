@@ -57,12 +57,18 @@
 //! This crate never reads the process environment: the host answers those
 //! names from wherever it keeps keys (a `HashMap<String, String>`, a closure,
 //! a vault). A missing key is an error when its provider is first resolved,
-//! not before. A host that knows why it has none (a command meant to print
-//! it failed) says so with [`KeySource::why_none`](haest_core::KeySource::why_none),
-//! and the provider fails as `Unavailable` with that reason instead. So is a base URL with an `@` past its host: a password
-//! holding an unescaped `/`, `?` or `#` ends the host a URL parser reads
-//! there, so it goes in percent-encoded (`/` as `%2F`). And so is one with
-//! no host (`https:///v1`, what an empty `${HOST}` makes).
+//! not before.
+//!
+//! A provider fails as `Unavailable`, with the reason, when:
+//!
+//! - the host knows why it has no key or base URL although it set one (a
+//!   command meant to print it failed) and says so with
+//!   [`KeySource::why_none`](haest_core::KeySource::why_none). The vendor's
+//!   own URL never stands in for a base URL the host meant;
+//! - a base URL has an `@` past its host: a password holding an unescaped
+//!   `/`, `?` or `#` ends the host a URL parser reads there, so it goes in
+//!   percent-encoded (`/` as `%2F`);
+//! - a base URL has no host (`https:///v1`, what an empty `${HOST}` makes).
 //!
 //! # Plugging in your own HTTP client
 //!

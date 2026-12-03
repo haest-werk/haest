@@ -1,130 +1,179 @@
 //! A key command's answer as the process keeps it: run once, renewed
-//! before it expires.
+//! before it expires, and a failure run again once a while has passed.
 
 use std::{
     collections::BTreeMap,
+    sync::{Mutex, PoisonError},
     time::{Duration, SystemTime},
 };
 
 use crate::{
     key_answer::{self, Answer},
     key_command,
+    key_failure::KeyFailure,
 };
 
 /// How long before it expires a key is renewed: a minute, or half its life
 /// when that is shorter.
-const RENEW_BEFORE: Duration = Duration::from_secs(60);
+const RENEW_BEFORE: Duration = Duration::from_mins(1);
 
-/// After a renewal fails, how long until the next try: a failing command is
-/// not run at every ask.
+/// After a run fails, how long until the next: a failing command is not run
+/// at every ask, nor never again.
 const RETRY_AFTER: Duration = Duration::from_secs(10);
 
+/// One `<NAME>_COMMAND` variable: its command, and what it answered so far.
+pub(crate) struct KeyCommand {
+    command: String,
+    /// Locked while the command runs, as single-flight: two asks at once
+    /// run it once, and only asks for this key wait. None until it ran.
+    held: Mutex<Option<Held>>,
+}
+
+impl KeyCommand {
+    pub(crate) fn new(command: String) -> Self {
+        Self {
+            command,
+            held: Mutex::new(None),
+        }
+    }
+
+    /// The key, the command run first when it has not run yet, is due for
+    /// renewal, or failed and has waited long enough.
+    pub(crate) fn key(
+        &self,
+        env: &BTreeMap<String, String>,
+        timeout: Duration,
+    ) -> Result<String, KeyFailure> {
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        // Read once the lock is held: a wait for another ask is not counted.
+        let run = Runner {
+            env,
+            timeout,
+            now: SystemTime::now(),
+        };
+        held.get_or_insert_with(|| Held::fetch(&run, &self.command))
+            .key(&run, &self.command)
+    }
+}
+
 /// What a command runs with, and when.
-pub(crate) struct Runner<'a> {
-    pub(crate) env: &'a BTreeMap<String, String>,
-    pub(crate) timeout: Duration,
-    pub(crate) now: SystemTime,
+struct Runner<'a> {
+    env: &'a BTreeMap<String, String>,
+    timeout: Duration,
+    now: SystemTime,
 }
 
 impl Runner<'_> {
     /// `command`, run and its output read.
-    fn answer(&self, var: &str, command: &str) -> Result<Answer, String> {
-        key_command::run(var, command, self.env, self.timeout)
-            .and_then(|printed| key_answer::read(var, &printed, self.now))
+    fn answer(&self, command: &str) -> Result<Answer, KeyFailure> {
+        key_command::run(command, self.env, self.timeout)
+            .and_then(|printed| key_answer::read(&printed, self.now))
     }
 }
 
-/// A command's answer, kept for the process.
-pub(crate) enum Held {
-    /// The command failed: the key stays unreadable, for this reason.
-    Failed(String),
-    /// A key, renewed when it is due.
-    Got(Got),
+/// A command's answer, as the process keeps it.
+enum Held {
+    /// No key: the last run failed.
+    Failed(Failure),
+    /// A key; `renewal` is why its last renewal failed, while the next one
+    /// waits.
+    Got { got: Got, renewal: Option<Failure> },
 }
 
-/// A key a command printed.
-pub(crate) struct Got {
+/// A run that failed: why, and from when the next may run.
+struct Failure {
+    why: KeyFailure,
+    retry_at: SystemTime,
+}
+
+/// A key a command printed, and when: its life counts from then.
+struct Got {
     answer: Answer,
-    /// When it was printed: its life counts from here.
     at: SystemTime,
-    /// A renewal failed: none is tried again before this.
-    retry_at: Option<SystemTime>,
-    /// Why the last renewal failed.
-    failure: Option<String>,
 }
 
 impl Held {
     /// `command`'s first answer.
-    pub(crate) fn fetch(run: &Runner<'_>, var: &str, command: &str) -> Self {
-        match run.answer(var, command) {
-            Ok(answer) => Self::Got(Got::new(answer, run.now)),
-            Err(why) => Self::Failed(why),
+    fn fetch(run: &Runner<'_>, command: &str) -> Self {
+        match run.answer(command) {
+            Ok(answer) => Self::got(answer, run.now),
+            Err(why) => Self::Failed(Failure::new(why, run.now)),
         }
     }
 
-    /// The key at `run.now`, renewed first when it is due: by the answer's
-    /// `renew_command`, else by `command` again. A renewal that fails keeps
-    /// the key until it expires; after that the reason is the answer.
-    pub(crate) fn key(
-        &mut self,
-        run: &Runner<'_>,
-        var: &str,
-        command: &str,
-    ) -> Result<String, String> {
-        let got = match self {
-            Self::Failed(why) => return Err(why.clone()),
-            Self::Got(got) => got,
-        };
-        if got.due(run.now) {
-            let renew = got
-                .answer
-                .renew
-                .clone()
-                .unwrap_or_else(|| command.to_string());
-            match run.answer(var, &renew) {
-                Ok(fresh) => *got = Got::new(fresh, run.now),
-                Err(why) => {
-                    got.retry_at = Some(run.now + RETRY_AFTER);
-                    got.failure = Some(why);
+    fn got(answer: Answer, at: SystemTime) -> Self {
+        Self::Got {
+            got: Got { answer, at },
+            renewal: None,
+        }
+    }
+
+    /// The key at `run.now`. A key due for renewal is renewed first, by the
+    /// answer's `renew_command`, else by `command` again; a renewal that
+    /// fails keeps the key until it expires. With no key, `command` runs
+    /// again once the last failure has waited [`RETRY_AFTER`].
+    fn key(&mut self, run: &Runner<'_>, command: &str) -> Result<String, KeyFailure> {
+        let next = match self {
+            Self::Failed(failed) if failed.waits(run.now) => return Err(failed.why.clone()),
+            Self::Failed(_) => command,
+            Self::Got { got, renewal } => {
+                if let Some(failed) = renewal.as_ref().filter(|f| f.waits(run.now)) {
+                    return got.unless_expired(run.now, failed);
                 }
+                if !got.due(run.now) {
+                    return Ok(got.answer.key.clone());
+                }
+                got.answer.renew.as_deref().unwrap_or(command)
+            }
+        };
+        let ran = run.answer(next);
+        match (ran, self) {
+            (Ok(answer), held) => {
+                let key = answer.key.clone();
+                *held = Self::got(answer, run.now);
+                Ok(key)
+            }
+            (Err(why), Self::Failed(failed)) => {
+                *failed = Failure::new(why, run.now);
+                Err(failed.why.clone())
+            }
+            (Err(why), Self::Got { got, renewal }) => {
+                got.unless_expired(run.now, renewal.insert(Failure::new(why, run.now)))
             }
         }
-        got.current(var, run.now)
+    }
+}
+
+impl Failure {
+    fn new(why: KeyFailure, now: SystemTime) -> Self {
+        Self {
+            why,
+            retry_at: now + RETRY_AFTER,
+        }
+    }
+
+    /// Whether the next run still waits at `now`.
+    fn waits(&self, now: SystemTime) -> bool {
+        now < self.retry_at
     }
 }
 
 impl Got {
-    fn new(answer: Answer, at: SystemTime) -> Self {
-        Self {
-            answer,
-            at,
-            retry_at: None,
-            failure: None,
-        }
-    }
-
-    /// Whether to renew it at `now`: it expires within [`RENEW_BEFORE`] (or
-    /// half its life), and no failed renewal asked to wait.
+    /// Whether to renew it at `now`: it expires within [`RENEW_BEFORE`], or
+    /// half its life. One that has expired is always due.
     fn due(&self, now: SystemTime) -> bool {
         let Some(expires) = self.answer.expires_at else {
             return false;
         };
-        if self.retry_at.is_some_and(|t| now < t) {
-            return false;
-        }
         let life = expires.duration_since(self.at).unwrap_or_default();
         now + RENEW_BEFORE.min(life / 2) >= expires
     }
 
-    /// The key, unless it has expired by `now`: then why there is none.
-    fn current(&self, var: &str, now: SystemTime) -> Result<String, String> {
-        match (self.answer.expires_at, &self.failure) {
-            (Some(t), Some(why)) if now >= t => {
-                Err(format!("{why}; the key it printed before has expired"))
-            }
-            (Some(t), None) if now >= t => {
-                Err(format!("{var}: the key its command printed has expired"))
-            }
+    /// The key, after its renewal `failed`: until it expires, then why
+    /// there is none.
+    fn unless_expired(&self, now: SystemTime, failed: &Failure) -> Result<String, KeyFailure> {
+        match self.answer.expires_at {
+            Some(t) if now >= t => Err(KeyFailure::Expired(Box::new(failed.why.clone()))),
             _ => Ok(self.answer.key.clone()),
         }
     }

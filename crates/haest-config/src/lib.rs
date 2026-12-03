@@ -171,11 +171,15 @@ mod file;
 mod handed;
 mod key_answer;
 mod key_command;
+mod key_failure;
 mod key_held;
+mod key_time;
 mod keys;
 mod loader;
 mod profiles;
 mod registry;
+#[cfg(test)]
+mod scratch;
 mod source;
 mod stack;
 mod table;

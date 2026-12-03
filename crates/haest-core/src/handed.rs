@@ -31,6 +31,10 @@ use std::{collections::HashMap, fmt, hash::BuildHasher, sync::Arc};
 pub trait KeySource: Send + Sync {
     /// The value named `name`, or None. Implementations answer an empty
     /// value as None.
+    ///
+    /// It may block while the source fetches the value (haest-config's
+    /// `Keys` runs a command for it, within a timeout); asked from async
+    /// code, it holds that task's thread meanwhile.
     fn key(&self, name: &str) -> Option<String>;
 
     /// Why [`key`](Self::key) has no value for `name` although the host

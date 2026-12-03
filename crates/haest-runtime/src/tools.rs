@@ -4,8 +4,11 @@ use std::sync::Arc;
 
 use haest_code::{BackgroundCode, CodeTool, code_tool_names};
 use haest_core::{
-    __private::openrouter_base_url, KeySource, ToolRef, ToolSourceRef, Tools, skills::Skills,
-    task_board::TaskBoard, tool::ToolSource,
+    __private::{openrouter_base_url, read_key},
+    KeySource, ToolRef, ToolSourceRef, Tools,
+    skills::Skills,
+    task_board::TaskBoard,
+    tool::ToolSource,
 };
 use haest_mcp::McpHub;
 use haest_mods::{ModTools, Mods};
@@ -53,11 +56,17 @@ pub(crate) fn own_tools(
     tools
 }
 
-/// `image` is on, and the host answers no `OPENROUTER_API_KEY`:
-/// GenerateImage has no key to call OpenRouter with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("image is on, but the host has no OPENROUTER_API_KEY: no GenerateImage")]
-pub(crate) struct NoImageKey;
+/// `image` is on, but GenerateImage cannot call OpenRouter.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub(crate) enum NoImage {
+    /// The host answers no `OPENROUTER_API_KEY`.
+    #[error("image is on, but the host has no OPENROUTER_API_KEY: no GenerateImage")]
+    NoKey,
+    /// The host could not read the key or `OPENROUTER_BASE_URL` it set: its
+    /// reason. OpenRouter's own URL never stands in for a gateway it meant.
+    #[error("image is on, but no GenerateImage: {0}")]
+    Unreadable(String),
+}
 
 /// GenerateImage's options: `image` on, over OpenRouter with the key the host
 /// answers for `OPENROUTER_API_KEY`. On without one: why there is none.
@@ -68,17 +77,21 @@ pub(crate) struct NoImageKey;
 ///
 /// # Errors
 ///
-/// [`NoImageKey`] with `image` on and no `OPENROUTER_API_KEY`.
-/// [`build`](crate::build) warns and goes on without GenerateImage.
+/// [`NoImage`] with `image` on and no key, or a key or base URL the host
+/// could not read. [`build`](crate::build) warns and goes on without
+/// GenerateImage.
 pub(crate) fn image_options(
     s: &Settings,
     keys: &dyn KeySource,
-) -> Result<Option<GenerateImageOptions>, NoImageKey> {
+) -> Result<Option<GenerateImageOptions>, NoImage> {
     if !s.image {
         return Ok(None);
     }
-    let key = keys.key("OPENROUTER_API_KEY").ok_or(NoImageKey)?;
-    let opts = GenerateImageOptions::new(key).with_base_url(openrouter_base_url(keys));
+    let key = read_key(keys, "OPENROUTER_API_KEY")
+        .map_err(NoImage::Unreadable)?
+        .ok_or(NoImage::NoKey)?;
+    let base_url = openrouter_base_url(keys).map_err(NoImage::Unreadable)?;
+    let opts = GenerateImageOptions::new(key).with_base_url(base_url);
     // Unset, each is the tool's own.
     let model = s
         .image_model
@@ -330,131 +343,5 @@ impl ToolSource for MainTools {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::HashMap;
-
-    use haest_core::ToolRef;
-    use haest_tools::{DEFAULT_IMAGE_MODEL, DEFAULT_IMAGE_MODELS};
-
-    use super::*;
-
-    fn names(tools: &[ToolRef]) -> Vec<String> {
-        tools.iter().map(|t| t.name().to_string()).collect()
-    }
-
-    /// The own tools `picked` names, with no jobs and no image.
-    fn build(picked: &BuiltinTools) -> Tools {
-        let skills = Skills::new(haest_core::MemFs::new());
-        own_tools(
-            picked,
-            BuiltinOptions::new(),
-            TaskBoard::default(),
-            skills,
-            None,
-        )
-    }
-
-    /// The `[timeouts]` Bash settings reach the tool the model sees.
-    #[test]
-    fn bash_says_the_configured_timeouts() {
-        let s = Settings {
-            timeouts: haest_settings::TimeoutSettings {
-                bash: std::time::Duration::from_secs(300),
-                bash_max: std::time::Duration::from_secs(1_800),
-                ..Default::default()
-            },
-            ..crate::testkit::settings()
-        };
-        let bash_only = BuiltinTools::from_words(["bash"]).unwrap();
-        let skills = Skills::new(haest_core::MemFs::new());
-        let base = crate::caps::builtin_options(&s, None);
-        let tools = own_tools(&bash_only, base, TaskBoard::default(), skills, None);
-        let bash = tools.iter().find(|t| t.name() == "Bash").unwrap();
-        assert!(
-            bash.description()
-                .contains("Default timeout 300s, max 1800s"),
-            "{}",
-            bash.description()
-        );
-    }
-
-    #[test]
-    fn every_tools_word_picks_a_built_in_and_every_built_in_has_a_word() {
-        for word in BuiltinTools::WORDS {
-            let one = BuiltinTools::from_words([*word]).unwrap();
-            assert!(!build(&one).is_empty(), "{word} picks nothing");
-        }
-        for tool in build(&BuiltinTools::ALL) {
-            let builtin = haest_tools::BuiltinTool::of(tool.name());
-            assert!(
-                builtin.is_some_and(|b| BuiltinTools::WORDS.contains(&b.as_str())),
-                "{}",
-                tool.name()
-            );
-        }
-    }
-
-    #[test]
-    fn task_and_skill_tools_follow_their_switches() {
-        assert!(build(&BuiltinTools::NONE).is_empty());
-        let with = names(&build(&BuiltinTools {
-            tasks: true,
-            skill: true,
-            ..BuiltinTools::NONE
-        }));
-        assert!(
-            with.contains(&"Skill".to_string()) && with.len() > 1,
-            "{with:?}"
-        );
-        assert!(!with.contains(&"Read".to_string()));
-    }
-
-    #[test]
-    fn generate_image_needs_the_switch_and_a_key_the_host_answers_and_says_when_it_has_none() {
-        let on = Settings {
-            image: true,
-            ..crate::testkit::settings()
-        };
-        let keys = |pairs: &[(&str, &str)]| -> HashMap<String, String> {
-            pairs
-                .iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect()
-        };
-        let with_key = keys(&[("OPENROUTER_API_KEY", "k")]);
-        let off = crate::testkit::settings();
-        assert!(image_options(&off, &with_key).unwrap().is_none());
-        assert_eq!(image_options(&on, &keys(&[])).unwrap_err(), NoImageKey);
-        let opts = image_options(&on, &with_key).unwrap().unwrap();
-        assert_eq!(opts.base_url(), haest_core::__private::OPENROUTER_URL);
-        assert_eq!(opts.model(), DEFAULT_IMAGE_MODEL);
-        assert_eq!(opts.models(), DEFAULT_IMAGE_MODELS);
-        let local = keys(&[
-            ("OPENROUTER_API_KEY", "k"),
-            ("OPENROUTER_BASE_URL", "http://l/v1"),
-        ]);
-        let opts = image_options(&on, &local).unwrap().unwrap();
-        assert_eq!(opts.base_url(), "http://l/v1");
-    }
-
-    #[test]
-    fn the_image_settings_put_the_chosen_model_first_once() {
-        let key = HashMap::from([("OPENROUTER_API_KEY".to_string(), "k".to_string())]);
-        let with = |model: Option<&str>, others: Option<Vec<&str>>| {
-            let s = Settings {
-                image: true,
-                image_model: model.map(String::from),
-                image_models: others.map(|o| o.into_iter().map(String::from).collect()),
-                ..crate::testkit::settings()
-            };
-            image_options(&s, &key).unwrap().unwrap().models().to_vec()
-        };
-        assert_eq!(with(None, None), DEFAULT_IMAGE_MODELS);
-        let chosen = with(Some("x/pic"), Some(vec!["a/one", "x/pic", "b/two"]));
-        assert_eq!(chosen, ["x/pic", "a/one", "b/two"]);
-        assert_eq!(with(Some("x/pic"), Some(vec![])), ["x/pic"]);
-        let first = with(Some("x/pic"), None);
-        assert_eq!(first[0], "x/pic");
-        assert_eq!(first.len(), DEFAULT_IMAGE_MODELS.len() + 1);
-    }
-}
+#[path = "tools_tests.rs"]
+mod tests;

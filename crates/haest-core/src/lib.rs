@@ -212,11 +212,29 @@ pub mod __private {
     /// call it.
     pub const OPENROUTER_URL: &str = "https://openrouter.ai/api/v1";
 
+    /// The host's value `name`: None when it has none, and its reason when
+    /// the value's source is set but failed
+    /// ([`why_none`](crate::KeySource::why_none)), so a default never
+    /// stands in for a value the host meant.
+    ///
+    /// # Errors
+    ///
+    /// The host's reason.
+    pub fn read_key(keys: &dyn crate::KeySource, name: &str) -> Result<Option<String>, String> {
+        match keys.key(name) {
+            Some(value) => Ok(Some(value)),
+            None => keys.why_none(name).map_or(Ok(None), Err),
+        }
+    }
+
     /// Where this host's OpenRouter is: its `OPENROUTER_BASE_URL` key, else
     /// [`OPENROUTER_URL`].
-    pub fn openrouter_base_url(keys: &dyn crate::KeySource) -> String {
-        keys.key("OPENROUTER_BASE_URL")
-            .unwrap_or_else(|| OPENROUTER_URL.into())
+    ///
+    /// # Errors
+    ///
+    /// The host's reason, when the variable's source is set but failed.
+    pub fn openrouter_base_url(keys: &dyn crate::KeySource) -> Result<String, String> {
+        Ok(read_key(keys, "OPENROUTER_BASE_URL")?.unwrap_or_else(|| OPENROUTER_URL.into()))
     }
 
     pub use crate::deferred_tools::split::{advertised_tools, callable_tools};

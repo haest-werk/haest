@@ -31,6 +31,8 @@ mod tests_file;
 mod tests_pricing;
 #[cfg(test)]
 mod tests_renewed;
+#[cfg(test)]
+mod tests_unreadable;
 
 use std::{
     collections::{BTreeMap, HashMap},

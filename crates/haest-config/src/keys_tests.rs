@@ -1,18 +1,24 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use haest_core::KeySource;
 
 use super::Keys;
+use crate::scratch::Scratch;
 
-/// The environment of a test: `pairs` and the process's PATH, so a command
-/// finds `sleep` and `cat` the way it would at a real prompt.
-fn env(pairs: &[(&str, &str)]) -> Keys {
+/// `pairs` and the process's PATH (so a command finds `sleep` and `cat` the
+/// way it would at a real prompt), as a map: commands off.
+fn map(pairs: &[(&str, &str)]) -> Keys {
     let path = std::env::var("PATH").unwrap_or_default();
     pairs
         .iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .chain([("PATH".to_string(), path)])
         .collect()
+}
+
+/// The user's environment of a test: [`map`] with commands on.
+fn env(pairs: &[(&str, &str)]) -> Keys {
+    map(pairs).with_commands(true)
 }
 
 /// `Keys` crossed threads and `catch_unwind` in 0.10.0, when it was a plain
@@ -73,6 +79,26 @@ fn haest_value_then_haest_command_then_plain_value_then_plain_command() {
     }
 }
 
+/// Keys made from a map run nothing: a `_COMMAND` value is only a value
+/// until the host says the map is the user's own.
+#[test]
+fn a_map_runs_no_command_until_the_host_turns_commands_on() {
+    let dir = Scratch::new("keyoptin");
+    let cmd = format!("{}; echo k", dir.mark("runs"));
+    let keys = map(&[
+        ("ANTHROPIC_API_KEY_COMMAND", &cmd),
+        ("ANTHROPIC_API_KEY", "plain"),
+        ("OPENAI_API_KEY_COMMAND", &cmd),
+    ]);
+    assert_eq!(keys.key("OPENAI_API_KEY"), None);
+    assert_eq!(keys.why_none("OPENAI_API_KEY"), None);
+    assert_eq!(keys.key("ANTHROPIC_API_KEY").as_deref(), Some("plain"));
+    assert_eq!(dir.runs("runs"), 0, "a command ran");
+    let on = keys.with_commands(true);
+    assert_eq!(on.key("OPENAI_API_KEY").as_deref(), Some("k"));
+    assert_eq!(dir.runs("runs"), 1);
+}
+
 /// A command that fails is the answer: haest does not fall through to a
 /// plain key that may be another program's, and it says why there is none.
 /// The reason names the variable and the command's own complaint, never
@@ -113,19 +139,14 @@ fn a_command_that_prints_nothing_is_a_failure() {
 /// command runs once, and its answer serves the process from then on.
 #[test]
 fn a_command_runs_once_however_often_its_key_is_asked() {
-    let dir = std::env::temp_dir().join(format!("haest-keycmd-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let log = dir.join("runs");
-    let _ = std::fs::remove_file(&log);
-    let cmd = format!("echo run >> '{}'; echo k", log.display());
+    let dir = Scratch::new("keycmd");
+    let cmd = format!("{}; echo k", dir.mark("runs"));
     let keys = env(&[("OPENROUTER_API_KEY_COMMAND", &cmd)]);
     let copy = keys.clone();
     for k in [&keys, &copy, &keys] {
         assert_eq!(k.key("OPENROUTER_API_KEY").as_deref(), Some("k"));
     }
-    let runs = std::fs::read_to_string(&log).unwrap();
-    std::fs::remove_dir_all(&dir).ok();
-    assert_eq!(runs.lines().count(), 1, "{runs:?}");
+    assert_eq!(dir.runs("runs"), 1);
 }
 
 /// A command that never ends does not hold the conversation up forever.
@@ -133,7 +154,7 @@ fn a_command_runs_once_however_often_its_key_is_asked() {
 fn a_command_that_hangs_is_stopped_and_said_so() {
     let keys = env(&[("ANTHROPIC_API_KEY_COMMAND", "sleep 30")])
         .with_command_timeout(Duration::from_millis(200));
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     assert_eq!(keys.key("ANTHROPIC_API_KEY"), None);
     assert!(
         started.elapsed() < Duration::from_secs(5),
@@ -142,6 +163,36 @@ fn a_command_that_hangs_is_stopped_and_said_so() {
     );
     let why = keys.why_none("ANTHROPIC_API_KEY").expect("a reason");
     assert!(why.contains("ANTHROPIC_API_KEY_COMMAND"), "{why}");
+}
+
+/// A timeout too long for the clock is no timeout, not a panic.
+#[test]
+fn a_timeout_past_what_the_clock_holds_waits_for_the_command() {
+    let keys = env(&[("ANTHROPIC_API_KEY_COMMAND", "echo k")]).with_command_timeout(Duration::MAX);
+    assert_eq!(keys.key("ANTHROPIC_API_KEY").as_deref(), Some("k"));
+}
+
+/// One key's slow command (a vault waiting for a touch) does not hold up
+/// another key: each command waits only for itself.
+#[test]
+fn a_slow_command_holds_up_only_its_own_key() {
+    let dir = Scratch::new("keyslow");
+    let started = dir.path("started");
+    let slow = format!("touch '{}'; sleep 3; echo a", started.display());
+    let keys = env(&[
+        ("ANTHROPIC_API_KEY_COMMAND", &slow),
+        ("OPENAI_API_KEY_COMMAND", "echo b"),
+    ]);
+    let asking = keys.clone();
+    let slow_ask = std::thread::spawn(move || asking.key("ANTHROPIC_API_KEY"));
+    while !started.exists() {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let asked = Instant::now();
+    assert_eq!(keys.key("OPENAI_API_KEY").as_deref(), Some("b"));
+    let waited = asked.elapsed();
+    assert_eq!(slow_ask.join().unwrap().as_deref(), Some("a"));
+    assert!(waited < Duration::from_millis(1500), "waited {waited:?}");
 }
 
 /// The command reads the environment the loader was given, not one of its own.
@@ -159,16 +210,20 @@ fn a_command_sees_the_loaders_environment() {
 fn debug_shows_names_only_after_a_command_ran() {
     let keys = env(&[("ANTHROPIC_API_KEY_COMMAND", "echo sk-secret")]);
     assert!(keys.key("ANTHROPIC_API_KEY").is_some());
-    assert!(!format!("{keys:?}").contains("sk-secret"));
+    let shown = format!("{keys:?}");
+    assert!(shown.contains("ANTHROPIC_API_KEY_COMMAND"), "{shown}");
+    assert!(!shown.contains("sk-secret"), "{shown}");
 }
 
-/// Equal keys answer alike: the same variables with another command timeout
-/// are not equal, a command's earlier answer does not count.
+/// Equal keys answer alike: the same variables with another command timeout,
+/// or with commands off, are not equal; a command's earlier answer does not
+/// count.
 #[test]
-fn equal_means_same_variables_and_same_timeout() {
+fn equal_means_same_variables_timeout_and_commands() {
     let a = env(&[("ANTHROPIC_API_KEY_COMMAND", "echo k")]);
     let b = env(&[("ANTHROPIC_API_KEY_COMMAND", "echo k")]);
     assert!(a.key("ANTHROPIC_API_KEY").is_some());
     assert_eq!(a, b);
-    assert_ne!(a, b.with_command_timeout(Duration::from_secs(1)));
+    assert_ne!(a, b.clone().with_command_timeout(Duration::from_secs(1)));
+    assert_ne!(a, b.with_commands(false));
 }

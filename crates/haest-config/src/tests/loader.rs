@@ -147,3 +147,12 @@ async fn a_config_file_error_says_what_failed_and_names_the_file() {
         "the parser's words are the source"
     );
 }
+
+/// What `.env()` was given is the user's own environment: a key's
+/// `_COMMAND` there runs for it.
+#[tokio::test]
+async fn the_loaders_environment_runs_key_commands() {
+    let cmd = [("ANTHROPIC_API_KEY_COMMAND", "echo from-cmd")];
+    let r = run("/w", &[], &cmd, &[]).await.unwrap();
+    assert_eq!(r.keys.key("ANTHROPIC_API_KEY").as_deref(), Some("from-cmd"));
+}

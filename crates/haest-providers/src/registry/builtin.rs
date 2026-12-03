@@ -2,7 +2,7 @@
 //! key and its base URL, under the standard variable names.
 
 use haest_core::{
-    __private::openrouter_base_url,
+    __private::{openrouter_base_url, read_key},
     KeySource, ModelError,
     catalog::{OpenRouterEffort, Reasoning},
 };
@@ -15,18 +15,32 @@ use crate::{
     responses::ResponsesOptions,
 };
 
+/// `provider` cannot be used: the host could not read a value it set, for
+/// `why`. Fixing that source is the move, not setting another value.
+fn unavailable(provider: &str, why: String) -> ModelError {
+    ModelError::Unavailable {
+        provider: provider.into(),
+        source: why.into(),
+    }
+}
+
+/// The value `name` (a base URL): None when the host has none. One whose
+/// source is set but failed makes `provider` unavailable, so the vendor's
+/// own URL never stands in for it: a key meant for a gateway never goes to
+/// the vendor.
+fn optional(
+    keys: &dyn KeySource,
+    name: &str,
+    provider: &str,
+) -> Result<Option<String>, ModelError> {
+    read_key(keys, name).map_err(|why| unavailable(provider, why))
+}
+
 /// The key `key`, or the error that names it.
 fn need(keys: &dyn KeySource, key: &str, provider: &str) -> Result<String, ModelError> {
-    keys.key(key).ok_or_else(|| match keys.why_none(key) {
-        // Set, but unreadable: fixing the key's source is the move, not setting one.
-        Some(why) => ModelError::Unavailable {
-            provider: provider.into(),
-            source: why.into(),
-        },
-        None => ModelError::MissingKey {
-            provider: provider.into(),
-            key: key.into(),
-        },
+    optional(keys, key, provider)?.ok_or_else(|| ModelError::MissingKey {
+        provider: provider.into(),
+        key: key.into(),
     })
 }
 
@@ -36,7 +50,7 @@ fn need(keys: &dyn KeySource, key: &str, provider: &str) -> Result<String, Model
 pub(super) fn anthropic_options(keys: &dyn KeySource) -> Result<AnthropicOptions, ModelError> {
     let mut opts =
         AnthropicOptions::new("anthropic", need(keys, "ANTHROPIC_API_KEY", "anthropic")?);
-    opts.base_url = keys.key("ANTHROPIC_BASE_URL");
+    opts.base_url = optional(keys, "ANTHROPIC_BASE_URL", "anthropic")?;
     opts.pricing = Catalog::builtin().provider_pricing("anthropic");
     Ok(opts)
 }
@@ -47,7 +61,7 @@ pub(super) fn anthropic_options(keys: &dyn KeySource) -> Result<AnthropicOptions
 /// reasoning effort there.
 pub(super) fn openai_options(keys: &dyn KeySource) -> Result<ResponsesOptions, ModelError> {
     let mut opts = ResponsesOptions::new("openai", need(keys, "OPENAI_API_KEY", "openai")?);
-    opts.base_url = keys.key("OPENAI_BASE_URL");
+    opts.base_url = optional(keys, "OPENAI_BASE_URL", "openai")?;
     opts.pricing = Catalog::builtin().provider_pricing("openai");
     Ok(opts)
 }
@@ -61,7 +75,7 @@ pub(super) fn openrouter_options(
     let key = need(keys, "OPENROUTER_API_KEY", "openrouter")?;
     let mut opts = CompatOptions::new("openrouter", key);
     opts.flavor = CompatFlavor::OpenRouter;
-    opts.base_url = Some(openrouter_base_url(keys));
+    opts.base_url = Some(openrouter_base_url(keys).map_err(|why| unavailable("openrouter", why))?);
     if let Some(url) = &registry.app_url {
         opts.headers.push(("HTTP-Referer".into(), url.clone()));
     }
@@ -82,7 +96,7 @@ pub(crate) fn paper_instruments_options(keys: &dyn KeySource) -> Result<CompatOp
     let key = need(keys, "PAPERINSTRUMENTS_API_KEY", "paperinstruments")?;
     let mut opts = CompatOptions::new("paperinstruments", key);
     opts.base_url = Some(
-        keys.key("PAPERINSTRUMENTS_BASE_URL")
+        optional(keys, "PAPERINSTRUMENTS_BASE_URL", "paperinstruments")?
             .unwrap_or_else(|| "https://api.paperinstruments.com/v1".into()),
     );
     opts.reasoning_effort = Some(

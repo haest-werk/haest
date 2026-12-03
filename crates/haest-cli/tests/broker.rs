@@ -214,3 +214,41 @@ fn a_broker_that_refuses_the_token_is_said_and_not_dialed_again() {
     let (code, stderr) = host.finish();
     assert_eq!(code, Some(0), "{stderr}");
 }
+
+/// A token whose command failed is said, and the broker is never dialed
+/// without it: the run goes on unlinked.
+#[test]
+fn a_token_its_command_could_not_print_is_said_and_the_broker_never_dialed() {
+    let home = Home::new("broker-token-failed");
+    let model = FakeModel::new([Reply::Text("unlinked".into())]);
+    home.serve(&model);
+    let broker = TestBroker::start();
+    let mut host = Parent::start_with(
+        &home,
+        &["--broker-url", &broker.url],
+        &[(
+            "HAEST_BROKER_TOKEN_COMMAND",
+            "echo vault sealed >&2; exit 3",
+        )],
+    );
+    let said = host.until(|f| {
+        ty(f) == "notice"
+            && f["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("HAEST_BROKER_TOKEN_COMMAND"))
+    });
+    let notice = said.last().unwrap();
+    assert_eq!(notice["level"], "warning", "{notice}");
+    assert!(
+        notice["text"].as_str().unwrap().contains("vault sealed"),
+        "{notice}"
+    );
+    host.turn("t1", "hello");
+    assert_eq!(host.reply("t1").last().unwrap()["ok"], true);
+    assert!(
+        broker.another(Duration::from_millis(500)).is_none(),
+        "dialed without its token"
+    );
+    let (code, stderr) = host.finish();
+    assert_eq!(code, Some(0), "{stderr}");
+}
