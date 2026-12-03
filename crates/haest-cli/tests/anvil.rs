@@ -183,6 +183,30 @@ fn a_peers_input_at_a_question_runs_with_no_key_pressed() {
     assert!(last_turn(&requests[1]).contains("from a peer"));
 }
 
+/// A fence that also names a kind the parser does not know is drawn as
+/// written, its rows unnumbered: the question lists them, numbered, so
+/// the number typed means a row the human can see.
+#[test]
+fn a_block_drawn_as_written_is_asked_with_its_rows_listed() {
+    let home = Home::new("anvil-as-written");
+    let fence = format!("{BLOCK}\n\n@wobble id=w\nwhat is this");
+    let model = FakeModel::new([Reply::Text(format!("Pick.\n\n```anvil\n{fence}\n```\n"))]);
+    home.serve(&model);
+    let (pty, end) = Pty::open();
+    let haest = Running::spawn(haest_on(&home, &["deploy"], &end));
+    drop(end);
+    let asked = pty.wait_for(WAIT, |s| s.contains(ASKED));
+    drop(haest);
+    assert!(asked, "{}", pty.screen());
+    let screen = pty.screen();
+    assert!(
+        screen.contains("- prod | Production"),
+        "drawn as written:\n{screen}"
+    );
+    let question = &screen[screen.rfind("Deploy where?").unwrap()..];
+    assert!(question.contains("  1  Production"), "{question}");
+}
+
 /// `-p` (and `--json -p`) draws the answer and exits: one model call, no
 /// question.
 #[test]

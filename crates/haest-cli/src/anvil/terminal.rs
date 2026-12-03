@@ -9,7 +9,7 @@
 //! an approval does (D44): the questions are left, and its turn runs at
 //! once, with no key pressed ([`Asked::MovedOn`]).
 
-use anvil_md::{Block, Stamp};
+use anvil_md::Stamp;
 use haest::{
     runtime::Ui,
     session::{Body, SessionError, Subscription},
@@ -18,6 +18,7 @@ use haest::{
 
 use super::{
     Questions,
+    open::DueBlock,
     question::{Question, Taken},
 };
 use crate::{ask, render, run::Session, term::TermUi};
@@ -101,7 +102,7 @@ pub(crate) async fn ask(
 }
 
 /// The human's answers to `blocks`, in order; None once they leave.
-async fn answers(ui: &TermUi, blocks: &[Block]) -> Option<Vec<Stamp>> {
+async fn answers(ui: &TermUi, blocks: &[DueBlock]) -> Option<Vec<Stamp>> {
     let drawn = ui.term.lock().unwrap().draws_markdown();
     let what = match blocks.len() {
         1 => "a question: answer it".to_owned(),
@@ -111,8 +112,9 @@ async fn answers(ui: &TermUi, blocks: &[Block]) -> Option<Vec<Stamp>> {
         "The answer asks {what} below, or press Ctrl+D to leave and reply in your own words."
     ));
     let mut stamps = Vec::new();
-    for block in blocks {
-        let mut question = Question::new(block, drawn);
+    for due in blocks {
+        // Its rows are numbered on the screen only in a frame.
+        let mut question = Question::new(&due.block, drawn && due.framed);
         loop {
             let Some(line) = line(ui, &question.ask(), question.hidden()).await else {
                 ui.info("Left the questions unanswered: reply at the prompt.");

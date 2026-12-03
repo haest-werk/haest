@@ -15,6 +15,7 @@ use std::collections::HashSet;
 use anvil_md::{Block, Fence, Kind, parse};
 use haest::{Message, StopReason, mods::__private::anvil::unframed, settings::AnvilKinds};
 
+use super::draw::frames;
 use crate::markdown::anvil_fences;
 
 /// The questions a conversation's answers ask, as one front end asks them.
@@ -64,8 +65,8 @@ impl Questions {
             .collect();
         let mut seen = HashSet::new();
         let mut due = Due::default();
-        for block in blocks {
-            let Some(id) = block.id.as_ref().map(|id| id.as_str().to_owned()) else {
+        for open in blocks {
+            let Some(id) = open.block.id.as_ref().map(|id| id.as_str().to_owned()) else {
                 continue;
             };
             if !seen.insert(id.clone()) {
@@ -73,7 +74,7 @@ impl Questions {
             } else if before.contains(&id) {
                 due.answered.push(id);
             } else {
-                due.blocks.push(block);
+                due.blocks.push(open);
             }
         }
         due
@@ -89,10 +90,18 @@ impl Questions {
 #[derive(Default)]
 pub(crate) struct Due {
     /// The blocks to ask, in the order written.
-    pub(crate) blocks: Vec<Block>,
+    pub(crate) blocks: Vec<DueBlock>,
     /// The ids of the blocks it asks that the conversation answered
     /// before: not asked again.
     pub(crate) answered: Vec<String>,
+}
+
+/// A block to ask, and how its fence was drawn.
+pub(crate) struct DueBlock {
+    pub(crate) block: Block,
+    /// Its fence was drawn as frames, its rows numbered ([`frames`]); else
+    /// as written, and the question lists the rows itself.
+    pub(crate) framed: bool,
 }
 
 /// `text`, an answer, holds a block a human could answer: one of the kinds
@@ -104,7 +113,7 @@ pub(crate) fn asks_anything(text: &str) -> bool {
 
 /// The blocks of `kinds` in the closed fences of an answer's `texts` that
 /// have something to answer, in the order written, nested ones included.
-fn answerable<'t>(texts: impl IntoIterator<Item = &'t str>, kinds: AnvilKinds) -> Vec<Block> {
+fn answerable<'t>(texts: impl IntoIterator<Item = &'t str>, kinds: AnvilKinds) -> Vec<DueBlock> {
     let asks = |block: &Block| match block.kind {
         Kind::Choice => kinds.choice && !block.options.is_empty(),
         Kind::Gallery => kinds.gallery && !block.options.is_empty(),
@@ -112,11 +121,21 @@ fn answerable<'t>(texts: impl IntoIterator<Item = &'t str>, kinds: AnvilKinds) -
         Kind::Scale => kinds.scale && !block.dials.is_empty(),
         _ => false,
     };
-    let fences = texts.into_iter().flat_map(anvil_fences);
-    let docs = fences
-        .filter(|f| f.closed)
-        .map(|f| parse(&f.body, Fence::Complete));
-    docs.flat_map(|doc| doc.walk().filter(|b| asks(b)).cloned().collect::<Vec<_>>())
+    let fences = texts
+        .into_iter()
+        .flat_map(anvil_fences)
+        .filter(|f| f.closed);
+    fences
+        .flat_map(|f| {
+            let framed = frames(&f.body);
+            let doc = parse(&f.body, Fence::Complete);
+            let asked = doc.walk().filter(|b| asks(b));
+            let due = asked.map(|b| DueBlock {
+                block: b.clone(),
+                framed,
+            });
+            due.collect::<Vec<_>>()
+        })
         .collect()
 }
 

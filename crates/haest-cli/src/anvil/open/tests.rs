@@ -28,7 +28,7 @@ fn due(questions: &mut Questions, history: &[Message]) -> Vec<String> {
     let blocks = questions.due(history).blocks;
     blocks
         .iter()
-        .map(|b| b.id.as_ref().unwrap().as_str().to_owned())
+        .map(|due| due.block.id.as_ref().unwrap().as_str().to_owned())
         .collect()
 }
 

@@ -35,7 +35,7 @@ pub(crate) fn draw(body: &str, width: usize, closed: bool) -> Vec<Line> {
         Fence::Partial
     };
     let doc = parse(body, fence);
-    if names_an_unknown_kind(body) {
+    if !frames(body) {
         let warnings = doc.walk().flat_map(|b| b.warnings.iter());
         return as_written(body, warnings, width, closed);
     }
@@ -225,6 +225,12 @@ fn as_written<'a>(
     }
     frame.warnings(warnings);
     frame.close(&[Span::styled("anvil", DIM)], closed)
+}
+
+/// Whether [`draw`] draws `body`'s blocks in frames, their rows numbered;
+/// else it shows the fence as written.
+pub(super) fn frames(body: &str) -> bool {
+    !names_an_unknown_kind(body)
 }
 
 /// `body` has a header naming a kind the parser does not know: each
