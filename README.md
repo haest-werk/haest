@@ -837,8 +837,7 @@ Elsewhere:
 - `ui = "tui"`: resizing the terminal redraws the pane at the bottom, but
   lines already written above it into the scrollback stay wrapped at the
   old width; a terminal that rewraps its own lines (most do) shows them
-  as it chooses. A `kill` (SIGTERM) leaves the terminal as the pane set it
-  up, as it leaves it under the line prompt: `reset` puts it back.
+  as it chooses.
 - The `claude` profile reads part of Claude Code's setup, not all of it
   (see [The `claude` profile](#the-claude-profile)).
 - A shell or HTTP hook in Claude Code's dialect runs Claude Code's hook

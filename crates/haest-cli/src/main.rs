@@ -47,6 +47,7 @@ mod run;
 mod say;
 mod session;
 mod show;
+mod signals;
 mod stdio;
 mod term;
 mod tui;

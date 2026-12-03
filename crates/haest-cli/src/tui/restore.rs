@@ -1,7 +1,8 @@
 //! The terminal as haest found it, on every way out while the pane is up:
-//! the pane's quit, a panic, and the second Ctrl+C's `exit(130)`. Its rows
-//! are blanked, the caret shown, the keys cooked again. Global, since a
-//! panic hook and `std::process::exit` know nothing of the pane.
+//! the pane's quit, a panic, the second Ctrl+C's `exit(130)`, and SIGTERM,
+//! SIGHUP or SIGQUIT. Its rows are blanked, the caret shown, the keys
+//! cooked again. Global, since a panic hook, a signal and
+//! `std::process::exit` know nothing of the pane.
 
 use std::{
     io::{self, Write},
@@ -100,6 +101,13 @@ fn undo() {
 
 #[cfg(test)]
 mod tests;
+
+/// SIGTERM, SIGHUP and SIGQUIT restore the terminal before they end haest
+/// (`signals.rs`); registered once, before the pane's first write.
+pub(super) fn on_signals() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| crate::signals::on_end(now));
+}
 
 /// A panic restores the terminal, then says what it says.
 fn panic_hook() {

@@ -11,7 +11,12 @@ use std::{
 };
 
 use serde_json::Value;
-use support::{FakeModel, Home, LOCAL_KEY, Parent, Reply, bash, pty::Pty, reaped::Reaped, stderr};
+use support::{
+    FakeModel, Home, LOCAL_KEY, Parent, Reply, bash,
+    pty::Pty,
+    reaped::{Reaped, signal},
+    stderr,
+};
 
 /// `haest --ui tui` with `args`, its stdin, stdout and stderr on the
 /// terminal `end`; killed and reaped when dropped.
@@ -187,6 +192,44 @@ fn a_terminal_that_hangs_up_ends_haest() {
             exits(&mut child, Duration::from_secs(2)),
             "{name}: haest runs on 2 s after its terminal went away:\n{shown:?}"
         );
+    }
+}
+
+/// SIGTERM, SIGHUP or SIGQUIT while the pane is up (a `kill`, a supervisor,
+/// a window closed): haest ends at once, by that signal as ever, and leaves
+/// the terminal as it found it.
+#[test]
+fn a_signal_that_ends_haest_leaves_the_terminal_as_it_was() {
+    use std::os::unix::process::ExitStatusExt;
+
+    for (name, sig) in [
+        ("tui-sigterm", libc::SIGTERM),
+        ("tui-sighup", libc::SIGHUP),
+        ("tui-sigquit", libc::SIGQUIT),
+    ] {
+        let home = Home::new(name);
+        let model = FakeModel::new(Vec::<Reply>::new());
+        home.serve(&model);
+        let (mut pty, end) = sized(80, 24);
+        let mut child = haest_in_the_pane(&home, &[], &end);
+        answer_the_panes_questions(&mut pty);
+        assert!(
+            pty.wait_for(Duration::from_secs(30), |s| s.contains("Ctrl+D to quit")),
+            "{name}: no pane:\n{:?}",
+            pty.screen()
+        );
+        let pid = i32::try_from(child.id()).unwrap();
+        assert!(signal(pid, sig), "{name}: not sent");
+        assert!(
+            exits(&mut child, Duration::from_secs(2)),
+            "{name}: haest runs on 2 s later:\n{:?}",
+            pty.screen()
+        );
+        let status = child.wait().unwrap();
+        assert_eq!(status.signal(), Some(sig), "{name}: {status:?}");
+        // What it wrote on the way out, read.
+        pty.wait_for(Duration::from_millis(500), |s| s.ends_with("\x1b[?25h"));
+        left_as_it_was(&end, &pty.screen());
     }
 }
 

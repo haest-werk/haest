@@ -13,8 +13,10 @@
 //! they go there.
 //!
 //! The terminal is restored on every way out: the prompt's end
-//! ([`Tui::finish`]), a panic, and the second Ctrl+C's `exit(130)`
-//! ([`restore_terminal`]). A resize draws the pane again where the
+//! ([`Tui::finish`]), a panic, the second Ctrl+C's `exit(130)`
+//! ([`restore_terminal`]), and SIGTERM, SIGHUP or SIGQUIT, which then end
+//! haest as they always did (`signals.rs`). A resize draws the pane again
+//! where the
 //! terminal moved it; what is already in the scrollback stays as it was
 //! drawn (PLAN D24).
 
@@ -130,6 +132,7 @@ impl Tui {
         // Ctrl+C raised in the pane must never end haest the default way;
         // tokio's handler stays once installed.
         let _ = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt());
+        restore::on_signals();
         restore::arm()?;
         let inline = Inline::new(Live::new()).inspect_err(|_| restore::now())?;
         let (pieces_tx, pieces) = mpsc::unbounded_channel();
