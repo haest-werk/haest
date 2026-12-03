@@ -1,25 +1,26 @@
-//! One block of markdown, pulldown-cmark's events, drawn as styled lines at
-//! a width. Containers (a quote, a list item) put their prefix in front of
-//! each line ([`frames`]). Paragraphs and headings wrap in the room left;
-//! code keeps its lines. A list draws the same tight or loose (no blank
-//! line between items), so an item never changes once the next one has
-//! started.
+//! Markdown, pulldown-cmark's events, drawn as styled lines at a width.
+//! Containers (a quote, a list item) put their prefix in front of each line
+//! ([`frames`]); code, raw HTML and tables are drawn whole ([`leaves`]).
+//! Paragraphs and headings wrap in the room left. A list draws the same
+//! tight or loose (no blank line between items), so an item never changes
+//! once the next one has started.
 
 mod frames;
 mod inline;
+mod leaves;
 
 use std::{mem::take, ops::Range};
 
-use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 
 use self::{
     frames::{Frame, Kind},
     inline::Link,
+    leaves::Code,
 };
 use super::{
-    fence::{Fence, closed, fence},
-    line::{Line, Modifier, Span, Style},
-    shown,
+    line::{DIM, Line, Span, Style},
+    one_line,
     table::Table,
     wrap::wrap,
 };
@@ -31,21 +32,31 @@ pub(super) const OPTIONS: Options = Options::ENABLE_TABLES
     .union(Options::ENABLE_TASKLISTS)
     .union(Options::ENABLE_FOOTNOTES);
 
-const DIM: Style = Style::of(Modifier::DIM);
-
-/// A block drawn: its lines, and the line each item starts at when the
-/// block is a list (the stream shows every item but the last while the
-/// list goes on).
+/// Markdown drawn: its lines, and the items of the list it starts with, if
+/// it is one (the stream shows every item but the last while the list goes
+/// on).
 pub(super) struct Drawn {
     pub(super) lines: Vec<Line>,
-    pub(super) items: Vec<usize>,
+    pub(super) items: Vec<Item>,
 }
 
-/// `src`, markdown, at `width` columns. Text the parser reads as no block
-/// (a link's definition) shows as it is, dimmed: its URL is not lost.
-pub(super) fn draw(src: &str, width: usize) -> Drawn {
+/// An item of a top-level list: the line it is drawn from, where its text
+/// starts (its line's start in the markdown drawn), and its number (None
+/// in a bulleted list).
+pub(super) struct Item {
+    pub(super) line: usize,
+    pub(super) at: usize,
+    pub(super) number: Option<u64>,
+}
+
+/// `src`, markdown, at `width` columns; `number`: a top-level list it
+/// starts with goes on with this number (its first items were drawn
+/// before). Text the parser reads as no block (a link's definition) shows
+/// as it is, dimmed: its URL is not lost.
+pub(super) fn draw(src: &str, width: usize, number: Option<u64>) -> Drawn {
     let mut walk = Walk {
         width,
+        number,
         ..Walk::default()
     };
     let (mut depth, mut covered) = (0usize, 0);
@@ -72,8 +83,10 @@ pub(super) fn draw(src: &str, width: usize) -> Drawn {
 #[derive(Default)]
 struct Walk {
     width: usize,
+    /// The number a top-level ordered list starts at instead of its own.
+    number: Option<u64>,
     out: Vec<Line>,
-    items: Vec<usize>,
+    items: Vec<Item>,
     /// The containers the next line is in, outermost first.
     frames: Vec<Frame>,
     /// Blocks drawn outside every container.
@@ -89,15 +102,6 @@ struct Walk {
     table: Option<Table>,
 }
 
-/// A code block being read: what it is drawn as, whether it is fenced (an
-/// indented one has no fence to close), its text and where that ends.
-struct Code {
-    fence: Fence,
-    fenced: bool,
-    body: String,
-    body_end: Option<usize>,
-}
-
 enum Run {
     /// A paragraph or a heading: wrapped once it ends.
     Wrapped,
@@ -109,13 +113,10 @@ impl Walk {
     /// `event`, read from `range` of `src`.
     fn event(&mut self, event: Event<'_>, src: &str, range: Range<usize>) {
         match event {
-            Event::Start(tag) => self.start(tag, &src[range]),
+            Event::Start(tag) => self.start(tag, src, range),
             Event::End(tag) => self.end(tag, src, &range),
             Event::Text(text) => match &mut self.code {
-                Some(code) => {
-                    code.body.push_str(&text);
-                    code.body_end = Some(range.end);
-                }
+                Some(code) => code.text(&text, range.end),
                 None => self.text(&text, Style::default()),
             },
             Event::Html(text) => match &mut self.html {
@@ -131,7 +132,8 @@ impl Walk {
         }
     }
 
-    fn start(&mut self, tag: Tag<'_>, src: &str) {
+    /// The start of `tag`, which runs over `range` of `src`.
+    fn start(&mut self, tag: Tag<'_>, src: &str, range: Range<usize>) {
         match tag {
             Tag::Paragraph => self.open_run(),
             Tag::Heading { level, .. } => {
@@ -139,47 +141,23 @@ impl Walk {
                 self.styles.push(inline::heading(level));
             }
             Tag::BlockQuote(_) => self.open(Kind::Quote),
-            Tag::List(start) => {
-                self.begin(true);
-                self.frames.push(Frame::of(Kind::List(start)));
-            }
-            Tag::Item => self.item(),
+            Tag::List(first) => self.list(first),
+            Tag::Item => self.item(src[..range.start].rfind('\n').map_or(0, |at| at + 1)),
             Tag::FootnoteDefinition(label) => {
-                let marker = vec![Span::styled(format!("[^{}]: ", shown(&label)), DIM)];
+                let marker = vec![Span::styled(format!("[^{}]: ", one_line(&label)), DIM)];
                 self.open(Kind::Item {
                     marker,
-                    shown: false,
+                    marked: false,
                 });
             }
-            Tag::CodeBlock(kind) => {
-                self.begin(false);
-                let (fence, fenced) = match &kind {
-                    CodeBlockKind::Fenced(info) => (fence(info), true),
-                    CodeBlockKind::Indented => (fence(""), false),
-                };
-                self.code = Some(Code {
-                    fence,
-                    fenced,
-                    body: String::new(),
-                    body_end: None,
-                });
-            }
+            Tag::CodeBlock(kind) => self.start_code(&kind),
             Tag::HtmlBlock => {
                 self.begin(false);
                 self.html = Some(String::new());
             }
-            Tag::Table(aligns) => {
-                self.begin(false);
-                self.table = Some(Table::new(aligns));
+            tag @ (Tag::Table(_) | Tag::TableRow | Tag::TableCell) => {
+                self.start_table(tag, &src[range]);
             }
-            // GFM reads every line up to a blank one as a row: one with
-            // no `|` is the prose after the table.
-            Tag::TableRow => {
-                if let Some(table) = &mut self.table {
-                    table.row(!src.contains('|'));
-                }
-            }
-            Tag::TableCell => self.run = Some(Run::Cell),
             other => self.start_inline(other),
         }
     }
@@ -196,43 +174,10 @@ impl Walk {
                 self.end_run();
                 self.frames.pop();
             }
-            TagEnd::Item | TagEnd::FootnoteDefinition => {
-                self.end_run();
-                // An empty item still shows its marker.
-                if let Some(Frame {
-                    kind: Kind::Item { shown: false, .. },
-                    ..
-                }) = self.frames.last()
-                {
-                    self.line(Vec::new());
-                }
-                self.frames.pop();
-            }
-            TagEnd::CodeBlock => {
-                if let Some(code) = self.code.take() {
-                    let closed = !code.fenced || closed(src, range, code.body_end);
-                    let lines = code.fence.draw(&code.body, self.room(), closed);
-                    lines.into_iter().for_each(|l| self.line(l.spans));
-                }
-            }
-            TagEnd::HtmlBlock => {
-                for text in self.html.take().unwrap_or_default().lines() {
-                    self.wrapped(&[Span::plain(shown(text))]);
-                }
-            }
-            TagEnd::TableCell => {
-                self.run = None;
-                let cell = take(&mut self.spans);
-                if let Some(table) = &mut self.table {
-                    table.cell(cell);
-                }
-            }
-            TagEnd::Table => {
-                if let Some(table) = self.table.take() {
-                    let lines = table.draw(self.room());
-                    lines.into_iter().for_each(|l| self.line(l.spans));
-                }
-            }
+            TagEnd::Item | TagEnd::FootnoteDefinition => self.end_item(),
+            TagEnd::CodeBlock => self.end_code(src, range),
+            TagEnd::HtmlBlock => self.end_html(),
+            tag @ (TagEnd::Table | TagEnd::TableCell) => self.end_table(tag),
             other => self.end_inline(other),
         }
     }
@@ -267,7 +212,7 @@ impl Walk {
         };
         self.begin(false);
         for line in std::iter::once(first).chain(lines) {
-            self.wrapped(&[Span::styled(shown(line), DIM)]);
+            self.wrapped(&[Span::styled(one_line(line), DIM)]);
         }
     }
 }

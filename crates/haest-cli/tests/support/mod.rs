@@ -8,10 +8,11 @@
 
 pub(crate) mod background;
 pub(crate) mod pty;
+pub(crate) mod stalled;
 
 use std::{
     collections::VecDeque,
-    io::{BufRead, BufReader, Read, Write},
+    io::{BufRead, BufReader, Write},
     path::PathBuf,
     process::{Child, ChildStdin, Command, Output, Stdio},
     sync::mpsc,
@@ -186,57 +187,6 @@ impl FakeModel {
         let bodies = seen.iter().map(|s| serde_json::from_slice(&s.body));
         bodies.map(|body| body.unwrap_or(Value::Null)).collect()
     }
-}
-
-/// A model that starts its answer and never ends it: each request gets the
-/// answer's first words, then the connection is held open. For a run
-/// caught in the middle of an answer.
-pub(crate) struct Stalled {
-    url: String,
-}
-
-impl Stalled {
-    /// A model whose every answer is `text` and then nothing more.
-    pub(crate) fn new(text: &str) -> Self {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        let chunk = json!({"id": "c", "object": "chat.completion.chunk", "created": 0, "model": "m",
-                           "choices": [{"index": 0, "delta": {"content": text}, "finish_reason": null}]});
-        let event = format!("data: {chunk}\n\n");
-        std::thread::spawn(move || {
-            // Each answer stays open as long as the test runs.
-            let mut open = Vec::new();
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { return };
-                read_request(&mut stream);
-                let head = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n";
-                let _ = write!(stream, "{head}{:x}\r\n{event}\r\n", event.len());
-                let _ = stream.flush();
-                open.push(stream);
-            }
-        });
-        Self { url }
-    }
-
-    /// Its base URL.
-    pub(crate) fn url(&self) -> String {
-        self.url.clone()
-    }
-}
-
-/// One request read off `stream`: its head, and the body its
-/// `content-length` says.
-fn read_request(stream: &mut std::net::TcpStream) {
-    let mut reader = BufReader::new(stream);
-    let (mut line, mut length) = (String::new(), 0);
-    while reader.read_line(&mut line).is_ok_and(|n| n > 0) && line != "\r\n" {
-        let lower = line.to_ascii_lowercase();
-        if let Some(value) = lower.strip_prefix("content-length:") {
-            length = value.trim().parse().unwrap_or(0);
-        }
-        line.clear();
-    }
-    let _ = std::io::copy(&mut reader.take(length), &mut std::io::sink());
 }
 
 /// A reply as a chat completions stream.

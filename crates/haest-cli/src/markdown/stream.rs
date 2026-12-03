@@ -1,17 +1,22 @@
-//! The answer as it streams, drawn a top-level block at a time. Text counts
+//! The answer as it streams, drawn a top-level piece at a time. Text counts
 //! a whole line at a time (Codex's newline gate: half a line can still turn
-//! into something else), and a block is drawn once nothing that may follow
+//! into something else), and a piece is drawn once nothing that may follow
 //! can change it:
 //! - a heading or a rule: once its line is whole
 //! - a paragraph, a table or a quote: at a blank line, or the next block
 //! - a list: at the next block; each item but the last as the next starts
 //! - a fenced block that streams ([`Fence::streams`], code): line by line,
 //!   all of it once its closing fence comes
-//! - anything else (indented code, raw HTML, a footnote): at the next block
+//! - anything else (indented code, raw HTML, a footnote, a link's
+//!   definition): at the next block
 //!
-//! At the end of the answer whatever is held is drawn. Each block is drawn
+//! At the end of the answer whatever is held is drawn. Each piece is drawn
 //! from its own text alone, however that text arrived, so an answer
 //! streamed a byte at a time draws what the whole answer at once draws.
+//!
+//! What is on the screen leaves the text: the items of a list shown and the
+//! lines of a fence shown, so neither is read again as the rest comes. A
+//! paragraph, a table or a quote is read again at each line until it ends.
 //!
 //! [`Fence::streams`]: super::fence::Fence::streams
 
@@ -22,30 +27,40 @@ use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
 use super::{
     fence::{closed, fence},
     line::Line,
-    walk::{OPTIONS, draw},
+    walk::{Drawn, OPTIONS, draw},
 };
 
-/// An answer being drawn as it streams.
+/// The answer, fed a piece at a time and drawn as it can be.
 #[derive(Default)]
-pub(crate) struct Stream {
-    /// The answer from the first block not drawn whole yet.
+pub(crate) struct Feed {
+    /// The answer from the first piece not drawn whole yet.
     pending: String,
-    shown: Shown,
+    screen: Screen,
 }
 
 /// What the screen has of the answer.
 #[derive(Default)]
-struct Shown {
-    /// The lines of the block in `pending` already shown.
+struct Screen {
+    /// Lines of the piece at the head of `pending` already on the screen.
     given: usize,
-    /// The width its lines were drawn at, kept until the block is whole.
+    /// The width they were drawn at: the piece keeps it until it is whole.
     width: Option<usize>,
-    /// A block of this answer is on the screen: the next one is set off
+    /// A piece of this answer is on the screen: the next one is set off
     /// from it by a blank line.
     drawn: bool,
+    /// The piece at the head goes on with a list whose first items are on
+    /// the screen: no blank line before it.
+    list: Option<ListRest>,
 }
 
-/// What may hold the last block back.
+/// The rest of a list whose first items are on the screen.
+#[derive(Clone, Copy)]
+struct ListRest {
+    /// Its first item's number; None when bulleted.
+    number: Option<u64>,
+}
+
+/// What may hold the last piece back.
 #[derive(Clone, Copy)]
 enum Hold {
     /// Nothing: a heading, a rule, a fence that has closed.
@@ -63,13 +78,13 @@ enum Hold {
 /// A top-level piece of the answer: a block, or text between blocks that
 /// the parser reads as none (a link's definition). Where its first line
 /// starts, where it ends, and what holds it.
-struct Block {
+struct Piece {
     start: usize,
     end: usize,
     hold: Hold,
 }
 
-impl Stream {
+impl Feed {
     /// `text`, the answer's next piece: the lines it lets out, at `width`
     /// columns.
     pub(crate) fn push(&mut self, text: &str, width: usize) -> Vec<Line> {
@@ -79,32 +94,38 @@ impl Stream {
             .contains('\n')
             .then(|| self.pending.rfind('\n'))
             .flatten()
+            .map(|at| at + 1)
         else {
             return out;
         };
-        let src = &self.pending[..=end];
-        let blocks = blocks(src);
-        let cut = match blocks.split_last() {
-            None => src.len(),
-            Some((last, before)) => {
-                for block in before {
-                    self.shown
-                        .give(&src[block.start..block.end], None, width, &mut out);
-                }
-                let text = &src[last.start..last.end];
-                let whole = match last.hold {
-                    Hold::None => true,
-                    Hold::Blank => ends_in_a_blank_line(&src[last.start..]),
-                    Hold::Lines | Hold::Items | Hold::Next => false,
-                };
-                if whole {
-                    self.shown.give(text, None, width, &mut out);
-                    src.len()
-                } else {
-                    self.shown.give(text, Some(last.hold), width, &mut out);
-                    last.start
-                }
+        let src = &self.pending[..end];
+        let pieces = pieces(src);
+        let Some(last) = pieces.last() else {
+            self.pending.drain(..end);
+            return out;
+        };
+        let whole = match last.hold {
+            Hold::None => true,
+            Hold::Blank => ends_in_a_blank_line(&src[last.start..]),
+            Hold::Lines | Hold::Items | Hold::Next => false,
+        };
+        let done = if whole {
+            &pieces[..]
+        } else {
+            &pieces[..pieces.len() - 1]
+        };
+        self.screen.give_whole(src, done, width, &mut out);
+        let held = || &src[last.start..last.end];
+        // Where `pending` goes on from.
+        let cut = match last.hold {
+            _ if whole => end,
+            Hold::Items => last.start + self.screen.items(held(), width, &mut out),
+            Hold::Lines => {
+                let body = last.start + self.screen.lines(held(), width, &mut out);
+                self.pending.replace_range(body..end, "");
+                last.start
             }
+            Hold::None | Hold::Blank | Hold::Next => last.start,
         };
         self.pending.drain(..cut);
         out
@@ -118,47 +139,81 @@ impl Stream {
             src.push('\n');
         }
         let mut out = Vec::new();
-        for block in blocks(&src) {
-            self.shown
-                .give(&src[block.start..block.end], None, width, &mut out);
-        }
-        self.shown = Shown::default();
+        self.screen.give_whole(&src, &pieces(&src), width, &mut out);
+        self.screen = Screen::default();
         out
     }
 }
 
-impl Shown {
-    /// `block` drawn, and its lines not shown yet that `hold` lets out
-    /// (None: every one, the block is whole) into `out`, set off from the
-    /// block before by a blank line.
-    fn give(&mut self, block: &str, hold: Option<Hold>, width: usize, out: &mut Vec<Line>) {
-        let width = self.width.unwrap_or(width);
-        let drawn = draw(block, width);
-        let upto = match hold {
-            None | Some(Hold::Lines) => drawn.lines.len(),
-            Some(Hold::Items) => drawn.items.last().copied().unwrap_or(0),
-            Some(Hold::None | Hold::Blank | Hold::Next) => 0,
-        };
+impl Screen {
+    /// `piece` drawn as the screen has it: at the width its first lines
+    /// were drawn at, going on with a list.
+    fn draw(&self, piece: &str, width: usize) -> Drawn {
+        let number = self.list.and_then(|rest| rest.number);
+        draw(piece, self.width.unwrap_or(width), number)
+    }
+
+    /// `drawn`'s lines not on the screen yet, up to `upto`, into `out`,
+    /// set off from the piece before by a blank line.
+    fn show(&mut self, drawn: &Drawn, upto: usize, width: usize, out: &mut Vec<Line>) {
         let new = drawn.lines.get(self.given..upto).unwrap_or_default();
-        if !new.is_empty() {
-            if self.given == 0 && self.drawn {
-                out.push(Line::default());
-            }
-            out.extend_from_slice(new);
-            self.given = upto;
-            self.width = Some(width);
-            self.drawn = true;
+        if new.is_empty() {
+            return;
         }
-        if hold.is_none() {
+        if self.given == 0 && self.drawn && self.list.is_none() {
+            out.push(Line::default());
+        }
+        out.extend_from_slice(new);
+        self.given = upto;
+        self.width.get_or_insert(width);
+        self.drawn = true;
+    }
+
+    /// A list still going on, `list`: its items but the last onto the
+    /// screen. Where the last starts in `list`: the items before it leave
+    /// the text, and the list goes on from it.
+    fn items(&mut self, list: &str, width: usize, out: &mut Vec<Line>) -> usize {
+        let drawn = self.draw(list, width);
+        match drawn.items.last() {
+            Some(item) if item.line > 0 => {
+                self.show(&drawn, item.line, width, out);
+                self.given = 0;
+                self.list = Some(ListRest {
+                    number: item.number,
+                });
+                item.at
+            }
+            _ => 0,
+        }
+    }
+
+    /// A fence still open, `fence`: its lines onto the screen. Where its
+    /// body starts in `fence`: the body has been shown and leaves the
+    /// text, its opening fence stays.
+    fn lines(&mut self, fence: &str, width: usize, out: &mut Vec<Line>) -> usize {
+        let drawn = self.draw(fence, width);
+        self.show(&drawn, drawn.lines.len(), width, out);
+        let body = fence.find('\n').map_or(fence.len(), |at| at + 1);
+        self.given = self.draw(&fence[..body], width).lines.len();
+        body
+    }
+
+    /// Each of `pieces` of `src`, whole: what of it is not on the screen
+    /// yet.
+    fn give_whole(&mut self, src: &str, pieces: &[Piece], width: usize, out: &mut Vec<Line>) {
+        for piece in pieces {
+            let drawn = self.draw(&src[piece.start..piece.end], width);
+            self.show(&drawn, drawn.lines.len(), width, out);
             self.given = 0;
             self.width = None;
+            self.list = None;
         }
     }
 }
 
 /// The top-level pieces of `src`, in order: its blocks, each to the end of
 /// its own text, and the text between them that is none.
-fn blocks(src: &str) -> Vec<Block> {
+fn pieces(src: &str) -> Vec<Piece> {
     let mut out = Vec::new();
     let mut depth = 0usize;
     // Where the last block ends; whether it is a fence, and where its text
@@ -178,7 +233,7 @@ fn blocks(src: &str) -> Vec<Block> {
                 // A rule.
                 _ => Hold::None,
             };
-            out.push(Block {
+            out.push(Piece {
                 start,
                 end: range.end,
                 hold,
@@ -205,9 +260,9 @@ fn blocks(src: &str) -> Vec<Block> {
 
 /// The text of `src` in `range`, between blocks, as a piece of its own
 /// when it is more than blank lines: held until the next block.
-fn loose(src: &str, range: Range<usize>, out: &mut Vec<Block>) {
+fn loose(src: &str, range: Range<usize>, out: &mut Vec<Piece>) {
     if src.get(range.clone()).is_some_and(|t| !t.trim().is_empty()) {
-        out.push(Block {
+        out.push(Piece {
             start: range.start,
             end: range.end,
             hold: Hold::Next,

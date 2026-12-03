@@ -9,11 +9,10 @@ use pulldown_cmark::Alignment;
 use unicode_width::UnicodeWidthChar;
 
 use super::{
-    line::{self, Line, Modifier, Span, Style},
+    line::{self, DIM, Line, Modifier, Span, Style},
     wrap::wrap,
 };
 
-const DIM: Style = Style::of(Modifier::DIM);
 const BOLD: Style = Style::of(Modifier::BOLD);
 
 /// A table, read cell by cell.
@@ -24,12 +23,12 @@ pub(super) struct Table {
     /// Prose the parser read as a row: a line after the table with no `|`
     /// (GFM takes every line up to a blank one). Drawn after the table.
     after: Vec<Vec<Span>>,
-    /// Where the next cell goes.
-    into: Into,
+    /// The part the next cell goes in.
+    part: Part,
 }
 
 #[derive(Clone, Copy)]
-enum Into {
+enum Part {
     Head,
     Row,
     After,
@@ -42,23 +41,23 @@ impl Table {
             head: Vec::new(),
             rows: Vec::new(),
             after: Vec::new(),
-            into: Into::Head,
+            part: Part::Head,
         }
     }
 
     /// The next cells are a body row's; `prose`: a row that is prose.
     pub(super) fn row(&mut self, prose: bool) {
-        self.into = if prose { Into::After } else { Into::Row };
+        self.part = if prose { Part::After } else { Part::Row };
         if !prose {
             self.rows.push(Vec::new());
         }
     }
 
     pub(super) fn cell(&mut self, cell: Vec<Span>) {
-        match (self.into, self.rows.last_mut()) {
-            (Into::Head, _) => self.head.push(cell),
-            (Into::Row, Some(row)) => row.push(cell),
-            (Into::After, _) if !cell.is_empty() => self.after.push(cell),
+        match (self.part, self.rows.last_mut()) {
+            (Part::Head, _) => self.head.push(cell),
+            (Part::Row, Some(row)) => row.push(cell),
+            (Part::After, _) if !cell.is_empty() => self.after.push(cell),
             _ => {}
         }
     }
@@ -164,11 +163,14 @@ impl Table {
     }
 }
 
-/// `natural` widths fitted into `room` columns: the widest columns are
-/// narrowed to one cap, the largest that fits, never below their `floor`,
-/// and what is left over goes a column each to the ones narrowed. The
-/// floors fit in `room`.
+/// `natural` widths fitted into `room` columns: as they are when they fit,
+/// else the widest columns narrowed to one cap, the largest that fits,
+/// never below their `floor`, and what is left over goes a column each to
+/// the ones narrowed. The floors fit in `room`.
 fn fit(natural: &[usize], floor: &[usize], room: usize) -> Vec<usize> {
+    if natural.iter().sum::<usize>() <= room {
+        return natural.to_vec();
+    }
     let at = |cap: usize| -> Vec<usize> {
         let each = natural.iter().zip(floor);
         each.map(|(&n, &f)| n.min(cap.max(f))).collect()

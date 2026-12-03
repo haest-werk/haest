@@ -820,6 +820,16 @@ The Code tool:
   with the program's `return` unless it printed them: a long fan-out
   should `console.log` each batch.
 
+The answer drawn as markdown at a terminal (`markdown = auto`):
+
+- A table, a paragraph or a quote shows once it ends, and until then is
+  read again at each new line, so its cost grows with the square of its
+  length: a 1000-row table streamed a row at a time takes about 0.1 s in
+  all (a release build). A list and a code block are read once.
+- Each block is drawn on its own, so a link by reference (`[text][name]`)
+  shows as written and its `[name]: url` line shows dimmed where it is.
+  Both in one quote or one list resolve.
+
 Elsewhere:
 
 - Unix only (macOS, Linux).

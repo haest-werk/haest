@@ -81,6 +81,10 @@ impl Style {
     }
 }
 
+/// Dimmed: what haest draws around the model's text (borders, gutters,
+/// bars, URLs).
+pub(crate) const DIM: Style = Style::of(Modifier::DIM);
+
 /// Text in one style. `link` is the URL it opens, only ever one a terminal
 /// may be handed ([`super::ansi::openable`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

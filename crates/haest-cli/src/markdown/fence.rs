@@ -8,8 +8,8 @@ use std::ops::Range;
 use unicode_width::UnicodeWidthChar;
 
 use super::{
-    line::{Line, Modifier, Span, Style},
-    shown,
+    line::{DIM, Line, Span},
+    one_line,
     wrap::wrap,
 };
 use crate::render::inert;
@@ -23,13 +23,15 @@ pub(super) enum Fence {
 /// What a fenced block whose info string is `info` becomes. An indented
 /// code block has none: `""`.
 pub(super) fn fence(info: &str) -> Fence {
-    Fence::Code(shown(info.split_whitespace().next().unwrap_or("")))
+    Fence::Code(one_line(info.split_whitespace().next().unwrap_or("")))
 }
 
 impl Fence {
     /// Whether its lines may be shown while the block is still open, as
-    /// they come: a line of code never changes once it is whole. One that
-    /// does not stream is held until its closing fence.
+    /// they come. One that streams draws each line of its body on its own
+    /// (a line of code never changes once it is whole), so the stream drops
+    /// the lines it has shown from the text and keeps only the opening
+    /// fence. One that does not stream is held until its closing fence.
     pub(super) fn streams(&self) -> bool {
         match self {
             Self::Code(_) => true,
@@ -58,8 +60,6 @@ pub(super) fn closed(src: &str, block: &Range<usize>, body_end: Option<usize>) -
         .map_or(block.end, |at| block.start + at + 1);
     block.end > body_end.unwrap_or(opened)
 }
-
-const DIM: Style = Style::of(Modifier::DIM);
 
 /// A corner with its language, each line behind a gutter as it is (tabs to
 /// 4-column stops, nothing reflowed), and a corner once it has closed: a

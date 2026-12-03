@@ -1,7 +1,9 @@
 //! What the drawing promises, at 40, 80 and 120 columns: never how it
-//! looks.
+//! looks. What the stream promises: [`stream`].
 
-use super::{Line, Stream, ansi};
+mod stream;
+
+use super::{Feed, Line, ansi};
 use crate::render::hides;
 
 const WIDTHS: [usize; 3] = [40, 80, 120];
@@ -64,21 +66,21 @@ fn doc() -> String {
 }
 
 fn whole(md: &str, width: usize) -> Vec<Line> {
-    let mut stream = Stream::default();
-    let mut lines = stream.push(md, width);
-    lines.extend(stream.finish(width));
+    let mut feed = Feed::default();
+    let mut lines = feed.push(md, width);
+    lines.extend(feed.finish(width));
     lines
 }
 
 /// `md` handed over `size` characters at a time.
 fn in_pieces(md: &str, size: usize, width: usize) -> Vec<Line> {
     let chars: Vec<char> = md.chars().collect();
-    let mut stream = Stream::default();
+    let mut feed = Feed::default();
     let mut lines = Vec::new();
     for piece in chars.chunks(size) {
-        lines.extend(stream.push(&piece.iter().collect::<String>(), width));
+        lines.extend(feed.push(&piece.iter().collect::<String>(), width));
     }
-    lines.extend(stream.finish(width));
+    lines.extend(feed.finish(width));
     lines
 }
 
@@ -139,50 +141,6 @@ fn no_line_is_wider_than_the_width_but_a_line_of_code() {
     }
 }
 
-/// A fence's body holds a line that reads as a closing fence once
-/// trimmed (indented four spaces, so it is not one), then a heading.
-const NOT_CLOSED: &str = "```markdown\n1. Step\n    ```\n# not a heading\n```\n\nAfter.\n";
-
-/// A link by reference, its definition in a block of its own after it.
-const BY_REFERENCE: &str = "See [the docs][d].\n\n[d]: https://example.com/docs\n";
-
-/// However the answer arrives, a character at a time or in pieces, it
-/// draws what it draws whole.
-#[test]
-fn an_answer_streamed_in_pieces_draws_what_it_draws_whole() {
-    let inputs = [TABLE, NOT_CLOSED, BY_REFERENCE].map(String::from);
-    for md in inputs.into_iter().chain([doc()]) {
-        for width in WIDTHS {
-            let whole = whole(&md, width);
-            for size in [1, 7, 64] {
-                assert_eq!(
-                    in_pieces(&md, size, width),
-                    whole,
-                    "{size} at a time, at {width}"
-                );
-            }
-        }
-    }
-}
-
-/// A definition no link in its block uses is still drawn: its URL is not
-/// lost, streamed or whole.
-#[test]
-fn a_links_definition_is_never_lost() {
-    for width in WIDTHS {
-        for lines in [
-            whole(BY_REFERENCE, width),
-            in_pieces(BY_REFERENCE, 1, width),
-        ] {
-            let text: Vec<String> = lines.iter().map(Line::text).collect();
-            assert!(
-                text.iter().any(|l| l.contains("https://example.com/docs")),
-                "at {width}: {text:#?}"
-            );
-        }
-    }
-}
-
 /// A hard line break ends its row and nothing else: no drawn line holds a
 /// line break, two lines that fit stay two rows, and in a quote each row
 /// starts with the quote's bar.
@@ -231,20 +189,6 @@ fn a_fence_closes_wherever_it_is() {
             "{open:?}: {opened:#?} then {closed:#?}"
         );
     }
-}
-
-/// A table streamed a character at a time draws only once it is whole:
-/// nothing of it shows before the line after its last row.
-#[test]
-fn a_table_is_drawn_only_once_it_is_whole() {
-    let mut stream = Stream::default();
-    let mut early = Vec::new();
-    for c in TABLE.chars() {
-        early.extend(stream.push(&c.to_string(), 80));
-    }
-    assert!(early.is_empty(), "{early:#?}");
-    let next = stream.push("\n", 80);
-    assert_eq!(next, whole(TABLE, 80));
 }
 
 /// Nothing the model wrote reaches the terminal raw: an escape in a cell,

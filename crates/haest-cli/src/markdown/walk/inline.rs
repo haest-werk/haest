@@ -4,11 +4,11 @@
 
 use pulldown_cmark::{Event, HeadingLevel, Tag, TagEnd};
 
-use super::{DIM, Walk, frames::Kind};
+use super::{Walk, frames::Kind};
 use crate::markdown::{
     ansi::openable,
-    line::{self, BREAK, Color, Modifier, Span, Style},
-    shown,
+    line::{self, BREAK, Color, DIM, Modifier, Span, Style},
+    one_line,
 };
 
 const CODE: Style = Style::fg(Color::Cyan);
@@ -84,7 +84,7 @@ impl Walk {
             .iter()
             .fold(Style::default(), |a, s| a.patch(*s));
         let span = Span {
-            text: shown(text),
+            text: one_line(text),
             style: open.patch(style),
             link: self.links.last().and_then(|l| l.opens.clone()),
         };
@@ -101,7 +101,7 @@ impl Walk {
     fn link(&mut self, url: &str, image: bool) {
         self.ensure_run();
         self.links.push(Link {
-            url: shown(url),
+            url: one_line(url),
             opens: openable(url).then(|| url.to_owned()),
             from: self.spans.iter().map(|s| s.text.len()).sum(),
             image,
@@ -145,7 +145,7 @@ impl Walk {
             .iter_mut()
             .rev()
             .find_map(|f| match &mut f.kind {
-                Kind::Item { marker, shown } if !*shown => Some(marker),
+                Kind::Item { marker, marked } if !*marked => Some(marker),
                 _ => None,
             });
         if let Some(marker) = item {

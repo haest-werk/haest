@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use support::{ControlDir, FakeModel, Home, LOCAL_KEY, Reply, Stalled, pty::Pty};
+use support::{ControlDir, FakeModel, Home, LOCAL_KEY, Reply, pty::Pty, stalled::Stalled};
 
 /// An answer with a table, its text ending in a line break.
 const ANSWER: &str = "Compared:\n\n| Sort | Worst |\n|:-----|------:|\n| Quick \x1b[2J | n² |\n| Merge | n log n |\n\nDone.\n";

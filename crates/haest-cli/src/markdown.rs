@@ -2,7 +2,7 @@
 //! pulldown-cmark's events drawn as styled lines at a width ([`Line`]: text
 //! and style spans), written for the terminal as ANSI ([`ansi`]). The lines
 //! are the seam a TUI draws through ratatui, so both show what one renderer
-//! drew. [`Stream`] decides, as the answer streams, what can be drawn yet.
+//! drew. [`Feed`] decides, as the answer streams, what can be drawn yet.
 //!
 //! Everything the model wrote goes through [`inert`] before haest adds an
 //! escape of its own, so nothing in a cell, a link or a code block can act
@@ -16,12 +16,12 @@ mod table;
 mod walk;
 mod wrap;
 
-pub(crate) use self::{ansi::ansi, line::Line, stream::Stream};
+pub(crate) use self::{ansi::ansi, line::Line, stream::Feed};
 use crate::render::inert;
 
-/// The model's `text` as a span holds it: inert, and a tab or a line break
-/// as a space (wrapping decides where lines break).
-fn shown(text: &str) -> String {
+/// The model's `text` as a span holds it: inert, on one line (a tab or a
+/// line break as a space; wrapping decides where lines break).
+fn one_line(text: &str) -> String {
     inert(text).replace(['\t', '\n'], " ")
 }
 

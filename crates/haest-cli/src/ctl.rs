@@ -160,11 +160,11 @@ async fn events(
     follow: bool,
     mut term: Term,
 ) -> Result<(), String> {
-    let shown = frames(dir, id, after, follow, &mut term).await;
+    let ran = frames(dir, id, after, follow, &mut term).await;
     // The stream may stop in the middle of an answer: what is held of it is
     // drawn.
     term.ended();
-    shown
+    ran
 }
 
 /// [`events`]' frames, each shown on `term`.

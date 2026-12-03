@@ -1,0 +1,71 @@
+//! What the stream promises: however the answer arrives, it draws what it
+//! draws whole, and nothing that may still change shows early.
+
+use super::{TABLE, WIDTHS, doc, in_pieces, whole};
+use crate::markdown::{Feed, Line};
+
+/// A fence's body holds a line that reads as a closing fence once
+/// trimmed (indented four spaces, so it is not one), then a heading.
+const NOT_CLOSED: &str = "```markdown\n1. Step\n    ```\n# not a heading\n```\n\nAfter.\n";
+
+/// A link by reference, its definition in a block of its own after it.
+const BY_REFERENCE: &str = "See [the docs][d].\n\n[d]: https://example.com/docs\n";
+
+/// Lists numbered from 7 past 9 (their markers widen), an item with a
+/// nested list, one with two paragraphs, a number the list ignores, then a
+/// bulleted list with a task.
+const LISTS: &str = "7. one\n8. two\n   - nested\n   - nested two\n9. three\n\n   a second paragraph\n10. four\n1. five\n- a new list\n- [ ] task\n";
+
+/// A fence whose language wraps its first line at 40 columns.
+const LONG_FENCE: &str = "```a-language-name-long-enough-to-wrap-at-forty-columns\nfn main() {}\n\tlet x = 1;\n```\nAfter.\n";
+
+/// However the answer arrives, a character at a time or in pieces, it
+/// draws what it draws whole.
+#[test]
+fn an_answer_streamed_in_pieces_draws_what_it_draws_whole() {
+    let inputs = [TABLE, NOT_CLOSED, BY_REFERENCE, LISTS, LONG_FENCE].map(String::from);
+    for md in inputs.into_iter().chain([doc()]) {
+        for width in WIDTHS {
+            let whole = whole(&md, width);
+            for size in [1, 7, 64] {
+                assert_eq!(
+                    in_pieces(&md, size, width),
+                    whole,
+                    "{size} at a time, at {width}"
+                );
+            }
+        }
+    }
+}
+
+/// A definition no link in its block uses is still drawn: its URL is not
+/// lost, streamed or whole.
+#[test]
+fn a_links_definition_is_never_lost() {
+    for width in WIDTHS {
+        for lines in [
+            whole(BY_REFERENCE, width),
+            in_pieces(BY_REFERENCE, 1, width),
+        ] {
+            let text: Vec<String> = lines.iter().map(Line::text).collect();
+            assert!(
+                text.iter().any(|l| l.contains("https://example.com/docs")),
+                "at {width}: {text:#?}"
+            );
+        }
+    }
+}
+
+/// A table streamed a character at a time draws only once it is whole:
+/// nothing of it shows before the line after its last row.
+#[test]
+fn a_table_is_drawn_only_once_it_is_whole() {
+    let mut feed = Feed::default();
+    let mut early = Vec::new();
+    for c in TABLE.chars() {
+        early.extend(feed.push(&c.to_string(), 80));
+    }
+    assert!(early.is_empty(), "{early:#?}");
+    let next = feed.push("\n", 80);
+    assert_eq!(next, whole(TABLE, 80));
+}

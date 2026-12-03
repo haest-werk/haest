@@ -7,11 +7,11 @@
 use std::{borrow::Cow, io::Write};
 
 use super::{Renderer, inert};
-use crate::markdown::{self, Line, Stream};
+use crate::markdown::{self, Feed, Line};
 
 /// The answer drawn as markdown.
 pub(super) struct Drawing {
-    stream: Stream,
+    feed: Feed,
     /// The columns to draw in, asked as each line is let out: the
     /// terminal's width may change while the answer streams.
     columns: fn() -> usize,
@@ -24,7 +24,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// terminal opens OSC 8 links.
     pub(crate) fn markdown(mut self, columns: fn() -> usize, links: bool) -> Self {
         self.drawing = Some(Drawing {
-            stream: Stream::default(),
+            feed: Feed::default(),
             columns,
             links,
         });
@@ -37,7 +37,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             return;
         }
         if let Some(drawing) = &mut self.drawing {
-            let lines = drawing.stream.push(text, (drawing.columns)());
+            let lines = drawing.feed.push(text, (drawing.columns)());
             return self.drawn(lines);
         }
         let text = if self.inert_answer {
@@ -62,7 +62,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// What the drawing holds of the answer, drawn.
     pub(super) fn draw_the_rest(&mut self) {
         if let Some(drawing) = &mut self.drawing {
-            let lines = drawing.stream.finish((drawing.columns)());
+            let lines = drawing.feed.finish((drawing.columns)());
             self.drawn(lines);
         }
     }
