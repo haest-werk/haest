@@ -3,7 +3,7 @@
 use std::{
     collections::BTreeMap,
     io::Read,
-    process::{Command, Stdio},
+    process::{Child, Command, ExitStatus, Stdio},
     sync::mpsc,
     thread,
     time::{Duration, Instant},
@@ -41,17 +41,34 @@ pub(crate) fn run(
         .map_err(|e| KeyFailure::Spawn(e.to_string()))?;
     let stdout = drain(child.stdout.take());
     let stderr = drain(child.stderr.take());
-    // None: a timeout past what the clock holds, which is no deadline.
     let deadline = Instant::now().checked_add(timeout);
-    let left = || {
-        deadline.map_or(Duration::MAX, |d| {
-            d.saturating_duration_since(Instant::now())
-        })
-    };
-    let status = loop {
+    let status = wait(&mut child, deadline, timeout)?;
+    // Something the command left running may hold its output open: wait
+    // for that no longer than the command itself had.
+    let out = stdout
+        .recv_timeout(left(deadline))
+        .map_err(|_still_open| KeyFailure::OutputHeld(timeout))?;
+    if !status.success() {
+        let err = stderr.recv_timeout(left(deadline)).unwrap_or_default();
+        return Err(KeyFailure::Exit {
+            status,
+            said: first_line(&err),
+        });
+    }
+    Ok(out)
+}
+
+/// `child`'s exit, or `sh` stopped once `deadline` (the end of `timeout`)
+/// has passed.
+fn wait(
+    child: &mut Child,
+    deadline: Option<Instant>,
+    timeout: Duration,
+) -> Result<ExitStatus, KeyFailure> {
+    loop {
         match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if !left().is_zero() => thread::sleep(POLL),
+            Ok(Some(status)) => return Ok(status),
+            Ok(None) if !left(deadline).is_zero() => thread::sleep(POLL),
             Ok(None) => {
                 // `sh` alone is stopped. A process group of the command's own
                 // would let all of it be stopped, but would also stop a
@@ -63,20 +80,15 @@ pub(crate) fn run(
             }
             Err(e) => return Err(KeyFailure::Wait(e.to_string())),
         }
-    };
-    // Something the command left running may hold its output open: wait
-    // for that no longer than the command itself had.
-    let out = stdout
-        .recv_timeout(left())
-        .map_err(|_still_open| KeyFailure::OutputHeld(timeout))?;
-    if !status.success() {
-        let err = stderr.recv_timeout(left()).unwrap_or_default();
-        return Err(KeyFailure::Exit {
-            status,
-            said: first_line(&err),
-        });
     }
-    Ok(out)
+}
+
+/// The time left until `deadline`. None, a timeout past what the clock
+/// holds, is no deadline.
+fn left(deadline: Option<Instant>) -> Duration {
+    deadline.map_or(Duration::MAX, |d| {
+        d.saturating_duration_since(Instant::now())
+    })
 }
 
 /// Everything `pipe` gives, read on a thread of its own so a full pipe never

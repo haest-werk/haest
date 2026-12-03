@@ -96,6 +96,31 @@ fn an_rfc_3339_date_that_does_not_exist_is_refused() {
     assert!(leap.expires_at.is_some());
 }
 
+/// RFC 3339 is a fixed layout: two digits a field (four for the year),
+/// digits after a decimal point, and a zone of `Z` or `+hh:mm`.
+#[test]
+fn a_time_off_the_rfc_3339_layout_is_refused() {
+    for time in [
+        "2026-12-03T11:00:00.Z",
+        "2099-1-031T11:00:00Z",
+        "2026-12-03T1:00:000Z",
+        "2026-12-03T11:00:00+7:00",
+        "2026-12-03T11:00:00+07:00:00",
+        "2026-12-03T11:00:00",
+        "+2026-12-03T11:00:00Z",
+    ] {
+        let printed = format!(r#"{{"key": "k", "expires_at": "{time}"}}"#);
+        assert_eq!(fault(&printed), JsonFault::ExpiresAt, "{time}");
+    }
+}
+
+/// A time before 1970 is a time that has passed: the key expired already.
+#[test]
+fn an_rfc_3339_time_before_1970_has_expired() {
+    let why = refused(r#"{"key": "k", "expires_at": "1969-12-31T23:59:00Z"}"#);
+    assert!(matches!(why, KeyFailure::ExpiredAlready(_)), "{why:?}");
+}
+
 /// JSON with no key string is refused, and the refusal never carries what
 /// was printed (it may be a key).
 #[test]

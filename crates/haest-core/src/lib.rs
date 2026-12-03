@@ -168,6 +168,7 @@ pub mod frontmatter;
 pub mod fs;
 mod guard;
 pub mod handed;
+mod key_read;
 pub mod ledger;
 pub mod media;
 pub mod messages;
@@ -208,37 +209,9 @@ pub mod __private {
     /// whatever serde it depends on.
     pub use serde;
 
-    /// OpenRouter's API: haest's OpenRouter provider and GenerateImage both
-    /// call it.
-    pub const OPENROUTER_URL: &str = "https://openrouter.ai/api/v1";
-
-    /// The host's value `name`: None when it has none, and its reason when
-    /// the value's source is set but failed
-    /// ([`why_none`](crate::KeySource::why_none)), so a default never
-    /// stands in for a value the host meant.
-    ///
-    /// # Errors
-    ///
-    /// The host's reason.
-    pub fn read_key(keys: &dyn crate::KeySource, name: &str) -> Result<Option<String>, String> {
-        match keys.key(name) {
-            Some(value) => Ok(Some(value)),
-            None => keys.why_none(name).map_or(Ok(None), Err),
-        }
-    }
-
-    /// Where this host's OpenRouter is: its `OPENROUTER_BASE_URL` key, else
-    /// [`OPENROUTER_URL`].
-    ///
-    /// # Errors
-    ///
-    /// The host's reason, when the variable's source is set but failed.
-    pub fn openrouter_base_url(keys: &dyn crate::KeySource) -> Result<String, String> {
-        Ok(read_key(keys, "OPENROUTER_BASE_URL")?.unwrap_or_else(|| OPENROUTER_URL.into()))
-    }
-
     pub use crate::deferred_tools::split::{advertised_tools, callable_tools};
     pub use crate::expand::{expand_vars, is_var_name, unset_note};
+    pub use crate::key_read::{OPENROUTER_URL, openrouter_base_url, read_key};
     /// How a refusal says the USD asked and what is left: haest-tools'
     /// subagent budgets say it as the ledger does.
     pub use crate::ledger::hold::{budget_left, usd_asked};

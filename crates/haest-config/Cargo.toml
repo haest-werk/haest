@@ -46,6 +46,8 @@ tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "ti
 haest-tools = { workspace = true }
 # The real disk, for the crate docs' example of loading real files.
 haest-workspace = { workspace = true }
+# A scratch dir the key-command tests' commands write to.
+tempfile = "3"
 
 [package.metadata.docs.rs]
 all-features = true

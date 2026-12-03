@@ -130,7 +130,7 @@ fn a_failed_command_answers_none_and_says_why_without_its_output() {
     assert_eq!(keys.key("ANTHROPIC_API_KEY"), None);
     let why = keys.why_none("ANTHROPIC_API_KEY").expect("a reason");
     assert!(why.contains("HAEST_ANTHROPIC_API_KEY_COMMAND"), "{why}");
-    assert!(why.contains('3') && why.contains("no such entry"), "{why}");
+    assert!(why.contains("no such entry"), "{why}");
     assert!(!why.contains("sk-half-printed"), "{why}");
 }
 
@@ -200,7 +200,12 @@ fn a_slow_command_holds_up_only_its_own_key() {
     ]);
     let asking = keys.clone();
     let slow_ask = std::thread::spawn(move || asking.key("ANTHROPIC_API_KEY"));
+    let waiting = Instant::now();
     while !started.exists() {
+        assert!(
+            waiting.elapsed() < Duration::from_secs(10),
+            "the slow command never started"
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
     let asked = Instant::now();

@@ -48,52 +48,69 @@ pub(crate) fn jwt_expiry(key: &str) -> Option<SystemTime> {
 
 /// `2026-12-03T11:00:00Z`, `2026-12-03T18:00:00.25+07:00`: an RFC 3339 time
 /// (`T` or a space between date and time, either case) on a date the
-/// calendar has.
+/// calendar has. The layout is fixed: `YYYY-MM-DD`, `hh:mm:ss`, digits after
+/// a decimal point, a zone of `Z` or `+hh:mm`.
 fn rfc3339(s: &str) -> Option<SystemTime> {
-    let num = |part: &str| {
-        part.parse::<i64>()
-            .ok()
-            .filter(|_| part.bytes().all(|b| b.is_ascii_digit()))
-    };
-    let (date, rest) = (s.get(..10)?, s.get(10..)?);
-    let sep = rest.chars().next()?;
-    if !matches!(sep, 'T' | 't' | ' ') {
+    let at = |i: usize, allowed: &[u8]| s.as_bytes().get(i).is_some_and(|b| allowed.contains(b));
+    if !(at(4, b"-") && at(7, b"-") && at(10, b"Tt ") && at(13, b":") && at(16, b":")) {
         return None;
     }
-    let mut ymd = date.split('-');
-    let (y, m, d) = (num(ymd.next()?)?, num(ymd.next()?)?, num(ymd.next()?)?);
-    let time = rest.get(1..)?;
-    let zone_at = time.find(['Z', 'z', '+', '-'])?;
-    let (clock, zone) = time.split_at(zone_at);
-    let (hms, frac) = clock.split_once('.').unwrap_or((clock, ""));
-    let mut hms = hms.split(':');
-    let (h, mi, sec) = (num(hms.next()?)?, num(hms.next()?)?, num(hms.next()?)?);
+    let (y, m, d) = (digits(s, 0, 4)?, digits(s, 5, 2)?, digits(s, 8, 2)?);
+    let (h, mi, sec) = (digits(s, 11, 2)?, digits(s, 14, 2)?, digits(s, 17, 2)?);
     let ok =
         (1..=12).contains(&m) && (1..=days_in(y, m)).contains(&d) && h < 24 && mi < 60 && sec < 61;
-    if !ok
-        || ymd.next().is_some()
-        || hms.next().is_some()
-        || !frac.bytes().all(|b| b.is_ascii_digit())
-    {
+    if !ok {
         return None;
     }
-    let offset = match zone {
-        "Z" | "z" => 0,
-        _ => {
-            let sign = if zone.starts_with('-') { -1 } else { 1 };
-            let (oh, om) = zone.get(1..)?.split_once(':')?;
-            let (oh, om) = (num(oh)?, num(om)?);
-            if oh > 23 || om > 59 {
-                return None;
-            }
-            sign * (oh * 3600 + om * 60)
-        }
+    let rest = s.get(19..)?;
+    let (frac, zone) = match rest.strip_prefix('.') {
+        Some(after) => after.split_at(after.bytes().take_while(u8::is_ascii_digit).count()),
+        None => ("", rest),
     };
-    let secs = days_from_civil(y, m, d) * 86_400 + h * 3600 + mi * 60 + sec - offset;
-    let nanos = format!("{frac:0<9}")
-        .get(..9)
-        .and_then(|n| n.parse::<u32>().ok())?;
-    UNIX_EPOCH.checked_add(Duration::new(u64::try_from(secs).ok()?, nanos))
+    if rest.starts_with('.') && frac.is_empty() {
+        return None;
+    }
+    let secs = days_from_civil(y, m, d) * 86_400 + h * 3600 + mi * 60 + sec - offset(zone)?;
+    let whole = Duration::from_secs(secs.unsigned_abs());
+    let start = if secs < 0 {
+        UNIX_EPOCH.checked_sub(whole)
+    } else {
+        UNIX_EPOCH.checked_add(whole)
+    };
+    start?.checked_add(Duration::from_nanos(nanos(frac)))
+}
+
+/// The `n` ASCII digits of `s` at byte `at`, as a number.
+fn digits(s: &str, at: usize, n: usize) -> Option<i64> {
+    let part = s.get(at..at.checked_add(n)?)?;
+    part.bytes()
+        .all(|b| b.is_ascii_digit())
+        .then(|| part.parse().ok())?
+}
+
+/// A zone's offset east of UTC in seconds: `Z`, or `+hh:mm` / `-hh:mm`.
+fn offset(zone: &str) -> Option<i64> {
+    if matches!(zone, "Z" | "z") {
+        return Some(0);
+    }
+    let sign = match zone.as_bytes().first()? {
+        b'+' => 1,
+        b'-' => -1,
+        _ => return None,
+    };
+    if zone.len() != 6 || zone.as_bytes().get(3) != Some(&b':') {
+        return None;
+    }
+    let (oh, om) = (digits(zone, 1, 2)?, digits(zone, 4, 2)?);
+    (oh < 24 && om < 60).then_some(sign * (oh * 3600 + om * 60))
+}
+
+/// A fraction of a second's digits as nanoseconds: the first nine count.
+fn nanos(frac: &str) -> u64 {
+    frac.bytes()
+        .chain(std::iter::repeat(b'0'))
+        .take(9)
+        .fold(0, |n, b| n * 10 + u64::from(b - b'0'))
 }
 
 /// How many days month `m` of year `y` has (proleptic Gregorian).
