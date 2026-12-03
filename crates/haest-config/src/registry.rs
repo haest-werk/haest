@@ -113,7 +113,9 @@ pub enum Scope {
 pub struct Def {
     /// The TOML name; the flag and the variable are spelled from it.
     pub key: &'static str,
-    /// The heading it is listed under.
+    /// The heading it is listed under. A group's rows sit side by side in
+    /// [`DEFS`], so a list that starts a heading where the group changes
+    /// shows each group once.
     pub group: &'static str,
     /// What values it takes.
     pub kind: Kind,

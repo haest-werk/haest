@@ -249,26 +249,22 @@ fn profiles(out: &mut String) {
     }
 }
 
-/// The whole doc.
+/// The whole doc: a group is a run of rows side by side in the registry.
 fn reference() -> String {
-    let mut groups: Vec<&str> = DEFS.iter().map(|d| d.group).collect();
-    groups.dedup();
+    let groups: Vec<&[Def]> = DEFS.chunk_by(|a, b| a.group == b.group).collect();
     let mut out = INTRO.to_string();
     out.push_str("\n| Group | Settings |\n|---|---|\n");
-    for group in &groups {
-        let keys: Vec<String> = DEFS
+    for rows in &groups {
+        let keys: Vec<String> = rows
             .iter()
-            .filter(|d| d.group == *group)
             .map(|d| format!("[`{0}`](#{0})", d.key))
             .collect();
-        let _ = writeln!(out, "| {group} | {} |", keys.join(", "));
+        let _ = writeln!(out, "| {} | {} |", rows[0].group, keys.join(", "));
     }
     out.push_str("| [Profiles](#profiles) | the built-in ones, and your own |\n");
-    for group in &groups {
-        let _ = writeln!(out, "\n## {group}");
-        DEFS.iter()
-            .filter(|d| d.group == *group)
-            .for_each(|d| setting(&mut out, d));
+    for rows in &groups {
+        let _ = writeln!(out, "\n## {}", rows[0].group);
+        rows.iter().for_each(|d| setting(&mut out, d));
     }
     profiles(&mut out);
     out
@@ -285,6 +281,25 @@ fn the_settings_reference_is_what_the_registry_writes() {
         on_disk == doc,
         "docs/settings.md is not what the registry writes: HAEST_BLESS=1 cargo test -p haest-config reference"
     );
+}
+
+/// A group's rows sit side by side in the registry, so the reference lists
+/// each group once, in its index and as one section. A row placed apart is
+/// named, with the row its group's others end at.
+#[test]
+fn each_group_is_one_run_of_rows() {
+    let mut runs: Vec<&[Def]> = Vec::new();
+    for run in DEFS.chunk_by(|a, b| a.group == b.group) {
+        let group = run[0].group;
+        if let Some(earlier) = runs.iter().find(|r| r[0].group == group) {
+            panic!(
+                "`{}` is in the group {group:?}, apart from its other rows: move it beside `{}` in registry.rs",
+                run[0].key,
+                earlier[earlier.len() - 1].key,
+            );
+        }
+        runs.push(run);
+    }
 }
 
 /// What the reference shows for a setting is one value, however it is spelled.
