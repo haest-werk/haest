@@ -143,8 +143,12 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   the prompt, for a reply in your own words; input another program sends
   meanwhile wins, as it does for an approval: the questions are left, and
   its turn runs at once, with no key pressed. `-p` and `haest attach` draw
-  the blocks and ask none (`haest attach` says so); `--json` and
-  `--stdio` are as before.
+  the blocks and ask none (`haest attach` says so when they are of a kind
+  the session asks); `--json` and `--stdio` are as before.
+- haest-wire: `Inventory::anvil`, the ANVIL kinds the conversation's
+  human is asked with, by name; haest-runtime fills it from the `anvil`
+  setting. The `inventory` reply gains the key `anvil`, left out when no
+  kind is asked, so a reply from an older haest reads as none.
 
 ### Breaking changes
 

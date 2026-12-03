@@ -1,13 +1,13 @@
 //! What a conversation offers, as a peer asks it: the tools the model sees,
-//! the mods' commands, the skills found, and each MCP server, connected or
-//! failed with its reason.
+//! the mods' commands, the skills found, each MCP server, connected or
+//! failed with its reason, and the ANVIL kinds its human is asked with.
 
 use std::sync::Arc;
 
 use haest_core::{fs::MemFs, skills::SkillSources};
 use haest_mcp::{McpServerConfig, McpTransport};
 use haest_session::{Hub, start};
-use haest_settings::Settings;
+use haest_settings::{AnvilKinds, Settings};
 use haest_wire::McpState;
 use rmcp::ServiceExt;
 
@@ -25,6 +25,7 @@ async fn the_inventory_lists_what_the_conversation_offers() {
     let settings = Settings {
         mods: true,
         skills: SkillSources::ALL,
+        anvil: AnvilKinds::from_words(["input", "choice"]).unwrap(),
         ..hardcoded()
     };
     let hub = Hub::new("s1");
@@ -63,6 +64,7 @@ async fn the_inventory_lists_what_the_conversation_offers() {
         offered.commands
     );
     assert_eq!(offered.skills, ["review"]);
+    assert_eq!(offered.anvil, ["choice", "input"]);
     let servers: Vec<_> = (offered.mcp_servers.iter())
         .map(|s| (s.name.as_str(), s.status, s.error.is_some()))
         .collect();

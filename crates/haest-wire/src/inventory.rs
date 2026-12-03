@@ -26,6 +26,12 @@ pub struct Inventory {
     /// The MCP servers it was set up with: each connected one in the order it
     /// was added, then each that failed.
     pub mcp_servers: Vec<McpServerInfo>,
+    /// The ANVIL block kinds its human is asked with (the `anvil`
+    /// setting), by name as `--anvil` spells them; empty when none, and
+    /// from a haest older than this field. A peer that shows the
+    /// conversation tells by it which blocks in an answer ask something.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub anvil: Vec<String>,
 }
 
 impl Inventory {

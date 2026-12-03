@@ -136,7 +136,10 @@ async fn attached(
             "Attached to {sid} (session {session}, {model}). Ctrl+D detaches and it goes on, /stop ends it, /help for more."
         ),
     );
-    let view = Arc::new(Mutex::new(View::default()));
+    // Its reply names the ANVIL kinds the session asks (it waits for a
+    // running turn to end).
+    let inventory = peer.send(Request::Inventory).await?;
+    let view = Arc::new(Mutex::new(View::new(inventory)));
     let left = Arc::new(AtomicBool::new(false));
     let (ended_tx, mut ended) = watch::channel(false);
     let (tx, rx) = mpsc::channel(16);
@@ -268,16 +271,8 @@ impl Following {
         }
     }
 
-    /// One frame: a request refused is said; the rest as [`View::frame`]
-    /// says.
+    /// One frame, as [`View::frame`] says.
     fn show(&self, frame: &Frame) {
-        if let Body::Wire(Outbound::Reply {
-            ok: false, error, ..
-        }) = &frame.body
-        {
-            let why = error.as_deref().unwrap_or("refused");
-            return self.say(Level::Error, why);
-        }
         let shown = self.view.lock().unwrap().frame(frame);
         match shown {
             Shown::Frame => self.term.lock().unwrap().frame(frame, Instant::now()),

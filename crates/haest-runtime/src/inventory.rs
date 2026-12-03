@@ -8,8 +8,8 @@ use crate::{Runtime, Ui};
 
 /// `rt`'s inventory: the tools the model is offered now (a deferred tool
 /// not yet loaded is not one), haest's own slash commands then the mods',
-/// the skills, and each MCP
-/// server, connected or failed. Its Agent tool names no subagent kinds.
+/// the skills, each MCP server, connected or failed, and the ANVIL kinds
+/// the `anvil` setting asks. Its Agent tool names no subagent kinds.
 pub(crate) fn of<U: Ui>(rt: &Runtime<U>) -> Inventory {
     let mut offered = Inventory::new(env!("CARGO_PKG_VERSION"));
     let tools = rt.agent().deps().tools().tools();
@@ -22,5 +22,7 @@ pub(crate) fn of<U: Ui>(rt: &Runtime<U>) -> Inventory {
     let failed =
         (mcp.failures().into_iter()).map(|f| McpServerInfo::failed(f.name(), report(f.error())));
     offered.mcp_servers = connected.chain(failed).collect();
+    let anvil = rt.hooks().settings().anvil.words();
+    offered.anvil = anvil.into_iter().map(String::from).collect();
     offered
 }

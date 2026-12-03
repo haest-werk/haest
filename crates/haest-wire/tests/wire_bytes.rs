@@ -521,7 +521,8 @@ fn the_tasks_frame_is_the_line_it_is() {
 }
 
 /// The inventory a reply carries: camelCase keys, an MCP server's state as
-/// a word, its error only when it failed.
+/// a word, its error only when it failed, the ANVIL kinds only when some
+/// are asked.
 #[test]
 fn the_inventory_is_the_json_it_is() {
     let mut offered = Inventory::new("0.9.0");
@@ -535,5 +536,12 @@ fn the_inventory_is_the_json_it_is() {
     pinned(
         &offered,
         r#"{"version":"0.9.0","tools":["Read"],"commands":["model","plan"],"skills":["review"],"agents":[],"mcpServers":[{"name":"echo","status":"connected"},{"name":"broken","status":"failed","error":"spawn /no/such/program"}]}"#,
+    );
+    // The ANVIL kinds asked, last, only when there are some: the line
+    // above, with none, is also what an older haest sends.
+    offered.anvil = vec!["choice".into(), "input".into()];
+    pinned(
+        &offered,
+        r#"{"version":"0.9.0","tools":["Read"],"commands":["model","plan"],"skills":["review"],"agents":[],"mcpServers":[{"name":"echo","status":"connected"},{"name":"broken","status":"failed","error":"spawn /no/such/program"}],"anvil":["choice","input"]}"#,
     );
 }

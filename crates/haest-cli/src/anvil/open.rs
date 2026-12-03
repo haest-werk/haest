@@ -104,11 +104,11 @@ pub(crate) struct DueBlock {
     pub(crate) framed: bool,
 }
 
-/// `text`, an answer, holds a block a human could answer: one of the kinds
-/// that ask, in a fence that closed.
+/// `text`, an answer, holds a block a human could answer: one of `kinds`
+/// with something to answer, in a fence that closed.
 #[cfg(feature = "daemon")]
-pub(crate) fn asks_anything(text: &str) -> bool {
-    !answerable([text], AnvilKinds::ALL).is_empty()
+pub(crate) fn asks_anything(text: &str, kinds: AnvilKinds) -> bool {
+    !answerable([text], kinds).is_empty()
 }
 
 /// The blocks of `kinds` in the closed fences of an answer's `texts` that
