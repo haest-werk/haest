@@ -369,6 +369,18 @@ impl CustomProviderConfig {
             .or_else(|| self.api_key_env.as_ref().and_then(|k| keys.key(k)))
     }
 
+    /// Why the key `apiKeyEnv` names could not be read although its source
+    /// is set (the host's [`why_none`](KeySource::why_none): a command that
+    /// failed); None when it was read, or there is nothing to read (`apiKey`
+    /// itself, no `apiKeyEnv`, or a variable that is simply unset).
+    pub(crate) fn unreadable_key(&self, keys: &dyn KeySource) -> Option<String> {
+        if self.api_key.is_some() {
+            return None;
+        }
+        let name = self.api_key_env.as_deref()?;
+        keys.key(name).is_none().then(|| keys.why_none(name))?
+    }
+
     /// [`key`](Self::key), or the placeholder.
     fn sent_key(&self, keys: &dyn KeySource) -> String {
         self.key(keys).unwrap_or_else(|| NO_KEY.into())

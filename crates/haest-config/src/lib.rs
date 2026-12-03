@@ -169,6 +169,7 @@ mod error;
 mod fields;
 mod file;
 mod handed;
+mod key_command;
 mod keys;
 mod loader;
 mod profiles;

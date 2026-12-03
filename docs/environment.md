@@ -56,6 +56,32 @@ GenerateImage (`image = true`) also uses `OPENROUTER_API_KEY` and
 [examples/providers.json](examples/providers.json) for a local server and a
 gateway.
 
+Each of those names is looked for in four places, and the first one that is
+set answers. For `ANTHROPIC_API_KEY`:
+
+1. `HAEST_ANTHROPIC_API_KEY`: haest's own, so it can have a key of its own
+   beside a program that bills the plain one (Claude Code bills
+   `ANTHROPIC_API_KEY`);
+2. `HAEST_ANTHROPIC_API_KEY_COMMAND`: a command that prints the key;
+3. `ANTHROPIC_API_KEY`;
+4. `ANTHROPIC_API_KEY_COMMAND`.
+
+A `_COMMAND` keeps the key out of the environment altogether. It runs with
+`sh -c` the first time the key is needed, sees haest's environment, and what
+it prints, trimmed, is the key for the rest of the run:
+
+```sh
+export HAEST_ANTHROPIC_API_KEY_COMMAND='security find-generic-password -s anthropic -w'
+export HAEST_OPENROUTER_API_KEY_COMMAND='pass show openrouter'
+```
+
+A command that fails, prints nothing or runs past 30 seconds leaves the key
+unreadable: the run fails naming the variable and the command's first line
+of stderr, never what it printed. The place that was set answers even when
+it fails, so a later one never stands in for it. Base URLs, `apiKeyEnv` names
+and `HAEST_BROKER_TOKEN` are looked up the same way (a name that starts with
+`HAEST_` is not prefixed again).
+
 ### The broker link's token
 
 `HAEST_BROKER_TOKEN`: the token a link to a broker (`broker_url`) sends in

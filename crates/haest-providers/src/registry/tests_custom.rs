@@ -28,6 +28,37 @@ async fn custom_providers_come_from_providers_json_by_dialect() {
     assert!(reg.names().contains(&"local".to_string()));
 }
 
+/// A local server takes any key, so an entry with no key sends a
+/// placeholder; but an `apiKeyEnv` whose source is set and failed (its
+/// command) is a provider that cannot be used, not one sent a placeholder
+/// that the gateway then refuses with a bare 401.
+#[test]
+fn an_api_key_env_the_host_could_not_read_makes_the_entry_unavailable() {
+    struct Failed;
+    impl haest_core::KeySource for Failed {
+        fn key(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn why_none(&self, name: &str) -> Option<String> {
+            (name == "GATEWAY_KEY").then(|| "GATEWAY_KEY_COMMAND: exit 1".to_string())
+        }
+    }
+    let custom = entries(json!({
+        "gateway": {"type": "openai", "baseURL": "http://gw/v1", "apiKeyEnv": "GATEWAY_KEY"},
+        "local": {"type": "openai", "baseURL": "http://localhost:1234/v1", "apiKeyEnv": "LOCAL_KEY"},
+    }));
+    let reg = registry(Failed, custom);
+    match reg.resolve("gateway:m") {
+        Err(ModelError::Unavailable { provider, source }) => {
+            assert_eq!(provider, "gateway");
+            assert!(source.to_string().contains("exit 1"), "{source}");
+        }
+        other => panic!("{other:?}"),
+    }
+    // No reason: no key at all, and the placeholder goes as before.
+    assert_eq!(reg.resolve("local:m").unwrap().provider().id(), "local");
+}
+
 /// Anthropic signs thinking per endpoint: a gateway's signature sent to
 /// Anthropic itself (or the other way round) is a refused request.
 #[tokio::test]

@@ -32,6 +32,16 @@ pub trait KeySource: Send + Sync {
     /// The value named `name`, or None. Implementations answer an empty
     /// value as None.
     fn key(&self, name: &str) -> Option<String>;
+
+    /// Why [`key`](Self::key) has no value for `name` although the host
+    /// knows where it should come from (a command meant to print it
+    /// failed), or None: then there simply is none. A built-in provider
+    /// reports a reason as [`ModelError::Unavailable`](crate::ModelError::Unavailable),
+    /// not as a missing key. None unless a source says otherwise.
+    fn why_none(&self, name: &str) -> Option<String> {
+        let _ = name;
+        None
+    }
 }
 
 impl<F: Fn(&str) -> Option<String> + Send + Sync> KeySource for F {

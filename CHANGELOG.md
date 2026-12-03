@@ -6,6 +6,30 @@ versioned on its own, is not in the workspace. Wire formats change only where an
 entry says so: the session file, `--json` NDJSON, `providers.json`,
 `.mcp.json`, the settings keys and the `HAEST_*` variables.
 
+## Unreleased
+
+### Added
+
+- A provider key (and every other name haest asks its keys for: a base URL,
+  an `apiKeyEnv`, `HAEST_BROKER_TOKEN`) is looked for under haest's own name
+  first, and can be a command that prints it. For `ANTHROPIC_API_KEY` the
+  first of `HAEST_ANTHROPIC_API_KEY`, `HAEST_ANTHROPIC_API_KEY_COMMAND`,
+  `ANTHROPIC_API_KEY` and `ANTHROPIC_API_KEY_COMMAND` that is set answers,
+  so haest can have a key of its own beside Claude Code's, and a key need
+  not sit in the environment at all. A `_COMMAND` runs once with `sh -c`;
+  one that fails, prints nothing or runs past 30 seconds fails the run
+  naming the variable and the command's first line of stderr, never what it
+  printed. The place that was set answers even when it fails, so a later
+  one never stands in for it. docs/environment.md has the details.
+- haest-core: `KeySource::why_none`, defaulted to None: a host says why it
+  has no value for a name it knows the source of. A built-in provider, and
+  a providers.json entry whose `apiKeyEnv` it names, then fail as
+  `ModelError::Unavailable` with that reason instead of `MissingKey` (or,
+  for the entry, instead of sending a placeholder key).
+- haest-config: `Keys` is that source for the CLI, ACP, `--stdio` and the
+  daemon (`Keys::key` does the lookup above, `Keys::get` still reads one
+  variable as it is); `Keys::with_command_timeout` sets the 30 seconds.
+
 ## 0.10.0 (2026-12-03)
 
 haest-issues 0.9.0 goes with it: nothing in it changed, and its haest-core

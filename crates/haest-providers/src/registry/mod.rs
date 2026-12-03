@@ -435,6 +435,12 @@ impl ProviderRegistry {
                 provider: name.to_string(),
                 source: Box::new(problem),
             })?;
+            if let Some(why) = cfg.unreadable_key(keys) {
+                return Err(ModelError::Unavailable {
+                    provider: name.to_string(),
+                    source: why.into(),
+                });
+            }
             let options = match cfg.dialect {
                 Dialect::Anthropic => Options::Anthropic(cfg.anthropic_options(name, keys)),
                 Dialect::OpenAi => Options::Compat(Box::new(cfg.compat_options(name, keys))),

@@ -1,6 +1,6 @@
 use std::{collections::HashMap, sync::Arc};
 
-use haest_core::{provider::ModelError, testing::ScriptedProvider};
+use haest_core::{KeySource, provider::ModelError, testing::ScriptedProvider};
 use serde_json::json;
 
 use super::*;
@@ -70,6 +70,35 @@ fn built_ins_need_their_key_and_the_error_names_it() {
         reg.resolve("no-colon"),
         Err(ModelError::BadSpec { .. })
     ));
+}
+
+/// A key the host knows where to get but could not (its command failed)
+/// is a provider that cannot be used, with the host's reason: "set its key"
+/// would send the human to fix a key that is set.
+#[test]
+fn a_key_the_host_could_not_read_makes_its_provider_unavailable_with_the_reason() {
+    struct Failed;
+    impl KeySource for Failed {
+        fn key(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn why_none(&self, name: &str) -> Option<String> {
+            (name == "ANTHROPIC_API_KEY").then(|| "ANTHROPIC_API_KEY_COMMAND: exit 3".to_string())
+        }
+    }
+    let reg = registry(Failed, CustomProviders::new());
+    match reg.resolve("anthropic:claude-opus-5-5") {
+        Err(ModelError::Unavailable { provider, source }) => {
+            assert_eq!(provider, "anthropic");
+            assert!(source.to_string().contains("exit 3"), "{source}");
+        }
+        other => panic!("{other:?}"),
+    }
+    // A key with no reason is still a missing one.
+    assert_eq!(
+        missing_key(&reg, "openrouter:x/y").as_deref(),
+        Some("OPENROUTER_API_KEY")
+    );
 }
 
 /// A base URL whose password holds an unescaped `/` reads to a URL parser

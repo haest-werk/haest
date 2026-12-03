@@ -17,9 +17,16 @@ use crate::{
 
 /// The key `key`, or the error that names it.
 fn need(keys: &dyn KeySource, key: &str, provider: &str) -> Result<String, ModelError> {
-    keys.key(key).ok_or_else(|| ModelError::MissingKey {
-        provider: provider.into(),
-        key: key.into(),
+    keys.key(key).ok_or_else(|| match keys.why_none(key) {
+        // Set, but unreadable: fixing the key's source is the move, not setting one.
+        Some(why) => ModelError::Unavailable {
+            provider: provider.into(),
+            source: why.into(),
+        },
+        None => ModelError::MissingKey {
+            provider: provider.into(),
+            key: key.into(),
+        },
     })
 }
 

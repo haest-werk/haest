@@ -405,9 +405,13 @@ fn build_failed(e: BuildError) -> String {
     match e {
         BuildError::Model(e) => {
             let next = match &e {
-                ModelError::MissingKey { .. } => "Set its key, or pick",
-                ModelError::Unavailable { .. } => "Fix the provider's configuration, or pick",
-                _ => "Pick",
+                ModelError::MissingKey { key, .. } => format!(
+                    "Set its key (HAEST_{key} or {key}, or a command that prints it in HAEST_{key}_COMMAND or {key}_COMMAND), or pick"
+                ),
+                ModelError::Unavailable { .. } => {
+                    "Fix the provider's configuration, or pick".into()
+                }
+                _ => "Pick".into(),
             };
             format!(
                 "{}. {next} another model with -m (haest models lists them).",
@@ -671,6 +675,15 @@ mod tests {
         };
         let said = build_failed(BuildError::Model(missing));
         assert!(said.contains("Set its key"), "{said}");
+        // It names the places the key is looked for, haest's own first.
+        let places = [
+            "HAEST_ANTHROPIC_API_KEY ",
+            "HAEST_ANTHROPIC_API_KEY_COMMAND",
+            " ANTHROPIC_API_KEY_COMMAND",
+        ];
+        let at: Vec<Option<usize>> = places.iter().map(|p| said.find(p)).collect();
+        assert!(at.iter().all(Option::is_some), "{said}");
+        assert!(at[0] < at[1], "{said}");
         let unknown = ModelError::UnknownProvider {
             provider: "nope".into(),
             known: vec!["anthropic".into()],
