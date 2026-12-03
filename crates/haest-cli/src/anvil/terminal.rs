@@ -117,8 +117,9 @@ async fn answers(ui: &TermUi, blocks: &[Block]) -> Option<Vec<Stamp>> {
 }
 
 /// The line the human types at `question`, drawn as the terminal's own
-/// question; `hidden`: not shown as it is typed. None on Ctrl+D or Ctrl+C,
-/// or when the question can no longer be drawn (the conversation ended).
+/// question, ended with Enter; `hidden`: not shown as it is typed. None on
+/// Ctrl+D (keys typed before it included) or Ctrl+C, or when the question
+/// can no longer be drawn (the conversation ended).
 async fn line(ui: &TermUi, question: &str, hidden: bool) -> Option<String> {
     let _terminal = ui.stdin.lock().await;
     // The terminal's status says a question waits, never which.
@@ -142,7 +143,9 @@ async fn line(ui: &TermUi, question: &str, hidden: bool) -> Option<String> {
         _ = tokio::signal::ctrl_c() => None,
     };
     answering.answered(line.as_deref());
-    line
+    // Keys handed over with Ctrl+D never ended the line: they leave the
+    // question as an empty Ctrl+D does, and answer nothing.
+    line.filter(|l| l.ends_with('\n'))
 }
 
 /// Resolves once another program's input waits for a turn (true), or the

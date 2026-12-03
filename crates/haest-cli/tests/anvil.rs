@@ -133,6 +133,28 @@ fn ctrl_d_leaves_the_questions_for_a_reply_in_the_humans_words() {
     assert_eq!(pty.screen().matches(ASKED).count(), 1, "{}", pty.screen());
 }
 
+/// Keys handed over with Ctrl+D and no Enter answer nothing: the line was
+/// never ended, so the question is left as an empty Ctrl+D leaves it, and
+/// no stamp goes back.
+#[test]
+fn keys_handed_over_with_ctrl_d_answer_nothing() {
+    let home = Home::new("anvil-eof-keys");
+    let model = FakeModel::new([asking()]);
+    home.serve(&model);
+    let (mut pty, end) = Pty::open();
+    let haest = Running::spawn(haest_on(&home, &["deploy"], &end));
+    drop(end);
+    let asked = pty.wait_for(WAIT, |s| s.contains(ASKED)) && pty.wait_for_flushes(WAIT, 1);
+    assert!(asked, "{}", pty.screen());
+    let before = pty.screen().len();
+    pty.type_keys("1\x04");
+    let left = pty.wait_for(WAIT, |s| s[before..].contains("unanswered"))
+        && pty.at_prompt(before, WAIT, "");
+    drop(haest);
+    assert!(left, "{}", pty.screen());
+    assert_eq!(model.requests().len(), 1, "{}", pty.screen());
+}
+
 /// `-p` (and `--json -p`) draws the answer and exits: one model call, no
 /// question.
 #[test]
