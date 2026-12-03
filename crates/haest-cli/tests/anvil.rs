@@ -1,6 +1,11 @@
 //! ANVIL blocks in an answer, as the `haest` binary handles them: the REPL
 //! asks them once the turn has ended and sends the answer back as the
-//! anvil-md crate's stamp; a run that answers once never asks.
+//! anvil-md crate's stamp, framed as data; a run that answers once never
+//! asks.
+//!
+//! No test sleeps for haest to be ready: a question is answered once the
+//! terminal saw it drop what was typed ahead ([`Pty::wait_for_flushes`]),
+//! the prompt once the line editor has the terminal ([`Pty::at_prompt`]).
 
 mod support;
 
@@ -10,6 +15,7 @@ use std::{
 };
 
 use anvil_md::{Answer, Fence, StampOptions, parse};
+use haest::mods::__private::anvil::unframed;
 use serde_json::Value;
 use support::{FakeModel, Home, LOCAL_KEY, Parent, Reply, pty::Pty, ty};
 
@@ -33,6 +39,9 @@ fn last_turn(body: &Value) -> String {
     }
 }
 
+/// How long a test waits for anything haest shows.
+const WAIT: Duration = Duration::from_secs(30);
+
 /// `haest` with `args` and `--anvil choice`, on the terminal `pty_end`.
 fn haest_on(home: &Home, args: &[&str], pty_end: &std::os::fd::OwnedFd) -> Command {
     let tty = || Stdio::from(pty_end.try_clone().unwrap());
@@ -44,9 +53,33 @@ fn haest_on(home: &Home, args: &[&str], pty_end: &std::os::fd::OwnedFd) -> Comma
     cmd
 }
 
-fn stop(mut child: Child) {
-    let _ = child.kill();
-    let _ = child.wait();
+/// The `haest` under test: killed and reaped when it drops, however the
+/// test ends.
+struct Running(Child);
+
+impl Running {
+    fn spawn(mut cmd: Command) -> Self {
+        Self(cmd.spawn().unwrap())
+    }
+
+    /// Waits up to `timeout` for it to exit: true when it has.
+    fn exits(&mut self, timeout: Duration) -> bool {
+        let deadline = std::time::Instant::now() + timeout;
+        while std::time::Instant::now() < deadline {
+            if self.0.try_wait().unwrap().is_some() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        false
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
 }
 
 /// The REPL asks the choice once the turn has ended; the row typed goes
@@ -57,22 +90,22 @@ fn an_answered_choice_goes_back_as_the_crates_stamp() {
     let model = FakeModel::new([asking(), Reply::Text("Staging it is.".into())]);
     home.serve(&model);
     let (mut pty, end) = Pty::open();
-    let child = haest_on(&home, &["deploy"], &end).spawn().unwrap();
+    let haest = Running::spawn(haest_on(&home, &["deploy"], &end));
     drop(end);
-    let asked = pty.wait_for(Duration::from_secs(30), |s| s.contains(ASKED));
-    // Past the question's own start: only what is typed after it answers.
-    std::thread::sleep(Duration::from_millis(300));
+    let asked = pty.wait_for(WAIT, |s| s.contains(ASKED)) && pty.wait_for_flushes(WAIT, 1);
+    assert!(asked, "{}", pty.screen());
     pty.type_keys("2\n");
-    let next = asked && pty.wait_for(Duration::from_secs(30), |s| s.contains("Staging it is."));
-    stop(child);
+    let next = pty.wait_for(WAIT, |s| s.contains("Staging it is."));
+    drop(haest);
     assert!(next, "{}", pty.screen());
     let sent = model.requests();
     assert_eq!(sent.len(), 2, "{}", pty.screen());
     let block = &parse(BLOCK, Fence::Complete).blocks[0];
     let pick = Answer::Pick(vec!["stage".into()]);
     let stamp = block.stamp(&pick, &StampOptions::new()).unwrap().to_xml();
+    // The whole turn is the stamp, inside AnvilMod's frame (§8.1).
     let turn = last_turn(&sent[1]);
-    assert!(turn.contains(&stamp), "{stamp}\nnot in\n{turn}");
+    assert_eq!(unframed(&turn), Some(stamp.as_str()), "{turn}");
 }
 
 /// Ctrl+D at the question leaves it: the prompt opens, and the line typed
@@ -83,17 +116,17 @@ fn ctrl_d_leaves_the_questions_for_a_reply_in_the_humans_words() {
     let model = FakeModel::new([asking(), Reply::Text("Fine, neither.".into())]);
     home.serve(&model);
     let (mut pty, end) = Pty::open();
-    let child = haest_on(&home, &["deploy"], &end).spawn().unwrap();
+    let haest = Running::spawn(haest_on(&home, &["deploy"], &end));
     drop(end);
-    let asked = pty.wait_for(Duration::from_secs(30), |s| s.contains(ASKED));
-    std::thread::sleep(Duration::from_millis(300));
+    let asked = pty.wait_for(WAIT, |s| s.contains(ASKED)) && pty.wait_for_flushes(WAIT, 1);
+    assert!(asked, "{}", pty.screen());
+    let before = pty.screen().len();
     pty.type_keys("\x04");
-    let left = asked && pty.wait_for(Duration::from_secs(10), |s| s.contains("unanswered"));
-    // Past the prompt's own start (it asks the terminal where its cursor is).
-    std::thread::sleep(Duration::from_millis(300));
-    pty.type_keys("neither, hold off\n");
-    let next = left && pty.wait_for(Duration::from_secs(30), |s| s.contains("Fine, neither."));
-    stop(child);
+    let left = pty.wait_for(WAIT, |s| s.contains("unanswered"))
+        && pty.at_prompt(before, WAIT, "neither, hold off\n");
+    assert!(left, "{}", pty.screen());
+    let next = pty.wait_for(WAIT, |s| s.contains("Fine, neither."));
+    drop(haest);
     assert!(next, "{}", pty.screen());
     let sent = model.requests();
     assert_eq!(last_turn(&sent[1]), "neither, hold off", "{}", pty.screen());
@@ -112,13 +145,10 @@ fn a_run_that_answers_once_never_asks() {
         let model = FakeModel::new([asking()]);
         home.serve(&model);
         let (pty, end) = Pty::open();
-        let mut child = haest_on(&home, args, &end).spawn().unwrap();
+        let mut haest = Running::spawn(haest_on(&home, args, &end));
         drop(end);
-        let exited = (0..300).any(|_| {
-            std::thread::sleep(Duration::from_millis(100));
-            child.try_wait().unwrap().is_some()
-        });
-        stop(child);
+        let exited = haest.exits(WAIT);
+        drop(haest);
         assert!(exited, "{args:?} still runs:\n{}", pty.screen());
         assert!(pty.screen().contains("Production"), "{}", pty.screen());
         assert!(
