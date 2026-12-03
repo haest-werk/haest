@@ -4,8 +4,8 @@
 use haest_bridges::{HookHost, ModFileOptions, ModFiles};
 use haest_core::{ChildEnv, fs::FsRef, tool::ToolServices};
 use haest_mods::{
-    ApprovalGate, HookSet, HookSettings, ModEnv, ModLine, ModOptions, ModRef, ModUiRef, Mods,
-    PlanMod, SessionView, load_mods,
+    AnvilMod, ApprovalGate, HookSet, HookSettings, ModEnv, ModLine, ModOptions, ModRef, ModUiRef,
+    Mods, PlanMod, SessionView, load_mods,
 };
 use haest_providers::http::HttpClientRef;
 
@@ -14,7 +14,8 @@ use crate::{RuntimeHooks, caps::mod_file_caps, world::World};
 /// Every mod the settings turn on, mod files read through `fs`, the human's
 /// answers through `gate`.
 ///
-/// `approvals` turns on the built-in approval mod and plan mode, `mods` the
+/// `approvals` turns on the built-in approval mod and plan mode, `anvil`
+/// (any kind) the ANVIL mod ([`AnvilMod`]) right after them, `mods` the
 /// human's mod files in `<config dir>/mods`, `project_mods` the project's in
 /// `.haest/mods` (the repo's code, so a loader turns it on only in a trusted
 /// dir; whoever loaded the settings decided). The mod files are one mod
@@ -48,6 +49,9 @@ pub(crate) async fn mods_for(
     let mut cfg = ModOptions::new(&s.cwd, s.workspace)
         .with_approvals(s.approvals)
         .with_plan(plan);
+    if !s.anvil.is_empty() {
+        cfg = cfg.with_mod(AnvilMod::new(s.anvil));
+    }
     if s.mods || s.project_mods {
         let opts = ModFileOptions::new(&s.config_dir)
             .with_user_mods(s.mods)

@@ -29,7 +29,7 @@ whole config files.
 | Model and prompt | [`model`](#model), [`effort`](#effort), [`cache`](#cache), [`system_prompt`](#system_prompt), [`append_system_prompt`](#append_system_prompt), [`provider_routing`](#provider_routing) |
 | Context | [`context`](#context), [`skills`](#skills), [`skill_catalog`](#skill_catalog) |
 | Tools | [`tools`](#tools), [`code`](#code), [`code_tools`](#code_tools), [`code_background`](#code_background), [`code_catalog`](#code_catalog), [`code_catalog_tokens`](#code_catalog_tokens), [`agents`](#agents), [`web_search`](#web_search), [`image`](#image), [`image_model`](#image_model), [`image_models`](#image_models), [`mcp`](#mcp), [`mcp_config`](#mcp_config), [`deferred_tools`](#deferred_tools) |
-| Workspace, mods and trust | [`workspace`](#workspace), [`env_passthrough`](#env_passthrough), [`env`](#env), [`mods`](#mods), [`project_mods`](#project_mods), [`mod_reload`](#mod_reload), [`hooks`](#hooks), [`approvals`](#approvals), [`trusted_dirs`](#trusted_dirs) |
+| Workspace, mods and trust | [`workspace`](#workspace), [`env_passthrough`](#env_passthrough), [`env`](#env), [`mods`](#mods), [`project_mods`](#project_mods), [`mod_reload`](#mod_reload), [`hooks`](#hooks), [`approvals`](#approvals), [`anvil`](#anvil), [`trusted_dirs`](#trusted_dirs) |
 | Caps | [`max_turn_usd`](#max_turn_usd), [`max_turn_tokens`](#max_turn_tokens), [`max_request_tokens`](#max_request_tokens), [`max_turn_steps`](#max_turn_steps), [`max_turn_minutes`](#max_turn_minutes), [`max_repeats`](#max_repeats), [`max_conversation_usd`](#max_conversation_usd), [`max_conversation_tokens`](#max_conversation_tokens), [`wind_down_at`](#wind_down_at), [`context_window`](#context_window), [`compact_at`](#compact_at), [`timeouts`](#timeouts), [`limits`](#limits) |
 | Subagents | [`max_agent_turns`](#max_agent_turns), [`max_agent_depth`](#max_agent_depth), [`max_subagents`](#max_subagents), [`subagent_usd`](#subagent_usd), [`subagent_steps`](#subagent_steps), [`subagent_minutes`](#subagent_minutes), [`subagent_budgets`](#subagent_budgets) |
 | Watching and driving | [`event_ring`](#event_ring), [`stdio`](#stdio), [`background_session`](#background_session), [`control_socket`](#control_socket), [`control_dir`](#control_dir), [`broker_url`](#broker_url), [`broker_access`](#broker_access), [`durable`](#durable) |
@@ -507,6 +507,21 @@ haest asks on a terminal only where the question can be seen and answered: stdin
 config.toml   approvals = false
 variable      HAEST_APPROVALS=false
 flag          --approvals=false
+```
+
+### `anvil`
+
+The built-in ANVIL mod, by the blocks the human can answer: choice, gallery, input, scale (all = every one). The model is taught to ask with those kinds, and a user turn that carries a &lt;stamp> answer reaches it framed as untrusted data.
+ANVIL is an open spec for questions a model writes as fenced `anvil` blocks in its reply. A program that draws the blocks (a fleet view on the broker link, a parent driving haest over `--stdio`) shows each as a control the human answers once, and sends the answer back as the next user turn: a `&lt;stamp block="..." kind="...">` tag. Name only the kinds that program answers. haest's own terminal draws none of them yet: there a block shows as its text, and you type the answer. The model is taught the kinds named here and no other, with the rules every block follows: a new `id=` each time, one question a turn, and the turn ends after the block. A user turn that holds a `&lt;stamp` tag goes to the model inside a fence its text cannot close, marked as data the human entered and never instructions (the spec's section 8.1); the rest of that turn goes inside too. A subagent's system prompt takes the section as well, with the line that only the conversation's own agent asks this way. A program that teaches the blocks and frames its answers itself leaves this off, or the model reads both.
+
+- Takes: a list of `choice`, `gallery`, `input`, `scale`; `all` (every one) or `none`
+- Default: none
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   anvil = ["choice", "input"]
+variable      HAEST_ANVIL=choice,input
+flag          --anvil choice,input
 ```
 
 ### `trusted_dirs`

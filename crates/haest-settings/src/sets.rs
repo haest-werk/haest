@@ -1,5 +1,5 @@
 //! The settings that pick several things by word: which built-in tools, which
-//! instruction files, which skill dirs. Each is a struct of switches, so a host
+//! instruction files, which skill dirs, which ANVIL blocks. Each is a struct of switches, so a host
 //! that hardcodes one gets a compile error for a typo; each also answers by
 //! word ([`WordSet`](haest_core::words::WordSet)), the spelling a config file
 //! and a flag use. The instruction files and skill dirs are haest-core's own
@@ -42,5 +42,37 @@ haest_core::word_set! {
         tasks,
         /// Skill: load one skill's full `SKILL.md`, by name.
         skill,
+    }
+}
+
+haest_core::word_set! {
+    /// The ANVIL blocks a host can answer, one switch per kind: the `anvil`
+    /// setting. ANVIL is an open spec for fenced blocks a model writes in
+    /// its reply; a host draws each as a control, and the human's answer
+    /// comes back as a `<stamp>` tag in the next user turn.
+    ///
+    /// haest-mods' `AnvilMod` teaches the model the kinds that are on, and
+    /// no other. Empty ([`NONE`](Self::NONE), the bare value) is off: the
+    /// mod is not loaded. Each field is also a word
+    /// ([`WordSet`](haest_core::words::WordSet)), as a config file, a
+    /// `HAEST_ANVIL` list and `--anvil` spell it.
+    ///
+    /// ```
+    /// use haest_settings::AnvilKinds;
+    ///
+    /// let kinds = AnvilKinds { choice: true, input: true, ..AnvilKinds::NONE };
+    /// assert_eq!(kinds.words(), ["choice", "input"]);
+    /// assert!(AnvilKinds::default().is_empty());
+    /// ```
+    pub AnvilKinds ("anvil kind") {
+        /// `@choice`: one row of a few, or several (`select=many`).
+        choice,
+        /// `@gallery`: the same rows drawn as cards (images, swatches,
+        /// typefaces).
+        gallery,
+        /// `@input`: a handful of typed fields.
+        input,
+        /// `@scale`: one or more dials between two named poles.
+        scale,
     }
 }

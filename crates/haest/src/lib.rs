@@ -195,7 +195,7 @@
 //! | `mcp` | [`mcp`]: MCP servers (stdio, streamable HTTP) and their tools | yes |
 //! | `rmcp` | `mcp::rmcp` and `mcp::McpHub::connect_transport`: an MCP server over a transport the host opened (rmcp's types in haest's API); turns on `mcp` | no |
 //! | `code` | [`code`]: the Code tool and the sandbox `js` command, in embedded QuickJS | yes |
-//! | `mods` | [`mods`]: change how haest behaves without forking it, in Rust: native mods, hooks per event; approvals, plan mode | yes |
+//! | `mods` | [`mods`]: change how haest behaves without forking it, in Rust: native mods, hooks per event; approvals, plan mode, ANVIL | yes |
 //! | `bridge-js` | [`bridges`]: `.js` / `.ts` mod files in embedded QuickJS, reloaded as they change; turns on `mods` | yes |
 //! | `bridge-shell` | `bridges::ShellHook`: a hook that is a command run on the host per event, JSON on its stdin and stdout, in haest's dialect or Claude Code's (`bridges::Claude`, so its hook scripts run as they are); turns on `mods` | no |
 //! | `bridge-http` | `bridges::HttpHook`: a hook behind a URL, a POST per event through [`http`], in the same two dialects; turns on `mods` and `http` | no |

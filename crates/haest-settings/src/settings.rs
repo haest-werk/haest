@@ -16,7 +16,8 @@ use haest_core::{
 
 use crate::{
     CacheSettings, CapSettings, CodeCatalog, ContextSources, LimitSettings, ModReload,
-    TimeoutSettings, sets::BuiltinTools,
+    TimeoutSettings,
+    sets::{AnvilKinds, BuiltinTools},
 };
 
 /// The model a run uses when none is configured: [`Settings::bare`]'s `model_spec`.
@@ -137,6 +138,10 @@ pub struct Settings {
     /// The built-in approval mod: in the real workspace, asks before a shell
     /// command that cannot be undone. Bare: on.
     pub approvals: bool,
+    /// The ANVIL blocks the host draws and answers ([`AnvilKinds`]): the
+    /// built-in ANVIL mod teaches the model those kinds and frames an answer
+    /// that comes back as untrusted data. Bare: none, and the mod is off.
+    pub anvil: AnvilKinds,
     /// The spend, token, step and time caps.
     pub caps: CapSettings,
     /// The `[timeouts]` setting: how long a hook, a human's Allow/Deny and
@@ -181,7 +186,7 @@ impl Settings {
     /// for, every brake on.
     ///
     /// No tools, no instruction files, no skills, no Code, no agents, no web
-    /// search, no image tool, no mods, no wind-down; approvals on, the sandbox workspace,
+    /// search, no image tool, no mods, no ANVIL, no wind-down; approvals on, the sandbox workspace,
     /// [`DEFAULT_MODEL`], MCP tools behind ToolSearch, and the caps in
     /// [`CapSettings`] at their bare values (2 USD and 100 model calls a turn, 20
     /// USD a conversation, ...). `data_dir` is `<home>/.local/share/haest` and
@@ -224,6 +229,7 @@ impl Settings {
             project_mods: false,
             mod_reload: ModReload::Off,
             approvals: true,
+            anvil: AnvilKinds::NONE,
             caps: CapSettings::default(),
             timeouts: TimeoutSettings::default(),
             limits: LimitSettings::default(),

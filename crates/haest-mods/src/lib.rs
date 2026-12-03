@@ -28,7 +28,8 @@
 //! in front of them, `notice` (a native mod's [`ModEnv::info`]) writes a
 //! line they see. Two mods are built in: [`ApprovalMod`] (in the real
 //! workspace, a Bash command that destroys work waits for the human's
-//! Allow) and [`PlanMod`] (`/plan`: read-only until `/plan off`).
+//! Allow) and [`PlanMod`] (`/plan`: read-only until `/plan off`). A third,
+//! [`AnvilMod`], ships off: a host that draws ANVIL blocks turns it on.
 //!
 //! A mod runs with the HOST's full trust, sandbox or not: a native mod is the
 //! host's own code, and a mod file can do whatever its bridge lets it reach.
@@ -256,9 +257,20 @@
 //! planning brief ([`PLAN_PROMPT`]) and every tool that is not read-only is
 //! refused until `/plan off`. [`PlanMod`'s example](PlanMod#examples) drives
 //! it.
+//!
+//! # ANVIL
+//!
+//! [`AnvilMod`] is for a host that draws ANVIL blocks (an open spec for
+//! questions a model writes as fenced `anvil` blocks) and hands the human's
+//! answer back as a `<stamp>` tag in the next turn. It teaches the model the
+//! kinds the host answers, and frames a turn that carries a stamp as
+//! untrusted data. Nothing loads it unless asked: haest-runtime adds it when
+//! the `anvil` setting names a kind. [`AnvilMod`'s
+//! example](AnvilMod#examples) answers a block.
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
+mod anvil;
 mod api;
 mod approval;
 mod ask;
@@ -296,6 +308,7 @@ pub mod __private {
     }
 }
 
+pub use anvil::AnvilMod;
 pub use api::{Before, Mod, ModRef, ModToolCall, Step, TurnEnd};
 pub use approval::{
     ApprovalMod, AutoJudge, AutoJudgeRef, BashVerdict, SHELL_TOOLS, irreversible_reason,

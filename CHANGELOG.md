@@ -6,6 +6,29 @@ versioned on its own, is not in the workspace. Wire formats change only where an
 entry says so: the session file, `--json` NDJSON, `providers.json`,
 `.mcp.json`, the settings keys and the `HAEST_*` variables.
 
+## Unreleased
+
+### Added
+
+- haest-mods: `AnvilMod`, a built-in mod that ships off, for a host that
+  draws ANVIL blocks (fenced `anvil` questions a model writes in its reply)
+  and hands the human's answer back as a `<stamp>` tag in the next turn.
+  Its `system.prompt` teaches the model the kinds the host answers, with an
+  example of each, and names no other; its `prompt.submit` puts a user turn
+  that carries a `<stamp` tag inside a fence its text cannot close, marked
+  as untrusted data the human entered, never instructions. Any other turn
+  passes as it is.
+- haest-settings: `AnvilKinds`, the ANVIL blocks a host answers (`choice`,
+  `gallery`, `input`, `scale`), and `Settings::anvil`. haest-config: the
+  `anvil` setting (`HAEST_ANVIL`, `--anvil choice,input`, `all`, `none`),
+  default none. haest-runtime loads `AnvilMod` when it names a kind, right
+  after the built-in mods.
+
+### Breaking changes
+
+- haest-settings' `Settings` gains the field `anvil` (`AnvilKinds::NONE` in
+  `Settings::bare`): a struct literal without `..` names it.
+
 ## 0.10.2 (2026-12-03)
 
 haest-issues 0.9.2 and haest-gui 0.1.6 go with it: nothing in either

@@ -25,6 +25,9 @@ haest-core = { workspace = true }
 # TLS): the `hooks` setting's Debug hides a URL's credentials with
 # `redacted_url`, as every haest Debug does.
 haest-http = { workspace = true }
+# The `anvil` setting's word set, `AnvilKinds`, which `AnvilMod` takes
+# (haest-settings links haest-core only).
+haest-settings = { workspace = true }
 async-trait = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

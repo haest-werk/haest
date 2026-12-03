@@ -13,7 +13,7 @@ use haest_core::{
 };
 use haest_mods::HookSettings;
 use haest_settings::{
-    BuiltinTools, CacheSettings, CodeCatalog, ContextSources, LimitSettings, ModReload,
+    AnvilKinds, BuiltinTools, CacheSettings, CodeCatalog, ContextSources, LimitSettings, ModReload,
     SkillSources, TimeoutSettings,
 };
 
@@ -148,7 +148,7 @@ macro_rules! words {
         }
     )+};
 }
-words!(BuiltinTools, ContextSources, SkillSources);
+words!(BuiltinTools, ContextSources, SkillSources, AnvilKinds);
 
 impl Raw for bool {
     fn to_raw(&self) -> Option<String> {

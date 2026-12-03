@@ -18,7 +18,8 @@ between forms without changing what it means.
 | [`Mod`](../crates/haest-mods/src/api.rs) (haest-mods) | behaviour added on top: guards, rewrites, tools, commands, loop rules | any number, run in load order as one `Mods` | is reported to the human and never takes the conversation down; what else it means depends on the event |
 
 A host writes `AgentHooks` once. Everything else goes in as a mod: the built-ins
-(`ApprovalMod`, `PlanMod`), the host's own native mods, a `HookSet`, and mod files.
+(`ApprovalMod`, `PlanMod`, and `AnvilMod` when the `anvil` setting turns it on), the
+host's own native mods, a `HookSet`, and mod files.
 `ModLoopHooks` runs the mods' loop events after the host's own hooks.
 
 ## Every extension point

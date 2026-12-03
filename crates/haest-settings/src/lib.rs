@@ -101,6 +101,6 @@ pub use code_catalog::CodeCatalog;
 pub use haest_core::{context::ContextSources, skills::SkillSources, words::WordSet};
 pub use limits::{JsLimits, LimitSettings};
 pub use mod_reload::ModReload;
-pub use sets::BuiltinTools;
+pub use sets::{AnvilKinds, BuiltinTools};
 pub use settings::{DEFAULT_MODEL, Settings};
 pub use timeouts::{JsTimeouts, TimeoutSettings};

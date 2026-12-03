@@ -1293,6 +1293,7 @@ dependencies = [
  "async-trait",
  "haest-core",
  "haest-http",
+ "haest-settings",
  "regex",
  "serde",
  "serde_json",

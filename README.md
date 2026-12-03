@@ -29,7 +29,7 @@ On crates.io as [`haest`](https://crates.io/crates/haest) (docs on
 | `haest-tools` | Read, Write, Edit, Glob, Grep, Bash (+ background jobs), WebFetch, tasks, ToolSearch, Skill, Agent / SendMessage / StopAgent, GenerateImage |
 | `haest-mcp` | MCP client: stdio and streamable HTTP servers, their tools as haest tools |
 | `haest-code` | embedded QuickJS, the one engine all of haest's JavaScript runs on: the Code tool, the sandbox `js` command, and (through `haest-bridges`) mod files |
-| `haest-mods` | mods: change how haest behaves without forking it, in Rust: native mods, hooks bound per event, the events' protocol (payloads and decisions, typed once), approvals and plan mode. Links no script engine |
+| `haest-mods` | mods: change how haest behaves without forking it, in Rust: native mods, hooks bound per event, the events' protocol (payloads and decisions, typed once), approvals, plan mode and ANVIL questions (off until asked). Links no script engine |
 | `haest-bridges` | mods and hooks written outside Rust, speaking haest-mods' protocol, one feature per bridge: `js` runs `.js`/`.ts` mod files in embedded QuickJS and reloads a conversation's mod files as they change (`mod_reload`); `shell` runs a command per event (`ShellHook`), `http` POSTs each event to a URL (`HttpHook`), both in haest's JSON or Claude Code's hook JSON, so Claude Code hook scripts run as they are |
 | `haest-ts` | the one TypeScript stripper Code, `js` and mod files share |
 | `haest-settings` | the settings as plain typed values (`Settings::bare`), no files, no environment, no flags |
@@ -63,7 +63,7 @@ each part a module of its name (`haest::workspace` is always the workspace crate
 | `mcp` | `haest::mcp` | yes |
 | `rmcp` | `haest::mcp::rmcp` and `McpHub::connect_transport` (an MCP server over a transport the host opened; rmcp's types in haest's API); turns on `mcp` | no |
 | `code` | `haest::code` (the Code tool, the sandbox `js` command) | yes |
-| `mods` | `haest::mods` (native mods and hooks, approvals, plan mode; no script engine) | yes |
+| `mods` | `haest::mods` (native mods and hooks, approvals, plan mode, ANVIL; no script engine) | yes |
 | `bridge-js` | `haest::bridges` (`.js`/`.ts` mod files in embedded QuickJS, reloaded as they change); turns on `mods` | yes |
 | `bridge-shell` | `haest::bridges::ShellHook`: a hook that is a command run on the host per event, JSON on its stdin and stdout, in haest's dialect or Claude Code's; turns on `mods` | no |
 | `bridge-http` | `haest::bridges::HttpHook`: a hook behind a URL, a POST per event through `haest::http`, in the same two dialects; turns on `mods` and `http` | no |
