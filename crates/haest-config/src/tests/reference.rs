@@ -4,6 +4,8 @@
 //! and each example must read the same in all three spellings.
 //! `HAEST_BLESS=1 cargo test -p haest-config reference` rewrites the doc.
 
+mod markdown;
+
 use std::fmt::Write;
 
 use toml::Value;
@@ -133,17 +135,32 @@ fn tool_default(key: &str) -> Option<String> {
     }
 }
 
-/// The help as a sentence of markdown (a `<name>` must not read as a tag),
-/// then the reference's own detail in the same paragraph.
+/// The help as a sentence of markdown, then the reference's own detail in the
+/// same paragraph.
 fn help(def: &Def) -> String {
-    let mut text = def.help.replace('<', "&lt;");
+    let mut text = escape_lt(def.help);
     if !text.ends_with('.') {
         text.push('.');
     }
     if let Some(detail) = def.detail {
-        text = format!("{text}\n{}", detail.replace('<', "&lt;"));
+        text = format!("{text}\n{}", escape_lt(detail));
     }
     text
+}
+
+/// `text` with each `<` outside a code span as `&lt;`, so a `<name>` does not
+/// read as a tag. Inside one markdown shows an entity as it is, so `<` stays.
+/// A span runs from one backtick to the next: the registry writes no longer
+/// run, and `markdown`'s tests read the doc as CommonMark does.
+fn escape_lt(text: &str) -> String {
+    text.split('`')
+        .enumerate()
+        .map(|(i, part)| match i % 2 {
+            0 => part.replace('<', "&lt;"),
+            _ => part.into(),
+        })
+        .collect::<Vec<_>>()
+        .join("`")
 }
 
 /// The example as a config file says it; None when no file may set it.

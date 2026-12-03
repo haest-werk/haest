@@ -48,6 +48,8 @@ haest-tools = { workspace = true }
 haest-workspace = { workspace = true }
 # A scratch dir the key-command tests' commands write to.
 tempfile = "3"
+# docs/settings.md read as CommonMark, as its reader sees it.
+pulldown-cmark = { version = "0.13.6", default-features = false }
 
 [package.metadata.docs.rs]
 all-features = true
