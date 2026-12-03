@@ -251,6 +251,22 @@ fn a_run_refused_for_its_flags_never_runs_the_tokens_command() {
     assert!(!ran.exists(), "the token's command ran for a refused run");
 }
 
+/// A run that cannot start (no model key) reads no token either: the link
+/// is dialed only once the conversation is up, and the token read then.
+#[test]
+fn a_run_that_cannot_start_never_runs_the_tokens_command() {
+    let home = Home::new("broker-token-unbuilt");
+    let ran = home.0.join("token-ran");
+    let mark = format!("touch '{}'; echo tok", ran.display());
+    let args = ["-p", "hi", "--broker-url", "ws://127.0.0.1:9/agents"];
+    let out = home.haest(&args, &[("HAEST_BROKER_TOKEN_COMMAND", &mark)]);
+    assert_eq!(out.status.code(), Some(2), "{}", support::stderr(&out));
+    assert!(
+        !ran.exists(),
+        "the token's command ran for a run that never started"
+    );
+}
+
 /// A token whose command failed is said, and the broker is never dialed
 /// without it: the run goes on unlinked.
 #[test]

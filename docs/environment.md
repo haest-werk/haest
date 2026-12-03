@@ -128,7 +128,7 @@ closed the same way: a base URL whose command failed leaves its provider
 (or GenerateImage) unavailable with the reason, and never falls back to the
 vendor's own URL, which would send a key meant for a gateway to the vendor.
 A broker token whose command failed leaves the broker link off, said once;
-the token is read only for a run that goes ahead with a `broker_url`.
+the token is read when the link is dialed, once the conversation is up.
 
 A program that embeds haest and builds the keys from variables of its own
 runs no `_COMMAND` until it turns key commands on: until then a

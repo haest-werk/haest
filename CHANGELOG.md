@@ -53,9 +53,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   a key meant for a gateway went to the vendor. haest-runtime's
   GenerateImage is left out with the reason the same way.
 - haest-cli: a `HAEST_BROKER_TOKEN` whose command failed is said, and the
-  broker is not dialed without it. The token is read only for a run that
-  goes ahead with a `broker_url`, so its command (a vault that may ask for
-  a touch) never runs for a run with no link or one refused for its flags.
+  broker is not dialed without it. The token is read when the link is
+  dialed, once the conversation is up, so its command (a vault that may
+  ask for a touch) never runs for a run with no `broker_url` or one that
+  cannot start.
 - haest-core, haest-config, haest-providers: `KeySource::key` and
   `KeySource::why_none`, `Keys`' lookups and `ModelRegistry::resolve` say
   they may block while a key's command runs.

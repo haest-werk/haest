@@ -300,8 +300,6 @@ async fn main() -> ExitCode {
         }
         asked => asked.flatten(),
     };
-    // Read once the run is known to go ahead: its token's command may ask
-    // for a touch.
     let broker = BrokerLink::of(&loaded);
     let prompter = if stdio || daemon.is_some() {
         CliPrompter::Session(SessionPrompter::new(hub.clone()))

@@ -5,7 +5,7 @@
 use std::{sync::Arc, time::Duration};
 
 use haest::{
-    config::{BrokerAccess, Loaded},
+    config::{BrokerAccess, Keys, Loaded},
     core::error::report,
     runtime::Ui,
     transport::{Broker, Ended, Grant},
@@ -22,14 +22,15 @@ const DRAIN: Duration = Duration::from_secs(2);
 pub(crate) struct BrokerLink {
     url: String,
     access: BrokerAccess,
-    /// The key `HAEST_BROKER_TOKEN`, or why it could not be read.
-    token: Result<Option<String>, String>,
+    /// Where `HAEST_BROKER_TOKEN` is read from once the link is dialed.
+    keys: Keys,
 }
 
 impl BrokerLink {
-    /// The link `loaded` names, its token read now. None with no
-    /// `broker_url`: the token is read only for a link, so its command (a
-    /// vault that may ask for a touch) runs only when it is used.
+    /// The link `loaded` names; None with no `broker_url`. Its token is
+    /// read only when it is dialed ([`attach`](Self::attach)), so its
+    /// command (a vault that may ask for a touch) runs only for a
+    /// conversation that is up.
     pub(crate) fn of(loaded: &Loaded) -> Option<Self> {
         let url = loaded.config.broker_url.clone()?;
         if url.trim().is_empty() {
@@ -38,21 +39,22 @@ impl BrokerLink {
         Some(Self {
             url,
             access: loaded.config.broker_access,
-            token: haest::core::__private::read_key(&loaded.keys, "HAEST_BROKER_TOKEN"),
+            keys: loaded.keys.clone(),
         })
     }
 
     /// Whether a peer on the link may answer approval asks: it gives
-    /// `command` access, and it will be dialed (its token was read).
+    /// `command` access. The terminal is asked as well, so a link whose
+    /// token then cannot be read leaves the asks with the terminal.
     pub(crate) fn answers_asks(&self) -> bool {
-        matches!(self.access, BrokerAccess::Command) && self.token.is_ok()
+        matches!(self.access, BrokerAccess::Command)
     }
 
-    /// Dials the link for `session`. A broker that refuses the token is
-    /// said and not dialed again; a URL that is not one, or a token whose
-    /// command failed, is said, and the run goes on without the link
-    /// (never dialed without the token that was meant). It ends when the
-    /// conversation does.
+    /// Reads the token and dials the link for `session`. A broker that
+    /// refuses the token is said and not dialed again; a URL that is not
+    /// one, or a token whose command failed, is said, and the run goes on
+    /// without the link (never dialed without the token that was meant). It
+    /// ends when the conversation does.
     ///
     /// The "Broker link" line is said once the link is set up, and the dial
     /// already runs on a task of its own then: a broker may have its
@@ -60,7 +62,7 @@ impl BrokerLink {
     /// follows the stream gets the line either way, in the catch-up or
     /// after it.
     pub(crate) fn attach(self, session: &Session, ui: &Arc<TermUi>) -> Option<JoinHandle<()>> {
-        let token = match self.token {
+        let token = match haest::core::__private::read_key(&self.keys, "HAEST_BROKER_TOKEN") {
             Ok(token) => token,
             Err(why) => {
                 ui.warn(&format!("No broker link: {why}"));
@@ -111,21 +113,18 @@ pub(crate) async fn drain(link: Option<JoinHandle<()>>) {
 mod tests {
     use super::*;
 
-    fn link(access: BrokerAccess, token: Result<Option<String>, String>) -> BrokerLink {
+    fn link(access: BrokerAccess) -> BrokerLink {
         BrokerLink {
             url: "ws://127.0.0.1:9/agents".into(),
             access,
-            token,
+            keys: Keys::new(),
         }
     }
 
-    /// A link whose token could not be read is never dialed: no peer on it
-    /// answers an ask, so the terminal alone is asked.
+    /// A peer on a link that only watches never answers an ask.
     #[test]
-    fn a_link_answers_asks_only_with_command_access_and_its_token() {
-        assert!(link(BrokerAccess::Command, Ok(None)).answers_asks());
-        assert!(!link(BrokerAccess::Watch, Ok(None)).answers_asks());
-        let failed = link(BrokerAccess::Command, Err("vault sealed".into()));
-        assert!(!failed.answers_asks());
+    fn a_link_answers_asks_only_with_command_access() {
+        assert!(link(BrokerAccess::Command).answers_asks());
+        assert!(!link(BrokerAccess::Watch).answers_asks());
     }
 }
