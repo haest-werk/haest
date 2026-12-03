@@ -161,8 +161,9 @@ impl Held {
     /// The key at `run`'s time. The first ask runs `command`. A key due for
     /// renewal is renewed first, by the answer's `renew_command`, else by
     /// `command` again; a renewal that fails keeps the key until it
-    /// expires. With no key, `command` runs again once the last failure has
-    /// waited [`RETRY_AFTER`].
+    /// expires, and after that `command` runs in its place (a refresh
+    /// token revoked never comes back). With no key, `command` runs again
+    /// once the last failure has waited [`RETRY_AFTER`].
     fn key(&mut self, run: &Runner<'_>, command: &str) -> Result<String, KeyFailure> {
         let now = run.at.wall;
         let next = match self {
@@ -176,7 +177,10 @@ impl Held {
                 if !got.due(now) {
                     return Ok(got.answer.key.clone());
                 }
-                got.answer.renew.as_deref().unwrap_or(command)
+                match &got.answer.renew {
+                    Some(renew) if renewal.is_none() || !got.expired(now) => renew,
+                    _ => command,
+                }
             }
         };
         match (run.answer(next), self) {
@@ -233,13 +237,18 @@ impl Got {
         now + RENEW_BEFORE.min(life / 2) >= expires
     }
 
+    /// Whether it no longer works at `now`.
+    fn expired(&self, now: SystemTime) -> bool {
+        self.answer.expires_at.is_some_and(|t| now >= t)
+    }
+
     /// The key, after its renewal failed (`why`): until it expires, then
     /// why there is none.
     fn unless_expired(&self, now: SystemTime, why: &KeyFailure) -> Result<String, KeyFailure> {
-        match self.answer.expires_at {
-            Some(t) if now >= t => Err(KeyFailure::Expired(Box::new(why.clone()))),
-            _ => Ok(self.answer.key.clone()),
+        if self.expired(now) {
+            return Err(KeyFailure::Expired(Box::new(why.clone())));
         }
+        Ok(self.answer.key.clone())
     }
 }
 

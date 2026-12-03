@@ -188,16 +188,23 @@ fn a_timeout_past_what_the_clock_holds_waits_for_the_command() {
 }
 
 /// One key's slow command (a vault waiting for a touch) does not hold up
-/// another key: each command waits only for itself.
+/// another key: each command waits only for itself. The slow one waits for
+/// a `release` file the test makes only after the other key answered, so
+/// had that key waited for it, the slow one would have timed out first.
 #[test]
 fn a_slow_command_holds_up_only_its_own_key() {
     let dir = Scratch::new("keyslow");
-    let started = dir.path("started");
-    let slow = format!("touch '{}'; sleep 3; echo a", started.display());
+    let (started, release) = (dir.path("started"), dir.path("release"));
+    let slow = format!(
+        "touch '{}'; while [ ! -e '{}' ]; do sleep 0.02; done; echo a",
+        started.display(),
+        release.display()
+    );
     let keys = env(&[
         ("ANTHROPIC_API_KEY_COMMAND", &slow),
         ("OPENAI_API_KEY_COMMAND", "echo b"),
-    ]);
+    ])
+    .with_command_timeout(Duration::from_secs(10));
     let asking = keys.clone();
     let slow_ask = std::thread::spawn(move || asking.key("ANTHROPIC_API_KEY"));
     let waiting = Instant::now();
@@ -208,11 +215,9 @@ fn a_slow_command_holds_up_only_its_own_key() {
         );
         std::thread::sleep(Duration::from_millis(10));
     }
-    let asked = Instant::now();
     assert_eq!(keys.key("OPENAI_API_KEY").as_deref(), Some("b"));
-    let waited = asked.elapsed();
+    std::fs::write(&release, "").unwrap();
     assert_eq!(slow_ask.join().unwrap().as_deref(), Some("a"));
-    assert!(waited < Duration::from_millis(1500), "waited {waited:?}");
 }
 
 /// The command reads the environment the loader was given, not one of its own.

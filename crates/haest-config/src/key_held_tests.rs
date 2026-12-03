@@ -208,36 +208,54 @@ fn why_none_reports_the_last_run_and_runs_nothing() {
 }
 
 /// A renewal that fails while the key still works keeps the key, and is not
-/// tried again at every ask; once the key has expired, the ask says why
-/// there is none: the renewal's own failure.
+/// tried again at every ask. Once the key has expired, the command that
+/// first printed it runs in the renewal's place; when that fails too, the
+/// ask says why there is none: that command's own failure.
 #[test]
 fn a_failed_renewal_keeps_the_key_until_it_expires_then_says_why() {
     let dir = Scratch::new("keyrenew-failed");
-    let renew = format!("{}; echo vault sealed >&2; exit 9", dir.mark("runs"));
-    let answer = format!(r#"{{"key": "first", "expires_in": 120, "renew_command": "{renew}"}}"#);
-    let cmd = format!("printf '%s' '{answer}'");
+    let renew = format!("{}; echo vault sealed >&2; exit 9", dir.mark("renews"));
+    let answer = dir.path("answer.json");
+    let json = serde_json::json!({"key": "first", "expires_in": 120, "renew_command": renew});
+    std::fs::write(&answer, json.to_string()).unwrap();
+    let cmd = format!(
+        "if [ -e '{ran}' ]; then echo login needed >&2; exit 4; fi; touch '{ran}'; cat '{answer}'",
+        ran = dir.path("ran").display(),
+        answer = answer.display()
+    );
     let (env, start, mut held) = (env(), Start::now(), Held::Never);
-    assert_eq!(
-        held.key(&start.after(&env, 0), &cmd).as_deref(),
-        Ok("first")
-    );
-    assert_eq!(
-        held.key(&start.after(&env, 61), &cmd).as_deref(),
-        Ok("first")
-    );
-    assert_eq!(
-        held.key(&start.after(&env, 65), &cmd).as_deref(),
-        Ok("first")
-    );
+    for secs in [0, 61, 65] {
+        let key = held.key(&start.after(&env, secs), &cmd);
+        assert_eq!(key.as_deref(), Ok("first"), "at {secs}s");
+    }
     assert!(held.why_none(&start.after(&env, 65)).is_none());
-    assert_eq!(dir.runs("runs"), 1, "tried again too soon");
+    assert_eq!(dir.runs("renews"), 1, "tried again too soon");
     let why = held.key(&start.after(&env, 125), &cmd);
-    let Err(KeyFailure::Expired(renewal)) = &why else {
+    let Err(KeyFailure::Expired(last)) = &why else {
         panic!("{why:?}");
     };
     assert!(
-        matches!(&**renewal, KeyFailure::Exit { said: Some(s), .. } if s == "vault sealed"),
-        "{renewal:?}"
+        matches!(&**last, KeyFailure::Exit { said: Some(s), .. } if s == "login needed"),
+        "{last:?}"
     );
-    assert_eq!(dir.runs("runs"), 2);
+    assert_eq!(dir.runs("renews"), 1, "the dead renewal ran again");
+}
+
+/// A renew_command that fails for good (a refresh token revoked) does not
+/// leave the key dead until a restart: once the key has expired, the
+/// command that first printed it fetches a new one. Before it expires the
+/// renewal is still asked, as a refresh is quieter than a login.
+#[test]
+fn an_expired_key_whose_renewal_failed_is_fetched_by_its_first_command() {
+    let dir = Scratch::new("keyrenew-fallback");
+    let cmd = format!(
+        "{}; printf '{{\"key\": \"k%s\", \"expires_in\": 120, \"renew_command\": \"exit 9\"}}' $(wc -l < '{}' | tr -d ' ')",
+        dir.mark("runs"),
+        dir.path("runs").display()
+    );
+    let (env, start, mut held) = (env(), Start::now(), Held::Never);
+    assert_eq!(held.key(&start.after(&env, 0), &cmd).as_deref(), Ok("k1"));
+    assert_eq!(held.key(&start.after(&env, 61), &cmd).as_deref(), Ok("k1"));
+    assert_eq!(dir.runs("runs"), 1, "the first command ran before expiry");
+    assert_eq!(held.key(&start.after(&env, 125), &cmd).as_deref(), Ok("k2"));
 }
