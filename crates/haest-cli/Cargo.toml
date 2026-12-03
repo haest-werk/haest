@@ -60,7 +60,11 @@ anvil-md = "0.1"
 # `scrolling-regions`: TestBackend keeps a scrollback the tests read.
 ratatui = { version = "0.30", default-features = false, features = ["crossterm", "scrolling-regions"] }
 # The terminal under it: raw mode, keys, bracketed paste, resize.
-crossterm = { version = "0.29", default-features = false, features = ["bracketed-paste", "events"] }
+# `use-dev-tty`: crossterm's poll(2) reader. Its default (mio) reader reads
+# a terminal that hung up (read gives 0) again and again inside one poll,
+# forever, at full CPU; this one gives up at the poll's timeout
+# (src/tui/drive.rs then sees the hang-up).
+crossterm = { version = "0.29", default-features = false, features = ["bracketed-paste", "events", "use-dev-tty"] }
 
 [dev-dependencies]
 # tests/broker.rs: a broker the run links to (tungstenite's blocking server).

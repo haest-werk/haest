@@ -189,7 +189,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   peer's answer (`haest attach`, the broker) still wins first and takes
   the pane's question away. Ctrl+C and Ctrl+D mean what they mean at the
   line prompt. The terminal is put back as it was on every way out:
-  quitting, a panic, the second Ctrl+C. `haest attach` draws the pane too.
+  quitting, a panic, the second Ctrl+C. A terminal that goes away (its
+  window closed) ends haest at once: what runs is stopped as Ctrl+C stops
+  it, an approval waiting is refused, and haest quits as at Ctrl+D.
+  `haest attach` draws the pane too.
   `-p`, `--json`, `--stdio`, `haest ctl` and a background session's own
   process draw lines whatever the setting says, and print exactly what
   they printed (only the `--ui tui` flag gets a note on stderr why); an

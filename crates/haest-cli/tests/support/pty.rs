@@ -13,8 +13,9 @@ use std::{
     ptr::null_mut,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
+    thread::JoinHandle,
     time::{Duration, Instant},
 };
 
@@ -25,6 +26,9 @@ pub(crate) struct Pty {
     shown: Arc<Mutex<Vec<u8>>>,
     /// How many times haest dropped what was typed ahead.
     flushed: Arc<AtomicUsize>,
+    /// Tells the screen's reader to let go of its end ([`Pty::hang_up`]).
+    closing: Arc<AtomicBool>,
+    reader: JoinHandle<()>,
 }
 
 impl Pty {
@@ -64,20 +68,21 @@ impl Pty {
         let mut screen = File::from(master.try_clone().unwrap());
         let shown = Arc::new(Mutex::new(Vec::new()));
         let flushed = Arc::new(AtomicUsize::new(0));
-        let (sink, flushes) = (shown.clone(), flushed.clone());
-        std::thread::spawn(move || {
+        let closing = Arc::new(AtomicBool::new(false));
+        let (sink, flushes, stop) = (shown.clone(), flushed.clone(), closing.clone());
+        let reader = std::thread::spawn(move || {
             let mut buf = [0; 4096];
             let mut ready = libc::pollfd {
                 fd: screen.as_raw_fd(),
                 events: libc::POLLIN,
                 revents: 0,
             };
-            // Ends when every end of the terminal is closed (EIO or 0). In
-            // packet mode each read is a status byte: 0, and what was shown
-            // after it; else what changed, with no data. A flush does not
-            // wake a read that waits (macOS), so the reader looks again
-            // every 20 ms.
-            loop {
+            // Ends when every end of the terminal is closed (EIO or 0), or
+            // when the test hangs up. In packet mode each read is a status
+            // byte: 0, and what was shown after it; else what changed, with
+            // no data. A flush does not wake a read that waits (macOS), so
+            // the reader looks again every 20 ms.
+            while !stop.load(Ordering::Relaxed) {
                 // SAFETY: one valid pollfd.
                 if unsafe { libc::poll(&raw mut ready, 1, 20) } == 0 {
                     continue;
@@ -99,6 +104,8 @@ impl Pty {
             keyboard,
             shown,
             flushed,
+            closing,
+            reader,
         };
         (pty, slave)
     }
@@ -163,5 +170,21 @@ impl Pty {
             std::thread::sleep(Duration::from_millis(50));
         }
         done(&self.screen())
+    }
+
+    /// The terminal goes away, as a closed window's does: every end of it
+    /// on this side is closed. What it showed until then.
+    pub(crate) fn hang_up(self) -> String {
+        let Self {
+            keyboard,
+            shown,
+            closing,
+            reader,
+            ..
+        } = self;
+        closing.store(true, Ordering::Relaxed);
+        reader.join().unwrap();
+        drop(keyboard);
+        String::from_utf8_lossy(&shown.lock().unwrap()).into_owned()
     }
 }

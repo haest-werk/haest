@@ -28,7 +28,7 @@ impl<S: Screen> App<S> {
         }
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         if ctrl && key.code == KeyCode::Char('c') {
-            if self.asking.is_some() || !self.reading() {
+            if self.busy() {
                 return Ok(Act::Interrupt);
             }
             // At the prompt: the line is dropped, as rustyline drops it.
@@ -63,6 +63,26 @@ impl<S: Screen> App<S> {
             }
         }
         Ok(Act::Nothing)
+    }
+
+    /// Something runs that Ctrl+C stops: a turn or a command (nothing
+    /// reads a line), or an approval waits.
+    fn busy(&self) -> bool {
+        self.asking.is_some() || !self.reading()
+    }
+
+    /// The terminal is gone: nobody can see the pane or answer it. An
+    /// approval asked gets no answer (refused, as at a line prompt whose
+    /// terminal closed), and what runs is stopped as Ctrl+C stops it. The
+    /// pane then ends, and the prompt reads the end of its input.
+    pub(super) fn lost(&mut self) -> Act {
+        let act = if self.busy() {
+            Act::Interrupt
+        } else {
+            Act::Nothing
+        };
+        self.reply(None);
+        act
     }
 
     /// A key while an approval is asked: the answer typed, then Enter;

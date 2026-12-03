@@ -6,25 +6,27 @@ mod support;
 
 use std::{
     os::fd::{AsRawFd, OwnedFd},
-    process::{Child, Stdio},
+    process::Stdio,
     time::{Duration, Instant},
 };
 
 use serde_json::Value;
-use support::{FakeModel, Home, LOCAL_KEY, Parent, Reply, bash, pty::Pty, stderr};
+use support::{FakeModel, Home, LOCAL_KEY, Parent, Reply, bash, pty::Pty, reaped::Reaped, stderr};
 
 /// `haest --ui tui` with `args`, its stdin, stdout and stderr on the
-/// terminal `end`.
-fn haest_in_the_pane(home: &Home, args: &[&str], end: &OwnedFd) -> Child {
+/// terminal `end`; killed and reaped when dropped.
+fn haest_in_the_pane(home: &Home, args: &[&str], end: &OwnedFd) -> Reaped {
     let on = || Stdio::from(end.try_clone().unwrap());
     let base = ["--ui", "tui", "-m", "local:m", "--workspace", "real"];
-    home.command(&[&base[..], args].concat())
+    let child = home
+        .command(&[&base[..], args].concat())
         .env(LOCAL_KEY.0, LOCAL_KEY.1)
         .stdin(on())
         .stdout(on())
         .stderr(on())
         .spawn()
-        .unwrap()
+        .unwrap();
+    Reaped(child)
 }
 
 /// A terminal of `cols` by `rows`, as a window's is (a bare one has no size).
@@ -61,19 +63,26 @@ fn answer_the_panes_questions(pty: &mut Pty) {
     pty.type_keys("\x1b[3;1R");
 }
 
-/// Waits up to 20 s for `child` to exit; its code.
-fn exit_code(child: &mut Child, pty: &Pty) -> Option<i32> {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            return status.code();
-        }
-        if Instant::now() > deadline {
-            let _ = child.kill();
-            panic!("haest still runs 20 s later:\n{:?}", pty.screen());
+/// Waits up to `within` for `child` to exit: whether it did.
+fn exits(child: &mut Reaped, within: Duration) -> bool {
+    let deadline = Instant::now() + within;
+    while Instant::now() < deadline {
+        if child.try_wait().unwrap().is_some() {
+            return true;
         }
         std::thread::sleep(Duration::from_millis(50));
     }
+    child.try_wait().unwrap().is_some()
+}
+
+/// Waits up to 20 s for `child` to exit; its code.
+fn exit_code(child: &mut Reaped, pty: &Pty) -> Option<i32> {
+    assert!(
+        exits(child, Duration::from_secs(20)),
+        "haest still runs 20 s later:\n{:?}",
+        pty.screen()
+    );
+    child.wait().unwrap().code()
 }
 
 /// The terminal reads keys a line at a time and echoes them, as a shell
@@ -144,6 +153,41 @@ fn ctrl_c_mid_turn_stops_the_turn_and_the_pane_goes_on() {
     pty.type_keys("\x04");
     assert_eq!(exit_code(&mut child, &pty), Some(0), "{:?}", pty.screen());
     left_as_it_was(&end, &pty.screen());
+}
+
+/// A terminal that goes away (its window closed) ends haest within a couple
+/// of seconds, whether it waited for a line or ran a turn: nobody can see
+/// or answer the pane any more. It never spins on a terminal that is gone.
+#[test]
+fn a_terminal_that_hangs_up_ends_haest() {
+    for (name, typed) in [
+        ("tui-hangup-idle", ""),
+        ("tui-hangup-turn", "wait a while\r"),
+    ] {
+        let home = Home::new(name);
+        let model = FakeModel::new([bash("sleep 20"), Reply::Text("never".into())]);
+        home.serve(&model);
+        let (mut pty, end) = sized(80, 24);
+        let mut child = haest_in_the_pane(&home, &["--tools", "bash"], &end);
+        drop(end);
+        answer_the_panes_questions(&mut pty);
+        assert!(
+            pty.wait_for(Duration::from_secs(30), |s| s.contains("Ctrl+D to quit")),
+            "{name}: no pane:\n{:?}",
+            pty.screen()
+        );
+        if !typed.is_empty() {
+            pty.type_keys(typed);
+            let runs = pty.wait_for(Duration::from_secs(30), |s| s.contains("sleep 20"));
+            assert!(runs, "{name}: the tool never ran:\n{:?}", pty.screen());
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        let shown = pty.hang_up();
+        assert!(
+            exits(&mut child, Duration::from_secs(2)),
+            "{name}: haest runs on 2 s after its terminal went away:\n{shown:?}"
+        );
+    }
 }
 
 /// A terminal too small for the pane (a bare pseudo-terminal says it has no

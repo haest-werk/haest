@@ -26,34 +26,56 @@ pub(super) enum Input {
     /// Its size changed: the pane is drawn again, and follows it (the
     /// screen is read before every write, `inline.rs`).
     Resize,
+    /// It is gone (its window closed, the other end of a pty let go), or
+    /// can no longer be read: the last thing it sends.
+    Lost,
 }
 
-/// The keys, read on a thread of their own until `tx` closes.
+/// The keys, read on a thread of their own until `tx` closes or the
+/// terminal is lost. Its reads always end within 100 ms (crossterm's
+/// `use-dev-tty` reader, Cargo.toml), so a terminal that hung up is seen
+/// within that, never read in a loop for ever.
 pub(super) fn read_input(tx: UnboundedSender<Input>) {
     thread::spawn(move || {
         while !tx.is_closed() {
             match event::poll(Duration::from_millis(100)) {
                 Ok(true) => {}
-                Ok(false) => continue,
-                Err(_) => return,
+                Ok(false) if !hung_up() => continue,
+                Ok(false) | Err(_) => break,
             }
             let input = match event::read() {
                 Ok(Event::Key(key)) => Input::Key(key),
                 Ok(Event::Paste(text)) => Input::Paste(text),
                 Ok(Event::Resize(..)) => Input::Resize,
                 Ok(_) => continue,
-                Err(_) => return,
+                Err(_) => break,
             };
             if tx.send(input).is_err() {
                 return;
             }
         }
+        let _ = tx.send(Input::Lost);
     });
 }
 
-/// The pane, until the prompt is done with it (`requests` closed): then it
-/// leaves the screen, and the terminal is as haest found it. What the
-/// renderer sent after that is handed back, to be written as lines.
+/// The terminal the keys come from (stdin: the pane runs only when it is
+/// one) hung up. poll(2) says so at once; a read only ever gives nothing.
+fn hung_up() -> bool {
+    let mut stdin = libc::pollfd {
+        fd: libc::STDIN_FILENO,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    #[expect(unsafe_code, reason = "poll(2): whether the terminal hung up")]
+    // SAFETY: one valid, initialised pollfd, and the count says one.
+    let ready = unsafe { libc::poll(&raw mut stdin, 1, 0) };
+    ready > 0 && stdin.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0
+}
+
+/// The pane, until the prompt is done with it (`requests` closed) or the
+/// terminal is lost: then it leaves the screen, and the terminal is as
+/// haest found it. What the renderer sent after that is handed back, to be
+/// written as lines.
 pub(super) async fn run(
     mut app: App<Live>,
     mut pieces: UnboundedReceiver<Piece>,
@@ -63,10 +85,15 @@ pub(super) async fn run(
     let mut ticks = tokio::time::interval(SPIN_EVERY);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut went = draw(&mut app);
-    while went.is_ok() {
+    let lost = loop {
+        // A write that failed ends the pane; when the terminal hung up,
+        // that was the first sign of it (the status row draws every tick).
+        if went.is_err() {
+            break hung_up();
+        }
         tokio::select! {
             piece = pieces.recv() => {
-                let Some(piece) = piece else { break };
+                let Some(piece) = piece else { break false };
                 went = step(&mut app, |app| {
                     app.piece(piece)?;
                     while let Ok(piece) = pieces.try_recv() {
@@ -76,11 +103,14 @@ pub(super) async fn run(
                 });
             }
             request = requests.recv() => {
-                let Some(request) = request else { break };
+                let Some(request) = request else { break false };
                 went = step(&mut app, |app| app.request(request));
             }
             typed = input.recv() => {
-                let Some(typed) = typed else { break };
+                let typed = match typed {
+                    Some(Input::Lost) | None => break true,
+                    Some(typed) => typed,
+                };
                 went = step(&mut app, |app| match typed {
                     Input::Key(key) => {
                         if app.key(key)? == Act::Interrupt {
@@ -92,11 +122,14 @@ pub(super) async fn run(
                         app.paste(&text);
                         Ok(())
                     }
-                    Input::Resize => Ok(()),
+                    Input::Resize | Input::Lost => Ok(()),
                 });
             }
             _ = ticks.tick(), if app.ticking() => went = draw(&mut app),
         }
+    };
+    if lost && app.lost() == Act::Interrupt {
+        interrupt();
     }
     if let Ok(_writing) = restore::writing() {
         // What came before the prompt was done is in the transcript.

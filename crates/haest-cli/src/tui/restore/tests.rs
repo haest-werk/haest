@@ -11,9 +11,13 @@ use std::{
 use super::*;
 
 #[path = "../../../tests/support/pty.rs"]
+#[expect(dead_code, reason = "the tests here never hang the terminal up")]
 mod pty;
+#[path = "../../../tests/support/reaped.rs"]
+mod reaped;
 
 use pty::Pty;
+use reaped::Reaped;
 
 /// Names the way out to the child: `panic` or `exit`.
 const WAY_OUT: &str = "HAEST_TEST_WAY_OUT";
@@ -46,15 +50,18 @@ fn child() {
 fn went_out(way: &str) -> (String, bool) {
     let (mut pty, end) = Pty::open();
     let on = |end: &OwnedFd| Stdio::from(end.try_clone().unwrap());
-    let mut child = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "tui::restore::tests::child", "--ignored"])
-        .args(["--nocapture", "--test-threads=1"])
-        .env(WAY_OUT, way)
-        .stdin(on(&end))
-        .stdout(on(&end))
-        .stderr(on(&end))
-        .spawn()
-        .unwrap();
+    // Killed and reaped however this test ends.
+    let mut child = Reaped(
+        Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "tui::restore::tests::child", "--ignored"])
+            .args(["--nocapture", "--test-threads=1"])
+            .env(WAY_OUT, way)
+            .stdin(on(&end))
+            .stdout(on(&end))
+            .stderr(on(&end))
+            .spawn()
+            .unwrap(),
+    );
     // The terminal answers whether it tells Shift+Enter apart: it does not.
     if pty.wait_for(Duration::from_secs(10), |s| s.contains("\x1b[c")) {
         pty.type_keys("\x1b[?62c");
