@@ -76,6 +76,30 @@ fn no_line_is_wider_than_the_width() {
     }
 }
 
+/// A head the agent fills (a message's `channel=` and `state=`) wraps to
+/// the width like every other line, and so does the foot of a fence the
+/// answer cut off; nothing of either is lost.
+#[test]
+fn a_long_head_and_a_cut_off_foot_stay_within_the_width() {
+    let long = "x".repeat(70);
+    let fence = format!("@message id=m channel={long} state={long}\nHello.");
+    for width in WIDTHS {
+        for closed in [true, false] {
+            let lines = draw(&fence, width, closed);
+            for line in &lines {
+                assert!(line.width() <= width, "at {width}: {:?}", line.text());
+            }
+            let all = text(&lines).concat();
+            assert_eq!(all.matches('x').count(), 140, "at {width}:\n{all}");
+            if !closed {
+                for word in ["cut", "off", "answer", "ended", "before", "closed"] {
+                    assert!(all.contains(word), "{word:?} at {width}:\n{all}");
+                }
+            }
+        }
+    }
+}
+
 /// An escape the agent wrote in a prompt, a row, a hint, a note, or in a
 /// kind nobody knows, comes out as its escape: nothing it wrote acts on
 /// the terminal.

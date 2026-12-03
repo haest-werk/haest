@@ -170,21 +170,32 @@ impl Frame {
         }
     }
 
-    /// The frame, between its head (`head`, in `style`) and its foot.
+    /// The frame, between its head and its foot. Each is wrapped to the
+    /// room (the agent fills a head: a message's `channel=`), its further
+    /// rows behind the gutter.
     fn close(self, head: &[Span], closed: bool) -> Vec<Line> {
-        let mut top = vec![Span::styled("┌ ", DIM)];
-        top.extend_from_slice(head);
-        let mut lines = vec![Line::from(top)];
-        lines.extend(self.lines);
-        let foot = if closed {
-            vec![Span::styled("└", DIM)]
-        } else {
-            vec![
-                Span::styled("└ ", DIM),
-                Span::styled("cut off: the answer ended before this block closed", WARN),
-            ]
+        let room = self.room;
+        let edge = |corner: &str, spans: &[Span]| {
+            let mut rows = wrap(spans, room);
+            if rows.is_empty() {
+                rows.push(Line::default());
+            }
+            let rows = rows.into_iter().enumerate().map(|(i, row)| {
+                let lead = if i == 0 { corner } else { GUTTER };
+                let mut line = vec![Span::styled(lead, DIM)];
+                line.extend(row.spans);
+                Line::from(line)
+            });
+            rows.collect::<Vec<_>>()
         };
-        lines.push(Line::from(foot));
+        let mut lines = edge("┌ ", head);
+        lines.extend(self.lines);
+        if closed {
+            lines.push(Line::from(vec![Span::styled("└", DIM)]));
+        } else {
+            let cut = Span::styled("cut off: the answer ended before this block closed", WARN);
+            lines.extend(edge("└ ", &[cut]));
+        }
         lines
     }
 }
