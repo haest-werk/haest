@@ -1,7 +1,59 @@
 //! A terminal for tests: stdout and stderr written to one screen, in the
 //! order the renderer writes them, and what a human would see there.
 
-use std::{cell::RefCell, io::Write, rc::Rc};
+use std::{
+    cell::RefCell,
+    io::Write,
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+use haest::LoopEvent;
+
+use super::{Renderer, tests::loop_frame};
+
+/// A [`Tty`] that shows a stream as the CLI does: each event a frame of
+/// it, shown ([`Renderer::show_frame`]) at its time after `t0`.
+pub(crate) struct Shown {
+    pub(crate) tty: Tty,
+    pub(crate) r: Renderer<Pipe, Pipe>,
+    seq: u64,
+    t0: Instant,
+}
+
+impl Shown {
+    /// `json` mode, stderr a terminal or not (`color`), the spinner `on`.
+    pub(crate) fn new(json: bool, color: bool, on: bool) -> Self {
+        let tty = Tty::default();
+        let (out, err) = tty.pipes();
+        let r = Renderer::new(out, err, json, color)
+            .inert_answer()
+            .with_spinner(on);
+        Self {
+            tty,
+            r,
+            seq: 0,
+            t0: Instant::now(),
+        }
+    }
+
+    /// `ms` after `t0`.
+    pub(crate) fn at(&self, ms: u64) -> Instant {
+        self.t0 + Duration::from_millis(ms)
+    }
+
+    /// `ev` comes `ms` after `t0`: true while the spinner spins on.
+    pub(crate) fn show(&mut self, ms: u64, ev: LoopEvent) -> bool {
+        self.seq += 1;
+        let frame = loop_frame(self.seq, ev);
+        self.r.show_frame(&frame, self.at(ms))
+    }
+
+    /// The spinner's tick `ms` after `t0`.
+    pub(crate) fn tick(&mut self, ms: u64) -> bool {
+        self.r.tick(self.at(ms))
+    }
+}
 
 /// Which stream a write went to.
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -19,8 +19,9 @@ impl Drop for ShownToTheEnd {
     }
 }
 
-/// `ui`'s terminal shows `sub`, frame by frame, until the stream closes,
-/// and draws its spinner every [`SPIN_EVERY`] while it spins.
+/// `ui`'s terminal shows `sub`, frame by frame, until the stream closes.
+/// The spinner is drawn after each frame, and every [`SPIN_EVERY`] while it
+/// spins.
 pub(crate) fn show(ui: &Arc<TermUi>, mut sub: Subscription) -> JoinHandle<()> {
     let done = ShownToTheEnd(ui.clone());
     tokio::spawn(async move {
@@ -32,9 +33,7 @@ pub(crate) fn show(ui: &Arc<TermUi>, mut sub: Subscription) -> JoinHandle<()> {
             tokio::select! {
                 frame = sub.recv() => {
                     let Some(frame) = frame else { break };
-                    let mut term = term.lock().unwrap();
-                    term.frame(&frame);
-                    spinning = term.spinning();
+                    spinning = term.lock().unwrap().show_frame(&frame, Instant::now());
                 }
                 _ = ticks.tick(), if spinning => {
                     spinning = term.lock().unwrap().tick(Instant::now());

@@ -33,13 +33,18 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   stderr says what the turn does and for how long: `thinking 3s` from the
   model call going out until its answer streams, the tool call while the
   model writes it and while it runs (`Bash cargo test 12s`), until its
-  result line takes its place. It is drawn only when stderr is a
-  terminal (so `-p` has it, and stdout stays the answer alone), never with
-  `--json` or `--stdio`, nor while the prompt is open or haest asks you
-  something, and it is erased before any other line, at the turn's end,
-  and when haest quits. haest-config gains the `spinner` setting
-  (`Config::spinner`, `HAEST_SPINNER`, `--spinner`), on by default:
-  `spinner = false` turns it off.
+  result line takes its place, and `working` when the turn runs and
+  neither shows it (an automatic compaction before the first call, the
+  hooks between two steps) once that has lasted half a second. It is
+  drawn only when stderr is a terminal and stdout is the terminal or a
+  file (so `-p` and `-p ... > out.md` have it; through a pipe such as `|
+  tee out.md` the answer reaches the screen after the spinner has taken
+  its row), never at a `TERM=dumb` terminal, with `--json` or `--stdio`,
+  nor while the prompt is open or haest asks you something, and it is
+  erased before any other line, at the turn's end, and when haest quits.
+  haest-config gains the `spinner` setting (`Config::spinner`,
+  `HAEST_SPINNER`, `--spinner`), on by default: `spinner = false` turns it
+  off.
 - haest-cli: the model's thinking, when its text streams, shows on stderr,
   dimmed, under a `thinking` line, and a blank line ends it before the
   answer or the next tool line; while the prompt is open it goes above it
@@ -53,6 +58,17 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 
 - haest-settings' `Settings` gains the field `anvil` (`AnvilKinds::NONE` in
   `Settings::bare`): a struct literal without `..` names it.
+- haest-config's `Config` is `#[non_exhaustive]`, and gains the field
+  `spinner`: outside haest-config a `Config` comes from `Config::bare` or
+  the loader and is changed field by field; a struct literal no longer
+  compiles, and a pattern needs `..`. A setting added later no longer
+  breaks anything.
+- haest-cli's spinner and thinking display (under Added) are on without
+  being asked, as an exception to "new behaviour is opt-in" (PLAN.md
+  D77): the spinner at a terminal (`spinner = false` gives the old
+  screen), and the model's thinking text on stderr whenever the stream
+  carries it, with no setting, so a `2> log` capture now holds it
+  (`--json` frames carry it as `thinking_delta`, as before).
 
 ### Fixes
 

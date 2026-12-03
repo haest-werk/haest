@@ -9,9 +9,9 @@ use std::{
 
 use super::*;
 
-/// A terminal: its keyboard, and the end haest reads.
+/// A terminal: its keyboard, and the end haest reads and writes.
 #[expect(unsafe_code, reason = "std cannot open a pseudo-terminal")]
-fn terminal() -> (File, OwnedFd) {
+pub(crate) fn terminal() -> (File, OwnedFd) {
     let (mut master, mut slave) = (-1, -1);
     // SAFETY: two valid out-pointers; the name, termios and size may be
     // null (termios and size are `*const` on Linux, `*mut` on macOS).

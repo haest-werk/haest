@@ -1,7 +1,7 @@
 //! The session's stream, frame by frame: in json mode each frame's line as it
 //! is, otherwise what the human reads of it.
 
-use std::io::Write;
+use std::{io::Write, time::Instant};
 
 use haest::{
     LoopEvent,
@@ -15,8 +15,8 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// One frame of the session's stream: in json mode its line as it is;
     /// otherwise what the human reads of it. The cost line comes after a
     /// turn of the conversation's own, with the session's total from the
-    /// status that follows it.
-    pub(crate) fn frame(&mut self, frame: &Frame) {
+    /// status that follows it. `now`: when it came.
+    pub(crate) fn frame(&mut self, frame: &Frame, now: Instant) {
         self.after_lost_question(frame.seq);
         if self.json {
             return self.json_frame(frame);
@@ -27,7 +27,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
                 if let LoopEvent::TurnEnd { usage, .. } = ev {
                     self.usage = Some(usage.clone());
                 }
-                self.event(ev);
+                self.event(ev, now);
             }
             (Body::Loop(ev), Some(id)) => {
                 if let Some((level, text)) = self.agents.loop_event(id, ev) {
@@ -178,14 +178,14 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         {
             let mut r = Renderer::new(&mut out, &mut err, false, false);
-            r.frame(&wire_frame(1, idle(0)));
+            r.frame(&wire_frame(1, idle(0)), Instant::now());
             r.set_above(Some(tx));
-            r.frame(&wire_frame(2, idle(1)));
+            r.frame(&wire_frame(2, idle(1)), Instant::now());
             // Already said: the same count again says nothing.
-            r.frame(&wire_frame(3, idle(1)));
+            r.frame(&wire_frame(3, idle(1)), Instant::now());
             r.set_above(None);
             // Not prompting: the turn about to run shows itself.
-            r.frame(&wire_frame(4, idle(2)));
+            r.frame(&wire_frame(4, idle(2)), Instant::now());
         }
         let above: Vec<String> = rx.try_iter().collect();
         assert_eq!(above.len(), 1, "{above:?}");
@@ -213,21 +213,27 @@ mod tests {
         let (mut out, mut err) = (Vec::new(), Vec::new());
         {
             let mut r = Renderer::new(&mut out, &mut err, false, false).watching();
-            r.frame(&wire_frame(1, approval_ask(3)));
+            r.frame(&wire_frame(1, approval_ask(3)), Instant::now());
             // The terminal's own question on the same ask: said already.
             let twin = Outbound::Ask {
                 text: "Allow Bash? [y]es / [a]lways / [N]o: ".into(),
                 approval: Some(3),
             };
-            r.frame(&wire_frame(2, twin));
-            r.frame(&wire_frame(3, Outbound::ApprovalWithdrawn { ask: 3 }));
-            r.frame(&wire_frame(4, approval_ask(4)));
-            r.frame(&wire_frame(
-                5,
-                answered(4, Answer::Deny, Answerer::Terminal),
-            ));
-            r.frame(&wire_frame(6, approval_ask(5)));
-            r.frame(&wire_frame(7, answered(5, Answer::Allow, Answerer::Peer)));
+            r.frame(&wire_frame(2, twin), Instant::now());
+            r.frame(
+                &wire_frame(3, Outbound::ApprovalWithdrawn { ask: 3 }),
+                Instant::now(),
+            );
+            r.frame(&wire_frame(4, approval_ask(4)), Instant::now());
+            r.frame(
+                &wire_frame(5, answered(4, Answer::Deny, Answerer::Terminal)),
+                Instant::now(),
+            );
+            r.frame(&wire_frame(6, approval_ask(5)), Instant::now());
+            r.frame(
+                &wire_frame(7, answered(5, Answer::Allow, Answerer::Peer)),
+                Instant::now(),
+            );
         }
         let err = String::from_utf8(err).unwrap();
         assert!(
@@ -254,19 +260,25 @@ mod tests {
         let (mut out, mut err) = (Vec::new(), Vec::new());
         {
             let mut r = Renderer::new(&mut out, &mut err, false, false);
-            r.frame(&wire_frame(1, approval_ask(3)));
-            r.frame(&wire_frame(2, Outbound::ApprovalWithdrawn { ask: 3 }));
-            r.frame(&wire_frame(3, approval_ask(4)));
-            r.frame(&wire_frame(
-                4,
-                answered(4, Answer::Deny, Answerer::Terminal),
-            ));
+            r.frame(&wire_frame(1, approval_ask(3)), Instant::now());
+            r.frame(
+                &wire_frame(2, Outbound::ApprovalWithdrawn { ask: 3 }),
+                Instant::now(),
+            );
+            r.frame(&wire_frame(3, approval_ask(4)), Instant::now());
+            r.frame(
+                &wire_frame(4, answered(4, Answer::Deny, Answerer::Terminal)),
+                Instant::now(),
+            );
         }
         assert!(err.is_empty(), "{}", String::from_utf8_lossy(&err));
         {
             let mut r = Renderer::new(&mut out, &mut err, false, false);
-            r.frame(&wire_frame(1, approval_ask(5)));
-            r.frame(&wire_frame(2, answered(5, Answer::Deny, Answerer::Peer)));
+            r.frame(&wire_frame(1, approval_ask(5)), Instant::now());
+            r.frame(
+                &wire_frame(2, answered(5, Answer::Deny, Answerer::Peer)),
+                Instant::now(),
+            );
         }
         let err = String::from_utf8(err).unwrap();
         assert!(err.contains("Another program denied it."), "{err}");

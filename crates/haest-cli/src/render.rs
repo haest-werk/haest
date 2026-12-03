@@ -191,11 +191,11 @@ impl<O: Write, E: Write> Renderer<O, E> {
         self.open_line = !text.ends_with('\n');
     }
 
-    pub(crate) fn event(&mut self, ev: &LoopEvent) {
+    /// `ev` of the conversation's own turn, come at `now`.
+    pub(crate) fn event(&mut self, ev: &LoopEvent, now: Instant) {
         if self.json {
             return self.json_line(ev);
         }
-        let now = Instant::now();
         self.status.on(ev, now);
         if let LoopEvent::ThinkingDelta { text } = ev {
             return self.think(text, now);
@@ -255,9 +255,8 @@ impl<O: Write, E: Write> Renderer<O, E> {
                     self.note(YELLOW, "interrupted");
                 }
             }
-            // A model call shows in the spinner; the human typed the input.
-            LoopEvent::User { .. } | LoopEvent::ModelStart { .. } => {}
-            // A kind this terminal does not show yet.
+            // A model call shows in the spinner, the human typed the input,
+            // and a kind newer than this terminal is not shown yet.
             _ => {}
         }
     }

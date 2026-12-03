@@ -45,7 +45,7 @@ pub(super) fn render(json: bool, evs: &[LoopEvent]) -> (String, String) {
     let (mut out, mut err) = (Vec::new(), Vec::new());
     {
         let mut r = Renderer::new(&mut out, &mut err, json, false);
-        evs.iter().for_each(|e| r.event(e));
+        evs.iter().for_each(|e| r.event(e, Instant::now()));
     }
     (
         String::from_utf8(out).unwrap(),
@@ -98,10 +98,10 @@ fn every_json_line_carries_the_envelope_and_keeps_its_old_fields() {
     let (mut out, mut err) = (Vec::new(), Vec::new());
     {
         let mut r = Renderer::new(&mut out, &mut err, true, false);
-        r.event(&LoopEvent::TextDelta { text: "a".into() });
+        r.event(&LoopEvent::TextDelta { text: "a".into() }, Instant::now());
         r.notice(Level::Warning, "budget at half");
         r.ask("Allow Bash?");
-        r.event(&turn_end(StopReason::EndTurn, None));
+        r.event(&turn_end(StopReason::EndTurn, None), Instant::now());
     }
     let lines: Vec<Value> = String::from_utf8(out)
         .unwrap()
@@ -170,10 +170,10 @@ fn while_the_prompt_is_open_the_answer_goes_above_it_line_by_line() {
         let mut r = Renderer::new(&mut out, &mut err, false, false);
         r.set_above(Some(tx));
         for text in ["first ", "line\nsecond", " line"] {
-            r.event(&LoopEvent::TextDelta { text: text.into() });
+            r.event(&LoopEvent::TextDelta { text: text.into() }, Instant::now());
         }
         assert_eq!(rx.try_iter().collect::<Vec<_>>(), ["first line"]);
-        r.event(&answer("first line\nsecond line"));
+        r.event(&answer("first line\nsecond line"), Instant::now());
     }
     assert_eq!(rx.try_iter().collect::<Vec<_>>(), ["second line"]);
     assert!(out.is_empty(), "{}", String::from_utf8_lossy(&out));
@@ -194,12 +194,12 @@ fn a_watcher_does_not_echo_its_own_line_but_shows_anothers() {
     {
         let mut r = Renderer::new(&mut out, &mut err, false, false).watching();
         r.sent("mine");
-        r.event(&user("theirs"));
-        r.event(&user("mine"));
+        r.event(&user("theirs"), Instant::now());
+        r.event(&user("mine"), Instant::now());
         // A slash command's input is what it expanded to.
         r.sent("/review a.rs");
-        r.event(&user("Review a.rs carefully."));
-        r.event(&user("mine"));
+        r.event(&user("Review a.rs carefully."), Instant::now());
+        r.event(&user("mine"), Instant::now());
     }
     assert_eq!(String::from_utf8(err).unwrap(), "> theirs\n> mine\n");
 }
@@ -217,6 +217,15 @@ fn a_notice_falls_back_to_stderr_when_the_printer_is_gone() {
 }
 
 pub(crate) fn wire_frame(seq: u64, body: Outbound) -> Frame {
+    main_frame(seq, Body::Wire(body))
+}
+
+/// Frame `seq` of the stream: `ev` of the conversation's own turn.
+pub(crate) fn loop_frame(seq: u64, ev: LoopEvent) -> Frame {
+    main_frame(seq, Body::Loop(ev))
+}
+
+fn main_frame(seq: u64, body: Body) -> Frame {
     haest::wire::Envelope {
         v: 1,
         sid: "s".into(),
@@ -224,7 +233,7 @@ pub(crate) fn wire_frame(seq: u64, body: Outbound) -> Frame {
         ts: 0,
         path: Path::main(),
         msg: None,
-        body: Body::Wire(body),
+        body,
     }
 }
 
@@ -268,7 +277,7 @@ fn a_watcher_sees_the_input_a_terminal_does_not_echo() {
     let (mut out, mut err) = (Vec::new(), Vec::new());
     Renderer::new(&mut out, &mut err, false, false)
         .watching()
-        .event(&user);
+        .event(&user, Instant::now());
     assert_eq!(String::from_utf8(err).unwrap(), "> fix the test\n");
 }
 

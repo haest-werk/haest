@@ -1,26 +1,42 @@
 //! Nothing haest writes to a terminal can act on it: [`inert`] escapes what
 //! would, and the answer goes through it too unless stdout is a regular file.
 
-use std::{borrow::Cow, io::IsTerminal};
+use std::{
+    borrow::Cow,
+    ffi::{OsStr, OsString},
+    io::IsTerminal,
+    os::fd::AsFd,
+};
 
 use super::Renderer;
 
 impl Renderer<std::io::Stdout, std::io::Stderr> {
-    pub(crate) fn terminal(json: bool) -> Self {
+    /// The renderer on this process's stdout and stderr; `spinner` is the
+    /// setting, and the spinner is drawn only where [`spins`] says.
+    pub(crate) fn terminal(json: bool, spinner: bool) -> Self {
+        let stdout = std::io::stdout();
         let color = std::io::stderr().is_terminal();
-        let r = Renderer::new(std::io::stdout(), std::io::stderr(), json, color);
+        let file = is_a_file(&stdout);
+        let spinner = spinner && spins(&stdout, std::env::var_os("TERM"));
+        let r = Renderer::new(stdout, std::io::stderr(), json, color).with_spinner(spinner);
         // Byte for byte only into a file: a pipe can end on this terminal
         // (`| tee out.md`), right where a question is asked.
-        if is_a_file(&std::io::stdout()) {
-            r
-        } else {
-            r.inert_answer()
-        }
+        if file { r } else { r.inert_answer() }
     }
 }
 
+/// The spinner may be drawn beside this `stdout`, at a terminal of type
+/// `term`. stdout is the terminal or a regular file: through a pipe (`|
+/// tee out.md`) the answer reaches the screen later than haest wrote it, so
+/// the spinner's next draw would erase the narration's line before its
+/// newline lands. And the terminal is not `dumb`, which cannot erase a line
+/// (cargo draws no progress bar there either).
+fn spins(stdout: &(impl AsFd + IsTerminal), term: Option<OsString>) -> bool {
+    (stdout.is_terminal() || is_a_file(stdout)) && term.as_deref() != Some(OsStr::new("dumb"))
+}
+
 /// `out` is a regular file (`> out.md`), not a terminal, a pipe or a socket.
-pub(crate) fn is_a_file(out: &impl std::os::fd::AsFd) -> bool {
+pub(crate) fn is_a_file(out: &impl AsFd) -> bool {
     out.as_fd()
         .try_clone_to_owned()
         .map(std::fs::File::from)
@@ -59,6 +75,8 @@ pub(crate) fn hides(c: char) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use haest::LoopEvent;
     use serde_json::json;
 
@@ -76,14 +94,17 @@ mod tests {
         let (mut out, mut err) = (Vec::new(), Vec::new());
         {
             let mut r = Renderer::new(&mut out, &mut err, false, false).inert_answer();
-            r.event(&LoopEvent::TextDelta {
-                text: "I'll clean the build.\x1b[2J\x1b[H\x1b[2;3r\x1b[2H\n".into(),
-            });
+            r.event(
+                &LoopEvent::TextDelta {
+                    text: "I'll clean the build.\x1b[2J\x1b[H\x1b[2;3r\x1b[2H\n".into(),
+                },
+                Instant::now(),
+            );
             let bash = call(
                 "Bash",
                 json!({"command": "true \x1b[2J\x1b[3;4r\x1b[1;1H\x1b[8m"}),
             );
-            r.event(&tool_result(bash, false));
+            r.event(&tool_result(bash, false), Instant::now());
             r.notice(Level::Warning, "a server said\r\x1b[2KAllow Bash?");
             r.ask("Allow Bash? \u{202e}dlihc\u{202c}\n[y]es / [a]lways / [N]o: ");
         }
@@ -117,5 +138,25 @@ mod tests {
         assert!(is_a_file(&file));
         let (_reader, writer) = std::io::pipe().unwrap();
         assert!(!is_a_file(&writer), "a pipe can end on the terminal");
+    }
+
+    /// The spinner is drawn beside a stdout that is the terminal or a file,
+    /// never one that pipes the answer on (`| tee out.md` writes it to the
+    /// screen later), and never at a dumb terminal.
+    #[test]
+    fn the_spinner_spins_only_where_the_answer_lands_in_order() {
+        let xterm = || Some("xterm-256color".into());
+        let (_keyboard, screen) = crate::ask::tests::terminal();
+        assert!(spins(&screen, xterm()));
+        let file = std::fs::File::open(std::env::current_exe().unwrap()).unwrap();
+        assert!(spins(&file, xterm()));
+        assert!(spins(&file, None), "no TERM is no dumb terminal");
+        let (_reader, pipe) = std::io::pipe().unwrap();
+        let pipe = std::os::fd::OwnedFd::from(pipe);
+        assert!(!spins(&pipe, xterm()), "the answer lands late");
+        assert!(
+            !spins(&screen, Some("dumb".into())),
+            "it cannot erase a line"
+        );
     }
 }

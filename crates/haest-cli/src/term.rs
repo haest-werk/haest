@@ -9,6 +9,7 @@ mod show;
 use std::{
     io::{Stderr, Stdout},
     sync::{Arc, Mutex},
+    time::Instant,
 };
 
 use haest::{
@@ -48,30 +49,24 @@ pub(crate) struct TermUi {
 }
 
 impl TermUi {
-    /// A terminal over a stream of its own (a new id, the default ring).
+    /// A terminal over a stream of its own (a new id, the default ring), no
+    /// spinner.
     #[cfg(test)]
     pub(crate) fn new(json: bool) -> Self {
         let sid = uuid::Uuid::new_v4().to_string();
-        Self::with_hub(json, Hub::new(sid))
+        Self::with_hub(Renderer::terminal(json, false), Hub::new(sid))
     }
 
-    /// A terminal over `hub`: the stream the session publishes into too.
-    pub(crate) fn with_hub(json: bool, hub: Hub) -> Self {
+    /// `term` showing `hub`: the stream the session publishes into too.
+    pub(crate) fn with_hub(term: Term, hub: Hub) -> Self {
         Self {
-            term: Arc::new(Mutex::new(Renderer::terminal(json))),
+            term: Arc::new(Mutex::new(term)),
             stdin: tokio::sync::Mutex::new(()),
             lines: HubUi::new(hub),
             log: Mutex::default(),
             slash: true,
             shown: watch::Sender::new(false),
         }
-    }
-
-    /// A spinner while a turn works, when `on` (the `spinner` setting) and
-    /// stderr is a terminal ([`Renderer::set_spinner`]).
-    pub(crate) fn with_spinner(self, on: bool) -> Self {
-        self.term.lock().unwrap().set_spinner(on);
-        self
     }
 
     /// No terminal: a parent process drives haest over stdio, and reads
@@ -164,7 +159,7 @@ impl TermUi {
         let frame = self.last_notice(level, text).await;
         let mut term = self.term.lock().unwrap();
         match frame {
-            Some(frame) => term.frame(&frame),
+            Some(frame) => term.frame(&frame, Instant::now()),
             None => term.notice(level, text),
         }
     }

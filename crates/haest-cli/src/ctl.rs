@@ -12,7 +12,11 @@
 #[cfg(feature = "daemon")]
 mod logs;
 
-use std::{path::Path, process::ExitCode, time::Duration};
+use std::{
+    path::Path,
+    process::ExitCode,
+    time::{Duration, Instant},
+};
 
 use haest::{
     core::{error::report, session::iso_utc},
@@ -148,7 +152,9 @@ async fn inspect(dir: &Path, id: &str, json: bool) -> Result<(), String> {
 /// or one JSON line per frame.
 async fn events(dir: &Path, id: &str, after: u64, follow: bool, json: bool) -> Result<(), String> {
     let mut peer = connect(dir, id).await?;
-    let mut term = Renderer::terminal(json).watching();
+    // No spinner: nothing here ticks it, only a conversation's own terminal
+    // (`term::show`).
+    let mut term = Renderer::terminal(json, false).watching();
     let ask = Request::Events { after, follow };
     peer.call(ask, |frame| show(&mut term, frame))
         .await
@@ -172,7 +178,7 @@ fn show(term: &mut Renderer<std::io::Stdout, std::io::Stderr>, frame: &Frame) {
         frame.body,
         Body::Wire(Outbound::Hello { .. } | Outbound::Reply { .. })
     ) {
-        term.frame(frame);
+        term.frame(frame, Instant::now());
     }
 }
 

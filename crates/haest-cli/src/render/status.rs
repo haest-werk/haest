@@ -1,26 +1,31 @@
-//! What the running turn is doing, read from its events alone: the model
-//! thinking, its answer streaming, or a tool call being written and then
-//! run. The spinner draws it; a full-screen view could draw the same, so it
-//! knows nothing of how it is drawn.
+//! What the running turn is doing, read from its events alone: working
+//! between steps, the model thinking, its answer streaming, or a tool call
+//! being written and then run. The spinner draws it; a full-screen view
+//! could draw the same, so it knows nothing of how it is drawn.
 
-use std::{collections::VecDeque, time::Instant};
+use std::time::Instant;
 
 use haest::LoopEvent;
 
 use super::call::call_summary;
 
 /// What the turn is doing now, and since when.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Phase {
-    pub(crate) doing: Doing,
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Phase {
+    pub(super) doing: Doing,
     /// When it started: for a tool call that runs, when its batch did, the
     /// moment its result's duration counts from.
-    pub(crate) since: Instant,
+    pub(super) since: Instant,
 }
 
 /// The kinds of work a turn shows.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Doing {
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Doing {
+    /// The turn runs, and neither a model call nor a tool call shows it:
+    /// before the first model call (an automatic compaction's summary, the
+    /// hooks), between a batch's last result and the next call, after the
+    /// last answer.
+    Working,
     /// A model call went out and nothing of its answer has streamed, or
     /// only its thinking.
     Thinking,
@@ -33,24 +38,26 @@ pub(crate) enum Doing {
 }
 
 /// The running turn's [`Phase`], kept from its events
-/// ([`TurnStatus::on`]). None outside a turn and between its steps.
+/// ([`TurnStatus::on`]). None outside a turn.
 #[derive(Debug, Default)]
-pub(crate) struct TurnStatus {
+pub(super) struct TurnStatus {
     phase: Option<Phase>,
     /// The last answer's tool calls that have no result yet, in call order:
     /// (id, summary).
-    pending: VecDeque<(String, String)>,
+    pending: Vec<(String, String)>,
 }
 
 impl TurnStatus {
     /// What the turn is doing now.
-    pub(crate) fn phase(&self) -> Option<&Phase> {
+    pub(super) fn phase(&self) -> Option<&Phase> {
         self.phase.as_ref()
     }
 
     /// `ev` arrived at `now`.
-    pub(crate) fn on(&mut self, ev: &LoopEvent, now: Instant) {
+    pub(super) fn on(&mut self, ev: &LoopEvent, now: Instant) {
         match ev {
+            // The turn's input, or steering between its steps.
+            LoopEvent::User { .. } => self.keep(Doing::Working, now),
             LoopEvent::ModelStart { .. } => {
                 self.pending.clear();
                 self.start(Doing::Thinking, now);
@@ -68,19 +75,19 @@ impl TurnStatus {
                         .map(|c| (c.id.clone(), call_summary(c)));
                     self.pending.extend(calls);
                 }
-                self.next_call(now);
+                self.next_call(now, now);
             }
             LoopEvent::ToolResult { call, .. } => {
                 self.pending.retain(|(id, _)| *id != call.id);
-                let since = self.phase.as_ref().map_or(now, |p| p.since);
-                self.next_call(since);
+                let batch = self.phase.as_ref().map_or(now, |p| p.since);
+                self.next_call(batch, now);
             }
             LoopEvent::TurnEnd { .. } => {
                 self.pending.clear();
                 self.phase = None;
             }
-            // Input entering history and the guard's nudges change nothing
-            // the turn does; a kind newer than this terminal neither.
+            // The guard's nudges change nothing the turn does; a kind newer
+            // than this terminal neither.
             _ => {}
         }
     }
@@ -97,13 +104,13 @@ impl TurnStatus {
         }
     }
 
-    /// The first call without a result runs, counted from `since` (its
-    /// batch's start); with none, the turn is between steps.
-    fn next_call(&mut self, since: Instant) {
-        self.phase = self.pending.front().map(|(_, summary)| Phase {
-            doing: Doing::Tool(summary.clone()),
-            since,
-        });
+    /// The first call without a result runs, counted from `batch` (its
+    /// batch's start); with none, the turn works on from `now`.
+    fn next_call(&mut self, batch: Instant, now: Instant) {
+        match self.pending.first() {
+            Some((_, summary)) => self.start(Doing::Tool(summary.clone()), batch),
+            None => self.start(Doing::Working, now),
+        }
     }
 }
 

@@ -1,29 +1,28 @@
-use std::time::{Duration, Instant};
-
-use haest::{LoopEvent, StopReason};
+use haest::{LoopEvent, StopReason, UserMessage};
 use serde_json::Value;
 
 use crate::render::{
-    Level, Renderer,
+    Level,
     held::tests::{ask_frame, asking},
-    screen::{Pipe, Tty},
+    screen::{Shown, Tty},
     status::tests::{bash, calling, model_start},
     tests::{tool_result, turn_end},
 };
 
-/// A renderer writing to `tty`: `json` mode, stderr a terminal or not
-/// (`color`), the spinner setting `on`.
-fn renderer(tty: &Tty, json: bool, color: bool, on: bool) -> Renderer<Pipe, Pipe> {
-    let (out, err) = tty.pipes();
-    let mut r = Renderer::new(out, err, json, color).inert_answer();
-    r.set_spinner(on);
-    r
+fn user(text: &str) -> LoopEvent {
+    LoopEvent::User {
+        message: UserMessage {
+            content: text.into(),
+            media: vec![],
+        },
+    }
 }
 
 /// A turn that narrates, runs `sleep 5` and answers, ended `stop`.
 fn a_turn(stop: StopReason) -> Vec<LoopEvent> {
     let sleep = bash("s", "sleep 5");
     vec![
+        user("run it"),
         model_start(),
         LoopEvent::TextDelta {
             text: "Let me run it.".into(),
@@ -43,20 +42,20 @@ fn a_turn(stop: StopReason) -> Vec<LoopEvent> {
     ]
 }
 
-/// `evs` at a terminal, the spinner `on`, a tick after each event and a
-/// line from elsewhere (a subagent's, a job's) in the middle.
+/// `evs` at a terminal, the spinner `on`: one a second, with a tick
+/// between each, and a line from elsewhere (a subagent's, a job's) in the
+/// middle.
 fn shown(on: bool, evs: &[LoopEvent]) -> Tty {
-    let tty = Tty::default();
-    let mut r = renderer(&tty, false, true, on);
-    for (n, ev) in evs.iter().enumerate() {
-        r.event(ev);
-        r.tick(Instant::now());
-        if n == evs.len() / 2 {
-            r.notice(Level::Info, "job b1 exited");
-            r.tick(Instant::now());
+    let mut s = Shown::new(false, true, on);
+    for (n, ev) in (0..).zip(evs) {
+        s.show(n * 1000, ev.clone());
+        s.tick(n * 1000 + 700);
+        if n == evs.len() as u64 / 2 {
+            s.r.notice(Level::Info, "job b1 exited");
+            s.tick(n * 1000 + 800);
         }
     }
-    tty
+    s.tty
 }
 
 /// Every line lands on a row of its own and nothing of the spinner stays:
@@ -74,17 +73,15 @@ fn once_the_turn_ends_the_screen_is_what_it_is_without_the_spinner() {
 /// the answer, as it streams, has no row below it.
 #[test]
 fn while_a_turn_works_the_last_row_says_what_it_does() {
-    let tty = Tty::default();
-    let mut r = renderer(&tty, false, true, true);
-    r.event(&model_start());
-    assert!(r.tick(Instant::now()), "it spins on");
-    let thinking = tty.rows();
+    let mut s = Shown::new(false, true, true);
+    assert!(s.show(0, model_start()), "it spins on");
+    let thinking = s.tty.rows();
     assert_eq!(thinking.len(), 1, "{thinking:?}");
 
     let sleep = bash("s", "sleep 5");
-    r.event(&calling(std::slice::from_ref(&sleep)));
-    r.tick(Instant::now() + Duration::from_secs(12));
-    let rows = tty.rows();
+    s.show(1000, calling(std::slice::from_ref(&sleep)));
+    s.tick(13_000);
+    let rows = s.tty.rows();
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert!(
         rows[0].contains("Bash sleep 5") && rows[0].contains("12"),
@@ -92,39 +89,90 @@ fn while_a_turn_works_the_last_row_says_what_it_does() {
     );
     assert_ne!(rows, thinking);
 
-    r.event(&tool_result(sleep, false));
-    assert!(!r.tick(Instant::now()), "between steps: nothing to show");
-    let result = tty.rows();
-    r.event(&model_start());
-    r.event(&LoopEvent::TextDelta { text: "do".into() });
-    assert!(!r.tick(Instant::now()), "the answer streams");
-    assert_eq!(tty.rows().len(), result.len() + 1, "{:?}", tty.rows());
-    assert_eq!(tty.out(), "do");
+    assert!(
+        s.show(14_000, tool_result(sleep, false)),
+        "the turn works on"
+    );
+    let result = s.tty.rows();
+    assert_eq!(
+        result.len(),
+        1,
+        "the result's row, nothing below: {result:?}"
+    );
+    s.show(14_050, model_start());
+    s.show(14_100, LoopEvent::TextDelta { text: "do".into() });
+    assert!(!s.tick(14_200), "the answer streams");
+    assert_eq!(s.tty.rows().len(), result.len() + 1, "{:?}", s.tty.rows());
+    assert_eq!(s.tty.out(), "do");
+}
+
+/// Work no model call or tool call shows (an automatic compaction before
+/// the first call, the hooks between two steps) shows once it lasts, for
+/// as long as it has run.
+#[test]
+fn work_between_the_steps_shows_once_it_lasts() {
+    let mut s = Shown::new(false, true, true);
+    assert!(s.show(0, user("go on")), "it spins on");
+    s.tick(300);
+    assert!(s.tty.rows().is_empty(), "a moment: {:?}", s.tty.rows());
+    s.tick(20_000);
+    let working = s.tty.rows();
+    assert_eq!(working.len(), 1, "{working:?}");
+    assert!(working[0].contains("20"), "{working:?}");
+
+    s.show(21_000, model_start());
+    let thinking = s.tty.rows();
+    assert_eq!(thinking.len(), 1, "{thinking:?}");
+    assert_ne!(thinking, working);
+
+    let ls = bash("l", "ls");
+    s.show(22_000, calling(std::slice::from_ref(&ls)));
+    s.show(23_000, tool_result(ls, false));
+    s.tick(53_000);
+    let rows = s.tty.rows();
+    assert_eq!(rows.len(), 2, "the result, then the work: {rows:?}");
+    assert!(rows[1].contains("30"), "{rows:?}");
+}
+
+/// A frame that ends what the spinner shows takes it off the screen even
+/// when it writes nothing itself (an answer whose first piece is empty).
+#[test]
+fn a_frame_that_writes_nothing_still_takes_the_spinner_away() {
+    let mut s = Shown::new(false, true, true);
+    s.show(0, model_start());
+    s.tick(3000);
+    assert_eq!(s.tty.rows().len(), 1, "{:?}", s.tty.rows());
+    let spins = s.show(
+        3100,
+        LoopEvent::TextDelta {
+            text: String::new(),
+        },
+    );
+    assert!(!spins);
+    assert!(s.tty.rows().is_empty(), "{:?}", s.tty.rows());
 }
 
 /// With --json, stdout is the stream's frames and stderr is silent; where
 /// stderr is no terminal, it gets the bytes it gets without the spinner.
 #[test]
 fn no_spinner_with_json_or_a_stderr_that_is_no_terminal() {
-    let tty = Tty::default();
-    let mut r = renderer(&tty, true, true, true);
-    for ev in a_turn(StopReason::EndTurn) {
-        r.event(&ev);
-        assert!(!r.tick(Instant::now()));
+    let mut s = Shown::new(true, true, true);
+    for (n, ev) in (0..).zip(a_turn(StopReason::EndTurn)) {
+        assert!(!s.show(n * 1000, ev));
+        assert!(!s.tick(n * 1000 + 700));
     }
-    assert!(tty.err().is_empty(), "{:?}", tty.err());
-    for line in tty.out().lines() {
+    assert!(s.tty.err().is_empty(), "{:?}", s.tty.err());
+    for line in s.tty.out().lines() {
         serde_json::from_str::<Value>(line).unwrap();
     }
 
     let err = |on| {
-        let tty = Tty::default();
-        let mut r = renderer(&tty, false, false, on);
-        for ev in a_turn(StopReason::EndTurn) {
-            r.event(&ev);
-            r.tick(Instant::now());
+        let mut s = Shown::new(false, false, on);
+        for (n, ev) in (0..).zip(a_turn(StopReason::EndTurn)) {
+            s.show(n * 1000, ev);
+            s.tick(n * 1000 + 700);
         }
-        tty.err()
+        s.tty.err()
     };
     assert_eq!(err(true), err(false));
 }
@@ -133,16 +181,14 @@ fn no_spinner_with_json_or_a_stderr_that_is_no_terminal() {
 /// prompt opens, and is not drawn while it is open.
 #[test]
 fn no_spinner_while_the_prompt_is_open() {
-    let tty = Tty::default();
-    let mut r = renderer(&tty, false, true, true);
-    r.event(&model_start());
-    r.tick(Instant::now());
+    let mut s = Shown::new(false, true, true);
+    s.show(0, model_start());
     let (tx, rx) = std::sync::mpsc::channel();
-    r.set_above(Some(tx));
-    assert!(tty.rows().is_empty(), "{:?}", tty.rows());
-    let written = tty.err().len();
-    r.tick(Instant::now());
-    assert_eq!(tty.err().len(), written);
+    s.r.set_above(Some(tx));
+    assert!(s.tty.rows().is_empty(), "{:?}", s.tty.rows());
+    let written = s.tty.err().len();
+    s.tick(1000);
+    assert_eq!(s.tty.err().len(), written);
     assert_eq!(rx.try_iter().count(), 0);
 }
 
@@ -150,26 +196,21 @@ fn no_spinner_while_the_prompt_is_open() {
 /// leaves before it is drawn, and is not drawn below it.
 #[test]
 fn an_open_question_stays_the_last_thing_on_the_screen() {
-    let tty = Tty::default();
-    let mut r = renderer(&tty, false, true, true);
-    r.event(&model_start());
-    r.event(&calling(&[bash("r", "rm -rf build")]));
-    r.tick(Instant::now());
-    let _drawn = asking(&mut r, 1, "Allow Bash? ");
-    r.frame(&ask_frame(1, "Allow Bash? "));
-    r.tick(Instant::now());
-    r.tick(Instant::now() + Duration::from_secs(3));
-    assert_eq!(tty.rows(), ["Allow Bash? "]);
+    let mut s = Shown::new(false, true, true);
+    s.show(0, model_start());
+    s.show(100, calling(&[bash("r", "rm -rf build")]));
+    let _drawn = asking(&mut s.r, 3, "Allow Bash? ");
+    s.r.show_frame(&ask_frame(3, "Allow Bash? "), s.at(200));
+    s.tick(3000);
+    assert_eq!(s.tty.rows(), ["Allow Bash? "]);
 }
 
 /// A stream that ends mid-turn (haest quits) leaves no spinner behind.
 #[test]
 fn a_stream_that_ends_mid_turn_leaves_no_spinner() {
-    let tty = Tty::default();
-    let mut r = renderer(&tty, false, true, true);
-    r.event(&model_start());
-    r.tick(Instant::now());
-    r.ended();
-    assert!(!r.tick(Instant::now()));
-    assert!(tty.rows().is_empty(), "{:?}", tty.rows());
+    let mut s = Shown::new(false, true, true);
+    s.show(0, model_start());
+    s.r.ended();
+    assert!(!s.tick(1000));
+    assert!(s.tty.rows().is_empty(), "{:?}", s.tty.rows());
 }

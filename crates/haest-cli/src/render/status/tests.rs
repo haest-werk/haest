@@ -33,14 +33,28 @@ fn tool(summary: &str) -> Doing {
     Doing::Tool(summary.into())
 }
 
-/// A step goes thinking, then the tool call as the model writes it, then
-/// each call of the batch in order, timed from the batch's start; the
+fn working_since(since: Instant) -> Option<Phase> {
+    let doing = Doing::Working;
+    Some(Phase { doing, since })
+}
+
+/// A turn works from its input on; a step goes thinking, then the tool call
+/// as the model writes it, then each call of the batch in order, timed from
+/// the batch's start, then the turn works on until the next step; the
 /// turn's end leaves nothing.
 #[test]
-fn a_step_goes_thinking_then_each_tool_call_then_nothing() {
+fn a_step_goes_thinking_then_each_tool_call_then_working() {
     let t0 = Instant::now();
     let at = |s: u64| t0 + Duration::from_secs(s);
     let mut status = TurnStatus::default();
+    let input = LoopEvent::User {
+        message: haest::UserMessage {
+            content: "go".into(),
+            media: vec![],
+        },
+    };
+    status.on(&input, at(0));
+    assert_eq!(status.phase(), working_since(at(0)).as_ref());
     status.on(&model_start(), at(0));
     status.on(&LoopEvent::ThinkingDelta { text: "hm".into() }, at(2));
     let thinking = Phase {
@@ -66,16 +80,26 @@ fn a_step_goes_thinking_then_each_tool_call_then_nothing() {
     status.on(&tool_result(a, false), at(9));
     assert_eq!(status.phase(), Some(&running("Bash run b")));
     status.on(&tool_result(b, false), at(10));
-    assert_eq!(status.phase(), None, "between steps");
+    assert_eq!(
+        status.phase(),
+        working_since(at(10)).as_ref(),
+        "between steps"
+    );
+    status.on(&input, at(11));
+    let steered = working_since(at(10));
+    assert_eq!(status.phase(), steered.as_ref(), "steering: it works on");
 
-    status.on(&model_start(), at(11));
-    status.on(&LoopEvent::TextDelta { text: "ok".into() }, at(12));
+    status.on(&model_start(), at(12));
+    status.on(&LoopEvent::TextDelta { text: "ok".into() }, at(13));
     assert_eq!(status.phase().map(|p| &p.doing), Some(&Doing::Answering));
-    status.on(&turn_end(StopReason::EndTurn, None), at(13));
+    status.on(&calling(&[]), at(14));
+    assert_eq!(status.phase(), working_since(at(14)).as_ref(), "the hooks");
+    status.on(&turn_end(StopReason::EndTurn, None), at(15));
     assert_eq!(status.phase(), None);
 }
 
-/// A failed model call runs no tool: nothing is shown running.
+/// A failed model call runs no tool: the turn works on, nothing is shown
+/// running.
 #[test]
 fn a_failed_answer_runs_nothing() {
     let mut status = TurnStatus::default();
@@ -83,6 +107,7 @@ fn a_failed_answer_runs_nothing() {
         unreachable!("calling makes an answer")
     };
     message.error_message = Some("503".into());
-    status.on(&LoopEvent::Assistant { message }, Instant::now());
-    assert_eq!(status.phase(), None);
+    let now = Instant::now();
+    status.on(&LoopEvent::Assistant { message }, now);
+    assert_eq!(status.phase(), working_since(now).as_ref());
 }

@@ -953,7 +953,7 @@ flag          --durable
 ### `spinner`
 
 A spinner line on stderr while a turn works: what it does (thinking, the tool call that runs) and for how long.
-Drawn only when stderr is a terminal, so `-p` at a terminal has it and stdout stays the answer alone; never with `--json` or `--stdio`. Not while the prompt is open (`haest attach` keeps it open during a turn), nor while haest asks you something. The model's thinking, when its text streams, takes the spinner's place, and the spinner comes back once it pauses.
+Drawn only when stderr is a terminal and stdout is the terminal or a file, so `-p` at a terminal has it and stdout stays the answer alone. Not through a pipe (`| tee out.md`: the answer would reach the screen after the spinner took its row), at a `TERM=dumb` terminal, with `--json` or `--stdio`, while the prompt is open (`haest attach` keeps it open during a turn), or while haest asks you something. Work no model or tool call shows (an automatic compaction, the hooks between steps) reads `working` once it has lasted half a second. The model's thinking, when its text streams, takes the spinner's place, and the spinner comes back once it pauses.
 
 - Takes: `true` or `false` (also `1`/`0`, `on`/`off`, `yes`/`no`); a flag alone is `true`
 - Default: `true`

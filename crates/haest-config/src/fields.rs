@@ -83,7 +83,11 @@ pub const CORE_VARS: &[&str] = &[
 ///
 /// [`get`](Self::get) and [`set`](Self::set) reach any of them by the
 /// setting's name. Its Debug output shows `env` by name only, as `get` does.
+///
+/// Non-exhaustive: a setting joins as a field. Outside this crate one comes
+/// from [`Config::bare`] or the loader, and is changed field by field.
 #[derive(Clone, PartialEq)]
+#[non_exhaustive]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "each bool is one on/off setting of its own, reached by its name"

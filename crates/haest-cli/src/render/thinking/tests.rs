@@ -1,11 +1,11 @@
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use haest::{LoopEvent, StopReason};
 use serde_json::Value;
 
 use crate::render::{
     Renderer,
-    screen::Tty,
+    screen::{Shown, Tty},
     status::tests::{calling, model_start},
     tests::turn_end,
 };
@@ -30,16 +30,13 @@ fn a_thinking_turn() -> Vec<LoopEvent> {
     ]
 }
 
+/// `evs` at a terminal with the spinner, 100 ms apart.
 fn shown(json: bool, evs: &[LoopEvent]) -> Tty {
-    let tty = Tty::default();
-    let (out, err) = tty.pipes();
-    let mut r = Renderer::new(out, err, json, true).inert_answer();
-    r.set_spinner(true);
-    for ev in evs {
-        r.event(ev);
-        r.tick(Instant::now());
+    let mut s = Shown::new(json, true, true);
+    for (n, ev) in (0..).zip(evs) {
+        s.show(n * 100, ev.clone());
     }
-    tty
+    s.tty
 }
 
 /// The thinking streams to stderr, never to stdout, and ends before the
@@ -100,7 +97,7 @@ fn while_the_prompt_is_open_the_thinking_goes_above_it_in_whole_lines() {
         thought(" lines"),
         text("ok"),
     ] {
-        r.event(&ev);
+        r.event(&ev, Instant::now());
     }
     let above: Vec<String> = rx.try_iter().collect();
     let one = above.iter().position(|l| l == "one line");
@@ -113,24 +110,21 @@ fn while_the_prompt_is_open_the_thinking_goes_above_it_in_whole_lines() {
 /// it goes on, its text takes that row, and nothing of the spinner stays.
 #[test]
 fn a_thought_that_pauses_gives_the_spinner_back_below_it() {
-    let tty = Tty::default();
-    let (out, err) = tty.pipes();
-    let mut r = Renderer::new(out, err, false, true).inert_answer();
-    r.set_spinner(true);
-    r.event(&model_start());
-    r.event(&thought("Hmm, let me"));
-    r.tick(Instant::now());
-    let streaming = tty.rows();
-    r.tick(Instant::now() + Duration::from_secs(5));
-    let paused = tty.rows();
+    let mut s = Shown::new(false, true, true);
+    s.show(0, model_start());
+    s.show(100, thought("Hmm, let me"));
+    s.tick(500);
+    let streaming = s.tty.rows();
+    s.tick(5000);
+    let paused = s.tty.rows();
     assert_eq!(paused.len(), streaming.len() + 1, "{paused:?}");
     assert_eq!(paused[..streaming.len()], streaming[..]);
     let spinner = paused.last().unwrap().clone();
 
-    r.event(&thought("see."));
-    r.event(&text("ok"));
-    r.event(&turn_end(StopReason::EndTurn, None));
-    let rows = tty.rows();
+    s.show(6000, thought("see."));
+    s.show(6100, text("ok"));
+    s.show(6200, turn_end(StopReason::EndTurn, None));
+    let rows = s.tty.rows();
     assert!(!rows.contains(&spinner), "{rows:?}");
     assert!(rows.iter().any(|r| r == "see."), "{rows:?}");
     assert_eq!(rows.last().map(String::as_str), Some("ok"));
