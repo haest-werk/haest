@@ -20,14 +20,12 @@
 //!
 //! [`Fence::streams`]: super::fence::Fence::streams
 
-use std::ops::Range;
-
-use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
+use pulldown_cmark::{CodeBlockKind, Event, Tag, TagEnd};
 
 use super::{
     fence::{closed, fence},
     line::Line,
-    walk::{Drawn, OPTIONS, draw},
+    walk::{Drawn, Step, draw, steps},
 };
 
 /// The answer, fed a piece at a time and drawn as it can be.
@@ -211,63 +209,57 @@ impl Screen {
     }
 }
 
-/// The top-level pieces of `src`, in order: its blocks, each to the end of
-/// its own text, and the text between them that is none.
+/// The top-level pieces of `src`, in order: its blocks, each from the start
+/// of its first line to the end of its own text, and each gap between them
+/// that is more than blank lines, held until the next block.
 fn pieces(src: &str) -> Vec<Piece> {
     let mut out = Vec::new();
-    let mut depth = 0usize;
-    // Where the last block ends; whether it is a fence, and where its text
-    // ends.
-    let (mut covered, mut fenced, mut body_end) = (0, false, None);
-    for (event, range) in Parser::new_ext(src, OPTIONS).into_offset_iter() {
-        if depth == 0 {
-            let start = src[..range.start].rfind('\n').map_or(0, |i| i + 1);
-            loose(src, covered..start, &mut out);
-            fenced = matches!(
-                event,
-                Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_)))
-            );
-            body_end = None;
-            let hold = match &event {
-                Event::Start(tag) => hold(tag),
-                // A rule.
-                _ => Hold::None,
-            };
-            out.push(Piece {
-                start,
-                end: range.end,
-                hold,
-            });
-            covered = range.end;
+    // Where the next block's first line starts; whether the last block is a
+    // fence, and where its text ends.
+    let (mut start, mut fenced, mut body_end) = (0, false, None);
+    steps(src, |step| match step {
+        Step::Gap(gap) => {
+            start = gap.end;
+            if src.get(gap.clone()).is_some_and(|t| !t.trim().is_empty()) {
+                out.push(Piece {
+                    start: gap.start,
+                    end: gap.end,
+                    hold: Hold::Next,
+                });
+            }
         }
-        let ends_a_fence = depth == 1 && fenced && matches!(event, Event::End(TagEnd::CodeBlock));
-        if ends_a_fence
-            && closed(src, &range, body_end)
-            && let Some(fence) = out.last_mut()
-        {
-            fence.hold = Hold::None;
-        }
-        match event {
-            Event::Start(_) => depth += 1,
-            Event::Text(_) if depth == 1 => body_end = Some(range.end),
-            Event::End(_) => depth = depth.saturating_sub(1),
+        Step::Event {
+            event,
+            range,
+            depth,
+        } => match (depth, &event) {
+            (0, _) => {
+                fenced = matches!(
+                    event,
+                    Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_)))
+                );
+                body_end = None;
+                let hold = match &event {
+                    Event::Start(tag) => hold(tag),
+                    // A rule.
+                    _ => Hold::None,
+                };
+                out.push(Piece {
+                    start,
+                    end: range.end,
+                    hold,
+                });
+            }
+            (1, Event::Text(_)) => body_end = Some(range.end),
+            (1, Event::End(TagEnd::CodeBlock)) if fenced && closed(src, &range, body_end) => {
+                if let Some(fence) = out.last_mut() {
+                    fence.hold = Hold::None;
+                }
+            }
             _ => {}
-        }
-    }
-    loose(src, covered..src.len(), &mut out);
+        },
+    });
     out
-}
-
-/// The text of `src` in `range`, between blocks, as a piece of its own
-/// when it is more than blank lines: held until the next block.
-fn loose(src: &str, range: Range<usize>, out: &mut Vec<Piece>) {
-    if src.get(range.clone()).is_some_and(|t| !t.trim().is_empty()) {
-        out.push(Piece {
-            start: range.start,
-            end: range.end,
-            hold: Hold::Next,
-        });
-    }
 }
 
 /// What holds a top-level block that starts with `tag`. A fence's closing

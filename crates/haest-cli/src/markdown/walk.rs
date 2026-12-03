@@ -27,7 +27,7 @@ use super::{
 
 /// What haest reads as markdown: CommonMark, and GitHub's tables,
 /// strikethrough, task lists and footnotes.
-pub(super) const OPTIONS: Options = Options::ENABLE_TABLES
+const OPTIONS: Options = Options::ENABLE_TABLES
     .union(Options::ENABLE_STRIKETHROUGH)
     .union(Options::ENABLE_TASKLISTS)
     .union(Options::ENABLE_FOOTNOTES);
@@ -59,25 +59,61 @@ pub(super) fn draw(src: &str, width: usize, number: Option<u64>) -> Drawn {
         number,
         ..Walk::default()
     };
-    let (mut depth, mut covered) = (0usize, 0);
-    for (event, range) in Parser::new_ext(src, OPTIONS).into_offset_iter() {
-        if depth == 0 {
-            walk.loose(src.get(covered..range.start).unwrap_or_default());
-            covered = range.end;
-        }
-        match event {
-            Event::Start(_) => depth += 1,
-            Event::End(_) => depth = depth.saturating_sub(1),
-            _ => {}
-        }
-        walk.event(event, src, range);
-    }
-    walk.loose(src.get(covered..).unwrap_or_default());
+    steps(src, |step| match step {
+        Step::Gap(gap) => walk.loose(src.get(gap).unwrap_or_default()),
+        Step::Event { event, range, .. } => walk.event(event, src, range),
+    });
     walk.end_run();
     Drawn {
         lines: walk.out,
         items: walk.items,
     }
+}
+
+/// One step through markdown ([`steps`]).
+pub(super) enum Step<'a> {
+    /// The text before a top-level block, from the end of the one before it
+    /// to the start of the line it starts on, or after the last block: what
+    /// the parser reads as no block (blank lines, a link's definition).
+    Gap(Range<usize>),
+    /// An event read from `range`, `depth` blocks in: a top-level block
+    /// starts (or a rule is) at 0, its own end and what is directly in it
+    /// are at 1.
+    Event {
+        event: Event<'a>,
+        range: Range<usize>,
+        depth: usize,
+    },
+}
+
+/// `src`'s events in order, with the gap before each top-level block and
+/// the one after the last: the one walk the drawing and the stream both
+/// read the text outside every block from.
+pub(super) fn steps<'a>(src: &'a str, mut each: impl FnMut(Step<'a>)) {
+    let (mut depth, mut covered) = (0usize, 0);
+    for (event, range) in Parser::new_ext(src, OPTIONS).into_offset_iter() {
+        if depth == 0 {
+            each(Step::Gap(covered..line_start(src, range.start)));
+            covered = range.end;
+        }
+        let at = depth;
+        match event {
+            Event::Start(_) => depth += 1,
+            Event::End(_) => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        each(Step::Event {
+            event,
+            range,
+            depth: at,
+        });
+    }
+    each(Step::Gap(covered..src.len()));
+}
+
+/// Where the line holding byte `at` of `src` starts.
+fn line_start(src: &str, at: usize) -> usize {
+    src[..at].rfind('\n').map_or(0, |i| i + 1)
 }
 
 #[derive(Default)]
@@ -142,7 +178,7 @@ impl Walk {
             }
             Tag::BlockQuote(_) => self.open(Kind::Quote),
             Tag::List(first) => self.list(first),
-            Tag::Item => self.item(src[..range.start].rfind('\n').map_or(0, |at| at + 1)),
+            Tag::Item => self.item(line_start(src, range.start)),
             Tag::FootnoteDefinition(label) => {
                 let marker = vec![Span::styled(format!("[^{}]: ", one_line(&label)), DIM)];
                 self.open(Kind::Item {
