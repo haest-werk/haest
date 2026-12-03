@@ -14,6 +14,9 @@
 //!
 //! At a terminal the answer is drawn as markdown (`markdown = auto`,
 //! [`answer`]); into a file it is the model's text byte for byte.
+//!
+//! The terminal is told what haest is doing as escape sequences it shows
+//! where it likes, never as text ([`program_status`], `term_status = auto`).
 
 mod above;
 mod answer;
@@ -21,6 +24,7 @@ mod call;
 mod cost;
 mod held;
 mod inert;
+mod program_status;
 #[cfg(test)]
 mod screen;
 mod spinner;
@@ -29,7 +33,7 @@ mod stream;
 mod thinking;
 mod watch;
 
-use std::{collections::VecDeque, io::Write, sync::mpsc::Sender, time::Instant};
+use std::{borrow::Cow, collections::VecDeque, io::Write, sync::mpsc::Sender, time::Instant};
 
 use haest::{
     LoopEvent, StopReason, Usage,
@@ -42,11 +46,13 @@ pub(crate) use haest::wire::Level;
 #[cfg(test)]
 pub(crate) use inert::hides;
 pub(crate) use inert::{TerminalOptions, inert, is_a_file};
+pub(crate) use program_status::{Asked, Exit, Kind};
 pub(crate) use spinner::SPIN_EVERY;
 
 use self::{
     answer::Drawing,
     held::{Held, Question},
+    program_status::{ProgramStatus, Status},
     spinner::Spinner,
     status::TurnStatus,
     thinking::Thought,
@@ -113,6 +119,8 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     spinner: Spinner,
     /// The model's thinking on the screen.
     thought: Thought,
+    /// What the terminal was told haest is doing.
+    program: ProgramStatus,
 }
 
 const DIM: &str = "\x1b[2m";
@@ -146,6 +154,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             status: TurnStatus::default(),
             spinner: Spinner::default(),
             thought: Thought::default(),
+            program: ProgramStatus::default(),
         }
     }
 
@@ -189,6 +198,12 @@ impl<O: Write, E: Write> Renderer<O, E> {
             return self.json_line(ev);
         }
         self.status.on(ev, now);
+        match ev {
+            LoopEvent::TurnEnd {
+                stop_reason, error, ..
+            } => self.report(Status::ended(*stop_reason, error.as_deref())),
+            _ => self.report_phase(),
+        }
         if let LoopEvent::ThinkingDelta { text } = ev {
             return self.think(text, now);
         }
@@ -274,6 +289,20 @@ impl<O: Write, E: Write> Renderer<O, E> {
         let frame = self.framer.stamp(Path::main(), body);
         let _ = self.out.write_all(encode_line(&frame).as_bytes());
         let _ = self.out.flush();
+    }
+}
+
+/// `text` cut to `max` characters, its last one `…` when it is cut.
+fn shortened(text: &str, max: usize) -> Cow<'_, str> {
+    if text.chars().count() > max {
+        Cow::Owned(
+            text.chars()
+                .take(max.saturating_sub(1))
+                .chain(['…'])
+                .collect(),
+        )
+    } else {
+        Cow::Borrowed(text)
     }
 }
 

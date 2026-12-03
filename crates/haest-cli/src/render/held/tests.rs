@@ -4,7 +4,7 @@ use haest::{LoopEvent, StopReason, wire::Outbound};
 use tokio::sync::oneshot::{self, error::TryRecvError};
 
 use crate::render::{
-    Level, Renderer,
+    Asked, Kind, Level, Renderer,
     tests::{read_result, turn_end, wire_frame},
 };
 
@@ -28,7 +28,11 @@ pub(crate) fn asking<O: std::io::Write, E: std::io::Write>(
     text: &str,
 ) -> oneshot::Receiver<()> {
     let (tell, drawn) = oneshot::channel();
-    r.answering(ask_frame(seq, text), tell);
+    let asked = Asked {
+        kind: Kind::Permission,
+        msg: text.into(),
+    };
+    r.answering(ask_frame(seq, text), tell, asked);
     drawn
 }
 

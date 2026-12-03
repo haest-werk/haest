@@ -12,7 +12,7 @@ use std::{
 use haest::session::Frame;
 
 use super::{
-    DIM, Renderer, inert,
+    DIM, Renderer, inert, shortened,
     status::{Doing, Phase},
 };
 
@@ -112,17 +112,13 @@ impl<O: Write, E: Write> Renderer<O, E> {
 /// steps only a moment ([`WORKING_SHOWS_AFTER`]), or the answer streams.
 fn spin_line(phase: &Phase, now: Instant) -> Option<String> {
     let elapsed = now.saturating_duration_since(phase.since);
-    let label = match &phase.doing {
-        Doing::Tool(summary) => inert(summary),
-        Doing::Thinking => "thinking".into(),
-        Doing::Working if elapsed >= WORKING_SHOWS_AFTER => "working".into(),
-        Doing::Working | Doing::Answering => return None,
-    };
-    let label: String = if label.chars().count() > MAX_LABEL {
-        label.chars().take(MAX_LABEL - 1).chain(['…']).collect()
-    } else {
-        label.into_owned()
-    };
+    match phase.doing {
+        Doing::Working if elapsed < WORKING_SHOWS_AFTER => return None,
+        Doing::Answering => return None,
+        _ => {}
+    }
+    let label = inert(phase.doing.words());
+    let label = shortened(&label, MAX_LABEL);
     let frame = FRAMES[(elapsed.as_millis() / SPIN_EVERY.as_millis()) as usize % FRAMES.len()];
     Some(format!("{frame} {label} {}", clock(elapsed)))
 }

@@ -49,6 +49,8 @@ libc = "0.2"
 pulldown-cmark = { version = "0.13.6", default-features = false }
 # Columns on a terminal, CJK and emoji wide: tables and wrapping.
 unicode-width = "0.2.3"
+# The status reported to the terminal (OSC 7501) carries its text as base64.
+base64 = "0.22"
 
 [dev-dependencies]
 # tests/broker.rs: a broker the run links to (tungstenite's blocking server).

@@ -5,7 +5,7 @@
 use std::{io::IsTerminal, process::ExitCode, sync::Arc};
 
 use haest::{
-    config::{ControlSocket, Loaded},
+    config::{ControlSocket, Loaded, TermStatus},
     runtime::{Sandbox, Ui},
     session::{Hold, Hub, HubOptions, SessionPrompter, start},
 };
@@ -20,7 +20,7 @@ use crate::{
     failed::build_failed,
     mods::{CliPrompter, TermPrompter},
     print::{print_input, print_mode},
-    render::{Renderer, TerminalOptions},
+    render::{Exit, Renderer, TerminalOptions},
     repl,
     run::{self, Brakes, Session},
     stdio::{stdio_lost, stdio_mode},
@@ -87,6 +87,13 @@ pub(crate) async fn run(cli: &Cli, mut loaded: Loaded) -> ExitCode {
 /// it ends, then closed.
 async fn serve(cli: &Cli, loaded: Loaded, stream: Stream, how: How) -> ExitCode {
     let args = &cli.args;
+    // Print mode's last turn stays for the human to find; the REPL is left.
+    let exit = if how.input.is_some() {
+        Exit::Finished
+    } else {
+        Exit::Quit
+    };
+    let _exiting = Exiting(stream.ui.clone(), exit);
     let (control, control_dir) = (loaded.config.control_socket, loaded.config.control_dir());
     let broker = BrokerLink::of(&loaded);
     let peers = peers_answer(control, broker.as_ref());
@@ -172,6 +179,17 @@ async fn close(
     }
 }
 
+/// Tells the terminal's status haest exits, as it says, once dropped: after
+/// the run's close (the terminal has shown its stream), or as a panic
+/// unwinds through the run.
+struct Exiting(Arc<TermUi>, Exit);
+
+impl Drop for Exiting {
+    fn drop(&mut self) {
+        self.0.exit_status(self.1);
+    }
+}
+
 /// The conversation's stream, opened first: what the build says is in it,
 /// and the terminal shows it (over stdio, the parent reads it from the
 /// start; in the background, the log has it).
@@ -198,6 +216,7 @@ impl Stream {
             json: cli.args.json,
             spinner: config.spinner,
             markdown: config.markdown,
+            program_status: !stdio && config.term_status == TermStatus::Auto,
         });
         let ui = TermUi::with_hub(term, hub.clone());
         let ui = Arc::new(if stdio { ui.over_stdio() } else { ui });

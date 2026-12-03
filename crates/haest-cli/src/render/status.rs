@@ -37,6 +37,19 @@ pub(super) enum Doing {
     Tool(String),
 }
 
+impl Doing {
+    /// What it is, in words: `thinking`, `Bash cargo test`. The spinner and
+    /// the status reported to the terminal both say it.
+    pub(super) fn words(&self) -> &str {
+        match self {
+            Self::Working => "working",
+            Self::Thinking => "thinking",
+            Self::Answering => "answering",
+            Self::Tool(summary) => summary,
+        }
+    }
+}
+
 /// The running turn's [`Phase`], kept from its events
 /// ([`TurnStatus::on`]). None outside a turn.
 #[derive(Debug, Default)]

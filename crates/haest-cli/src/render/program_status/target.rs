@@ -1,0 +1,125 @@
+//! Which reports the terminal haest runs on takes, read from its
+//! environment. Under tmux, which drops OSC 7501, the report goes through
+//! its passthrough as the pane's own record. OSC 9;4 goes only where it is
+//! known to be drawn: a terminal that reads OSC 9 as a notification shows
+//! a bar's `4;3;` as one.
+//!
+//! The terminals that draw it, after anstyle-progress 0.1.6 (what cargo
+//! uses), each from the first version that parses it where an older one
+//! takes OSC 9 for a notification:
+//! - Ghostty 1.2.0 (draws it; 1.0 and 1.1 parse it and draw nothing),
+//!   also over ssh, where only `TERM=xterm-ghostty` may come along;
+//! - iTerm2 3.6.6, or any terminal whose `TERM_FEATURES` lists `P`
+//!   (iTerm2's feature reporting);
+//! - WezTerm builds from 2025-02-10 (its last release, 20240203, shows a
+//!   notification);
+//! - Windows Terminal (`WT_SESSION`), Konsole 26.04 (`KONSOLE_VERSION`
+//!   260400), Ptyxis 48 (`PTYXIS_VERSION`);
+//! - VS Code 1.97, where its `${progress}` tab title shows it;
+//! - tmux 3.7, which keeps it for the pane and hands it on to a terminal
+//!   outside that draws one; it is sent raw there, never through the
+//!   passthrough.
+
+/// Where reports go, and which.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Target {
+    /// Under tmux: OSC 7501 goes through its passthrough.
+    pub(super) tmux: bool,
+    /// The record each report addresses: under tmux the pane's (`%12` is
+    /// `tmux.12`), so the terminal outside keeps one per pane; None, the
+    /// terminal's root record.
+    pub(super) id: Option<String>,
+    /// OSC 9;4 goes too.
+    pub(super) bar: bool,
+}
+
+impl Target {
+    /// What the terminal whose environment `var` reads (a variable's value
+    /// by its name) takes. None when it takes no report: a VTE before 0.54
+    /// and the Linux console print an OSC they do not know.
+    pub(crate) fn of(var: impl Fn(&str) -> Option<String>) -> Option<Self> {
+        let old_vte = var("VTE_VERSION").is_some_and(|v| !at_least(&v, &[5400]));
+        if old_vte || var("TERM").as_deref() == Some("linux") {
+            return None;
+        }
+        if var("TMUX").is_some_and(|t| !t.is_empty()) {
+            let tmux_bar = var("TERM_PROGRAM").as_deref() == Some("tmux")
+                && var("TERM_PROGRAM_VERSION").is_some_and(|v| at_least(&v, &[3, 7]));
+            return Some(Self {
+                tmux: true,
+                id: var("TMUX_PANE").and_then(|pane| pane_id(&pane)),
+                bar: tmux_bar,
+            });
+        }
+        Some(Self {
+            tmux: false,
+            id: None,
+            bar: draws_bar(&var),
+        })
+    }
+}
+
+/// The record of tmux pane `%12`: `tmux.12`. None for anything else: an id
+/// outside the protocol's grammar would be ignored.
+fn pane_id(pane: &str) -> Option<String> {
+    let n = pane.strip_prefix('%')?;
+    let fits = (1..=27).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit());
+    fits.then(|| format!("tmux.{n}"))
+}
+
+/// The terminal outside any multiplexer draws OSC 9;4 (see the module's
+/// list).
+fn draws_bar(var: &impl Fn(&str) -> Option<String>) -> bool {
+    // screen and Zellij pass the terminal's own variables on, and may not
+    // pass the bar.
+    if var("STY").is_some() || var("ZELLIJ").is_some() {
+        return false;
+    }
+    let since = |name: &str, min: &[u32]| var(name).is_some_and(|v| at_least(&v, min));
+    let program = var("TERM_PROGRAM");
+    let version = var("TERM_PROGRAM_VERSION");
+    let program_since = |min: &[u32]| version.as_deref().is_some_and(|v| at_least(v, min));
+    match program.as_deref() {
+        Some("ghostty") => return version.as_deref().is_none_or(|v| at_least(v, &[1, 2])),
+        Some("iTerm.app") if program_since(&[3, 6, 6]) => return true,
+        Some("WezTerm") => return program_since(&[20_250_210]),
+        Some("vscode") => return program_since(&[1, 97]),
+        _ => {}
+    }
+    var("TERM").as_deref() == Some("xterm-ghostty")
+        || var("WT_SESSION").is_some()
+        || var("TERM_FEATURES").is_some_and(|f| lists_progress(&f))
+        || since("KONSOLE_VERSION", &[260_400])
+        || since("PTYXIS_VERSION", &[48])
+}
+
+/// `version` (`3.6.6`, `3.7b`, `1.2.0-main+abc`, `20250210-1234-abcd`) is
+/// `min` or later: each dot-separated part's leading digits, compared in
+/// order. False when it does not start with a number.
+fn at_least(version: &str, min: &[u32]) -> bool {
+    let parts: Vec<u32> = version
+        .split('.')
+        .map_while(|part| {
+            let digits = part.bytes().take_while(u8::is_ascii_digit).count();
+            part[..digits].parse().ok()
+        })
+        .collect();
+    !parts.is_empty() && parts.as_slice() >= min
+}
+
+/// iTerm2's feature reporting (`TERM_FEATURES`): one code per feature, each
+/// an upper-case letter and the lower-case letters and digits after it; `P`
+/// is the progress bar.
+fn lists_progress(features: &str) -> bool {
+    let mut code = String::new();
+    for c in features.chars().take_while(char::is_ascii_alphanumeric) {
+        if c.is_ascii_uppercase() {
+            if code == "P" {
+                return true;
+            }
+            code.clear();
+        }
+        code.push(c);
+    }
+    code == "P"
+}

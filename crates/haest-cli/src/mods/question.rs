@@ -3,7 +3,7 @@
 
 use haest::mods::ApprovalRequest;
 
-use crate::render::inert;
+use crate::render::{Asked, Kind, inert};
 
 /// A command longer than this many characters is counted where it is asked.
 const LONG: usize = 500;
@@ -14,15 +14,25 @@ pub(super) fn question(req: &ApprovalRequest) -> String {
     format!("{}\n[y]es / [a]lways / [N]o: ", asked(req))
 }
 
+/// What the terminal's status says while [`question`] waits: `Allow Bash?
+/// delete the build dir`, made one clean line where it is reported.
+pub(super) fn waits(req: &ApprovalRequest) -> Asked {
+    Asked {
+        kind: Kind::Permission,
+        msg: allow(&req.tool_name, &req.description),
+    }
+}
+
+/// `Allow <tool>? <what>`.
+fn allow(tool: &str, what: &str) -> String {
+    format!("Allow {tool}? {what}")
+}
+
 /// What [`question`] asks, without the answers it takes: the command (when
 /// the call has one beside its description), then `Allow <tool>? <what>`.
 /// `haest attach` asks it too, answered on the prompt's next line.
 pub(crate) fn asked(req: &ApprovalRequest) -> String {
-    let asked = format!(
-        "Allow {}? {}",
-        shown(&req.tool_name),
-        shown(&req.description)
-    );
+    let asked = allow(&shown(&req.tool_name), &shown(&req.description));
     let preview = req.input_preview.trim();
     if preview.is_empty() || preview == req.description.trim() {
         return asked;

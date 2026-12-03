@@ -13,11 +13,12 @@ use haest::config::Markdown;
 use super::{
     Renderer,
     answer::{columns, opens_links},
+    program_status::Target,
 };
 
 /// What a renderer on this process's terminal is asked for
 /// ([`Renderer::terminal`]). The default: lines, no spinner, the `markdown`
-/// setting's default.
+/// setting's default, no status reported.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct TerminalOptions {
     /// One JSON line per frame on stdout (`--json`).
@@ -26,6 +27,9 @@ pub(crate) struct TerminalOptions {
     pub(crate) spinner: bool,
     /// The `markdown` setting.
     pub(crate) markdown: Markdown,
+    /// The conversation's own terminal, with `term_status = auto`: its
+    /// status may be reported to it (never a watcher's, or `--stdio`).
+    pub(crate) program_status: bool,
 }
 
 impl Renderer<std::io::Stdout, std::io::Stderr> {
@@ -33,11 +37,15 @@ impl Renderer<std::io::Stdout, std::io::Stderr> {
     /// spinner is drawn only where [`spins`] says. The answer is drawn as
     /// markdown only when `markdown` says auto, stdout is a terminal that is
     /// not dumb (`TERM=dumb`: no escapes), and the stream is not `--json`.
+    /// The status is reported, as `program_status` asks, when stderr is a
+    /// terminal that is not dumb (wherever stdout goes) and the stream is
+    /// not `--json`, in the form the terminal takes ([`Target::of`]).
     pub(crate) fn terminal(opts: TerminalOptions) -> Self {
         let TerminalOptions {
             json,
             spinner,
             markdown,
+            program_status,
         } = opts;
         let stdout = std::io::stdout();
         let color = std::io::stderr().is_terminal();
@@ -46,7 +54,13 @@ impl Renderer<std::io::Stdout, std::io::Stderr> {
         let dumb = term.as_deref() == Some(OsStr::new("dumb"));
         let draws = !json && markdown == Markdown::Auto && stdout.is_terminal() && !dumb;
         let spinner = spinner && spins(&stdout, term);
-        let r = Renderer::new(stdout, std::io::stderr(), json, color).with_spinner(spinner);
+        let reports = program_status && color && !dumb;
+        let to = reports
+            .then(|| Target::of(|name| std::env::var(name).ok()))
+            .flatten();
+        let r = Renderer::new(stdout, std::io::stderr(), json, color)
+            .with_spinner(spinner)
+            .with_program_status(to);
         // Byte for byte only into a file: a pipe can end on this terminal
         // (`| tee out.md`), right where a question is asked.
         if file {

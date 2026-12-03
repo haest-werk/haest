@@ -22,7 +22,10 @@ use haest::{
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use crate::term::{Runtime, Term};
+use crate::{
+    render::Exit,
+    term::{Runtime, Term},
+};
 
 /// The conversation, running: a session over the runtime.
 pub(crate) type Session = SessionHandle<Runtime>;
@@ -209,9 +212,11 @@ pub(crate) fn watch_interrupts(
                         let agents = brakes.durable.then_some(&brakes.subagents);
                         let work = (brakes.jobs.as_ref(), agents);
                         wind_down(ended, &brakes.hooks, work, brakes.supervised, QUIT_GRACE).await;
-                        // Held to the exit: nothing draws the spinner again.
+                        // Held to the exit: nothing draws the spinner again,
+                        // or tells the terminal anything after its last word.
                         let mut term = term.lock().unwrap_or_else(PoisonError::into_inner);
                         term.ended();
+                        term.exit_status(Exit::Quit);
                         std::process::exit(130);
                     }
                     asked = true;
@@ -294,14 +299,40 @@ pub(crate) async fn settle(session: &Session, brakes: &Brakes) {
     }
 }
 
+/// How a turn of the conversation's own ended, for the human: what print
+/// mode's exit code says, and the status the terminal is told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Ended {
+    /// The model answered.
+    Answered,
+    /// The human stopped it.
+    Interrupted,
+    /// A durable turn waits for a time or an event.
+    Waits,
+    /// Anything else: it failed, a cap stopped it, the model refused.
+    Failed,
+}
+
+impl Ended {
+    /// A turn that stopped for `stop_reason`, with an error or not.
+    pub(crate) fn of(stop_reason: StopReason, error: bool) -> Self {
+        match stop_reason {
+            StopReason::Aborted => Self::Interrupted,
+            StopReason::Waiting => Self::Waits,
+            StopReason::EndTurn if !error => Self::Answered,
+            _ => Self::Failed,
+        }
+    }
+}
+
 /// How a print-mode run exits: 0 answered, 130 interrupted, 75 (EX_TEMPFAIL:
 /// run it again later) a durable turn that waits, 1 anything else.
 pub(crate) fn exit_code(end: &TurnOutcome) -> ExitCode {
-    match end.stop_reason {
-        StopReason::Aborted => ExitCode::from(130),
-        StopReason::Waiting => ExitCode::from(crate::waits::WAITING),
-        StopReason::EndTurn if end.error.is_none() => ExitCode::SUCCESS,
-        _ => ExitCode::FAILURE,
+    match Ended::of(end.stop_reason, end.error.is_some()) {
+        Ended::Interrupted => ExitCode::from(130),
+        Ended::Waits => ExitCode::from(crate::waits::WAITING),
+        Ended::Answered => ExitCode::SUCCESS,
+        Ended::Failed => ExitCode::FAILURE,
     }
 }
 

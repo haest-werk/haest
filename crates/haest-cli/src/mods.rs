@@ -22,7 +22,7 @@ use haest::{
 
 #[cfg(feature = "daemon")]
 pub(crate) use self::question::asked;
-use self::question::question;
+use self::question::{question, waits};
 use crate::{
     ask::{self, NoTerminal},
     term::TermUi,
@@ -78,7 +78,7 @@ impl TermPrompter {
         };
         // Nothing else reaches the screen until it is answered, or given up
         // (the read dropped: the guard lets go then too).
-        let mut answering = self.ui.ask(&question(req), approval);
+        let mut answering = self.ui.ask(&question(req), approval, waits(req));
         // Only what is typed once the question is on the screen answers it.
         if !answering.drawn().await {
             return ApprovalAnswer::Deny;

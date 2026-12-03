@@ -8,7 +8,7 @@ mod show;
 
 use std::{
     io::{Stderr, Stdout},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, PoisonError},
     time::Instant,
 };
 
@@ -22,7 +22,10 @@ use haest::{
 use tokio::sync::{oneshot, watch};
 
 pub(crate) use self::show::show;
-use crate::{agents::AgentLog, render::Renderer};
+use crate::{
+    agents::AgentLog,
+    render::{Asked, Exit, Renderer},
+};
 
 #[cfg(test)]
 mod tests;
@@ -100,8 +103,9 @@ impl TermUi {
     /// everything else the stream carries waits until the guard says it was
     /// answered (or drops, an ask given up), so the question stays the last
     /// thing on the screen while the human reads it. `approval`: the
-    /// approval ask peers were given for the same question.
-    pub(crate) fn ask(&self, question: &str, approval: Option<u64>) -> Answering<'_> {
+    /// approval ask peers were given for the same question. While it is on
+    /// the screen, the terminal's status says `asked`.
+    pub(crate) fn ask(&self, question: &str, approval: Option<u64>, asked: Asked) -> Answering<'_> {
         let (tell, drawn) = oneshot::channel();
         let ask = Outbound::Ask {
             text: question.to_string(),
@@ -123,7 +127,7 @@ impl TermUi {
             msg: None,
             body: Body::Wire(ask),
         };
-        term.answering(frame, tell);
+        term.answering(frame, tell, asked);
         drop(term);
         Answering {
             ui: self,
@@ -146,6 +150,14 @@ impl TermUi {
             }
         }
         None
+    }
+
+    /// haest exits as `exit` says: the last thing the terminal's status is
+    /// told. Any way out may call it, a panic's unwinding too: a lock a
+    /// panic poisoned is taken as it is.
+    pub(crate) fn exit_status(&self, exit: Exit) {
+        let mut term = self.term.lock().unwrap_or_else(PoisonError::into_inner);
+        term.exit_status(exit);
     }
 
     /// Resolves once the terminal has shown the stream to its end: the

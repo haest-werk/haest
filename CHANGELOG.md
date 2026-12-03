@@ -98,6 +98,25 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `AnthropicProvider` (true for Claude 4.8 and older), `ResponsesProvider`
   (always) and `CompatProvider` (never). haest-runtime hands the `Ui`'s
   remedies to the registry it builds.
+- haest-cli: haest tells its terminal what it is doing, as escape
+  sequences on stderr the terminal shows where it likes (a tab, a badge),
+  never as text. OSC 7501, the Program Status Protocol: `working` while a
+  turn runs, saying what it does, changed only when that changes;
+  `blocked` (`kind=permission`) while an approval waits; `done`, `error`
+  or `idle` (interrupted) when the turn ends. `-p` says its `done` or
+  `error` again just before it exits, so the terminal keeps it; quitting
+  the REPL, and Ctrl+C, clear it. Under tmux, which drops OSC 7501, the
+  report goes through its passthrough (`allow-passthrough on`) as the
+  pane's own record. An indeterminate OSC 9;4 progress bar goes with a
+  running turn only where it is known to be drawn (Ghostty 1.2+, iTerm2
+  3.6.6+, WezTerm builds from 2025-02-10, Windows Terminal, VS Code
+  1.97+, Konsole 26.04+, Ptyxis 48+, and tmux 3.7+, raw), since a
+  terminal that reads OSC 9 as a notification shows the bar as one. It is
+  reported when stderr is a terminal that is not `TERM=dumb` or the Linux
+  console, never with `--json` or `--stdio`, and never to a VTE before
+  0.54. haest-config gains the `term_status` setting (`auto` or `off`,
+  default `auto`; `HAEST_TERM_STATUS`, `--term-status`),
+  `Config::term_status` and the `TermStatus` enum.
 
 ### Breaking changes
 
@@ -124,6 +143,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 - haest-settings' `Settings` gains the field `thinking_display`
   (`ThinkingDisplay::Omitted` in `Settings::bare`): a struct literal
   without `..` names it.
+- haest-cli reports its status to the terminal (under Added) without
+  being asked, the same exception (PLAN.md D82): stderr at a terminal now
+  carries OSC 7501 and, where it is drawn, OSC 9;4 sequences (stderr into
+  a file or a pipe does not). `term_status = off` gives the old stderr.
 
 ### Fixes
 

@@ -12,7 +12,7 @@ use haest::{
 };
 use tokio::sync::oneshot;
 
-use super::{DIM, Renderer, YELLOW, inert};
+use super::{Asked, DIM, Renderer, Status, YELLOW, inert};
 
 /// The terminal's own question, from when it goes into the stream until it
 /// is answered or given up.
@@ -22,6 +22,8 @@ pub(super) struct Question {
     frame: Frame,
     /// Told once it is drawn; None from then on.
     drawn: Option<oneshot::Sender<()>>,
+    /// What the terminal's status says while it waits.
+    asked: Asked,
 }
 
 /// What `frame`, an `ask`, asks.
@@ -133,11 +135,16 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// `ask`: from when it is drawn until [`answered`](Self::answered), every
     /// other line waits, so the question stays the last thing on the screen.
     /// `drawn` is told once it is on the screen, and drops untold if it never
-    /// will be (the stream has ended).
-    pub(crate) fn answering(&mut self, frame: Frame, drawn: oneshot::Sender<()>) {
+    /// will be (the stream has ended). While it is, the terminal's status
+    /// says `asked`.
+    pub(crate) fn answering(&mut self, frame: Frame, drawn: oneshot::Sender<()>, asked: Asked) {
         if !self.ended {
             let drawn = Some(drawn);
-            self.question = Some(Question { frame, drawn });
+            self.question = Some(Question {
+                frame,
+                drawn,
+                asked,
+            });
         }
     }
 
@@ -188,7 +195,8 @@ impl<O: Write, E: Write> Renderer<O, E> {
     }
 
     /// The terminal's own question on stderr, its line open for the answer;
-    /// from now on every other line waits.
+    /// from now on every other line waits, and the terminal's status says
+    /// what it waits for.
     fn draw_question(&mut self, text: &str) {
         self.end_line();
         self.settle();
@@ -196,6 +204,9 @@ impl<O: Write, E: Write> Renderer<O, E> {
         let _ = write!(self.err, "{text}");
         let _ = self.err.flush();
         self.held.get_or_insert_with(Held::default);
+        if let Some(asked) = self.question.as_ref().map(|q| q.asked.clone()) {
+            self.report(Status::Blocked(asked));
+        }
         self.drew_question();
     }
 
@@ -222,6 +233,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
         let Some(held) = self.held.take() else {
             return;
         };
+        self.report_answered();
         if !enter {
             let _ = writeln!(self.err);
         }
