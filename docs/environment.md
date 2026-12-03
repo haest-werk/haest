@@ -119,7 +119,8 @@ ask ten seconds or more after that run ended, so a vault that was still
 locked is read once it opens. A command past its 30 seconds has its `sh`
 stopped (not the rest of a pipeline: a passphrase prompt must keep the
 terminal), and is not run again while what it left running holds its
-output open, so a hung vault is never asked twice at once.
+output open, for up to five minutes, so a hung vault is not asked again and
+again.
 
 Base URLs, `apiKeyEnv` names and `HAEST_BROKER_TOKEN` are looked up the
 same way (a name that starts with `HAEST_` is not prefixed again), and fail

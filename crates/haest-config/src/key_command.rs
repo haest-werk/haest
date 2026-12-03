@@ -1,6 +1,8 @@
 //! [`KeyCommand`]: a `<NAME>_COMMAND` variable and its answer as the
 //! process keeps it: run once, renewed before it expires, and a failure run
-//! again once a while has passed. Running it is key_process.rs.
+//! again once a while has passed. What to do at a moment is [`Held`], a
+//! state that reads no clock and runs nothing; running it is
+//! key_process.rs.
 
 use std::{
     collections::BTreeMap,
@@ -11,7 +13,7 @@ use std::{
 use crate::{
     key_answer::{self, Answer},
     key_failure::KeyFailure,
-    key_process::{self, LeftRunning, RunFailure},
+    key_process::{self, RunFailure},
 };
 
 /// How long before it expires a key is renewed: a minute, or half its life
@@ -21,6 +23,12 @@ const RENEW_BEFORE: Duration = Duration::from_mins(1);
 /// After a run fails, how long from its end until the next: a failing
 /// command is not run at every ask, nor never again.
 const RETRY_AFTER: Duration = Duration::from_secs(10);
+
+/// The longest a stopped run's leftovers hold the next run back, from its
+/// end. Something that never closes the output (a helper started in the
+/// background that inherited it) would otherwise hold it back for good: at
+/// most one copy of a hung command starts in this time.
+const LEFTOVERS_HOLD: Duration = Duration::from_mins(5);
 
 /// One `<NAME>_COMMAND` variable: its command, and what it answered so far.
 pub(crate) struct KeyCommand {
@@ -45,8 +53,7 @@ impl KeyCommand {
         env: &BTreeMap<String, String>,
         timeout: Duration,
     ) -> Result<String, KeyFailure> {
-        let mut held = self.lock();
-        held.key(&Runner::new(env, timeout), &self.command)
+        self.ask(&mut self.lock(), env, timeout)
     }
 
     /// Why there is no key now, from what the last run left: None while
@@ -58,12 +65,29 @@ impl KeyCommand {
         timeout: Duration,
     ) -> Option<KeyFailure> {
         let mut held = self.lock();
-        let run = Runner::new(env, timeout);
         if matches!(*held, Held::Never) {
             // The first run; what it left is the answer.
-            let _first = held.key(&run, &self.command);
+            let _first = self.ask(&mut held, env, timeout);
         }
-        held.why_none(&run)
+        held.why_none(SystemTime::now())
+    }
+
+    /// What `held` answers now, running what it says to. The clocks are read
+    /// here, the ask's once the lock is held (a wait for another ask is not
+    /// counted) and the run's end once it has ended.
+    fn ask(
+        &self,
+        held: &mut Held,
+        env: &BTreeMap<String, String>,
+        timeout: Duration,
+    ) -> Result<String, KeyFailure> {
+        let at = When::now();
+        let command = match held.next(at, &self.command) {
+            Next::Answer(answer) => return answer,
+            Next::Run(command) => command,
+        };
+        let printed = key_process::run(command, env, timeout);
+        held.record(at, When::now(), printed)
     }
 
     fn lock(&self) -> MutexGuard<'_, Held> {
@@ -87,50 +111,6 @@ impl When {
             mono: Instant::now(),
         }
     }
-
-    /// `d` later on both clocks.
-    fn after(self, d: Duration) -> Self {
-        Self {
-            wall: self.wall + d,
-            mono: self.mono + d,
-        }
-    }
-}
-
-/// What a command runs with, and when the ask came.
-struct Runner<'a> {
-    env: &'a BTreeMap<String, String>,
-    timeout: Duration,
-    at: When,
-}
-
-impl<'a> Runner<'a> {
-    /// An ask now. Made once the lock is held: a wait for another ask is
-    /// not counted.
-    fn new(env: &'a BTreeMap<String, String>, timeout: Duration) -> Self {
-        Self {
-            env,
-            timeout,
-            at: When::now(),
-        }
-    }
-
-    /// `command`, run and its output read. An `expires_in` counts from the
-    /// run's start; a key is checked, and a failure dated, at its end.
-    fn answer(&self, command: &str) -> Result<Answer, Failure> {
-        let started = Instant::now();
-        let printed = key_process::run(command, self.env, self.timeout);
-        let ended = self.at.after(started.elapsed());
-        printed
-            .and_then(|out| {
-                key_answer::read(&out, self.at.wall..ended.wall).map_err(RunFailure::from)
-            })
-            .map_err(|failed| Failure {
-                why: failed.why,
-                ended,
-                left_running: failed.left_running,
-            })
-    }
 }
 
 /// A command's answer, as the process keeps it.
@@ -144,12 +124,16 @@ enum Held {
     Got { got: Got, renewal: Option<Failure> },
 }
 
-/// A run that failed: why, when it ended, and the output of what it left
-/// running.
+/// What to do for an ask: answer it, or run a command first.
+enum Next<'a> {
+    Answer(Result<String, KeyFailure>),
+    Run(&'a str),
+}
+
+/// A run that failed, and when it ended.
 struct Failure {
-    why: KeyFailure,
+    run: RunFailure,
     ended: When,
-    left_running: Option<LeftRunning>,
 }
 
 /// A key a command printed, and when: its life counts from then.
@@ -159,60 +143,77 @@ struct Got {
 }
 
 impl Held {
-    /// The key at `run`'s time. The first ask runs `command`. A key due for
+    /// What an ask at `at` gets. The first ask runs `command`. A key due for
     /// renewal is renewed first, by the answer's `renew_command`, else by
     /// `command` again; a renewal that fails keeps the key until it
     /// expires, and after that `command` runs in its place (a refresh
     /// token revoked never comes back). With no key, `command` runs again
-    /// once the last failure has waited [`RETRY_AFTER`].
-    fn key(&mut self, run: &Runner<'_>, command: &str) -> Result<String, KeyFailure> {
-        let now = run.at.wall;
-        let next = match self {
-            Self::Never => command,
-            Self::Failed(failed) if failed.waits(run.at.mono) => return Err(failed.why.clone()),
-            Self::Failed(_) => command,
+    /// once the last failure has waited ([`Failure::waits`]).
+    fn next<'a>(&'a self, at: When, command: &'a str) -> Next<'a> {
+        let now = at.wall;
+        match self {
+            Self::Failed(failed) if failed.waits(at.mono) => {
+                Next::Answer(Err(failed.run.why.clone()))
+            }
+            Self::Never | Self::Failed(_) => Next::Run(command),
             Self::Got { got, renewal } => {
-                if let Some(failed) = renewal.as_ref().filter(|f| f.waits(run.at.mono)) {
-                    return got.unless_expired(now, &failed.why);
+                if let Some(failed) = renewal.as_ref().filter(|f| f.waits(at.mono)) {
+                    return Next::Answer(got.unless_expired(now, &failed.run.why));
                 }
                 if !got.due(now) {
-                    return Ok(got.answer.key.clone());
+                    return Next::Answer(Ok(got.answer.key.clone()));
                 }
                 match &got.answer.renew {
-                    Some(renew) if renewal.is_none() || !got.expired(now) => renew,
-                    _ => command,
+                    Some(renew) if renewal.is_none() || !got.expired(now) => Next::Run(renew),
+                    _ => Next::Run(command),
                 }
             }
-        };
-        match (run.answer(next), self) {
+        }
+    }
+
+    /// What the run [`next`](Self::next) asked for at `at` printed, read and
+    /// kept; it `ended` then. An `expires_in` counts from the ask, and a key
+    /// is checked, and a failure dated, at the end.
+    fn record(
+        &mut self,
+        at: When,
+        ended: When,
+        printed: Result<String, RunFailure>,
+    ) -> Result<String, KeyFailure> {
+        let read = printed
+            .and_then(|out| key_answer::read(&out, at.wall..ended.wall).map_err(RunFailure::from));
+        match (read, self) {
             (Ok(answer), held) => {
                 let key = answer.key.clone();
                 *held = Self::Got {
-                    got: Got { answer, at: now },
+                    got: Got {
+                        answer,
+                        at: at.wall,
+                    },
                     renewal: None,
                 };
                 Ok(key)
             }
-            (Err(failed), Self::Got { got, renewal }) => {
-                let ended = failed.ended.wall;
-                got.unless_expired(ended, &renewal.insert(failed).why)
+            (Err(run), Self::Got { got, renewal }) => {
+                let failed = renewal.insert(Failure { run, ended });
+                got.unless_expired(ended.wall, &failed.run.why)
             }
-            (Err(failed), held) => {
-                let why = failed.why.clone();
-                *held = Self::Failed(failed);
+            (Err(run), held) => {
+                let why = run.why.clone();
+                *held = Self::Failed(Failure { run, ended });
                 Err(why)
             }
         }
     }
 
-    /// Why there is no key at `run`'s time, from what is held; nothing runs.
-    fn why_none(&self, run: &Runner<'_>) -> Option<KeyFailure> {
+    /// Why there is no key at `now`, from what is held.
+    fn why_none(&self, now: SystemTime) -> Option<KeyFailure> {
         match self {
-            Self::Failed(failed) => Some(failed.why.clone()),
+            Self::Failed(failed) => Some(failed.run.why.clone()),
             Self::Got {
                 got,
                 renewal: Some(failed),
-            } => got.unless_expired(run.at.wall, &failed.why).err(),
+            } => got.unless_expired(now, &failed.run.why).err(),
             Self::Never | Self::Got { renewal: None, .. } => None,
         }
     }
@@ -221,9 +222,12 @@ impl Held {
 impl Failure {
     /// Whether the next run still waits at `at`: until [`RETRY_AFTER`] has
     /// passed since this one ended, and while what it left running holds
-    /// its output (no copies of a hung command pile up).
+    /// its output (no copies of a hung command pile up), up to
+    /// [`LEFTOVERS_HOLD`].
     fn waits(&self, at: Instant) -> bool {
-        at < self.ended.mono + RETRY_AFTER || self.left_running.as_ref().is_some_and(|l| !l.ended())
+        let since = at.saturating_duration_since(self.ended.mono);
+        let left_running = || self.run.left_running.as_ref().is_some_and(|l| !l.ended());
+        since < RETRY_AFTER || (since < LEFTOVERS_HOLD && left_running())
     }
 }
 

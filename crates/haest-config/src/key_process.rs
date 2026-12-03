@@ -31,7 +31,7 @@ pub(crate) struct RunFailure {
 
 impl RunFailure {
     /// A run stopped while `output` was still open.
-    fn stopped(why: KeyFailure, output: mpsc::Receiver<String>) -> Self {
+    pub(crate) fn stopped(why: KeyFailure, output: mpsc::Receiver<String>) -> Self {
         Self {
             why,
             left_running: Some(LeftRunning(output)),
@@ -102,28 +102,30 @@ pub(crate) fn run(
 }
 
 /// `child`'s exit, or `sh` stopped once `deadline` (the end of `timeout`)
-/// has passed.
+/// has passed or it can no longer be waited for.
 fn wait(
     child: &mut Child,
     deadline: Option<Instant>,
     timeout: Duration,
 ) -> Result<ExitStatus, KeyFailure> {
     loop {
-        match child.try_wait() {
+        let why = match child.try_wait() {
             Ok(Some(status)) => return Ok(status),
-            Ok(None) if !left(deadline).is_zero() => thread::sleep(POLL),
-            Ok(None) => {
-                // `sh` alone is stopped. A process group of the command's own
-                // would let all of it be stopped, but would also stop a
-                // command that reads the terminal (a passphrase prompt) the
-                // moment it tried: a background group may not. The next run
-                // waits for the rest instead (`LeftRunning`).
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(KeyFailure::Timeout(timeout));
+            Ok(None) if !left(deadline).is_zero() => {
+                thread::sleep(POLL);
+                continue;
             }
-            Err(e) => return Err(KeyFailure::Wait(e.to_string())),
-        }
+            Ok(None) => KeyFailure::Timeout(timeout),
+            Err(e) => KeyFailure::Wait(e.to_string()),
+        };
+        // `sh` alone is stopped. A process group of the command's own would
+        // let all of it be stopped, but would also stop a command that reads
+        // the terminal (a passphrase prompt) the moment it tried: a
+        // background group may not. The next run waits for the rest instead
+        // (`LeftRunning`).
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(why);
     }
 }
 
@@ -155,3 +157,7 @@ fn first_line(stderr: &str) -> Option<String> {
     let line = stderr.lines().map(str::trim).find(|l| !l.is_empty())?;
     Some(line.chars().take(STDERR_QUOTE).collect())
 }
+
+#[cfg(test)]
+#[path = "key_process_tests.rs"]
+mod tests;

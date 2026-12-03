@@ -66,8 +66,8 @@ const COMMAND: &str = "_COMMAND";
 /// the place that was set answers, even when it fails, so a later one (a
 /// key that may be another program's) never stands in for it. The command
 /// runs again at an ask ten seconds or more after that run ended; one
-/// stopped at the timeout, only once what it left running has closed its
-/// output.
+/// stopped at the timeout, once what it left running has closed its output
+/// or five minutes have passed.
 ///
 /// ```
 /// use haest_config::Keys;
@@ -109,7 +109,7 @@ impl Keys {
     /// key counts as unreadable; 30 seconds unless set. The rest of a
     /// pipeline may run on (a process group of its own would stop a
     /// passphrase prompt): no new run of it starts while that holds its
-    /// output open.
+    /// output open, for up to five minutes.
     #[must_use]
     pub fn with_command_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
