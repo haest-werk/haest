@@ -20,20 +20,31 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   0.10.1 ran a `_COMMAND` value from any map handed to `Keys` or
   `Loader::env` as a shell command, so a host handing haest values from
   elsewhere handed it commands. Now `Loader::standard` (the CLI's and ACP's
-  path) runs them; a `Keys` from a map or a loader built from `.env()`
-  runs them once the host calls `with_key_commands(true)`. Until then a
-  `_COMMAND` variable that is set answers no key and says why: a later
-  place (the plain `ANTHROPIC_API_KEY` another program bills) never stands
-  in for it.
-- haest-config: a key's command that failed runs again ten seconds after
-  that run ended (on the monotonic clock, so a clock set back does not
-  stretch the wait); 0.10.1 kept the failure for the life of the process.
-  Asking why a key is missing never runs its command again. A slow command
-  holds up only its own key, not every key. An expiry or a command timeout
-  past what the clock holds is none, where it panicked. An RFC 3339 expiry
-  is read on its fixed layout: a date no calendar has (February 31), a
-  one-digit field or a decimal point with no digits is refused, and a time
-  before 1970 is a key that expired already.
+  path) runs them, and a `.env()` layer added after it turns them off
+  again for all the variables. A `Keys` from a map, or a loader built from
+  `.env()`, runs them once the host calls `with_key_commands(true)`. Until
+  then a `_COMMAND` variable that is set answers no key and says why: a
+  later place (the plain `ANTHROPIC_API_KEY` another program bills) never
+  stands in for it.
+- haest-config: a key's command that failed runs again at the first ask
+  ten seconds or more after that run ended (on the monotonic clock, so a
+  clock set back does not stretch the wait); 0.10.1 kept the failure for
+  the life of the process. A run stopped at its timeout stops `sh` alone,
+  and is not run again while what it left running holds its output open,
+  so a hung vault never piles up copies of itself. Asking why a key is
+  missing never runs its command again. A slow command holds up only its
+  own key, not every key.
+- haest-config: a key is checked against the time its command finished:
+  a renewal that hangs past the key's expiry no longer hands out the
+  expired key, and a slow command's answer that expired while it ran is
+  refused. Once a key has expired and its `renew_command` failed, the
+  command that first printed it runs in the renewal's place, so a revoked
+  refresh token no longer leaves the key dead until a restart.
+- haest-config: an expiry or a command timeout past what the clock holds
+  is none, where it panicked. An RFC 3339 expiry is read on its fixed
+  layout: a date no calendar has (February 31), a one-digit field or a
+  decimal point with no digits is refused, and a time before 1970 is a key
+  that expired already.
 - haest-providers: a base URL whose source the host set but could not
   read (`ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`, `OPENROUTER_BASE_URL` or
   `PAPERINSTRUMENTS_BASE_URL` from a failed command) makes its provider
@@ -41,16 +52,19 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   a key meant for a gateway went to the vendor. haest-runtime's
   GenerateImage is left out with the reason the same way.
 - haest-cli: a `HAEST_BROKER_TOKEN` whose command failed is said, and the
-  broker is not dialed without it. With no `broker_url` the token is not
-  read at all, so its command (a vault that may ask for a touch) never runs.
-- haest-core: `KeySource::key`'s docs say a source may block while it
-  fetches the value.
+  broker is not dialed without it. The token is read only for a run that
+  goes ahead with a `broker_url`, so its command (a vault that may ask for
+  a touch) never runs for a run with no link or one refused for its flags.
+- haest-core, haest-config, haest-providers: `KeySource::key` and
+  `KeySource::why_none`, `Keys`' lookups and `ModelRegistry::resolve` say
+  they may block while a key's command runs.
 - Every crate's `rust-version` is 1.95, the oldest Rust the workspace
   really builds on. It said 1.88, but rustyline 19 (`cfg_select!`, 1.95)
   and bashkit 0.20 (1.91) need newer. haest-gui's is 1.98: its GPUI calls
   `map_or_default`.
-- haest-config: two `Keys` with the same variables but different command
-  timeouts no longer compare equal.
+- haest-config: two `Keys` with the same variables but a different command
+  timeout, or key commands on in one and off in the other, no longer
+  compare equal.
 
 ## 0.10.1 (2026-12-03)
 

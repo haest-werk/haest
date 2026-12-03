@@ -100,9 +100,13 @@ it. A key with no expiry is kept for the whole run.
 A key is renewed when it is needed within a minute of its expiry (or half
 its life, when that is shorter), so the next model call goes out with the
 new one. A renewal that fails keeps the old key until it expires and is
-tried again ten seconds later; once the key has expired, the call fails
-naming the variable and why the renewal failed. GenerateImage reads its key
-when the conversation starts, so it does not see a renewal.
+tried again ten seconds later. Once the key has expired, the command that
+first printed it runs in the renewal's place (a refresh token that was
+revoked never comes back); when that fails too, the call fails naming the
+variable and why. A key is checked when its command has finished, so a
+renewal that hangs past the expiry never hands out the expired key.
+GenerateImage reads its key when the conversation starts, so it does not
+see a renewal.
 
 #### When a command fails
 
@@ -112,20 +116,25 @@ needs it fails naming the variable and the command's first line of stderr,
 never what it printed. The place that was set answers even when it fails,
 so a later one never stands in for it. The command runs again at the first
 ask ten seconds or more after that run ended, so a vault that was still
-locked is read once it opens.
+locked is read once it opens. A command past its 30 seconds has its `sh`
+stopped (not the rest of a pipeline: a passphrase prompt must keep the
+terminal), and is not run again while what it left running holds its
+output open, so a hung vault is never asked twice at once.
 
 Base URLs, `apiKeyEnv` names and `HAEST_BROKER_TOKEN` are looked up the
 same way (a name that starts with `HAEST_` is not prefixed again), and fail
 closed the same way: a base URL whose command failed leaves its provider
 (or GenerateImage) unavailable with the reason, and never falls back to the
 vendor's own URL, which would send a key meant for a gateway to the vendor.
-A broker token whose command failed leaves the broker link off, said once.
+A broker token whose command failed leaves the broker link off, said once;
+the token is read only for a run that goes ahead with a `broker_url`.
 
 A program that embeds haest and builds the keys from variables of its own
 runs no `_COMMAND` until it turns key commands on: until then a
 `_COMMAND` that is set answers no key and says commands are off. The
 `haest` command and `haest acp` read the process's environment and run
-them.
+them. A host that adds a layer of variables of its own after that turns
+them off again, for all the variables.
 
 ### The broker link's token
 
