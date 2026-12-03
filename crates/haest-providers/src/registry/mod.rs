@@ -327,6 +327,11 @@ impl ProviderRegistry {
     /// openrouter provider, `z-ai/glm-5`), the provider built on its name's
     /// first resolve and kept.
     ///
+    /// It may block while the key source fetches a key
+    /// ([`KeySource::key`](haest_core::KeySource::key) may: haest-config's
+    /// `Keys` runs a command, within a timeout); asked from async code, it
+    /// holds that task's thread meanwhile.
+    ///
     /// # Errors
     ///
     /// [`ModelError::BadSpec`] or [`ModelError::UnknownProvider`] for a spec

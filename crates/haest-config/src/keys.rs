@@ -58,13 +58,16 @@ const COMMAND: &str = "_COMMAND";
 /// that expires is renewed when it is asked for within a minute of its
 /// expiry (or half its life, when that is shorter): its `renew_command`
 /// runs, else the same command again. A renewal that fails keeps the key
-/// until it expires and is tried again ten seconds later.
+/// until it expires and is tried again ten seconds later; once the key has
+/// expired, the command that first printed it runs in the renewal's place.
 ///
 /// A command that fails, prints nothing (or JSON with no `key`) or outlasts
 /// the timeout answers None, and [`why_none`](KeySource::why_none) says why:
 /// the place that was set answers, even when it fails, so a later one (a
 /// key that may be another program's) never stands in for it. The command
-/// runs again at an ask ten seconds or more later.
+/// runs again at an ask ten seconds or more after that run ended; one
+/// stopped at the timeout, only once what it left running has closed its
+/// output.
 ///
 /// ```
 /// use haest_config::Keys;
@@ -102,8 +105,11 @@ impl Keys {
         Self::default()
     }
 
-    /// How long a key's command may run before it is stopped and its key
-    /// counts as unreadable; 30 seconds unless set.
+    /// How long a key's command may run before its `sh` is stopped and its
+    /// key counts as unreadable; 30 seconds unless set. The rest of a
+    /// pipeline may run on (a process group of its own would stop a
+    /// passphrase prompt): no new run of it starts while that holds its
+    /// output open.
     #[must_use]
     pub fn with_command_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
@@ -215,7 +221,8 @@ impl KeySource for Keys {
     }
 
     /// What the place that is set left: a command that ran is not run again
-    /// to answer this.
+    /// to answer this. It blocks, as [`key`](Self::key) does, while that
+    /// key's command runs, and runs one that never ran.
     fn why_none(&self, name: &str) -> Option<String> {
         let Place::Command { var, command } = self.place(name)? else {
             return None;

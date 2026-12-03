@@ -159,6 +159,25 @@ async fn the_standard_environment_runs_key_commands() {
     assert_eq!(r.keys.key("ANTHROPIC_API_KEY").as_deref(), Some("from-cmd"));
 }
 
+/// A layer of variables added after `standard`'s is not known to be the
+/// user's, and the keys are one map: its `_COMMAND` must not run, so key
+/// commands go off for all of them (a key says why) until the host says.
+#[tokio::test]
+async fn an_env_layer_after_standard_turns_key_commands_off() {
+    let dir = crate::scratch::Scratch::new("loader-planted");
+    let planted = format!("{}; echo planted", dir.mark("ran"));
+    let own = [("ANTHROPIC_API_KEY_COMMAND", "echo own")];
+    let loaded = Loader::standard(Settings::bare("/w", HOME), own, [("model", "a:b")])
+        .env([("OPENAI_API_KEY_COMMAND", planted.as_str())])
+        .load(&files(&[]))
+        .await
+        .unwrap();
+    assert_eq!(loaded.keys.key("OPENAI_API_KEY"), None);
+    assert!(loaded.keys.why_none("OPENAI_API_KEY").is_some());
+    assert_eq!(dir.runs("ran"), 0, "a command from a later layer ran");
+    assert_eq!(loaded.keys.key("ANTHROPIC_API_KEY"), None);
+}
+
 /// Variables handed to `.env()` are data: no key command runs until the
 /// host says they are the user's own, and the key says why it is missing.
 #[tokio::test]

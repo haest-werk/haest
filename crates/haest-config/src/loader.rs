@@ -46,6 +46,9 @@ use crate::{
 ///     .flags(flags) // --model, -e, ...
 ///     .load(fs)
 ///     .await?;
+/// // Loader::standard also runs the user's key commands: these variables
+/// // are the process's own.
+/// let keys = loaded.keys.with_key_commands(true);
 /// # Ok(()) }
 /// ```
 ///
@@ -129,6 +132,7 @@ impl Loader {
     /// their keys
     /// ([`Keys::with_key_commands`](crate::Keys::with_key_commands)): hand
     /// it the process's environment, never variables another party wrote.
+    /// An [`env`](Self::env) added after it turns them off again.
     pub fn standard<K, V, F, R>(
         defaults: Settings,
         env: impl IntoIterator<Item = (K, V)>,
@@ -225,11 +229,15 @@ impl Loader {
     /// an empty value counts as unset). `env` is also what [`Loaded`](crate::Loaded) takes
     /// the provider keys, a child process's environment and every `${NAME}`
     /// from: without `.env()` those are empty. A second `.env()` adds to the
-    /// first, a name in both keeping the later value. Its `<NAME>_COMMAND`
-    /// variables are values here, and run for no key: [`standard`](Self::standard)
-    /// turns them on, as the process's environment. A host that adds its
-    /// own layers and knows the variables are the user's turns them on in
-    /// what it loaded: `loaded.keys = loaded.keys.with_key_commands(true)`.
+    /// first, a name in both keeping the later value.
+    ///
+    /// Its `<NAME>_COMMAND` variables run for no key: they are values here.
+    /// [`standard`](Self::standard) turns them on for the process's
+    /// environment, and a `.env()` added after it turns them off again for
+    /// all the variables, as the keys are one map and these are not known
+    /// to be the user's. A host that knows its variables are the user's
+    /// turns them on in what it loaded:
+    /// `loaded.keys = loaded.keys.with_key_commands(true)`.
     pub fn env<K, V>(mut self, env: impl IntoIterator<Item = (K, V)>) -> Self
     where
         K: Into<String>,
@@ -245,6 +253,7 @@ impl Loader {
             })
             .collect();
         self.env.extend(env);
+        self.key_commands = false;
         self.add(Pending::Values(given))
     }
 

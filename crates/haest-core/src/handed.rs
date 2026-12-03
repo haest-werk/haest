@@ -42,6 +42,9 @@ pub trait KeySource: Send + Sync {
     /// failed), or None: then there simply is none. A built-in provider
     /// reports a reason as [`ModelError::Unavailable`](crate::ModelError::Unavailable),
     /// not as a missing key. None unless a source says otherwise.
+    ///
+    /// It may block as [`key`](Self::key) may: haest-config's `Keys` waits
+    /// for that key's command when one is running.
     fn why_none(&self, name: &str) -> Option<String> {
         let _ = name;
         None
