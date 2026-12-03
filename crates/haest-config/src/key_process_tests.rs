@@ -1,4 +1,7 @@
-use std::{collections::BTreeMap, time::Duration};
+use std::{
+    collections::BTreeMap,
+    time::{Duration, Instant},
+};
 
 use super::{LeftRunning, RunFailure, run};
 use crate::{key_failure::KeyFailure, scratch::Scratch};
@@ -19,14 +22,21 @@ fn held_until_released(dir: &Scratch) -> String {
     )
 }
 
-/// What a run left running, once the test makes `release`: its output
-/// closes (what it printed arrives), within the 20 seconds the command gives
-/// itself.
+/// What a run left running, once the test makes `release`: it reads as
+/// [`ended`](LeftRunning::ended) within the 20 seconds the command gives
+/// itself. Asked through `ended` alone, as `key_command` asks: taking the
+/// output off the channel first leaves `ended` nothing to see until the
+/// reader thread drops its end.
 fn ends_once_released(dir: &Scratch, left: &LeftRunning) {
     std::fs::write(dir.path("release"), "").unwrap();
-    let closed = left.0.recv_timeout(Duration::from_secs(20));
-    assert!(closed.is_ok(), "released, but the output stayed open");
-    assert!(left.ended());
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !left.ended() {
+        assert!(
+            Instant::now() < deadline,
+            "released, but the output stayed open"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// A run past its timeout stops `sh`, not the rest of the pipeline: what
