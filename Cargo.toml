@@ -9,7 +9,9 @@ exclude = ["crates/haest-gui"]
 version = "0.10.1"
 edition = "2024"
 license = "MIT"
-rust-version = "1.88"
+# The oldest Rust the workspace builds on, checked before every release
+# (CONTRIBUTING.md): rustyline's `cfg_select!` needs 1.95.
+rust-version = "1.95"
 repository = "https://github.com/haest-werk/haest"
 readme = "README.md"
 keywords = ["agent", "llm", "ai", "tools", "mcp"]

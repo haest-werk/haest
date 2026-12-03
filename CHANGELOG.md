@@ -6,6 +6,17 @@ versioned on its own, is not in the workspace. Wire formats change only where an
 entry says so: the session file, `--json` NDJSON, `providers.json`,
 `.mcp.json`, the settings keys and the `HAEST_*` variables.
 
+## Unreleased
+
+### Fixes
+
+- Every crate's `rust-version` is 1.95, the oldest Rust the workspace
+  really builds on. It said 1.88, but rustyline 19 (`cfg_select!`, 1.95)
+  and bashkit 0.20 (1.91) need newer. haest-gui's is 1.98: its GPUI calls
+  `map_or_default`.
+- haest-config: two `Keys` with the same variables but different command
+  timeouts no longer compare equal.
+
 ## 0.10.1 (2026-12-03)
 
 haest-issues 0.9.1 and haest-gui 0.1.5 go with it: nothing in either

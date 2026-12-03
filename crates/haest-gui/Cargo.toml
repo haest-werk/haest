@@ -7,7 +7,9 @@ description = "Experimental: a native window onto the haest sessions running on 
 version = "0.1.5"
 edition = "2024"
 license = "MIT"
-rust-version = "1.88"
+# The oldest Rust it builds on: gpui-pre-macos calls `map_or_default`
+# (1.98). haest itself needs 1.95.
+rust-version = "1.98"
 repository = "https://github.com/haest-werk/haest"
 readme = "README.md"
 keywords = ["agent", "llm", "gui", "gpui", "haest"]

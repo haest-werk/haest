@@ -107,6 +107,28 @@
   with `cargo test -p haest-runtime --features prompt`. The CLI turns on
   haest-runtime's `durable`, so the workspace run covers it; alone, it is
   `cargo test -p haest-runtime --features durable`.
+- **Before a release**, beyond those gates, every one of these passes. A
+  mistake in the public API ships for good, so it is caught here:
+  - `cargo semver-checks --workspace --baseline-rev <last release tag>`:
+    the version bump fits what changed. It catches removed items, a new
+    `#[non_exhaustive]`, a newly sealed trait and a lost auto trait (`Send`,
+    `Sync`, `UnwindSafe`) on a public type.
+  - `cargo public-api -p <crate> --all-features -s diff <last published version>`
+    for every library crate that changed, read line by line: each added,
+    changed or removed item is meant, documented and follows these rules.
+    No tool sees whether the future of a public `async fn` or an
+    `impl Trait` return is still `Send`: a compile-only test pins it.
+  - `cargo hack check --workspace --each-feature --no-dev-deps`: every
+    feature builds on its own. `--no-dev-deps` deletes the dev-dependencies
+    from every `Cargo.toml` while it runs and puts them back at the end, so
+    run it in a checkout of its own (`git worktree add --detach`) and never
+    commit there meanwhile. Every pair of features
+    (`--feature-powerset --depth 2`) takes over an hour: an occasional audit.
+  - `cargo +<rust-version> check --workspace --all-targets`, with the
+    `rust-version` from the root `Cargo.toml`, and the same in
+    `crates/haest-gui` with its own: each version really builds.
+  - A review of the release diff by someone who did not write it, with
+    every finding fixed or written down as a follow-up.
 - **Lints live in one place:** the root `Cargo.toml`'s `[workspace.lints]`,
   which every crate takes with `[lints] workspace = true` (a new crate too),
   and clippy's settings in `clippy.toml`. No crate sets a lint of its own.
