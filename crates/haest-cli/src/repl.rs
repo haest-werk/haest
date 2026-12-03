@@ -22,23 +22,43 @@
 //! would drop. The sandbox is haest's until it exits, so /changes and /apply
 //! still work then; every other line, and Ctrl+D, leaves, guarded as a quit.
 
+mod ended;
+mod quit;
+
 use std::sync::Arc;
 
 use haest::{
-    runtime::{REAL_FS, Sandbox, Slash, Ui},
+    runtime::{Sandbox, Slash, Ui},
     session::{Hold, Input, SessionError},
-    wire::Level,
 };
 use rustyline::error::ReadlineError;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
+use self::{
+    ended::{after_the_end, say_the_end},
+    quit::{QuitGuard, before_quitting},
+};
 use crate::{
     anvil,
     prompt::Prompt,
     run::{self, Session},
     term::{Runtime, TermUi},
 };
+
+/// `text` as the human's turn, after the turns that waited: it is queued
+/// while `hold` still holds, then the hold goes, and this returns once the
+/// turn ends or the gate refused it (either way the prompt is back).
+///
+/// # Errors
+///
+/// [`SessionError::Closed`], when the conversation ended.
+async fn send(session: &Session, hold: Hold, text: String) -> Result<(), SessionError> {
+    let turn = session.send_input(Input::human(text))?;
+    drop(hold);
+    let _ = turn.await;
+    Ok(())
+}
 
 /// One line the human typed: a slash command runs on the conversation; text
 /// goes as the human's turn, after the turns that waited. False = quit.
@@ -58,10 +78,7 @@ async fn handle(session: &Session, ui: &TermUi, line: &str) -> anyhow::Result<bo
     let outcome = outcome?;
     match outcome {
         Slash::Send(text) => {
-            let turn = session.send_input(Input::human(text))?;
-            drop(hold);
-            // Its end, or the gate's refusal: either way the prompt is back.
-            let _ = turn.await;
+            send(session, hold, text).await?;
             Ok(true)
         }
         Slash::Exit => Ok(false),
@@ -75,53 +92,6 @@ async fn handle(session: &Session, ui: &TermUi, line: &str) -> anyhow::Result<bo
 /// it.
 async fn read(prompt: &Prompt, ui: &TermUi) -> anyhow::Result<rustyline::Result<String>> {
     prompt.read(&ui.term, &ui.stdin).await
-}
-
-/// The quit warning for changes only in the sandbox ([`Sandbox::unapplied`]).
-fn drops(changes: &str) -> String {
-    format!("{changes}\n/apply them, or quit again to drop them.")
-}
-
-/// What quitting now would lose ([`QuitGuard`] says when it is said).
-async fn before_quitting(rt: &Runtime) -> Option<String> {
-    let mut lost = Vec::new();
-    if let Some(sandbox) = Sandbox::of(rt)
-        && let Some(changes) = sandbox.unapplied().await
-    {
-        lost.push(drops(&changes));
-    }
-    let waiting = rt.inbox().waiting();
-    if waiting > 0 {
-        lost.push(format!(
-            "{waiting} message(s) for haest have not run yet: press Enter to run them, or quit again to drop them."
-        ));
-    }
-    (!lost.is_empty()).then(|| lost.join("\n"))
-}
-
-/// Whether a quit goes through: one that would lose something is held back
-/// with the warning, and the next quit goes through -- unless what it would
-/// lose changed since (more sandbox edits, a message arrived) or the human
-/// went on meanwhile, which hold it back again.
-#[derive(Default)]
-struct QuitGuard {
-    /// The warning the human saw, while it still stands.
-    warned: Option<String>,
-}
-
-impl QuitGuard {
-    /// The human quits, and `lost` is what that would lose: Some(warning) =
-    /// stay, and say it; None = quit.
-    fn quit(&mut self, lost: Option<String>) -> Option<String> {
-        let lost = lost.filter(|l| self.warned.as_ref() != Some(l))?;
-        self.warned = Some(lost.clone());
-        Some(lost)
-    }
-
-    /// The human did something else: the warning no longer stands.
-    fn went_on(&mut self) {
-        self.warned = None;
-    }
 }
 
 /// The first line on the terminal, and where the line history is kept.
@@ -164,24 +134,33 @@ async fn converse(
     prompt: &Prompt,
     first: Option<String>,
 ) -> anyhow::Result<Stopped> {
-    let mut questions = match anvil::questions(session).await {
-        Ok(questions) => questions,
-        Err(SessionError::Closed) => return Ok(Stopped::Ended(None)),
-        Err(e) => return Err(e.into()),
-    };
+    // The human's last line until the conversation has taken it.
+    let mut untaken = None;
+    match prompting(session, ui, prompt, first, &mut untaken).await {
+        Err(e) if ended(&e) => Ok(Stopped::Ended(untaken)),
+        quit => quit.map(Stopped::Quit),
+    }
+}
+
+/// [`converse`] until the human quits: the session is still held then. The
+/// conversation's end is [`SessionError::Closed`], with the line the human
+/// typed as it came in `untaken` ([`Stopped::Ended`]).
+async fn prompting(
+    session: &Session,
+    ui: &TermUi,
+    prompt: &Prompt,
+    first: Option<String>,
+    untaken: &mut Option<String>,
+) -> anyhow::Result<Hold> {
+    let mut questions = anvil::questions(session).await?;
     let mut go_on = match first {
-        Some(p) => match handle(session, ui, &p).await {
-            Err(e) if ended(&e) => return Ok(Stopped::Ended(None)),
-            go_on => go_on?,
-        },
+        Some(p) => handle(session, ui, &p).await?,
         None => true,
     };
     let mut guard = QuitGuard::default();
     // Kept from a Ctrl+D to the quit it asks for: what waits starts only if
     // the human goes on.
     let mut held: Option<Hold> = None;
-    // The human's last line until the conversation has taken it ([`Stopped::Ended`]).
-    let mut untaken: Option<String> = None;
     loop {
         if go_on {
             guard.went_on();
@@ -193,49 +172,27 @@ async fn converse(
         // it to return).
         let hold = match held.take() {
             Some(hold) => hold,
-            None => match session.hold().await {
-                Ok(hold) => hold,
-                Err(SessionError::Closed) => return Ok(Stopped::Ended(untaken)),
-                Err(e) => return Err(e.into()),
-            },
+            None => session.hold().await?,
         };
         if go_on {
             // The answer's ANVIL questions, asked before the prompt opens
             // (still held: nothing starts meanwhile). The answers go as the
             // human's next turn, after what already waited.
-            let sent = anvil::ask(session, ui, &mut questions)
-                .await
-                .and_then(|stamps| {
-                    stamps
-                        .map(|s| session.send_input(Input::human(s)))
-                        .transpose()
-                });
-            match sent {
-                Ok(Some(turn)) => {
-                    drop(hold);
-                    let _ = turn.await;
-                    continue;
-                }
-                Ok(None) => {}
-                Err(SessionError::Closed) => return Ok(Stopped::Ended(untaken)),
-                Err(e) => return Err(e.into()),
+            if let Some(stamps) = anvil::ask(session, ui, &mut questions).await? {
+                send(session, hold, stamps).await?;
+                continue;
             }
         } else {
             let lost = session
                 .with(|rt| Box::pin(async move { before_quitting(rt).await }))
-                .await;
-            let lost = match lost {
-                Ok(lost) => lost,
-                Err(SessionError::Closed) => return Ok(Stopped::Ended(untaken)),
-                Err(e) => return Err(e.into()),
-            };
+                .await?;
             match guard.quit(lost) {
                 Some(lost) => ui.warn(&lost),
-                None => return Ok(Stopped::Quit(hold)),
+                None => return Ok(hold),
             }
         }
         let line = read(prompt, ui).await?;
-        untaken = match &line {
+        *untaken = match &line {
             Ok(line) => Some(line.clone()),
             Err(ReadlineError::Eof) => Some(String::new()),
             Err(_) => None,
@@ -253,86 +210,14 @@ async fn converse(
                 prompt.remember(&line);
                 // What arrived while the prompt was open came first.
                 session.idle().await;
-                match handle(session, ui, &line).await {
-                    Err(e) if ended(&e) => return Ok(Stopped::Ended(untaken)),
-                    go_on => {
-                        untaken = None;
-                        go_on?
-                    }
-                }
+                let go_on = handle(session, ui, &line).await?;
+                *untaken = None;
+                go_on
             }
             Err(ReadlineError::Interrupted) => true,
             Err(ReadlineError::Eof) => false,
             Err(e) => return Err(e.into()),
         };
-    }
-}
-
-/// What the prompt says the moment the conversation ends under it, without
-/// waiting for Enter: that it ended, and what leaving would drop.
-async fn say_the_end(ui: Arc<TermUi>, sandbox: Option<Sandbox>) {
-    const ENDED: &str = "The conversation has ended: haest takes no more turns.";
-    ui.shown().await;
-    let lost = match &sandbox {
-        Some(sandbox) => sandbox.unapplied().await,
-        None => None,
-    };
-    let text = match lost {
-        Some(lost) => format!("{ENDED}\n{lost}\n/apply them before you leave."),
-        None => format!("{ENDED} Press Enter to leave."),
-    };
-    ui.tell_after_the_end(Level::Warning, &text).await;
-}
-
-/// The conversation has ended under the prompt: haest takes no more turns,
-/// but the sandbox is haest's until it exits, so /changes and /apply still
-/// work. Every other line, and Ctrl+D, leaves, held back once while that
-/// would drop changes ([`QuitGuard`]). `line` was typed as it ended.
-async fn after_the_end(
-    ui: &TermUi,
-    prompt: &Prompt,
-    sandbox: Option<&Sandbox>,
-    mut line: Option<String>,
-) -> anyhow::Result<()> {
-    let mut guard = QuitGuard::default();
-    loop {
-        let read = match line.take() {
-            Some(line) => Ok(line),
-            None => read(prompt, ui).await?,
-        };
-        let typed = match read {
-            Ok(typed) => typed,
-            Err(ReadlineError::Interrupted) => {
-                guard.went_on();
-                continue;
-            }
-            Err(ReadlineError::Eof) => String::new(),
-            Err(e) => return Err(e.into()),
-        };
-        let command = typed.split_whitespace().next().unwrap_or_default();
-        let said = match (command, sandbox) {
-            ("/changes", Some(sandbox)) => Some((Level::Info, sandbox.changes().await)),
-            ("/apply", Some(sandbox)) => match sandbox.apply().await {
-                (text, true) => Some((Level::Warning, text)),
-                (text, false) => Some((Level::Info, text)),
-            },
-            ("/changes" | "/apply", None) => Some((Level::Info, REAL_FS.to_string())),
-            _ => None,
-        };
-        if let Some((level, text)) = said {
-            prompt.remember(&typed);
-            guard.went_on();
-            ui.tell_after_the_end(level, &text).await;
-            continue;
-        }
-        let lost = match sandbox {
-            Some(sandbox) => sandbox.unapplied().await,
-            None => None,
-        };
-        match guard.quit(lost.as_deref().map(drops)) {
-            Some(lost) => ui.tell_after_the_end(Level::Warning, &lost).await,
-            None => return Ok(()),
-        }
     }
 }
 
@@ -384,29 +269,4 @@ pub(crate) async fn repl(
         prompt.save(history);
     }
     quit
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_quit_that_would_lose_what_the_human_was_not_told_of_is_held_back() {
-        let one = || Some("1 change(s) only in the sandbox: ~ a.rs".to_string());
-        let two = || Some("2 change(s) only in the sandbox: ~ a.rs, + b.rs".to_string());
-        let mut q = QuitGuard::default();
-        assert_eq!(q.quit(None), None, "nothing to lose: it quits");
-        assert_eq!(q.quit(one()), one(), "held back, with the warning");
-        assert_eq!(
-            q.quit(two()),
-            two(),
-            "more would be lost since: held back again"
-        );
-        assert_eq!(q.quit(two()), None, "quit again: it goes");
-
-        let mut q = QuitGuard::default();
-        assert_eq!(q.quit(one()), one());
-        q.went_on();
-        assert_eq!(q.quit(one()), one(), "the human went on after the warning");
-    }
 }
