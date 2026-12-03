@@ -24,9 +24,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `gallery`, `input`, `scale`), also `haest_mods::AnvilKinds`, and
   `Settings::anvil`. It is `#[non_exhaustive]`, since a kind joins when
   haest learns to teach it: build one with `from_words`, or from `NONE` with
-  the fields you set. haest-config: the `anvil` setting (`HAEST_ANVIL`,
-  `--anvil choice,input`, `none`), default none; it takes each kind by
-  name and refuses `all`, which would take the kinds a later haest adds.
+  the fields you set. `AnvilKinds::ALL` grows with it, so a host that draws
+  a fixed set of kinds names them instead. haest-config: the `anvil`
+  setting (`HAEST_ANVIL`, `--anvil choice,input`, `none`), default none; it
+  takes each kind by name and refuses `all`, which would take the kinds a
+  later haest adds.
   haest-runtime loads `AnvilMod` when it names a kind, right after the
   built-in mods.
 - haest-cli: the answer is drawn as markdown at a terminal: headings,

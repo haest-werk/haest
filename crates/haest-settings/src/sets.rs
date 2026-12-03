@@ -61,6 +61,13 @@ haest_core::word_set! {
     /// release: build one from words, or from [`NONE`](Self::NONE) with the
     /// fields you set, never as a struct literal.
     ///
+    /// [`ALL`](Self::ALL) grows with it. A host that hands `ALL` to its
+    /// model commits to drawing and answering every kind a later haest
+    /// adds, with no change on its side: the model is taught a new kind the
+    /// day the host upgrades, and asks with it. A host that draws a fixed
+    /// set names those kinds instead, so an upgrade never teaches the model
+    /// a block nobody can answer.
+    ///
     /// ```
     /// use haest_settings::AnvilKinds;
     ///
