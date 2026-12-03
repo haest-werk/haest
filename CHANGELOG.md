@@ -172,10 +172,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   rows: every finished line (your input, the answer, tool lines, thinking,
   notices) goes above it into the terminal's own scrollback, where scroll,
   search and copy work as ever, and stays there after haest quits. The
-  answer is drawn as the `markdown` setting says, each block once it is
-  whole, at the terminal's width then, and the block still being written
-  shows in the pane; what comes after it (a thought, a tool call) goes
-  below it, as in line mode. A link shows its URL but is not made
+  answer is drawn as the `markdown` setting says and goes into the
+  scrollback when line mode would write it (a code line or a list item
+  as it comes, a paragraph or a table once whole); what is still being
+  written shows in the pane, and what comes after it (a thought, a tool
+  call) goes below it, as in line mode. A link shows its URL but is not made
   clickable (no OSC 8 in the pane). Its
   composer takes several lines (Shift+Enter where the terminal tells it
   apart, Alt+Enter or Ctrl+J everywhere), takes a paste as typed text,

@@ -44,6 +44,30 @@ fn markdown_goes_a_block_at_a_time() {
     assert!(answer.open(80).is_none());
 }
 
+/// A code block's lines and a list's items go into the scrollback as they
+/// come, as the line mode writes them (PLAN D78): the pane holds the line
+/// or the item still being written, never the block, however long it is.
+#[test]
+fn code_lines_and_list_items_go_out_as_they_come() {
+    let mut answer = Answer::new(true);
+    let first = text(&answer.push("```\n1\n2\n", 80));
+    assert!(first.contains('1') && first.contains('2'), "{first:?}");
+    let next = text(&answer.push("3\n", 80));
+    assert!(next.contains('3') && !next.contains('1'), "{next:?}");
+    answer.push("4", 80);
+    let open = answer.open(80).unwrap_or_default();
+    assert!(text(&open).contains('4'), "{open:?}");
+    assert!(
+        !text(&open).contains('3'),
+        "the pane holds the line only: {open:?}"
+    );
+
+    let mut answer = Answer::new(true);
+    let out = text(&answer.push("- one\n- two\n", 80));
+    assert!(out.contains("one") && !out.contains("two"), "{out:?}");
+    assert!(text(&answer.open(80).unwrap_or_default()).contains("two"));
+}
+
 /// A block goes at the width the terminal has when it is whole, whatever
 /// width it showed at in the pane before.
 #[test]

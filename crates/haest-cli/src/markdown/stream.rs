@@ -139,16 +139,19 @@ impl Feed {
     }
 }
 
-/// How much of `text`, an answer streaming, is whole top-level pieces:
-/// they draw as they will stay, while what follows may still change. A
-/// view that shows the rest live (the TUI's pane) draws each piece once it
-/// is whole, at the width of that moment, with [`super::draw`].
-pub(crate) fn settled(text: &str) -> usize {
-    let end = text.rfind('\n').map_or(0, |at| at + 1);
-    let src = &text[..end];
-    match pieces(src).last() {
-        Some(last) if !last.whole(src) => last.start,
-        _ => end,
+impl Feed {
+    /// What it holds and has not let out, drawn as it stands at `width`
+    /// columns (the line still being written too): the rows a live view
+    /// shows under what was let out, until they are let out themselves.
+    pub(crate) fn held(&self, width: usize) -> Vec<Line> {
+        if self.pending.is_empty() {
+            return Vec::new();
+        }
+        let drawn = self.screen.draw(&self.pending, width);
+        let rows = drawn.lines.get(self.screen.given..).unwrap_or_default();
+        let set_off = self.screen.given == 0 && self.screen.drawn && self.screen.list.is_none();
+        let blank = (set_off && !rows.is_empty()).then(Line::default);
+        blank.into_iter().chain(rows.iter().cloned()).collect()
     }
 }
 
