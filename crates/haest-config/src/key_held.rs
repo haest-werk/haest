@@ -129,3 +129,7 @@ impl Got {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "key_held_tests.rs"]
+mod tests;

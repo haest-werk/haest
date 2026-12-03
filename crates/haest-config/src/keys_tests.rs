@@ -1,7 +1,4 @@
-use std::{
-    sync::{Arc, Mutex},
-    time::{Duration, SystemTime},
-};
+use std::time::Duration;
 
 use haest_core::KeySource;
 
@@ -165,90 +162,13 @@ fn debug_shows_names_only_after_a_command_ran() {
     assert!(!format!("{keys:?}").contains("sk-secret"));
 }
 
-/// A clock the test moves: `keys` reads it, `advance(secs)` moves it on.
-fn clocked(keys: Keys) -> (Keys, impl Fn(u64)) {
-    let at = Arc::new(Mutex::new(SystemTime::now()));
-    let read = Arc::clone(&at);
-    let keys = keys.with_clock(move || *read.lock().unwrap());
-    let advance = move |secs: u64| *at.lock().unwrap() += Duration::from_secs(secs);
-    (keys, advance)
-}
-
-/// A scratch file a command appends a line to on every run.
-struct RunLog(std::path::PathBuf);
-
-impl RunLog {
-    fn new(name: &str) -> Self {
-        let dir =
-            std::env::temp_dir().join(format!("haest-keyrenew-{}-{name}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let log = dir.join("runs");
-        let _ = std::fs::remove_file(&log);
-        Self(log)
-    }
-
-    fn append(&self) -> String {
-        format!("echo run >> '{}'", self.0.display())
-    }
-
-    fn runs(&self) -> usize {
-        std::fs::read_to_string(&self.0).map_or(0, |s| s.lines().count())
-    }
-}
-
-/// With no renew_command, renewing is running the same command again
-/// (AWS's credential_process, kubectl's exec plugins): a minute before the
-/// key expires, the next ask gets a fresh one.
+/// Equal keys answer alike: the same variables with another command timeout
+/// are not equal, a command's earlier answer does not count.
 #[test]
-fn a_key_about_to_expire_is_renewed_by_running_its_command_again() {
-    let log = RunLog::new("same");
-    let cmd = format!(
-        "{}; printf '{{\"key\": \"k%s\", \"expires_in\": 120}}' $(wc -l < '{}' | tr -d ' ')",
-        log.append(),
-        log.0.display()
-    );
-    let (keys, advance) = clocked(env(&[("ANTHROPIC_API_KEY_COMMAND", &cmd)]));
-    assert_eq!(keys.key("ANTHROPIC_API_KEY").as_deref(), Some("k1"));
-    advance(30);
-    assert_eq!(keys.key("ANTHROPIC_API_KEY").as_deref(), Some("k1"));
-    advance(31);
-    assert_eq!(keys.key("ANTHROPIC_API_KEY").as_deref(), Some("k2"));
-    assert_eq!(log.runs(), 2);
-}
-
-/// A renew_command the answer names runs in place of the first command.
-#[test]
-fn an_answers_renew_command_renews_it() {
-    let first =
-        r#"printf '%s' '{"key": "first", "expires_in": 120, "renew_command": "echo renewed"}'"#;
-    let (keys, advance) = clocked(env(&[("ANTHROPIC_API_KEY_COMMAND", first)]));
-    assert_eq!(keys.key("ANTHROPIC_API_KEY").as_deref(), Some("first"));
-    advance(61);
-    assert_eq!(keys.key("ANTHROPIC_API_KEY").as_deref(), Some("renewed"));
-}
-
-/// A renewal that fails while the key still works keeps the key, and is not
-/// tried again at every ask; once the key has expired, the ask says why
-/// there is none.
-#[test]
-fn a_failed_renewal_keeps_the_key_until_it_expires_then_says_why() {
-    let log = RunLog::new("failed");
-    let renew = format!("{}; echo vault sealed >&2; exit 9", log.append());
-    let answer = format!(r#"{{"key": "first", "expires_in": 120, "renew_command": "{renew}"}}"#);
-    let cmd = format!("printf '%s' '{answer}'");
-    let (keys, advance) = clocked(env(&[("ANTHROPIC_API_KEY_COMMAND", &cmd)]));
-    assert_eq!(keys.key("ANTHROPIC_API_KEY").as_deref(), Some("first"));
-    advance(61);
-    assert_eq!(keys.key("ANTHROPIC_API_KEY").as_deref(), Some("first"));
-    advance(4);
-    assert_eq!(keys.key("ANTHROPIC_API_KEY").as_deref(), Some("first"));
-    assert_eq!(log.runs(), 1, "tried again too soon");
-    advance(60);
-    assert_eq!(keys.key("ANTHROPIC_API_KEY"), None);
-    let why = keys.why_none("ANTHROPIC_API_KEY").expect("a reason");
-    assert!(
-        why.contains("expired") && why.contains("vault sealed"),
-        "{why}"
-    );
-    assert_eq!(log.runs(), 2);
+fn equal_means_same_variables_and_same_timeout() {
+    let a = env(&[("ANTHROPIC_API_KEY_COMMAND", "echo k")]);
+    let b = env(&[("ANTHROPIC_API_KEY_COMMAND", "echo k")]);
+    assert!(a.key("ANTHROPIC_API_KEY").is_some());
+    assert_eq!(a, b);
+    assert_ne!(a, b.with_command_timeout(Duration::from_secs(1)));
 }

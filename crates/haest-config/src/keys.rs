@@ -4,7 +4,6 @@
 use std::{
     collections::{BTreeMap, HashMap},
     fmt,
-    panic::RefUnwindSafe,
     sync::{Arc, Mutex},
     time::{Duration, SystemTime},
 };
@@ -15,10 +14,6 @@ use crate::{
     key_command,
     key_held::{Held, Runner},
 };
-
-/// What tells the time: the system's clock, or a test's. RefUnwindSafe so
-/// `Keys` stays UnwindSafe, as it was when it held the variables alone.
-type Clock = Arc<dyn Fn() -> SystemTime + Send + Sync + RefUnwindSafe>;
 
 /// The prefix of haest's own name for a variable: `HAEST_ANTHROPIC_API_KEY`
 /// is asked before `ANTHROPIC_API_KEY`.
@@ -89,7 +84,6 @@ pub struct Keys {
     /// Each command's answer by its variable: run once, renewed when due.
     ran: Arc<Mutex<HashMap<String, Held>>>,
     timeout: Duration,
-    clock: Clock,
 }
 
 impl Keys {
@@ -160,13 +154,14 @@ impl Keys {
 
     /// `command`'s key: run the first time `var` is asked, renewed when due.
     fn run(&self, var: &str, command: &str) -> Result<String, String> {
+        // Held while it runs: two asks at once run it once. The time is read
+        // once the lock is held, so a wait for another command is not counted.
+        let mut ran = self.ran.lock().unwrap_or_else(|e| e.into_inner());
         let run = Runner {
             env: &self.vars,
             timeout: self.timeout,
-            now: (self.clock)(),
+            now: SystemTime::now(),
         };
-        // Held while it runs: two asks at once run it once.
-        let mut ran = self.ran.lock().unwrap_or_else(|e| e.into_inner());
         ran.entry(var.to_string())
             .or_insert_with(|| Held::fetch(&run, var, command))
             .key(&run, var, command)
@@ -179,16 +174,15 @@ impl Default for Keys {
             vars: BTreeMap::new(),
             ran: Arc::default(),
             timeout: key_command::DEFAULT_TIMEOUT,
-            clock: Arc::new(SystemTime::now),
         }
     }
 }
 
-/// The variables decide: two with the same ones are equal, whatever their
-/// commands answered so far.
+/// The variables and the command timeout decide: two with the same are
+/// equal, whatever their commands answered so far.
 impl PartialEq for Keys {
     fn eq(&self, other: &Self) -> bool {
-        self.vars == other.vars
+        self.vars == other.vars && self.timeout == other.timeout
     }
 }
 
@@ -228,18 +222,6 @@ impl fmt::Debug for Keys {
         f.debug_tuple("Keys")
             .field(&self.names().collect::<Vec<_>>())
             .finish()
-    }
-}
-
-#[cfg(test)]
-impl Keys {
-    /// These keys on a test's clock: an expiry comes when the test says.
-    fn with_clock(
-        mut self,
-        now: impl Fn() -> SystemTime + Send + Sync + RefUnwindSafe + 'static,
-    ) -> Self {
-        self.clock = Arc::new(now);
-        self
     }
 }
 
