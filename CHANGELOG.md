@@ -179,7 +179,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   call) goes below it, as in line mode. A link shows its URL but is not made
   clickable (no OSC 8 in the pane). Its
   composer takes several lines (Shift+Enter where the terminal tells it
-  apart, Alt+Enter or Ctrl+J everywhere), takes a paste as typed text,
+  apart, Alt+Enter or Ctrl+J everywhere: under tmux Shift+Enter is Enter,
+  and the status row names Ctrl+J between turns), takes a paste as typed
+  text,
   completes slash commands with Tab and shares the line prompt's history
   file; a line typed while a turn runs waits for the turn's end. A status
   row under it says what the turn does and for how long, what waits, the

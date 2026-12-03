@@ -1,8 +1,8 @@
 //! The status row, right above the composer: what the running turn does and
 //! for how long (the spinner's phases), the inputs that wait, the jobs and
-//! subagents that run, what the turn has spent (the cost line) and the
-//! model. It follows the stream's frames; what does not fit the row is left
-//! out, the least needed first.
+//! subagents that run, what the turn has spent (the cost line), the model,
+//! and between turns the key for a new line. It follows the stream's
+//! frames; what does not fit the row is left out, the least needed first.
 
 use std::{collections::HashSet, time::Instant};
 
@@ -21,6 +21,12 @@ use crate::render::{TurnStatus, cost_line, inert, phase_line};
 
 /// Between two parts of the row.
 const BETWEEN: &str = " · ";
+
+/// Between turns: the key for a new line in the composer that every
+/// terminal sends, tmux with no extended keys too, where Shift+Enter is
+/// Enter (Alt+Enter works too; Shift+Enter where the terminal tells it
+/// apart).
+const NEWLINE: &str = "Ctrl+J new line";
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct StatusRow {
@@ -113,6 +119,9 @@ impl StatusRow {
         }
         if !self.model.is_empty() {
             parts.push((self.model.clone(), 1));
+        }
+        if self.turn.phase().is_none() {
+            parts.push((NEWLINE.to_owned(), 2));
         }
         let wide = |parts: &[(String, u8)]| {
             let text: usize = parts.iter().map(|(p, _)| p.width()).sum();

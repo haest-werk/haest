@@ -146,3 +146,21 @@ fn a_narrow_row_keeps_what_the_turn_does() {
     let wide = text(&row.line(now, 0, 200));
     assert!(wide.contains(MODEL) && counts(&wide).contains(&4));
 }
+
+/// While no turn runs, the row names the key for a new line in the
+/// composer that works at every terminal, tmux with no extended keys too
+/// (Shift+Enter is Enter there); it is the first thing a narrow row drops
+/// after the model, and a running turn's row has no room for it.
+#[test]
+fn between_turns_the_row_names_the_key_for_a_new_line() {
+    let now = Instant::now();
+    let mut row = StatusRow::default();
+    row.on(&wire_frame(1, status(0)), now);
+    assert!(text(&row.line(now, 0, 80)).contains("Ctrl+J new line"));
+    let start = LoopEvent::ToolCallStart {
+        id: "c1".into(),
+        name: "Bash".into(),
+    };
+    row.on(&loop_frame(2, start), now);
+    assert!(!text(&row.line(now, 0, 80)).contains("Ctrl+J"));
+}
