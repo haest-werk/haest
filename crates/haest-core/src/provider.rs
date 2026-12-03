@@ -277,6 +277,19 @@ pub trait Provider: Send + Sync {
             provider: self.id().to_string(),
         })
     }
+
+    /// Whether [`ThinkingDisplay::Summarized`] needs an
+    /// [`effort`](ProviderRequest::effort) to show `model`'s thinking here:
+    /// true where a request with none asks for no thinking text (the model
+    /// thinks only when an effort turns it on, or the API gives the text
+    /// only with one), so a host that starts there with `summarized` and no
+    /// effort can say it will show nothing.
+    ///
+    /// The default says false: a provider that does not answer is not
+    /// warned about.
+    fn summary_needs_effort(&self, _model: &str) -> bool {
+        false
+    }
 }
 
 crate::plug_ref! {

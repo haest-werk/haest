@@ -192,6 +192,14 @@ impl CompatProvider {
         Ok(())
     }
 
+    /// Whether [`ThinkingDisplay::Summarized`](haest_core::ThinkingDisplay::Summarized)
+    /// needs an effort to show `model`'s thinking: never, since this
+    /// provider asks for no thinking text either way; the server sends what
+    /// it sends (OpenRouter: the reasoning it has, unasked).
+    pub fn summary_needs_effort(&self, _model: &str) -> bool {
+        false
+    }
+
     fn http_request(&self, req: &ProviderRequest) -> Request {
         bearer_post(
             endpoint(self.opts.base_url(), OPENAI_URL, "chat/completions"),

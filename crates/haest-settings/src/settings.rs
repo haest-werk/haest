@@ -71,8 +71,7 @@ pub struct Settings {
     /// Reasoning effort; None sends none, and the model uses its own default.
     pub effort: Option<Effort>,
     /// Whether every model call asks the provider for the model's thinking
-    /// text along with the effort ([`ThinkingDisplay`]). Bare: omitted, none
-    /// asked for.
+    /// text ([`ThinkingDisplay`]). Bare: omitted, nothing asked for.
     pub thinking_display: ThinkingDisplay,
     /// The `[cache]` setting: which blocks of each request carry a
     /// prompt-cache breakpoint and for how long, and what an idle

@@ -350,6 +350,7 @@ mod slash;
 mod slash_backend;
 #[cfg(feature = "session")]
 mod tasks_wire;
+mod thinking;
 mod timeouts;
 mod turns;
 #[cfg(feature = "durable")]

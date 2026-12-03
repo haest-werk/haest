@@ -284,6 +284,28 @@ pub(crate) fn uses_budget_thinking(model: &str) -> bool {
             .any(|f| model.contains(&format!("claude-{f}-4-2025")))
 }
 
+/// Models that think with no `thinking` field (Claude 5 and later, Fable,
+/// Mythos): their thinking is on until a request turns it off. The older
+/// ones think only when an effort turns it on.
+pub(crate) fn thinks_unasked(model: &str) -> bool {
+    model.match_indices("claude-").any(|(i, _)| {
+        let mut parts = model[i + "claude-".len()..].split('-');
+        let first = parts.next().unwrap_or_default();
+        if matches!(first, "fable" | "mythos") {
+            return true;
+        }
+        // `claude-3-7-sonnet` puts the version first, `claude-opus-5-5` after
+        // the family.
+        let version = if first.starts_with(|c: char| c.is_ascii_digit()) {
+            first
+        } else {
+            parts.next().unwrap_or_default()
+        };
+        let major: String = version.chars().take_while(char::is_ascii_digit).collect();
+        major.parse::<u32>().is_ok_and(|major| major >= 5)
+    })
+}
+
 fn budget(effort: Effort) -> u32 {
     match effort {
         Effort::Off | Effort::Low => 2048,
@@ -299,29 +321,24 @@ fn budget(effort: Effort) -> u32 {
 /// The smallest thinking budget Anthropic takes.
 const MIN_BUDGET: u32 = 1024;
 
-/// `thinking.display` for `display`: `summarized` asks for the thinking
-/// text; `omitted` (and a value haest adds later, until it is named here)
-/// asks for none. Every Claude model haest's catalog lists takes the field,
-/// and `omitted` is already their default (PLAN.md D81), so saying it
-/// changes nothing there and means the same on a model whose own default is
-/// `summarized` (Claude Opus 4.6 and older).
-fn display_word(display: ThinkingDisplay) -> &'static str {
-    match display {
-        ThinkingDisplay::Summarized => "summarized",
-        _ => "omitted",
-    }
-}
-
 /// `thinking` (+ `output_config`) for `effort` in a request capped at
-/// `max_tokens`, its text asked for as `display` says; empty for none or
-/// `off`.
+/// `max_tokens`; empty for `off`, and for no effort unless `display` asks
+/// for the text of a model that thinks anyway.
 ///
 /// A model that [`uses_budget_thinking`] gets a token budget (2,048 for low
 /// up to 31,999 for max), cut to below `max_tokens` as Anthropic requires;
 /// a cap of 1,024 or less leaves no room for the smallest budget it takes,
 /// and that request thinks not at all. Any newer model gets adaptive
-/// thinking with the effort level in `output_config`. Both carry
-/// `display` ([`display_word`]).
+/// thinking with the effort level in `output_config`.
+///
+/// `display: "summarized"` goes with it only for
+/// [`ThinkingDisplay::Summarized`]; the default sends no `display` at all,
+/// so the request is the one sent before the setting (a server that refuses
+/// a field it does not know takes it), and a model shows what its own
+/// default shows (PLAN.md D81). With no effort, a model that
+/// [`thinks_unasked`] gets `{"type": "adaptive", "display": "summarized"}`
+/// for `summarized`, its effort its own; any other gets nothing, so
+/// `summarized` never turns thinking on.
 pub(crate) fn thinking_params(
     model: &str,
     effort: Option<Effort>,
@@ -329,23 +346,25 @@ pub(crate) fn thinking_params(
     max_tokens: u32,
 ) -> Map<String, Value> {
     let mut out = Map::new();
-    let Some(effort) = effort.filter(|e| *e != Effort::Off) else {
-        return out;
-    };
-    let display = display_word(display);
-    if uses_budget_thinking(model) {
-        let budget = budget(effort).min(max_tokens.saturating_sub(1));
-        if budget >= MIN_BUDGET {
-            out.insert(
-                "thinking".into(),
-                json!({"type": "enabled", "budget_tokens": budget, "display": display}),
-            );
+    let summarized = display == ThinkingDisplay::Summarized;
+    let (mut thinking, level) = match effort {
+        Some(Effort::Off) => return out,
+        None if summarized && thinks_unasked(model) => (json!({"type": "adaptive"}), None),
+        None => return out,
+        Some(effort) if uses_budget_thinking(model) => {
+            let budget = budget(effort).min(max_tokens.saturating_sub(1));
+            if budget < MIN_BUDGET {
+                return out;
+            }
+            (json!({"type": "enabled", "budget_tokens": budget}), None)
         }
-    } else {
-        out.insert(
-            "thinking".into(),
-            json!({"type": "adaptive", "display": display}),
-        );
+        Some(effort) => (json!({"type": "adaptive"}), Some(effort)),
+    };
+    if summarized {
+        thinking["display"] = json!("summarized");
+    }
+    out.insert("thinking".into(), thinking);
+    if let Some(effort) = level {
         out.insert("output_config".into(), json!({"effort": effort}));
     }
     out

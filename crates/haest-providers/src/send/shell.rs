@@ -166,8 +166,8 @@ macro_rules! sender_provider {
             }
         }
 
-        #[doc = concat!("[`", stringify!($name), "::id`], [`", stringify!($name), "::stream`] and")]
-        #[doc = concat!("[`", stringify!($name), "::check_prewarm`].")]
+        #[doc = concat!("[`", stringify!($name), "::id`], [`", stringify!($name), "::stream`],")]
+        #[doc = concat!("[`", stringify!($name), "::check_prewarm`] and [`", stringify!($name), "::summary_needs_effort`].")]
         impl ::haest_core::provider::Provider for $name {
             fn id(&self) -> &str {
                 $name::id(self)
@@ -185,6 +185,10 @@ macro_rules! sender_provider {
                 req: &::haest_core::provider::ProviderRequest,
             ) -> Result<(), ::haest_core::cache::PrewarmRefused> {
                 $name::check_prewarm(self, req)
+            }
+
+            fn summary_needs_effort(&self, model: &str) -> bool {
+                $name::summary_needs_effort(self, model)
             }
         }
     };

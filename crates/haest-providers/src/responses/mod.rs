@@ -162,6 +162,14 @@ impl ResponsesProvider {
         })
     }
 
+    /// Whether [`ThinkingDisplay::Summarized`](haest_core::ThinkingDisplay::Summarized)
+    /// needs an effort to show `model`'s thinking: always, since the
+    /// summary rides the `reasoning` field, which a request with no effort
+    /// leaves out.
+    pub fn summary_needs_effort(&self, _model: &str) -> bool {
+        true
+    }
+
     fn http_request(&self, req: &ProviderRequest) -> Request {
         bearer_post(
             endpoint(self.opts.base_url(), OPENAI_URL, "responses"),

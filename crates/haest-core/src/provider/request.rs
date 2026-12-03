@@ -12,9 +12,9 @@ use crate::{
 crate::word_enum! {
     /// Whether a request asks the provider for the model's thinking text: the
     /// `thinking_display` setting. The model thinks the same either way; only
-    /// what comes back differs. It rides the effort: a request with no
-    /// [`effort`](ProviderRequest::effort), or with [`Effort::Off`], asks
-    /// for no thinking and so for no text.
+    /// what comes back differs. [`Effort::Off`] asks for no thinking and so
+    /// for no text. With no [`effort`](ProviderRequest::effort), only a model
+    /// that thinks unasked shows any ([`Provider::summary_needs_effort`](crate::Provider::summary_needs_effort)).
     ///
     /// Written as its word (`"summarized"`) everywhere. More values may come
     /// in a minor release.
@@ -32,9 +32,11 @@ crate::word_enum! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
     #[non_exhaustive]
     pub enum ThinkingDisplay ("thinking display") {
-        /// Ask for no thinking text, the default: Anthropic's
-        /// `display: "omitted"`, and no `reasoning.summary` to OpenAI. A
-        /// provider that sends the text unasked (OpenRouter) still sends it.
+        /// Ask for nothing, the default: no Anthropic `display` and no
+        /// OpenAI `reasoning.summary`, the request haest sent before the
+        /// setting. A model shows what its own default shows (Claude 4.6 and
+        /// older a summary, Claude 5 and later nothing), and a provider that
+        /// sends the text unasked (OpenRouter) still sends it.
         #[default]
         Omitted = "omitted",
         /// Ask for a summary of the model's thinking: Anthropic's

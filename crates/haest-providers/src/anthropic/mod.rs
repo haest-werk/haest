@@ -28,7 +28,7 @@ use haest_core::{
 use serde_json::{Value, json};
 
 pub(crate) use convert::{
-    sends_tool_changes, thinking_params, to_anthropic_messages, to_anthropic_tools,
+    sends_tool_changes, thinking_params, thinks_unasked, to_anthropic_messages, to_anthropic_tools,
     uses_budget_thinking,
 };
 
@@ -88,10 +88,13 @@ endpoint_options! {
 /// effort level, or for models from before it (Claude 4.5 and older) a
 /// thinking budget of 2,048 tokens for low up to 31,999 for max, kept below
 /// `max_tokens` (a cap of 1,024 or less sends no thinking). Either carries
-/// `display`: `summarized` when the request's
+/// `display: "summarized"` when the request's
 /// [`thinking_display`](haest_core::ProviderRequest::thinking_display) asks
-/// for the thinking text, else `omitted`. Thinking is replayed, with its
-/// signature, only to this provider.
+/// for the thinking text, and no `display` otherwise (the model's own
+/// default). With no effort, `summarized` asks a model that thinks unasked
+/// (Claude 5 and later) for its text at its own effort, and turns no
+/// thinking on anywhere else ([`summary_needs_effort`](Self::summary_needs_effort)).
+/// Thinking is replayed, with its signature, only to this provider.
 ///
 /// A request with a [`tool_baseline`](haest_core::ProviderRequest::tool_baseline)
 /// (a model whose catalog facts say it takes mid-conversation tool changes)
@@ -187,6 +190,23 @@ impl AnthropicProvider {
             });
         }
         Ok(())
+    }
+
+    /// Whether [`ThinkingDisplay::Summarized`](haest_core::ThinkingDisplay::Summarized)
+    /// needs an effort to show `model`'s thinking: yes for a model that
+    /// thinks only when an effort turns it on (Claude 4.8 and older), no for
+    /// Claude 5 and later, which think unasked and get
+    /// `{"type": "adaptive", "display": "summarized"}` with no effort.
+    ///
+    /// ```
+    /// use haest_providers::{AnthropicOptions, AnthropicProvider, http::HttpClientRef};
+    ///
+    /// let provider = AnthropicProvider::new(AnthropicOptions::new("anthropic", "sk-ant-..."), HttpClientRef::default());
+    /// assert!(provider.summary_needs_effort("claude-opus-4-6"));
+    /// assert!(!provider.summary_needs_effort("claude-opus-5-5"));
+    /// ```
+    pub fn summary_needs_effort(&self, model: &str) -> bool {
+        !thinks_unasked(model)
     }
 
     fn http_request(&self, req: &ProviderRequest) -> Request {

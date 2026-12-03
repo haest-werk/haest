@@ -110,6 +110,23 @@ async fn a_custom_anthropic_entry_is_its_own_provider_and_its_thinking_replays_o
     assert!(!replays_thinking(2), "never to Anthropic itself");
 }
 
+/// D81: a strict Anthropic-compatible server refuses a field it does not
+/// know (`thinking.display: Extra inputs are not permitted`), so a default
+/// request, thinking included, carries no `display`: the setting that would
+/// turn it off cannot be the thing that breaks the gateway.
+#[tokio::test]
+async fn a_default_request_to_a_custom_anthropic_server_sends_no_display() {
+    let t = FakeHttp::new([FakeReply::status(400, "")]);
+    let custom = entries(json!({"gateway": {"type": "anthropic", "baseURL": "http://gateway"}}));
+    let reg = over(ProviderRegistry::new(keys(&[])).with_custom(custom), &t);
+    let r = reg.resolve("gateway:claude-opus-5-5").unwrap();
+    let req = request(r.model()).with_effort(haest_core::provider::Effort::High);
+    collect(r.provider().stream(req)).await;
+    let thinking = &t.requests()[0].json_body()["thinking"];
+    assert_eq!(thinking["type"], json!("adaptive"), "{thinking}");
+    assert!(thinking.get("display").is_none(), "{thinking}");
+}
+
 /// A configured header replaces a default of the same name, whatever its case:
 /// a proxy that takes its key in `x-api-key` gets that one only.
 #[tokio::test]

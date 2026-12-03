@@ -7,7 +7,8 @@ use std::{path::Path, sync::Arc};
 
 use haest_code::StopCodeTool;
 use haest_core::{
-    Agent, AgentDeps, AgentOptions, ChildEnv, SharedDeps, ToolSourceRef, Tools, WorkspaceRef,
+    Agent, AgentDeps, AgentOptions, ChildEnv, SharedDeps, ThinkingDisplay, ToolSourceRef, Tools,
+    WorkspaceRef,
     deferred_tools::ToolDeferral,
     fs::FsRef,
     ledger::Ledger,
@@ -177,10 +178,20 @@ where
             None => registry.into(),
         }
     });
-    models.resolve(&model)?;
+    let resolved = models.resolve(&model)?;
+    // A summary asked for where the model shows none without an effort
+    // (D81): said once, as the conversation starts.
+    let summary_shows_nothing = settings.thinking_display == ThinkingDisplay::Summarized
+        && effort.is_none()
+        && resolved.provider().summary_needs_effort(resolved.model());
     let spill = settings.spill_dir(session.store.session_id());
     let hooks = RuntimeHooks::new(settings, ui.clone(), session.store, facts);
     let s = hooks.settings();
+    if summary_shows_nothing {
+        hooks.warn(&format!(
+            "`thinking_display = summarized` shows nothing on {model} without an `effort`: set one to see its thinking."
+        ));
+    }
 
     // Whatever can fail runs before anything starts, so a failed build has
     // started nothing and left no file: the model is checked (above), the

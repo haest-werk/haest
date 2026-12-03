@@ -72,24 +72,32 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   default `omitted`; `HAEST_THINKING_DISPLAY`, `--thinking-display`), in
   the model group beside `effort` (PLAN.md D81). `summarized` asks the
   provider for the model's thinking text: Anthropic's `thinking.display =
-  "summarized"`, OpenAI's Responses `reasoning.summary = "auto"`. It rides
-  the effort: with no `effort`, or `effort = off`, nothing is asked. On
-  Anthropic the text costs no extra tokens; OpenAI gives a summary only to
-  an organization it has verified. OpenRouter and the other compat
-  providers send what they send, as before. The settings key and the
-  variable are new; nothing else in the wire formats changed.
+  "summarized"`, OpenAI's Responses `reasoning.summary = "auto"`.
+  `omitted` asks for nothing: every request is the one sent before, so a
+  model shows what its own default shows (Claude 4.6 and older still send
+  their summary). With no `effort`, `summarized` shows the thinking of a
+  Claude model that thinks unasked (5 and later) at its own effort; it
+  needs an effort on OpenAI and on Claude 4.8 and older, and turns no
+  thinking on there: haest says so once as it starts. On Anthropic the text
+  costs no extra tokens; OpenAI gives a summary only to an organization it
+  has verified. OpenRouter and the other compat providers send what they
+  send, as before. The settings key and the variable are new; nothing else
+  in the wire formats changed.
 - haest-core: `ThinkingDisplay` (`Omitted`, the default, and `Summarized`;
   `#[non_exhaustive]`, also in the prelude), `ProviderRequest::thinking_display`
   and `ProviderRequest::with_thinking_display`,
   `SharedDeps::thinking_display`, and `with_thinking_display` on
   `SharedDeps` and `AgentDeps`. `Limit::ThinkingSummary`: a provider
   refused the thinking text `Summarized` asked for; its `setting()` is
-  `thinking_display`, and it goes over the wire as `{"setting":
-  "thinking_display"}`. haest-settings: `Settings::thinking_display`.
+  `thinking_display`. `Provider::summary_needs_effort`, default false:
+  whether `Summarized` shows nothing on a model without an effort.
+  haest-settings: `Settings::thinking_display`.
 - haest-providers: `ProviderRegistry::with_remedies` and
   `ResponsesProvider::with_remedies`, the host's `Remedies`, added after a
-  refusal that one of them covers. haest-runtime hands the `Ui`'s remedies
-  to the registry it builds.
+  refusal that one of them covers. `summary_needs_effort` on
+  `AnthropicProvider` (true for Claude 4.8 and older), `ResponsesProvider`
+  (always) and `CompatProvider` (never). haest-runtime hands the `Ui`'s
+  remedies to the registry it builds.
 
 ### Breaking changes
 
@@ -113,12 +121,6 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   summaries by default (PLAN.md D81): with an effort set, a verified
   organization that read the model's thinking text gets none now.
   `thinking_display = summarized` asks for it again.
-- The Anthropic provider sends `thinking.display = "omitted"` whenever it
-  asks for thinking. The Claude models in the catalog already default to
-  it; Claude Opus 4.6, Sonnet 4.6 and earlier default to `summarized`, so
-  their thinking text no longer shows unless `thinking_display =
-  summarized`. A server behind `"type": "anthropic"` in `providers.json`
-  that refuses a field it does not know refuses these requests.
 - haest-settings' `Settings` gains the field `thinking_display`
   (`ThinkingDisplay::Omitted` in `Settings::bare`): a struct literal
   without `..` names it.
