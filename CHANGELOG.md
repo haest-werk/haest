@@ -57,6 +57,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   dialed, once the conversation is up, so its command (a vault that may
   ask for a touch) never runs for a run with no `broker_url` or one that
   cannot start.
+- haest-cli: `haest acp` asks one set of keys for every session an editor
+  opens, so a key's command runs once for all of them. It ran again, and
+  asked for a touch again, for each session.
 - haest-core, haest-config, haest-providers: `KeySource::key` and
   `KeySource::why_none`, `Keys`' lookups and `ModelRegistry::resolve` say
   they may block while a key's command runs.

@@ -4,12 +4,12 @@
 //! for the directory it names, loaded as `haest` would load them there, with
 //! this command's flags and environment.
 
-use std::{collections::HashMap, io::Write, path::PathBuf, process::ExitCode};
+use std::{collections::HashMap, io::Write, path::PathBuf, process::ExitCode, sync::OnceLock};
 
 use async_trait::async_trait;
 use haest::{
     acp::{AcpAgent, Conversations, Setup},
-    config::{Loaded, Loader},
+    config::{Keys, Loaded, Loader},
     core::error::{BoxError, report},
     runtime::RuntimeInputs,
     settings::Settings,
@@ -22,14 +22,28 @@ struct HaestFiles {
     env: HashMap<String, String>,
     /// The setting flags, `(key, raw)`: they win over the files there.
     flags: Vec<(String, String)>,
+    /// The keys the first load read from `env`, which every session asks:
+    /// a key's command runs once for all of them, not once a session.
+    keys: OnceLock<Keys>,
 }
 
 impl HaestFiles {
+    fn new(home: String, env: HashMap<String, String>, flags: Vec<(String, String)>) -> Self {
+        Self {
+            home,
+            env,
+            flags,
+            keys: OnceLock::new(),
+        }
+    }
+
     async fn load(&self, cwd: PathBuf) -> Result<Loaded, haest::config::ConfigError> {
         let defaults = Settings::bare(cwd, &self.home);
-        Loader::standard(defaults, self.env.clone(), self.flags.clone())
+        let mut loaded = Loader::standard(defaults, self.env.clone(), self.flags.clone())
             .load(&RealFs)
-            .await
+            .await?;
+        loaded.keys = self.keys.get_or_init(|| loaded.keys.clone()).clone();
+        Ok(loaded)
     }
 }
 
@@ -60,12 +74,35 @@ pub(crate) async fn serve(
     cwd: PathBuf,
     home: String,
 ) -> ExitCode {
-    let files = HaestFiles { home, env, flags };
+    let files = HaestFiles::new(home, env, flags);
     if let Err(e) = files.load(cwd.clone()).await {
         return crate::fail(2, crate::load_failed(e));
     }
     match AcpAgent::new(files, cwd).serve_stdio().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => crate::fail(1, report(&e)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The sessions an editor opens ask the same keys: a key's command runs
+    /// once for all of them, not once a session (a touch each, and a hung
+    /// vault asked again by every session).
+    #[tokio::test]
+    async fn every_session_shares_one_run_of_a_keys_command() {
+        let home = tempfile::tempdir().unwrap();
+        let runs = home.path().join("runs");
+        let command = format!("echo run >> '{}'; echo k", runs.display());
+        let env = HashMap::from([("X_KEY_COMMAND".to_string(), command)]);
+        let files = HaestFiles::new(home.path().display().to_string(), env, Vec::new());
+        for _session in 0..2 {
+            let loaded = files.load(home.path().to_path_buf()).await.unwrap();
+            assert_eq!(loaded.keys.key("X_KEY").as_deref(), Some("k"));
+        }
+        let ran = std::fs::read_to_string(&runs).unwrap();
+        assert_eq!(ran.lines().count(), 1, "the command ran per session");
     }
 }

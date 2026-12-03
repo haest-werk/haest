@@ -134,7 +134,7 @@ A program that embeds haest and builds the keys from variables of its own
 runs no `_COMMAND` until it turns key commands on: until then a
 `_COMMAND` that is set answers no key and says commands are off. The
 `haest` command and `haest acp` read the process's environment and run
-them. A host that adds a layer of variables of its own after that turns
+them; `haest acp` runs each once for all the sessions an editor opens. A host that adds a layer of variables of its own after that turns
 them off again, for all the variables.
 
 ### The broker link's token
