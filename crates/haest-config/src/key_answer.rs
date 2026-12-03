@@ -10,14 +10,13 @@ use crate::{
     key_time::{after, instant, jwt_expiry, seconds},
 };
 
-/// A key's command's answer.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A key's command's answer. No Debug: the key is a secret.
 pub(crate) struct Answer {
     /// The key.
     pub(crate) key: String,
     /// When it stops working; None = never, as far as haest knows.
     pub(crate) expires_at: Option<SystemTime>,
-    /// The command that renews it; None = the one that printed it.
+    /// The command that renews it; None = the variable's own command.
     pub(crate) renew: Option<String>,
 }
 

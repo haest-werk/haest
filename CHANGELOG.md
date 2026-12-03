@@ -60,9 +60,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 - haest-cli: `haest acp` asks one set of keys for every session an editor
   opens, so a key's command runs once for all of them. It ran again, and
   asked for a touch again, for each session.
-- haest-core, haest-config, haest-providers: `KeySource::key` and
-  `KeySource::why_none`, `Keys`' lookups and `ModelRegistry::resolve` say
-  they may block while a key's command runs.
+- haest-core, haest-config, haest-providers: `KeySource::key`,
+  `KeySource::why_none`, `ModelResolver::resolve`, `Keys`' lookups and
+  `ProviderRegistry::resolve` say they may block while a key's command
+  runs.
 - Every crate's `rust-version` is 1.95, the oldest Rust the workspace
   really builds on. It said 1.88, but rustyline 19 (`cfg_select!`, 1.95)
   and bashkit 0.20 (1.91) need newer. haest-gui's is 1.98: its GPUI calls

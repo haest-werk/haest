@@ -213,6 +213,11 @@ pub enum ModelError {
 pub trait ModelResolver: Send + Sync {
     /// The provider and model id for `spec`.
     ///
+    /// It may block while a provider's key is fetched (a resolver that asks
+    /// a [`KeySource`](crate::KeySource) waits as its
+    /// [`key`](crate::KeySource::key) does); asked from async code, it holds
+    /// that task's thread meanwhile.
+    ///
     /// # Errors
     ///
     /// [`ModelError`]: a bad spec, an unknown provider, a missing key, a

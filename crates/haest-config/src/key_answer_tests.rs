@@ -178,8 +178,8 @@ fn expires_in_counts_from_the_runs_start_and_is_checked_at_its_end() {
     let slow = now()..now() + Duration::from_secs(10);
     let answer = read(r#"{"key": "k", "expires_in": 60}"#, slow.clone()).unwrap();
     assert_eq!(answer.expires_at, Some(now() + Duration::from_secs(60)));
-    let why = read(r#"{"key": "k", "expires_in": 4}"#, slow);
-    assert_eq!(why, Err(KeyFailure::ExpiredAlready(Duration::from_secs(6))));
+    let why = read(r#"{"key": "k", "expires_in": 4}"#, slow).err();
+    assert_eq!(why, Some(KeyFailure::ExpiredAlready(Duration::from_secs(6))));
 }
 
 #[test]
