@@ -1,0 +1,270 @@
+//! A conversation's run, from the loaded settings to haest's exit: at this
+//! terminal (a REPL, or print mode's one ask), over stdio, or as the
+//! background session's own process.
+
+use std::{io::IsTerminal, process::ExitCode, sync::Arc};
+
+use haest::{
+    config::{ControlSocket, Loaded},
+    runtime::{Sandbox, Ui},
+    session::{Hold, Hub, HubOptions, SessionPrompter, start},
+};
+use tokio::task::JoinHandle;
+
+use crate::{
+    args::Cli,
+    ask,
+    broker::{self, BrokerLink},
+    control::control_socket,
+    fail,
+    failed::build_failed,
+    mods::{CliPrompter, TermPrompter},
+    print::{print_input, print_mode},
+    repl,
+    run::{self, Brakes, Session},
+    stdio::{stdio_lost, stdio_mode},
+    term::{self, Runtime, TermUi},
+    waits,
+};
+
+/// How the conversation is driven, settled before it is built.
+struct How {
+    stdio: bool,
+    /// The background session's id, in its own process: its terminal is
+    /// whoever attaches.
+    daemon: Option<String>,
+    /// Print mode's ask; None for the REPL, stdio and the background.
+    input: Option<String>,
+}
+
+/// The conversation's run: what the flags ask is checked, then it is built,
+/// served until it ends, and closed.
+pub(crate) async fn run(cli: &Cli, mut loaded: Loaded) -> ExitCode {
+    let args = &cli.args;
+    let stdio = loaded.config.stdio;
+    let daemon = args.daemon();
+    let print =
+        !stdio && daemon.is_none() && (args.print || args.json || !std::io::stdin().is_terminal());
+    #[cfg(feature = "daemon")]
+    if let Some(code) = crate::daemon::route(args, &mut loaded, stdio, print).await {
+        return code;
+    }
+    #[cfg(not(feature = "daemon"))]
+    if loaded.config.background_session && !stdio && !print {
+        let note = "background_session is on, but this haest was built without its daemon feature: the conversation runs in this terminal";
+        loaded.notes.push(note.into());
+    }
+    if stdio && (args.print || args.json || args.prompt_text().is_some()) {
+        return fail(
+            2,
+            "--stdio takes its requests on stdin: no prompt, -p or --json with it",
+        );
+    }
+    let stream = Stream::open(cli, &loaded, daemon.clone(), stdio);
+    // What print mode asks, read before the build: with nothing to ask, the
+    // run fails having created no session.
+    if let Err(why) = args.wake.needs(loaded.config.settings.durable) {
+        return stream.ended(2, why).await;
+    }
+    let resuming = args.resume.is_some() && loaded.config.settings.durable;
+    let input = match print.then(|| print_input(args, resuming)) {
+        Some(None) => {
+            let why = "nothing to ask: give a prompt, or pipe one on stdin";
+            return stream.ended(2, why).await;
+        }
+        asked => asked.flatten(),
+    };
+    let how = How {
+        stdio,
+        daemon,
+        input,
+    };
+    serve(cli, loaded, stream, how).await
+}
+
+/// The conversation built from `loaded` and served the way `how` says until
+/// it ends, then closed.
+async fn serve(cli: &Cli, loaded: Loaded, stream: Stream, how: How) -> ExitCode {
+    let args = &cli.args;
+    let (control, control_dir) = (loaded.config.control_socket, loaded.config.control_dir());
+    let broker = BrokerLink::of(&loaded);
+    let peers = peers_answer(control, broker.as_ref());
+    let prompter = stream.prompter(how.stdio || how.daemon.is_some(), args.json, peers);
+    let durable = loaded.config.settings.durable;
+    let inputs = haest::runtime_inputs(loaded);
+    let built = haest::runtime::build(inputs, stream.ui.clone(), prompter, cli.build_options());
+    let mut rt = match built.await {
+        Ok(rt) => rt,
+        Err(e) => return stream.ended(2, build_failed(e)).await,
+    };
+    let (input, hub, ui) = (how.input.as_deref(), &stream.hub, &stream.ui);
+    let watch = match waits::before_turns(&mut rt, &args.wake, input, hub).await {
+        Ok(watch) => watch,
+        Err((code, why)) => return stream.ended(code, why).await,
+    };
+    let brakes = Arc::new(Brakes::of(&rt, durable));
+    // Held here, the sandbox lives until haest exits, also when a peer
+    // closes the conversation first.
+    let sandbox = Sandbox::of(&rt);
+    let session = start(rt, hub.clone());
+    // In the background no Ctrl+C comes: SIGINT and SIGTERM stop it (serve).
+    let interrupts = how
+        .daemon
+        .is_none()
+        .then(|| run::watch_interrupts(brakes.clone(), hub.subscribe(hub.last_seq())));
+    // The background session opens its own socket, whatever the setting.
+    let _control = match how.daemon {
+        Some(_) => None,
+        None => control_socket(&session, (control, control_dir.clone()), ui),
+    };
+    let link = broker.and_then(|broker| broker.attach(&session, ui));
+    // The REPL quits with the session held: what waits never starts.
+    let (code, held) = match input {
+        #[cfg(feature = "daemon")]
+        _ if how.daemon.is_some() => {
+            let code = crate::daemon::serve(&session, ui, &control_dir, args.prompt_text()).await;
+            (code, None)
+        }
+        _ if how.stdio => (stdio_mode(&session, ui).await, None),
+        Some(input) => {
+            let on = (&*brakes, hub);
+            let code = print_mode(&session, on, input, ui, sandbox.as_ref(), watch).await;
+            (code, None)
+        }
+        None => match repl::repl(&session, ui, args.prompt_text(), sandbox.clone()).await {
+            Ok(hold) => (ExitCode::SUCCESS, Some(hold)),
+            Err(e) => (fail(1, e), None),
+        },
+    };
+    let lost = sandbox.as_ref().filter(|_| how.stdio);
+    close(&session, held, lost, stream, [interrupts, link]).await;
+    code
+}
+
+/// What haest stops is said; then the session closes the conversation (MCP
+/// servers, the session file) and its stream, which the terminal shows to
+/// its end. Over stdio, what the sandbox could not apply (`lost`) is said;
+/// the broker link hands over the last frames; the interrupt watch stops.
+async fn close(
+    session: &Session,
+    held: Option<Hold>,
+    lost: Option<&Sandbox>,
+    stream: Stream,
+    [interrupts, link]: [Option<JoinHandle<()>>; 2],
+) {
+    let _ = session
+        .with(|rt| Box::pin(async move { shutdown(rt).await }))
+        .await;
+    session.close().await;
+    drop(held);
+    if let Some(sandbox) = lost {
+        stdio_lost(&stream.ui, sandbox).await;
+    }
+    broker::drain(link).await;
+    if let Some(shown) = stream.shown {
+        let _ = shown.await;
+    }
+    if let Some(interrupts) = interrupts {
+        interrupts.abort();
+    }
+}
+
+/// The conversation's stream, opened first: what the build says is in it,
+/// and the terminal shows it (over stdio, the parent reads it from the
+/// start; in the background, the log has it).
+struct Stream {
+    hub: Hub,
+    ui: Arc<TermUi>,
+    /// The terminal showing it; None over stdio.
+    shown: Option<JoinHandle<()>>,
+}
+
+impl Stream {
+    /// The stream, with `loaded`'s notes said in it. A background session's
+    /// id is the one it was started under (`daemon`), whose socket the
+    /// starter waits for.
+    fn open(cli: &Cli, loaded: &Loaded, daemon: Option<String>, stdio: bool) -> Self {
+        let opts = HubOptions {
+            ring: loaded.config.event_ring,
+            ..HubOptions::default()
+        };
+        let sid = daemon.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        let hub = Hub::new_with_options(sid, opts);
+        let ui = TermUi::with_hub(cli.args.json, hub.clone());
+        let ui = Arc::new(if stdio { ui.over_stdio() } else { ui });
+        let shown = (!stdio).then(|| term::show(&ui, hub.subscribe(0)));
+        loaded.notes.iter().for_each(|n| ui.warn(n));
+        Self { hub, ui, shown }
+    }
+
+    /// Who answers approval asks: over stdio or in the background
+    /// (`alone`), the session's peers; at a terminal, the terminal, and the
+    /// peers as well when they may answer (`peers`).
+    fn prompter(&self, alone: bool, json: bool, peers: bool) -> CliPrompter {
+        if alone {
+            return CliPrompter::Session(SessionPrompter::new(self.hub.clone()));
+        }
+        let interactive = ask::interactive(json);
+        let term = TermPrompter::new(self.ui.clone(), interactive);
+        if interactive.is_ok() && peers {
+            CliPrompter::Shared(term, SessionPrompter::new(self.hub.clone()))
+        } else {
+            CliPrompter::Term(term)
+        }
+    }
+
+    /// A run that ends before its session starts: the stream closes, the
+    /// terminal shows what it holds, then [`fail`] says why.
+    async fn ended(self, code: u8, why: impl std::fmt::Display) -> ExitCode {
+        self.hub.close();
+        if let Some(shown) = self.shown {
+            let _ = shown.await;
+        }
+        fail(code, why)
+    }
+}
+
+/// A peer may answer approval asks: the control socket or the broker link
+/// gives `command` access. A run at a terminal then asks both.
+fn peers_answer(control: ControlSocket, broker: Option<&BrokerLink>) -> bool {
+    matches!(control, ControlSocket::Command) || broker.is_some_and(BrokerLink::answers_asks)
+}
+
+/// haest is exiting: what it started stopped (the background jobs' process
+/// groups gone before the runtime shuts down) and the session on disk, each
+/// stop said.
+async fn shutdown(rt: &Runtime) {
+    let stopped = rt.shut_down().await;
+    let said = [
+        (
+            stopped.programs,
+            "Code program",
+            "Stopped {} running in the background.",
+        ),
+        (stopped.subagents, "subagent", "Stopped {}."),
+        (stopped.jobs, "background job", "Killed {}."),
+        (
+            stopped.released,
+            "background job",
+            "Left {} running for this turn's resume (--resume).",
+        ),
+        (
+            stopped.suspended,
+            "subagent",
+            "Suspended {}: each goes on at this turn's resume (--resume).",
+        ),
+        (
+            stopped.suspended_programs,
+            "Code program",
+            "Suspended {} running in the background: each runs again at this turn's resume (--resume).",
+        ),
+    ];
+    for (n, noun, line) in said.into_iter().filter(|(n, ..)| *n > 0) {
+        rt.hooks().info(&line.replacen("{}", &count(n, noun), 1));
+    }
+}
+
+/// `1 background job`, `2 background jobs`.
+fn count(n: usize, noun: &str) -> String {
+    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
+}
