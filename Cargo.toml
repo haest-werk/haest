@@ -140,3 +140,13 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+# The release `haest`: 59.5 MB with no settings, 32.8 MB with these (0.10.1);
+# strip alone gives 46 MB, thin LTO adds nothing. Cost: ~7 min per release
+# build. crates.io installs never see a workspace profile. Panics keep their
+# file:line, but RUST_BACKTRACE shows no frames; for those, build with
+# `--config profile.release.strip=false`.
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true
