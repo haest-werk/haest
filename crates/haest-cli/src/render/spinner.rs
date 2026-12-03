@@ -65,9 +65,11 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// Draws the spinner as of `now` if it is to be on the screen, and
     /// clears it if not. True while it is to be drawn again: the turn does
     /// something the spinner shows. The answer, as it streams, shows the
-    /// turn working by itself.
+    /// turn working by itself; the TUI's status row takes its place.
     pub(crate) fn tick(&mut self, now: Instant) -> bool {
-        let spins = |p: &&Phase| self.spinner.on && !self.ended && p.doing != Doing::Answering;
+        let spins = |p: &&Phase| {
+            self.spinner.on && !self.ended && self.pane.is_none() && p.doing != Doing::Answering
+        };
         let Some(line) = self.status.phase().filter(spins).map(|p| spin_line(p, now)) else {
             self.unspin();
             return false;
@@ -114,14 +116,21 @@ impl<O: Write, E: Write> Renderer<O, E> {
 fn spin_line(phase: &Phase, now: Instant) -> Option<String> {
     let elapsed = now.saturating_duration_since(phase.since);
     match phase.doing {
-        Doing::Working if elapsed < WORKING_SHOWS_AFTER => return None,
-        Doing::Answering => return None,
-        _ => {}
+        Doing::Working if elapsed < WORKING_SHOWS_AFTER => None,
+        Doing::Answering => None,
+        _ => Some(phase_line(phase, now)),
     }
+}
+
+/// [`spin_line`] for every phase, the answer streaming too: the TUI's
+/// status row shows the answer a line at a time, so the row says the turn
+/// answers meanwhile.
+pub(crate) fn phase_line(phase: &Phase, now: Instant) -> String {
+    let elapsed = now.saturating_duration_since(phase.since);
     let label = inert(phase.doing.words());
     let label = shortened(&label, MAX_LABEL);
     let frame = FRAMES[(elapsed.as_millis() / SPIN_EVERY.as_millis()) as usize % FRAMES.len()];
-    Some(format!("{frame} {label} {}", clock(elapsed)))
+    format!("{frame} {label} {}", clock(elapsed))
 }
 
 /// `7s`, `2m 05s`, `1h 02m`.

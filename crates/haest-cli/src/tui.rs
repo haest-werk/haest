@@ -1,0 +1,215 @@
+//! The pane (`ui = "tui"`): an interactive haest draws itself in the bottom
+//! rows of the terminal, and every finished line goes above them, into the
+//! terminal's own scrollback, where its scroll, search and copy work and
+//! the transcript stays after haest exits (PLAN D79: ratatui and crossterm,
+//! an inline pane, not a full screen).
+//!
+//! The pane is one more way to show the session's stream: the renderer
+//! makes the same lines it writes in line mode and hands them over
+//! ([`Feed`]); the pane draws them, the answer through one function
+//! (`answer.rs`), and holds the composer, the status row and an approval
+//! asked. The REPL and `haest attach` read their lines from it as from the
+//! line prompt (`prompt.rs`), so a turn, a slash command and Ctrl+C go as
+//! they go there.
+//!
+//! The terminal is restored on every way out: the prompt's end
+//! ([`Tui::finish`]), a panic, and the second Ctrl+C's `exit(130)`
+//! ([`restore_terminal`]). A resize draws the pane again where the
+//! terminal moved it; what is already in the scrollback stays as it was
+//! drawn (PLAN D24).
+
+mod answer;
+mod app;
+mod composer;
+mod drive;
+mod feed;
+mod inline;
+mod keys;
+mod pane;
+mod restore;
+mod screen;
+mod status;
+mod transcript;
+mod wrap;
+
+use std::{
+    io::{self, IsTerminal},
+    path::Path,
+    sync::{Arc, Mutex, PoisonError},
+};
+
+use haest::config::UiMode;
+use tokio::{
+    sync::{
+        mpsc::{self, UnboundedReceiver, UnboundedSender},
+        oneshot,
+    },
+    task::JoinHandle,
+};
+
+pub(crate) use self::{
+    app::Typed,
+    feed::{Feed, Piece},
+    restore::now as restore_terminal,
+};
+use self::{
+    app::{App, Request},
+    composer::Composer,
+    inline::Inline,
+    screen::Live,
+};
+use crate::term::Term;
+
+/// Whether this run draws the pane: Ok(true) it does; Ok(false) it draws
+/// lines, nothing to say; Err(note) it draws lines, and says why. `flag`:
+/// `--ui` was on the command line. `lines`: the run always draws lines
+/// (`-p`, `--json`, `--stdio`, `haest ctl`), named so. `terminal`: why
+/// this terminal cannot show the pane, if it cannot ([`terminal`]).
+pub(crate) fn choose(
+    ui: UiMode,
+    flag: bool,
+    lines: Option<&str>,
+    terminal: Result<(), &str>,
+) -> Result<bool, String> {
+    if !matches!(ui, UiMode::Tui) {
+        return Ok(false);
+    }
+    // A setting in a file applies to every run; only the flag asked this
+    // one for the pane.
+    if let Some(run) = lines {
+        let note = format!("--ui tui draws an interactive haest only: {run} draws lines");
+        return if flag { Err(note) } else { Ok(false) };
+    }
+    match terminal {
+        Ok(()) => Ok(true),
+        Err(why) => Err(format!("ui = tui: {why}, so haest draws lines")),
+    }
+}
+
+/// Can this terminal show the pane: stdin and stdout are a terminal, and
+/// not one that cannot move its cursor.
+pub(crate) fn terminal() -> Result<(), &'static str> {
+    if !io::stdin().is_terminal() {
+        Err("stdin is not a terminal")
+    } else if !io::stdout().is_terminal() {
+        Err("stdout is not a terminal")
+    } else if std::env::var_os("TERM").is_some_and(|t| t == "dumb") {
+        Err("TERM=dumb cannot draw it")
+    } else {
+        Ok(())
+    }
+}
+
+/// The smallest terminal the pane starts on, columns and rows: a status
+/// row, a composer row and room above them. A terminal that says it has no
+/// size (a bare pseudo-terminal says 0x0) gets lines.
+const MIN_SIZE: (u16, u16) = (20, 5);
+
+/// The pane on this terminal, while the prompt reads from it.
+pub(crate) struct Tui {
+    term: Arc<Mutex<Term>>,
+    requests: Option<UnboundedSender<Request>>,
+    /// The pane's task; it hands back what the renderer sent too late.
+    task: Option<JoinHandle<UnboundedReceiver<Piece>>>,
+}
+
+impl Tui {
+    /// The pane, from the cursor's row down, with the lines in `history`
+    /// (if any) under Up; the renderer behind `term` hands it its lines
+    /// from now on.
+    pub(crate) fn start(term: &Arc<Mutex<Term>>, history: Option<&Path>) -> io::Result<Self> {
+        let (width, height) = crossterm::terminal::size()?;
+        if width < MIN_SIZE.0 || height < MIN_SIZE.1 {
+            let why = format!("the terminal is {width}x{height}, too small for it");
+            return Err(io::Error::other(why));
+        }
+        // Under the renderer's lock: no line is written while the pane
+        // takes its place.
+        let mut renderer = term.lock().unwrap_or_else(PoisonError::into_inner);
+        renderer.fresh_row();
+        // Ctrl+C raised in the pane must never end haest the default way;
+        // tokio's handler stays once installed.
+        let _ = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt());
+        restore::arm()?;
+        let inline = Inline::new(Live::new()).inspect_err(|_| restore::now())?;
+        let (pieces_tx, pieces) = mpsc::unbounded_channel();
+        let (requests_tx, requests) = mpsc::unbounded_channel();
+        let (input_tx, input) = mpsc::unbounded_channel();
+        drive::read_input(input_tx);
+        let app = App::new(inline, Composer::new(history));
+        let task = tokio::spawn(drive::run(app, pieces, requests, input));
+        renderer.set_pane(Some(Feed::new(pieces_tx)));
+        drop(renderer);
+        Ok(Self {
+            term: term.clone(),
+            requests: Some(requests_tx),
+            task: Some(task),
+        })
+    }
+
+    fn send(&self, request: Request) {
+        if let Some(requests) = &self.requests {
+            let _ = requests.send(request);
+        }
+    }
+
+    /// The next line typed (one typed while a turn ran first).
+    pub(crate) async fn read(&self) -> Typed {
+        let (tx, rx) = oneshot::channel();
+        self.send(Request::Read(tx));
+        // The pane is gone: as if the terminal closed.
+        rx.await.unwrap_or(Typed::Eof)
+    }
+
+    /// The slash commands Tab completes, without their `/`.
+    pub(crate) fn commands(&self, commands: Vec<String>) {
+        self.send(Request::Commands(commands));
+    }
+
+    /// `line` in the history, for Up.
+    pub(crate) fn remember(&self, line: &str) {
+        self.send(Request::Remember(line.to_owned()));
+    }
+
+    /// The history into `file`, as the line prompt saves it.
+    pub(crate) fn save(&self, file: &Path) {
+        self.send(Request::Save(file.to_owned()));
+    }
+
+    /// The pane leaves the screen, its last lines in the transcript; the
+    /// renderer writes lines again, and the terminal is as haest found it.
+    pub(crate) async fn finish(mut self) {
+        self.requests = None;
+        if let Some(task) = self.task.take() {
+            let rest = task.await.ok();
+            self.lines(rest);
+        }
+    }
+
+    /// The renderer writes lines again, first what it sent the pane that
+    /// the pane never took.
+    fn lines(&self, rest: Option<UnboundedReceiver<Piece>>) {
+        let mut term = self.term.lock().unwrap_or_else(PoisonError::into_inner);
+        term.set_pane(None);
+        restore::now();
+        if let Some(mut rest) = rest {
+            while let Ok(piece) = rest.try_recv() {
+                term.replay(piece);
+            }
+        }
+    }
+}
+
+impl Drop for Tui {
+    /// Not finished (the prompt's run failed): the terminal is restored
+    /// all the same.
+    fn drop(&mut self) {
+        if let Some(task) = self.task.take() {
+            task.abort();
+            self.lines(None);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

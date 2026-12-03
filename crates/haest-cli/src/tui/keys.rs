@@ -1,0 +1,120 @@
+//! What a key does in the pane. Enter gives the composer's text to the
+//! prompt (or keeps it until the prompt reads, while a turn runs); Ctrl+C
+//! and Ctrl+D mean what they mean at the line prompt; an approval asked
+//! takes its answer as the line prompt does, a word and Enter.
+
+use std::io;
+
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+
+use super::{
+    app::{App, Typed},
+    screen::Screen,
+};
+
+/// What the terminal does about a key, beyond the pane.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Act {
+    Nothing,
+    /// Ctrl+C while a turn or a command runs, or an approval waits: the
+    /// interrupt the terminal sends in line mode (`run.rs` acts on it).
+    Interrupt,
+}
+
+impl<S: Screen> App<S> {
+    pub(super) fn key(&mut self, key: KeyEvent) -> io::Result<Act> {
+        if key.kind == KeyEventKind::Release {
+            return Ok(Act::Nothing);
+        }
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        if ctrl && key.code == KeyCode::Char('c') {
+            if self.asking.is_some() || !self.reading() {
+                return Ok(Act::Interrupt);
+            }
+            // At the prompt: the line is dropped, as rustyline drops it.
+            self.composer.take();
+            self.typed(Typed::Interrupted)?;
+            return Ok(Act::Nothing);
+        }
+        if self.asking.is_some() {
+            self.ask_key(key);
+            return Ok(Act::Nothing);
+        }
+        let newline = key
+            .modifiers
+            .intersects(KeyModifiers::SHIFT | KeyModifiers::ALT);
+        match key.code {
+            KeyCode::Char('d') if ctrl => {
+                if self.composer.is_empty() {
+                    self.typed(Typed::Eof)?;
+                } else {
+                    self.composer.delete();
+                }
+            }
+            KeyCode::Enter if !newline => {
+                let line = self.composer.take();
+                // An empty line is news only to a prompt that waits.
+                if !line.is_empty() || self.reading() {
+                    self.typed(Typed::Line(line))?;
+                }
+            }
+            _ => {
+                self.composer.edit(key);
+            }
+        }
+        Ok(Act::Nothing)
+    }
+
+    /// A key while an approval is asked: the answer typed, then Enter;
+    /// Esc is no, Ctrl+D gives what was typed.
+    fn ask_key(&mut self, key: KeyEvent) {
+        if self.replied() {
+            return;
+        }
+        let Some(asking) = &mut self.asking else {
+            return;
+        };
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let answer = match key.code {
+            KeyCode::Enter => Some(format!("{}\n", asking.typed)),
+            KeyCode::Esc => {
+                asking.typed.clear();
+                Some("\n".to_owned())
+            }
+            KeyCode::Char('d') if ctrl => {
+                let typed = asking.typed.clone();
+                return self.reply((!typed.is_empty()).then_some(typed));
+            }
+            KeyCode::Char('u') if ctrl => {
+                asking.typed.clear();
+                None
+            }
+            KeyCode::Backspace => {
+                asking.typed.pop();
+                None
+            }
+            KeyCode::Char(c) if !ctrl => {
+                asking.typed.push(c);
+                None
+            }
+            _ => None,
+        };
+        if let Some(answer) = answer {
+            self.reply(Some(answer));
+        }
+    }
+
+    /// Text pasted: into the composer as typed, or the first line of it
+    /// into the approval's answer.
+    pub(super) fn paste(&mut self, text: &str) {
+        let replied = self.replied();
+        match &mut self.asking {
+            Some(asking) if !replied => {
+                let line = text.lines().next().unwrap_or_default();
+                asking.typed.push_str(line);
+            }
+            Some(_) => {}
+            None => self.composer.insert(text),
+        }
+    }
+}

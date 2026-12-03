@@ -1,0 +1,219 @@
+//! `ui = "tui"`: the pane at a terminal (the test plays the terminal: it
+//! answers the pane's questions about itself), and every run that never
+//! draws it printing what it always printed.
+
+mod support;
+
+use std::{
+    os::fd::{AsRawFd, OwnedFd},
+    process::{Child, Stdio},
+    time::{Duration, Instant},
+};
+
+use serde_json::Value;
+use support::{FakeModel, Home, LOCAL_KEY, Parent, Reply, bash, pty::Pty, stderr};
+
+/// `haest --ui tui` with `args`, its stdin, stdout and stderr on the
+/// terminal `end`.
+fn haest_in_the_pane(home: &Home, args: &[&str], end: &OwnedFd) -> Child {
+    let on = || Stdio::from(end.try_clone().unwrap());
+    let base = ["--ui", "tui", "-m", "local:m", "--workspace", "real"];
+    home.command(&[&base[..], args].concat())
+        .env(LOCAL_KEY.0, LOCAL_KEY.1)
+        .stdin(on())
+        .stdout(on())
+        .stderr(on())
+        .spawn()
+        .unwrap()
+}
+
+/// A terminal of `cols` by `rows`, as a window's is (a bare one has no size).
+fn sized(cols: u16, rows: u16) -> (Pty, OwnedFd) {
+    let (pty, end) = Pty::open();
+    let size = libc::winsize {
+        ws_row: rows,
+        ws_col: cols,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    #[expect(unsafe_code, reason = "ioctl(2) TIOCSWINSZ: the terminal's size")]
+    // SAFETY: a valid descriptor, and a winsize that outlives the call.
+    let set = unsafe { libc::ioctl(end.as_raw_fd(), libc::TIOCSWINSZ, &raw const size) };
+    assert_eq!(set, 0, "{}", std::io::Error::last_os_error());
+    (pty, end)
+}
+
+/// The terminal answers what the pane asks as it starts: it tells no
+/// Shift+Enter apart, and its cursor is on row 3.
+fn answer_the_panes_questions(pty: &mut Pty) {
+    let asked = |q: &'static str| move |s: &str| s.contains(q);
+    assert!(
+        pty.wait_for(Duration::from_secs(30), asked("\x1b[c")),
+        "the pane never asked about the keyboard:\n{:?}",
+        pty.screen()
+    );
+    pty.type_keys("\x1b[?62c");
+    assert!(
+        pty.wait_for(Duration::from_secs(10), asked("\x1b[6n")),
+        "the pane never asked where the cursor is:\n{:?}",
+        pty.screen()
+    );
+    pty.type_keys("\x1b[3;1R");
+}
+
+/// Waits up to 20 s for `child` to exit; its code.
+fn exit_code(child: &mut Child, pty: &Pty) -> Option<i32> {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            return status.code();
+        }
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            panic!("haest still runs 20 s later:\n{:?}", pty.screen());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// The terminal reads keys a line at a time and echoes them, as a shell
+/// left it; and after the pane last set it up, it was told to take paste
+/// plainly again and show the caret.
+fn left_as_it_was(end: &OwnedFd, screen: &str) {
+    let mut termios = std::mem::MaybeUninit::<libc::termios>::uninit();
+    #[expect(unsafe_code, reason = "tcgetattr(3): how the terminal reads keys now")]
+    // SAFETY: a valid descriptor and room for one termios.
+    let read = unsafe { libc::tcgetattr(end.as_raw_fd(), termios.as_mut_ptr()) };
+    assert_eq!(read, 0, "{}", std::io::Error::last_os_error());
+    #[expect(unsafe_code, reason = "tcgetattr filled it")]
+    // SAFETY: tcgetattr succeeded, so every field is set.
+    let termios = unsafe { termios.assume_init() };
+    let cooked = libc::ICANON | libc::ECHO;
+    assert_eq!(
+        termios.c_lflag & cooked,
+        cooked,
+        "keys still raw:\n{screen:?}"
+    );
+    let set_up = screen.rfind("\x1b[?2004h").expect("the pane never started");
+    let after = &screen[set_up..];
+    assert!(after.contains("\x1b[?2004l"), "{after:?}");
+    assert!(after.contains("\x1b[?25h"), "{after:?}");
+}
+
+/// A turn in the pane: the line typed, the answer, then Ctrl+D quits with
+/// the terminal as haest found it, the answer still on it.
+#[test]
+fn ctrl_d_quits_the_pane_and_leaves_the_terminal_as_it_was() {
+    let home = Home::new("tui-quit");
+    let model = FakeModel::new([Reply::Text("Hello from the pane".into())]);
+    home.serve(&model);
+    let (mut pty, end) = sized(80, 24);
+    let mut child = haest_in_the_pane(&home, &[], &end);
+    answer_the_panes_questions(&mut pty);
+    pty.type_keys("say hello\r");
+    // Written whole, spaces too: the scrollback's search finds it.
+    let answered = pty.wait_for(Duration::from_secs(30), |s| {
+        s.contains("Hello from the pane")
+    });
+    assert!(answered, "no answer:\n{:?}", pty.screen());
+    // The turn's end and the prompt's read, before Ctrl+D.
+    std::thread::sleep(Duration::from_millis(500));
+    pty.type_keys("\x04");
+    assert_eq!(exit_code(&mut child, &pty), Some(0), "{:?}", pty.screen());
+    left_as_it_was(&end, &pty.screen());
+}
+
+/// Ctrl+C while a tool runs stops the turn, and haest goes on in the pane
+/// (as in line mode); Ctrl+D then quits, the terminal as it was.
+#[test]
+fn ctrl_c_mid_turn_stops_the_turn_and_the_pane_goes_on() {
+    let home = Home::new("tui-ctrl-c");
+    let model = FakeModel::new([bash("sleep 20"), Reply::Text("never".into())]);
+    home.serve(&model);
+    let (mut pty, end) = sized(80, 24);
+    let mut child = haest_in_the_pane(&home, &["--tools", "bash"], &end);
+    answer_the_panes_questions(&mut pty);
+    pty.type_keys("wait a while\r");
+    let runs = pty.wait_for(Duration::from_secs(30), |s| s.contains("sleep 20"));
+    assert!(runs, "the tool never ran:\n{:?}", pty.screen());
+    pty.type_keys("\x03");
+    let stopped = pty.wait_for(Duration::from_secs(15), |s| s.contains("interrupted"));
+    assert!(stopped, "the turn was not stopped:\n{:?}", pty.screen());
+    assert!(child.try_wait().unwrap().is_none(), "one Ctrl+C quit haest");
+    std::thread::sleep(Duration::from_millis(500));
+    pty.type_keys("\x04");
+    assert_eq!(exit_code(&mut child, &pty), Some(0), "{:?}", pty.screen());
+    left_as_it_was(&end, &pty.screen());
+}
+
+/// A terminal too small for the pane (a bare pseudo-terminal says it has no
+/// size) gets the line prompt, and says why.
+#[test]
+fn a_terminal_too_small_for_the_pane_gets_lines_and_says_why() {
+    let home = Home::new("tui-small");
+    let model = FakeModel::new(Vec::<Reply>::new());
+    home.serve(&model);
+    let (mut pty, end) = Pty::open();
+    let mut child = haest_in_the_pane(&home, &[], &end);
+    let said = pty.wait_for(Duration::from_secs(30), |s| s.contains("too small"));
+    assert!(said, "no note:\n{:?}", pty.screen());
+    assert!(
+        !pty.screen().contains("\x1b[?2004h\x1b[?u"),
+        "the pane started"
+    );
+    // The line prompt's own start: it asks the terminal where its cursor is.
+    std::thread::sleep(Duration::from_millis(500));
+    pty.type_keys("\x04");
+    assert_eq!(exit_code(&mut child, &pty), Some(0), "{:?}", pty.screen());
+}
+
+/// `-p`, `--json` and `--stdio` never draw the pane: with `ui = tui` set
+/// they print what they always printed; only the `--ui tui` flag gets a
+/// note why.
+#[test]
+fn runs_that_draw_lines_print_what_they_always_printed() {
+    let run = |args: &[&str], vars: &[(&str, &str)]| {
+        let home = Home::new("tui-lines");
+        let model = FakeModel::new([Reply::Text("the answer".into())]);
+        home.serve(&model);
+        let vars = [&[LOCAL_KEY][..], vars].concat();
+        home.haest(&[&["-m", "local:m"], args].concat(), &vars)
+    };
+    let plain = run(&["-p", "say it"], &[]);
+    let set = run(&["-p", "say it"], &[("HAEST_UI", "tui")]);
+    let flag = run(&["--ui", "tui", "-p", "say it"], &[]);
+    assert_eq!(plain.stdout, set.stdout);
+    assert_eq!(plain.stdout, flag.stdout);
+    assert_eq!(stderr(&plain), stderr(&set), "a setting says nothing");
+    assert!(stderr(&flag).contains("--ui tui"), "{}", stderr(&flag));
+
+    // --json: the same frames, kind by kind (ids and times are the run's).
+    let kinds = |out: &std::process::Output| -> Vec<String> {
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap()["type"].to_string())
+            .collect()
+    };
+    let plain = run(&["--json", "-p", "say it"], &[]);
+    let set = run(&["--json", "-p", "say it"], &[("HAEST_UI", "tui")]);
+    assert_eq!(kinds(&plain), kinds(&set));
+    assert!(stderr(&set).is_empty(), "{}", stderr(&set));
+}
+
+/// `--stdio` with `ui = tui` set is driven as ever: no note among its
+/// frames, and the turn's answer in them.
+#[test]
+fn stdio_with_ui_tui_set_is_driven_as_ever() {
+    let home = Home::new("tui-stdio");
+    let model = FakeModel::new([Reply::Text("over stdio".into())]);
+    home.serve(&model);
+    let mut parent = Parent::start_with(&home, &[], &[LOCAL_KEY, ("HAEST_UI", "tui")]);
+    parent.turn("t1", "hi");
+    let frames = parent.reply("t1");
+    let (code, stderr) = parent.finish();
+    let said: String = frames.iter().map(Value::to_string).collect();
+    assert!(said.contains("over stdio"), "{said}");
+    assert!(!said.contains("tui"), "{said}");
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(!stderr.contains("tui"), "{stderr}");
+}

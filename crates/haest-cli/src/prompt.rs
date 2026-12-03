@@ -1,16 +1,22 @@
-//! The prompt's line editor: one line at a time, with history (the arrow
-//! keys) kept in a file, and while it waits for the line, whatever the
-//! stream shows lands ABOVE it, never inside what the human is typing.
-//! The conversation's own REPL and `haest attach` both read from it.
+//! The prompt: one line at a time, with history (the arrow keys) kept in a
+//! file, and while it waits for the line, whatever the stream shows lands
+//! ABOVE it, never inside what the human is typing. It is rustyline's line
+//! editor, or with `ui = "tui"` the pane's composer (`tui.rs`), which reads
+//! the same way. The conversation's own REPL and `haest attach` both read
+//! from it.
 
 use std::{
     path::Path,
     sync::{Arc, Mutex, mpsc::Sender},
 };
 
-use rustyline::{DefaultEditor, ExternalPrinter};
+use haest::wire::Level;
+use rustyline::{DefaultEditor, ExternalPrinter, error::ReadlineError};
 
-use crate::term::Term;
+use crate::{
+    term::Term,
+    tui::{Tui, Typed},
+};
 
 /// Where a line goes while the prompt waits: rustyline prints it above the
 /// prompt and redraws the half-typed line below. A thread of its own, since a
@@ -47,9 +53,12 @@ fn row(mut line: String) -> String {
 }
 
 /// The prompt's line editor, and where a line goes while it waits for one.
-pub(crate) struct Prompt {
-    editor: Arc<Mutex<DefaultEditor>>,
-    above: Option<Sender<String>>,
+pub(crate) enum Prompt {
+    Line {
+        editor: Arc<Mutex<DefaultEditor>>,
+        above: Option<Sender<String>>,
+    },
+    Pane(Tui),
 }
 
 impl Prompt {
@@ -61,10 +70,29 @@ impl Prompt {
             let _ = editor.load_history(history);
         }
         let above = above_prompt(&mut editor);
-        Ok(Self {
+        Ok(Self::Line {
             editor: Arc::new(Mutex::new(editor)),
             above,
         })
+    }
+
+    /// The pane's composer when `pane` (and it can start), else the line
+    /// editor; a pane that cannot start says why on `term`.
+    pub(crate) fn open(
+        term: &Arc<Mutex<Term>>,
+        history: Option<&Path>,
+        pane: bool,
+    ) -> rustyline::Result<Self> {
+        if pane {
+            match Tui::start(term, history) {
+                Ok(tui) => return Ok(Self::Pane(tui)),
+                Err(e) => term.lock().unwrap().notice(
+                    Level::Warning,
+                    &format!("ui = tui: the pane could not start ({e}), so haest draws lines"),
+                ),
+            }
+        }
+        Self::new(history)
     }
 
     /// The next line the human types. The terminal is the prompt's
@@ -76,26 +104,68 @@ impl Prompt {
         stdin: &tokio::sync::Mutex<()>,
     ) -> anyhow::Result<rustyline::Result<String>> {
         let terminal = stdin.lock().await;
-        term.lock().unwrap().set_above(self.above.clone());
-        let editor = self.editor.clone();
-        let line = tokio::task::spawn_blocking(move || editor.lock().unwrap().readline("> ")).await;
-        term.lock().unwrap().set_above(None);
+        let line = match self {
+            Self::Line { editor, above } => {
+                term.lock().unwrap().set_above(above.clone());
+                let editor = editor.clone();
+                let line =
+                    tokio::task::spawn_blocking(move || editor.lock().unwrap().readline("> "))
+                        .await;
+                term.lock().unwrap().set_above(None);
+                line?
+            }
+            Self::Pane(tui) => {
+                term.lock().unwrap().set_reading(true);
+                let typed = tui.read().await;
+                term.lock().unwrap().set_reading(false);
+                match typed {
+                    Typed::Line(line) => Ok(line),
+                    Typed::Interrupted => Err(ReadlineError::Interrupted),
+                    Typed::Eof => Err(ReadlineError::Eof),
+                }
+            }
+        };
         drop(terminal);
-        Ok(line?)
+        Ok(line)
+    }
+
+    /// The slash commands Tab completes in the pane, without their `/`.
+    pub(crate) fn commands(&self, commands: Vec<String>) {
+        if let Self::Pane(tui) = self {
+            tui.commands(commands);
+        }
     }
 
     /// `line` in the history, for the arrow keys.
     pub(crate) fn remember(&self, line: &str) {
-        let _ = self.editor.lock().unwrap().add_history_entry(line);
+        match self {
+            Self::Line { editor, .. } => {
+                let _ = editor.lock().unwrap().add_history_entry(line);
+            }
+            Self::Pane(tui) => tui.remember(line),
+        }
     }
 
     /// The history into `file` (its dir made if need be), for the next
     /// prompt.
     pub(crate) fn save(&self, file: &Path) {
-        if let Some(dir) = file.parent() {
-            let _ = std::fs::create_dir_all(dir);
+        match self {
+            Self::Line { editor, .. } => {
+                if let Some(dir) = file.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                let _ = editor.lock().unwrap().save_history(file);
+            }
+            Self::Pane(tui) => tui.save(file),
         }
-        let _ = self.editor.lock().unwrap().save_history(file);
+    }
+
+    /// The prompt is done: the pane leaves the screen, and lines are
+    /// written as lines again.
+    pub(crate) async fn close(self) {
+        if let Self::Pane(tui) = self {
+            tui.finish().await;
+        }
     }
 }
 

@@ -217,6 +217,9 @@ pub(crate) fn watch_interrupts(
                         let mut term = term.lock().unwrap_or_else(PoisonError::into_inner);
                         term.ended();
                         term.exit_status(Exit::Quit);
+                        // The TUI's pane, if it is up, leaves the terminal
+                        // as haest found it.
+                        crate::tui::restore_terminal();
                         std::process::exit(130);
                     }
                     asked = true;

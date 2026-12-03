@@ -1,0 +1,240 @@
+//! The pane's state, and what changes it: the renderer's pieces, the
+//! prompt's requests, and the keys (`keys.rs`). It draws on a [`Screen`],
+//! so the tests run it on ratatui's `TestBackend`; `drive.rs` runs it on
+//! the terminal.
+
+use std::{collections::VecDeque, io, path::PathBuf, time::Instant};
+
+use ratatui::layout::{Position, Size};
+use tokio::sync::oneshot;
+
+use super::{
+    answer::Answer,
+    composer::Composer,
+    feed::Piece,
+    inline::Inline,
+    pane::{Input, Pane},
+    screen::Screen,
+    status::StatusRow,
+    transcript,
+};
+use crate::render::Tone;
+
+/// What the human gave the prompt, as rustyline says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Typed {
+    Line(String),
+    /// Ctrl+C at the prompt.
+    Interrupted,
+    /// Ctrl+D on an empty line.
+    Eof,
+}
+
+/// What the prompt asks of the pane.
+pub(super) enum Request {
+    /// The next line typed.
+    Read(oneshot::Sender<Typed>),
+    /// The slash commands Tab completes.
+    Commands(Vec<String>),
+    /// A line for the history.
+    Remember(String),
+    /// The history into this file.
+    Save(PathBuf),
+}
+
+/// An approval asked in the pane.
+pub(super) struct Asking {
+    /// The question's last line, where the answer is typed.
+    pub prompt: String,
+    pub typed: String,
+    reply: Reply,
+}
+
+/// Where an approval's answer stands.
+enum Reply {
+    /// Not given yet; where it goes once it is (None until its prompter
+    /// waits for it).
+    Waiting(Option<oneshot::Sender<Option<String>>>),
+    /// Given, for a prompter that waits for it later.
+    Given(Option<String>),
+}
+
+pub(super) struct App<S: Screen> {
+    pub(super) inline: Inline<S>,
+    pub(super) composer: Composer,
+    status: StatusRow,
+    answer: Answer,
+    pub(super) asking: Option<Asking>,
+    /// The prompt waits for a line.
+    reading: Option<oneshot::Sender<Typed>>,
+    /// What was typed while it did not, oldest first.
+    pub(super) typed: VecDeque<Typed>,
+}
+
+impl<S: Screen> App<S> {
+    pub(super) fn new(inline: Inline<S>, composer: Composer) -> Self {
+        Self {
+            inline,
+            composer,
+            status: StatusRow::default(),
+            answer: Answer::default(),
+            asking: None,
+            reading: None,
+            typed: VecDeque::new(),
+        }
+    }
+
+    /// A piece from the renderer.
+    pub(super) fn piece(&mut self, piece: Piece) -> io::Result<()> {
+        match piece {
+            Piece::Line(tone, text) => self.inline.insert(&transcript::line(tone, &text)),
+            Piece::Answer(text) => {
+                let rows = self.answer.push(&text);
+                self.inline.insert(&rows)
+            }
+            Piece::Ask(question) => {
+                // What it asks goes above, whole; its last line stays in
+                // the pane for the answer.
+                let (above, prompt) = question.rsplit_once('\n').unwrap_or(("", &question));
+                if !above.is_empty() {
+                    self.inline.insert(&transcript::line(Tone::Yellow, above))?;
+                }
+                self.asking = Some(Asking {
+                    prompt: prompt.to_owned(),
+                    typed: String::new(),
+                    reply: Reply::Waiting(None),
+                });
+                Ok(())
+            }
+            Piece::Reply(tx) => {
+                match &mut self.asking {
+                    Some(Asking {
+                        reply: Reply::Given(given),
+                        ..
+                    }) => {
+                        let _ = tx.send(given.clone());
+                    }
+                    Some(asking) => asking.reply = Reply::Waiting(Some(tx)),
+                    // Nothing asked: no answer comes.
+                    None => drop(tx),
+                }
+                Ok(())
+            }
+            Piece::AskOver => match self.asking.take() {
+                Some(asking) => {
+                    let record = transcript::answered(&asking.prompt, &asking.typed);
+                    self.inline.insert(&[record])
+                }
+                None => Ok(()),
+            },
+            Piece::Status(row) => {
+                self.status = row;
+                Ok(())
+            }
+        }
+    }
+
+    /// A request from the prompt.
+    pub(super) fn request(&mut self, request: Request) -> io::Result<()> {
+        match request {
+            Request::Read(tx) => match self.typed.pop_front() {
+                Some(typed) => return self.give(tx, typed),
+                None => self.reading = Some(tx),
+            },
+            Request::Commands(commands) => self.composer.set_commands(commands),
+            Request::Remember(line) => self.composer.remember(&line),
+            Request::Save(file) => self.composer.save(&file),
+        }
+        Ok(())
+    }
+
+    /// The prompt waits for a line.
+    pub(super) fn reading(&self) -> bool {
+        self.reading.is_some()
+    }
+
+    /// `typed` for the prompt now, or kept until it reads.
+    pub(super) fn typed(&mut self, typed: Typed) -> io::Result<()> {
+        match self.reading.take() {
+            Some(tx) => self.give(tx, typed),
+            None => {
+                self.typed.push_back(typed);
+                Ok(())
+            }
+        }
+    }
+
+    /// `typed` to the prompt waiting on `tx`; a line is left on the screen,
+    /// as the line prompt leaves it, once it is taken.
+    fn give(&mut self, tx: oneshot::Sender<Typed>, typed: Typed) -> io::Result<()> {
+        let shown = match &typed {
+            Typed::Line(line) if !line.is_empty() => transcript::input(line),
+            _ => Vec::new(),
+        };
+        if let Err(typed) = tx.send(typed) {
+            // Nobody reads it now: it waits for the next read.
+            self.typed.push_front(typed);
+            return Ok(());
+        }
+        self.inline.insert(&shown)
+    }
+
+    /// The answer to the approval asked, given: to its prompter, or kept
+    /// until it waits.
+    pub(super) fn reply(&mut self, answer: Option<String>) {
+        let Some(asking) = &mut self.asking else {
+            return;
+        };
+        // The first answer stands.
+        let Reply::Waiting(waiting) = &mut asking.reply else {
+            return;
+        };
+        if let Some(tx) = waiting.take() {
+            let _ = tx.send(answer.clone());
+        }
+        asking.reply = Reply::Given(answer);
+    }
+
+    /// The approval asked was answered: its keys do nothing more.
+    pub(super) fn replied(&self) -> bool {
+        self.asking
+            .as_ref()
+            .is_some_and(|a| matches!(a.reply, Reply::Given(_)))
+    }
+
+    /// A turn runs: the status row's clock moves.
+    pub(super) fn ticking(&self) -> bool {
+        self.status.ticking()
+    }
+
+    /// The pane drawn as of `now`.
+    pub(super) fn draw(&mut self, now: Instant) -> io::Result<()> {
+        let width = self.inline.width();
+        let typed = self.typed.len();
+        let pane = Pane {
+            open: self.answer.open().unwrap_or_default(),
+            status: self.status.line(now, typed, width),
+            input: match &self.asking {
+                Some(a) => Input::Ask {
+                    prompt: &a.prompt,
+                    typed: &a.typed,
+                },
+                None => Input::Composer(&self.composer),
+            },
+            completions: match &self.asking {
+                Some(_) => Vec::new(),
+                None => self.composer.completions(),
+            },
+        };
+        let height = pane.height(width, self.inline.max_height());
+        self.inline.draw(height, |buf| pane.render(buf))
+    }
+
+    /// The screen is `size` now, its cursor at `cursor` (None: unknown).
+    pub(super) fn resize(&mut self, size: Size, cursor: Option<Position>) -> io::Result<()> {
+        self.inline.resize(size, cursor)
+    }
+}
+
+#[cfg(test)]
+pub(super) mod tests;

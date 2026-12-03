@@ -12,7 +12,7 @@ use haest::{
 };
 use tokio::sync::oneshot;
 
-use super::{Asked, DIM, Renderer, Status, YELLOW, inert};
+use super::{Asked, DIM, Renderer, Status, Tone, YELLOW, inert};
 
 /// The terminal's own question, from when it goes into the stream until it
 /// is answered or given up.
@@ -53,8 +53,8 @@ pub(super) struct Held {
 enum Piece {
     /// Answer text for stdout (consecutive pieces in one).
     Out(String),
-    /// A line for stderr (a notice may take several rows).
-    Line(String),
+    /// A line for stderr (a notice may take several rows), in its tone.
+    Line(Tone, String),
 }
 
 /// At most this many lines wait for a question's answer; past it the oldest
@@ -72,22 +72,25 @@ impl Held {
     }
 
     /// A line, after what waits; past [`MAX_HELD`] lines the oldest goes.
-    fn line(&mut self, line: String) {
+    fn line(&mut self, tone: Tone, line: String) {
         if self.lines >= MAX_HELD {
             self.let_the_oldest_line_go();
         }
-        self.pieces.push_back(Piece::Line(line));
+        self.pieces.push_back(Piece::Line(tone, line));
         self.lines += 1;
     }
 
     /// The oldest line goes, counted as the rows it takes, and the answer
     /// text on either side of it is one piece again.
     fn let_the_oldest_line_go(&mut self) {
-        let oldest = self.pieces.iter().position(|p| matches!(p, Piece::Line(_)));
+        let oldest = self
+            .pieces
+            .iter()
+            .position(|p| matches!(p, Piece::Line(..)));
         let Some(i) = oldest else {
             return;
         };
-        if let Some(Piece::Line(line)) = self.pieces.remove(i) {
+        if let Some(Piece::Line(_, line)) = self.pieces.remove(i) {
             self.lines -= 1;
             self.dropped += line.split('\n').count();
         }
@@ -106,8 +109,9 @@ impl Held {
 }
 
 impl<O: Write, E: Write> Renderer<O, E> {
-    /// `text` to stdout, or held while the question waits. Into a regular
-    /// file it never reaches the screen, and is not held.
+    /// `text` to stdout (to the pane while it is up), or held while the
+    /// question waits. Into a regular file it never reaches the screen,
+    /// and is not held.
     pub(super) fn put_out(&mut self, text: &str) {
         if self.inert_answer
             && let Some(held) = &mut self.held
@@ -115,17 +119,24 @@ impl<O: Write, E: Write> Renderer<O, E> {
             return held.out(text);
         }
         self.settle();
+        if let Some(pane) = &self.pane {
+            return pane.answer(text);
+        }
         let _ = write!(self.out, "{text}");
         let _ = self.out.flush();
     }
 
-    /// One line to stderr (above the REPL prompt while it is open), or held
-    /// while the question waits.
-    pub(super) fn put_line(&mut self, line: String) {
+    /// One line in its tone to stderr (above the REPL prompt while it is
+    /// open, to the pane while it is up), or held while the question waits.
+    pub(super) fn put_line(&mut self, tone: Tone, line: String) {
         if let Some(held) = &mut self.held {
-            return held.line(line);
+            return held.line(tone, line);
         }
         self.settle();
+        let Some(line) = self.pane_line(tone, line) else {
+            return;
+        };
+        let line = self.paint(tone, &line);
         match &self.above {
             Some(above) if above.send(line.clone()).is_ok() => {}
             _ => {
@@ -197,15 +208,19 @@ impl<O: Write, E: Write> Renderer<O, E> {
         }
     }
 
-    /// The terminal's own question on stderr, its line open for the answer;
-    /// from now on every other line waits, and the terminal's status says
-    /// what it waits for.
+    /// The terminal's own question on stderr, its line open for the answer
+    /// (in the pane while it is up); from now on every other line waits,
+    /// and the terminal's status says what it waits for.
     fn draw_question(&mut self, text: &str) {
         self.end_line();
         self.settle();
-        let text = self.paint(YELLOW, &inert(text));
-        let _ = write!(self.err, "{text}");
-        let _ = self.err.flush();
+        if let Some(pane) = &self.pane {
+            pane.ask(text);
+        } else {
+            let text = self.paint(YELLOW, &inert(text));
+            let _ = write!(self.err, "{text}");
+            let _ = self.err.flush();
+        }
         self.held.get_or_insert_with(Held::default);
         if let Some(asked) = self.question.as_ref().map(|q| q.asked.clone()) {
             self.report(Status::Blocked(asked));
@@ -237,13 +252,18 @@ impl<O: Write, E: Write> Renderer<O, E> {
             return;
         };
         self.report_answered(held.ended.take());
-        if !enter {
-            let _ = writeln!(self.err);
+        match &self.pane {
+            // The pane ends the question's line itself, before what waited.
+            Some(pane) => pane.ask_over(),
+            None if !enter => {
+                let _ = writeln!(self.err);
+            }
+            None => {}
         }
         for piece in held.pieces {
             match piece {
                 Piece::Out(text) => self.put_out(&text),
-                Piece::Line(line) => self.put_line(line),
+                Piece::Line(tone, line) => self.put_line(tone, line),
             }
         }
         let lines = match held.dropped {

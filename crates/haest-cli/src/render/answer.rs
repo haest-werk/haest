@@ -6,7 +6,7 @@
 
 use std::{borrow::Cow, io::Write};
 
-use super::{Renderer, inert};
+use super::{Renderer, Tone, inert};
 use crate::markdown::{self, Feed, Line};
 
 /// The answer drawn as markdown.
@@ -40,6 +40,12 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// Answer text, to stdout as it comes.
     pub(super) fn answer(&mut self, text: &str) {
         if text.is_empty() {
+            return;
+        }
+        // The pane draws the answer itself, as it streams.
+        if self.pane.is_some() {
+            self.put_out(text);
+            self.open_line = !text.ends_with('\n');
             return;
         }
         if let Some(drawing) = &mut self.drawing {
@@ -80,7 +86,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
         for line in lines {
             let text = markdown::ansi(&line, links);
             if self.prompting() {
-                self.put_line(text);
+                self.put_line(Tone::Plain, text);
             } else {
                 self.put_out(&format!("{text}\n"));
             }

@@ -1,14 +1,15 @@
 //! The model's thinking, as it streams: dimmed on stderr (stdout stays the
 //! answer only) under a `thinking` line, and ended by a blank line before
-//! whatever the turn does next. While the prompt is open or a question
-//! waits, it goes a whole line at a time, as every other line does.
+//! whatever the turn does next. While the prompt is open, a question waits
+//! or the TUI's pane draws it, it goes a whole line at a time, as every
+//! other line does.
 
 use std::{
     io::Write,
     time::{Duration, Instant},
 };
 
-use super::{DIM, Renderer, inert};
+use super::{DIM, Renderer, Tone, inert};
 
 /// A thought that sends nothing for this long has paused: the spinner
 /// comes back below it.
@@ -41,13 +42,12 @@ impl<O: Write, E: Write> Renderer<O, E> {
             // The text block before it is whole: what the drawing holds of
             // it is drawn above the thought.
             self.end_answer();
-            let header = self.paint(DIM, "thinking");
-            self.put_line(header);
+            self.put_line(DIM, "thinking".into());
             self.thought.open = true;
             self.thought.ends = 1;
         }
         self.thought.line.push_str(&inert(text));
-        if self.prompting() || self.held.is_some() {
+        if self.lines_whole() {
             while let Some(end) = self.thought.line.find('\n') {
                 let line: String = self.thought.line.drain(..=end).collect();
                 self.thought_line(line.trim_end_matches('\n'));
@@ -69,8 +69,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
 
     /// One whole line of the thought.
     fn thought_line(&mut self, line: &str) {
-        let painted = self.paint(DIM, line);
-        self.put_line(painted);
+        self.put_line(DIM, line.to_owned());
         self.thought.ends = if line.is_empty() {
             self.thought.ends + 1
         } else {
@@ -90,7 +89,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
         }
         self.end_err_line();
         if self.thought.ends < 2 {
-            self.put_line(String::new());
+            self.put_line(Tone::Plain, String::new());
         }
         self.thought = Thought::default();
     }

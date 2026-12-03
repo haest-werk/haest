@@ -171,11 +171,16 @@ pub(crate) struct Cli {
 }
 
 impl Cli {
+    /// The setting `key` has a flag on the command line.
+    pub(crate) fn given(&self, key: &str) -> bool {
+        self.settings.iter().any(|(k, _)| k == key)
+    }
+
     /// What this run asks of the build: the session to resume, and whether a
     /// flag picked the model or the effort (a flag wins over a resumed
     /// session's own; a variable or a file does not).
     pub(crate) fn build_options(&self) -> BuildOptions {
-        let given = |key: &str| self.settings.iter().any(|(k, _)| k == key);
+        let given = |key: &str| self.given(key);
         // `-r ""` is `-r`, as it always was.
         let resume = match self.args.resume.clone() {
             None => Resume::New,

@@ -4,7 +4,7 @@
 
 use std::{io::Write, sync::mpsc::Sender};
 
-use super::Renderer;
+use super::{Renderer, Tone};
 
 impl<O: Write, E: Write> Renderer<O, E> {
     /// The prompt opened (Some: its printer) or closed (None). The spinner
@@ -14,9 +14,10 @@ impl<O: Write, E: Write> Renderer<O, E> {
         self.above = above;
     }
 
-    /// The REPL prompt is open: the human is (or may be) typing.
+    /// The REPL prompt is open (at the line prompt, or the pane's): the
+    /// human is (or may be) typing.
     pub(crate) fn prompting(&self) -> bool {
-        self.above.is_some()
+        self.above.is_some() || self.reading
     }
 
     /// Answer text while the prompt is open: each whole line above it, the
@@ -25,7 +26,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
         self.answer_line.push_str(text);
         while let Some(end) = self.answer_line.find('\n') {
             let line: String = self.answer_line.drain(..=end).collect();
-            self.put_line(line.trim_end_matches('\n').to_string());
+            self.put_line(Tone::Plain, line.trim_end_matches('\n').to_string());
         }
         self.open_line = !self.answer_line.is_empty();
     }

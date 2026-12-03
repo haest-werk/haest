@@ -49,6 +49,7 @@ mod session;
 mod show;
 mod stdio;
 mod term;
+mod tui;
 mod waits;
 
 use std::{collections::HashMap, ffi::OsString, path::PathBuf, process::ExitCode};
@@ -160,7 +161,21 @@ async fn main() -> ExitCode {
         Err(e) => return fail(2, load_failed(e)),
     };
     match command {
-        Some(cmd) => subcommand(cmd, &loaded).await,
+        Some(cmd) => {
+            if matches!(cmd, Command::Ctl(_)) {
+                lines_note(&cli, &loaded, "haest ctl");
+            }
+            subcommand(cmd, &loaded).await
+        }
         None => conversation::run(&cli, loaded).await,
+    }
+}
+
+/// A run that always draws lines (`run`), asked for the TUI's pane with
+/// `--ui tui`: it says why it draws lines.
+#[expect(clippy::print_stderr, reason = "the CLI's own note")]
+fn lines_note(cli: &args::Cli, loaded: &Loaded, run: &str) {
+    if let Err(note) = tui::choose(loaded.config.ui, cli.given("ui"), Some(run), Ok(())) {
+        eprintln!("haest: {}", render::inert(&note));
     }
 }

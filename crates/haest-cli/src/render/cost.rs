@@ -8,27 +8,34 @@ use haest::Usage;
 use super::{DIM, Renderer};
 
 impl<O: Write, E: Write> Renderer<O, E> {
-    /// The cost line after a turn, on stderr:
-    /// `1234 in / 567 out tokens (320 thinking), $0.0123 (session $0.0456)`.
+    /// The cost line after a turn, on stderr ([`cost_line`]). The TUI's
+    /// status row says it instead.
     pub(crate) fn usage(&mut self, usage: &Usage, total_usd: Option<f64>) {
-        if self.json {
+        if self.json || self.pane.is_some() {
             return;
         }
-        let input = (usage.input)
-            .saturating_add(usage.cache_read)
-            .saturating_add(usage.cache_write);
-        let mut line = format!("{input} in / {} out tokens", usage.output);
-        if usage.reasoning > 0 {
-            line.push_str(&format!(" ({} thinking)", usage.reasoning));
-        }
-        if let Some(c) = usage.cost_usd {
-            line.push_str(&format!(", ${c:.4}"));
-        }
-        if let Some(t) = total_usd {
-            line.push_str(&format!(" (session ${t:.4})"));
-        }
-        self.note(DIM, &line);
+        self.note(DIM, &cost_line(usage, total_usd));
     }
+}
+
+/// `1234 in / 567 out tokens (320 thinking), $0.0123 (session $0.0456)`:
+/// what a turn spent, and the session so far when `total_usd` is given.
+/// The TUI's status row says the running turn's the same way.
+pub(crate) fn cost_line(usage: &Usage, total_usd: Option<f64>) -> String {
+    let input = (usage.input)
+        .saturating_add(usage.cache_read)
+        .saturating_add(usage.cache_write);
+    let mut line = format!("{input} in / {} out tokens", usage.output);
+    if usage.reasoning > 0 {
+        line.push_str(&format!(" ({} thinking)", usage.reasoning));
+    }
+    if let Some(c) = usage.cost_usd {
+        line.push_str(&format!(", ${c:.4}"));
+    }
+    if let Some(t) = total_usd {
+        line.push_str(&format!(" (session ${t:.4})"));
+    }
+    line
 }
 
 #[cfg(test)]

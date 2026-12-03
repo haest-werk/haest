@@ -241,16 +241,30 @@ impl Drop for Stops {
     }
 }
 
+/// The slash commands and skills a line may start with, for Tab in the pane.
+async fn commands(session: &Session) -> Vec<String> {
+    match session.inventory().await {
+        Ok(inventory) => inventory
+            .commands
+            .into_iter()
+            .chain(inventory.skills)
+            .collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
 /// The conversation at the prompt, until the human quits. The session is
 /// still held then: the caller lets go of the [`Hold`] only once the session
 /// is closed, so nothing that waited starts on the way out. When the
 /// conversation ends under the prompt, the human has the sandbox until they
 /// leave ([`after_the_end`]), and then it is [`SessionError::Closed`].
+/// `pane`: the prompt is the TUI's pane (`ui = "tui"`).
 pub(crate) async fn repl(
     session: &Session,
     ui: &Arc<TermUi>,
     first: Option<String>,
     sandbox: Option<Sandbox>,
+    pane: bool,
 ) -> anyhow::Result<Hold> {
     // Said only while the human is here: stopped when this returns, before
     // the human's quit closes the conversation.
@@ -264,7 +278,10 @@ pub(crate) async fn repl(
         Err(SessionError::Closed) => None,
         Err(e) => return Err(e.into()),
     };
-    let prompt = Prompt::new(history.as_deref())?;
+    let prompt = Prompt::open(&ui.term, history.as_deref(), pane)?;
+    if matches!(prompt, Prompt::Pane(_)) {
+        prompt.commands(commands(session).await);
+    }
     let stopped = match history {
         Some(_) => converse(session, ui, &prompt, first).await,
         None => Ok(Stopped::Ended(None)),
@@ -279,5 +296,6 @@ pub(crate) async fn repl(
     if let Some(history) = &history {
         prompt.save(history);
     }
+    prompt.close().await;
     quit
 }

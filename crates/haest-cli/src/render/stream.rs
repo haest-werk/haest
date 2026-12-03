@@ -21,6 +21,9 @@ impl<O: Write, E: Write> Renderer<O, E> {
         if self.json {
             return self.json_frame(frame);
         }
+        if let Some(pane) = &mut self.pane {
+            pane.frame(frame, now);
+        }
         let subagent = frame.path.segments().nth(1);
         match (&frame.body, subagent) {
             (Body::Loop(ev), None) => {

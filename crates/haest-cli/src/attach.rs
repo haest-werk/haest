@@ -43,18 +43,24 @@ use crate::{
 /// How long /stop waits for the session to end.
 const STOP_WAIT: Duration = Duration::from_secs(30);
 
+/// The commands this prompt takes itself, for Tab in the pane (the session
+/// resolves the rest).
+const OWN_WORDS: [&str; 3] = ["detach", "help", "stop"];
+
 /// What this prompt takes; the session's own commands follow (`/help`).
 const HELP: &str = "Here: Ctrl+D or /detach leaves the session running, /stop ends it, Ctrl+C stops the turn that runs, y / a / n answer an approval. The session's commands:";
 
 pub(crate) async fn run(id: Option<&str>, loaded: &Loaded) -> ExitCode {
     let dir = loaded.config.control_dir();
     let history = loaded.config.settings.data_dir.join("history");
+    // The terminal attached is interactive: the pane if the setting says so.
+    let pane = crate::tui::choose(loaded.config.ui, false, None, crate::tui::terminal());
     let done = match pick(&dir, id).await {
         Ok(peer) if peer.access() != Access::Command => Err(format!(
             "that session may only be watched: haest ctl events {} --follow",
             short(&peer.hello().sid)
         )),
-        Ok(peer) => attached(peer, &history, loaded.config.markdown)
+        Ok(peer) => attached(peer, &history, loaded.config.markdown, pane)
             .await
             .map_err(|e| report(&*e)),
         Err(why) => Err(why),
@@ -104,11 +110,14 @@ async fn pick(dir: &Path, id: Option<&str>) -> Result<UnixPeer, String> {
 }
 
 /// The terminal attached to `peer` until the human leaves (what to say
-/// then) or the session ends; `markdown` as the setting says.
+/// then) or the session ends; `markdown` as the setting says. `pane`: the
+/// TUI's pane (Ok(true)), lines, or lines and why (`ui = "tui"` at a
+/// terminal that cannot show it).
 async fn attached(
     mut peer: UnixPeer,
     history: &Path,
     markdown: Markdown,
+    pane: Result<bool, String>,
 ) -> anyhow::Result<String> {
     let sid = short(&peer.hello().sid).to_string();
     let (session, model) = match &peer.hello().body {
@@ -151,7 +160,11 @@ async fn attached(
         left: left.clone(),
     };
     let follow = tokio::spawn(following.run(peer, rx, ended_tx));
-    let prompt = Prompt::new(Some(history))?;
+    if let Err(note) = &pane {
+        term.lock().unwrap().notice(Level::Warning, note);
+    }
+    let prompt = Prompt::open(&term, Some(history), pane.unwrap_or(false))?;
+    prompt.commands(OWN_WORDS.iter().map(|w| (*w).to_owned()).collect());
     let stdin = tokio::sync::Mutex::new(());
     let detached = format!(
         "Detached from {sid}: it goes on. haest attach {sid} comes back to it, haest ctl stop {sid} ends it."
@@ -210,6 +223,7 @@ async fn attached(
     drop(tx);
     let _ = tokio::time::timeout(Duration::from_secs(1), follow).await;
     prompt.save(history);
+    prompt.close().await;
     Ok(said)
 }
 

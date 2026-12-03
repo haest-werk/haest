@@ -1,0 +1,204 @@
+use std::time::Instant;
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use haest::{
+    LoopEvent, StopReason, Usage,
+    wire::{Outbound, Snapshot, State},
+};
+use ratatui::backend::TestBackend;
+use tokio::sync::mpsc;
+
+use super::*;
+use crate::{
+    render::tests::{loop_frame, wire_frame},
+    tui::{feed::Feed, inline::tests::rows, keys::Act},
+};
+
+pub(in crate::tui) fn app(width: u16, height: u16) -> App<TestBackend> {
+    let inline = Inline::new(TestBackend::new(width, height)).unwrap();
+    let mut app = App::new(inline, Composer::new(None));
+    app.draw(Instant::now()).unwrap();
+    app
+}
+
+/// Everything above the pane, the scrollback first.
+pub(in crate::tui) fn transcript(app: &App<TestBackend>) -> Vec<String> {
+    let screen = app.inline.screen();
+    let mut all = rows(screen.scrollback());
+    let top = usize::from(app.inline.area().y);
+    all.extend(rows(screen.buffer()).into_iter().take(top));
+    all
+}
+
+/// The pane's rows.
+pub(in crate::tui) fn pane(app: &App<TestBackend>) -> String {
+    let area = app.inline.area();
+    let screen = rows(app.inline.screen().buffer());
+    screen[usize::from(area.y)..usize::from(area.bottom())].join("\n")
+}
+
+pub(in crate::tui) fn key(app: &mut App<TestBackend>, code: KeyCode, mods: KeyModifiers) -> Act {
+    let act = app.key(KeyEvent::new(code, mods)).unwrap();
+    app.draw(Instant::now()).unwrap();
+    act
+}
+
+pub(in crate::tui) fn typed(app: &mut App<TestBackend>, text: &str) {
+    for c in text.chars() {
+        key(app, KeyCode::Char(c), KeyModifiers::NONE);
+    }
+}
+
+fn enter(app: &mut App<TestBackend>) {
+    key(app, KeyCode::Enter, KeyModifiers::NONE);
+}
+
+fn read(app: &mut App<TestBackend>) -> oneshot::Receiver<Typed> {
+    let (tx, rx) = oneshot::channel();
+    app.request(Request::Read(tx)).unwrap();
+    app.draw(Instant::now()).unwrap();
+    rx
+}
+
+/// What the human writes shows in the pane as they edit it, several lines
+/// too; Enter gives it to the prompt waiting, and leaves it in the
+/// transcript as the line prompt does.
+#[test]
+fn the_composer_edits_in_the_pane_and_enter_gives_the_line_to_the_prompt() {
+    let mut app = app(40, 10);
+    typed(&mut app, "hello");
+    key(&mut app, KeyCode::Left, KeyModifiers::NONE);
+    key(&mut app, KeyCode::Left, KeyModifiers::NONE);
+    typed(&mut app, "X");
+    key(&mut app, KeyCode::End, KeyModifiers::NONE);
+    key(&mut app, KeyCode::Enter, KeyModifiers::SHIFT);
+    typed(&mut app, "world");
+    let shown = pane(&app);
+    assert!(
+        shown.contains("helXlo") && shown.contains("world"),
+        "{shown}"
+    );
+
+    let mut line = read(&mut app);
+    enter(&mut app);
+    assert_eq!(
+        line.try_recv().unwrap(),
+        Typed::Line("helXlo\nworld".into())
+    );
+    let said = transcript(&app).join("\n");
+    assert!(said.contains("helXlo") && said.contains("world"), "{said}");
+    assert!(
+        !pane(&app).contains("helXlo"),
+        "the composer is empty again"
+    );
+}
+
+/// A line typed while a turn runs waits, counted, and is the prompt's next
+/// line; it shows in the transcript when it is taken, after the turn.
+#[test]
+fn a_line_typed_while_a_turn_runs_waits_for_the_prompt() {
+    let mut app = app(40, 10);
+    typed(&mut app, "next");
+    enter(&mut app);
+    assert!(pane(&app).contains('1'), "counted:\n{}", pane(&app));
+    app.piece(Piece::Line(Tone::Dim, "the turn's last line".into()))
+        .unwrap();
+    let mut line = read(&mut app);
+    assert_eq!(line.try_recv().unwrap(), Typed::Line("next".into()));
+    let said = transcript(&app);
+    let turn = said.iter().position(|l| l.contains("the turn's last line"));
+    let next = said.iter().position(|l| l.contains("next"));
+    assert!(turn < next && next.is_some(), "{said:?}");
+}
+
+/// Ctrl+C at the prompt drops the line, as rustyline does; while a turn
+/// runs it is the interrupt. Ctrl+D deletes, or on an empty line ends.
+#[test]
+fn ctrl_c_and_ctrl_d_mean_what_they_mean_at_the_line_prompt() {
+    let mut app = app(40, 10);
+    let mut line = read(&mut app);
+    typed(&mut app, "half");
+    let act = key(&mut app, KeyCode::Char('c'), KeyModifiers::CONTROL);
+    assert_eq!(act, Act::Nothing);
+    assert_eq!(line.try_recv().unwrap(), Typed::Interrupted);
+    assert!(!pane(&app).contains("half"));
+
+    // No read waits: a turn runs.
+    let act = key(&mut app, KeyCode::Char('c'), KeyModifiers::CONTROL);
+    assert_eq!(act, Act::Interrupt);
+
+    typed(&mut app, "ab");
+    key(&mut app, KeyCode::Left, KeyModifiers::NONE);
+    key(&mut app, KeyCode::Char('d'), KeyModifiers::CONTROL);
+    let mut line = read(&mut app);
+    enter(&mut app);
+    assert_eq!(line.try_recv().unwrap(), Typed::Line("a".into()));
+    let mut line = read(&mut app);
+    key(&mut app, KeyCode::Char('d'), KeyModifiers::CONTROL);
+    assert_eq!(line.try_recv().unwrap(), Typed::Eof);
+}
+
+/// The status row follows the stream's frames: the tool that runs while
+/// it runs, the turn's tokens once it ends, the model all along.
+#[test]
+fn the_status_row_follows_the_stream() {
+    let mut app = app(80, 10);
+    let (tx, mut pieces) = mpsc::unbounded_channel();
+    let mut feed = Feed::new(tx);
+    let mut show = |app: &mut App<TestBackend>, frame| {
+        feed.frame(&frame, Instant::now());
+        while let Ok(piece) = pieces.try_recv() {
+            app.piece(piece).unwrap();
+        }
+        app.draw(Instant::now()).unwrap();
+    };
+    let status = Outbound::Status(Snapshot {
+        state: State::Running,
+        session: "s".into(),
+        model_spec: "acme:model-7".into(),
+        ..Snapshot::default()
+    });
+    show(&mut app, wire_frame(1, status));
+    let start = LoopEvent::ToolCallStart {
+        id: "c1".into(),
+        name: "Bash".into(),
+    };
+    show(&mut app, loop_frame(2, start));
+    let running = pane(&app);
+    assert!(
+        running.contains("Bash") && running.contains("acme:model-7"),
+        "{running}"
+    );
+
+    let end = LoopEvent::TurnEnd {
+        stop_reason: StopReason::EndTurn,
+        usage: Usage {
+            input: 4321,
+            output: 98,
+            ..Usage::default()
+        },
+        duration_ms: 1,
+        error: None,
+        limit: None,
+    };
+    show(&mut app, loop_frame(3, end));
+    let after = pane(&app);
+    assert!(!after.contains("Bash"), "{after}");
+    assert!(after.contains("4321") && after.contains("98"), "{after}");
+}
+
+/// The answer goes into the transcript a whole line at a time; the line
+/// still being written shows in the pane meanwhile.
+#[test]
+fn the_answer_streams_through_the_pane_into_the_transcript() {
+    let mut app = app(40, 10);
+    app.piece(Piece::Answer("First line\nsecond ha".into()))
+        .unwrap();
+    app.draw(Instant::now()).unwrap();
+    assert!(transcript(&app).iter().any(|l| l == "First line"));
+    assert!(pane(&app).contains("second ha"));
+    app.piece(Piece::Answer("lf\n".into())).unwrap();
+    app.draw(Instant::now()).unwrap();
+    assert!(transcript(&app).iter().any(|l| l == "second half"));
+    assert!(!pane(&app).contains("second"));
+}

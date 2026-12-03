@@ -24,6 +24,7 @@ mod call;
 mod cost;
 mod held;
 mod inert;
+mod pane;
 mod program_status;
 #[cfg(test)]
 mod screen;
@@ -42,19 +43,20 @@ use haest::{
 use serde::Serialize;
 
 pub(crate) use call::result_line;
+pub(crate) use cost::cost_line;
 pub(crate) use haest::wire::Level;
 #[cfg(test)]
 pub(crate) use inert::hides;
 pub(crate) use inert::{TerminalOptions, inert, is_a_file};
 pub(crate) use program_status::{Asked, Exit, Kind};
-pub(crate) use spinner::SPIN_EVERY;
+pub(crate) use spinner::{SPIN_EVERY, phase_line};
+pub(crate) use status::TurnStatus;
 
 use self::{
     answer::Drawing,
     held::{Held, Question},
     program_status::{ProgramStatus, Status},
     spinner::Spinner,
-    status::TurnStatus,
     thinking::Thought,
 };
 use crate::{agents::AgentLog, anvil};
@@ -77,6 +79,10 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     /// While the REPL prompt is open: where a line goes so it lands ABOVE the
     /// prompt, never inside what the human is typing.
     above: Option<Sender<String>>,
+    /// While the TUI's pane is up: it draws every line (`pane.rs`).
+    pane: Option<crate::tui::Feed>,
+    /// The pane's prompt waits for a line, as the open line prompt does.
+    reading: bool,
     /// The answer's line not yet ended, while the prompt is open (`haest
     /// attach` keeps it open while turns run): it goes above the prompt
     /// once whole, or when the answer ends.
@@ -124,9 +130,33 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     program: ProgramStatus,
 }
 
-const DIM: &str = "\x1b[2m";
-const RED: &str = "\x1b[31m";
-const YELLOW: &str = "\x1b[33m";
+/// How a line is coloured where colour shows: the work's own lines dim, a
+/// failure red, a warning yellow, the answer plain. A line keeps its tone
+/// until it is written, where it is painted (stderr, the prompt) or drawn
+/// (the TUI's pane).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Tone {
+    Plain,
+    Dim,
+    Red,
+    Yellow,
+}
+
+impl Tone {
+    /// Its SGR sequence; None for plain text.
+    const fn sgr(self) -> Option<&'static str> {
+        match self {
+            Self::Plain => None,
+            Self::Dim => Some("\x1b[2m"),
+            Self::Red => Some("\x1b[31m"),
+            Self::Yellow => Some("\x1b[33m"),
+        }
+    }
+}
+
+const DIM: Tone = Tone::Dim;
+const RED: Tone = Tone::Red;
+const YELLOW: Tone = Tone::Yellow;
 const RESET: &str = "\x1b[0m";
 
 impl<O: Write, E: Write> Renderer<O, E> {
@@ -139,6 +169,8 @@ impl<O: Write, E: Write> Renderer<O, E> {
             open_line: false,
             shown_error: None,
             above: None,
+            pane: None,
+            reading: false,
             answer_line: String::new(),
             framer: Framer::new(uuid::Uuid::new_v4().to_string()),
             agents: AgentLog::default(),
@@ -166,18 +198,17 @@ impl<O: Write, E: Write> Renderer<O, E> {
         self
     }
 
-    fn paint(&self, color: &str, text: &str) -> String {
-        if self.color {
-            format!("{color}{text}{RESET}")
-        } else {
-            text.to_string()
+    fn paint(&self, tone: Tone, text: &str) -> String {
+        match tone.sgr() {
+            Some(sgr) if self.color => format!("{sgr}{text}{RESET}"),
+            _ => text.to_string(),
         }
     }
 
     fn end_line(&mut self) {
         if !self.answer_line.is_empty() {
             let line = std::mem::take(&mut self.answer_line);
-            self.put_line(line);
+            self.put_line(Tone::Plain, line);
             self.open_line = false;
             return;
         }
@@ -187,10 +218,9 @@ impl<O: Write, E: Write> Renderer<O, E> {
         }
     }
 
-    fn note(&mut self, color: &str, text: &str) {
+    fn note(&mut self, tone: Tone, text: &str) {
         self.end_line();
-        let line = self.paint(color, &inert(text));
-        self.put_line(line);
+        self.put_line(tone, inert(text).into_owned());
     }
 
     /// `ev` of the conversation's own turn, come at `now`.
@@ -225,8 +255,8 @@ impl<O: Write, E: Write> Renderer<O, E> {
                 duration_ms,
                 ..
             } => {
-                let color = if output.is_error { RED } else { DIM };
-                self.note(color, &result_line(call, output.is_error, *duration_ms));
+                let tone = if output.is_error { RED } else { DIM };
+                self.note(tone, &result_line(call, output.is_error, *duration_ms));
             }
             LoopEvent::Guard { text } => self.note(YELLOW, &format!("! {text}")),
             LoopEvent::Assistant { message } => {
@@ -276,13 +306,13 @@ impl<O: Write, E: Write> Renderer<O, E> {
             let text = text.to_string();
             return self.json_line(Outbound::Notice { level, text });
         }
-        let color = match level {
+        let tone = match level {
             Level::Warning => YELLOW,
             Level::Error => RED,
             // Info, and a level a newer haest-wire adds: plain.
             _ => DIM,
         };
-        self.note(color, text);
+        self.note(tone, text);
     }
 
     /// One line on stdout in json mode: `body`, the stream's next frame.

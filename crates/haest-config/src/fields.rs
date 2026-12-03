@@ -109,6 +109,23 @@ haest_core::word_enum! {
     }
 }
 
+haest_core::word_enum! {
+    /// How an interactive haest draws itself at a terminal: the `ui`
+    /// setting. haest may add a kind in a minor release.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+    #[non_exhaustive]
+    pub enum UiMode ("ui") {
+        /// Lines: the answer on stdout, the work on stderr, a line editor
+        /// for the prompt.
+        #[default]
+        Line = "line",
+        /// A pane at the bottom of the terminal (a composer, a status row,
+        /// approval asks), with every finished line written above it into
+        /// the terminal's own scrollback.
+        Tui = "tui",
+    }
+}
+
 /// The variables `env_passthrough = core` passes on, when haest has them:
 /// `PATH`, the shell, the temp dirs, `HOME`, the locale and the user. Codex's list.
 pub const CORE_VARS: &[&str] = &[
@@ -197,6 +214,10 @@ pub struct Config {
     /// Whether haest reports its status to the terminal ([`TermStatus`]).
     /// Default auto: when stderr is a terminal.
     pub term_status: TermStatus,
+    /// How an interactive run draws itself at a terminal. Default `line`;
+    /// `-p`, `--json`, `--stdio` and a stdin or stdout that is not a
+    /// terminal always draw lines.
+    pub ui: UiMode,
 }
 
 impl Config {
@@ -205,7 +226,8 @@ impl Config {
     /// no profile, no trusted dirs, `env_passthrough = core`, no `env`, `mcp`
     /// off, no routing, a ring of 1000 frames, not driven over stdio, no
     /// control socket, no broker link, no hooks, markdown drawn at a
-    /// terminal, the spinner on, the status reported to the terminal.
+    /// terminal, the spinner on, the status reported to the terminal, `ui =
+    /// line`.
     pub fn bare(cwd: impl Into<PathBuf>, home: impl Into<PathBuf>) -> Self {
         Settings::bare(cwd, home).into()
     }
@@ -296,6 +318,7 @@ impl From<Settings> for Config {
             markdown: Markdown::Auto,
             spinner: true,
             term_status: TermStatus::Auto,
+            ui: UiMode::Line,
         }
     }
 }
@@ -327,6 +350,7 @@ impl fmt::Debug for Config {
             markdown,
             spinner,
             term_status,
+            ui,
         } = self;
         f.debug_struct("Config")
             .field("settings", settings)
@@ -348,6 +372,7 @@ impl fmt::Debug for Config {
             .field("markdown", markdown)
             .field("spinner", spinner)
             .field("term_status", term_status)
+            .field("ui", ui)
             .finish()
     }
 }

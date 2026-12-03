@@ -195,7 +195,7 @@ use haest_providers::{CustomProviders, RoutingScopes};
 
 pub use error::{ConfigError, SetError};
 pub use fields::{
-    BrokerAccess, CORE_VARS, Config, ControlSocket, EnvPassthrough, Markdown, TermStatus,
+    BrokerAccess, CORE_VARS, Config, ControlSocket, EnvPassthrough, Markdown, TermStatus, UiMode,
 };
 pub use keys::Keys;
 pub use loader::Loader;

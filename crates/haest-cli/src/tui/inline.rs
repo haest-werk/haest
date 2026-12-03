@@ -1,0 +1,222 @@
+//! The pane's place on the screen: the bottom rows are the pane's, and
+//! every finished line goes above it, into the terminal's own scrollback,
+//! which survives haest. ratatui's `Terminal` keeps an inline viewport of
+//! one fixed height; the pane grows and shrinks with what it shows (a
+//! composer of several lines, an approval ask), so it keeps its own area
+//! here, over a [`Screen`], as Codex's `custom_terminal.rs` does over
+//! ratatui's.
+
+use std::io;
+
+use ratatui::{
+    buffer::Buffer,
+    layout::{Position, Rect, Size},
+    text::Line,
+};
+use unicode_width::UnicodeWidthStr;
+
+use super::{screen::Screen, wrap::wrap};
+
+pub(super) struct Inline<S: Screen> {
+    screen: S,
+    /// The pane's rows.
+    area: Rect,
+    /// The screen's size as last seen.
+    size: Size,
+    /// What the pane shows: the next draw writes only what changed.
+    shown: Buffer,
+    /// Where the cursor was left: the caret, or the pane's first cell
+    /// while the caret is hidden. A terminal that rewraps its lines on a
+    /// resize moves it with them ([`Self::resize`]).
+    cursor: Position,
+}
+
+impl<S: Screen> Inline<S> {
+    /// The pane on `screen`, with no rows yet, from the cursor's row (the
+    /// next one when the cursor is not at the start of its row).
+    pub(super) fn new(mut screen: S) -> io::Result<Self> {
+        let size = screen.size()?;
+        let at = screen.cursor()?;
+        let top = if at.x > 0 {
+            at.y.saturating_add(1)
+        } else {
+            at.y
+        };
+        let area = Rect::new(0, top, size.width, 0);
+        Ok(Self {
+            screen,
+            area,
+            size,
+            shown: Buffer::empty(area),
+            cursor: Position::new(0, top),
+        })
+    }
+
+    /// The pane's rows now.
+    pub(super) fn area(&self) -> Rect {
+        self.area
+    }
+
+    /// The screen's width, which lines are wrapped to.
+    pub(super) fn width(&self) -> u16 {
+        self.size.width
+    }
+
+    /// The most rows the pane may take: all but one, so the line above it
+    /// always shows.
+    pub(super) fn max_height(&self) -> u16 {
+        self.size.height.saturating_sub(1).max(1)
+    }
+
+    /// The pane `height` rows tall (up to [`Self::max_height`]), drawn by
+    /// `render`, which says where the caret goes (None: hidden). Only the
+    /// cells that changed are written.
+    pub(super) fn draw(
+        &mut self,
+        height: u16,
+        render: impl FnOnce(&mut Buffer) -> Option<Position>,
+    ) -> io::Result<()> {
+        self.fit(height)?;
+        let mut next = Buffer::empty(self.area);
+        let caret = render(&mut next);
+        self.screen.draw(self.shown.diff(&next).into_iter())?;
+        self.cursor = caret.unwrap_or(self.area.as_position());
+        self.screen.caret(self.cursor, caret.is_some())?;
+        self.screen.flush()?;
+        self.shown = next;
+        Ok(())
+    }
+
+    /// The pane takes `height` rows: past the screen's bottom, everything
+    /// above it moves up, the top rows into the scrollback. The pane is
+    /// blanked, to be drawn whole.
+    fn fit(&mut self, height: u16) -> io::Result<()> {
+        let height = height.clamp(1, self.max_height());
+        if height == self.area.height {
+            return Ok(());
+        }
+        let mut area = Rect {
+            height,
+            ..self.area
+        };
+        let past = area.bottom().saturating_sub(self.size.height);
+        if past > 0 {
+            self.screen.scroll_up(self.size.height, past)?;
+            area.y = area.y.saturating_sub(past);
+        }
+        self.screen.clear_from(area.y)?;
+        self.area = area;
+        self.shown = Buffer::empty(area);
+        Ok(())
+    }
+
+    /// `lines` above the pane, each wrapped to the screen's width. While
+    /// there is room below the pane, they take its place and it moves down;
+    /// then the rows above it scroll up, the top ones into the scrollback.
+    /// The pane is drawn again by the next [`Self::draw`].
+    pub(super) fn insert(&mut self, lines: &[Line<'_>]) -> io::Result<()> {
+        let rows: Vec<Line<'static>> = lines
+            .iter()
+            .flat_map(|l| wrap(l, self.size.width))
+            .collect();
+        let mut rows = rows.as_slice();
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let room = self.size.height.saturating_sub(self.area.bottom());
+        let down = usize::from(room).min(rows.len());
+        if down > 0 {
+            self.screen.clear_from(self.area.y)?;
+            self.put(self.area.y, &rows[..down])?;
+            self.area.y += u16::try_from(down).unwrap_or(room);
+            self.shown = Buffer::empty(self.area);
+            rows = &rows[down..];
+        }
+        // The pane is at the bottom now; a screenful above it at a time.
+        while !rows.is_empty() && self.area.y > 0 {
+            let above = self.area.y;
+            let n = usize::from(above).min(rows.len());
+            let count = u16::try_from(n).unwrap_or(above);
+            self.screen.scroll_up(above, count)?;
+            self.put(above - count, &rows[..n])?;
+            rows = &rows[n..];
+        }
+        self.screen.flush()
+    }
+
+    /// `rows` drawn from row `top` down, one each. Every cell up to a row's
+    /// end is written, its spaces too: the scrollback keeps the text, as
+    /// the terminal's search and copy read it.
+    fn put(&mut self, top: u16, rows: &[Line<'_>]) -> io::Result<()> {
+        let width = self.size.width;
+        let height = u16::try_from(rows.len()).unwrap_or(u16::MAX);
+        let area = Rect::new(0, top, width, height);
+        let mut buf = Buffer::empty(area);
+        let mut cells = Vec::new();
+        for (y, row) in (top..).zip(rows) {
+            let (end, _) = buf.set_line(0, y, row, width);
+            let mut x = 0;
+            while x < end {
+                let cell = &buf[(x, y)];
+                cells.push((x, y));
+                // A wide character covers the cells after it.
+                let wide = u16::try_from(cell.symbol().width()).unwrap_or(1);
+                x += wide.max(1);
+            }
+        }
+        self.screen
+            .draw(cells.into_iter().map(|(x, y)| (x, y, &buf[(x, y)])))
+    }
+
+    /// The screen is now `size`, its cursor at `cursor` (None: where it was
+    /// left). A terminal that rewraps its lines on a resize moves the
+    /// cursor with them, so the pane moves as far as the cursor did; it
+    /// stays on the screen, and is drawn again whole. What is above it is
+    /// not drawn again (PLAN D24).
+    pub(super) fn resize(&mut self, size: Size, cursor: Option<Position>) -> io::Result<()> {
+        let now = cursor.unwrap_or(self.cursor);
+        let moved = i32::from(now.y) - i32::from(self.cursor.y);
+        let top = (i32::from(self.area.y) + moved).max(0);
+        let mut area = Rect {
+            y: u16::try_from(top).unwrap_or(0),
+            width: size.width,
+            ..self.area
+        };
+        area.height = area.height.min(size.height.saturating_sub(1).max(1));
+        area.y = area.y.min(size.height.saturating_sub(area.height));
+        self.size = size;
+        self.screen.clear_from(area.y)?;
+        self.area = area;
+        self.shown = Buffer::empty(area);
+        self.cursor = area.as_position();
+        Ok(())
+    }
+
+    /// The pane leaves the screen: its rows blanked, the caret shown where
+    /// it began, so what follows haest starts right under the transcript.
+    pub(super) fn leave(&mut self) -> io::Result<()> {
+        self.screen.clear_from(self.area.y)?;
+        self.screen.caret(self.area.as_position(), true)?;
+        self.screen.flush()
+    }
+
+    /// What is written from `true` to `false` shows at once.
+    pub(super) fn sync(&mut self, on: bool) -> io::Result<()> {
+        self.screen.sync(on)
+    }
+
+    /// The screen, for a test to read.
+    #[cfg(test)]
+    pub(super) fn screen(&self) -> &S {
+        &self.screen
+    }
+
+    /// The screen, for a test to change (a resize).
+    #[cfg(test)]
+    pub(super) fn screen_mut(&mut self) -> &mut S {
+        &mut self.screen
+    }
+}
+
+#[cfg(test)]
+pub(super) mod tests;

@@ -47,13 +47,20 @@ libc = "0.2"
 # The answer drawn as markdown at a terminal (markdown.rs): CommonMark and
 # GitHub's tables, parsed; no HTML writer, no command line.
 pulldown-cmark = { version = "0.13.6", default-features = false }
-# Columns on a terminal, CJK and emoji wide: tables and wrapping.
+# Columns on a terminal, CJK and emoji wide: tables, wrapping, the pane's
+# caret.
 unicode-width = "0.2.3"
 # The status reported to the terminal (OSC 7501) carries its text as base64.
 base64 = "0.22"
 # ANVIL blocks in the answer (anvil.rs): the parser, the field checks, the
 # one stamp serializer and its reader.
 anvil-md = "0.1"
+# `ui = "tui"`: the pane at the bottom of the terminal (src/tui.rs). Pure
+# Rust, so `cargo install haest-cli` needs no native library (PLAN D79).
+# `scrolling-regions`: TestBackend keeps a scrollback the tests read.
+ratatui = { version = "0.30", default-features = false, features = ["crossterm", "scrolling-regions"] }
+# The terminal under it: raw mode, keys, bracketed paste, resize.
+crossterm = { version = "0.29", default-features = false, features = ["bracketed-paste", "events"] }
 
 [dev-dependencies]
 # tests/broker.rs: a broker the run links to (tungstenite's blocking server).

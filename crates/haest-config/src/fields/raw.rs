@@ -17,7 +17,7 @@ use haest_settings::{
     SkillSources, TimeoutSettings,
 };
 
-use super::{BrokerAccess, ControlSocket, EnvPassthrough, Markdown, TermStatus};
+use super::{BrokerAccess, ControlSocket, EnvPassthrough, Markdown, TermStatus, UiMode};
 use crate::value::{number, parse_bool, split_list};
 
 /// A value in the checked spelling, and back. None = unset.
@@ -111,7 +111,8 @@ word!(
     ModReload,
     CodeCatalog,
     Markdown,
-    TermStatus
+    TermStatus,
+    UiMode
 );
 
 impl Raw for f64 {

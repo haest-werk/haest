@@ -1,0 +1,81 @@
+//! What the renderer hands the pane while it is on the screen: every line
+//! it would have written, the answer as it streams, the terminal's own
+//! question, and the status row each time a frame changes it. One channel,
+//! so the pane takes them in the order the renderer made them.
+
+use std::time::Instant;
+
+use haest::session::Frame;
+use tokio::sync::{mpsc, oneshot};
+
+use super::status::StatusRow;
+use crate::render::Tone;
+
+/// One thing for the pane.
+pub(crate) enum Piece {
+    /// A line of the transcript in its tone (a notice may hold several rows).
+    Line(Tone, String),
+    /// A piece of the answer's text as it streams; a newline ends its line.
+    Answer(String),
+    /// The terminal's own question, answered in the pane.
+    Ask(String),
+    /// Where the answer to the question goes once the human gives it.
+    Reply(oneshot::Sender<Option<String>>),
+    /// The question was answered, or given up (a peer answered first).
+    AskOver,
+    /// The status row, changed.
+    Status(StatusRow),
+}
+
+/// The renderer's way to the pane.
+pub(crate) struct Feed {
+    pieces: mpsc::UnboundedSender<Piece>,
+    status: StatusRow,
+}
+
+impl Feed {
+    pub(super) fn new(pieces: mpsc::UnboundedSender<Piece>) -> Self {
+        Self {
+            pieces,
+            status: StatusRow::default(),
+        }
+    }
+
+    fn send(&self, piece: Piece) {
+        // The pane is gone: haest is on its way out, and what is left is
+        // written as lines ([`super::Tui::finish`]).
+        let _ = self.pieces.send(piece);
+    }
+
+    pub(crate) fn line(&self, tone: Tone, line: String) {
+        self.send(Piece::Line(tone, line));
+    }
+
+    pub(crate) fn answer(&self, text: &str) {
+        self.send(Piece::Answer(text.to_owned()));
+    }
+
+    pub(crate) fn ask(&self, question: &str) {
+        self.send(Piece::Ask(question.to_owned()));
+    }
+
+    pub(crate) fn ask_over(&self) {
+        self.send(Piece::AskOver);
+    }
+
+    /// The human's answer to the question in the pane: a line as the line
+    /// prompt reads it (`y\n`), None when they gave none (Ctrl+D) or the
+    /// pane is gone. Dropping it withdraws the wait.
+    pub(crate) fn reply(&self) -> oneshot::Receiver<Option<String>> {
+        let (tx, rx) = oneshot::channel();
+        self.send(Piece::Reply(tx));
+        rx
+    }
+
+    /// A frame of the stream came at `now`: the status row follows it.
+    pub(crate) fn frame(&mut self, frame: &Frame, now: Instant) {
+        if self.status.on(frame, now) {
+            self.send(Piece::Status(self.status.clone()));
+        }
+    }
+}

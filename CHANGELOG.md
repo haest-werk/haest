@@ -166,6 +166,34 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   human is asked with, by name; haest-runtime fills it from the `anvil`
   setting. The `inventory` reply gains the key `anvil`, left out when no
   kind is asked, so a reply from an older haest reads as none.
+- haest-cli: `ui = "tui"` (`HAEST_UI=tui`, `--ui tui`), an interactive
+  haest drawn as a pane at the bottom of the terminal, opt-in; `line`, the
+  default, is the screen haest always drew. The pane owns only its own
+  rows: every finished line (your input, the answer, tool lines, thinking,
+  notices) goes above it into the terminal's own scrollback, where scroll,
+  search and copy work as ever, and stays there after haest quits. Its
+  composer takes several lines (Shift+Enter where the terminal tells it
+  apart, Alt+Enter or Ctrl+J everywhere), takes a paste as typed text,
+  completes slash commands with Tab and shares the line prompt's history
+  file; a line typed while a turn runs waits for the turn's end. A status
+  row under it says what the turn does and for how long, what waits, the
+  background jobs and subagents running, the turn's tokens and cost (the
+  cost line, which the pane shows there in place of writing it after each
+  turn) and the model; it takes the spinner's place. An approval ask is
+  answered in the pane, a word and Enter as at the line prompt, and a
+  peer's answer (`haest attach`, the broker) still wins first and takes
+  the pane's question away. Ctrl+C and Ctrl+D mean what they mean at the
+  line prompt. The terminal is put back as it was on every way out:
+  quitting, a panic, the second Ctrl+C. `haest attach` draws the pane too.
+  `-p`, `--json`, `--stdio`, `haest ctl` and a background session's own
+  process draw lines whatever the setting says, and print exactly what
+  they printed (only the `--ui tui` flag gets a note on stderr why); an
+  interactive run that cannot draw the pane (stdin or stdout not a
+  terminal, `TERM=dumb`, a terminal under 20x5) says so and draws lines.
+  Built on ratatui and crossterm, both pure Rust: `cargo install
+  haest-cli` needs no native library (PLAN.md D79).
+- haest-config: the `ui` setting (`Config::ui`, `HAEST_UI`, `--ui`), and
+  `UiMode` (`line`, `tui`; `#[non_exhaustive]`), default `line`.
 
 ### Breaking changes
 

@@ -33,7 +33,7 @@ whole config files.
 | Caps | [`max_turn_usd`](#max_turn_usd), [`max_turn_tokens`](#max_turn_tokens), [`max_request_tokens`](#max_request_tokens), [`max_turn_steps`](#max_turn_steps), [`max_turn_minutes`](#max_turn_minutes), [`max_repeats`](#max_repeats), [`max_conversation_usd`](#max_conversation_usd), [`max_conversation_tokens`](#max_conversation_tokens), [`wind_down_at`](#wind_down_at), [`context_window`](#context_window), [`compact_at`](#compact_at), [`timeouts`](#timeouts), [`limits`](#limits) |
 | Subagents | [`max_agent_turns`](#max_agent_turns), [`max_agent_depth`](#max_agent_depth), [`max_subagents`](#max_subagents), [`subagent_usd`](#subagent_usd), [`subagent_steps`](#subagent_steps), [`subagent_minutes`](#subagent_minutes), [`subagent_budgets`](#subagent_budgets) |
 | Watching and driving | [`event_ring`](#event_ring), [`stdio`](#stdio), [`background_session`](#background_session), [`control_socket`](#control_socket), [`control_dir`](#control_dir), [`broker_url`](#broker_url), [`broker_access`](#broker_access), [`durable`](#durable) |
-| Terminal | [`spinner`](#spinner), [`markdown`](#markdown), [`term_status`](#term_status) |
+| Terminal | [`spinner`](#spinner), [`markdown`](#markdown), [`term_status`](#term_status), [`ui`](#ui) |
 | Paths | [`data_dir`](#data_dir), [`config_dir`](#config_dir), [`debug`](#debug) |
 | [Profiles](#profiles) | the built-in ones, and your own |
 
@@ -1011,6 +1011,21 @@ auto reports only when stderr is a terminal that is not `TERM=dumb` (nor the Lin
 config.toml   term_status = "off"
 variable      HAEST_TERM_STATUS=off
 flag          --term-status off
+```
+
+### `ui`
+
+How an interactive haest draws itself at a terminal: line (the answer and its work as lines, a line editor for the prompt) or tui (a pane at the bottom: a composer, a status row, approval asks; every finished line goes above it into the terminal's own scrollback).
+`tui` keeps the terminal's own scroll, search and copy, and the transcript stays there after you quit: the pane owns only the bottom rows, never the whole screen. The composer takes several lines (Shift+Enter where the terminal tells it apart, Alt+Enter or Ctrl+J everywhere), pastes as typed text, completes slash commands with Tab, and shares the prompt's history file. A line typed while a turn runs waits, counted in the status row, and goes once the turn ends. The status row says what the turn does and for how long, what waits, the background jobs and subagents running, the turn's tokens and cost (the cost line, which line mode writes after each turn) and the model. An approval ask is answered in the pane as at the line prompt: y, a (always) or n, then Enter (Enter alone and Esc are no); a peer's answer still wins first. Ctrl+C and Ctrl+D mean what they mean at the line prompt. The terminal is put back as it was on every way out: quitting, a panic, the second Ctrl+C. Resizing redraws the pane; lines already in the scrollback are not drawn again at the new width. `-p`, `--json`, `--stdio`, `haest ctl` and a background session's own process draw lines whatever this says (the `--ui tui` flag gets a note why); an interactive run that cannot draw the pane (stdin or stdout not a terminal, `TERM=dumb`, a terminal under 20x5) says so and draws lines.
+
+- Takes: one of `line`, `tui`
+- Default: `line`
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   ui = "tui"
+variable      HAEST_UI=tui
+flag          --ui tui
 ```
 
 ## Paths

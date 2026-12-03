@@ -10,8 +10,8 @@ use haest::{LoopEvent, ToolCall};
 use super::call::call_summary;
 
 /// What the turn is doing now, and since when.
-#[derive(Debug, PartialEq, Eq)]
-pub(super) struct Phase {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Phase {
     pub(super) doing: Doing,
     /// When it started: for a tool call that runs, when its batch did, the
     /// moment its result's duration counts from.
@@ -20,7 +20,7 @@ pub(super) struct Phase {
 
 /// The kinds of work a turn shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Doing {
+pub(crate) enum Doing {
     /// The turn runs, and neither a model call nor a tool call shows it:
     /// before the first model call (an automatic compaction's summary, the
     /// hooks), between a batch's last result and the next call, after the
@@ -70,8 +70,8 @@ impl Doing {
 
 /// The running turn's [`Phase`], kept from its events
 /// ([`TurnStatus::on`]). None outside a turn.
-#[derive(Debug, Default)]
-pub(super) struct TurnStatus {
+#[derive(Debug, Clone, Default)]
+pub(crate) struct TurnStatus {
     phase: Option<Phase>,
     /// The last answer's tool calls that have no result yet, in call order:
     /// (id, what running it is).
@@ -80,12 +80,12 @@ pub(super) struct TurnStatus {
 
 impl TurnStatus {
     /// What the turn is doing now.
-    pub(super) fn phase(&self) -> Option<&Phase> {
+    pub(crate) fn phase(&self) -> Option<&Phase> {
         self.phase.as_ref()
     }
 
     /// `ev` arrived at `now`.
-    pub(super) fn on(&mut self, ev: &LoopEvent, now: Instant) {
+    pub(crate) fn on(&mut self, ev: &LoopEvent, now: Instant) {
         match ev {
             // The turn's input, or steering between its steps.
             LoopEvent::User { .. } => self.keep(Doing::Working, now),

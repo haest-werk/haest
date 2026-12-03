@@ -101,6 +101,7 @@ haest -p "say hi"                     # bare: a model and nothing else
 haest --tools read,grep,glob -p "what is this project?"
 haest --profile claude                # a conversation with what haest reads of Claude Code
 haest --resume                        # continue the latest session in this directory
+haest --ui tui                        # a pane at the bottom of the terminal (or ui = "tui"); the transcript goes into its scrollback
 haest --durable -w real -p "migrate"  # EXPERIMENTAL: each turn kept in the session file as it runs (not in the sandbox)
 haest -r <id> --durable -w real -p    # a turn a kill stopped part way goes on where it stopped
 haest -r <id> --durable -w real --wake deploy='{"ok":true}' -p   # EXPERIMENTAL: a turn that waits for the event goes on
@@ -833,6 +834,11 @@ The answer drawn as markdown at a terminal (`markdown = auto`):
 Elsewhere:
 
 - Unix only (macOS, Linux).
+- `ui = "tui"`: resizing the terminal redraws the pane at the bottom, but
+  lines already written above it into the scrollback stay wrapped at the
+  old width; a terminal that rewraps its own lines (most do) shows them
+  as it chooses. A `kill` (SIGTERM) leaves the terminal as the pane set it
+  up, as it leaves it under the line prompt: `reset` puts it back.
 - The `claude` profile reads part of Claude Code's setup, not all of it
   (see [The `claude` profile](#the-claude-profile)).
 - A shell or HTTP hook in Claude Code's dialect runs Claude Code's hook

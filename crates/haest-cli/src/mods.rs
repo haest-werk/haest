@@ -4,7 +4,8 @@
 //! not be a regular file). The terminal has one
 //! reader at a time: asks from main and from subagents take turns, and one
 //! raised while the REPL prompt is open waits for it (announced above the
-//! prompt). Driven over stdio, the parent answers them instead
+//! prompt). With the TUI's pane up the answer is typed in the pane, which
+//! reads the terminal. Driven over stdio, the parent answers them instead
 //! ([`CliPrompter::Session`]); at a terminal with peers that may answer (a
 //! `command` control socket or broker link), both are asked and the first
 //! answer wins ([`CliPrompter::Shared`]).
@@ -83,7 +84,12 @@ impl TermPrompter {
         if !answering.drawn().await {
             return ApprovalAnswer::Deny;
         }
-        let line = ask::read_answer().await;
+        // The TUI's pane reads the terminal: the answer is typed there.
+        let pane = self.ui.term.lock().unwrap().pane_reply();
+        let line = match pane {
+            Some(reply) => reply.await.ok().flatten(),
+            None => ask::read_answer().await,
+        };
         answering.answered(line.as_deref());
         answer(line.as_deref())
     }

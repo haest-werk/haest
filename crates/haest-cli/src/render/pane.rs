@@ -1,0 +1,65 @@
+//! The renderer under the TUI's pane (`ui = "tui"`): every line it would
+//! write, the answer and the terminal's own question go to the pane
+//! instead ([`Feed`]), which draws them; the status row there takes the
+//! spinner's place. What decides what is said stays here, the same for
+//! both.
+
+use std::io::Write;
+
+use super::{Renderer, Tone};
+use crate::tui::{Feed, Piece};
+
+impl<O: Write, E: Write> Renderer<O, E> {
+    /// The pane is up (Some: its feed) or gone (None): lines are written
+    /// again. The spinner leaves its row first.
+    pub(crate) fn set_pane(&mut self, pane: Option<Feed>) {
+        self.unspin();
+        self.pane = pane;
+    }
+
+    /// Whatever is written next starts a row of its own: the answer's line
+    /// ended, the spinner off its row.
+    pub(crate) fn fresh_row(&mut self) {
+        self.end_line();
+        self.settle();
+    }
+
+    /// The prompt in the pane waits for a line (`on`), or no longer does:
+    /// what arrives meanwhile waits for Enter, as at the line prompt.
+    pub(crate) fn set_reading(&mut self, on: bool) {
+        self.reading = on;
+    }
+
+    /// Lines go whole: the line prompt is open, a question waits, or the
+    /// pane draws them.
+    pub(super) fn lines_whole(&self) -> bool {
+        self.prompting() || self.held.is_some() || self.pane.is_some()
+    }
+
+    /// The human's answer to the question in the pane, once given; None
+    /// when there is no pane to answer in.
+    pub(crate) fn pane_reply(&self) -> Option<tokio::sync::oneshot::Receiver<Option<String>>> {
+        self.pane.as_ref().map(Feed::reply)
+    }
+
+    /// A piece the pane never took (it left first), written as a line.
+    pub(crate) fn replay(&mut self, piece: Piece) {
+        match piece {
+            Piece::Line(tone, line) => self.put_line(tone, line),
+            Piece::Answer(text) => self.put_out(&text),
+            // The pane's own: its question is over with it.
+            _ => {}
+        }
+    }
+
+    /// `line` to the pane, if it is up; else handed back.
+    pub(super) fn pane_line(&self, tone: Tone, line: String) -> Option<String> {
+        match &self.pane {
+            Some(pane) => {
+                pane.line(tone, line);
+                None
+            }
+            None => Some(line),
+        }
+    }
+}

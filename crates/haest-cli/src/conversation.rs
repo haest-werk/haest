@@ -36,6 +36,8 @@ struct How {
     daemon: Option<String>,
     /// Print mode's ask; None for the REPL, stdio and the background.
     input: Option<String>,
+    /// The REPL draws the TUI's pane.
+    pane: bool,
 }
 
 /// The conversation's run: what the flags ask is checked, then it is built,
@@ -61,6 +63,7 @@ pub(crate) async fn run(cli: &Cli, mut loaded: Loaded) -> ExitCode {
             "--stdio takes its requests on stdin: no prompt, -p or --json with it",
         );
     }
+    let pane = pane(cli, &mut loaded, stdio, print, daemon.is_some());
     let stream = Stream::open(cli, &loaded, daemon.clone(), stdio);
     // What print mode asks, read before the build: with nothing to ask, the
     // run fails having created no session.
@@ -79,8 +82,34 @@ pub(crate) async fn run(cli: &Cli, mut loaded: Loaded) -> ExitCode {
         stdio,
         daemon,
         input,
+        pane,
     };
     serve(cli, loaded, stream, how).await
+}
+
+/// Whether the REPL draws the TUI's pane (`ui = "tui"`): never over stdio,
+/// in print mode or in the background, where a `--ui tui` flag gets a note
+/// why; nor at a terminal that cannot show it, which gets one too.
+fn pane(cli: &Cli, loaded: &mut Loaded, stdio: bool, print: bool, daemon: bool) -> bool {
+    let lines = match () {
+        () if stdio => Some("--stdio"),
+        () if cli.args.json => Some("--json"),
+        () if print => Some("-p"),
+        () if daemon => Some("a background session"),
+        () => None,
+    };
+    match crate::tui::choose(
+        loaded.config.ui,
+        cli.given("ui"),
+        lines,
+        crate::tui::terminal(),
+    ) {
+        Ok(pane) => pane,
+        Err(note) => {
+            loaded.notes.push(note);
+            false
+        }
+    }
 }
 
 /// The conversation built from `loaded` and served the way `how` says until
@@ -139,7 +168,8 @@ async fn serve(cli: &Cli, loaded: Loaded, stream: Stream, how: How) -> ExitCode 
             let code = print_mode(&session, on, input, ui, sandbox.as_ref(), watch).await;
             (code, None)
         }
-        None => match repl::repl(&session, ui, args.prompt_text(), sandbox.clone()).await {
+        None => match repl::repl(&session, ui, args.prompt_text(), sandbox.clone(), how.pane).await
+        {
             Ok(hold) => (ExitCode::SUCCESS, Some(hold)),
             Err(e) => (fail(1, e), None),
         },
