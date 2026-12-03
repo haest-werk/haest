@@ -9,6 +9,9 @@ use crate::key_answer::VERSION;
 /// name, and never quotes what the command printed: that may be a key.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum KeyFailure {
+    /// It is set, but the host has not turned key commands on: nothing ran.
+    #[error("set, but key commands are off (Keys::with_key_commands turns them on)")]
+    CommandsOff,
     /// `sh` did not start.
     #[error("its command could not start: {0}")]
     Spawn(String),

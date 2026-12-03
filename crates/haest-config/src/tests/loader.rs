@@ -1,6 +1,8 @@
 //! The builder: a host picks the layers and their order, and reads nothing it
 //! did not add.
 
+use haest_core::KeySource;
+
 use super::*;
 
 const NAMED: &str = "/etc/host.toml";
@@ -148,11 +150,28 @@ async fn a_config_file_error_says_what_failed_and_names_the_file() {
     );
 }
 
-/// What `.env()` was given is the user's own environment: a key's
+/// The process's environment `standard` reads is the user's own: a key's
 /// `_COMMAND` there runs for it.
 #[tokio::test]
-async fn the_loaders_environment_runs_key_commands() {
+async fn the_standard_environment_runs_key_commands() {
     let cmd = [("ANTHROPIC_API_KEY_COMMAND", "echo from-cmd")];
     let r = run("/w", &[], &cmd, &[]).await.unwrap();
     assert_eq!(r.keys.key("ANTHROPIC_API_KEY").as_deref(), Some("from-cmd"));
+}
+
+/// Variables handed to `.env()` are data: no key command runs until the
+/// host says they are the user's own, and the key says why it is missing.
+#[tokio::test]
+async fn variables_given_to_env_run_no_key_command_until_the_host_says() {
+    let cmd = [("ANTHROPIC_API_KEY_COMMAND", "echo from-cmd")];
+    let mut loaded = Loader::new(Settings::bare("/w", HOME))
+        .env(cmd)
+        .load(&files(&[]))
+        .await
+        .unwrap();
+    assert_eq!(loaded.keys.key("ANTHROPIC_API_KEY"), None);
+    assert!(loaded.keys.why_none("ANTHROPIC_API_KEY").is_some());
+    loaded.keys = loaded.keys.with_key_commands(true);
+    let key = loaded.keys.key("ANTHROPIC_API_KEY");
+    assert_eq!(key.as_deref(), Some("from-cmd"));
 }

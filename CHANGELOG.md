@@ -10,22 +10,28 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 
 ### Added
 
-- haest-config: `Keys::with_commands(bool)`, whether a `<NAME>_COMMAND`
-  variable runs for its key. `Loader::env` turns it on.
+- haest-config: `Keys::with_key_commands(bool)`, whether a
+  `<NAME>_COMMAND` variable runs for its key. `Loader::standard` turns it
+  on.
 
 ### Fixes
 
-- haest-config: a `Keys` made from a map (`collect`, `From<HashMap>`) runs
-  no command unless `with_commands(true)` says its variables are the
-  user's own. 0.10.1 ran a `_COMMAND` value from any map as a shell
-  command, so a host handing haest values from elsewhere handed it
-  commands. `Loader::env`, the CLI's path, still runs them.
-- haest-config: a key's command that failed runs again at an ask ten
-  seconds or more later; 0.10.1 kept the failure for the life of the
-  process. A slow command holds up only its own key, not every key. An
-  expiry or a command timeout past what the clock holds is none, where it
-  panicked, and an RFC 3339 expiry on a date no calendar has (February 31)
-  is refused.
+- haest-config: a key command runs only for the process's own environment.
+  0.10.1 ran a `_COMMAND` value from any map handed to `Keys` or
+  `Loader::env` as a shell command, so a host handing haest values from
+  elsewhere handed it commands. Now `Loader::standard` (the CLI's and ACP's
+  path) runs them; a `Keys` from a map or a loader built from `.env()`
+  runs them once the host calls `with_key_commands(true)`. Until then a
+  `_COMMAND` variable that is set answers no key and says why: a later
+  place (the plain `ANTHROPIC_API_KEY` another program bills) never stands
+  in for it.
+- haest-config: a key's command that failed runs again ten seconds after
+  that run ended (on the monotonic clock, so a clock set back does not
+  stretch the wait); 0.10.1 kept the failure for the life of the process.
+  Asking why a key is missing never runs its command again. A slow command
+  holds up only its own key, not every key. An expiry or a command timeout
+  past what the clock holds is none, where it panicked, and an RFC 3339
+  expiry on a date no calendar has (February 31) is refused.
 - haest-providers: a base URL whose source the host set but could not
   read (`ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`, `OPENROUTER_BASE_URL` or
   `PAPERINSTRUMENTS_BASE_URL` from a failed command) makes its provider

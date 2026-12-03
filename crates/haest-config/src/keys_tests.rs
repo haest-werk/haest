@@ -18,7 +18,7 @@ fn map(pairs: &[(&str, &str)]) -> Keys {
 
 /// The user's environment of a test: [`map`] with commands on.
 fn env(pairs: &[(&str, &str)]) -> Keys {
-    map(pairs).with_commands(true)
+    map(pairs).with_key_commands(true)
 }
 
 /// `Keys` crossed threads and `catch_unwind` in 0.10.0, when it was a plain
@@ -79,8 +79,8 @@ fn haest_value_then_haest_command_then_plain_value_then_plain_command() {
     }
 }
 
-/// Keys made from a map run nothing: a `_COMMAND` value is only a value
-/// until the host says the map is the user's own.
+/// Keys made from a map run nothing until the host says the map is the
+/// user's own; a key whose only place is a command says so meanwhile.
 #[test]
 fn a_map_runs_no_command_until_the_host_turns_commands_on() {
     let dir = Scratch::new("keyoptin");
@@ -91,12 +91,27 @@ fn a_map_runs_no_command_until_the_host_turns_commands_on() {
         ("OPENAI_API_KEY_COMMAND", &cmd),
     ]);
     assert_eq!(keys.key("OPENAI_API_KEY"), None);
-    assert_eq!(keys.why_none("OPENAI_API_KEY"), None);
+    let why = keys.why_none("OPENAI_API_KEY").expect("a reason");
+    assert!(why.contains("OPENAI_API_KEY_COMMAND"), "{why}");
     assert_eq!(keys.key("ANTHROPIC_API_KEY").as_deref(), Some("plain"));
     assert_eq!(dir.runs("runs"), 0, "a command ran");
-    let on = keys.with_commands(true);
+    let on = keys.with_key_commands(true);
     assert_eq!(on.key("OPENAI_API_KEY").as_deref(), Some("k"));
     assert_eq!(dir.runs("runs"), 1);
+}
+
+/// With commands off, a `_COMMAND` place that is set still answers, with
+/// why there is no key: a later place (a key another program bills) never
+/// stands in for the one the user set for haest.
+#[test]
+fn a_set_command_place_with_commands_off_fails_closed() {
+    let keys = map(&[
+        ("HAEST_ANTHROPIC_API_KEY_COMMAND", "echo own"),
+        ("ANTHROPIC_API_KEY", "someone-elses"),
+    ]);
+    assert_eq!(keys.key("ANTHROPIC_API_KEY"), None);
+    let why = keys.why_none("ANTHROPIC_API_KEY").expect("a reason");
+    assert!(why.contains("HAEST_ANTHROPIC_API_KEY_COMMAND"), "{why}");
 }
 
 /// A command that fails is the answer: haest does not fall through to a
@@ -225,5 +240,5 @@ fn equal_means_same_variables_timeout_and_commands() {
     assert!(a.key("ANTHROPIC_API_KEY").is_some());
     assert_eq!(a, b);
     assert_ne!(a, b.clone().with_command_timeout(Duration::from_secs(1)));
-    assert_ne!(a, b.with_commands(false));
+    assert_ne!(a, b.with_key_commands(false));
 }

@@ -10,7 +10,7 @@ use std::{
 
 use haest_core::KeySource;
 
-use crate::{key_command, key_held::KeyCommand};
+use crate::{key_command, key_failure::KeyFailure, key_held::KeyCommand};
 
 /// The prefix of haest's own name for a variable: `HAEST_ANTHROPIC_API_KEY`
 /// is asked before `ANTHROPIC_API_KEY`.
@@ -38,10 +38,12 @@ const COMMAND: &str = "_COMMAND";
 /// A name that starts with `HAEST_` is asked as it is, and its `_COMMAND`.
 /// An empty value counts as unset, as every key source answers.
 ///
-/// The two `_COMMAND` places are asked only once the host turned commands
-/// on with [`with_commands`](Self::with_commands), saying the variables are
-/// the user's own: [`Loader::env`](crate::Loader::env) does. Until then a
-/// `_COMMAND` variable is a value like any other, and nothing runs.
+/// A `_COMMAND` place runs its command only once the host turned key
+/// commands on with [`with_key_commands`](Self::with_key_commands), saying
+/// the variables are the user's own: [`Loader::standard`](crate::Loader::standard)
+/// does. Until then nothing runs, and a `_COMMAND` place that is set answers
+/// None, with [`why_none`](KeySource::why_none) saying commands are off: a
+/// later place never stands in for it.
 ///
 /// A command runs with `sh -c`, in these variables alone, the first time its
 /// key is asked, and its answer is kept (each [`clone`](Clone::clone) shares
@@ -76,7 +78,7 @@ const COMMAND: &str = "_COMMAND";
 /// ]
 /// .into_iter()
 /// .collect::<Keys>()
-/// .with_commands(true);
+/// .with_key_commands(true);
 /// assert_eq!(keys.key("ANTHROPIC_API_KEY").as_deref(), Some("sk-ant-example"));
 /// assert_eq!(keys.key("OPENROUTER_API_KEY").as_deref(), Some("sk-or-example"));
 /// assert_eq!(keys.get("ANTHROPIC_API_KEY"), Some("a key Claude Code bills"));
@@ -111,10 +113,10 @@ impl Keys {
     /// Whether a `<NAME>_COMMAND` variable runs, with `sh -c`, for its key
     /// ([the type](Self) says how); off unless set. Turn it on only for
     /// variables the user set (the process's own environment, as
-    /// [`Loader::env`](crate::Loader::env) has them): with it on, each
-    /// value is a command run as the user.
+    /// [`Loader::standard`](crate::Loader::standard) reads it): with it on,
+    /// each value is a command run as the user.
     #[must_use]
-    pub fn with_commands(mut self, run: bool) -> Self {
+    pub fn with_key_commands(mut self, run: bool) -> Self {
         self.run_commands = run;
         self
     }
@@ -131,7 +133,10 @@ impl Keys {
     /// The value for `name` from the first of its places that is set (the
     /// [type](Self) lists them): [`KeySource::key`] without the import.
     pub fn key(&self, name: &str) -> Option<String> {
-        self.lookup(name).and_then(Result::ok)
+        match self.place(name)? {
+            Place::Value(value) => Some(value.to_string()),
+            Place::Command { command, .. } => command?.key(&self.vars, self.timeout).ok(),
+        }
     }
 
     /// Every variable's name, in order.
@@ -154,25 +159,36 @@ impl Keys {
         self.vars.is_empty()
     }
 
-    /// The first place of `name` that is set, and what it answers; None
-    /// when none is.
-    fn lookup(&self, name: &str) -> Option<Result<String, String>> {
+    /// The first place of `name` that is set; None when none is.
+    fn place(&self, name: &str) -> Option<Place<'_>> {
         let own = (!name.starts_with(OWN)).then(|| format!("{OWN}{name}"));
         own.iter()
             .map(String::as_str)
             .chain([name])
             .find_map(|var| {
-                if let Some(v) = self.get(var) {
-                    return Some(Ok(v.to_string()));
-                }
-                if !self.run_commands {
-                    return None;
+                if let Some(value) = self.get(var) {
+                    return Some(Place::Value(value));
                 }
                 let var = format!("{var}{COMMAND}");
-                let key = self.commands.get(&var)?.key(&self.vars, self.timeout);
-                Some(key.map_err(|why| format!("{var}: {why}")))
+                let command = self.commands.get(&var)?;
+                Some(Place::Command {
+                    var,
+                    command: self.run_commands.then_some(command),
+                })
             })
     }
+}
+
+/// Where a name's value comes from: the first of its places that is set.
+enum Place<'a> {
+    /// A variable's own value.
+    Value(&'a str),
+    /// A `_COMMAND` variable, `var`; its command is None while commands
+    /// are off.
+    Command {
+        var: String,
+        command: Option<&'a KeyCommand>,
+    },
 }
 
 impl Default for Keys {
@@ -198,8 +214,17 @@ impl KeySource for Keys {
         Keys::key(self, name)
     }
 
+    /// What the place that is set left: a command that ran is not run again
+    /// to answer this.
     fn why_none(&self, name: &str) -> Option<String> {
-        self.lookup(name).and_then(Result::err)
+        let Place::Command { var, command } = self.place(name)? else {
+            return None;
+        };
+        let why = match command {
+            Some(command) => command.why_none(&self.vars, self.timeout)?,
+            None => KeyFailure::CommandsOff,
+        };
+        Some(format!("{var}: {why}"))
     }
 }
 

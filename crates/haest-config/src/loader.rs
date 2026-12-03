@@ -83,6 +83,9 @@ pub struct Loader {
     defaults: Settings,
     stack: Stack,
     env: HashMap<String, String>,
+    /// Whether `env` is the user's own, so its key commands run: only
+    /// [`standard`](Self::standard) says so.
+    key_commands: bool,
 }
 
 impl fmt::Debug for Loader {
@@ -93,6 +96,7 @@ impl fmt::Debug for Loader {
             .field("defaults", &self.defaults)
             .field("layers", &self.stack)
             .field("env", &names)
+            .field("key_commands", &self.key_commands)
             .finish()
     }
 }
@@ -109,6 +113,7 @@ impl Loader {
             defaults,
             stack: Stack::default(),
             env: HashMap::new(),
+            key_commands: false,
         }
     }
 
@@ -122,6 +127,10 @@ impl Loader {
     /// `(setting, raw)` pairs as [`flags`](Self::flags) takes them. Each is
     /// any list of pairs: a `HashMap`, a `Vec`, an array, of `String`s or
     /// `&str`s. The crate docs have an example.
+    ///
+    /// `env` being the user's own, its `<NAME>_COMMAND` variables run for
+    /// their keys ([`Keys::with_key_commands`]): hand it the process's
+    /// environment, never variables another party wrote.
     pub fn standard<K, V, F, R>(
         defaults: Settings,
         env: impl IntoIterator<Item = (K, V)>,
@@ -134,13 +143,17 @@ impl Loader {
         R: Into<String>,
     {
         let env = owned(env);
-        Self::new(defaults)
+        let loader = Self::new(defaults)
             .xdg_dirs(&env)
             .user_file()
             .project_file()
             .profile()
             .env(env)
-            .flags(flags)
+            .flags(flags);
+        Self {
+            key_commands: true,
+            ..loader
+        }
     }
 
     /// Adds a layer that makes `$XDG_DATA_HOME/haest` the `data_dir` and
@@ -215,8 +228,10 @@ impl Loader {
     /// the provider keys, a child process's environment and every `${NAME}`
     /// from: without `.env()` those are empty. A second `.env()` adds to the
     /// first, a name in both keeping the later value. Its `<NAME>_COMMAND`
-    /// variables run for their keys ([`Keys::with_commands`]): give it the
-    /// user's own variables, never ones another party wrote.
+    /// variables are values here, and run for no key: [`standard`](Self::standard)
+    /// turns them on, as the process's environment. A host that adds its
+    /// own layers and knows the variables are the user's turns them on in
+    /// what it loaded: `loaded.keys = loaded.keys.with_key_commands(true)`.
     pub fn env<K, V>(mut self, env: impl IntoIterator<Item = (K, V)>) -> Self
     where
         K: Into<String>,
@@ -282,6 +297,7 @@ impl Loader {
             defaults,
             stack,
             env,
+            key_commands,
         } = self;
         let (mut config, resolved, mut notes) = resolve(defaults, stack, fs).await?;
         let cwd = config.settings.cwd.clone();
@@ -300,7 +316,7 @@ impl Loader {
             child_env: handed::child_env(config.env_passthrough, &env),
             passed_env: handed::passed_env(&config.env, &env, &mut notes),
             routing: handed::routing(routing, &resolved.source("provider_routing"), &mut notes),
-            keys: Keys::from(env).with_commands(true),
+            keys: Keys::from(env).with_key_commands(key_commands),
             config,
             resolved,
             providers,

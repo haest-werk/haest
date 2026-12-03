@@ -107,12 +107,25 @@ when the conversation starts, so it does not see a renewal.
 #### When a command fails
 
 A command that fails, prints nothing (or JSON with no `key`, or a key that
-expired already) or runs past 30 seconds leaves the key unreadable: the run
-fails naming the variable and the command's first line of stderr, never
-what it printed. The place that was set answers even when it fails, so a
-later one never stands in for it. Base URLs, `apiKeyEnv` names and
-`HAEST_BROKER_TOKEN` are looked up the same way (a name that starts with
-`HAEST_` is not prefixed again).
+expired already) or runs past 30 seconds leaves the key unreadable: what
+needs it fails naming the variable and the command's first line of stderr,
+never what it printed. The place that was set answers even when it fails,
+so a later one never stands in for it. The command runs again at the first
+ask ten seconds or more after that run ended, so a vault that was still
+locked is read once it opens.
+
+Base URLs, `apiKeyEnv` names and `HAEST_BROKER_TOKEN` are looked up the
+same way (a name that starts with `HAEST_` is not prefixed again), and fail
+closed the same way: a base URL whose command failed leaves its provider
+(or GenerateImage) unavailable with the reason, and never falls back to the
+vendor's own URL, which would send a key meant for a gateway to the vendor.
+A broker token whose command failed leaves the broker link off, said once.
+
+A program that embeds haest and builds the keys from variables of its own
+runs no `_COMMAND` until it turns key commands on: until then a
+`_COMMAND` that is set answers no key and says commands are off. The
+`haest` command and `haest acp` read the process's environment and run
+them.
 
 ### The broker link's token
 

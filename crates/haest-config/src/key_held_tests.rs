@@ -1,6 +1,6 @@
 use std::{
     collections::BTreeMap,
-    time::{Duration, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 
 use super::{Held, Runner};
@@ -13,12 +13,35 @@ fn env() -> BTreeMap<String, String> {
     BTreeMap::from([("PATH".to_string(), path)])
 }
 
-/// A run `secs` seconds after `start`.
-fn at(env: &BTreeMap<String, String>, start: SystemTime, secs: u64) -> Runner<'_> {
-    Runner {
-        env,
-        timeout: DEFAULT_TIMEOUT,
-        now: start + Duration::from_secs(secs),
+/// When a test starts, on both clocks a run reads.
+#[derive(Clone, Copy)]
+struct Start {
+    wall: SystemTime,
+    mono: Instant,
+}
+
+impl Start {
+    fn now() -> Self {
+        Self {
+            wall: SystemTime::now(),
+            mono: Instant::now(),
+        }
+    }
+
+    /// A run `secs` seconds later, on both clocks.
+    fn after(self, env: &BTreeMap<String, String>, secs: u64) -> Runner<'_> {
+        self.at(env, secs, secs)
+    }
+
+    /// A run `wall` seconds later on the wall clock and `mono` on the
+    /// monotonic one.
+    fn at(self, env: &BTreeMap<String, String>, wall: u64, mono: u64) -> Runner<'_> {
+        Runner {
+            env,
+            timeout: DEFAULT_TIMEOUT,
+            now: self.wall + Duration::from_secs(wall),
+            at: self.mono + Duration::from_secs(mono),
+        }
     }
 }
 
@@ -33,10 +56,10 @@ fn a_key_about_to_expire_is_renewed_by_running_its_command_again() {
         dir.mark("runs"),
         dir.path("runs").display()
     );
-    let (env, start) = (env(), SystemTime::now());
-    let mut held = Held::fetch(&at(&env, start, 0), &cmd);
-    assert_eq!(held.key(&at(&env, start, 30), &cmd).as_deref(), Ok("k1"));
-    assert_eq!(held.key(&at(&env, start, 61), &cmd).as_deref(), Ok("k2"));
+    let (env, start, mut held) = (env(), Start::now(), Held::Never);
+    assert_eq!(held.key(&start.after(&env, 0), &cmd).as_deref(), Ok("k1"));
+    assert_eq!(held.key(&start.after(&env, 30), &cmd).as_deref(), Ok("k1"));
+    assert_eq!(held.key(&start.after(&env, 61), &cmd).as_deref(), Ok("k2"));
     assert_eq!(dir.runs("runs"), 2);
 }
 
@@ -45,13 +68,13 @@ fn a_key_about_to_expire_is_renewed_by_running_its_command_again() {
 fn an_answers_renew_command_renews_it() {
     let first =
         r#"printf '%s' '{"key": "first", "expires_in": 120, "renew_command": "echo renewed"}'"#;
-    let (env, start) = (env(), SystemTime::now());
-    let mut held = Held::fetch(&at(&env, start, 0), first);
-    assert_eq!(held.key(&at(&env, start, 0), first).as_deref(), Ok("first"));
+    let (env, start, mut held) = (env(), Start::now(), Held::Never);
     assert_eq!(
-        held.key(&at(&env, start, 61), first).as_deref(),
-        Ok("renewed")
+        held.key(&start.after(&env, 0), first).as_deref(),
+        Ok("first")
     );
+    let renewed = held.key(&start.after(&env, 61), first);
+    assert_eq!(renewed.as_deref(), Ok("renewed"));
 }
 
 /// A command that failed (a vault still locked when the conversation
@@ -66,14 +89,57 @@ fn a_failed_first_run_is_tried_again_after_a_while() {
         dir.mark("runs"),
         unlocked.display()
     );
-    let (env, start) = (env(), SystemTime::now());
-    let mut held = Held::fetch(&at(&env, start, 0), &cmd);
-    let first = held.key(&at(&env, start, 5), &cmd);
+    let (env, start, mut held) = (env(), Start::now(), Held::Never);
+    let first = held.key(&start.after(&env, 0), &cmd);
     assert!(matches!(first, Err(KeyFailure::Exit { .. })), "{first:?}");
+    let soon = held.key(&start.after(&env, 5), &cmd);
+    assert!(matches!(soon, Err(KeyFailure::Exit { .. })), "{soon:?}");
     assert_eq!(dir.runs("runs"), 1, "tried again too soon");
     std::fs::write(&unlocked, "").unwrap();
-    assert_eq!(held.key(&at(&env, start, 11), &cmd).as_deref(), Ok("k"));
+    assert_eq!(held.key(&start.after(&env, 11), &cmd).as_deref(), Ok("k"));
     assert_eq!(dir.runs("runs"), 2);
+}
+
+/// A failure's wait counts from when its run ended: a command that hangs
+/// until the timeout is not run again at the next ask.
+#[test]
+fn a_slow_failure_waits_from_when_its_run_ended() {
+    let dir = Scratch::new("keyretry-slow");
+    let cmd = format!("{}; sleep 1; exit 3", dir.mark("runs"));
+    let (env, start, mut held) = (env(), Start::now(), Held::Never);
+    let first = held.key(&start.after(&env, 0), &cmd);
+    assert!(matches!(first, Err(KeyFailure::Exit { .. })), "{first:?}");
+    let again = held.key(&start.after(&env, 10), &cmd);
+    assert!(matches!(again, Err(KeyFailure::Exit { .. })), "{again:?}");
+    assert_eq!(dir.runs("runs"), 1, "run again before its wait was over");
+}
+
+/// A failure waits on the monotonic clock: the wall clock set back an hour
+/// (a correction, a machine waking) does not hold the next run back.
+#[test]
+fn a_wall_clock_set_back_does_not_stretch_a_failures_wait() {
+    let dir = Scratch::new("keyretry-clock");
+    let cmd = format!("{}; exit 3", dir.mark("runs"));
+    let (env, start, mut held) = (env(), Start::now(), Held::Never);
+    let first = held.key(&start.at(&env, 3_600, 0), &cmd);
+    assert!(matches!(first, Err(KeyFailure::Exit { .. })), "{first:?}");
+    let again = held.key(&start.at(&env, 0, 11), &cmd);
+    assert!(matches!(again, Err(KeyFailure::Exit { .. })), "{again:?}");
+    assert_eq!(dir.runs("runs"), 2, "the wait followed the wall clock");
+}
+
+/// Asking why there is no key runs nothing: it is what the last run left,
+/// even once that run's wait is over.
+#[test]
+fn why_none_reports_the_last_run_and_runs_nothing() {
+    let dir = Scratch::new("keywhy");
+    let cmd = format!("{}; exit 3", dir.mark("runs"));
+    let (env, start, mut held) = (env(), Start::now(), Held::Never);
+    assert!(held.why_none(&start.after(&env, 0)).is_none());
+    let first = held.key(&start.after(&env, 0), &cmd);
+    let why = held.why_none(&start.after(&env, 60));
+    assert_eq!(why, first.err());
+    assert_eq!(dir.runs("runs"), 1);
 }
 
 /// A renewal that fails while the key still works keeps the key, and is not
@@ -85,12 +151,22 @@ fn a_failed_renewal_keeps_the_key_until_it_expires_then_says_why() {
     let renew = format!("{}; echo vault sealed >&2; exit 9", dir.mark("runs"));
     let answer = format!(r#"{{"key": "first", "expires_in": 120, "renew_command": "{renew}"}}"#);
     let cmd = format!("printf '%s' '{answer}'");
-    let (env, start) = (env(), SystemTime::now());
-    let mut held = Held::fetch(&at(&env, start, 0), &cmd);
-    assert_eq!(held.key(&at(&env, start, 61), &cmd).as_deref(), Ok("first"));
-    assert_eq!(held.key(&at(&env, start, 65), &cmd).as_deref(), Ok("first"));
+    let (env, start, mut held) = (env(), Start::now(), Held::Never);
+    assert_eq!(
+        held.key(&start.after(&env, 0), &cmd).as_deref(),
+        Ok("first")
+    );
+    assert_eq!(
+        held.key(&start.after(&env, 61), &cmd).as_deref(),
+        Ok("first")
+    );
+    assert_eq!(
+        held.key(&start.after(&env, 65), &cmd).as_deref(),
+        Ok("first")
+    );
+    assert!(held.why_none(&start.after(&env, 65)).is_none());
     assert_eq!(dir.runs("runs"), 1, "tried again too soon");
-    let why = held.key(&at(&env, start, 125), &cmd);
+    let why = held.key(&start.after(&env, 125), &cmd);
     let Err(KeyFailure::Expired(renewal)) = &why else {
         panic!("{why:?}");
     };
