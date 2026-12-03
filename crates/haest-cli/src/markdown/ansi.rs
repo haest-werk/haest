@@ -50,7 +50,9 @@ fn sgr(style: Style) -> Option<String> {
         .map(|(_, code)| *code)
         .collect();
     codes.extend(style.fg.map(|c| match c {
+        Color::Red => "31",
         Color::Green => "32",
+        Color::Yellow => "33",
         Color::Blue => "34",
         Color::Magenta => "35",
         Color::Cyan => "36",

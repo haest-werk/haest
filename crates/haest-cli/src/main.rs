@@ -23,6 +23,7 @@ compile_error!(
 
 mod acp;
 mod agents;
+mod anvil;
 mod args;
 mod ask;
 #[cfg(feature = "daemon")]

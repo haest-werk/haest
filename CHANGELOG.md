@@ -123,6 +123,25 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   from a pane `$TMUX_PANE` names. haest-config gains the `term_status`
   setting (`auto` or `off`, default `auto`; `HAEST_TERM_STATUS`,
   `--term-status`), `Config::term_status` and the `TermStatus` enum.
+- haest-cli: ANVIL blocks at the terminal. Where the answer is drawn as
+  markdown, an `anvil` fence is drawn as a frame per block once it closes:
+  its prompt, rows numbered with the `recommend=` row and `!` rows marked,
+  fields and dials, the notes, cards, boards, charts, flows and messages
+  as text, and the parser's warnings last; a kind the parser does not know
+  shows as written. A fence the answer cut off says so and is never asked.
+  Once a turn has ended, the REPL asks each block of the kinds the `anvil`
+  setting names a line at a time (a row's number, numbers with commas for
+  several, each field with its checks, a notch per dial; Enter keeps
+  `default=`; a pick of a `!` row is confirmed first; a `secret` is typed
+  hidden), says
+  why an answer is refused and asks again, and sends the answers as your
+  next turn, one `<stamp>` per block as the anvil-md crate writes it. A
+  block a stamp in the conversation already answered is never asked again.
+  Ctrl+D or Ctrl+C at a question leaves the questions unanswered and opens
+  the prompt, for a reply in your own words; input another program sends
+  meanwhile wins, as it does for an approval. `-p` and `haest attach` draw
+  the blocks and ask none (`haest attach` says so); `--json` and
+  `--stdio` are as before.
 
 ### Breaking changes
 

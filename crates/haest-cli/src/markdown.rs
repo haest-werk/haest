@@ -16,14 +16,26 @@ mod table;
 mod walk;
 mod wrap;
 
-pub(crate) use self::{ansi::ansi, line::Line, stream::Feed};
+pub(crate) use self::{
+    ansi::{ansi, openable},
+    fence::anvil_fences,
+    line::{Color, DIM, Line, Modifier, Span, Style},
+    stream::Feed,
+    wrap::wrap,
+};
 use crate::render::inert;
 
 /// The model's `text` as a span holds it: inert, on one line (a tab or a
 /// line break as a space; wrapping decides where lines break).
-fn one_line(text: &str) -> String {
+pub(crate) fn one_line(text: &str) -> String {
     inert(text).replace(['\t', '\n'], " ")
 }
 
+/// `src`, markdown, drawn whole at `width` columns: a block's own markdown
+/// inside a fenced block (an ANVIL note's body).
+pub(crate) fn lines(src: &str, width: usize) -> Vec<Line> {
+    walk::draw(src, width, None).lines
+}
+
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

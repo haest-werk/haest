@@ -1,0 +1,152 @@
+//! The questions asked at this terminal once a turn has ended, before the
+//! REPL's prompt opens ([`ask`]): each block of the answer in turn, a line
+//! at a time, through the terminal's own question as an approval is asked
+//! (`ask.rs`: only what is typed once the question is drawn answers it).
+//!
+//! Ctrl+D (on an empty line) or Ctrl+C leaves the questions: none is
+//! answered, and the prompt opens for a reply in the human's own words,
+//! which goes as an ordinary turn. Input another program sends meanwhile
+//! wins, as a peer's answer to an approval does (D44): the questions are
+//! left, and its turn runs.
+
+use anvil_md::{Block, Stamp};
+use haest::{
+    runtime::Ui,
+    session::{Body, SessionError, Subscription},
+    wire::Outbound,
+};
+
+use super::{
+    Questions,
+    question::{Question, Taken},
+};
+use crate::{ask, render, run::Session, term::TermUi};
+
+/// The questions of `session` as it starts here: the kinds its `anvil`
+/// setting asks, and the answer it ends with (a resumed one's) already
+/// seen.
+///
+/// # Errors
+///
+/// [`SessionError::Closed`], when the conversation ended.
+pub(crate) async fn questions(session: &Session) -> Result<Questions, SessionError> {
+    session
+        .with(|rt| {
+            let kinds = rt.hooks().settings().anvil;
+            Box::pin(async move { Questions::new(kinds, rt.agent().history()) })
+        })
+        .await
+}
+
+/// Asks the blocks `questions` says are due in the conversation's last
+/// answer. The stamps of the blocks answered, one per line in the order
+/// asked, for the next user turn; None when there was nothing to ask, or
+/// the human (or another program) left the questions.
+///
+/// # Errors
+///
+/// [`SessionError::Closed`], when the conversation ended.
+pub(crate) async fn ask(
+    session: &Session,
+    ui: &TermUi,
+    questions: &mut Questions,
+) -> Result<Option<String>, SessionError> {
+    if questions.asks_nothing() || ask::interactive(false).is_err() {
+        return Ok(None);
+    }
+    let history = session.history().await?.messages;
+    let blocks = questions.due(&history);
+    // Another program's input waiting already moved the conversation on.
+    if blocks.is_empty() || session.snapshot().await?.queued > 0 {
+        return Ok(None);
+    }
+    let stream = session.subscribe(u64::MAX);
+    let stamps = tokio::select! {
+        stamps = answers(ui, &blocks) => stamps,
+        sent = moved_on(stream) => {
+            if sent {
+                ui.info("Another program sent input: it runs now, and the questions stay unanswered.");
+            }
+            None
+        }
+    };
+    Ok(stamps.map(|stamps| {
+        stamps.iter().for_each(|s| questions.answered(s.block()));
+        let xml: Vec<String> = stamps.iter().map(Stamp::to_xml).collect();
+        xml.join("\n")
+    }))
+}
+
+/// The human's answers to `blocks`, in order; None once they leave.
+async fn answers(ui: &TermUi, blocks: &[Block]) -> Option<Vec<Stamp>> {
+    let drawn = ui.term.lock().unwrap().draws_markdown();
+    let what = match blocks.len() {
+        1 => "a question: answer it".to_owned(),
+        n => format!("{n} questions: answer each"),
+    };
+    ui.info(&format!(
+        "The answer asks {what} below, or press Ctrl+D to leave and reply in your own words."
+    ));
+    let mut stamps = Vec::new();
+    for block in blocks {
+        let mut question = Question::new(block, drawn);
+        loop {
+            let Some(line) = line(ui, &question.ask(), question.hidden()).await else {
+                ui.info("Left the questions unanswered: reply at the prompt.");
+                return None;
+            };
+            match question.take(&line) {
+                Taken::Next => {}
+                Taken::Refused(why) => ui.warn(&why),
+                Taken::Stamped(stamp, said) => {
+                    ui.info(&said);
+                    stamps.push(stamp);
+                    break;
+                }
+            }
+        }
+    }
+    Some(stamps)
+}
+
+/// The line the human types at `question`, drawn as the terminal's own
+/// question; `hidden`: not shown as it is typed. None on Ctrl+D or Ctrl+C,
+/// or when the question can no longer be drawn (the conversation ended).
+async fn line(ui: &TermUi, question: &str, hidden: bool) -> Option<String> {
+    let _terminal = ui.stdin.lock().await;
+    // The terminal's status says a question waits, never which.
+    let asking = render::Asked {
+        kind: render::Kind::Question,
+        tool: None,
+    };
+    let mut answering = ui.ask(question, None, asking);
+    if !answering.drawn().await {
+        return None;
+    }
+    let read = async {
+        if hidden {
+            ask::read_hidden().await
+        } else {
+            ask::read_answer().await
+        }
+    };
+    let line = tokio::select! {
+        line = read => line,
+        _ = tokio::signal::ctrl_c() => None,
+    };
+    answering.answered(line.as_deref());
+    line
+}
+
+/// Resolves once another program's input waits for a turn (true), or the
+/// conversation's stream ends (false).
+async fn moved_on(mut stream: Subscription) -> bool {
+    while let Some(frame) = stream.recv().await {
+        if let Body::Wire(Outbound::Status(now)) = &frame.body
+            && now.queued > 0
+        {
+            return true;
+        }
+    }
+    false
+}

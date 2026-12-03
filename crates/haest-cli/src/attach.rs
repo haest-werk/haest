@@ -5,7 +5,8 @@
 //! `daemon/slash.rs`); an approval it asks is answered on the prompt's next
 //! line. Ctrl+C stops the turn that runs. Ctrl+D or /detach leaves it
 //! running, /stop ends it. Several terminals may attach to one session,
-//! each seeing the others' input.
+//! each seeing the others' input. An answer's ANVIL blocks are drawn and
+//! never asked here: it says so, and a reply goes in the human's words.
 
 mod view;
 
@@ -280,6 +281,10 @@ impl Following {
         let shown = self.view.lock().unwrap().frame(frame);
         match shown {
             Shown::Frame => self.term.lock().unwrap().frame(frame, Instant::now()),
+            Shown::FrameThen(level, text) => {
+                self.term.lock().unwrap().frame(frame, Instant::now());
+                self.say(level, &text);
+            }
             Shown::Line(level, text) => self.say(level, &text),
             Shown::Nothing => {}
         }

@@ -87,11 +87,7 @@ pub(crate) struct Asked {
 pub(crate) enum Kind {
     /// An approval to run a tool call.
     Permission,
-    /// An answer the human types.
-    #[expect(
-        dead_code,
-        reason = "wt/anvil-term asks ANVIL questions at the terminal with it; not on main yet"
-    )]
+    /// An answer the human types (an ANVIL block's, `anvil::terminal`).
     Question,
 }
 

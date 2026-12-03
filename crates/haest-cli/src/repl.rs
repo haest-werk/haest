@@ -12,6 +12,11 @@
 //! it, since it came first. Whatever arrives during a turn is steered into
 //! it, and what is left runs right after.
 //!
+//! An answer that ends a turn with ANVIL blocks of the kinds the `anvil`
+//! setting asks has them asked before the prompt opens (`anvil.rs`); the
+//! answers go as the human's next turn. Ctrl+D or Ctrl+C there leaves them
+//! unanswered, and the prompt opens.
+//!
 //! The conversation may end under the prompt: a peer with command access
 //! closes it, or it fails. The prompt says so at once, with what leaving
 //! would drop. The sandbox is haest's until it exits, so /changes and /apply
@@ -21,7 +26,7 @@ use std::sync::Arc;
 
 use haest::{
     runtime::{REAL_FS, Sandbox, Slash, Ui},
-    session::{Hold, SessionError},
+    session::{Hold, Input, SessionError},
     wire::Level,
 };
 use rustyline::error::ReadlineError;
@@ -29,6 +34,7 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
+    anvil,
     prompt::Prompt,
     run::{self, Session},
     term::{Runtime, TermUi},
@@ -52,7 +58,7 @@ async fn handle(session: &Session, ui: &TermUi, line: &str) -> anyhow::Result<bo
     let outcome = outcome?;
     match outcome {
         Slash::Send(text) => {
-            let turn = session.send_input(haest::session::Input::human(text))?;
+            let turn = session.send_input(Input::human(text))?;
             drop(hold);
             // Its end, or the gate's refusal: either way the prompt is back.
             let _ = turn.await;
@@ -158,6 +164,11 @@ async fn converse(
     prompt: &Prompt,
     first: Option<String>,
 ) -> anyhow::Result<Stopped> {
+    let mut questions = match anvil::questions(session).await {
+        Ok(questions) => questions,
+        Err(SessionError::Closed) => return Ok(Stopped::Ended(None)),
+        Err(e) => return Err(e.into()),
+    };
     let mut go_on = match first {
         Some(p) => match handle(session, ui, &p).await {
             Err(e) if ended(&e) => return Ok(Stopped::Ended(None)),
@@ -188,7 +199,28 @@ async fn converse(
                 Err(e) => return Err(e.into()),
             },
         };
-        if !go_on {
+        if go_on {
+            // The answer's ANVIL questions, asked before the prompt opens
+            // (still held: nothing starts meanwhile). The answers go as the
+            // human's next turn, after what already waited.
+            let sent = anvil::ask(session, ui, &mut questions)
+                .await
+                .and_then(|stamps| {
+                    stamps
+                        .map(|s| session.send_input(Input::human(s)))
+                        .transpose()
+                });
+            match sent {
+                Ok(Some(turn)) => {
+                    drop(hold);
+                    let _ = turn.await;
+                    continue;
+                }
+                Ok(None) => {}
+                Err(SessionError::Closed) => return Ok(Stopped::Ended(untaken)),
+                Err(e) => return Err(e.into()),
+            }
+        } else {
             let lost = session
                 .with(|rt| Box::pin(async move { before_quitting(rt).await }))
                 .await;

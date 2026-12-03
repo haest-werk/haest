@@ -138,6 +138,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "anvil-md"
+version = "0.1.0"
+
+[[package]]
 name = "anyhow"
 version = "1.0.104"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1155,6 +1159,7 @@ name = "haest-cli"
 version = "0.10.2"
 dependencies = [
  "agent-client-protocol",
+ "anvil-md",
  "anyhow",
  "async-trait",
  "base64 0.22.1",

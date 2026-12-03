@@ -8,7 +8,7 @@ use super::line::{self, BREAK, Line, Span};
 
 /// `spans` in rows of at most `width` columns. Only a character wider than
 /// `width` on its own (a wide one in a 1-column room) makes a wider row.
-pub(super) fn wrap(spans: &[Span], width: usize) -> Vec<Line> {
+pub(crate) fn wrap(spans: &[Span], width: usize) -> Vec<Line> {
     let mut rows = Rows {
         width,
         ..Rows::default()

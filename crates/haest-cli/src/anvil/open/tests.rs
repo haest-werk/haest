@@ -1,0 +1,100 @@
+//! Which blocks are asked once a turn has ended: closed fences of the
+//! kinds asked, each block once, never one a stamp answered.
+
+use haest::{AssistantMessage, AssistantPart, Message, StopReason, settings::AnvilKinds};
+
+use super::Questions;
+
+fn answer(text: &str, stop_reason: StopReason) -> Message {
+    let mut answer = AssistantMessage::start("p", "m");
+    answer
+        .content
+        .push(AssistantPart::Text { text: text.into() });
+    answer.stop_reason = stop_reason;
+    Message::Assistant(answer)
+}
+
+fn said(text: &str) -> Message {
+    answer(text, StopReason::EndTurn)
+}
+
+const ENV: &str = "Where to?\n\n```anvil\n@choice id=env\n? Deploy where?\n- prod | Production\n- stage | Staging\n```\n";
+
+/// The ids of what is due now.
+fn due(questions: &mut Questions, history: &[Message]) -> Vec<String> {
+    let blocks = questions.due(history);
+    blocks
+        .iter()
+        .map(|b| b.id.as_ref().unwrap().as_str().to_owned())
+        .collect()
+}
+
+fn asking(kinds: AnvilKinds) -> Questions {
+    Questions::new(kinds, &[])
+}
+
+#[test]
+fn a_closed_block_of_a_kind_asked_is_due_once() {
+    let mut questions = asking(AnvilKinds::ALL);
+    let history = [Message::user("go"), said(ENV)];
+    assert_eq!(due(&mut questions, &history), ["env"]);
+    assert!(due(&mut questions, &history).is_empty(), "asked twice");
+}
+
+/// A fence the answer never closed is not asked (§5): it streamed, and
+/// the answer ended before it closed.
+#[test]
+fn a_fence_never_closed_is_never_due() {
+    let mut questions = asking(AnvilKinds::ALL);
+    let cut = ENV.trim_end().strip_suffix("```").unwrap();
+    assert!(due(&mut questions, &[Message::user("go"), said(cut)]).is_empty());
+}
+
+/// A block a user turn already answered with a stamp is never asked
+/// again, in a later answer that repeats it either; a block answered here
+/// neither.
+#[test]
+fn a_block_already_stamped_is_never_due() {
+    let mut questions = asking(AnvilKinds::ALL);
+    let stamp =
+        "<stamp block=\"env\" kind=\"choice\" value=\"prod\" label=\"Production\">\n</stamp>";
+    let history = [
+        Message::user("go"),
+        said(ENV),
+        Message::user(stamp),
+        said(&format!("Again:\n\n{ENV}")),
+    ];
+    assert!(due(&mut questions, &history).is_empty());
+
+    let mut questions = asking(AnvilKinds::ALL);
+    let first = [Message::user("go"), said(ENV)];
+    assert_eq!(due(&mut questions, &first), ["env"]);
+    questions.answered("env");
+    // A compaction folded the stamp's turn into a summary.
+    let repeated = format!("Once more:\n\n{ENV}");
+    let again = [Message::user("summary"), said(&repeated)];
+    assert!(due(&mut questions, &again).is_empty());
+}
+
+/// Only the kinds the `anvil` setting asks; with it off, none.
+#[test]
+fn only_the_kinds_asked_are_due() {
+    let history = [Message::user("go"), said(ENV)];
+    assert!(due(&mut asking(AnvilKinds::NONE), &history).is_empty());
+    let mut input_only = AnvilKinds::NONE;
+    input_only.input = true;
+    assert!(due(&mut asking(input_only), &history).is_empty());
+}
+
+/// The answer a resumed conversation ends with is not asked again, and
+/// a turn that did not end with an answer (a failed call) asks nothing.
+#[test]
+fn a_resumed_answer_and_a_failed_turn_ask_nothing() {
+    let history = [Message::user("go"), said(ENV)];
+    let mut questions = Questions::new(AnvilKinds::ALL, &history);
+    assert!(due(&mut questions, &history).is_empty());
+
+    let mut questions = asking(AnvilKinds::ALL);
+    let failed = [Message::user("go"), answer(ENV, StopReason::Error)];
+    assert!(due(&mut questions, &failed).is_empty());
+}

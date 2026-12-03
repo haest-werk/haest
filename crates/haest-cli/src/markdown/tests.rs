@@ -65,7 +65,7 @@ fn doc() -> String {
     )
 }
 
-fn whole(md: &str, width: usize) -> Vec<Line> {
+pub(crate) fn whole(md: &str, width: usize) -> Vec<Line> {
     let mut feed = Feed::default();
     let mut lines = feed.push(md, width);
     lines.extend(feed.finish(width));
@@ -73,7 +73,7 @@ fn whole(md: &str, width: usize) -> Vec<Line> {
 }
 
 /// `md` handed over `size` characters at a time.
-fn in_pieces(md: &str, size: usize, width: usize) -> Vec<Line> {
+pub(crate) fn in_pieces(md: &str, size: usize, width: usize) -> Vec<Line> {
     let chars: Vec<char> = md.chars().collect();
     let mut feed = Feed::default();
     let mut lines = Vec::new();
@@ -214,7 +214,7 @@ fn nothing_the_model_wrote_acts_on_the_terminal() {
 
 /// What in `out` is not text or one of haest's own escapes: SGR (`ESC [
 /// digits m`) and OSC 8 around printable ASCII.
-fn foreign(out: &str) -> Vec<String> {
+pub(crate) fn foreign(out: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut rest = out;
     while let Some(c) = rest.chars().next() {

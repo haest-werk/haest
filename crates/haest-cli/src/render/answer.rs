@@ -31,6 +31,12 @@ impl<O: Write, E: Write> Renderer<O, E> {
         self
     }
 
+    /// The answer is drawn as markdown: an ANVIL block in it is on the
+    /// screen as a frame, its rows numbered.
+    pub(crate) fn draws_markdown(&self) -> bool {
+        self.drawing.is_some()
+    }
+
     /// Answer text, to stdout as it comes.
     pub(super) fn answer(&mut self, text: &str) {
         if text.is_empty() {

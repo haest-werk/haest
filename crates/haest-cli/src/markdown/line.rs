@@ -11,7 +11,9 @@ use unicode_width::UnicodeWidthStr;
 /// A foreground colour: ratatui's `Color` of the same name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Color {
+    Red,
     Green,
+    Yellow,
     Blue,
     Magenta,
     Cyan,

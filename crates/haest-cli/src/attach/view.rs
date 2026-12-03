@@ -6,12 +6,13 @@
 use std::collections::{HashSet, VecDeque};
 
 use haest::{
+    LoopEvent,
     mods::ApprovalRequest,
     session::{Body, Frame},
     wire::{Answer, Level, Outbound, State},
 };
 
-use crate::mods::asked;
+use crate::{anvil, mods::asked};
 
 /// How an approval ask is answered here.
 const ANSWER_HERE: &str = "Answer at the prompt: y (yes), a (always) or n (no).";
@@ -33,11 +34,16 @@ pub(super) enum Line {
     Send(String),
 }
 
+/// What an answer with ANVIL questions in it says here.
+const NOT_ASKED_HERE: &str = "This answer asks questions that haest attach only draws: reply at the prompt in your own words.";
+
 /// What the terminal shows of one frame.
 #[derive(Debug, PartialEq)]
 pub(super) enum Shown {
     /// The frame, as any watcher shows it.
     Frame,
+    /// The frame, then this line.
+    FrameThen(Level, String),
     /// This line instead.
     Line(Level, String),
     /// Nothing.
@@ -81,10 +87,17 @@ impl View {
 
     /// `frame` taken in, and what to show of it: an approval ask is a
     /// question answered here, its end a line unless it was answered here;
-    /// a connection's own frames are nothing.
+    /// an answer with ANVIL questions says they are not asked here; a
+    /// connection's own frames are nothing.
     pub(super) fn frame(&mut self, frame: &Frame) -> Shown {
-        let Body::Wire(wire) = &frame.body else {
-            return Shown::Frame;
+        let wire = match &frame.body {
+            Body::Wire(wire) => wire,
+            Body::Loop(LoopEvent::Assistant { message })
+                if frame.path.is_main() && anvil::asks_anything(&message.text()) =>
+            {
+                return Shown::FrameThen(Level::Info, NOT_ASKED_HERE.into());
+            }
+            Body::Loop(_) => return Shown::Frame,
         };
         match wire {
             Outbound::Hello { .. } | Outbound::Reply { .. } => Shown::Nothing,
@@ -150,7 +163,7 @@ mod tests {
     use haest::wire::{Answerer, Snapshot};
 
     use super::*;
-    use crate::render::tests::wire_frame;
+    use crate::render::tests::{loop_frame, wire_frame};
 
     fn approval_ask(ask: u64) -> Frame {
         wire_frame(
@@ -232,6 +245,24 @@ mod tests {
         assert_eq!(view.line("/stop"), Line::Stop);
         assert_eq!(view.line("/help"), Line::Help);
         assert_eq!(view.line("/compact"), Line::Send("/compact".into()));
+    }
+
+    /// An answer that asks ANVIL questions is shown, and says they are not
+    /// asked here; one that asks none is shown alone.
+    #[test]
+    fn an_answer_with_questions_says_they_are_not_asked_here() {
+        let answer = |seq, text: &str| {
+            let mut message = haest::AssistantMessage::start("p", "m");
+            message
+                .content
+                .push(haest::AssistantPart::Text { text: text.into() });
+            loop_frame(seq, LoopEvent::Assistant { message })
+        };
+        let mut view = View::default();
+        let asks = "```anvil\n@choice id=env\n? Where?\n- a | A\n- b | B\n```\n";
+        assert!(matches!(view.frame(&answer(1, asks)), Shown::FrameThen(..)));
+        let shows = "```anvil\n@note\n? Done\n```\n";
+        assert_eq!(view.frame(&answer(2, shows)), Shown::Frame);
     }
 
     #[test]
