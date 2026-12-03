@@ -9,7 +9,6 @@
 use haest_core::{
     messages::{AssistantMessage, AssistantPart, Message},
     provider::{Effort, ProviderRequest, ThinkingDisplay, ToolSpec},
-    remedy::{Limit, Remedies},
 };
 use serde_json::{Map, Value, json};
 
@@ -17,7 +16,7 @@ use super::ResponsesOptions;
 use crate::{
     openai_media::{RESPONSES, with_tool_media},
     result_text,
-    send::{Refusal, is_openai_api},
+    send::is_openai_api,
 };
 
 /// gpt-5.5 accepts none|low|medium|high|xhigh ('max' and 'minimal' are 400s), so ours clamp onto those.
@@ -33,32 +32,24 @@ fn effort_name(effort: Effort) -> &'static str {
     }
 }
 
-/// The `reasoning` field for `effort`: OpenAI's level (`off` is `none`,
-/// `xhigh` and `max` are both `xhigh`), and `summary: "auto"` only when
+/// Whether a request at `effort` asks for a reasoning summary: only when
 /// `display` asks for the thinking text and there is reasoning to summarize
-/// (above `off`): OpenAI refuses a summary to an organization it has not
-/// verified ([`refusal_message`], bug B3). None effort sends no `reasoning` at all:
+/// (an effort above `off`). OpenAI refuses a summary to an organization it
+/// has not verified (bug B3).
+pub(crate) fn asks_for_summary(effort: Option<Effort>, display: ThinkingDisplay) -> bool {
+    display == ThinkingDisplay::Summarized && effort.is_some_and(|e| e != Effort::Off)
+}
+
+/// The `reasoning` field for `effort`: OpenAI's level (`off` is `none`,
+/// `xhigh` and `max` are both `xhigh`), and `summary: "auto"` when
+/// [`asks_for_summary`]. None effort sends no `reasoning` at all:
 /// non-reasoning models reject the key.
 pub(crate) fn reasoning_params(effort: Option<Effort>, display: ThinkingDisplay) -> Option<Value> {
-    let effort = effort?;
-    let mut reasoning = json!({"effort": effort_name(effort)});
-    if display == ThinkingDisplay::Summarized && effort != Effort::Off {
+    let mut reasoning = json!({"effort": effort_name(effort?)});
+    if asks_for_summary(effort, display) {
         reasoning["summary"] = json!("auto");
     }
     Some(reasoning)
-}
-
-/// What the human reads for `refusal`: OpenAI's message, and after the
-/// refusal of the summary [`reasoning_params`] asks for (400,
-/// `unsupported_value` on `reasoning.summary`: an organization OpenAI has
-/// not verified) the host's `remedies` for [`Limit::ThinkingSummary`], its
-/// way to stop asking.
-pub(crate) fn refusal_message(refusal: &Refusal, remedies: &Remedies) -> String {
-    let text = refusal.to_string();
-    if refusal.is(400, "reasoning.summary", "unsupported_value") {
-        return remedies.add_to(text, Limit::ThinkingSummary);
-    }
-    text
 }
 
 fn to_responses_tools(tools: &[ToolSpec]) -> Vec<Value> {

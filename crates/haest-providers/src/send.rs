@@ -16,7 +16,7 @@ use std::{
 };
 
 use futures::StreamExt;
-use haest_core::{error::report, remedy::Remedies};
+use haest_core::error::report;
 use haest_http::{
     __private::{authority, join_path},
     Body, HttpClientRef, HttpError, Request, Response, check_endpoint_url,
@@ -36,10 +36,9 @@ pub(crate) use shell::{endpoint_options, sender_provider};
 pub const HEADERS_TIMEOUT: Duration = Duration::from_secs(600);
 
 /// How a provider sends its requests: the HTTP client, the retry policy, how
-/// long one try waits for its status and headers, how long an answer's
-/// stream may go silent, and the host's words after a refusal a setting
-/// caused. Every provider holds one; `with_retry`, `with_headers_timeout`,
-/// `with_stall_timeout` (and the Responses provider's `with_remedies`) set it.
+/// long one try waits for its status and headers, and how long an answer's
+/// stream may go silent. Every provider holds one; `with_retry`,
+/// `with_headers_timeout` and `with_stall_timeout` set it.
 #[derive(Debug, Clone)]
 pub(crate) struct Sender {
     pub(crate) http: HttpClientRef,
@@ -47,27 +46,22 @@ pub(crate) struct Sender {
     pub(crate) headers_timeout: Duration,
     /// None: an answer's stream may go silent for as long as the turn runs.
     pub(crate) stall_timeout: Option<Duration>,
-    /// What the host says after a refusal a setting caused
-    /// ([`StreamFold::refused`](crate::driver::StreamFold::refused)).
-    pub(crate) remedies: Remedies,
 }
 
 impl Sender {
     /// Over `http`, with the default [`RetryPolicy`] and [`HEADERS_TIMEOUT`],
-    /// no stall timeout and no remedies.
+    /// and no stall timeout.
     pub(crate) fn new(http: HttpClientRef) -> Self {
         Self {
             http,
             retry: RetryPolicy::default(),
             headers_timeout: HEADERS_TIMEOUT,
             stall_timeout: None,
-            remedies: Remedies::default(),
         }
     }
 
     /// POST until the server answers 2xx, a refusal is final, or the retries
-    /// run out. The error's Display is the message for
-    /// `AssistantMessage::error_message`.
+    /// run out.
     ///
     /// A URL with an `@` past its host, or with no host, is never sent to
     /// ([`check_endpoint_url`]): a base URL whose password holds an

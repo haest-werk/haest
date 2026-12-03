@@ -11,12 +11,11 @@ use haest_core::{
     catalog::ModelPricing,
     messages::{AssistantMessage, AssistantPart, StopReason, ToolCall},
     provider::{ProviderEvent, book_priced_cost, mark_stream_failed},
-    remedy::Remedies,
+    remedy::{Limit, Remedies},
 };
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-use super::convert::refusal_message;
 use crate::{
     driver::{Step, StreamFold, count, openai_json, parse_args, str_field, text_of},
     send::Refusal,
@@ -36,6 +35,10 @@ pub(crate) struct ResponsesFold {
     incomplete: Option<String>,
     /// The configured price of the model asked for: the API reports no cost.
     price: Option<ModelPricing>,
+    /// The host's remedies when the request asked for a reasoning summary:
+    /// what follows OpenAI's refusal of that summary. None for a request
+    /// that asked for none, which a remedy to stop asking would only mislead.
+    summary_remedies: Option<Remedies>,
 }
 
 impl ResponsesFold {
@@ -46,7 +49,15 @@ impl ResponsesFold {
             refused: false,
             incomplete: None,
             price,
+            summary_remedies: None,
         }
+    }
+
+    /// The same fold for a request that asked for a reasoning summary, the
+    /// host's `remedies` added after OpenAI's refusal of it.
+    pub(super) fn asking_for_summary(mut self, remedies: Remedies) -> Self {
+        self.summary_remedies = Some(remedies);
+        self
     }
 
     fn apply_response(&mut self, r: &Value) {
@@ -284,8 +295,17 @@ impl StreamFold for ResponsesFold {
         self.msg
     }
 
-    /// A refused reasoning summary names the setting that asked for it.
-    fn refused(refusal: &Refusal, remedies: &Remedies) -> String {
-        refusal_message(refusal, remedies)
+    /// OpenAI's message, and after its refusal of the summary this request
+    /// asked for (400, `unsupported_value` on `reasoning.summary`: an
+    /// organization it has not verified) the host's remedy for
+    /// [`Limit::ThinkingSummary`], its way to stop asking.
+    fn refused(&self, refusal: &Refusal) -> String {
+        let text = refusal.to_string();
+        match &self.summary_remedies {
+            Some(remedies) if refusal.is(400, "reasoning.summary", "unsupported_value") => {
+                remedies.add_to(text, Limit::ThinkingSummary)
+            }
+            _ => text,
+        }
     }
 }

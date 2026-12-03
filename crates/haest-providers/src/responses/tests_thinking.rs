@@ -62,13 +62,18 @@ fn host_remedy() -> Remedies {
     Remedies::new(|limit| (limit == Limit::ThinkingSummary).then(|| "HOST-REMEDY".to_string()))
 }
 
-async fn refused_with(reply: FakeReply) -> String {
+/// What `req` failed with, refused with `reply`.
+async fn refused(req: ProviderRequest, reply: FakeReply) -> String {
     let http = FakeHttp::new([reply]);
     let provider = ResponsesProvider::new(ResponsesOptions::new("openai", "k"), http)
         .with_remedies(host_remedy());
-    let (_, msg) = collect(provider.stream(summarized(Effort::High))).await;
+    let (_, msg) = collect(provider.stream(req)).await;
     assert_eq!(msg.stop_reason, StopReason::Error);
     msg.error_message.unwrap_or_default()
+}
+
+async fn refused_with(reply: FakeReply) -> String {
+    refused(summarized(Effort::High), reply).await
 }
 
 /// The host's way to stop asking (its setting) follows OpenAI's message.
@@ -77,6 +82,21 @@ async fn a_refused_summary_carries_the_hosts_remedy() {
     let error = refused_with(refusal("reasoning.summary", "unsupported_value")).await;
     assert!(error.contains("organization must be verified"), "{error}");
     assert!(error.contains("HOST-REMEDY"), "{error}");
+}
+
+/// A request that asked for no summary is not told to stop asking for one
+/// (it already does): the remedy follows only a refusal of the summary
+/// that request asked for.
+#[tokio::test]
+async fn a_request_that_asked_for_no_summary_gets_no_remedy() {
+    for req in [
+        request("gpt-5.5").with_effort(Effort::High),
+        summarized(Effort::Off),
+    ] {
+        let error = refused(req, refusal("reasoning.summary", "unsupported_value")).await;
+        assert!(error.contains("organization must be verified"), "{error}");
+        assert!(!error.contains("HOST-REMEDY"), "{error}");
+    }
 }
 
 /// The registry hands its remedies to the `openai` provider it builds.

@@ -10,7 +10,6 @@ use haest_core::{
     error::report,
     messages::AssistantMessage,
     provider::{ProviderEvent, ProviderStream},
-    remedy::Remedies,
 };
 use haest_http::Request;
 use serde_json::{Map, Value};
@@ -37,17 +36,17 @@ pub(crate) trait StreamFold: Send + 'static {
     fn finish(self, failure: Option<&str>, cancel: &CancellationToken) -> AssistantMessage;
 
     /// Why the call failed when the server refused it: the refusal as the API
-    /// said it. A dialect whose request a setting shapes adds, for the
-    /// refusal that setting caused, its own words and the host's `remedies`.
-    fn refused(refusal: &Refusal, _remedies: &Remedies) -> String {
+    /// said it. A fold whose request a setting shaped adds, after the
+    /// refusal that setting caused, the host's way past it.
+    fn refused(&self, refusal: &Refusal) -> String {
         refusal.to_string()
     }
 }
 
-/// Why `sender` got no answer, as the fold `F` says it.
-fn why_failed<F: StreamFold>(sender: &Sender, e: SendError) -> String {
+/// Why the call got no answer, as `fold` says it.
+fn why_failed<F: StreamFold>(fold: &F, e: SendError) -> String {
     match e {
-        SendError::Refused(refusal) => F::refused(&refusal, &sender.remedies),
+        SendError::Refused(refusal) => fold.refused(&refusal),
         SendError::Failed(why) => why,
     }
 }
@@ -63,7 +62,7 @@ pub(crate) fn drive<F: StreamFold>(
     Box::pin(async_stream::stream! {
         let mut failure: Option<String> = None;
         match sender.send(&request, &cancel).await {
-            Err(e) => failure = Some(why_failed::<F>(&sender, e)),
+            Err(e) => failure = Some(why_failed(&fold, e)),
             Ok(resp) => {
                 let mut body = resp.body;
                 let mut parser = SseParser::default();
@@ -140,7 +139,7 @@ pub(crate) fn drive_json<F: JsonFold>(
     let sender = sender.clone();
     Box::pin(futures::stream::once(async move {
         let failure = match sender.send(&request, &cancel).await {
-            Err(e) => Some(why_failed::<F>(&sender, e)),
+            Err(e) => Some(why_failed(&fold, e)),
             Ok(resp) => match send::read_body(resp, JSON_BODY_CAP, &cancel).await {
                 (_, Some(short)) => Some(short),
                 (body, None) => serde_json::from_slice(&body)

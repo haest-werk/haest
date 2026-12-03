@@ -23,7 +23,7 @@ use haest_core::{
     remedy::Remedies,
 };
 
-use convert::build_responses_body;
+use convert::{asks_for_summary, build_responses_body};
 
 use haest_http::Request;
 
@@ -98,9 +98,12 @@ endpoint_options! {
 pub struct ResponsesProvider {
     opts: ResponsesOptions,
     sender: Sender,
+    /// The host's words after OpenAI refuses a summary a request asked for
+    /// ([`with_remedies`](Self::with_remedies)).
+    remedies: Remedies,
 }
 
-sender_provider!(ResponsesProvider, ResponsesOptions);
+sender_provider!(ResponsesProvider, ResponsesOptions, remedies: Remedies::default());
 
 impl ResponsesProvider {
     /// Sends `req` and streams the answer (the
@@ -108,7 +111,10 @@ impl ResponsesProvider {
     /// the trait).
     pub fn stream(&self, req: ProviderRequest) -> ProviderStream {
         let price = self.opts.pricing.get(&req.model).cloned();
-        let fold = stream::ResponsesFold::new(&self.opts.id, &req.model, price);
+        let mut fold = stream::ResponsesFold::new(&self.opts.id, &req.model, price);
+        if asks_for_summary(req.effort, req.thinking_display) {
+            fold = fold.asking_for_summary(self.remedies.clone());
+        }
         if let Some(Err(refused)) = req.prewarm.then(|| self.check_prewarm(&req)) {
             return not_sent(fold, &refused.to_string(), &req.cancel);
         }
@@ -120,7 +126,8 @@ impl ResponsesProvider {
     /// [`Limit::ThinkingSummary`](haest_core::remedy::Limit::ThinkingSummary),
     /// OpenAI refusing the reasoning summary that
     /// [`ThinkingDisplay::Summarized`](haest_core::ThinkingDisplay::Summarized)
-    /// asks for. Without it the refusal is OpenAI's message alone.
+    /// asks for, and only after a request that asked for one. Without it the
+    /// refusal is OpenAI's message alone.
     ///
     /// ```
     /// use haest_core::remedy::Limit;
@@ -133,7 +140,7 @@ impl ResponsesProvider {
     /// ```
     #[must_use]
     pub fn with_remedies(mut self, remedies: impl Into<Remedies>) -> Self {
-        self.sender.remedies = remedies.into();
+        self.remedies = remedies.into();
         self
     }
 

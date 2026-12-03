@@ -10,21 +10,11 @@ use serde_json::Value;
 
 /// Why [`Sender::send`](super::Sender::send) has no answer: the server
 /// refused the request, or it never answered (cancelled, a network error,
-/// a URL never sent to). Its Display is the message for
-/// `AssistantMessage::error_message`.
+/// a URL never sent to).
 #[derive(Debug)]
 pub(crate) enum SendError {
     Refused(Refusal),
     Failed(String),
-}
-
-impl fmt::Display for SendError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Refused(refusal) => refusal.fmt(f),
-            Self::Failed(why) => f.write_str(why),
-        }
-    }
 }
 
 impl From<String> for SendError {

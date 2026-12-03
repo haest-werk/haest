@@ -113,13 +113,14 @@ macro_rules! endpoint_options {
 }
 
 /// For the provider `$name`, a struct holding its options `$opts` as `opts`
-/// and a [`Sender`](super::Sender) as `sender`: `new`, `with_retry`,
+/// and a [`Sender`](super::Sender) as `sender` (and any other `$field`,
+/// which `new` sets to `$init`): `new`, `with_retry`,
 /// `with_headers_timeout`, `with_stall_timeout`, `id`, and the
 /// [`Provider`](haest_core::Provider)
-/// impl that forwards to `id` and its own inherent `stream` and
-/// `check_prewarm`.
+/// impl that forwards to `id` and its own inherent `stream`,
+/// `check_prewarm` and `summary_needs_effort`.
 macro_rules! sender_provider {
-    ($name:ident, $opts:ty) => {
+    ($name:ident, $opts:ty $(, $field:ident: $init:expr)* $(,)?) => {
         impl $name {
             /// A provider sending over `http` (the client itself, or an `Arc` of one
             /// the host shares) with the default [`RetryPolicy`](crate::RetryPolicy).
@@ -128,6 +129,7 @@ macro_rules! sender_provider {
                 Self {
                     opts,
                     sender: $crate::send::Sender::new(http.into()),
+                    $($field: $init,)*
                 }
             }
 
