@@ -4,6 +4,7 @@
 mod loop_hooks;
 mod plug_points;
 mod prefix;
+mod thinking_display;
 
 use std::sync::Arc;
 

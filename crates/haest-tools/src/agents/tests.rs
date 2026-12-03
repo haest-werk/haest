@@ -13,6 +13,7 @@ mod schema;
 mod script;
 mod seam;
 mod support;
+mod thinking;
 mod wind_down;
 
 use std::time::Duration;
