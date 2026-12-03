@@ -1,0 +1,126 @@
+use haest::{LoopEvent, StopReason};
+
+use super::opens_links;
+use crate::render::{Level, Renderer, tests::turn_end};
+
+fn text(text: &str) -> LoopEvent {
+    LoopEvent::TextDelta { text: text.into() }
+}
+
+/// What `evs` put on stdout, drawn as markdown at 80 columns, and the
+/// stdout it had after the first `seen` of them.
+fn drawn(evs: &[LoopEvent], seen: usize) -> (String, String) {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let mut early = String::new();
+    {
+        let mut r = Renderer::new(&mut out, &mut err, false, false)
+            .inert_answer()
+            .markdown(|| 80, false);
+        for (n, ev) in evs.iter().enumerate() {
+            if n == seen {
+                early = String::from_utf8(r.out.clone()).unwrap();
+            }
+            r.event(ev);
+        }
+    }
+    (String::from_utf8(out).unwrap(), early)
+}
+
+/// Code streams a line at a time once its fence opens; a fence the turn
+/// cut off (interrupted, failed, out of tokens) still shows to its last
+/// line.
+#[test]
+fn a_fence_the_turn_cut_off_is_still_drawn() {
+    let evs = [
+        text("Here:\n\n```rust\nfn main() {\n    let x"),
+        text(" = 1;"),
+        turn_end(StopReason::Aborted, None),
+    ];
+    let (out, early) = drawn(&evs, 2);
+    assert!(
+        early.contains("fn main() {"),
+        "a whole line streams: {early:?}"
+    );
+    assert!(!early.contains("let x"), "half a line waits: {early:?}");
+    assert!(out.contains("let x = 1;"), "{out:?}");
+}
+
+/// A line for the human while a table streams (a notice, a subagent's
+/// line) goes to stderr and leaves the table whole: it is drawn once, every
+/// line as wide as the next.
+#[test]
+fn a_notice_while_a_table_streams_leaves_it_whole() {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    {
+        let mut r = Renderer::new(&mut out, &mut err, false, false)
+            .inert_answer()
+            .markdown(|| 80, false);
+        r.event(&text("| a | b |\n|---|---|\n| 1 |"));
+        r.notice(Level::Info, "job b1 exited");
+        r.event(&text(" 2 |\n| 3 | 4 |\n"));
+        r.event(&turn_end(StopReason::EndTurn, None));
+    }
+    let out = String::from_utf8(out).unwrap();
+    let widths: Vec<usize> = out.lines().map(|l| strip(l).chars().count()).collect();
+    assert!(widths.len() >= 5, "{out}");
+    assert!(widths.iter().all(|&w| w == widths[0]), "{out}");
+    assert!(String::from_utf8(err).unwrap().contains("job b1 exited"));
+}
+
+/// `haest attach` keeps the prompt open while turns run: drawn lines go
+/// above it, whole, never onto stdout under what is being typed.
+#[test]
+fn while_the_prompt_is_open_drawn_lines_go_above_it() {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let (tx, rx) = std::sync::mpsc::channel();
+    {
+        let mut r = Renderer::new(&mut out, &mut err, false, false)
+            .inert_answer()
+            .markdown(|| 80, false);
+        r.set_above(Some(tx));
+        r.event(&text("# Title\n\n- one\n- two"));
+        r.event(&turn_end(StopReason::EndTurn, None));
+    }
+    let above: Vec<String> = rx.try_iter().map(|l| strip(&l)).collect();
+    assert!(
+        above
+            .iter()
+            .any(|l| l.contains("Title") && !l.contains('#'))
+    );
+    assert!(above.iter().any(|l| l.contains("two")), "{above:?}");
+    assert!(out.is_empty() && err.is_empty());
+}
+
+#[test]
+fn links_open_only_where_the_terminal_is_known_to_open_them() {
+    let at = |vars: &[(&str, &str)]| {
+        let vars: Vec<(String, String)> = vars
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        opens_links(move |name| vars.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()))
+    };
+    assert!(at(&[("TERM_PROGRAM", "iTerm.app")]));
+    assert!(at(&[("VTE_VERSION", "7600")]));
+    assert!(!at(&[("VTE_VERSION", "4600")]));
+    assert!(!at(&[("TERM_PROGRAM", "tmux"), ("KITTY_WINDOW_ID", "1")]));
+    assert!(!at(&[("TERM", "xterm-256color")]));
+    assert!(!at(&[
+        ("TERM_PROGRAM", "iTerm.app"),
+        ("FORCE_HYPERLINK", "0")
+    ]));
+    assert!(at(&[("TERM", "dumb"), ("FORCE_HYPERLINK", "1")]));
+}
+
+/// `line` without haest's SGR codes.
+fn strip(line: &str) -> String {
+    let mut out = String::new();
+    let mut rest = line;
+    while let Some(at) = rest.find('\x1b') {
+        out.push_str(&rest[..at]);
+        let end = rest[at..].find('m').map_or(rest.len(), |m| at + m + 1);
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}

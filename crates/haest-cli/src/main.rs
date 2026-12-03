@@ -34,6 +34,7 @@ mod ctl;
 #[cfg(feature = "daemon")]
 mod daemon;
 mod failed;
+mod markdown;
 mod models;
 mod mods;
 mod print;
@@ -95,7 +96,8 @@ async fn subcommand(cmd: Command, loaded: &Loaded) -> ExitCode {
             .iter()
             .for_each(|l| println!("{}", render::inert(l))),
         Command::Ctl(cmd) => {
-            return ctl::run(cmd, &loaded.config.control_dir(), &s.data_dir).await;
+            let markdown = loaded.config.markdown;
+            return ctl::run(cmd, &loaded.config.control_dir(), &s.data_dir, markdown).await;
         }
         #[cfg(feature = "daemon")]
         Command::Attach { id } => return attach::run(id.as_deref(), loaded).await,

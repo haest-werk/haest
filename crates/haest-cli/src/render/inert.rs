@@ -3,18 +3,30 @@
 
 use std::{borrow::Cow, io::IsTerminal};
 
-use super::Renderer;
+use haest::config::Markdown;
+
+use super::{
+    Renderer,
+    answer::{columns, opens_links},
+};
 
 impl Renderer<std::io::Stdout, std::io::Stderr> {
-    pub(crate) fn terminal(json: bool) -> Self {
+    /// The renderer of this process's own stdout and stderr. The answer is
+    /// drawn as markdown only when `markdown` says auto, stdout is a
+    /// terminal and the stream is not `--json`.
+    pub(crate) fn terminal(json: bool, markdown: Markdown) -> Self {
         let color = std::io::stderr().is_terminal();
         let r = Renderer::new(std::io::stdout(), std::io::stderr(), json, color);
         // Byte for byte only into a file: a pipe can end on this terminal
         // (`| tee out.md`), right where a question is asked.
         if is_a_file(&std::io::stdout()) {
-            r
+            return r;
+        }
+        let r = r.inert_answer();
+        if !json && markdown == Markdown::Auto && std::io::stdout().is_terminal() {
+            r.markdown(columns, opens_links(|name| std::env::var(name).ok()))
         } else {
-            r.inert_answer()
+            r
         }
     }
 }

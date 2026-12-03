@@ -5,6 +5,7 @@
 use std::{sync::Arc, time::Duration};
 
 use haest::{
+    config::Markdown,
     core::{fs::MemFs, task_board::NewTask},
     runtime::{BuildOptions, RuntimeInputs, World, build},
     session::{Body, Hub, SessionPrompter},
@@ -24,7 +25,7 @@ async fn the_task_list_reaches_the_stream_the_terminal_publishes_into() {
     };
     let inputs = RuntimeInputs::new(settings, World::files(Arc::new(MemFs::new())))
         .with_keys(|k: &str| (k == "OPENROUTER_API_KEY").then(|| "k".to_string()));
-    let ui = Arc::new(TermUi::with_hub(false, hub.clone()));
+    let ui = Arc::new(TermUi::with_hub(false, Markdown::Off, hub.clone()));
     let asks = SessionPrompter::new(hub.clone());
     let rt = build(inputs, ui, asks, BuildOptions::default())
         .await

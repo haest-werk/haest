@@ -15,6 +15,7 @@ mod logs;
 use std::{path::Path, process::ExitCode, time::Duration};
 
 use haest::{
+    config::Markdown,
     core::{error::report, session::iso_utc},
     session::{Body, Frame},
     transport::{TransportError, UnixPeer, connect_session, running_sessions},
@@ -25,6 +26,7 @@ use serde_json::{Value, json};
 use crate::{
     args::Ctl,
     render::{Renderer, inert},
+    term::Term,
     waits::{WAITING, WakeCtl, payload_of},
 };
 
@@ -32,7 +34,8 @@ use crate::{
 const ANSWER_WAIT: Duration = Duration::from_secs(10);
 
 /// `cmd`, with the control sockets in `dir` and haest's data (the
-/// background sessions' logs) in `data_dir`.
+/// background sessions' logs) in `data_dir`; `markdown` for an answer
+/// `events` shows.
 pub(crate) async fn run(
     cmd: Ctl,
     dir: &Path,
@@ -41,6 +44,7 @@ pub(crate) async fn run(
         expect(unused_variables, reason = "only background sessions' logs are in it")
     )]
     data_dir: &Path,
+    markdown: Markdown,
 ) -> ExitCode {
     let done = match cmd {
         Ctl::List { json } => {
@@ -53,7 +57,10 @@ pub(crate) async fn run(
             after,
             follow,
             json,
-        } => events(dir, &id, after, follow, json).await,
+        } => {
+            let term = Renderer::terminal(json, markdown).watching();
+            events(dir, &id, after, follow, term).await
+        }
         Ctl::Send { id, text } => send(dir, &id, &text.join(" ")).await,
         Ctl::Interrupt { id } => interrupt(dir, &id).await,
         Ctl::Stop { id } => stop(dir, &id).await,
@@ -144,11 +151,16 @@ async fn inspect(dir: &Path, id: &str, json: bool) -> Result<(), String> {
 }
 
 /// Its stream: what the ring holds after `after`, then with `follow` every
-/// new frame until the conversation ends. Shown as the terminal shows it,
-/// or one JSON line per frame.
-async fn events(dir: &Path, id: &str, after: u64, follow: bool, json: bool) -> Result<(), String> {
+/// new frame until the conversation ends. Shown as `term` shows it (one
+/// JSON line per frame with `--json`).
+async fn events(
+    dir: &Path,
+    id: &str,
+    after: u64,
+    follow: bool,
+    mut term: Term,
+) -> Result<(), String> {
     let mut peer = connect(dir, id).await?;
-    let mut term = Renderer::terminal(json).watching();
     let ask = Request::Events { after, follow };
     peer.call(ask, |frame| show(&mut term, frame))
         .await
@@ -166,7 +178,7 @@ async fn events(dir: &Path, id: &str, after: u64, follow: bool, json: bool) -> R
     Ok(())
 }
 
-fn show(term: &mut Renderer<std::io::Stdout, std::io::Stderr>, frame: &Frame) {
+fn show(term: &mut Term, frame: &Frame) {
     // A connection's own frames are not the conversation's.
     if !matches!(
         frame.body,

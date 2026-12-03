@@ -1,0 +1,29 @@
+//! The model's answer drawn as markdown at a terminal (`markdown = auto`):
+//! pulldown-cmark's events drawn as styled lines at a width ([`Line`]: text
+//! and style spans), written for the terminal as ANSI ([`ansi`]). The lines
+//! are the seam a TUI draws through ratatui, so both show what one renderer
+//! drew. [`Stream`] decides, as the answer streams, what can be drawn yet.
+//!
+//! Everything the model wrote goes through [`inert`] before haest adds an
+//! escape of its own, so nothing in a cell, a link or a code block can act
+//! on the terminal.
+
+mod ansi;
+mod fence;
+mod line;
+mod stream;
+mod table;
+mod walk;
+mod wrap;
+
+pub(crate) use self::{ansi::ansi, line::Line, stream::Stream};
+use crate::render::inert;
+
+/// The model's `text` as a span holds it: inert, and a tab or a line break
+/// as a space (wrapping decides where lines break).
+fn shown(text: &str) -> String {
+    inert(text).replace(['\t', '\n'], " ")
+}
+
+#[cfg(test)]
+mod tests;

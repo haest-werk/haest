@@ -71,6 +71,22 @@ haest_core::word_enum! {
     }
 }
 
+haest_core::word_enum! {
+    /// How the model's answer shows on a terminal: the `markdown` setting.
+    /// Into a file, a pipe or a `--json` stream the answer is always the
+    /// model's text as it is. haest may add a mode in a minor release.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+    #[non_exhaustive]
+    pub enum Markdown ("markdown") {
+        /// Drawn as markdown when stdout is a terminal: tables, code
+        /// blocks, lists, headings, emphasis and links.
+        #[default]
+        Auto = "auto",
+        /// Never drawn: the model's text as it is, wherever it goes.
+        Off = "off",
+    }
+}
+
 /// The variables `env_passthrough = core` passes on, when haest has them:
 /// `PATH`, the shell, the temp dirs, `HOME`, the locale and the user. Codex's list.
 pub const CORE_VARS: &[&str] = &[
@@ -141,6 +157,9 @@ pub struct Config {
     /// after the ones before, as written. [`crate::Loaded::hooks`] has
     /// their headers' `${NAME}`s filled in. Default none.
     pub hooks: HookSettings,
+    /// How the answer shows on a terminal. Default auto: drawn as markdown
+    /// when stdout is a terminal, the model's text as it is anywhere else.
+    pub markdown: Markdown,
 }
 
 impl Config {
@@ -148,7 +167,8 @@ impl Config {
     /// ([`Settings::bare`]), and the loader's own settings at their defaults:
     /// no profile, no trusted dirs, `env_passthrough = core`, no `env`, `mcp`
     /// off, no routing, a ring of 1000 frames, not driven over stdio, no
-    /// control socket, no broker link, no hooks.
+    /// control socket, no broker link, no hooks, markdown drawn at a
+    /// terminal.
     pub fn bare(cwd: impl Into<PathBuf>, home: impl Into<PathBuf>) -> Self {
         Settings::bare(cwd, home).into()
     }
@@ -236,6 +256,7 @@ impl From<Settings> for Config {
             broker_url: None,
             broker_access: BrokerAccess::Watch,
             hooks: HookSettings::default(),
+            markdown: Markdown::Auto,
         }
     }
 }
@@ -264,6 +285,7 @@ impl fmt::Debug for Config {
             broker_url,
             broker_access,
             hooks,
+            markdown,
         } = self;
         f.debug_struct("Config")
             .field("settings", settings)
@@ -282,6 +304,7 @@ impl fmt::Debug for Config {
             .field("broker_url", &broker_url.as_deref().map(UrlDebug))
             .field("broker_access", broker_access)
             .field("hooks", hooks)
+            .field("markdown", markdown)
             .finish()
     }
 }

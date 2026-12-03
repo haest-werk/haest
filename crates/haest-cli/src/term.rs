@@ -10,6 +10,7 @@ use std::{
 };
 
 use haest::{
+    config::Markdown,
     core::{compaction::CompactionResult, remedy::Limit, task_board::Task},
     runtime::{HubUi, Ui},
     session::{Body, Frame, Hub, Subscription},
@@ -52,13 +53,14 @@ impl TermUi {
     #[cfg(test)]
     pub(crate) fn new(json: bool) -> Self {
         let sid = uuid::Uuid::new_v4().to_string();
-        Self::with_hub(json, Hub::new(sid))
+        Self::with_hub(json, Markdown::default(), Hub::new(sid))
     }
 
     /// A terminal over `hub`: the stream the session publishes into too.
-    pub(crate) fn with_hub(json: bool, hub: Hub) -> Self {
+    /// `markdown`: whether the answer is drawn as markdown at a terminal.
+    pub(crate) fn with_hub(json: bool, markdown: Markdown, hub: Hub) -> Self {
         Self {
-            term: Arc::new(Mutex::new(Renderer::terminal(json))),
+            term: Arc::new(Mutex::new(Renderer::terminal(json, markdown))),
             stdin: tokio::sync::Mutex::new(()),
             lines: HubUi::new(hub),
             log: Mutex::default(),

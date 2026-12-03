@@ -29,6 +29,18 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   name and refuses `all`, which would take the kinds a later haest adds.
   haest-runtime loads `AnvilMod` when it names a kind, right after the
   built-in mods.
+- haest-cli: the answer is drawn as markdown at a terminal: headings,
+  emphasis, code in a box that keeps its lines, nested and task lists,
+  quotes, rules, links with their URL (clickable where the terminal is
+  known to open them), images as their alt text, footnotes, and tables
+  with borders that wrap their cells to the terminal's width and lose no
+  word. A table, a paragraph or a list item shows once it is whole; code
+  shows a line at a time. Whatever is held shows when the turn ends, fails
+  or is interrupted. Into a file, a pipe or a `--json` stream the answer
+  is the model's text byte for byte, as before.
+- haest-config: the `markdown` setting (`auto` or `off`, default `auto`;
+  `HAEST_MARKDOWN`, `--markdown`), `Config::markdown` and the `Markdown`
+  enum. The settings key is new; nothing else in the wire formats changed.
 
 ### Breaking changes
 

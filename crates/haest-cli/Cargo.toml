@@ -44,6 +44,11 @@ rustyline = "19"
 # poll(2) on stdin, so an approval ask's read can be withdrawn (ask.rs).
 # haest-cli is Unix only (a compile_error! elsewhere, src/main.rs).
 libc = "0.2"
+# The answer drawn as markdown at a terminal (markdown.rs): CommonMark and
+# GitHub's tables, parsed; no HTML writer, no command line.
+pulldown-cmark = { version = "0.13.6", default-features = false }
+# Columns on a terminal, CJK and emoji wide: tables and wrapping.
+unicode-width = "0.2.3"
 
 [dev-dependencies]
 # tests/broker.rs: a broker the run links to (tungstenite's blocking server).

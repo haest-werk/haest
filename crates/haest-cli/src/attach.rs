@@ -20,7 +20,7 @@ use std::{
 };
 
 use haest::{
-    config::Loaded,
+    config::{Loaded, Markdown},
     core::error::report,
     session::{Body, Frame},
     transport::{TransportError, UnixPeer, connect_session, running_sessions},
@@ -56,7 +56,9 @@ pub(crate) async fn run(id: Option<&str>, loaded: &Loaded) -> ExitCode {
             "that session may only be watched: haest ctl events {} --follow",
             short(&peer.hello().sid)
         )),
-        Ok(peer) => attached(peer, &history).await.map_err(|e| report(&*e)),
+        Ok(peer) => attached(peer, &history, loaded.config.markdown)
+            .await
+            .map_err(|e| report(&*e)),
         Err(why) => Err(why),
     };
     match done {
@@ -104,8 +106,12 @@ async fn pick(dir: &Path, id: Option<&str>) -> Result<UnixPeer, String> {
 }
 
 /// The terminal attached to `peer` until the human leaves (what to say
-/// then) or the session ends.
-async fn attached(mut peer: UnixPeer, history: &Path) -> anyhow::Result<String> {
+/// then) or the session ends; `markdown` as the setting says.
+async fn attached(
+    mut peer: UnixPeer,
+    history: &Path,
+    markdown: Markdown,
+) -> anyhow::Result<String> {
     let sid = short(&peer.hello().sid).to_string();
     let (session, model) = match &peer.hello().body {
         Body::Wire(Outbound::Hello {
@@ -115,7 +121,7 @@ async fn attached(mut peer: UnixPeer, history: &Path) -> anyhow::Result<String> 
         }) => (session.clone(), model_spec.clone()),
         _ => (String::new(), String::new()),
     };
-    let term = Arc::new(Mutex::new(Renderer::terminal(false).watching()));
+    let term = Arc::new(Mutex::new(Renderer::terminal(false, markdown).watching()));
     term.lock().unwrap().notice(
         Level::Info,
         &format!(

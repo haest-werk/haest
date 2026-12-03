@@ -140,8 +140,9 @@ impl<O: Write, E: Write> Renderer<O, E> {
     }
 
     /// The stream this terminal shows has ended: a question not drawn yet
-    /// never will be.
+    /// never will be, and what is held of an answer it cut off is drawn.
     pub(crate) fn ended(&mut self) {
+        self.draw_the_rest();
         self.ended = true;
         if self.question.as_ref().is_some_and(|q| q.drawn.is_some()) {
             self.question = None;

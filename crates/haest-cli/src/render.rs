@@ -11,14 +11,18 @@
 //! call's input, a server's error and a peer's words all go through [`inert`],
 //! so none of them can move the cursor, set a scroll region or recolour what
 //! follows (an approval question included).
+//!
+//! At a terminal the answer is drawn as markdown (`markdown = auto`,
+//! [`answer`]); into a file or a pipe it is the model's text as it is.
 
 mod above;
+mod answer;
 mod held;
 mod inert;
 mod stream;
 mod watch;
 
-use std::{borrow::Cow, collections::VecDeque, io::Write, sync::mpsc::Sender};
+use std::{collections::VecDeque, io::Write, sync::mpsc::Sender};
 
 use haest::{
     LoopEvent, StopReason, ToolCall, Usage,
@@ -32,7 +36,10 @@ pub(crate) use haest::wire::Level;
 pub(crate) use inert::hides;
 pub(crate) use inert::{inert, is_a_file};
 
-use self::held::{Held, Question};
+use self::{
+    answer::Drawing,
+    held::{Held, Question},
+};
 use crate::agents::AgentLog;
 
 /// How events are written.
@@ -87,6 +94,9 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     /// What came after the question while it waited, shown once it is
     /// answered: the question stays the last thing on the screen.
     held: Option<Held>,
+    /// The answer drawn as markdown (stdout is a terminal); None: the
+    /// model's text as it is.
+    drawing: Option<Drawing>,
 }
 
 const DIM: &str = "\x1b[2m";
@@ -116,6 +126,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             question: None,
             ended: false,
             held: None,
+            drawing: None,
         }
     }
 
@@ -153,23 +164,6 @@ impl<O: Write, E: Write> Renderer<O, E> {
         self.put_line(line);
     }
 
-    /// Answer text, to stdout as it comes.
-    fn answer(&mut self, text: &str) {
-        if text.is_empty() {
-            return;
-        }
-        let text = if self.inert_answer {
-            inert(text)
-        } else {
-            Cow::Borrowed(text)
-        };
-        if self.prompting() {
-            return self.answer_above(&text);
-        }
-        self.put_out(&text);
-        self.open_line = !text.ends_with('\n');
-    }
-
     pub(crate) fn event(&mut self, ev: &LoopEvent) {
         if self.json {
             return self.json_line(ev);
@@ -197,7 +191,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
                 }
                 // An answer is whole: the next one (a turn a hook kept going)
                 // starts on its own line.
-                self.end_line();
+                self.end_answer();
                 if let Some(err) = &message.error_message {
                     self.note(RED, &format!("model call failed: {err}"));
                 }
@@ -211,7 +205,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             LoopEvent::TurnEnd {
                 stop_reason, error, ..
             } => {
-                self.end_line();
+                self.end_answer();
                 let shown = self.shown_error.take();
                 match (error, *stop_reason == StopReason::Error) {
                     (Some(e), true) if shown.as_ref() != Some(e) => {

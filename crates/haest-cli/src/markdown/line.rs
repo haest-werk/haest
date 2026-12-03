@@ -1,0 +1,151 @@
+//! The styled lines markdown is drawn as: text in spans of one style each,
+//! a row of the screen per [`Line`]. Shaped like ratatui's `Line`, `Span`
+//! and `Style` (a foreground and added modifiers, the same names), so a
+//! TUI maps each onto its own one for one; the terminal writes them as ANSI
+//! ([`super::ansi`]).
+
+use std::ops::BitOr;
+
+use unicode_width::UnicodeWidthStr;
+
+/// A foreground colour: ratatui's `Color` of the same name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Color {
+    Green,
+    Blue,
+    Magenta,
+    Cyan,
+}
+
+/// Text modifiers: ratatui's `Modifier` bits of the same names.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Modifier(u8);
+
+impl Modifier {
+    pub(crate) const BOLD: Self = Self(1);
+    pub(crate) const DIM: Self = Self(1 << 1);
+    pub(crate) const ITALIC: Self = Self(1 << 2);
+    pub(crate) const UNDERLINED: Self = Self(1 << 3);
+    pub(crate) const CROSSED_OUT: Self = Self(1 << 4);
+
+    /// Every modifier `other` has, this has too.
+    pub(crate) fn contains(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+}
+
+impl BitOr for Modifier {
+    type Output = Self;
+
+    fn bitor(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+
+/// How a span looks: ratatui's `Style`, its foreground and added modifiers.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Style {
+    pub(crate) fg: Option<Color>,
+    pub(crate) add: Modifier,
+}
+
+impl Style {
+    /// `add` and nothing else.
+    pub(crate) const fn of(add: Modifier) -> Self {
+        Self { fg: None, add }
+    }
+
+    /// `fg` and nothing else.
+    pub(crate) const fn fg(fg: Color) -> Self {
+        Self {
+            fg: Some(fg),
+            add: Modifier(0),
+        }
+    }
+
+    /// This, with `add` too.
+    pub(crate) const fn add(self, add: Modifier) -> Self {
+        Self {
+            fg: self.fg,
+            add: Modifier(self.add.0 | add.0),
+        }
+    }
+
+    /// `other` over this one: its foreground if it has one, both one's
+    /// modifiers (ratatui's `Style::patch`).
+    pub(crate) fn patch(self, other: Self) -> Self {
+        Self {
+            fg: other.fg.or(self.fg),
+            add: self.add | other.add,
+        }
+    }
+}
+
+/// Text in one style. `link` is the URL it opens, only ever one a terminal
+/// may be handed ([`super::ansi::openable`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Span {
+    pub(crate) text: String,
+    pub(crate) style: Style,
+    pub(crate) link: Option<String>,
+}
+
+impl Span {
+    pub(crate) fn styled(text: impl Into<String>, style: Style) -> Self {
+        Self {
+            text: text.into(),
+            style,
+            link: None,
+        }
+    }
+
+    pub(crate) fn plain(text: impl Into<String>) -> Self {
+        Self::styled(text, Style::default())
+    }
+
+    /// Its columns on a terminal (unicode-width's, CJK and emoji wide).
+    pub(crate) fn width(&self) -> usize {
+        self.text.width()
+    }
+}
+
+/// One row on the screen.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Line {
+    pub(crate) spans: Vec<Span>,
+}
+
+#[cfg(test)]
+impl Line {
+    /// Its columns on a terminal.
+    pub(crate) fn width(&self) -> usize {
+        width(&self.spans)
+    }
+
+    /// Its text, without styles.
+    pub(crate) fn text(&self) -> String {
+        self.spans.iter().map(|s| s.text.as_str()).collect()
+    }
+}
+
+impl From<Vec<Span>> for Line {
+    fn from(spans: Vec<Span>) -> Self {
+        Self { spans }
+    }
+}
+
+/// The columns `spans` take on a terminal.
+pub(crate) fn width(spans: &[Span]) -> usize {
+    spans.iter().map(Span::width).sum()
+}
+
+/// `span` after `spans`, in the last span when it looks and links the same.
+pub(crate) fn push(spans: &mut Vec<Span>, span: Span) {
+    match spans.last_mut() {
+        Some(last) if last.style == span.style && last.link == span.link => {
+            last.text.push_str(&span.text);
+        }
+        _ if span.text.is_empty() => {}
+        _ => spans.push(span),
+    }
+}

@@ -192,7 +192,7 @@ impl Stream {
         };
         let sid = daemon.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let hub = Hub::new_with_options(sid, opts);
-        let ui = TermUi::with_hub(cli.args.json, hub.clone());
+        let ui = TermUi::with_hub(cli.args.json, loaded.config.markdown, hub.clone());
         let ui = Arc::new(if stdio { ui.over_stdio() } else { ui });
         let shown = (!stdio).then(|| term::show(&ui, hub.subscribe(0)));
         loaded.notes.iter().for_each(|n| ui.warn(n));

@@ -33,6 +33,7 @@ whole config files.
 | Caps | [`max_turn_usd`](#max_turn_usd), [`max_turn_tokens`](#max_turn_tokens), [`max_request_tokens`](#max_request_tokens), [`max_turn_steps`](#max_turn_steps), [`max_turn_minutes`](#max_turn_minutes), [`max_repeats`](#max_repeats), [`max_conversation_usd`](#max_conversation_usd), [`max_conversation_tokens`](#max_conversation_tokens), [`wind_down_at`](#wind_down_at), [`context_window`](#context_window), [`compact_at`](#compact_at), [`timeouts`](#timeouts), [`limits`](#limits) |
 | Subagents | [`max_agent_turns`](#max_agent_turns), [`max_agent_depth`](#max_agent_depth), [`max_subagents`](#max_subagents), [`subagent_usd`](#subagent_usd), [`subagent_steps`](#subagent_steps), [`subagent_minutes`](#subagent_minutes), [`subagent_budgets`](#subagent_budgets) |
 | Watching and driving | [`event_ring`](#event_ring), [`stdio`](#stdio), [`background_session`](#background_session), [`control_socket`](#control_socket), [`control_dir`](#control_dir), [`broker_url`](#broker_url), [`broker_access`](#broker_access), [`durable`](#durable) |
+| Terminal | [`markdown`](#markdown) |
 | Paths | [`data_dir`](#data_dir), [`config_dir`](#config_dir), [`debug`](#debug) |
 | [Profiles](#profiles) | the built-in ones, and your own |
 
@@ -948,6 +949,23 @@ Experimental: it works and is tested, but needs more use before you rely on it. 
 config.toml   durable = true
 variable      HAEST_DURABLE=true
 flag          --durable
+```
+
+## Terminal
+
+### `markdown`
+
+How the answer shows when stdout is a terminal: auto (drawn as markdown: tables, code blocks, lists, headings, emphasis, links) or off (the model's text as it is). Into a file, a pipe or a --json stream it is always the model's text as it is.
+`haest -p ... > out.md` writes the model's text byte for byte whatever this says. Drawn, a table gets box borders and its columns aligned; one wider than the terminal wraps its cells at their spaces, and one whose words do not all fit even so shows each row as `header: value` lines. A code block is never wrapped or reflowed, and its syntax is not highlighted. A link shows its URL after its text, and is a link the terminal opens when the terminal is known to support them (OSC 8; `FORCE_HYPERLINK=1` or `0` decides for any terminal). The answer is drawn a block at a time, once nothing after it can change it: a paragraph, a table or a quote at the blank line after it, a list item when the next one starts, a code block line by line. Whatever is left when the turn ends, fails or is interrupted is drawn then. A reference link (`[text][name]`) finds its `[name]: url` only within the same block.
+
+- Takes: one of `auto`, `off`
+- Default: `auto`
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   markdown = "off"
+variable      HAEST_MARKDOWN=off
+flag          --markdown off
 ```
 
 ## Paths

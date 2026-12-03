@@ -1,0 +1,59 @@
+//! A [`Line`] as a terminal shows it: SGR codes for its styles, OSC 8 around
+//! a span that links. The text in a span is inert already
+//! ([`crate::render::inert`]): every escape this writes is haest's own.
+
+use std::fmt::Write;
+
+use super::line::{Color, Line, Modifier, Style};
+
+/// `line` for a terminal, with OSC 8 hyperlinks when it opens them (`links`).
+pub(crate) fn ansi(line: &Line, links: bool) -> String {
+    let mut out = String::new();
+    for span in &line.spans {
+        let link = span.link.as_deref().filter(|_| links);
+        if let Some(url) = link {
+            let _ = write!(out, "\x1b]8;;{url}\x1b\\");
+        }
+        match sgr(span.style) {
+            Some(codes) => {
+                let _ = write!(out, "\x1b[{codes}m{}\x1b[0m", span.text);
+            }
+            None => out.push_str(&span.text),
+        }
+        if link.is_some() {
+            out.push_str("\x1b]8;;\x1b\\");
+        }
+    }
+    out
+}
+
+/// A URL a terminal may be handed in an OSC 8 link: http or https, and
+/// printable ASCII only, so no ESC, BEL or space can end the sequence early
+/// or start another. Any other is shown as text only.
+pub(crate) fn openable(url: &str) -> bool {
+    (url.starts_with("https://") || url.starts_with("http://"))
+        && url.bytes().all(|b| b.is_ascii_graphic())
+}
+
+/// The SGR parameters for `style`; None for the default look.
+fn sgr(style: Style) -> Option<String> {
+    const MODIFIERS: [(Modifier, &str); 5] = [
+        (Modifier::BOLD, "1"),
+        (Modifier::DIM, "2"),
+        (Modifier::ITALIC, "3"),
+        (Modifier::UNDERLINED, "4"),
+        (Modifier::CROSSED_OUT, "9"),
+    ];
+    let mut codes: Vec<&str> = MODIFIERS
+        .iter()
+        .filter(|(m, _)| style.add.contains(*m))
+        .map(|(_, code)| *code)
+        .collect();
+    codes.extend(style.fg.map(|c| match c {
+        Color::Green => "32",
+        Color::Blue => "34",
+        Color::Magenta => "35",
+        Color::Cyan => "36",
+    }));
+    (!codes.is_empty()).then(|| codes.join(";"))
+}

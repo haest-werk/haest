@@ -1,0 +1,146 @@
+//! The containers a line is drawn in (a quote, a list, an item) and what
+//! they put in front of it: a quote's bar, an item's marker on its first
+//! line and as many spaces after. A blank line sets a block off from the
+//! one before it in the same container.
+
+use super::{DIM, Walk};
+use crate::markdown::line::{self, Line, Span};
+
+/// A list's bullet by how deep it is nested.
+const BULLETS: [&str; 3] = ["•", "◦", "▪"];
+
+pub(super) struct Frame {
+    pub(super) kind: Kind,
+    /// Blocks drawn in it so far: a blank line goes before the next.
+    pub(super) blocks: usize,
+}
+
+pub(super) enum Kind {
+    Quote,
+    /// The number of its next item; None for bullets.
+    List(Option<u64>),
+    /// A list item or a footnote: its marker, and whether a line showed it.
+    Item {
+        marker: Vec<Span>,
+        shown: bool,
+    },
+}
+
+impl Frame {
+    pub(super) fn of(kind: Kind) -> Self {
+        Self { kind, blocks: 0 }
+    }
+}
+
+impl Walk {
+    /// A block starts: what was being gathered ends, and a blank line sets
+    /// it off from the block before it in the same container. A `list`
+    /// inside an item follows its item's text with none.
+    pub(super) fn begin(&mut self, list: bool) {
+        self.end_run();
+        let in_item = matches!(self.frames.last(), Some(f) if matches!(f.kind, Kind::Item { .. }));
+        let blocks = match self.frames.last_mut() {
+            Some(frame) => &mut frame.blocks,
+            None => &mut self.blocks,
+        };
+        let gap = *blocks > 0 && !(list && in_item);
+        *blocks += 1;
+        if gap {
+            self.blank();
+        }
+    }
+
+    /// A container block starts.
+    pub(super) fn open(&mut self, kind: Kind) {
+        self.begin(false);
+        self.frames.push(Frame::of(kind));
+    }
+
+    /// An item of the list it is in, its marker by its number or depth.
+    pub(super) fn item(&mut self) {
+        if let [
+            Frame {
+                kind: Kind::List(_),
+                ..
+            },
+        ] = self.frames.as_slice()
+        {
+            self.items.push(self.out.len());
+        }
+        let depth = self
+            .frames
+            .iter()
+            .filter(|f| matches!(f.kind, Kind::List(_)));
+        let bullet = BULLETS[depth.count().saturating_sub(1) % BULLETS.len()];
+        let marker = match self.frames.last_mut() {
+            Some(Frame {
+                kind: Kind::List(Some(n)),
+                ..
+            }) => {
+                let number = format!("{n}. ");
+                *n = n.saturating_add(1);
+                number
+            }
+            _ => format!("{bullet} "),
+        };
+        self.frames.push(Frame::of(Kind::Item {
+            marker: vec![Span::plain(marker)],
+            shown: false,
+        }));
+    }
+
+    /// `body` as the next line, behind its containers' prefix.
+    pub(super) fn line(&mut self, body: Vec<Span>) {
+        let mut spans = Vec::new();
+        for frame in &mut self.frames {
+            match &mut frame.kind {
+                Kind::Quote => spans.push(Span::styled("│ ", DIM)),
+                Kind::List(_) => {}
+                Kind::Item { marker, shown } if !*shown => {
+                    spans.extend(marker.iter().cloned());
+                    *shown = true;
+                }
+                Kind::Item { marker, .. } => {
+                    spans.push(Span::plain(" ".repeat(line::width(marker))));
+                }
+            }
+        }
+        spans.extend(body);
+        self.out.push(Line::from(spans));
+    }
+
+    /// An empty line between two blocks: the quotes' bars, no trailing
+    /// spaces.
+    pub(super) fn blank(&mut self) {
+        let mut spans: Vec<Span> = self
+            .frames
+            .iter()
+            .filter_map(|frame| match &frame.kind {
+                Kind::Quote => Some(Span::styled("│ ", DIM)),
+                Kind::List(_) => None,
+                Kind::Item { marker, .. } => Some(Span::plain(" ".repeat(line::width(marker)))),
+            })
+            .collect();
+        while spans.last().is_some_and(|s| s.text.trim().is_empty()) {
+            spans.pop();
+        }
+        if let Some(last) = spans.last_mut() {
+            last.text.truncate(last.text.trim_end().len());
+        }
+        self.out.push(Line::from(spans));
+    }
+
+    /// The columns a line has after its containers' prefix (1 at least).
+    pub(super) fn room(&self) -> usize {
+        let prefix: usize = self
+            .frames
+            .iter()
+            .map(|frame| match &frame.kind {
+                Kind::Quote => 2,
+                Kind::List(_) => 0,
+                Kind::Item { marker, .. } => line::width(marker),
+            })
+            .sum();
+        self.width.saturating_sub(prefix).max(1)
+    }
+}

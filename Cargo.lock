@@ -1161,6 +1161,7 @@ dependencies = [
  "haest",
  "haest-http",
  "libc",
+ "pulldown-cmark",
  "rustyline",
  "serde",
  "serde_json",
@@ -1168,6 +1169,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "tokio-util",
+ "unicode-width",
  "uuid",
 ]
 
