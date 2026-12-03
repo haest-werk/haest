@@ -137,20 +137,22 @@ async fn serve(cli: &Cli, loaded: Loaded, stream: Stream, how: How) -> ExitCode 
         },
     };
     let lost = sandbox.as_ref().filter(|_| how.stdio);
-    close(&session, held, lost, stream, [interrupts, link]).await;
+    close(&session, held, lost, stream, link, interrupts).await;
     code
 }
 
 /// What haest stops is said; then the session closes the conversation (MCP
 /// servers, the session file) and its stream, which the terminal shows to
 /// its end. Over stdio, what the sandbox could not apply (`lost`) is said;
-/// the broker link hands over the last frames; the interrupt watch stops.
+/// the broker `link` hands over the last frames; the `interrupts` watch
+/// stops.
 async fn close(
     session: &Session,
     held: Option<Hold>,
     lost: Option<&Sandbox>,
     stream: Stream,
-    [interrupts, link]: [Option<JoinHandle<()>>; 2],
+    link: Option<JoinHandle<()>>,
+    interrupts: Option<JoinHandle<()>>,
 ) {
     let _ = session
         .with(|rt| Box::pin(async move { shutdown(rt).await }))
@@ -235,34 +237,39 @@ fn peers_answer(control: ControlSocket, broker: Option<&BrokerLink>) -> bool {
 /// stop said.
 async fn shutdown(rt: &Runtime) {
     let stopped = rt.shut_down().await;
-    let said = [
-        (
-            stopped.programs,
-            "Code program",
-            "Stopped {} running in the background.",
-        ),
-        (stopped.subagents, "subagent", "Stopped {}."),
-        (stopped.jobs, "background job", "Killed {}."),
-        (
-            stopped.released,
-            "background job",
-            "Left {} running for this turn's resume (--resume).",
-        ),
-        (
-            stopped.suspended,
-            "subagent",
-            "Suspended {}: each goes on at this turn's resume (--resume).",
-        ),
-        (
-            stopped.suspended_programs,
-            "Code program",
-            "Suspended {} running in the background: each runs again at this turn's resume (--resume).",
-        ),
+    let said: [(usize, StopLine); 6] = [
+        (stopped.programs, |n| {
+            let programs = count(n, "Code program");
+            format!("Stopped {programs} running in the background.")
+        }),
+        (stopped.subagents, |n| {
+            format!("Stopped {}.", count(n, "subagent"))
+        }),
+        (stopped.jobs, |n| {
+            format!("Killed {}.", count(n, "background job"))
+        }),
+        (stopped.released, |n| {
+            let jobs = count(n, "background job");
+            format!("Left {jobs} running for this turn's resume (--resume).")
+        }),
+        (stopped.suspended, |n| {
+            let agents = count(n, "subagent");
+            format!("Suspended {agents}: each goes on at this turn's resume (--resume).")
+        }),
+        (stopped.suspended_programs, |n| {
+            let programs = count(n, "Code program");
+            format!(
+                "Suspended {programs} running in the background: each runs again at this turn's resume (--resume)."
+            )
+        }),
     ];
-    for (n, noun, line) in said.into_iter().filter(|(n, ..)| *n > 0) {
-        rt.hooks().info(&line.replacen("{}", &count(n, noun), 1));
+    for (n, line) in said.into_iter().filter(|(n, _)| *n > 0) {
+        rt.hooks().info(&line(n));
     }
 }
+
+/// The line [`shutdown`] says for one kind of stop, from how many stopped.
+type StopLine = fn(usize) -> String;
 
 /// `1 background job`, `2 background jobs`.
 fn count(n: usize, noun: &str) -> String {

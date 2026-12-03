@@ -102,30 +102,30 @@ pub(crate) fn run(
 }
 
 /// `child`'s exit, or `sh` stopped once `deadline` (the end of `timeout`)
-/// has passed or it can no longer be waited for.
+/// has passed.
 fn wait(
     child: &mut Child,
     deadline: Option<Instant>,
     timeout: Duration,
 ) -> Result<ExitStatus, KeyFailure> {
     loop {
-        let why = match child.try_wait() {
+        match child.try_wait() {
             Ok(Some(status)) => return Ok(status),
-            Ok(None) if !left(deadline).is_zero() => {
-                thread::sleep(POLL);
-                continue;
+            Ok(None) if !left(deadline).is_zero() => thread::sleep(POLL),
+            Ok(None) => {
+                // `sh` alone is stopped. A process group of the command's own
+                // would let all of it be stopped, but would also stop a
+                // command that reads the terminal (a passphrase prompt) the
+                // moment it tried: a background group may not. The next run
+                // waits for the rest instead (`LeftRunning`).
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(KeyFailure::Timeout(timeout));
             }
-            Ok(None) => KeyFailure::Timeout(timeout),
-            Err(e) => KeyFailure::Wait(e.to_string()),
-        };
-        // `sh` alone is stopped. A process group of the command's own would
-        // let all of it be stopped, but would also stop a command that reads
-        // the terminal (a passphrase prompt) the moment it tried: a
-        // background group may not. The next run waits for the rest instead
-        // (`LeftRunning`).
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(why);
+            // Not killed: a wait that fails (ECHILD, `sh` reaped by a host
+            // that ignores SIGCHLD) leaves its pid free for another process.
+            Err(e) => return Err(KeyFailure::Wait(e.to_string())),
+        }
     }
 }
 

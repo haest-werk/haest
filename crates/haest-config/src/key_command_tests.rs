@@ -1,10 +1,18 @@
 //! [`Held`] driven with explicit moments and run results: no clock is read
-//! and nothing runs. Running a command is key_process_tests.rs.
+//! and nothing runs, but in the last test, which checks the clocks
+//! [`KeyCommand`] reads. Running a command is key_process_tests.rs.
 
-use std::{sync::mpsc, time::Duration};
+use std::{
+    collections::BTreeMap,
+    sync::mpsc,
+    time::{Duration, Instant},
+};
 
-use super::{Held, LEFTOVERS_HOLD, Next, When};
-use crate::{key_failure::KeyFailure, key_process::RunFailure};
+use super::{Held, KeyCommand, LEFTOVERS_HOLD, Next, When};
+use crate::{
+    key_failure::KeyFailure,
+    key_process::{DEFAULT_TIMEOUT, RunFailure},
+};
 
 /// The command in the variable.
 const CMD: &str = "vault read anthropic";
@@ -250,4 +258,19 @@ fn an_expired_key_whose_renewal_failed_is_fetched_by_its_first_command() {
     let t125 = start.after(125);
     assert_eq!(runs(&held, t125), CMD);
     assert_eq!(held.record(t125, t125, printed("k2")).as_deref(), Ok("k2"));
+}
+
+/// [`KeyCommand`] reads the end of a run once it is over: a failure of a run
+/// that took 300 ms is dated no sooner, so its wait counts from there.
+#[test]
+fn a_failure_is_dated_when_its_run_ended() {
+    let path = std::env::var("PATH").unwrap_or_default();
+    let env = BTreeMap::from([("PATH".to_string(), path)]);
+    let command = KeyCommand::new("sleep 0.3; exit 3".into());
+    let before = Instant::now();
+    assert!(command.key(&env, DEFAULT_TIMEOUT).is_err());
+    let Held::Failed(failed) = &*command.lock() else {
+        panic!("no failure held");
+    };
+    assert!(failed.ended >= before + Duration::from_millis(300));
 }

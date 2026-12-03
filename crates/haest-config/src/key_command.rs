@@ -130,10 +130,10 @@ enum Next<'a> {
     Run(&'a str),
 }
 
-/// A run that failed, and when it ended.
+/// A run that failed, and when it ended, on the clock its wait counts on.
 struct Failure {
     run: RunFailure,
-    ended: When,
+    ended: Instant,
 }
 
 /// A key a command printed, and when: its life counts from then.
@@ -195,12 +195,18 @@ impl Held {
                 Ok(key)
             }
             (Err(run), Self::Got { got, renewal }) => {
-                let failed = renewal.insert(Failure { run, ended });
+                let failed = renewal.insert(Failure {
+                    run,
+                    ended: ended.mono,
+                });
                 got.unless_expired(ended.wall, &failed.run.why)
             }
             (Err(run), held) => {
                 let why = run.why.clone();
-                *held = Self::Failed(Failure { run, ended });
+                *held = Self::Failed(Failure {
+                    run,
+                    ended: ended.mono,
+                });
                 Err(why)
             }
         }
@@ -222,10 +228,10 @@ impl Held {
 impl Failure {
     /// Whether the next run still waits at `at`: until [`RETRY_AFTER`] has
     /// passed since this one ended, and while what it left running holds
-    /// its output (no copies of a hung command pile up), up to
-    /// [`LEFTOVERS_HOLD`].
+    /// its output, up to [`LEFTOVERS_HOLD`] (at most one more copy of a hung
+    /// command starts in that time).
     fn waits(&self, at: Instant) -> bool {
-        let since = at.saturating_duration_since(self.ended.mono);
+        let since = at.saturating_duration_since(self.ended);
         let left_running = || self.run.left_running.as_ref().is_some_and(|l| !l.ended());
         since < RETRY_AFTER || (since < LEFTOVERS_HOLD && left_running())
     }

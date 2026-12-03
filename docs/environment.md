@@ -119,8 +119,8 @@ ask ten seconds or more after that run ended, so a vault that was still
 locked is read once it opens. A command past its 30 seconds has its `sh`
 stopped (not the rest of a pipeline: a passphrase prompt must keep the
 terminal), and is not run again while what it left running holds its
-output open, for up to five minutes, so a hung vault is not asked again and
-again.
+output open, for up to five minutes: a vault that hangs for good is run at
+most once more every five minutes.
 
 Base URLs, `apiKeyEnv` names and `HAEST_BROKER_TOKEN` are looked up the
 same way (a name that starts with `HAEST_` is not prefixed again), and fail
@@ -134,8 +134,9 @@ A program that embeds haest and builds the keys from variables of its own
 runs no `_COMMAND` until it turns key commands on: until then a
 `_COMMAND` that is set answers no key and says commands are off. The
 `haest` command and `haest acp` read the process's environment and run
-them; `haest acp` runs each once for all the sessions an editor opens. A host that adds a layer of variables of its own after that turns
-them off again, for all the variables.
+them; `haest acp` runs each once for all the sessions an editor opens. A
+host that adds a layer of variables of its own after that turns them off
+again, for all the variables.
 
 ### The broker link's token
 

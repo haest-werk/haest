@@ -31,10 +31,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   clock set back does not stretch the wait); 0.10.1 kept the failure for
   the life of the process. A run stopped at its timeout stops `sh` alone,
   and is not run again while what it left running holds its output open,
-  for up to five minutes from its end, so a hung vault does not pile up
-  copies of itself. Asking why a key is
-  missing never runs its command again. A slow command holds up only its
-  own key, not every key.
+  for up to five minutes from its end: a vault that hangs for good starts
+  at most one more copy every five minutes. Asking why a key is missing
+  never runs its command again. A slow command holds up only its own key,
+  not every key.
 - haest-config: a key is checked against the time its command finished:
   a renewal that hangs past the key's expiry no longer hands out the
   expired key, and a slow command's answer that expired while it ran is
