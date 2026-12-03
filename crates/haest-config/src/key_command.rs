@@ -1,156 +1,258 @@
-//! A `<NAME>_COMMAND` variable's command, run for the key it prints.
+//! [`KeyCommand`]: a `<NAME>_COMMAND` variable and its answer as the
+//! process keeps it: run once, renewed before it expires, and a failure run
+//! again once a while has passed. Running it is key_process.rs.
 
 use std::{
     collections::BTreeMap,
-    io::Read,
-    process::{Child, Command, ExitStatus, Stdio},
-    sync::mpsc,
-    thread,
-    time::{Duration, Instant},
+    sync::{Mutex, MutexGuard, PoisonError},
+    time::{Duration, Instant, SystemTime},
 };
 
-use crate::key_failure::KeyFailure;
+use crate::{
+    key_answer::{self, Answer},
+    key_failure::KeyFailure,
+    key_process::{self, LeftRunning, RunFailure},
+};
 
-/// How long a key's command may take before it is stopped: long enough for
-/// a vault that asks for a touch, short enough not to hang a start.
-pub(crate) const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long before it expires a key is renewed: a minute, or half its life
+/// when that is shorter.
+const RENEW_BEFORE: Duration = Duration::from_mins(1);
 
-/// How often a running command is looked at.
-const POLL: Duration = Duration::from_millis(10);
+/// After a run fails, how long from its end until the next: a failing
+/// command is not run at every ask, nor never again.
+const RETRY_AFTER: Duration = Duration::from_secs(10);
 
-/// The longest piece of the command's stderr a reason quotes.
-const STDERR_QUOTE: usize = 200;
-
-/// A run that gave no key: why, and the output of what it left running.
-pub(crate) struct RunFailure {
-    pub(crate) why: KeyFailure,
-    /// Set when the run was stopped with its output still open.
-    pub(crate) left_running: Option<LeftRunning>,
+/// One `<NAME>_COMMAND` variable: its command, and what it answered so far.
+pub(crate) struct KeyCommand {
+    command: String,
+    /// Locked while the command runs, as single-flight: two asks at once
+    /// run it once, and only asks for this key wait.
+    held: Mutex<Held>,
 }
 
-impl RunFailure {
-    /// A run stopped while `output` was still open.
-    fn stopped(why: KeyFailure, output: mpsc::Receiver<String>) -> Self {
+impl KeyCommand {
+    pub(crate) fn new(command: String) -> Self {
         Self {
-            why,
-            left_running: Some(LeftRunning(output)),
+            command,
+            held: Mutex::new(Held::Never),
         }
+    }
+
+    /// The key, the command run first when it has not run yet, is due for
+    /// renewal, or failed and has waited long enough.
+    pub(crate) fn key(
+        &self,
+        env: &BTreeMap<String, String>,
+        timeout: Duration,
+    ) -> Result<String, KeyFailure> {
+        let mut held = self.lock();
+        held.key(&Runner::new(env, timeout), &self.command)
+    }
+
+    /// Why there is no key now, from what the last run left: None while
+    /// there is one. The command runs only if it never ran; asking why never
+    /// runs it again, so the answer is the one [`key`](Self::key) gave.
+    pub(crate) fn why_none(
+        &self,
+        env: &BTreeMap<String, String>,
+        timeout: Duration,
+    ) -> Option<KeyFailure> {
+        let mut held = self.lock();
+        let run = Runner::new(env, timeout);
+        if matches!(*held, Held::Never) {
+            // The first run; what it left is the answer.
+            let _first = held.key(&run, &self.command);
+        }
+        held.why_none(&run)
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Held> {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
-impl From<KeyFailure> for RunFailure {
-    fn from(why: KeyFailure) -> Self {
+/// A moment on both clocks a key reads: the wall clock its expiry is in,
+/// and the monotonic one a failure's wait counts on (a clock set back
+/// never stretches it).
+#[derive(Clone, Copy)]
+struct When {
+    wall: SystemTime,
+    mono: Instant,
+}
+
+impl When {
+    fn now() -> Self {
         Self {
-            why,
-            left_running: None,
+            wall: SystemTime::now(),
+            mono: Instant::now(),
+        }
+    }
+
+    /// `d` later on both clocks.
+    fn after(self, d: Duration) -> Self {
+        Self {
+            wall: self.wall + d,
+            mono: self.mono + d,
         }
     }
 }
 
-/// The output of what a stopped run left running: `sh` alone is stopped,
-/// and the rest of a pipeline (a vault that hangs) may hold it open.
-pub(crate) struct LeftRunning(mpsc::Receiver<String>);
-
-impl LeftRunning {
-    /// Whether the last of it has ended, closing the output. What it
-    /// printed is dropped unread: it may be a key.
-    pub(crate) fn ended(&self) -> bool {
-        !matches!(self.0.try_recv(), Err(mpsc::TryRecvError::Empty))
-    }
+/// What a command runs with, and when the ask came.
+struct Runner<'a> {
+    env: &'a BTreeMap<String, String>,
+    timeout: Duration,
+    at: When,
 }
 
-/// Runs `command` with `sh -c` in `env` alone and answers what it printed
-/// (`key_answer` reads it), or why it gave nothing. A reason quotes the
-/// command's stderr, never its stdout: that may be a key.
-pub(crate) fn run(
-    command: &str,
-    env: &BTreeMap<String, String>,
-    timeout: Duration,
-) -> Result<String, RunFailure> {
-    let mut child = Command::new("/bin/sh")
-        .arg("-c")
-        .arg(command)
-        .env_clear()
-        .envs(env)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| KeyFailure::Spawn(e.to_string()))?;
-    let stdout = drain(child.stdout.take());
-    let stderr = drain(child.stderr.take());
-    let deadline = Instant::now().checked_add(timeout);
-    let status = match wait(&mut child, deadline, timeout) {
-        Ok(status) => status,
-        Err(why) => return Err(RunFailure::stopped(why, stdout)),
-    };
-    // Something the command left running may hold its output open: wait
-    // for that no longer than the command itself had.
-    let Ok(out) = stdout.recv_timeout(left(deadline)) else {
-        return Err(RunFailure::stopped(KeyFailure::OutputHeld(timeout), stdout));
-    };
-    if !status.success() {
-        let err = stderr.recv_timeout(left(deadline)).unwrap_or_default();
-        return Err(KeyFailure::Exit {
-            status,
-            said: first_line(&err),
+impl<'a> Runner<'a> {
+    /// An ask now. Made once the lock is held: a wait for another ask is
+    /// not counted.
+    fn new(env: &'a BTreeMap<String, String>, timeout: Duration) -> Self {
+        Self {
+            env,
+            timeout,
+            at: When::now(),
         }
-        .into());
     }
-    Ok(out)
+
+    /// `command`, run and its output read. An `expires_in` counts from the
+    /// run's start; a key is checked, and a failure dated, at its end.
+    fn answer(&self, command: &str) -> Result<Answer, Failure> {
+        let started = Instant::now();
+        let printed = key_process::run(command, self.env, self.timeout);
+        let ended = self.at.after(started.elapsed());
+        printed
+            .and_then(|out| {
+                key_answer::read(&out, self.at.wall..ended.wall).map_err(RunFailure::from)
+            })
+            .map_err(|failed| Failure {
+                why: failed.why,
+                ended,
+                left_running: failed.left_running,
+            })
+    }
 }
 
-/// `child`'s exit, or `sh` stopped once `deadline` (the end of `timeout`)
-/// has passed.
-fn wait(
-    child: &mut Child,
-    deadline: Option<Instant>,
-    timeout: Duration,
-) -> Result<ExitStatus, KeyFailure> {
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Ok(status),
-            Ok(None) if !left(deadline).is_zero() => thread::sleep(POLL),
-            Ok(None) => {
-                // `sh` alone is stopped. A process group of the command's own
-                // would let all of it be stopped, but would also stop a
-                // command that reads the terminal (a passphrase prompt) the
-                // moment it tried: a background group may not. The next run
-                // waits for the rest instead (`LeftRunning`).
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(KeyFailure::Timeout(timeout));
+/// A command's answer, as the process keeps it.
+enum Held {
+    /// The command has not run yet.
+    Never,
+    /// No key: the last run failed.
+    Failed(Failure),
+    /// A key; `renewal` is why its last renewal failed, while the next one
+    /// waits.
+    Got { got: Got, renewal: Option<Failure> },
+}
+
+/// A run that failed: why, when it ended, and the output of what it left
+/// running.
+struct Failure {
+    why: KeyFailure,
+    ended: When,
+    left_running: Option<LeftRunning>,
+}
+
+/// A key a command printed, and when: its life counts from then.
+struct Got {
+    answer: Answer,
+    at: SystemTime,
+}
+
+impl Held {
+    /// The key at `run`'s time. The first ask runs `command`. A key due for
+    /// renewal is renewed first, by the answer's `renew_command`, else by
+    /// `command` again; a renewal that fails keeps the key until it
+    /// expires, and after that `command` runs in its place (a refresh
+    /// token revoked never comes back). With no key, `command` runs again
+    /// once the last failure has waited [`RETRY_AFTER`].
+    fn key(&mut self, run: &Runner<'_>, command: &str) -> Result<String, KeyFailure> {
+        let now = run.at.wall;
+        let next = match self {
+            Self::Never => command,
+            Self::Failed(failed) if failed.waits(run.at.mono) => return Err(failed.why.clone()),
+            Self::Failed(_) => command,
+            Self::Got { got, renewal } => {
+                if let Some(failed) = renewal.as_ref().filter(|f| f.waits(run.at.mono)) {
+                    return got.unless_expired(now, &failed.why);
+                }
+                if !got.due(now) {
+                    return Ok(got.answer.key.clone());
+                }
+                match &got.answer.renew {
+                    Some(renew) if renewal.is_none() || !got.expired(now) => renew,
+                    _ => command,
+                }
             }
-            Err(e) => return Err(KeyFailure::Wait(e.to_string())),
+        };
+        match (run.answer(next), self) {
+            (Ok(answer), held) => {
+                let key = answer.key.clone();
+                *held = Self::Got {
+                    got: Got { answer, at: now },
+                    renewal: None,
+                };
+                Ok(key)
+            }
+            (Err(failed), Self::Got { got, renewal }) => {
+                let ended = failed.ended.wall;
+                got.unless_expired(ended, &renewal.insert(failed).why)
+            }
+            (Err(failed), held) => {
+                let why = failed.why.clone();
+                *held = Self::Failed(failed);
+                Err(why)
+            }
+        }
+    }
+
+    /// Why there is no key at `run`'s time, from what is held; nothing runs.
+    fn why_none(&self, run: &Runner<'_>) -> Option<KeyFailure> {
+        match self {
+            Self::Failed(failed) => Some(failed.why.clone()),
+            Self::Got {
+                got,
+                renewal: Some(failed),
+            } => got.unless_expired(run.at.wall, &failed.why).err(),
+            Self::Never | Self::Got { renewal: None, .. } => None,
         }
     }
 }
 
-/// The time left until `deadline`. None, a timeout past what the clock
-/// holds, is no deadline.
-fn left(deadline: Option<Instant>) -> Duration {
-    deadline.map_or(Duration::MAX, |d| {
-        d.saturating_duration_since(Instant::now())
-    })
+impl Failure {
+    /// Whether the next run still waits at `at`: until [`RETRY_AFTER`] has
+    /// passed since this one ended, and while what it left running holds
+    /// its output (no copies of a hung command pile up).
+    fn waits(&self, at: Instant) -> bool {
+        at < self.ended.mono + RETRY_AFTER || self.left_running.as_ref().is_some_and(|l| !l.ended())
+    }
 }
 
-/// Everything `pipe` gives, read on a thread of its own so a full pipe never
-/// stops the command; it arrives once the pipe closes.
-fn drain(pipe: Option<impl Read + Send + 'static>) -> mpsc::Receiver<String> {
-    let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
-        let mut bytes = Vec::new();
-        if let Some(mut p) = pipe {
-            let _ = p.read_to_end(&mut bytes);
+impl Got {
+    /// Whether to renew it at `now`: it expires within [`RENEW_BEFORE`], or
+    /// half its life. One that has expired is always due.
+    fn due(&self, now: SystemTime) -> bool {
+        let Some(expires) = self.answer.expires_at else {
+            return false;
+        };
+        let life = expires.duration_since(self.at).unwrap_or_default();
+        now + RENEW_BEFORE.min(life / 2) >= expires
+    }
+
+    /// Whether it no longer works at `now`.
+    fn expired(&self, now: SystemTime) -> bool {
+        self.answer.expires_at.is_some_and(|t| now >= t)
+    }
+
+    /// The key, after its renewal failed (`why`): until it expires, then
+    /// why there is none.
+    fn unless_expired(&self, now: SystemTime, why: &KeyFailure) -> Result<String, KeyFailure> {
+        if self.expired(now) {
+            return Err(KeyFailure::Expired(Box::new(why.clone())));
         }
-        let _ = tx.send(String::from_utf8_lossy(&bytes).into_owned());
-    });
-    rx
+        Ok(self.answer.key.clone())
+    }
 }
 
-/// The first line of `stderr` with something on it, cut to
-/// [`STDERR_QUOTE`] characters.
-fn first_line(stderr: &str) -> Option<String> {
-    let line = stderr.lines().map(str::trim).find(|l| !l.is_empty())?;
-    Some(line.chars().take(STDERR_QUOTE).collect())
-}
+#[cfg(test)]
+#[path = "key_command_tests.rs"]
+mod tests;

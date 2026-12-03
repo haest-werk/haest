@@ -10,7 +10,7 @@ use std::{
 
 use haest_core::KeySource;
 
-use crate::{key_command, key_failure::KeyFailure, key_held::KeyCommand};
+use crate::{key_command::KeyCommand, key_failure::KeyFailure, key_process};
 
 /// The prefix of haest's own name for a variable: `HAEST_ANTHROPIC_API_KEY`
 /// is asked before `ANTHROPIC_API_KEY`.
@@ -249,7 +249,7 @@ impl<K: Into<String>, V: Into<String>> FromIterator<(K, V)> for Keys {
         Self {
             vars,
             commands: Arc::new(commands),
-            timeout: key_command::DEFAULT_TIMEOUT,
+            timeout: key_process::DEFAULT_TIMEOUT,
             run_commands: false,
         }
     }

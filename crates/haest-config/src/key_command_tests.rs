@@ -4,7 +4,7 @@ use std::{
 };
 
 use super::{Held, Runner, When};
-use crate::{key_command::DEFAULT_TIMEOUT, key_failure::KeyFailure, scratch::Scratch};
+use crate::{key_failure::KeyFailure, key_process::DEFAULT_TIMEOUT, scratch::Scratch};
 
 /// The environment a command runs in: the process's PATH, so it finds
 /// `printf`, `wc` and `tr` the way it would at a real prompt.

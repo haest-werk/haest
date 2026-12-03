@@ -64,12 +64,13 @@ fn rfc3339(s: &str) -> Option<SystemTime> {
     }
     let rest = s.get(19..)?;
     let (frac, zone) = match rest.strip_prefix('.') {
-        Some(after) => after.split_at(after.bytes().take_while(u8::is_ascii_digit).count()),
+        // A decimal point needs a digit after it.
+        Some(after) => match after.bytes().take_while(u8::is_ascii_digit).count() {
+            0 => return None,
+            n => after.split_at(n),
+        },
         None => ("", rest),
     };
-    if rest.starts_with('.') && frac.is_empty() {
-        return None;
-    }
     let secs = days_from_civil(y, m, d) * 86_400 + h * 3600 + mi * 60 + sec - offset(zone)?;
     let whole = Duration::from_secs(secs.unsigned_abs());
     let start = if secs < 0 {
