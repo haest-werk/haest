@@ -15,7 +15,8 @@
 //! An answer that ends a turn with ANVIL blocks of the kinds the `anvil`
 //! setting asks has them asked before the prompt opens (`anvil.rs`); the
 //! answers go as the human's next turn. Ctrl+D or Ctrl+C there leaves them
-//! unanswered, and the prompt opens.
+//! unanswered, and the prompt opens; input another program sends meanwhile
+//! leaves them too, and its turn runs at once.
 //!
 //! The conversation may end under the prompt: a peer with command access
 //! closes it, or it fails. The prompt says so at once, with what leaving
@@ -40,7 +41,7 @@ use self::{
     quit::{QuitGuard, before_quitting},
 };
 use crate::{
-    anvil,
+    anvil::{self, Asked},
     prompt::Prompt,
     run::{self, Session},
     term::{Runtime, TermUi},
@@ -178,9 +179,17 @@ async fn prompting(
             // The answer's ANVIL questions, asked before the prompt opens
             // (still held: nothing starts meanwhile). The answers go as the
             // human's next turn, after what already waited.
-            if let Some(stamps) = anvil::ask(session, ui, &mut questions).await? {
-                send(session, hold, stamps).await?;
-                continue;
+            match anvil::ask(session, ui, &mut questions).await? {
+                Asked::Prompt => {}
+                // Another program's input runs first, with no key pressed.
+                Asked::MovedOn => {
+                    drop(hold);
+                    continue;
+                }
+                Asked::Stamps(stamps) => {
+                    send(session, hold, stamps).await?;
+                    continue;
+                }
             }
         } else {
             let lost = session

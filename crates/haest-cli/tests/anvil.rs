@@ -17,7 +17,7 @@ use std::{
 use anvil_md::{Answer, Fence, StampOptions, parse};
 use haest::mods::__private::anvil::unframed;
 use serde_json::Value;
-use support::{FakeModel, Home, LOCAL_KEY, Parent, Reply, pty::Pty, ty};
+use support::{ControlDir, FakeModel, Home, LOCAL_KEY, Parent, Reply, pty::Pty, ty};
 
 const BLOCK: &str = "@choice id=env\n? Deploy where?\n- prod | Production\n- stage | Staging";
 
@@ -153,6 +153,34 @@ fn keys_handed_over_with_ctrl_d_answer_nothing() {
     drop(haest);
     assert!(left, "{}", pty.screen());
     assert_eq!(model.requests().len(), 1, "{}", pty.screen());
+}
+
+/// Input another program sends while a question waits runs at once, with
+/// no key pressed: the questions are left unanswered, and its turn runs.
+#[test]
+fn a_peers_input_at_a_question_runs_with_no_key_pressed() {
+    let home = Home::new("anvil-peer");
+    let dir = ControlDir::new("anvilpeer");
+    let model = FakeModel::new([asking(), Reply::Text("Heard the peer.".into())]);
+    home.serve(&model);
+    let (pty, end) = Pty::open();
+    let flag = dir.flag();
+    let socket = ["--control-socket", "command", flag.as_str(), "deploy"];
+    let haest = Running::spawn(haest_on(&home, &socket, &end));
+    drop(end);
+    let asked = pty.wait_for(WAIT, |s| s.contains(ASKED)) && pty.wait_for_flushes(WAIT, 1);
+    assert!(asked, "{}", pty.screen());
+    let mut send = home.command(&["ctl", "send", &dir.sid(), "from a peer", &flag]);
+    send.stdout(Stdio::null()).stderr(Stdio::null());
+    let mut peer = Running::spawn(send);
+    let ran = pty.wait_for(WAIT, |s| s.contains("Heard the peer."));
+    let sent = peer.exits(WAIT);
+    drop(haest);
+    assert!(ran, "the peer's turn waited:\n{}", pty.screen());
+    assert!(sent, "ctl send still waits:\n{}", pty.screen());
+    let requests = model.requests();
+    assert_eq!(requests.len(), 2, "{}", pty.screen());
+    assert!(last_turn(&requests[1]).contains("from a peer"));
 }
 
 /// `-p` (and `--json -p`) draws the answer and exits: one model call, no

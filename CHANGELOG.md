@@ -141,7 +141,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `AnvilMod` puts around it, never one a summary or a message quotes.
   Ctrl+D or Ctrl+C at a question leaves the questions unanswered and opens
   the prompt, for a reply in your own words; input another program sends
-  meanwhile wins, as it does for an approval. `-p` and `haest attach` draw
+  meanwhile wins, as it does for an approval: the questions are left, and
+  its turn runs at once, with no key pressed. `-p` and `haest attach` draw
   the blocks and ask none (`haest attach` says so); `--json` and
   `--stdio` are as before.
 

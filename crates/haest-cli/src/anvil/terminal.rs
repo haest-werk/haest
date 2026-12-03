@@ -3,11 +3,11 @@
 //! at a time, through the terminal's own question as an approval is asked
 //! (`ask.rs`: only what is typed once the question is drawn answers it).
 //!
-//! Ctrl+D (on an empty line) or Ctrl+C leaves the questions: none is
-//! answered, and the prompt opens for a reply in the human's own words,
-//! which goes as an ordinary turn. Input another program sends meanwhile
-//! wins, as a peer's answer to an approval does (D44): the questions are
-//! left, and its turn runs.
+//! Ctrl+D or Ctrl+C leaves the questions: none is answered, and the prompt
+//! opens for a reply in the human's own words, which goes as an ordinary
+//! turn. Input another program sends meanwhile wins, as a peer's answer to
+//! an approval does (D44): the questions are left, and its turn runs at
+//! once, with no key pressed ([`Asked::MovedOn`]).
 
 use anvil_md::{Block, Stamp};
 use haest::{
@@ -38,10 +38,21 @@ pub(crate) async fn questions(session: &Session) -> Result<Questions, SessionErr
         .await
 }
 
+/// What came of the questions at this terminal ([`ask`]).
+pub(crate) enum Asked {
+    /// Nothing was asked, or the human left the questions: the prompt
+    /// opens.
+    Prompt,
+    /// Another program's input waits for a turn: it runs now, and the
+    /// questions stay unanswered.
+    MovedOn,
+    /// The stamps of the blocks answered, one per line in the order
+    /// asked: the human's next turn.
+    Stamps(String),
+}
+
 /// Asks the blocks `questions` says are due in the conversation's last
-/// answer. The stamps of the blocks answered, one per line in the order
-/// asked, for the next user turn; None when there was nothing to ask, or
-/// the human (or another program) left the questions.
+/// answer, unless another program's input waits or arrives meanwhile.
 ///
 /// # Errors
 ///
@@ -50,9 +61,9 @@ pub(crate) async fn ask(
     session: &Session,
     ui: &TermUi,
     questions: &mut Questions,
-) -> Result<Option<String>, SessionError> {
+) -> Result<Asked, SessionError> {
     if questions.asks_nothing() || ask::interactive(false).is_err() {
-        return Ok(None);
+        return Ok(Asked::Prompt);
     }
     let history = session.history().await?.messages;
     let due = questions.due(&history);
@@ -63,25 +74,30 @@ pub(crate) async fn ask(
         ));
     }
     let blocks = due.blocks;
-    // Another program's input waiting already moved the conversation on.
-    if blocks.is_empty() || session.snapshot().await?.queued > 0 {
-        return Ok(None);
+    if blocks.is_empty() {
+        return Ok(Asked::Prompt);
     }
+    // Subscribed before the snapshot, so input that arrives between the
+    // two is seen in the stream.
     let stream = session.subscribe(u64::MAX);
-    let stamps = tokio::select! {
-        stamps = answers(ui, &blocks) => stamps,
-        sent = moved_on(stream) => {
-            if sent {
-                ui.info("Another program sent input: it runs now, and the questions stay unanswered.");
+    // Input waiting already moved the conversation on.
+    if session.snapshot().await?.queued == 0 {
+        tokio::select! {
+            stamps = answers(ui, &blocks) => {
+                let Some(stamps) = stamps else {
+                    return Ok(Asked::Prompt);
+                };
+                stamps.iter().for_each(|s| questions.answered(s.block()));
+                let xml: Vec<String> = stamps.iter().map(Stamp::to_xml).collect();
+                return Ok(Asked::Stamps(xml.join("\n")));
             }
-            None
+            sent = moved_on(stream) => if !sent {
+                return Ok(Asked::Prompt);
+            },
         }
-    };
-    Ok(stamps.map(|stamps| {
-        stamps.iter().for_each(|s| questions.answered(s.block()));
-        let xml: Vec<String> = stamps.iter().map(Stamp::to_xml).collect();
-        xml.join("\n")
-    }))
+    }
+    ui.info("Another program sent input: it runs now, and the questions stay unanswered.");
+    Ok(Asked::MovedOn)
 }
 
 /// The human's answers to `blocks`, in order; None once they leave.
