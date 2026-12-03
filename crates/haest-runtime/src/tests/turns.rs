@@ -1,5 +1,6 @@
 //! A host's turns and its end, through the runtime's own methods: what the
-//! inbox's gate holds rides in with the human's next turn, every turn is in
+//! inbox's gate holds rides in with the human's next turn (inside the ANVIL
+//! frame when that turn carries a stamp), every turn is in
 //! the session file when it ends, a tool with side effects starts with its
 //! call in the session file, and shut_down leaves nothing running.
 
@@ -19,9 +20,9 @@ use haest_core::{
     testing::{ScriptedProvider, text_answer, tool_answer},
     tool::ToolContext,
 };
-use haest_mods::{Before, Mod, ModEnv, ModToolCall};
+use haest_mods::{__private::anvil::unframed, Before, Mod, ModEnv, ModToolCall};
 use haest_providers::http::{HttpClient, HttpError, Request, Response};
-use haest_settings::{BuiltinTools, Settings};
+use haest_settings::{AnvilKinds, BuiltinTools, Settings};
 use haest_tools::Inbox;
 use haest_workspace::RealFs;
 use serde_json::json;
@@ -79,6 +80,53 @@ async fn what_the_gate_holds_rides_in_with_the_humans_next_turn() {
     let file = Path::new("/data/sessions").join(format!("{}.jsonl", rt.session_id()));
     let saved = fs.read_to_string(&file).await.unwrap();
     assert!(saved.contains("what happened?"));
+}
+
+/// The text of the last message in a model request `body`.
+fn last_turn(body: &str) -> String {
+    let body: serde_json::Value = serde_json::from_str(body).unwrap();
+    let content = &body["messages"].as_array().unwrap().last().unwrap()["content"];
+    match content {
+        serde_json::Value::String(text) => text.clone(),
+        parts => (parts.as_array().unwrap().iter())
+            .filter_map(|p| p["text"].as_str())
+            .collect(),
+    }
+}
+
+/// A human turn that carries a stamp goes to the model inside the ANVIL
+/// frame, and what the gate held rides in inside it too: nothing of the
+/// turn is outside the fence (the spec's section 8.1).
+#[tokio::test]
+async fn what_the_gate_holds_rides_inside_the_frame_of_a_stamp() {
+    let api = Arc::new(Refusing::default());
+    let settings = Settings {
+        anvil: AnvilKinds::from_words(["choice"]).unwrap(),
+        ..hardcoded()
+    };
+    let inputs = RuntimeInputs::new(settings, World::files(Arc::new(MemFs::new())))
+        .with_keys(openrouter_key())
+        .with_http(api.clone());
+    let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
+        .await
+        .unwrap();
+    let (sender, queue) = inbox(rt.hooks(), 1);
+    *rt.inbox_mut() = queue;
+    sender.submit("job 1 exited".into());
+    rt.next_agent_turn().expect("the first agent turn runs");
+    sender.submit("job 2 exited".into());
+    assert_eq!(rt.next_agent_turn(), None, "past the cap the gate holds it");
+
+    let stamp =
+        r#"<stamp block="env" kind="choice" value="prod" label="Production">Production.</stamp>"#;
+    let _ = rt.human_turn(stamp, &mut |_: LoopEvent| {}).await;
+    let sent = api.0.lock().unwrap().clone();
+    let turn = last_turn(sent.last().expect("the model was asked"));
+    let inside = unframed(&turn).unwrap_or_else(|| panic!("not framed:\n{turn}"));
+    assert!(
+        inside.contains("job 2 exited") && inside.contains(stamp),
+        "{turn}"
+    );
 }
 
 const SESSIONS: &str = "/data/sessions";

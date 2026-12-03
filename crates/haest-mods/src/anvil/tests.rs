@@ -6,7 +6,7 @@ use haest_settings::AnvilKinds;
 
 use super::{
     guide::guide,
-    stamp::{framed as frame, unframed},
+    stamp::{framed as frame, unframed, within_frame},
 };
 use crate::{AnvilMod, Mods, testing::*};
 
@@ -197,4 +197,20 @@ async fn a_host_reads_back_only_the_text_a_frame_holds() {
     let wide = turn.replacen(" of 4 backticks", " of 99999999999999 backticks", 1);
     assert_ne!(wide, turn);
     assert_eq!(unframed(&wide), None);
+}
+
+/// What a host adds to a framed turn goes inside the frame, which widens
+/// past any run of backticks the addition holds; what a later rewrite put
+/// after the frame stays after it. A turn with no frame gets the addition
+/// as it is.
+#[test]
+fn what_a_host_adds_to_a_framed_turn_goes_inside_the_frame() {
+    let stamp = "<stamp block=\"a\" kind=\"choice\" value=\"x\">X.</stamp>";
+    let turn = format!("{} (mine)", frame(stamp));
+    let held = |text: &str| format!("held: `````\n{text}");
+    let added = within_frame(&turn, held);
+    assert_eq!(added, format!("{} (mine)", frame(&held(stamp))));
+    assert_eq!(unframed(&added), Some(held(stamp).as_str()));
+    assert!(added.contains(" of 6 backticks "), "{added}");
+    assert_eq!(within_frame("plain", held), held("plain"));
 }

@@ -218,6 +218,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   closed, the reader of a pipe quit) exits with its own code, and the
   REPL still closes the conversation after it: writing the error line
   panicked (exit 101) and skipped the close.
+- haest-runtime: what the inbox's gate held until the human posted rides
+  in inside `AnvilMod`'s frame when the human's turn carries a stamp. It
+  was put in front of the frame, outside the fence that marks the turn
+  as data, so part of the turn reached the model unfenced (ANVIL section
+  8.1).
 
 ## 0.10.2 (2026-12-03)
 

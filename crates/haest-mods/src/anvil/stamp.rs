@@ -53,6 +53,19 @@ pub fn unframed(turn: &str) -> Option<&str> {
     frame(turn).map(|(text, _)| text)
 }
 
+/// `turn` with `add` made of the text inside the frame it opens with, put
+/// in a frame again (as wide as the new text needs), and what followed the
+/// frame kept after it; `add` of the whole turn when it opens with none.
+/// How a host puts more in a turn [`AnvilMod`](crate::AnvilMod) framed
+/// (what a gate held until the human posted) without leaving it outside
+/// the fence.
+pub fn within_frame(turn: &str, add: impl FnOnce(&str) -> String) -> String {
+    match frame(turn) {
+        Some((text, after)) => framed(&add(text)) + after,
+        None => add(turn),
+    }
+}
+
 /// The text inside the frame `turn` opens with, and what follows the frame
 /// (a mod file's rewrite after this mod's may add some).
 fn frame(turn: &str) -> Option<(&str, &str)> {

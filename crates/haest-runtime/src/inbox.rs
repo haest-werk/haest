@@ -4,6 +4,7 @@
 use std::{collections::VecDeque, fmt};
 
 use haest_core::AgentControl;
+use haest_mods::__private::anvil::within_frame;
 use haest_tools::{AgentTurnGate, Inbox};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -106,8 +107,12 @@ impl InboxQueue {
 
     /// The human posted: the gate's count starts over, and anything it held
     /// rides in ahead of their text. Returns the text to run the turn with.
+    ///
+    /// A turn the ANVIL mod framed (it carries a stamp) keeps all of it
+    /// inside the frame, what was held included: nothing of the turn is
+    /// outside the fence that marks it as data (the spec's section 8.1).
     pub fn human(&mut self, text: &str) -> String {
-        self.gate.human(text)
+        within_frame(text, |text| self.gate.human(text))
     }
 
     /// A turn the human did not start: the text to run it with, or None
