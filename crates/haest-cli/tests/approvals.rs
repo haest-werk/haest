@@ -14,7 +14,7 @@ use std::{
 };
 
 use serde_json::{Value, json};
-use support::{ControlDir, FakeModel, Home, LOCAL_KEY, Reply, bash, pty::Pty, ty};
+use support::{ControlDir, FakeModel, Home, LOCAL_KEY, Reply, bash, pty::Pty, reaped::Reaped, ty};
 
 /// How the terminal's question ends, right where the answer goes.
 const ASKED: &str = "[y]es / [a]lways / [N]o: ";
@@ -36,19 +36,8 @@ fn victim_run(name: &str) -> (Home, FakeModel, PathBuf) {
     (home, model, victim)
 }
 
-/// A haest the test started, killed and reaped however the test ends (a
-/// failed assertion included), so no test leaves one running.
-struct Reaped(Child);
-
-impl Drop for Reaped {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
 /// `haest -p` in the real workspace on the terminal `pty_end`, its control
-/// socket `command` in `dir`.
+/// socket `command` in `dir`; killed and reaped when dropped.
 fn at_the_terminal(home: &Home, dir: &ControlDir, pty_end: &OwnedFd) -> Reaped {
     let flag = dir.flag();
     let args = [
@@ -65,15 +54,15 @@ fn at_the_terminal(home: &Home, dir: &ControlDir, pty_end: &OwnedFd) -> Reaped {
         flag.as_str(),
     ];
     let on_the_terminal = || Stdio::from(pty_end.try_clone().unwrap());
-    let child = home
-        .command(&args)
-        .env(LOCAL_KEY.0, LOCAL_KEY.1)
-        .stdin(on_the_terminal())
-        .stdout(on_the_terminal())
-        .stderr(on_the_terminal())
-        .spawn()
-        .unwrap();
-    Reaped(child)
+    Reaped(
+        home.command(&args)
+            .env(LOCAL_KEY.0, LOCAL_KEY.1)
+            .stdin(on_the_terminal())
+            .stdout(on_the_terminal())
+            .stderr(on_the_terminal())
+            .spawn()
+            .unwrap(),
+    )
 }
 
 /// A program on the control socket that follows the stream.

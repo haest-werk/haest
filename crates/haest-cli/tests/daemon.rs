@@ -11,7 +11,9 @@ use serde_json::json;
 use support::{
     ControlDir, FakeModel, Home, LOCAL_KEY, Reply,
     background::{Background, Peer, answered},
-    bash, stderr, ty,
+    bash,
+    reaped::Reaped,
+    stderr, ty,
 };
 
 /// `haest ctl <args>` run to its end.
@@ -202,11 +204,12 @@ fn sigterm_stops_a_background_session_and_sighup_does_not() {
     assert!(bg.runs(), "SIGHUP stopped it");
     // Its log, followed until it ends.
     let flag = dir.flag();
-    let follow = home
-        .command(&["ctl", "logs", bg.id(), "--follow", flag.as_str()])
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
+    let follow = Reaped(
+        home.command(&["ctl", "logs", bg.id(), "--follow", flag.as_str()])
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
     std::thread::sleep(Duration::from_millis(300));
     assert!(pid("-TERM").success());
     assert!(bg.ends(), "SIGTERM did not stop it");

@@ -11,9 +11,14 @@ use std::{
 
 use serde_json::{Value, json};
 
-use super::{ControlDir, Home, LOCAL_KEY, stderr, ty};
+use super::{
+    ControlDir, Home, LOCAL_KEY,
+    reaped::{kill_tree, signal},
+    stderr, ty,
+};
 
-/// A background session, stopped (SIGKILL) when dropped if it still runs.
+/// A background session, stopped (SIGKILL, the tools it runs too) when
+/// dropped if it still runs.
 pub(crate) struct Background {
     /// Its stream id, whole.
     pub sid: String,
@@ -78,19 +83,9 @@ impl Background {
 impl Drop for Background {
     fn drop(&mut self) {
         if self.runs() {
-            signal(self.pid, libc::SIGKILL);
+            kill_tree(self.pid);
         }
     }
-}
-
-/// `sig` to `pid` (0: only whether it exists): true when delivered.
-#[expect(
-    unsafe_code,
-    reason = "std has no kill(2) for a process it did not spawn"
-)]
-fn signal(pid: i32, sig: i32) -> bool {
-    // SAFETY: kill takes two integers and touches no memory.
-    unsafe { libc::kill(pid, sig) == 0 }
 }
 
 /// A program on the session's socket, as `haest ctl` and `haest attach`

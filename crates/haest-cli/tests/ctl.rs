@@ -12,7 +12,10 @@ use std::{
 };
 
 use serde_json::{Value, json};
-use support::{ControlDir, FakeModel, Home, LOCAL_KEY, Parent, Reply, bash, pty::Pty, stderr, ty};
+use support::{
+    ControlDir, FakeModel, Home, LOCAL_KEY, Parent, Reply, bash, pty::Pty, reaped::Reaped, stderr,
+    ty,
+};
 
 /// `haest ctl <args>` run to its end.
 fn ctl(home: &Home, dir: &ControlDir, args: &[&str]) -> std::process::Output {
@@ -50,21 +53,22 @@ fn ctl_events_follow_shows_a_live_turn_until_the_run_ends() {
         "watch",
         flag.as_str(),
     ];
-    let run = home
-        .command(&args)
-        .env(LOCAL_KEY.0, LOCAL_KEY.1)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let run = Reaped(
+        home.command(&args)
+            .env(LOCAL_KEY.0, LOCAL_KEY.1)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
     let sid = dir.sid();
     assert_eq!(mode(&dir.0), 0o700);
     assert_eq!(mode(&dir.0.join(format!("{sid}.sock"))), 0o600);
 
     // A second terminal follows it, by a prefix of its id.
     let flag = dir.flag();
-    let mut watch = home
-        .command(&[
+    let mut watch = Reaped(
+        home.command(&[
             "ctl",
             "events",
             &sid[..8],
@@ -74,7 +78,8 @@ fn ctl_events_follow_shows_a_live_turn_until_the_run_ends() {
         ])
         .stdout(Stdio::piped())
         .spawn()
-        .unwrap();
+        .unwrap(),
+    );
     let lines = BufReader::new(watch.stdout.take().unwrap());
     let frames: Vec<Value> = lines
         .lines()
@@ -244,18 +249,21 @@ fn peer_closes(dir: &ControlDir, sid: &str) -> bool {
 }
 
 /// `haest <args>` at a terminal (`pty_end` its stdin, stdout and stderr),
-/// with a command socket in `dir`, in the default sandbox.
-fn at_a_prompt(home: &Home, dir: &ControlDir, args: &[&str], pty_end: &OwnedFd) -> Child {
+/// with a command socket in `dir`, in the default sandbox; killed and
+/// reaped when dropped.
+fn at_a_prompt(home: &Home, dir: &ControlDir, args: &[&str], pty_end: &OwnedFd) -> Reaped {
     let flag = dir.flag();
     let socket = ["--control-socket", "command", flag.as_str()];
     let on_the_terminal = || Stdio::from(pty_end.try_clone().unwrap());
-    home.command(&[&["-m", "local:m", "--tools", "bash"], &socket[..], args].concat())
-        .env(LOCAL_KEY.0, LOCAL_KEY.1)
-        .stdin(on_the_terminal())
-        .stdout(on_the_terminal())
-        .stderr(on_the_terminal())
-        .spawn()
-        .unwrap()
+    Reaped(
+        home.command(&[&["-m", "local:m", "--tools", "bash"], &socket[..], args].concat())
+            .env(LOCAL_KEY.0, LOCAL_KEY.1)
+            .stdin(on_the_terminal())
+            .stdout(on_the_terminal())
+            .stderr(on_the_terminal())
+            .spawn()
+            .unwrap(),
+    )
 }
 
 /// Waits up to 20 s for `child` to exit: true when it has.
@@ -303,13 +311,14 @@ fn a_peers_close_of_a_print_run_names_what_the_sandbox_drops() {
         "command",
         flag.as_str(),
     ];
-    let run = home
-        .command(&args)
-        .env(LOCAL_KEY.0, LOCAL_KEY.1)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let run = Reaped(
+        home.command(&args)
+            .env(LOCAL_KEY.0, LOCAL_KEY.1)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
     let sid = dir.sid();
     // The model was asked again: new.txt is written and the sleep runs.
     for _ in 0..300 {

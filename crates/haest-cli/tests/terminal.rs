@@ -12,7 +12,7 @@ use std::{
 };
 
 use serde_json::json;
-use support::{FakeModel, Home, LOCAL_KEY, Reply, bash, pty::Pty};
+use support::{FakeModel, Home, LOCAL_KEY, Reply, bash, pty::Pty, reaped::Reaped};
 
 /// How the question ends, right where the answer goes.
 const ASKED: &str = "[y]es / [a]lways / [N]o: ";
@@ -71,7 +71,6 @@ fn enter_until_exit(child: &mut Child, pty: &mut Pty) {
     let deadline = Instant::now() + Duration::from_secs(30);
     while child.try_wait().unwrap().is_none() {
         if Instant::now() > deadline {
-            let _ = child.kill();
             panic!("haest still runs 30 s later:\n{}", pty.screen());
         }
         pty.type_keys("\n");
@@ -84,7 +83,7 @@ fn enter_until_exit(child: &mut Child, pty: &mut Pty) {
 fn typed_ahead_is_not_the_answer(name: &str, typed: &str) {
     let (home, _model, victim) = victim_run(name);
     let (mut pty, end) = Pty::open();
-    let mut child = haest_on(&home, &PRINT, &end).spawn().unwrap();
+    let mut child = Reaped(haest_on(&home, &PRINT, &end).spawn().unwrap());
     // At the model's own text, say, or at an ask given up before this one.
     pty.type_keys(typed);
     let asked = pty.wait_for(Duration::from_secs(30), |s| s.contains(ASKED));
@@ -119,10 +118,12 @@ fn with_stderr_in_a_file_an_approval_is_refused_at_once() {
     let (home, _model, victim) = victim_run("stderr-file");
     let log = home.0.join("err.log");
     let (pty, end) = Pty::open();
-    let mut child = haest_on(&home, &PRINT, &end)
-        .stderr(File::create(&log).unwrap())
-        .spawn()
-        .unwrap();
+    let mut child = Reaped(
+        haest_on(&home, &PRINT, &end)
+            .stderr(File::create(&log).unwrap())
+            .spawn()
+            .unwrap(),
+    );
     let waits = !exits_within(&mut child, Duration::from_secs(20));
     let _ = child.kill();
     let err = std::fs::read_to_string(&log).unwrap();
@@ -144,10 +145,12 @@ fn with_stderr_in_a_file_an_approval_is_refused_at_once() {
 fn with_json_the_question_on_stdout_is_asked_though_stderr_is_a_file() {
     let (home, _model, victim) = victim_run("json-stderr-file");
     let (mut pty, end) = Pty::open();
-    let mut child = haest_on(&home, &[&PRINT[..], &["--json"]].concat(), &end)
-        .stderr(File::create(home.0.join("err.log")).unwrap())
-        .spawn()
-        .unwrap();
+    let mut child = Reaped(
+        haest_on(&home, &[&PRINT[..], &["--json"]].concat(), &end)
+            .stderr(File::create(home.0.join("err.log")).unwrap())
+            .spawn()
+            .unwrap(),
+    );
     let asked = pty.wait_for(Duration::from_secs(30), |s| s.contains(r#""type":"ask""#));
     assert!(asked, "never asked:\n{}", pty.screen());
     enter_until_exit(&mut child, &mut pty);
@@ -162,10 +165,12 @@ fn with_json_and_stdout_in_a_file_an_approval_is_refused_at_once() {
     let (home, _model, victim) = victim_run("json-stdout-file");
     let out = home.0.join("out.jsonl");
     let (pty, end) = Pty::open();
-    let mut child = haest_on(&home, &[&PRINT[..], &["--json"]].concat(), &end)
-        .stdout(File::create(&out).unwrap())
-        .spawn()
-        .unwrap();
+    let mut child = Reaped(
+        haest_on(&home, &[&PRINT[..], &["--json"]].concat(), &end)
+            .stdout(File::create(&out).unwrap())
+            .spawn()
+            .unwrap(),
+    );
     let waits = !exits_within(&mut child, Duration::from_secs(20));
     let _ = child.kill();
     let lines = std::fs::read_to_string(&out).unwrap();
@@ -206,7 +211,7 @@ fn ctrl_d_at_the_prompt_never_runs_the_turn_that_waits() {
     ]);
     home.serve(&model);
     let (mut pty, end) = Pty::open();
-    let mut child = haest_on(&home, &["start a job"], &end).spawn().unwrap();
+    let mut child = Reaped(haest_on(&home, &["start a job"], &end).spawn().unwrap());
     let waits = |s: &str| s.contains("haest takes it when you press Enter.");
     let arrived = pty.wait_for(Duration::from_secs(30), waits);
     assert!(arrived, "the job's end never waited:\n{}", pty.screen());

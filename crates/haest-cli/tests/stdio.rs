@@ -280,6 +280,5 @@ fn wait(child: &mut Child, limit: Duration) -> Option<i32> {
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    let _ = child.kill();
     panic!("still running after {limit:?}");
 }

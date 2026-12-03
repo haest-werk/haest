@@ -14,6 +14,7 @@ use super::*;
 #[expect(dead_code, reason = "the tests here never hang the terminal up")]
 mod pty;
 #[path = "../../../tests/support/reaped.rs"]
+#[expect(dead_code, reason = "the children here are waited for, not read")]
 mod reaped;
 
 use pty::Pty;

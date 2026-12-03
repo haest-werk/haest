@@ -5,11 +5,13 @@ mod support;
 
 use std::{
     fs::File,
-    process::{Child, Command, Stdio},
+    process::{Command, Stdio},
     time::Duration,
 };
 
-use support::{ControlDir, FakeModel, Home, LOCAL_KEY, Reply, pty::Pty, stalled::Stalled};
+use support::{
+    ControlDir, FakeModel, Home, LOCAL_KEY, Reply, pty::Pty, reaped::Reaped, stalled::Stalled,
+};
 
 /// An answer with a table, its text ending in a line break.
 const ANSWER: &str = "Compared:\n\n| Sort | Worst |\n|:-----|------:|\n| Quick \x1b[2J | n² |\n| Merge | n log n |\n\nDone.\n";
@@ -44,11 +46,10 @@ fn into_a_file_the_answer_is_the_models_text_byte_for_byte() {
 fn on_a_terminal(mut cmd: Command, shows: &str) -> String {
     let (pty, end) = Pty::open();
     let tty = || Stdio::from(end.try_clone().unwrap());
-    let mut child = cmd.stdout(tty()).stderr(tty()).spawn().unwrap();
+    let child = Reaped(cmd.stdout(tty()).stderr(tty()).spawn().unwrap());
     drop(end);
     let shown = pty.wait_for(Duration::from_secs(30), |s| s.contains(shows));
-    let _ = child.kill();
-    let _ = child.wait();
+    drop(child);
     assert!(shown, "{}", pty.screen());
     pty.screen()
 }
@@ -93,17 +94,18 @@ const STILL: &str = "Partway through a paragraph";
 /// A run caught in the middle of its answer: `haest -p` against a model
 /// that stalls after [`STILL`], its control socket (`command`) in `dir`.
 /// The run, and its session's id once the session holds the text.
-fn mid_answer(home: &Home, dir: &ControlDir, model: &Stalled) -> (Child, String) {
+fn mid_answer(home: &Home, dir: &ControlDir, model: &Stalled) -> (Reaped, String) {
     home.serve_at(&model.url());
     let flag = dir.flag();
     let args = ["-p", "go", "-m", "local:m", "--control-socket", "command"];
-    let mut run = home
-        .command(&[&args[..], &[flag.as_str()]].concat())
-        .env(LOCAL_KEY.0, LOCAL_KEY.1)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
+    let run = Reaped(
+        home.command(&[&args[..], &[flag.as_str()]].concat())
+            .env(LOCAL_KEY.0, LOCAL_KEY.1)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
     let sid = dir.sid();
     for _ in 0..100 {
         let ring = home.haest(&["ctl", "events", &sid, "--json", flag.as_str()], &[]);
@@ -112,8 +114,6 @@ fn mid_answer(home: &Home, dir: &ControlDir, model: &Stalled) -> (Child, String)
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    let _ = run.kill();
-    let _ = run.wait();
     panic!("the session never held the answer's start");
 }
 
@@ -123,11 +123,10 @@ fn mid_answer(home: &Home, dir: &ControlDir, model: &Stalled) -> (Child, String)
 fn ctl_events_draws_the_answer_a_session_is_still_writing() {
     let (home, dir) = (Home::new("md-ctl"), ControlDir::new("mdctl"));
     let model = Stalled::new(STILL);
-    let (mut run, sid) = mid_answer(&home, &dir, &model);
+    let (run, sid) = mid_answer(&home, &dir, &model);
     let flag = dir.flag();
     let screen = on_a_terminal(home.command(&["ctl", "events", &sid, flag.as_str()]), STILL);
-    let _ = run.kill();
-    let _ = run.wait();
+    drop(run);
     assert!(screen.contains(STILL), "{screen}");
 }
 
@@ -138,23 +137,22 @@ fn ctl_events_draws_the_answer_a_session_is_still_writing() {
 fn attach_draws_the_answer_a_session_ended_in_the_middle_of() {
     let (home, dir) = (Home::new("md-attach"), ControlDir::new("mdatt"));
     let model = Stalled::new(STILL);
-    let (mut run, sid) = mid_answer(&home, &dir, &model);
+    let (run, sid) = mid_answer(&home, &dir, &model);
     let (pty, end) = Pty::open();
     let tty = || Stdio::from(end.try_clone().unwrap());
     let flag = dir.flag();
-    let mut attach = home
-        .command(&["attach", &sid, flag.as_str()])
-        .stdin(tty())
-        .stdout(tty())
-        .stderr(tty())
-        .spawn()
-        .unwrap();
+    let attach = Reaped(
+        home.command(&["attach", &sid, flag.as_str()])
+            .stdin(tty())
+            .stdout(tty())
+            .stderr(tty())
+            .spawn()
+            .unwrap(),
+    );
     drop(end);
     let attached = pty.wait_for(Duration::from_secs(30), |s| s.contains("Attached to"));
-    let _ = run.kill();
-    let _ = run.wait();
+    drop(run);
     let shown = attached && pty.wait_for(Duration::from_secs(30), |s| s.contains(STILL));
-    let _ = attach.kill();
-    let _ = attach.wait();
+    drop(attach);
     assert!(shown, "{}", pty.screen());
 }

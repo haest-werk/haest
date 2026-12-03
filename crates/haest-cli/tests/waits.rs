@@ -345,7 +345,7 @@ fn ctl_wake_while_the_turn_runs_is_refused_at_once_and_taken_once_it_waits() {
 fn the_repl_goes_on_with_a_wait_that_is_over_at_enter() {
     use std::process::Stdio;
 
-    use support::pty::Pty;
+    use support::{pty::Pty, reaped::Reaped};
 
     let home = Home::new("waits-repl");
     let model = FakeModel::new([
@@ -355,14 +355,15 @@ fn the_repl_goes_on_with_a_wait_that_is_over_at_enter() {
     home.serve(&model);
     let (mut pty, end) = Pty::open();
     let on = || Stdio::from(end.try_clone().unwrap());
-    let mut child = home
-        .command(&["--durable", "-w", "real", "-m", "local:m"])
-        .env(LOCAL_KEY.0, LOCAL_KEY.1)
-        .stdin(on())
-        .stdout(on())
-        .stderr(on())
-        .spawn()
-        .unwrap();
+    let child = Reaped(
+        home.command(&["--durable", "-w", "real", "-m", "local:m"])
+            .env(LOCAL_KEY.0, LOCAL_KEY.1)
+            .stdin(on())
+            .stdout(on())
+            .stderr(on())
+            .spawn()
+            .unwrap(),
+    );
     let ready = pty.wait_for(Duration::from_secs(20), |s| s.contains("/help"));
     assert!(ready, "{}", pty.screen());
     pty.type_keys("wait a moment\n");
@@ -373,7 +374,6 @@ fn the_repl_goes_on_with_a_wait_that_is_over_at_enter() {
     assert_eq!(model.requests().len(), 1, "not before Enter");
     pty.type_keys("\n");
     let went = pty.wait_for(Duration::from_secs(20), |s| s.contains("it went on"));
-    let _ = child.kill();
-    let _ = child.wait();
+    drop(child);
     assert!(went, "{}", pty.screen());
 }

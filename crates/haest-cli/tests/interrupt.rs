@@ -10,7 +10,7 @@ use std::{
     time::Duration,
 };
 
-use support::{FakeModel, Home, LOCAL_KEY, Reply, bash, stderr};
+use support::{FakeModel, Home, LOCAL_KEY, Reply, bash, reaped::Reaped, stderr};
 
 /// A mod's slash command whose promise never settles: Ctrl+C gives it up, and
 /// print mode exits with the shell's 130 rather than waiting for good.
@@ -24,12 +24,13 @@ fn ctrl_c_gives_up_a_slash_command_that_never_answers() {
         "export default function (haest) {\n  haest.command('wait', () => {\n    haest.notice('waiting')\n    return new Promise(() => {})\n  })\n}\n",
     )
     .unwrap();
-    let mut child = home
-        .command(&["--mods", "-p", "/wait"])
-        .env("OPENROUTER_API_KEY", "k")
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = Reaped(
+        home.command(&["--mods", "-p", "/wait"])
+            .env("OPENROUTER_API_KEY", "k")
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
 
     // The command runs once its notice is out.
     let (said, lines) = mpsc::channel();
@@ -43,10 +44,7 @@ fn ctrl_c_gives_up_a_slash_command_that_never_answers() {
     while !seen.iter().any(|l: &String| l.contains("waiting")) {
         match lines.recv_timeout(Duration::from_secs(30)) {
             Ok(line) => seen.push(line),
-            Err(_) => {
-                let _ = child.kill();
-                panic!("the command never ran: {seen:?}");
-            }
+            Err(_) => panic!("the command never ran: {seen:?}"),
         }
     }
 
@@ -60,10 +58,10 @@ fn ctrl_c_gives_up_a_slash_command_that_never_answers() {
         if let Some(status) = child.try_wait().unwrap() {
             break status;
         }
-        if std::time::Instant::now() > deadline {
-            let _ = child.kill();
-            panic!("still running 10 s after Ctrl+C: {seen:?}");
-        }
+        assert!(
+            std::time::Instant::now() <= deadline,
+            "still running 10 s after Ctrl+C: {seen:?}"
+        );
         std::thread::sleep(Duration::from_millis(50));
     };
     assert_eq!(status.code(), Some(130), "{status:?}: {seen:?}");
@@ -85,12 +83,13 @@ fn sigint_with_no_terminal_suspends_a_durable_print_run() {
         "--tools",
         "bash",
     ];
-    let mut child = home
-        .command(&[&args[..], &["-p", "go", "-m", "local:m"]].concat())
-        .env(LOCAL_KEY.0, LOCAL_KEY.1)
-        .stdin(Stdio::null())
-        .spawn()
-        .unwrap();
+    let mut child = Reaped(
+        home.command(&[&args[..], &["-p", "go", "-m", "local:m"]].concat())
+            .env(LOCAL_KEY.0, LOCAL_KEY.1)
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
     let deadline = std::time::Instant::now() + Duration::from_secs(20);
     while model.requests().is_empty() && std::time::Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(50));

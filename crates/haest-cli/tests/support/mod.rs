@@ -16,12 +16,13 @@ use std::{
     collections::VecDeque,
     io::{BufRead, BufReader, Write},
     path::PathBuf,
-    process::{Child, ChildStdin, Command, Output, Stdio},
+    process::{ChildStdin, Command, Output, Stdio},
     sync::mpsc,
     time::Duration,
 };
 
 use haest_http::testing::{Respond, Server};
+use reaped::Reaped;
 use serde_json::{Value, json};
 
 /// A home of its own (haest's files and data under it) with a project dir in
@@ -226,9 +227,10 @@ fn sse(reply: Option<Reply>) -> String {
     body
 }
 
-/// A running `haest --stdio`, from the parent's side.
+/// A running `haest --stdio`, from the parent's side; killed and reaped
+/// when dropped.
 pub(crate) struct Parent {
-    pub child: Child,
+    pub child: Reaped,
     stdin: Option<ChildStdin>,
     frames: mpsc::Receiver<Value>,
 }
@@ -241,14 +243,15 @@ impl Parent {
     /// [`Self::start`] with `vars` in its environment too.
     pub(crate) fn start_with(home: &Home, args: &[&str], vars: &[(&str, &str)]) -> Self {
         let mut cmd = home.command(&[&["--stdio", "-m", "local:m"], args].concat());
-        let mut child = cmd
-            .env(LOCAL_KEY.0, LOCAL_KEY.1)
-            .envs(vars.iter().copied())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
+        let mut child = Reaped(
+            cmd.env(LOCAL_KEY.0, LOCAL_KEY.1)
+                .envs(vars.iter().copied())
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
         let stdout = child.stdout.take().unwrap();
         let (tx, frames) = mpsc::channel();
         std::thread::spawn(move || {

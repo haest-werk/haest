@@ -17,21 +17,24 @@ use support::{
     background::{Background, Peer},
     bash,
     pty::Pty,
+    reaped::Reaped,
     ty,
 };
 
 /// `haest <args>` on the terminal whose other end is `end`, its control
-/// sockets in `dir`.
-fn on_the_terminal(home: &Home, dir: &ControlDir, args: &[&str], end: &OwnedFd) -> Child {
+/// sockets in `dir`; killed and reaped when dropped.
+fn on_the_terminal(home: &Home, dir: &ControlDir, args: &[&str], end: &OwnedFd) -> Reaped {
     let flag = dir.flag();
     let tty = || Stdio::from(end.try_clone().unwrap());
-    home.command(&[args, &[flag.as_str()]].concat())
-        .env(LOCAL_KEY.0, LOCAL_KEY.1)
-        .stdin(tty())
-        .stdout(tty())
-        .stderr(tty())
-        .spawn()
-        .unwrap()
+    Reaped(
+        home.command(&[args, &[flag.as_str()]].concat())
+            .env(LOCAL_KEY.0, LOCAL_KEY.1)
+            .stdin(tty())
+            .stdout(tty())
+            .stderr(tty())
+            .spawn()
+            .unwrap(),
+    )
 }
 
 /// Waits up to 20 s for `child` to exit: true when it has.
@@ -214,15 +217,16 @@ fn background_session_runs_an_interactive_haest_in_the_background() {
     let (mut pty, end) = Pty::open();
     let flag = dir.flag();
     let tty = || Stdio::from(end.try_clone().unwrap());
-    let mut child = home
-        .command(&["-m", "local:m", "-w", "real", flag.as_str()])
-        .env(LOCAL_KEY.0, LOCAL_KEY.1)
-        .env("HAEST_BACKGROUND_SESSION", "true")
-        .stdin(tty())
-        .stdout(tty())
-        .stderr(tty())
-        .spawn()
-        .unwrap();
+    let mut child = Reaped(
+        home.command(&["-m", "local:m", "-w", "real", flag.as_str()])
+            .env(LOCAL_KEY.0, LOCAL_KEY.1)
+            .env("HAEST_BACKGROUND_SESSION", "true")
+            .stdin(tty())
+            .stdout(tty())
+            .stderr(tty())
+            .spawn()
+            .unwrap(),
+    );
     prompt_after(&pty, "Attached to");
     pty.type_keys("hi\n");
     prompt_after(&pty, "hello from a background session");
