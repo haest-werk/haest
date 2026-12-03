@@ -2993,7 +2993,7 @@ dependencies = [
 
 [[package]]
 name = "haest"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "async-trait",
  "haest-config",
@@ -3013,7 +3013,7 @@ dependencies = [
 
 [[package]]
 name = "haest-bridges"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "async-trait",
  "haest-code",
@@ -3032,7 +3032,7 @@ dependencies = [
 
 [[package]]
 name = "haest-code"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "async-trait",
  "futures",
@@ -3048,7 +3048,7 @@ dependencies = [
 
 [[package]]
 name = "haest-config"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "base64 0.22.1",
  "haest-core",
@@ -3063,7 +3063,7 @@ dependencies = [
 
 [[package]]
 name = "haest-core"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3078,7 +3078,7 @@ dependencies = [
 
 [[package]]
 name = "haest-gui"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -3096,7 +3096,7 @@ dependencies = [
 
 [[package]]
 name = "haest-http"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "async-trait",
  "bytes",
@@ -3109,7 +3109,7 @@ dependencies = [
 
 [[package]]
 name = "haest-mcp"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3125,7 +3125,7 @@ dependencies = [
 
 [[package]]
 name = "haest-mods"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "async-trait",
  "haest-core",
@@ -3140,7 +3140,7 @@ dependencies = [
 
 [[package]]
 name = "haest-providers"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "async-stream",
  "futures",
@@ -3155,7 +3155,7 @@ dependencies = [
 
 [[package]]
 name = "haest-runtime"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "async-trait",
  "futures",
@@ -3179,7 +3179,7 @@ dependencies = [
 
 [[package]]
 name = "haest-session"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "async-trait",
  "futures",
@@ -3195,7 +3195,7 @@ dependencies = [
 
 [[package]]
 name = "haest-settings"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "haest-core",
  "serde",
@@ -3203,7 +3203,7 @@ dependencies = [
 
 [[package]]
 name = "haest-tools"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3222,7 +3222,7 @@ dependencies = [
 
 [[package]]
 name = "haest-transport"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "futures",
  "haest-core",
@@ -3236,7 +3236,7 @@ dependencies = [
 
 [[package]]
 name = "haest-ts"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "serde_json",
  "swc_common",
@@ -3246,7 +3246,7 @@ dependencies = [
 
 [[package]]
 name = "haest-wire"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -3255,7 +3255,7 @@ dependencies = [
 
 [[package]]
 name = "haest-workspace"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "async-trait",
  "bashkit",

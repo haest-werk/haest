@@ -6,7 +6,17 @@ versioned on its own, is not in the workspace. Wire formats change only where an
 entry says so: the session file, `--json` NDJSON, `providers.json`,
 `.mcp.json`, the settings keys and the `HAEST_*` variables.
 
-## Unreleased
+## 0.10.2 (2026-12-03)
+
+haest-issues 0.9.2 and haest-gui 0.1.6 go with it: nothing in either
+changed, and they depend on 0.10.2's crates.
+
+0.10.1 is yanked: it ran a `<NAME>_COMMAND` value from any map a host
+handed to `Keys` or `Loader::env` as a shell command. 0.10.2 runs key
+commands for the process's own environment only, unless the host turns
+them on. Nothing public was removed or changed shape: a host that built
+against 0.10.1 builds against 0.10.2, and one that relied on commands from
+its own map calls `Keys::with_key_commands(true)`.
 
 ### Added
 
