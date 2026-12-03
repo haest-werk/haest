@@ -21,12 +21,24 @@ fn above_prompt(editor: &mut DefaultEditor) -> Option<Sender<String>> {
     let (tx, rx) = std::sync::mpsc::channel::<String>();
     std::thread::spawn(move || {
         for line in rx {
-            if printer.print(line).is_err() {
+            if printer.print(row(line)).is_err() {
                 break;
             }
         }
     });
     Some(tx)
+}
+
+/// `line` as the printer is handed it: ending its row. rustyline writes a
+/// line as it is until the editor has the terminal in raw mode, and only
+/// then ends the row itself (a line it is handed ended, it leaves so); one
+/// printed in between would stay open, and the prompt's first draw would
+/// write over it.
+fn row(mut line: String) -> String {
+    if !line.ends_with('\n') {
+        line.push('\n');
+    }
+    line
 }
 
 /// The prompt's line editor, and where a line goes while it waits for one.
@@ -79,5 +91,21 @@ impl Prompt {
             let _ = std::fs::create_dir_all(dir);
         }
         let _ = self.editor.lock().unwrap().save_history(file);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// A line sent the moment the prompt opens, before the editor has the
+    /// terminal in raw mode, is written as it is (rustyline ends the row
+    /// itself only in raw mode): it must end its own row, or the prompt's
+    /// first draw writes over it.
+    #[test]
+    fn a_line_above_the_prompt_ends_its_own_row() {
+        for line in ["Left the questions unanswered.", "two\nrows", "ended\n"] {
+            let row = super::row(line.to_owned());
+            assert!(row.ends_with('\n'), "{row:?}");
+            assert_eq!(row.trim_end_matches('\n'), line.trim_end_matches('\n'));
+        }
     }
 }

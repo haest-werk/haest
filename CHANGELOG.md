@@ -188,6 +188,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   approved the call (`a`: for good): the keys typed before Ctrl+D were
   taken as the answer. Ctrl+D means leave, and a line not ended with Enter
   now answers nothing, so the call is denied.
+- haest-cli: a line shown the moment the prompt opens (a notice, a turn
+  that arrived, a warning) is no longer drawn over by the prompt, at the
+  REPL and in `haest attach`: until the line editor had the terminal, it
+  was written without its line end.
 
 ## 0.10.2 (2026-12-03)
 
