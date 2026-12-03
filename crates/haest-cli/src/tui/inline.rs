@@ -9,7 +9,7 @@
 use std::io;
 
 use ratatui::{
-    buffer::Buffer,
+    buffer::{Buffer, Cell},
     layout::{Position, Rect, Size},
     text,
 };
@@ -70,7 +70,9 @@ impl<S: Screen> Inline<S> {
 
     /// The pane `height` rows tall (up to [`Self::max_height`]), drawn by
     /// `render`, which says where the caret goes (None: hidden). Only the
-    /// cells that changed are written.
+    /// cells that changed are written, and a row that got shorter has its
+    /// rest erased, so the terminal's row ends where its text does
+    /// ([`Self::to_cursor`] counts on that).
     pub(super) fn draw(
         &mut self,
         height: u16,
@@ -80,7 +82,16 @@ impl<S: Screen> Inline<S> {
         self.fit(height)?;
         let mut next = Buffer::empty(self.area);
         let caret = render(&mut next);
-        self.screen.draw(self.shown.diff(&next).into_iter())?;
+        let (was, now) = (ends(&self.shown), ends(&next));
+        let top = self.area.y;
+        let written = self.shown.diff(&next).into_iter();
+        self.screen
+            .draw(written.filter(|&(x, y, _)| x < now[usize::from(y - top)]))?;
+        for ((y, &was), &now) in (top..).zip(&was).zip(&now) {
+            if now < was {
+                self.screen.clear_row(Position::new(now, y))?;
+            }
+        }
         self.cursor = caret.unwrap_or(self.area.as_position());
         self.screen.caret(self.cursor, caret.is_some())?;
         self.screen.flush()?;
@@ -198,15 +209,14 @@ impl<S: Screen> Inline<S> {
 
     /// The screen is now `size`, its cursor at `cursor` (None: where it was
     /// left). A terminal that rewraps its lines on a resize moves the
-    /// cursor with them, so the pane moves as far as the cursor did; it
-    /// stays on the screen, and is drawn again whole. What is above it is
-    /// not drawn again (PLAN D24).
+    /// cursor with them, and the pane's own rows down to it take as many
+    /// rows as [`Self::to_cursor`] counts: the pane starts that far above
+    /// the cursor. It stays on the screen, and is drawn again whole. What
+    /// is above it is not drawn again (PLAN D24).
     fn resize(&mut self, size: Size, cursor: Option<Position>) -> io::Result<()> {
         let now = cursor.unwrap_or(self.cursor);
-        let moved = i32::from(now.y) - i32::from(self.cursor.y);
-        let top = (i32::from(self.area.y) + moved).max(0);
         let mut area = Rect {
-            y: u16::try_from(top).unwrap_or(0),
+            y: now.y.saturating_sub(self.to_cursor(size.width)),
             width: size.width,
             ..self.area
         };
@@ -218,6 +228,25 @@ impl<S: Screen> Inline<S> {
         self.shown = Buffer::empty(area);
         self.cursor = area.as_position();
         Ok(())
+    }
+
+    /// How many rows the pane takes from its top down to the cursor's row,
+    /// once a terminal now `width` columns wide rewrapped it, as tmux,
+    /// iTerm2, kitty, WezTerm and Ghostty do: a row wider than that takes
+    /// several, and the cursor is on the one its column falls in. (A
+    /// terminal that cuts its rows instead, as xterm does, keeps one row
+    /// each: there, a row of the transcript above the pane is blanked for
+    /// each extra row counted.)
+    fn to_cursor(&self, width: u16) -> u16 {
+        let width = width.max(1);
+        let rows = |end: u16| end.div_ceil(width).max(1);
+        let ends = ends(&self.shown);
+        let at = usize::from(self.cursor.y.saturating_sub(self.area.y));
+        let above: u16 = ends.iter().take(at).map(|&end| rows(end)).sum();
+        let within = ends
+            .get(at)
+            .map_or(0, |&end| (self.cursor.x / width).min(rows(end) - 1));
+        above + within
     }
 
     /// The pane leaves the screen: its rows blanked, the caret shown where
@@ -251,6 +280,23 @@ impl<S: Screen> Inline<S> {
 /// (a terminal ignores one of one row) and the last of them shows.
 fn tallest(height: u16) -> u16 {
     height.saturating_sub(2).max(1)
+}
+
+/// Where each of `buf`'s rows ends: the column after its last cell that is
+/// not blank (0: a blank row).
+fn ends(buf: &Buffer) -> Vec<u16> {
+    let area = buf.area;
+    (area.y..area.bottom())
+        .map(|y| {
+            (area.x..area.right())
+                .rev()
+                .find(|&x| buf[(x, y)] != Cell::EMPTY)
+                .map_or(0, |x| {
+                    let wide = u16::try_from(buf[(x, y)].symbol().width()).unwrap_or(1);
+                    x + wide.max(1)
+                })
+        })
+        .collect()
 }
 
 #[cfg(test)]

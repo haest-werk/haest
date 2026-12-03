@@ -201,6 +201,10 @@ impl Screen for Vt {
         Screen::clear_from(&mut self.0, row)
     }
 
+    fn clear_row(&mut self, at: Position) -> io::Result<()> {
+        Screen::clear_row(&mut self.0, at)
+    }
+
     fn caret(&mut self, at: Position, shown: bool) -> io::Result<()> {
         Screen::caret(&mut self.0, at, shown)
     }
@@ -212,6 +216,173 @@ impl Screen for Vt {
     fn sync(&mut self, _on: bool) -> io::Result<()> {
         Ok(())
     }
+}
+
+/// A terminal that rewraps its rows on a resize, as tmux does: a row is as
+/// wide as the cells written on it since it was last cleared (spaces
+/// written over text count), a narrower screen splits a wider row into
+/// several, the bottom rows stay on the screen (the top ones go into the
+/// scrollback, which this one drops), and the cursor stays on its cell.
+struct Reflow {
+    screen: TestBackend,
+    /// Each row's written width.
+    used: Vec<u16>,
+}
+
+impl Reflow {
+    fn new(width: u16, height: u16) -> Self {
+        Self {
+            screen: TestBackend::new(width, height),
+            used: vec![0; usize::from(height)],
+        }
+    }
+
+    /// The screen `width` columns wide, its rows rewrapped.
+    fn narrow(&mut self, width: u16) {
+        let old = self.screen.buffer().clone();
+        let height = old.area.height;
+        let Ok(cursor) = self.screen.get_cursor_position();
+        let mut rows: Vec<Vec<ratatui::buffer::Cell>> = Vec::new();
+        let mut at = (0, 0);
+        for y in 0..height {
+            let cells: Vec<_> = (0..self.used[usize::from(y)])
+                .map(|x| old[(x, y)].clone())
+                .collect();
+            let first = rows.len();
+            if cells.is_empty() {
+                rows.push(Vec::new());
+            }
+            rows.extend(cells.chunks(usize::from(width)).map(<[_]>::to_vec));
+            if y == cursor.y {
+                let k = usize::from(cursor.x / width).min(rows.len() - first - 1);
+                let x = cursor.x - u16::try_from(k).unwrap() * width;
+                at = (x, first + k);
+            }
+        }
+        let gone = rows.len().saturating_sub(usize::from(height));
+        let mut screen = TestBackend::new(width, height);
+        for (y, row) in (0..).zip(&rows[gone..]) {
+            let cells = (0..).zip(row).map(|(x, cell)| (x, y, cell));
+            let Ok(()) = Backend::draw(&mut screen, cells);
+        }
+        let row = u16::try_from(at.1 - gone).unwrap();
+        let Ok(()) = screen.set_cursor_position(Position::new(at.0, row));
+        self.screen = screen;
+        self.used = rows[gone..]
+            .iter()
+            .map(|r| u16::try_from(r.len()).unwrap())
+            .chain(std::iter::repeat(0))
+            .take(usize::from(height))
+            .collect();
+    }
+}
+
+impl Screen for Reflow {
+    fn size(&mut self) -> io::Result<Size> {
+        Screen::size(&mut self.screen)
+    }
+
+    fn cursor(&mut self) -> io::Result<Position> {
+        Screen::cursor(&mut self.screen)
+    }
+
+    fn draw<'a>(
+        &mut self,
+        cells: impl Iterator<Item = (u16, u16, &'a ratatui::buffer::Cell)>,
+    ) -> io::Result<()> {
+        let cells: Vec<_> = cells.collect();
+        for &(x, y, cell) in &cells {
+            let wide = u16::try_from(cell.symbol().width()).unwrap().max(1);
+            let used = &mut self.used[usize::from(y)];
+            *used = (*used).max(x + wide);
+        }
+        Screen::draw(&mut self.screen, cells.into_iter())
+    }
+
+    fn scroll_up(&mut self, bottom: u16, n: u16) -> io::Result<()> {
+        if bottom >= 2 {
+            let (bottom, n) = (usize::from(bottom), usize::from(n).min(usize::from(bottom)));
+            self.used.copy_within(n..bottom, 0);
+            self.used[bottom - n..bottom].fill(0);
+        }
+        Screen::scroll_up(&mut self.screen, bottom, n)
+    }
+
+    fn clear_from(&mut self, row: u16) -> io::Result<()> {
+        self.used[usize::from(row)..].fill(0);
+        Screen::clear_from(&mut self.screen, row)
+    }
+
+    fn clear_row(&mut self, at: Position) -> io::Result<()> {
+        let used = &mut self.used[usize::from(at.y)];
+        *used = (*used).min(at.x);
+        Screen::clear_row(&mut self.screen, at)
+    }
+
+    fn caret(&mut self, at: Position, shown: bool) -> io::Result<()> {
+        Screen::caret(&mut self.screen, at, shown)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn sync(&mut self, _on: bool) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A pane of `names`, the caret after the last one, as the composer's.
+fn typing(inline: &mut Inline<impl Screen>, names: &[&str]) {
+    let height = u16::try_from(names.len()).unwrap();
+    inline
+        .draw(height, |buf| {
+            let area = buf.area;
+            for (y, name) in (area.y..).zip(names) {
+                buf.set_string(0, y, name, ratatui::style::Style::default());
+            }
+            let last = names.last().map_or(0, |n| n.width());
+            Some(Position::new(
+                u16::try_from(last).unwrap(),
+                area.bottom() - 1,
+            ))
+        })
+        .unwrap();
+}
+
+/// A screen narrowed under a pane row wider than it: a terminal that
+/// rewraps its rows (tmux) gives that row two, and the pane is drawn again
+/// from the first of them, no half of it left above the pane.
+#[test]
+fn a_narrower_screen_leaves_no_half_of_a_wide_pane_row_behind() {
+    let mut inline = Inline::new(Reflow::new(20, 8)).unwrap();
+    typing(&mut inline, &["0123456789abcdefgh", "> x"]);
+    inline.insert(&lines(&["a", "b", "c"])).unwrap();
+    typing(&mut inline, &["0123456789abcdefgh", "> x"]);
+    inline.screen_mut().narrow(10);
+    typing(&mut inline, &["0123456789abcdefgh", "> x"]);
+    let screen = rows(inline.screen().screen.buffer());
+    assert_eq!(
+        screen[..5],
+        ["b", "c", "0123456789", "> x", ""],
+        "{screen:?}"
+    );
+}
+
+/// A pane row that grew shorter is as short at the terminal: the rest of
+/// it is erased, not written over with spaces a terminal that rewraps its
+/// rows would count, so a narrower screen leaves no blank half behind.
+#[test]
+fn a_shorter_pane_row_leaves_no_blank_half_behind_on_a_narrower_screen() {
+    let mut inline = Inline::new(Reflow::new(20, 8)).unwrap();
+    typing(&mut inline, &["0123456789abcdefgh", "> x"]);
+    inline.insert(&lines(&["a", "b", "c"])).unwrap();
+    typing(&mut inline, &["0123456789abcdefgh", "> x"]);
+    typing(&mut inline, &["st", "> x"]);
+    inline.screen_mut().narrow(10);
+    typing(&mut inline, &["st", "> x"]);
+    let screen = rows(inline.screen().screen.buffer());
+    assert_eq!(screen[..6], ["a", "b", "c", "st", "> x", ""], "{screen:?}");
 }
 
 /// The terminal resized right after lines went above the pane, before the

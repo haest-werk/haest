@@ -33,6 +33,11 @@ pub(super) trait Screen {
     /// Every row from `row` down is blanked.
     fn clear_from(&mut self, row: u16) -> io::Result<()>;
 
+    /// The row from `at` to its end is erased: a terminal that rewraps its
+    /// rows on a resize counts that row as ending at `at`, where spaces
+    /// written over it would count.
+    fn clear_row(&mut self, at: Position) -> io::Result<()>;
+
     /// The cursor to `at`, the caret `shown` there or hidden.
     fn caret(&mut self, at: Position, shown: bool) -> io::Result<()>;
 
@@ -86,6 +91,10 @@ impl Screen for Live {
 
     fn clear_from(&mut self, row: u16) -> io::Result<()> {
         queue!(self.0, MoveTo(0, row), Clear(ClearType::FromCursorDown))
+    }
+
+    fn clear_row(&mut self, at: Position) -> io::Result<()> {
+        queue!(self.0, MoveTo(at.x, at.y), Clear(ClearType::UntilNewLine))
     }
 
     fn caret(&mut self, at: Position, shown: bool) -> io::Result<()> {
@@ -142,6 +151,12 @@ impl Screen for ratatui::backend::TestBackend {
     fn clear_from(&mut self, row: u16) -> io::Result<()> {
         let Ok(()) = self.set_cursor_position(Position { x: 0, y: row });
         let Ok(()) = self.clear_region(ratatui::backend::ClearType::AfterCursor);
+        Ok(())
+    }
+
+    fn clear_row(&mut self, at: Position) -> io::Result<()> {
+        let Ok(()) = self.set_cursor_position(at);
+        let Ok(()) = self.clear_region(ratatui::backend::ClearType::UntilNewLine);
         Ok(())
     }
 
