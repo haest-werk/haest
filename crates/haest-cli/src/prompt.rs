@@ -17,7 +17,12 @@ use crate::term::Term;
 /// print may wait on the editor. None when the terminal cannot (lines then go
 /// to stderr as ever).
 fn above_prompt(editor: &mut DefaultEditor) -> Option<Sender<String>> {
-    let mut printer = editor.create_external_printer().ok()?;
+    editor.create_external_printer().ok().map(printing)
+}
+
+/// Where a line goes to reach `printer`, each ending its row, on a thread
+/// of its own until the channel closes or a print fails.
+fn printing(mut printer: impl ExternalPrinter + Send + 'static) -> Sender<String> {
     let (tx, rx) = std::sync::mpsc::channel::<String>();
     std::thread::spawn(move || {
         for line in rx {
@@ -26,7 +31,7 @@ fn above_prompt(editor: &mut DefaultEditor) -> Option<Sender<String>> {
             }
         }
     });
-    Some(tx)
+    tx
 }
 
 /// `line` as the printer is handed it: ending its row. rustyline writes a
@@ -96,16 +101,39 @@ impl Prompt {
 
 #[cfg(test)]
 mod tests {
+    use std::{sync::mpsc, time::Duration};
+
+    use rustyline::ExternalPrinter;
+
+    /// A printer that hands on what it is given to print.
+    struct Recording(mpsc::Sender<String>);
+
+    impl ExternalPrinter for Recording {
+        fn print(&mut self, msg: String) -> rustyline::Result<()> {
+            let _ = self.0.send(msg);
+            Ok(())
+        }
+    }
+
     /// A line sent the moment the prompt opens, before the editor has the
     /// terminal in raw mode, is written as it is (rustyline ends the row
-    /// itself only in raw mode): it must end its own row, or the prompt's
-    /// first draw writes over it.
+    /// itself only in raw mode): it must reach the printer ending its own
+    /// row, or the prompt's first draw writes over it.
     #[test]
     fn a_line_above_the_prompt_ends_its_own_row() {
-        for line in ["Left the questions unanswered.", "two\nrows", "ended\n"] {
-            let row = super::row(line.to_owned());
-            assert!(row.ends_with('\n'), "{row:?}");
-            assert_eq!(row.trim_end_matches('\n'), line.trim_end_matches('\n'));
+        let (printed, seen) = mpsc::channel();
+        let above = super::printing(Recording(printed));
+        for (line, row) in [
+            (
+                "Left the questions unanswered.",
+                "Left the questions unanswered.\n",
+            ),
+            ("two\nrows", "two\nrows\n"),
+            ("ended\n", "ended\n"),
+        ] {
+            above.send(line.to_owned()).unwrap();
+            let got = seen.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert_eq!(got, row, "{line:?}");
         }
     }
 }
