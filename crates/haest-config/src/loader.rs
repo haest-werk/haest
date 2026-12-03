@@ -126,8 +126,9 @@ impl Loader {
     /// `&str`s. The crate docs have an example.
     ///
     /// `env` being the user's own, its `<NAME>_COMMAND` variables run for
-    /// their keys ([`Keys::with_key_commands`]): hand it the process's
-    /// environment, never variables another party wrote.
+    /// their keys
+    /// ([`Keys::with_key_commands`](crate::Keys::with_key_commands)): hand
+    /// it the process's environment, never variables another party wrote.
     pub fn standard<K, V, F, R>(
         defaults: Settings,
         env: impl IntoIterator<Item = (K, V)>,
@@ -206,7 +207,7 @@ impl Loader {
     /// Adds the layer of the nearest `.haest/config.toml` from `cwd` up (not
     /// the home dir's own), read only when its project is inside
     /// `trusted_dirs`, which a project's file can't set. An untrusted one is
-    /// skipped with a note ([`Loaded::notes`]).
+    /// skipped with a note ([`Loaded::notes`](crate::Loaded::notes)).
     pub fn project_file(self) -> Self {
         self.add(Pending::Project)
     }
@@ -221,7 +222,7 @@ impl Loader {
 
     /// Adds a layer of the `HAEST_*` variables in `env` (any list of name,
     /// value pairs: the process's environment as a `HashMap`, a fixed array;
-    /// an empty value counts as unset). `env` is also what [`Loaded`] takes
+    /// an empty value counts as unset). `env` is also what [`Loaded`](crate::Loaded) takes
     /// the provider keys, a child process's environment and every `${NAME}`
     /// from: without `.env()` those are empty. A second `.env()` adds to the
     /// first, a name in both keeping the later value. Its `<NAME>_COMMAND`
