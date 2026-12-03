@@ -188,7 +188,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   background jobs and subagents running, the turn's tokens and cost (the
   cost line, which the pane shows there in place of writing it after each
   turn) and the model; it takes the spinner's place. An approval ask is
-  answered in the pane, a word and Enter as at the line prompt, and a
+  answered in the pane, a word and Enter as at the line prompt (what was
+  typed before it showed answers nothing), and a
   peer's answer (`haest attach`, the broker) still wins first and takes
   the pane's question away. Ctrl+C and Ctrl+D mean what they mean at the
   line prompt. The terminal is put back as it was on every way out:

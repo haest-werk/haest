@@ -47,6 +47,17 @@ pub(super) struct Asking {
     pub prompt: String,
     pub typed: String,
     reply: Reply,
+    /// When the question was first drawn: what was typed before it was
+    /// typed ahead, for the composer, and answers nothing.
+    shown: Option<Instant>,
+}
+
+impl Asking {
+    /// What was read from the terminal `at` was typed to the question
+    /// drawn.
+    pub(super) fn heard(&self, at: Instant) -> bool {
+        self.shown.is_some_and(|shown| at >= shown)
+    }
 }
 
 /// Where an approval's answer stands.
@@ -105,6 +116,7 @@ impl<S: Screen> App<S> {
                     prompt: prompt.to_owned(),
                     typed: String::new(),
                     reply: Reply::Waiting(None),
+                    shown: None,
                 });
                 Ok(())
             }
@@ -235,7 +247,11 @@ impl<S: Screen> App<S> {
             },
         };
         let height = pane.height(width, self.inline.max_height());
-        self.inline.draw(height, |buf| pane.render(buf))
+        self.inline.draw(height, |buf| pane.render(buf))?;
+        if let Some(asking) = &mut self.asking {
+            asking.shown.get_or_insert_with(Instant::now);
+        }
+        Ok(())
     }
 }
 

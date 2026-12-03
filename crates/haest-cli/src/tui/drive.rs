@@ -19,10 +19,10 @@ use super::{
 };
 use crate::render::SPIN_EVERY;
 
-/// What the terminal sends.
+/// What the terminal sends; what was typed with when it was read.
 pub(super) enum Input {
-    Key(KeyEvent),
-    Paste(String),
+    Key(KeyEvent, Instant),
+    Paste(String, Instant),
     /// Its size changed: the pane is drawn again, and follows it (the
     /// screen is read before every write, `inline.rs`).
     Resize,
@@ -44,8 +44,8 @@ pub(super) fn read_input(tx: UnboundedSender<Input>) {
                 Ok(false) | Err(_) => break,
             }
             let input = match event::read() {
-                Ok(Event::Key(key)) => Input::Key(key),
-                Ok(Event::Paste(text)) => Input::Paste(text),
+                Ok(Event::Key(key)) => Input::Key(key, Instant::now()),
+                Ok(Event::Paste(text)) => Input::Paste(text, Instant::now()),
                 Ok(Event::Resize(..)) => Input::Resize,
                 Ok(_) => continue,
                 Err(_) => break,
@@ -112,14 +112,14 @@ pub(super) async fn run(
                     Some(typed) => typed,
                 };
                 went = step(&mut app, |app| match typed {
-                    Input::Key(key) => {
-                        if app.key(key)? == Act::Interrupt {
+                    Input::Key(key, at) => {
+                        if app.key(key, at)? == Act::Interrupt {
                             interrupt();
                         }
                         Ok(())
                     }
-                    Input::Paste(text) => {
-                        app.paste(&text);
+                    Input::Paste(text, at) => {
+                        app.paste(&text, at);
                         Ok(())
                     }
                     Input::Resize | Input::Lost => Ok(()),

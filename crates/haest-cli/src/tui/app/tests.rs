@@ -38,7 +38,7 @@ pub(in crate::tui) fn pane(app: &App<TestBackend>) -> String {
 }
 
 pub(in crate::tui) fn key(app: &mut App<TestBackend>, code: KeyCode, mods: KeyModifiers) -> Act {
-    let act = app.key(KeyEvent::new(code, mods)).unwrap();
+    let act = app.key(KeyEvent::new(code, mods), Instant::now()).unwrap();
     app.draw(Instant::now()).unwrap();
     act
 }
@@ -185,6 +185,34 @@ fn the_status_row_follows_the_stream() {
     let after = pane(&app);
     assert!(!after.contains("Bash"), "{after}");
     assert!(after.contains("4321") && after.contains("98"), "{after}");
+}
+
+/// Keys typed before an approval's question showed (typed ahead while the
+/// turn ran) answer nothing; keys typed once it shows do. A paste too.
+#[test]
+fn keys_typed_before_an_approval_showed_do_not_answer_it() {
+    let mut app = app(60, 12);
+    let before = Instant::now();
+    app.piece(Piece::Ask(
+        "Bash: rm -rf build\nAllow? [y]es / [n]o: ".into(),
+    ))
+    .unwrap();
+    let press = |app: &mut App<TestBackend>, code, at| {
+        app.key(KeyEvent::new(code, KeyModifiers::NONE), at)
+            .unwrap();
+    };
+    app.paste("yes", before);
+    press(&mut app, KeyCode::Char('y'), before);
+    press(&mut app, KeyCode::Enter, before);
+    assert!(!app.replied(), "typed ahead, it answered:\n{}", pane(&app));
+
+    app.draw(Instant::now()).unwrap();
+    let after = Instant::now();
+    press(&mut app, KeyCode::Char('n'), after);
+    press(&mut app, KeyCode::Enter, after);
+    let (tx, mut given) = oneshot::channel();
+    app.piece(Piece::Reply(tx)).unwrap();
+    assert_eq!(given.try_recv().unwrap(), Some("n\n".to_owned()));
 }
 
 /// The first draw after the screen narrowed measures the pane at the new

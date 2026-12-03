@@ -3,7 +3,7 @@
 //! and Ctrl+D mean what they mean at the line prompt; an approval asked
 //! takes its answer as the line prompt does, a word and Enter.
 
-use std::io;
+use std::{io, time::Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
@@ -22,7 +22,8 @@ pub(super) enum Act {
 }
 
 impl<S: Screen> App<S> {
-    pub(super) fn key(&mut self, key: KeyEvent) -> io::Result<Act> {
+    /// `key`, read from the terminal `at`.
+    pub(super) fn key(&mut self, key: KeyEvent, at: Instant) -> io::Result<Act> {
         if key.kind == KeyEventKind::Release {
             return Ok(Act::Nothing);
         }
@@ -37,7 +38,7 @@ impl<S: Screen> App<S> {
             return Ok(Act::Nothing);
         }
         if self.asking.is_some() {
-            self.ask_key(key);
+            self.ask_key(key, at);
             return Ok(Act::Nothing);
         }
         let newline = key
@@ -86,12 +87,14 @@ impl<S: Screen> App<S> {
     }
 
     /// A key while an approval is asked: the answer typed, then Enter;
-    /// Esc is no, Ctrl+D gives what was typed.
-    fn ask_key(&mut self, key: KeyEvent) {
+    /// Esc is no, Ctrl+D gives what was typed. One read before the question
+    /// showed answers nothing (PLAN D79): a line typed ahead while the turn
+    /// ran, its Enter too, is not a yes.
+    fn ask_key(&mut self, key: KeyEvent, at: Instant) {
         if self.replied() {
             return;
         }
-        let Some(asking) = &mut self.asking else {
+        let Some(asking) = self.asking.as_mut().filter(|a| a.heard(at)) else {
             return;
         };
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
@@ -124,12 +127,13 @@ impl<S: Screen> App<S> {
         }
     }
 
-    /// Text pasted: into the composer as typed, or the first line of it
-    /// into the approval's answer.
-    pub(super) fn paste(&mut self, text: &str) {
+    /// Text pasted (read from the terminal `at`): into the composer as
+    /// typed, or the first line of it into the approval's answer, once the
+    /// question showed.
+    pub(super) fn paste(&mut self, text: &str, at: Instant) {
         let replied = self.replied();
         match &mut self.asking {
-            Some(asking) if !replied => {
+            Some(asking) if !replied && asking.heard(at) => {
                 let line = text.lines().next().unwrap_or_default();
                 asking.typed.push_str(line);
             }
