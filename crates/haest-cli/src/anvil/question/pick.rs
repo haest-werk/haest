@@ -1,8 +1,7 @@
 //! A pick from a @choice's or a @gallery's rows ([`Question::pick`]), and a
 //! destructive one asked a second time ([`Question::confirm`]).
 
-use anvil_md::{Answer, Attr, StampOptions};
-use haest::core::error::report;
+use anvil_md::{Answer, Attr, Stamp};
 
 use super::{Question, Step, Taken};
 use crate::anvil::words::picks;
@@ -58,18 +57,21 @@ impl Question<'_> {
                 }
             }
         };
-        // Only an answer the block takes is confirmed: the refusal comes first.
-        let answer = Answer::Pick(values.clone());
-        if let Err(refusal) = self.block.stamp(&answer, &StampOptions::new()) {
-            return Taken::Refused(report(&refusal));
-        }
         let destructive = self.block.attrs.get("danger").is_some()
             || rows.iter().any(|r| r.danger && values.contains(&r.value));
-        if destructive {
-            self.step = Step::Confirm(values);
-            return Taken::Next;
+        // Only an answer the block takes is confirmed: the refusal comes
+        // first, and the stamp made then is the one confirmed.
+        match self.stamp(Answer::Pick(values.clone())) {
+            Taken::Stamped(stamp, said) if destructive => {
+                self.step = Step::Confirm(Picked {
+                    values,
+                    stamp,
+                    said,
+                });
+                Taken::Next
+            }
+            taken => taken,
         }
-        self.stamp(answer)
     }
 
     /// What confirms a destructive pick, when the block names it.
@@ -77,22 +79,31 @@ impl Question<'_> {
         self.block.attrs.get("phrase").and_then(Attr::as_str)
     }
 
-    /// A destructive pick of `values`, asked a second time.
-    pub(super) fn confirm(&self, values: &[String]) -> String {
-        let labels = self.labels(values).join(", ");
+    /// A destructive pick, asked a second time.
+    pub(super) fn confirm(&self, picked: &Picked) -> String {
+        let labels = self.labels(&picked.values).join(", ");
         let word = self.phrase().unwrap_or("yes");
         format!("{labels}: this cannot be undone. Type {word} to pick it: ")
     }
 
-    pub(super) fn take_confirm(&mut self, values: Vec<String>, line: &str) -> Taken {
+    pub(super) fn take_confirm(&mut self, picked: Picked, line: &str) -> Taken {
         let confirmed = match self.phrase() {
             Some(phrase) => line == phrase,
             None => line.eq_ignore_ascii_case("yes"),
         };
         if confirmed {
-            return self.stamp(Answer::Pick(values));
+            return Taken::Stamped(picked.stamp, picked.said);
         }
         self.step = Step::Pick;
         Taken::Refused("Not picked.".into())
     }
+}
+
+/// A destructive pick the block took ([`Step::Confirm`]): its values, the
+/// stamp made of them, and what the human is told once it is confirmed.
+#[derive(Clone)]
+pub(super) struct Picked {
+    values: Vec<String>,
+    stamp: Stamp,
+    said: String,
 }

@@ -7,11 +7,14 @@
 //! is said and the same step is asked again. A pick that holds a `!` row
 //! (or a block written `danger`) is asked a second time before it stamps.
 
+mod pick;
+
 use std::collections::BTreeMap;
 
 use anvil_md::{Answer, Block, FieldType, Kind, Stamp, StampOptions};
 use haest::core::error::report;
 
+use self::pick::Picked;
 use super::words::about;
 
 /// What a typed line did to a [`Question`].
@@ -41,8 +44,8 @@ pub(crate) struct Question<'b> {
 #[derive(Clone)]
 enum Step {
     Pick,
-    /// These values hold a destructive row: asked a second time.
-    Confirm(Vec<String>),
+    /// A pick that holds a destructive row: asked a second time.
+    Confirm(Picked),
     Field(usize),
     Dial(usize),
 }
@@ -68,7 +71,7 @@ impl<'b> Question<'b> {
     pub(crate) fn ask(&self) -> String {
         match &self.step {
             Step::Pick => self.pick(),
-            Step::Confirm(values) => self.confirm(values),
+            Step::Confirm(picked) => self.confirm(picked),
             Step::Field(i) => self.field(*i),
             Step::Dial(i) => self.dial(*i),
         }
@@ -92,7 +95,7 @@ impl<'b> Question<'b> {
         let line = line.trim();
         match self.step.clone() {
             Step::Pick => self.take_pick(line),
-            Step::Confirm(values) => self.take_confirm(values, line),
+            Step::Confirm(picked) => self.take_confirm(picked, line),
             Step::Field(i) => self.take_field(i, line),
             Step::Dial(i) => self.take_dial(i, line),
         }
@@ -221,6 +224,5 @@ impl<'b> Question<'b> {
     }
 }
 
-mod pick;
 #[cfg(test)]
 mod tests;
