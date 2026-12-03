@@ -4,7 +4,10 @@
 use haest_core::workspace::WorkspaceMode;
 use haest_settings::AnvilKinds;
 
-use super::guide::guide;
+use super::{
+    guide::guide,
+    stamp::{framed as frame, unframed},
+};
 use crate::{AnvilMod, Mods, testing::*};
 
 /// The mod for `kinds`, loaded alone.
@@ -173,4 +176,25 @@ async fn a_stamp_tag_split_after_its_name_is_framed_too() {
         assert!(!outside.is_empty(), "{turn:?}");
         assert_eq!(inside, turn.lines().collect::<Vec<_>>(), "{turn:?}");
     }
+}
+
+/// A host reads back the text the frame holds, past what a later rewrite
+/// added after it, and only from a turn that opens with the frame: a
+/// summary that quotes one, a frame cut short, or one that claims a fence
+/// longer than the turn is none.
+#[tokio::test]
+async fn a_host_reads_back_only_the_text_a_frame_holds() {
+    let mods = anvil(AnvilKinds::ALL);
+    let stamp = "<stamp block=\"a\" kind=\"choice\" value=\"x\">```X.</stamp>";
+    let turn = mods.rewrite_prompt(stamp).await;
+    assert_eq!(unframed(&turn), Some(stamp));
+    assert_eq!(unframed(&format!("{turn} (mine)")), Some(stamp));
+    assert_eq!(unframed(&frame("")), Some(""));
+
+    assert_eq!(unframed(stamp), None);
+    assert_eq!(unframed(&format!("Summary: {turn}")), None);
+    assert_eq!(unframed(&turn[..turn.len() - 20]), None);
+    let wide = turn.replacen(" of 4 backticks", " of 99999999999999 backticks", 1);
+    assert_ne!(wide, turn);
+    assert_eq!(unframed(&wide), None);
 }

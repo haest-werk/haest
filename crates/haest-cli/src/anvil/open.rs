@@ -2,15 +2,18 @@
 //! answer that ended it, of the kinds the host answers (the `anvil`
 //! setting), each id once, none already answered in this conversation.
 //!
-//! An answer to a block is a `<stamp block="<id>"` tag in a user turn: the
-//! conversation's history is searched for them (framed by `AnvilMod` or
-//! not, the tag is inside), and the ids answered at this terminal are kept
-//! too, since a compaction folds old turns into a summary.
+//! An answer to a block is a `<stamp block="<id>"` tag the human sent: one
+//! inside the frame `AnvilMod` puts around their turn (a summary or a
+//! message that only quotes a stamp answers nothing). The conversation's
+//! history is searched for them, and the ids answered at this terminal are
+//! kept too, since a compaction folds old turns into a summary. A block
+//! answered before is not asked again, and the human is told so
+//! ([`Due::answered`]).
 
 use std::collections::HashSet;
 
 use anvil_md::{Block, Fence, Kind, parse};
-use haest::{Message, StopReason, settings::AnvilKinds};
+use haest::{Message, StopReason, mods::__private::anvil::unframed, settings::AnvilKinds};
 
 use crate::markdown::anvil_fences;
 
@@ -40,28 +43,39 @@ impl Questions {
         self.kinds.is_empty()
     }
 
-    /// The blocks to ask now: those of `history`'s last answer, the first
-    /// time it is seen; none when a turn ended any other way (a failed or
-    /// interrupted call, a tool still to answer). An unclosed fence is
+    /// What to ask now: the blocks of `history`'s last answer, the first
+    /// time it is seen; nothing when a turn ended any other way (a failed
+    /// or interrupted call, a tool still to answer). An unclosed fence is
     /// never asked (§5).
-    pub(crate) fn due(&mut self, history: &[Message]) -> Vec<Block> {
+    pub(crate) fn due(&mut self, history: &[Message]) -> Due {
         let Some(answer) = last_answer(history) else {
-            return Vec::new();
+            return Due::default();
         };
         if self.asked.as_ref() == Some(&answer) {
-            return Vec::new();
+            return Due::default();
         }
-        let mut answered = stamped(history);
-        answered.extend(self.answered.iter().cloned());
-        let mut due = Vec::new();
-        for block in answerable(answer.iter().map(String::as_str), self.kinds) {
-            if let Some(id) = &block.id
-                && answered.insert(id.as_str().to_owned())
-            {
-                due.push(block);
+        let blocks = answerable(answer.iter().map(String::as_str), self.kinds);
+        self.asked = Some(answer);
+        if blocks.is_empty() {
+            return Due::default();
+        }
+        let before: HashSet<String> = stamped(history)
+            .chain(self.answered.iter().cloned())
+            .collect();
+        let mut seen = HashSet::new();
+        let mut due = Due::default();
+        for block in blocks {
+            let Some(id) = block.id.as_ref().map(|id| id.as_str().to_owned()) else {
+                continue;
+            };
+            if !seen.insert(id.clone()) {
+                // The same id twice in one answer: asked once.
+            } else if before.contains(&id) {
+                due.answered.push(id);
+            } else {
+                due.blocks.push(block);
             }
         }
-        self.asked = Some(answer);
         due
     }
 
@@ -69,6 +83,16 @@ impl Questions {
     pub(crate) fn answered(&mut self, id: &str) {
         self.answered.insert(id.to_owned());
     }
+}
+
+/// What an answer asks ([`Questions::due`]).
+#[derive(Default)]
+pub(crate) struct Due {
+    /// The blocks to ask, in the order written.
+    pub(crate) blocks: Vec<Block>,
+    /// The ids of the blocks it asks that the conversation answered
+    /// before: not asked again.
+    pub(crate) answered: Vec<String>,
 }
 
 /// `text`, an answer, holds a block a human could answer: one of the kinds
@@ -117,29 +141,24 @@ fn last_answer(history: &[Message]) -> Option<Vec<String>> {
     Some(texts.collect())
 }
 
-/// The block ids a user turn in `history` answered: each `<stamp` tag's
-/// `block="..."`, its four escapes read back.
-fn stamped(history: &[Message]) -> HashSet<String> {
-    let mut ids = HashSet::new();
-    for message in history {
-        let Message::User(user) = message else {
-            continue;
-        };
-        for rest in user.content.split("<stamp").skip(1) {
-            if !rest.starts_with(|c: char| c.is_ascii_whitespace()) {
-                continue;
-            }
+/// The block ids the human answered in `history`: each `<stamp` tag's
+/// `block="..."` inside the frame of a user turn, its four escapes read
+/// back.
+fn stamped(history: &[Message]) -> impl Iterator<Item = String> {
+    let sent = history.iter().filter_map(|m| match m {
+        Message::User(user) => unframed(&user.content),
+        _ => None,
+    });
+    sent.flat_map(|text| text.split("<stamp").skip(1))
+        .filter(|rest| rest.starts_with(|c: char| c.is_ascii_whitespace()))
+        .filter_map(|rest| {
             let tag = rest.split('>').next().unwrap_or_default();
             let at = tag
                 .match_indices("block=\"")
                 .find(|(i, _)| tag[..*i].ends_with(|c: char| c.is_ascii_whitespace()));
-            let Some(value) = at.and_then(|(i, key)| tag[i + key.len()..].split('"').next()) else {
-                continue;
-            };
-            ids.insert(unescape(value));
-        }
-    }
-    ids
+            at.and_then(|(i, key)| tag[i + key.len()..].split('"').next())
+        })
+        .map(unescape)
 }
 
 /// An attribute value as the stamp's one escaping policy wrote it, read

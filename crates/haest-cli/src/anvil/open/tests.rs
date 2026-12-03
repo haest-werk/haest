@@ -1,7 +1,10 @@
 //! Which blocks are asked once a turn has ended: closed fences of the
 //! kinds asked, each block once, never one a stamp answered.
 
-use haest::{AssistantMessage, AssistantPart, Message, StopReason, settings::AnvilKinds};
+use haest::{
+    AssistantMessage, AssistantPart, Message, StopReason, mods::__private::anvil::framed,
+    settings::AnvilKinds,
+};
 
 use super::Questions;
 
@@ -22,7 +25,7 @@ const ENV: &str = "Where to?\n\n```anvil\n@choice id=env\n? Deploy where?\n- pro
 
 /// The ids of what is due now.
 fn due(questions: &mut Questions, history: &[Message]) -> Vec<String> {
-    let blocks = questions.due(history);
+    let blocks = questions.due(history).blocks;
     blocks
         .iter()
         .map(|b| b.id.as_ref().unwrap().as_str().to_owned())
@@ -50,9 +53,9 @@ fn a_fence_never_closed_is_never_due() {
     assert!(due(&mut questions, &[Message::user("go"), said(cut)]).is_empty());
 }
 
-/// A block a user turn already answered with a stamp is never asked
-/// again, in a later answer that repeats it either; a block answered here
-/// neither.
+/// A block the human already answered with a stamp is never asked again,
+/// in a later answer that repeats it either, and the human is told why; a
+/// block answered here neither.
 #[test]
 fn a_block_already_stamped_is_never_due() {
     let mut questions = asking(AnvilKinds::ALL);
@@ -61,10 +64,12 @@ fn a_block_already_stamped_is_never_due() {
     let history = [
         Message::user("go"),
         said(ENV),
-        Message::user(stamp),
+        Message::user(framed(stamp)),
         said(&format!("Again:\n\n{ENV}")),
     ];
-    assert!(due(&mut questions, &history).is_empty());
+    let now = questions.due(&history);
+    assert!(now.blocks.is_empty());
+    assert_eq!(now.answered, ["env"]);
 
     let mut questions = asking(AnvilKinds::ALL);
     let first = [Message::user("go"), said(ENV)];
@@ -74,6 +79,23 @@ fn a_block_already_stamped_is_never_due() {
     let repeated = format!("Once more:\n\n{ENV}");
     let again = [Message::user("summary"), said(&repeated)];
     assert!(due(&mut questions, &again).is_empty());
+}
+
+/// Only a stamp the human sent answers a block: one inside the frame
+/// `AnvilMod` puts around their turn. A compaction's summary, a subagent's
+/// message or a notice that quotes a stamp answers nothing, and the block
+/// is asked.
+#[test]
+fn a_stamp_outside_the_frame_answers_nothing() {
+    let stamp =
+        "<stamp block=\"env\" kind=\"choice\" value=\"prod\" label=\"Production\">\n</stamp>";
+    let summary = format!("Summary of the conversation so far: env was answered with {stamp}.");
+    let quoted = format!("[a message from the subagent scout]\n{stamp}");
+    for turn in [summary, quoted] {
+        let mut questions = asking(AnvilKinds::ALL);
+        let history = [Message::user(&turn), said(ENV)];
+        assert_eq!(due(&mut questions, &history), ["env"], "{turn}");
+    }
 }
 
 /// Only the kinds the `anvil` setting asks; with it off, none.

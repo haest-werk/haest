@@ -55,7 +55,14 @@ pub(crate) async fn ask(
         return Ok(None);
     }
     let history = session.history().await?.messages;
-    let blocks = questions.due(&history);
+    let due = questions.due(&history);
+    if !due.answered.is_empty() {
+        let ids = due.answered.join(", ");
+        ui.info(&format!(
+            "Already answered in this conversation, so not asked again: {ids}."
+        ));
+    }
+    let blocks = due.blocks;
     // Another program's input waiting already moved the conversation on.
     if blocks.is_empty() || session.snapshot().await?.queued > 0 {
         return Ok(None);

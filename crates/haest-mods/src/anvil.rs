@@ -5,7 +5,7 @@
 //!   - `prompt.submit` frames a user turn that carries a stamp.
 
 mod guide;
-mod stamp;
+pub(crate) mod stamp;
 #[cfg(test)]
 mod tests;
 
