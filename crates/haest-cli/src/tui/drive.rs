@@ -5,7 +5,6 @@
 use std::{thread, time::Duration, time::Instant};
 
 use crossterm::event::{self, Event, KeyEvent};
-use ratatui::layout::{Position, Size};
 use tokio::{
     sync::mpsc::{UnboundedReceiver, UnboundedSender},
     time::MissedTickBehavior,
@@ -24,14 +23,12 @@ use crate::render::SPIN_EVERY;
 pub(super) enum Input {
     Key(KeyEvent),
     Paste(String),
-    /// Its new size, and where its cursor is after it (a terminal that
-    /// rewraps its lines moves it).
-    Resize(Size, Option<Position>),
+    /// Its size changed: the pane is drawn again, and follows it (the
+    /// screen is read before every write, `inline.rs`).
+    Resize,
 }
 
-/// The keys, read on a thread of their own until `tx` closes. The cursor's
-/// place is asked here too, right after a resize: the one reader of the
-/// terminal asks, so nothing else holds it meanwhile.
+/// The keys, read on a thread of their own until `tx` closes.
 pub(super) fn read_input(tx: UnboundedSender<Input>) {
     thread::spawn(move || {
         while !tx.is_closed() {
@@ -43,10 +40,7 @@ pub(super) fn read_input(tx: UnboundedSender<Input>) {
             let input = match event::read() {
                 Ok(Event::Key(key)) => Input::Key(key),
                 Ok(Event::Paste(text)) => Input::Paste(text),
-                Ok(Event::Resize(width, height)) => {
-                    let at = crossterm::cursor::position().ok();
-                    Input::Resize(Size::new(width, height), at.map(Position::from))
-                }
+                Ok(Event::Resize(..)) => Input::Resize,
                 Ok(_) => continue,
                 Err(_) => return,
             };
@@ -98,7 +92,7 @@ pub(super) async fn run(
                         app.paste(&text);
                         Ok(())
                     }
-                    Input::Resize(size, at) => app.resize(size, at),
+                    Input::Resize => Ok(()),
                 });
             }
             _ = ticks.tick(), if app.ticking() => went = draw(&mut app),

@@ -5,7 +5,6 @@
 
 use std::{collections::VecDeque, io, path::PathBuf, time::Instant};
 
-use ratatui::layout::{Position, Size};
 use tokio::sync::oneshot;
 
 use super::{
@@ -237,11 +236,6 @@ impl<S: Screen> App<S> {
         };
         let height = pane.height(width, self.inline.max_height());
         self.inline.draw(height, |buf| pane.render(buf))
-    }
-
-    /// The screen is `size` now, its cursor at `cursor` (None: unknown).
-    pub(super) fn resize(&mut self, size: Size, cursor: Option<Position>) -> io::Result<()> {
-        self.inline.resize(size, cursor)
     }
 }
 

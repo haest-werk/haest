@@ -76,6 +76,7 @@ impl<S: Screen> Inline<S> {
         height: u16,
         render: impl FnOnce(&mut Buffer) -> Option<Position>,
     ) -> io::Result<()> {
+        self.follow_screen()?;
         self.fit(height)?;
         let mut next = Buffer::empty(self.area);
         let caret = render(&mut next);
@@ -115,6 +116,7 @@ impl<S: Screen> Inline<S> {
     /// then the rows above it scroll up, the top ones into the scrollback.
     /// The pane is drawn again by the next [`Self::draw`].
     pub(super) fn insert(&mut self, lines: &[Line<'_>]) -> io::Result<()> {
+        self.follow_screen()?;
         let rows: Vec<Line<'static>> = lines
             .iter()
             .flat_map(|l| wrap(l, self.size.width))
@@ -168,12 +170,26 @@ impl<S: Screen> Inline<S> {
             .draw(cells.into_iter().map(|(x, y)| (x, y, &buf[(x, y)])))
     }
 
+    /// The screen's size, read before every write: when it changed, the
+    /// pane follows it ([`Self::resize`]) before anything is written at the
+    /// old width, with the cursor where the screen says it is now. Nothing
+    /// else writes meanwhile, so that is where the last write left it, as
+    /// the terminal moved it.
+    fn follow_screen(&mut self) -> io::Result<()> {
+        let size = self.screen.size()?;
+        if size == self.size {
+            return Ok(());
+        }
+        let cursor = self.screen.cursor().ok();
+        self.resize(size, cursor)
+    }
+
     /// The screen is now `size`, its cursor at `cursor` (None: where it was
     /// left). A terminal that rewraps its lines on a resize moves the
     /// cursor with them, so the pane moves as far as the cursor did; it
     /// stays on the screen, and is drawn again whole. What is above it is
     /// not drawn again (PLAN D24).
-    pub(super) fn resize(&mut self, size: Size, cursor: Option<Position>) -> io::Result<()> {
+    fn resize(&mut self, size: Size, cursor: Option<Position>) -> io::Result<()> {
         let now = cursor.unwrap_or(self.cursor);
         let moved = i32::from(now.y) - i32::from(self.cursor.y);
         let top = (i32::from(self.area.y) + moved).max(0);

@@ -1,4 +1,4 @@
-use ratatui::backend::TestBackend;
+use ratatui::backend::{Backend, TestBackend};
 
 use super::*;
 
@@ -104,8 +104,9 @@ fn leaving_blanks_the_pane_and_shows_the_caret_under_the_transcript() {
     assert_eq!(inline.screen().cursor_position(), Position::new(0, 2));
 }
 
-/// A smaller screen keeps the whole pane on it, drawn again; a terminal
-/// that moved its cursor in the resize moves the pane as far.
+/// A smaller screen keeps the whole pane on it, drawn again at its new
+/// size by the next draw; a terminal that moved its cursor in the resize
+/// moves the pane as far.
 #[test]
 fn a_resize_keeps_the_pane_on_the_screen() {
     let mut inline = Inline::new(TestBackend::new(12, 8)).unwrap();
@@ -115,17 +116,31 @@ fn a_resize_keeps_the_pane_on_the_screen() {
         .unwrap();
     pane(&mut inline, &["P1", "P2"]);
     assert_eq!(inline.area().y, 6);
-    inline.screen_mut().resize(10, 5);
+    let screen = inline.screen_mut();
+    screen.resize(10, 5);
     // The terminal kept its bottom rows: the cursor went up 3.
-    inline
-        .resize(Size::new(10, 5), Some(Position::new(0, 3)))
-        .unwrap();
+    let Ok(()) = screen.set_cursor_position(Position::new(0, 3));
     pane(&mut inline, &["P1", "P2"]);
     let area = inline.area();
     assert!(area.bottom() <= 5, "{area:?}");
+    assert_eq!(inline.width(), 10);
     let screen = rows(inline.screen().buffer());
     assert_eq!(
         &screen[usize::from(area.y)..usize::from(area.bottom())],
         ["P1", "P2"]
     );
+}
+
+/// Lines that come after the screen shrank, before anything else was
+/// drawn, are wrapped at its new width: none is cut at the old one.
+#[test]
+fn lines_after_a_resize_wrap_at_the_new_width() {
+    let mut inline = Inline::new(TestBackend::new(20, 8)).unwrap();
+    pane(&mut inline, &["PANE"]);
+    let Ok(()) = inline.screen_mut().set_cursor_position(Position::new(0, 0));
+    inline.screen_mut().resize(10, 8);
+    inline.insert(&lines(&["one two three four"])).unwrap();
+    pane(&mut inline, &["PANE"]);
+    let shown = rows(inline.screen().buffer()).join(" ");
+    assert!(shown.contains("one two three four"), "{shown}");
 }
