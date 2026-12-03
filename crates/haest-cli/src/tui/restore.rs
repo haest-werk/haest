@@ -1,10 +1,13 @@
 //! The terminal as haest found it, on every way out while the pane is up:
-//! the pane's quit, a panic, the second Ctrl+C's `exit(130)`, and SIGTERM,
-//! SIGHUP or SIGQUIT. Its rows are blanked, the caret shown, the keys
-//! cooked again. Global, since a panic hook, a signal and
-//! `std::process::exit` know nothing of the pane.
+//! the pane's quit, a panic that ends haest (the unwinding drops the pane,
+//! `Tui`'s drop), the second Ctrl+C's `exit(130)`, and SIGTERM, SIGHUP or
+//! SIGQUIT. Its rows are blanked, the caret shown, the keys cooked again.
+//! Global, since a signal and `std::process::exit` know nothing of the
+//! pane. A panic while the pane is up is said once it is restored.
 
 use std::{
+    backtrace::{Backtrace, BacktraceStatus},
+    fmt::Write as _,
     io::{self, Write},
     sync::{
         Mutex, MutexGuard, Once, PoisonError,
@@ -31,26 +34,40 @@ static TOP: AtomicU16 = AtomicU16::new(0);
 /// Held while the pane writes: a restore from another thread never cuts
 /// into a write.
 static WRITING: Mutex<()> = Mutex::new(());
+/// The panics while the pane was up, each as the panic hook would say it,
+/// to say once the terminal is restored.
+static PANICS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// The terminal set up for the pane: keys raw, paste bracketed, and
 /// Shift+Enter told apart from Enter where the terminal can. A panic from
-/// now on restores it first.
-pub(super) fn arm() -> io::Result<()> {
+/// now on waits to be said ([`panic_hook`]). It stays so until the
+/// [`Armed`] given back is dropped, by a panic's unwinding too, or another
+/// way out restores it first.
+pub(super) fn arm() -> io::Result<Armed> {
     panic_hook();
     terminal::enable_raw_mode()?;
     ARMED.store(true, Ordering::SeqCst);
+    let armed = Armed(());
     let mut out = io::stdout();
-    if let Err(e) = execute!(out, EnableBracketedPaste) {
-        now();
-        return Err(e);
-    }
+    execute!(out, EnableBracketedPaste)?;
     let flags = KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES;
     if matches!(terminal::supports_keyboard_enhancement(), Ok(true))
         && execute!(out, PushKeyboardEnhancementFlags(flags)).is_ok()
     {
         KEYBOARD.store(true, Ordering::SeqCst);
     }
-    Ok(())
+    Ok(armed)
+}
+
+/// The terminal set up for the pane ([`arm`]): dropped, it is as haest
+/// found it ([`now`]).
+#[must_use = "dropped, the terminal is restored at once"]
+pub(super) struct Armed(());
+
+impl Drop for Armed {
+    fn drop(&mut self) {
+        now();
+    }
 }
 
 /// The pane's first row is `row` now.
@@ -97,6 +114,11 @@ fn undo() {
     let _ = out.write_all(b"\x1b[?2026l");
     let _ = out.flush();
     let _ = terminal::disable_raw_mode();
+    let panics = std::mem::take(&mut *PANICS.lock().unwrap_or_else(PoisonError::into_inner));
+    let mut err = io::stderr().lock();
+    for said in panics {
+        let _ = writeln!(err, "\n{said}");
+    }
 }
 
 #[cfg(test)]
@@ -109,16 +131,38 @@ pub(super) fn on_signals() {
     ONCE.call_once(|| crate::signals::on_end(now));
 }
 
-/// A panic restores the terminal, then says what it says.
+/// A panic while the pane is up leaves the terminal be: one that is caught
+/// (a thread's that is joined, a tokio task's) ends no haest, and the pane
+/// draws on; one that ends haest unwinds, and that drops the pane, which
+/// restores it. Said now, a panic would land in the pane's rows, which
+/// leaving blanks: it is said once the terminal is restored ([`undo`]).
+/// Built to abort on a panic, nothing unwinds: the terminal is restored
+/// here.
 fn panic_hook() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         let before = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
-            // The pane may have panicked mid-write, holding the lock.
-            let _writing = WRITING.try_lock();
-            undo();
-            before(info);
+            if cfg!(panic = "abort") {
+                // The pane may have panicked mid-write, holding the lock.
+                let _writing = WRITING.try_lock();
+                undo();
+            }
+            // Under the lock [`undo`] takes them with: one said after it
+            // took them is said now.
+            let mut panics = PANICS.lock().unwrap_or_else(PoisonError::into_inner);
+            if !ARMED.load(Ordering::SeqCst) {
+                drop(panics);
+                before(info);
+                return;
+            }
+            let thread = std::thread::current();
+            let mut said = format!("thread '{}' {info}", thread.name().unwrap_or("<unnamed>"));
+            let trace = Backtrace::capture();
+            if trace.status() == BacktraceStatus::Captured {
+                let _ = write!(said, "\nstack backtrace:\n{trace}");
+            }
+            panics.push(said);
         }));
     });
 }

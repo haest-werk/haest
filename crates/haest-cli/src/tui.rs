@@ -13,12 +13,12 @@
 //! they go there.
 //!
 //! The terminal is restored on every way out: the prompt's end
-//! ([`Tui::finish`]), a panic, the second Ctrl+C's `exit(130)`
-//! ([`restore_terminal`]), and SIGTERM, SIGHUP or SIGQUIT, which then end
-//! haest as they always did (`signals.rs`). A resize draws the pane again
-//! where the
-//! terminal moved it; what is already in the scrollback stays as it was
-//! drawn (PLAN D24).
+//! ([`Tui::finish`]), a panic that ends haest (its unwinding drops the
+//! [`Tui`]; one that is caught leaves the pane up, and is said once the
+//! pane leaves), the second Ctrl+C's `exit(130)` ([`restore_terminal`]),
+//! and SIGTERM, SIGHUP or SIGQUIT, which then end haest as they always did
+//! (`signals.rs`). A resize draws the pane again where the terminal moved
+//! it; what is already in the scrollback stays as it was drawn (PLAN D24).
 
 mod answer;
 mod app;
@@ -112,6 +112,9 @@ pub(crate) struct Tui {
     requests: Option<UnboundedSender<Request>>,
     /// The pane's task; it hands back what the renderer sent too late.
     task: Option<JoinHandle<UnboundedReceiver<Piece>>>,
+    /// The terminal set up for the pane, until the pane is gone: dropped
+    /// last, by a panic's unwinding too.
+    _armed: restore::Armed,
 }
 
 impl Tui {
@@ -132,8 +135,8 @@ impl Tui {
         // tokio's handler stays once installed.
         let _ = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt());
         restore::on_signals();
-        restore::arm()?;
-        let inline = Inline::new(Live::new()).inspect_err(|_| restore::now())?;
+        let armed = restore::arm()?;
+        let inline = Inline::new(Live::new())?;
         let (pieces_tx, pieces) = mpsc::unbounded_channel();
         let (requests_tx, requests) = mpsc::unbounded_channel();
         let (input_tx, input) = mpsc::unbounded_channel();
@@ -148,6 +151,7 @@ impl Tui {
             term: term.clone(),
             requests: Some(requests_tx),
             task: Some(task),
+            _armed: armed,
         })
     }
 
