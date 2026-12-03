@@ -72,12 +72,14 @@ pub(super) struct App<S: Screen> {
 }
 
 impl<S: Screen> App<S> {
-    pub(super) fn new(inline: Inline<S>, composer: Composer) -> Self {
+    /// The pane on `inline`; the answer drawn as markdown (`markdown`) or
+    /// as plain text.
+    pub(super) fn new(inline: Inline<S>, composer: Composer, markdown: bool) -> Self {
         Self {
             inline,
             composer,
             status: StatusRow::default(),
-            answer: Answer::default(),
+            answer: Answer::new(markdown),
             asking: None,
             reading: None,
             typed: VecDeque::new(),
@@ -89,9 +91,10 @@ impl<S: Screen> App<S> {
         match piece {
             Piece::Line(tone, text) => self.inline.insert(&transcript::line(tone, &text)),
             Piece::Answer(text) => {
-                let rows = self.answer.push(&text);
+                let rows = self.answer.push(&text, self.inline.width());
                 self.inline.insert(&rows)
             }
+            Piece::AnswerEnd => self.answer_end(),
             Piece::Ask(question) => {
                 // What it asks goes above, whole; its last line stays in
                 // the pane for the answer.
@@ -132,6 +135,12 @@ impl<S: Screen> App<S> {
                 Ok(())
             }
         }
+    }
+
+    /// What the pane holds of the answer goes into the transcript.
+    pub(super) fn answer_end(&mut self) -> io::Result<()> {
+        let rows = self.answer.finish(self.inline.width());
+        self.inline.insert(&rows)
     }
 
     /// A request from the prompt.
@@ -212,7 +221,7 @@ impl<S: Screen> App<S> {
         let width = self.inline.width();
         let typed = self.typed.len();
         let pane = Pane {
-            open: self.answer.open().unwrap_or_default(),
+            open: self.answer.open(width).unwrap_or_default(),
             status: self.status.line(now, typed, width),
             input: match &self.asking {
                 Some(a) => Input::Ask {

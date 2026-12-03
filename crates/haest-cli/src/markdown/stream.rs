@@ -102,11 +102,7 @@ impl Feed {
             self.pending.drain(..end);
             return out;
         };
-        let whole = match last.hold {
-            Hold::None => true,
-            Hold::Blank => ends_in_a_blank_line(&src[last.start..]),
-            Hold::Lines | Hold::Items | Hold::Next => false,
-        };
+        let whole = last.whole(src);
         let done = if whole {
             &pieces[..]
         } else {
@@ -140,6 +136,31 @@ impl Feed {
         self.screen.give_whole(&src, &pieces(&src), width, &mut out);
         self.screen = Screen::default();
         out
+    }
+}
+
+/// How much of `text`, an answer streaming, is whole top-level pieces:
+/// they draw as they will stay, while what follows may still change. A
+/// view that shows the rest live (the TUI's pane) draws each piece once it
+/// is whole, at the width of that moment, with [`super::draw`].
+pub(crate) fn settled(text: &str) -> usize {
+    let end = text.rfind('\n').map_or(0, |at| at + 1);
+    let src = &text[..end];
+    match pieces(src).last() {
+        Some(last) if !last.whole(src) => last.start,
+        _ => end,
+    }
+}
+
+impl Piece {
+    /// Nothing that may follow `src` (the text this piece ends) can change
+    /// it.
+    fn whole(&self, src: &str) -> bool {
+        match self.hold {
+            Hold::None => true,
+            Hold::Blank => ends_in_a_blank_line(&src[self.start..]),
+            Hold::Lines | Hold::Items | Hold::Next => false,
+        }
     }
 }
 

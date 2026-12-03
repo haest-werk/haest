@@ -2,9 +2,10 @@ use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyModifiers};
 use haest::{
+    LoopEvent,
     mods::{ApprovalAnswer, ApprovalRequest, Prompter},
     session::{Body, Hub, SessionPrompter, Subscription},
-    wire::{Answer, Answerer, Outbound},
+    wire::{Answer, Answerer, Level, Outbound},
 };
 use ratatui::backend::TestBackend;
 
@@ -135,6 +136,35 @@ async fn an_approval_is_answered_in_the_pane() {
     let command = said.iter().position(|l| l.contains("rm -rf build"));
     let typed_y = said.iter().rposition(|l| l.ends_with('y'));
     assert!(command.is_some() && command < typed_y, "{said:?}");
+}
+
+/// Markdown the answer holds back (a paragraph a table could still follow)
+/// goes into the transcript before the tool call that comes after it, and
+/// drawn: the transcript reads in the order the turn ran.
+#[test]
+fn the_answer_held_back_goes_before_the_tool_call_after_it() {
+    let (tx, mut pieces) = mpsc::unbounded_channel();
+    let mut renderer = Renderer::new(std::io::sink(), std::io::sink(), false, false)
+        .inert_answer()
+        .markdown(|| 60, false);
+    renderer.set_pane(Some(Feed::new(tx)));
+    let inline = Inline::new(TestBackend::new(60, 12)).unwrap();
+    let mut app = App::new(inline, Composer::new(None), renderer.draws_markdown());
+    let now = std::time::Instant::now();
+    let text = "I will **look** first.\n".into();
+    renderer.event(&LoopEvent::TextDelta { text }, now);
+    let id = "c1".into();
+    let name = "Bash".into();
+    renderer.event(&LoopEvent::ToolCallStart { id, name }, now);
+    renderer.notice(Level::Info, "the tool's own line");
+    while let Ok(piece) = pieces.try_recv() {
+        app.piece(piece).unwrap();
+    }
+    app.draw(now).unwrap();
+    let said = transcript(&app);
+    let answer = said.iter().position(|l| l.contains("I will look first."));
+    let tool = said.iter().position(|l| l.contains("the tool's own line"));
+    assert!(answer.is_some() && answer < tool, "{said:?}");
 }
 
 /// A peer answers first: its answer counts, the pane's prompt is

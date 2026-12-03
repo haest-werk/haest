@@ -20,10 +20,16 @@ pub(crate) use self::{
     ansi::{ansi, openable},
     fence::anvil_fences,
     line::{Color, DIM, Line, Modifier, Span, Style},
-    stream::Feed,
+    stream::{Feed, settled},
     wrap::wrap,
 };
 use crate::render::inert;
+
+/// `src`, whole top-level pieces of markdown ([`settled`]), drawn at
+/// `width` columns.
+pub(crate) fn draw(src: &str, width: usize) -> Vec<Line> {
+    walk::draw(src, width, None).lines
+}
 
 /// The model's `text` as a span holds it: inert, on one line (a tab or a
 /// line break as a space; wrapping decides where lines break).

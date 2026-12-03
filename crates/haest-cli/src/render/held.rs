@@ -55,6 +55,8 @@ enum Piece {
     Out(String),
     /// A line for stderr (a notice may take several rows), in its tone.
     Line(Tone, String),
+    /// The answer so far is whole: the TUI's pane draws what it holds.
+    AnswerEnd,
 }
 
 /// At most this many lines wait for a question's answer; past it the oldest
@@ -78,6 +80,11 @@ impl Held {
         }
         self.pieces.push_back(Piece::Line(tone, line));
         self.lines += 1;
+    }
+
+    /// The answer so far is whole, after what waits.
+    pub(super) fn answer_end(&mut self) {
+        self.pieces.push_back(Piece::AnswerEnd);
     }
 
     /// The oldest line goes, counted as the rows it takes, and the answer
@@ -264,6 +271,9 @@ impl<O: Write, E: Write> Renderer<O, E> {
             match piece {
                 Piece::Out(text) => self.put_out(&text),
                 Piece::Line(tone, line) => self.put_line(tone, line),
+                Piece::AnswerEnd => {
+                    self.pane_answer_end();
+                }
             }
         }
         let lines = match held.dropped {

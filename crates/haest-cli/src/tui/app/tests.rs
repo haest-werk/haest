@@ -16,7 +16,7 @@ use crate::{
 
 pub(in crate::tui) fn app(width: u16, height: u16) -> App<TestBackend> {
     let inline = Inline::new(TestBackend::new(width, height)).unwrap();
-    let mut app = App::new(inline, Composer::new(None));
+    let mut app = App::new(inline, Composer::new(None), false);
     app.draw(Instant::now()).unwrap();
     app
 }

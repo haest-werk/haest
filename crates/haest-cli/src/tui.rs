@@ -136,7 +136,9 @@ impl Tui {
         let (requests_tx, requests) = mpsc::unbounded_channel();
         let (input_tx, input) = mpsc::unbounded_channel();
         drive::read_input(input_tx);
-        let app = App::new(inline, Composer::new(history));
+        // The answer as the line mode would show it at this terminal:
+        // markdown unless `markdown = off`.
+        let app = App::new(inline, Composer::new(history), renderer.draws_markdown());
         let task = tokio::spawn(drive::run(app, pieces, requests, input));
         renderer.set_pane(Some(Feed::new(pieces_tx)));
         drop(renderer);

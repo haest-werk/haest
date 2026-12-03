@@ -15,8 +15,11 @@ use crate::render::Tone;
 pub(crate) enum Piece {
     /// A line of the transcript in its tone (a notice may hold several rows).
     Line(Tone, String),
-    /// A piece of the answer's text as it streams; a newline ends its line.
+    /// A piece of the answer's text as it streams.
     Answer(String),
+    /// The answer's text so far is whole (a thought, a tool call or the
+    /// turn's end comes next): all of it goes into the transcript first.
+    AnswerEnd,
     /// The terminal's own question, answered in the pane.
     Ask(String),
     /// Where the answer to the question goes once the human gives it.
@@ -53,6 +56,10 @@ impl Feed {
 
     pub(crate) fn answer(&self, text: &str) {
         self.send(Piece::Answer(text.to_owned()));
+    }
+
+    pub(crate) fn answer_end(&self) {
+        self.send(Piece::AnswerEnd);
     }
 
     pub(crate) fn ask(&self, question: &str) {

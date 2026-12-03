@@ -109,6 +109,7 @@ pub(super) async fn run(
         while let Ok(piece) = pieces.try_recv() {
             let _ = app.piece(piece);
         }
+        let _ = app.answer_end();
         let _ = app.inline.leave();
     }
     restore::now();

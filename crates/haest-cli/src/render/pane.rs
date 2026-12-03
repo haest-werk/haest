@@ -42,14 +42,40 @@ impl<O: Write, E: Write> Renderer<O, E> {
         self.pane.as_ref().map(Feed::reply)
     }
 
-    /// A piece the pane never took (it left first), written as a line.
+    /// The answer is drawn as markdown at this terminal (`markdown =
+    /// auto`): the pane draws it so too.
+    pub(crate) fn draws_markdown(&self) -> bool {
+        self.drawing.is_some()
+    }
+
+    /// A piece the pane never took (it left first), written as the line
+    /// mode writes it.
     pub(crate) fn replay(&mut self, piece: Piece) {
         match piece {
             Piece::Line(tone, line) => self.put_line(tone, line),
-            Piece::Answer(text) => self.put_out(&text),
+            Piece::Answer(text) => self.answer(&text),
+            Piece::AnswerEnd => self.end_answer(),
             // The pane's own: its question is over with it.
             _ => {}
         }
+    }
+
+    /// The answer's text so far is whole: the pane draws what it holds of
+    /// it, before anything after (held with the rest while a question
+    /// waits). False when there is no pane.
+    pub(super) fn pane_answer_end(&mut self) -> bool {
+        if self.pane.is_none() {
+            return false;
+        }
+        if let Some(held) = &mut self.held {
+            held.answer_end();
+            return true;
+        }
+        self.settle();
+        if let Some(pane) = &self.pane {
+            pane.answer_end();
+        }
+        true
     }
 
     /// `line` to the pane, if it is up; else handed back.

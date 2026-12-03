@@ -42,11 +42,9 @@ impl<O: Write, E: Write> Renderer<O, E> {
         if text.is_empty() {
             return;
         }
-        // The pane draws the answer itself, as it streams.
+        // The TUI's pane draws the answer itself (`tui/answer.rs`).
         if self.pane.is_some() {
-            self.put_out(text);
-            self.open_line = !text.ends_with('\n');
-            return;
+            return self.put_out(text);
         }
         if let Some(drawing) = &mut self.drawing {
             let lines = drawing.feed.push(text, (drawing.columns)());
@@ -71,8 +69,11 @@ impl<O: Write, E: Write> Renderer<O, E> {
         self.end_line();
     }
 
-    /// What the drawing holds of the answer, drawn.
+    /// What the drawing (or the TUI's pane) holds of the answer, drawn.
     pub(super) fn draw_the_rest(&mut self) {
+        if self.pane_answer_end() {
+            return;
+        }
         if let Some(drawing) = &mut self.drawing {
             let lines = drawing.feed.finish((drawing.columns)());
             self.drawn(lines);
