@@ -2,11 +2,11 @@ use unicode_width::UnicodeWidthStr;
 
 use super::*;
 
-fn rows(lines: &[Line<'_>]) -> Vec<String> {
-    lines.iter().map(ToString::to_string).collect()
+fn rows(lines: &[Line]) -> Vec<String> {
+    lines.iter().map(Line::text).collect()
 }
 
-fn text(lines: &[Line<'_>]) -> String {
+fn text(lines: &[Line]) -> String {
     rows(lines).join("\n")
 }
 

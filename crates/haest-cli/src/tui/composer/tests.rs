@@ -146,3 +146,13 @@ fn tab_completes_a_slash_command() {
     c.edit(plain(KeyCode::Tab));
     assert_eq!(c.text(), "/cl x", "not a command's name");
 }
+
+/// `⚠️` takes two columns in the composer too, as the terminal draws it:
+/// ten of them fill a row of twenty, and the other five go on the second.
+#[test]
+fn a_wide_emoji_takes_the_columns_the_terminal_gives_it() {
+    let mut composer = Composer::new(None);
+    composer.insert(&"\u{26a0}\u{fe0f}".repeat(15));
+    // Two columns for the prompt, twenty for the text.
+    assert_eq!(composer.height(22), 2);
+}

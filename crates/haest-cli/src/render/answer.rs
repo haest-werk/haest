@@ -32,7 +32,8 @@ impl<O: Write, E: Write> Renderer<O, E> {
     }
 
     /// The answer is drawn as markdown: an ANVIL block in it is on the
-    /// screen as a frame, its rows numbered.
+    /// screen as a frame, its rows numbered. The TUI's pane draws it so
+    /// too.
     pub(crate) fn draws_markdown(&self) -> bool {
         self.drawing.is_some()
     }

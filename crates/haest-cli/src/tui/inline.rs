@@ -11,11 +11,12 @@ use std::io;
 use ratatui::{
     buffer::Buffer,
     layout::{Position, Rect, Size},
-    text::Line,
+    text,
 };
 use unicode_width::UnicodeWidthStr;
 
-use super::{screen::Screen, wrap::wrap};
+use super::{screen::Screen, transcript};
+use crate::markdown::Line;
 
 pub(super) struct Inline<S: Screen> {
     screen: S,
@@ -114,12 +115,9 @@ impl<S: Screen> Inline<S> {
     /// there is room below the pane, they take its place and it moves down;
     /// then the rows above it scroll up, the top ones into the scrollback.
     /// The pane is drawn again by the next [`Self::draw`].
-    pub(super) fn insert(&mut self, lines: &[Line<'_>]) -> io::Result<()> {
+    pub(super) fn insert(&mut self, lines: &[Line]) -> io::Result<()> {
         self.follow_screen()?;
-        let rows: Vec<Line<'static>> = lines
-            .iter()
-            .flat_map(|l| wrap(l, self.size.width))
-            .collect();
+        let rows = transcript::rows(lines, self.size.width);
         let mut rows = rows.as_slice();
         if rows.is_empty() {
             return Ok(());
@@ -163,7 +161,7 @@ impl<S: Screen> Inline<S> {
     /// `rows` drawn from row `top` down, one each. Every cell up to a row's
     /// end is written, its spaces too: the scrollback keeps the text, as
     /// the terminal's search and copy read it.
-    fn put(&mut self, top: u16, rows: &[Line<'_>]) -> io::Result<()> {
+    fn put(&mut self, top: u16, rows: &[text::Line<'_>]) -> io::Result<()> {
         let width = self.size.width;
         let height = u16::try_from(rows.len()).unwrap_or(u16::MAX);
         let area = Rect::new(0, top, width, height);

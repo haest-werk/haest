@@ -14,8 +14,11 @@ pub(in crate::tui) fn rows(buf: &Buffer) -> Vec<String> {
         .collect()
 }
 
-fn lines(texts: &[&str]) -> Vec<Line<'static>> {
-    texts.iter().map(|t| Line::raw((*t).to_owned())).collect()
+fn lines(texts: &[&str]) -> Vec<Line> {
+    texts
+        .iter()
+        .map(|t| Line::from(vec![crate::markdown::Span::plain(*t)]))
+        .collect()
 }
 
 /// A pane `height` rows tall, each row its name.
@@ -91,6 +94,21 @@ fn lines_above_the_pane_on_a_two_row_screen_are_all_kept() {
     transcript.push(screen[0].clone());
     assert_eq!(transcript, ["a", "b", "c"], "{screen:?}");
     assert_eq!(screen[1], "PANE");
+}
+
+/// An emoji made wide by its variation selector (`⚠️`, two columns on the
+/// terminal, one by its characters' widths) counts as the terminal counts
+/// it: a row of them breaks where the terminal's row ends, nothing cut off.
+#[test]
+fn a_row_of_wide_emoji_breaks_where_the_terminal_does() {
+    let mut inline = Inline::new(TestBackend::new(80, 10)).unwrap();
+    pane(&mut inline, &["PANE"]);
+    let warnings = format!("{}END", "\u{26a0}\u{fe0f}".repeat(43));
+    inline.insert(&lines(&[warnings.as_str()])).unwrap();
+    pane(&mut inline, &["PANE"]);
+    let shown = rows(inline.screen().buffer()).join("");
+    assert_eq!(shown.matches('\u{26a0}').count(), 43, "{shown}");
+    assert!(shown.contains("END"), "{shown}");
 }
 
 /// A line wider than the screen takes as many rows as it needs, nothing

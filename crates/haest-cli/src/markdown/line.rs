@@ -11,8 +11,10 @@ use unicode_width::UnicodeWidthStr;
 /// A foreground colour: ratatui's `Color` of the same name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Color {
+    /// An error's tone (the TUI's transcript), ANVIL's danger.
     Red,
     Green,
+    /// A warning's tone, an approval asked (the TUI's transcript).
     Yellow,
     Blue,
     Magenta,

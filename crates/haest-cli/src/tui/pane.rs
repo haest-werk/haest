@@ -4,7 +4,8 @@
 //! allows, the answer's line goes first, then the completions, then the
 //! composer shrinks to the rows around its caret.
 
-use super::{composer::Composer, transcript, wrap::wrap};
+use super::{composer::Composer, transcript};
+use crate::markdown;
 use ratatui::{
     buffer::Buffer,
     layout::{Position, Rect},
@@ -25,7 +26,7 @@ pub(super) enum Input<'a> {
 /// What the pane shows.
 pub(super) struct Pane<'a> {
     /// The answer's line still being written.
-    pub open: Vec<Line<'static>>,
+    pub open: Vec<markdown::Line>,
     pub status: Line<'static>,
     pub input: Input<'a>,
     pub completions: Vec<&'a str>,
@@ -40,11 +41,11 @@ struct Rows {
 
 impl Pane<'_> {
     fn open_rows(&self, width: u16) -> Vec<Line<'static>> {
-        self.open.iter().flat_map(|l| wrap(l, width)).collect()
+        transcript::rows(&self.open, width)
     }
 
     fn ask_rows(prompt: &str, typed: &str, width: u16) -> Vec<Line<'static>> {
-        wrap(&transcript::answered(prompt, typed), width)
+        transcript::rows(&[transcript::answered(prompt, typed)], width)
     }
 
     fn input_rows(&self, width: u16) -> u16 {

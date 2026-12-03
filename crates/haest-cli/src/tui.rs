@@ -32,7 +32,6 @@ mod restore;
 mod screen;
 mod status;
 mod transcript;
-mod wrap;
 
 use std::{
     io::{self, IsTerminal},

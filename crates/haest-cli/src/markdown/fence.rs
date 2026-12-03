@@ -6,13 +6,12 @@
 use std::ops::Range;
 
 use pulldown_cmark::{CodeBlockKind, Event, Tag, TagEnd};
-use unicode_width::UnicodeWidthChar;
 
 use super::{
     line::{DIM, Line, Span},
     one_line,
     walk::{Step, steps},
-    wrap::wrap,
+    wrap::{tabs, wrap},
 };
 use crate::render::inert;
 
@@ -122,27 +121,10 @@ fn code(language: &str, body: &str, width: usize, closed: bool) -> Vec<Line> {
     let mut lines = wrap(&[Span::styled(format!("┌ {language}"), DIM)], width);
     lines.extend(body.lines().map(|text| {
         let gutter = Span::styled("│ ", DIM);
-        Line::from(vec![gutter, Span::plain(tabs_to_spaces(&inert(text)))])
+        Line::from(vec![gutter, Span::plain(tabs(&inert(text), 0))])
     }));
     if closed {
         lines.push(Line::from(vec![Span::styled("└", DIM)]));
     }
     lines
-}
-
-/// `text` with each tab as the spaces to the next 4-column stop.
-fn tabs_to_spaces(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut column = 0;
-    for c in text.chars() {
-        if c == '\t' {
-            let n = 4 - column % 4;
-            out.extend(std::iter::repeat_n(' ', n));
-            column += n;
-        } else {
-            out.push(c);
-            column += c.width().unwrap_or(0);
-        }
-    }
-    out
 }

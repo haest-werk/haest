@@ -42,12 +42,6 @@ impl<O: Write, E: Write> Renderer<O, E> {
         self.pane.as_ref().map(Feed::reply)
     }
 
-    /// The answer is drawn as markdown at this terminal (`markdown =
-    /// auto`): the pane draws it so too.
-    pub(crate) fn draws_markdown(&self) -> bool {
-        self.drawing.is_some()
-    }
-
     /// A piece the pane never took (it left first), written as the line
     /// mode writes it.
     pub(crate) fn replay(&mut self, piece: Piece) {

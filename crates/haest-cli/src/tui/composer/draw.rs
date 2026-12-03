@@ -7,7 +7,7 @@ use ratatui::{
     layout::{Position, Rect},
     style::Style,
 };
-use unicode_width::UnicodeWidthStr;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::Composer;
 use crate::render::inert;
@@ -25,35 +25,45 @@ struct Layout {
 }
 
 impl Composer {
+    /// Rows are measured whole, as the terminal measures them: a variation
+    /// selector widens the character before it (`⚠️` takes two columns),
+    /// and the two go to the next row together.
     fn layout(&self, width: u16) -> Layout {
         let room = usize::from(width.saturating_sub(2).max(1));
         let mut rows = vec![String::new()];
-        let mut column = 0;
         let mut caret = None;
         for (i, c) in self.text.char_indices() {
+            let last = rows.len() - 1;
             if c == '\n' {
                 if i == self.caret {
-                    caret = Some((rows.len() - 1, column));
+                    caret = Some((last, rows[last].width()));
                 }
                 rows.push(String::new());
-                column = 0;
                 continue;
             }
-            let shown = inert(c.encode_utf8(&mut [0; 4])).into_owned();
-            let w = shown.width();
-            if column + w > room && column > 0 {
-                rows.push(String::new());
-                column = 0;
+            let mut buf = [0; 4];
+            let shown = inert(c.encode_utf8(&mut buf));
+            let before = rows[last].len();
+            rows[last].push_str(&shown);
+            if before > 0 && rows[last].width() > room {
+                let mut from = before;
+                if c.width() == Some(0) {
+                    from = rows[last][..before]
+                        .char_indices()
+                        .next_back()
+                        .map_or(before, |(at, _)| at);
+                }
+                let next = rows[last].split_off(from);
+                rows.push(next);
             }
             if i == self.caret {
-                caret = Some((rows.len() - 1, column));
+                let row = rows.len() - 1;
+                let at = rows[row].len() - shown.len();
+                caret = Some((row, rows[row][..at].width()));
             }
-            if let Some(row) = rows.last_mut() {
-                row.push_str(&shown);
-            }
-            column += w;
         }
         let caret = caret.unwrap_or_else(|| {
+            let column = rows.last().map_or(0, |r| r.width());
             if column >= room {
                 rows.push(String::new());
                 (rows.len() - 1, 0)
