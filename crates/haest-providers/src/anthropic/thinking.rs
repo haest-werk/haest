@@ -68,8 +68,10 @@ pub(crate) fn thinks_unasked(model: &str) -> bool {
 /// no effort: every one of these defaults to `high` or `medium`. None for
 /// the models whose thinking cannot be turned off (Opus 5.5, Fable, Mythos:
 /// a 400 with either), for a model haest does not know, and for one that
-/// thinks only when asked (no `thinking` field is off there).
-fn thinking_off(model: &str) -> Option<Value> {
+/// thinks only when asked (no `thinking` field is off there). The first
+/// kind never gets here from a catalog row: those rows say reasoning is
+/// mandatory, so haest-core sends `low` in place of `off` and says so.
+pub(super) fn thinking_off(model: &str) -> Option<Value> {
     match claude_model(model)? {
         ("haiku", Some((5, 5))) | ("opus" | "sonnet", Some((5, 0))) => {
             Some(json!({"type": "disabled"}))

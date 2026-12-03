@@ -2,7 +2,10 @@
 //! (`thinking_display`): Anthropic's `thinking.display`, sent only for
 //! `summarized` (PLAN.md D81).
 
-use haest_core::provider::{Effort, ThinkingDisplay};
+use haest_core::{
+    catalog::OpenRouterEffort,
+    provider::{Effort, ThinkingDisplay},
+};
 use serde_json::json;
 
 use super::*;
@@ -95,6 +98,26 @@ fn reasoning_off_turns_thinking_off_where_the_model_can() {
         "claude-haiku-4-5",
     ] {
         assert_eq!(off(model), Value::Null, "{model}");
+    }
+}
+
+/// B5's other half: where `off` has nothing to send (the model's thinking
+/// cannot be turned off), the catalog row says reasoning is mandatory, so
+/// haest-core sends the cheapest level it lists instead and tells the
+/// human. Every direct Claude row is one or the other, never both.
+#[test]
+fn a_direct_claude_row_is_reasoning_mandatory_exactly_where_off_has_nothing_to_send() {
+    let catalog = crate::Catalog::builtin();
+    let rows: Vec<_> = (catalog.models())
+        .filter_map(|m| Some((m.spec.strip_prefix("anthropic:")?, m)))
+        .collect();
+    assert!(!rows.is_empty());
+    for (model, row) in rows {
+        let cannot_stop = thinks_unasked(model) && super::thinking::thinking_off(model).is_none();
+        let mandatory = row.reasoning.as_ref().filter(|r| r.mandatory);
+        assert_eq!(mandatory.is_some(), cannot_stop, "{model}");
+        let lists_low = mandatory.is_none_or(|r| r.efforts.contains(&OpenRouterEffort::Low));
+        assert!(lists_low, "{model}: off goes to its cheapest level, low");
     }
 }
 

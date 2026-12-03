@@ -1,9 +1,16 @@
 //! `thinking_display = summarized` with no effort, on a model where that
-//! shows nothing, is said once at the start (PLAN.md D81).
+//! shows nothing, is said once at the start (PLAN.md D81). `effort = off`
+//! on a model whose thinking cannot be turned off sends its cheapest level
+//! instead, and says so once (B5).
 
 use std::sync::Arc;
 
-use haest_core::{KeySourceRef, ThinkingDisplay, fs::MemFs, provider::Effort};
+use haest_core::{
+    KeySourceRef, LoopEvent, ThinkingDisplay,
+    fs::MemFs,
+    provider::Effort,
+    testing::{ScriptedProvider, text_answer},
+};
 use haest_settings::Settings;
 
 use super::hardcoded;
@@ -47,4 +54,32 @@ async fn a_summary_that_will_show_is_not_warned_about() {
         warnings("openrouter:anthropic/claude-opus-4.6", None).await,
         0
     );
+}
+
+/// B5: Claude Opus 5.5 (and Fable) think whatever a request says, and
+/// answer Anthropic's `disabled` with a 400, so `off` there sent nothing
+/// and the model thought at its default with no word to the human. Its
+/// catalog row now says reasoning is mandatory: `off` sends the cheapest
+/// level it takes, and the human hears that once, not every turn.
+#[tokio::test]
+async fn effort_off_on_a_claude_model_that_cannot_stop_thinking_sends_low_and_says_so_once() {
+    let model = ScriptedProvider::new([text_answer("one"), text_answer("two")]);
+    let settings = Settings {
+        model_spec: "anthropic:claude-opus-5-5".into(),
+        effort: Some(Effort::Off),
+        ..hardcoded()
+    };
+    let inputs = RuntimeInputs::new(settings, World::files(Arc::new(MemFs::new())))
+        .with_models(model.resolver());
+    let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
+        .await
+        .unwrap();
+    let before = rt.ui().infos().len();
+    for input in ["first", "second"] {
+        let outcome = rt.human_turn(input, &mut |_: LoopEvent| {}).await;
+        assert_eq!(outcome.error, None, "{outcome:?}");
+    }
+    let sent: Vec<_> = model.requests().iter().map(|r| r.effort).collect();
+    assert_eq!(sent, [Some(Effort::Low), Some(Effort::Low)]);
+    assert_eq!(rt.ui().infos().len() - before, 1, "said once");
 }
