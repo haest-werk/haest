@@ -7,8 +7,9 @@
 //! remedy after it. One value serves every place that writes such a message:
 //! [`SharedDeps::remedies`](crate::SharedDeps::remedies) (the turn caps and the
 //! request cap), [`Ledger::set_remedies`](crate::ledger::Ledger::set_remedies)
-//! (the conversation budget), haest-tools' `AgentTurnGate::with_remedies` and
-//! haest-workspace's `SandboxWorkspace::with_remedies`.
+//! (the conversation budget), haest-tools' `AgentTurnGate::with_remedies`,
+//! haest-workspace's `SandboxWorkspace::with_remedies` and haest-providers'
+//! `ResponsesProvider::with_remedies` (a refusal a setting caused).
 //!
 //! # Examples
 //!
@@ -38,12 +39,13 @@ use std::{fmt, sync::Arc, time::Duration};
 use crate::caps::ConversationCap;
 
 /// A limit haest holds a conversation to, with its number: a cap a turn, a
-/// subagent or the conversation reached (or nears), or the sandbox keeping
-/// edits off the disk. What a host's [`Remedies`] answers.
+/// subagent or the conversation reached (or nears), the sandbox keeping
+/// edits off the disk, or a provider refusing what a setting asked of it.
+/// What a host's [`Remedies`] answers.
 ///
 /// "Cap" is haest's word for a maximum that stops something; this is named
-/// `Limit` because it also covers [`SandboxEdits`](Self::SandboxEdits), which
-/// is no cap.
+/// `Limit` because it also covers [`SandboxEdits`](Self::SandboxEdits) and
+/// [`ThinkingSummary`](Self::ThinkingSummary), which are no caps.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub enum Limit {
@@ -74,6 +76,10 @@ pub enum Limit {
     SubagentTime(Duration),
     /// A subagent spent this much ([`SubagentCaps::usd`](crate::caps::SubagentCaps::usd)).
     SubagentUsd(f64),
+    /// The provider refused a summary of the model's thinking, which
+    /// [`ThinkingDisplay::Summarized`](crate::ThinkingDisplay::Summarized)
+    /// asked for: OpenAI gives one only to an organization it has verified.
+    ThinkingSummary,
 }
 
 impl Limit {
@@ -102,6 +108,7 @@ impl Limit {
             Limit::SubagentSteps(_) => "subagent_steps",
             Limit::SubagentTime(_) => "subagent_minutes",
             Limit::SubagentUsd(_) => "subagent_usd",
+            Limit::ThinkingSummary => "thinking_display",
         }
     }
 }

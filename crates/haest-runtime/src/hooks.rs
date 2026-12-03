@@ -89,6 +89,12 @@ fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
     lock.lock().expect("a runtime hooks lock poisoned")
 }
 
+/// `ui`'s [`remedy`](Ui::remedy) for every limit: what the hooks hand on,
+/// and the provider registry before the hooks exist.
+pub(crate) fn remedies_of(ui: Arc<dyn Ui>) -> Remedies {
+    Remedies::new(move |limit| ui.remedy(limit))
+}
+
 impl RuntimeHooks {
     /// Hooks on `settings` that tell the human through `ui` and write to the
     /// session file `store`, starting on the settings' model and effort, and
@@ -139,8 +145,7 @@ impl RuntimeHooks {
     /// The UI's [`remedy`](Ui::remedy) for every limit, as the loop, the
     /// ledger, the inbox's gate and the sandbox take it.
     pub(crate) fn remedies(&self) -> Remedies {
-        let ui = self.0.ui.clone();
-        Remedies::new(move |limit| ui.remedy(limit))
+        remedies_of(self.0.ui.clone())
     }
 
     /// The session file records go to now. [`Runtime::clear`](crate::Runtime::clear)

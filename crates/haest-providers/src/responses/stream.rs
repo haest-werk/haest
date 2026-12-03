@@ -11,12 +11,15 @@ use haest_core::{
     catalog::ModelPricing,
     messages::{AssistantMessage, AssistantPart, StopReason, ToolCall},
     provider::{ProviderEvent, book_priced_cost, mark_stream_failed},
+    remedy::Remedies,
 };
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
+use super::convert::refusal_message;
 use crate::{
     driver::{Step, StreamFold, count, openai_json, parse_args, str_field, text_of},
+    send::Refusal,
     sse::SseEvent,
 };
 
@@ -279,5 +282,10 @@ impl StreamFold for ResponsesFold {
             self.msg.stop_reason = StopReason::Refusal;
         }
         self.msg
+    }
+
+    /// A refused reasoning summary names the setting that asked for it.
+    fn refused(refusal: &Refusal, remedies: &Remedies) -> String {
+        refusal_message(refusal, remedies)
     }
 }

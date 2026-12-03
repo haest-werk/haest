@@ -1,5 +1,5 @@
 //! Everything a model call sends ahead of the history: system prompt, tool specs,
-//! fitted effort, provider-side web search. Built in one place because two
+//! fitted effort, thinking display, provider-side web search. Built in one place because two
 //! callers must send the SAME prefix -- the loop, and compaction's warm summary
 //! request, which only hits the prompt cache when its prefix matches byte for byte.
 
@@ -10,7 +10,7 @@ use crate::{
     deps::AgentDeps,
     effort::fit_effort,
     messages::Message,
-    provider::{Effort, ProviderRequest, ToolSpec, WebSearchOptions},
+    provider::{Effort, ProviderRequest, ThinkingDisplay, ToolSpec, WebSearchOptions},
 };
 
 /// The part of a [`ProviderRequest`] that comes before the history.
@@ -27,6 +27,8 @@ pub(crate) struct RequestPrefix {
     pub(crate) tool_baseline: Option<Vec<ToolSpec>>,
     /// The effort fitted to the model; None sends none.
     pub(crate) effort: Option<Effort>,
+    /// Whether the call asks for the model's thinking text.
+    pub(crate) thinking_display: ThinkingDisplay,
     /// Provider-side web search; None = off.
     pub(crate) web_search: Option<WebSearchOptions>,
     /// The conversation's routing key; None sends none
@@ -52,6 +54,7 @@ impl RequestPrefix {
             tool_baseline: self.tool_baseline,
             cancel,
             effort: self.effort,
+            thinking_display: self.thinking_display,
             max_tokens: None,
             web_search: self.web_search,
             cache: CachePlan::default(),
@@ -64,7 +67,8 @@ impl RequestPrefix {
 /// The prefix for one call of `model` (the provider's id) under `spec`: the
 /// system prompt built now, the tools [`ToolSource::tools`](crate::ToolSource::tools)
 /// advertises now, `effort` fitted to what the model takes, and the deps'
-/// web search; no routing key or tool baseline, which the agent sets.
+/// thinking display and web search; no routing key or tool baseline, which
+/// the agent sets.
 pub(crate) async fn build_request_prefix(
     deps: &AgentDeps,
     spec: &str,
@@ -92,6 +96,7 @@ pub(crate) async fn build_request_prefix(
             deps.shared().facts().as_ref(),
             deps.shared().hooks().as_ref(),
         ),
+        thinking_display: deps.shared().thinking_display(),
         web_search: deps.shared().web_search().cloned(),
         routing_key: None,
     }

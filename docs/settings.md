@@ -26,7 +26,7 @@ whole config files.
 | Group | Settings |
 |---|---|
 | Profile | [`profile`](#profile) |
-| Model and prompt | [`model`](#model), [`effort`](#effort), [`cache`](#cache), [`system_prompt`](#system_prompt), [`append_system_prompt`](#append_system_prompt), [`provider_routing`](#provider_routing) |
+| Model and prompt | [`model`](#model), [`effort`](#effort), [`thinking_display`](#thinking_display), [`cache`](#cache), [`system_prompt`](#system_prompt), [`append_system_prompt`](#append_system_prompt), [`provider_routing`](#provider_routing) |
 | Context | [`context`](#context), [`skills`](#skills), [`skill_catalog`](#skill_catalog) |
 | Tools | [`tools`](#tools), [`code`](#code), [`code_tools`](#code_tools), [`code_background`](#code_background), [`code_catalog`](#code_catalog), [`code_catalog_tokens`](#code_catalog_tokens), [`agents`](#agents), [`web_search`](#web_search), [`image`](#image), [`image_model`](#image_model), [`image_models`](#image_models), [`mcp`](#mcp), [`mcp_config`](#mcp_config), [`deferred_tools`](#deferred_tools) |
 | Workspace, mods and trust | [`workspace`](#workspace), [`env_passthrough`](#env_passthrough), [`env`](#env), [`mods`](#mods), [`project_mods`](#project_mods), [`mod_reload`](#mod_reload), [`hooks`](#hooks), [`approvals`](#approvals), [`anvil`](#anvil), [`trusted_dirs`](#trusted_dirs) |
@@ -81,6 +81,21 @@ Reasoning effort (unset: the model's own default).
 config.toml   effort = "high"
 variable      HAEST_EFFORT=high
 flag          --effort high   or   -e high
+```
+
+### `thinking_display`
+
+Whether haest asks the provider for the model's thinking text along with the effort: omitted (none) or summarized (a summary; on Anthropic it costs no extra tokens, on OpenAI it may need your OpenAI organization verified).
+`summarized` sends Anthropic `thinking.display = "summarized"` and OpenAI's Responses API `reasoning.summary = "auto"`; `omitted` sends Anthropic `display = "omitted"` (its newest models' own default) and OpenAI no summary. It rides the effort: with no `effort`, or `effort = off`, nothing is asked for either way, so a model that thinks on its own shows no text. Anthropic bills the whole thinking either way: the text costs no tokens, only a little time before the answer starts. OpenAI gives a summary only to an organization it has verified, and refuses every call that asks for one otherwise (400, `unsupported_value` on `reasoning.summary`); that error names this setting. OpenRouter sends the thinking text unasked, whatever this says. At a terminal the text shows dimmed on stderr; `--json` carries it as `thinking_delta` frames.
+
+- Takes: one of `omitted`, `summarized`
+- Default: `omitted`
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   thinking_display = "summarized"
+variable      HAEST_THINKING_DISPLAY=summarized
+flag          --thinking-display summarized
 ```
 
 ### `cache`

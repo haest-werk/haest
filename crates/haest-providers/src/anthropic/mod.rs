@@ -17,6 +17,8 @@ mod tests_cache;
 #[cfg(test)]
 mod tests_prewarm;
 #[cfg(test)]
+mod tests_thinking;
+#[cfg(test)]
 mod tests_tool_changes;
 
 use haest_core::{
@@ -85,8 +87,11 @@ endpoint_options! {
 /// 32,000 (also for a cap of 0). Effort becomes adaptive thinking with the
 /// effort level, or for models from before it (Claude 4.5 and older) a
 /// thinking budget of 2,048 tokens for low up to 31,999 for max, kept below
-/// `max_tokens` (a cap of 1,024 or less sends no thinking). Thinking is
-/// replayed, with its signature, only to this provider.
+/// `max_tokens` (a cap of 1,024 or less sends no thinking). Either carries
+/// `display`: `summarized` when the request's
+/// [`thinking_display`](haest_core::ProviderRequest::thinking_display) asks
+/// for the thinking text, else `omitted`. Thinking is replayed, with its
+/// signature, only to this provider.
 ///
 /// A request with a [`tool_baseline`](haest_core::ProviderRequest::tool_baseline)
 /// (a model whose catalog facts say it takes mid-conversation tool changes)
@@ -169,7 +174,12 @@ impl AnthropicProvider {
     ///
     /// [`PrewarmRefused::BudgetThinking`] for a model on a thinking budget.
     pub fn check_prewarm(&self, req: &ProviderRequest) -> Result<(), PrewarmRefused> {
-        let thinking = thinking_params(&req.model, req.effort, max_tokens(req));
+        let thinking = thinking_params(
+            &req.model,
+            req.effort,
+            req.thinking_display,
+            max_tokens(req),
+        );
         let kind = thinking.get("thinking").and_then(|t| t.get("type"));
         if kind.and_then(Value::as_str) == Some("enabled") {
             return Err(PrewarmRefused::BudgetThinking {
@@ -255,7 +265,12 @@ pub(crate) fn build_anthropic_params(provider_id: &str, req: &ProviderRequest) -
         body["tools"] = Value::Array(to_anthropic_tools(tools, cache.tools));
     }
     if let Value::Object(map) = &mut body {
-        map.extend(thinking_params(&req.model, req.effort, max_tokens));
+        map.extend(thinking_params(
+            &req.model,
+            req.effort,
+            req.thinking_display,
+            max_tokens,
+        ));
     }
     body
 }

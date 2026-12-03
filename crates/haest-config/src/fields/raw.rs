@@ -5,7 +5,7 @@ use std::{path::PathBuf, time::Duration};
 
 use haest_core::{
     __private::{TimeUnit, duration_in},
-    Effort, WorkspaceMode,
+    Effort, ThinkingDisplay, WorkspaceMode,
     deferred_tools::DeferMode,
     provider::WebSearchEngine,
     wind_down::WindDown,
@@ -101,6 +101,7 @@ macro_rules! word {
 }
 word!(
     Effort,
+    ThinkingDisplay,
     WorkspaceMode,
     DeferMode,
     EnvPassthrough,

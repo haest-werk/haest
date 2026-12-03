@@ -3,7 +3,7 @@ use haest_core::{
     messages::{
         AssistantMessage, AssistantPart, Message, StopReason, ToolCall, ToolResultMessage, Usage,
     },
-    provider::Effort,
+    provider::{Effort, ThinkingDisplay::Omitted},
 };
 use serde_json::{Value, json};
 
@@ -254,10 +254,10 @@ fn thinking_is_replayed_only_to_the_provider_that_signed_it() {
 #[test]
 fn effort_maps_to_adaptive_thinking_on_current_models_and_a_budget_on_legacy_ones() {
     let max = DEFAULT_MAX_TOKENS;
-    let adaptive = Value::Object(thinking_params("claude-sonnet-5", Some(Effort::High), max));
+    let params = |model, effort| Value::Object(thinking_params(model, effort, Omitted, max));
     assert_eq!(
-        adaptive,
-        json!({"thinking": {"type": "adaptive"}, "output_config": {"effort": "high"}})
+        params("claude-sonnet-5", Some(Effort::High)),
+        json!({"thinking": {"type": "adaptive", "display": "omitted"}, "output_config": {"effort": "high"}})
     );
     assert!(uses_budget_thinking("claude-sonnet-4-5-20250929"));
     assert!(!uses_budget_thinking("claude-opus-4-6"));
@@ -265,11 +265,11 @@ fn effort_maps_to_adaptive_thinking_on_current_models_and_a_budget_on_legacy_one
     assert!(uses_budget_thinking("claude-opus-4-20250514"));
     assert!(!uses_budget_thinking("claude-opus-4-10"));
     assert_eq!(
-        Value::Object(thinking_params("claude-haiku-4-5", Some(Effort::Low), max)),
-        json!({"thinking": {"type": "enabled", "budget_tokens": 2048}})
+        params("claude-haiku-4-5", Some(Effort::Low)),
+        json!({"thinking": {"type": "enabled", "budget_tokens": 2048, "display": "omitted"}})
     );
-    assert!(thinking_params("claude-sonnet-5", None, max).is_empty());
-    assert!(thinking_params("claude-sonnet-5", Some(Effort::Off), max).is_empty());
+    assert_eq!(params("claude-sonnet-5", None), json!({}));
+    assert_eq!(params("claude-sonnet-5", Some(Effort::Off)), json!({}));
     let params = build_anthropic_params("anthropic", &request("claude-sonnet-5"));
     assert_eq!(
         params["system"],
@@ -309,7 +309,10 @@ fn a_thinking_budget_fits_under_the_requests_token_cap() {
     // Adaptive thinking has no budget: the cap goes out as given.
     let body = sent("claude-sonnet-5", Effort::High, Some(4096));
     assert_eq!(body["max_tokens"], json!(4096));
-    assert_eq!(body["thinking"], json!({"type": "adaptive"}));
+    assert_eq!(
+        body["thinking"],
+        json!({"type": "adaptive", "display": "omitted"})
+    );
 }
 
 #[test]

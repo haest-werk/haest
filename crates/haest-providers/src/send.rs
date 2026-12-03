@@ -6,6 +6,7 @@
 //! Only the request is retried. Once the stream has started, a failure ends the
 //! message with `StopReason::Error`: a retry would replay text already shown.
 
+mod refusal;
 mod shell;
 
 use std::{
@@ -15,7 +16,7 @@ use std::{
 };
 
 use futures::StreamExt;
-use haest_core::error::report;
+use haest_core::{error::report, remedy::Remedies};
 use haest_http::{
     __private::{authority, join_path},
     Body, HttpClientRef, HttpError, Request, Response, check_endpoint_url,
@@ -25,6 +26,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::retry::{RetryPolicy, retry_after, should_retry};
 
+pub(crate) use refusal::{Refusal, SendError};
 pub(crate) use shell::{endpoint_options, sender_provider};
 
 /// How long one try of a model call waits for its status and headers unless
@@ -34,9 +36,10 @@ pub(crate) use shell::{endpoint_options, sender_provider};
 pub const HEADERS_TIMEOUT: Duration = Duration::from_secs(600);
 
 /// How a provider sends its requests: the HTTP client, the retry policy, how
-/// long one try waits for its status and headers, and how long an answer's
-/// stream may go silent. Every provider holds one; `with_retry`,
-/// `with_headers_timeout` and `with_stall_timeout` set it.
+/// long one try waits for its status and headers, how long an answer's
+/// stream may go silent, and the host's words after a refusal a setting
+/// caused. Every provider holds one; `with_retry`, `with_headers_timeout`,
+/// `with_stall_timeout` (and the Responses provider's `with_remedies`) set it.
 #[derive(Debug, Clone)]
 pub(crate) struct Sender {
     pub(crate) http: HttpClientRef,
@@ -44,22 +47,27 @@ pub(crate) struct Sender {
     pub(crate) headers_timeout: Duration,
     /// None: an answer's stream may go silent for as long as the turn runs.
     pub(crate) stall_timeout: Option<Duration>,
+    /// What the host says after a refusal a setting caused
+    /// ([`StreamFold::refused`](crate::driver::StreamFold::refused)).
+    pub(crate) remedies: Remedies,
 }
 
 impl Sender {
     /// Over `http`, with the default [`RetryPolicy`] and [`HEADERS_TIMEOUT`],
-    /// and no stall timeout.
+    /// no stall timeout and no remedies.
     pub(crate) fn new(http: HttpClientRef) -> Self {
         Self {
             http,
             retry: RetryPolicy::default(),
             headers_timeout: HEADERS_TIMEOUT,
             stall_timeout: None,
+            remedies: Remedies::default(),
         }
     }
 
     /// POST until the server answers 2xx, a refusal is final, or the retries
-    /// run out. The error is the message for `AssistantMessage::error_message`.
+    /// run out. The error's Display is the message for
+    /// `AssistantMessage::error_message`.
     ///
     /// A URL with an `@` past its host, or with no host, is never sent to
     /// ([`check_endpoint_url`]): a base URL whose password holds an
@@ -69,17 +77,17 @@ impl Sender {
         &self,
         req: &Request,
         cancel: &CancellationToken,
-    ) -> Result<Response, String> {
+    ) -> Result<Response, SendError> {
         check_endpoint_url(&req.url).map_err(|refused| refused.to_string())?;
         let retry = &self.retry;
         let mut attempt = 0;
         loop {
             if cancel.is_cancelled() {
-                return Err(ABORTED.into());
+                return Err(SendError::Failed(ABORTED.into()));
             }
             let sent = tokio::select! {
                 biased;
-                _ = cancel.cancelled() => return Err(ABORTED.into()),
+                _ = cancel.cancelled() => return Err(SendError::Failed(ABORTED.into())),
                 sent = self.try_once(req) => sent,
             };
             let retries_left = attempt < retry.max_retries;
@@ -96,11 +104,11 @@ impl Sender {
                     drop(resp);
                     sleep(delay, cancel).await?;
                 }
-                Ok(resp) => return Err(refusal_message(resp, cancel).await),
+                Ok(resp) => return Err(SendError::Refused(refusal(resp, cancel).await)),
                 Err(e) if retries_left && e.is_retryable() => {
                     sleep(retry.backoff(attempt), cancel).await?
                 }
-                Err(e) => return Err(report(&e)),
+                Err(e) => return Err(SendError::Failed(report(&e))),
             }
             attempt += 1;
         }
@@ -179,30 +187,12 @@ pub(crate) async fn read_body(
     }
 }
 
-/// `"<status> <the API's own message>"`, like the SDKs say it.
-async fn refusal_message(resp: Response, cancel: &CancellationToken) -> String {
+/// What `resp`'s status and error body say.
+async fn refusal(resp: Response, cancel: &CancellationToken) -> Refusal {
     let status = resp.status;
     // A body cut short still says what it said so far.
     let (body, _) = read_body(resp, ERROR_BODY_CAP, cancel).await;
-    let text = String::from_utf8_lossy(&body);
-    match error_detail(text.trim()) {
-        Some(detail) => format!("{status} {detail}"),
-        None => format!("{status} status code (no body)"),
-    }
-}
-
-/// `error.message`, else a top-level `message`, else the body as sent.
-fn error_detail(body: &str) -> Option<String> {
-    if body.is_empty() {
-        return None;
-    }
-    let json: Option<Value> = serde_json::from_str(body).ok();
-    let message = json.as_ref().and_then(|v| {
-        v.pointer("/error/message")
-            .or_else(|| v.get("message"))
-            .and_then(Value::as_str)
-    });
-    Some(message.map_or_else(|| body.chars().take(2000).collect(), str::to_string))
+    Refusal::new(status, &String::from_utf8_lossy(&body))
 }
 
 /// `n` random lowercase hex digits (a stand-in id for a tool call the server sent without one).
@@ -274,15 +264,6 @@ pub(crate) use haest_http::__private::{HeaderNames, REDACTED, UrlDebug};
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_api_message_is_preferred_over_the_raw_body() {
-        let openai = r#"{"error":{"message":"bad model","type":"invalid_request_error"}}"#;
-        assert_eq!(error_detail(openai).as_deref(), Some("bad model"));
-        assert_eq!(error_detail(r#"{"message":"top"}"#).as_deref(), Some("top"));
-        assert_eq!(error_detail("plain").as_deref(), Some("plain"));
-        assert_eq!(error_detail(""), None);
-    }
 
     #[test]
     fn only_openai_hosts_count_as_openais_api() {

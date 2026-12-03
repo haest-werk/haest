@@ -1,4 +1,5 @@
-//! [`ProviderRequest`]: one model call, provider-neutral.
+//! [`ProviderRequest`]: one model call, provider-neutral, and
+//! [`ThinkingDisplay`], whether it asks for the model's thinking text.
 
 use tokio_util::sync::CancellationToken;
 
@@ -7,6 +8,42 @@ use crate::{
     cache::{CachePlan, CacheTtl},
     messages::Message,
 };
+
+crate::word_enum! {
+    /// Whether a request asks the provider for the model's thinking text: the
+    /// `thinking_display` setting. The model thinks the same either way; only
+    /// what comes back differs. It rides the effort: a request with no
+    /// [`effort`](ProviderRequest::effort), or with [`Effort::Off`], asks
+    /// for no thinking and so for no text.
+    ///
+    /// Written as its word (`"summarized"`) everywhere. More values may come
+    /// in a minor release.
+    ///
+    /// ```
+    /// use haest_core::{ProviderRequest, ThinkingDisplay, provider::Effort};
+    ///
+    /// let req = ProviderRequest::new("claude-opus-5-5", vec![])
+    ///     .with_effort(Effort::High)
+    ///     .with_thinking_display(ThinkingDisplay::Summarized);
+    /// assert_eq!(req.thinking_display, ThinkingDisplay::Summarized);
+    /// assert_eq!(ThinkingDisplay::default(), ThinkingDisplay::Omitted);
+    /// assert_eq!("summarized".parse(), Ok(ThinkingDisplay::Summarized));
+    /// ```
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+    #[non_exhaustive]
+    pub enum ThinkingDisplay ("thinking display") {
+        /// Ask for no thinking text, the default: Anthropic's
+        /// `display: "omitted"`, and no `reasoning.summary` to OpenAI. A
+        /// provider that sends the text unasked (OpenRouter) still sends it.
+        #[default]
+        Omitted = "omitted",
+        /// Ask for a summary of the model's thinking: Anthropic's
+        /// `display: "summarized"`, which costs no extra tokens (the thinking
+        /// is billed either way), and OpenAI's `reasoning.summary: "auto"`,
+        /// which OpenAI gives only to an organization it has verified.
+        Summarized = "summarized",
+    }
+}
 
 /// One model call, provider-neutral: everything an adapter turns into its wire
 /// request.
@@ -42,6 +79,10 @@ pub struct ProviderRequest {
     pub cancel: CancellationToken,
     /// None = send nothing and let the model use its own default.
     pub effort: Option<Effort>,
+    /// Whether to ask for the model's thinking text along with the
+    /// [`effort`](Self::effort); [`ThinkingDisplay::Omitted`], the default,
+    /// asks for none.
+    pub thinking_display: ThinkingDisplay,
     /// The output cap; None = the adapter's or the model's default.
     pub max_tokens: Option<u32>,
     /// Only providers that run one (OpenRouter) send it.
@@ -68,9 +109,10 @@ pub struct ProviderRequest {
 
 impl ProviderRequest {
     /// A call to `model` with `messages`: no system prompt, no tools, no
-    /// tool baseline, a fresh cancel token, the model's own effort, output
-    /// cap and search, the default cache plan ([`CachePlan::default`]: five
-    /// minutes), no routing key or partition key, and not a pre-warm.
+    /// tool baseline, a fresh cancel token, the model's own effort, no
+    /// thinking text asked for, the model's own output cap and search, the
+    /// default cache plan ([`CachePlan::default`]: five minutes), no routing
+    /// key or partition key, and not a pre-warm.
     pub fn new(model: impl Into<String>, messages: Vec<Message>) -> Self {
         Self {
             model: model.into(),
@@ -80,6 +122,7 @@ impl ProviderRequest {
             tool_baseline: None,
             cancel: CancellationToken::new(),
             effort: None,
+            thinking_display: ThinkingDisplay::Omitted,
             max_tokens: None,
             web_search: None,
             cache: CachePlan::default(),
@@ -138,6 +181,15 @@ impl ProviderRequest {
     #[must_use]
     pub fn with_effort(mut self, effort: Effort) -> Self {
         self.effort = Some(effort);
+        self
+    }
+
+    /// Asking for the model's thinking text as `display` says
+    /// ([`thinking_display`](Self::thinking_display)). Without it none is
+    /// asked for.
+    #[must_use]
+    pub fn with_thinking_display(mut self, display: ThinkingDisplay) -> Self {
+        self.thinking_display = display;
         self
     }
 

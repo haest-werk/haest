@@ -14,10 +14,13 @@ mod tests;
 mod tests_cache;
 #[cfg(test)]
 mod tests_convert;
+#[cfg(test)]
+mod tests_thinking;
 
 use haest_core::{
     cache::PrewarmRefused,
     provider::{ProviderRequest, ProviderStream},
+    remedy::Remedies,
 };
 
 use convert::build_responses_body;
@@ -59,8 +62,13 @@ endpoint_options! {
 /// history, and the model's reasoning survives between turns only as its
 /// encrypted content, kept in the thinking part's `signature` and replayed to
 /// the same provider. haest's effort maps onto OpenAI's levels (`off` is
-/// `none`, `max` is `xhigh`), with an automatic reasoning summary; no effort
-/// sends no `reasoning` field. A refusal or a `content_filter` stop ends the message
+/// `none`, `max` is `xhigh`); no effort sends no `reasoning` field. Only a
+/// request whose [`thinking_display`](haest_core::ProviderRequest::thinking_display)
+/// asks for the thinking text gets an automatic reasoning summary
+/// (`summary: "auto"`, above `off`): OpenAI gives one only to an organization
+/// it has verified, and refuses the call otherwise; after that refusal comes
+/// the host's way to stop asking ([`with_remedies`](Self::with_remedies)).
+/// A refusal or a `content_filter` stop ends the message
 /// with [`StopReason::Refusal`](haest_core::StopReason::Refusal), running out of
 /// output tokens with `MaxTokens`.
 ///
@@ -105,6 +113,28 @@ impl ResponsesProvider {
             return not_sent(fold, &refused.to_string(), &req.cancel);
         }
         drive(&self.sender, self.http_request(&req), req.cancel, fold)
+    }
+
+    /// The same provider adding the host's `remedies` (its setting, its
+    /// command) after a refusal a setting caused:
+    /// [`Limit::ThinkingSummary`](haest_core::remedy::Limit::ThinkingSummary),
+    /// OpenAI refusing the reasoning summary that
+    /// [`ThinkingDisplay::Summarized`](haest_core::ThinkingDisplay::Summarized)
+    /// asks for. Without it the refusal is OpenAI's message alone.
+    ///
+    /// ```
+    /// use haest_core::remedy::Limit;
+    /// use haest_providers::{ResponsesOptions, ResponsesProvider, http::HttpClientRef};
+    ///
+    /// let provider = ResponsesProvider::new(ResponsesOptions::new("openai", "sk-..."), HttpClientRef::default())
+    ///     .with_remedies(|limit: Limit| {
+    ///         (limit == Limit::ThinkingSummary).then(|| "Turn thinking summaries off in your settings.".to_string())
+    ///     });
+    /// ```
+    #[must_use]
+    pub fn with_remedies(mut self, remedies: impl Into<Remedies>) -> Self {
+        self.sender.remedies = remedies.into();
+        self
     }
 
     /// Whether [`stream`](Self::stream) sends `req` as a cache pre-warm:

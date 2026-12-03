@@ -4,6 +4,7 @@
 //! happened; this is added after it.
 
 use haest::{
+    ThinkingDisplay,
     config::DEFS,
     core::{caps::ConversationCap, remedy::Limit},
 };
@@ -44,8 +45,21 @@ pub(crate) fn remedy(limit: Limit, slash: bool) -> Option<String> {
         | Limit::SubagentSteps(_)
         | Limit::SubagentTime(_)
         | Limit::SubagentUsd(_) => sets_the_cap(limit.setting()),
+        Limit::ThinkingSummary => asks_for_none(limit.setting()),
         _ => return None,
     })
+}
+
+/// The thinking display setting `key` asked for a summary the provider
+/// refused: its value that asks for none, in a file, a variable and a flag.
+fn asks_for_none(key: &str) -> String {
+    let def = setting(key);
+    let none = ThinkingDisplay::Omitted;
+    format!(
+        "The {key} setting asked for it: {key} = {none} ({}={none}, --{} {none}) asks for none.",
+        def.env(),
+        def.flag()
+    )
 }
 
 fn setting(key: &str) -> &'static haest::config::Def {
@@ -79,6 +93,7 @@ mod tests {
             Limit::SubagentSteps(1),
             Limit::SubagentTime(std::time::Duration::from_secs(60)),
             Limit::SubagentUsd(1.0),
+            Limit::ThinkingSummary,
         ];
         for limit in limits {
             assert!(remedy(limit, true).is_some(), "{limit:?}");
@@ -95,6 +110,24 @@ mod tests {
         let text = remedy(Limit::SubagentUsd(0.5), true).unwrap();
         assert!(text.contains(&setting("subagent_usd").env()), "{text}");
         assert!(!text.contains(&setting("max_turn_usd").env()), "{text}");
+    }
+
+    /// B3: OpenAI's refusal of a reasoning summary says how to stop asking,
+    /// in each spelling the registry gives the setting.
+    #[test]
+    fn a_refused_thinking_summary_names_the_setting_its_variable_and_its_flag() {
+        let def = setting("thinking_display");
+        let none = ThinkingDisplay::Omitted;
+        for slash in [true, false] {
+            let text = remedy(Limit::ThinkingSummary, slash).unwrap();
+            for spelled in [
+                format!("{} = {none}", def.key),
+                format!("{}={none}", def.env()),
+                format!("--{} {none}", def.flag()),
+            ] {
+                assert!(text.contains(&spelled), "{spelled}: {text}");
+            }
+        }
     }
 
     #[test]

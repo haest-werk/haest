@@ -284,7 +284,7 @@ pub mod prelude {
     };
     pub use crate::provider::{
         Effort, ModelError, ModelResolver, ModelResolverRef, Provider, ProviderEvent, ProviderRef,
-        ProviderRequest, ProviderStream, ResolvedModel, answer_stream,
+        ProviderRequest, ProviderStream, ResolvedModel, ThinkingDisplay, answer_stream,
     };
     pub use crate::tool::{
         InnerCallEvent, JsonMap, LiveTools, NoServices, OnResume, Tool, ToolContext, ToolError,

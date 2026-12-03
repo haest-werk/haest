@@ -1,6 +1,10 @@
 use haest_core::{
     messages::{AssistantMessage, AssistantPart, Message, StopReason, ToolCall, ToolResultMessage},
-    provider::{Effort, ToolSpec},
+    provider::{
+        Effort,
+        ThinkingDisplay::{Omitted, Summarized},
+        ToolSpec,
+    },
 };
 use serde_json::{Value, json};
 
@@ -66,10 +70,7 @@ fn carries_function_tools_and_reasoning_effort_together_stateless_system_in_inst
             "parameters": {"type": "object", "properties": {}}, "strict": false,
         }])
     );
-    assert_eq!(
-        body["reasoning"],
-        json!({"effort": "low", "summary": "auto"})
-    );
+    assert_eq!(body["reasoning"], json!({"effort": "low"}));
     assert_eq!(body["instructions"], json!("sys"));
     assert_eq!(body["store"], json!(false));
     assert_eq!(body["include"], json!(["reasoning.encrypted_content"]));
@@ -88,13 +89,13 @@ fn no_tools_and_no_effort_send_neither_key() {
 
 #[test]
 fn our_effort_scale_clamps_onto_the_values_the_api_accepts() {
-    let effort_of = |e| reasoning_params(Some(e)).map(|r| r["effort"].clone());
+    let effort_of = |e| reasoning_params(Some(e), Omitted).map(|r| r["effort"].clone());
     assert_eq!(effort_of(Effort::Off), Some(json!("none")));
     assert_eq!(effort_of(Effort::Medium), Some(json!("medium")));
     assert_eq!(effort_of(Effort::High), Some(json!("high")));
     assert_eq!(effort_of(Effort::Xhigh), Some(json!("xhigh")));
     assert_eq!(effort_of(Effort::Max), Some(json!("xhigh")));
-    assert_eq!(reasoning_params(None), None);
+    assert_eq!(reasoning_params(None, Summarized), None);
 }
 
 #[test]

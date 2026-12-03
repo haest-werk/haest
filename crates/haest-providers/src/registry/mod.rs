@@ -44,6 +44,7 @@ use std::{
 use haest_core::{
     KeySource, KeySourceRef,
     provider::{ModelError, ModelResolver, ProviderRef, ResolvedModel, parse_model_spec},
+    remedy::Remedies,
 };
 
 use built::{Built, Recording};
@@ -66,14 +67,15 @@ use crate::{
 const BUILTIN: [&str; 4] = ["anthropic", "openai", "openrouter", "paperinstruments"];
 
 /// What every provider a [`ProviderRegistry`] builds shares: the HTTP client,
-/// the retry policy, the headers and stall timeouts and OpenRouter's extras.
-/// Set and read on the registry.
+/// the retry policy, the headers and stall timeouts, the host's remedies and
+/// OpenRouter's extras. Set and read on the registry.
 #[derive(Debug, Clone)]
 pub(crate) struct Shared {
     http: HttpClientRef,
     retry: RetryPolicy,
     headers_timeout: Duration,
     stall_timeout: Option<Duration>,
+    remedies: Remedies,
     pub(crate) routing: Option<RoutingScopes>,
     pub(crate) app_title: Option<String>,
     pub(crate) app_url: Option<String>,
@@ -86,6 +88,7 @@ impl Default for Shared {
             retry: RetryPolicy::default(),
             headers_timeout: HEADERS_TIMEOUT,
             stall_timeout: None,
+            remedies: Remedies::default(),
             routing: None,
             app_title: Some("haest".into()),
             app_url: None,
@@ -281,6 +284,15 @@ impl ProviderRegistry {
         self
     }
 
+    /// This registry's providers adding the host's `remedies` after a refusal
+    /// a setting caused ([`ResponsesProvider::with_remedies`]: OpenAI refusing
+    /// the reasoning summary `thinking_display` asks for). None by default.
+    #[must_use]
+    pub fn with_remedies(mut self, remedies: impl Into<Remedies>) -> Self {
+        self.shared_mut().remedies = remedies.into();
+        self
+    }
+
     /// OpenRouter provider routing to send
     /// ([`parse_routing`](crate::parse_routing) reads the host's JSON: haest's
     /// `provider_routing` setting). None is sent until this is called; a host
@@ -438,7 +450,8 @@ impl ProviderRegistry {
             Options::Responses(o) => ProviderRef::new(stalled(
                 ResponsesProvider::new(o, http)
                     .with_retry(retry)
-                    .with_headers_timeout(wait),
+                    .with_headers_timeout(wait)
+                    .with_remedies(self.setup.shared.remedies.clone()),
                 stall,
                 ResponsesProvider::with_stall_timeout,
             )),

@@ -25,6 +25,7 @@ use crate::{
     BuildError, BuildOptions, Runtime, RuntimeHooks, RuntimeInputs, Ui,
     caps::builtin_options,
     code::{code_background, code_setup},
+    hooks::remedies_of,
     image::image_options,
     inbox, mods,
     parent::RuntimeParent,
@@ -166,7 +167,8 @@ where
         let mut registry = ProviderRegistry::new(keys.clone())
             .with_custom(providers)
             .with_http(http.clone())
-            .with_headers_timeout(settings.timeouts.model_headers);
+            .with_headers_timeout(settings.timeouts.model_headers)
+            .with_remedies(remedies_of(ui.clone()));
         if let Some(stall) = settings.timeouts.model_stall {
             registry = registry.with_stall_timeout(stall);
         }
@@ -272,6 +274,7 @@ where
         .with_turn_caps(hooks.clone())
         .with_ledger(ledger.clone())
         .with_remedies(hooks.remedies())
+        .with_thinking_display(s.thinking_display)
         .with_thresholds(Thresholds::default().wind_down(s.wind_down_at));
     if let Some(search) = s.web_search_options() {
         shared = shared.with_web_search(search);

@@ -17,7 +17,7 @@ use haest_core::{
         AssistantMessage, AssistantPart, MediaKind, MediaPart, Message, ToolChange,
         ToolResultMessage,
     },
-    provider::{Effort, ProviderRequest, ToolSpec},
+    provider::{Effort, ProviderRequest, ThinkingDisplay, ToolSpec},
 };
 use serde_json::{Map, Value, json};
 
@@ -299,33 +299,53 @@ fn budget(effort: Effort) -> u32 {
 /// The smallest thinking budget Anthropic takes.
 const MIN_BUDGET: u32 = 1024;
 
+/// `thinking.display` for `display`: `summarized` asks for the thinking
+/// text; `omitted` (and a value haest adds later, until it is named here)
+/// asks for none. Every Claude model haest's catalog lists takes the field,
+/// and `omitted` is already their default (PLAN.md D81), so saying it
+/// changes nothing there and means the same on a model whose own default is
+/// `summarized` (Claude Opus 4.6 and older).
+fn display_word(display: ThinkingDisplay) -> &'static str {
+    match display {
+        ThinkingDisplay::Summarized => "summarized",
+        _ => "omitted",
+    }
+}
+
 /// `thinking` (+ `output_config`) for `effort` in a request capped at
-/// `max_tokens`; empty for none or `off`.
+/// `max_tokens`, its text asked for as `display` says; empty for none or
+/// `off`.
 ///
 /// A model that [`uses_budget_thinking`] gets a token budget (2,048 for low
 /// up to 31,999 for max), cut to below `max_tokens` as Anthropic requires;
 /// a cap of 1,024 or less leaves no room for the smallest budget it takes,
 /// and that request thinks not at all. Any newer model gets adaptive
-/// thinking with the effort level in `output_config`.
+/// thinking with the effort level in `output_config`. Both carry
+/// `display` ([`display_word`]).
 pub(crate) fn thinking_params(
     model: &str,
     effort: Option<Effort>,
+    display: ThinkingDisplay,
     max_tokens: u32,
 ) -> Map<String, Value> {
     let mut out = Map::new();
     let Some(effort) = effort.filter(|e| *e != Effort::Off) else {
         return out;
     };
+    let display = display_word(display);
     if uses_budget_thinking(model) {
         let budget = budget(effort).min(max_tokens.saturating_sub(1));
         if budget >= MIN_BUDGET {
             out.insert(
                 "thinking".into(),
-                json!({"type": "enabled", "budget_tokens": budget}),
+                json!({"type": "enabled", "budget_tokens": budget, "display": display}),
             );
         }
     } else {
-        out.insert("thinking".into(), json!({"type": "adaptive"}));
+        out.insert(
+            "thinking".into(),
+            json!({"type": "adaptive", "display": display}),
+        );
         out.insert("output_config".into(), json!({"effort": effort}));
     }
     out

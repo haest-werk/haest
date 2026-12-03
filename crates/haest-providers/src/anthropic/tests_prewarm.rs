@@ -48,7 +48,10 @@ fn a_pre_warm_is_the_real_request_capped_at_zero_and_not_streamed() {
     for same in ["system", "messages", "thinking", "output_config", "model"] {
         assert_eq!(body[same], real[same], "{same}");
     }
-    assert_eq!(body["thinking"], json!({"type": "adaptive"}));
+    assert_eq!(
+        body["thinking"],
+        json!({"type": "adaptive", "display": "omitted"})
+    );
 }
 
 #[tokio::test]

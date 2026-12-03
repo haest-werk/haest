@@ -10,7 +10,7 @@ use crate::{
     caps::{TurnCaps, TurnCapsSource, TurnCapsSourceRef},
     catalog::{ModelFacts, ModelFactsRef, NoFacts},
     ledger::Ledger,
-    provider::{ModelResolverRef, WebSearchOptions},
+    provider::{ModelResolverRef, ThinkingDisplay, WebSearchOptions},
     remedy::Remedies,
     run::RunStoreRef,
     threshold::{Thresholds, TurnSite},
@@ -39,6 +39,7 @@ pub struct SharedDeps {
     turn_caps: TurnCapsSourceRef,
     clock: ClockRef,
     ledger: Option<Ledger>,
+    thinking_display: ThinkingDisplay,
     web_search: Option<WebSearchOptions>,
     remedies: Remedies,
     run_store: Option<RunStoreRef>,
@@ -48,9 +49,9 @@ pub struct SharedDeps {
 impl SharedDeps {
     /// The minimum: models, a working directory and a workspace. Everything
     /// else off: no spill directory, [`NoHooks`], [`NoServices`],
-    /// [`NoFacts`], no turn caps, the [`WallClock`], no ledger, no web
-    /// search, no remedies, no run store; the guard's nudges are the only
-    /// thresholds.
+    /// [`NoFacts`], no turn caps, the [`WallClock`], no ledger, no thinking
+    /// text asked for, no web search, no remedies, no run store; the guard's
+    /// nudges are the only thresholds.
     pub fn new(
         models: impl Into<ModelResolverRef>,
         cwd: impl Into<PathBuf>,
@@ -67,6 +68,7 @@ impl SharedDeps {
             turn_caps: TurnCaps::default().into(),
             clock: WallClock.into(),
             ledger: None,
+            thinking_display: ThinkingDisplay::Omitted,
             web_search: None,
             remedies: Remedies::default(),
             run_store: None,
@@ -130,6 +132,13 @@ impl SharedDeps {
     /// turn caps.
     pub fn ledger(&self) -> Option<&Ledger> {
         self.ledger.as_ref()
+    }
+
+    /// Whether every model call asks for the model's thinking text
+    /// ([`ProviderRequest::thinking_display`](crate::ProviderRequest::thinking_display));
+    /// [`ThinkingDisplay::Omitted`] unless set.
+    pub fn thinking_display(&self) -> ThinkingDisplay {
+        self.thinking_display
     }
 
     /// Provider-side web search for every model call; None = off.
@@ -287,6 +296,10 @@ setters! {
     /// a clone of the host's, which it keeps to read and raise. Without it
     /// there is no conversation budget.
     with_ledger(ledger: Ledger) { ledger = Some(ledger) }
+
+    /// These deps asking for the model's thinking text on every model call
+    /// as `display` says. Without it none is asked for.
+    with_thinking_display(display: ThinkingDisplay) { thinking_display = display }
 
     /// These deps asking for provider-side web search on every model call.
     /// Without it none is asked for.

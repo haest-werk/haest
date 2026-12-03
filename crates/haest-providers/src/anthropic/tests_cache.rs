@@ -29,7 +29,9 @@ fn turn(ttl: CacheTtl) -> ProviderRequest {
         .with_cache_ttl(ttl)
 }
 
-/// The default TTL sends what haest sent before it had one, to the byte.
+/// The default TTL sends what haest sent before it had one, to the byte (but
+/// for `display: "omitted"`, which came later, PLAN.md D81, and is already
+/// these models' default).
 #[test]
 fn a_five_minute_request_is_the_request_haest_always_sent() {
     let body = build_anthropic_params("anthropic", &turn(CacheTtl::FiveMinutes));
@@ -46,7 +48,7 @@ fn a_five_minute_request_is_the_request_haest_always_sent() {
             {"name": "B", "description": "d", "input_schema": {"type": "object"},
              "cache_control": {"type": "ephemeral"}}
         ],
-        "thinking": {"type": "adaptive"},
+        "thinking": {"type": "adaptive", "display": "omitted"},
         "output_config": {"effort": "high"},
     });
     assert_eq!(body.to_string(), before.to_string());

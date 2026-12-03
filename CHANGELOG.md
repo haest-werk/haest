@@ -68,6 +68,28 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   hides the text (Anthropic's newest models by default) shows none.
 - haest-cli: the cost line counts the tokens spent thinking when the
   provider reports some: `1234 in / 567 out tokens (320 thinking), $0.0123`.
+- haest-config: the `thinking_display` setting (`omitted` or `summarized`,
+  default `omitted`; `HAEST_THINKING_DISPLAY`, `--thinking-display`), in
+  the model group beside `effort` (PLAN.md D81). `summarized` asks the
+  provider for the model's thinking text: Anthropic's `thinking.display =
+  "summarized"`, OpenAI's Responses `reasoning.summary = "auto"`. It rides
+  the effort: with no `effort`, or `effort = off`, nothing is asked. On
+  Anthropic the text costs no extra tokens; OpenAI gives a summary only to
+  an organization it has verified. OpenRouter and the other compat
+  providers send what they send, as before. The settings key and the
+  variable are new; nothing else in the wire formats changed.
+- haest-core: `ThinkingDisplay` (`Omitted`, the default, and `Summarized`;
+  `#[non_exhaustive]`, also in the prelude), `ProviderRequest::thinking_display`
+  and `ProviderRequest::with_thinking_display`,
+  `SharedDeps::thinking_display`, and `with_thinking_display` on
+  `SharedDeps` and `AgentDeps`. `Limit::ThinkingSummary`: a provider
+  refused the thinking text `Summarized` asked for; its `setting()` is
+  `thinking_display`, and it goes over the wire as `{"setting":
+  "thinking_display"}`. haest-settings: `Settings::thinking_display`.
+- haest-providers: `ProviderRegistry::with_remedies` and
+  `ResponsesProvider::with_remedies`, the host's `Remedies`, added after a
+  refusal that one of them covers. haest-runtime hands the `Ui`'s remedies
+  to the registry it builds.
 
 ### Breaking changes
 
@@ -87,9 +109,29 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 - haest-cli draws the answer as markdown at a terminal (under Added)
   without being asked, the same exception (PLAN.md D78): `markdown = off`
   gives the old screen. A file, a pipe and `--json` get what they got.
+- OpenAI's Responses provider (`openai`) no longer asks for reasoning
+  summaries by default (PLAN.md D81): with an effort set, a verified
+  organization that read the model's thinking text gets none now.
+  `thinking_display = summarized` asks for it again.
+- The Anthropic provider sends `thinking.display = "omitted"` whenever it
+  asks for thinking. The Claude models in the catalog already default to
+  it; Claude Opus 4.6, Sonnet 4.6 and earlier default to `summarized`, so
+  their thinking text no longer shows unless `thinking_display =
+  summarized`. A server behind `"type": "anthropic"` in `providers.json`
+  that refuses a field it does not know refuses these requests.
+- haest-settings' `Settings` gains the field `thinking_display`
+  (`ThinkingDisplay::Omitted` in `Settings::bare`): a struct literal
+  without `..` names it.
 
 ### Fixes
 
+- haest-providers: OpenAI's Responses provider asked for a reasoning
+  summary (`reasoning.summary = "auto"`) with every effort, and OpenAI
+  refuses every such call from an organization it has not verified (400,
+  `unsupported_value` on `reasoning.summary`), so any `openai:` run with an
+  effort failed there (B3). It asks only with `thinking_display =
+  summarized`, and that refusal now ends with the setting that stops it:
+  `thinking_display = omitted`, its variable and its flag.
 - haest-cli: input counts that add up past `u64::MAX` (a provider's
   numbers summed to their cap) stop there on the cost line: a debug build
   panicked, a release build showed a wrapped-around count.

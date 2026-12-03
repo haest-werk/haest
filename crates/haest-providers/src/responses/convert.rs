@@ -8,7 +8,8 @@
 
 use haest_core::{
     messages::{AssistantMessage, AssistantPart, Message},
-    provider::{Effort, ProviderRequest, ToolSpec},
+    provider::{Effort, ProviderRequest, ThinkingDisplay, ToolSpec},
+    remedy::{Limit, Remedies},
 };
 use serde_json::{Map, Value, json};
 
@@ -16,7 +17,7 @@ use super::ResponsesOptions;
 use crate::{
     openai_media::{RESPONSES, with_tool_media},
     result_text,
-    send::is_openai_api,
+    send::{Refusal, is_openai_api},
 };
 
 /// gpt-5.5 accepts none|low|medium|high|xhigh ('max' and 'minimal' are 400s), so ours clamp onto those.
@@ -33,10 +34,31 @@ fn effort_name(effort: Effort) -> &'static str {
 }
 
 /// The `reasoning` field for `effort`: OpenAI's level (`off` is `none`,
-/// `xhigh` and `max` are both `xhigh`) with an automatic summary.
-/// None effort sends no `reasoning` at all: non-reasoning models reject the key.
-pub(crate) fn reasoning_params(effort: Option<Effort>) -> Option<Value> {
-    effort.map(|e| json!({"effort": effort_name(e), "summary": "auto"}))
+/// `xhigh` and `max` are both `xhigh`), and `summary: "auto"` only when
+/// `display` asks for the thinking text and there is reasoning to summarize
+/// (above `off`): OpenAI refuses a summary to an organization it has not
+/// verified ([`refusal_message`], bug B3). None effort sends no `reasoning` at all:
+/// non-reasoning models reject the key.
+pub(crate) fn reasoning_params(effort: Option<Effort>, display: ThinkingDisplay) -> Option<Value> {
+    let effort = effort?;
+    let mut reasoning = json!({"effort": effort_name(effort)});
+    if display == ThinkingDisplay::Summarized && effort != Effort::Off {
+        reasoning["summary"] = json!("auto");
+    }
+    Some(reasoning)
+}
+
+/// What the human reads for `refusal`: OpenAI's message, and after the
+/// refusal of the summary [`reasoning_params`] asks for (400,
+/// `unsupported_value` on `reasoning.summary`: an organization OpenAI has
+/// not verified) the host's `remedies` for [`Limit::ThinkingSummary`], its
+/// way to stop asking.
+pub(crate) fn refusal_message(refusal: &Refusal, remedies: &Remedies) -> String {
+    let text = refusal.to_string();
+    if refusal.is(400, "reasoning.summary", "unsupported_value") {
+        return remedies.add_to(text, Limit::ThinkingSummary);
+    }
+    text
 }
 
 fn to_responses_tools(tools: &[ToolSpec]) -> Vec<Value> {
@@ -123,7 +145,7 @@ pub(crate) fn to_responses_input(messages: &[Message], provider_id: &str) -> Vec
 /// `model`, the system prompt as `instructions`, the messages as `input`
 /// ([`to_responses_input`]), the tools when there are any,
 /// `max_output_tokens` when `req.max_tokens` is above 0, `reasoning` for the
-/// effort ([`reasoning_params`]), `store: false` with the encrypted
+/// effort and the thinking display ([`reasoning_params`]), `store: false` with the encrypted
 /// reasoning included, so the next request can replay it, and the partition
 /// key as `prompt_cache_key` when `opts` reach OpenAI's own API
 /// ([`is_openai_api`]). The request's `routing_key` is dropped: the API's
@@ -144,7 +166,7 @@ pub(crate) fn build_responses_body(opts: &ResponsesOptions, req: &ProviderReques
     if let Some(max) = req.max_tokens.filter(|m| *m > 0) {
         body.insert("max_output_tokens".into(), json!(max));
     }
-    if let Some(reasoning) = reasoning_params(req.effort) {
+    if let Some(reasoning) = reasoning_params(req.effort, req.thinking_display) {
         body.insert("reasoning".into(), reasoning);
     }
     body.insert("store".into(), json!(false));

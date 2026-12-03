@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 
 use haest_core::{
-    Effort, WorkspaceMode,
+    Effort, ThinkingDisplay, WorkspaceMode,
     caps::SubagentCaps,
     deferred_tools::DeferMode,
     provider::{WebSearchEngine, WebSearchOptions},
@@ -70,6 +70,10 @@ pub struct Settings {
     pub model_spec: String,
     /// Reasoning effort; None sends none, and the model uses its own default.
     pub effort: Option<Effort>,
+    /// Whether every model call asks the provider for the model's thinking
+    /// text along with the effort ([`ThinkingDisplay`]). Bare: omitted, none
+    /// asked for.
+    pub thinking_display: ThinkingDisplay,
     /// The `[cache]` setting: which blocks of each request carry a
     /// prompt-cache breakpoint and for how long, and what an idle
     /// conversation does before its cache expires (keep it warm, compact
@@ -206,6 +210,7 @@ impl Settings {
             cwd: cwd.into(),
             model_spec: DEFAULT_MODEL.into(),
             effort: None,
+            thinking_display: ThinkingDisplay::Omitted,
             cache: CacheSettings::default(),
             system_prompt: None,
             append_system_prompt: None,

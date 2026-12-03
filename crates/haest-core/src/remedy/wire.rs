@@ -20,7 +20,8 @@ struct Wire {
 impl Limit {
     /// Its number in its [`setting`](Self::setting)'s unit: minutes for a
     /// time, USD for a spend, else a count. None for
-    /// [`SandboxEdits`](Self::SandboxEdits), which has no number.
+    /// [`SandboxEdits`](Self::SandboxEdits) and
+    /// [`ThinkingSummary`](Self::ThinkingSummary), which have no number.
     ///
     /// ```
     /// use std::time::Duration;
@@ -47,7 +48,7 @@ impl Limit {
             Limit::TurnTokens(n)
             | Limit::RequestTokens(n)
             | Limit::Conversation(ConversationCap::UnpricedTokens(n)) => n as f64,
-            Limit::SandboxEdits => return None,
+            Limit::SandboxEdits | Limit::ThinkingSummary => return None,
         })
     }
 
@@ -78,6 +79,7 @@ impl Limit {
             "subagent_steps" => Limit::SubagentSteps(small),
             "subagent_minutes" => Limit::SubagentTime(minutes()),
             "subagent_usd" => Limit::SubagentUsd(value),
+            "thinking_display" => Limit::ThinkingSummary,
             _ => return None,
         })
     }
@@ -122,6 +124,7 @@ mod tests {
             Limit::SubagentSteps(30),
             Limit::SubagentTime(Duration::from_secs(600)),
             Limit::SubagentUsd(0.5),
+            Limit::ThinkingSummary,
         ];
         for limit in all {
             let line = serde_json::to_string(&limit).unwrap();
