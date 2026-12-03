@@ -54,7 +54,11 @@ impl TermUi {
     #[cfg(test)]
     pub(crate) fn new(json: bool) -> Self {
         let sid = uuid::Uuid::new_v4().to_string();
-        let term = Renderer::terminal(json, false, haest::config::Markdown::default());
+        let opts = crate::render::TerminalOptions {
+            json,
+            ..Default::default()
+        };
+        let term = Renderer::terminal(opts);
         Self::with_hub(term, Hub::new(sid))
     }
 

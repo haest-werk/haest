@@ -33,7 +33,7 @@ use self::view::{Line, Shown, View};
 use crate::{
     ctl::connect,
     prompt::Prompt,
-    render::{Renderer, inert},
+    render::{Renderer, TerminalOptions, inert},
     short,
     term::Term,
 };
@@ -123,7 +123,11 @@ async fn attached(
     };
     // No spinner: the prompt stays open while turns run, and holds the last
     // row.
-    let term = Renderer::terminal(false, false, markdown).watching();
+    let opts = TerminalOptions {
+        markdown,
+        ..TerminalOptions::default()
+    };
+    let term = Renderer::terminal(opts).watching();
     let term = Arc::new(Mutex::new(term));
     term.lock().unwrap().notice(
         Level::Info,

@@ -41,7 +41,7 @@ pub(crate) use call::result_line;
 pub(crate) use haest::wire::Level;
 #[cfg(test)]
 pub(crate) use inert::hides;
-pub(crate) use inert::{inert, is_a_file};
+pub(crate) use inert::{TerminalOptions, inert, is_a_file};
 pub(crate) use spinner::SPIN_EVERY;
 
 use self::{

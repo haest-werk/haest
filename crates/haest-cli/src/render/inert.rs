@@ -15,13 +15,30 @@ use super::{
     answer::{columns, opens_links},
 };
 
+/// What a renderer on this process's terminal is asked for
+/// ([`Renderer::terminal`]). The default: lines, no spinner, the `markdown`
+/// setting's default.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct TerminalOptions {
+    /// One JSON line per frame on stdout (`--json`).
+    pub(crate) json: bool,
+    /// The `spinner` setting.
+    pub(crate) spinner: bool,
+    /// The `markdown` setting.
+    pub(crate) markdown: Markdown,
+}
+
 impl Renderer<std::io::Stdout, std::io::Stderr> {
-    /// The renderer on this process's stdout and stderr; `spinner` is the
-    /// setting, and the spinner is drawn only where [`spins`] says. The
-    /// answer is drawn as markdown only when `markdown` says auto, stdout
-    /// is a terminal that is not dumb (`TERM=dumb`: no escapes), and the
-    /// stream is not `--json`.
-    pub(crate) fn terminal(json: bool, spinner: bool, markdown: Markdown) -> Self {
+    /// The renderer on this process's stdout and stderr, as `opts` asks. The
+    /// spinner is drawn only where [`spins`] says. The answer is drawn as
+    /// markdown only when `markdown` says auto, stdout is a terminal that is
+    /// not dumb (`TERM=dumb`: no escapes), and the stream is not `--json`.
+    pub(crate) fn terminal(opts: TerminalOptions) -> Self {
+        let TerminalOptions {
+            json,
+            spinner,
+            markdown,
+        } = opts;
         let stdout = std::io::stdout();
         let color = std::io::stderr().is_terminal();
         let file = is_a_file(&stdout);

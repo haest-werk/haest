@@ -29,7 +29,7 @@ use serde_json::{Value, json};
 
 use crate::{
     args::Ctl,
-    render::{Renderer, inert},
+    render::{Renderer, TerminalOptions, inert},
     term::Term,
     waits::{WAITING, WakeCtl, payload_of},
 };
@@ -64,7 +64,12 @@ pub(crate) async fn run(
         } => {
             // No spinner: nothing here ticks it, only a conversation's own
             // terminal (`term::show`).
-            let term = Renderer::terminal(json, false, markdown).watching();
+            let opts = TerminalOptions {
+                json,
+                markdown,
+                ..TerminalOptions::default()
+            };
+            let term = Renderer::terminal(opts).watching();
             events(dir, &id, after, follow, term).await
         }
         Ctl::Send { id, text } => send(dir, &id, &text.join(" ")).await,

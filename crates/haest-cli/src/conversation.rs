@@ -20,7 +20,7 @@ use crate::{
     failed::build_failed,
     mods::{CliPrompter, TermPrompter},
     print::{print_input, print_mode},
-    render::Renderer,
+    render::{Renderer, TerminalOptions},
     repl,
     run::{self, Brakes, Session},
     stdio::{stdio_lost, stdio_mode},
@@ -194,7 +194,11 @@ impl Stream {
         let sid = daemon.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let hub = Hub::new_with_options(sid, opts);
         let config = &loaded.config;
-        let term = Renderer::terminal(cli.args.json, config.spinner, config.markdown);
+        let term = Renderer::terminal(TerminalOptions {
+            json: cli.args.json,
+            spinner: config.spinner,
+            markdown: config.markdown,
+        });
         let ui = TermUi::with_hub(term, hub.clone());
         let ui = Arc::new(if stdio { ui.over_stdio() } else { ui });
         let shown = (!stdio).then(|| term::show(&ui, hub.subscribe(0)));
