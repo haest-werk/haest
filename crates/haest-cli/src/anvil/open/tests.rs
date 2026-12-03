@@ -44,6 +44,24 @@ fn a_closed_block_of_a_kind_asked_is_due_once() {
     assert!(due(&mut questions, &history).is_empty(), "asked twice");
 }
 
+/// An answer byte for byte the same as the last one asked, after the human
+/// left its questions and replied, is a new answer: its blocks are asked
+/// again.
+#[test]
+fn the_same_answer_after_a_reply_is_asked_again() {
+    let mut questions = asking(AnvilKinds::ALL);
+    let first = [Message::user("go"), said(ENV)];
+    assert_eq!(due(&mut questions, &first), ["env"]);
+    let again = [
+        Message::user("go"),
+        said(ENV),
+        Message::user("not sure yet"),
+        said(ENV),
+    ];
+    assert_eq!(due(&mut questions, &again), ["env"]);
+    assert!(due(&mut questions, &again).is_empty(), "asked twice");
+}
+
 /// A fence the answer never closed is not asked (§5): it streamed, and
 /// the answer ended before it closed.
 #[test]

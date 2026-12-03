@@ -23,7 +23,7 @@ pub(crate) struct Questions {
     kinds: AnvilKinds,
     /// The last answer whose questions were asked, or that was there when
     /// this began: an answer's questions are asked once.
-    asked: Option<Vec<String>>,
+    asked: Option<LastAnswer>,
     /// The ids answered here.
     answered: HashSet<String>,
 }
@@ -34,7 +34,7 @@ impl Questions {
     pub(crate) fn new(kinds: AnvilKinds, history: &[Message]) -> Self {
         Self {
             kinds,
-            asked: last_answer(history),
+            asked: LastAnswer::last(history),
             answered: HashSet::new(),
         }
     }
@@ -49,13 +49,13 @@ impl Questions {
     /// or interrupted call, a tool still to answer). An unclosed fence is
     /// never asked (§5).
     pub(crate) fn due(&mut self, history: &[Message]) -> Due {
-        let Some(answer) = last_answer(history) else {
+        let Some(answer) = LastAnswer::last(history) else {
             return Due::default();
         };
         if self.asked.as_ref() == Some(&answer) {
             return Due::default();
         }
-        let blocks = answerable(answer.iter().map(String::as_str), self.kinds);
+        let blocks = answerable(answer.texts.iter().map(String::as_str), self.kinds);
         self.asked = Some(answer);
         if blocks.is_empty() {
             return Due::default();
@@ -139,25 +139,40 @@ fn answerable<'t>(texts: impl IntoIterator<Item = &'t str>, kinds: AnvilKinds) -
         .collect()
 }
 
-/// The texts of the answer that ended the last turn: the model's messages
-/// after the last user turn, when the last of them ended the turn (or ran
-/// out of tokens). None when the turn ended any other way.
-fn last_answer(history: &[Message]) -> Option<Vec<String>> {
-    let after = history
-        .iter()
-        .rposition(|m| matches!(m, Message::User(_)))
-        .map_or(0, |at| at + 1);
-    let tail = &history[after..];
-    match tail.last() {
-        Some(Message::Assistant(a))
-            if matches!(a.stop_reason, StopReason::EndTurn | StopReason::MaxTokens) => {}
-        _ => return None,
+/// The answer that ended the last turn, as [`Questions`] tells one from
+/// another: where it ends in the history, and its texts. The same text
+/// again after a reply is a new answer.
+#[derive(PartialEq, Eq)]
+struct LastAnswer {
+    /// How many messages the history held with it last.
+    at: usize,
+    texts: Vec<String>,
+}
+
+impl LastAnswer {
+    /// The model's messages after the last user turn in `history`, when the
+    /// last of them ended the turn (or ran out of tokens). None when the
+    /// turn ended any other way.
+    fn last(history: &[Message]) -> Option<Self> {
+        let after = history
+            .iter()
+            .rposition(|m| matches!(m, Message::User(_)))
+            .map_or(0, |at| at + 1);
+        let tail = &history[after..];
+        match tail.last() {
+            Some(Message::Assistant(a))
+                if matches!(a.stop_reason, StopReason::EndTurn | StopReason::MaxTokens) => {}
+            _ => return None,
+        }
+        let texts = tail.iter().filter_map(|m| match m {
+            Message::Assistant(a) => Some(a.text()),
+            _ => None,
+        });
+        Some(Self {
+            at: history.len(),
+            texts: texts.collect(),
+        })
     }
-    let texts = tail.iter().filter_map(|m| match m {
-        Message::Assistant(a) => Some(a.text()),
-        _ => None,
-    });
-    Some(texts.collect())
 }
 
 /// The block ids the human answered in `history`: each `<stamp` tag's
