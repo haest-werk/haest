@@ -4,15 +4,11 @@ use std::sync::Arc;
 
 use haest_code::{BackgroundCode, CodeTool, code_tool_names};
 use haest_core::{
-    __private::{openrouter_base_url, read_key},
-    KeySource, ToolRef, ToolSourceRef, Tools,
-    skills::Skills,
-    task_board::TaskBoard,
-    tool::ToolSource,
+    ToolRef, ToolSourceRef, Tools, skills::Skills, task_board::TaskBoard, tool::ToolSource,
 };
 use haest_mcp::McpHub;
 use haest_mods::{ModTools, Mods};
-use haest_settings::{BuiltinTools, Settings};
+use haest_settings::BuiltinTools;
 use haest_tools::{
     AgentRef, BuiltinOptions, GenerateImageOptions, GenerateImageTool, SkillToolOptions,
     SubagentHub, builtin_tools_where,
@@ -37,7 +33,8 @@ use crate::code::CodeSetup;
 /// They are built on `base` ([`builtin_options`](crate::caps::builtin_options):
 /// Bash's and WebFetch's timeouts, Bash's jobs hub), the task tools work on
 /// `board`, Skill offers what `skills` holds when it is called, and
-/// GenerateImage is there when `image` is ([`image_options`]).
+/// GenerateImage is there when `image` is
+/// ([`image_options`](crate::image::image_options)).
 pub(crate) fn own_tools(
     picked: &BuiltinTools,
     base: BuiltinOptions,
@@ -54,54 +51,6 @@ pub(crate) fn own_tools(
         tools.push(GenerateImageTool::new(opts));
     }
     tools
-}
-
-/// `image` is on, but GenerateImage cannot call OpenRouter.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub(crate) enum NoImage {
-    /// The host answers no `OPENROUTER_API_KEY`.
-    #[error("image is on, but the host has no OPENROUTER_API_KEY: no GenerateImage")]
-    NoKey,
-    /// The host could not read the key or `OPENROUTER_BASE_URL` it set: its
-    /// reason. OpenRouter's own URL never stands in for a gateway it meant.
-    #[error("image is on, but no GenerateImage: {0}")]
-    Unreadable(String),
-}
-
-/// GenerateImage's options: `image` on, over OpenRouter with the key the host
-/// answers for `OPENROUTER_API_KEY`. On without one: why there is none.
-///
-/// None with `image` off. The endpoint is `OPENROUTER_BASE_URL` when the host
-/// answers one, and the models are the `image_model` and `image_models`
-/// settings'.
-///
-/// # Errors
-///
-/// [`NoImage`] with `image` on and no key, or a key or base URL the host
-/// could not read. [`build`](crate::build) warns and goes on without
-/// GenerateImage.
-pub(crate) fn image_options(
-    s: &Settings,
-    keys: &dyn KeySource,
-) -> Result<Option<GenerateImageOptions>, NoImage> {
-    if !s.image {
-        return Ok(None);
-    }
-    let key = read_key(keys, "OPENROUTER_API_KEY")
-        .map_err(NoImage::Unreadable)?
-        .ok_or(NoImage::NoKey)?;
-    let base_url = openrouter_base_url(keys).map_err(NoImage::Unreadable)?;
-    let opts = GenerateImageOptions::new(key).with_base_url(base_url);
-    // Unset, each is the tool's own.
-    let model = s
-        .image_model
-        .clone()
-        .unwrap_or_else(|| opts.model().to_string());
-    let others = s
-        .image_models
-        .clone()
-        .unwrap_or_else(|| opts.models().to_vec());
-    Ok(Some(opts.with_models(model, others)))
 }
 
 /// The conversation's own tools and the MCP servers' as they are now (a server

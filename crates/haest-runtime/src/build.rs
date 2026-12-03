@@ -25,11 +25,12 @@ use crate::{
     BuildError, BuildOptions, Runtime, RuntimeHooks, RuntimeInputs, Ui,
     caps::builtin_options,
     code::{code_background, code_setup},
+    image::image_options,
     inbox, mods,
     parent::RuntimeParent,
     prompt::{AgentPrompt, RuntimePrompt, skill_options},
     store::{create, open_session, record_given, record_start, restore, start_on},
-    tools::{MainTools, WrappedTools, image_options, own_tools},
+    tools::{MainTools, WrappedTools, own_tools},
     world::{WorkspaceError, World, connect_mcp, jobs_for, starts, workspace_for},
 };
 

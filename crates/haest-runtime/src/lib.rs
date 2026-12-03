@@ -164,6 +164,7 @@ mod commands;
 mod durable;
 mod error;
 mod hooks;
+mod image;
 mod inbox;
 mod inputs;
 #[cfg(feature = "session")]
