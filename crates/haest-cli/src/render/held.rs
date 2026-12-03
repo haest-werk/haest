@@ -44,6 +44,9 @@ pub(super) struct Held {
     lines: usize,
     /// Lines let go of because too many waited.
     dropped: usize,
+    /// How the turn ended, if it did meanwhile: reported once the question
+    /// is answered, so the terminal's status says `blocked` until then.
+    pub(super) ended: Option<Status>,
 }
 
 /// A piece of output that waits for the question's answer.
@@ -230,10 +233,10 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// up: what waited is shown, in order.
     pub(crate) fn answered(&mut self, enter: bool) {
         self.question = None;
-        let Some(held) = self.held.take() else {
+        let Some(mut held) = self.held.take() else {
             return;
         };
-        self.report_answered();
+        self.report_answered(held.ended.take());
         if !enter {
             let _ = writeln!(self.err);
         }

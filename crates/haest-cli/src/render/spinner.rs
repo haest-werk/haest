@@ -12,7 +12,8 @@ use std::{
 use haest::session::Frame;
 
 use super::{
-    DIM, Renderer, inert, shortened,
+    DIM, Renderer, inert,
+    inert::shortened,
     status::{Doing, Phase},
 };
 

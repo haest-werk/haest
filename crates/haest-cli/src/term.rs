@@ -154,7 +154,9 @@ impl TermUi {
 
     /// haest exits as `exit` says: the last thing the terminal's status is
     /// told. Any way out may call it, a panic's unwinding too: a lock a
-    /// panic poisoned is taken as it is.
+    /// panic poisoned is taken as it is. SIGTERM, SIGHUP and SIGQUIT are to
+    /// call it as `Exit::Quit` through wt/tui's `signals::on_end` once that
+    /// is on main.
     pub(crate) fn exit_status(&self, exit: Exit) {
         let mut term = self.term.lock().unwrap_or_else(PoisonError::into_inner);
         term.exit_status(exit);

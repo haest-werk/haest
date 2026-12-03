@@ -118,3 +118,27 @@ fn a_scripts_indentation_reads_as_written() {
     )));
     assert!(q.contains("⟨3000 spaces⟩rm -rf ./build"), "{q}");
 }
+
+/// While the question waits, the terminal's status names the tool whose call
+/// it holds up and nothing the request says: its description and preview
+/// may hold the command, and an ask about no call may name a file for its
+/// tool.
+#[test]
+fn the_status_while_it_waits_holds_nothing_the_request_says() {
+    let private = "run shred -u /Users/someone/clients/acme/notes.txt?";
+    let mod_file = "/Users/someone/.haest/mods/x.js";
+    let req = ApprovalRequest::new(mod_file, private).with_input_preview(private);
+    let unnamed = Asked {
+        kind: Kind::Permission,
+        tool: None,
+    };
+    assert_eq!(waits(&req), unnamed);
+    let call = ApprovalRequest::new("Bash", private)
+        .with_input_preview(private)
+        .with_tool_use_id("toolu_1");
+    let named = Asked {
+        kind: Kind::Permission,
+        tool: Some("Bash".into()),
+    };
+    assert_eq!(waits(&call), named);
+}

@@ -30,7 +30,7 @@ pub(crate) fn asking<O: std::io::Write, E: std::io::Write>(
     let (tell, drawn) = oneshot::channel();
     let asked = Asked {
         kind: Kind::Permission,
-        msg: text.into(),
+        tool: Some("Bash".into()),
     };
     r.answering(ask_frame(seq, text), tell, asked);
     drawn

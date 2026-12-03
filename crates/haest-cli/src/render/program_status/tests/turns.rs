@@ -3,10 +3,15 @@
 
 use std::time::{Duration, Instant};
 
-use haest::UserMessage;
+use haest::{LoopEvent, StopReason, UserMessage};
 
 use super::*;
-use crate::render::{held::tests::ask_frame, tests::loop_frame};
+use crate::render::{
+    held::tests::{ask_frame, asking},
+    screen::{Pipe, Tty},
+    status::tests::{bash, calling, model_start},
+    tests::{loop_frame, tool_result, turn_end},
+};
 
 /// A renderer at a terminal (stderr a terminal, the spinner on) whose
 /// status goes to `to`, and the screen it writes on.
@@ -81,16 +86,14 @@ fn a_turn_reports_each_phase_once_then_its_end() {
     let (end, working) = seen.split_last().unwrap();
     assert_eq!(end.state(), "done");
     assert!(working.iter().all(|r| r.state() == "working"), "{seen:?}");
-    let says: Vec<&str> = working.iter().filter_map(|r| r.msg.as_deref()).collect();
+    let says: Vec<String> = working.iter().filter_map(Report::msg).collect();
+    let says: Vec<&str> = says.iter().map(String::as_str).collect();
     assert_eq!(says.len(), working.len(), "each says what the turn does");
     assert!(
         says.windows(2).all(|w| w[0] != w[1]),
         "a phase twice: {says:?}"
     );
-    assert!(
-        says.iter().any(|s| s.contains("sleep 5")),
-        "the call that runs: {says:?}"
-    );
+    assert!(says.contains(&"Bash"), "the call that runs: {says:?}");
     assert_eq!(
         err.matches("\x1b]7501").count(),
         shown(&a_turn(StopReason::EndTurn, None), false)
@@ -118,7 +121,7 @@ fn a_turn_ends_done_idle_or_error_as_it_ended() {
         let last = seen.last().unwrap();
         assert_eq!(last.state(), said, "{stop:?}");
         if said == "error" {
-            assert!(last.msg.is_some(), "an error says why: {stop:?}");
+            assert!(last.msg().is_some(), "an error says why: {stop:?}");
         }
         assert_eq!(bars(&err).last().map(String::as_str), Some("0"), "{stop:?}");
     }
@@ -158,8 +161,77 @@ fn an_approval_is_blocked_until_it_is_answered() {
         &seen[seen.len() - 3..],
         ["done", "blocked:permission", "idle"]
     );
-    let asked = &reports(&err)[blocked];
-    assert_eq!(asked.msg.as_deref().map(|m| m.contains('\n')), Some(false));
+    let asked = reports(&err)[blocked].msg();
+    assert_eq!(asked.map(|m| m.contains('\n')), Some(false));
+}
+
+/// A report names the tool a call runs, never its input: a command may
+/// hold a token or a path, and a terminal may turn the record into a
+/// notification on a phone. Nor does an approval's: it says what it waits
+/// for in haest's own words.
+#[test]
+fn a_report_names_the_tool_never_its_input() {
+    let private = "shred -u /Users/someone/clients/acme/notes.txt";
+    let question = format!("  {private}\nAllow Bash? haest wants to delete it\n[y]es / [N]o: ");
+    let call = bash("c", private);
+    let (tty, mut r) = terminal(Some(ghostty()));
+    let now = Instant::now();
+    let writes = LoopEvent::ToolCallStart {
+        id: "c".into(),
+        name: "Bash".into(),
+    };
+    let runs = calling(std::slice::from_ref(&call));
+    for (seq, ev) in (1..).zip([user(), model_start(), writes, runs]) {
+        r.show_frame(&loop_frame(seq, ev), now);
+    }
+    let _drawn = asking(&mut r, 5, &question);
+    r.show_frame(&ask_frame(5, &question), now);
+    r.answered(true);
+    let ends = [
+        tool_result(call, false),
+        turn_end(StopReason::EndTurn, None),
+    ];
+    for (seq, ev) in (6..).zip(ends) {
+        r.show_frame(&loop_frame(seq, ev), now);
+    }
+    let err = tty.err();
+    assert!(states(&err).contains(&"blocked:permission".to_owned()));
+    let said = msgs(&err);
+    assert!(said.contains(&"Bash".to_owned()), "{said:?}");
+    for input in ["shred", "someone", "acme", "notes"] {
+        assert!(!said.iter().any(|m| m.contains(input)), "{input}: {said:?}");
+    }
+}
+
+/// A turn that ends while the terminal's own question waits leaves it
+/// `blocked` until it is answered; then the turn's end is reported as it
+/// ended, not as the human at rest.
+#[test]
+fn a_turn_end_waits_behind_an_open_question() {
+    let question = "Allow Bash? delete it\n[y]es / [N]o: ";
+    for (stop, error, end) in [
+        (StopReason::EndTurn, None, "done"),
+        (StopReason::Error, Some("503"), "error"),
+    ] {
+        let (tty, mut r) = terminal(Some(ghostty()));
+        let now = Instant::now();
+        for (seq, ev) in (1..).zip([user(), model_start()]) {
+            r.show_frame(&loop_frame(seq, ev), now);
+        }
+        let _drawn = asking(&mut r, 3, question);
+        r.show_frame(&ask_frame(3, question), now);
+        r.show_frame(&loop_frame(4, turn_end(stop, error)), now);
+        let waiting = states(&tty.err());
+        assert_eq!(
+            waiting.last().map(String::as_str),
+            Some("blocked:permission"),
+            "the question still waits: {waiting:?}"
+        );
+        r.answered(true);
+        let seen = states(&tty.err());
+        assert_eq!(seen[seen.len() - 2..], ["blocked:permission", end]);
+        assert_eq!(bars(&tty.err()).last().map(String::as_str), Some("0"));
+    }
 }
 
 /// With --json the stream is the program's, and with no terminal to tell

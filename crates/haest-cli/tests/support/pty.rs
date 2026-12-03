@@ -68,6 +68,12 @@ impl Pty {
         String::from_utf8_lossy(&self.shown.lock().unwrap()).into_owned()
     }
 
+    /// Every end of the terminal is closed, and all it showed is read: the
+    /// screen is whole.
+    pub(crate) fn closed(&self) -> bool {
+        Arc::strong_count(&self.shown) == 1
+    }
+
     /// Waits up to `timeout` for the screen to satisfy `done`.
     pub(crate) fn wait_for(&self, timeout: Duration, done: impl Fn(&str) -> bool) -> bool {
         let deadline = Instant::now() + timeout;

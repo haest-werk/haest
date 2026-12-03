@@ -5,7 +5,7 @@
 
 use std::time::Instant;
 
-use haest::LoopEvent;
+use haest::{LoopEvent, ToolCall};
 
 use super::call::call_summary;
 
@@ -19,7 +19,7 @@ pub(super) struct Phase {
 }
 
 /// The kinds of work a turn shows.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Doing {
     /// The turn runs, and neither a model call nor a tool call shows it:
     /// before the first model call (an automatic compaction's summary, the
@@ -31,21 +31,39 @@ pub(super) enum Doing {
     Thinking,
     /// The answer's text streams.
     Answering,
-    /// A tool call: while the model writes it, the tool's name; once it
-    /// runs, the tool and the input that says what it does (`Bash cargo
-    /// test`). The first of its batch without a result is the one shown.
-    Tool(String),
+    /// A tool call: `name`, the tool; `summary`, while the model writes it
+    /// the tool's name, once it runs the tool and the input that says what
+    /// it does (`Bash cargo test`). The first of its batch without a result
+    /// is the one shown.
+    Tool { name: String, summary: String },
 }
 
 impl Doing {
-    /// What it is, in words: `thinking`, `Bash cargo test`. The spinner and
-    /// the status reported to the terminal both say it.
+    /// What it is, in words, for the spinner: `thinking`, `Bash cargo test`.
     pub(super) fn words(&self) -> &str {
+        match self {
+            Self::Tool { summary, .. } => summary,
+            _ => self.reported(),
+        }
+    }
+
+    /// What the terminal is told it is: [`Self::words`], but a tool call is
+    /// its tool's name alone (`Bash`). Its input may hold a token or a path,
+    /// and a terminal may push the record to a phone.
+    pub(super) fn reported(&self) -> &str {
         match self {
             Self::Working => "working",
             Self::Thinking => "thinking",
             Self::Answering => "answering",
-            Self::Tool(summary) => summary,
+            Self::Tool { name, .. } => name,
+        }
+    }
+
+    /// `call`, running.
+    fn runs(call: &ToolCall) -> Self {
+        Self::Tool {
+            name: call.name.clone(),
+            summary: call_summary(call),
         }
     }
 }
@@ -56,8 +74,8 @@ impl Doing {
 pub(super) struct TurnStatus {
     phase: Option<Phase>,
     /// The last answer's tool calls that have no result yet, in call order:
-    /// (id, summary).
-    pending: Vec<(String, String)>,
+    /// (id, what running it is).
+    pending: Vec<(String, Doing)>,
 }
 
 impl TurnStatus {
@@ -78,14 +96,13 @@ impl TurnStatus {
             LoopEvent::ThinkingDelta { .. } => self.keep(Doing::Thinking, now),
             LoopEvent::TextDelta { .. } => self.keep(Doing::Answering, now),
             LoopEvent::ToolCallStart { name, .. } => {
-                self.start(Doing::Tool(name.clone()), now);
+                let (name, summary) = (name.clone(), name.clone());
+                self.start(Doing::Tool { name, summary }, now);
             }
             LoopEvent::Assistant { message } => {
                 self.pending.clear();
                 if message.error_message.is_none() {
-                    let calls = message
-                        .tool_calls()
-                        .map(|c| (c.id.clone(), call_summary(c)));
+                    let calls = message.tool_calls().map(|c| (c.id.clone(), Doing::runs(c)));
                     self.pending.extend(calls);
                 }
                 self.next_call(now, now);
@@ -121,7 +138,7 @@ impl TurnStatus {
     /// batch's start); with none, the turn works on from `now`.
     fn next_call(&mut self, batch: Instant, now: Instant) {
         match self.pending.first() {
-            Some((_, summary)) => self.start(Doing::Tool(summary.clone()), batch),
+            Some((_, runs)) => self.start(runs.clone(), batch),
             None => self.start(Doing::Working, now),
         }
     }

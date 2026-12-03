@@ -13,16 +13,19 @@
 //! - `working` while a turn runs, its `msg` the phase in words, so it
 //!   changes only when the phase does (never on a spinner tick);
 //! - `blocked` while the terminal's own question waits (`kind=permission`
-//!   for an approval);
+//!   for an approval), whatever the turn does meanwhile, its end included;
 //! - `done` when the turn answered, `error` when it failed, `idle` when the
 //!   human interrupted it or a durable turn waits;
-//! - on the way out ([`Exit`]): print mode reports its `done` or `error`
-//!   again, to stay for the human to find; anything else is cleared. Under
-//!   tmux the terminal outside never sees haest exit, so a `working` left
-//!   behind would stay for good.
+//! - on the way out ([`Exit`]): print mode leaves its `done` or `error` as
+//!   it is, for the human to find; anything else is cleared. Under tmux the
+//!   terminal outside never sees haest exit, so a `working` left behind
+//!   would stay for good.
 //!
-//! The support query (`OSC 7501 ; ?`) is never sent: under tmux its reply
-//! would reach the pane as text.
+//! A `msg` never holds a tool call's input or the question's text, only
+//! haest's own words and a tool's name: a command may hold a token or a
+//! path, and a terminal may push a record to a phone. The support query
+//! (`OSC 7501 ; ?`) is never sent: under tmux its reply would reach the
+//! pane as text.
 
 mod encode;
 mod target;
@@ -41,7 +44,7 @@ pub(crate) enum Status {
     /// At rest, waiting for the human's next instruction: they interrupted
     /// the turn, or a durable turn waits for a time or an event.
     Idle,
-    /// A turn runs, doing this (the phase in words).
+    /// A turn runs, doing this ([`Doing::reported`](super::status::Doing::reported)).
     Working(String),
     /// The terminal's own question waits for the human.
     Blocked(Asked),
@@ -68,12 +71,15 @@ impl Status {
     }
 }
 
-/// What the terminal's own question asks of the human: the report's `kind`,
-/// and the line its `msg` says.
+/// What the terminal's own question asks of the human, as its status says
+/// it: never the question's text, which may hold the command.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Asked {
+    /// The report's `kind`.
     pub(crate) kind: Kind,
-    pub(crate) msg: String,
+    /// The tool whose call the question holds up (`Bash`), if it holds one
+    /// up.
+    pub(crate) tool: Option<String>,
 }
 
 /// OSC 7501's `kind`: what a `blocked` record waits for.
@@ -84,7 +90,7 @@ pub(crate) enum Kind {
     /// An answer the human types.
     #[expect(
         dead_code,
-        reason = "ANVIL questions at the terminal ask with it; they are not built yet"
+        reason = "wt/anvil-term asks ANVIL questions at the terminal with it; not on main yet"
     )]
     Question,
 }
@@ -92,9 +98,9 @@ pub(crate) enum Kind {
 /// How haest leaves the terminal: the last report it makes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Exit {
-    /// Print mode's run is over: a `done` or `error` reported last is
-    /// reported again, so the terminal keeps it for the human to find (it
-    /// keeps those past an exit); anything else is cleared.
+    /// Print mode's run is over: a `done` or `error` reported last stays
+    /// as it is (the terminal keeps those past an exit) and nothing is
+    /// sent; anything else is cleared.
     Finished,
     /// The human left (Ctrl+D at the prompt, a second Ctrl+C): cleared.
     Quit,
@@ -149,13 +155,15 @@ impl ProgramStatus {
     }
 
     /// The last bytes the terminal gets, as haest exits the way `exit`
-    /// says; None when it was never told anything. Nothing is reported
-    /// after them.
+    /// says; None when there is nothing to change (it was never told
+    /// anything, or a result it keeps stays). Nothing is reported after.
     pub(crate) fn exit(&mut self, exit: Exit) -> Option<String> {
         let to = self.to.take()?;
         let sent = self.sent.take()?;
-        let stays = exit == Exit::Finished && matches!(sent, Status::Done | Status::Error(_));
-        let mut bytes = encode::report(&to, stays.then_some(&sent));
+        if exit == Exit::Finished && matches!(sent, Status::Done | Status::Error(_)) {
+            return None;
+        }
+        let mut bytes = encode::report(&to, None);
         if std::mem::take(&mut self.bar) {
             bytes.push_str(encode::bar(false));
         }
@@ -179,7 +187,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             return;
         }
         if let Some(phase) = self.status.phase() {
-            let bytes = self.program.working(phase.doing.words());
+            let bytes = self.program.working(phase.doing.reported());
             self.put_report(bytes);
         }
     }
@@ -190,13 +198,23 @@ impl<O: Write, E: Write> Renderer<O, E> {
         self.put_report(bytes);
     }
 
-    /// The terminal's own question was answered or given up: the turn it
-    /// came in works on, or (asked between turns) the human is at rest.
-    pub(super) fn report_answered(&mut self) {
+    /// The turn ended as `status`: reported, or kept with what waits for
+    /// the terminal's own question, which stays `blocked` until answered.
+    pub(super) fn report_end(&mut self, status: Status) {
+        match &mut self.held {
+            Some(held) => held.ended = Some(status),
+            None => self.report(status),
+        }
+    }
+
+    /// The terminal's own question was answered or given up: the turn that
+    /// runs works on; else the end of the turn that ended while it waited
+    /// (`ended`); else (asked between turns) the human is at rest.
+    pub(super) fn report_answered(&mut self, ended: Option<Status>) {
         if self.status.phase().is_some() {
             self.report_phase();
         } else {
-            self.report(Status::Idle);
+            self.report(ended.unwrap_or(Status::Idle));
         }
     }
 

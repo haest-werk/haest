@@ -123,6 +123,16 @@ pub(crate) fn hides(c: char) -> bool {
         | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
 }
 
+/// `text` cut to `max` characters, its last one `…` when it is cut.
+pub(super) fn shortened(text: &str, max: usize) -> Cow<'_, str> {
+    if text.chars().count() > max {
+        let kept = text.chars().take(max.saturating_sub(1));
+        Cow::Owned(kept.chain(['…']).collect())
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Instant;

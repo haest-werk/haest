@@ -14,25 +14,26 @@ pub(super) fn question(req: &ApprovalRequest) -> String {
     format!("{}\n[y]es / [a]lways / [N]o: ", asked(req))
 }
 
-/// What the terminal's status says while [`question`] waits: `Allow Bash?
-/// delete the build dir`, made one clean line where it is reported.
+/// What the terminal's status says while [`question`] waits: an approval,
+/// naming the tool whose call it holds up. Never its description or
+/// preview, which may hold the command (a mod writes them); nor its tool
+/// name when it holds up no call, which may be a file's path.
 pub(super) fn waits(req: &ApprovalRequest) -> Asked {
     Asked {
         kind: Kind::Permission,
-        msg: allow(&req.tool_name, &req.description),
+        tool: req.tool_use_id.is_some().then(|| req.tool_name.clone()),
     }
-}
-
-/// `Allow <tool>? <what>`.
-fn allow(tool: &str, what: &str) -> String {
-    format!("Allow {tool}? {what}")
 }
 
 /// What [`question`] asks, without the answers it takes: the command (when
 /// the call has one beside its description), then `Allow <tool>? <what>`.
 /// `haest attach` asks it too, answered on the prompt's next line.
 pub(crate) fn asked(req: &ApprovalRequest) -> String {
-    let asked = allow(&shown(&req.tool_name), &shown(&req.description));
+    let asked = format!(
+        "Allow {}? {}",
+        shown(&req.tool_name),
+        shown(&req.description)
+    );
     let preview = req.input_preview.trim();
     if preview.is_empty() || preview == req.description.trim() {
         return asked;

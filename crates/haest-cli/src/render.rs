@@ -33,7 +33,7 @@ mod stream;
 mod thinking;
 mod watch;
 
-use std::{borrow::Cow, collections::VecDeque, io::Write, sync::mpsc::Sender, time::Instant};
+use std::{collections::VecDeque, io::Write, sync::mpsc::Sender, time::Instant};
 
 use haest::{
     LoopEvent, StopReason, Usage,
@@ -201,7 +201,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
         match ev {
             LoopEvent::TurnEnd {
                 stop_reason, error, ..
-            } => self.report(Status::ended(*stop_reason, error.as_deref())),
+            } => self.report_end(Status::ended(*stop_reason, error.as_deref())),
             _ => self.report_phase(),
         }
         if let LoopEvent::ThinkingDelta { text } = ev {
@@ -289,20 +289,6 @@ impl<O: Write, E: Write> Renderer<O, E> {
         let frame = self.framer.stamp(Path::main(), body);
         let _ = self.out.write_all(encode_line(&frame).as_bytes());
         let _ = self.out.flush();
-    }
-}
-
-/// `text` cut to `max` characters, its last one `…` when it is cut.
-fn shortened(text: &str, max: usize) -> Cow<'_, str> {
-    if text.chars().count() > max {
-        Cow::Owned(
-            text.chars()
-                .take(max.saturating_sub(1))
-                .chain(['…'])
-                .collect(),
-        )
-    } else {
-        Cow::Borrowed(text)
     }
 }
 

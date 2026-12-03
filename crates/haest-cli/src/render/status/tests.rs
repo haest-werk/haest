@@ -29,8 +29,11 @@ pub(crate) fn calling(calls: &[ToolCall]) -> LoopEvent {
     LoopEvent::Assistant { message }
 }
 
+/// A `Bash` call, shown as `summary`.
 fn tool(summary: &str) -> Doing {
-    Doing::Tool(summary.into())
+    let name = "Bash".into();
+    let summary = summary.into();
+    Doing::Tool { name, summary }
 }
 
 fn working_since(since: Instant) -> Option<Phase> {

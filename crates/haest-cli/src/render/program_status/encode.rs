@@ -1,10 +1,12 @@
 //! The bytes of a report: OSC 7501's `key=value` pairs, its text as base64
 //! of one clean line, tmux's passthrough around it, and OSC 9;4's bar.
 
+use std::borrow::Cow;
+
 use base64::{Engine, engine::general_purpose::STANDARD};
 
-use super::{Kind, Status, Target};
-use crate::render::{inert::hides, shortened};
+use super::{Asked, Kind, Status, Target};
+use crate::render::inert::{hides, shortened};
 
 /// The `app` every report repeats: a report replaces its record whole.
 const APP: &str = "haest";
@@ -26,14 +28,18 @@ pub(super) fn report(to: &Target, status: Option<&Status>) -> String {
         }
         pairs.push(format!("app={APP}"));
     }
-    if let Some(id) = &to.id {
+    if let Some(id) = &to.tmux_pane {
         pairs.push(format!("id={id}"));
     }
-    if let Some(msg) = status.and_then(msg).and_then(base64_line) {
+    if let Some(msg) = status.and_then(msg).and_then(|m| base64_line(&m)) {
         pairs.push(format!("msg={msg}"));
     }
     let osc = format!("\x1b]7501;{}{ST}", pairs.join(":"));
-    if to.tmux { passthrough(&osc) } else { osc }
+    if to.tmux_pane.is_some() {
+        passthrough(&osc)
+    } else {
+        osc
+    }
 }
 
 /// OSC 9;4: an indeterminate bar (`on`), or none. Written as cargo writes
@@ -65,11 +71,23 @@ fn kind(kind: Kind) -> &'static str {
     }
 }
 
-/// What the report's `msg` says, if anything.
-fn msg(status: &Status) -> Option<&str> {
+/// What the report's `msg` says, if anything. A question is said in haest's
+/// own words, with the tool it holds up: never its text.
+fn msg(status: &Status) -> Option<Cow<'_, str>> {
     match status {
-        Status::Working(text) | Status::Error(text) => Some(text),
-        Status::Blocked(asked) => Some(&asked.msg),
+        Status::Working(text) | Status::Error(text) => Some(Cow::Borrowed(text)),
+        Status::Blocked(Asked {
+            kind: Kind::Permission,
+            tool: Some(tool),
+        }) => Some(Cow::Owned(format!("Allow {tool}?"))),
+        Status::Blocked(Asked {
+            kind: Kind::Permission,
+            tool: None,
+        }) => Some(Cow::Borrowed("Waiting for your approval")),
+        Status::Blocked(Asked {
+            kind: Kind::Question,
+            ..
+        }) => Some(Cow::Borrowed("Waiting for your answer")),
         Status::Idle | Status::Done => None,
     }
 }
@@ -86,9 +104,13 @@ fn base64_line(text: &str) -> Option<String> {
     (!line.is_empty()).then(|| STANDARD.encode(shortened(&line, MAX_MSG).as_bytes()))
 }
 
-/// `seq` through tmux's passthrough (`allow-passthrough on`): `ESC P tmux;`,
-/// `seq` with each ESC doubled, ST. tmux hands it to the terminal outside
-/// as it is; without it, tmux drops an OSC it does not know.
+/// `seq` through tmux's passthrough: `ESC P tmux;`, `seq` with each ESC
+/// doubled, ST. tmux hands it to the terminal outside as it is; without
+/// it, tmux drops an OSC it does not know. It needs `set -g
+/// allow-passthrough all`: with `on`, tmux 3.8 hands it on only from a pane
+/// in the window on the screen, and drops it while a redraw of the pane is
+/// pending (`screen-write.c`), so a haest in another window would leave
+/// its `working` behind for good.
 fn passthrough(seq: &str) -> String {
     format!("\x1bPtmux;{}{ST}", seq.replace('\x1b', "\x1b\x1b"))
 }

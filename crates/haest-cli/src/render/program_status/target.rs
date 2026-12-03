@@ -15,20 +15,20 @@
 //!   notification);
 //! - Windows Terminal (`WT_SESSION`), Konsole 26.04 (`KONSOLE_VERSION`
 //!   260400), Ptyxis 48 (`PTYXIS_VERSION`);
-//! - VS Code 1.97, where its `${progress}` tab title shows it;
-//! - tmux 3.7, which keeps it for the pane and hands it on to a terminal
-//!   outside that draws one; it is sent raw there, never through the
-//!   passthrough.
+//! - VS Code 1.97, where its `${progress}` tab title shows it.
+//!
+//! Never under tmux: tmux 3.8 keeps the bar for the pane and hands it on
+//! to any terminal outside that names itself iTerm2 or Ghostty, whatever
+//! its version (`tty-features.c`), so an old iTerm2, or cmux (a Ghostty),
+//! would show it as a notification. The OSC 7501 record says the same.
 
 /// Where reports go, and which.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Target {
-    /// Under tmux: OSC 7501 goes through its passthrough.
-    pub(super) tmux: bool,
-    /// The record each report addresses: under tmux the pane's (`%12` is
-    /// `tmux.12`), so the terminal outside keeps one per pane; None, the
-    /// terminal's root record.
-    pub(super) id: Option<String>,
+    /// Under tmux, the pane's record (`%12` is `tmux.12`): each report goes
+    /// through tmux's passthrough and addresses it, so the terminal outside
+    /// keeps one per pane. None: the terminal's root record, raw.
+    pub(super) tmux_pane: Option<String>,
     /// OSC 9;4 goes too.
     pub(super) bar: bool,
 }
@@ -36,24 +36,23 @@ pub(crate) struct Target {
 impl Target {
     /// What the terminal whose environment `var` reads (a variable's value
     /// by its name) takes. None when it takes no report: a VTE before 0.54
-    /// and the Linux console print an OSC they do not know.
+    /// and the Linux console print an OSC they do not know, and a tmux pane
+    /// haest cannot name would have its `clear` wipe every record on the
+    /// terminal outside.
     pub(crate) fn of(var: impl Fn(&str) -> Option<String>) -> Option<Self> {
         let old_vte = var("VTE_VERSION").is_some_and(|v| !at_least(&v, &[5400]));
-        if old_vte || var("TERM").as_deref() == Some("linux") {
+        if old_vte || var("TERM").is_some_and(|t| t.starts_with("linux")) {
             return None;
         }
         if var("TMUX").is_some_and(|t| !t.is_empty()) {
-            let tmux_bar = var("TERM_PROGRAM").as_deref() == Some("tmux")
-                && var("TERM_PROGRAM_VERSION").is_some_and(|v| at_least(&v, &[3, 7]));
+            let id = var("TMUX_PANE").and_then(|pane| pane_id(&pane))?;
             return Some(Self {
-                tmux: true,
-                id: var("TMUX_PANE").and_then(|pane| pane_id(&pane)),
-                bar: tmux_bar,
+                tmux_pane: Some(id),
+                bar: false,
             });
         }
         Some(Self {
-            tmux: false,
-            id: None,
+            tmux_pane: None,
             bar: draws_bar(&var),
         })
     }
