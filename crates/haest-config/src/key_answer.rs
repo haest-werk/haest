@@ -1,7 +1,7 @@
 //! What a key's command printed, read: a key, JSON with its expiry, or a
 //! JWT that carries its own.
 
-use std::time::SystemTime;
+use std::{ops::Range, time::SystemTime};
 
 use serde_json::{Map, Value};
 
@@ -26,15 +26,16 @@ pub(crate) const VERSION: u64 = 1;
 
 /// `printed`, read: a JSON object (`{"key", "expires_at" | "expires_in",
 /// "renew_command", "version": 1}`), else the key itself, whose expiry is a
-/// JWT's `exp` when it is one. `now` dates an `expires_in` and refuses a key
-/// that expired already.
-pub(crate) fn read(printed: &str, now: SystemTime) -> Result<Answer, KeyFailure> {
+/// JWT's `exp` when it is one. `ran` is when the command ran, on the wall
+/// clock: an `expires_in` counts from its start (the key was made no
+/// earlier), and a key that expired by its end is refused.
+pub(crate) fn read(printed: &str, ran: Range<SystemTime>) -> Result<Answer, KeyFailure> {
     let printed = printed.trim();
     if printed.is_empty() {
         return Err(KeyFailure::Empty);
     }
     let answer = if printed.starts_with('{') {
-        json(printed, now).map_err(KeyFailure::Json)?
+        json(printed, ran.start).map_err(KeyFailure::Json)?
     } else {
         Answer {
             key: printed.to_string(),
@@ -43,8 +44,8 @@ pub(crate) fn read(printed: &str, now: SystemTime) -> Result<Answer, KeyFailure>
         }
     };
     match answer.expires_at {
-        Some(t) if t <= now => Err(KeyFailure::ExpiredAlready(
-            now.duration_since(t).unwrap_or_default(),
+        Some(t) if t <= ran.end => Err(KeyFailure::ExpiredAlready(
+            ran.end.duration_since(t).unwrap_or_default(),
         )),
         _ => Ok(answer),
     }

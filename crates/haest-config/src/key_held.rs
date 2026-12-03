@@ -9,7 +9,7 @@ use std::{
 
 use crate::{
     key_answer::{self, Answer},
-    key_command,
+    key_command::{self, LeftRunning, RunFailure},
     key_failure::KeyFailure,
 };
 
@@ -45,7 +45,7 @@ impl KeyCommand {
         timeout: Duration,
     ) -> Result<String, KeyFailure> {
         let mut held = self.lock();
-        held.key(&Runner::now(env, timeout), &self.command)
+        held.key(&Runner::new(env, timeout), &self.command)
     }
 
     /// Why there is no key now, from what the last run left: None while
@@ -57,7 +57,7 @@ impl KeyCommand {
         timeout: Duration,
     ) -> Option<KeyFailure> {
         let mut held = self.lock();
-        let run = Runner::now(env, timeout);
+        let run = Runner::new(env, timeout);
         if matches!(*held, Held::Never) {
             // The first run; what it left is the answer.
             let _first = held.key(&run, &self.command);
@@ -70,37 +70,64 @@ impl KeyCommand {
     }
 }
 
-/// What a command runs with, and when: the wall clock a key's expiry is
-/// in, and the monotonic one a failure's wait counts on (a clock set back
+/// A moment on both clocks a key reads: the wall clock its expiry is in,
+/// and the monotonic one a failure's wait counts on (a clock set back
 /// never stretches it).
-struct Runner<'a> {
-    env: &'a BTreeMap<String, String>,
-    timeout: Duration,
-    now: SystemTime,
-    at: Instant,
+#[derive(Clone, Copy)]
+struct When {
+    wall: SystemTime,
+    mono: Instant,
 }
 
-impl<'a> Runner<'a> {
-    /// A run now. Read once the lock is held: a wait for another ask is
-    /// not counted.
-    fn now(env: &'a BTreeMap<String, String>, timeout: Duration) -> Self {
+impl When {
+    fn now() -> Self {
         Self {
-            env,
-            timeout,
-            now: SystemTime::now(),
-            at: Instant::now(),
+            wall: SystemTime::now(),
+            mono: Instant::now(),
         }
     }
 
-    /// `command`, run and its output read; a failure waits
-    /// [`RETRY_AFTER`] from when the run ended.
+    /// `d` later on both clocks.
+    fn after(self, d: Duration) -> Self {
+        Self {
+            wall: self.wall + d,
+            mono: self.mono + d,
+        }
+    }
+}
+
+/// What a command runs with, and when the ask came.
+struct Runner<'a> {
+    env: &'a BTreeMap<String, String>,
+    timeout: Duration,
+    at: When,
+}
+
+impl<'a> Runner<'a> {
+    /// An ask now. Made once the lock is held: a wait for another ask is
+    /// not counted.
+    fn new(env: &'a BTreeMap<String, String>, timeout: Duration) -> Self {
+        Self {
+            env,
+            timeout,
+            at: When::now(),
+        }
+    }
+
+    /// `command`, run and its output read. An `expires_in` counts from the
+    /// run's start; a key is checked, and a failure dated, at its end.
     fn answer(&self, command: &str) -> Result<Answer, Failure> {
         let started = Instant::now();
-        key_command::run(command, self.env, self.timeout)
-            .and_then(|printed| key_answer::read(&printed, self.now))
-            .map_err(|why| Failure {
-                why,
-                retry_at: self.at + started.elapsed() + RETRY_AFTER,
+        let printed = key_command::run(command, self.env, self.timeout);
+        let ended = self.at.after(started.elapsed());
+        printed
+            .and_then(|out| {
+                key_answer::read(&out, self.at.wall..ended.wall).map_err(RunFailure::from)
+            })
+            .map_err(|failed| Failure {
+                why: failed.why,
+                ended,
+                left_running: failed.left_running,
             })
     }
 }
@@ -116,10 +143,12 @@ enum Held {
     Got { got: Got, renewal: Option<Failure> },
 }
 
-/// A run that failed: why, and from when the next may run.
+/// A run that failed: why, when it ended, and the output of what it left
+/// running.
 struct Failure {
     why: KeyFailure,
-    retry_at: Instant,
+    ended: When,
+    left_running: Option<LeftRunning>,
 }
 
 /// A key a command printed, and when: its life counts from then.
@@ -135,15 +164,16 @@ impl Held {
     /// expires. With no key, `command` runs again once the last failure has
     /// waited [`RETRY_AFTER`].
     fn key(&mut self, run: &Runner<'_>, command: &str) -> Result<String, KeyFailure> {
+        let now = run.at.wall;
         let next = match self {
             Self::Never => command,
-            Self::Failed(failed) if failed.waits(run.at) => return Err(failed.why.clone()),
+            Self::Failed(failed) if failed.waits(run.at.mono) => return Err(failed.why.clone()),
             Self::Failed(_) => command,
             Self::Got { got, renewal } => {
-                if let Some(failed) = renewal.as_ref().filter(|f| f.waits(run.at)) {
-                    return got.unless_expired(run.now, &failed.why);
+                if let Some(failed) = renewal.as_ref().filter(|f| f.waits(run.at.mono)) {
+                    return got.unless_expired(now, &failed.why);
                 }
-                if !got.due(run.now) {
+                if !got.due(now) {
                     return Ok(got.answer.key.clone());
                 }
                 got.answer.renew.as_deref().unwrap_or(command)
@@ -153,16 +183,14 @@ impl Held {
             (Ok(answer), held) => {
                 let key = answer.key.clone();
                 *held = Self::Got {
-                    got: Got {
-                        answer,
-                        at: run.now,
-                    },
+                    got: Got { answer, at: now },
                     renewal: None,
                 };
                 Ok(key)
             }
             (Err(failed), Self::Got { got, renewal }) => {
-                got.unless_expired(run.now, &renewal.insert(failed).why)
+                let ended = failed.ended.wall;
+                got.unless_expired(ended, &renewal.insert(failed).why)
             }
             (Err(failed), held) => {
                 let why = failed.why.clone();
@@ -179,16 +207,18 @@ impl Held {
             Self::Got {
                 got,
                 renewal: Some(failed),
-            } => got.unless_expired(run.now, &failed.why).err(),
+            } => got.unless_expired(run.at.wall, &failed.why).err(),
             Self::Never | Self::Got { renewal: None, .. } => None,
         }
     }
 }
 
 impl Failure {
-    /// Whether the next run still waits at `at`.
+    /// Whether the next run still waits at `at`: until [`RETRY_AFTER`] has
+    /// passed since this one ended, and while what it left running holds
+    /// its output (no copies of a hung command pile up).
     fn waits(&self, at: Instant) -> bool {
-        at < self.retry_at
+        at < self.ended.mono + RETRY_AFTER || self.left_running.as_ref().is_some_and(|l| !l.ended())
     }
 }
 

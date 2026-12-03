@@ -21,6 +21,44 @@ const POLL: Duration = Duration::from_millis(10);
 /// The longest piece of the command's stderr a reason quotes.
 const STDERR_QUOTE: usize = 200;
 
+/// A run that gave no key: why, and the output of what it left running.
+pub(crate) struct RunFailure {
+    pub(crate) why: KeyFailure,
+    /// Set when the run was stopped with its output still open.
+    pub(crate) left_running: Option<LeftRunning>,
+}
+
+impl RunFailure {
+    /// A run stopped while `output` was still open.
+    fn stopped(why: KeyFailure, output: mpsc::Receiver<String>) -> Self {
+        Self {
+            why,
+            left_running: Some(LeftRunning(output)),
+        }
+    }
+}
+
+impl From<KeyFailure> for RunFailure {
+    fn from(why: KeyFailure) -> Self {
+        Self {
+            why,
+            left_running: None,
+        }
+    }
+}
+
+/// The output of what a stopped run left running: `sh` alone is stopped,
+/// and the rest of a pipeline (a vault that hangs) may hold it open.
+pub(crate) struct LeftRunning(mpsc::Receiver<String>);
+
+impl LeftRunning {
+    /// Whether the last of it has ended, closing the output. What it
+    /// printed is dropped unread: it may be a key.
+    pub(crate) fn ended(&self) -> bool {
+        !matches!(self.0.try_recv(), Err(mpsc::TryRecvError::Empty))
+    }
+}
+
 /// Runs `command` with `sh -c` in `env` alone and answers what it printed
 /// (`key_answer` reads it), or why it gave nothing. A reason quotes the
 /// command's stderr, never its stdout: that may be a key.
@@ -28,7 +66,7 @@ pub(crate) fn run(
     command: &str,
     env: &BTreeMap<String, String>,
     timeout: Duration,
-) -> Result<String, KeyFailure> {
+) -> Result<String, RunFailure> {
     let mut child = Command::new("/bin/sh")
         .arg("-c")
         .arg(command)
@@ -42,18 +80,22 @@ pub(crate) fn run(
     let stdout = drain(child.stdout.take());
     let stderr = drain(child.stderr.take());
     let deadline = Instant::now().checked_add(timeout);
-    let status = wait(&mut child, deadline, timeout)?;
+    let status = match wait(&mut child, deadline, timeout) {
+        Ok(status) => status,
+        Err(why) => return Err(RunFailure::stopped(why, stdout)),
+    };
     // Something the command left running may hold its output open: wait
     // for that no longer than the command itself had.
-    let out = stdout
-        .recv_timeout(left(deadline))
-        .map_err(|_still_open| KeyFailure::OutputHeld(timeout))?;
+    let Ok(out) = stdout.recv_timeout(left(deadline)) else {
+        return Err(RunFailure::stopped(KeyFailure::OutputHeld(timeout), stdout));
+    };
     if !status.success() {
         let err = stderr.recv_timeout(left(deadline)).unwrap_or_default();
         return Err(KeyFailure::Exit {
             status,
             said: first_line(&err),
-        });
+        }
+        .into());
     }
     Ok(out)
 }
@@ -73,7 +115,8 @@ fn wait(
                 // `sh` alone is stopped. A process group of the command's own
                 // would let all of it be stopped, but would also stop a
                 // command that reads the terminal (a passphrase prompt) the
-                // moment it tried: a background group may not.
+                // moment it tried: a background group may not. The next run
+                // waits for the rest instead (`LeftRunning`).
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(KeyFailure::Timeout(timeout));

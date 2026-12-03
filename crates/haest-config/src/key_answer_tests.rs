@@ -13,11 +13,11 @@ fn at(secs: u64) -> Option<SystemTime> {
 }
 
 fn ok(printed: &str) -> Answer {
-    read(printed, now()).unwrap_or_else(|e| panic!("{printed}: {e}"))
+    read(printed, now()..now()).unwrap_or_else(|e| panic!("{printed}: {e}"))
 }
 
 fn refused(printed: &str) -> KeyFailure {
-    match read(printed, now()) {
+    match read(printed, now()..now()) {
         Ok(a) => panic!("{printed} was read as {:?}", a.key),
         Err(e) => e,
     }
@@ -169,6 +169,17 @@ fn json_haest_cannot_read_is_refused() {
 fn a_key_that_expired_already_is_refused() {
     let why = refused(r#"{"key": "k", "expires_at": "2026-12-03T09:59:00Z"}"#);
     assert_eq!(why, KeyFailure::ExpiredAlready(Duration::from_secs(60)));
+}
+
+/// A run takes time: `expires_in` counts from its start (the key was made
+/// no earlier), and a key is refused when it expired by the run's end.
+#[test]
+fn expires_in_counts_from_the_runs_start_and_is_checked_at_its_end() {
+    let slow = now()..now() + Duration::from_secs(10);
+    let answer = read(r#"{"key": "k", "expires_in": 60}"#, slow.clone()).unwrap();
+    assert_eq!(answer.expires_at, Some(now() + Duration::from_secs(60)));
+    let why = read(r#"{"key": "k", "expires_in": 4}"#, slow);
+    assert_eq!(why, Err(KeyFailure::ExpiredAlready(Duration::from_secs(6))));
 }
 
 #[test]
