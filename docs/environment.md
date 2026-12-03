@@ -67,19 +67,51 @@ set answers. For `ANTHROPIC_API_KEY`:
 4. `ANTHROPIC_API_KEY_COMMAND`.
 
 A `_COMMAND` keeps the key out of the environment altogether. It runs with
-`sh -c` the first time the key is needed, sees haest's environment, and what
-it prints, trimmed, is the key for the rest of the run:
+`sh -c` the first time the key is needed and sees haest's environment. What
+it prints, trimmed, is the key:
 
 ```sh
 export HAEST_ANTHROPIC_API_KEY_COMMAND='security find-generic-password -s anthropic -w'
 export HAEST_OPENROUTER_API_KEY_COMMAND='pass show openrouter'
 ```
 
-A command that fails, prints nothing or runs past 30 seconds leaves the key
-unreadable: the run fails naming the variable and the command's first line
-of stderr, never what it printed. The place that was set answers even when
-it fails, so a later one never stands in for it. Base URLs, `apiKeyEnv` names
-and `HAEST_BROKER_TOKEN` are looked up the same way (a name that starts with
+#### A key that expires
+
+A command that hands out short-lived tokens (a gateway behind single
+sign-on, a cloud's access token) prints JSON instead, and haest renews the
+key before it expires, as AWS's `credential_process` and kubectl's exec
+plugins do:
+
+```json
+{"key": "eyJ...", "expires_at": "2026-12-03T11:00:00Z", "renew_command": "gw-token --refresh"}
+```
+
+| Field | |
+|---|---|
+| `key` | the key (required) |
+| `expires_at` | when it stops working: Unix seconds, or an RFC 3339 time |
+| `expires_in` | or: seconds from now (as an OAuth token answer says it) |
+| `renew_command` | what renews it; without one, the same command runs again |
+| `version` | `1`, the only version there is (optional) |
+
+A plain answer that is a JWT expires at its own `exp`, with no JSON around
+it. A key with no expiry is kept for the whole run.
+
+A key is renewed when it is needed within a minute of its expiry (or half
+its life, when that is shorter), so the next model call goes out with the
+new one. A renewal that fails keeps the old key until it expires and is
+tried again ten seconds later; once the key has expired, the call fails
+naming the variable and why the renewal failed. GenerateImage reads its key
+when the conversation starts, so it does not see a renewal.
+
+#### When a command fails
+
+A command that fails, prints nothing (or JSON with no `key`, or a key that
+expired already) or runs past 30 seconds leaves the key unreadable: the run
+fails naming the variable and the command's first line of stderr, never
+what it printed. The place that was set answers even when it fails, so a
+later one never stands in for it. Base URLs, `apiKeyEnv` names and
+`HAEST_BROKER_TOKEN` are looked up the same way (a name that starts with
 `HAEST_` is not prefixed again).
 
 ### The broker link's token

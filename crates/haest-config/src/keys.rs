@@ -5,12 +5,18 @@ use std::{
     collections::{BTreeMap, HashMap},
     fmt,
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 use haest_core::KeySource;
 
-use crate::key_command;
+use crate::{
+    key_command,
+    key_held::{Held, Runner},
+};
+
+/// What tells the time: the system's clock, or a test's.
+type Clock = Arc<dyn Fn() -> SystemTime + Send + Sync>;
 
 /// The prefix of haest's own name for a variable: `HAEST_ANTHROPIC_API_KEY`
 /// is asked before `ANTHROPIC_API_KEY`.
@@ -39,12 +45,23 @@ const COMMAND: &str = "_COMMAND";
 /// An empty value counts as unset, as every key source answers.
 ///
 /// A command runs with `sh -c`, in these variables alone, the first time its
-/// key is asked; what it printed, trimmed, then answers for the rest of the
-/// process (each [`clone`](Clone::clone) shares it). One that fails, prints
-/// nothing or outlasts the [timeout](Self::with_command_timeout) answers
-/// None, and [`why_none`](KeySource::why_none) says why: the place that was
-/// set answers, even when it fails, so a later one (a key that may be
-/// another program's) never stands in for it.
+/// key is asked, and its answer is kept (each [`clone`](Clone::clone) shares
+/// it). It prints the key itself, trimmed; or a JSON object,
+/// `{"key": "...", "expires_at": ..., "renew_command": "..."}`, where
+/// `expires_at` is Unix seconds or an RFC 3339 time (or `expires_in`,
+/// seconds from now), `renew_command` is optional and an optional
+/// `"version": 1` is the only version there is. A plain key that is a JWT
+/// expires at its `exp`. A key with no expiry is kept for the process; one
+/// that expires is renewed when it is asked for within a minute of its
+/// expiry (or half its life, when that is shorter): its `renew_command`
+/// runs, else the same command again. A renewal that fails keeps the key
+/// until it expires and is tried again ten seconds later.
+///
+/// A command that fails, prints nothing (or JSON with no `key`) or outlasts
+/// the [timeout](Self::with_command_timeout) answers None, and
+/// [`why_none`](KeySource::why_none) says why: the place that was set
+/// answers, even when it fails, so a later one (a key that may be another
+/// program's) never stands in for it.
 ///
 /// ```
 /// use haest_config::Keys;
@@ -67,9 +84,10 @@ const COMMAND: &str = "_COMMAND";
 #[derive(Clone)]
 pub struct Keys {
     vars: BTreeMap<String, String>,
-    /// Each command's answer by its variable: it runs once.
-    ran: Arc<Mutex<HashMap<String, Result<String, String>>>>,
+    /// Each command's answer by its variable: run once, renewed when due.
+    ran: Arc<Mutex<HashMap<String, Held>>>,
     timeout: Duration,
+    clock: Clock,
 }
 
 impl Keys {
@@ -138,13 +156,18 @@ impl Keys {
             })
     }
 
-    /// `command`'s answer, run the first time `var` is asked.
+    /// `command`'s key: run the first time `var` is asked, renewed when due.
     fn run(&self, var: &str, command: &str) -> Result<String, String> {
+        let run = Runner {
+            env: &self.vars,
+            timeout: self.timeout,
+            now: (self.clock)(),
+        };
         // Held while it runs: two asks at once run it once.
         let mut ran = self.ran.lock().unwrap_or_else(|e| e.into_inner());
         ran.entry(var.to_string())
-            .or_insert_with(|| key_command::run(var, command, &self.vars, self.timeout))
-            .clone()
+            .or_insert_with(|| Held::fetch(&run, var, command))
+            .key(&run, var, command)
     }
 }
 
@@ -154,6 +177,7 @@ impl Default for Keys {
             vars: BTreeMap::new(),
             ran: Arc::default(),
             timeout: key_command::DEFAULT_TIMEOUT,
+            clock: Arc::new(SystemTime::now),
         }
     }
 }
@@ -202,6 +226,15 @@ impl fmt::Debug for Keys {
         f.debug_tuple("Keys")
             .field(&self.names().collect::<Vec<_>>())
             .finish()
+    }
+}
+
+#[cfg(test)]
+impl Keys {
+    /// These keys on a test's clock: an expiry comes when the test says.
+    fn with_clock(mut self, now: impl Fn() -> SystemTime + Send + Sync + 'static) -> Self {
+        self.clock = Arc::new(now);
+        self
     }
 }
 

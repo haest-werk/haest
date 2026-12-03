@@ -36,6 +36,9 @@ toml = "1.1"
 # A table setting's value read into its typed field, and written back.
 serde = { workspace = true }
 thiserror = { workspace = true }
+# A key command's JSON answer, and a JWT key's payload (its `exp`).
+serde_json = { workspace = true }
+base64 = "0.22"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time"] }

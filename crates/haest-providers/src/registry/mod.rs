@@ -15,6 +15,7 @@
 //!
 //! [`KeySource`]: haest_core::KeySource
 
+mod built;
 mod builtin;
 mod custom;
 mod error;
@@ -28,6 +29,8 @@ mod tests_custom;
 mod tests_file;
 #[cfg(test)]
 mod tests_pricing;
+#[cfg(test)]
+mod tests_renewed;
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -37,10 +40,11 @@ use std::{
 };
 
 use haest_core::{
-    KeySourceRef,
+    KeySource, KeySourceRef,
     provider::{ModelError, ModelResolver, ProviderRef, ResolvedModel, parse_model_spec},
 };
 
+use built::{Built, Recording};
 pub(crate) use builtin::paper_instruments_options;
 use builtin::{anthropic_options, openai_options, openrouter_options};
 pub use custom::{CustomProviderConfig, CustomProviders, Dialect, load_custom_providers};
@@ -94,9 +98,13 @@ impl Default for Shared {
 /// id; it is also haest-core's [`ModelResolver`], what the agent loop asks
 /// for a model, so the registry goes into `AgentDeps` as it is. A provider is
 /// built on its name's first resolve and kept: later specs with that name
-/// share it, and the key it read then stays its key. A name that fails is
-/// tried again on the next resolve. The key source is asked with nothing
-/// locked, so a slow one holds up only the name it is asked for.
+/// share it while the key source answers what it did for every name the
+/// build asked (its key, its base URL). When one answers differently (a key
+/// the host renewed), the next resolve builds the provider again; the loop
+/// resolves before every model call, so the next call sends the new key. A
+/// name that fails is tried again on the next resolve. The key source is
+/// asked with nothing locked, so a slow one holds up only the name it is
+/// asked for.
 ///
 /// Cloning is cheap, and the clones share what was built: one registry
 /// serves every agent of a conversation. A `with_*` setter gives the registry
@@ -136,7 +144,7 @@ impl Default for Shared {
 pub struct ProviderRegistry {
     setup: Arc<Setup>,
     /// What has been built, by provider name; shared by the clones.
-    cache: Arc<Mutex<HashMap<String, ProviderRef>>>,
+    cache: Arc<Mutex<HashMap<String, Arc<Built>>>>,
 }
 
 /// What a [`ProviderRegistry`] builds from.
@@ -336,18 +344,27 @@ impl ProviderRegistry {
         if let Some(p) = self.setup.providers.get(name) {
             return Ok(ResolvedModel::new(p.clone(), model));
         }
-        if let Some(p) = self.built().get(name) {
-            return Ok(ResolvedModel::new(p.clone(), model));
+        // The key source is asked with the lock released: it may take its
+        // time (a command renewing a key), and only this name waits for it.
+        let keys = self.setup.keys.as_ref();
+        let kept = self.built().get(name).cloned();
+        if let Some(b) = kept.as_ref().filter(|b| b.current(keys)) {
+            return Ok(ResolvedModel::new(b.provider.clone(), model));
         }
-        // Built with the lock released: a key source may take its time, and
-        // only this name waits for it. Two first resolves of one name both
-        // build; the first kept is the one every spec shares.
-        let built = self.build(name)?;
-        let provider = self
-            .built()
-            .entry(name.to_string())
-            .or_insert(built)
-            .clone();
+        let recording = Recording::new(keys);
+        let provider = self.build(name, &recording)?;
+        let built = Arc::new(recording.built(provider));
+        // Two resolves of one name may both build: the first kept is the one
+        // every spec shares, and one kept since this resolve looked is newer.
+        let mut map = self.built();
+        let provider = match map.get(name) {
+            Some(b) if kept.as_ref().is_none_or(|k| !Arc::ptr_eq(k, b)) => b.provider.clone(),
+            _ => {
+                let provider = built.provider.clone();
+                map.insert(name.to_string(), built);
+                provider
+            }
+        };
         Ok(ResolvedModel::new(provider, model))
     }
 
@@ -373,15 +390,16 @@ impl ProviderRegistry {
 
     /// What has been built. Nothing panics while holding it, so a poisoned
     /// lock still holds a whole map.
-    fn built(&self) -> MutexGuard<'_, HashMap<String, ProviderRef>> {
+    fn built(&self) -> MutexGuard<'_, HashMap<String, Arc<Built>>> {
         self.cache.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn build(&self, name: &str) -> Result<ProviderRef, ModelError> {
+    /// `name`'s provider, its key and base URL asked of `keys`.
+    fn build(&self, name: &str, keys: &dyn KeySource) -> Result<ProviderRef, ModelError> {
         let o = &self.setup.shared;
         let (http, retry, wait, stall) =
             (o.http.clone(), o.retry, o.headers_timeout, o.stall_timeout);
-        let (options, from) = self.provider_options(name)?;
+        let (options, from) = self.provider_options(name, keys)?;
         if let Some(url) = options.base_url() {
             check_endpoint_url(url).map_err(|source| ModelError::Unavailable {
                 provider: name.to_string(),
@@ -421,15 +439,13 @@ impl ProviderRegistry {
     }
 
     /// `name`'s options, its providers.json entry else the built-in, and
-    /// where its base URL is set.
-    fn provider_options(&self, name: &str) -> Result<(Options, &'static str), ModelError> {
-        let Setup {
-            keys,
-            custom,
-            shared,
-            ..
-        } = &*self.setup;
-        let keys = keys.as_ref();
+    /// where its base URL is set; what they need asked of `keys`.
+    fn provider_options(
+        &self,
+        name: &str,
+        keys: &dyn KeySource,
+    ) -> Result<(Options, &'static str), ModelError> {
+        let Setup { custom, shared, .. } = &*self.setup;
         if let Some(entry) = custom.get(name) {
             let cfg = entry.map_err(|problem| ModelError::Unavailable {
                 provider: name.to_string(),

@@ -29,6 +29,18 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 - haest-config: `Keys` is that source for the CLI, ACP, `--stdio` and the
   daemon (`Keys::key` does the lookup above, `Keys::get` still reads one
   variable as it is); `Keys::with_command_timeout` sets the 30 seconds.
+- A key that expires: a `_COMMAND` may print JSON, `{"key", "expires_at"
+  (Unix seconds or RFC 3339) or "expires_in", "renew_command", "version":
+  1}`, and a plain key that is a JWT expires at its `exp`. haest renews it
+  when it is asked for within a minute of its expiry (or half its life):
+  its `renew_command` runs, else the same command again, as AWS's
+  `credential_process` and kubectl's exec plugins renew. A renewal that
+  fails keeps the key until it expires and is tried again ten seconds
+  later. GenerateImage reads its key at the start and sees no renewal.
+- haest-providers: `ProviderRegistry` builds a provider again when the key
+  source answers differently for a name the build asked (its key, its base
+  URL), so a renewed key goes out with the next model call. A key source
+  whose answers never change builds each provider once, as before.
 
 ## 0.10.0 (2026-12-03)
 

@@ -1194,6 +1194,7 @@ dependencies = [
 name = "haest-config"
 version = "0.10.0"
 dependencies = [
+ "base64 0.22.1",
  "haest-core",
  "haest-mcp",
  "haest-mods",
@@ -1202,6 +1203,7 @@ dependencies = [
  "haest-tools",
  "haest-workspace",
  "serde",
+ "serde_json",
  "thiserror",
  "tokio",
  "toml",

@@ -16,9 +16,10 @@ pub(crate) const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 /// The longest piece of the command's stderr a reason quotes.
 const STDERR_QUOTE: usize = 200;
 
-/// Runs `command` with `sh -c` in `env` alone and answers what it printed,
-/// trimmed; or why it gave nothing, naming `var` (the `_COMMAND` variable).
-/// A reason quotes the command's stderr, never its stdout: that may be a key.
+/// Runs `command` with `sh -c` in `env` alone and answers what it printed
+/// (`key_answer` reads it); or why it gave nothing, naming `var` (the
+/// `_COMMAND` variable). A reason quotes the command's stderr, never its
+/// stdout: that may be a key.
 pub(crate) fn run(
     var: &str,
     command: &str,
@@ -63,11 +64,7 @@ pub(crate) fn run(
             quote(&err)
         ));
     }
-    let key = out.trim();
-    if key.is_empty() {
-        return Err(format!("{var}: its command printed nothing"));
-    }
-    Ok(key.to_string())
+    Ok(out)
 }
 
 /// Everything `pipe` gives, read on a thread of its own so a full pipe never
