@@ -143,6 +143,11 @@ impl<S: Screen> Inline<S> {
             self.put(above - count, &rows[..n])?;
             rows = &rows[n..];
         }
+        // Writing left the cursor after the last row: back to where
+        // [`Self::follow_screen`] expects it, the pane's first cell, hidden
+        // until the next draw places the caret.
+        self.cursor = self.area.as_position();
+        self.screen.caret(self.cursor, false)?;
         self.screen.flush()
     }
 

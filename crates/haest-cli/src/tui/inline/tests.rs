@@ -19,7 +19,7 @@ fn lines(texts: &[&str]) -> Vec<Line<'static>> {
 }
 
 /// A pane `height` rows tall, each row its name.
-fn pane(inline: &mut Inline<TestBackend>, names: &[&str]) {
+fn pane(inline: &mut Inline<impl Screen>, names: &[&str]) {
     let height = u16::try_from(names.len()).unwrap();
     inline
         .draw(height, |buf| {
@@ -102,6 +102,69 @@ fn leaving_blanks_the_pane_and_shows_the_caret_under_the_transcript() {
     assert_eq!(rows(inline.screen().buffer()), ["a", "b", "", "", "", ""]);
     assert!(inline.screen().cursor_visible());
     assert_eq!(inline.screen().cursor_position(), Position::new(0, 2));
+}
+
+/// `TestBackend` with the cursor a terminal has: after the last cell
+/// written, home once a scroll region is reset, where a clear starts.
+struct Vt(TestBackend);
+
+impl Screen for Vt {
+    fn size(&mut self) -> io::Result<Size> {
+        Screen::size(&mut self.0)
+    }
+
+    fn cursor(&mut self) -> io::Result<Position> {
+        Screen::cursor(&mut self.0)
+    }
+
+    fn draw<'a>(
+        &mut self,
+        cells: impl Iterator<Item = (u16, u16, &'a ratatui::buffer::Cell)>,
+    ) -> io::Result<()> {
+        let cells: Vec<_> = cells.collect();
+        let last = cells.last().map(|&(x, y, _)| Position::new(x + 1, y));
+        Screen::draw(&mut self.0, cells.into_iter())?;
+        if let Some(at) = last {
+            let Ok(()) = self.0.set_cursor_position(at);
+        }
+        Ok(())
+    }
+
+    fn scroll_up(&mut self, bottom: u16, n: u16) -> io::Result<()> {
+        Screen::scroll_up(&mut self.0, bottom, n)?;
+        let Ok(()) = self.0.set_cursor_position(Position::ORIGIN);
+        Ok(())
+    }
+
+    fn clear_from(&mut self, row: u16) -> io::Result<()> {
+        Screen::clear_from(&mut self.0, row)
+    }
+
+    fn caret(&mut self, at: Position, shown: bool) -> io::Result<()> {
+        Screen::caret(&mut self.0, at, shown)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn sync(&mut self, _on: bool) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The terminal resized right after lines went above the pane, before the
+/// pane was drawn again (writing them left the cursor at their end): the
+/// pane is drawn right under them, with no blank rows or old pane between.
+#[test]
+fn a_resize_right_after_lines_keeps_the_pane_under_them() {
+    let mut inline = Inline::new(Vt(TestBackend::new(20, 8))).unwrap();
+    pane(&mut inline, &["P1", "P2"]);
+    inline.insert(&lines(&["a", "b", "c"])).unwrap();
+    inline.screen_mut().0.resize(20, 9);
+    pane(&mut inline, &["P1", "P2"]);
+    let screen = rows(inline.screen().0.buffer());
+    assert_eq!(screen[..5], ["a", "b", "c", "P1", "P2"], "{screen:?}");
 }
 
 /// A smaller screen keeps the whole pane on it, drawn again at its new
