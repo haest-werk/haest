@@ -30,8 +30,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   stretch the wait); 0.10.1 kept the failure for the life of the process.
   Asking why a key is missing never runs its command again. A slow command
   holds up only its own key, not every key. An expiry or a command timeout
-  past what the clock holds is none, where it panicked, and an RFC 3339
-  expiry on a date no calendar has (February 31) is refused.
+  past what the clock holds is none, where it panicked. An RFC 3339 expiry
+  is read on its fixed layout: a date no calendar has (February 31), a
+  one-digit field or a decimal point with no digits is refused, and a time
+  before 1970 is a key that expired already.
 - haest-providers: a base URL whose source the host set but could not
   read (`ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`, `OPENROUTER_BASE_URL` or
   `PAPERINSTRUMENTS_BASE_URL` from a failed command) makes its provider
@@ -39,7 +41,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   a key meant for a gateway went to the vendor. haest-runtime's
   GenerateImage is left out with the reason the same way.
 - haest-cli: a `HAEST_BROKER_TOKEN` whose command failed is said, and the
-  broker is not dialed without it.
+  broker is not dialed without it. With no `broker_url` the token is not
+  read at all, so its command (a vault that may ask for a touch) never runs.
 - haest-core: `KeySource::key`'s docs say a source may block while it
   fetches the value.
 - Every crate's `rust-version` is 1.95, the oldest Rust the workspace

@@ -215,6 +215,23 @@ fn a_broker_that_refuses_the_token_is_said_and_not_dialed_again() {
     assert_eq!(code, Some(0), "{stderr}");
 }
 
+/// With no broker to link to, the token is never read: its command (a vault
+/// that may ask for a touch) does not run.
+#[test]
+fn with_no_broker_url_the_tokens_command_never_runs() {
+    let home = Home::new("broker-token-unused");
+    let model = FakeModel::new([Reply::Text("unlinked".into())]);
+    home.serve(&model);
+    let ran = home.0.join("token-ran");
+    let mark = format!("touch '{}'; echo tok", ran.display());
+    let mut host = Parent::start_with(&home, &[], &[("HAEST_BROKER_TOKEN_COMMAND", &mark)]);
+    host.turn("t1", "hello");
+    assert_eq!(host.reply("t1").last().unwrap()["ok"], true);
+    let (code, stderr) = host.finish();
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(!ran.exists(), "the token's command ran with no broker_url");
+}
+
 /// A token whose command failed is said, and the broker is never dialed
 /// without it: the run goes on unlinked.
 #[test]

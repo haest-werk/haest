@@ -296,10 +296,10 @@ fn control_socket(
     }
 }
 
-/// The broker link: `broker_url`, `broker_access`, and the token (the key
-/// `HAEST_BROKER_TOKEN`, read once at the start), or why it could not be
-/// read.
-type BrokerLink = (Option<String>, BrokerAccess, Result<Option<String>, String>);
+/// The broker link `broker_url` names: the URL, `broker_access`, and the
+/// token (the key `HAEST_BROKER_TOKEN`, read once at the start and only
+/// when there is a URL), or why it could not be read.
+type BrokerLink = (String, BrokerAccess, Result<Option<String>, String>);
 
 /// How long a closing run waits for the broker link to hand over the last
 /// frames.
@@ -319,10 +319,10 @@ const BROKER_DRAIN: std::time::Duration = std::time::Duration::from_secs(2);
 /// stream gets the line either way, in the catch-up or after it.
 fn broker_link(
     session: &Session,
-    (url, access, token): BrokerLink,
+    link: Option<BrokerLink>,
     ui: &Arc<TermUi>,
 ) -> Option<tokio::task::JoinHandle<()>> {
-    let url = url.filter(|u| !u.trim().is_empty())?;
+    let (url, access, token) = link?;
     let token = match token {
         Ok(token) => token,
         Err(why) => {
@@ -361,9 +361,9 @@ fn broker_link(
 
 /// A peer may answer approval asks: the control socket or the broker link
 /// gives `command` access. A run at a terminal then asks both.
-fn peers_answer(control: ControlSocket, (url, access, _): &BrokerLink) -> bool {
-    let broker = url.as_deref().is_some_and(|u| !u.trim().is_empty());
-    matches!(control, ControlSocket::Command) || (broker && matches!(access, BrokerAccess::Command))
+fn peers_answer(control: ControlSocket, broker: Option<&BrokerLink>) -> bool {
+    matches!(control, ControlSocket::Command)
+        || broker.is_some_and(|(_, access, _)| matches!(access, BrokerAccess::Command))
 }
 
 /// `1 background job`, `2 background jobs`.
@@ -513,11 +513,12 @@ async fn main() -> ExitCode {
     let control = (loaded.config.control_socket, loaded.config.control_dir());
     #[cfg(feature = "daemon")]
     let control_dir = control.1.clone();
-    let broker: BrokerLink = (
-        loaded.config.broker_url.clone(),
-        loaded.config.broker_access,
-        haest::core::__private::read_key(&loaded.keys, "HAEST_BROKER_TOKEN"),
-    );
+    let broker: Option<BrokerLink> = (loaded.config.broker_url.clone())
+        .filter(|url| !url.trim().is_empty())
+        .map(|url| {
+            let token = haest::core::__private::read_key(&loaded.keys, "HAEST_BROKER_TOKEN");
+            (url, loaded.config.broker_access, token)
+        });
     if stdio && (args.print || args.json || args.prompt_text().is_some()) {
         return fail(
             2,
@@ -558,7 +559,7 @@ async fn main() -> ExitCode {
     } else {
         let interactive = ask::interactive(args.json);
         let term = TermPrompter::new(ui.clone(), interactive);
-        if interactive.is_ok() && peers_answer(control.0, &broker) {
+        if interactive.is_ok() && peers_answer(control.0, broker.as_ref()) {
             CliPrompter::Shared(term, SessionPrompter::new(hub.clone()))
         } else {
             CliPrompter::Term(term)
