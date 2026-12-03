@@ -87,13 +87,17 @@ pub(crate) fn choose(
     }
 }
 
-/// Can this terminal show the pane: stdin and stdout are a terminal, and
-/// not one that cannot move its cursor.
+/// Can this terminal show the pane: stdin, stdout and stderr are a
+/// terminal (stderr sent elsewhere, `2>log`, keeps what haest says there
+/// out of the pane's rows and in the log), and not one that cannot move
+/// its cursor.
 pub(crate) fn terminal() -> Result<(), &'static str> {
     if !io::stdin().is_terminal() {
         Err("stdin is not a terminal")
     } else if !io::stdout().is_terminal() {
         Err("stdout is not a terminal")
+    } else if !io::stderr().is_terminal() {
+        Err("stderr is not a terminal")
     } else if std::env::var_os("TERM").is_some_and(|t| t == "dumb") {
         Err("TERM=dumb cannot draw it")
     } else {

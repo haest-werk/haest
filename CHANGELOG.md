@@ -204,7 +204,7 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `-p`, `--json`, `--stdio`, `haest ctl` and a background session's own
   process draw lines whatever the setting says, and print exactly what
   they printed (only the `--ui tui` flag gets a note on stderr why); an
-  interactive run that cannot draw the pane (stdin or stdout not a
+  interactive run that cannot draw the pane (stdin, stdout or stderr not a
   terminal, `TERM=dumb`, a terminal under 20x5) says so and draws lines.
   Built on ratatui and crossterm, both pure Rust: `cargo install
   haest-cli` needs no native library (PLAN.md D79).

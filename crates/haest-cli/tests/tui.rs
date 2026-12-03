@@ -254,6 +254,41 @@ fn a_terminal_too_small_for_the_pane_gets_lines_and_says_why() {
     assert_eq!(exit_code(&mut child, &pty), Some(0), "{:?}", pty.screen());
 }
 
+/// stderr sent elsewhere (`2>log`): what haest says there must reach it,
+/// not the pane's rows, so the run gets the line prompt and says why.
+#[test]
+fn stderr_not_at_the_terminal_gets_lines_and_says_why() {
+    let home = Home::new("tui-stderr");
+    let model = FakeModel::new(Vec::<Reply>::new());
+    home.serve(&model);
+    let (mut pty, end) = sized(80, 24);
+    let on = || Stdio::from(end.try_clone().unwrap());
+    let mut child = Reaped(
+        home.command(&["--ui", "tui", "-m", "local:m"])
+            .env(LOCAL_KEY.0, LOCAL_KEY.1)
+            .stdin(on())
+            .stdout(on())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    // The line prompt's `> `, or the pane's first question.
+    let started = pty.wait_for(Duration::from_secs(30), |s| {
+        s.contains("> ") || s.contains("\x1b[c")
+    });
+    assert!(started, "nothing started:\n{:?}", pty.screen());
+    assert!(
+        !pty.screen().contains("\x1b[?2004h\x1b[?u"),
+        "the pane started:\n{:?}",
+        pty.screen()
+    );
+    pty.type_keys("\x04");
+    assert_eq!(exit_code(&mut child, &pty), Some(0), "{:?}", pty.screen());
+    let mut said = String::new();
+    std::io::Read::read_to_string(&mut child.stderr.take().unwrap(), &mut said).unwrap();
+    assert!(said.contains("stderr is not a terminal"), "{said:?}");
+}
+
 /// `-p`, `--json` and `--stdio` never draw the pane: with `ui = tui` set
 /// they print what they always printed; only the `--ui tui` flag gets a
 /// note why.
