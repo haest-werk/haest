@@ -90,6 +90,25 @@ haest_core::word_enum! {
     }
 }
 
+haest_core::word_enum! {
+    /// Whether haest tells the terminal what it is doing: the `term_status`
+    /// setting. A report is an escape sequence on stderr that the terminal
+    /// shows where it likes (a tab, a badge), never text on the screen.
+    /// haest may add a mode in a minor release.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+    #[non_exhaustive]
+    pub enum TermStatus ("term_status") {
+        /// Reported when stderr is a terminal that is not dumb, and the run
+        /// is not `--json` or `--stdio`: working, waiting for the human,
+        /// done, failed (OSC 7501), and a progress bar (OSC 9;4) where the
+        /// terminal is known to draw one.
+        #[default]
+        Auto = "auto",
+        /// Never reported.
+        Off = "off",
+    }
+}
+
 /// The variables `env_passthrough = core` passes on, when haest has them:
 /// `PATH`, the shell, the temp dirs, `HOME`, the locale and the user. Codex's list.
 pub const CORE_VARS: &[&str] = &[
@@ -175,6 +194,9 @@ pub struct Config {
     /// terminal (never with `--json` or `--stdio`). Default on: it changes
     /// no run, no file and no pipe.
     pub spinner: bool,
+    /// Whether haest reports its status to the terminal ([`TermStatus`]).
+    /// Default auto: when stderr is a terminal.
+    pub term_status: TermStatus,
 }
 
 impl Config {
@@ -183,7 +205,7 @@ impl Config {
     /// no profile, no trusted dirs, `env_passthrough = core`, no `env`, `mcp`
     /// off, no routing, a ring of 1000 frames, not driven over stdio, no
     /// control socket, no broker link, no hooks, markdown drawn at a
-    /// terminal, the spinner on.
+    /// terminal, the spinner on, the status reported to the terminal.
     pub fn bare(cwd: impl Into<PathBuf>, home: impl Into<PathBuf>) -> Self {
         Settings::bare(cwd, home).into()
     }
@@ -273,6 +295,7 @@ impl From<Settings> for Config {
             hooks: HookSettings::default(),
             markdown: Markdown::Auto,
             spinner: true,
+            term_status: TermStatus::Auto,
         }
     }
 }
@@ -303,6 +326,7 @@ impl fmt::Debug for Config {
             hooks,
             markdown,
             spinner,
+            term_status,
         } = self;
         f.debug_struct("Config")
             .field("settings", settings)
@@ -323,6 +347,7 @@ impl fmt::Debug for Config {
             .field("hooks", hooks)
             .field("markdown", markdown)
             .field("spinner", spinner)
+            .field("term_status", term_status)
             .finish()
     }
 }

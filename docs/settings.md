@@ -33,7 +33,7 @@ whole config files.
 | Caps | [`max_turn_usd`](#max_turn_usd), [`max_turn_tokens`](#max_turn_tokens), [`max_request_tokens`](#max_request_tokens), [`max_turn_steps`](#max_turn_steps), [`max_turn_minutes`](#max_turn_minutes), [`max_repeats`](#max_repeats), [`max_conversation_usd`](#max_conversation_usd), [`max_conversation_tokens`](#max_conversation_tokens), [`wind_down_at`](#wind_down_at), [`context_window`](#context_window), [`compact_at`](#compact_at), [`timeouts`](#timeouts), [`limits`](#limits) |
 | Subagents | [`max_agent_turns`](#max_agent_turns), [`max_agent_depth`](#max_agent_depth), [`max_subagents`](#max_subagents), [`subagent_usd`](#subagent_usd), [`subagent_steps`](#subagent_steps), [`subagent_minutes`](#subagent_minutes), [`subagent_budgets`](#subagent_budgets) |
 | Watching and driving | [`event_ring`](#event_ring), [`stdio`](#stdio), [`background_session`](#background_session), [`control_socket`](#control_socket), [`control_dir`](#control_dir), [`broker_url`](#broker_url), [`broker_access`](#broker_access), [`durable`](#durable) |
-| Terminal | [`spinner`](#spinner), [`markdown`](#markdown) |
+| Terminal | [`spinner`](#spinner), [`markdown`](#markdown), [`term_status`](#term_status) |
 | Paths | [`data_dir`](#data_dir), [`config_dir`](#config_dir), [`debug`](#debug) |
 | [Profiles](#profiles) | the built-in ones, and your own |
 
@@ -996,6 +996,21 @@ How the answer shows when stdout is a terminal: auto (drawn as markdown: tables,
 config.toml   markdown = "off"
 variable      HAEST_MARKDOWN=off
 flag          --markdown off
+```
+
+### `term_status`
+
+Tell the terminal what haest is doing, as an escape sequence it shows where it likes (a tab, a badge), never as text: auto (working, waiting for you, done, failed, and a progress bar where the terminal draws one) or off.
+auto reports only when stderr is a terminal that is not `TERM=dumb` (nor the Linux console, which prints what it does not know), and never with `--json` or `--stdio`; stdout may go anywhere. The report is OSC 7501, the Program Status Protocol: `working` while a turn runs, with what it does (thinking, the tool call that runs), changed only when that changes; `blocked` while an approval waits for you; `done` when the turn answered, `error` when it failed, `idle` when you interrupted it. Just before haest exits, `-p` says `done` or `error` again, so the terminal keeps it; any other exit clears it. A terminal that does not know OSC 7501 ignores it (a VTE before 0.54 would print it, so it gets none). Under tmux, which drops OSC 7501, the report goes through its passthrough (`set -g allow-passthrough on`) as the pane's own record. The progress bar (OSC 9;4, an indeterminate bar while a turn runs) goes only where it is known to be drawn: Ghostty 1.2+, iTerm2 3.6.6+, WezTerm builds from 2025-02-10, Windows Terminal, VS Code 1.97+ (its `${progress}` tab title), Konsole 26.04+, Ptyxis 48+, and tmux 3.7+, which hands it on to a terminal that draws it. Elsewhere OSC 9 can show as a notification.
+
+- Takes: one of `auto`, `off`
+- Default: `auto`
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   term_status = "off"
+variable      HAEST_TERM_STATUS=off
+flag          --term-status off
 ```
 
 ## Paths
