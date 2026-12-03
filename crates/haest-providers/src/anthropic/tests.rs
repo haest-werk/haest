@@ -269,7 +269,11 @@ fn effort_maps_to_adaptive_thinking_on_current_models_and_a_budget_on_legacy_one
         json!({"thinking": {"type": "enabled", "budget_tokens": 2048}})
     );
     assert_eq!(params("claude-sonnet-5", None), json!({}));
-    assert_eq!(params("claude-sonnet-5", Some(Effort::Off)), json!({}));
+    // B5: Claude Sonnet 5 thinks unasked, so `off` must say so.
+    assert_eq!(
+        params("claude-sonnet-5", Some(Effort::Off)),
+        json!({"thinking": {"type": "disabled"}})
+    );
     let params = build_anthropic_params("anthropic", &request("claude-sonnet-5"));
     assert_eq!(
         params["system"],

@@ -284,26 +284,55 @@ pub(crate) fn uses_budget_thinking(model: &str) -> bool {
             .any(|f| model.contains(&format!("claude-{f}-4-2025")))
 }
 
+/// The Claude family and version `model` names: `claude-opus-5-5` is
+/// `("opus", Some((5, 5)))`, `claude-sonnet-5` and `claude-opus-4-20250514`
+/// have minor version 0 (a date is no version), `claude-mythos-preview` has
+/// none, and the old naming (`claude-3-7-sonnet`) puts the version first and
+/// gives no family. None for a model that is not Claude.
+fn claude_model(model: &str) -> Option<(&str, Option<(u32, u32)>)> {
+    let (_, rest) = model.split_once("claude-")?;
+    let mut parts = rest.split('-').peekable();
+    let old_naming = parts.peek()?.starts_with(|c: char| c.is_ascii_digit());
+    let family = if old_naming { "" } else { parts.next()? };
+    let digits = |part: &str| -> String { part.chars().take_while(char::is_ascii_digit).collect() };
+    let Some(major) = parts.next().and_then(|p| digits(p).parse().ok()) else {
+        return Some((family, None));
+    };
+    let minor = parts
+        .next()
+        .map(digits)
+        .filter(|d| (1..=2).contains(&d.len()))
+        .and_then(|d| d.parse().ok());
+    Some((family, Some((major, minor.unwrap_or(0)))))
+}
+
 /// Models that think with no `thinking` field (Claude 5 and later, Fable,
 /// Mythos): their thinking is on until a request turns it off. The older
 /// ones think only when an effort turns it on.
 pub(crate) fn thinks_unasked(model: &str) -> bool {
-    model.match_indices("claude-").any(|(i, _)| {
-        let mut parts = model[i + "claude-".len()..].split('-');
-        let first = parts.next().unwrap_or_default();
-        if matches!(first, "fable" | "mythos") {
-            return true;
+    match claude_model(model) {
+        Some(("fable" | "mythos", _)) => true,
+        Some((_, Some((major, _)))) => major >= 5,
+        _ => false,
+    }
+}
+
+/// What `effort = off` sends a model that [`thinks_unasked`], from
+/// Anthropic's per-model table: `disabled` on Claude Haiku 5.5, Opus 5 and
+/// Sonnet 5, and `between_tools` (no up-front thinking) on Sonnet 5.5, which
+/// refuses `disabled`. Each works at `high` effort or below, and `off` sends
+/// no effort: every one of these defaults to `high` or `medium`. None for
+/// the models whose thinking cannot be turned off (Opus 5.5, Fable, Mythos:
+/// a 400 with either), for a model haest does not know, and for one that
+/// thinks only when asked (no `thinking` field is off there).
+fn thinking_off(model: &str) -> Option<Value> {
+    match claude_model(model)? {
+        ("haiku", Some((5, 5))) | ("opus" | "sonnet", Some((5, 0))) => {
+            Some(json!({"type": "disabled"}))
         }
-        // `claude-3-7-sonnet` puts the version first, `claude-opus-5-5` after
-        // the family.
-        let version = if first.starts_with(|c: char| c.is_ascii_digit()) {
-            first
-        } else {
-            parts.next().unwrap_or_default()
-        };
-        let major: String = version.chars().take_while(char::is_ascii_digit).collect();
-        major.parse::<u32>().is_ok_and(|major| major >= 5)
-    })
+        ("sonnet", Some((5, 5))) => Some(json!({"type": "between_tools"})),
+        _ => None,
+    }
 }
 
 fn budget(effort: Effort) -> u32 {
@@ -322,8 +351,9 @@ fn budget(effort: Effort) -> u32 {
 const MIN_BUDGET: u32 = 1024;
 
 /// `thinking` (+ `output_config`) for `effort` in a request capped at
-/// `max_tokens`; empty for `off`, and for no effort unless `display` asks
-/// for the text of a model that thinks anyway.
+/// `max_tokens`. For `off`, the value that turns the model's thinking off
+/// where it has one ([`thinking_off`]), else nothing; for no effort,
+/// nothing unless `display` asks for the text of a model that thinks anyway.
 ///
 /// A model that [`uses_budget_thinking`] gets a token budget (2,048 for low
 /// up to 31,999 for max), cut to below `max_tokens` as Anthropic requires;
@@ -348,7 +378,13 @@ pub(crate) fn thinking_params(
     let mut out = Map::new();
     let summarized = display == ThinkingDisplay::Summarized;
     let (mut thinking, level) = match effort {
-        Some(Effort::Off) => return out,
+        Some(Effort::Off) => {
+            // Never with a `display`: a 400 beside either value.
+            if let Some(off) = thinking_off(model) {
+                out.insert("thinking".into(), off);
+            }
+            return out;
+        }
         None if summarized && thinks_unasked(model) => (json!({"type": "adaptive"}), None),
         None => return out,
         Some(effort) if uses_budget_thinking(model) => {

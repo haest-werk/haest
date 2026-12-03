@@ -69,12 +69,32 @@ fn summarized_with_no_effort_turns_no_thinking_on() {
     }
 }
 
-/// `off` asks for no thinking, so for no text either, on every model.
+/// B5: a model that thinks unasked thinks with no `thinking` field, so
+/// `off` sends the value that turns it off where the model has one
+/// (Anthropic's per-model table): `disabled`, or `between_tools` (no
+/// up-front thinking) on Sonnet 5.5, never with a `display` (a 400 with
+/// either). A model whose thinking cannot be turned off refuses both, so
+/// it gets nothing; one that thinks only when asked gets nothing too.
 #[test]
-fn reasoning_off_asks_for_no_text() {
-    for model in ["claude-opus-5-5", "claude-opus-4-6", "claude-haiku-4-5"] {
-        let none = sent(model, Some(Effort::Off), ThinkingDisplay::Summarized);
-        assert_eq!(none["thinking"], Value::Null, "{model}");
+fn reasoning_off_turns_thinking_off_where_the_model_can() {
+    let off = |model| {
+        let thinking = sent(model, Some(Effort::Off), ThinkingDisplay::Summarized);
+        assert_eq!(thinking["output_config"], Value::Null, "{model}");
+        thinking["thinking"].clone()
+    };
+    for model in ["claude-haiku-5-5", "claude-opus-5", "claude-sonnet-5"] {
+        assert_eq!(off(model), json!({"type": "disabled"}), "{model}");
+    }
+    assert_eq!(off("claude-sonnet-5-5"), json!({"type": "between_tools"}));
+    for model in [
+        "claude-opus-5-5",
+        "claude-fable-5-2",
+        "claude-mythos-5",
+        "claude-mythos-preview",
+        "claude-opus-4-6",
+        "claude-haiku-4-5",
+    ] {
+        assert_eq!(off(model), Value::Null, "{model}");
     }
 }
 

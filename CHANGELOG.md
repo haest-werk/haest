@@ -134,6 +134,16 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   effort failed there (B3). It asks only with `thinking_display =
   summarized`, and that refusal now ends with the setting that stops it:
   `thinking_display = omitted`, its variable and its flag.
+- haest-providers: `effort = off` did not turn thinking off on a Claude
+  model that thinks unasked (5 and later): the request carried no
+  `thinking` field, and the model thought anyway (B5). It now sends what
+  Anthropic's per-model table turns it off with: `{"type": "disabled"}`
+  on Claude Haiku 5.5, Opus 5 and Sonnet 5, `{"type": "between_tools"}`
+  (no up-front thinking) on Sonnet 5.5, which refuses `disabled`. Opus
+  5.5, Fable and Mythos refuse both: their thinking cannot be turned off,
+  and `off` still sends nothing there. A conversation at `off` on those
+  first models, saved before this, writes its prompt cache once more when
+  resumed: a changed thinking setting starts a new cached prefix.
 - haest-cli: input counts that add up past `u64::MAX` (a provider's
   numbers summed to their cap) stop there on the cost line: a debug build
   panicked, a release build showed a wrapped-around count.
