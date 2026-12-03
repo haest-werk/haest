@@ -160,9 +160,24 @@ async fn events(
     follow: bool,
     mut term: Term,
 ) -> Result<(), String> {
+    let shown = frames(dir, id, after, follow, &mut term).await;
+    // The stream may stop in the middle of an answer: what is held of it is
+    // drawn.
+    term.ended();
+    shown
+}
+
+/// [`events`]' frames, each shown on `term`.
+async fn frames(
+    dir: &Path,
+    id: &str,
+    after: u64,
+    follow: bool,
+    term: &mut Term,
+) -> Result<(), String> {
     let mut peer = connect(dir, id).await?;
     let ask = Request::Events { after, follow };
-    peer.call(ask, |frame| show(&mut term, frame))
+    peer.call(ask, |frame| show(term, frame))
         .await
         .map_err(|e| report(&e))?;
     if !follow {
@@ -170,7 +185,7 @@ async fn events(
     }
     while let Some(frame) = peer.recv().await {
         match frame {
-            Ok(frame) => show(&mut term, &frame),
+            Ok(frame) => show(term, &frame),
             Err(TransportError::NotAFrame(_)) => {}
             Err(e) => return Err(report(&e)),
         }

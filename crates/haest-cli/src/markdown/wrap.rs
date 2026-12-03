@@ -4,10 +4,7 @@
 
 use std::mem::take;
 
-use super::line::{self, Line, Span};
-
-/// The text of a span that is a hard line break.
-pub(super) const BREAK: &str = "\n";
+use super::line::{self, BREAK, Line, Span};
 
 /// `spans` in rows of at most `width` columns. Only a character wider than
 /// `width` on its own (a wide one in a 1-column room) makes a wider row.

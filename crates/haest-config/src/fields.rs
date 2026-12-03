@@ -73,16 +73,19 @@ haest_core::word_enum! {
 
 haest_core::word_enum! {
     /// How the model's answer shows on a terminal: the `markdown` setting.
-    /// Into a file, a pipe or a `--json` stream the answer is always the
-    /// model's text as it is. haest may add a mode in a minor release.
+    /// Whatever it says, a file gets the model's text byte for byte, a pipe
+    /// that text with what a terminal acts on (control characters, ones
+    /// that reorder text) as escapes, and a `--json` stream its JSON. haest
+    /// may add a mode in a minor release.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
     #[non_exhaustive]
     pub enum Markdown ("markdown") {
-        /// Drawn as markdown when stdout is a terminal: tables, code
-        /// blocks, lists, headings, emphasis and links.
+        /// Drawn as markdown when stdout is a terminal that draws (not
+        /// `TERM=dumb`): tables, code blocks, lists, headings, emphasis and
+        /// links.
         #[default]
         Auto = "auto",
-        /// Never drawn: the model's text as it is, wherever it goes.
+        /// Never drawn: a terminal gets what a pipe gets.
         Off = "off",
     }
 }
@@ -157,8 +160,8 @@ pub struct Config {
     /// after the ones before, as written. [`crate::Loaded::hooks`] has
     /// their headers' `${NAME}`s filled in. Default none.
     pub hooks: HookSettings,
-    /// How the answer shows on a terminal. Default auto: drawn as markdown
-    /// when stdout is a terminal, the model's text as it is anywhere else.
+    /// How the answer shows on a terminal ([`Markdown`]). Default auto:
+    /// drawn as markdown when stdout is a terminal.
     pub markdown: Markdown,
 }
 

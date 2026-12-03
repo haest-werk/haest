@@ -139,13 +139,24 @@ pub(crate) fn width(spans: &[Span]) -> usize {
     spans.iter().map(Span::width).sum()
 }
 
-/// `span` after `spans`, in the last span when it looks and links the same.
+/// The text of a span that is a hard line break, in text not wrapped yet: a
+/// span of its own, where [`super::wrap::wrap`] ends a row. No drawn
+/// [`Line`] holds one.
+pub(crate) const BREAK: &str = "\n";
+
+/// `span` after `spans`, in the last span when it looks and links the same;
+/// a [`BREAK`] stays a span of its own.
 pub(crate) fn push(spans: &mut Vec<Span>, span: Span) {
     match spans.last_mut() {
-        Some(last) if last.style == span.style && last.link == span.link => {
+        _ if span.text.is_empty() => {}
+        Some(last)
+            if last.style == span.style
+                && last.link == span.link
+                && last.text != BREAK
+                && span.text != BREAK =>
+        {
             last.text.push_str(&span.text);
         }
-        _ if span.text.is_empty() => {}
         _ => spans.push(span),
     }
 }

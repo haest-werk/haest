@@ -225,26 +225,33 @@ impl Following {
         mut requests: mpsc::Receiver<Request>,
         ended: watch::Sender<bool>,
     ) {
-        loop {
+        // Whether the session ended (else the human left).
+        let session_ended = loop {
             tokio::select! {
                 frame = peer.recv() => match frame {
-                    None => break,
+                    None => break true,
                     Some(Ok(frame)) => self.show(&frame),
                     Some(Err(TransportError::NotAFrame(_))) => {}
                     Some(Err(e)) => {
                         self.say(Level::Error, &report(&e));
-                        break;
+                        break true;
                     }
                 },
                 request = requests.recv() => match request {
                     Some(request) => {
                         if peer.send(request).await.is_err() {
-                            break;
+                            break true;
                         }
                     }
-                    None => return,
+                    None => break false,
                 },
             }
+        };
+        // The stream may stop in the middle of an answer: what is held of it
+        // is drawn.
+        self.term.lock().unwrap().ended();
+        if !session_ended {
+            return;
         }
         ended.send_replace(true);
         if !self.left.load(Ordering::Relaxed) {

@@ -7,9 +7,8 @@ use pulldown_cmark::{Event, HeadingLevel, Tag, TagEnd};
 use super::{DIM, Walk, frames::Kind};
 use crate::markdown::{
     ansi::openable,
-    line::{self, Color, Modifier, Span, Style},
+    line::{self, BREAK, Color, Modifier, Span, Style},
     shown,
-    wrap::BREAK,
 };
 
 const CODE: Style = Style::fg(Color::Cyan);
@@ -45,7 +44,7 @@ impl Walk {
             Event::SoftBreak => self.text(" ", Style::default()),
             Event::HardBreak => {
                 self.ensure_run();
-                self.spans.push(Span::plain(BREAK));
+                line::push(&mut self.spans, Span::plain(BREAK));
             }
             Event::TaskListMarker(done) => self.task(done),
             // Handled by the walker.

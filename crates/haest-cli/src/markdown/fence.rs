@@ -3,6 +3,8 @@
 //! claimed there, with how it streams and how it draws, and neither the
 //! walker nor the stream changes for it. Every fence is code today.
 
+use std::ops::Range;
+
 use unicode_width::UnicodeWidthChar;
 
 use super::{
@@ -45,21 +47,16 @@ impl Fence {
     }
 }
 
-/// A fenced block's text, `block`, ends in its closing fence: the opening
-/// fence's character, at least as many times, alone on its last line.
-pub(super) fn closed(block: &str) -> bool {
-    let mut lines = block.trim_end_matches('\n').lines();
-    let Some(open) = lines.next().map(str::trim_start) else {
-        return false;
-    };
-    let Some(c) = open.chars().next() else {
-        return false;
-    };
-    let n = open.chars().take_while(|&x| x == c).count();
-    lines.next_back().is_some_and(|last| {
-        let last = last.trim();
-        last.len() >= n && last.chars().all(|x| x == c)
-    })
+/// A fenced block, `block` in `src`, has had its closing fence: the parser
+/// ended it past its text (`body_end`, where its last text ends; None when
+/// it has none, then past its opening line). Which line closes a fence is
+/// pulldown-cmark's call (indentation, a quote's or an item's prefix), never
+/// a rule of haest's own.
+pub(super) fn closed(src: &str, block: &Range<usize>, body_end: Option<usize>) -> bool {
+    let opened = src[block.clone()]
+        .find('\n')
+        .map_or(block.end, |at| block.start + at + 1);
+    block.end > body_end.unwrap_or(opened)
 }
 
 const DIM: Style = Style::of(Modifier::DIM);

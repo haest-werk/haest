@@ -13,7 +13,8 @@ use super::{
 impl Renderer<std::io::Stdout, std::io::Stderr> {
     /// The renderer of this process's own stdout and stderr. The answer is
     /// drawn as markdown only when `markdown` says auto, stdout is a
-    /// terminal and the stream is not `--json`.
+    /// terminal that is not dumb (`TERM=dumb`: no escapes), and the stream
+    /// is not `--json`.
     pub(crate) fn terminal(json: bool, markdown: Markdown) -> Self {
         let color = std::io::stderr().is_terminal();
         let r = Renderer::new(std::io::stdout(), std::io::stderr(), json, color);
@@ -23,7 +24,8 @@ impl Renderer<std::io::Stdout, std::io::Stderr> {
             return r;
         }
         let r = r.inert_answer();
-        if !json && markdown == Markdown::Auto && std::io::stdout().is_terminal() {
+        let dumb = std::env::var_os("TERM").is_some_and(|term| term == "dumb");
+        if !json && markdown == Markdown::Auto && std::io::stdout().is_terminal() && !dumb {
             r.markdown(columns, opens_links(|name| std::env::var(name).ok()))
         } else {
             r

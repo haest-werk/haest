@@ -8,7 +8,7 @@
 mod frames;
 mod inline;
 
-use std::mem::take;
+use std::{mem::take, ops::Range};
 
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 
@@ -41,15 +41,27 @@ pub(super) struct Drawn {
     pub(super) items: Vec<usize>,
 }
 
-/// `src`, one block's markdown, at `width` columns.
+/// `src`, markdown, at `width` columns. Text the parser reads as no block
+/// (a link's definition) shows as it is, dimmed: its URL is not lost.
 pub(super) fn draw(src: &str, width: usize) -> Drawn {
     let mut walk = Walk {
         width,
         ..Walk::default()
     };
+    let (mut depth, mut covered) = (0usize, 0);
     for (event, range) in Parser::new_ext(src, OPTIONS).into_offset_iter() {
-        walk.event(event, &src[range]);
+        if depth == 0 {
+            walk.loose(src.get(covered..range.start).unwrap_or_default());
+            covered = range.end;
+        }
+        match event {
+            Event::Start(_) => depth += 1,
+            Event::End(_) => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        walk.event(event, src, range);
     }
+    walk.loose(src.get(covered..).unwrap_or_default());
     walk.end_run();
     Drawn {
         lines: walk.out,
@@ -77,12 +89,13 @@ struct Walk {
     table: Option<Table>,
 }
 
-/// A code block being read: what it is drawn as, whether its closing fence
-/// came, and its text.
+/// A code block being read: what it is drawn as, whether it is fenced (an
+/// indented one has no fence to close), its text and where that ends.
 struct Code {
     fence: Fence,
-    closed: bool,
+    fenced: bool,
     body: String,
+    body_end: Option<usize>,
 }
 
 enum Run {
@@ -93,12 +106,16 @@ enum Run {
 }
 
 impl Walk {
-    fn event(&mut self, event: Event<'_>, src: &str) {
+    /// `event`, read from `range` of `src`.
+    fn event(&mut self, event: Event<'_>, src: &str, range: Range<usize>) {
         match event {
-            Event::Start(tag) => self.start(tag, src),
-            Event::End(tag) => self.end(tag),
+            Event::Start(tag) => self.start(tag, &src[range]),
+            Event::End(tag) => self.end(tag, src, &range),
             Event::Text(text) => match &mut self.code {
-                Some(code) => code.body.push_str(&text),
+                Some(code) => {
+                    code.body.push_str(&text);
+                    code.body_end = Some(range.end);
+                }
                 None => self.text(&text, Style::default()),
             },
             Event::Html(text) => match &mut self.html {
@@ -136,14 +153,15 @@ impl Walk {
             }
             Tag::CodeBlock(kind) => {
                 self.begin(false);
-                let (fence, closed) = match &kind {
-                    CodeBlockKind::Fenced(info) => (fence(info), closed(src)),
-                    CodeBlockKind::Indented => (fence(""), true),
+                let (fence, fenced) = match &kind {
+                    CodeBlockKind::Fenced(info) => (fence(info), true),
+                    CodeBlockKind::Indented => (fence(""), false),
                 };
                 self.code = Some(Code {
                     fence,
-                    closed,
+                    fenced,
                     body: String::new(),
+                    body_end: None,
                 });
             }
             Tag::HtmlBlock => {
@@ -166,7 +184,8 @@ impl Walk {
         }
     }
 
-    fn end(&mut self, tag: TagEnd) {
+    /// The end of `tag`, which ran over `range` of `src`.
+    fn end(&mut self, tag: TagEnd, src: &str, range: &Range<usize>) {
         match tag {
             TagEnd::Paragraph => self.end_run(),
             TagEnd::Heading(_) => {
@@ -191,7 +210,8 @@ impl Walk {
             }
             TagEnd::CodeBlock => {
                 if let Some(code) = self.code.take() {
-                    let lines = code.fence.draw(&code.body, self.room(), code.closed);
+                    let closed = !code.fenced || closed(src, range, code.body_end);
+                    let lines = code.fence.draw(&code.body, self.room(), closed);
                     lines.into_iter().for_each(|l| self.line(l.spans));
                 }
             }
@@ -235,6 +255,19 @@ impl Walk {
     fn wrapped(&mut self, spans: &[Span]) {
         for row in wrap(spans, self.room()) {
             self.line(row.spans);
+        }
+    }
+
+    /// `text` between blocks, which the parser reads as none (a link's
+    /// definition): each line as it is, dimmed, a block of its own.
+    fn loose(&mut self, text: &str) {
+        let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
+        let Some(first) = lines.next() else {
+            return;
+        };
+        self.begin(false);
+        for line in std::iter::once(first).chain(lines) {
+            self.wrapped(&[Span::styled(shown(line), DIM)]);
         }
     }
 }

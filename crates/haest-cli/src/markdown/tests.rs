@@ -139,11 +139,19 @@ fn no_line_is_wider_than_the_width_but_a_line_of_code() {
     }
 }
 
+/// A fence's body holds a line that reads as a closing fence once
+/// trimmed (indented four spaces, so it is not one), then a heading.
+const NOT_CLOSED: &str = "```markdown\n1. Step\n    ```\n# not a heading\n```\n\nAfter.\n";
+
+/// A link by reference, its definition in a block of its own after it.
+const BY_REFERENCE: &str = "See [the docs][d].\n\n[d]: https://example.com/docs\n";
+
 /// However the answer arrives, a character at a time or in pieces, it
 /// draws what it draws whole.
 #[test]
 fn an_answer_streamed_in_pieces_draws_what_it_draws_whole() {
-    for md in [TABLE.to_string(), doc()] {
+    let inputs = [TABLE, NOT_CLOSED, BY_REFERENCE].map(String::from);
+    for md in inputs.into_iter().chain([doc()]) {
         for width in WIDTHS {
             let whole = whole(&md, width);
             for size in [1, 7, 64] {
@@ -154,6 +162,74 @@ fn an_answer_streamed_in_pieces_draws_what_it_draws_whole() {
                 );
             }
         }
+    }
+}
+
+/// A definition no link in its block uses is still drawn: its URL is not
+/// lost, streamed or whole.
+#[test]
+fn a_links_definition_is_never_lost() {
+    for width in WIDTHS {
+        for lines in [
+            whole(BY_REFERENCE, width),
+            in_pieces(BY_REFERENCE, 1, width),
+        ] {
+            let text: Vec<String> = lines.iter().map(Line::text).collect();
+            assert!(
+                text.iter().any(|l| l.contains("https://example.com/docs")),
+                "at {width}: {text:#?}"
+            );
+        }
+    }
+}
+
+/// A hard line break ends its row and nothing else: no drawn line holds a
+/// line break, two lines that fit stay two rows, and in a quote each row
+/// starts with the quote's bar.
+#[test]
+fn a_hard_break_ends_a_row_and_only_that() {
+    let half = ["alpha"; 10].join(" ");
+    let two = format!("{half}  \n{half}\n");
+    for width in WIDTHS {
+        for md in [
+            "line one  \nline two\n",
+            "line one\\\nline two\n",
+            "> a  \n> b\n",
+            &two,
+        ] {
+            let lines = whole(md, width);
+            let text: Vec<String> = lines.iter().map(Line::text).collect();
+            assert!(text.iter().all(|l| !l.contains('\n')), "{text:#?}");
+            assert!(
+                lines.iter().all(|l| l.width() <= width),
+                "at {width}: {text:#?}"
+            );
+            if md.starts_with('>') {
+                assert!(text.iter().all(|l| l.starts_with('│')), "{text:#?}");
+            }
+        }
+        if width >= 80 {
+            assert_eq!(whole(&two, width).len(), 2, "at {width}");
+        }
+    }
+}
+
+/// A fence draws closed once its closing fence comes, in a quote and in a
+/// list item as at the top: more lines than it drew open, starting with
+/// those.
+#[test]
+fn a_fence_closes_wherever_it_is() {
+    for (open, close) in [
+        ("```\ncode\n", "```\n"),
+        ("> ```\n> code\n", "> ```\n"),
+        ("- ```\n  code\n", "  ```\n"),
+    ] {
+        let opened = whole(open, 80);
+        let closed = whole(&format!("{open}{close}"), 80);
+        assert!(
+            closed.len() > opened.len() && closed.starts_with(&opened),
+            "{open:?}: {opened:#?} then {closed:#?}"
+        );
     }
 }
 

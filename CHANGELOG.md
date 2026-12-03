@@ -36,8 +36,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   with borders that wrap their cells to the terminal's width and lose no
   word. A table, a paragraph or a list item shows once it is whole; code
   shows a line at a time. Whatever is held shows when the turn ends, fails
-  or is interrupted. Into a file, a pipe or a `--json` stream the answer
-  is the model's text byte for byte, as before.
+  or is interrupted, and when `haest ctl events` or `haest attach` stops
+  in the middle of an answer. A terminal with `TERM=dumb` is not drawn on.
+  The rest is as before: a file gets the model's text byte for byte, a
+  pipe that text with control characters as escapes, a `--json` stream
+  its JSON.
 - haest-config: the `markdown` setting (`auto` or `off`, default `auto`;
   `HAEST_MARKDOWN`, `--markdown`), `Config::markdown` and the `Markdown`
   enum. The settings key is new; nothing else in the wire formats changed.

@@ -15,7 +15,9 @@
 //!
 //! [`Fence::streams`]: super::fence::Fence::streams
 
-use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag};
+use std::ops::Range;
+
+use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
 
 use super::{
     fence::{closed, fence},
@@ -58,9 +60,12 @@ enum Hold {
     Next,
 }
 
-/// A top-level block: the start of its first line, and what holds it.
+/// A top-level piece of the answer: a block, or text between blocks that
+/// the parser reads as none (a link's definition). Where its first line
+/// starts, where it ends, and what holds it.
 struct Block {
     start: usize,
+    end: usize,
     hold: Hold,
 }
 
@@ -82,22 +87,21 @@ impl Stream {
         let cut = match blocks.split_last() {
             None => src.len(),
             Some((last, before)) => {
-                for (i, block) in before.iter().enumerate() {
-                    let next = before.get(i + 1).unwrap_or(last).start;
+                for block in before {
                     self.shown
-                        .give(&src[block.start..next], None, width, &mut out);
+                        .give(&src[block.start..block.end], None, width, &mut out);
                 }
-                let rest = &src[last.start..];
+                let text = &src[last.start..last.end];
                 let whole = match last.hold {
                     Hold::None => true,
-                    Hold::Blank => ends_in_a_blank_line(rest),
+                    Hold::Blank => ends_in_a_blank_line(&src[last.start..]),
                     Hold::Lines | Hold::Items | Hold::Next => false,
                 };
                 if whole {
-                    self.shown.give(rest, None, width, &mut out);
+                    self.shown.give(text, None, width, &mut out);
                     src.len()
                 } else {
-                    self.shown.give(rest, Some(last.hold), width, &mut out);
+                    self.shown.give(text, Some(last.hold), width, &mut out);
                     last.start
                 }
             }
@@ -113,12 +117,10 @@ impl Stream {
         if !src.ends_with('\n') {
             src.push('\n');
         }
-        let blocks = blocks(&src);
         let mut out = Vec::new();
-        for (i, block) in blocks.iter().enumerate() {
-            let next = blocks.get(i + 1).map_or(src.len(), |b| b.start);
+        for block in blocks(&src) {
             self.shown
-                .give(&src[block.start..next], None, width, &mut out);
+                .give(&src[block.start..block.end], None, width, &mut out);
         }
         self.shown = Shown::default();
         out
@@ -154,41 +156,73 @@ impl Shown {
     }
 }
 
-/// The top-level blocks of `src`, in order.
+/// The top-level pieces of `src`, in order: its blocks, each to the end of
+/// its own text, and the text between them that is none.
 fn blocks(src: &str) -> Vec<Block> {
     let mut out = Vec::new();
     let mut depth = 0usize;
+    // Where the last block ends; whether it is a fence, and where its text
+    // ends.
+    let (mut covered, mut fenced, mut body_end) = (0, false, None);
     for (event, range) in Parser::new_ext(src, OPTIONS).into_offset_iter() {
-        let hold = match (&event, depth) {
-            (Event::Start(tag), 0) => Some(hold(tag, &src[range.clone()])),
-            (Event::Rule, 0) => Some(Hold::None),
-            _ => None,
-        };
-        if let Some(hold) = hold {
+        if depth == 0 {
             let start = src[..range.start].rfind('\n').map_or(0, |i| i + 1);
-            out.push(Block { start, hold });
+            loose(src, covered..start, &mut out);
+            fenced = matches!(
+                event,
+                Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_)))
+            );
+            body_end = None;
+            let hold = match &event {
+                Event::Start(tag) => hold(tag),
+                // A rule.
+                _ => Hold::None,
+            };
+            out.push(Block {
+                start,
+                end: range.end,
+                hold,
+            });
+            covered = range.end;
+        }
+        let ends_a_fence = depth == 1 && fenced && matches!(event, Event::End(TagEnd::CodeBlock));
+        if ends_a_fence
+            && closed(src, &range, body_end)
+            && let Some(fence) = out.last_mut()
+        {
+            fence.hold = Hold::None;
         }
         match event {
             Event::Start(_) => depth += 1,
+            Event::Text(_) if depth == 1 => body_end = Some(range.end),
             Event::End(_) => depth = depth.saturating_sub(1),
             _ => {}
         }
     }
+    loose(src, covered..src.len(), &mut out);
     out
 }
 
-/// What holds a top-level block that starts with `tag`, its text `block`.
-fn hold(tag: &Tag<'_>, block: &str) -> Hold {
+/// The text of `src` in `range`, between blocks, as a piece of its own
+/// when it is more than blank lines: held until the next block.
+fn loose(src: &str, range: Range<usize>, out: &mut Vec<Block>) {
+    if src.get(range.clone()).is_some_and(|t| !t.trim().is_empty()) {
+        out.push(Block {
+            start: range.start,
+            end: range.end,
+            hold: Hold::Next,
+        });
+    }
+}
+
+/// What holds a top-level block that starts with `tag`. A fence's closing
+/// fence makes it [`Hold::None`] once the parser has read it.
+fn hold(tag: &Tag<'_>) -> Hold {
     match tag {
         Tag::Heading { .. } => Hold::None,
         Tag::Paragraph | Tag::Table(_) | Tag::BlockQuote(_) => Hold::Blank,
         Tag::List(_) => Hold::Items,
-        Tag::CodeBlock(CodeBlockKind::Fenced(info)) => match (closed(block), fence(info).streams())
-        {
-            (true, _) => Hold::None,
-            (false, true) => Hold::Lines,
-            (false, false) => Hold::Next,
-        },
+        Tag::CodeBlock(CodeBlockKind::Fenced(info)) if fence(info).streams() => Hold::Lines,
         _ => Hold::Next,
     }
 }
