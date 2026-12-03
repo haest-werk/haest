@@ -1,4 +1,7 @@
-//! [`SharedDeps`]: what every agent of one conversation runs on.
+//! [`SharedDeps`]: what every agent of one conversation runs on. Its
+//! `with_*` setters are in `setters`.
+
+mod setters;
 
 use std::{
     path::{Path, PathBuf},
@@ -229,93 +232,4 @@ impl AgentDeps {
         self.shared = self.shared.with_host(host);
         self
     }
-}
-
-/// Each slot's setter: on [`SharedDeps`], and the same on [`AgentDeps`] for
-/// its shared part. One list, so the two cannot drift apart.
-macro_rules! setters {
-    ($(
-        $(#[$meta:meta])*
-        $name:ident($($arg:ident: $ty:ty)?) { $slot:ident = $value:expr }
-    )*) => {
-        impl SharedDeps {
-            $(
-                $(#[$meta])*
-                #[must_use]
-                pub fn $name(mut self, $($arg: $ty)?) -> Self {
-                    self.$slot = $value;
-                    self
-                }
-            )*
-        }
-
-        impl AgentDeps {
-            $(
-                #[doc = concat!("[`SharedDeps::", stringify!($name), "`], on these deps' shared part.")]
-                #[must_use]
-                pub fn $name(mut self, $($arg: $ty)?) -> Self {
-                    self.shared = self.shared.$name($($arg)?);
-                    self
-                }
-            )*
-        }
-    };
-}
-
-setters! {
-    /// These deps resolving models with `models`.
-    with_models(models: impl Into<ModelResolverRef>) { models = models.into() }
-
-    /// These deps working in `cwd`.
-    with_cwd(cwd: impl Into<PathBuf>) { cwd = cwd.into() }
-
-    /// These deps on `workspace`.
-    with_workspace(workspace: impl Into<WorkspaceRef>) { workspace = workspace.into() }
-
-    /// These deps spilling big tool results into `dir`. Without it there is
-    /// no spill directory.
-    with_spill_dir(dir: impl Into<PathBuf>) { spill_dir = Some(dir.into()) }
-
-    /// These deps with `hooks` as the host's say in the loop.
-    with_hooks(hooks: impl Into<AgentHooksRef>) { hooks = hooks.into() }
-
-    /// These deps with `services` offered to every tool.
-    with_services(services: impl Into<ToolServicesRef>) { services = services.into() }
-
-    /// These deps with `facts` about each model.
-    with_facts(facts: impl Into<ModelFactsRef>) { facts = facts.into() }
-
-    /// These deps capping each turn by `caps` (a [`TurnCaps`] caps every
-    /// model alike).
-    with_turn_caps(caps: impl Into<TurnCapsSourceRef>) { turn_caps = caps.into() }
-
-    /// These deps reading time from `clock`.
-    with_clock(clock: impl Into<ClockRef>) { clock = clock.into() }
-
-    /// These deps charging `ledger` for every model call and tool spend:
-    /// a clone of the host's, which it keeps to read and raise. Without it
-    /// there is no conversation budget.
-    with_ledger(ledger: Ledger) { ledger = Some(ledger) }
-
-    /// These deps asking for the model's thinking text on every model call
-    /// as `display` says. Without it none is asked for.
-    with_thinking_display(display: ThinkingDisplay) { thinking_display = display }
-
-    /// These deps asking for provider-side web search on every model call.
-    /// Without it none is asked for.
-    with_web_search(web_search: WebSearchOptions) { web_search = Some(web_search) }
-
-    /// These deps adding `remedies` to the error of a turn a cap stopped:
-    /// [`Remedies`], or the closure that writes them.
-    with_remedies(remedies: impl Into<Remedies>) { remedies = remedies.into() }
-
-    /// These deps keeping durable runs in `store`.
-    with_run_store(store: impl Into<RunStoreRef>) { run_store = Some(store.into()) }
-
-    /// These deps with no run store: no run is durable. (A store is a
-    /// handle, so its setter takes the store itself, not an `Option`.)
-    without_run_store() { run_store = None }
-
-    /// These deps checking `thresholds` as every turn runs.
-    with_thresholds(thresholds: Thresholds<TurnSite>) { thresholds = thresholds }
 }
