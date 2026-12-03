@@ -418,7 +418,7 @@ fn a_resize_keeps_the_pane_on_the_screen() {
     pane(&mut inline, &["P1", "P2"]);
     let area = inline.area();
     assert!(area.bottom() <= 5, "{area:?}");
-    assert_eq!(inline.width(), 10);
+    assert_eq!(inline.width().unwrap(), 10);
     let screen = rows(inline.screen().buffer());
     assert_eq!(
         &screen[usize::from(area.y)..usize::from(area.bottom())],

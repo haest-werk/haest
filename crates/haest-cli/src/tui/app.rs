@@ -90,7 +90,7 @@ impl<S: Screen> App<S> {
         match piece {
             Piece::Line(tone, text) => self.inline.insert(&transcript::line(tone, &text)),
             Piece::Answer(text) => {
-                let rows = self.answer.push(&text, self.inline.width());
+                let rows = self.answer.push(&text, self.inline.width()?);
                 self.inline.insert(&rows)
             }
             Piece::AnswerEnd => self.answer_end(),
@@ -138,7 +138,7 @@ impl<S: Screen> App<S> {
 
     /// What the pane holds of the answer goes into the transcript.
     pub(super) fn answer_end(&mut self) -> io::Result<()> {
-        let rows = self.answer.finish(self.inline.width());
+        let rows = self.answer.finish(self.inline.width()?);
         self.inline.insert(&rows)
     }
 
@@ -217,7 +217,7 @@ impl<S: Screen> App<S> {
 
     /// The pane drawn as of `now`.
     pub(super) fn draw(&mut self, now: Instant) -> io::Result<()> {
-        let width = self.inline.width();
+        let width = self.inline.width()?;
         let typed = self.typed.len();
         let pane = Pane {
             open: self.answer.open(width).unwrap_or_default(),

@@ -58,12 +58,16 @@ impl<S: Screen> Inline<S> {
         self.area
     }
 
-    /// The screen's width, which lines are wrapped to.
-    pub(super) fn width(&self) -> u16 {
-        self.size.width
+    /// The screen's width now, which lines are wrapped to and the pane is
+    /// measured at: when it changed, the pane follows it first
+    /// ([`Self::follow_screen`]), so [`Self::max_height`] is now's too.
+    pub(super) fn width(&mut self) -> io::Result<u16> {
+        self.follow_screen()?;
+        Ok(self.size.width)
     }
 
-    /// The most rows the pane may take ([`tallest`]).
+    /// The most rows the pane may take ([`tallest`]), on the screen as
+    /// last seen.
     pub(super) fn max_height(&self) -> u16 {
         tallest(self.size.height)
     }
