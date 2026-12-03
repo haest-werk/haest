@@ -4,6 +4,8 @@
 //! a JSON line with --json. It is also the one reader of stdin at a time (the
 //! REPL prompt, or one approval ask).
 
+mod show;
+
 use std::{
     io::{Stderr, Stdout},
     sync::{Arc, Mutex},
@@ -12,15 +14,13 @@ use std::{
 use haest::{
     core::{compaction::CompactionResult, remedy::Limit, task_board::Task},
     runtime::{HubUi, Ui},
-    session::{Body, Frame, Hub, Subscription},
+    session::{Body, Frame, Hub},
     tools::{Job, SubagentEvent},
     wire::{Envelope, Level, Outbound, Path, WIRE_V, now_ms},
 };
-use tokio::{
-    sync::{oneshot, watch},
-    task::JoinHandle,
-};
+use tokio::sync::{oneshot, watch};
 
+pub(crate) use self::show::show;
 use crate::{agents::AgentLog, render::Renderer};
 
 #[cfg(test)]
@@ -65,6 +65,13 @@ impl TermUi {
             slash: true,
             shown: watch::Sender::new(false),
         }
+    }
+
+    /// A spinner while a turn works, when `on` (the `spinner` setting) and
+    /// stderr is a terminal ([`Renderer::set_spinner`]).
+    pub(crate) fn with_spinner(self, on: bool) -> Self {
+        self.term.lock().unwrap().set_spinner(on);
+        self
     }
 
     /// No terminal: a parent process drives haest over stdio, and reads
@@ -163,16 +170,6 @@ impl TermUi {
     }
 }
 
-/// Tells the [`TermUi`] the stream has been shown to its end when dropped:
-/// when [`show`] is done, or its task ends any other way.
-struct ShownToTheEnd(Arc<TermUi>);
-
-impl Drop for ShownToTheEnd {
-    fn drop(&mut self) {
-        self.0.shown.send_replace(true);
-    }
-}
-
 /// Brackets the read of a question's answer ([`TermUi::ask`]).
 pub(crate) struct Answering<'a> {
     ui: &'a TermUi,
@@ -204,20 +201,6 @@ impl Drop for Answering<'_> {
             term.answered(self.enter);
         }
     }
-}
-
-/// `ui`'s terminal shows `sub`, frame by frame, until the stream closes.
-pub(crate) fn show(ui: &Arc<TermUi>, mut sub: Subscription) -> JoinHandle<()> {
-    let done = ShownToTheEnd(ui.clone());
-    tokio::spawn(async move {
-        let term = &done.0.term;
-        while let Some(frame) = sub.recv().await {
-            term.lock().unwrap().frame(&frame);
-        }
-        if let Ok(mut term) = term.lock() {
-            term.ended();
-        }
-    })
 }
 
 /// The runtime's lines as any session's ([`HubUi`]); the terminal adds the

@@ -4,7 +4,12 @@
 //! (`inbox.rs`); the session file is flushed after every turn. Here: Ctrl+C,
 //! print mode's wait for background work, and the exit code.
 
-use std::{io::IsTerminal, process::ExitCode, sync::Arc, time::Duration};
+use std::{
+    io::IsTerminal,
+    process::ExitCode,
+    sync::{Arc, Mutex, PoisonError},
+    time::Duration,
+};
 
 use haest::{
     AgentControl, StopReason, TurnOutcome,
@@ -17,7 +22,7 @@ use haest::{
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use crate::term::Runtime;
+use crate::term::{Runtime, Term};
 
 /// The conversation, running: a session over the runtime.
 pub(crate) type Session = SessionHandle<Runtime>;
@@ -171,12 +176,17 @@ fn turn_started(frame: &Frame) -> bool {
 /// [`wind_down`]. Between turns it does nothing here: the prompt reads its
 /// own Ctrl+C, a slash command has its own ([`unless_interrupted`]), and
 /// print mode's wait has its own ([`settle`]). `stream`
-/// says when a new turn starts; the watch ends with it.
+/// says when a new turn starts; the watch ends with it. Quitting leaves
+/// `term` clean: no spinner on its last line.
 #[expect(
     clippy::exit,
     reason = "a second Ctrl+C quits the CLI with the shell's 130"
 )]
-pub(crate) fn watch_interrupts(brakes: Arc<Brakes>, mut stream: Subscription) -> JoinHandle<()> {
+pub(crate) fn watch_interrupts(
+    brakes: Arc<Brakes>,
+    mut stream: Subscription,
+    term: Arc<Mutex<Term>>,
+) -> JoinHandle<()> {
     tokio::spawn(async move {
         let mut asked = false;
         loop {
@@ -199,6 +209,9 @@ pub(crate) fn watch_interrupts(brakes: Arc<Brakes>, mut stream: Subscription) ->
                         let agents = brakes.durable.then_some(&brakes.subagents);
                         let work = (brakes.jobs.as_ref(), agents);
                         wind_down(ended, &brakes.hooks, work, brakes.supervised, QUIT_GRACE).await;
+                        // Held to the exit: nothing draws the spinner again.
+                        let mut term = term.lock().unwrap_or_else(PoisonError::into_inner);
+                        term.ended();
                         std::process::exit(130);
                     }
                     asked = true;

@@ -29,11 +29,36 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   name and refuses `all`, which would take the kinds a later haest adds.
   haest-runtime loads `AnvilMod` when it names a kind, right after the
   built-in mods.
+- haest-cli: a spinner while a turn works. At a terminal, one line on
+  stderr says what the turn does and for how long: `thinking 3s` from the
+  model call going out until its answer streams, the tool call while the
+  model writes it and while it runs (`Bash cargo test 12s`), until its
+  result line takes its place. It is drawn only when stderr is a
+  terminal (so `-p` has it, and stdout stays the answer alone), never with
+  `--json` or `--stdio`, nor while the prompt is open or haest asks you
+  something, and it is erased before any other line, at the turn's end,
+  and when haest quits. haest-config gains the `spinner` setting
+  (`Config::spinner`, `HAEST_SPINNER`, `--spinner`), on by default:
+  `spinner = false` turns it off.
+- haest-cli: the model's thinking, when its text streams, shows on stderr,
+  dimmed, under a `thinking` line, and a blank line ends it before the
+  answer or the next tool line; while the prompt is open it goes above it
+  a line at a time. It takes the spinner's place while it streams, and the
+  spinner comes back below it once it pauses for a second. A provider that
+  hides the text (Anthropic's newest models by default) shows none.
+- haest-cli: the cost line counts the tokens spent thinking when the
+  provider reports some: `1234 in / 567 out tokens (320 thinking), $0.0123`.
 
 ### Breaking changes
 
 - haest-settings' `Settings` gains the field `anvil` (`AnvilKinds::NONE` in
   `Settings::bare`): a struct literal without `..` names it.
+
+### Fixes
+
+- haest-cli: input counts that add up past `u64::MAX` (a provider's
+  numbers summed to their cap) stop there on the cost line: a debug build
+  panicked, a release build showed a wrapped-around count.
 
 ## 0.10.2 (2026-12-03)
 

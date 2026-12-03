@@ -84,6 +84,10 @@ pub const CORE_VARS: &[&str] = &[
 /// [`get`](Self::get) and [`set`](Self::set) reach any of them by the
 /// setting's name. Its Debug output shows `env` by name only, as `get` does.
 #[derive(Clone, PartialEq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each bool is one on/off setting of its own, reached by its name"
+)]
 pub struct Config {
     /// What the runtime is handed.
     pub settings: Settings,
@@ -141,6 +145,10 @@ pub struct Config {
     /// after the ones before, as written. [`crate::Loaded::hooks`] has
     /// their headers' `${NAME}`s filled in. Default none.
     pub hooks: HookSettings,
+    /// A spinner line on stderr while a turn works, when stderr is a
+    /// terminal (never with `--json` or `--stdio`). Default on: it changes
+    /// no run, no file and no pipe.
+    pub spinner: bool,
 }
 
 impl Config {
@@ -148,7 +156,7 @@ impl Config {
     /// ([`Settings::bare`]), and the loader's own settings at their defaults:
     /// no profile, no trusted dirs, `env_passthrough = core`, no `env`, `mcp`
     /// off, no routing, a ring of 1000 frames, not driven over stdio, no
-    /// control socket, no broker link, no hooks.
+    /// control socket, no broker link, no hooks, the spinner on.
     pub fn bare(cwd: impl Into<PathBuf>, home: impl Into<PathBuf>) -> Self {
         Settings::bare(cwd, home).into()
     }
@@ -236,6 +244,7 @@ impl From<Settings> for Config {
             broker_url: None,
             broker_access: BrokerAccess::Watch,
             hooks: HookSettings::default(),
+            spinner: true,
         }
     }
 }
@@ -264,6 +273,7 @@ impl fmt::Debug for Config {
             broker_url,
             broker_access,
             hooks,
+            spinner,
         } = self;
         f.debug_struct("Config")
             .field("settings", settings)
@@ -282,6 +292,7 @@ impl fmt::Debug for Config {
             .field("broker_url", &broker_url.as_deref().map(UrlDebug))
             .field("broker_access", broker_access)
             .field("hooks", hooks)
+            .field("spinner", spinner)
             .finish()
     }
 }

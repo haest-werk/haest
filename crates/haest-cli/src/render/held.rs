@@ -109,6 +109,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
         {
             return held.out(text);
         }
+        self.settle();
         let _ = write!(self.out, "{text}");
         let _ = self.out.flush();
     }
@@ -119,6 +120,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
         if let Some(held) = &mut self.held {
             return held.line(line);
         }
+        self.settle();
         match &self.above {
             Some(above) if above.send(line.clone()).is_ok() => {}
             _ => {
@@ -142,6 +144,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// The stream this terminal shows has ended: a question not drawn yet
     /// never will be.
     pub(crate) fn ended(&mut self) {
+        self.settle();
         self.ended = true;
         if self.question.as_ref().is_some_and(|q| q.drawn.is_some()) {
             self.question = None;
@@ -187,6 +190,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// from now on every other line waits.
     fn draw_question(&mut self, text: &str) {
         self.end_line();
+        self.settle();
         let text = self.paint(YELLOW, &inert(text));
         let _ = write!(self.err, "{text}");
         let _ = self.err.flush();
@@ -259,4 +263,4 @@ impl<O: Write, E: Write> Renderer<O, E> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

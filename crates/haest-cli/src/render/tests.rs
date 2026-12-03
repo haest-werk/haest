@@ -1,9 +1,9 @@
 use haest::{
-    AssistantMessage, ToolOutput, ToolResultMessage,
+    AssistantMessage, ToolCall, ToolOutput, ToolResultMessage,
     session::{Body, Frame},
     wire::Outbound,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::*;
 
@@ -214,18 +214,6 @@ fn a_notice_falls_back_to_stderr_when_the_printer_is_gone() {
     r.notice(Level::Info, "still heard");
     drop(r);
     assert_eq!(String::from_utf8(err).unwrap(), "still heard\n");
-}
-
-#[test]
-fn a_summary_picks_the_input_that_says_what_happened() {
-    assert_eq!(
-        call_summary(&call(
-            "Bash",
-            json!({"timeout": 5, "command": "ls -la\nrm x"})
-        )),
-        "Bash ls -la"
-    );
-    assert_eq!(call_summary(&call("Thing", json!({"n": 1}))), "Thing");
 }
 
 pub(crate) fn wire_frame(seq: u64, body: Outbound) -> Frame {

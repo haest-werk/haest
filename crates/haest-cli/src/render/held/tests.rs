@@ -7,7 +7,7 @@ use crate::render::{
 };
 
 /// Frame `seq` of the stream: the question `text`.
-fn ask_frame(seq: u64, text: &str) -> haest::session::Frame {
+pub(crate) fn ask_frame(seq: u64, text: &str) -> haest::session::Frame {
     let (text, approval) = (text.into(), None);
     wire_frame(seq, Outbound::Ask { text, approval })
 }
@@ -20,7 +20,7 @@ fn notice_frame(seq: u64, text: &str) -> haest::session::Frame {
 
 /// `r` asks the terminal's own question `text` as frame `seq`: what tells
 /// its prompter it was drawn.
-fn asking<O: std::io::Write, E: std::io::Write>(
+pub(crate) fn asking<O: std::io::Write, E: std::io::Write>(
     r: &mut Renderer<O, E>,
     seq: u64,
     text: &str,

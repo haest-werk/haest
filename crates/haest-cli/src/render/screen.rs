@@ -1,0 +1,118 @@
+//! A terminal for tests: stdout and stderr written to one screen, in the
+//! order the renderer writes them, and what a human would see there.
+
+use std::{cell::RefCell, io::Write, rc::Rc};
+
+/// Which stream a write went to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stream {
+    Out,
+    Err,
+}
+
+/// Every write, in order: to which stream, and its bytes.
+type Writes = Vec<(Stream, Vec<u8>)>;
+
+/// The screen both streams end on.
+#[derive(Clone, Default)]
+pub(crate) struct Tty {
+    writes: Rc<RefCell<Writes>>,
+}
+
+/// One stream into a [`Tty`].
+pub(crate) struct Pipe {
+    to: Stream,
+    tty: Tty,
+}
+
+impl Write for Pipe {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.tty.writes.borrow_mut().push((self.to, buf.to_vec()));
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Tty {
+    /// Its stdout and its stderr.
+    pub(crate) fn pipes(&self) -> (Pipe, Pipe) {
+        let pipe = |to| Pipe {
+            to,
+            tty: self.clone(),
+        };
+        (pipe(Stream::Out), pipe(Stream::Err))
+    }
+
+    fn bytes(&self, only: Option<Stream>) -> String {
+        let writes = self.writes.borrow();
+        let bytes: Vec<u8> = writes
+            .iter()
+            .filter(|(to, _)| only.is_none_or(|o| o == *to))
+            .flat_map(|(_, b)| b.iter().copied())
+            .collect();
+        String::from_utf8(bytes).unwrap()
+    }
+
+    /// What went to stdout, as written.
+    pub(crate) fn out(&self) -> String {
+        self.bytes(Some(Stream::Out))
+    }
+
+    /// What went to stderr, as written.
+    pub(crate) fn err(&self) -> String {
+        self.bytes(Some(Stream::Err))
+    }
+
+    /// The screen's rows, colours left out; the row the cursor waits on is
+    /// one only when something is written on it. A carriage return goes
+    /// back to the row's start, `ESC [ 2 K` erases the row, a line feed
+    /// starts the next row (a terminal's `onlcr`).
+    pub(crate) fn rows(&self) -> Vec<String> {
+        let mut rows: Vec<Vec<char>> = vec![Vec::new()];
+        let (mut row, mut col) = (0, 0);
+        let bytes = self.bytes(None);
+        let mut chars = bytes.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '\r' => col = 0,
+                '\n' => {
+                    row += 1;
+                    col = 0;
+                    if rows.len() == row {
+                        rows.push(Vec::new());
+                    }
+                }
+                '\x1b' => {
+                    // `ESC [`, its parameters, and the byte that says what it does.
+                    let mut csi = String::new();
+                    for c in chars.by_ref().skip(1) {
+                        csi.push(c);
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                    if csi == "2K" {
+                        rows[row].clear();
+                    }
+                }
+                c => {
+                    let line = &mut rows[row];
+                    if col < line.len() {
+                        line[col] = c;
+                    } else {
+                        line.resize(col, ' ');
+                        line.push(c);
+                    }
+                    col += 1;
+                }
+            }
+        }
+        if rows.last().is_some_and(Vec::is_empty) {
+            rows.pop();
+        }
+        rows.iter().map(|r| r.iter().collect()).collect()
+    }
+}
