@@ -15,7 +15,7 @@ use haest::{
     name = "haest",
     version,
     about = "An agent in your terminal: a model, tools, a workspace.",
-    after_help = "Every setting below is also a HAEST_* variable and a key in ~/.config/haest/config.toml (flag > variable > profile > files). haest is bare by default: no tools, no context files, no skills until you turn them on (--profile claude turns on everything Claude Code has that haest reads)."
+    after_help = "Every setting above is also a HAEST_* variable and a key in ~/.config/haest/config.toml (flag > variable > profile > files). haest is bare by default: no tools, no context files, no skills until you turn them on (--profile claude turns on everything Claude Code has that haest reads)."
 )]
 pub(crate) struct Args {
     /// What to ask. Without it (and with a terminal on stdin) haest starts a conversation.

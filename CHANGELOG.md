@@ -479,6 +479,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 
 ### Fixes
 
+- haest-cli: `haest --help` closes with "Every setting above is also a
+  HAEST_* variable", since the settings print before it; it said "below".
+  haest-runtime: `/compact`'s description in `BUILTIN_COMMANDS` is spelled
+  "Summarize" (US English), where it said "Summarise".
 - haest-cli: the banner drew the model and the effort as they were set,
   so one from `--model`, `HAEST_MODEL` or a config file that carried an
   escape sequence acted on the terminal. They are now shown inert, a tab

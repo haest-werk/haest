@@ -64,7 +64,7 @@ pub const BUILTIN_COMMANDS: &[BuiltinCommand] = &[
     ),
     builtin(
         "compact",
-        "Summarise the conversation so far, to free its context window",
+        "Summarize the conversation so far, to free its context window",
         None,
     ),
     builtin(
