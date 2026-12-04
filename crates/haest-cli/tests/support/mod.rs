@@ -11,6 +11,7 @@ pub(crate) mod mcp;
 pub(crate) mod osc;
 pub(crate) mod pty;
 pub(crate) mod reaped;
+pub(crate) mod session;
 pub(crate) mod stalled;
 
 use std::{
@@ -39,10 +40,11 @@ impl Home {
     }
 
     /// `haest <args>` in the project, stdin empty, its environment only HOME
-    /// and what the caller adds, in a session of its own ([`own_session`]).
+    /// and what the caller adds, in a session of its own
+    /// ([`session::own_session`]).
     pub(crate) fn command(&self, args: &[&str]) -> Command {
         let mut cmd = self.in_the_project(Command::new(env!("CARGO_BIN_EXE_haest")), args);
-        own_session(&mut cmd);
+        session::own_session(&mut cmd);
         cmd
     }
 
@@ -52,42 +54,15 @@ impl Home {
         let mut sh = Command::new("/bin/sh");
         sh.args(["-c", script, env!("CARGO_BIN_EXE_haest")]);
         let mut sh = self.in_the_project(sh, args);
-        own_session(&mut sh);
+        session::own_session(&mut sh);
         sh
     }
 
-    /// [`Self::command`], but in a process group of its own in the tests'
-    /// session, as a shell starts a job, for a test of Ctrl+Z: SIGTSTP stops
-    /// only a group with a parent in its session (the group of a session of
-    /// its own is orphaned, and ignores it). It lets go of the tests'
-    /// controlling terminal all the same (TIOCNOTTY, which keeps it in the
-    /// session), so `/dev/tty` is never that terminal: crossterm measures
-    /// the pane on `/dev/tty` where it opens.
-    #[expect(
-        unsafe_code,
-        reason = "open(2), TIOCNOTTY and close(2) between fork and exec"
-    )]
+    /// [`Self::command`], but as a job of the tests' session
+    /// ([`session::a_job`]), for a test of Ctrl+Z.
     pub(crate) fn job(&self, args: &[&str]) -> Command {
-        use std::os::unix::process::CommandExt;
         let mut cmd = self.in_the_project(Command::new(env!("CARGO_BIN_EXE_haest")), args);
-        cmd.process_group(0);
-        let let_go = || {
-            // SAFETY: a NUL-terminated path; open(2) is async-signal-safe.
-            let tty = unsafe { libc::open(c"/dev/tty".as_ptr(), libc::O_RDWR) };
-            if tty == -1 {
-                return Ok(()); // The tests have no controlling terminal.
-            }
-            // SAFETY: ioctl(2) with no argument on a descriptor just
-            // opened, then close(2) of it; both async-signal-safe.
-            let let_go = unsafe { libc::ioctl(tty, libc::TIOCNOTTY) };
-            let error = std::io::Error::last_os_error();
-            // SAFETY: as above.
-            unsafe { libc::close(tty) };
-            if let_go == -1 { Err(error) } else { Ok(()) }
-        };
-        // SAFETY: `let_go` makes only async-signal-safe calls, between fork
-        // and exec, and touches no memory of the parent's.
-        unsafe { cmd.pre_exec(let_go) };
+        session::a_job(&mut cmd);
         cmd
     }
 
@@ -142,25 +117,6 @@ impl Drop for Home {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
-}
-
-/// `cmd` starts in a session of its own, with no controlling terminal: the
-/// terminal the tests run in (`/dev/tty`) is never haest's, whose modes and
-/// questions (the background it asks, OSC 11) would reach it. A test's own
-/// terminal is its controlling one only through [`pty::in_the_foreground`].
-#[expect(unsafe_code, reason = "setsid(2) between fork and exec")]
-pub(crate) fn own_session(cmd: &mut Command) {
-    use std::os::unix::process::CommandExt;
-    let leave = || {
-        // SAFETY: setsid(2) takes nothing and is async-signal-safe.
-        if unsafe { libc::setsid() } == -1 {
-            return Err(std::io::Error::last_os_error());
-        }
-        Ok(())
-    };
-    // SAFETY: `leave` makes only async-signal-safe calls, between fork and
-    // exec, and touches no memory of the parent's.
-    unsafe { cmd.pre_exec(leave) };
 }
 
 /// A control dir short enough for a socket path (a temp dir's own path can

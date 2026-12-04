@@ -13,8 +13,9 @@ use serde_json::{Value, json};
 use support::{
     FakeModel, Home, LOCAL_KEY, Reply, bash,
     mcp::{McpServer, OnEof, PID_TOOL},
-    pty::{Pty, in_the_foreground},
+    pty::Pty,
     reaped::{Reaped, Watched, tool_running},
+    session::in_the_foreground,
 };
 
 /// What the last tool result in `request` (a chat completions body) says.

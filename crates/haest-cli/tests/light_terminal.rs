@@ -18,9 +18,7 @@ use std::{
 };
 
 use support::{
-    FakeModel, Home, LOCAL_KEY, Reply,
-    pty::{Pty, in_the_foreground},
-    reaped::Reaped,
+    FakeModel, Home, LOCAL_KEY, Reply, pty::Pty, reaped::Reaped, session::in_the_foreground,
 };
 
 /// How long a test waits for anything haest shows.

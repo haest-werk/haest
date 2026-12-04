@@ -15,10 +15,7 @@ mod support;
 use std::{process::Stdio, time::Duration};
 
 use support::{
-    FakeModel, Home, LOCAL_KEY,
-    pty::{Pty, in_the_foreground},
-    reaped::Reaped,
-    stderr,
+    FakeModel, Home, LOCAL_KEY, pty::Pty, reaped::Reaped, session::in_the_foreground, stderr,
 };
 
 /// How long a test waits for anything haest shows.
