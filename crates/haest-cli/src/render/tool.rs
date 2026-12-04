@@ -100,17 +100,25 @@ pub(crate) fn block(
     }
 }
 
+/// What a finished call's row starts with: `●` when it worked, `✗` when it
+/// failed, so the two differ where no color shows. A block's header and a
+/// subagent's result line ([`super::call::result_line`]) both start so.
+pub(super) fn mark(is_error: bool) -> &'static str {
+    if is_error { "✗" } else { "●" }
+}
+
 /// `● Bash(cargo test)` in green when the call worked, `✗ Bash(cargo
 /// test)` in red when it failed: the shape says it where no color shows
 /// (`NO_COLOR`, a log). A call that took a second or more says how long.
 /// A tool that titled its finished call (`Notified you: X`) is named so.
 /// A path is named from where haest works.
 fn header(call: &ToolCall, output: &ToolOutput, duration_ms: u64, look: Look<'_>) -> Vec<Span> {
-    let bullet = if output.is_error {
-        Span::styled("✗ ", Style::fg(look.palette.error))
+    let color = if output.is_error {
+        look.palette.error
     } else {
-        Span::styled("● ", Style::fg(look.palette.success))
+        look.palette.success
     };
+    let bullet = Span::styled(format!("{} ", mark(output.is_error)), Style::fg(color));
     let mut spans = vec![bullet];
     let bold = Style::of(Modifier::BOLD);
     match &output.title {

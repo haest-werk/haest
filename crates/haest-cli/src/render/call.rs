@@ -9,10 +9,10 @@ use serde_json::Value;
 
 use crate::place::Place;
 
-/// `- Read src/a.rs (3 ms)`: a subagent's tool call's result, `x` for one
-/// that failed.
+/// `● Read src/a.rs (3 ms)`: a subagent's tool call's result, `✗` for one
+/// that failed, as a block's header marks it ([`super::tool::mark`]).
 pub(crate) fn result_line(call: &ToolCall, is_error: bool, duration_ms: u64) -> String {
-    let mark = if is_error { "x" } else { "-" };
+    let mark = super::tool::mark(is_error);
     format!("{mark} {} ({duration_ms} ms)", call_summary(call, None))
 }
 

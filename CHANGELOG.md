@@ -423,7 +423,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 - haest-cli: a failed tool call's header starts with a red `✗` where a
   good one has a green `●`, in the line mode and the TUI, so the two
   differ where no color shows (`NO_COLOR`, a log): they differed by color
-  alone.
+  alone. A subagent's tool call lines start with the same `●` and `✗`,
+  where they said `-` and `x`.
 - haest-cli: `/theme` lists the themes in three groups, each under a dim
   label: "Your terminal's colors" (`ansi`, `base16`, `base16-256`), then
   the themes on the terminal's side of light and dark, then the other

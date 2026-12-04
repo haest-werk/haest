@@ -47,3 +47,16 @@ fn without_color_a_failed_header_differs_from_a_good_one() {
     assert_eq!(bullet(&ok).width(), bullet(&failed).width());
     assert_eq!(ok.width(), failed.width());
 }
+
+/// A subagent's tool call's result line starts as a block's header does:
+/// the same mark for a call that worked, and for one that failed.
+#[test]
+fn a_subagents_result_line_is_marked_as_a_header_is() {
+    let bash = call("Bash", json!({"command": "cargo test"}));
+    for (exit, is_error) in [(0, false), (1, true)] {
+        let header = block(&bash, &shell("out\n", exit), 3, look()).rows[1].text();
+        let line = crate::render::result_line(&bash, is_error, 3);
+        let mark = |row: &str| row.split_once(' ').map(|(m, _)| m.to_owned());
+        assert_eq!(mark(&line), mark(&header), "{line:?} and {header:?}");
+    }
+}
