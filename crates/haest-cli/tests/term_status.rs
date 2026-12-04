@@ -158,7 +158,6 @@ fn ctrl_c_reports_idle_and_leaves_the_record_cleared() {
 /// SIGTERM ends haest with the record cleared: under tmux the terminal
 /// outside never sees haest exit, so a `working` left behind would stay.
 #[test]
-#[ignore = "registered with wt/tui's `signals::on_end` (crates/haest-cli/src/signals.rs) once it is on main"]
 fn sigterm_leaves_the_record_cleared() {
     let (_home, pty, mut haest) = sleeping("ts-sigterm", &GHOSTTY);
     haest.signal(libc::SIGTERM);

@@ -5,31 +5,28 @@
 use std::{
     fs::File,
     os::fd::OwnedFd,
-    process::{Child, Command, ExitStatus, Stdio},
+    process::{Command, ExitStatus, Stdio},
     time::{Duration, Instant},
 };
 
-use crate::support::{FakeModel, Home, LOCAL_KEY, Reply};
+use crate::support::{FakeModel, Home, LOCAL_KEY, Reply, reaped::Reaped};
 
-/// A haest the test started.
+/// A haest the test started: while it runs, it goes with everything it
+/// started ([`Reaped`]).
 pub(crate) struct Running {
-    child: Child,
+    child: Reaped,
     /// Its tools when it was last signalled: a haest a signal killed leaves
-    /// them to run on, no longer its children.
+    /// them to run on, no longer its children, so its tree no longer has
+    /// them.
     tools: Vec<i32>,
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
-        if matches!(self.child.try_wait(), Ok(None)) {
-            self.tools.extend(children(self.child.id()));
-        }
         for &tool in &self.tools {
             signal(-tool, libc::SIGKILL);
             signal(tool, libc::SIGKILL);
         }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
     }
 }
 
@@ -114,9 +111,8 @@ pub(crate) fn haest_on(
         .stdin(on_the_terminal())
         .stdout(files.out.map_or_else(on_the_terminal, Stdio::from))
         .stderr(files.err.map_or_else(on_the_terminal, Stdio::from));
-    let child = cmd.spawn().unwrap();
     Running {
-        child,
+        child: Reaped(cmd.spawn().unwrap()),
         tools: Vec::new(),
     }
 }

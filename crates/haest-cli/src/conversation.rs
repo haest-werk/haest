@@ -123,6 +123,14 @@ async fn serve(cli: &Cli, loaded: Loaded, stream: Stream, how: How) -> ExitCode 
         Exit::Quit
     };
     let _exiting = Exiting(stream.ui.clone(), exit);
+    // SIGTERM, SIGHUP and SIGQUIT end haest with the terminal's record
+    // cleared (`signals.rs`): under tmux the terminal outside never sees
+    // haest exit, so a `working` left behind would stay. A background
+    // session's own process handles those itself (`daemon/host.rs`).
+    if how.daemon.is_none() {
+        let ui = stream.ui.clone();
+        crate::signals::on_end(move || ui.exit_status(Exit::Quit));
+    }
     let (control, control_dir) = (loaded.config.control_socket, loaded.config.control_dir());
     let broker = BrokerLink::of(&loaded);
     let peers = peers_answer(control, broker.as_ref());

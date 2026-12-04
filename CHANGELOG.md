@@ -108,7 +108,7 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   (`kind=permission`) while an approval waits, naming the tool and never
   the command; `done`, `error` or `idle` (interrupted) when the turn ends.
   `-p` leaves its `done` or `error` for the terminal to keep; quitting the
-  REPL, and Ctrl+C, clear it. Under tmux, which drops OSC 7501, the report
+  REPL, Ctrl+C, and SIGTERM, SIGHUP or SIGQUIT clear it. Under tmux, which drops OSC 7501, the report
   goes through its passthrough as the pane's own record, which needs `set
   -g allow-passthrough all` (with `on`, tmux drops it from a pane in a
   window that is not on the screen, so a `working` stays behind; `all`
@@ -187,7 +187,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   row under it says what the turn does and for how long, what waits, the
   background jobs and subagents running, the turn's tokens and cost (the
   cost line, which the pane shows there in place of writing it after each
-  turn) and the model; it takes the spinner's place. An approval ask is
+  turn) and the model; it takes the spinner's place. The terminal is told
+  what haest does (`term_status`) as in line mode. An approval ask is
   answered in the pane, a word and Enter as at the line prompt (what was
   typed before it showed answers nothing), and a
   peer's answer (`haest attach`, the broker) still wins first and takes
