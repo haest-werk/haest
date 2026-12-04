@@ -14,6 +14,7 @@ use std::{
 };
 
 use haest::{
+    config::{Resolved, Source},
     core::{compaction::CompactionResult, remedy::Limit, task_board::Task},
     runtime::{HubUi, Ui},
     session::{Frame, Hub},
@@ -48,6 +49,9 @@ pub(crate) struct TermUi {
     /// The human types slash commands here (not when a parent drives haest
     /// over stdio): a remedy may name one.
     slash: bool,
+    /// Where each setting got its value, for a remedy that says how to
+    /// change one; None: every one at its default.
+    sources: Option<Resolved>,
     /// The terminal has shown the stream to its end ([`show`]).
     shown: watch::Sender<bool>,
 }
@@ -74,6 +78,7 @@ impl TermUi {
             lines: HubUi::new(hub),
             log: Mutex::default(),
             slash: true,
+            sources: None,
             shown: watch::Sender::new(false),
         }
     }
@@ -82,6 +87,15 @@ impl TermUi {
     /// every line as a frame.
     pub(crate) fn over_stdio(mut self) -> Self {
         self.slash = false;
+        self
+    }
+
+    /// The settings came from these layers ([`Loaded::resolved`]): a remedy
+    /// names the line that changes one where it holds.
+    ///
+    /// [`Loaded::resolved`]: haest::config::Loaded::resolved
+    pub(crate) fn with_sources(mut self, sources: Resolved) -> Self {
+        self.sources = Some(sources);
         self
     }
 
@@ -170,7 +184,8 @@ impl Ui for TermUi {
     }
 
     fn remedy(&self, limit: Limit) -> Option<String> {
-        crate::remedy::remedy(limit, self.slash)
+        let from = (self.sources.as_ref()).map_or(Source::Default, |s| s.source(limit.setting()));
+        crate::remedy::remedy(limit, self.slash, &from)
     }
 
     fn arrival(&self, headline: &str) {

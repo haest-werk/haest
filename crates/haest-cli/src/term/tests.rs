@@ -5,9 +5,9 @@
 use std::{sync::Arc, time::Duration};
 
 use haest::{
-    config::Markdown,
-    core::{fs::MemFs, task_board::NewTask},
-    runtime::{BuildOptions, RuntimeInputs, World, build},
+    config::{Loader, Markdown},
+    core::{fs::MemFs, remedy::Limit, task_board::NewTask},
+    runtime::{BuildOptions, RuntimeInputs, Ui, World, build},
     session::{Body, Hub, SessionPrompter},
     settings::Settings,
     wire::Outbound,
@@ -53,4 +53,21 @@ async fn the_task_list_reaches_the_stream_the_terminal_publishes_into() {
     };
     let seen = tokio::time::timeout(Duration::from_secs(5), read).await;
     assert_eq!(seen.expect("no task list came"), ["Read the code"]);
+}
+
+/// A remedy is told where its setting got its value: `thinking_display`
+/// from the `claude` profile is changed under that profile's table.
+#[tokio::test]
+async fn a_remedy_knows_the_profile_that_set_its_setting() {
+    let file = "/h/.config/haest/config.toml";
+    let fs = MemFs::from_files([(file, b"profile = \"claude\"".as_slice())]);
+    let loader = Loader::new(Settings::bare("/w", "/h"))
+        .user_file()
+        .profile();
+    let loaded = loader.load(&fs).await.unwrap();
+    let ui = TermUi::new(false).with_sources(loaded.resolved);
+    let text = ui.remedy(Limit::ThinkingSummary).unwrap();
+    assert!(text.contains("[profiles.claude]"), "{text}");
+    let bare = TermUi::new(false).remedy(Limit::ThinkingSummary).unwrap();
+    assert!(!bare.contains("[profiles."), "{bare}");
 }

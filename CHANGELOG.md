@@ -503,6 +503,12 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   REPL, a background session, `--json` and `--stdio` teach the kinds
   `anvil` names, as before, and what a conversation reports it offers
   says the same.
+- haest-cli: the config-file line OpenAI's refused thinking summary
+  suggests now works where it is put. It is TOML, `thinking_display =
+  "omitted"` (without the quotes a file refused it), and when a profile
+  set `summarized` (the `claude` profile does) it goes under that
+  profile's table, `[profiles.claude]`, since a profile wins over the
+  file's own keys.
 - haest-cli: `haest --help` closes with "Every setting above is also a
   HAEST_* variable", since the settings print before it; it said "below".
   haest-runtime: `/compact`'s description in `BUILTIN_COMMANDS` is spelled
