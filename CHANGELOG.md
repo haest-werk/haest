@@ -380,7 +380,7 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   (PLAN.md D78).
 - haest-cli: the turn's end, and the TUI's spend row,
   show the session's spend only once it differs from the turn's: the
-  first turn showed one figure twice (`$0.0009 · session $0.0009`), and
+  first turn showed one figure twice (`, $0.0009 (session $0.0009)`), and
   now shows it once (PLAN.md D85).
 - haest-cli: color themes (PLAN.md D86). The `theme` setting picks the
   colors haest draws in at a terminal: `ansi`, the default and the look so
@@ -426,8 +426,7 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   it and `haest ctl events` at a terminal draw in the `theme` setting.
 - haest-config: the `theme` setting (`HAEST_THEME`, `--theme`) and
   `Config::theme`, a `String`, default `Config::DEFAULT_THEME` (`"ansi"`). The settings key is new;
-  nothing else in the wire formats changed. The `markdown` setting's
-  description no longer says a code block's syntax is not highlighted.
+  nothing else in the wire formats changed.
 - haest-cli: the banner has haest's mascot left of its text, at a
   terminal, in the line mode and the TUI (PLAN.md D87): a chestnut horse
   or a chess knight, one or the other at random each start, and the
@@ -438,7 +437,7 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   palette. With `NO_COLOR` the mascot is its silhouette in the terminal's
   own text color; into a pipe or a file there is none, and the rows are
   not folded, as no width is known there. Each row of the banner's
-  text now folds inside its column at the terminal's width, never back
+  text folds inside its column at the terminal's width, never back
   under the mascot: between the ` · ` parts, then at a space, then after a
   path's `/`, and it cuts a name only when the name is wider than the
   column, so nothing is cut off. A terminal too narrow to leave the text
