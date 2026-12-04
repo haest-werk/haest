@@ -12,7 +12,7 @@ use crate::markdown::Color;
 
 /// What the terminal says of itself: in its variables, and its background
 /// when it was queried ([`Terminal::queried`]).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Terminal {
     /// It takes 24-bit color: `COLORTERM` is `truecolor` or `24bit`.
     pub(crate) full: bool,
