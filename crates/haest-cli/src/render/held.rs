@@ -255,6 +255,8 @@ impl<O: Write, E: Write> Renderer<O, E> {
         self.end_line();
         self.unspin();
         if let Some(pane) = &self.pane {
+            // Its blank row after a block goes in with its line, once it is
+            // answered: meanwhile the pane keeps a row of its own above it.
             let hidden = self.question.as_ref().is_some_and(|q| q.hidden);
             pane.ask(text, hidden);
         } else {
@@ -295,6 +297,10 @@ impl<O: Write, E: Write> Renderer<O, E> {
             return;
         };
         self.report_answered(held.ended.take());
+        if self.pane.is_some() {
+            // After a block, a blank row before the question's line.
+            self.space(false);
+        }
         match &self.pane {
             // The pane ends the question's line itself, before what waited.
             Some(pane) => pane.ask_over(),

@@ -5,7 +5,7 @@ use haest::{
     LoopEvent,
     mods::{ApprovalAnswer, ApprovalRequest, Prompter},
     session::{Body, Hub, SessionPrompter, Subscription},
-    wire::{Answer, Answerer, Level, Outbound},
+    wire::{Answer, Answerer, Envelope, Level, Outbound, Path as WirePath, WIRE_V},
 };
 use ratatui_core::backend::TestBackend;
 
@@ -15,7 +15,7 @@ use super::{
 };
 use crate::{
     mods::{CliPrompter, TermPrompter},
-    render::Renderer,
+    render::{self, Renderer},
     term::{self, TermUi},
 };
 
@@ -174,6 +174,60 @@ fn the_humans_turn_goes_into_the_transcript_as_a_block() {
         .collect();
     let at = said.iter().position(|l| l == "before").unwrap();
     assert_eq!(said[at + 1..at + 4], ["", "❯ hello", "  world"], "{said:?}");
+}
+
+/// The terminal's own question after a block starts after a blank row in
+/// the pane too, as in the line mode: once answered, its line goes into the
+/// transcript apart from the block above it. While it is asked, the pane's
+/// own row above it is the one blank row.
+#[test]
+fn a_question_after_a_block_starts_after_a_blank_row_in_the_pane() {
+    let (tx, mut handoffs) = mpsc::unbounded_channel();
+    let mut renderer =
+        Renderer::new(std::io::sink(), std::io::sink(), false, false).tool_blocks(|| 60);
+    renderer.set_pane(Some(PaneHandle::new(tx)));
+    let mut app = app(60, 30);
+    let themes = crate::palette::list(std::path::Path::new("/nowhere"));
+    renderer.themes(&themes[..2], "ansi", "~/themes");
+    let ask = Outbound::Ask {
+        text: "Which one? ".into(),
+        approval: None,
+    };
+    let frame = Envelope {
+        v: WIRE_V,
+        sid: "s".into(),
+        seq: 1,
+        ts: 0,
+        path: WirePath::main(),
+        msg: None,
+        body: Body::Wire(ask),
+    };
+    let (tell, _drawn) = oneshot::channel();
+    let asked = render::Asked {
+        kind: render::Kind::Question,
+        tool: None,
+    };
+    renderer.answering(frame.clone(), tell, asked, false);
+    renderer.frame(&frame, std::time::Instant::now());
+    let mut said = |app: &mut App<TestBackend>| {
+        while let Ok(handoff) = handoffs.try_recv() {
+            app.receive(handoff).unwrap();
+        }
+        app.draw(std::time::Instant::now()).unwrap();
+        let said: Vec<String> = transcript(app)
+            .iter()
+            .map(|l| l.trim_end().to_owned())
+            .collect();
+        said
+    };
+    let asking = said(&mut app);
+    assert!(app.asking.is_some(), "{asking:?}");
+    assert!(asking.last().is_some_and(|l| !l.is_empty()), "{asking:?}");
+    renderer.answered(true);
+    let said = said(&mut app);
+    let at = said.iter().position(|l| l.starts_with("Which one?"));
+    let at = at.unwrap_or_else(|| panic!("no question in {said:?}"));
+    assert!(said[at - 1].is_empty(), "{said:?}");
 }
 
 /// Markdown the answer holds back (a paragraph a table could still follow)

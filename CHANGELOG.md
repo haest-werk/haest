@@ -436,9 +436,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 
 ### Fixes
 
-- haest-cli: in the line mode, a question haest asks (an approval, an
-  ANVIL question, `/theme`'s) right after a tool call's block had no blank
-  row before it; it now has one, as everything after a block does.
+- haest-cli: a question haest asks (an approval, an ANVIL question,
+  `/theme`'s) right after a block had no blank row before it, in the line
+  mode and in the TUI's transcript; it now has one, as everything after a
+  block does.
 - haest-providers, haest-core: an interrupted turn booked none of the
   output it streamed (`233 in / 0 out` after Ctrl+C). Anthropic counts a
   call's output, and Chat Completions and the Responses API every token,
