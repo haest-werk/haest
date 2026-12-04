@@ -494,13 +494,16 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 
 ### Fixes
 
-- haest-cli: a print run (`-p`, or a prompt piped in) and `haest acp` no
-  longer teach the model ANVIL blocks, whatever `anvil` says: nobody
-  could answer one there (a print run ends with its answer, and no ACP
-  client draws a block, so an editor showed it as a code block). The
-  REPL, a background session, `--json` and `--stdio` teach the kinds
-  `anvil` names, as before, and what a conversation reports it offers
-  says the same.
+- haest-cli: the ANVIL mod is off, whatever `anvil` says, where nothing
+  answers a block: the model is taught no block and a `<stamp>` in a
+  user turn is not framed. That is `-p` or a prompt piped in, without
+  `--json` (the run ends with its answer); `haest acp` (no ACP client
+  draws a block, so an editor showed one as a code block); and a
+  background session with no broker link that answers asks
+  (`broker_access = command`), since `haest attach` draws the blocks and
+  asks none. The REPL, `--json` and `--stdio` keep the kinds `anvil`
+  names, as before, and what a conversation reports it offers (the
+  inventory's `anvil`) says the same.
 - haest-cli: the config-file line OpenAI's refused thinking summary
   suggests now works where it is put. It is TOML, `thinking_display =
   "omitted"` (without the quotes a file refused it), and when a profile

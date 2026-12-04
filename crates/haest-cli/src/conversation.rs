@@ -70,11 +70,12 @@ pub(crate) async fn run(cli: &Cli, mut loaded: Loaded) -> ExitCode {
         () if stdio => Front::Stdio,
         () if args.json => Front::Json,
         () if print => Front::Print,
-        () if daemon.is_some() => Front::Background,
+        () if daemon.is_some() => Front::Background {
+            answered: BrokerLink::of(&loaded).is_some_and(|link| link.answers_asks()),
+        },
         () => Front::Terminal,
     };
-    let settings = &mut loaded.config.settings;
-    settings.anvil = front.anvil(settings.anvil);
+    front.anvil(&mut loaded.config.settings);
     let pane = pane(cli, &mut loaded, front);
     let stream = Stream::open(cli, &loaded, daemon.clone(), stdio);
     // What print mode asks, read before the build: with nothing to ask, the

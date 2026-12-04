@@ -2,17 +2,19 @@
 //! started: whether it may draw the TUI's pane, and which ANVIL blocks the
 //! model is taught, both follow from it.
 
-use haest::settings::AnvilKinds;
+use haest::settings::{AnvilKinds, Settings};
 
 /// The front end a run's answers go to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) enum Front {
     /// The REPL at this terminal, in lines or the pane: it asks each ANVIL
     /// block once the turn has ended.
     Terminal,
-    /// A background session's own process: a terminal attaches to it
-    /// (`haest attach`), and a broker link's view draws the blocks.
-    Background,
+    /// A background session's own process. A terminal that attaches
+    /// (`haest attach`) draws ANVIL blocks and asks none; `answered`: a
+    /// broker link that may answer asks (`broker_access = command`) is
+    /// set, and its peer answers them.
+    Background { answered: bool },
     /// `--stdio`: a parent program drives the conversation.
     Stdio,
     /// `--json`: a program reads the frames.
@@ -30,7 +32,7 @@ impl Front {
     pub(crate) fn always_lines(self) -> Option<&'static str> {
         match self {
             Self::Terminal => None,
-            Self::Background => Some("a background session"),
+            Self::Background { .. } => Some("a background session"),
             Self::Stdio => Some("--stdio"),
             Self::Json => Some("--json"),
             Self::Print => Some("-p"),
@@ -38,20 +40,25 @@ impl Front {
         }
     }
 
-    /// The ANVIL kinds the model is taught here, of the `asked` ones (the
-    /// `anvil` setting). The setting names what the front end answers, so
-    /// it stands where one can: the REPL, a background session (a terminal
-    /// that attaches, a broker link's view), and the program driving
+    /// Leaves in `settings.anvil` (the kinds the setting asks for) only
+    /// what is answered here. The setting names what the front end answers,
+    /// so it stands where something can: the REPL, a background session
+    /// with a broker link that answers asks, and the program driving
     /// `--stdio` or reading `--json`, which set it for themselves. None
-    /// where nobody can answer a block in the run: a print run ends with its
-    /// answer, and no ACP client draws a block. This is the one place it is
-    /// decided: the settings the runtime is built from carry the result, so
-    /// the subagents and what the conversation reports it offers say the
-    /// same.
-    pub(crate) fn anvil(self, asked: AnvilKinds) -> AnvilKinds {
-        match self {
-            Self::Terminal | Self::Background | Self::Stdio | Self::Json => asked,
-            Self::Print | Self::Acp => AnvilKinds::NONE,
+    /// where nothing answers a block: a print run ends with its answer, no
+    /// ACP client draws a block, and a background session with no such
+    /// link has only `haest attach`, which draws the blocks and asks none.
+    /// This is the one place it is decided: the settings the runtime is
+    /// built from carry the result, so the subagents and what the
+    /// conversation reports it offers say the same.
+    pub(crate) fn anvil(self, settings: &mut Settings) {
+        let answered = match self {
+            Self::Terminal | Self::Stdio | Self::Json => true,
+            Self::Background { answered } => answered,
+            Self::Print | Self::Acp => false,
+        };
+        if !answered {
+            settings.anvil = AnvilKinds::NONE;
         }
     }
 }

@@ -62,8 +62,7 @@ impl Conversations for HaestFiles {
     async fn inputs(&self, setup: &Setup) -> Result<RuntimeInputs, BoxError> {
         let mut loaded = self.load(setup.cwd.clone()).await?;
         note(&loaded);
-        let settings = &mut loaded.config.settings;
-        settings.anvil = Front::Acp.anvil(settings.anvil);
+        Front::Acp.anvil(&mut loaded.config.settings);
         Ok(haest::runtime_inputs(loaded))
     }
 }

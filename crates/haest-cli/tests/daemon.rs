@@ -12,13 +12,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use serde_json::json;
+use serde_json::{Value, json};
 use support::{
     ControlDir, FakeModel, Home, LOCAL_KEY, Reply,
     background::{Background, Peer, answered},
     bash,
     reaped::{Found, Reaped, ReapedAsync, kill_tree},
-    stderr, ty,
+    stderr, teaches_anvil, ty,
 };
 
 /// `haest ctl <args>` run to its end.
@@ -148,6 +148,58 @@ fn an_approval_waits_for_whoever_attaches_and_the_first_answer_counts() {
     let out = ctl(&home, &dir, &["stop", bg.id()]);
     assert!(out.status.success(), "{}", stderr(&out));
     assert!(bg.ends());
+}
+
+/// A background session teaches the model the ANVIL kinds `anvil` names
+/// only when something answers a block there: a broker link that may
+/// answer asks (`broker_access = command`). `haest attach` draws the
+/// blocks and asks none, so with no link, or one that may only watch, the
+/// model is taught none and the inventory names none. The link is
+/// configured and never dialed: with no `HAEST_BROKER_TOKEN` the run goes
+/// on without it, and what was decided does not change.
+#[test]
+fn a_background_session_teaches_anvil_only_with_a_link_that_answers() {
+    let url = "ws://127.0.0.1:9/agents";
+    let cases = [
+        ("none", &[][..], false),
+        (
+            "watch",
+            &["--broker-url", url, "--broker-access", "watch"][..],
+            false,
+        ),
+        (
+            "command",
+            &["--broker-url", url, "--broker-access", "command"][..],
+            true,
+        ),
+    ];
+    for (name, link, taught) in cases {
+        let home = Home::new(&format!("bg-anvil-{name}"));
+        let dir = ControlDir::new(&format!("bganvil-{name}"));
+        let model = FakeModel::new([Reply::Text("deployed".into())]);
+        home.serve(&model);
+        let args = [&["--anvil", "choice"][..], link, &["deploy"]].concat();
+        let (bg, _) = Background::start(&home, &dir, &args);
+        let mut peer = Peer::connect(&dir, &bg.sid);
+        peer.send(json!({"type": "events", "after": 0, "follow": true}));
+        let seen = peer.until(|f| ty(f) == "status" && f["state"] == "idle" && f["messages"] == 2);
+        assert!(answered(&seen, "deployed"), "{name}: {seen:#?}");
+
+        let sent = model.requests();
+        assert_eq!(teaches_anvil(&sent[0]), taught, "{name}");
+        let id = peer.send(json!({"type": "inventory"}));
+        let offered = &peer.reply(&id)["result"];
+        let kinds = if taught {
+            json!(["choice"])
+        } else {
+            Value::Null
+        };
+        assert_eq!(offered["anvil"], kinds, "{name}: {offered}");
+
+        let out = ctl(&home, &dir, &["stop", bg.id()]);
+        assert!(out.status.success(), "{name}: {}", stderr(&out));
+        assert!(bg.ends(), "{name}: the background session did not end");
+    }
 }
 
 /// A resume of a session that already runs in the background starts no

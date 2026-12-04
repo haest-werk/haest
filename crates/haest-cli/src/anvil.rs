@@ -22,9 +22,10 @@
 //!   put around one that carries stamps taken off and each stamp a line.
 //!
 //! `haest attach` draws the blocks and asks none (`asks_anything` says
-//! when it tells the human so); `--json` and `--stdio` never ask, and a
-//! print run and `haest acp` teach the model none
-//! ([`Front::anvil`](crate::front::Front::anvil)).
+//! when it tells the human so); `--json` and `--stdio` never ask. `-p`
+//! without `--json`, `haest acp` and a background session with no broker
+//! link that answers asks have the mod off: no block taught, no stamp
+//! framed ([`Front::anvil`](crate::front::Front::anvil)).
 
 mod draw;
 mod open;
