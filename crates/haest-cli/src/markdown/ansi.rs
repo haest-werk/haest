@@ -44,18 +44,29 @@ fn sgr(style: Style) -> Option<String> {
         (Modifier::UNDERLINED, "4"),
         (Modifier::CROSSED_OUT, "9"),
     ];
-    let mut codes: Vec<&str> = MODIFIERS
+    let mut codes: Vec<String> = MODIFIERS
         .iter()
         .filter(|(m, _)| style.add.contains(*m))
-        .map(|(_, code)| *code)
+        .map(|(_, code)| (*code).to_owned())
         .collect();
-    codes.extend(style.fg.map(|c| match c {
-        Color::Red => "31",
-        Color::Green => "32",
-        Color::Yellow => "33",
-        Color::Blue => "34",
-        Color::Magenta => "35",
-        Color::Cyan => "36",
-    }));
+    codes.extend(style.fg.map(|c| color(c, 30)));
+    codes.extend(style.bg.map(|c| color(c, 40)));
     (!codes.is_empty()).then(|| codes.join(";"))
+}
+
+/// `c`'s SGR parameters, a foreground's from `base` 30, a background's
+/// from 40: a named colour is `base` plus its number, the others take
+/// `base + 8` (`38;5;n`, `48;2;r;g;b`).
+fn color(c: Color, base: u8) -> String {
+    let named = |n: u8| (base + n).to_string();
+    match c {
+        Color::Red => named(1),
+        Color::Green => named(2),
+        Color::Yellow => named(3),
+        Color::Blue => named(4),
+        Color::Magenta => named(5),
+        Color::Cyan => named(6),
+        Color::Indexed(n) => format!("{};5;{n}", base + 8),
+        Color::Rgb(r, g, b) => format!("{};2;{r};{g};{b}", base + 8),
+    }
 }

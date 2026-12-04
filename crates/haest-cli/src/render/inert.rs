@@ -11,8 +11,8 @@ use std::{
 use haest::config::Markdown;
 
 use super::{
-    Renderer,
-    answer::{columns, opens_links},
+    Palette, Renderer,
+    answer::{columns, opens_links, stderr_columns},
     program_status::Target,
 };
 
@@ -59,10 +59,12 @@ impl Renderer<std::io::Stdout, std::io::Stderr> {
         let to = reports
             .then(|| Target::of(|name| std::env::var(name).ok()))
             .flatten();
+        let palette = Palette::of(|name| std::env::var(name).ok());
         let r = Renderer::new(stdout, std::io::stderr(), json, color)
             .with_no_color(no_color(std::env::var_os("NO_COLOR").as_deref()))
             .with_spinner(spinner)
-            .with_program_status(to);
+            .with_program_status(to)
+            .tool_blocks(stderr_columns, palette);
         // Byte for byte only into a file: a pipe can end on this terminal
         // (`| tee out.md`), right where a question is asked.
         if file {
@@ -185,7 +187,7 @@ mod tests {
             assert!(raw.is_empty(), "{name}: {raw:?} in {text:?}");
         }
         let err = String::from_utf8(err).unwrap();
-        assert!(err.contains(r"- Bash true \u{1b}[2J"), "{err}");
+        assert!(err.contains(r"true \u{1b}[2J"), "{err}");
         let once = inert("\x1b[2J\r\u{202e}").into_owned();
         assert_eq!(inert(&once), once, "a second pass changes nothing");
     }

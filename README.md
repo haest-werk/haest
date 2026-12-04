@@ -834,6 +834,14 @@ The answer drawn as markdown at a terminal (`markdown = auto`):
   the lines after, as each line shows when it comes. A line longer than
   16 KiB (a minified file) is drawn plain, and the rest of its block too.
 
+Tool calls drawn as blocks at a terminal:
+
+- A light terminal that sets no `COLORFGBG` gets the diff's dark shades.
+- Edit and Write draw no diff past 64 KB of diff, or for a write over a
+  file over 1 MB; the block then shows what the model read.
+- `/expand` and Ctrl+O show the last output a block cut, not an earlier
+  one.
+
 Elsewhere:
 
 - Unix only (macOS, Linux).

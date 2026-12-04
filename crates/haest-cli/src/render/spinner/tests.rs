@@ -94,15 +94,16 @@ fn while_a_turn_works_the_last_row_says_what_it_does() {
         "the turn works on"
     );
     let result = s.tty.rows();
-    assert_eq!(
-        result.len(),
-        1,
-        "the result's row, nothing below: {result:?}"
+    assert!(
+        result.iter().any(|r| r.contains("sleep 5")) && result.last().unwrap().ends_with('x'),
+        "the result's block, nothing below: {result:?}"
     );
     s.show(14_050, model_start());
     s.show(14_100, LoopEvent::TextDelta { text: "do".into() });
     assert!(!s.tick(14_200), "the answer streams");
-    assert_eq!(s.tty.rows().len(), result.len() + 1, "{:?}", s.tty.rows());
+    let rows = s.tty.rows();
+    assert_eq!(rows[..result.len()], result[..], "{rows:?}");
+    assert_eq!(rows.last().map(String::as_str), Some("do"), "{rows:?}");
     assert_eq!(s.tty.out(), "do");
 }
 
@@ -130,8 +131,11 @@ fn work_between_the_steps_shows_once_it_lasts() {
     s.show(23_000, tool_result(ls, false));
     s.tick(53_000);
     let rows = s.tty.rows();
-    assert_eq!(rows.len(), 2, "the result, then the work: {rows:?}");
-    assert!(rows[1].contains("30"), "{rows:?}");
+    let (work, result) = rows.split_last().unwrap();
+    assert!(
+        result.last().is_some_and(|r| r.ends_with('x')) && work.contains("30"),
+        "the result, then the work: {rows:?}"
+    );
 }
 
 /// A frame that ends what the spinner shows takes it off the screen even

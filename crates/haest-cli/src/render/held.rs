@@ -12,7 +12,7 @@ use haest::{
 };
 use tokio::sync::oneshot;
 
-use super::{Asked, Renderer, Status, Tone, inert};
+use super::{Asked, Block, Renderer, Status, Tone, inert};
 
 /// The terminal's own question, from when it goes into the stream until it
 /// is answered or given up.
@@ -57,8 +57,21 @@ enum Waiting {
     Out(String),
     /// A line for stderr (a notice may take several rows), in its tone.
     Line(Tone, String),
+    /// A tool call's block for stderr.
+    Block(Block),
     /// The answer so far is whole: the TUI's pane draws what it holds.
     AnswerEnd,
+}
+
+impl Waiting {
+    /// The rows a line or a block takes; None for the answer's.
+    fn rows(&self) -> Option<usize> {
+        match self {
+            Self::Line(_, line) => Some(line.split('\n').count()),
+            Self::Block(block) => Some(block.rows.len()),
+            Self::Out(_) | Self::AnswerEnd => None,
+        }
+    }
 }
 
 /// At most this many lines wait for a question's answer; past it the oldest
@@ -77,10 +90,19 @@ impl Held {
 
     /// A line, after what waits; past [`MAX_HELD`] lines the oldest goes.
     fn line(&mut self, tone: Tone, line: String) {
+        self.push_line(Waiting::Line(tone, line));
+    }
+
+    /// A tool call's block, after what waits, held as a line is.
+    pub(super) fn block(&mut self, block: Block) {
+        self.push_line(Waiting::Block(block));
+    }
+
+    fn push_line(&mut self, line: Waiting) {
         if self.lines >= MAX_HELD {
             self.let_the_oldest_line_go();
         }
-        self.waiting.push_back(Waiting::Line(tone, line));
+        self.waiting.push_back(line);
         self.lines += 1;
     }
 
@@ -92,16 +114,13 @@ impl Held {
     /// The oldest line goes, counted as the rows it takes, and the answer
     /// text on either side of it is one again.
     fn let_the_oldest_line_go(&mut self) {
-        let oldest = self
-            .waiting
-            .iter()
-            .position(|p| matches!(p, Waiting::Line(..)));
+        let oldest = self.waiting.iter().position(|p| p.rows().is_some());
         let Some(i) = oldest else {
             return;
         };
-        if let Some(Waiting::Line(_, line)) = self.waiting.remove(i) {
+        if let Some(rows) = self.waiting.remove(i).as_ref().and_then(Waiting::rows) {
             self.lines -= 1;
-            self.dropped += line.split('\n').count();
+            self.dropped += rows;
         }
         let before = i.checked_sub(1).and_then(|b| self.waiting.get(b));
         let joins = matches!(
@@ -128,6 +147,9 @@ impl<O: Write, E: Write> Renderer<O, E> {
             return held.out(text);
         }
         self.settle();
+        if !text.is_empty() && (self.inert_answer || self.pane.is_some()) {
+            self.space(false);
+        }
         if let Some(pane) = &self.pane {
             return pane.answer(text);
         }
@@ -142,6 +164,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             return held.line(tone, line);
         }
         self.settle();
+        self.space(line.is_empty());
         let Some(line) = self.pane_line(tone, line) else {
             return;
         };
@@ -281,6 +304,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             match waited {
                 Waiting::Out(text) => self.put_out(&text),
                 Waiting::Line(tone, line) => self.put_line(tone, line),
+                Waiting::Block(block) => self.put_block(block),
                 Waiting::AnswerEnd => {
                     self.pane_answer_end();
                 }

@@ -31,6 +31,8 @@ pub(super) enum Line {
     Stop,
     /// What this prompt takes, then the session's own commands.
     Help,
+    /// The last tool output this terminal cut short, whole: `/expand`.
+    Expand,
     /// The answer to the oldest approval ask open.
     Answer { ask: u64, answer: Answer },
     /// Input for the conversation, a slash command too (the session
@@ -93,6 +95,7 @@ impl View {
             "/detach" | "/exit" | "/quit" => return Line::Detach,
             "/stop" => return Line::Stop,
             "/help" => return Line::Help,
+            "/expand" => return Line::Expand,
             _ => {}
         }
         if let Some(&ask) = self.asks.front()

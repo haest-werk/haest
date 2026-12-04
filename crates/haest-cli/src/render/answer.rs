@@ -99,6 +99,17 @@ impl<O: Write, E: Write> Renderer<O, E> {
 
 /// stdout's terminal's width in columns; 80 when it has none.
 pub(super) fn columns() -> usize {
+    columns_of(libc::STDOUT_FILENO)
+}
+
+/// stderr's terminal's width in columns, where tool blocks go; 80 when it
+/// has none.
+pub(super) fn stderr_columns() -> usize {
+    columns_of(libc::STDERR_FILENO)
+}
+
+/// The width in columns of the terminal at `fd`; 80 when it is none.
+fn columns_of(fd: libc::c_int) -> usize {
     let mut size = libc::winsize {
         ws_row: 0,
         ws_col: 0,
@@ -109,7 +120,7 @@ pub(super) fn columns() -> usize {
     // SAFETY: TIOCGWINSZ writes one winsize through the pointer, which points
     // at a live one; a descriptor that is not a terminal is an error, and
     // nothing is written then.
-    let read = unsafe { libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, &raw mut size) };
+    let read = unsafe { libc::ioctl(fd, libc::TIOCGWINSZ, &raw mut size) };
     match (read, size.ws_col) {
         (0, cols) if cols > 0 => usize::from(cols),
         _ => 80,

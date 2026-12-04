@@ -7,12 +7,15 @@ use haest::session::Frame;
 use tokio::sync::{mpsc, oneshot};
 
 use super::status::StatusRow;
-use crate::render::{Tone, TurnStatus};
+use crate::render::{Block, Tone, TurnStatus};
 
 /// One thing the renderer hands the pane.
 pub(crate) enum Handoff {
     /// A line of the transcript in its tone (a notice may hold several rows).
     Line(Tone, String),
+    /// A tool call's block: its rows go into the transcript, and its
+    /// whole, when the rows cut some, is what Ctrl+O shows from now on.
+    Block(Block),
     /// A piece of the answer's text as it streams.
     Answer(String),
     /// The answer's text so far is whole (a thought, a tool call or the
@@ -57,6 +60,10 @@ impl PaneHandle {
 
     pub(crate) fn line(&self, tone: Tone, line: String) {
         self.send(Handoff::Line(tone, line));
+    }
+
+    pub(crate) fn block(&self, block: Block) {
+        self.send(Handoff::Block(block));
     }
 
     pub(crate) fn answer(&self, text: &str) {

@@ -60,7 +60,7 @@ fn the_answer_goes_to_stdout_and_the_work_to_stderr() {
     };
     let (out, err) = render(false, &[hello, read_result(false)]);
     assert_eq!(out, "Hello\n");
-    assert!(err.contains("Read src/a.rs"));
+    assert!(err.contains("Read") && err.contains("src/a.rs"), "{err}");
 }
 
 pub(super) fn turn_end(stop_reason: StopReason, error: Option<&str>) -> LoopEvent {

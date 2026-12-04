@@ -179,3 +179,66 @@ async fn edit_refuses_a_file_over_the_size_cap_before_reading_it() {
     assert_eq!(huge.reads(), 0, "Edit loaded a 5 GB file whole");
     assert!(matches!(r, Err(ToolError::Input(_))));
 }
+
+/// The `diff` envelope's hunks, from a result: what a host's transcript
+/// draws of an edit or a write.
+fn diff_of(out: &ToolOutput) -> (String, String) {
+    let result = out.result.as_ref().expect("a diff envelope");
+    assert_eq!(result["kind"], "diff", "{result}");
+    let path = result["path"].as_str().unwrap().to_string();
+    (path, result["diff"].as_str().unwrap().to_string())
+}
+
+/// An edit tells a host's transcript what it changed: the file, and a
+/// unified diff numbered by the file's own lines with three lines of
+/// context around the change. The model reads what it always read.
+#[tokio::test]
+async fn an_edit_carries_its_diff_numbered_by_the_files_lines() {
+    let file = "def greet(name):\n    return f\"Helo\"\n\n\nif x:\n    greet(1)\n    greet(2)\n";
+    let ws = TestWorkspace::from_files([("/p/g.py", file)]);
+    let call = json!({"file_path": "g.py", "old_string": "Helo", "new_string": "Hello"});
+    let out = run(&EditTool, &ws, call).await.unwrap();
+    let (path, diff) = diff_of(&out);
+    assert_eq!(path, "/p/g.py");
+    let want = "@@ -1,5 +1,5 @@\n def greet(name):\n-    return f\"Helo\"\n+    return f\"Hello\"\n \n \n if x:\n";
+    assert_eq!(diff, want);
+    assert!(!out.content.contains("@@"), "the model reads no diff");
+}
+
+/// A new file is all added lines; a file written over is the diff of what
+/// was there and what is now.
+#[tokio::test]
+async fn a_write_carries_its_diff_against_what_was_there() {
+    let ws = TestWorkspace::from_files([("/p/e.txt", "keep\nold\n")]);
+    let new = run(
+        &WriteTool,
+        &ws,
+        json!({"file_path": "n.txt", "content": "a\nb\n"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        diff_of(&new),
+        ("/p/n.txt".into(), "@@ -0,0 +1,2 @@\n+a\n+b\n".into())
+    );
+    let over = run(
+        &WriteTool,
+        &ws,
+        json!({"file_path": "e.txt", "content": "keep\nnew\n"}),
+    )
+    .await
+    .unwrap();
+    let (_, diff) = diff_of(&over);
+    assert_eq!(diff, "@@ -1,2 +1,2 @@\n keep\n-old\n+new\n");
+}
+
+/// Writing over a file too big to show as a diff never reads it: the
+/// write goes through, with no diff.
+#[tokio::test]
+async fn a_write_over_a_huge_file_never_reads_it_for_a_diff() {
+    let huge = ClaimedSizeFs::new([("/p/huge.txt", "a\n")], 5 << 30);
+    let call = json!({"file_path": "huge.txt", "content": "b\n"});
+    let out = WriteTool.execute(input(call), &huge.ctx()).await.unwrap();
+    assert_eq!(huge.reads(), 0, "Write read a 5 GB file for its diff");
+    assert!(out.result.is_none(), "{:?}", out.result);
+}

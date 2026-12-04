@@ -70,14 +70,10 @@ fn ratatui(row: &Line) -> text::Line<'static> {
 fn ratatui_style(from: markdown::Style) -> Style {
     let mut style = Style::default();
     if let Some(fg) = from.fg {
-        style = style.fg(match fg {
-            markdown::Color::Red => Color::Red,
-            markdown::Color::Yellow => Color::Yellow,
-            markdown::Color::Green => Color::Green,
-            markdown::Color::Blue => Color::Blue,
-            markdown::Color::Magenta => Color::Magenta,
-            markdown::Color::Cyan => Color::Cyan,
-        });
+        style = style.fg(ratatui_color(fg));
+    }
+    if let Some(bg) = from.bg {
+        style = style.bg(ratatui_color(bg));
     }
     let modifiers = [
         (markdown::Modifier::BOLD, Modifier::BOLD),
@@ -92,4 +88,17 @@ fn ratatui_style(from: markdown::Style) -> Style {
         }
     }
     style
+}
+
+fn ratatui_color(from: markdown::Color) -> Color {
+    match from {
+        markdown::Color::Red => Color::Red,
+        markdown::Color::Yellow => Color::Yellow,
+        markdown::Color::Green => Color::Green,
+        markdown::Color::Blue => Color::Blue,
+        markdown::Color::Magenta => Color::Magenta,
+        markdown::Color::Cyan => Color::Cyan,
+        markdown::Color::Indexed(n) => Color::Indexed(n),
+        markdown::Color::Rgb(r, g, b) => Color::Rgb(r, g, b),
+    }
 }

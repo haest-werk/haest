@@ -62,10 +62,23 @@ async fn send(session: &Session, hold: Hold, text: String) -> Result<(), Session
     Ok(())
 }
 
+/// The terminal's own command: it shows what this terminal drew, so the
+/// conversation never hears of it.
+const EXPAND: &str = "expand";
+
+/// What `/help` adds of this terminal's own.
+const TERMINAL_HELP: &str =
+    "In this terminal: /expand shows the last tool output it cut short, whole (Ctrl+O in the TUI).";
+
 /// One line the human typed: a slash command runs on the conversation; text
 /// goes as the human's turn, after the turns that waited. False = quit.
 /// Ctrl+C gives up a command that does not end (a mod's that never answers).
 async fn handle(session: &Session, ui: &TermUi, line: &str) -> anyhow::Result<bool> {
+    if line.trim().strip_prefix('/') == Some(EXPAND) {
+        ui.term.lock().unwrap().expand();
+        return Ok(true);
+    }
+    let help = line.trim() == "/help";
     // Held, so the line is queued before a turn could start that it would
     // be steered into.
     let hold = session.hold().await?;
@@ -78,6 +91,9 @@ async fn handle(session: &Session, ui: &TermUi, line: &str) -> anyhow::Result<bo
         return Ok(true);
     };
     let outcome = outcome?;
+    if help {
+        ui.info(TERMINAL_HELP);
+    }
     match outcome {
         Slash::Send(text) => {
             send(session, hold, text).await?;
@@ -248,8 +264,9 @@ async fn commands(session: &Session) -> Vec<String> {
             .commands
             .into_iter()
             .chain(inventory.skills)
+            .chain([EXPAND.to_owned()])
             .collect(),
-        Err(_) => Vec::new(),
+        Err(_) => vec![EXPAND.to_owned()],
     }
 }
 

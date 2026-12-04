@@ -8,7 +8,7 @@ use std::ops::BitOr;
 
 use unicode_width::UnicodeWidthStr;
 
-/// A foreground colour: ratatui's `Color` of the same name.
+/// A colour: ratatui's `Color` of the same name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Color {
     /// An error's tone ([`crate::render::Tone`]), ANVIL's danger.
@@ -19,6 +19,11 @@ pub(crate) enum Color {
     Blue,
     Magenta,
     Cyan,
+    /// One of the 256-colour palette's: a diff's background where the
+    /// terminal does not say it takes 24-bit colour.
+    Indexed(u8),
+    /// 24-bit: a diff's background where the terminal says it takes it.
+    Rgb(u8, u8, u8),
 }
 
 /// Text modifiers: ratatui's `Modifier` bits of the same names.
@@ -46,23 +51,30 @@ impl BitOr for Modifier {
     }
 }
 
-/// How a span looks: ratatui's `Style`, its foreground and added modifiers.
+/// How a span looks: ratatui's `Style`, its foreground, background and
+/// added modifiers.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Style {
     pub(crate) fg: Option<Color>,
+    pub(crate) bg: Option<Color>,
     pub(crate) add: Modifier,
 }
 
 impl Style {
     /// `add` and nothing else.
     pub(crate) const fn of(add: Modifier) -> Self {
-        Self { fg: None, add }
+        Self {
+            fg: None,
+            bg: None,
+            add,
+        }
     }
 
     /// `fg` and nothing else.
     pub(crate) const fn fg(fg: Color) -> Self {
         Self {
             fg: Some(fg),
+            bg: None,
             add: Modifier(0),
         }
     }
@@ -70,16 +82,25 @@ impl Style {
     /// This, with `add` too.
     pub(crate) const fn add(self, add: Modifier) -> Self {
         Self {
-            fg: self.fg,
             add: Modifier(self.add.0 | add.0),
+            ..self
         }
     }
 
-    /// `other` over this one: its foreground if it has one, both one's
+    /// This, on `bg`.
+    pub(crate) const fn on(self, bg: Color) -> Self {
+        Self {
+            bg: Some(bg),
+            ..self
+        }
+    }
+
+    /// `other` over this one: its colours where it has them, both one's
     /// modifiers (ratatui's `Style::patch`).
     pub(crate) fn patch(self, other: Self) -> Self {
         Self {
             fg: other.fg.or(self.fg),
+            bg: other.bg.or(self.bg),
             add: self.add | other.add,
         }
     }
@@ -123,14 +144,15 @@ pub(crate) struct Line {
     pub(crate) spans: Vec<Span>,
 }
 
-#[cfg(test)]
 impl Line {
     /// Its columns on a terminal.
+    #[cfg(test)]
     pub(crate) fn width(&self) -> usize {
         width(&self.spans)
     }
 
-    /// Its text, without styles.
+    /// Its text, without styles: what a terminal that shows no colour
+    /// gets.
     pub(crate) fn text(&self) -> String {
         self.spans.iter().map(|s| s.text.as_str()).collect()
     }

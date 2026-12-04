@@ -1,7 +1,8 @@
 //! What a key does in the pane. Enter gives the composer's text to the
 //! prompt (or keeps it until the prompt reads, while a turn runs); Ctrl+C
 //! and Ctrl+D mean what they mean at the line prompt; an approval asked
-//! takes its answer as the line prompt does, a word and Enter.
+//! takes its answer as the line prompt does, a word and Enter. Ctrl+O
+//! shows the last tool output a block cut, whole, as `/expand` does.
 
 use std::{io, time::Instant};
 
@@ -41,6 +42,11 @@ impl<S: Screen> App<S> {
             // At the prompt: the line is dropped, as rustyline drops it.
             self.composer.take();
             self.typed(Typed::Interrupted)?;
+            return Ok(Act::Nothing);
+        }
+        // Whenever: while a turn runs, a question waits or the human types.
+        if ctrl && key.code == KeyCode::Char('o') {
+            self.expand()?;
             return Ok(Act::Nothing);
         }
         if self.asking.is_some() {

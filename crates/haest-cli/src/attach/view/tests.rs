@@ -89,6 +89,7 @@ fn the_prompts_own_words_leave_stop_or_help() {
     }
     assert_eq!(view.line("/stop"), Line::Stop);
     assert_eq!(view.line("/help"), Line::Help);
+    assert_eq!(view.line("/expand"), Line::Expand);
     assert_eq!(view.line("/compact"), Line::Send("/compact".into()));
 }
 

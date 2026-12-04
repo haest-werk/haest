@@ -1,6 +1,7 @@
 //! Write and Edit: the tools that change a file ([`WriteTool`], [`EditTool`];
 //! Read lives in [`crate::read`]). Both go through the workspace's files, so in
 //! the default sandbox an edit stays in memory until the human applies it.
+//! Each tells a host's transcript what it changed, as a diff (`diff.rs`).
 //!
 //! Names and parameter keys follow the Claude Code convention (`file_path`,
 //! `old_string`, ...) on purpose: every frontier model has seen millions of
@@ -16,6 +17,8 @@ use haest_core::{
 use serde_json::{Value, json};
 
 use crate::{canonical::pick, read::within_cap};
+
+mod diff;
 
 /// Put `data` in the file at `path`, making its parent directories. One
 /// that is there is replaced whole or not at all ([`Fs::write_whole`]): a
@@ -49,7 +52,10 @@ fn any_str<'a>(input: &'a JsonMap, key: &str) -> Result<&'a str, ToolError> {
 ///
 /// Input: `file_path` (absolute, or relative to the context's `cwd`) and
 /// `content` (may be empty). The model is told whether it created or
-/// overwrote the file, and how many bytes it wrote.
+/// overwrote the file, and how many bytes it wrote. A host's transcript gets
+/// what changed as its result's `diff` envelope (`{"kind": "diff", "path",
+/// "diff"}`: unified diff hunks numbered by the file's lines), unless the
+/// file it replaces is over 1 MB or the diff over 64 KB.
 ///
 /// A file that is there is replaced as [`EditTool`] replaces it, whole or
 /// not at all ([`Fs::write_whole`]), so the human's version outlives a
@@ -96,13 +102,18 @@ impl Tool for WriteTool {
         let path = ctx.resolve(req_str(&input, "file_path")?);
         let content = any_str(&input, "content")?;
         let fs = ctx.workspace().fs();
+        let before = diff::before_write(fs.as_ref(), &path).await;
         let existed = save(fs.as_ref(), &path, content.as_bytes()).await?;
         let verb = if existed { "Overwrote" } else { "Created" };
-        Ok(ToolOutput::text(format!(
+        let out = ToolOutput::text(format!(
             "{verb} {} ({} bytes)",
             path.display(),
             content.len()
-        )))
+        ));
+        Ok(with_diff(
+            out,
+            before.and_then(|b| diff::envelope(&path, &b, content)),
+        ))
     }
 }
 
@@ -135,6 +146,9 @@ impl Tool for WriteTool {
 /// new name, is written in place, where a full disk still cuts it short
 /// and the tool says so. In the default sandbox the edit stays in memory
 /// until the human applies it, which writes the same way.
+///
+/// A host's transcript gets what changed as Write's does: the result's
+/// `diff` envelope, unless the diff is over 64 KB.
 #[derive(Debug, Default, Clone)]
 #[non_exhaustive]
 pub struct EditTool;
@@ -211,10 +225,19 @@ impl Tool for EditTool {
         // file a full disk cut short is one it cannot put back.
         fs.write_whole(&path, replaced.as_bytes()).await?;
         let s = if count == 1 { "" } else { "s" };
-        Ok(ToolOutput::text(format!(
+        let out = ToolOutput::text(format!(
             "Edited {} ({count} replacement{s})",
             path.display()
-        )))
+        ));
+        Ok(with_diff(out, diff::envelope(&path, &text, &replaced)))
+    }
+}
+
+/// `out` with `diff` as its envelope, when there is one.
+fn with_diff(out: ToolOutput, diff: Option<Value>) -> ToolOutput {
+    match diff {
+        Some(diff) => out.with_result(diff),
+        None => out,
     }
 }
 

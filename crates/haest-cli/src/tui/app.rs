@@ -17,7 +17,10 @@ use super::{
     status::StatusRow,
     transcript,
 };
-use crate::{markdown::Line, render::Tone};
+use crate::{
+    markdown::Line,
+    render::{self, Tone},
+};
 
 /// What the human gave the prompt, as rustyline says it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,6 +97,8 @@ pub(super) struct App<S: Screen> {
     pub(super) typed: VecDeque<Typed>,
     /// haest exits now: told once the pane has left ([`Handoff::Leave`]).
     leaving: Option<std::sync::mpsc::SyncSender<()>>,
+    /// The whole of the last tool output a block cut: what Ctrl+O shows.
+    cut: Option<Vec<Line>>,
 }
 
 impl<S: Screen> App<S> {
@@ -109,6 +114,7 @@ impl<S: Screen> App<S> {
             reading: None,
             typed: VecDeque::new(),
             leaving: None,
+            cut: None,
         }
     }
 
@@ -116,6 +122,12 @@ impl<S: Screen> App<S> {
     pub(super) fn receive(&mut self, handoff: Handoff) -> io::Result<()> {
         match handoff {
             Handoff::Line(tone, text) => self.inline.insert(&transcript::line(tone, &text)),
+            Handoff::Block(block) => {
+                if block.whole.is_some() {
+                    self.cut = block.whole;
+                }
+                self.inline.insert(&block.rows)
+            }
             Handoff::Answer(text) => {
                 let rows = self.answer.push(&text, self.inline.width()?);
                 self.inline.insert(&rows)
@@ -171,6 +183,18 @@ impl<S: Screen> App<S> {
             Some(asking) => asking.reply = Reply::Waiting(Some(to)),
             // Nothing asked: no answer comes.
             None => drop(to),
+        }
+    }
+
+    /// Ctrl+O: the whole of the last tool output a block cut goes into the
+    /// transcript, as `/expand` puts it there; a line that says so when
+    /// none was.
+    pub(super) fn expand(&mut self) -> io::Result<()> {
+        match &self.cut {
+            Some(whole) => self.inline.insert(whole),
+            None => self
+                .inline
+                .insert(&transcript::line(Tone::Dim, render::NOTHING_CUT)),
         }
     }
 

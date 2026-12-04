@@ -25,8 +25,10 @@ pub struct ToolOutput {
     /// The call failed; `content` says why to the model.
     #[serde(default)]
     pub is_error: bool,
-    /// Canonical envelope for a host's transcript (`{"kind": "text" | "shell" | "file" | ...}`);
-    /// None = a text envelope of `content`.
+    /// Canonical envelope for a host's transcript (`{"kind": "text" | "shell" | "file" | "diff" | ...}`;
+    /// haest's Write and Edit say what they changed as `{"kind": "diff", "path", "diff"}`,
+    /// unified diff hunks numbered by the file's lines); None = a text envelope of `content`.
+    /// The model never reads it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result: Option<Value>,
     /// The result as a value of the tool's [`Tool::output_schema`], for a

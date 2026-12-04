@@ -62,6 +62,7 @@ base64 = "0.22"
 # ANVIL blocks in the answer (anvil.rs): the parser, the field checks, the
 # one stamp serializer and its reader.
 anvil-md = "0.1"
+similar = "3"
 # `ui = "tui"`: the pane at the bottom of the terminal (src/tui.rs). Pure
 # Rust, so `cargo install haest-cli` needs no native library (PLAN D79).
 # ratatui's core (buffer, layout, styled text) and its crossterm backend,

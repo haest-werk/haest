@@ -33,6 +33,7 @@ htmd = "0.5"
 base64 = "0.22"
 serde = { workspace = true }
 thiserror = { workspace = true }
+similar = "3"
 
 [dev-dependencies]
 # process: the Grep test runs the real rg (when installed) to prove it takes our argv.

@@ -46,10 +46,10 @@ const STOP_WAIT: Duration = Duration::from_secs(30);
 
 /// The commands this prompt takes itself, for Tab in the pane (the session
 /// resolves the rest).
-const OWN_WORDS: [&str; 3] = ["detach", "help", "stop"];
+const OWN_WORDS: [&str; 4] = ["detach", "expand", "help", "stop"];
 
 /// What this prompt takes; the session's own commands follow (`/help`).
-const HELP: &str = "Here: Ctrl+D or /detach leaves the session running, /stop ends it, Ctrl+C stops the turn that runs, y / a / n answer an approval. The session's commands:";
+const HELP: &str = "Here: Ctrl+D or /detach leaves the session running, /stop ends it, Ctrl+C stops the turn that runs, y / a / n answer an approval, /expand (Ctrl+O in the TUI) shows the last tool output cut short, whole. The session's commands:";
 
 pub(crate) async fn run(id: Option<&str>, loaded: &Loaded) -> ExitCode {
     let dir = loaded.config.control_dir();
@@ -198,6 +198,10 @@ async fn attached(
                     Line::Help => {
                         term.lock().unwrap().notice(Level::Info, HELP);
                         (Request::turn("/help"), None)
+                    }
+                    Line::Expand => {
+                        term.lock().unwrap().expand();
+                        continue;
                     }
                     Line::Answer { ask, answer } => (Request::ApprovalAnswer { ask, answer }, None),
                     Line::Send(text) => (Request::turn(text.clone()), Some(text)),

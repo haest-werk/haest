@@ -244,6 +244,40 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   loop sends the cheapest effort in place of `off` and tells the human,
   as for a catalog row that says so. `AnthropicProvider` answers it from
   Anthropic's per-model table (under Fixes).
+- haest-tools: Write and Edit tell a host's transcript what they changed.
+  Their `ToolOutput::result` is `{"kind": "diff", "path", "diff"}`, a
+  unified diff with three lines of context whose hunk heads number the
+  file's lines. A new file is a diff from nothing. There is no diff for a
+  change over 64 KB of diff, or for a write over a file over 1 MB or one
+  that could not be read. The model never reads it; what it reads is as
+  before (PLAN.md D84).
+- haest-cli draws each tool call as a block on stderr, as Claude Code and
+  pi do (PLAN.md D84). A block has a header: a bullet, green when the call
+  worked and red when it failed, the tool's name in bold, and the input
+  that says what it did (a path, a command, a pattern, a URL). Under a `⎿`
+  gutter it shows:
+  - Read: how many lines it read, never what they say.
+  - Bash: what the command printed. A failed command shows its exit code
+    (or `Timed out`) and its output in red.
+  - Edit and Write: how many lines were added and removed, then the diff.
+    Lines are numbered by the file; removed lines are on red and added
+    lines on green, with the changed words on a stronger shade. A new file
+    shows its lines, numbered.
+  - Glob and Grep: how many they found, then the list.
+  - Skill: how many lines it loaded.
+  - Any other tool (MCP servers' included): the first lines of what it
+    said, or `(no output)`.
+
+  A failed call shows its error in red, and a call that took a second or
+  more says how long. A long output shows its first rows and
+  `… +K lines`; a long line is cut to the width, never wrapped. The diff's
+  shades use 24-bit color where `COLORTERM` says so, otherwise the
+  256-color palette, and lighter shades where `COLORFGBG` names a light
+  background.
+- haest-cli: `/expand` writes the whole of the last tool output a block
+  cut into the transcript, in the line mode, the TUI and `haest attach`;
+  Ctrl+O does the same in the TUI, also while a turn runs. `/help` names
+  both.
 
 ### Breaking changes
 
@@ -285,6 +319,16 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   Under tmux the reports reach the terminal from every pane only with
   `allow-passthrough all`, which also lets any program in a pane you do
   not see send escape sequences to it.
+- haest-cli writes a tool call to stderr as a block (under Added) instead
+  of the one line `- Read src/a.rs (3 ms)`, in every mode that wrote that
+  line, so a `2> log` capture now holds blocks. Into a file or a pipe a
+  block is plain text, with no escapes and no padding. stdout is
+  unchanged. There is no setting that gives the old line back (PLAN.md
+  D84).
+- Wire: Write and Edit now carry a diff (under Added) where they carried
+  no `result`. A `--json` `tool_result` frame's `output.result` holds it,
+  and so does the `rawOutput` of an ACP `tool_call_update`. Other tools'
+  frames are unchanged.
 
 ### Fixes
 

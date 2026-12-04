@@ -1,17 +1,20 @@
 //! A tool call as the terminal names it: the tool, and the one input that
-//! says what it does. Its result's line and the spinner both say it.
+//! says what it does. A subagent's result line, the spinner and a call's
+//! block ([`super::tool`]) all say it.
 
 use haest::ToolCall;
 use serde_json::Value;
 
-/// `- Read src/a.rs (3 ms)`: a tool call's result, `x` for one that failed.
+/// `- Read src/a.rs (3 ms)`: a subagent's tool call's result, `x` for one
+/// that failed.
 pub(crate) fn result_line(call: &ToolCall, is_error: bool, duration_ms: u64) -> String {
     let mark = if is_error { "x" } else { "-" };
     format!("{mark} {} ({duration_ms} ms)", call_summary(call))
 }
 
-/// `Read src/a.rs`, `Bash cargo test`: the tool and the one input that says what it did.
-pub(super) fn call_summary(call: &ToolCall) -> String {
+/// The one input that says what `call` does, as the model wrote it: a
+/// path, a command, a pattern; else its first text input; else nothing.
+pub(super) fn arg(call: &ToolCall) -> &str {
     const KEYS: [&str; 7] = [
         "path",
         "file_path",
@@ -21,12 +24,21 @@ pub(super) fn call_summary(call: &ToolCall) -> String {
         "query",
         "description",
     ];
-    let arg = KEYS
-        .iter()
+    KEYS.iter()
         .find_map(|k| call.input.get(*k).and_then(Value::as_str))
         .or_else(|| call.input.values().find_map(Value::as_str))
-        .unwrap_or("");
-    let arg: String = arg.lines().next().unwrap_or("").chars().take(80).collect();
+        .unwrap_or("")
+}
+
+/// `Read src/a.rs`, `Bash cargo test`: the tool and the one input that says what it did.
+pub(super) fn call_summary(call: &ToolCall) -> String {
+    let arg: String = arg(call)
+        .lines()
+        .next()
+        .unwrap_or("")
+        .chars()
+        .take(80)
+        .collect();
     if arg.is_empty() {
         call.name.clone()
     } else {

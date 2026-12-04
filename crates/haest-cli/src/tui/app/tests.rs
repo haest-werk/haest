@@ -422,3 +422,5 @@ fn the_answer_streams_through_the_pane_into_the_transcript() {
     assert!(transcript(&app).iter().any(|l| l == "second half"));
     assert!(!pane(&app).contains("second"));
 }
+
+mod blocks;

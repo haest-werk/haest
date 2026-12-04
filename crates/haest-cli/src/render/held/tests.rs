@@ -75,7 +75,11 @@ fn nothing_lands_below_the_question_until_it_is_answered() {
     assert_eq!(out, "meanwhile\n");
     let after = &err[question.len()..];
     assert!(after.starts_with(&forged), "{after:?}");
-    assert!(after.ends_with("- Read src/a.rs (3 ms)\n"), "{after:?}");
+    let tool = &after[forged.len()..];
+    assert!(
+        tool.contains("Read") && tool.contains("src/a.rs"),
+        "{after:?}"
+    );
 }
 
 /// A question given up (the read dropped, or stdin closed) ends its line
@@ -303,5 +307,10 @@ fn a_watcher_ends_the_questions_line() {
         r.event(&read_result(false), Instant::now());
     }
     let err = String::from_utf8(err).unwrap();
-    assert!(err.ends_with("[N]o: \n- Read src/a.rs (3 ms)\n"), "{err:?}");
+    // The question's line ends, then the block's own blank row.
+    let (_, after) = err.split_once("[N]o: ").unwrap();
+    assert!(
+        after.starts_with("\n\n") && after.contains("src/a.rs"),
+        "{err:?}"
+    );
 }

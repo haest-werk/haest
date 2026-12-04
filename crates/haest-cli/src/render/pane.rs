@@ -15,6 +15,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
     pub(crate) fn set_pane(&mut self, pane: Option<PaneHandle>) {
         self.unspin();
         self.pane = pane;
+        self.hand_the_cut();
     }
 
     /// Whatever is written next starts a row of its own: the answer's line
@@ -54,6 +55,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
     pub(crate) fn replay(&mut self, handoff: Handoff) {
         match handoff {
             Handoff::Line(tone, line) => self.put_line(tone, line),
+            Handoff::Block(block) => self.put_block(block),
             Handoff::Answer(text) => self.answer(&text),
             Handoff::AnswerEnd => self.end_answer(),
             // The pane's own: its question is over with it.

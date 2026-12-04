@@ -17,9 +17,13 @@
 //!
 //! The terminal is told what haest is doing as escape sequences it shows
 //! where it likes, never as text ([`program_status`], `term_status = auto`).
+//!
+//! A tool call is a block: its header, then what it did ([`tool`]); the
+//! whole of a cut one is a `/expand` away ([`blocks`]).
 
 mod above;
 mod answer;
+mod blocks;
 mod call;
 mod cost;
 mod held;
@@ -33,6 +37,7 @@ mod status;
 mod stream;
 mod thinking;
 mod tone;
+mod tool;
 mod watch;
 
 use std::{collections::VecDeque, io::Write, sync::mpsc::Sender, time::Instant};
@@ -43,6 +48,7 @@ use haest::{
 };
 use serde::Serialize;
 
+pub(crate) use blocks::NOTHING_CUT;
 pub(crate) use call::result_line;
 pub(crate) use cost::cost_line;
 pub(crate) use haest::wire::Level;
@@ -53,6 +59,7 @@ pub(crate) use program_status::{Asked, Exit, Kind};
 pub(crate) use spinner::{SPIN_EVERY, phase_line};
 pub(crate) use status::TurnStatus;
 pub(crate) use tone::Tone;
+pub(crate) use tool::{Block, Palette};
 
 use self::{
     answer::Drawing,
@@ -132,6 +139,14 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     thought: Thought,
     /// What the terminal was told haest is doing.
     program: ProgramStatus,
+    /// The columns a tool call's block takes, asked as each is drawn.
+    columns: fn() -> usize,
+    /// A diff's backgrounds.
+    palette: Palette,
+    /// The whole of the last tool output a block cut, for `/expand`.
+    cut: Option<Vec<crate::markdown::Line>>,
+    /// How the last row on the screen sets off what comes next.
+    gap: blocks::Gap,
 }
 
 impl<O: Write, E: Write> Renderer<O, E> {
@@ -164,6 +179,10 @@ impl<O: Write, E: Write> Renderer<O, E> {
             spinner: Spinner::default(),
             thought: Thought::default(),
             program: ProgramStatus::default(),
+            columns: || 80,
+            palette: Palette::default(),
+            cut: None,
+            gap: blocks::Gap::None,
         }
     }
 
@@ -232,14 +251,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
                 output,
                 duration_ms,
                 ..
-            } => {
-                let tone = if output.is_error {
-                    Tone::Red
-                } else {
-                    Tone::Dim
-                };
-                self.note(tone, &result_line(call, output.is_error, *duration_ms));
-            }
+            } => self.tool_result(call, output, *duration_ms),
             LoopEvent::Guard { text } => self.note(Tone::Yellow, &format!("! {text}")),
             LoopEvent::Assistant { message } => {
                 // Its pieces were not seen (a replay from the ring folds

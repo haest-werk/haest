@@ -1,0 +1,139 @@
+//! A tool call drawn as a block, the way Claude Code and pi draw one: a
+//! blank row, then the header (a bullet, green when the call worked and red
+//! when it failed, the tool's name in bold, the input that says what it
+//! does), then what it did under a gutter (`⎿`): a summary (`Read 8
+//! lines`), the first rows of its output, or a numbered diff of an edit.
+//! A long output shows its first rows and says how many more there are;
+//! the block keeps every row ([`Block::whole`]) for `/expand` and Ctrl+O.
+//! Every row fits the width: a long line is cut, never wrapped into a wall.
+//!
+//! What each tool shows comes from its result: Read's data, Bash's and
+//! Edit's envelopes (`body.rs`); one that says nothing of its own shows the
+//! first rows of the text the model read.
+
+mod body;
+mod code;
+mod diff;
+mod palette;
+mod rows;
+
+use haest::{ToolCall, ToolOutput};
+
+pub(crate) use self::palette::Palette;
+use self::rows::fit;
+use super::call::arg;
+use crate::markdown::{Color, DIM, Line, Modifier, Span, Style, one_line};
+
+/// Where the gutter's first row starts its text, and every row after it.
+const GUTTER: &str = "  ⎿  ";
+const INDENT: &str = "     ";
+
+/// How a block is drawn.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Look {
+    /// The columns a row may take.
+    pub(crate) width: usize,
+    pub(crate) palette: Palette,
+    /// What shows the whole of a cut output, for its hint: `/expand`, or
+    /// Ctrl+O in the TUI's pane.
+    pub(crate) expand: &'static str,
+}
+
+/// A tool call's block.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Block {
+    /// The rows shown.
+    pub(crate) rows: Vec<Line>,
+    /// Every row, when `rows` left some out.
+    pub(crate) whole: Option<Vec<Line>>,
+}
+
+/// What a tool did, under the gutter.
+struct Body {
+    /// A line that says it in short (`Read 8 lines`), above the rows.
+    summary: Option<Vec<Span>>,
+    rows: Vec<Vec<Span>>,
+    /// How many rows show; past it, one fewer and how many more there are.
+    shown: usize,
+}
+
+/// `call`'s block once `output` answered it, `duration_ms` after it
+/// started.
+pub(crate) fn block(call: &ToolCall, output: &ToolOutput, duration_ms: u64, look: Look) -> Block {
+    let width = look.width.saturating_sub(1).max(20);
+    let header = Line::from(fit(header(call, output, duration_ms), width));
+    let body = body::of(call, output, width - INDENT.len(), look.palette);
+    let lead = || vec![Line::default(), header.clone()];
+    let hidden = body.rows.len().saturating_sub(body.shown);
+    let shown = if hidden > 0 {
+        body.shown.saturating_sub(1)
+    } else {
+        body.rows.len()
+    };
+    let mut rows = lead();
+    rows.extend(under_gutter(&body, &body.rows[..shown], width));
+    if hidden == 0 {
+        return Block { rows, whole: None };
+    }
+    let more = body.rows.len() - shown;
+    let s = if more == 1 { "" } else { "s" };
+    let hint = format!("… +{more} line{s} ({})", look.expand);
+    rows.push(Line::from(fit(
+        vec![Span::plain(INDENT), Span::styled(hint, DIM)],
+        width,
+    )));
+    let mut whole = lead();
+    whole.extend(under_gutter(&body, &body.rows, width));
+    Block {
+        rows,
+        whole: Some(whole),
+    }
+}
+
+/// `● Bash(cargo test)`: green when the call worked, red when it failed; a
+/// call that took a second or more says how long. A tool that titled its
+/// finished call (`Notified you: X`) is named so.
+fn header(call: &ToolCall, output: &ToolOutput, duration_ms: u64) -> Vec<Span> {
+    let bullet = if output.is_error {
+        Color::Red
+    } else {
+        Color::Green
+    };
+    let mut spans = vec![Span::styled("● ", Style::fg(bullet))];
+    let bold = Style::of(Modifier::BOLD);
+    match &output.title {
+        Some(title) => spans.push(Span::styled(one_line(title), bold)),
+        None => {
+            spans.push(Span::styled(one_line(&call.name), bold));
+            let arg = arg(call);
+            if !arg.is_empty() {
+                spans.push(Span::plain(format!("({})", one_line(arg))));
+            }
+        }
+    }
+    if duration_ms >= 1000 {
+        let secs = format!(" · {:.1}s", duration_ms as f64 / 1000.0);
+        spans.push(Span::styled(secs, DIM));
+    }
+    spans
+}
+
+/// The summary and `rows` under the gutter: the first behind it, the rest
+/// under that.
+fn under_gutter(body: &Body, rows: &[Vec<Span>], width: usize) -> Vec<Line> {
+    let lines = body.summary.iter().chain(rows).cloned();
+    lines
+        .enumerate()
+        .map(|(i, spans)| {
+            let lead = if i == 0 {
+                Span::styled(GUTTER, DIM)
+            } else {
+                Span::plain(INDENT)
+            };
+            Line::from(fit([vec![lead], spans].concat(), width))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+pub(super) mod tests;
