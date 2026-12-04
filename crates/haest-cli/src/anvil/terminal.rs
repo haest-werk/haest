@@ -174,9 +174,7 @@ async fn line(ui: &TermUi, question: &str, hidden: bool) -> Option<String> {
         _ = tokio::signal::ctrl_c() => None,
     };
     answering.answered(line.as_deref());
-    // Keys handed over with Ctrl+D never ended the line: they leave the
-    // question as an empty Ctrl+D does, and answer nothing.
-    line.filter(|l| l.ends_with('\n'))
+    line
 }
 
 /// Resolves once another program's input waits for a turn (true), or the

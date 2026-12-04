@@ -5,16 +5,17 @@
 //! prompter reads only after the terminal has drawn the question, and
 //! [`read_answer`] first drops what was typed and not read yet: a line typed
 //! at a question the model's own text drew, or a key left at an ask given up.
-//! On a terminal the line is then read from it a byte at a time, so nothing
-//! past the line is taken, and no buffer between the terminal and haest (std's
-//! `Stdin` keeps one) can hold a byte typed before.
+//! The line is then read from the terminal a byte at a time, so nothing past
+//! the line is taken, and no buffer between the terminal and haest (std's
+//! `Stdin` keeps one) can hold a byte typed before. Nothing but a terminal is
+//! read: an approval is denied, and an ANVIL block not asked, without one.
 //!
 //! The read is WITHDRAWABLE. An ask the gate gives up on (an interrupt, the
 //! timeout) must not leave a reader blocked on stdin, or it would swallow the
 //! next line typed at the REPL prompt.
 
 use std::{
-    io::{BufRead, IsTerminal},
+    io::IsTerminal,
     os::fd::RawFd,
     sync::{
         Arc,
@@ -136,24 +137,11 @@ fn set_modes(fd: RawFd, modes: &libc::termios) {
     unsafe { libc::tcsetattr(fd, libc::TCSANOW, modes) };
 }
 
-/// A line from stdin through std's buffer: for a pipe or a file (a parent
-/// or a test writing answers), where one read can hold many lines.
-fn read_one() -> Option<String> {
-    let mut line = String::new();
-    match std::io::stdin().lock().read_line(&mut line) {
-        Ok(0) | Err(_) => None,
-        Ok(_) => Some(line),
-    }
-}
-
+/// A line from stdin, a terminal: whoever asks makes sure it is one first
+/// ([`interactive`]; an approval is denied, an ANVIL block not asked,
+/// without one), so no other stdin is read here.
 fn read_line_until(stop: &AtomicBool) -> Option<String> {
-    if std::io::stdin().is_terminal() {
-        terminal_line(libc::STDIN_FILENO, stop)
-    } else if readable(libc::STDIN_FILENO, stop) {
-        read_one()
-    } else {
-        None
-    }
+    terminal_line(libc::STDIN_FILENO, stop)
 }
 
 /// Waits in 100 ms slices until `fd` has something to read, so a withdrawn
@@ -218,13 +206,9 @@ fn terminal_line(fd: RawFd, stop: &AtomicBool) -> Option<String> {
 }
 
 /// Drops what was typed at the terminal and not read yet, a whole line or
-/// keys with no Enter: only what is typed from now on answers. Stdin that
-/// is not a terminal (a pipe a parent or a test writes answers into) keeps
-/// what is in it.
+/// keys with no Enter: only what is typed from now on answers.
 fn drop_typed_ahead() {
-    if std::io::stdin().is_terminal() {
-        drop_typed_ahead_on(libc::STDIN_FILENO);
-    }
+    drop_typed_ahead_on(libc::STDIN_FILENO);
 }
 
 fn drop_typed_ahead_on(fd: RawFd) {
