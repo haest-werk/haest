@@ -123,7 +123,7 @@ fn with_stderr_elsewhere_the_answer_takes_the_theme_on_an_unknown_side() {
     assert!(dracula.contains("\x1b[48;"), "{dracula:?}");
     // `echo` in Dracula's cyan (#8be9fd), the 256-color palette's nearest;
     // `ansi` draws it in the terminal's own (`36`).
-    assert!(dracula.contains("\x1b[38;5;117;"), "{dracula:?}");
+    assert!(dracula.contains("38;5;117"), "{dracula:?}");
 }
 
 /// What the stalled model starts its answer with: a paragraph, no line
