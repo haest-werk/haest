@@ -87,7 +87,8 @@ impl<S: Screen> App<S> {
     }
 
     /// A key while an approval is asked: the answer typed, then Enter;
-    /// Esc is no, Ctrl+D gives what was typed. One read before the question
+    /// Esc is no, Ctrl+D no answer (as at the line prompt: a y typed before
+    /// it is no yes, RS-INT-11). One read before the question
     /// showed answers nothing (PLAN D79): a line typed ahead while the turn
     /// ran, its Enter too, is not a yes.
     fn ask_key(&mut self, key: KeyEvent, at: Instant) {
@@ -104,10 +105,8 @@ impl<S: Screen> App<S> {
                 asking.typed.clear();
                 Some("\n".to_owned())
             }
-            KeyCode::Char('d') if ctrl => {
-                let typed = asking.typed.clone();
-                return self.reply((!typed.is_empty()).then_some(typed));
-            }
+            // It means leave: what was typed answers nothing.
+            KeyCode::Char('d') if ctrl => return self.reply(None),
             KeyCode::Char('u') if ctrl => {
                 asking.typed.clear();
                 None

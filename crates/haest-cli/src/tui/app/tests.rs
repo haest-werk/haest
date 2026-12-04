@@ -215,6 +215,24 @@ fn keys_typed_before_an_approval_showed_do_not_answer_it() {
     assert_eq!(given.try_recv().unwrap(), Some("n\n".to_owned()));
 }
 
+/// y then Ctrl+D at an approval in the pane answers nothing, as at the line
+/// prompt (RS-INT-11, fail closed): Ctrl+D means leave, and only Enter ends
+/// an answer.
+#[test]
+fn a_key_then_ctrl_d_at_an_approval_is_no_answer() {
+    let mut app = app(60, 12);
+    app.piece(Piece::Ask(
+        "Bash: rm -rf build\nAllow? [y]es / [N]o: ".into(),
+    ))
+    .unwrap();
+    app.draw(Instant::now()).unwrap();
+    let (tx, mut given) = oneshot::channel();
+    app.piece(Piece::Reply(tx)).unwrap();
+    typed(&mut app, "y");
+    key(&mut app, KeyCode::Char('d'), KeyModifiers::CONTROL);
+    assert_eq!(given.try_recv().unwrap(), None);
+}
+
 /// haest exiting at once (the second Ctrl+C) asks the pane to leave: what
 /// the renderer sent before (the answer's end) and what the pane held of
 /// the answer go into the transcript before its rows are blanked, and the
