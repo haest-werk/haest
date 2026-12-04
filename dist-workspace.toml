@@ -1,0 +1,24 @@
+[workspace]
+members = ["cargo:."]
+
+# How a release is built and shipped: `dist` (cargo-dist). Pushing a `vX.Y.Z`
+# tag runs .github/workflows/release.yml, which builds the `haest` binary for
+# every target below, puts the archives and a shell installer on the GitHub
+# release, and pushes the Homebrew formula to the tap. Change this file, then
+# run `dist generate` to rewrite the workflow; never edit release.yml by hand.
+[dist]
+# The dist version CI runs (Cargo.toml SemVer syntax).
+cargo-dist-version = "0.34.0"
+ci = "github"
+hosting = "github"
+installers = ["shell", "homebrew"]
+# Unix only: haest runs tools in process groups and handles SIGTERM/SIGHUP.
+targets = ["aarch64-apple-darwin", "x86_64-apple-darwin", "aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"]
+# `brew install haest-werk/tap/haest`. The publish job needs the repo secret
+# HOMEBREW_TAP_TOKEN: a token that may push to haest-werk/homebrew-tap.
+tap = "haest-werk/homebrew-tap"
+formula = "haest"
+publish-jobs = ["homebrew"]
+# Where the shell installer puts the binary: ~/.cargo/bin.
+install-path = "CARGO_HOME"
+install-updater = false

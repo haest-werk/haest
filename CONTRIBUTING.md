@@ -133,6 +133,12 @@
     `crates/haest-gui` with its own: each version really builds.
   - A review of the release diff by someone who did not write it, with
     every finding fixed or written down as a follow-up.
+  - `dist plan` lists the four archives, the shell installer and `haest.rb`.
+    Pushing the `vX.Y.Z` tag then runs `.github/workflows/release.yml`: it
+    builds the binaries, makes the GitHub release and pushes the formula to
+    `haest-werk/homebrew-tap` with the repo secret `HOMEBREW_TAP_TOKEN`.
+    The workflow is generated: change `dist-workspace.toml`, run
+    `dist generate`, commit both.
 - **Lints live in one place:** the root `Cargo.toml`'s `[workspace.lints]`,
   which every crate takes with `[lints] workspace = true` (a new crate too),
   and clippy's settings in `clippy.toml`. No crate sets a lint of its own.

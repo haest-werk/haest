@@ -13,6 +13,7 @@ license = "MIT"
 # (CONTRIBUTING.md): rustyline's `cfg_select!` needs 1.95.
 rust-version = "1.95"
 repository = "https://github.com/haest-werk/haest"
+homepage = "https://github.com/haest-werk/haest"
 readme = "README.md"
 keywords = ["agent", "llm", "ai", "tools", "mcp"]
 categories = ["development-tools"]
@@ -150,3 +151,8 @@ debug = false
 lto = "fat"
 codegen-units = 1
 strip = true
+
+# What `dist` builds a release with (dist-workspace.toml): the release
+# profile unchanged, so a shipped haest is the binary `haest-install` builds.
+[profile.dist]
+inherits = "release"

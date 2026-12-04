@@ -10,6 +10,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 
 ### Added
 
+- haest-cli: prebuilt `haest` binaries for macOS and Linux (Apple Silicon,
+  Intel, ARM64, x86_64) on every GitHub release, installed with
+  `brew install haest-werk/tap/haest` or the release's shell installer.
+  Pushing a `vX.Y.Z` tag builds them (`dist`, see `dist-workspace.toml`).
+
 - haest-mods: `AnvilMod`, a built-in mod that ships off, for a host that
   draws ANVIL blocks (fenced `anvil` questions a model writes in its reply)
   and hands the human's answer back as a `<stamp>` tag in the next turn.

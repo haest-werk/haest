@@ -94,7 +94,8 @@ haest = "0.10"
 ## Run the CLI
 
 ```sh
-cargo install haest-cli               # puts `haest` on your PATH (macOS, Linux: Unix only)
+brew install haest-werk/tap/haest     # macOS, Linux; prebuilt, puts `haest` on your PATH
+cargo install haest-cli               # or from source (Unix only); every release's page has a shell installer too
 export OPENROUTER_API_KEY=...         # openrouter: models; anthropic: takes ANTHROPIC_API_KEY, openai: OPENAI_API_KEY
 export HAEST_ANTHROPIC_API_KEY_COMMAND='pass show anthropic'  # or: HAEST_ first, a _COMMAND prints the key (docs/environment.md)
 haest -p "say hi"                     # bare: a model and nothing else
