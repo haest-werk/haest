@@ -165,7 +165,7 @@ impl Tui {
     /// (if any) under Up; the renderer behind `term` hands it its lines
     /// from now on.
     pub(crate) fn start(term: &Arc<Mutex<Term>>, history: Option<&Path>) -> io::Result<Self> {
-        let (width, height) = crossterm::terminal::size()?;
+        let (width, height) = screen::live_size()?;
         if width < MIN_SIZE.0 || height < MIN_SIZE.1 {
             let why = format!("the terminal is {width}x{height}, too small for it");
             return Err(io::Error::other(why));

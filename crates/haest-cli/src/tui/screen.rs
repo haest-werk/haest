@@ -103,9 +103,15 @@ fn draw<'a, W: Write>(
     out.draw(cells.iter().map(|(x, y, cell)| (*x, *y, cell)))
 }
 
+/// The size of the terminal [`Live`] draws on, stdout's, columns then rows:
+/// never the controlling terminal's, where that is another.
+pub(super) fn live_size() -> io::Result<(u16, u16)> {
+    crate::modes::size(libc::STDOUT_FILENO)
+}
+
 impl Screen for Live {
     fn size(&mut self) -> io::Result<Size> {
-        let (width, height) = crossterm::terminal::size()?;
+        let (width, height) = live_size()?;
         Ok(Size { width, height })
     }
 

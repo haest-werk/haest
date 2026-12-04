@@ -4,7 +4,8 @@
 //! ([`readable`]), then read ([`read_byte`]), so nothing past what is
 //! wanted is taken. A hidden answer turns the echo off and reads its line
 //! so (`ask.rs`); querying the terminal its background takes its keys raw
-//! and reads the answer so (`palette/background.rs`).
+//! and reads the answer so (`palette/background.rs`). And a terminal's
+//! size ([`size`]).
 
 use std::{
     io,
@@ -154,6 +155,28 @@ pub(crate) fn readable(fd: RawFd, wait: Duration) -> io::Result<bool> {
         0 => Ok(false),
         _ => Ok(true),
     }
+}
+
+/// The size of the terminal `fd`, columns then rows: of that terminal, where
+/// crossterm's `terminal::size()` measures the controlling one (`/dev/tty`)
+/// whatever haest draws on. A terminal that says it has no size (a bare
+/// pseudo-terminal) says 0x0; one that is not a terminal is an error.
+pub(crate) fn size(fd: RawFd) -> io::Result<(u16, u16)> {
+    let mut size = libc::winsize {
+        ws_row: 0,
+        ws_col: 0,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    #[expect(unsafe_code, reason = "ioctl(2) TIOCGWINSZ reads a terminal's size")]
+    // SAFETY: TIOCGWINSZ writes one winsize through the pointer, which
+    // points at a live one; on a descriptor that is not a terminal it is an
+    // error, and nothing is written.
+    let read = unsafe { libc::ioctl(fd, libc::TIOCGWINSZ, &raw mut size) };
+    if read == -1 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok((size.ws_col, size.ws_row))
 }
 
 /// One byte read from `fd`, and nothing after it (std's readers would

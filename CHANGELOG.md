@@ -747,6 +747,12 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   group, so if the server runs on past its stdin's close, what it started
   (the server a wrapper such as `npx` runs) goes with it; a connection
   dropped unclosed kills the group.
+- haest-cli: the `ui = "tui"` pane took the size of haest's controlling
+  terminal (`/dev/tty`), not of the terminal it draws on, stdout. Where
+  the two differ (`haest --ui tui > /dev/ttys005`, a harness that embeds
+  haest), it was drawn at the wrong width, or did not start ("the terminal
+  is 0x0, too small for it"). It now measures stdout's terminal, as the
+  line mode's answer already did.
 
 ## 0.10.2 (2026-12-03)
 

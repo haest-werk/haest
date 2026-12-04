@@ -2,6 +2,8 @@
 //! answers the pane's questions about itself), and every run that never
 //! draws it printing what it always printed.
 
+#[path = "tui/size.rs"]
+mod size;
 mod support;
 
 use std::{

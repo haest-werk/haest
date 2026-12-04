@@ -135,19 +135,8 @@ pub(super) fn stderr_columns() -> usize {
 
 /// The width in columns of the terminal at `fd`; 80 when it is none.
 fn columns_of(fd: libc::c_int) -> usize {
-    let mut size = libc::winsize {
-        ws_row: 0,
-        ws_col: 0,
-        ws_xpixel: 0,
-        ws_ypixel: 0,
-    };
-    #[expect(unsafe_code, reason = "ioctl(2) TIOCGWINSZ reads a terminal's size")]
-    // SAFETY: TIOCGWINSZ writes one winsize through the pointer, which points
-    // at a live one; a descriptor that is not a terminal is an error, and
-    // nothing is written then.
-    let read = unsafe { libc::ioctl(fd, libc::TIOCGWINSZ, &raw mut size) };
-    match (read, size.ws_col) {
-        (0, cols) if cols > 0 => usize::from(cols),
+    match crate::modes::size(fd) {
+        Ok((cols, _)) if cols > 0 => usize::from(cols),
         _ => 80,
     }
 }

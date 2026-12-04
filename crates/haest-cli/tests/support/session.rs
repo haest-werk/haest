@@ -42,13 +42,32 @@ pub(crate) fn in_the_foreground(cmd: &mut Command) {
     unsafe { cmd.pre_exec(lead) };
 }
 
+/// `cmd`, in a session of its own ([`own_session`]), takes `tty` (a
+/// `Pty`'s end that is not its stdio) as its controlling terminal: its
+/// `/dev/tty` is a terminal other than the one it draws on, as for
+/// `haest --ui tui > /dev/ttys005` or a harness that embeds it.
+#[expect(unsafe_code, reason = "TIOCSCTTY between fork and exec")]
+pub(crate) fn controlled_by(cmd: &mut Command, tty: std::os::fd::RawFd) {
+    let take = move || {
+        // SAFETY: ioctl(2) on a descriptor the child inherited across the
+        // fork (it closes only at exec), with an integer argument;
+        // async-signal-safe.
+        if unsafe { libc::ioctl(tty, libc::TIOCSCTTY.into(), 0) } == -1 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(())
+    };
+    // SAFETY: `take` makes only async-signal-safe calls, between fork and
+    // exec, and touches no memory of the parent's.
+    unsafe { cmd.pre_exec(take) };
+}
+
 /// `cmd` starts in a process group of its own in the tests' session, as a
 /// shell starts a job: SIGTSTP stops only a group with a parent in its
 /// session (the group of a session of its own is orphaned, and ignores
 /// it), so a test of Ctrl+Z needs this. It lets go of the tests'
 /// controlling terminal all the same (TIOCNOTTY, which keeps it in the
-/// session), so `/dev/tty` is never that terminal: crossterm measures the
-/// pane on `/dev/tty` where it opens.
+/// session), so `/dev/tty` is never that terminal.
 #[expect(
     unsafe_code,
     reason = "open(2), TIOCNOTTY and close(2) between fork and exec"
