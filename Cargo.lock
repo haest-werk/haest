@@ -139,9 +139,9 @@ dependencies = [
 
 [[package]]
 name = "anvil-md"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3449d36f37127e65e2d6997355334ba04617474e7b78a72e807c92b0f7c9d90e"
+checksum = "ac8b3c38cbbbf4157c902d9fac322318ed7fd4d4a972248e78669c9a0181f679"
 
 [[package]]
 name = "anyhow"
