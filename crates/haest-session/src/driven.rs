@@ -11,7 +11,13 @@ use haest_core::{
 use tokio_util::sync::CancellationToken;
 
 /// What the conversation says about itself between turns.
+///
+/// A [`Driven::status`] starts from `DrivenStatus::default()` and sets the
+/// fields it knows, each from what its conversation holds. Not built as a
+/// struct literal outside haest-session, so a field it gains later breaks
+/// no host.
 #[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
 pub struct DrivenStatus {
     /// Its session file's id; empty when it keeps none.
     pub session: String,

@@ -24,7 +24,7 @@ use super::{
     access_word,
     agents::AgentsView,
     approvals::ApprovalPanel,
-    dot, fmt_usd, model_short,
+    dot, fmt_spend, model_short,
     sessions::SessionList,
     state_of,
     stream::{Follow, StreamPanel},
@@ -365,7 +365,7 @@ impl MainWindow {
         let (state_word, state_color) = state_of(s, cx);
         let mut meta = vec![s.short_id().to_string(), access_word(s.access).to_string()];
         if let Some(usd) = s.usd.filter(|u| *u > 0.) {
-            meta.push(fmt_usd(usd));
+            meta.push(fmt_spend(usd, s.usd_estimated));
         }
         if s.messages > 0 {
             meta.push(format!("{} messages", s.messages));

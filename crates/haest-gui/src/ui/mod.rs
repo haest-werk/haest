@@ -84,6 +84,13 @@ pub fn fmt_usd(usd: f64) -> String {
     }
 }
 
+/// [`fmt_usd`], marked `≈` when some of it is haest's estimate of a call cut
+/// before its provider counted it.
+pub fn fmt_spend(usd: f64, estimated: bool) -> String {
+    let about = if estimated { "≈" } else { "" };
+    format!("{about}{}", fmt_usd(usd))
+}
+
 /// The model's short name: `claude-haiku-5-5` for `anthropic:claude-haiku-5-5`,
 /// `claude-opus-5.5` for `openrouter:anthropic/claude-opus-5.5`.
 pub fn model_short(spec: &str) -> &str {
@@ -128,5 +135,7 @@ mod tests {
         );
         assert_eq!(fmt_usd(0.0123), "$0.0123");
         assert_eq!(fmt_usd(1.5), "$1.50");
+        assert_eq!(fmt_spend(1.5, false), fmt_usd(1.5));
+        assert!(fmt_spend(1.5, true).starts_with('≈'));
     }
 }

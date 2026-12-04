@@ -40,7 +40,7 @@ pub use hold::{Hold, NotAvailable};
 
 use crate::{
     caps::{ConversationCap, ConversationCapOverrides, ConversationCaps},
-    messages::{Usage, add_cost, is_false, real_cost},
+    messages::{Usage, add_cost, dollars, is_false, real_cost},
     newest::Newest,
     remedy::{Limit, Remedies},
     threshold::{Action, Crossing, LedgerSite, Mark, Meter, Reading, Scope, Thresholds, Watch},
@@ -49,8 +49,13 @@ use crate::{
 /// A ledger's whole state, as the session log keeps it.
 ///
 /// Absolute: the latest wins, so replaying the session log restores it.
+/// A snapshot comes from [`Ledger::snapshot`] or from the session file;
+/// one a host keeps its own way starts as `LedgerSnapshot::default()` with
+/// its fields set. Not built as a struct literal outside haest-core, so a
+/// field it gains later breaks no host.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct LedgerSnapshot {
     /// USD spent by calls that reported a price.
     pub usd: f64,
@@ -385,9 +390,12 @@ impl Ledger {
         };
         let at_cap = |r: &Reading| Mark::share(1.0).reached(r);
         let (r, text) = if at_cap(&usd) {
-            let (spent, cap) = (usd.value, usd.cap.unwrap_or_default());
+            let (spent, cap) = (
+                dollars(usd.value, usd.estimated),
+                usd.cap.unwrap_or_default(),
+            );
             let text =
-                format!("This conversation has spent ${spent:.2}; its budget is ${cap}. {STAYS}");
+                format!("This conversation has spent {spent}; its budget is ${cap}. {STAYS}");
             (usd, text)
         } else if at_cap(&tokens) {
             let (billed, cap) = (tokens.value as u64, tokens.cap.unwrap_or_default() as u64);
@@ -404,15 +412,8 @@ impl Ledger {
     /// One line for the human: what was spent of each cap, "(no cap)" for
     /// one that is off, and `≈` before USD that holds an estimate.
     pub fn summary(&self) -> String {
-        let ([usd, tokens], about) = {
-            let state = self.state();
-            (state.readings(), if state.usd_estimated { "≈" } else { "" })
-        };
-        format!(
-            "Conversation budget: {about}{}; {}.",
-            spent(&usd),
-            spent(&tokens)
-        )
+        let [usd, tokens] = self.readings();
+        format!("Conversation budget: {}; {}.", spent(&usd), spent(&tokens))
     }
 
     /// The conversation's USD and unpriced tokens against the caps in force.
@@ -454,7 +455,8 @@ impl State {
                 self.usd,
                 caps.max_usd,
                 ConversationCap::Usd(caps.max_usd),
-            ),
+            )
+            .with_estimated(self.usd_estimated),
             reading(
                 TOKENS,
                 self.unpriced_tokens as f64,
@@ -484,11 +486,12 @@ impl State {
 }
 
 /// What a conversation meter stands at against its cap: "$8.00 spent of
-/// $10", "900 unpriced tokens billed (no cap)".
+/// $10" (`≈$8.00` when some of it is an estimate), "900 unpriced tokens
+/// billed (no cap)".
 pub(crate) fn spent(r: &Reading) -> String {
     let (used, cap) = match r.meter {
         Meter::Usd(_) => (
-            format!("${:.2} spent", r.value),
+            format!("{} spent", dollars(r.value, r.estimated)),
             r.cap.map(|cap| format!("${cap}")),
         ),
         _ => (

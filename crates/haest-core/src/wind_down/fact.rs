@@ -84,7 +84,10 @@ pub(super) fn nearly_spent(r: &Reading) -> String {
             wall_clock(spent),
             wall_clock(cap)
         ),
-        Meter::Usd(_) => format!("the budget is nearly spent: ${spent:.2} of ${cap}{setting}"),
+        Meter::Usd(_) => format!(
+            "the budget is nearly spent: {} of ${cap}{setting}",
+            crate::messages::dollars(spent, r.estimated)
+        ),
         _ => format!("the budget is nearly spent: {spent} of {cap} tokens{setting}"),
     }
 }

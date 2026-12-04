@@ -1,14 +1,11 @@
 //! What an attached terminal shows of each frame, and what a typed line
 //! means there.
 
-use haest::{
-    settings::AnvilKinds,
-    wire::{Answerer, Snapshot},
-};
+use haest::{settings::AnvilKinds, wire::Answerer};
 use serde_json::json;
 
 use super::*;
-use crate::render::tests::{loop_frame, wire_frame};
+use crate::render::tests::{loop_frame, status_of, wire_frame};
 
 fn approval_ask(ask: u64) -> Frame {
     wire_frame(
@@ -172,17 +169,7 @@ fn an_answer_before_the_inventory_is_judged_when_it_comes() {
 
 #[test]
 fn a_status_says_whether_a_turn_runs() {
-    let status = |seq, state| {
-        wire_frame(
-            seq,
-            Outbound::Status(Snapshot {
-                state,
-                session: "s".into(),
-                model_spec: "m".into(),
-                ..Snapshot::default()
-            }),
-        )
-    };
+    let status = |seq, state| wire_frame(seq, Outbound::Status(status_of(state, "m")));
     let mut view = View::default();
     assert_eq!(view.frame(&status(1, State::Running)), Shown::Frame);
     assert!(view.running());

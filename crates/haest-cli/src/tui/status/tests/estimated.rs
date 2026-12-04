@@ -3,18 +3,6 @@
 
 use super::*;
 
-/// A status that says the conversation has spent `usd`, `estimated` or not.
-fn spent(state: State, usd: f64, estimated: bool) -> Outbound {
-    Outbound::Status(Snapshot {
-        state,
-        session: "s".into(),
-        model_spec: MODEL.into(),
-        usd: Some(usd),
-        usd_estimated: estimated,
-        ..Snapshot::default()
-    })
-}
-
 /// A model call of the running turn that cost `usd`, `estimated` or not.
 fn call(seq: u64, usd: f64, estimated: bool) -> Frame {
     let mut message = AssistantMessage::start("p", "m");

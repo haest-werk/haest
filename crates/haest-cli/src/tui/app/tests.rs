@@ -3,7 +3,7 @@ use std::time::Instant;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use haest::{
     LoopEvent, StopReason, Usage,
-    wire::{Outbound, Snapshot, State},
+    wire::{Outbound, State},
 };
 use ratatui_core::{
     backend::{Backend, TestBackend},
@@ -15,7 +15,7 @@ use super::*;
 use crate::{
     render::{
         Renderer,
-        tests::{loop_frame, wire_frame},
+        tests::{loop_frame, status_of, wire_frame},
     },
     tui::{PaneHandle, inline::tests::rows, keys::Act},
 };
@@ -196,12 +196,7 @@ fn the_status_row_follows_the_stream() {
         }
         app.draw(Instant::now()).unwrap();
     };
-    let status = Outbound::Status(Snapshot {
-        state: State::Running,
-        session: "s".into(),
-        model_spec: "acme:model-7".into(),
-        ..Snapshot::default()
-    });
+    let status = Outbound::Status(status_of(State::Running, "acme:model-7"));
     show(&mut app, wire_frame(1, status));
     let start = LoopEvent::ToolCallStart {
         id: "c1".into(),

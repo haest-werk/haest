@@ -13,10 +13,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use haest_core::{
-    Agent, AgentControl, Effort, EventSink, Message, TurnOutcome,
+    AgentControl, Effort, EventSink, Message, TurnOutcome,
     compaction::CompactionResult,
     error::BoxError,
-    ledger::{Ledger, LedgerSnapshot},
     session::RewindError,
     task_board::{Task, TaskStatus},
 };
@@ -29,14 +28,6 @@ use haest_wire::{
 use tokio_util::sync::CancellationToken;
 
 use crate::{Runtime, Ui, ui::compacted_line};
-
-/// The conversation's spend so far, from `agent`'s ledger: its US dollars,
-/// and whether some of them are an estimate. None when the agent has no
-/// ledger (one [`build`](crate::build) made always has). A resumed
-/// session's spend includes what it cost before.
-fn session_spend(agent: &Agent) -> Option<LedgerSnapshot> {
-    agent.deps().shared().ledger().map(Ledger::snapshot)
-}
 
 /// The mods' `prompt.submit`, as the session driver's rewriter.
 struct ModsPrompt(Mods);
@@ -132,14 +123,15 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
         !self.turn_suspended() && (!self.subagents.idle() || programs)
     }
 
-    /// Main's prompt cache's next tick ([`Agent::next_cache_tick`]).
+    /// Main's prompt cache's next tick
+    /// ([`Agent::next_cache_tick`](haest_core::Agent::next_cache_tick)).
     fn next_idle_tick(&self) -> Option<Duration> {
         Driven::next_idle_tick(self.agent())
     }
 
-    /// Main's [`Agent::cache_tick`], as the `cache` setting says (keep it
-    /// warm, or compact before it expires); a compaction is in the session
-    /// file once it returns.
+    /// Main's [`Agent::cache_tick`](haest_core::Agent::cache_tick), as the
+    /// `cache` setting says (keep it warm, or compact before it expires); a
+    /// compaction is in the session file once it returns.
     async fn idle_tick(&mut self, cancel: &CancellationToken) {
         self.agent.cache_tick(cancel).await;
         self.hooks.flush().await;
@@ -159,23 +151,18 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
         self.hooks().numbers_of(history)
     }
 
+    /// The agent's own status (its model, spend, history and context; a
+    /// resumed session's spend includes what it cost before), with what the
+    /// runtime knows better: its session file, the window and mark its
+    /// compaction measures by, and plan mode.
     fn status(&self) -> DrivenStatus {
         let spec = self.agent().model_spec();
-        let spent = session_spend(self.agent());
-        DrivenStatus {
-            session: self.session_id(),
-            model_spec: spec.to_string(),
-            effort: self.agent().effort(),
-            usd: spent.as_ref().map(|s| s.usd),
-            usd_estimated: spent.is_some_and(|s| s.usd_estimated),
-            messages: self.agent().history().len(),
-            context: Some(self.agent().context_tokens()).filter(|n| *n > 0),
-            window: Some(self.hooks().window(spec)),
-            compact_at: self.hooks().compacts_at(spec),
-            compactions: self.agent().compactions(),
-            prefix: self.agent().prefix_tokens(),
-            plan_mode: self.plan.is_on(),
-        }
+        let mut status = Driven::status(self.agent());
+        status.session = self.session_id();
+        status.window = Some(self.hooks().window(spec));
+        status.compact_at = self.hooks().compacts_at(spec);
+        status.plan_mode = self.plan.is_on();
+        status
     }
 
     fn set_model_spec(&mut self, spec: &str) -> Result<(), BoxError> {

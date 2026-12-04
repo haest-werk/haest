@@ -726,22 +726,22 @@ fn a_gap_marks_the_stream_and_history_rebuilds_it_then_frames_resume_after_its_s
 #[test]
 fn status_frames_keep_the_header_current() {
     let mut s = session();
-    let now = Snapshot {
-        state: State::Running,
-        session: "sess".into(),
-        model_spec: "anthropic:claude-haiku-5-5".into(),
-        effort: Some("low".into()),
-        usd: Some(0.0123),
-        queued: 1,
-        messages: 4,
-        last_seq: 9,
-        ..Snapshot::default()
-    };
+    let mut now = Snapshot::default();
+    now.state = State::Running;
+    now.session = "sess".into();
+    now.model_spec = "anthropic:claude-haiku-5-5".into();
+    now.effort = Some("low".into());
+    now.usd = Some(0.0123);
+    now.usd_estimated = true;
+    now.queued = 1;
+    now.messages = 4;
+    now.last_seq = 9;
     s.apply(&frame(1, 1, main_path(), Outbound::Status(now)));
     assert_eq!(s.state, State::Running);
     assert_eq!(s.model, "anthropic:claude-haiku-5-5");
     assert_eq!(s.effort.as_deref(), Some("low"));
     assert_eq!((s.queued, s.messages, s.usd), (1, 4, Some(0.0123)));
+    assert!(s.usd_estimated, "the spend holds haest's estimate");
 }
 
 #[test]

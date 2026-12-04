@@ -77,6 +77,9 @@ pub struct SessionModel {
     pub effort: Option<String>,
     /// What the conversation has cost so far, when the provider says.
     pub usd: Option<f64>,
+    /// Some of `usd` is haest's estimate of a call cut before its provider
+    /// counted it.
+    pub usd_estimated: bool,
     /// Inputs waiting for the next turn.
     pub queued: usize,
     /// The conversation's message count.
@@ -119,6 +122,7 @@ impl SessionModel {
             state: State::Idle,
             effort: None,
             usd: None,
+            usd_estimated: false,
             queued: 0,
             messages: 0,
             conn: Conn::Connecting,
@@ -259,6 +263,7 @@ impl SessionModel {
                 self.model = now.model_spec.clone();
                 self.effort = now.effort.clone();
                 self.usd = now.usd;
+                self.usd_estimated = now.usd_estimated;
                 self.queued = now.queued;
                 self.messages = now.messages;
             }

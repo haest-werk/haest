@@ -94,6 +94,13 @@ fn is_zero(n: &u64) -> bool {
     *n == 0
 }
 
+/// `$0.85` as a text to the human or the model says a spend, `≈$0.85` when
+/// some of it is haest's estimate ([`Usage::estimated`]).
+pub(crate) fn dollars(usd: f64, estimated: bool) -> String {
+    let about = if estimated { "≈" } else { "" };
+    format!("{about}${usd:.2}")
+}
+
 /// For serde's `skip_serializing_if`: a flag that is off is left out.
 pub(crate) fn is_false(b: &bool) -> bool {
     !*b

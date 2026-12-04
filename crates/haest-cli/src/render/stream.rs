@@ -172,16 +172,12 @@ impl<O: Write, E: Write> Renderer<O, E> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::tests::wire_frame;
+    use crate::render::tests::{status_of, wire_frame};
 
     fn idle(queued: usize) -> Outbound {
-        Outbound::Status(haest::wire::Snapshot {
-            state: State::Idle,
-            session: "x".into(),
-            model_spec: "m".into(),
-            queued,
-            ..haest::wire::Snapshot::default()
-        })
+        let mut status = status_of(State::Idle, "m");
+        status.queued = queued;
+        Outbound::Status(status)
     }
 
     #[test]

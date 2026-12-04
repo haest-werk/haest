@@ -77,7 +77,10 @@ impl Threshold for CapNudge {
                 minutes(value),
                 minutes(cap)
             ),
-            Meter::Usd(_) => format!("This turn has spent ${value:.2}; it stops at ${cap}."),
+            Meter::Usd(_) => format!(
+                "This turn has spent {}; it stops at ${cap}.",
+                crate::messages::dollars(value, r.estimated)
+            ),
             _ => format!(
                 "This turn has billed {} tokens; it stops at {}.",
                 value as u64, cap as u64

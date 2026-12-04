@@ -67,14 +67,7 @@ fn half_the_steps(rearm: Rearm) -> Watch<TurnSite> {
 
 /// The steps meter at `steps` of 10.
 fn steps(steps: f64) -> impl Fn(Meter) -> Option<Reading> {
-    move |meter| {
-        (meter == Meter::Steps).then_some(Reading {
-            meter,
-            value: steps,
-            cap: Some(10.0),
-            limit: None,
-        })
-    }
+    move |meter| (meter == Meter::Steps).then_some(Reading::new(meter, steps).with_cap(10.0))
 }
 
 fn fires(watch: &mut Watch<TurnSite>, at: f64) -> usize {
@@ -553,16 +546,7 @@ fn a_list_reads_a_thresholds_parts_once_when_it_takes_it() {
     let list = Thresholds::<LedgerSite>::new([ThresholdRef::from(counted.clone())]).unwrap();
     assert_eq!(counted.0.load(SeqCst), 4);
     let mut watch = Watch::new(list.clone());
-    let read = |value| {
-        move |meter| {
-            Some(Reading {
-                meter,
-                value,
-                cap: None,
-                limit: None,
-            })
-        }
-    };
+    let read = |value| move |meter| Some(Reading::new(meter, value));
     watch.settle(read(0.5));
     assert_eq!(watch.check(read(2.0), Action::Warn).len(), 1);
     watch.next_turn();
@@ -608,14 +592,7 @@ fn a_lists_debug_shows_the_parts_its_site_checks() {
     }
 
     let list = Thresholds::<LedgerSite>::new([ThresholdRef::new(Moving::default())]).unwrap();
-    let reading = |meter| {
-        Some(Reading {
-            meter,
-            value: 2.0,
-            cap: None,
-            limit: None,
-        })
-    };
+    let reading = |meter| Some(Reading::new(meter, 2.0));
     let crossing = list.past(reading, Action::Warn).unwrap();
     let watch = Watch::new(list.clone());
     let (checked, moved) = (

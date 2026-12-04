@@ -128,6 +128,7 @@ pub fn needs_compaction(messages: &[Message], cfg: &CompactionOptions) -> bool {
             value: a.usage.context_tokens() as f64,
             cap: Some(cfg.context_window as f64),
             limit: None,
+            estimated: false,
         };
         cfg.mark().reached(&reading)
     })

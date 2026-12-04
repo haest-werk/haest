@@ -258,7 +258,11 @@ impl TurnGuard {
             Gauge {
                 used: usd,
                 cap: l.max_turn_usd,
-                stop: format!("it spent ${usd:.2}, the cap is ${}.", l.max_turn_usd),
+                stop: format!(
+                    "it spent {}, the cap is ${}.",
+                    crate::messages::dollars(usd, usage.estimated),
+                    l.max_turn_usd
+                ),
                 limit: l.usd_limit(),
             },
             Gauge {

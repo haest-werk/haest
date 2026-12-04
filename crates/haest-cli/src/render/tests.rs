@@ -196,6 +196,16 @@ pub(crate) fn wire_frame(seq: u64, body: Outbound) -> Frame {
     main_frame(seq, Body::Wire(body))
 }
 
+/// A status of session `s` talking to `model_spec`, `state`; the rest at
+/// their defaults, for a test to set what it is about.
+pub(crate) fn status_of(state: haest::wire::State, model_spec: &str) -> haest::wire::Snapshot {
+    let mut status = haest::wire::Snapshot::default();
+    status.state = state;
+    status.session = "s".into();
+    status.model_spec = model_spec.into();
+    status
+}
+
 /// Frame `seq` of the stream: `ev` of the conversation's own turn.
 pub(crate) fn loop_frame(seq: u64, ev: LoopEvent) -> Frame {
     main_frame(seq, Body::Loop(ev))

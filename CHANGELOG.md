@@ -381,6 +381,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   column, so nothing is cut off. A terminal too narrow to leave the text
   24 columns beside the mascot drops the mascot, and the text folds at
   the full width.
+- haest-core: `Reading::estimated` and `Reading::with_estimated`, set on
+  a USD reading (the conversation's or the turn's) when some of its spend
+  is haest's estimate of a call, so a threshold's text shows `≈$0.85`.
 
 ### Breaking changes
 
@@ -460,9 +463,14 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   counted is written as before, without the key, and an older haest
   reading the new key ignores it.
 - haest-core's `LedgerSnapshot`, haest-session's `DrivenStatus` and
-  haest-wire's `Snapshot` gain the field `usd_estimated` (fixes, below): a
-  struct literal that names every field no longer compiles; end it with
-  `..Default::default()`.
+  haest-wire's `Snapshot` gain the field `usd_estimated` (fixes, below),
+  and are `#[non_exhaustive]` (RS-PUB-4): outside their crate a struct
+  literal no longer compiles, `..Default::default()` or not, and a pattern
+  needs `..`. Start from `Default::default()` and set the fields you know:
+  `Snapshot { usd: Some(0.5), ..Snapshot::default() }` is
+  `let mut s = Snapshot::default(); s.usd = Some(0.5);`. The fields read
+  and write as before, and the JSON is the same. A field they gain later
+  breaks no host.
 - Wire: a conversation whose USD holds an estimate carries
   `"usdEstimated": true` in its status frames (the `--json` `status`
   frame, a peer's snapshot) and in the session file's ledger record. A
@@ -520,10 +528,14 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   (`LedgerSnapshot::usd_estimated`), keeps the mark in the session file so
   a resumed session has it, and the status carries it
   (`DrivenStatus::usd_estimated`, the wire's `Snapshot::usd_estimated`).
-  The turn's end line, the TUI status row (while the turn runs too) and
-  `/budget` show the session's figure as `≈$0.0012` from that turn on. An
-  estimated call with no price adds to the unpriced tokens only, and
-  leaves the USD unmarked.
+  The turn's end line, the TUI status row (while the turn runs too),
+  `/budget`, haest-gui's session header and the texts at the
+  conversation's USD cap (the warning at 80%, the wind-down's note and the
+  stop at the cap, `This conversation has spent ≈$1.05`) show the
+  session's figure as `≈$0.0012` from that turn on, and so do the texts at
+  the turn's USD cap for an estimated turn (the nudge, the wind-down's
+  note and the stop). An estimated call with no price adds to the
+  unpriced tokens only, and leaves the USD unmarked.
 - haest-cli: `NO_COLOR` (set to anything but empty, no-color.org) was not
   honored: the answer drawn as markdown and haest's red and yellow lines
   on stderr still carried colour. They carry none now; bold, dim and the

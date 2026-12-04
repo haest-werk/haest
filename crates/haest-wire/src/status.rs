@@ -22,10 +22,16 @@ word_enum! {
 /// The conversation now: what a [`Outbound::Status`](crate::Outbound::Status)
 /// frame and a `snapshot` reply carry.
 ///
+/// A peer reads one off the wire. The session that sends it starts from
+/// `Snapshot::default()` and sets each field from its conversation. Not
+/// built as a struct literal outside haest-wire, so a field it gains later
+/// breaks no host.
+///
 /// ```
 /// use haest_wire::{Snapshot, State};
 ///
-/// let s = Snapshot { model_spec: "anthropic:claude-opus-5-5".into(), ..Snapshot::default() };
+/// let mut s = Snapshot::default();
+/// s.model_spec = "anthropic:claude-opus-5-5".into();
 /// let json = serde_json::to_value(&s)?;
 /// assert_eq!((json["state"].as_str(), json["lastSeq"].as_u64()), (Some("idle"), Some(0)));
 /// assert_eq!(json["model"], "anthropic:claude-opus-5-5");
@@ -33,6 +39,7 @@ word_enum! {
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct Snapshot {
     /// Whether a turn is running.
     pub state: State,

@@ -37,7 +37,7 @@ use serde_json::{Map, Value};
 
 pub use tool_change::{ToolChange, ToolChangeMessage};
 pub use usage::Usage;
-pub(crate) use usage::{add_cost, is_false, real_cost};
+pub(crate) use usage::{add_cost, dollars, is_false, real_cost};
 
 /// One block of an [`AssistantMessage`], in the order the model produced it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

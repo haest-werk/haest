@@ -2,14 +2,14 @@ mod estimated;
 
 use haest::{
     AssistantMessage, AssistantPart, StopReason, ToolCall,
-    wire::{Envelope, JobInfo, Snapshot, State},
+    wire::{Envelope, JobInfo, State},
 };
 use serde_json::json;
 
 use super::*;
 use crate::{
     place::{Place, checkout},
-    render::tests::{loop_frame, wire_frame},
+    render::tests::{loop_frame, status_of, wire_frame},
 };
 
 /// The row as the renderer feeds it: each frame, then the turn as the
@@ -54,13 +54,17 @@ fn bash(command: &str) -> ToolCall {
 const MODEL: &str = "acme:big-model";
 
 fn status(queued: usize) -> Outbound {
-    Outbound::Status(Snapshot {
-        state: State::Running,
-        session: "s".into(),
-        model_spec: MODEL.into(),
-        queued,
-        ..Snapshot::default()
-    })
+    let mut status = status_of(State::Running, MODEL);
+    status.queued = queued;
+    Outbound::Status(status)
+}
+
+/// A status that says the conversation has spent `usd`, `estimated` or not.
+fn spent(state: State, usd: f64, estimated: bool) -> Outbound {
+    let mut status = status_of(state, MODEL);
+    status.usd = Some(usd);
+    status.usd_estimated = estimated;
+    Outbound::Status(status)
 }
 
 fn subagent(seq: u64, id: &str, body: Outbound) -> Frame {
@@ -127,16 +131,11 @@ fn under_the_composer_the_rows_say_where_which_model_what_it_spent() {
         row: StatusRow::at(Place::of(work, home.path())),
         ..Fed::default()
     };
-    let snapshot = Snapshot {
-        state: State::Idle,
-        session: "s".into(),
-        model_spec: MODEL.into(),
-        effort: Some("low".into()),
-        usd: Some(0.0456),
-        context: Some(24_000),
-        window: Some(200_000),
-        ..Snapshot::default()
-    };
+    let mut snapshot = status_of(State::Idle, MODEL);
+    snapshot.effort = Some("low".into());
+    snapshot.usd = Some(0.0456);
+    snapshot.context = Some(24_000);
+    snapshot.window = Some(200_000);
     fed.on(&wire_frame(1, Outbound::Status(snapshot)), now);
     let usage = Usage::default().with_input(11_300).with_output(654);
     let end = LoopEvent::TurnEnd {
@@ -250,15 +249,7 @@ fn between_turns_the_rows_name_the_key_for_a_new_line() {
 fn the_sessions_spend_includes_the_running_turns() {
     let now = Instant::now();
     let mut fed = Fed::default();
-    let snapshot = |state, usd| {
-        Outbound::Status(Snapshot {
-            state,
-            session: "s".into(),
-            model_spec: MODEL.into(),
-            usd: Some(usd),
-            ..Snapshot::default()
-        })
-    };
+    let snapshot = |state, usd| spent(state, usd, false);
     fed.on(&wire_frame(1, snapshot(State::Idle, 0.01)), now);
     let start = LoopEvent::ToolCallStart {
         id: "c1".into(),

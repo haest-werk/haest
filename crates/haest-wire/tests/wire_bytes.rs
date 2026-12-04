@@ -158,16 +158,17 @@ fn every_outbound_frame_is_the_line_it_was() {
             text: "a".into(),
             approval: None,
         },
-        Outbound::Status(Snapshot {
-            state: State::Running,
-            session: "x".into(),
-            model_spec: "m".into(),
-            effort: Some("high".into()),
-            usd: Some(0.25),
-            queued: 1,
-            messages: 2,
-            last_seq: 3,
-            ..Snapshot::default()
+        Outbound::Status({
+            let mut s = Snapshot::default();
+            s.state = State::Running;
+            s.session = "x".into();
+            s.model_spec = "m".into();
+            s.effort = Some("high".into());
+            s.usd = Some(0.25);
+            s.queued = 1;
+            s.messages = 2;
+            s.last_seq = 3;
+            s
         }),
         Outbound::Status(Snapshot::default()),
         Outbound::ApprovalAsk {
@@ -341,44 +342,52 @@ fn the_approval_frames_added_since_are_the_lines_they_are() {
 /// known (the count: while 0), so the status lines above read as before.
 #[test]
 fn the_context_fields_added_since_are_the_line_they_are() {
-    let status = Outbound::Status(Snapshot {
-        state: State::Idle,
-        session: "x".into(),
-        model_spec: "m".into(),
-        messages: 2,
-        context: Some(1200),
-        window: Some(200_000),
-        compact_at: Some(160_000),
-        compactions: 2,
-        last_seq: 3,
-        ..Snapshot::default()
-    });
+    let mut status = Snapshot::default();
+    status.session = "x".into();
+    status.model_spec = "m".into();
+    status.messages = 2;
+    status.context = Some(1200);
+    status.window = Some(200_000);
+    status.compact_at = Some(160_000);
+    status.compactions = 2;
+    status.last_seq = 3;
+    let status = Outbound::Status(status);
     let mut framer = Framer::new("s1").with_clock(|| 1000);
     pinned(
         &framer.stamp(Path::main(), status),
         r#"{"v":1,"sid":"s1","seq":1,"ts":1000,"path":["main"],"type":"status","state":"idle","session":"x","model":"m","queued":0,"messages":2,"context":1200,"window":200000,"compactAt":160000,"compactions":2,"lastSeq":3}"#,
     );
-    let split = Outbound::Status(Snapshot {
-        state: State::Idle,
-        context: Some(1200),
-        system_tokens: Some(300),
-        tool_tokens: Some(500),
-        last_seq: 4,
-        ..Snapshot::default()
-    });
+    let mut split = Snapshot::default();
+    split.context = Some(1200);
+    split.system_tokens = Some(300);
+    split.tool_tokens = Some(500);
+    split.last_seq = 4;
+    let split = Outbound::Status(split);
     pinned(
         &framer.stamp(Path::main(), split),
         r#"{"v":1,"sid":"s1","seq":2,"ts":1000,"path":["main"],"type":"status","state":"idle","session":"","model":"","queued":0,"messages":0,"context":1200,"systemTokens":300,"toolTokens":500,"lastSeq":4}"#,
     );
-    let planning = Outbound::Status(Snapshot {
-        state: State::Idle,
-        plan_mode: true,
-        last_seq: 5,
-        ..Snapshot::default()
-    });
+    let mut planning = Snapshot::default();
+    planning.plan_mode = true;
+    planning.last_seq = 5;
     pinned(
-        &framer.stamp(Path::main(), planning),
+        &framer.stamp(Path::main(), Outbound::Status(planning)),
         r#"{"v":1,"sid":"s1","seq":3,"ts":1000,"path":["main"],"type":"status","state":"idle","session":"","model":"","queued":0,"messages":0,"planMode":true,"lastSeq":5}"#,
+    );
+}
+
+/// A conversation whose spend holds haest's estimate of a call says so
+/// beside the figure; one the providers counted reads as it always did.
+#[test]
+fn an_estimated_spend_is_the_line_it_is() {
+    let mut spent = Snapshot::default();
+    spent.usd = Some(0.25);
+    spent.usd_estimated = true;
+    spent.last_seq = 6;
+    let mut framer = Framer::new("s1").with_clock(|| 1000);
+    pinned(
+        &framer.stamp(Path::main(), Outbound::Status(spent)),
+        r#"{"v":1,"sid":"s1","seq":1,"ts":1000,"path":["main"],"type":"status","state":"idle","session":"","model":"","usd":0.25,"usdEstimated":true,"queued":0,"messages":0,"lastSeq":6}"#,
     );
 }
 

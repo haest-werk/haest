@@ -5,10 +5,7 @@
 use super::*;
 
 fn estimated(usage: Usage) -> Usage {
-    Usage {
-        estimated: true,
-        ..usage
-    }
+    usage.with_estimated(true)
 }
 
 /// A priced call that is an estimate marks the USD from then on: in the
@@ -32,16 +29,36 @@ fn an_estimated_priced_call_marks_the_usd_for_good() {
     assert_eq!(resumed.snapshot(), saved);
 }
 
+/// What the ledger says of its USD cap, the warning near it and the stop at
+/// it, marks the spend approximate when some of it is an estimate, and
+/// only then.
+#[test]
+fn the_cap_texts_mark_an_estimated_spend() {
+    // (the warning at 80% of a $1 cap, the stop at it)
+    let said = |spend: &dyn Fn(f64) -> Usage| {
+        let (l, rec) = ledger_with(1.0, 0);
+        l.charge(&spend(0.85));
+        let warned = rec.warnings.lock().unwrap().concat();
+        l.charge(&spend(0.2));
+        (warned, l.exhausted().expect("past the cap"))
+    };
+    let (warned, stopped) = said(&cost);
+    assert!(
+        !warned.contains('≈') && !stopped.contains('≈'),
+        "{warned} / {stopped}"
+    );
+    let (warned, stopped) = said(&|usd| estimated(cost(usd)));
+    assert!(warned.contains('≈'), "{warned}");
+    assert!(stopped.contains('≈'), "{stopped}");
+}
+
 /// An estimated call with no price adds its tokens to the unpriced meter:
 /// the USD holds none of it, so it is not marked.
 #[test]
 fn an_estimated_unpriced_call_leaves_the_usd_unmarked() {
     let (l, _) = ledger_with(0.0, 0);
     l.charge(&cost(0.5));
-    l.charge(&estimated(Usage {
-        output: 40,
-        ..Usage::default()
-    }));
+    l.charge(&estimated(Usage::default().with_output(40)));
     let now = l.snapshot();
     assert_eq!((now.unpriced_tokens, now.usd_estimated), (40, false));
 }

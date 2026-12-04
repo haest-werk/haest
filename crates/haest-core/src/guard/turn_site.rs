@@ -144,6 +144,7 @@ impl TurnReadings {
             value,
             cap,
             limit,
+            estimated: false,
         };
         Some(match meter {
             Meter::Steps => turn(
@@ -160,7 +161,8 @@ impl TurnReadings {
                 self.usage.cost_usd.unwrap_or(0.0),
                 caps.and_then(|c| capped(c.max_turn_usd)),
                 caps.map(TurnCaps::usd_limit),
-            ),
+            )
+            .with_estimated(self.usage.estimated),
             Meter::Tokens(Scope::Turn) => turn(
                 self.usage.context_tokens() as f64,
                 caps.and_then(|c| capped(c.max_turn_tokens as f64)),

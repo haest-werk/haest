@@ -379,24 +379,24 @@ impl Drop for EndsTheStream {
 
 /// The conversation now, as a peer reads it.
 fn snapshot(status: &DrivenStatus, state: State, queued: usize, last_seq: u64) -> Snapshot {
-    Snapshot {
-        state,
-        session: status.session.clone(),
-        model_spec: status.model_spec.clone(),
-        effort: status.effort.map(|e| e.as_str().to_string()),
-        usd: status.usd,
-        usd_estimated: status.usd_estimated,
-        queued,
-        messages: status.messages,
-        context: status.context,
-        window: status.window,
-        compact_at: status.compact_at,
-        compactions: status.compactions,
-        system_tokens: status.prefix.map(|p| p.system),
-        tool_tokens: status.prefix.map(|p| p.tools),
-        plan_mode: status.plan_mode,
-        last_seq,
-    }
+    let mut now = Snapshot::default();
+    now.state = state;
+    now.session.clone_from(&status.session);
+    now.model_spec.clone_from(&status.model_spec);
+    now.effort = status.effort.map(|e| e.as_str().to_string());
+    now.usd = status.usd;
+    now.usd_estimated = status.usd_estimated;
+    now.queued = queued;
+    now.messages = status.messages;
+    now.context = status.context;
+    now.window = status.window;
+    now.compact_at = status.compact_at;
+    now.compactions = status.compactions;
+    now.system_tokens = status.prefix.map(|p| p.system);
+    now.tool_tokens = status.prefix.map(|p| p.tools);
+    now.plan_mode = status.plan_mode;
+    now.last_seq = last_seq;
+    now
 }
 
 /// What the stream last said, for a snapshot asked while the conversation is

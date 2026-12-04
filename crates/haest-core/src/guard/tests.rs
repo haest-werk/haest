@@ -187,6 +187,23 @@ fn a_stop_ends_with_the_hosts_remedy_for_the_cap_that_stopped_it() {
     assert_eq!(refused.limit, Some(Limit::RequestTokens(10)));
 }
 
+/// A turn stopped at its USD cap says its dollars as approximate when some
+/// of them are haest's estimate of a call cut before its provider counted
+/// it; a counted spend reads as it is.
+#[test]
+fn a_turns_estimated_spend_is_approximate_where_its_cap_stops_it() {
+    let caps = turn_caps(|l| l.max_turn_usd = 0.5);
+    let stop = |estimated| {
+        let guard = TurnGuard::new(Arc::new(TestHooks::default()), None, Remedies::default());
+        let spent = Usage::default()
+            .with_cost_usd(1.0)
+            .with_estimated(estimated);
+        guard.stop(&spent, Some(&caps)).unwrap().text
+    };
+    assert!(!stop(false).contains('≈'), "{}", stop(false));
+    assert!(stop(true).contains('≈'), "{}", stop(true));
+}
+
 /// Regression: a subagent's stop handed the host the TURN cap's limit, so its
 /// remedy named `max_turn_usd` for a cap `subagent_usd` sets.
 #[test]

@@ -278,17 +278,31 @@ pub struct Reading {
     /// That cap as a host's [`Remedies`] knows it; None when it has none (the
     /// model's window).
     pub limit: Option<Limit>,
+    /// Some of `value` is haest's estimate of a call cut before its provider
+    /// counted it ([`Usage::estimated`](crate::Usage::estimated)). haest sets
+    /// it on the USD meters, the conversation's and a turn's, and its texts
+    /// show such a value as `≈$0.85`.
+    pub estimated: bool,
 }
 
 impl Reading {
-    /// `meter` at `value`, in the meter's unit, with no cap and no limit.
+    /// `meter` at `value`, in the meter's unit, with no cap and no limit,
+    /// not estimated.
     pub fn new(meter: Meter, value: f64) -> Self {
         Self {
             meter,
             value,
             cap: None,
             limit: None,
+            estimated: false,
         }
+    }
+
+    /// Some of the value is an estimate (`true`), or none of it.
+    #[must_use]
+    pub fn with_estimated(mut self, estimated: bool) -> Self {
+        self.estimated = estimated;
+        self
     }
 
     /// The meter's cap in force (0 is a cap that is off, as no cap).
