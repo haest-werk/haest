@@ -193,6 +193,25 @@ impl FakeModel {
     }
 }
 
+/// The system prompt a request `body` sent: its `system` messages' text.
+pub(crate) fn system_prompt(body: &Value) -> String {
+    let messages = body["messages"].as_array().into_iter().flatten();
+    let system = messages.filter(|m| m["role"] == "system");
+    system
+        .map(|m| match &m["content"] {
+            Value::String(text) => text.clone(),
+            Value::Array(parts) => parts.iter().filter_map(|p| p["text"].as_str()).collect(),
+            other => other.to_string(),
+        })
+        .collect()
+}
+
+/// The model was taught to ask with ANVIL blocks in a request `body`: its
+/// system prompt shows the block's fence.
+pub(crate) fn teaches_anvil(body: &Value) -> bool {
+    system_prompt(body).contains("```anvil")
+}
+
 /// A reply as a chat completions stream.
 fn sse(reply: Option<Reply>) -> String {
     let chunk = |delta: Value, reason: Option<&str>| {

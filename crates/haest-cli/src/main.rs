@@ -35,6 +35,7 @@ mod ctl;
 #[cfg(feature = "daemon")]
 mod daemon;
 mod failed;
+mod front;
 mod highlight;
 mod markdown;
 mod models;

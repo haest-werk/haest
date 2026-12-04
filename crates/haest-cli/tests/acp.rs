@@ -19,7 +19,7 @@ use agent_client_protocol::{
     },
 };
 use serde_json::Value;
-use support::{FakeModel, Home, LOCAL_KEY, Reply, bash, reaped::ReapedAsync};
+use support::{FakeModel, Home, LOCAL_KEY, Reply, bash, reaped::ReapedAsync, teaches_anvil};
 use tokio::sync::mpsc;
 use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 
@@ -231,6 +231,38 @@ async fn an_editor_opens_a_session_allows_a_call_and_loads_it_again() {
         Ok(())
     })
     .await;
+}
+
+/// No ACP client draws an ANVIL block: an editor's session teaches the
+/// model none, even with `anvil` set in the user's own file.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_editors_session_teaches_no_anvil_block() {
+    let home = Home::new("acp-anvil");
+    let model = FakeModel::new([Reply::Text("ok".into())]);
+    home.serve(&model);
+    let config = home.0.join(".config/haest/config.toml");
+    std::fs::write(config, "anvil = [\"choice\"]").unwrap();
+
+    with_haest(&home, async |cx, _told, cwd| {
+        cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
+            .block_task()
+            .await?;
+        let sid = cx
+            .send_request(NewSessionRequest::new(&cwd))
+            .block_task()
+            .await?
+            .session_id;
+        let done = cx
+            .send_request(PromptRequest::new(sid, text("deploy")))
+            .block_task()
+            .await?;
+        assert_eq!(done.stop_reason, StopReason::EndTurn);
+        Ok(())
+    })
+    .await;
+    let sent = model.requests();
+    assert_eq!(sent.len(), 1);
+    assert!(!teaches_anvil(&sent[0]));
 }
 
 /// A cancel mid-turn: the running call is stopped, and the prompt answers

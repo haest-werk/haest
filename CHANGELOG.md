@@ -496,6 +496,13 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 
 ### Fixes
 
+- haest-cli: a print run (`-p`, or a prompt piped in) and `haest acp` no
+  longer teach the model ANVIL blocks, whatever `anvil` says: nobody
+  could answer one there (a print run ends with its answer, and no ACP
+  client draws a block, so an editor showed it as a code block). The
+  REPL, a background session, `--json` and `--stdio` teach the kinds
+  `anvil` names, as before, and what a conversation reports it offers
+  says the same.
 - haest-cli: `haest --help` closes with "Every setting above is also a
   HAEST_* variable", since the settings print before it; it said "below".
   haest-runtime: `/compact`'s description in `BUILTIN_COMMANDS` is spelled

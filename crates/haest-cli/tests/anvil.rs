@@ -22,7 +22,7 @@ use support::{
     osc::{reports, states},
     pty::{Pty, keys_cooked},
     reaped::Reaped,
-    ty,
+    teaches_anvil, ty,
 };
 
 const BLOCK: &str = "@choice id=env\n? Deploy where?\n- prod | Production\n- stage | Staging";
@@ -314,7 +314,9 @@ fn a_run_that_answers_once_never_asks() {
     }
 }
 
-/// `--stdio`: the answer's frames reach the parent, and nothing is asked.
+/// `--stdio`: the answer's frames reach the parent, and nothing is asked
+/// here. The model is taught the blocks: the parent answers them, as the
+/// setting says.
 #[test]
 fn over_stdio_nothing_is_asked() {
     let home = Home::new("anvil-stdio");
@@ -326,5 +328,7 @@ fn over_stdio_nothing_is_asked() {
     let (code, _) = parent.finish();
     assert_eq!(code, Some(0));
     assert!(frames.iter().all(|f| ty(f) != "ask"), "{frames:#?}");
-    assert_eq!(model.requests().len(), 1);
+    let sent = model.requests();
+    assert_eq!(sent.len(), 1);
+    assert!(teaches_anvil(&sent[0]));
 }

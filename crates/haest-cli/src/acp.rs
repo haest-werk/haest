@@ -16,7 +16,7 @@ use haest::{
     workspace::RealFs,
 };
 
-use crate::say::errln;
+use crate::{front::Front, say::errln};
 
 /// haest's files, loaded for the directory each session names.
 struct HaestFiles {
@@ -60,8 +60,10 @@ fn note(loaded: &Loaded) {
 #[async_trait]
 impl Conversations for HaestFiles {
     async fn inputs(&self, setup: &Setup) -> Result<RuntimeInputs, BoxError> {
-        let loaded = self.load(setup.cwd.clone()).await?;
+        let mut loaded = self.load(setup.cwd.clone()).await?;
         note(&loaded);
+        let settings = &mut loaded.config.settings;
+        settings.anvil = Front::Acp.anvil(settings.anvil);
         Ok(haest::runtime_inputs(loaded))
     }
 }

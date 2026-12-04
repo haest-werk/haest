@@ -18,6 +18,7 @@ use crate::{
     control::control_socket,
     fail,
     failed::build_failed,
+    front::Front,
     mods::{CliPrompter, TermPrompter},
     palette,
     place::Place,
@@ -65,7 +66,16 @@ pub(crate) async fn run(cli: &Cli, mut loaded: Loaded) -> ExitCode {
             "--stdio takes its requests on stdin: no prompt, -p or --json with it",
         );
     }
-    let pane = pane(cli, &mut loaded, stdio, print, daemon.is_some());
+    let front = match () {
+        () if stdio => Front::Stdio,
+        () if args.json => Front::Json,
+        () if print => Front::Print,
+        () if daemon.is_some() => Front::Background,
+        () => Front::Terminal,
+    };
+    let settings = &mut loaded.config.settings;
+    settings.anvil = front.anvil(settings.anvil);
+    let pane = pane(cli, &mut loaded, front);
     let stream = Stream::open(cli, &loaded, daemon.clone(), stdio);
     // What print mode asks, read before the build: with nothing to ask, the
     // run fails having created no session.
@@ -92,18 +102,11 @@ pub(crate) async fn run(cli: &Cli, mut loaded: Loaded) -> ExitCode {
 /// Whether the REPL draws the TUI's pane (`ui = "tui"`): never over stdio,
 /// in print mode or in the background, where a `--ui tui` flag gets a note
 /// why; nor at a terminal that cannot show it, which gets one too.
-fn pane(cli: &Cli, loaded: &mut Loaded, stdio: bool, print: bool, daemon: bool) -> bool {
-    let lines = match () {
-        () if stdio => Some("--stdio"),
-        () if cli.args.json => Some("--json"),
-        () if print => Some("-p"),
-        () if daemon => Some("a background session"),
-        () => None,
-    };
+fn pane(cli: &Cli, loaded: &mut Loaded, front: Front) -> bool {
     match crate::tui::choose(
         loaded.config.ui,
         cli.given("ui"),
-        lines,
+        front.always_lines(),
         crate::tui::terminal(),
     ) {
         crate::tui::Drawing::Pane => true,

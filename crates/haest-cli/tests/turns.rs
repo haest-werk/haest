@@ -4,7 +4,7 @@
 mod support;
 
 use serde_json::Value;
-use support::{FakeModel, Home, LOCAL_KEY, Reply, stderr};
+use support::{FakeModel, Home, LOCAL_KEY, Reply, stderr, teaches_anvil};
 
 #[test]
 fn print_mode_prints_the_answer_and_the_cost_line_after_it() {
@@ -64,4 +64,34 @@ fn json_mode_is_one_numbered_stream_of_the_whole_run() {
     assert!(states.contains(&"running"), "{states:?}");
     assert_eq!(states.last(), Some(&"idle"), "{states:?}");
     assert!(stderr(&out).is_empty(), "{}", stderr(&out));
+}
+
+/// A print run ends with its answer, so nobody can answer an ANVIL block in
+/// it: `-p`, and a prompt read from a stdin that is not a terminal, teach
+/// the model none whatever `anvil` says. `--json` hands the frames to a
+/// program, which the setting says answers them.
+#[test]
+fn a_print_run_teaches_no_anvil_block_and_json_what_the_setting_says() {
+    for (name, args, taught) in [
+        ("teach-p", &["-p", "deploy"][..], false),
+        ("teach-stdin", &[][..], false),
+        ("teach-json", &["--json", "-p", "deploy"], true),
+    ] {
+        let home = Home::new(name);
+        let model = FakeModel::new([Reply::Text("ok".into())]);
+        home.serve(&model);
+        let prompt = home.0.join("prompt.txt");
+        std::fs::write(&prompt, "deploy").unwrap();
+        let mut cmd = home.command(&[&["-m", "local:m", "--anvil", "choice"], args].concat());
+        let stdin = std::fs::File::open(&prompt).unwrap();
+        let out = cmd
+            .env(LOCAL_KEY.0, LOCAL_KEY.1)
+            .stdin(stdin)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{name}: {}", stderr(&out));
+        let sent = model.requests();
+        assert_eq!(sent.len(), 1, "{name}");
+        assert_eq!(teaches_anvil(&sent[0]), taught, "{name}");
+    }
 }
