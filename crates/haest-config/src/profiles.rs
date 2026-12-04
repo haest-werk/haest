@@ -7,9 +7,15 @@ use crate::{
     stack::{Given, Layer, Stack},
 };
 
-/// `claude`: everything Claude Code has that haest reads. NOT parity: haest does
-/// not read Claude Code's agents, commands, hooks, permissions, user or plugin
-/// MCP servers, `@` imports, rules, memory or output styles.
+/// `claude`: everything Claude Code has that haest reads, and Claude Code's
+/// way of showing a turn where haest's default differs: the pane at the
+/// bottom, the model's thinking, and questions with choices the human may
+/// answer in their own words instead (Claude Code's AskUserQuestion). The
+/// spinner, markdown and the terminal status are on by default, so they are
+/// not here: a profile wins over the user's own file, and would turn one
+/// back on. NOT parity: haest does not read Claude Code's agents, commands,
+/// hooks, permissions, user or plugin MCP servers, `@` imports, rules,
+/// memory or output styles.
 const CLAUDE: &[(&str, &str)] = &[
     ("context", "agents,claude"),
     ("skills", "all"),
@@ -21,6 +27,10 @@ const CLAUDE: &[(&str, &str)] = &[
     ("workspace", "real"),
     // Claude Code hands its whole environment to what it starts.
     ("env_passthrough", "all"),
+    // How Claude Code shows a turn.
+    ("ui", "tui"),
+    ("thinking_display", "summarized"),
+    ("anvil", "choice"),
 ];
 
 pub(crate) const BUILTIN: &[(&str, &[(&str, &str)])] = &[("claude", CLAUDE)];

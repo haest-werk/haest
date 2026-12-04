@@ -95,6 +95,32 @@ fn a_built_in_profile_sets_only_what_a_profile_may() {
     }
 }
 
+/// `claude` shows a turn as Claude Code does: the pane, the model's
+/// thinking, questions with choices. It wins over the user's own file, so
+/// it leaves the switches that are on by default to that file; a value of
+/// the user's own that it does set is kept under `[profiles.claude]`.
+#[tokio::test]
+async fn the_claude_profile_shows_a_turn_as_claude_code_does() {
+    let file = "profile = \"claude\"\nui = \"line\"\nspinner = \"off\"";
+    let c = run("/w", &[(USER_FILE, file)], &[], &[])
+        .await
+        .unwrap()
+        .config;
+    assert_eq!(c.ui, UiMode::Tui);
+    assert_eq!(
+        c.settings.thinking_display,
+        haest_core::ThinkingDisplay::Summarized
+    );
+    assert_eq!(c.settings.anvil.words(), ["choice"]);
+    assert_eq!(c.spinner, Spinner::Off);
+    let kept = format!("{file}\n[profiles.claude]\nui = \"line\"");
+    let c = run("/w", &[(USER_FILE, &kept)], &[], &[])
+        .await
+        .unwrap()
+        .config;
+    assert_eq!(c.ui, UiMode::Line);
+}
+
 /// A loader, what it loaded and the config in it are logged with `{:?}`:
 /// the names show, never a key, a passed variable's value or a URL's userinfo.
 #[tokio::test]

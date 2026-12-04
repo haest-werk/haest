@@ -483,6 +483,16 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   the bridges run on. Each of `js`, `shell` and `http` now names the
   crates its own code uses, so `shell` no longer pulls in serde or tokio
   for itself, nor `http` serde. A manifest that names `_bridge` drops it.
+- haest-config: the built-in `claude` profile also shows a turn as Claude
+  Code does, where haest's default differs: `ui = tui` (the pane),
+  `thinking_display = summarized` (the model's thinking) and
+  `anvil = choice` (questions with choices, Claude Code's
+  AskUserQuestion). `haest --profile claude` at a terminal now opens the
+  pane. A profile's values win over a config file's own, so a file that
+  sets one of these beside `profile = "claude"` keeps it only under
+  `[profiles.claude]`, or as a variable or a flag. With an OpenAI model
+  and an effort, `summarized` needs an organization OpenAI has verified;
+  the error names the setting.
 
 ### Fixes
 

@@ -271,7 +271,7 @@ macro_rules! settings {
 }
 
 settings! {
-    "profile" => profile: def(PROFILE, Text, "claude", "A named set of settings: claude (built in: everything Claude Code has that haest reads), or a [profiles.<name>] table in a config file"),
+    "profile" => profile: def(PROFILE, Text, "claude", "A named set of settings: claude (built in: everything Claude Code has that haest reads, and Claude Code's way of showing a turn: the pane, the model's thinking, questions with choices), or a [profiles.<name>] table in a config file"),
     "model" => settings.model_spec: def(MODEL, Text, "anthropic:claude-opus-5-5", "provider:model").short('m'),
     "effort" => settings.effort: def(MODEL, Choice(Effort::WORDS), "high", "Reasoning effort (unset: the model's own default)").short('e'),
     "thinking_display" => settings.thinking_display: def(MODEL, Choice(ThinkingDisplay::WORDS), "summarized", "Whether haest asks the provider for the model's thinking text: omitted (asks for nothing) or summarized (a summary; on Anthropic it costs no extra tokens, on OpenAI it may need your OpenAI organization verified; needs effort on OpenAI and on Claude 4.8 and older)")

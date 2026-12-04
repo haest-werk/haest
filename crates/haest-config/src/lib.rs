@@ -46,9 +46,11 @@
 //! haest ships one: `claude`, which turns on everything Claude Code has that
 //! haest reads (instruction files, skills, every tool, subagents, web search,
 //! the project's MCP servers, the real workspace, the whole environment for
-//! what haest starts). A config file's `[profiles.<name>]` table adds to a
-//! built-in profile (its keys win) or defines a new one. The profile's values
-//! win over the config files' own and lose to variables and flags.
+//! what haest starts) and shows a turn as Claude Code does (the pane, the
+//! model's thinking, questions with choices). A config file's
+//! `[profiles.<name>]` table adds to a built-in profile (its keys win) or
+//! defines a new one. The profile's values win over the config files' own
+//! and lose to variables and flags.
 //!
 //! # Trust
 //!
