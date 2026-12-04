@@ -90,7 +90,15 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   costs no extra tokens; OpenAI gives a summary only to an organization it
   has verified. OpenRouter and the other compat providers send what they
   send, as before. The settings key and the variable are new; nothing else
-  in the wire formats changed.
+  in the wire formats changed. When OpenAI refuses the summary, haest-cli
+  says how to stop asking, in the spellings that win over where
+  `summarized` was set: the TOML line `thinking_display = "omitted"` in
+  the file that set it, by its path; that line under `[profiles.<name>]`
+  in the config file whose table sets it, when a profile set it (a
+  profile wins over a file's own keys, and a later file's table, the
+  project's, over an earlier one's, yours); `HAEST_THINKING_DISPLAY=omitted`
+  or `--thinking-display omitted` beside either, and alone when the
+  variable or the flag set it.
 - haest-core: `ThinkingDisplay` (`Omitted`, the default, and `Summarized`;
   `#[non_exhaustive]`, also in the prelude), `ProviderRequest::thinking_display`
   and `ProviderRequest::with_thinking_display`,
@@ -163,7 +171,16 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   the session asks); `--json` and `--stdio` are as before. `haest attach`
   and `haest ctl events` show another terminal's answer as the blocks it
   answered (`answered env: I picked Production.`), never the frame and the
-  tags the model reads.
+  tags the model reads. Where nothing answers a block the ANVIL mod is
+  off, whatever `anvil` says: the model is taught no block and a
+  `<stamp>` in a user turn is not framed. That is `-p` or a prompt piped
+  in, without `--json` (the run ends with its answer); `haest acp` (no
+  ACP client draws a block); and a background session, since `haest
+  attach` asks none and a broker link's turns are an agent's (one
+  carrying a `<stamp>` reaches the model as not the human's and counts
+  against `max_agent_turns`). The REPL, `--json` and `--stdio` keep the
+  kinds `anvil` names, and what a conversation reports it offers (the
+  inventory's `anvil`) says the same.
 - haest-tools: `AgentTurnGate::take_held`, what was held under its label
   and nothing else, for a host that passes the human's message on as it
   is (an ANVIL answer, framed as data) and puts what was held after it;
@@ -494,27 +511,6 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 
 ### Fixes
 
-- haest-cli: the ANVIL mod is off, whatever `anvil` says, where nothing
-  answers a block: the model is taught no block and a `<stamp>` in a
-  user turn is not framed. That is `-p` or a prompt piped in, without
-  `--json` (the run ends with its answer); `haest acp` (no ACP client
-  draws a block, so an editor showed one as a code block); and a
-  background session, since `haest attach` draws the blocks and asks
-  none, and a broker link's turns are an agent's: one carrying a
-  `<stamp>` reaches the model as not the human's and counts against
-  `max_agent_turns`. The REPL, `--json` and `--stdio` keep the kinds `anvil`
-  names, as before, and what a conversation reports it offers (the
-  inventory's `anvil`) says the same.
-- haest-cli: what OpenAI's refused thinking summary suggests now works
-  where it is put. The config-file line is TOML, `thinking_display =
-  "omitted"` (without the quotes a file refused it), and the advice
-  follows where `summarized` was set: a file's line goes in that file,
-  by its path; under a profile's table, `[profiles.<name>]`, in the
-  config file whose table sets it, when a profile set it, since a profile
-  wins over the file's own keys and a later file's table (the project's)
-  over an earlier one's (yours); and
-  when `HAEST_THINKING_DISPLAY` or `--thinking-display` set it, no file
-  line at all, only the variable or the flag that wins over it.
 - haest-cli: `haest --help` closes with "Every setting above is also a
   HAEST_* variable", since the settings print before it; it said "below".
   haest-runtime: `/compact`'s description in `BUILTIN_COMMANDS` is spelled
@@ -590,8 +586,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   refuses every such call from an organization it has not verified (400,
   `unsupported_value` on `reasoning.summary`), so any `openai:` run with an
   effort failed there (B3). It asks only with `thinking_display =
-  summarized`, and that refusal now ends with the setting that stops it:
-  `thinking_display = omitted`, its variable and its flag.
+  summarized`, and that refusal now ends with how to stop asking
+  (`thinking_display` under Added).
 - haest-providers: `effort = off` did not turn thinking off on a Claude
   model that thinks unasked (5 and later): the request carried no
   `thinking` field, and the model thought anyway (B5). It now sends what
