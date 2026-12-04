@@ -174,11 +174,10 @@ async fn main() -> ExitCode {
 
 /// A run that always draws lines (`run`), asked for the TUI's pane with
 /// `--ui tui`: it says why it draws lines.
-#[expect(clippy::print_stderr, reason = "the CLI's own note")]
 fn lines_note(cli: &args::Cli, loaded: &Loaded, run: &str) {
     if let tui::Drawn::Lines(Some(note)) =
         tui::choose(loaded.config.ui, cli.given("ui"), Some(run), Ok(()))
     {
-        eprintln!("haest: {}", render::inert(&note));
+        errln!("haest: {}", render::inert(&note));
     }
 }
