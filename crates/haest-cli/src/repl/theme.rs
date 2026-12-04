@@ -16,7 +16,6 @@ use haest::runtime::Ui;
 use crate::{
     palette::{self, Listed, Palette, Terminal},
     place,
-    render::Tone,
     run::Session,
     term::TermUi,
 };
@@ -104,7 +103,6 @@ pub(super) async fn theme(session: &Session, ui: &TermUi, name: &str) -> anyhow:
             .line(
                 &question(list.len(), before.name(), shown.as_deref()),
                 false,
-                Tone::Plain,
             )
             .await
         {

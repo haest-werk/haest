@@ -62,19 +62,21 @@ impl TermUi {
         }
     }
 
-    /// The line the human types at `question`, drawn in `tone` as the
+    /// The line the human types at `question`, drawn plain as the
     /// terminal's own question ([`Self::ask`]), ended with Enter; `hidden`:
     /// not shown as it is typed. None on Ctrl+D (keys typed before it
     /// included) or Ctrl+C, or when the question can no longer be drawn
-    /// (the conversation ended).
-    pub(crate) async fn line(&self, question: &str, hidden: bool, tone: Tone) -> Option<String> {
+    /// (the conversation ended). Plain: such a question (an ANVIL block's,
+    /// `/theme`'s) warns of nothing; an approval, which does, is asked
+    /// through [`Self::ask`] as a warning.
+    pub(crate) async fn line(&self, question: &str, hidden: bool) -> Option<String> {
         let _terminal = self.stdin.lock().await;
         // The terminal's status says a question waits, never which.
         let asking = Asked {
             kind: Kind::Question,
             tool: None,
         };
-        let mut answering = self.ask(question, None, asking, hidden, tone);
+        let mut answering = self.ask(question, None, asking, hidden, Tone::Plain);
         if !answering.drawn().await {
             return None;
         }

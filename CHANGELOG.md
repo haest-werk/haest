@@ -433,7 +433,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   default text color, where it was in the warning's color, and names the
   numbers it takes, what Enter keeps and what Ctrl+D goes back to, since
   the list scrolls away after the first sample: `1-32 or a name · Enter
-  keeps dracula · Ctrl+D back to ansi`.
+  keeps dracula · Ctrl+D back to ansi`. An ANVIL block's questions are
+  drawn in the default text color too: only an approval, which asks to
+  run something, keeps the warning's color.
 - haest-cli: a code block in the answer is on a faint tint of its own, the
   bar's under your turn made fainter (light on a light theme, dark on a
   dark one), from its margin to a column short of the screen's edge, so a

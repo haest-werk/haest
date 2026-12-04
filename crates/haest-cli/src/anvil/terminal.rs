@@ -22,7 +22,7 @@ use super::{
     open::DueBlock,
     question::{Question, Taken},
 };
-use crate::{ask, render::Tone, run::Session, term::TermUi};
+use crate::{ask, run::Session, term::TermUi};
 
 /// The questions of `session` as it starts here: the kinds its `anvil`
 /// setting asks, and the answer it ends with (a resumed one's) already
@@ -124,10 +124,7 @@ async fn answers(ui: &TermUi, blocks: &[DueBlock]) -> Option<Vec<Stamp>> {
         // Its rows are numbered on the screen only in a frame.
         let mut question = Question::new(&due.block, drawn && due.framed);
         loop {
-            let Some(line) = ui
-                .line(&question.ask(), question.hidden(), Tone::Warning)
-                .await
-            else {
+            let Some(line) = ui.line(&question.ask(), question.hidden()).await else {
                 ui.info("Left the questions unanswered: reply at the prompt.");
                 return None;
             };

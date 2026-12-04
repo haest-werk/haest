@@ -1,3 +1,4 @@
+mod tone;
 mod turn_end;
 
 use std::time::Duration;
