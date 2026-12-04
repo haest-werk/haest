@@ -75,9 +75,8 @@ fn a_refused_thinking_summary_names_what_wins_over_where_it_was_set() {
         (
             Source::Profile("review".into()),
             vec![
-                format!(
-                    "{line} under [profiles.review] in the config file whose [profiles.review] sets it"
-                ),
+                line.clone(),
+                "[profiles.review]".into(),
                 var.clone(),
                 flag.clone(),
             ],
