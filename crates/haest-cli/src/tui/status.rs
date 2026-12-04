@@ -24,7 +24,7 @@ use self::fit::{beside, cut_end, cut_start, dim, keeping, sides};
 use super::transcript::ratatui_style;
 use crate::{
     place::Place,
-    render::{SessionSpend, Tone, TurnStatus, cost_line, effort, inert, phase_line, tokens},
+    render::{STOP, SessionSpend, Tone, TurnStatus, cost_line, effort, inert, phase_line, tokens},
 };
 
 /// Between two parts of a row.
@@ -173,13 +173,15 @@ impl StatusRow {
 
     /// The activity row as of `now`, at most `width` columns, with `typed`
     /// more lines waiting that the human typed while a turn ran: empty
-    /// while nothing runs or waits.
+    /// while nothing runs or waits. While a turn runs it ends with the key
+    /// that stops it ([`STOP`]), the first part to go on a narrow row.
     pub(crate) fn activity(&self, now: Instant, typed: usize, width: u16) -> Line<'static> {
         let waiting = self.queued + typed;
         let agents = self.agents.len();
         // (what it says, how much it is needed: the least needed goes first)
         let mut parts: Vec<(String, u8)> = Vec::new();
-        if let Some(phase) = self.turn.phase() {
+        let phase = self.turn.phase();
+        if let Some(phase) = phase {
             parts.push((phase_line(phase, now), 5));
         }
         if waiting > 0 {
@@ -190,6 +192,9 @@ impl StatusRow {
         }
         if agents > 0 {
             parts.push((count(agents, "subagent"), 3));
+        }
+        if phase.is_some() {
+            parts.push((STOP.to_owned(), 1));
         }
         let wide = |parts: &[(String, u8)]| {
             let text: usize = parts.iter().map(|(p, _)| p.width()).sum();

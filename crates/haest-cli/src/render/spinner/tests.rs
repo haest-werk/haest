@@ -1,3 +1,5 @@
+mod stop;
+
 use haest::{LoopEvent, StopReason, UserMessage};
 use serde_json::Value;
 

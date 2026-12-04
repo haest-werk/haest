@@ -63,7 +63,7 @@ pub(crate) use inert::hides;
 pub(crate) use inert::{TerminalOptions, file_type, inert, is_a_file};
 pub(crate) use lead::Lead;
 pub(crate) use program_status::{Asked, Exit, Kind};
-pub(crate) use spinner::{SPIN_EVERY, phase_line};
+pub(crate) use spinner::{SPIN_EVERY, STOP, phase_line};
 pub(crate) use status::TurnStatus;
 pub(crate) use tone::Tone;
 pub(crate) use tool::Block;

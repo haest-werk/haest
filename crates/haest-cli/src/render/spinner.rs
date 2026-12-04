@@ -1,8 +1,8 @@
 //! The spinner: one line on stderr at a terminal while a turn works, saying
-//! what it does ([`TurnStatus`](super::status::TurnStatus)) and for how
-//! long. The renderer draws it on each [`tick`](Renderer::tick) and clears
-//! it before anything else is written, so it is only ever the last line, and
-//! never left behind.
+//! what it does ([`TurnStatus`](super::status::TurnStatus)), for how long,
+//! and how to stop it ([`STOP`]). The renderer draws it on each
+//! [`tick`](Renderer::tick) and clears it before anything else is written,
+//! so it is only ever the last line, and never left behind.
 
 use std::{
     io::Write,
@@ -10,6 +10,7 @@ use std::{
 };
 
 use haest::session::Frame;
+use unicode_width::UnicodeWidthStr;
 
 use super::{
     Renderer, Tone,
@@ -28,6 +29,11 @@ const FRAMES: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '�
 /// The most of a tool call's summary it shows: with the frame and the time,
 /// the line stays inside an 80-column terminal.
 const MAX_LABEL: usize = 56;
+
+/// What stops the running turn, at the end of the line that says what it
+/// does (the spinner's, the TUI's activity row) while one runs: a turn
+/// can run for minutes, and nothing else on the screen says how to stop it.
+pub(crate) const STOP: &str = "Ctrl+C to stop";
 
 /// How long the turn works between steps before the spinner says so: the
 /// usual moment from one step to the next shows nothing, so `working` never
@@ -81,6 +87,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             self.unspin();
             return false;
         };
+        let line = line.map(|line| with_stop(line, (self.columns)().saturating_sub(1)));
         let quiet = self.prompting() || self.held.is_some() || self.open_line;
         match line {
             Some(line) if !quiet => {
@@ -131,6 +138,19 @@ fn spin_line(phase: &Phase, now: Instant) -> Option<String> {
         Doing::Working if elapsed < WORKING_SHOWS_AFTER => None,
         Doing::Answering => None,
         _ => Some(phase_line(phase, now)),
+    }
+}
+
+/// `line` with [`STOP`] after it where the two fit in `width` columns; else
+/// `line`, whose own end matters more. Only a conversation's own terminal
+/// draws a spinner (`haest attach` and `haest ctl events` draw none), and
+/// there Ctrl+C stops the turn.
+fn with_stop(line: String, width: usize) -> String {
+    let joined = format!("{line} · {STOP}");
+    if joined.width() <= width {
+        joined
+    } else {
+        line
     }
 }
 

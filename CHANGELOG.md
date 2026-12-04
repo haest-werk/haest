@@ -458,6 +458,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   as the line mode's does. It said only how long: the status row showed
   the spend, and the next turn's took its place, so the transcript kept
   no turn's.
+- haest-cli: while a turn runs, the spinner's line and the TUI's activity
+  row end with `Ctrl+C to stop`, dim, the first part to go where the row
+  is too narrow. Between turns it is not there.
 
 ### Breaking changes
 
