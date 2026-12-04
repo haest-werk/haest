@@ -18,6 +18,7 @@ Scheduled work: each is a gap in what haest does today.
 | Durable runs | keep their records in memory only: no store that outlives the process (JSONL, SQLite), no durable subagents, no resumable `parallel` / `pipeline` flows, no `durable` setting |
 | Tool costs | a price per tool call (charged when it starts, settled when it ends) is not built |
 | Remote agents | remote subagents, haest driving another agent through a child or WebSocket backend, and a broker server are not built |
+| Prebuilt binaries for musl and older glibc | the Linux binaries need glibc 2.35 or newer; Alpine and older distributions build with `cargo install haest-cli` |
 
 The cases haest leaves alone on purpose are in
 [docs/limitations.md](docs/limitations.md): handling each would cost more than the case is worth.

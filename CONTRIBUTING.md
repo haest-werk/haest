@@ -136,6 +136,11 @@
   - `dist plan --tag=vX.Y.Z` lists the four archives, the shell installer
     and `haest.rb` (a tag that is not haest-cli's version fails here), and
     `dist generate --check` passes.
+  - `dist plan --tag=vX.Y.Z --output-format=json | jq -c . | wc -c` is
+    well under 131072. The Homebrew job gets that plan as one environment
+    variable, Linux caps one at 128 KB (`Argument list too long`), and the
+    plan holds the release's CHANGELOG section twice: a long section is
+    what makes it grow.
 - **Releasing** is pushing `main` and its `vX.Y.Z` tag together. The tag
   runs `.github/workflows/release.yml`: it builds the binaries, makes the
   GitHub release, then pushes `Formula/haest.rb` to `haest-werk/homebrew-tap`.

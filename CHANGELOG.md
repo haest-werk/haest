@@ -24,7 +24,11 @@ an older reader skips every new field.
   Intel, ARM64, x86_64) on every GitHub release, installed with
   `brew install haest-werk/tap/haest` or the release's shell installer.
   Pushing a `vX.Y.Z` tag builds them (`dist`, see `dist-workspace.toml`).
-
+  They are stripped: a panic names its file and line, but `RUST_BACKTRACE`
+  shows no frames. The Linux ones are built on Ubuntu 22.04 and need glibc
+  2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36, RHEL 10 or later);
+  there is no musl build yet, so Alpine or an older glibc takes `cargo
+  install haest-cli`.
 - haest-mods: `AnvilMod`, a built-in mod that ships off, for a host that
   draws ANVIL blocks (fenced `anvil` questions a model writes in its reply)
   and hands the human's answer back as a `<stamp>` tag in the next turn.
@@ -88,7 +92,7 @@ an older reader skips every new field.
   spinner comes back below it once it pauses for a second. A provider that
   hides the text (Anthropic's newest models by default) shows none.
 - haest-cli: the cost line counts the tokens spent thinking when the
-  provider reports some: `1234 in / 567 out tokens (320 thinking), $0.0123`.
+  provider reports some: `11.3k in / 654 out (320 thinking) · $0.0123`.
 - haest-config: the `thinking_display` setting (`omitted` or `summarized`,
   default `omitted`; `HAEST_THINKING_DISPLAY`, `--thinking-display`), in
   the model group beside `effort` (PLAN.md D81). `summarized` asks the
@@ -198,14 +202,17 @@ an older reader skips every new field.
 - haest-tools: `AgentTurnGate::take_held`, what was held under its label
   and nothing else, for a host that passes the human's message on as it
   is (an ANVIL answer, framed as data) and puts what was held after it;
-  the streak ends as with `human`.
+  the streak ends as with `human`. haest-runtime does so when the human's
+  turn carries a stamp: `AnvilMod`'s frame opens the turn and holds the
+  human's text alone, and what the gate held follows it under its own
+  label (ANVIL section 8.1).
 - haest-wire: `Inventory::anvil`, the ANVIL kinds the conversation's
   human is asked with, by name; haest-runtime fills it from the `anvil`
   setting. The `inventory` reply gains the key `anvil`, left out when no
   kind is asked, so a reply from an older haest reads as none.
 - haest-cli: `ui = "tui"` (`HAEST_UI=tui`, `--ui tui`), an interactive
   haest drawn as a pane at the bottom of the terminal, opt-in; `line`, the
-  default, is the screen haest always drew. The pane owns only its own
+  default, writes each line to the terminal as it comes. The pane owns only its own
   rows: every finished line (your input, the answer, tool lines, thinking,
   notices) goes above it into the terminal's own scrollback, where scroll,
   search and copy work as ever, and stays there after haest quits. The
@@ -268,7 +275,7 @@ an older reader skips every new field.
   extension, plus `shell`, `console`, `jsx`, `jsonc` and `golang`). A block
   with no language, or one haest does not know, stays plain. The colours
   are the terminal's own 16 (bat's `ansi` theme), so they follow its theme,
-  light or dark, unless the `theme` setting picks another. A block streams a line at a time as before, and a string
+  light or dark, unless the `theme` setting picks another. A block streams a line at a time, and a string
   or a comment over several lines keeps its colour. The syntaxes load at
   the first block in a named language (about 30 ms); a run with none loads
   nothing. A line of code longer than 16 KiB is drawn plain, and the rest
@@ -343,7 +350,10 @@ an older reader skips every new field.
   - The banner is short rows: `haest` and its version, the model with its
     effort and the workspace, the directory with its git branch, and how to
     get help or quit. It no longer shows the session's id: quitting a
-    conversation that said anything prints `haest --resume <id>`.
+    conversation that said anything prints `haest --resume <id>`. The
+    model and the effort are shown inert, a tab or a line break as a
+    space; in the directory's and the branch's names a tab is shown as
+    spaces and a line break as `\n`, here and in the TUI's status rows.
   - The human's turn is a block: a gray bar across the screen with the
     accent's `❯` before it, drawn over what the prompt left. The prompt is
     `❯ ` in the accent.
@@ -364,7 +374,7 @@ an older reader skips every new field.
     and any other as it is, in every mode and in `/expand`. `--json` and
     ACP keep the full path.
   - A failed command's error wraps at spaces under its gutter, up to the
-    block's rows, where it was cut at the width. A diff's background stops
+    block's rows. A diff's background stops
     where the other blocks do, a column short of the screen's edge, and the
     code on a changed row takes the terminal's bright colours on a dark
     background.
@@ -372,8 +382,7 @@ an older reader skips every new field.
     (`src/palette.rs`), the one place a theme sets.
 - haest-cli: a code block in the answer is drawn as Claude Code draws it:
   its lines at the answer's text column in its language's colours, with
-  no `┌ language` label, no `│ ` before each line and no `└` under it, so
-  code copied out of the terminal is the code. A blank row sets it off on
+  no label and no frame, so code copied out of the terminal is the code. A blank row sets it off on
   either side, as every other block. It is on a faint tint of its own, the
   bar's under your turn made fainter (light on a light theme, dark on a
   dark one), from its margin to a column short of the screen's edge, so a
@@ -386,7 +395,7 @@ an older reader skips every new field.
   answer, no `COLORFGBG`): a tint for the wrong side would be a slab
   across the answer. A block the answer cut off (no closing fence when the
   turn ended, failed or was interrupted) ends in one dim `…` row; a block
-  that is still streaming never shows it. ANVIL blocks are drawn as before
+  that is still streaming never shows it. ANVIL blocks keep their frames
   (PLAN.md D78).
 - haest-cli: the turn's end, and the TUI's spend row,
   show the session's spend only once it differs from the turn's: the
@@ -475,8 +484,9 @@ an older reader skips every new field.
 - haest-settings' `Settings` gains the field `anvil` (`AnvilKinds::NONE` in
   `Settings::bare`): a struct literal without `..` names it.
 - haest-config's `Config` is `#[non_exhaustive]`, and gains the fields
-  `spinner` (a `Spinner`) and `markdown` (a `Markdown`), among others
-  listed under Added: outside haest-config a `Config` comes from
+  `markdown` (a `Markdown`), `spinner` (a `Spinner`), `term_status` (a
+  `TermStatus`), `ui` (a `UiMode`) and `theme` (a `String`), each under
+  Added: outside haest-config a `Config` comes from
   `Config::bare` or the loader and is changed field by field; a struct
   literal no longer compiles, and a pattern needs `..`. A setting added
   later no longer breaks anything.
@@ -489,7 +499,7 @@ an older reader skips every new field.
 - haest-cli draws the answer as markdown at a terminal (under Added)
   without being asked, the same exception (PLAN.md D78): `markdown = off`
   gives the old screen. A file, a pipe and `--json` get what they got.
-- OpenAI's Responses provider (`openai`) no longer asks for reasoning
+- haest-providers: OpenAI's Responses provider (`openai`) no longer asks for reasoning
   summaries by default (PLAN.md D81): with an effort set, a verified
   organization that read the model's thinking text gets none now.
   `thinking_display = summarized` asks for it again.
@@ -520,7 +530,7 @@ an older reader skips every new field.
   `2> log` capture holds the new text. The answer at a terminal is set two
   columns in; stdout into a file or a pipe, `--json`, ACP and the session
   file are unchanged.
-- Wire: Write and Edit now carry a diff (under Added) where they carried
+- haest-tools (wire): Write and Edit now carry a diff (under Added) where they carried
   no `result`. A `--json` `tool_result` frame's `output.result` holds it,
   and so does the `rawOutput` of an ACP `tool_call_update`. Other tools'
   frames are unchanged.
@@ -536,7 +546,7 @@ an older reader skips every new field.
   fields one at a time, as a provider does while its stream reports them:
   they read and write as before. A count `Usage` gains later breaks no
   host.
-- Wire: a usage haest estimated carries `"estimated": true`, in the
+- haest-core (wire): a usage haest estimated carries `"estimated": true`, in the
   session file's assistant messages, the `--json` `assistant` and
   `turn_end` frames, and a side question's answer. A usage the provider
   counted is written as before, without the key, and an older haest
@@ -550,7 +560,7 @@ an older reader skips every new field.
   `let mut s = Snapshot::default(); s.usd = Some(0.5);`. The fields read
   and write as before, and the JSON is the same. A field they gain later
   breaks no host.
-- Wire: a conversation whose USD holds an estimate carries
+- haest-core, haest-wire (wire): a conversation whose USD holds an estimate carries
   `"usdEstimated": true` in its status frames (the `--json` `status`
   frame, a peer's snapshot) and in the session file's ledger record. A
   conversation the providers counted is written as before, without the
@@ -575,27 +585,11 @@ an older reader skips every new field.
   HAEST_* variable", since the settings print before it; it said "below".
   haest-runtime: `/compact`'s description in `BUILTIN_COMMANDS` is spelled
   "Summarize" (US English), where it said "Summarise".
-- haest-cli: the banner drew the model and the effort as they were set,
-  so one from `--model`, `HAEST_MODEL` or a config file that carried an
-  escape sequence acted on the terminal. They are now shown inert, a tab
-  or a line break as a space, as the TUI's status rows show them.
-- haest-cli: a tab or a line break in the working directory's name or
-  the git branch's ran the banner's and the TUI's status rows past the
-  screen's width (a tab jumps to the next tab stop) or broke them at the
-  left edge. A tab is now shown as spaces and a line break as `\n`.
-- haest-cli: a run of spaces inside a line of the answer, its thinking,
-  a table cell, a tool's error or an ANVIL block was drawn as one space.
-  It is now drawn as written; a row still never starts or ends with a
-  space.
-- haest-cli: at a terminal with `TERM=dumb`, stderr got styles (bold,
-  dim, colors) as escape sequences the terminal shows as text. It now
-  gets none, nor the banner's mascot, as the answer, the human's turn
-  and the status reported to the terminal already did not.
-- haest-cli: a question haest asks (an approval, an ANVIL question,
-  `/theme`'s) right after a block had no blank row before it, in the line
-  mode and in the TUI's transcript; it now has one, as everything after a
-  block does.
-- haest-providers, haest-core: an interrupted turn booked none of the
+- haest-cli: at a terminal with `TERM=dumb`, stderr got styles (dim, red,
+  yellow) as escape sequences the terminal shows as text. It now gets
+  none.
+- haest-providers, haest-core, haest-session, haest-wire, haest-runtime,
+  haest-cli, haest-gui: an interrupted turn booked none of the
   output it streamed (`233 in / 0 out` after Ctrl+C). Anthropic counts a
   call's output, and Chat Completions and the Responses API every token,
   only in the stream's last frames (`message_delta`, the usage chunk,
@@ -612,35 +606,23 @@ an older reader skips every new field.
   context reading all count it, marked. Thinking the provider did not
   stream (Anthropic's `omitted` display, OpenAI's reasoning without a
   summary) is not in the estimate. A Responses `response.failed` that says
-  what it used is booked from that.
-- haest-cli: the turn's end line and the TUI status row show an estimated
-  turn's tokens and cost as `≈` (`≈233 in / 80 out · ≈$0.0007`), and
-  haest-gui an estimated turn's and model call's cost (the stream's turn
-  end, the timeline's track and its call's tooltip).
-- haest-core, haest-session, haest-wire, haest-runtime, haest-cli: the
-  session's spend beside a turn's (`session $0.0012`) was never marked
-  `≈`, though an estimated turn was in it. The conversation ledger kept
-  only the dollars of each call (`Ledger::charge`), so the session's
-  status had no way to say it. The ledger now marks its USD estimated once
-  a priced call it is charged is `Usage::estimated`
-  (`LedgerSnapshot::usd_estimated`), keeps the mark in the session file so
-  a resumed session has it, and the status carries it
-  (`DrivenStatus::usd_estimated`, the wire's `Snapshot::usd_estimated`).
-  The turn's end line, the TUI status row (while the turn runs too),
-  `/budget`, `haest ctl inspect`, haest-gui's session header and the texts
-  at the conversation's USD cap (the warning at 80%, the wind-down's note
-  and the stop at the cap, `This conversation has spent ≈$1.05`) show the
-  session's figure as `≈$0.0012` from that turn on, and so do the texts at
-  the turn's USD cap for an estimated turn (the nudge, the wind-down's
-  note and the stop). An estimated call with no price adds to the
-  unpriced tokens only, and leaves the conversation's USD unmarked.
+  what it used is booked from that. The turn's end line and the TUI status
+  row show such a turn's tokens and cost as `≈` (`≈233 in / 80 out ·
+  ≈$0.0007`), and haest-gui a turn's and a model call's cost (the
+  stream's turn end, the timeline's track and its call's tooltip). The
+  conversation ledger marks its USD estimated once a priced call it is
+  charged is `Usage::estimated` (`LedgerSnapshot::usd_estimated`), keeps
+  the mark in the session file so a resumed session has it, and the
+  status carries it (`DrivenStatus::usd_estimated`, the wire's
+  `Snapshot::usd_estimated`): the session's figure beside a turn's,
+  `/budget`, `haest ctl inspect`, haest-gui's session header and the
+  texts at the conversation's USD cap (`This conversation has spent
+  ≈$1.05`) show `≈` from that turn on, and so do the texts at the turn's
+  USD cap for an estimated turn. An estimated call with no price adds to
+  the unpriced tokens only, and leaves the conversation's USD unmarked.
 - haest-cli: `NO_COLOR` (set to anything but empty, no-color.org) was not
-  honored: the answer drawn as markdown and haest's red and yellow lines
-  on stderr still carried colour. They carry none now; bold, dim and the
-  rest stay, and the text is the same. In the `ui = "tui"` pane, crossterm
-  already dropped the colours but wrote an empty SGR in their place, which
-  reset the bold or dim of the text beside them: haest drops the colours
-  itself now, so the pane keeps them.
+  honored: haest's red and yellow lines on stderr still carried colour.
+  They carry none now; dim stays, and the text is the same.
 - haest-providers: OpenAI's Responses provider asked for a reasoning
   summary (`reasoning.summary = "auto"`) with every effort, and OpenAI
   refuses every such call from an organization it has not verified (400,
@@ -689,11 +671,6 @@ an older reader skips every new field.
   `--bg` exit with their own code when their stdout or stderr is gone
   (`haest models | head -0`, a closed terminal): each line they print
   panicked there (exit 101).
-- haest-runtime: when the human's turn carries a stamp, what the inbox's
-  gate held until the human posted follows `AnvilMod`'s frame, under its
-  own label, and the frame opens the turn and holds the human's text
-  alone. The held messages were put in front of the frame, so the turn
-  no longer opened with it (ANVIL section 8.1).
 - haest-cli: once a line typed at `haest attach` came back changed (what
   the `max_agent_turns` gate held rode in with it, `AnvilMod` framed it, a
   mod rewrote it) or was a slash command that ran no turn (`/model`),

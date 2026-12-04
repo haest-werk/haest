@@ -4,7 +4,7 @@ haest is a coding agent for your terminal, and a Rust library for embedding the
 same agent in your own program. It calls a model, runs the tools the model asks
 for, feeds the results back, and repeats until the model answers.
 
-![haest in line mode at a terminal: the banner with its chestnut horse mascot, a Read, two Bash runs and an Edit drawn as blocks, the Edit's diff numbered by the file's lines with the removed line on red and the added one on green, and the answer drawn as markdown with a heading, a list and Python code](https://raw.githubusercontent.com/haest-werk/haest/main/docs/shots/cli/line.png)
+![haest in line mode at a terminal: the banner with its chestnut horse mascot, the model, low effort, a real workspace whose edits go straight to disk, and the directory with its git branch. Below the prompt come a Read, two Bash runs and an Edit drawn as blocks. The Edit's diff is numbered by the file's lines, with the removed line on red, the added one on green and the changed word marked in each. The answer is drawn as markdown with a heading, a three-item list and Python code, and the turn ends with a line saying how long it took and what it spent.](https://raw.githubusercontent.com/haest-werk/haest/main/docs/shots/cli/line.png)
 
 New here: [Install](#install) it, then [Use the CLI](#use-the-cli). After that,
 [docs/quickstart.md](https://github.com/haest-werk/haest/blob/main/docs/quickstart.md)
@@ -40,7 +40,9 @@ curl --proto '=https' --tlsv1.2 -LsSf https://github.com/haest-werk/haest/releas
 `cargo install` needs Rust 1.95 or newer; `rustup update` gets it.
 [Releases](https://github.com/haest-werk/haest/releases/) from 0.11.0 on also have a
 shell installer (the last block) for their prebuilt binaries: Apple Silicon and Intel
-Macs, ARM64 and x86_64 Linux. It puts `haest` in `~/.cargo/bin`.
+Macs, ARM64 and x86_64 Linux. It puts `haest` in `~/.cargo/bin`. The Linux binaries
+need glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36, RHEL 10 or later); on
+musl (Alpine) or an older glibc, use `cargo install`.
 
 Then give it a key. The default model runs on OpenRouter, and
 [openrouter.ai/keys](https://openrouter.ai/keys/) gives you one:
@@ -121,7 +123,7 @@ full the context is. Output scrolls up into the normal scrollback, so scrolling,
 search and copy work as usual, and it stays there after you quit. Approval questions
 show up in the panel. `-p`, `--json` and `--stdio` always print plain lines.
 
-![haest's TUI pane at the bottom of a terminal: the end of an answer in the scrollback above it, then the composer between two rules holding a message typed on two lines, a row with the directory, its git branch and the model, and a row with the turn's spend, how full the context is and the Ctrl+J hint](https://raw.githubusercontent.com/haest-werk/haest/main/docs/shots/cli/tui.png)
+![haest's TUI pane at the bottom of a terminal: the end of an answer in the scrollback above it, with a heading, a list and Python code, and the line saying how long the turn took and what it spent. Below that, the composer between two rules holds a message typed on two lines. Under it, one row shows the directory, its git branch, the model and its effort, and another shows the turn's tokens and spend, how full the context is and the Ctrl+J new line hint.](https://raw.githubusercontent.com/haest-werk/haest/main/docs/shots/cli/tui.png)
 
 ### Slash commands
 
@@ -209,7 +211,7 @@ haest models                          # the models haest knows
 
 ### Themes
 
-![Four haest themes side by side, each drawing the same sample of a turn, an answer with Rust code, an edit's diff and a failed command: ansi, catppuccin-mocha and dracula on a dark background, github on a light one](https://raw.githubusercontent.com/haest-werk/haest/main/docs/shots/cli/themes.png)
+![Four haest themes in a two-by-two grid, each drawing the same sample turn: a prompt, an edit's diff, a failed cargo test marked with a cross, and an answer that ends with a line of Rust. ansi, catppuccin-mocha and dracula are on dark backgrounds, github on a light one.](https://raw.githubusercontent.com/haest-werk/haest/main/docs/shots/cli/themes.png)
 
 ```sh
 haest --theme dracula                 # this run
@@ -230,15 +232,14 @@ other 31 works too (`catppuccin-mocha`, `dracula`, `github`, `gruvbox-dark`, `no
 `solarized-light`, ...). Case, spaces and punctuation don't matter, so
 `Catppuccin Mocha` works.
 
-`/theme` lists the themes, numbered, in groups: the ones that use your terminal's own
-colors, then the themes made for your terminal's side, dark or light, then the other
-side's. Type a number or a name and haest draws in that theme at once, with a sample
-turn: your request, the edit's diff, the test run that fails after it, and an answer
-with code. Enter keeps it for the run; Ctrl+D or Ctrl+C goes back to the one before.
+`/theme` lists the themes, numbered, in three groups: your terminal's colors, Dark and
+Light, with your terminal's side of dark and light first. Type a number or a name and
+haest draws in that theme at once, with a sample: your turn, an edit's diff, a failed
+command, then an answer with code. Enter keeps it for the run; Ctrl+D or Ctrl+C goes back to the one before.
 `/theme <name>` skips the list. haest never writes your config file: when you keep a
 theme, haest prints the line to paste into your config.
 
-![The /theme picker: 32 themes listed in three numbered columns, dracula typed at the prompt, and the sample drawn in dracula below it](https://raw.githubusercontent.com/haest-werk/haest/main/docs/shots/cli/theme-picker.png)
+![The /theme picker: 32 numbered themes grouped under three headings, the terminal's own colors (ansi, base16, base16-256), Dark and Light, with ansi marked as the current one. The name dracula is typed at the prompt, its sample is drawn in dracula below, and the prompt offers Enter to keep dracula or Ctrl+D to go back to ansi.](https://raw.githubusercontent.com/haest-werk/haest/main/docs/shots/cli/theme-picker.png)
 
 A theme of your own is a `.tmTheme` file (the TextMate format bat and Sublime Text
 read) in `<config dir>/themes/`, which is `~/.config/haest/themes/` unless you moved
@@ -425,19 +426,19 @@ each part a module of its name (`haest::workspace` is always the workspace crate
 
 ```toml
 [dependencies]
-haest = "0.10"
+haest = "0.11"
 # or, the whole conversation with haest's own files, variables and flags (the CLI's way):
-# haest = { version = "0.10", features = ["runtime", "config"] }
+# haest = { version = "0.11", features = ["runtime", "config"] }
 # or, a host with its own HTTP client, files and tools (the notebook example);
 # `tools` still builds reqwest for WebFetch, so drop it too for a tree with none:
-# haest = { version = "0.10", default-features = false, features = ["providers", "workspace", "tools", "settings"] }
+# haest = { version = "0.11", default-features = false, features = ["providers", "workspace", "tools", "settings"] }
 ```
 
 ## Embed it
 
 ```toml
 [dependencies]
-haest = "0.10"
+haest = "0.11"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 ```
 
