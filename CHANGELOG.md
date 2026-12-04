@@ -255,6 +255,13 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   input entering the session. The terminal now waits for each line only
   until its request is answered, which comes after the turn it went into
   ends, and a line that came back changed shows as it entered.
+- haest-workspace: a lock `RealFs::try_lock` handed out is free the moment
+  it drops. Dropping it only closed the file, and a `flock(2)` lock goes
+  with the open file, which every child the process spawns (from any
+  thread) shares from its fork until its exec: a session a run let go was
+  refused as in use (`SessionFileError::InUse`) to a resume in the same
+  process that came while a Bash call, a job or a hook was starting. It is
+  now unlocked as it drops, then closed.
 
 ## 0.10.2 (2026-12-03)
 

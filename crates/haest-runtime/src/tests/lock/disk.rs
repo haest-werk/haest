@@ -6,7 +6,6 @@ use std::{
     fs::Permissions,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    time::{Duration, Instant},
 };
 
 use haest_core::{ChildEnv, WorkspaceMode, testing::ScriptedProvider};
@@ -43,21 +42,6 @@ impl Scratch {
         };
         build(inputs, Recorded::default(), Deny, opts).await
     }
-
-    /// [`build`](Self::build) a resume of `id` once no run holds it, waiting
-    /// at most 5 s. A process another test forks shares this one's open
-    /// files until it starts its program, so a lock just dropped can stay
-    /// held that long.
-    async fn resume_once_free(&self, id: &str) -> Result<Runtime<Recorded>, BuildError> {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            let built = self.build(Resume::Id(id.to_string())).await;
-            if !in_use(&built, id) || Instant::now() > deadline {
-                return built;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    }
 }
 
 impl Drop for Scratch {
@@ -89,7 +73,7 @@ async fn a_session_another_run_writes_is_refused_until_that_run_is_gone() {
     }
     first.shut_down().await;
     drop(first);
-    let again = dir.resume_once_free(&id).await;
+    let again = dir.build(Resume::Id(id.clone())).await;
     assert!(again.is_ok(), "{again:?}");
     let held = dir.build(Resume::Id(id.clone())).await;
     assert!(in_use(&held, &id), "the resumed run holds it now: {held:?}");
@@ -107,7 +91,7 @@ async fn a_clear_holds_the_new_session_and_lets_the_old_one_go() {
 
     let on_new = dir.build(Resume::Id(new.clone())).await;
     assert!(in_use(&on_new, &new), "{on_new:?}");
-    let on_old = dir.resume_once_free(&old).await;
+    let on_old = dir.build(Resume::Id(old)).await;
     assert!(on_old.is_ok(), "{on_old:?}");
 }
 
@@ -149,7 +133,7 @@ async fn a_lock_file_this_user_cannot_open_still_keeps_a_second_run_out() {
             Mode::set(&sessions, 0o500, 0o700)
         };
 
-        let one = dir.resume_once_free(&id).await;
+        let one = dir.build(Resume::Id(id.clone())).await;
         let two = dir.build(Resume::Id(id.clone())).await;
         let warned = one.as_ref().ok().map(|rt| rt.ui().warnings().len());
         let failed = one.as_ref().err();

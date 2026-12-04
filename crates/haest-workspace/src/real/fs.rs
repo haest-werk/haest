@@ -236,11 +236,12 @@ impl Fs for RealFs {
     /// written (`PermissionDenied`, `ReadOnlyFilesystem`), it is opened only
     /// to read, which a local disk locks all the same. A file that is not
     /// there is made, empty and 0600 (its dir must be). Dropping the lock
-    /// closes the file. The system drops it with the process, so a crash
-    /// never leaves the file locked. A child this process forks shares it
-    /// until the child starts its program, which closes the file (it is
-    /// opened close-on-exec). `Ok(None)` where the file's file system takes
-    /// no such locks, or refuses them on this file.
+    /// unlocks the file, then closes it: the file is free at once, even
+    /// while a child this process spawns still shares it (from its fork
+    /// until its exec closes it: it is opened close-on-exec). The system
+    /// drops the lock with the process, so a crash never leaves the file
+    /// locked. `Ok(None)` where the file's file system takes no such locks,
+    /// or refuses them on this file.
     async fn try_lock(&self, path: &Path) -> io::Result<Option<FsLock>> {
         super::lock::exclusive(path).await
     }
