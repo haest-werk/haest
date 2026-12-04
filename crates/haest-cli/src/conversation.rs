@@ -253,8 +253,8 @@ struct Stream {
 impl Stream {
     /// The stream, with `loaded`'s notes said in it. A background session's
     /// id is the one it was started under (`daemon`), whose socket the
-    /// starter waits for. Where color shows, haest draws in the `theme`
-    /// setting's palette from here on, and says when it cannot.
+    /// starter waits for. Where haest draws in color, it draws in the
+    /// `theme` setting's palette from here on, and says when it cannot.
     fn open(cli: &Cli, loaded: &Loaded, daemon: Option<String>, stdio: bool) -> Self {
         let opts = HubOptions {
             ring: loaded.config.event_ring,
@@ -273,7 +273,8 @@ impl Stream {
             config.settings.cwd.clone(),
             &config.settings.home,
         ));
-        // The theme is read only where its colors show.
+        // The theme's colors, where haest draws in color; `install` queries
+        // the terminal only where stderr is the one drawn on.
         let drawn = !cli.args.json && !stdio && term.draws_color();
         let theme = drawn.then(|| palette::install(&config.theme, &config.settings));
         let ui = TermUi::with_hub(term, hub.clone()).with_sources(loaded.resolved.clone());

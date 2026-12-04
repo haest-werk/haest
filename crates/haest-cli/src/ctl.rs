@@ -58,7 +58,8 @@ pub(crate) async fn run(cmd: Ctl, config: &Config) -> ExitCode {
                 ..TerminalOptions::default()
             };
             let mut term = Renderer::terminal(opts).watching();
-            // The theme is read only where its colors show.
+            // The theme's colors, where haest draws in color; `install`
+            // queries the terminal only where stderr is the one drawn on.
             if !json
                 && term.draws_color()
                 && let Some(note) = palette::install(&config.theme, &config.settings)
