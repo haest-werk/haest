@@ -509,8 +509,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   where it is put. The config-file line is TOML, `thinking_display =
   "omitted"` (without the quotes a file refused it), and the advice
   follows where `summarized` was set: a file's line goes in that file,
-  by its path; under a profile's table, `[profiles.<name>]`, when a
-  profile set it, since a profile wins over the file's own keys; and
+  by its path; under a profile's table, `[profiles.<name>]`, in the
+  config file whose table sets it, when a profile set it, since a profile
+  wins over the file's own keys and a later file's table (the project's)
+  over an earlier one's (yours); and
   when `HAEST_THINKING_DISPLAY` or `--thinking-display` set it, no file
   line at all, only the variable or the flag that wins over it.
 - haest-cli: `haest --help` closes with "Every setting above is also a
