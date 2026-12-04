@@ -99,12 +99,16 @@ impl<O: Write, E: Write> Renderer<O, E> {
     }
 
     /// Drawn lines of the answer, each whole: on stdout, or above the
-    /// prompt while it is open; with no colour under `NO_COLOR`.
+    /// prompt while it is open; with no colour under `NO_COLOR`. A code
+    /// block's tint runs to the block's edge, a column short of the screen.
     fn drawn(&mut self, lines: Vec<Line>) {
-        let links = self.drawing.as_ref().is_some_and(|d| d.links);
+        let Some(drawing) = &self.drawing else {
+            return;
+        };
+        let (links, edge) = (drawing.links, (drawing.columns)().saturating_sub(1));
         for line in lines {
             let line = if self.no_color { uncolored(line) } else { line };
-            let text = markdown::ansi(&line, links);
+            let text = markdown::ansi(&line, links) + &markdown::fill(&line, edge);
             if self.prompting() {
                 self.put_line(Tone::Plain, text);
             } else {

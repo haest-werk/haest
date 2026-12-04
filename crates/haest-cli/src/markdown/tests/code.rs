@@ -1,8 +1,63 @@
 //! What a code block promises: copied out of the terminal it is its code,
-//! in its language's colours, and one the answer cut off says so.
+//! in its language's colours on a tint of its own, and one the answer cut
+//! off says so.
 
 use super::{WIDTHS, doc, whole};
-use crate::markdown::Line;
+use crate::markdown::{Color, Fill, Line, Span, fill};
+
+/// A code block's rows, its blank ones too, are on the palette's code tint
+/// to the block's edge, in a list item from where its text starts; the
+/// rows around it are on none.
+#[test]
+fn a_code_blocks_rows_are_on_the_code_tint() {
+    let tint = crate::palette::current().code;
+    for (md, set_in) in [
+        (
+            "Intro.\n\n```python\ndef f():\n\n    pass\n```\n\nAfter.\n",
+            0,
+        ),
+        ("- one\n\n  ```\n  a\n\n  b\n  ```\n", 2),
+    ] {
+        let rows = whole(md, 80);
+        let code: Vec<&Line> = rows.iter().filter(|l| l.fill.is_some()).collect();
+        assert_eq!(code.len(), 3, "{md:?}: {rows:#?}");
+        for row in code {
+            assert_eq!(
+                row.fill,
+                Some(Fill {
+                    bg: tint,
+                    from: set_in
+                }),
+                "{row:?}"
+            );
+            let text = &row.spans[row.spans.len().min(usize::from(set_in > 0))..];
+            assert!(text.iter().all(|s| s.style.bg == Some(tint)), "{row:?}");
+        }
+    }
+}
+
+/// The tint past a row's text is erased in its background (`ECH`) to the
+/// block's edge, never written as spaces: a copy of the row is its text.
+/// A blank row moves on first to where its block's rows start; a row
+/// whose text reaches the edge, or a row of no block, adds nothing.
+#[test]
+fn a_rows_tint_is_erased_never_written() {
+    let bg = Color::Rgb(1, 2, 3);
+    let row = |text: &str, from| Line {
+        spans: [Span::plain(text)]
+            .into_iter()
+            .filter(|s| !s.text.is_empty())
+            .collect(),
+        fill: Some(Fill { bg, from }),
+    };
+    assert_eq!(fill(&row("ab", 0), 10), "\x1b[48;2;1;2;3m\x1b[8X\x1b[0m");
+    assert_eq!(
+        fill(&row("", 2), 10),
+        "\x1b[2C\x1b[48;2;1;2;3m\x1b[8X\x1b[0m"
+    );
+    assert_eq!(fill(&row("abcdefghij", 0), 10), "");
+    assert_eq!(fill(&Line::from(vec![Span::plain("ab")]), 10), "");
+}
 
 /// A fence the answer cut off says so, in a quote and in a list item as at
 /// the top: it draws the lines it draws closed, then one row more.

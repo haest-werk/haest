@@ -8,11 +8,11 @@ use std::ops::Range;
 use pulldown_cmark::{CodeBlockKind, Event, Tag, TagEnd};
 
 use super::{
-    line::{DIM, Line, Span},
+    line::{DIM, Fill, Line, Span},
     one_line,
     walk::{Step, steps},
 };
-use crate::highlight::Highlighter;
+use crate::{highlight::Highlighter, palette};
 
 /// The info string's first word that makes a fence an ANVIL block.
 const ANVIL: &str = "anvil";
@@ -145,16 +145,30 @@ pub(super) fn closed(src: &str, block: &Range<usize>, body_end: Option<usize>) -
 }
 
 /// Each line as it is (tabs to 4-column stops, nothing reflowed) in its
-/// language's colours, and nothing else, as Claude Code draws it: copied
-/// out of the terminal, its rows are the code. A block the answer cut off
-/// ends in a dim `…` row.
+/// language's colours, on the palette's code tint to the block's edge, so
+/// a command reads as code and not as a sentence of the prose around it.
+/// Copied out of the terminal, its rows are the code: the tint past the
+/// text is a background ([`Fill`]), never spaces. A block the answer cut
+/// off ends in a dim `…` row.
 fn code(body: &str, end: End, highlighter: &mut Highlighter) -> Vec<Line> {
+    let tint = palette::current().code;
+    let tinted = |spans: Vec<Span>| {
+        let spans = spans.into_iter().filter(|s| !s.text.is_empty());
+        let spans = spans.map(|mut span| {
+            span.style.bg = Some(tint);
+            span
+        });
+        Line {
+            spans: spans.collect(),
+            fill: Some(Fill::on(tint)),
+        }
+    };
     let mut lines: Vec<Line> = body
         .lines()
-        .map(|text| Line::from(highlighter.line(text)))
+        .map(|text| tinted(highlighter.line(text)))
         .collect();
     if end == End::Cut {
-        lines.push(Line::from(vec![Span::styled("…", DIM)]));
+        lines.push(tinted(vec![Span::styled("…", DIM)]));
     }
     lines
 }

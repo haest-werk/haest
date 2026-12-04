@@ -26,7 +26,8 @@ impl Lead {
     }
 
     /// `lines`, the answer's next rows, set in: the answer's first row
-    /// gets the bullet. A blank row stays blank.
+    /// gets the bullet. A blank row stays blank; a blank row of a code
+    /// block has its tint set in all the same.
     pub(crate) fn set(&mut self, lines: Vec<Line>) -> Vec<Line> {
         lead(&mut self.led, lines)
     }
@@ -48,6 +49,7 @@ fn lead(led: &mut bool, lines: Vec<Line>) -> Vec<Line> {
         .into_iter()
         .map(|mut line| {
             if line.spans.is_empty() {
+                line.set_in(Vec::new(), MARGIN);
                 return line;
             }
             let margin = if *led {
@@ -56,7 +58,7 @@ fn lead(led: &mut bool, lines: Vec<Line>) -> Vec<Line> {
                 BULLET.into()
             };
             *led = true;
-            line.spans.insert(0, Span::plain(margin));
+            line.set_in(vec![Span::plain(margin)], MARGIN);
             line
         })
         .collect()

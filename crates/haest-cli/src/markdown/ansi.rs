@@ -27,6 +27,38 @@ pub(crate) fn ansi(line: &Line, links: bool) -> String {
     out
 }
 
+/// What draws `line`'s [`Fill`](super::line::Fill) once its text is
+/// written, the block's edge at column `edge`: the cursor on to where the
+/// fill starts (a blank row has no text to start after), then that many
+/// cells erased in its background (`ECH`). The cells are erased, never
+/// written, so a copy of the row is its text; the cursor stays where the
+/// fill starts. `ECH` and not erase-to-end-of-line: the fill stops at the
+/// block's edge, a column short of the screen's, as every block does.
+/// Empty for a row with no fill, or whose text reaches the edge.
+pub(crate) fn fill(line: &Line, edge: usize) -> String {
+    let Some(fill) = line.fill else {
+        return String::new();
+    };
+    let width = line.width();
+    let start = fill.start(width);
+    let Some(cells) = edge.checked_sub(start).filter(|&n| n > 0) else {
+        return String::new();
+    };
+    let on = start - width;
+    let forward = if on > 0 {
+        format!("\x1b[{on}C")
+    } else {
+        String::new()
+    };
+    forward + &erase(fill.bg, cells)
+}
+
+/// `cells` cells from the cursor erased in the background `bg` (`ECH`),
+/// the cursor left where it is, the look reset after.
+pub(crate) fn erase(bg: Color, cells: usize) -> String {
+    format!("\x1b[{}m\x1b[{cells}X\x1b[0m", color(bg, 40))
+}
+
 /// A URL a terminal may be handed in an OSC 8 link: http or https, and
 /// printable ASCII only, so no ESC, BEL or space can end the sequence early
 /// or start another. Any other is shown as text only.

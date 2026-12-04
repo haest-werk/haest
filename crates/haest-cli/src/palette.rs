@@ -14,7 +14,8 @@
 //!
 //! The tints are the backgrounds haest draws on: a diff's rows (a dark red
 //! under a removed line and a dark green under an added one, a stronger one
-//! under the words that changed) and the bar under the human's turn.
+//! under the words that changed), the bar under the human's turn, and a
+//! fainter one of it under a code block in the answer.
 //! 24-bit where the terminal says it takes it (`COLORTERM`), else the
 //! 256-color palette's; light under a light theme, or for the terminal's
 //! own colors on a terminal whose background is light: as it answers when
@@ -68,6 +69,8 @@ pub(crate) struct Palette {
     pub(crate) added: Change,
     /// Under the human's turn.
     pub(crate) bar: Bar,
+    /// Under a code block's rows in the answer: the bar's tint, fainter.
+    pub(crate) code: Color,
     /// The tints are dark: code in the terminal's colors on a changed line
     /// is drawn bright.
     dark: bool,
@@ -157,6 +160,7 @@ impl Palette {
                 on: tints.bar,
                 text: None,
             },
+            code: fainter(tints.bar, screen(dark), terminal.full),
             dark,
             syntax,
         }
@@ -191,6 +195,7 @@ impl fmt::Debug for Palette {
             .field("removed", &self.removed)
             .field("added", &self.added)
             .field("bar", &self.bar)
+            .field("code", &self.code)
             .field("dark", &self.dark)
             .finish_non_exhaustive()
     }
@@ -215,6 +220,23 @@ impl Syntax {
             _ => Some(depth((c.r, c.g, c.b), self.full)),
         }
     }
+}
+
+/// How much nearer the background a code block's tint is than the bar's:
+/// a code block is a part of the answer, the bar a turn of its own.
+const FAINTER: f32 = 0.3;
+
+/// A code block's tint: `bar`, the bar's, [`FAINTER`] of the way back to
+/// `ground`, the background they are drawn on; as deep as the terminal
+/// takes (`full`).
+fn fainter(bar: Color, ground: rgb::Rgb, full: bool) -> Color {
+    depth(rgb::blend(rgb::of(bar), ground, FAINTER), full)
+}
+
+/// The background the terminal's own tints are made for, black or white:
+/// they assume no other (Claude Code's).
+const fn screen(dark: bool) -> rgb::Rgb {
+    if dark { (0, 0, 0) } else { (255, 255, 255) }
 }
 
 /// `rgb` as deep as the terminal takes: itself where `full`, else the

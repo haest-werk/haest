@@ -34,12 +34,50 @@ pub(super) fn answered(prompt: &str, typed: &str, tone: Tone) -> Line {
     ])
 }
 
-/// `lines` as rows of the screen at `width` columns, ratatui's.
+/// `lines` as rows of the pane at `width` columns, ratatui's. A row's fill
+/// is blank cells in its background, to a column short of the screen's
+/// edge as in the scrollback: the pane is drawn again as it changes, and
+/// its rows go into the scrollback through [`filled`], their fill erased.
 pub(super) fn rows(lines: &[Line], width: u16) -> Vec<text::Line<'static>> {
+    let edge = usize::from(width.saturating_sub(1));
+    filled(lines, width)
+        .into_iter()
+        .map(|Row { mut line, fill }| {
+            let end = line.width();
+            if let Some(fill) = fill.filter(|f| f.start(end) < edge) {
+                let start = fill.start(end);
+                line.spans.push(Span::raw(" ".repeat(start - end)));
+                let bg = Style::default().bg(ratatui_color(fill.bg));
+                line.spans.push(Span::styled(" ".repeat(edge - start), bg));
+            }
+            line
+        })
+        .collect()
+}
+
+/// A row for the scrollback: ratatui's line, and the background it takes
+/// past its text ([`Line::fill`]).
+pub(super) struct Row {
+    pub(super) line: text::Line<'static>,
+    pub(super) fill: Option<markdown::Fill>,
+}
+
+/// `lines` as rows of the screen at `width` columns, each with its fill.
+/// A line cut into rows has its fill on each; a row the cut starts begins
+/// at the screen's first column, so its fill starts after its text.
+pub(super) fn filled(lines: &[Line], width: u16) -> Vec<Row> {
     lines
         .iter()
-        .flat_map(|l| markdown::keep(&l.spans, usize::from(width)))
-        .map(|row| ratatui(&row))
+        .flat_map(|l| {
+            let rows = markdown::keep(&l.spans, usize::from(width));
+            rows.into_iter().enumerate().map(|(i, row)| Row {
+                line: ratatui(&row),
+                fill: l.fill.map(|fill| markdown::Fill {
+                    from: if i == 0 { fill.from } else { 0 },
+                    ..fill
+                }),
+            })
+        })
         .collect()
 }
 
@@ -77,7 +115,7 @@ pub(in crate::tui) fn ratatui_style(from: markdown::Style) -> Style {
     style
 }
 
-fn ratatui_color(from: markdown::Color) -> Color {
+pub(in crate::tui) fn ratatui_color(from: markdown::Color) -> Color {
     match from {
         markdown::Color::Red => Color::Red,
         markdown::Color::Yellow => Color::Yellow,

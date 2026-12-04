@@ -433,6 +433,14 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   numbers it takes, what Enter keeps and what Ctrl+D goes back to, since
   the list scrolls away after the first sample: `1-32 or a name · Enter
   keeps dracula · Ctrl+D back to ansi`.
+- haest-cli: a code block in the answer is on a faint tint of its own, the
+  bar's under your turn made fainter (light on a light theme, dark on a
+  dark one), from its margin to a column short of the screen's edge, so a
+  command reads as code and not as a sentence of the prose around it. Its
+  language's colors stay. The tint past each line's text is erased in that
+  background, never written as spaces, so copying the block out of the
+  terminal still gives its code and nothing more, in the line mode and the
+  TUI. `NO_COLOR` draws no tint.
 
 ### Breaking changes
 

@@ -17,6 +17,8 @@ use ratatui_core::{
 };
 use ratatui_crossterm::CrosstermBackend;
 
+use crate::markdown;
+
 /// What the pane does to a terminal.
 pub(super) trait Screen {
     /// Its size in cells.
@@ -39,6 +41,10 @@ pub(super) trait Screen {
     /// rows on a resize counts that row as ending at `at`, where spaces
     /// written over it would count.
     fn clear_row(&mut self, at: Position) -> io::Result<()>;
+
+    /// `cells` cells from `at` erased in the background `bg`: they show
+    /// it, and hold no character a copy would take.
+    fn fill(&mut self, at: Position, cells: u16, bg: markdown::Color) -> io::Result<()>;
 
     /// The cursor to `at`, the caret `shown` there or hidden.
     fn caret(&mut self, at: Position, shown: bool) -> io::Result<()>;
@@ -138,6 +144,17 @@ impl Screen for Live {
         queue!(self.out, MoveTo(at.x, at.y), Clear(ClearType::UntilNewLine))
     }
 
+    /// `ECH` in the background ([`markdown::erase`]); nothing with
+    /// `NO_COLOR`, where a background is a color.
+    fn fill(&mut self, at: Position, cells: u16, bg: markdown::Color) -> io::Result<()> {
+        if self.no_color {
+            return Ok(());
+        }
+        queue!(self.out, MoveTo(at.x, at.y))?;
+        let erase = markdown::erase(bg, usize::from(cells));
+        self.out.write_all(erase.as_bytes())
+    }
+
     fn caret(&mut self, at: Position, shown: bool) -> io::Result<()> {
         queue!(self.out, MoveTo(at.x, at.y))?;
         if shown {
@@ -197,6 +214,15 @@ impl Screen for ratatui_core::backend::TestBackend {
     fn clear_row(&mut self, at: Position) -> io::Result<()> {
         let Ok(()) = self.set_cursor_position(at);
         let Ok(()) = self.clear_region(ratatui_core::backend::ClearType::UntilNewLine);
+        Ok(())
+    }
+
+    /// Its cells hold no erased state: blank cells in the background.
+    fn fill(&mut self, at: Position, cells: u16, bg: markdown::Color) -> io::Result<()> {
+        let mut blank = Cell::new(" ");
+        blank.set_bg(super::transcript::ratatui_color(bg));
+        let row = (at.x..at.x.saturating_add(cells)).map(|x| (x, at.y, &blank));
+        let Ok(()) = Backend::draw(self, row);
         Ok(())
     }
 

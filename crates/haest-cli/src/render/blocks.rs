@@ -141,13 +141,14 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// `row` as stderr shows it: styled where color shows, its modifiers
     /// alone with `NO_COLOR`, its text alone where styles do not show. A
     /// diff row's padding, there only for its background, shows only with
-    /// the background.
+    /// the background; a code block's tint runs to the block's edge.
     fn row(&self, row: &Line) -> String {
         if !self.color {
             return row.text().trim_end().to_owned();
         }
         if !self.no_color {
-            return markdown::ansi(row, false);
+            let edge = (self.columns)().saturating_sub(1);
+            return markdown::ansi(row, false) + &markdown::fill(row, edge);
         }
         let mut row = uncolored(row.clone());
         while let Some(last) = row.spans.last_mut() {

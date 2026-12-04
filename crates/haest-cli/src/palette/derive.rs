@@ -7,8 +7,9 @@
 //! `markup.deleted` and `markup.inserted` backgrounds when it sets them on
 //! its side of light and dark, else the error's and the success's color
 //! mixed into its background; the bar under the human's turn is its text
-//! mixed into its background, the text on it the theme's. A light theme so
-//! always gets light tints, a dark one dark tints.
+//! mixed into its background, the text on it the theme's, and a code
+//! block's tint that bar, fainter. A light theme so always gets light
+//! tints, a dark one dark tints.
 //!
 //! On a terminal that takes no 24-bit color, each color is the
 //! 256-color palette's nearest, but the tints, which are the 256-color
@@ -21,8 +22,9 @@ use syntect::{
 };
 
 use super::{
-    Bar, Change, Palette, Syntax, Terminal, Tints, depth,
+    Bar, Change, Palette, Syntax, Terminal, Tints, depth, fainter,
     rgb::{Rgb, blend, dark, hue, luminance},
+    screen,
 };
 use crate::markdown::Color;
 
@@ -127,10 +129,10 @@ pub(super) fn derived(name: &str, syntax: &Syntax, terminal: Terminal) -> Option
         &ground,
         (deep.added, deep.added_word),
     );
-    let on = if terminal.full {
-        rgb(toward(bg, fg, share(BAR, dark)))
+    let (on, under) = if terminal.full {
+        (rgb(toward(bg, fg, share(BAR, dark))), bg)
     } else {
-        deep.bar
+        (deep.bar, screen(dark))
     };
     Some(Palette {
         name: name.to_owned(),
@@ -144,6 +146,7 @@ pub(super) fn derived(name: &str, syntax: &Syntax, terminal: Terminal) -> Option
             on,
             text: Some(depth(fg, terminal.full)),
         },
+        code: fainter(on, under, terminal.full),
         dark,
         syntax: *syntax,
     })

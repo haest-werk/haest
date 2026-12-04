@@ -3,6 +3,8 @@
 //! the theme's side of light and dark, and nothing deeper than the terminal
 //! takes. Never which color: that is the theme's.
 
+mod code;
+
 use std::path::Path;
 
 use syntect::highlighting::Color as ThemeColor;
@@ -48,7 +50,7 @@ fn rgb_of(c: Color) -> Rgb {
 /// Every color a palette draws in, its tints included.
 fn every_color(p: &Palette) -> Vec<Color> {
     let Bar { on: bar, text } = p.bar;
-    let mut all = vec![p.accent, p.success, p.error, p.warning, bar];
+    let mut all = vec![p.accent, p.success, p.error, p.warning, bar, p.code];
     all.extend(text);
     for change in [p.removed, p.added] {
         all.extend([change.sign, change.row, change.word]);
@@ -111,7 +113,7 @@ fn a_light_theme_never_gets_dark_tints() {
         let light = luminance(bg) >= 0.5;
         let p = of(name, FULL);
         let tints = [p.removed.row, p.removed.word, p.added.row, p.added.word];
-        for tint in tints.into_iter().chain([p.bar.on]) {
+        for tint in tints.into_iter().chain([p.bar.on, p.code]) {
             let tint_light = luminance(rgb_of(tint)) >= 0.5;
             assert_eq!(tint_light, light, "{name:?}: {tint:?} on {bg:?}");
         }

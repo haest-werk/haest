@@ -74,7 +74,7 @@ impl Walk {
             if !lines.is_empty() {
                 self.begin(false);
             }
-            lines.into_iter().for_each(|l| self.line(l.spans));
+            lines.into_iter().for_each(|l| self.line(l));
             self.highlighted = Some(code.highlighter);
         }
     }
@@ -118,7 +118,7 @@ impl Walk {
             TagEnd::Table => {
                 if let Some(table) = self.table.take() {
                     let lines = table.draw(self.room());
-                    lines.into_iter().for_each(|l| self.line(l.spans));
+                    lines.into_iter().for_each(|l| self.line(l));
                 }
             }
             _ => {}

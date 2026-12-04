@@ -53,11 +53,13 @@ impl Tone {
     }
 }
 
-/// `line` with no color (`NO_COLOR`): each span in its modifiers alone.
+/// `line` with no color (`NO_COLOR`): each span in its modifiers alone, and
+/// no background past its text.
 pub(crate) fn uncolored(mut line: Line) -> Line {
     for span in &mut line.spans {
         span.style = Style::of(span.style.add);
     }
+    line.fill = None;
     line
 }
 

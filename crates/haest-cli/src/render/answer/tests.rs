@@ -70,6 +70,20 @@ fn with_no_color_the_answer_is_the_same_text_in_no_colour() {
     assert_eq!(colours(&without), Vec::<String>::new(), "{without:?}");
 }
 
+/// A code block's rows are on its tint to a column short of the screen:
+/// erased in it (`ECH`) after the text, never written as spaces, so a copy
+/// of the block is its code. With `NO_COLOR` there is no tint.
+#[test]
+fn a_code_rows_tint_is_erased_after_its_text_and_gone_under_no_color() {
+    let md = "Run:\n\n```sh\ncargo test\n```\n";
+    let (with, without) = (coloured(md, false), coloured(md, true));
+    let row = with.lines().find(|l| l.contains("cargo")).unwrap();
+    // The margin's 2 columns and the 10 of the code: 67 to column 79.
+    assert!(row.ends_with("\x1b[67X\x1b[0m"), "{row:?}");
+    assert!(!strip(row).ends_with(' '), "{row:?}");
+    assert!(!without.contains("X\x1b"), "{without:?}");
+}
+
 /// Code streams a line at a time once its fence opens; a fence the turn
 /// cut off (interrupted, failed, out of tokens) still shows to its last
 /// line.

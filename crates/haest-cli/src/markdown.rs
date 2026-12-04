@@ -19,9 +19,9 @@ mod walk;
 mod wrap;
 
 pub(crate) use self::{
-    ansi::{ansi, openable},
+    ansi::{ansi, erase, fill, openable},
     fence::anvil_fences,
-    line::{Color, DIM, Line, Modifier, Span, Style},
+    line::{Color, DIM, Fill, Line, Modifier, Span, Style},
     stream::Feed,
     wrap::{Break, WORDS, keep, tabs, wrap},
 };

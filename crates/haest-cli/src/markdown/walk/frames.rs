@@ -112,13 +112,13 @@ impl Walk {
             ..
         }) = self.frames.last()
         {
-            self.line(Vec::new());
+            self.line(Line::default());
         }
         self.frames.pop();
     }
 
     /// `body` as the next line, behind its containers' prefix.
-    pub(super) fn line(&mut self, body: Vec<Span>) {
+    pub(super) fn line(&mut self, mut body: Line) {
         let mut spans = Vec::new();
         for frame in &mut self.frames {
             match &mut frame.kind {
@@ -133,8 +133,9 @@ impl Walk {
                 }
             }
         }
-        spans.extend(body);
-        self.out.push(Line::from(spans));
+        let width = line::width(&spans);
+        body.set_in(spans, width);
+        self.out.push(body);
     }
 
     /// An empty line between two blocks: the quotes' bars, no trailing

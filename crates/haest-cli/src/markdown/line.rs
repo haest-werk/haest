@@ -176,6 +176,33 @@ impl Span {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Line {
     pub(crate) spans: Vec<Span>,
+    /// The background the row takes past its text, to the block's edge: a
+    /// code block's tint. None: the row ends where its text does.
+    pub(crate) fill: Option<Fill>,
+}
+
+/// A row's background past its text ([`Line::fill`]). It is drawn as an
+/// erase in that background, never as spaces, so a copy of the row is
+/// its text and nothing more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Fill {
+    pub(crate) bg: Color,
+    /// The column it starts at, at least: past the row's text where that
+    /// ends later. A blank row of a block set in has no text to start
+    /// after, so this keeps its tint in line with the rows around it.
+    pub(crate) from: usize,
+}
+
+impl Fill {
+    /// `bg` from the row's start (where its text ends).
+    pub(crate) const fn on(bg: Color) -> Self {
+        Self { bg, from: 0 }
+    }
+
+    /// Where it starts on a row whose text is `width` wide.
+    pub(crate) fn start(self, width: usize) -> usize {
+        self.from.max(width)
+    }
 }
 
 impl Line {
@@ -189,11 +216,20 @@ impl Line {
     pub(crate) fn text(&self) -> String {
         self.spans.iter().map(|s| s.text.as_str()).collect()
     }
+
+    /// `prefix`, `width` columns, goes before it: its fill starts as far
+    /// on.
+    pub(crate) fn set_in(&mut self, prefix: Vec<Span>, width: usize) {
+        self.spans.splice(0..0, prefix);
+        if let Some(fill) = &mut self.fill {
+            fill.from += width;
+        }
+    }
 }
 
 impl From<Vec<Span>> for Line {
     fn from(spans: Vec<Span>) -> Self {
-        Self { spans }
+        Self { spans, fill: None }
     }
 }
 

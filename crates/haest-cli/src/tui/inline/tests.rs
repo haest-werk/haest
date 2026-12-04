@@ -96,6 +96,31 @@ fn lines_above_the_pane_on_a_two_row_screen_are_all_kept() {
     assert_eq!(screen[1], "PANE");
 }
 
+/// A code row's tint runs past its text to a column short of the screen's
+/// edge, a blank row's from where its block's rows start: the text's
+/// cells keep their own look, the last column has none.
+#[test]
+fn a_code_rows_tint_runs_to_a_column_short_of_the_edge() {
+    let bg = crate::markdown::Color::Rgb(1, 2, 3);
+    let mut inline = Inline::new(TestBackend::new(12, 6)).unwrap();
+    pane(&mut inline, &["PANE"]);
+    let mut code = lines(&["ab", ""]);
+    code[1].spans.clear();
+    code[0].fill = Some(crate::markdown::Fill { bg, from: 0 });
+    code[1].fill = Some(crate::markdown::Fill { bg, from: 2 });
+    inline.insert(&code).unwrap();
+    pane(&mut inline, &["PANE"]);
+    let buf = inline.screen().buffer();
+    let tinted = |y| {
+        (0..12)
+            .filter(|&x| buf[(x, y)].bg == ratatui_core::style::Color::Rgb(1, 2, 3))
+            .collect::<Vec<u16>>()
+    };
+    assert_eq!(tinted(0), (2..11).collect::<Vec<_>>());
+    assert_eq!(tinted(1), (2..11).collect::<Vec<_>>());
+    assert_eq!(rows(inline.screen().buffer())[..3], ["ab", "", "PANE"]);
+}
+
 /// An emoji made wide by its variation selector (`⚠️`, two columns on the
 /// terminal, one by its characters' widths) counts as the terminal counts
 /// it: a row of them breaks where the terminal's row ends, nothing cut off.
@@ -203,6 +228,10 @@ impl Screen for Vt {
 
     fn clear_row(&mut self, at: Position) -> io::Result<()> {
         Screen::clear_row(&mut self.0, at)
+    }
+
+    fn fill(&mut self, at: Position, cells: u16, bg: crate::markdown::Color) -> io::Result<()> {
+        Screen::fill(&mut self.0, at, cells, bg)
     }
 
     fn caret(&mut self, at: Position, shown: bool) -> io::Result<()> {
@@ -317,6 +346,11 @@ impl Screen for Reflow {
         let used = &mut self.used[usize::from(at.y)];
         *used = (*used).min(at.x);
         Screen::clear_row(&mut self.screen, at)
+    }
+
+    /// Erased cells are no text: the row's written width stays.
+    fn fill(&mut self, at: Position, cells: u16, bg: crate::markdown::Color) -> io::Result<()> {
+        Screen::fill(&mut self.screen, at, cells, bg)
     }
 
     fn caret(&mut self, at: Position, shown: bool) -> io::Result<()> {

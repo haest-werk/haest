@@ -192,7 +192,7 @@ impl Walk {
             Event::Rule => {
                 self.begin(false);
                 let rule = "─".repeat(self.room());
-                self.line(vec![Span::styled(rule, DIM)]);
+                self.line(Line::from(vec![Span::styled(rule, DIM)]));
             }
             other => self.inline(other),
         }
@@ -265,7 +265,7 @@ impl Walk {
 
     fn wrapped(&mut self, spans: &[Span]) {
         for row in wrap(spans, self.room(), WORDS) {
-            self.line(row.spans);
+            self.line(row);
         }
     }
 

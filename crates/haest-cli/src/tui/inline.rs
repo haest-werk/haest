@@ -13,7 +13,6 @@ use std::io;
 use ratatui_core::{
     buffer::{Buffer, Cell},
     layout::{Position, Rect, Size},
-    text,
 };
 use unicode_width::UnicodeWidthStr;
 
@@ -144,7 +143,7 @@ impl<S: Screen> Inline<S> {
     /// The pane is drawn again by the next [`Self::draw`].
     pub(super) fn insert(&mut self, lines: &[Line]) -> io::Result<()> {
         self.follow_screen()?;
-        let rows = transcript::rows(lines, self.size.width);
+        let rows = transcript::filled(lines, self.size.width);
         let mut rows = rows.as_slice();
         if rows.is_empty() {
             return Ok(());
@@ -187,15 +186,20 @@ impl<S: Screen> Inline<S> {
 
     /// `rows` drawn from row `top` down, one each. Every cell up to a row's
     /// end is written, its spaces too: the scrollback keeps the text, as
-    /// the terminal's search and copy read it.
-    fn put(&mut self, top: u16, rows: &[text::Line<'_>]) -> io::Result<()> {
+    /// the terminal's search and copy read it. A row's fill (a code
+    /// block's tint) is erased in its background to the block's edge, a
+    /// column short of the screen's, never written: a copy of it is its
+    /// text.
+    fn put(&mut self, top: u16, rows: &[transcript::Row]) -> io::Result<()> {
         let width = self.size.width;
+        let edge = width.saturating_sub(1);
         let height = u16::try_from(rows.len()).unwrap_or(u16::MAX);
         let area = Rect::new(0, top, width, height);
         let mut buf = Buffer::empty(area);
         let mut cells = Vec::new();
+        let mut fills = Vec::new();
         for (y, row) in (top..).zip(rows) {
-            let (end, _) = buf.set_line(0, y, row, width);
+            let (end, _) = buf.set_line(0, y, &row.line, width);
             let mut x = 0;
             while x < end {
                 let cell = &buf[(x, y)];
@@ -204,9 +208,19 @@ impl<S: Screen> Inline<S> {
                 let wide = u16::try_from(cell.symbol().width()).unwrap_or(1);
                 x += wide.max(1);
             }
+            if let Some(fill) = row.fill {
+                let start = u16::try_from(fill.start(usize::from(end))).unwrap_or(u16::MAX);
+                if start < edge {
+                    fills.push((Position::new(start, y), edge - start, fill.bg));
+                }
+            }
         }
         self.screen
-            .draw(cells.into_iter().map(|(x, y)| (x, y, &buf[(x, y)])))
+            .draw(cells.into_iter().map(|(x, y)| (x, y, &buf[(x, y)])))?;
+        for (at, cells, bg) in fills {
+            self.screen.fill(at, cells, bg)?;
+        }
+        Ok(())
     }
 
     /// The pane leaves the screen: its rows blanked, the caret shown where
