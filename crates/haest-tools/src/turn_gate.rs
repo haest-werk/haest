@@ -152,14 +152,26 @@ impl AgentTurnGate {
     /// The human posted `text`: the streak ends, and anything held rides in
     /// ahead of their text. Returns the message to run.
     pub fn human(&mut self, text: &str) -> String {
+        match self.take_held() {
+            Some(held) => format!("{held}\n\n[The human's message:]\n\n{text}"),
+            None => text.to_string(),
+        }
+    }
+
+    /// The human posted a message the host must pass on as it is (one it
+    /// framed as data): the streak ends, as with [`human`](Self::human),
+    /// and what was held comes back on its own, under the line that says
+    /// what it is, for the host to put after that message. None when
+    /// nothing was held.
+    pub fn take_held(&mut self) -> Option<String> {
         self.streak = 0;
         if self.held.is_empty() {
-            return text.to_string();
+            return None;
         }
         let held = std::mem::take(&mut self.held).join("\n\n");
-        format!(
-            "[Messages from other conversations that haest held until the human posted:]\n\n{held}\n\n[The human's message:]\n\n{text}"
-        )
+        Some(format!(
+            "[Messages from other conversations that haest held until the human posted:]\n\n{held}"
+        ))
     }
 
     /// A turn the human did not start. The text to run it with (from half the
@@ -248,6 +260,21 @@ mod tests {
         }
         assert!(g.agent_turn("m2").is_some());
         assert_eq!(g.human("again"), "again");
+    }
+
+    /// What was held, on its own, for a host that passes the human's text
+    /// on as it is: the streak starts over as `human` starts it.
+    #[test]
+    fn taking_what_was_held_ends_the_streak_and_leaves_nothing_held() {
+        let (mut g, _) = gate(1);
+        assert_eq!(g.take_held(), None);
+        g.agent_turn("m1");
+        assert_eq!(g.agent_turn("held-a"), None);
+        let held = g.take_held().unwrap();
+        assert!(held.ends_with("\n\nheld-a"), "{held}");
+        assert!(!held.contains("human's message"), "{held}");
+        assert_eq!(g.take_held(), None);
+        assert!(g.agent_turn("m2").is_some());
     }
 
     #[test]

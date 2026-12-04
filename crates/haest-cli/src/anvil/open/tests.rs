@@ -2,11 +2,41 @@
 //! kinds asked, each block once, never one a stamp answered.
 
 use haest::{
-    AssistantMessage, AssistantPart, Message, StopReason, mods::__private::anvil::framed,
+    AssistantMessage, AssistantPart, Message, StopReason,
+    core::workspace::WorkspaceMode,
+    mods::{
+        __private::anvil::{framed, unframed},
+        AnvilMod, ApprovalDecision, ApprovalRequest, ModEnv, ModUi, Mods,
+    },
     settings::AnvilKinds,
 };
+use tokio_util::sync::CancellationToken;
 
 use super::Questions;
+
+/// A host that asks nothing: all [`sent`] needs of one.
+struct NoUi;
+
+#[async_trait::async_trait]
+impl ModUi for NoUi {
+    async fn ask(&self, _: ApprovalRequest, _: &CancellationToken) -> ApprovalDecision {
+        ApprovalDecision::Deny
+    }
+
+    fn info(&self, _: &str) {}
+}
+
+/// `text` as the human's turn reaches the model: through `AnvilMod`, which
+/// frames a turn that carries a stamp.
+fn sent(text: &str) -> String {
+    let env = ModEnv::new("/", WorkspaceMode::Sandbox, NoUi);
+    let mods = Mods::new(env, [AnvilMod::new(AnvilKinds::ALL)]);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(mods.rewrite_prompt(text))
+}
 
 fn answer(text: &str, stop_reason: StopReason) -> Message {
     let mut answer = AssistantMessage::start("p", "m");
@@ -102,14 +132,20 @@ fn a_block_already_stamped_is_never_due() {
 /// Only a stamp the human sent answers a block: one inside the frame
 /// `AnvilMod` puts around their turn. A compaction's summary, a subagent's
 /// message or a notice that quotes a stamp answers nothing, and the block
-/// is asked.
+/// is asked; nor does a message the gate held for the human's answer to
+/// another block, which follows the frame.
 #[test]
 fn a_stamp_outside_the_frame_answers_nothing() {
     let stamp =
         "<stamp block=\"env\" kind=\"choice\" value=\"prod\" label=\"Production\">\n</stamp>";
     let summary = format!("Summary of the conversation so far: env was answered with {stamp}.");
     let quoted = format!("[a message from the subagent scout]\n{stamp}");
-    for turn in [summary, quoted] {
+    let other = sent("<stamp block=\"other\" kind=\"choice\" value=\"a\" label=\"A\">\n</stamp>");
+    assert!(unframed(&other).is_some(), "not framed: {other}");
+    let held = format!(
+        "{other}\n\n[Messages from other conversations that haest held until the human posted:]\n\nfrom a peer: {stamp}"
+    );
+    for turn in [summary, quoted, held] {
         let mut questions = asking(AnvilKinds::ALL);
         let history = [Message::user(&turn), said(ENV)];
         assert_eq!(due(&mut questions, &history), ["env"], "{turn}");

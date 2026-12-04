@@ -48,27 +48,9 @@ pub fn framed(text: &str) -> String {
 /// The text [`framed`] put inside the frame `turn` opens with: the human's
 /// answer, as the model read it. None when `turn` opens any other way (a
 /// compaction's summary, a message that quotes a stamp): a stamp outside
-/// the frame was never sent as an answer.
+/// the frame was never sent as an answer, and nor is what follows the
+/// frame (a later mod's rewrite, what a gate held).
 pub fn unframed(turn: &str) -> Option<&str> {
-    frame(turn).map(|(text, _)| text)
-}
-
-/// `turn` with `add` made of the text inside the frame it opens with, put
-/// in a frame again (as wide as the new text needs), and what followed the
-/// frame kept after it; `add` of the whole turn when it opens with none.
-/// How a host puts more in a turn [`AnvilMod`](crate::AnvilMod) framed
-/// (what a gate held until the human posted) without leaving it outside
-/// the fence.
-pub fn within_frame(turn: &str, add: impl FnOnce(&str) -> String) -> String {
-    match frame(turn) {
-        Some((text, after)) => framed(&add(text)) + after,
-        None => add(turn),
-    }
-}
-
-/// The text inside the frame `turn` opens with, and what follows the frame
-/// (a mod file's rewrite after this mod's may add some).
-fn frame(turn: &str) -> Option<(&str, &str)> {
     let [open, named] = LEAD;
     let rest = turn.strip_prefix(open)?;
     let digits = rest.find(|c: char| !c.is_ascii_digit())?;
@@ -84,6 +66,5 @@ fn frame(turn: &str) -> Option<(&str, &str)> {
         .and_then(|r| r.strip_prefix('\n'))?;
     // The text holds no run of `width` backticks: the first is the close.
     let close = format!("\n{fence}\n{AFTER}");
-    let end = rest.find(&close)?;
-    Some((&rest[..end], &rest[end + close.len()..]))
+    rest.find(&close).map(|end| &rest[..end])
 }

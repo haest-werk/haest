@@ -138,7 +138,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   next turn, one `<stamp>` per block as the anvil-md crate writes it. A
   block you already answered in the conversation is not asked again, and
   the REPL says so; only a stamp in your own turn counts, inside the frame
-  `AnvilMod` puts around it, never one a summary or a message quotes.
+  `AnvilMod` puts around it, never one a summary or a message quotes, nor
+  one in a message held for your turn, which follows the frame.
   Ctrl+D or Ctrl+C at a question leaves the questions unanswered and opens
   the prompt, for a reply in your own words; input another program sends
   meanwhile wins, as it does for an approval: the questions are left, and
@@ -147,6 +148,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   never the question. `-p` and `haest attach` draw
   the blocks and ask none (`haest attach` says so when they are of a kind
   the session asks); `--json` and `--stdio` are as before.
+- haest-tools: `AgentTurnGate::take_held`, what was held under its label
+  and nothing else, for a host that passes the human's message on as it
+  is (an ANVIL answer, framed as data) and puts what was held after it;
+  the streak ends as with `human`.
 - haest-wire: `Inventory::anvil`, the ANVIL kinds the conversation's
   human is asked with, by name; haest-runtime fills it from the `anvil`
   setting. The `inventory` reply gains the key `anvil`, left out when no
@@ -228,11 +233,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `--bg` exit with their own code when their stdout or stderr is gone
   (`haest models | head -0`, a closed terminal): each line they print
   panicked there (exit 101).
-- haest-runtime: what the inbox's gate held until the human posted rides
-  in inside `AnvilMod`'s frame when the human's turn carries a stamp. It
-  was put in front of the frame, outside the fence that marks the turn
-  as data, so part of the turn reached the model unfenced (ANVIL section
-  8.1).
+- haest-runtime: when the human's turn carries a stamp, what the inbox's
+  gate held until the human posted follows `AnvilMod`'s frame, under its
+  own label, and the frame opens the turn and holds the human's text
+  alone. The held messages were put in front of the frame, so the turn
+  no longer opened with it (ANVIL section 8.1).
 
 ## 0.10.2 (2026-12-03)
 
