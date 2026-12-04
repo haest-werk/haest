@@ -81,9 +81,11 @@ impl Questions {
             let Some(id) = open.block.id.as_ref().map(|id| id.as_str().to_owned()) else {
                 continue;
             };
+            // The same id twice in one answer: asked once.
             if !seen.insert(id.clone()) {
-                // The same id twice in one answer: asked once.
-            } else if before.contains(&id) {
+                continue;
+            }
+            if before.contains(&id) {
                 due.answered.push(id);
             } else {
                 due.blocks.push(open);

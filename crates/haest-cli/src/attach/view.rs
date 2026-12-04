@@ -67,12 +67,13 @@ pub(super) struct View {
 }
 
 impl View {
-    /// The view of a session asked for its inventory with the request
-    /// `inventory`: its reply names the ANVIL kinds the session asks.
-    pub(super) fn new(inventory: String) -> Self {
+    /// The view of a session asked for its inventory by the request whose
+    /// id is `inventory_request`: its reply names the ANVIL kinds the
+    /// session asks.
+    pub(super) fn new(inventory_request: String) -> Self {
         Self {
             anvil: Kinds::Asked {
-                id: inventory,
+                id: inventory_request,
                 last: None,
             },
             ..Self::default()

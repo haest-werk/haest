@@ -5,6 +5,7 @@
 //! counts, as only its questions are still open.
 
 use haest::{settings::AnvilKinds, wire::Inventory};
+use serde::Deserialize;
 use serde_json::Value;
 
 use crate::anvil;
@@ -61,7 +62,7 @@ impl Kinds {
 /// The kinds an inventory names that this haest knows: a newer one may
 /// ask more, which are not drawn as asking here either.
 fn named(reply: &Value) -> Option<AnvilKinds> {
-    let offered: Inventory = serde_json::from_value(reply.clone()).ok()?;
+    let offered = Inventory::deserialize(reply).ok()?;
     let known = (offered.anvil.iter())
         .map(String::as_str)
         .filter(|w| AnvilKinds::WORDS.contains(w));

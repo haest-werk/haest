@@ -135,8 +135,8 @@ async fn attached(
     );
     // Its reply names the ANVIL kinds the session asks (it waits for a
     // running turn to end).
-    let inventory = peer.send(Request::Inventory).await?;
-    let view = Arc::new(Mutex::new(View::new(inventory)));
+    let inventory_request = peer.send(Request::Inventory).await?;
+    let view = Arc::new(Mutex::new(View::new(inventory_request)));
     let left = Arc::new(AtomicBool::new(false));
     let (ended_tx, mut ended) = watch::channel(false);
     let (tx, rx) = mpsc::channel(16);
