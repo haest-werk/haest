@@ -17,7 +17,12 @@ use std::{
 use anvil_md::{Answer, Fence, StampOptions, parse};
 use haest::mods::__private::anvil::unframed;
 use serde_json::Value;
-use support::{ControlDir, FakeModel, Home, LOCAL_KEY, Parent, Reply, pty::Pty, ty};
+use support::{
+    ControlDir, FakeModel, Home, LOCAL_KEY, Parent, Reply,
+    osc::{reports, states},
+    pty::Pty,
+    ty,
+};
 
 const BLOCK: &str = "@choice id=env\n? Deploy where?\n- prod | Production\n- stage | Staging";
 
@@ -106,6 +111,42 @@ fn an_answered_choice_goes_back_as_the_crates_stamp() {
     // The whole turn is the stamp, inside AnvilMod's frame (§8.1).
     let turn = last_turn(&sent[1]);
     assert_eq!(unframed(&turn), Some(stamp.as_str()), "{turn}");
+}
+
+/// While a question waits, the terminal's status says one does
+/// (`blocked:question`, D82) and never what it asks; answered, the stamps'
+/// turn works.
+#[test]
+fn a_question_tells_the_terminal_an_answer_is_waited_for() {
+    let home = Home::new("anvil-status");
+    let model = FakeModel::new([asking(), Reply::Text("Staging it is.".into())]);
+    home.serve(&model);
+    let (mut pty, end) = Pty::open();
+    let mut cmd = haest_on(&home, &["deploy"], &end);
+    cmd.env("TERM", "xterm-256color");
+    let haest = Running::spawn(cmd);
+    drop(end);
+    let asked = pty.wait_for(WAIT, |s| s.contains(ASKED)) && pty.wait_for_flushes(WAIT, 1);
+    assert!(asked, "{}", pty.screen());
+    let waits = |s: &str| states(s).last().is_some_and(|l| l == "blocked:question");
+    assert!(pty.wait_for(WAIT, waits), "{:?}", states(&pty.screen()));
+    pty.type_keys("2\n");
+    let next = pty.wait_for(WAIT, |s| s.contains("Staging it is."));
+    drop(haest);
+    assert!(next, "{}", pty.screen());
+    let screen = pty.screen();
+    let seen = states(&screen);
+    let blocked = seen.iter().position(|s| s == "blocked:question").unwrap();
+    // Asked between turns: idle once answered, then the stamps' turn works.
+    assert_eq!(
+        seen[blocked - 1..blocked + 3],
+        ["done", "blocked:question", "idle", "working"]
+    );
+    let said = reports(&screen)[blocked].msg().unwrap_or_default();
+    assert!(
+        !said.contains("Deploy"),
+        "the question in a report: {said:?}"
+    );
 }
 
 /// Ctrl+D at the question leaves it: the prompt opens, and the line typed
