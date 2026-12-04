@@ -478,6 +478,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   frame, a peer's snapshot) and in the session file's ledger record. A
   conversation the providers counted is written as before, without the
   key, and an older haest reading the new key ignores it.
+- haest-bridges no longer has the internal `_bridge` feature, which was
+  never for hosts: on alone it built no code and only linked the crates
+  the bridges run on. Each of `js`, `shell` and `http` now names the
+  crates its own code uses, so `shell` no longer pulls in serde or tokio
+  for itself, nor `http` serde. A manifest that names `_bridge` drops it.
 
 ### Fixes
 

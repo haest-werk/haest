@@ -14,35 +14,45 @@ categories.workspace = true
 workspace = true
 
 # One feature per bridge, each carrying what it needs; none is on by
-# default, and with none on the crate is empty and links nothing.
+# default, and with none on the crate is empty and links nothing. Each names
+# every crate its code uses: a feature they shared would build no code of its
+# own, so on alone it would only link crates nothing uses.
 [features]
 # TypeScript and JavaScript mod files in embedded QuickJS (`JsMod`), and a
 # conversation's mod files as one mod that reloads them (`ModFiles`).
-js = ["_bridge", "dep:haest-code", "dep:haest-ts", "dep:haest-settings"]
+js = [
+    "dep:haest-core", "dep:haest-mods", "dep:async-trait", "dep:serde", "dep:serde_json",
+    "dep:thiserror", "dep:tokio", "dep:tokio-util", "dep:haest-code", "dep:haest-ts",
+    "dep:haest-settings",
+]
 # A command per event (`ShellHook`): the event as JSON on its stdin, the
 # decision on its stdout, run on the host by haest-workspace's real exec.
-shell = ["_bridge", "dep:haest-workspace"]
+shell = [
+    "dep:haest-core", "dep:haest-mods", "dep:async-trait", "dep:serde_json", "dep:thiserror",
+    "dep:tokio-util", "dep:haest-workspace",
+]
 # A POST per event (`HttpHook`) through haest-http's `HttpClient`, the host's
 # own or the default.
-http = ["_bridge", "dep:haest-http"]
-# Internal, turned on by every bridge (not for hosts): what they all run on,
-# haest-core, haest-mods' protocol and the crates its hooks are written with.
-_bridge = [
-    "dep:haest-core", "dep:haest-mods", "dep:async-trait", "dep:serde", "dep:serde_json",
-    "dep:thiserror", "dep:tokio", "dep:tokio-util",
+http = [
+    "dep:haest-core", "dep:haest-mods", "dep:async-trait", "dep:serde_json", "dep:thiserror",
+    "dep:tokio", "dep:tokio-util", "dep:haest-http",
 ]
 
 [dependencies]
-# Every bridge (`_bridge` above).
+# Every bridge: haest-core, haest-mods' protocol and the crates its hooks are
+# written with.
 haest-core = { workspace = true, optional = true }
 # The events, their payloads and decisions, `Hook` and `Mod`.
 haest-mods = { workspace = true, optional = true }
 async-trait = { workspace = true, optional = true }
-serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time"], optional = true }
 tokio-util = { workspace = true, optional = true }
+# js: the messages from the engine's thread, read with serde's derives.
+serde = { workspace = true, optional = true }
+# js (the runtime its engine's thread calls back into, its channels and
+# timeouts) and http (`select!`: a POST raced against cancel).
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time"], optional = true }
 # http: its types only (no client without its `reqwest` feature): the
 # request goes through the host's HttpClient (no client of its own), and
 # `HttpHook`'s Debug hides a URL's credentials (`redacted_url`).
@@ -60,6 +70,10 @@ haest-workspace = { workspace = true, optional = true }
 [dev-dependencies]
 haest-core = { workspace = true, features = ["testing"] }
 haest-mods = { workspace = true, features = ["testing"] }
+# The tests run on tokio and read answers through serde: shell's code uses
+# neither, http's no serde.
+serde = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time"] }
 # The HTTP hook's tests post through the default client to `testing::Server`.
 haest-http = { workspace = true, features = ["reqwest", "testing"] }
 # The shell hook's redaction test reads a real file with the Read tool.
