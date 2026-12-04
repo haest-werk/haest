@@ -1,4 +1,4 @@
-//! The pane on the terminal: a task takes the renderer's pieces, the
+//! The pane on the terminal: a task takes the renderer's handoffs, the
 //! prompt's requests and the keys, in the order each came, and draws the
 //! pane after each. A thread of its own reads the keys.
 
@@ -12,7 +12,7 @@ use tokio::{
 
 use super::{
     app::{App, Request},
-    feed::Piece,
+    handle::Handoff,
     keys::Act,
     restore,
     screen::Live,
@@ -20,7 +20,7 @@ use super::{
 use crate::render::SPIN_EVERY;
 
 /// What the terminal sends; what was typed with when it was read.
-pub(super) enum Input {
+pub(super) enum TermEvent {
     Key(KeyEvent, Instant),
     Paste(String, Instant),
     /// Its size changed: the pane is drawn again, and follows it (the
@@ -31,11 +31,11 @@ pub(super) enum Input {
     Lost,
 }
 
-/// The keys, read on a thread of their own until `tx` closes or the
-/// terminal is lost. Its reads always end within 100 ms (crossterm's
+/// What the terminal sends, read on a thread of its own until `tx` closes
+/// or the terminal is lost. Its reads always end within 100 ms (crossterm's
 /// `use-dev-tty` reader, Cargo.toml), so a terminal that hung up is seen
 /// within that, never read in a loop for ever.
-pub(super) fn read_input(tx: UnboundedSender<Input>) {
+pub(super) fn read_terminal(tx: UnboundedSender<TermEvent>) {
     thread::spawn(move || {
         while !tx.is_closed() {
             match event::poll(Duration::from_millis(100)) {
@@ -43,18 +43,18 @@ pub(super) fn read_input(tx: UnboundedSender<Input>) {
                 Ok(false) if !hung_up() => continue,
                 Ok(false) | Err(_) => break,
             }
-            let input = match event::read() {
-                Ok(Event::Key(key)) => Input::Key(key, Instant::now()),
-                Ok(Event::Paste(text)) => Input::Paste(text, Instant::now()),
-                Ok(Event::Resize(..)) => Input::Resize,
+            let sent = match event::read() {
+                Ok(Event::Key(key)) => TermEvent::Key(key, Instant::now()),
+                Ok(Event::Paste(text)) => TermEvent::Paste(text, Instant::now()),
+                Ok(Event::Resize(..)) => TermEvent::Resize,
                 Ok(_) => continue,
                 Err(_) => break,
             };
-            if tx.send(input).is_err() {
+            if tx.send(sent).is_err() {
                 return;
             }
         }
-        let _ = tx.send(Input::Lost);
+        let _ = tx.send(TermEvent::Lost);
     });
 }
 
@@ -73,15 +73,15 @@ fn hung_up() -> bool {
 }
 
 /// The pane, until the prompt is done with it (`requests` closed), haest
-/// exits ([`Piece::Leave`]) or the terminal is lost: then it leaves the
-/// screen, and the terminal is as haest found it. What the renderer sent after that is handed back, to be
-/// written as lines.
+/// exits ([`Handoff::Leave`]) or the terminal is lost: then it leaves the
+/// screen, and the terminal is as haest found it. What the renderer handed
+/// over after that is handed back, to be written as lines.
 pub(super) async fn run(
     mut app: App<Live>,
-    mut pieces: UnboundedReceiver<Piece>,
+    mut handoffs: UnboundedReceiver<Handoff>,
     mut requests: UnboundedReceiver<Request>,
-    mut input: UnboundedReceiver<Input>,
-) -> UnboundedReceiver<Piece> {
+    mut events: UnboundedReceiver<TermEvent>,
+) -> UnboundedReceiver<Handoff> {
     let mut ticks = tokio::time::interval(SPIN_EVERY);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut went = draw(&mut app);
@@ -92,12 +92,12 @@ pub(super) async fn run(
             break hung_up();
         }
         tokio::select! {
-            piece = pieces.recv() => {
-                let Some(piece) = piece else { break false };
+            handoff = handoffs.recv() => {
+                let Some(handoff) = handoff else { break false };
                 went = step(&mut app, |app| {
-                    app.piece(piece)?;
-                    while let Ok(piece) = pieces.try_recv() {
-                        app.piece(piece)?;
+                    app.receive(handoff)?;
+                    while let Ok(handoff) = handoffs.try_recv() {
+                        app.receive(handoff)?;
                     }
                     Ok(())
                 });
@@ -109,22 +109,22 @@ pub(super) async fn run(
                 let Some(request) = request else { break false };
                 went = step(&mut app, |app| app.request(request));
             }
-            typed = input.recv() => {
-                let typed = match typed {
-                    Some(Input::Lost) | None => break true,
-                    Some(typed) => typed,
+            event = events.recv() => {
+                let event = match event {
+                    Some(TermEvent::Lost) | None => break true,
+                    Some(event) => event,
                 };
                 let mut act = Act::Nothing;
-                went = step(&mut app, |app| match typed {
-                    Input::Key(key, at) => {
+                went = step(&mut app, |app| match event {
+                    TermEvent::Key(key, at) => {
                         act = app.key(key, at)?;
                         Ok(())
                     }
-                    Input::Paste(text, at) => {
+                    TermEvent::Paste(text, at) => {
                         app.paste(&text, at);
                         Ok(())
                     }
-                    Input::Resize | Input::Lost => Ok(()),
+                    TermEvent::Resize | TermEvent::Lost => Ok(()),
                 });
                 match act {
                     Act::Interrupt => interrupt(),
@@ -141,11 +141,11 @@ pub(super) async fn run(
     }
     if let Ok(_writing) = restore::writing() {
         // What came before the prompt was done is in the transcript.
-        let _ = app.leave(&mut pieces);
+        let _ = app.leave(&mut handoffs);
     }
     restore::now();
     app.left();
-    pieces
+    handoffs
 }
 
 /// `change` to the app, then the pane drawn, shown at once.

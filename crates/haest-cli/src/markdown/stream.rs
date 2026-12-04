@@ -33,12 +33,12 @@ use super::{
 pub(crate) struct Feed {
     /// The answer from the first piece not drawn whole yet.
     pending: String,
-    screen: Screen,
+    screen: OnScreen,
 }
 
 /// What the screen has of the answer.
 #[derive(Default)]
-struct Screen {
+struct OnScreen {
     /// Lines of the piece at the head of `pending` already on the screen.
     given: usize,
     /// The width they were drawn at: the piece keeps it until it is whole.
@@ -134,7 +134,7 @@ impl Feed {
         }
         let mut out = Vec::new();
         self.screen.give_whole(&src, &pieces(&src), width, &mut out);
-        self.screen = Screen::default();
+        self.screen = OnScreen::default();
         out
     }
 }
@@ -167,7 +167,7 @@ impl Piece {
     }
 }
 
-impl Screen {
+impl OnScreen {
     /// `piece` drawn as the screen has it: at the width its first lines
     /// were drawn at, going on with a list.
     fn draw(&self, piece: &str, width: usize) -> Drawn {

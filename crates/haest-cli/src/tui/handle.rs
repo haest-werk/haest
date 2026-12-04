@@ -9,8 +9,8 @@ use tokio::sync::{mpsc, oneshot};
 use super::status::StatusRow;
 use crate::render::{Tone, TurnStatus};
 
-/// One thing for the pane.
-pub(crate) enum Piece {
+/// One thing the renderer hands the pane.
+pub(crate) enum Handoff {
     /// A line of the transcript in its tone (a notice may hold several rows).
     Line(Tone, String),
     /// A piece of the answer's text as it streams.
@@ -33,43 +33,43 @@ pub(crate) enum Piece {
 }
 
 /// The renderer's way to the pane.
-pub(crate) struct Feed {
-    pieces: mpsc::UnboundedSender<Piece>,
+pub(crate) struct PaneHandle {
+    handoffs: mpsc::UnboundedSender<Handoff>,
     status: StatusRow,
 }
 
-impl Feed {
-    pub(super) fn new(pieces: mpsc::UnboundedSender<Piece>) -> Self {
+impl PaneHandle {
+    pub(super) fn new(handoffs: mpsc::UnboundedSender<Handoff>) -> Self {
         Self {
-            pieces,
+            handoffs,
             status: StatusRow::default(),
         }
     }
 
-    fn send(&self, piece: Piece) {
+    fn send(&self, handoff: Handoff) {
         // The pane is gone: haest is on its way out, and what is left is
         // written as lines ([`super::Tui::finish`]).
-        let _ = self.pieces.send(piece);
+        let _ = self.handoffs.send(handoff);
     }
 
     pub(crate) fn line(&self, tone: Tone, line: String) {
-        self.send(Piece::Line(tone, line));
+        self.send(Handoff::Line(tone, line));
     }
 
     pub(crate) fn answer(&self, text: &str) {
-        self.send(Piece::Answer(text.to_owned()));
+        self.send(Handoff::Answer(text.to_owned()));
     }
 
     pub(crate) fn answer_end(&self) {
-        self.send(Piece::AnswerEnd);
+        self.send(Handoff::AnswerEnd);
     }
 
     pub(crate) fn ask(&self, question: &str) {
-        self.send(Piece::Ask(question.to_owned()));
+        self.send(Handoff::Ask(question.to_owned()));
     }
 
     pub(crate) fn ask_over(&self) {
-        self.send(Piece::AskOver);
+        self.send(Handoff::AskOver);
     }
 
     /// The human's answer to the question in the pane: a line as the line
@@ -77,15 +77,16 @@ impl Feed {
     /// pane is gone. Dropping it withdraws the wait.
     pub(crate) fn reply(&self) -> oneshot::Receiver<Option<String>> {
         let (tx, rx) = oneshot::channel();
-        self.send(Piece::Reply(tx));
+        self.send(Handoff::Reply(tx));
         rx
     }
 
-    /// haest exits now: what says once the pane has left ([`Piece::Leave`]);
+    /// haest exits now: what says once the pane has left
+    /// ([`Handoff::Leave`]);
     /// it never says so when the pane is gone already.
     pub(crate) fn leave(&self) -> std::sync::mpsc::Receiver<()> {
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
-        self.send(Piece::Leave(tx));
+        self.send(Handoff::Leave(tx));
         rx
     }
 
@@ -93,7 +94,7 @@ impl Feed {
     /// is `turn`: the status row follows it.
     pub(crate) fn frame(&mut self, frame: &Frame, turn: &TurnStatus) {
         if self.status.on(frame, turn) {
-            self.send(Piece::Status(self.status.clone()));
+            self.send(Handoff::Status(self.status.clone()));
         }
     }
 }

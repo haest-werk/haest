@@ -80,7 +80,7 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     /// prompt, never inside what the human is typing.
     above: Option<Sender<String>>,
     /// While the TUI's pane is up: it draws every line (`pane.rs`).
-    pane: Option<crate::tui::Feed>,
+    pane: Option<crate::tui::PaneHandle>,
     /// The pane's prompt waits for a line, as the open line prompt does.
     reading: bool,
     /// The answer's line not yet ended, while the prompt is open (`haest

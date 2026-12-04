@@ -14,7 +14,7 @@ use ratatui_core::{
 };
 
 /// Where the human types.
-pub(super) enum Input<'a> {
+pub(super) enum Entry<'a> {
     Composer(&'a Composer),
     /// The approval's last line, and what was typed to it.
     Ask {
@@ -28,14 +28,14 @@ pub(super) struct Pane<'a> {
     /// The answer's line still being written.
     pub open: Vec<markdown::Line>,
     pub status: Line<'static>,
-    pub input: Input<'a>,
+    pub entry: Entry<'a>,
     pub completions: Vec<&'a str>,
 }
 
 /// How many rows each part takes.
 struct Rows {
     open: u16,
-    input: u16,
+    entry: u16,
     completions: u16,
 }
 
@@ -48,10 +48,10 @@ impl Pane<'_> {
         transcript::rows(&[transcript::answered(prompt, typed)], width)
     }
 
-    fn input_rows(&self, width: u16) -> u16 {
-        match &self.input {
-            Input::Composer(c) => c.height(width),
-            Input::Ask { prompt, typed } => rows(Self::ask_rows(prompt, typed, width).len()),
+    fn entry_rows(&self, width: u16) -> u16 {
+        match &self.entry {
+            Entry::Composer(c) => c.height(width),
+            Entry::Ask { prompt, typed } => rows(Self::ask_rows(prompt, typed, width).len()),
         }
     }
 
@@ -59,10 +59,10 @@ impl Pane<'_> {
     fn rows(&self, width: u16, max: u16) -> Rows {
         let mut r = Rows {
             open: rows(self.open_rows(width).len()),
-            input: self.input_rows(width),
+            entry: self.entry_rows(width),
             completions: u16::from(!self.completions.is_empty()),
         };
-        let total = |r: &Rows| 1 + r.open + r.input + r.completions;
+        let total = |r: &Rows| 1 + r.open + r.entry + r.completions;
         if total(&r) > max {
             r.open = r.open.saturating_sub(total(&r) - max);
         }
@@ -70,7 +70,7 @@ impl Pane<'_> {
             r.completions = 0;
         }
         if total(&r) > max {
-            r.input = max.saturating_sub(1).max(1);
+            r.entry = max.saturating_sub(1).max(1);
         }
         r
     }
@@ -78,7 +78,7 @@ impl Pane<'_> {
     /// Its height at `width` columns, at most `max` rows.
     pub(super) fn height(&self, width: u16, max: u16) -> u16 {
         let r = self.rows(width, max);
-        1 + r.open + r.input + r.completions
+        1 + r.open + r.entry + r.completions
     }
 
     /// Drawn into `buf` (the pane's area); where the caret goes.
@@ -94,12 +94,12 @@ impl Pane<'_> {
         }
         buf.set_line(area.x, y, &self.status, area.width);
         y += 1;
-        let input = Rect::new(area.x, y, area.width, r.input);
-        let caret = match &self.input {
-            Input::Composer(c) => c.render(input, buf),
-            Input::Ask { prompt, typed } => {
+        let entry = Rect::new(area.x, y, area.width, r.entry);
+        let caret = match &self.entry {
+            Entry::Composer(c) => c.render(entry, buf),
+            Entry::Ask { prompt, typed } => {
                 let rows = Self::ask_rows(prompt, typed, area.width);
-                let shown = &rows[rows.len().saturating_sub(usize::from(r.input))..];
+                let shown = &rows[rows.len().saturating_sub(usize::from(r.entry))..];
                 for (row, line) in (y..).zip(shown) {
                     buf.set_line(area.x, row, line, area.width);
                 }
@@ -110,7 +110,7 @@ impl Pane<'_> {
             }
         };
         if r.completions > 0 {
-            let y = input.bottom();
+            let y = entry.bottom();
             let names: Vec<String> = self.completions.iter().map(|c| format!("/{c}")).collect();
             let dim = Style::default().add_modifier(Modifier::DIM);
             buf.set_stringn(area.x, y, names.join("  "), area.width.into(), dim);

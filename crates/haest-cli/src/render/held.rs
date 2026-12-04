@@ -39,8 +39,8 @@ fn asks(frame: &Frame) -> &str {
 /// answered.
 #[derive(Default)]
 pub(super) struct Held {
-    pieces: VecDeque<Piece>,
-    /// How many of the pieces are lines.
+    waiting: VecDeque<Waiting>,
+    /// How many of those waiting are lines.
     lines: usize,
     /// Lines let go of because too many waited.
     dropped: usize,
@@ -49,9 +49,9 @@ pub(super) struct Held {
     pub(super) ended: Option<Status>,
 }
 
-/// A piece of output that waits for the question's answer.
-enum Piece {
-    /// Answer text for stdout (consecutive pieces in one).
+/// Output that waits for the question's answer.
+enum Waiting {
+    /// Answer text for stdout (what came in a row, in one).
     Out(String),
     /// A line for stderr (a notice may take several rows), in its tone.
     Line(Tone, String),
@@ -67,9 +67,9 @@ const MAX_HELD: usize = 2000;
 impl Held {
     /// Answer text, after what waits.
     fn out(&mut self, text: &str) {
-        match self.pieces.back_mut() {
-            Some(Piece::Out(run)) => run.push_str(text),
-            _ => self.pieces.push_back(Piece::Out(text.to_owned())),
+        match self.waiting.back_mut() {
+            Some(Waiting::Out(run)) => run.push_str(text),
+            _ => self.waiting.push_back(Waiting::Out(text.to_owned())),
         }
     }
 
@@ -78,37 +78,37 @@ impl Held {
         if self.lines >= MAX_HELD {
             self.let_the_oldest_line_go();
         }
-        self.pieces.push_back(Piece::Line(tone, line));
+        self.waiting.push_back(Waiting::Line(tone, line));
         self.lines += 1;
     }
 
     /// The answer so far is whole, after what waits.
     pub(super) fn answer_end(&mut self) {
-        self.pieces.push_back(Piece::AnswerEnd);
+        self.waiting.push_back(Waiting::AnswerEnd);
     }
 
     /// The oldest line goes, counted as the rows it takes, and the answer
-    /// text on either side of it is one piece again.
+    /// text on either side of it is one again.
     fn let_the_oldest_line_go(&mut self) {
         let oldest = self
-            .pieces
+            .waiting
             .iter()
-            .position(|p| matches!(p, Piece::Line(..)));
+            .position(|p| matches!(p, Waiting::Line(..)));
         let Some(i) = oldest else {
             return;
         };
-        if let Some(Piece::Line(_, line)) = self.pieces.remove(i) {
+        if let Some(Waiting::Line(_, line)) = self.waiting.remove(i) {
             self.lines -= 1;
             self.dropped += line.split('\n').count();
         }
-        let before = i.checked_sub(1).and_then(|b| self.pieces.get(b));
+        let before = i.checked_sub(1).and_then(|b| self.waiting.get(b));
         let joins = matches!(
-            (before, self.pieces.get(i)),
-            (Some(Piece::Out(_)), Some(Piece::Out(_)))
+            (before, self.waiting.get(i)),
+            (Some(Waiting::Out(_)), Some(Waiting::Out(_)))
         );
         if joins
-            && let Some(Piece::Out(after)) = self.pieces.remove(i)
-            && let Some(Piece::Out(before)) = self.pieces.get_mut(i - 1)
+            && let Some(Waiting::Out(after)) = self.waiting.remove(i)
+            && let Some(Waiting::Out(before)) = self.waiting.get_mut(i - 1)
         {
             before.push_str(&after);
         }
@@ -267,11 +267,11 @@ impl<O: Write, E: Write> Renderer<O, E> {
             }
             None => {}
         }
-        for piece in held.pieces {
-            match piece {
-                Piece::Out(text) => self.put_out(&text),
-                Piece::Line(tone, line) => self.put_line(tone, line),
-                Piece::AnswerEnd => {
+        for waited in held.waiting {
+            match waited {
+                Waiting::Out(text) => self.put_out(&text),
+                Waiting::Line(tone, line) => self.put_line(tone, line),
+                Waiting::AnswerEnd => {
                     self.pane_answer_end();
                 }
             }

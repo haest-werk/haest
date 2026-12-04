@@ -17,7 +17,7 @@ use crate::{
         Renderer,
         tests::{loop_frame, wire_frame},
     },
-    tui::{feed::Feed, inline::tests::rows, keys::Act},
+    tui::{PaneHandle, inline::tests::rows, keys::Act},
 };
 
 pub(in crate::tui) fn app(width: u16, height: u16) -> App<TestBackend> {
@@ -107,7 +107,7 @@ fn a_line_typed_while_a_turn_runs_waits_for_the_prompt() {
     typed(&mut app, "next");
     enter(&mut app);
     assert!(pane(&app).contains('1'), "counted:\n{}", pane(&app));
-    app.piece(Piece::Line(Tone::Dim, "the turn's last line".into()))
+    app.receive(Handoff::Line(Tone::Dim, "the turn's last line".into()))
         .unwrap();
     let mut line = read(&mut app);
     assert_eq!(line.try_recv().unwrap(), Typed::Line("next".into()));
@@ -163,7 +163,7 @@ fn ctrl_z_stops_haest_and_the_pane_starts_again_at_the_cursor() {
     assert_eq!(app.inline.area().y, 6);
     assert!(pane(&app).contains("half"), "{}", pane(&app));
 
-    app.piece(Piece::Ask("Allow? [y]es / [N]o: ".into()))
+    app.receive(Handoff::Ask("Allow? [y]es / [N]o: ".into()))
         .unwrap();
     app.draw(Instant::now()).unwrap();
     let act = key(&mut app, KeyCode::Char('z'), KeyModifiers::CONTROL);
@@ -176,13 +176,13 @@ fn ctrl_z_stops_haest_and_the_pane_starts_again_at_the_cursor() {
 #[test]
 fn the_status_row_follows_the_stream() {
     let mut app = app(80, 10);
-    let (tx, mut pieces) = mpsc::unbounded_channel();
+    let (tx, mut handoffs) = mpsc::unbounded_channel();
     let mut renderer = Renderer::new(std::io::sink(), std::io::sink(), false, false);
-    renderer.set_pane(Some(Feed::new(tx)));
+    renderer.set_pane(Some(PaneHandle::new(tx)));
     let mut show = |app: &mut App<TestBackend>, frame| {
         renderer.frame(&frame, Instant::now());
-        while let Ok(piece) = pieces.try_recv() {
-            app.piece(piece).unwrap();
+        while let Ok(handoff) = handoffs.try_recv() {
+            app.receive(handoff).unwrap();
         }
         app.draw(Instant::now()).unwrap();
     };
@@ -227,7 +227,7 @@ fn the_status_row_follows_the_stream() {
 fn keys_typed_before_an_approval_showed_do_not_answer_it() {
     let mut app = app(60, 12);
     let before = Instant::now();
-    app.piece(Piece::Ask(
+    app.receive(Handoff::Ask(
         "Bash: rm -rf build\nAllow? [y]es / [n]o: ".into(),
     ))
     .unwrap();
@@ -245,7 +245,7 @@ fn keys_typed_before_an_approval_showed_do_not_answer_it() {
     press(&mut app, KeyCode::Char('n'), after);
     press(&mut app, KeyCode::Enter, after);
     let (tx, mut given) = oneshot::channel();
-    app.piece(Piece::Reply(tx)).unwrap();
+    app.receive(Handoff::Reply(tx)).unwrap();
     assert_eq!(given.try_recv().unwrap(), Some("n\n".to_owned()));
 }
 
@@ -255,13 +255,13 @@ fn keys_typed_before_an_approval_showed_do_not_answer_it() {
 #[test]
 fn a_key_then_ctrl_d_at_an_approval_is_no_answer() {
     let mut app = app(60, 12);
-    app.piece(Piece::Ask(
+    app.receive(Handoff::Ask(
         "Bash: rm -rf build\nAllow? [y]es / [N]o: ".into(),
     ))
     .unwrap();
     app.draw(Instant::now()).unwrap();
     let (tx, mut given) = oneshot::channel();
-    app.piece(Piece::Reply(tx)).unwrap();
+    app.receive(Handoff::Reply(tx)).unwrap();
     typed(&mut app, "y");
     key(&mut app, KeyCode::Char('d'), KeyModifiers::CONTROL);
     assert_eq!(given.try_recv().unwrap(), None);
@@ -275,14 +275,14 @@ fn a_key_then_ctrl_d_at_an_approval_is_no_answer() {
 fn leaving_on_the_way_out_keeps_what_the_pane_held() {
     let inline = Inline::new(TestBackend::new(40, 10)).unwrap();
     let mut app = App::new(inline, Composer::new(None), true);
-    app.piece(Piece::Answer("Partway through a paragraph".into()))
+    app.receive(Handoff::Answer("Partway through a paragraph".into()))
         .unwrap();
     app.draw(Instant::now()).unwrap();
     let said = |app: &App<TestBackend>| transcript(app).join("\n");
     assert!(!said(&app).contains("Partway"), "{}", said(&app));
 
     let (left_tx, left) = std::sync::mpsc::sync_channel(1);
-    app.piece(Piece::Leave(left_tx)).unwrap();
+    app.receive(Handoff::Leave(left_tx)).unwrap();
     assert!(app.leaving());
     let (_tx, mut rest) = mpsc::unbounded_channel();
     app.leave(&mut rest).unwrap();
@@ -318,7 +318,7 @@ fn an_answer_right_after_a_resize_is_drawn_at_the_new_width() {
     app.draw(Instant::now()).unwrap();
     app.inline.screen_mut().resize(20, 10);
     let text = "- one two three four five six seven eight nine\n- next\n";
-    app.piece(Piece::Answer(text.into())).unwrap();
+    app.receive(Handoff::Answer(text.into())).unwrap();
     app.draw(Instant::now()).unwrap();
     let said = transcript(&app);
     let five = said.iter().find(|row| row.contains("five"));
@@ -330,12 +330,12 @@ fn an_answer_right_after_a_resize_is_drawn_at_the_new_width() {
 #[test]
 fn the_answer_streams_through_the_pane_into_the_transcript() {
     let mut app = app(40, 10);
-    app.piece(Piece::Answer("First line\nsecond ha".into()))
+    app.receive(Handoff::Answer("First line\nsecond ha".into()))
         .unwrap();
     app.draw(Instant::now()).unwrap();
     assert!(transcript(&app).iter().any(|l| l == "First line"));
     assert!(pane(&app).contains("second ha"));
-    app.piece(Piece::Answer("lf\n".into())).unwrap();
+    app.receive(Handoff::Answer("lf\n".into())).unwrap();
     app.draw(Instant::now()).unwrap();
     assert!(transcript(&app).iter().any(|l| l == "second half"));
     assert!(!pane(&app).contains("second"));

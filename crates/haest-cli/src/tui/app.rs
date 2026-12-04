@@ -1,4 +1,4 @@
-//! The pane's state, and what changes it: the renderer's pieces, the
+//! The pane's state, and what changes it: what the renderer hands over, the
 //! prompt's requests, and the keys (`keys.rs`). It draws on a [`Screen`],
 //! so the tests run it on ratatui's `TestBackend`; `drive.rs` runs it on
 //! the terminal.
@@ -10,9 +10,9 @@ use tokio::sync::{mpsc::UnboundedReceiver, oneshot};
 use super::{
     answer::Answer,
     composer::Composer,
-    feed::Piece,
+    handle::Handoff,
     inline::Inline,
-    pane::{Input, Pane},
+    pane::{Entry, Pane},
     screen::Screen,
     status::StatusRow,
     transcript,
@@ -79,7 +79,7 @@ pub(super) struct App<S: Screen> {
     reading: Option<oneshot::Sender<Typed>>,
     /// What was typed while it did not, oldest first.
     pub(super) typed: VecDeque<Typed>,
-    /// haest exits now: told once the pane has left ([`Piece::Leave`]).
+    /// haest exits now: told once the pane has left ([`Handoff::Leave`]).
     leaving: Option<std::sync::mpsc::SyncSender<()>>,
 }
 
@@ -99,16 +99,16 @@ impl<S: Screen> App<S> {
         }
     }
 
-    /// A piece from the renderer.
-    pub(super) fn piece(&mut self, piece: Piece) -> io::Result<()> {
-        match piece {
-            Piece::Line(tone, text) => self.inline.insert(&transcript::line(tone, &text)),
-            Piece::Answer(text) => {
+    /// What the renderer handed over.
+    pub(super) fn receive(&mut self, handoff: Handoff) -> io::Result<()> {
+        match handoff {
+            Handoff::Line(tone, text) => self.inline.insert(&transcript::line(tone, &text)),
+            Handoff::Answer(text) => {
                 let rows = self.answer.push(&text, self.inline.width()?);
                 self.inline.insert(&rows)
             }
-            Piece::AnswerEnd => self.answer_end(),
-            Piece::Ask(question) => {
+            Handoff::AnswerEnd => self.answer_end(),
+            Handoff::Ask(question) => {
                 // What it asks goes above, whole; its last line stays in
                 // the pane for the answer.
                 let (above, prompt) = question.rsplit_once('\n').unwrap_or(("", &question));
@@ -123,7 +123,7 @@ impl<S: Screen> App<S> {
                 });
                 Ok(())
             }
-            Piece::Reply(tx) => {
+            Handoff::Reply(tx) => {
                 match &mut self.asking {
                     Some(Asking {
                         reply: Reply::Given(given),
@@ -137,18 +137,18 @@ impl<S: Screen> App<S> {
                 }
                 Ok(())
             }
-            Piece::AskOver => match self.asking.take() {
+            Handoff::AskOver => match self.asking.take() {
                 Some(asking) => {
                     let record = transcript::answered(&asking.prompt, &asking.typed);
                     self.inline.insert(&[record])
                 }
                 None => Ok(()),
             },
-            Piece::Status(row) => {
+            Handoff::Status(row) => {
                 self.status = row;
                 Ok(())
             }
-            Piece::Leave(left) => {
+            Handoff::Leave(left) => {
                 self.leaving = Some(left);
                 Ok(())
             }
@@ -161,7 +161,7 @@ impl<S: Screen> App<S> {
         self.inline.insert(&rows)
     }
 
-    /// haest exits now ([`Piece::Leave`] came): the pane is to leave.
+    /// haest exits now ([`Handoff::Leave`] came): the pane is to leave.
     pub(super) fn leaving(&self) -> bool {
         self.leaving.is_some()
     }
@@ -169,9 +169,9 @@ impl<S: Screen> App<S> {
     /// The pane leaves the screen: first what the renderer sent it that
     /// it has not taken (`rest`), then what it holds of the answer, into
     /// the transcript; its rows blanked.
-    pub(super) fn leave(&mut self, rest: &mut UnboundedReceiver<Piece>) -> io::Result<()> {
-        while let Ok(piece) = rest.try_recv() {
-            self.piece(piece)?;
+    pub(super) fn leave(&mut self, rest: &mut UnboundedReceiver<Handoff>) -> io::Result<()> {
+        while let Ok(handoff) = rest.try_recv() {
+            self.receive(handoff)?;
         }
         self.answer_end()?;
         self.inline.leave()
@@ -265,12 +265,12 @@ impl<S: Screen> App<S> {
         let pane = Pane {
             open: self.answer.open(width).unwrap_or_default(),
             status: self.status.line(now, typed, width),
-            input: match &self.asking {
-                Some(a) => Input::Ask {
+            entry: match &self.asking {
+                Some(a) => Entry::Ask {
                     prompt: &a.prompt,
                     typed: &a.typed,
                 },
-                None => Input::Composer(&self.composer),
+                None => Entry::Composer(&self.composer),
             },
             completions: match &self.asking {
                 Some(_) => Vec::new(),

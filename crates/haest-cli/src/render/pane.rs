@@ -1,18 +1,18 @@
 //! The renderer under the TUI's pane (`ui = "tui"`): every line it would
 //! write, the answer and the terminal's own question go to the pane
-//! instead ([`Feed`]), which draws them; the status row there takes the
-//! spinner's place. What decides what is said stays here, the same for
+//! instead ([`PaneHandle`]), which draws them; the status row there takes
+//! the spinner's place. What decides what is said stays here, the same for
 //! both.
 
 use std::io::Write;
 
 use super::{Renderer, Tone};
-use crate::tui::{Feed, Piece};
+use crate::tui::{Handoff, PaneHandle};
 
 impl<O: Write, E: Write> Renderer<O, E> {
-    /// The pane is up (Some: its feed) or gone (None): lines are written
-    /// again. The spinner leaves its row first.
-    pub(crate) fn set_pane(&mut self, pane: Option<Feed>) {
+    /// The pane is up (Some: the way to it) or gone (None): lines are
+    /// written again. The spinner leaves its row first.
+    pub(crate) fn set_pane(&mut self, pane: Option<PaneHandle>) {
         self.unspin();
         self.pane = pane;
     }
@@ -39,23 +39,23 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// The human's answer to the question in the pane, once given; None
     /// when there is no pane to answer in.
     pub(crate) fn pane_reply(&self) -> Option<tokio::sync::oneshot::Receiver<Option<String>>> {
-        self.pane.as_ref().map(Feed::reply)
+        self.pane.as_ref().map(PaneHandle::reply)
     }
 
     /// haest exits now: the pane puts what it holds of the answer into the
     /// transcript and leaves the screen; the receiver says when it has.
     /// None when there is no pane.
     pub(crate) fn pane_leave(&self) -> Option<std::sync::mpsc::Receiver<()>> {
-        self.pane.as_ref().map(Feed::leave)
+        self.pane.as_ref().map(PaneHandle::leave)
     }
 
-    /// A piece the pane never took (it left first), written as the line
-    /// mode writes it.
-    pub(crate) fn replay(&mut self, piece: Piece) {
-        match piece {
-            Piece::Line(tone, line) => self.put_line(tone, line),
-            Piece::Answer(text) => self.answer(&text),
-            Piece::AnswerEnd => self.end_answer(),
+    /// What the pane never took (it left first), written as the line mode
+    /// writes it.
+    pub(crate) fn replay(&mut self, handoff: Handoff) {
+        match handoff {
+            Handoff::Line(tone, line) => self.put_line(tone, line),
+            Handoff::Answer(text) => self.answer(&text),
+            Handoff::AnswerEnd => self.end_answer(),
             // The pane's own: its question is over with it.
             _ => {}
         }

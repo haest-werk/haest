@@ -38,7 +38,7 @@ struct Asked {
     hub: Hub,
     prompter: Arc<CliPrompter>,
     app: App<TestBackend>,
-    pieces: UnboundedReceiver<Piece>,
+    handoffs: UnboundedReceiver<Handoff>,
     peer: Subscription,
     _shown: JoinHandle<()>,
 }
@@ -50,8 +50,8 @@ impl Asked {
         // Nothing reaches stdout or stderr while the pane is up.
         let renderer = Renderer::new(std::io::stdout(), std::io::stderr(), false, false);
         let ui = Arc::new(TermUi::with_hub(renderer.inert_answer(), hub.clone()));
-        let (tx, pieces) = mpsc::unbounded_channel();
-        ui.term.lock().unwrap().set_pane(Some(Feed::new(tx)));
+        let (tx, handoffs) = mpsc::unbounded_channel();
+        ui.term.lock().unwrap().set_pane(Some(PaneHandle::new(tx)));
         let shown = term::show(&ui, hub.subscribe(0));
         let terminal = TermPrompter::new(ui, Ok(()));
         let prompter = CliPrompter::Shared(terminal, SessionPrompter::new(hub.clone()));
@@ -59,7 +59,7 @@ impl Asked {
             hub,
             prompter: Arc::new(prompter),
             app: app(60, 12),
-            pieces,
+            handoffs,
             peer,
             _shown: shown,
         }
@@ -78,11 +78,11 @@ impl Asked {
     /// The pane takes what the renderer sends until `done`.
     async fn until(&mut self, done: impl Fn(&App<TestBackend>) -> bool) {
         while !done(&self.app) {
-            let piece = tokio::time::timeout(Duration::from_secs(5), self.pieces.recv())
+            let handoff = tokio::time::timeout(Duration::from_secs(5), self.handoffs.recv())
                 .await
                 .expect("the pane waited 5 s for the renderer")
                 .expect("the renderer let go of the pane");
-            self.app.piece(piece).unwrap();
+            self.app.receive(handoff).unwrap();
             self.app.draw(std::time::Instant::now()).unwrap();
         }
     }
@@ -143,11 +143,11 @@ async fn an_approval_is_answered_in_the_pane() {
 /// drawn: the transcript reads in the order the turn ran.
 #[test]
 fn the_answer_held_back_goes_before_the_tool_call_after_it() {
-    let (tx, mut pieces) = mpsc::unbounded_channel();
+    let (tx, mut handoffs) = mpsc::unbounded_channel();
     let mut renderer = Renderer::new(std::io::sink(), std::io::sink(), false, false)
         .inert_answer()
         .markdown(|| 60, false);
-    renderer.set_pane(Some(Feed::new(tx)));
+    renderer.set_pane(Some(PaneHandle::new(tx)));
     let inline = Inline::new(TestBackend::new(60, 12)).unwrap();
     let mut app = App::new(inline, Composer::new(None), renderer.draws_markdown());
     let now = std::time::Instant::now();
@@ -157,8 +157,8 @@ fn the_answer_held_back_goes_before_the_tool_call_after_it() {
     let name = "Bash".into();
     renderer.event(&LoopEvent::ToolCallStart { id, name }, now);
     renderer.notice(Level::Info, "the tool's own line");
-    while let Ok(piece) = pieces.try_recv() {
-        app.piece(piece).unwrap();
+    while let Ok(handoff) = handoffs.try_recv() {
+        app.receive(handoff).unwrap();
     }
     app.draw(now).unwrap();
     let said = transcript(&app);

@@ -6,11 +6,11 @@
 //!
 //! The pane is one more way to show the session's stream: the renderer
 //! makes the same lines it writes in line mode and hands them over
-//! ([`Feed`]); the pane draws them, the answer through one function
-//! (`answer.rs`), and holds the composer, the status row and an approval
-//! asked. The REPL and `haest attach` read their lines from it as from the
-//! line prompt (`prompt.rs`), so a turn, a slash command and Ctrl+C go as
-//! they go there.
+//! ([`PaneHandle`]); the pane draws them, the answer as line mode's own
+//! markdown stream lets it out (`answer.rs`), and holds the composer, the
+//! status row and an approval asked. The REPL and `haest attach` read
+//! their lines from it as from the line prompt (`prompt.rs`), so a turn, a
+//! slash command and Ctrl+C go as they go there.
 //!
 //! The terminal is restored on every way out: the prompt's end
 //! ([`Tui::finish`]), a panic that ends haest (its unwinding drops the
@@ -25,7 +25,7 @@ mod answer;
 mod app;
 mod composer;
 mod drive;
-mod feed;
+mod handle;
 mod inline;
 mod keys;
 mod pane;
@@ -52,7 +52,7 @@ use tokio::{
 
 pub(crate) use self::{
     app::Typed,
-    feed::{Feed, Piece},
+    handle::{Handoff, PaneHandle},
 };
 use self::{
     app::{App, Request},
@@ -145,7 +145,7 @@ pub(crate) struct Tui {
     term: Arc<Mutex<Term>>,
     requests: Option<UnboundedSender<Request>>,
     /// The pane's task; it hands back what the renderer sent too late.
-    task: Option<JoinHandle<UnboundedReceiver<Piece>>>,
+    task: Option<JoinHandle<UnboundedReceiver<Handoff>>>,
     /// The terminal set up for the pane, until the pane is gone: dropped
     /// last, by a panic's unwinding too.
     _armed: restore::Armed,
@@ -174,15 +174,15 @@ impl Tui {
         restore::on_signals();
         let armed = restore::arm()?;
         let inline = Inline::new(Live::new())?;
-        let (pieces_tx, pieces) = mpsc::unbounded_channel();
+        let (handoffs_tx, handoffs) = mpsc::unbounded_channel();
         let (requests_tx, requests) = mpsc::unbounded_channel();
-        let (input_tx, input) = mpsc::unbounded_channel();
-        drive::read_input(input_tx);
+        let (events_tx, events) = mpsc::unbounded_channel();
+        drive::read_terminal(events_tx);
         // The answer as the line mode would show it at this terminal:
         // markdown unless `markdown = off`.
         let app = App::new(inline, Composer::new(history), renderer.draws_markdown());
-        let task = tokio::spawn(drive::run(app, pieces, requests, input));
-        renderer.set_pane(Some(Feed::new(pieces_tx)));
+        let task = tokio::spawn(drive::run(app, handoffs, requests, events));
+        renderer.set_pane(Some(PaneHandle::new(handoffs_tx)));
         drop(renderer);
         Ok(Self {
             term: term.clone(),
@@ -233,13 +233,13 @@ impl Tui {
 
     /// The renderer writes lines again, first what it sent the pane that
     /// the pane never took.
-    fn lines(&self, rest: Option<UnboundedReceiver<Piece>>) {
+    fn lines(&self, rest: Option<UnboundedReceiver<Handoff>>) {
         let mut term = self.term.lock().unwrap_or_else(PoisonError::into_inner);
         term.set_pane(None);
         restore::now();
         if let Some(mut rest) = rest {
-            while let Ok(piece) = rest.try_recv() {
-                term.replay(piece);
+            while let Ok(handoff) = rest.try_recv() {
+                term.replay(handoff);
             }
         }
     }
