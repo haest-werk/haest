@@ -72,9 +72,9 @@ fn hung_up() -> bool {
     ready > 0 && stdin.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0
 }
 
-/// The pane, until the prompt is done with it (`requests` closed) or the
-/// terminal is lost: then it leaves the screen, and the terminal is as
-/// haest found it. What the renderer sent after that is handed back, to be
+/// The pane, until the prompt is done with it (`requests` closed), haest
+/// exits ([`Piece::Leave`]) or the terminal is lost: then it leaves the
+/// screen, and the terminal is as haest found it. What the renderer sent after that is handed back, to be
 /// written as lines.
 pub(super) async fn run(
     mut app: App<Live>,
@@ -101,6 +101,9 @@ pub(super) async fn run(
                     }
                     Ok(())
                 });
+                if app.leaving() {
+                    break false;
+                }
             }
             request = requests.recv() => {
                 let Some(request) = request else { break false };
@@ -133,13 +136,10 @@ pub(super) async fn run(
     }
     if let Ok(_writing) = restore::writing() {
         // What came before the prompt was done is in the transcript.
-        while let Ok(piece) = pieces.try_recv() {
-            let _ = app.piece(piece);
-        }
-        let _ = app.answer_end();
-        let _ = app.inline.leave();
+        let _ = app.leave(&mut pieces);
     }
     restore::now();
+    app.left();
     pieces
 }
 

@@ -42,6 +42,13 @@ impl<O: Write, E: Write> Renderer<O, E> {
         self.pane.as_ref().map(Feed::reply)
     }
 
+    /// haest exits now: the pane puts what it holds of the answer into the
+    /// transcript and leaves the screen; the receiver says when it has.
+    /// None when there is no pane.
+    pub(crate) fn pane_leave(&self) -> Option<std::sync::mpsc::Receiver<()>> {
+        self.pane.as_ref().map(Feed::leave)
+    }
+
     /// A piece the pane never took (it left first), written as the line
     /// mode writes it.
     pub(crate) fn replay(&mut self, piece: Piece) {

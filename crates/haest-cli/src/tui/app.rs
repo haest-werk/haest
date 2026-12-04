@@ -5,7 +5,7 @@
 
 use std::{collections::VecDeque, io, path::PathBuf, time::Instant};
 
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc::UnboundedReceiver, oneshot};
 
 use super::{
     answer::Answer,
@@ -79,6 +79,8 @@ pub(super) struct App<S: Screen> {
     reading: Option<oneshot::Sender<Typed>>,
     /// What was typed while it did not, oldest first.
     pub(super) typed: VecDeque<Typed>,
+    /// haest exits now: told once the pane has left ([`Piece::Leave`]).
+    leaving: Option<std::sync::mpsc::SyncSender<()>>,
 }
 
 impl<S: Screen> App<S> {
@@ -93,6 +95,7 @@ impl<S: Screen> App<S> {
             asking: None,
             reading: None,
             typed: VecDeque::new(),
+            leaving: None,
         }
     }
 
@@ -145,6 +148,10 @@ impl<S: Screen> App<S> {
                 self.status = row;
                 Ok(())
             }
+            Piece::Leave(left) => {
+                self.leaving = Some(left);
+                Ok(())
+            }
         }
     }
 
@@ -152,6 +159,30 @@ impl<S: Screen> App<S> {
     pub(super) fn answer_end(&mut self) -> io::Result<()> {
         let rows = self.answer.finish(self.inline.width()?);
         self.inline.insert(&rows)
+    }
+
+    /// haest exits now ([`Piece::Leave`] came): the pane is to leave.
+    pub(super) fn leaving(&self) -> bool {
+        self.leaving.is_some()
+    }
+
+    /// The pane leaves the screen: first what the renderer sent it that
+    /// it has not taken (`rest`), then what it holds of the answer, into
+    /// the transcript; its rows blanked.
+    pub(super) fn leave(&mut self, rest: &mut UnboundedReceiver<Piece>) -> io::Result<()> {
+        while let Ok(piece) = rest.try_recv() {
+            self.piece(piece)?;
+        }
+        self.answer_end()?;
+        self.inline.leave()
+    }
+
+    /// The pane has left and the terminal is restored: an exit waiting on
+    /// it goes on.
+    pub(super) fn left(&mut self) {
+        if let Some(left) = self.leaving.take() {
+            let _ = left.send(());
+        }
     }
 
     /// A request from the prompt.

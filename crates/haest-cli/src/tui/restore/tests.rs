@@ -55,7 +55,7 @@ fn child() {
         assert!(writing().is_ok(), "a caught panic took the pane down");
     }
     if way == "exit" {
-        crate::tui::restore_terminal();
+        crate::tui::leave_now(None);
         std::process::exit(130);
     }
 }

@@ -15,7 +15,8 @@
 //! The terminal is restored on every way out: the prompt's end
 //! ([`Tui::finish`]), a panic that ends haest (its unwinding drops the
 //! [`Tui`]; one that is caught leaves the pane up, and is said once the
-//! pane leaves), the second Ctrl+C's `exit(130)` ([`restore_terminal`]),
+//! pane leaves), the second Ctrl+C's `exit(130)` ([`leave_now`]: the
+//! answer cut off goes into the transcript first),
 //! and SIGTERM, SIGHUP or SIGQUIT, which then end haest as they always did
 //! (`signals.rs`). A resize draws the pane again where the terminal moved
 //! it; what is already in the scrollback stays as it was drawn (PLAN D24).
@@ -37,6 +38,7 @@ use std::{
     io::{self, IsTerminal},
     path::Path,
     sync::{Arc, Mutex, PoisonError},
+    time::Duration,
 };
 
 use haest::config::UiMode;
@@ -51,7 +53,6 @@ use tokio::{
 pub(crate) use self::{
     app::Typed,
     feed::{Feed, Piece},
-    restore::now as restore_terminal,
 };
 use self::{
     app::{App, Request},
@@ -103,6 +104,31 @@ pub(crate) fn terminal() -> Result<(), &'static str> {
     } else {
         Ok(())
     }
+}
+
+/// How long haest's exit waits for the pane to leave; it takes a few
+/// milliseconds.
+const LEAVING: Duration = Duration::from_millis(500);
+
+/// haest exits now (the second Ctrl+C): the pane, if it is up (`left`,
+/// from [`Renderer::pane_leave`](crate::render::Renderer::pane_leave)),
+/// puts what it holds of the answer into the transcript and leaves the
+/// screen; then, or after [`LEAVING`] at most, the terminal is as haest
+/// found it.
+pub(crate) fn leave_now(left: Option<std::sync::mpsc::Receiver<()>>) {
+    if let Some(left) = left {
+        let wait = move || {
+            let _ = left.recv_timeout(LEAVING);
+        };
+        // The pane's task runs while this thread waits: a tokio worker's
+        // other tasks go to another thread first. On a runtime of one
+        // thread it never would, so nothing waits.
+        let flavor = tokio::runtime::Handle::try_current().map(|h| h.runtime_flavor());
+        if let Ok(tokio::runtime::RuntimeFlavor::MultiThread) = flavor {
+            tokio::task::block_in_place(wait);
+        }
+    }
+    restore::now();
 }
 
 /// The smallest terminal the pane starts on, columns and rows: a status

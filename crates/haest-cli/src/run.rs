@@ -217,9 +217,10 @@ pub(crate) fn watch_interrupts(
                         let mut term = term.lock().unwrap_or_else(PoisonError::into_inner);
                         term.ended();
                         term.exit_status(Exit::Quit);
-                        // The TUI's pane, if it is up, leaves the terminal
+                        // The TUI's pane, if it is up, puts the answer cut
+                        // off into the transcript and leaves the terminal
                         // as haest found it.
-                        crate::tui::restore_terminal();
+                        crate::tui::leave_now(term.pane_leave());
                         std::process::exit(130);
                     }
                     asked = true;

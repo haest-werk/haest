@@ -215,6 +215,35 @@ fn keys_typed_before_an_approval_showed_do_not_answer_it() {
     assert_eq!(given.try_recv().unwrap(), Some("n\n".to_owned()));
 }
 
+/// haest exiting at once (the second Ctrl+C) asks the pane to leave: what
+/// the renderer sent before (the answer's end) and what the pane held of
+/// the answer go into the transcript before its rows are blanked, and the
+/// exit is told it left.
+#[test]
+fn leaving_on_the_way_out_keeps_what_the_pane_held() {
+    let inline = Inline::new(TestBackend::new(40, 10)).unwrap();
+    let mut app = App::new(inline, Composer::new(None), true);
+    app.piece(Piece::Answer("Partway through a paragraph".into()))
+        .unwrap();
+    app.draw(Instant::now()).unwrap();
+    let said = |app: &App<TestBackend>| transcript(app).join("\n");
+    assert!(!said(&app).contains("Partway"), "{}", said(&app));
+
+    let (left_tx, left) = std::sync::mpsc::sync_channel(1);
+    app.piece(Piece::Leave(left_tx)).unwrap();
+    assert!(app.leaving());
+    let (_tx, mut rest) = mpsc::unbounded_channel();
+    app.leave(&mut rest).unwrap();
+    assert!(
+        said(&app).contains("Partway through a paragraph"),
+        "{}",
+        said(&app)
+    );
+    assert!(left.try_recv().is_err(), "said before the terminal is back");
+    app.left();
+    assert!(left.try_recv().is_ok());
+}
+
 /// The first draw after the screen narrowed measures the pane at the new
 /// width: a composer line that now takes two rows gets both.
 #[test]

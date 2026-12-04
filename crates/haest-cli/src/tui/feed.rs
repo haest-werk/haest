@@ -28,6 +28,10 @@ pub(crate) enum Piece {
     AskOver,
     /// The status row, changed.
     Status(StatusRow),
+    /// haest exits now (the second Ctrl+C): the pane takes what came
+    /// before this, puts what it holds of the answer into the transcript,
+    /// leaves the screen, and says so here.
+    Leave(std::sync::mpsc::SyncSender<()>),
 }
 
 /// The renderer's way to the pane.
@@ -76,6 +80,14 @@ impl Feed {
     pub(crate) fn reply(&self) -> oneshot::Receiver<Option<String>> {
         let (tx, rx) = oneshot::channel();
         self.send(Piece::Reply(tx));
+        rx
+    }
+
+    /// haest exits now: what says once the pane has left ([`Piece::Leave`]);
+    /// it never says so when the pane is gone already.
+    pub(crate) fn leave(&self) -> std::sync::mpsc::Receiver<()> {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        self.send(Piece::Leave(tx));
         rx
     }
 
