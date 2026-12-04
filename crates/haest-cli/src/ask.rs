@@ -18,10 +18,12 @@ use std::{
     io::IsTerminal,
     os::fd::RawFd,
     sync::{
-        Arc, Mutex, Once, PoisonError,
+        Arc,
         atomic::{AtomicBool, Ordering},
     },
 };
+
+use crate::modes;
 
 /// Why a human cannot answer an approval here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,73 +86,15 @@ pub(crate) async fn read_answer() -> Option<String> {
 }
 
 /// [`read_answer`], with what is typed not shown (an ANVIL `secret` field):
-/// the terminal's echo is off for the read, but for the line's end, and on
-/// again after it, however the read ends: SIGTERM, SIGHUP or SIGQUIT
-/// ending haest meanwhile too.
+/// the terminal's echo is off for the read, but for the line's end (as
+/// `getpass` does), and on again after it, however the read ends: SIGTERM,
+/// SIGHUP or SIGQUIT ending haest meanwhile too ([`modes::Changed`]).
 pub(crate) async fn read_hidden() -> Option<String> {
-    let _quiet = Quiet::on(libc::STDIN_FILENO);
+    let _quiet = modes::Changed::on(libc::STDIN_FILENO, |m| {
+        m.c_lflag &= !libc::ECHO;
+        m.c_lflag |= libc::ECHONL;
+    });
     read_answer().await
-}
-
-/// The terminal whose echo a [`Quiet`] turned off, and its modes before,
-/// while it is off.
-static ECHO_OFF: Mutex<Option<(RawFd, libc::termios)>> = Mutex::new(None);
-
-/// A terminal's echo turned off (its newline still echoed, as `getpass`
-/// does) until this drops, or a signal ends haest (`signals::on_end`):
-/// then its modes are put back. Nothing changes on a descriptor that is
-/// not a terminal.
-struct Quiet(());
-
-impl Quiet {
-    fn on(fd: RawFd) -> Self {
-        static ONCE: Once = Once::new();
-        ONCE.call_once(|| crate::signals::on_end(echo_back));
-        if let Some(saved) = modes(fd) {
-            let mut quiet = saved;
-            quiet.c_lflag &= !libc::ECHO;
-            quiet.c_lflag |= libc::ECHONL;
-            *ECHO_OFF.lock().unwrap_or_else(PoisonError::into_inner) = Some((fd, saved));
-            set_modes(fd, &quiet);
-        }
-        Self(())
-    }
-}
-
-impl Drop for Quiet {
-    fn drop(&mut self) {
-        echo_back();
-    }
-}
-
-/// The terminal a [`Quiet`] turned the echo off on, as it was; nothing
-/// when none did, or it is on again.
-fn echo_back() {
-    let off = ECHO_OFF
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .take();
-    if let Some((fd, saved)) = off {
-        set_modes(fd, &saved);
-    }
-}
-
-/// The terminal `fd`'s modes; None when it is not one.
-#[expect(unsafe_code, reason = "tcgetattr(3) reads a terminal's modes")]
-fn modes(fd: RawFd) -> Option<libc::termios> {
-    let mut modes = std::mem::MaybeUninit::<libc::termios>::uninit();
-    // SAFETY: a buffer the size of one termios, which tcgetattr fills
-    // whole when it returns 0.
-    let read = unsafe { libc::tcgetattr(fd, modes.as_mut_ptr()) };
-    // SAFETY: tcgetattr returned 0, so the buffer is filled.
-    (read == 0).then(|| unsafe { modes.assume_init() })
-}
-
-#[expect(unsafe_code, reason = "tcsetattr(3) sets a terminal's modes")]
-fn set_modes(fd: RawFd, modes: &libc::termios) {
-    // SAFETY: a valid termios, as tcgetattr read it; on a descriptor that
-    // is not a terminal it is an error, and nothing changes.
-    unsafe { libc::tcsetattr(fd, libc::TCSANOW, modes) };
 }
 
 /// A line from stdin, a terminal: whoever asks makes sure it is one first

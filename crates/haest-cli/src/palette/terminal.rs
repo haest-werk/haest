@@ -2,33 +2,64 @@
 //! background is light), and the tints a palette of the terminal's own
 //! colors draws on: Claude Code's, and their 256-color picks.
 
+use std::sync::OnceLock;
+
+use super::{
+    background,
+    rgb::{self, Rgb},
+};
 use crate::markdown::Color;
 
-/// What the terminal says of itself, in its variables.
+/// What the terminal says of itself: in its variables, and its background
+/// when it was asked ([`Terminal::asked`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Terminal {
     /// It takes 24-bit color: `COLORTERM` is `truecolor` or `24bit`.
     pub(crate) full: bool,
-    /// Its background is light: `COLORFGBG`'s is white (7 or 15), as rxvt,
-    /// Konsole and iTerm2 set it. A light terminal that does not say so
-    /// counts as dark.
+    /// Its background is light: as it answered OSC 11; else as
+    /// `COLORFGBG` says (white, 7 or 15, as rxvt, Konsole and iTerm2 set
+    /// it); else dark.
     pub(crate) light: bool,
 }
 
+/// The terminal's background as it answered, once it was asked; None
+/// inside when it did not answer.
+static ANSWERED: OnceLock<Option<Rgb>> = OnceLock::new();
+
 impl Terminal {
-    /// As the terminal's variables (`var`) say.
-    pub(crate) fn of(var: impl Fn(&str) -> Option<String>) -> Self {
+    /// As the terminal's variables (`var`) say, and `background`, the
+    /// color it answered it has.
+    pub(crate) fn of(var: impl Fn(&str) -> Option<String>, background: Option<Rgb>) -> Self {
         let full = var("COLORTERM").is_some_and(|c| c == "truecolor" || c == "24bit");
-        let light = var("COLORFGBG")
-            .and_then(|c| c.rsplit(';').next().map(str::to_owned))
-            .is_some_and(|bg| bg == "7" || bg == "15");
+        let light = background.map_or_else(
+            || {
+                var("COLORFGBG")
+                    .and_then(|c| c.rsplit(';').next().map(str::to_owned))
+                    .is_some_and(|bg| bg == "7" || bg == "15")
+            },
+            |bg| !rgb::dark(bg),
+        );
         Self { full, light }
     }
 
-    /// As this process's environment says.
+    /// As this process's environment says, and the background the terminal
+    /// answered if it was asked: never asks it.
     pub(crate) fn here() -> Self {
-        Self::of(|name| std::env::var(name).ok())
+        Self::of(env, ANSWERED.get().copied().flatten())
     }
+
+    /// [`Terminal::here`], the terminal asked its background first, the
+    /// first time only: only where haest draws in color, since a terminal
+    /// that answers neither question holds haest up (`background.rs`).
+    pub(crate) fn asked() -> Self {
+        ANSWERED.get_or_init(|| crate::tui::blocking(|| background::ask(env)));
+        Self::here()
+    }
+}
+
+/// This process's environment variable `name`.
+fn env(name: &str) -> Option<String> {
+    std::env::var(name).ok()
 }
 
 /// A diff's tints and the bar's, as the terminal's own colors get them.
@@ -85,5 +116,71 @@ impl Tints {
             (false, true) => &LIGHT,
             (false, false) => &LIGHT_256,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::palette::{Palette, tests::vars};
+
+    /// 24-bit only where the terminal says it takes it; light tints only
+    /// where it says its background is light.
+    #[test]
+    fn the_terminal_says_how_deep_and_how_light() {
+        let of = |env: &[(&str, &str)]| Terminal::of(vars(env), None);
+        let t = |full, light| Terminal { full, light };
+        assert_eq!(of(&[]), t(false, false));
+        assert_eq!(of(&[("COLORTERM", "truecolor")]), t(true, false));
+        assert_eq!(of(&[("COLORFGBG", "0;15")]), t(false, true));
+        assert_eq!(
+            of(&[("COLORTERM", "24bit"), ("COLORFGBG", "0;default;7")]),
+            t(true, true)
+        );
+        assert_eq!(of(&[("COLORFGBG", "15;0")]), t(false, false));
+    }
+
+    /// A light terminal that sets no `COLORFGBG` (macOS Terminal.app, most of
+    /// Linux's) but answers that its background is white gets `ansi`'s light
+    /// tints: dark ones under its dark text are unreadable (I2).
+    #[test]
+    fn a_light_terminal_that_answers_gets_light_tints() {
+        let env = [
+            ("TERM", "xterm-256color"),
+            ("TERM_PROGRAM", "Apple_Terminal"),
+            ("COLORTERM", "truecolor"),
+        ];
+        let terminal = Terminal::of(vars(&env), Some((255, 255, 255)));
+        let p = Palette::ansi(terminal);
+        let light = Tints::of(false, true);
+        let drawn = [p.removed.row, p.removed.word, p.added.row, p.added.word];
+        let wanted = [
+            light.removed,
+            light.removed_word,
+            light.added,
+            light.added_word,
+        ];
+        assert_eq!(drawn, wanted, "{terminal:?}");
+        assert_eq!(p.bar.on, light.bar);
+    }
+
+    /// Light or dark: the terminal's answer first, then `COLORFGBG`, then
+    /// dark. The answer is light from a relative luminance of a half.
+    #[test]
+    fn the_answer_comes_before_colorfgbg_and_dark_is_last() {
+        let light = |env: &[(&str, &str)], bg| Terminal::of(vars(env), bg).light;
+        let (white_bg, black_bg) = (&[("COLORFGBG", "0;15")][..], &[("COLORFGBG", "15;0")][..]);
+        assert!(light(black_bg, Some((255, 255, 255))), "the answer wins");
+        assert!(!light(white_bg, Some((0, 0, 0))), "the answer wins");
+        assert!(light(white_bg, None), "no answer: COLORFGBG");
+        assert!(!light(black_bg, None), "no answer: COLORFGBG");
+        assert!(!light(&[], None), "neither: dark");
+        // Solarized Light's base3, GitHub's white, Solarized Dark's base03,
+        // a mid gray either side of the middle.
+        assert!(light(&[], Some((0xfd, 0xf6, 0xe3))));
+        assert!(light(&[], Some((0xff, 0xff, 0xff))));
+        assert!(!light(&[], Some((0x00, 0x2b, 0x36))));
+        assert!(light(&[], Some((128, 128, 128))));
+        assert!(!light(&[], Some((127, 127, 127))));
     }
 }

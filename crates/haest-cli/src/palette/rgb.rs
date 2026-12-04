@@ -82,6 +82,11 @@ pub(super) fn luminance(c: Rgb) -> f32 {
     (0.2126 * f32::from(c.0) + 0.7152 * f32::from(c.1) + 0.0722 * f32::from(c.2)) / 255.0
 }
 
+/// `c` reads as dark: its [`luminance`] is under a half.
+pub(super) fn dark(c: Rgb) -> bool {
+    luminance(c) < 0.5
+}
+
 /// The 256-color palette's color nearest `c`: the 6x6x6 cube's
 /// (16 to 231) or the gray ramp's (232 to 255), whichever is closer. tmux's
 /// `colour_find_rgb`; the 16 the terminal sets itself are never picked,

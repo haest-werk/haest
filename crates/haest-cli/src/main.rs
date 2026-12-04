@@ -39,6 +39,7 @@ mod front;
 mod highlight;
 mod markdown;
 mod models;
+mod modes;
 mod mods;
 mod palette;
 mod place;

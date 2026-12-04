@@ -56,28 +56,6 @@ fn every_color(p: &Palette) -> Vec<Color> {
     all
 }
 
-/// 24-bit only where the terminal says it takes it; light tints only
-/// where it says its background is light.
-#[test]
-fn the_terminal_says_how_deep_and_how_light() {
-    let of = |vars: &[(&str, &str)]| {
-        Terminal::of(|name| {
-            vars.iter()
-                .find(|(n, _)| *n == name)
-                .map(|(_, v)| (*v).to_owned())
-        })
-    };
-    let t = |full, light| Terminal { full, light };
-    assert_eq!(of(&[]), t(false, false));
-    assert_eq!(of(&[("COLORTERM", "truecolor")]), t(true, false));
-    assert_eq!(of(&[("COLORFGBG", "0;15")]), t(false, true));
-    assert_eq!(
-        of(&[("COLORTERM", "24bit"), ("COLORFGBG", "0;default;7")]),
-        t(true, true)
-    );
-    assert_eq!(of(&[("COLORFGBG", "15;0")]), t(false, false));
-}
-
 /// `ansi` draws in the terminal's own colors, its tints as the terminal
 /// says, the bar's text the terminal's.
 #[test]
@@ -293,4 +271,13 @@ fn a_theme_that_cannot_be_drawn_falls_back_to_ansi_with_one_warning() {
     assert!(warning.contains("~/themes"), "{warning}");
     let (palette, warning) = chosen("Dracula", &dir, home.path(), FULL);
     assert_eq!((palette.name(), warning), ("dracula", None));
+}
+
+/// The variables `vars`, as `var` reads them.
+pub(super) fn vars<'a>(vars: &'a [(&str, &str)]) -> impl Fn(&str) -> Option<String> + 'a {
+    |name| {
+        vars.iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, v)| (*v).to_owned())
+    }
 }

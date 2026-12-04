@@ -136,7 +136,7 @@ pub(crate) fn leave_now(left: Option<std::sync::mpsc::Receiver<()>>) {
 /// tokio's multi-thread runtime, the worker's other tasks go to another
 /// thread first, so none waits with it (RS-INT-5). Off the runtime, or on
 /// one of a single thread (a test's), it just runs.
-fn blocking<T>(wait: impl FnOnce() -> T) -> T {
+pub(crate) fn blocking<T>(wait: impl FnOnce() -> T) -> T {
     let flavor = tokio::runtime::Handle::try_current().map(|h| h.runtime_flavor());
     match flavor {
         Ok(tokio::runtime::RuntimeFlavor::MultiThread) => tokio::task::block_in_place(wait),

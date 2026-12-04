@@ -17,15 +17,16 @@
 //! under the words that changed) and the bar under the human's turn.
 //! 24-bit where the terminal says it takes it (`COLORTERM`), else the
 //! 256-color palette's; light under a light theme, or for the terminal's
-//! own colors on a terminal that says its background is light
-//! (`COLORFGBG`). On a dark tint, code in the terminal's colors takes
-//! their bright half, which reads on red and green where the dim half does
-//! not.
+//! own colors on a terminal whose background is light: as it answers when
+//! asked (OSC 11, [`background`](mod@background)), else as `COLORFGBG`
+//! says. On a dark tint, code in the terminal's colors takes their bright
+//! half, which reads on red and green where the dim half does not.
 //!
 //! haest draws in the palette [`set`] last installed ([`current`]): the
 //! `theme` setting's once a terminal that shows color opens ([`install`]),
 //! then `/theme`'s.
 
+mod background;
 mod derive;
 mod mascot;
 mod rgb;

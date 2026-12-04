@@ -34,11 +34,22 @@ pub(crate) struct Pty {
 impl Pty {
     /// A new terminal (canonical mode, echo on, as a shell leaves it), and
     /// the end a child runs on. Drop that end once the child has it.
+    pub(crate) fn open() -> (Self, OwnedFd) {
+        Self::answering_with(None)
+    }
+
+    /// [`Pty::open`], a terminal that answers a query itself, as one
+    /// answers OSC 11 or DA1: the first time it shows `question`, it sends
+    /// `answer` back at once (from its reader, not a test's poll).
+    pub(crate) fn answering(question: &'static str, answer: &'static str) -> (Self, OwnedFd) {
+        Self::answering_with(Some((question, answer)))
+    }
+
     #[expect(
         unsafe_code,
         reason = "std cannot open a pseudo-terminal or put it in packet mode"
     )]
-    pub(crate) fn open() -> (Self, OwnedFd) {
+    fn answering_with(mut query: Option<(&'static str, &'static str)>) -> (Self, OwnedFd) {
         let (mut master, mut slave) = (-1, -1);
         // SAFETY: two valid out-pointers; the name, termios and size may be
         // null (termios and size are `*const` on Linux, `*mut` on macOS).
@@ -91,7 +102,18 @@ impl Pty {
                     break;
                 };
                 match libc::c_int::from(buf[0]) {
-                    libc::TIOCPKT_DATA => sink.lock().unwrap().extend_from_slice(&buf[1..n]),
+                    libc::TIOCPKT_DATA => {
+                        let mut shown = sink.lock().unwrap();
+                        shown.extend_from_slice(&buf[1..n]);
+                        if let Some((question, answer)) = query
+                            && shown
+                                .windows(question.len())
+                                .any(|w| w == question.as_bytes())
+                        {
+                            screen.write_all(answer.as_bytes()).unwrap();
+                            query = None;
+                        }
+                    }
                     status if status & libc::TIOCPKT_FLUSHREAD != 0 => {
                         flushes.fetch_add(1, Ordering::SeqCst);
                     }

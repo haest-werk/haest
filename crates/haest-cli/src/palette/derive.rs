@@ -22,7 +22,7 @@ use syntect::{
 
 use super::{
     Bar, Change, Palette, Syntax, Terminal, Tints, depth,
-    rgb::{Rgb, blend, hue, luminance},
+    rgb::{Rgb, blend, dark, hue, luminance},
 };
 use crate::markdown::Color;
 
@@ -99,7 +99,7 @@ const BAR: (f32, f32) = (0.15, 0.08);
 pub(super) fn derived(name: &str, syntax: &Syntax, terminal: Terminal) -> Option<Palette> {
     let theme = syntax.theme();
     let bg = own(theme.settings.background)?;
-    let dark = luminance(bg) < 0.5;
+    let dark = dark(bg);
     let fg = own(theme.settings.foreground).unwrap_or(if dark { WHITE } else { BLACK });
     let colors = colors(theme, bg);
     let pick =
@@ -198,7 +198,7 @@ fn change(side: &Side, role: Option<Rgb>, ground: &Ground<'_>, deep: (Color, Col
     }
     let mixed = role.unwrap_or(side.tint);
     let row = background(ground.styles, side.scope)
-        .filter(|&c| (luminance(c) < 0.5) == ground.dark && side.hue.holds(c))
+        .filter(|&c| dark(c) == ground.dark && side.hue.holds(c))
         .unwrap_or_else(|| toward(ground.bg, mixed, share(ROW, ground.dark)));
     let word = toward(row, mixed, share(WORD, ground.dark));
     Change {
@@ -212,11 +212,11 @@ fn change(side: &Side, role: Option<Rgb>, ground: &Ground<'_>, deep: (Color, Col
 /// and dark: a tint stays on its background's side, whatever the color
 /// mixed in (half as much of it, and half again, until it does).
 fn toward(from: Rgb, to: Rgb, share: f32) -> Rgb {
-    let dark = luminance(from) < 0.5;
+    let side = dark(from);
     let mut share = share;
     for _ in 0..8 {
         let mixed = blend(from, to, share);
-        if (luminance(mixed) < 0.5) == dark {
+        if dark(mixed) == side {
             return mixed;
         }
         share /= 2.0;
