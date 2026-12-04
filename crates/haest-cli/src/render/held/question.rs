@@ -78,10 +78,11 @@ impl<O: Write, E: Write> Renderer<O, E> {
         }
     }
 
-    /// Frame `seq` asks `text`: the terminal's own question is drawn with its
-    /// line open for the answer; any other (a watcher's, or one given up
-    /// before it was drawn) is a line like the rest.
-    pub(in crate::render) fn asked(&mut self, seq: u64, text: &str) {
+    /// Frame `seq` asks `text`, an `approval` or not: the terminal's own
+    /// question is drawn with its line open for the answer; any other (a
+    /// watcher's, or one given up before it was drawn) is a line like the
+    /// rest.
+    pub(in crate::render) fn asked(&mut self, seq: u64, text: &str, approval: bool) {
         if self
             .question
             .as_ref()
@@ -89,7 +90,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
         {
             self.draw_question(text);
         } else {
-            self.ask(text);
+            self.ask(text, approval);
         }
     }
 
@@ -169,14 +170,16 @@ impl<O: Write, E: Write> Renderer<O, E> {
 
     /// A question nothing on this terminal reads the answer to (a watcher's
     /// view, or one given up before it was drawn): a line of its own on
-    /// stderr, so the next line does not join it, or an `ask` line on stdout
-    /// in json mode.
-    pub(in crate::render) fn ask(&mut self, question: &str) {
+    /// stderr, so the next line does not join it, as a warning when it is
+    /// an `approval` and plain when it warns of nothing (an ANVIL question,
+    /// `/theme`'s); or an `ask` line on stdout in json mode.
+    pub(in crate::render) fn ask(&mut self, question: &str, approval: bool) {
         if self.json {
             let text = question.to_string();
             let approval = None;
             return self.json_line(haest::wire::Outbound::Ask { text, approval });
         }
-        self.note(Tone::Warning, question);
+        let tone = if approval { Tone::Warning } else { Tone::Plain };
+        self.note(tone, question);
     }
 }
