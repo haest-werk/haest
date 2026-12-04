@@ -52,7 +52,8 @@ pub(super) struct Asking {
     /// typed ahead, for the composer, and answers nothing.
     shown: Option<Instant>,
     /// What is typed to it never shows (an ANVIL `secret`), as the line
-    /// prompt turns the terminal's echo off for it.
+    /// prompt turns the terminal's echo off for it: known as it is asked,
+    /// so not even its first draw shows a key.
     hidden: bool,
 }
 
@@ -119,7 +120,7 @@ impl<S: Screen> App<S> {
                 self.inline.insert(&rows)
             }
             Handoff::AnswerEnd => self.answer_end(),
-            Handoff::Ask(question) => {
+            Handoff::Ask { question, hidden } => {
                 // What it asks goes above, whole; its last line stays in
                 // the pane for the answer.
                 let (above, prompt) = question.rsplit_once('\n').unwrap_or(("", &question));
@@ -131,11 +132,11 @@ impl<S: Screen> App<S> {
                     typed: String::new(),
                     reply: Reply::Waiting(None),
                     shown: None,
-                    hidden: false,
+                    hidden,
                 });
                 Ok(())
             }
-            Handoff::Reply { to, hidden } => {
+            Handoff::Reply(to) => {
                 match &mut self.asking {
                     Some(Asking {
                         reply: Reply::Given(given),
@@ -143,15 +144,7 @@ impl<S: Screen> App<S> {
                     }) => {
                         let _ = to.send(given.clone());
                     }
-                    Some(asking) => {
-                        if hidden && !asking.hidden {
-                            // Typed before the answer was known to be
-                            // hidden, it showed: it answers nothing.
-                            asking.typed.clear();
-                            asking.hidden = true;
-                        }
-                        asking.reply = Reply::Waiting(Some(to));
-                    }
+                    Some(asking) => asking.reply = Reply::Waiting(Some(to)),
                     // Nothing asked: no answer comes.
                     None => drop(to),
                 }

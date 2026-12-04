@@ -24,6 +24,8 @@ pub(super) struct Question {
     drawn: Option<oneshot::Sender<()>>,
     /// What the terminal's status says while it waits.
     asked: Asked,
+    /// What is typed to it never shows (an ANVIL `secret`).
+    hidden: bool,
 }
 
 /// What `frame`, an `ask`, asks.
@@ -157,14 +159,21 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// other line waits, so the question stays the last thing on the screen.
     /// `drawn` is told once it is on the screen, and drops untold if it never
     /// will be (the stream has ended). While it is, the terminal's status
-    /// says `asked`.
-    pub(crate) fn answering(&mut self, frame: Frame, drawn: oneshot::Sender<()>, asked: Asked) {
+    /// says `asked`. `hidden`: what is typed to it never shows.
+    pub(crate) fn answering(
+        &mut self,
+        frame: Frame,
+        drawn: oneshot::Sender<()>,
+        asked: Asked,
+        hidden: bool,
+    ) {
         if !self.ended {
             let drawn = Some(drawn);
             self.question = Some(Question {
                 frame,
                 drawn,
                 asked,
+                hidden,
             });
         }
     }
@@ -222,7 +231,8 @@ impl<O: Write, E: Write> Renderer<O, E> {
         self.end_line();
         self.settle();
         if let Some(pane) = &self.pane {
-            pane.ask(text);
+            let hidden = self.question.as_ref().is_some_and(|q| q.hidden);
+            pane.ask(text, hidden);
         } else {
             let text = self.paint(YELLOW, &inert(text));
             let _ = write!(self.err, "{text}");

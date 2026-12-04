@@ -76,12 +76,13 @@ impl TermPrompter {
         };
         // Nothing else reaches the screen until it is answered, or given up
         // (the read dropped: the guard lets go then too).
-        let mut answering = self.ui.ask(&question(req), approval, waits(req));
+        let hidden = false;
+        let mut answering = self.ui.ask(&question(req), approval, waits(req), hidden);
         // Only what is typed once the question is on the screen answers it.
         if !answering.drawn().await {
             return ApprovalAnswer::Deny;
         }
-        let line = answering.read(false).await;
+        let line = answering.read().await;
         answering.answered(line.as_deref());
         answer(line.as_deref())
     }

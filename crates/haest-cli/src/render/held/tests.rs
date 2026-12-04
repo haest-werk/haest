@@ -32,7 +32,7 @@ pub(crate) fn asking<O: std::io::Write, E: std::io::Write>(
         kind: Kind::Permission,
         tool: Some("Bash".into()),
     };
-    r.answering(ask_frame(seq, text), tell, asked);
+    r.answering(ask_frame(seq, text), tell, asked, false);
     drawn
 }
 

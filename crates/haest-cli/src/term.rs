@@ -105,8 +105,15 @@ impl TermUi {
     /// answered (or drops, an ask given up), so the question stays the last
     /// thing on the screen while the human reads it. `approval`: the
     /// approval ask peers were given for the same question. While it is on
-    /// the screen, the terminal's status says `asked`.
-    pub(crate) fn ask(&self, question: &str, approval: Option<u64>, asked: Asked) -> Answering<'_> {
+    /// the screen, the terminal's status says `asked`. `hidden`: what is
+    /// typed to it never shows (an ANVIL `secret`), from its first draw on.
+    pub(crate) fn ask(
+        &self,
+        question: &str,
+        approval: Option<u64>,
+        asked: Asked,
+        hidden: bool,
+    ) -> Answering<'_> {
         let (tell, drawn) = oneshot::channel();
         let ask = Outbound::Ask {
             text: question.to_string(),
@@ -128,11 +135,12 @@ impl TermUi {
             msg: None,
             body: Body::Wire(ask),
         };
-        term.answering(frame, tell, asked);
+        term.answering(frame, tell, asked, hidden);
         drop(term);
         Answering {
             ui: self,
             drawn,
+            hidden,
             enter: false,
         }
     }
@@ -190,6 +198,8 @@ pub(crate) struct Answering<'a> {
     ui: &'a TermUi,
     /// Told once the terminal has drawn the question.
     drawn: oneshot::Receiver<()>,
+    /// What is typed to it never shows.
+    hidden: bool,
     /// The human ended the question's line.
     enter: bool,
 }
@@ -204,13 +214,13 @@ impl Answering<'_> {
 
     /// The line the human types to the question once it is drawn: in the
     /// TUI's pane while it is up, which reads the keys, else at the
-    /// terminal (`ask.rs`). `hidden`: never shown as it is typed. None as
-    /// [`Self::answered`] takes it.
-    pub(crate) async fn read(&self, hidden: bool) -> Option<String> {
-        let pane = self.ui.term.lock().unwrap().pane_reply(hidden);
+    /// terminal (`ask.rs`); never shown as it is typed when the question
+    /// is hidden. None as [`Self::answered`] takes it.
+    pub(crate) async fn read(&self) -> Option<String> {
+        let pane = self.ui.term.lock().unwrap().pane_reply();
         match pane {
             Some(reply) => reply.await.ok().flatten(),
-            None if hidden => ask::read_hidden().await,
+            None if self.hidden => ask::read_hidden().await,
             None => ask::read_answer().await,
         }
     }

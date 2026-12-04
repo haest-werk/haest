@@ -158,13 +158,13 @@ async fn line(ui: &TermUi, question: &str, hidden: bool) -> Option<String> {
         kind: Kind::Question,
         tool: None,
     };
-    let mut answering = ui.ask(question, None, asking);
+    let mut answering = ui.ask(question, None, asking, hidden);
     if !answering.drawn().await {
         return None;
     }
     // In the TUI's pane while it is up, as an approval is answered there.
     let line = tokio::select! {
-        line = answering.read(hidden) => line,
+        line = answering.read() => line,
         _ = tokio::signal::ctrl_c() => None,
     };
     answering.answered(line.as_deref());

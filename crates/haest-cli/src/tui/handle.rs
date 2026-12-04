@@ -18,14 +18,11 @@ pub(crate) enum Handoff {
     /// The answer's text so far is whole (a thought, a tool call or the
     /// turn's end comes next): all of it goes into the transcript first.
     AnswerEnd,
-    /// The terminal's own question, answered in the pane.
-    Ask(String),
-    /// Where the answer to the question goes once the human gives it;
-    /// `hidden`: what is typed to it never shows (an ANVIL `secret`).
-    Reply {
-        to: oneshot::Sender<Option<String>>,
-        hidden: bool,
-    },
+    /// The terminal's own question, answered in the pane; `hidden`: what is
+    /// typed to it never shows (an ANVIL `secret`), from its first draw on.
+    Ask { question: String, hidden: bool },
+    /// Where the answer to the question goes once the human gives it.
+    Reply(oneshot::Sender<Option<String>>),
     /// The question was answered, or given up (a peer answered first).
     AskOver,
     /// The status row, changed.
@@ -68,8 +65,11 @@ impl PaneHandle {
         self.send(Handoff::AnswerEnd);
     }
 
-    pub(crate) fn ask(&self, question: &str) {
-        self.send(Handoff::Ask(question.to_owned()));
+    pub(crate) fn ask(&self, question: &str, hidden: bool) {
+        self.send(Handoff::Ask {
+            question: question.to_owned(),
+            hidden,
+        });
     }
 
     pub(crate) fn ask_over(&self) {
@@ -78,11 +78,10 @@ impl PaneHandle {
 
     /// The human's answer to the question in the pane: a line as the line
     /// prompt reads it (`y\n`), None when they gave none (Ctrl+D) or the
-    /// pane is gone. `hidden`: it never shows as it is typed. Dropping it
-    /// withdraws the wait.
-    pub(crate) fn reply(&self, hidden: bool) -> oneshot::Receiver<Option<String>> {
+    /// pane is gone. Dropping it withdraws the wait.
+    pub(crate) fn reply(&self) -> oneshot::Receiver<Option<String>> {
         let (to, rx) = oneshot::channel();
-        self.send(Handoff::Reply { to, hidden });
+        self.send(Handoff::Reply(to));
         rx
     }
 

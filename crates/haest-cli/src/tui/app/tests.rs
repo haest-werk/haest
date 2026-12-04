@@ -59,6 +59,19 @@ fn enter(app: &mut App<TestBackend>) {
     key(app, KeyCode::Enter, KeyModifiers::NONE);
 }
 
+/// The terminal asks `question` in the pane (`hidden`: an ANVIL `secret`).
+fn ask(app: &mut App<TestBackend>, question: &str, hidden: bool) {
+    let question = question.to_owned();
+    app.receive(Handoff::Ask { question, hidden }).unwrap();
+}
+
+/// Its prompter waits for the answer: what it gets.
+fn reply(app: &mut App<TestBackend>) -> oneshot::Receiver<Option<String>> {
+    let (to, given) = oneshot::channel();
+    app.receive(Handoff::Reply(to)).unwrap();
+    given
+}
+
 fn read(app: &mut App<TestBackend>) -> oneshot::Receiver<Typed> {
     let (tx, rx) = oneshot::channel();
     app.request(Request::Read(tx)).unwrap();
@@ -163,8 +176,7 @@ fn ctrl_z_stops_haest_and_the_pane_starts_again_at_the_cursor() {
     assert_eq!(app.inline.area().y, 6);
     assert!(pane(&app).contains("half"), "{}", pane(&app));
 
-    app.receive(Handoff::Ask("Allow? [y]es / [N]o: ".into()))
-        .unwrap();
+    ask(&mut app, "Allow? [y]es / [N]o: ", false);
     app.draw(Instant::now()).unwrap();
     let act = key(&mut app, KeyCode::Char('z'), KeyModifiers::CONTROL);
     assert_eq!(act, Act::Stop);
@@ -227,10 +239,7 @@ fn the_status_row_follows_the_stream() {
 fn keys_typed_before_an_approval_showed_do_not_answer_it() {
     let mut app = app(60, 12);
     let before = Instant::now();
-    app.receive(Handoff::Ask(
-        "Bash: rm -rf build\nAllow? [y]es / [n]o: ".into(),
-    ))
-    .unwrap();
+    ask(&mut app, "Bash: rm -rf build\nAllow? [y]es / [n]o: ", false);
     let press = |app: &mut App<TestBackend>, code, at| {
         app.key(KeyEvent::new(code, KeyModifiers::NONE), at)
             .unwrap();
@@ -244,9 +253,7 @@ fn keys_typed_before_an_approval_showed_do_not_answer_it() {
     let after = Instant::now();
     press(&mut app, KeyCode::Char('n'), after);
     press(&mut app, KeyCode::Enter, after);
-    let (tx, mut given) = oneshot::channel();
-    let hidden = false;
-    app.receive(Handoff::Reply { to: tx, hidden }).unwrap();
+    let mut given = reply(&mut app);
     assert_eq!(given.try_recv().unwrap(), Some("n\n".to_owned()));
 }
 
@@ -256,14 +263,9 @@ fn keys_typed_before_an_approval_showed_do_not_answer_it() {
 #[test]
 fn a_key_then_ctrl_d_at_an_approval_is_no_answer() {
     let mut app = app(60, 12);
-    app.receive(Handoff::Ask(
-        "Bash: rm -rf build\nAllow? [y]es / [N]o: ".into(),
-    ))
-    .unwrap();
+    ask(&mut app, "Bash: rm -rf build\nAllow? [y]es / [N]o: ", false);
     app.draw(Instant::now()).unwrap();
-    let (tx, mut given) = oneshot::channel();
-    let hidden = false;
-    app.receive(Handoff::Reply { to: tx, hidden }).unwrap();
+    let mut given = reply(&mut app);
     typed(&mut app, "y");
     key(&mut app, KeyCode::Char('d'), KeyModifiers::CONTROL);
     assert_eq!(given.try_recv().unwrap(), None);
@@ -275,40 +277,26 @@ fn a_key_then_ctrl_d_at_an_approval_is_no_answer() {
 #[test]
 fn a_hang_up_at_an_approval_is_no_answer() {
     let mut app = app(60, 12);
-    app.receive(Handoff::Ask(
-        "Bash: rm -rf build\nAllow? [y]es / [N]o: ".into(),
-    ))
-    .unwrap();
+    ask(&mut app, "Bash: rm -rf build\nAllow? [y]es / [N]o: ", false);
     app.draw(Instant::now()).unwrap();
-    let (tx, mut given) = oneshot::channel();
-    let hidden = false;
-    app.receive(Handoff::Reply { to: tx, hidden }).unwrap();
+    let mut given = reply(&mut app);
     typed(&mut app, "y");
     assert_eq!(app.lost(), Act::Interrupt);
     assert_eq!(given.try_recv().unwrap(), None);
 }
 
 /// A hidden answer (an ANVIL `secret`) typed in the pane never shows, there
-/// or in the transcript once answered, and reaches the question whole;
-/// what was typed before the pane knew it was hidden (it showed) answers
-/// nothing.
+/// or in the transcript once answered, and reaches the question whole.
 #[test]
 fn a_hidden_answer_never_shows_in_the_pane() {
     let mut app = app(60, 12);
-    app.receive(Handoff::Ask("token: field 1 of 1\nToken: ".into()))
-        .unwrap();
+    ask(&mut app, "token: field 1 of 1\nToken: ", true);
     app.draw(Instant::now()).unwrap();
-    typed(&mut app, "seen");
-    let (to, mut given) = oneshot::channel();
-    app.receive(Handoff::Reply { to, hidden: true }).unwrap();
-    app.draw(Instant::now()).unwrap();
+    let mut given = reply(&mut app);
     typed(&mut app, "s3cr3t");
     let shown = pane(&app);
     assert!(shown.contains("Token:"), "{shown}");
-    assert!(
-        !shown.contains("s3cr3t") && !shown.contains("seen"),
-        "{shown}"
-    );
+    assert!(!shown.contains("s3cr3t"), "{shown}");
     key(&mut app, KeyCode::Enter, KeyModifiers::NONE);
     assert_eq!(given.try_recv().unwrap(), Some("s3cr3t\n".to_owned()));
     app.receive(Handoff::AskOver).unwrap();
@@ -316,6 +304,27 @@ fn a_hidden_answer_never_shows_in_the_pane() {
     let said = transcript(&app).join("\n");
     assert!(said.contains("Token:"), "{said}");
     assert!(!said.contains("s3cr3t"), "{said}");
+}
+
+/// A secret typed, and Enter pressed, before its prompter waits for the
+/// answer never shows either: the pane knows it is hidden from the
+/// question's first draw, not from the wait one task later.
+#[test]
+fn a_secret_answered_before_its_prompter_waits_never_shows() {
+    let mut app = app(60, 12);
+    ask(&mut app, "token: field 1 of 1\nToken: ", true);
+    app.draw(Instant::now()).unwrap();
+    typed(&mut app, "s3cr3t");
+    app.draw(Instant::now()).unwrap();
+    let shown = pane(&app);
+    key(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    let mut given = reply(&mut app);
+    app.receive(Handoff::AskOver).unwrap();
+    app.draw(Instant::now()).unwrap();
+    let said = transcript(&app).join("\n");
+    assert!(!shown.contains("s3cr3t"), "shown as typed:\n{shown}");
+    assert!(!said.contains("s3cr3t"), "in the transcript:\n{said}");
+    assert_eq!(given.try_recv().unwrap(), Some("s3cr3t\n".to_owned()));
 }
 
 /// haest exiting at once (the second Ctrl+C) asks the pane to leave: what

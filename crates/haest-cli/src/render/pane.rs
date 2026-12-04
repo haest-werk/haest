@@ -36,14 +36,10 @@ impl<O: Write, E: Write> Renderer<O, E> {
         self.prompting() || self.held.is_some() || self.pane.is_some()
     }
 
-    /// The human's answer to the question in the pane, once given
-    /// (`hidden`: never shown as it is typed); None when there is no pane
-    /// to answer in.
-    pub(crate) fn pane_reply(
-        &self,
-        hidden: bool,
-    ) -> Option<tokio::sync::oneshot::Receiver<Option<String>>> {
-        self.pane.as_ref().map(|pane| pane.reply(hidden))
+    /// The human's answer to the question in the pane, once given; None
+    /// when there is no pane to answer in.
+    pub(crate) fn pane_reply(&self) -> Option<tokio::sync::oneshot::Receiver<Option<String>>> {
+        self.pane.as_ref().map(PaneHandle::reply)
     }
 
     /// haest exits now: the pane puts what it holds of the answer into the
