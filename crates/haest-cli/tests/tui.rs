@@ -13,6 +13,7 @@ use std::{
 use serde_json::Value;
 use support::{
     FakeModel, Home, LOCAL_KEY, Parent, Reply, bash,
+    osc::states,
     pty::Pty,
     reaped::{Reaped, signal},
     stderr,
@@ -231,6 +232,62 @@ fn a_signal_that_ends_haest_leaves_the_terminal_as_it_was() {
         pty.wait_for(Duration::from_millis(500), |s| s.ends_with("\x1b[?25h"));
         left_as_it_was(&end, &pty.screen());
     }
+}
+
+/// The pane tells the terminal what haest does as line mode does (OSC
+/// 7501, `term_status = auto`): `working` through a turn, `blocked` while
+/// an approval waits in the pane, `done` once it answered, and the record
+/// cleared when Ctrl+D quits.
+#[test]
+fn the_pane_reports_its_status_to_the_terminal_as_line_mode_does() {
+    let home = Home::new("tui-term-status");
+    // Outside the workspace: an approval is asked.
+    let model = FakeModel::new([bash("rm -rf ../gone"), Reply::Text("done it".into())]);
+    home.serve(&model);
+    let gone = home.0.join("gone");
+    std::fs::create_dir_all(&gone).unwrap();
+    let (mut pty, end) = sized(80, 24);
+    let on = || Stdio::from(end.try_clone().unwrap());
+    let base = ["--ui", "tui", "-m", "local:m", "--workspace", "real"];
+    let mut child = Reaped(
+        home.command(&[&base[..], &["--tools", "bash"]].concat())
+            .env(LOCAL_KEY.0, LOCAL_KEY.1)
+            .env("TERM", "xterm-ghostty")
+            .env("TERM_PROGRAM", "ghostty")
+            .env("TERM_PROGRAM_VERSION", "1.2.3")
+            .env_remove("TMUX")
+            .env_remove("TMUX_PANE")
+            .stdin(on())
+            .stdout(on())
+            .stderr(on())
+            .spawn()
+            .unwrap(),
+    );
+    answer_the_panes_questions(&mut pty);
+    pty.type_keys("run it\r");
+    let blocked = |s: &str| states(s).last().is_some_and(|l| l == "blocked:permission");
+    let asked = pty.wait_for(Duration::from_secs(30), blocked);
+    assert!(asked, "never blocked:\n{:?}", states(&pty.screen()));
+    pty.type_keys("y\r");
+    let done = |s: &str| states(s).last().is_some_and(|l| l == "done");
+    let answered = pty.wait_for(Duration::from_secs(30), done);
+    assert!(answered, "never done:\n{:?}", states(&pty.screen()));
+    assert!(!gone.exists(), "the answer was not the yes typed");
+    std::thread::sleep(Duration::from_millis(300));
+    pty.type_keys("\x04");
+    assert_eq!(exit_code(&mut child, &pty), Some(0), "{:?}", pty.screen());
+    let seen = states(&pty.screen());
+    assert_eq!(
+        seen.first().map(String::as_str),
+        Some("working"),
+        "{seen:?}"
+    );
+    let blocked = seen.iter().position(|s| s == "blocked:permission");
+    assert!(
+        blocked.is_some_and(|at| seen[at + 1] == "working"),
+        "{seen:?}"
+    );
+    assert_eq!(seen[seen.len() - 2..], ["done", "clear"], "{seen:?}");
 }
 
 /// A terminal too small for the pane (a bare pseudo-terminal says it has no
