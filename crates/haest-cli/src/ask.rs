@@ -18,7 +18,7 @@ use std::{
     io::IsTerminal,
     os::fd::RawFd,
     sync::{
-        Arc,
+        Arc, Mutex, Once, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
 };
@@ -85,37 +85,53 @@ pub(crate) async fn read_answer() -> Option<String> {
 
 /// [`read_answer`], with what is typed not shown (an ANVIL `secret` field):
 /// the terminal's echo is off for the read, but for the line's end, and on
-/// again after it, however the read ends.
+/// again after it, however the read ends: SIGTERM, SIGHUP or SIGQUIT
+/// ending haest meanwhile too.
 pub(crate) async fn read_hidden() -> Option<String> {
     let _quiet = Quiet::on(libc::STDIN_FILENO);
     read_answer().await
 }
 
+/// The terminal whose echo a [`Quiet`] turned off, and its modes before,
+/// while it is off.
+static ECHO_OFF: Mutex<Option<(RawFd, libc::termios)>> = Mutex::new(None);
+
 /// A terminal's echo turned off (its newline still echoed, as `getpass`
-/// does) until this drops, when its modes are put back. Nothing changes on
-/// a descriptor that is not a terminal.
-struct Quiet {
-    fd: RawFd,
-    saved: Option<libc::termios>,
-}
+/// does) until this drops, or a signal ends haest (`signals::on_end`):
+/// then its modes are put back. Nothing changes on a descriptor that is
+/// not a terminal.
+struct Quiet(());
 
 impl Quiet {
     fn on(fd: RawFd) -> Self {
-        let saved = modes(fd);
-        if let Some(mut quiet) = saved {
+        static ONCE: Once = Once::new();
+        ONCE.call_once(|| crate::signals::on_end(echo_back));
+        if let Some(saved) = modes(fd) {
+            let mut quiet = saved;
             quiet.c_lflag &= !libc::ECHO;
             quiet.c_lflag |= libc::ECHONL;
+            *ECHO_OFF.lock().unwrap_or_else(PoisonError::into_inner) = Some((fd, saved));
             set_modes(fd, &quiet);
         }
-        Self { fd, saved }
+        Self(())
     }
 }
 
 impl Drop for Quiet {
     fn drop(&mut self) {
-        if let Some(saved) = &self.saved {
-            set_modes(self.fd, saved);
-        }
+        echo_back();
+    }
+}
+
+/// The terminal a [`Quiet`] turned the echo off on, as it was; nothing
+/// when none did, or it is on again.
+fn echo_back() {
+    let off = ECHO_OFF
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    if let Some((fd, saved)) = off {
+        set_modes(fd, &saved);
     }
 }
 

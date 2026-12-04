@@ -17,7 +17,11 @@ use anvil_md::{Answer, Fence, StampOptions, parse};
 use haest::mods::__private::anvil::unframed;
 use serde_json::Value;
 use support::{
-    FakeModel, Home, LOCAL_KEY, Parent, Reply, bash, osc::states, pty::Pty, reaped::Reaped, stderr,
+    FakeModel, Home, LOCAL_KEY, Parent, Reply, bash,
+    osc::states,
+    pty::{Pty, keys_cooked},
+    reaped::Reaped,
+    stderr,
 };
 
 /// `haest --ui tui` with `args`, its stdin, stdout and stderr on the
@@ -95,21 +99,6 @@ fn exit_code(child: &mut Reaped, pty: &Pty) -> Option<i32> {
         pty.screen()
     );
     child.wait().unwrap().code()
-}
-
-/// The terminal `end` reads keys a line at a time and echoes them, as a
-/// shell leaves it.
-fn keys_cooked(end: &OwnedFd) -> bool {
-    let mut termios = std::mem::MaybeUninit::<libc::termios>::uninit();
-    #[expect(unsafe_code, reason = "tcgetattr(3): how the terminal reads keys now")]
-    // SAFETY: a valid descriptor and room for one termios.
-    let read = unsafe { libc::tcgetattr(end.as_raw_fd(), termios.as_mut_ptr()) };
-    assert_eq!(read, 0, "{}", std::io::Error::last_os_error());
-    #[expect(unsafe_code, reason = "tcgetattr filled it")]
-    // SAFETY: tcgetattr succeeded, so every field is set.
-    let termios = unsafe { termios.assume_init() };
-    let cooked = libc::ICANON | libc::ECHO;
-    termios.c_lflag & cooked == cooked
 }
 
 /// Waits up to `within` for `pid`, a child of this test, to stop: whether

@@ -215,8 +215,8 @@ pub struct Config {
     /// Default auto: when stderr is a terminal.
     pub term_status: TermStatus,
     /// How an interactive run draws itself at a terminal. Default `line`;
-    /// `-p`, `--json`, `--stdio` and a stdin or stdout that is not a
-    /// terminal always draw lines.
+    /// `-p`, `--json`, `--stdio` and a stdin, stdout or stderr that is not
+    /// a terminal always draw lines.
     pub ui: UiMode,
 }
 

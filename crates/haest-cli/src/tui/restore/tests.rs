@@ -3,10 +3,7 @@
 //! the terminal must be as it was (keys cooked, paste plain, caret shown).
 
 use std::{
-    os::{
-        fd::{AsRawFd, OwnedFd},
-        unix::process::ExitStatusExt,
-    },
+    os::{fd::OwnedFd, unix::process::ExitStatusExt},
     process::{Command, ExitStatus, Stdio},
     time::{Duration, Instant},
 };
@@ -122,18 +119,9 @@ fn went_out(way: &str) -> Left {
         );
         std::thread::sleep(Duration::from_millis(50));
     };
-    let mut termios = std::mem::MaybeUninit::<libc::termios>::uninit();
-    #[expect(unsafe_code, reason = "tcgetattr(3): how the terminal reads keys now")]
-    // SAFETY: a valid descriptor and room for one termios.
-    let read = unsafe { libc::tcgetattr(end.as_raw_fd(), termios.as_mut_ptr()) };
-    assert_eq!(read, 0, "{}", std::io::Error::last_os_error());
-    #[expect(unsafe_code, reason = "tcgetattr filled it")]
-    // SAFETY: tcgetattr succeeded, so every field is set.
-    let termios = unsafe { termios.assume_init() };
-    let cooked = termios.c_lflag & (libc::ICANON | libc::ECHO) == (libc::ICANON | libc::ECHO);
     Left {
         screen: pty.screen(),
-        cooked,
+        cooked: pty::keys_cooked(&end),
         status,
     }
 }

@@ -188,3 +188,18 @@ impl Pty {
         String::from_utf8_lossy(&shown.lock().unwrap()).into_owned()
     }
 }
+
+/// The terminal `end` reads keys a line at a time and echoes them, as a
+/// shell leaves it.
+pub(crate) fn keys_cooked(end: &OwnedFd) -> bool {
+    let mut termios = std::mem::MaybeUninit::<libc::termios>::uninit();
+    #[expect(unsafe_code, reason = "tcgetattr(3): how the terminal reads keys now")]
+    // SAFETY: a valid descriptor and room for one termios.
+    let read = unsafe { libc::tcgetattr(end.as_raw_fd(), termios.as_mut_ptr()) };
+    assert_eq!(read, 0, "{}", std::io::Error::last_os_error());
+    #[expect(unsafe_code, reason = "tcgetattr filled it")]
+    // SAFETY: tcgetattr succeeded, so every field is set.
+    let termios = unsafe { termios.assume_init() };
+    let cooked = libc::ICANON | libc::ECHO;
+    termios.c_lflag & cooked == cooked
+}

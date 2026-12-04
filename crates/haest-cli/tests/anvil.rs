@@ -20,7 +20,8 @@ use serde_json::Value;
 use support::{
     ControlDir, FakeModel, Home, LOCAL_KEY, Parent, Reply,
     osc::{reports, states},
-    pty::Pty,
+    pty::{Pty, keys_cooked},
+    reaped::Reaped,
     ty,
 };
 
@@ -172,6 +173,41 @@ fn ctrl_d_leaves_the_questions_for_a_reply_in_the_humans_words() {
     let sent = model.requests();
     assert_eq!(last_turn(&sent[1]), "neither, hold off", "{}", pty.screen());
     assert_eq!(pty.screen().matches(ASKED).count(), 1, "{}", pty.screen());
+}
+
+/// SIGTERM while a secret is typed hidden ends haest by SIGTERM, the
+/// terminal's echo on again, as the read's own end leaves it (D80).
+#[test]
+fn sigterm_at_a_hidden_answer_leaves_the_terminals_echo_on() {
+    use std::os::unix::process::ExitStatusExt;
+
+    let home = Home::new("anvil-secret-term");
+    let block = "@input id=api\n? Key?\n_ token* | secret | API key";
+    let asking = Reply::Text(format!("Key, please.\n\n```anvil\n{block}\n```\n"));
+    let model = FakeModel::new([asking]);
+    home.serve(&model);
+    let (pty, end) = Pty::open();
+    let tty = || Stdio::from(end.try_clone().unwrap());
+    let mut cmd = home.command(&["-m", "local:m", "--anvil", "input", "deploy"]);
+    cmd.env(LOCAL_KEY.0, LOCAL_KEY.1)
+        .stdin(tty())
+        .stdout(tty())
+        .stderr(tty());
+    let mut haest = Reaped(cmd.spawn().unwrap());
+    let asked = pty.wait_for(WAIT, |s| s.contains("API key (")) && pty.wait_for_flushes(WAIT, 1);
+    assert!(asked, "{}", pty.screen());
+    assert!(!keys_cooked(&end), "echo on at a hidden answer");
+    assert!(haest.signal(libc::SIGTERM), "not sent");
+    let deadline = std::time::Instant::now() + WAIT;
+    let status = loop {
+        if let Some(status) = haest.try_wait().unwrap() {
+            break status;
+        }
+        assert!(std::time::Instant::now() < deadline, "{}", pty.screen());
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(status.signal(), Some(libc::SIGTERM), "{status}");
+    assert!(keys_cooked(&end), "echo still off:\n{}", pty.screen());
 }
 
 /// Keys handed over with Ctrl+D and no Enter answer nothing: the line was
