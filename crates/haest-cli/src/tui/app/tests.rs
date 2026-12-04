@@ -106,7 +106,7 @@ fn a_line_typed_while_a_turn_runs_waits_for_the_prompt() {
     let mut app = app(40, 10);
     typed(&mut app, "next");
     enter(&mut app);
-    assert!(pane(&app).contains('1'), "counted:\n{}", pane(&app));
+    assert!(pane(&app).contains("1 waiting"), "counted:\n{}", pane(&app));
     app.receive(Handoff::Line(Tone::Dim, "the turn's last line".into()))
         .unwrap();
     let mut line = read(&mut app);
@@ -264,6 +264,24 @@ fn a_key_then_ctrl_d_at_an_approval_is_no_answer() {
     app.receive(Handoff::Reply(tx)).unwrap();
     typed(&mut app, "y");
     key(&mut app, KeyCode::Char('d'), KeyModifiers::CONTROL);
+    assert_eq!(given.try_recv().unwrap(), None);
+}
+
+/// The terminal hangs up while an approval waits, a y typed to it: the
+/// approval gets no answer (refused, as at a line prompt whose terminal
+/// closed, RS-INT-11), and the turn waiting on it is interrupted.
+#[test]
+fn a_hang_up_at_an_approval_is_no_answer() {
+    let mut app = app(60, 12);
+    app.receive(Handoff::Ask(
+        "Bash: rm -rf build\nAllow? [y]es / [N]o: ".into(),
+    ))
+    .unwrap();
+    app.draw(Instant::now()).unwrap();
+    let (tx, mut given) = oneshot::channel();
+    app.receive(Handoff::Reply(tx)).unwrap();
+    typed(&mut app, "y");
+    assert_eq!(app.lost(), Act::Interrupt);
     assert_eq!(given.try_recv().unwrap(), None);
 }
 
