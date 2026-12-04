@@ -183,9 +183,9 @@ haest -r <id>                         # a session by its id; haest sessions list
 Every conversation is saved as a session file under `~/.local/share/haest/sessions`
 (the `data_dir` setting). `--profile claude` turns on Claude Code's instruction files
 and skills, every built-in tool, subagents, web search, the project's MCP servers and
-the real workspace, and shows a turn as Claude Code does: the pane, the model's
-thinking, questions with choices. [The `claude` profile](#the-claude-profile) says what
-it reads and what that costs.
+the real workspace, and at an interactive terminal draws the pane, as Claude Code
+does. [The `claude` profile](#the-claude-profile) says what it reads and what that
+costs.
 
 ### Background, watching and driving
 
@@ -329,13 +329,12 @@ plugin MCP servers, `@` imports, rules, memory or output styles. Claude
 Code's hook scripts do run as they are when you bind them with the `hooks`
 setting (`dialect = "claude"`).
 
-It also shows a turn as Claude Code does, where haest's own default
-differs: the pane at the bottom of the terminal (`ui = "tui"`), the
-model's thinking (`thinking_display = "summarized"`), and questions the
-model asks with choices you can answer or skip to type your own
-(`anvil = "choice"`, Claude Code's AskUserQuestion). A profile's values win
-over your config file's own, so to keep one of yours with it, put it under
-`[profiles.claude]` in that file, or pass it as a variable or a flag.
+At an interactive terminal it also draws a turn as Claude Code does: the
+pane at the bottom of the terminal (`ui = "tui"`). `-p`, `--json` and
+`--stdio` draw lines whatever `ui` says, so a program that drives haest
+with this profile sees no change. A profile's values win over your config
+file's own, so to keep `ui = "line"` with it, put that under
+`[profiles.claude]` in the file, or pass it as a variable or a flag.
 
 That context costs tokens on every call. One "reply ok" turn on this machine
 (2026-11-10, claude-sonnet-5.5): bare sent 179 input tokens ($0.0004),

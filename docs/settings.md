@@ -41,7 +41,7 @@ whole config files.
 
 ### `profile`
 
-A named set of settings: claude (built in: everything Claude Code has that haest reads, and Claude Code's way of showing a turn: the pane, the model's thinking, questions with choices), or a [profiles.&lt;name>] table in a config file.
+A named set of settings: claude (built in: everything Claude Code has that haest reads, and the pane at the bottom of an interactive terminal, as Claude Code draws a turn), or a [profiles.&lt;name>] table in a config file.
 
 - Takes: text
 - Default: unset
@@ -1114,5 +1114,3 @@ tools = ["read", "grep", "glob"]
 | [`workspace`](#workspace) | `real` |
 | [`env_passthrough`](#env_passthrough) | `all` |
 | [`ui`](#ui) | `tui` |
-| [`thinking_display`](#thinking_display) | `summarized` |
-| [`anvil`](#anvil) | `choice` |

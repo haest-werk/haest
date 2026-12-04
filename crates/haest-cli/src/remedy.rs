@@ -169,12 +169,14 @@ mod tests {
     /// as it says, asks for none: when the file itself set `summarized`
     /// (here, the defaults the loader starts from), and when a profile did,
     /// whose values win over the file's own keys, so the line goes under
-    /// the profile's table: the built-in one's, and one a file defines
-    /// under a name that is no bare TOML key.
+    /// the profile's table: one under a bare TOML key, and one under a name
+    /// that is none. The profiles are another file's, as a host's own.
     #[tokio::test]
     async fn the_refused_summarys_file_line_asks_for_none() {
         let key = Limit::ThinkingSummary.setting();
-        let file = "/h/.config/haest/config.toml";
+        let (host, file) = ("/etc/host.toml", "/h/.config/haest/config.toml");
+        let profiles = "[profiles.review]\nthinking_display = \"summarized\"\n\
+                        [profiles.\"my review\"]\nthinking_display = \"summarized\"\n";
         let named = |name: &str| {
             (
                 format!("profile = \"{name}\"\n"),
@@ -183,7 +185,7 @@ mod tests {
         };
         let cases = [
             (String::new(), Source::File(file.into())),
-            named("claude"),
+            named("review"),
             named("my review"),
         ];
         for (start, from) in cases {
@@ -192,10 +194,12 @@ mod tests {
             let text = format!("{start}{table}{line}\n");
             let mut defaults = Settings::bare("/w", "/h");
             defaults.thinking_display = ThinkingDisplay::Summarized;
+            let fs = MemFs::from_files([(host, profiles.as_bytes()), (file, text.as_bytes())]);
             let loaded = Loader::new(defaults)
+                .file(host)
                 .user_file()
                 .profile()
-                .load(&MemFs::from_files([(file, text.as_bytes())]))
+                .load(&fs)
                 .await
                 .unwrap_or_else(|e| panic!("{text}: {e}"));
             let shown = loaded.config.settings.thinking_display;

@@ -95,23 +95,22 @@ fn a_built_in_profile_sets_only_what_a_profile_may() {
     }
 }
 
-/// `claude` shows a turn as Claude Code does: the pane, the model's
-/// thinking, questions with choices. It wins over the user's own file, so
-/// it leaves the switches that are on by default to that file; a value of
-/// the user's own that it does set is kept under `[profiles.claude]`.
+/// Of how a turn is shown, `claude` sets only the pane (`ui = tui`, PLAN.md
+/// D22's one exception): the model's thinking and ANVIL stay the default,
+/// as a host driving haest with the profile expects. It wins over the
+/// user's own file, so it leaves the switches that are on by default to
+/// that file; a `ui` of the user's own is kept under `[profiles.claude]`.
 #[tokio::test]
-async fn the_claude_profile_shows_a_turn_as_claude_code_does() {
+async fn the_claude_profile_draws_the_pane_and_shows_nothing_more() {
     let file = "profile = \"claude\"\nui = \"line\"\nspinner = \"off\"";
-    let c = run("/w", &[(USER_FILE, file)], &[], &[])
-        .await
-        .unwrap()
-        .config;
+    let r = run("/w", &[(USER_FILE, file)], &[], &[]).await.unwrap();
+    let (c, bare) = (&r.config, Settings::bare("/w", HOME));
     assert_eq!(c.ui, UiMode::Tui);
-    assert_eq!(
-        c.settings.thinking_display,
-        haest_core::ThinkingDisplay::Summarized
-    );
-    assert_eq!(c.settings.anvil.words(), ["choice"]);
+    assert_eq!(c.settings.thinking_display, bare.thinking_display);
+    assert_eq!(c.settings.anvil, bare.anvil);
+    for key in ["thinking_display", "anvil"] {
+        assert_eq!(r.resolved.source(key), Source::Default, "{key}");
+    }
     assert_eq!(c.spinner, Spinner::Off);
     let kept = format!("{file}\n[profiles.claude]\nui = \"line\"");
     let c = run("/w", &[(USER_FILE, &kept)], &[], &[])

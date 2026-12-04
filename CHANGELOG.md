@@ -483,16 +483,14 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   the bridges run on. Each of `js`, `shell` and `http` now names the
   crates its own code uses, so `shell` no longer pulls in serde or tokio
   for itself, nor `http` serde. A manifest that names `_bridge` drops it.
-- haest-config: the built-in `claude` profile also shows a turn as Claude
-  Code does, where haest's default differs: `ui = tui` (the pane),
-  `thinking_display = summarized` (the model's thinking) and
-  `anvil = choice` (questions with choices, Claude Code's
-  AskUserQuestion). `haest --profile claude` at a terminal now opens the
-  pane. A profile's values win over a config file's own, so a file that
-  sets one of these beside `profile = "claude"` keeps it only under
-  `[profiles.claude]`, or as a variable or a flag. With an OpenAI model
-  and an effort, `summarized` needs an organization OpenAI has verified;
-  the error names the setting.
+- haest-config: the built-in `claude` profile also sets `ui = tui`, so
+  an interactive `haest --profile claude` at a terminal now opens the
+  pane, as Claude Code draws a turn (PLAN.md D22's exception). `-p`,
+  `--json` and `--stdio` draw lines whatever `ui` says, so a host that
+  drives haest with the profile sees no change. A profile's values win
+  over a config file's own, so a file that sets `ui = "line"` beside
+  `profile = "claude"` keeps it only under `[profiles.claude]`, or as a
+  variable or a flag.
 
 ### Fixes
 
@@ -506,9 +504,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 - haest-cli: the config-file line OpenAI's refused thinking summary
   suggests now works where it is put. It is TOML, `thinking_display =
   "omitted"` (without the quotes a file refused it), and when a profile
-  set `summarized` (the `claude` profile does) it goes under that
-  profile's table, `[profiles.claude]`, since a profile wins over the
-  file's own keys.
+  set `summarized` it goes under that profile's table,
+  `[profiles.<name>]`, since a profile wins over the file's own keys.
 - haest-cli: `haest --help` closes with "Every setting above is also a
   HAEST_* variable", since the settings print before it; it said "below".
   haest-runtime: `/compact`'s description in `BUILTIN_COMMANDS` is spelled

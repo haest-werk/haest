@@ -56,18 +56,19 @@ async fn the_task_list_reaches_the_stream_the_terminal_publishes_into() {
 }
 
 /// A remedy is told where its setting got its value: `thinking_display`
-/// from the `claude` profile is changed under that profile's table.
+/// from a profile is changed under that profile's table.
 #[tokio::test]
 async fn a_remedy_knows_the_profile_that_set_its_setting() {
     let file = "/h/.config/haest/config.toml";
-    let fs = MemFs::from_files([(file, b"profile = \"claude\"".as_slice())]);
+    let text = "profile = \"review\"\n[profiles.review]\nthinking_display = \"summarized\"";
+    let fs = MemFs::from_files([(file, text.as_bytes())]);
     let loader = Loader::new(Settings::bare("/w", "/h"))
         .user_file()
         .profile();
     let loaded = loader.load(&fs).await.unwrap();
     let ui = TermUi::new(false).with_sources(loaded.resolved);
     let text = ui.remedy(Limit::ThinkingSummary).unwrap();
-    assert!(text.contains("[profiles.claude]"), "{text}");
+    assert!(text.contains("[profiles.review]"), "{text}");
     let bare = TermUi::new(false).remedy(Limit::ThinkingSummary).unwrap();
     assert!(!bare.contains("[profiles."), "{bare}");
 }
