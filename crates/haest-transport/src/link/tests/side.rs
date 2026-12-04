@@ -122,12 +122,10 @@ async fn a_side_question_with_no_answer_is_refused_with_its_code() {
 #[tokio::test]
 async fn a_side_questions_cost_is_in_its_reply_and_in_the_status_before_it() {
     let mut priced = text_answer("Blue.");
-    priced.usage = Usage {
-        input: 1200,
-        output: 30,
-        cost_usd: Some(0.25),
-        ..Usage::default()
-    };
+    priced.usage = Usage::default()
+        .with_input(1200)
+        .with_output(30)
+        .with_cost_usd(0.25);
     let model = ScriptedProvider::new([priced]);
     let ledger = Ledger::new(ConversationCaps::default(), NoLedgerHooks);
     let shared = SharedDeps::new(model.resolver(), "/", ShutWorkspace).with_ledger(ledger.clone());

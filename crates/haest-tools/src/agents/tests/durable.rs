@@ -462,10 +462,7 @@ async fn a_resumed_member_is_not_refused_by_its_starts_spend_hold() {
         &store,
         |r| {
             r.parent.ledger.set_cap(ConversationCap::Usd(1.0));
-            r.parent.ledger.charge(&Usage {
-                cost_usd: Some(0.7),
-                ..Usage::default()
-            });
+            r.parent.ledger.charge(&Usage::default().with_cost_usd(0.7));
         },
         |r, at, saved| agent_call(r, at, Some(saved)),
     )

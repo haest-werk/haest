@@ -521,13 +521,11 @@ fn long_turn(sid: &str, (seq, ts): (u64, u64)) -> Vec<Frame> {
     let mut ask = AssistantMessage::start("openrouter", "anthropic/claude-haiku-5.5");
     ask.content = vec![AssistantPart::ToolCall(call.clone())];
     ask.stop_reason = StopReason::ToolUse;
-    ask.usage = Usage {
-        input: 220,
-        output: 64,
-        cache_read: 5_400,
-        cache_write: 300,
-        ..Usage::default()
-    };
+    ask.usage = Usage::default()
+        .with_input(220)
+        .with_output(64)
+        .with_cache_read(5_400)
+        .with_cache_write(300);
     let mut output = ToolOutput::text(&log);
     output.is_error = false;
     let result = LoopEvent::ToolResult {
@@ -558,13 +556,10 @@ fn long_turn(sid: &str, (seq, ts): (u64, u64)) -> Vec<Frame> {
     done.content = vec![AssistantPart::Text {
         text: answer_text.into(),
     }];
-    done.usage = Usage {
-        input: 410,
-        output: 260,
-        cache_read: 5_700,
-        cache_write: 0,
-        ..Usage::default()
-    };
+    done.usage = Usage::default()
+        .with_input(410)
+        .with_output(260)
+        .with_cache_read(5_700);
     let events: Vec<(u64, LoopEvent)> = vec![
         (
             0,
@@ -596,14 +591,12 @@ fn long_turn(sid: &str, (seq, ts): (u64, u64)) -> Vec<Frame> {
             47_850,
             LoopEvent::TurnEnd {
                 stop_reason: StopReason::EndTurn,
-                usage: Usage {
-                    input: 630,
-                    output: 324,
-                    cache_read: 11_100,
-                    cache_write: 300,
-                    cost_usd: Some(0.0004),
-                    ..Usage::default()
-                },
+                usage: Usage::default()
+                    .with_input(630)
+                    .with_output(324)
+                    .with_cache_read(11_100)
+                    .with_cache_write(300)
+                    .with_cost_usd(0.0004),
                 duration_ms: 47_850,
                 error: None,
                 limit: None,

@@ -16,12 +16,10 @@ use crate::{Input, SessionHandle, start};
 #[tokio::test]
 async fn the_status_carries_the_context_the_last_model_call_filled() {
     let mut answer = text_answer("hi");
-    answer.usage = Usage {
-        input: 1_000,
-        cache_read: 30_000,
-        output: 500,
-        ..Usage::default()
-    };
+    answer.usage = Usage::default()
+        .with_input(1_000)
+        .with_cache_read(30_000)
+        .with_output(500);
     let model = ScriptedProvider::new([answer]);
     let session = start(agent(&model, Tools::new()), hub());
 

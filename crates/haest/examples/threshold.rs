@@ -122,10 +122,7 @@ impl Tool for Lookup {
 /// One model answer: a lookup, from a request of `context` tokens.
 fn lookup(id: &str, topic: &str, context: u64) -> haest::AssistantMessage {
     let mut msg = tool_answer(&[(id, "Lookup", json!({"topic": topic}))]);
-    msg.usage = Usage {
-        input: context,
-        ..Usage::default()
-    };
+    msg.usage = Usage::default().with_input(context);
     msg
 }
 

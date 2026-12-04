@@ -105,13 +105,11 @@ fn turn_end() -> LoopEvent {
 }
 
 fn usage(input: u64, read: u64, write: u64) -> Usage {
-    Usage {
-        input,
-        output: 10,
-        cache_read: read,
-        cache_write: write,
-        ..Usage::default()
-    }
+    Usage::default()
+        .with_input(input)
+        .with_output(10)
+        .with_cache_read(read)
+        .with_cache_write(write)
 }
 
 fn kinds(s: &Stream) -> Vec<&ItemKind> {

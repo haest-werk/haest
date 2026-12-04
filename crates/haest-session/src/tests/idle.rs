@@ -279,10 +279,7 @@ async fn what_a_tick_compacts_is_published() {
         Message::Assistant(text_answer("ok")),
     ];
     let mut done = text_answer("done");
-    done.usage = Usage {
-        input: 102_000,
-        ..Usage::default()
-    };
+    done.usage = Usage::default().with_input(102_000);
     let p = ScriptedProvider::new([done, text_answer("THE SUMMARY")]);
     let options = CompactionOptions {
         keep_recent: 2,

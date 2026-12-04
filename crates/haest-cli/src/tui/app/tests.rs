@@ -221,11 +221,7 @@ fn the_status_row_follows_the_stream() {
 
     let end = LoopEvent::TurnEnd {
         stop_reason: StopReason::EndTurn,
-        usage: Usage {
-            input: 4321,
-            output: 98,
-            ..Usage::default()
-        },
+        usage: Usage::default().with_input(4321).with_output(98),
         duration_ms: 1,
         error: None,
         limit: None,

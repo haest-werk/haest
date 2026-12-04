@@ -179,7 +179,7 @@ impl Ledger {
     /// ));
     ///
     /// // The spender paid $0.10 as it ran; at its end the hold goes, the spend stays.
-    /// ledger.charge(&Usage { cost_usd: Some(0.1), ..Usage::default() });
+    /// ledger.charge(&Usage::default().with_cost_usd(0.1));
     /// drop(a);
     /// assert_eq!(ledger.available().map(|left| (left * 100.0).round()), Some(90.0));
     /// # Ok(())

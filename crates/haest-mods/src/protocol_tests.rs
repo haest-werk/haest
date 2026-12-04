@@ -65,13 +65,11 @@ fn an_empty_history_hands_model_before_no_last_message() {
 #[test]
 fn the_agent_view_says_how_full_the_context_is() {
     let mut answer = text_answer("done");
-    answer.usage = Usage {
-        input: 1_000,
-        cache_read: 50_000,
-        cache_write: 9_000,
-        output: 400,
-        ..Usage::default()
-    };
+    answer.usage = Usage::default()
+        .with_input(1_000)
+        .with_cache_read(50_000)
+        .with_cache_write(9_000)
+        .with_output(400);
     let history = vec![Message::user("go"), Message::Assistant(answer)];
     let p = ScriptedProvider::new([]);
     let shared = SharedDeps::new(p.resolver(), CWD, ShutWorkspace);

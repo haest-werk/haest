@@ -31,7 +31,7 @@ const PER: f64 = 1_000_000.0;
 /// use haest_core::{Usage, catalog::ModelPricing, provider::book_priced_cost};
 ///
 /// let price = ModelPricing::new(2.0, 0.2, 8.0);
-/// let mut usage = Usage { input: 500_000, output: 100_000, ..Default::default() };
+/// let mut usage = Usage::default().with_input(500_000).with_output(100_000);
 /// book_priced_cost(&mut usage, Some(&price));
 /// assert_eq!(usage.cost_usd, Some(1.8)); // 0.5 * $2 + 0.1 * $8
 /// ```

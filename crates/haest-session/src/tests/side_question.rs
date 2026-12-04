@@ -246,10 +246,7 @@ async fn a_side_question_over_the_budget_is_refused_with_its_code() {
         ..ConversationCaps::default()
     };
     let ledger = Ledger::new(caps, NoLedgerHooks);
-    ledger.charge(&Usage {
-        cost_usd: Some(1.0),
-        ..Usage::default()
-    });
+    ledger.charge(&Usage::default().with_cost_usd(1.0));
     let session = start(charged_agent(&model, &ledger), hub());
     let err = session.side_question("anything?", &[]).await.unwrap_err();
     assert_eq!(err.code(), Some("over_budget"), "{err:?}");

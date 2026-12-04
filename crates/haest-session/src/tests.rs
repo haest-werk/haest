@@ -1187,10 +1187,7 @@ async fn a_change_a_snapshot_sees_goes_out_on_the_stream() {
     let mut sub = session.subscribe(0);
 
     // Spent outside a turn, as a background subagent's calls are.
-    ledger.charge(&Usage {
-        cost_usd: Some(0.5),
-        ..Usage::default()
-    });
+    ledger.charge(&Usage::default().with_cost_usd(0.5));
     let now = session.snapshot().await.unwrap();
     assert_eq!(now.usd, Some(0.5));
     let frames = until(

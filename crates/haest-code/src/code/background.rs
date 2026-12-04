@@ -405,10 +405,7 @@ impl BackgroundCode {
     /// ledger, when there is one and it is a real amount.
     pub(super) fn charge(&self, spent: f64) {
         if let Some(ledger) = self.0.ledger.get().filter(|_| spent != 0.0) {
-            ledger.charge(&Usage {
-                cost_usd: Some(spent),
-                ..Usage::default()
-            });
+            ledger.charge(&Usage::default().with_cost_usd(spent));
         }
     }
 

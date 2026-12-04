@@ -153,10 +153,7 @@ async fn the_reported_compaction_mark_is_where_compaction_runs() {
     let cfg = hooks.compaction_for(spec);
     let filled = |input| {
         let mut a = text_answer("a");
-        a.usage = Usage {
-            input,
-            ..Usage::default()
-        };
+        a.usage = Usage::default().with_input(input);
         vec![Message::user("q"), Message::Assistant(a)]
     };
     assert!(needs_compaction(&filled(mark), &cfg), "at {mark}");

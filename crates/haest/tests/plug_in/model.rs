@@ -80,10 +80,7 @@ impl Provider for Scripted {
                 StopReason::EndTurn
             };
             m.content = parts;
-            m.usage = Usage {
-                cost_usd: Some(0.001),
-                ..Default::default()
-            };
+            m.usage = Usage::default().with_cost_usd(0.001);
             m
         })
     }

@@ -55,14 +55,9 @@ fn an_estimated_call_marks_the_sessions_spend_from_then_on() {
     fed.on(&wire_frame(5, spent(State::Running, 0.011, true)), now);
     assert!(session_marked(&fed), "the status says it too");
 
-    let usage = Usage {
-        cost_usd: Some(0.001),
-        estimated: true,
-        ..Usage::default()
-    };
     let end = LoopEvent::TurnEnd {
         stop_reason: StopReason::EndTurn,
-        usage,
+        usage: Usage::default().with_cost_usd(0.001).with_estimated(true),
         duration_ms: 1,
         error: None,
         limit: None,

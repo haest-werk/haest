@@ -72,10 +72,7 @@ impl LedgerHooks for Told {
 fn spawn_at(id: &str, description: &str, usd: f64) -> haest::AssistantMessage {
     let brief = json!({"description": description, "prompt": "Look around."});
     let mut msg = tool_answer(&[(id, "Agent", brief)]);
-    msg.usage = Usage {
-        cost_usd: Some(usd),
-        ..Usage::default()
-    };
+    msg.usage = Usage::default().with_cost_usd(usd);
     msg
 }
 

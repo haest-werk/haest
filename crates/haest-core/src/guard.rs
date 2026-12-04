@@ -145,10 +145,7 @@ impl TurnGuard {
     /// A tool answered: its own spend is charged, and an identical call+result is counted.
     pub(crate) fn answered(&mut self, call: &ToolCall, out: &ToolOutput) {
         if let Some(c) = out.cost_usd.filter(|c| *c != 0.0) {
-            self.charge(&Usage {
-                cost_usd: Some(c),
-                ..Default::default()
-            });
+            self.charge(&Usage::default().with_cost_usd(c));
         }
         self.turn.answered(out);
         let key = signature(call, out);

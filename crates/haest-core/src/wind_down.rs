@@ -76,7 +76,7 @@ pub use watch::WindDownWatch;
 /// }
 ///
 /// let mut asks = tool_answer(&[("c1", "Fan", json!({}))]);
-/// asks.usage = Usage { cost_usd: Some(0.85), ..Usage::default() };
+/// asks.usage = Usage::default().with_cost_usd(0.85);
 /// let provider = ScriptedProvider::new([asks, text_answer("Here is what I have.")]);
 /// let budget = ConversationCaps { max_usd: 1.0, max_unpriced_tokens: 0 };
 /// let ledger = Ledger::new(budget, NoLedgerHooks);

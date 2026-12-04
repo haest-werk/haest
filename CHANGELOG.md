@@ -442,9 +442,18 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   no `result`. A `--json` `tool_result` frame's `output.result` holds it,
   and so does the `rawOutput` of an ACP `tool_call_update`. Other tools'
   frames are unchanged.
-- haest-core's `Usage` gains the field `estimated` (fixes, below): a
-  struct literal that names every field no longer compiles; end it with
-  `..Usage::default()`.
+- haest-core's `Usage` gains the field `estimated` (fixes, below), and is
+  `#[non_exhaustive]`: outside haest-core a struct literal no longer
+  compiles, `..Usage::default()` or not, and a pattern needs `..`. Start
+  from `Usage::default()` and name the counts with its new setters,
+  `with_input`, `with_output`, `with_cache_read`, `with_cache_write`,
+  `with_reasoning`, `with_cache_write_1h`, `with_cost_usd` (it takes the
+  amount) and `with_estimated`:
+  `Usage { input: 100, cost_usd: Some(0.01), ..Usage::default() }` is
+  `Usage::default().with_input(100).with_cost_usd(0.01)`. Or set the
+  fields one at a time, as a provider does while its stream reports them:
+  they read and write as before. A count `Usage` gains later breaks no
+  host.
 - Wire: a usage haest estimated carries `"estimated": true`, in the
   session file's assistant messages, the `--json` `assistant` and
   `turn_end` frames, and a side question's answer. A usage the provider

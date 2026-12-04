@@ -98,11 +98,7 @@ fn the_rows_follow_the_turn_from_its_tool_call_to_its_spend() {
     let spent = text(&fed.row.footer(200)[1]);
     assert!(spent.contains("1.2k in / 34 out"), "spent so far: {spent}");
 
-    let usage = Usage {
-        input: 5000,
-        output: 60,
-        ..Usage::default()
-    };
+    let usage = Usage::default().with_input(5000).with_output(60);
     let end = LoopEvent::TurnEnd {
         stop_reason: StopReason::EndTurn,
         usage,
@@ -142,11 +138,7 @@ fn under_the_composer_the_rows_say_where_which_model_what_it_spent() {
         ..Snapshot::default()
     };
     fed.on(&wire_frame(1, Outbound::Status(snapshot)), now);
-    let usage = Usage {
-        input: 11_300,
-        output: 654,
-        ..Usage::default()
-    };
+    let usage = Usage::default().with_input(11_300).with_output(654);
     let end = LoopEvent::TurnEnd {
         stop_reason: StopReason::EndTurn,
         usage,
@@ -284,11 +276,7 @@ fn the_sessions_spend_includes_the_running_turns() {
     let spent = text(&fed.row.footer(200)[1]);
     assert!(spent.contains("session $0.0105"), "counted once: {spent}");
 
-    let usage = Usage {
-        input: 1200,
-        cost_usd: Some(0.0005),
-        ..Usage::default()
-    };
+    let usage = Usage::default().with_input(1200).with_cost_usd(0.0005);
     let end = LoopEvent::TurnEnd {
         stop_reason: StopReason::EndTurn,
         usage,

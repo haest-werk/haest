@@ -111,15 +111,11 @@ async fn reasoning_summary_text_a_streamed_function_call_and_usage_fold_into_one
     assert_eq!(msg.provider, "openai");
     assert_eq!(
         msg.usage,
-        Usage {
-            input: 40,
-            output: 20,
-            cache_read: 60,
-            cache_write: 0,
-            reasoning: 12,
-            cost_usd: None,
-            ..Usage::default()
-        }
+        Usage::default()
+            .with_input(40)
+            .with_output(20)
+            .with_cache_read(60)
+            .with_reasoning(12)
     );
 }
 

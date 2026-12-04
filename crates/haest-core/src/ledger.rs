@@ -142,11 +142,11 @@ const TOKENS: Meter = Meter::Tokens(Scope::Conversation);
 /// let caps = ConversationCaps { max_usd: 1.0, max_unpriced_tokens: 0 };
 /// let ledger = Ledger::new(caps, Warnings(warn));
 ///
-/// ledger.charge(&Usage { cost_usd: Some(0.85), ..Usage::default() });
+/// ledger.charge(&Usage::default().with_cost_usd(0.85));
 /// assert_eq!(warned.try_iter().count(), 1); // past 80% of the cap: warned once
 /// assert!(ledger.exhausted().is_none());
 ///
-/// ledger.charge(&Usage { cost_usd: Some(0.20), ..Usage::default() });
+/// ledger.charge(&Usage::default().with_cost_usd(0.20));
 /// assert!(ledger.exhausted().is_some()); // no further model call in this conversation
 ///
 /// ledger.set_cap(ConversationCap::Usd(2.0)); // the human raises it

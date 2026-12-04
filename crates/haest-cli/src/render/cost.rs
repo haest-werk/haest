@@ -146,16 +146,8 @@ mod tests {
     /// adds nothing to it.
     #[test]
     fn the_cost_line_counts_thinking_only_when_there_was_some() {
-        let thought = Usage {
-            input: 1000,
-            output: 567,
-            reasoning: 320,
-            ..Usage::default()
-        };
-        let none = Usage {
-            reasoning: 0,
-            ..thought.clone()
-        };
+        let none = Usage::default().with_input(1000).with_output(567);
+        let thought = none.clone().with_reasoning(320);
         assert_eq!(counts(&cost_line(&thought, None)), [1000, 567, 320]);
         assert_eq!(counts(&cost_line(&none, None)), [1000, 567]);
     }
@@ -173,16 +165,11 @@ mod tests {
     /// show none.
     #[test]
     fn an_estimated_spend_is_shown_as_approximate() {
-        let counted = Usage {
-            input: 233,
-            output: 80,
-            cost_usd: Some(0.0007),
-            ..Usage::default()
-        };
-        let estimated = Usage {
-            estimated: true,
-            ..counted.clone()
-        };
+        let counted = Usage::default()
+            .with_input(233)
+            .with_output(80)
+            .with_cost_usd(0.0007);
+        let estimated = counted.clone().with_estimated(true);
         let about = |usd| {
             Some(SessionSpend {
                 usd,
@@ -206,12 +193,10 @@ mod tests {
     /// shown, never an overflow.
     #[test]
     fn counts_at_their_cap_do_not_overflow() {
-        let full = Usage {
-            input: u64::MAX,
-            cache_read: 1,
-            cache_write: 1,
-            ..Usage::default()
-        };
+        let full = Usage::default()
+            .with_input(u64::MAX)
+            .with_cache_read(1)
+            .with_cache_write(1);
         assert!(!cost_line(&full, None).is_empty());
     }
 
@@ -222,20 +207,12 @@ mod tests {
     #[test]
     fn the_sessions_spend_shows_once_it_differs_from_the_turns() {
         let dollars = |line: &str| line.matches('$').count();
-        let turn = Usage {
-            input: 1000,
-            output: 50,
-            cost_usd: Some(0.0009),
-            ..Usage::default()
-        };
+        let unpriced = Usage::default().with_input(1000).with_output(50);
+        let turn = unpriced.clone().with_cost_usd(0.0009);
         assert_eq!(dollars(&cost_line(&turn, session(0.0009))), 1);
         assert_eq!(dollars(&cost_line(&turn, session(0.000_900_000_1))), 1);
         assert_eq!(dollars(&cost_line(&turn, session(0.0018))), 2);
         assert_eq!(dollars(&cost_line(&turn, None)), 1);
-        let unpriced = Usage {
-            cost_usd: None,
-            ..turn
-        };
         assert_eq!(dollars(&cost_line(&unpriced, session(0.0009))), 1);
     }
 
@@ -244,12 +221,10 @@ mod tests {
     /// row says that).
     #[test]
     fn the_turn_end_says_how_long_and_what_it_spent_where_asked() {
-        let usage = Usage {
-            input: 11_325,
-            output: 654,
-            cost_usd: Some(0.0009),
-            ..Usage::default()
-        };
+        let usage = Usage::default()
+            .with_input(11_325)
+            .with_output(654)
+            .with_cost_usd(0.0009);
         let line = turn_end_line(11_400, "20:24", Some((&usage, session(0.0012))));
         assert!(line.contains("11s") && line.contains("20:24"), "{line}");
         let spent = counts(&line);

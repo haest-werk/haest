@@ -23,12 +23,22 @@ use serde::{Deserialize, Serialize};
 /// price, on either side of a `+=`: it is never added, and a sum's cost
 /// stops at `f64::MAX`.
 ///
+/// A usage starts as [`Usage::default`], nothing used, and its fields read
+/// and write as they are: a provider sets each count as its stream reports
+/// it. A fixed usage (a host's own model, a test) is named with the `with_*`
+/// setters. A usage is not built as a struct literal outside haest-core, so
+/// a count it gains later breaks no host.
+///
 /// ```
 /// use haest_core::Usage;
 ///
 /// let calls = [
-///     Usage { input: 100, output: 20, ..Usage::default() },
-///     Usage { input: 50, output: 10, cost_usd: Some(0.01), estimated: true, ..Usage::default() },
+///     Usage::default().with_input(100).with_output(20),
+///     Usage::default()
+///         .with_input(50)
+///         .with_output(10)
+///         .with_cost_usd(0.01)
+///         .with_estimated(true),
 /// ];
 /// let mut total = Usage::default();
 /// total += &calls[0];
@@ -40,6 +50,7 @@ use serde::{Deserialize, Serialize};
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct Usage {
     /// Input tokens billed at the full rate: neither read from nor written to the cache.
     pub input: u64,
@@ -147,6 +158,63 @@ impl Sum for Usage {
 }
 
 impl Usage {
+    /// The same, with `tokens` of input billed at the full rate.
+    #[must_use]
+    pub fn with_input(mut self, tokens: u64) -> Self {
+        self.input = tokens;
+        self
+    }
+
+    /// The same, with `tokens` generated, reasoning included.
+    #[must_use]
+    pub fn with_output(mut self, tokens: u64) -> Self {
+        self.output = tokens;
+        self
+    }
+
+    /// The same, with `tokens` of input served from the prompt cache.
+    #[must_use]
+    pub fn with_cache_read(mut self, tokens: u64) -> Self {
+        self.cache_read = tokens;
+        self
+    }
+
+    /// The same, with `tokens` of input written to the prompt cache.
+    #[must_use]
+    pub fn with_cache_write(mut self, tokens: u64) -> Self {
+        self.cache_write = tokens;
+        self
+    }
+
+    /// The same, with `tokens` of the output spent reasoning.
+    #[must_use]
+    pub fn with_reasoning(mut self, tokens: u64) -> Self {
+        self.reasoning = tokens;
+        self
+    }
+
+    /// The same, with `tokens` of the cache write written to live an hour.
+    #[must_use]
+    pub fn with_cache_write_1h(mut self, tokens: u64) -> Self {
+        self.cache_write_1h = tokens;
+        self
+    }
+
+    /// The same, at a cost of `usd`.
+    #[must_use]
+    pub fn with_cost_usd(mut self, usd: f64) -> Self {
+        self.cost_usd = Some(usd);
+        self
+    }
+
+    /// The same, with some counts haest's estimate (`true`) or every one
+    /// the provider's (`false`): [`estimated`](Self::estimated).
+    #[must_use]
+    pub fn with_estimated(mut self, estimated: bool) -> Self {
+        self.estimated = estimated;
+        self
+    }
+
     /// Tokens the last request actually put in the context window; at most
     /// `u64::MAX`.
     pub fn context_tokens(&self) -> u64 {

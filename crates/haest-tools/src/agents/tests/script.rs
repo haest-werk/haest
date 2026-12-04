@@ -81,7 +81,7 @@ impl Provider for Roles {
                     let tools = content.iter().any(|p| matches!(p, AssistantPart::ToolCall(_)));
                     m.stop_reason = if tools { StopReason::ToolUse } else { StopReason::EndTurn };
                     m.content = content;
-                    m.usage = Usage { cost_usd: Some(CALL_USD), ..Default::default() };
+                    m.usage = Usage::default().with_cost_usd(CALL_USD);
                 }
                 _ = cancel.cancelled() => m.stop_reason = StopReason::Aborted,
             }
