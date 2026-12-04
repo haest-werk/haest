@@ -91,15 +91,16 @@ fn read_on_a_thread(fd: RawFd, withdraw: bool) -> Result<Option<String>, mpsc::R
     rx.recv_timeout(Duration::from_secs(2))
 }
 
-/// A key, then Ctrl+D, hands that key over without a newline: it is the
-/// answer at once (as bash's `read` takes it). The read never waits inside
-/// the terminal for the rest of a line, where it could not be withdrawn.
+/// A key, then Ctrl+D, hands that key over without a newline: a line the
+/// human did not end with Enter answers nothing (Ctrl+D means leave). The
+/// read ends at once: it never waits inside the terminal for the rest of a
+/// line, where it could not be withdrawn.
 #[test]
-fn a_key_and_ctrl_d_answer_at_once() {
+fn a_key_then_ctrl_d_is_no_answer_at_once() {
     let (mut keyboard, end) = terminal();
     keyboard.write_all(b"y\x04").unwrap();
     let read = read_on_a_thread(end.as_raw_fd(), false);
-    assert_eq!(read, Ok(Some("y".into())), "still waiting for the line");
+    assert_eq!(read, Ok(None), "a half-typed line answered, or still waits");
 }
 
 /// A withdrawn read lets go of the terminal, a key typed or not.

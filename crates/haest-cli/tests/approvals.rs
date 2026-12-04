@@ -9,7 +9,7 @@ use std::{
     os::{fd::OwnedFd, unix::net::UnixStream},
     path::PathBuf,
     process::{Child, Stdio},
-    sync::mpsc,
+    sync::mpsc::{self, RecvTimeoutError},
     time::{Duration, Instant},
 };
 
@@ -36,9 +36,20 @@ fn victim_run(name: &str) -> (Home, FakeModel, PathBuf) {
     (home, model, victim)
 }
 
+/// A haest the test started, killed and reaped however the test ends (a
+/// failed assertion included), so no test leaves one running.
+struct Reaped(Child);
+
+impl Drop for Reaped {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 /// `haest -p` in the real workspace on the terminal `pty_end`, its control
 /// socket `command` in `dir`.
-fn at_the_terminal(home: &Home, dir: &ControlDir, pty_end: &OwnedFd) -> Child {
+fn at_the_terminal(home: &Home, dir: &ControlDir, pty_end: &OwnedFd) -> Reaped {
     let flag = dir.flag();
     let args = [
         "-p",
@@ -54,13 +65,15 @@ fn at_the_terminal(home: &Home, dir: &ControlDir, pty_end: &OwnedFd) -> Child {
         flag.as_str(),
     ];
     let on_the_terminal = || Stdio::from(pty_end.try_clone().unwrap());
-    home.command(&args)
+    let child = home
+        .command(&args)
         .env(LOCAL_KEY.0, LOCAL_KEY.1)
         .stdin(on_the_terminal())
         .stdout(on_the_terminal())
         .stderr(on_the_terminal())
         .spawn()
-        .unwrap()
+        .unwrap();
+    Reaped(child)
 }
 
 /// A program on the control socket that follows the stream.
@@ -114,6 +127,25 @@ impl SocketPeer {
     }
 }
 
+/// Types `keys` at the terminal every 300 ms until `peer` sees the ask
+/// answered (a key typed the instant the question is drawn may be dropped
+/// with what was typed before it): the terminal back, and that frame.
+fn answer_at(mut pty: Pty, keys: &'static str, peer: &SocketPeer) -> (Pty, Value) {
+    let (tx, answered) = mpsc::channel::<()>();
+    let typing = std::thread::spawn(move || {
+        loop {
+            pty.type_keys(keys);
+            let waited = answered.recv_timeout(Duration::from_millis(300));
+            if waited != Err(RecvTimeoutError::Timeout) {
+                return pty;
+            }
+        }
+    });
+    let frame = peer.until(|f| ty(f) == "approval_answered").pop().unwrap();
+    let _ = tx.send(());
+    (typing.join().unwrap(), frame)
+}
+
 /// Waits up to 30 s for `child` to exit: true when it has.
 fn exits(child: &mut Child) -> bool {
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -152,8 +184,7 @@ fn a_peer_answers_the_terminals_question() {
     );
     let twin = frames.iter().find(|f| ty(f) == "ask").unwrap();
     assert_eq!(twin["approval"], asked["ask"], "{twin}");
-    let left = exits(&mut child);
-    let _ = child.kill();
+    let left = exits(&mut child.0);
     let screen = pty.screen();
     assert!(left, "the terminal still waits for its answer:\n{screen}");
     assert!(victim.exists(), "../victim is gone:\n{screen}");
@@ -166,26 +197,14 @@ fn a_peer_answers_the_terminals_question() {
 fn the_terminal_answers_and_the_peer_is_told() {
     let (home, _model, victim) = victim_run("ask-term");
     let dir = ControlDir::new("askterm");
-    let (mut pty, end) = Pty::open();
+    let (pty, end) = Pty::open();
     let mut child = at_the_terminal(&home, &dir, &end);
     let mut peer = SocketPeer::follow(&dir);
 
     let asked = peer.until(|f| ty(f) == "approval_ask").pop().unwrap();
     let drawn = pty.wait_for(Duration::from_secs(30), |s| s.contains(ASKED));
     assert!(drawn, "the terminal never asked:\n{}", pty.screen());
-    // Again until it lands: a key typed the instant the question is drawn
-    // may be dropped with what was typed before it.
-    let (tx, answered) = mpsc::channel();
-    let typing = std::thread::spawn(move || {
-        while answered.try_recv().is_err() {
-            pty.type_keys("n\n");
-            std::thread::sleep(Duration::from_millis(300));
-        }
-        pty
-    });
-    let frame = peer.until(|f| ty(f) == "approval_answered").pop().unwrap();
-    let _ = tx.send(());
-    let pty = typing.join().unwrap();
+    let (pty, frame) = answer_at(pty, "n\n", &peer);
     assert_eq!(
         (&frame["ask"], &frame["answer"], &frame["by"]),
         (&asked["ask"], &json!("deny"), &json!("terminal")),
@@ -197,8 +216,32 @@ fn the_terminal_answers_and_the_peer_is_told() {
         .pop()
         .unwrap();
     assert_eq!(reply["ok"], false, "a late answer was taken: {reply}");
-    let left = exits(&mut child);
-    let _ = child.kill();
+    let left = exits(&mut child.0);
+    assert!(left, "haest still runs:\n{}", pty.screen());
+    assert!(victim.exists(), "../victim is gone:\n{}", pty.screen());
+}
+
+/// `y`, then Ctrl+D, at the question answers nothing: Ctrl+D means leave,
+/// and a line the human did not end with Enter is no answer. The call is
+/// denied, and never runs.
+#[test]
+fn a_key_then_ctrl_d_is_no_answer() {
+    let (home, _model, victim) = victim_run("ask-eof");
+    let dir = ControlDir::new("askeof");
+    let (pty, end) = Pty::open();
+    let mut child = at_the_terminal(&home, &dir, &end);
+    let peer = SocketPeer::follow(&dir);
+
+    let asked = peer.until(|f| ty(f) == "approval_ask").pop().unwrap();
+    let drawn = pty.wait_for(Duration::from_secs(30), |s| s.contains(ASKED));
+    assert!(drawn, "the terminal never asked:\n{}", pty.screen());
+    let (pty, frame) = answer_at(pty, "y\x04", &peer);
+    assert_eq!(
+        (&frame["ask"], &frame["answer"], &frame["by"]),
+        (&asked["ask"], &json!("deny"), &json!("terminal")),
+        "{frame}"
+    );
+    let left = exits(&mut child.0);
     assert!(left, "haest still runs:\n{}", pty.screen());
     assert!(victim.exists(), "../victim is gone:\n{}", pty.screen());
 }

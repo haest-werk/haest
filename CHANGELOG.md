@@ -182,6 +182,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 - haest-cli: input counts that add up past `u64::MAX` (a provider's
   numbers summed to their cap) stop there on the cost line: a debug build
   panicked, a release build showed a wrapped-around count.
+- haest-cli: at a tool approval in line mode, `y` (or `a`) and then Ctrl+D
+  approved the call (`a`: for good): the keys typed before Ctrl+D were
+  taken as the answer. Ctrl+D means leave, and a line not ended with Enter
+  now answers nothing, so the call is denied.
 
 ## 0.10.2 (2026-12-03)
 

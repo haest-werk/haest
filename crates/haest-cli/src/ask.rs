@@ -69,7 +69,8 @@ impl Drop for Withdraw {
 }
 
 /// The answer to the question just drawn: a line typed from now on. None
-/// when stdin closed or the read was withdrawn.
+/// when stdin closed (at a terminal, Ctrl+D, after keys or not) or the read
+/// was withdrawn.
 pub(crate) async fn read_answer() -> Option<String> {
     drop_typed_ahead();
     let stop = Arc::new(AtomicBool::new(false));
@@ -126,9 +127,9 @@ fn readable(fd: RawFd, stop: &AtomicBool) -> bool {
 
 /// A line from the terminal `fd`, a byte at a time: what follows the line
 /// stays in the terminal, where [`drop_typed_ahead`] reaches it, and a
-/// withdrawn read lets go between any two bytes (a key typed, then Ctrl+D,
-/// hands over half a line). None when the terminal closed (Ctrl+D on an
-/// empty line), the read failed or it was withdrawn.
+/// withdrawn read lets go between any two bytes. Only Enter ends a line.
+/// None on Ctrl+D (it means leave: keys typed before it answer nothing),
+/// when the read failed or it was withdrawn.
 fn terminal_line(fd: RawFd, stop: &AtomicBool) -> Option<String> {
     let mut line = Vec::new();
     while line.last() != Some(&b'\n') {
@@ -145,9 +146,8 @@ fn terminal_line(fd: RawFd, stop: &AtomicBool) -> Option<String> {
         match n {
             1 => line.push(byte),
             // Ctrl+D: on an empty line the terminal closed; after a key or
-            // two it is the end of a line with no newline.
-            0 if line.is_empty() => return None,
-            0 => break,
+            // two it hands them over with no Enter. Neither is an answer.
+            0 => return None,
             _ => {
                 let kind = std::io::Error::last_os_error().kind();
                 if !matches!(

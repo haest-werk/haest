@@ -202,8 +202,8 @@ impl Answering<'_> {
     }
 
     /// The read is over: `line` is what the human typed (None: stdin
-    /// closed). Only Enter ended the question's line on the screen; keys
-    /// handed over with Ctrl+D did not.
+    /// closed, or Ctrl+D after keys). Only Enter ended the question's line
+    /// on the screen.
     pub(crate) fn answered(mut self, line: Option<&str>) {
         self.enter = line.is_some_and(|l| l.ends_with('\n'));
     }
