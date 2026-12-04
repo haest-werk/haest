@@ -217,6 +217,7 @@ mod cache;
 mod catalog;
 mod compat;
 mod driver;
+mod estimate;
 mod facts;
 mod openai_media;
 mod registry;
@@ -236,6 +237,8 @@ pub use haest_http as http;
 
 #[cfg(test)]
 mod driver_tests;
+#[cfg(test)]
+mod estimate_tests;
 #[cfg(test)]
 mod media_tests;
 #[cfg(test)]

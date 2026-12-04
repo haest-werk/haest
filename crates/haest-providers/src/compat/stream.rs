@@ -16,6 +16,7 @@ use serde_json::{Map, Value};
 
 use crate::{
     driver::{count, parse_args, str_field, text_of},
+    estimate::UsageEstimate,
     send::random_hex,
     web_search::SearchAcc,
 };
@@ -48,6 +49,28 @@ pub(crate) struct StreamState {
     reasoning_content: String,
     /// A provider-side web search's citations and count.
     search: SearchAcc,
+    /// Every count comes in the usage chunk at the end.
+    estimate: UsageEstimate,
+}
+
+impl StreamState {
+    /// The state of a stream whose usage, cut short, is `estimate`'s.
+    pub(crate) fn new(estimate: UsageEstimate) -> Self {
+        Self {
+            estimate,
+            ..Self::default()
+        }
+    }
+
+    /// The characters of the answer that streamed: its text, its
+    /// thinking, and each tool call's name and arguments.
+    fn streamed(&self) -> usize {
+        let tools = self.tools.values();
+        let calls: usize = tools
+            .map(|t| t.name.chars().count() + t.args.chars().count())
+            .sum();
+        self.text.chars().count() + self.thinking.chars().count() + calls
+    }
 }
 
 /// Fields streamed a token at a time; everything else (signature, data, id, format) arrives whole.
@@ -141,6 +164,7 @@ fn apply_tool_delta(tc: &Value, st: &mut StreamState, out: &mut Vec<ProviderEven
 }
 
 fn apply_usage(u: &Value, msg: &mut AssistantMessage, st: &mut StreamState) {
+    st.estimate.counted();
     st.search.apply_usage(u);
     let cached = count(u.pointer("/prompt_tokens_details/cached_tokens"));
     let written = count(u.pointer("/prompt_tokens_details/cache_write_tokens"));
@@ -164,6 +188,7 @@ pub(crate) fn apply_chunk(
     st: &mut StreamState,
     out: &mut Vec<ProviderEvent>,
 ) {
+    st.estimate.answered();
     if let Some(model) = text_of(chunk.get("model")) {
         msg.model = model.to_string();
     }
@@ -203,8 +228,13 @@ fn tool_part(t: ToolAcc) -> AssistantPart {
     })
 }
 
-/// Close the message. A failed stream keeps text/thinking but never half-built tool calls.
+/// Close the message. A failed stream keeps text/thinking but never
+/// half-built tool calls, and books an estimate of what it used when it
+/// ended before its usage chunk.
 pub(crate) fn finish_message(msg: &mut AssistantMessage, st: StreamState, failed: bool) {
+    if failed {
+        st.estimate.book(&mut msg.usage, st.streamed());
+    }
     if !st.thinking.is_empty() {
         msg.content.push(AssistantPart::Thinking {
             thinking: st.thinking,

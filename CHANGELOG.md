@@ -386,9 +386,38 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   no `result`. A `--json` `tool_result` frame's `output.result` holds it,
   and so does the `rawOutput` of an ACP `tool_call_update`. Other tools'
   frames are unchanged.
+- haest-core's `Usage` gains the field `estimated` (fixes, below): a
+  struct literal that names every field no longer compiles; end it with
+  `..Usage::default()`.
+- Wire: a usage haest estimated carries `"estimated": true`, in the
+  session file's assistant messages, the `--json` `assistant` and
+  `turn_end` frames, and a side question's answer. A usage the provider
+  counted is written as before, without the key, and an older haest
+  reading the new key ignores it.
 
 ### Fixes
 
+- haest-providers, haest-core: an interrupted turn booked none of the
+  output it streamed (`233 in / 0 out` after Ctrl+C). Anthropic counts a
+  call's output, and Chat Completions and the Responses API every token,
+  only in the stream's last frames (`message_delta`, the usage chunk,
+  `response.completed`); a stream cut short (an interrupt, a broken
+  connection, a stall) never gets them, while the provider still bills
+  what it took and generated. Such a call now books an estimate: the
+  text, thinking and tool-call input that streamed, a tool call cut while
+  it was written included, at about 4 characters a token; where the
+  provider counts input only at the end (Chat Completions, Responses), the
+  request's input at the same rate, all at the uncached price. A count the
+  provider did send stays its own, and a request the server refused books
+  nothing. `Usage::estimated` marks it, so the turn's spend, the
+  conversation's USD and unpriced-token caps, the turn caps and the
+  context reading all count it, marked. Thinking the provider did not
+  stream (Anthropic's `omitted` display, OpenAI's reasoning without a
+  summary) is not in the estimate. A Responses `response.failed` that says
+  what it used is booked from that.
+- haest-cli: the turn's end line and the TUI status row show an estimated
+  turn's tokens and cost as `≈` (`≈233 in / 80 out · ≈$0.0007`). The
+  session's figure beside them is not marked.
 - haest-cli: `NO_COLOR` (set to anything but empty, no-color.org) was not
   honored: the answer drawn as markdown and haest's red and yellow lines
   on stderr still carried colour. They carry none now; bold, dim and the

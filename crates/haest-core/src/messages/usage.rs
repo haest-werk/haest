@@ -11,25 +11,32 @@ use serde::{Deserialize, Serialize};
 /// `cache_write_1h` is the part of `cache_write` written to live an hour,
 /// and `reasoning` the part of `output` spent reasoning.
 ///
-/// Usages add up with `+=` and [`Sum`]; a count stops at `u64::MAX`. A cost
-/// is added when the usage added has one, so a sum's `cost_usd` stays `None`
-/// until some call reported a price. A cost that is negative or not a finite
-/// number is no price, on either side of a `+=`: it is never added, and a
-/// sum's cost stops at `f64::MAX`.
+/// The counts are the provider's, unless [`estimated`](Self::estimated)
+/// says some are haest's own: a call whose stream ended before the provider
+/// sent its usage (an interrupt, a broken connection) is still billed for
+/// what it took and generated, so haest books an estimate of that.
+///
+/// Usages add up with `+=` and [`Sum`]; a count stops at `u64::MAX`, and a
+/// sum is estimated when any usage in it was. A cost is added when the usage
+/// added has one, so a sum's `cost_usd` stays `None` until some call
+/// reported a price. A cost that is negative or not a finite number is no
+/// price, on either side of a `+=`: it is never added, and a sum's cost
+/// stops at `f64::MAX`.
 ///
 /// ```
 /// use haest_core::Usage;
 ///
 /// let calls = [
 ///     Usage { input: 100, output: 20, ..Usage::default() },
-///     Usage { input: 50, output: 10, cost_usd: Some(0.01), ..Usage::default() },
+///     Usage { input: 50, output: 10, cost_usd: Some(0.01), estimated: true, ..Usage::default() },
 /// ];
 /// let mut total = Usage::default();
 /// total += &calls[0];
-/// assert_eq!(total.cost_usd, None);
+/// assert_eq!((total.cost_usd, total.estimated), (None, false));
 /// total += &calls[1];
 /// assert_eq!(calls.iter().sum::<Usage>(), total);
 /// assert_eq!((total.input, total.output, total.cost_usd), (150, 30, Some(0.01)));
+/// assert!(total.estimated);
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -54,10 +61,30 @@ pub struct Usage {
     /// When the provider reports it (OpenRouter does), or from a configured price.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cost_usd: Option<f64>,
+    /// Some counts (and so the cost priced from them) are haest's estimate,
+    /// not the provider's: the call's stream ended before the provider said
+    /// what it used. Each count the provider did send stays its own, and an
+    /// estimated output is never below what the provider had counted. The
+    /// output is the text, thinking and tool-call input that streamed, at
+    /// about 4 characters a token, so thinking the provider did not stream
+    /// (Anthropic's `omitted` display, OpenAI's reasoning without a summary)
+    /// is not in it. Where the provider counts input only at the end (the
+    /// OpenAI dialects), the input is the request's, at the same rate, all
+    /// at the uncached price. A stream the server itself ended with an
+    /// error is estimated the same way, though a provider may not bill it:
+    /// a cap counts it rather than miss a bill. Left out of the JSON when
+    /// false, so a usage the provider counted reads and writes as it always
+    /// did.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub estimated: bool,
 }
 
 fn is_zero(n: &u64) -> bool {
     *n == 0
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 impl AddAssign<&Usage> for Usage {
@@ -68,6 +95,9 @@ impl AddAssign<&Usage> for Usage {
         self.cache_write = self.cache_write.saturating_add(u.cache_write);
         self.reasoning = self.reasoning.saturating_add(u.reasoning);
         self.cache_write_1h = self.cache_write_1h.saturating_add(u.cache_write_1h);
+        if u.estimated {
+            self.estimated = true;
+        }
         if real_cost(u.cost_usd).is_some() {
             self.cost_usd = Some(add_cost(self.cost_usd.unwrap_or(0.0), u.cost_usd));
         }

@@ -111,7 +111,7 @@ impl ResponsesProvider {
     /// the trait).
     pub fn stream(&self, req: ProviderRequest) -> ProviderStream {
         let price = self.opts.pricing.get(&req.model).cloned();
-        let mut fold = stream::ResponsesFold::new(&self.opts.id, &req.model, price);
+        let mut fold = stream::ResponsesFold::new(&self.opts.id, &req, price);
         if asks_for_summary(req.effort, req.thinking_display) {
             fold = fold.asking_for_summary(self.remedies.clone());
         }

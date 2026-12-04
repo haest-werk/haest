@@ -100,6 +100,7 @@ fn usage_sums_and_totals_saturate_at_u64_max() {
         reasoning: u64::MAX,
         cache_write_1h: u64::MAX,
         cost_usd: None,
+        estimated: false,
     };
     let mut sum = max.clone();
     sum += &max;
@@ -120,4 +121,22 @@ fn a_usage_without_hour_long_writes_replays_byte_for_byte() {
     let usage: Usage = serde_json::from_str(new).unwrap();
     assert_eq!(usage.cache_write_1h, 4);
     assert_eq!(serde_json::to_string(&usage).unwrap(), new);
+}
+
+/// A usage the provider counted reads and writes as it always did; one
+/// haest estimated (a stream cut before its provider counted it) says so,
+/// and so does any sum it is in.
+#[test]
+fn an_estimated_usage_says_so_and_a_counted_one_is_unchanged() {
+    let counted = r#"{"input":1,"output":2,"cacheRead":0,"cacheWrite":0,"reasoning":0}"#;
+    let usage: Usage = serde_json::from_str(counted).unwrap();
+    assert!(!usage.estimated);
+    assert_eq!(serde_json::to_string(&usage).unwrap(), counted);
+    let estimated =
+        r#"{"input":1,"output":2,"cacheRead":0,"cacheWrite":0,"reasoning":0,"estimated":true}"#;
+    let cut: Usage = serde_json::from_str(estimated).unwrap();
+    assert!(cut.estimated);
+    assert_eq!(serde_json::to_string(&cut).unwrap(), estimated);
+    let sum: Usage = [usage, cut].iter().sum();
+    assert!(sum.estimated);
 }

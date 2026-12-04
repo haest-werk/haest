@@ -19,7 +19,12 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{media::messages_for_estimate, messages::Message, provider::ToolSpec, remedy::Limit};
+use crate::remedy::Limit;
+
+pub(crate) mod estimate;
+pub(crate) use estimate::{
+    RequestParts, estimate_request_parts, estimate_request_tokens, text_tokens,
+};
 
 /// The hard caps on one turn. 0 (or a zero duration) turns a cap off;
 /// `Default` is every cap off.
@@ -154,48 +159,6 @@ impl Default for SubagentCaps {
             time: Duration::from_secs(15 * 60),
             budgets: false,
         }
-    }
-}
-
-/// Rough input size of one request: ~4 characters per token over the text sent,
-/// plus each media part's own cost -- base64 counted as text would read a 1 MB
-/// screenshot as ~350K tokens and refuse the call.
-pub(crate) fn estimate_request_tokens(
-    system: &str,
-    messages: &[Message],
-    tools: &[ToolSpec],
-) -> u64 {
-    estimate_request_parts(system, messages, tools).total
-}
-
-/// [`estimate_request_tokens`], and how much of it the system prompt and
-/// the tool definitions are, each at the same ~4 characters a token.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct RequestParts {
-    pub(crate) system: u64,
-    pub(crate) tools: u64,
-    pub(crate) total: u64,
-}
-
-/// One request's estimate, whole and in parts ([`RequestParts`]): the
-/// tools are serialized once for both.
-pub(crate) fn estimate_request_parts(
-    system: &str,
-    messages: &[Message],
-    tools: &[ToolSpec],
-) -> RequestParts {
-    let (json, media_tokens) = messages_for_estimate(messages);
-    let tools = serde_json::to_string(tools).unwrap_or_default();
-    let (system, tools, json) = (
-        system.chars().count(),
-        tools.chars().count(),
-        json.chars().count(),
-    );
-    let tokens = |chars: usize| (chars as u64).div_ceil(4);
-    RequestParts {
-        system: tokens(system),
-        tools: tokens(tools),
-        total: tokens(system + json + tools) + media_tokens,
     }
 }
 

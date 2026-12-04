@@ -30,7 +30,9 @@ impl SideExchange {
 ///
 /// `usage` is what the call cost, in the shape a `turn_end` frame's `usage`
 /// has (haest-core's `Usage`: `input`, `output`, `cacheRead`, `cacheWrite`,
-/// `reasoning`, and `costUsd` when the model is priced). It is already in
+/// `reasoning`, `costUsd` when the model is priced, and `estimated: true`
+/// when some of it is haest's estimate, the call cut before its provider
+/// counted it). It is already in
 /// the conversation's spend, the `usd` of its status: a host logs it per
 /// request from here and never adds it to that `usd` again. This crate does
 /// not depend on haest-core, so the type is the caller's: a Rust host reads

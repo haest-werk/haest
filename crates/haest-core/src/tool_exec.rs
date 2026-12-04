@@ -19,6 +19,7 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 
 use crate::{
+    caps::text_tokens,
     deps::now_ms,
     fs::ensure_dir,
     messages::{AssistantMessage, StopReason, ToolCall, ToolResultMessage, Usage, add_cost},
@@ -134,10 +135,7 @@ async fn spill_if_huge(out: ToolOutput, tool_name: &str, ctx: &ToolContext) -> T
         return out;
     }
     let preview: String = out.content.chars().take(PREVIEW_CHARS).collect();
-    let size = format!(
-        "{len} characters (~{} tokens)",
-        (len as f64 / 4.0).round() as u64
-    );
+    let size = format!("{len} characters (~{} tokens)", text_tokens(len));
     let where_ = spill(&out.content, tool_name, ctx).await;
     let content = format!(
         "[{tool_name} returned {size}: too large for the context, so {where_}. Prefer narrowing the request next time.]\n\nFirst {PREVIEW_CHARS} characters:\n{preview}"

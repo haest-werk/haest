@@ -47,6 +47,7 @@ pub(crate) use stream::{StreamState, apply_chunk, finish_message};
 
 use crate::{
     driver::{Step, StreamFold, drive, not_sent, openai_error},
+    estimate::UsageEstimate,
     send::{OPENAI_URL, Sender, bearer_post, endpoint, sender_provider},
     sse::SseEvent,
     web_search::web_search_tool,
@@ -133,7 +134,7 @@ impl CompatProvider {
     pub fn stream(&self, req: ProviderRequest) -> ProviderStream {
         let fold = CompatFold {
             msg: AssistantMessage::start(&self.opts.id, &req.model),
-            st: StreamState::default(),
+            st: StreamState::new(UsageEstimate::of_request(&req)),
             price: self.opts.pricing.get(&req.model).cloned(),
         };
         if let Some(Err(refused)) = req.prewarm.then(|| self.check_prewarm(&req)) {

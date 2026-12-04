@@ -211,6 +211,10 @@ pub mod __private {
     /// whatever serde it depends on.
     pub use serde;
 
+    /// The one rate a token count is estimated at (~4 characters a token),
+    /// and a request's input at it: haest-providers estimates the usage of
+    /// a stream cut short before its provider said it.
+    pub use crate::caps::estimate::{estimate_request_tokens, text_tokens};
     /// The one list of the children haest runs, which `end_children` ends:
     /// haest-workspace's commands and haest-mcp's stdio servers each list
     /// their process group in it while they run.

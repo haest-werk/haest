@@ -10,26 +10,22 @@ use std::collections::BTreeMap;
 use haest_core::{
     catalog::ModelPricing,
     messages::{AssistantMessage, AssistantPart, StopReason, ToolCall},
-    provider::{ProviderEvent, book_priced_cost, mark_stream_failed},
+    provider::{ProviderEvent, ProviderRequest, book_priced_cost, mark_stream_failed},
     remedy::{Limit, Remedies},
 };
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    driver::{Step, StreamFold, count, openai_json, parse_args, str_field, text_of},
+    driver::{PartAcc, Step, StreamFold, count, openai_json, parse_args, str_field, text_of},
+    estimate::UsageEstimate,
     send::Refusal,
     sse::SseEvent,
 };
 
-struct ItemAcc {
-    part: AssistantPart,
-    args: String,
-}
-
 pub(crate) struct ResponsesFold {
     msg: AssistantMessage,
-    items: BTreeMap<u64, ItemAcc>,
+    items: BTreeMap<u64, PartAcc>,
     /// Set once a message item carried a refusal instead of text.
     refused: bool,
     incomplete: Option<String>,
@@ -39,17 +35,25 @@ pub(crate) struct ResponsesFold {
     /// what follows OpenAI's refusal of that summary. None for a request
     /// that asked for none, which a remedy to stop asking would only mislead.
     summary_remedies: Option<Remedies>,
+    /// Every count comes with the response's end (`response.completed`,
+    /// `.incomplete` or `.failed`).
+    estimate: UsageEstimate,
 }
 
 impl ResponsesFold {
-    pub(super) fn new(provider_id: &str, model: &str, price: Option<ModelPricing>) -> Self {
+    pub(super) fn new(
+        provider_id: &str,
+        req: &ProviderRequest,
+        price: Option<ModelPricing>,
+    ) -> Self {
         Self {
-            msg: AssistantMessage::start(provider_id, model),
+            msg: AssistantMessage::start(provider_id, &req.model),
             items: BTreeMap::new(),
             refused: false,
             incomplete: None,
             price,
             summary_remedies: None,
+            estimate: UsageEstimate::of_request(req),
         }
     }
 
@@ -67,6 +71,7 @@ impl ResponsesFold {
         let Some(u) = r.get("usage").filter(|u| u.is_object()) else {
             return;
         };
+        self.estimate.counted();
         let cached = count(u.pointer("/input_tokens_details/cached_tokens"));
         let written = count(u.pointer("/input_tokens_details/cache_write_tokens"));
         let usage = &mut self.msg.usage;
@@ -115,13 +120,7 @@ impl ResponsesFold {
             }),
             _ => None,
         };
-        self.items.insert(
-            index,
-            ItemAcc {
-                part,
-                args: String::new(),
-            },
-        );
+        self.items.insert(index, PartAcc::new(part));
         start
     }
 
@@ -174,7 +173,7 @@ impl ResponsesFold {
             }
             (Some("function_call"), AssistantPart::ToolCall(call)) => {
                 if let Some(args) = item.get("arguments").and_then(Value::as_str) {
-                    acc.args = args.to_string();
+                    acc.json = args.to_string();
                 }
                 if let Some(id) = text_of(item.get("call_id")) {
                     call.id = id.to_string();
@@ -216,7 +215,7 @@ impl StreamFold for ResponsesFold {
             }
             "response.function_call_arguments.delta" => {
                 if let Some(acc) = self.items.get_mut(&index) {
-                    acc.args.push_str(delta);
+                    acc.json.push_str(delta);
                 }
                 None
             }
@@ -240,9 +239,10 @@ impl StreamFold for ResponsesFold {
                 None
             }
             "response.failed" => {
-                let message = ev
-                    .pointer("/response/error/message")
-                    .and_then(Value::as_str);
+                // The failed response says what it used, when it does.
+                let r = ev.get("response").unwrap_or(&Value::Null);
+                self.apply_response(r);
+                let message = r.pointer("/error/message").and_then(Value::as_str);
                 return Err(message.unwrap_or("response failed").to_string());
             }
             "error" => {
@@ -251,18 +251,25 @@ impl StreamFold for ResponsesFold {
             }
             _ => None,
         };
+        self.estimate.answered();
         out.extend(event);
         Ok(Step::Continue)
     }
 
-    /// Parts in output order. A failed stream never keeps a half-built tool call.
+    /// Parts in output order. A failed stream never keeps a half-built tool
+    /// call, but its output counts toward the estimate of a stream cut
+    /// before the response's end said what it used.
     fn finish(mut self, failure: Option<&str>, cancel: &CancellationToken) -> AssistantMessage {
         let complete = failure.is_none();
+        if !complete {
+            let streamed = self.items.values().map(PartAcc::written).sum();
+            self.estimate.book(&mut self.msg.usage, streamed);
+        }
         let parts: Vec<AssistantPart> = std::mem::take(&mut self.items)
             .into_values()
             .map(|acc| match acc.part {
                 AssistantPart::ToolCall(mut c) => {
-                    c.input = parse_args(&acc.args);
+                    c.input = parse_args(&acc.json);
                     AssistantPart::ToolCall(c)
                 }
                 part => part,

@@ -37,7 +37,7 @@ use signature::signature;
 pub(crate) use turn_site::SharedWatch;
 
 use crate::{
-    caps::{TurnCaps, request_too_big},
+    caps::{TurnCaps, request_too_big, text_tokens},
     deps::ClockRef,
     events::TurnOutcome,
     ledger::Ledger,
@@ -160,7 +160,7 @@ impl TurnGuard {
                 count: 1,
             }),
         }
-        let result_tokens = (out.content.chars().count() as u64).div_ceil(4);
+        let result_tokens = text_tokens(out.content.chars().count());
         self.next_request_tokens = self.next_request_tokens.saturating_add(result_tokens);
     }
 

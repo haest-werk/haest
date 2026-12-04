@@ -8,7 +8,8 @@ use crate::{
     agent::test_support::*,
     events::LoopEvent,
     messages::{
-        AssistantMessage, AssistantPart, MediaKind, MediaPart, StopReason, Usage, UserMessage,
+        AssistantMessage, AssistantPart, MediaKind, MediaPart, Message, StopReason, Usage,
+        UserMessage,
     },
     remedy::Limit,
     testing::{ScriptedProvider, text_answer},

@@ -8,7 +8,7 @@
 use futures::StreamExt;
 use haest_core::{
     error::report,
-    messages::AssistantMessage,
+    messages::{AssistantMessage, AssistantPart},
     provider::{ProviderEvent, ProviderStream},
 };
 use haest_http::Request;
@@ -178,6 +178,33 @@ pub(crate) fn openai_error(v: Value) -> Result<Value, String> {
             .get("message")
             .and_then(Value::as_str)
             .map_or_else(|| err.to_string(), str::to_string)),
+    }
+}
+
+/// One part of an answer as it streams (Anthropic's content block, a
+/// Responses output item): what it holds so far, and a tool call's input as
+/// the JSON text streamed so far.
+pub(crate) struct PartAcc {
+    pub(crate) part: AssistantPart,
+    pub(crate) json: String,
+}
+
+impl PartAcc {
+    pub(crate) fn new(part: AssistantPart) -> Self {
+        let json = String::new();
+        Self { part, json }
+    }
+
+    /// The characters the model wrote in it: its text, its thinking, or the
+    /// tool's name and the input streamed so far.
+    pub(crate) fn written(&self) -> usize {
+        let part = match &self.part {
+            AssistantPart::Text { text } => text.chars().count(),
+            AssistantPart::Thinking { thinking, .. } => thinking.chars().count(),
+            AssistantPart::ToolCall(call) => call.name.chars().count(),
+            _ => 0,
+        };
+        part + self.json.chars().count()
     }
 }
 

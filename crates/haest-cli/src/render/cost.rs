@@ -68,13 +68,16 @@ fn took(ms: u64) -> String {
 
 /// `11.3k in / 654 out (320 thinking) · $0.0123 · session $0.0456`: what a
 /// turn spent, and the session so far when `total_usd` is given and shows
-/// as a figure the turn's does not (on the first turn the two are one). The
+/// as a figure the turn's does not (on the first turn the two are one). A
+/// turn whose usage is partly haest's estimate ([`Usage::estimated`]: a call
+/// cut before its provider counted it) shows its tokens and cost as `≈`. The
 /// TUI's status row says the running turn's the same way.
 pub(crate) fn cost_line(usage: &Usage, total_usd: Option<f64>) -> String {
+    let about = if usage.estimated { "≈" } else { "" };
     let input = (usage.input)
         .saturating_add(usage.cache_read)
         .saturating_add(usage.cache_write);
-    let mut tokens = format!("{} in / {} out", count(input), count(usage.output));
+    let mut tokens = format!("{about}{} in / {} out", count(input), count(usage.output));
     if usage.reasoning > 0 {
         tokens.push_str(&format!(" ({} thinking)", count(usage.reasoning)));
     }
@@ -82,7 +85,7 @@ pub(crate) fn cost_line(usage: &Usage, total_usd: Option<f64>) -> String {
     let turn = usage.cost_usd.map(dollars);
     let session = total_usd.map(dollars).filter(|s| turn.as_ref() != Some(s));
     let mut parts = vec![tokens];
-    parts.extend(turn);
+    parts.extend(turn.map(|t| format!("{about}{t}")));
     parts.extend(session.map(|s| format!("session {s}")));
     parts.join(" · ")
 }
@@ -131,6 +134,31 @@ mod tests {
         };
         assert_eq!(counts(&cost_line(&thought, None)), [1000, 567, 320]);
         assert_eq!(counts(&cost_line(&none, None)), [1000, 567]);
+    }
+
+    /// A turn whose usage is partly haest's estimate (a call cut before its
+    /// provider counted it) shows its figures as approximate; the same
+    /// figures counted by the provider do not.
+    #[test]
+    fn an_estimated_spend_is_shown_as_approximate() {
+        let counted = Usage {
+            input: 233,
+            output: 80,
+            cost_usd: Some(0.0007),
+            ..Usage::default()
+        };
+        let estimated = Usage {
+            estimated: true,
+            ..counted.clone()
+        };
+        assert!(!cost_line(&counted, None).contains('≈'));
+        let line = cost_line(&estimated, Some(0.0012));
+        assert_eq!(counts(&line), counts(&cost_line(&counted, Some(0.0012))));
+        assert_eq!(
+            line.matches('≈').count(),
+            2,
+            "the tokens and the turn's cost: {line}"
+        );
     }
 
     /// Counts summed up to their cap (`u64::MAX`, a provider's word) are

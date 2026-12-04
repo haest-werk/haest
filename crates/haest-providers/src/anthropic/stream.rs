@@ -12,20 +12,19 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    driver::{JsonFold, Step, StreamFold, count, parse_object, str_field, text_of},
+    driver::{JsonFold, PartAcc, Step, StreamFold, count, parse_object, str_field, text_of},
+    estimate::UsageEstimate,
     sse::SseEvent,
 };
 
-struct BlockAcc {
-    part: AssistantPart,
-    json: String,
-}
-
 pub(crate) struct AnthropicFold {
     msg: AssistantMessage,
-    blocks: BTreeMap<u64, BlockAcc>,
+    blocks: BTreeMap<u64, PartAcc>,
     /// The configured price of the model asked for: the API reports no cost.
     price: Option<ModelPricing>,
+    /// The output is counted only in a `message_delta`; the input already
+    /// in `message_start`.
+    estimate: UsageEstimate,
 }
 
 impl AnthropicFold {
@@ -34,6 +33,7 @@ impl AnthropicFold {
             msg: AssistantMessage::start(provider_id, model),
             blocks: BTreeMap::new(),
             price,
+            estimate: UsageEstimate::default(),
         }
     }
 }
@@ -67,12 +67,15 @@ fn read_input_usage(usage: &mut Usage, u: &Value) {
 }
 
 /// The output-side counts of a `message_delta`'s or a whole response's
-/// usage `u`: the output when it says, the reasoning in it.
-fn read_output_usage(usage: &mut Usage, u: &Value) {
-    if let Some(out) = number(u.get("output_tokens")) {
+/// usage `u`: the output when it says, the reasoning in it. Whether it said
+/// the output.
+fn read_output_usage(usage: &mut Usage, u: &Value) -> bool {
+    let out = number(u.get("output_tokens"));
+    if let Some(out) = out {
         usage.output = out;
     }
     usage.reasoning = count(u.pointer("/output_tokens_details/thinking_tokens"));
+    out.is_some()
 }
 
 fn stop_reason(reason: Option<&str>) -> StopReason {
@@ -117,7 +120,7 @@ fn start_part(block: &Value) -> Option<AssistantPart> {
 }
 
 /// One delta into its block; the live event it produced, if any.
-fn apply_delta(acc: &mut BlockAcc, delta: &Value) -> Option<ProviderEvent> {
+fn apply_delta(acc: &mut PartAcc, delta: &Value) -> Option<ProviderEvent> {
     match (delta.get("type").and_then(Value::as_str)?, &mut acc.part) {
         ("text_delta", part) => {
             let text = str_field(delta, "text");
@@ -146,7 +149,7 @@ fn apply_delta(acc: &mut BlockAcc, delta: &Value) -> Option<ProviderEvent> {
 }
 
 /// A tool call's streamed input replaces the one its start carried.
-fn finish_block(b: BlockAcc) -> AssistantPart {
+fn finish_block(b: PartAcc) -> AssistantPart {
     match b.part {
         AssistantPart::ToolCall(mut call) if !b.json.is_empty() => {
             call.input = parse_object(&b.json);
@@ -170,7 +173,9 @@ impl AnthropicFold {
         self.msg.stop_reason = stop_reason(reason);
         let u = ev.get("usage").unwrap_or(&Value::Null);
         read_input_usage(&mut self.msg.usage, u);
-        read_output_usage(&mut self.msg.usage, u);
+        if read_output_usage(&mut self.msg.usage, u) {
+            self.estimate.counted();
+        }
     }
 }
 
@@ -192,8 +197,7 @@ impl JsonFold for AnthropicFold {
         let blocks = body.get("content").and_then(Value::as_array);
         for (index, block) in blocks.into_iter().flatten().enumerate() {
             if let Some(part) = start_part(block) {
-                let json = String::new();
-                self.blocks.insert(index as u64, BlockAcc { part, json });
+                self.blocks.insert(index as u64, PartAcc::new(part));
             }
         }
         Ok(())
@@ -257,13 +261,7 @@ impl StreamFold for AnthropicFold {
                         name: c.name.clone(),
                     });
                 }
-                self.blocks.insert(
-                    index,
-                    BlockAcc {
-                        part,
-                        json: String::new(),
-                    },
-                );
+                self.blocks.insert(index, PartAcc::new(part));
             }
             "content_block_delta" => {
                 let acc = self.blocks.get_mut(&count(ev.get("index")));
@@ -279,9 +277,15 @@ impl StreamFold for AnthropicFold {
     }
 
     /// Blocks in index order. A failed stream never keeps a half-built tool
-    /// call. The cost is the configured price's, the API reporting none.
+    /// call, but its output counts toward the estimate of a stream cut
+    /// before its `message_delta`. The cost is the configured price's, the
+    /// API reporting none.
     fn finish(mut self, failure: Option<&str>, cancel: &CancellationToken) -> AssistantMessage {
         let complete = failure.is_none();
+        if !complete {
+            let streamed = self.blocks.values().map(PartAcc::written).sum();
+            self.estimate.book(&mut self.msg.usage, streamed);
+        }
         self.msg.content = std::mem::take(&mut self.blocks)
             .into_values()
             .map(finish_block)
