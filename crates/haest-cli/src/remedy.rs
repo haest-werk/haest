@@ -52,32 +52,40 @@ pub(crate) fn remedy(limit: Limit, slash: bool, from: &Source) -> Option<String>
 }
 
 /// The thinking display setting `key` asked for a summary the provider
-/// refused: its value that asks for none, in a file, a variable and a flag.
+/// refused: how to ask for none so that it holds, given where its value
+/// came `from`. A flag wins over a variable, a variable over every file
+/// and profile, and a profile over the files' own keys, so a file's line
+/// is named only where a file, a profile or the defaults set the value:
+/// in that file, under that profile's table, or in any config file.
 fn asks_for_none(key: &str, from: &Source) -> String {
     let def = setting(key);
     let none = ThinkingDisplay::Omitted;
-    let in_a_file = match in_a_file(key, none.as_str(), from) {
-        (None, line) => line,
-        (Some(table), line) => format!("{line} under {table} in a config file"),
+    let flag = format!("--{} {none}", def.flag());
+    let var = format!("{}={none}", def.env());
+    let line = file_line(key, none.as_str());
+    let how = match from {
+        // Only a flag wins over a flag.
+        Source::Flag(_) => flag,
+        Source::Env(name) => format!("{name}={none} (or {flag})"),
+        Source::File(path) => format!("{line} in {} (or {var}, {flag})", path.display()),
+        Source::Profile(name) => format!(
+            "{line} under {} in a config file (or {var}, {flag})",
+            profile_table(name)
+        ),
+        _ => format!("{line} in a config file (or {var}, {flag})"),
     };
-    format!(
-        "The {key} setting asked for it: {in_a_file} ({}={none}, --{} {none}) asks for none.",
-        def.env(),
-        def.flag()
-    )
+    format!("The {key} setting asked for it: {how} asks for none.")
 }
 
-/// How a config file sets `key` to `value` so that it holds, given where
-/// its value came `from`: the table the line goes under, if any, and the
-/// line. A profile's value wins over the file's own keys, so where a
-/// profile set it the line goes under that profile's table, which wins
-/// over the profile.
-fn in_a_file(key: &str, value: &str, from: &Source) -> (Option<String>, String) {
-    let table = match from {
-        Source::Profile(name) => Some(format!("[profiles.{}]", toml_key(name))),
-        _ => None,
-    };
-    (table, format!("{key} = \"{value}\""))
+/// The line that sets `key` to `value` in a config file.
+fn file_line(key: &str, value: &str) -> String {
+    format!("{key} = \"{value}\"")
+}
+
+/// The header of profile `name`'s table in a config file, whose keys win
+/// over the profile's own.
+fn profile_table(name: &str) -> String {
+    format!("[profiles.{}]", toml_key(name))
 }
 
 /// `name` as a TOML key: bare when it may be (letters, digits, `_`, `-`),
@@ -145,65 +153,102 @@ mod tests {
     }
 
     /// B3: OpenAI's refusal of a reasoning summary says how to stop asking,
-    /// in each spelling the registry gives the setting: its variable, its
-    /// flag, and the line a file takes
-    /// ([`the_refused_summarys_file_line_asks_for_none`]).
+    /// in the spellings that win over where `summarized` came from: a flag
+    /// only by the flag; a variable by that variable or the flag; a file at
+    /// its own path, a profile under its table and the defaults in any
+    /// config file, each or the variable or the flag. Where the file's line
+    /// goes holds ([`the_refused_summarys_file_line_asks_for_none`]).
     #[test]
-    fn a_refused_thinking_summary_names_the_setting_its_variable_and_its_flag() {
+    fn a_refused_thinking_summary_names_what_wins_over_where_it_was_set() {
         let def = setting("thinking_display");
         let none = ThinkingDisplay::Omitted;
-        for slash in [true, false] {
-            let text = remedy(Limit::ThinkingSummary, slash, &Source::Default).unwrap();
-            let (_, line) = in_a_file(def.key, none.as_str(), &Source::Default);
-            for spelled in [
-                line,
-                format!("{}={none}", def.env()),
-                format!("--{} {none}", def.flag()),
-            ] {
-                assert!(text.contains(&spelled), "{spelled}: {text}");
+        let line = file_line(def.key, none.as_str());
+        let (var, flag) = (
+            format!("{}={none}", def.env()),
+            format!("--{} {none}", def.flag()),
+        );
+        let path = "/w/.haest/config.toml";
+        let cases = [
+            (
+                Source::Flag(def.flag()),
+                vec![flag.clone()],
+                vec![var.clone(), line.clone()],
+            ),
+            (
+                Source::Env(def.env()),
+                vec![var.clone(), flag.clone()],
+                vec![line.clone()],
+            ),
+            (
+                Source::File(path.into()),
+                vec![format!("{line} in {path}"), var.clone(), flag.clone()],
+                vec!["[profiles.".into()],
+            ),
+            (
+                Source::Profile("review".into()),
+                vec![
+                    format!("{line} under [profiles.review]"),
+                    var.clone(),
+                    flag.clone(),
+                ],
+                vec![],
+            ),
+            (
+                Source::Default,
+                vec![line.clone(), var, flag],
+                vec!["[profiles.".into()],
+            ),
+        ];
+        for (from, named, unnamed) in cases {
+            for slash in [true, false] {
+                let text = remedy(Limit::ThinkingSummary, slash, &from).unwrap();
+                for spelled in &named {
+                    assert!(text.contains(spelled), "{from}: {spelled}: {text}");
+                }
+                for spelled in &unnamed {
+                    assert!(!text.contains(spelled), "{from}: {spelled}: {text}");
+                }
             }
         }
     }
 
-    /// The line the refused summary's remedy gives a config file, put there
-    /// as it says, asks for none: when the file itself set `summarized`
-    /// (here, the defaults the loader starts from), and when a profile did,
-    /// whose values win over the file's own keys, so the line goes under
-    /// the profile's table: one under a bare TOML key, and one under a name
-    /// that is none. The profiles are another file's, as a host's own.
-    #[tokio::test]
-    async fn the_refused_summarys_file_line_asks_for_none() {
-        let key = Limit::ThinkingSummary.setting();
+    /// A run with `text` as the user's config file: what it asks of the
+    /// provider, over defaults that ask for `summarized` and a file the
+    /// host names that defines two profiles asking for it too.
+    async fn shown_with(text: &str) -> ThinkingDisplay {
         let (host, file) = ("/etc/host.toml", "/h/.config/haest/config.toml");
         let profiles = "[profiles.review]\nthinking_display = \"summarized\"\n\
                         [profiles.\"my review\"]\nthinking_display = \"summarized\"\n";
-        let named = |name: &str| {
-            (
-                format!("profile = \"{name}\"\n"),
-                Source::Profile(name.into()),
-            )
-        };
-        let cases = [
-            (String::new(), Source::File(file.into())),
-            named("review"),
-            named("my review"),
-        ];
-        for (start, from) in cases {
-            let (table, line) = in_a_file(key, ThinkingDisplay::Omitted.as_str(), &from);
-            let table = table.map(|t| format!("{t}\n")).unwrap_or_default();
-            let text = format!("{start}{table}{line}\n");
-            let mut defaults = Settings::bare("/w", "/h");
-            defaults.thinking_display = ThinkingDisplay::Summarized;
-            let fs = MemFs::from_files([(host, profiles.as_bytes()), (file, text.as_bytes())]);
-            let loaded = Loader::new(defaults)
-                .file(host)
-                .user_file()
-                .profile()
-                .load(&fs)
-                .await
-                .unwrap_or_else(|e| panic!("{text}: {e}"));
-            let shown = loaded.config.settings.thinking_display;
-            assert_eq!(shown, ThinkingDisplay::Omitted, "{text}");
+        let mut defaults = Settings::bare("/w", "/h");
+        defaults.thinking_display = ThinkingDisplay::Summarized;
+        let fs = MemFs::from_files([(host, profiles.as_bytes()), (file, text.as_bytes())]);
+        let loaded = Loader::new(defaults)
+            .file(host)
+            .user_file()
+            .profile()
+            .load(&fs)
+            .await
+            .unwrap_or_else(|e| panic!("{text}: {e}"));
+        loaded.config.settings.thinking_display
+    }
+
+    /// The line the refused summary's remedy gives a config file, put where
+    /// it says, asks for none: in the file, over what a file below it (here
+    /// the defaults) set; and under the table of a profile that set
+    /// `summarized`, one named by a bare TOML key and one by a name that is
+    /// none. At the top of the file instead, the profile's value wins.
+    #[tokio::test]
+    async fn the_refused_summarys_file_line_asks_for_none() {
+        let none = ThinkingDisplay::Omitted;
+        let line = file_line(Limit::ThinkingSummary.setting(), none.as_str());
+        assert_eq!(shown_with(&format!("{line}\n")).await, none);
+        for name in ["review", "my review"] {
+            let start = format!("profile = \"{name}\"\n");
+            let under = format!("{start}{}\n{line}\n", profile_table(name));
+            assert_eq!(shown_with(&under).await, none, "{under}");
+            let atop = format!("{start}{line}\n");
+            let shown = shown_with(&atop).await;
+            assert_eq!(shown, ThinkingDisplay::Summarized, "{atop}");
         }
     }
 

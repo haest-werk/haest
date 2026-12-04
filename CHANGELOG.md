@@ -504,11 +504,14 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   asks none. The REPL, `--json` and `--stdio` keep the kinds `anvil`
   names, as before, and what a conversation reports it offers (the
   inventory's `anvil`) says the same.
-- haest-cli: the config-file line OpenAI's refused thinking summary
-  suggests now works where it is put. It is TOML, `thinking_display =
-  "omitted"` (without the quotes a file refused it), and when a profile
-  set `summarized` it goes under that profile's table,
-  `[profiles.<name>]`, since a profile wins over the file's own keys.
+- haest-cli: what OpenAI's refused thinking summary suggests now works
+  where it is put. The config-file line is TOML, `thinking_display =
+  "omitted"` (without the quotes a file refused it), and the advice
+  follows where `summarized` was set: a file's line goes in that file,
+  by its path; under a profile's table, `[profiles.<name>]`, when a
+  profile set it, since a profile wins over the file's own keys; and
+  when `HAEST_THINKING_DISPLAY` or `--thinking-display` set it, no file
+  line at all, only the variable or the flag that wins over it.
 - haest-cli: `haest --help` closes with "Every setting above is also a
   HAEST_* variable", since the settings print before it; it said "below".
   haest-runtime: `/compact`'s description in `BUILTIN_COMMANDS` is spelled
