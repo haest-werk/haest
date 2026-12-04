@@ -41,7 +41,7 @@ use self::{
     quit::{QuitGuard, before_quitting},
 };
 use crate::{
-    anvil::{self, Asked},
+    anvil::{self, Then},
     prompt::Prompt,
     run::{self, Session},
     term::{Runtime, TermUi},
@@ -180,13 +180,13 @@ async fn prompting(
             // (still held: nothing starts meanwhile). The answers go as the
             // human's next turn, after what already waited.
             match anvil::ask(session, ui, &mut questions).await? {
-                Asked::Prompt => {}
+                Then::Prompt => {}
                 // Another program's input runs first, with no key pressed.
-                Asked::MovedOn => {
+                Then::MovedOn => {
                     drop(hold);
                     continue;
                 }
-                Asked::Stamps(stamps) => {
+                Then::Stamps(stamps) => {
                     send(session, hold, stamps).await?;
                     continue;
                 }

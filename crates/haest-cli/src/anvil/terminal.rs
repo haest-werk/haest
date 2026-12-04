@@ -7,7 +7,7 @@
 //! opens for a reply in the human's own words, which goes as an ordinary
 //! turn. Input another program sends meanwhile wins, as a peer's answer to
 //! an approval does (D44): the questions are left, and its turn runs at
-//! once, with no key pressed ([`Asked::MovedOn`]).
+//! once, with no key pressed ([`Then::MovedOn`]).
 
 use anvil_md::Stamp;
 use haest::{
@@ -21,7 +21,12 @@ use super::{
     open::DueBlock,
     question::{Question, Taken},
 };
-use crate::{ask, render, run::Session, term::TermUi};
+use crate::{
+    ask,
+    render::{Asked, Kind},
+    run::Session,
+    term::TermUi,
+};
 
 /// The questions of `session` as it starts here: the kinds its `anvil`
 /// setting asks, and the answer it ends with (a resumed one's) already
@@ -39,8 +44,9 @@ pub(crate) async fn questions(session: &Session) -> Result<Questions, SessionErr
         .await
 }
 
-/// What came of the questions at this terminal ([`ask`]).
-pub(crate) enum Asked {
+/// What the REPL does once the questions at this terminal are done
+/// ([`ask`]).
+pub(crate) enum Then {
     /// Nothing was asked, or the human left the questions: the prompt
     /// opens.
     Prompt,
@@ -62,9 +68,9 @@ pub(crate) async fn ask(
     session: &Session,
     ui: &TermUi,
     questions: &mut Questions,
-) -> Result<Asked, SessionError> {
+) -> Result<Then, SessionError> {
     if questions.asks_nothing() || ask::interactive(false).is_err() {
-        return Ok(Asked::Prompt);
+        return Ok(Then::Prompt);
     }
     let history = session.history().await?.messages;
     let due = questions.due(&history);
@@ -76,7 +82,7 @@ pub(crate) async fn ask(
     }
     let blocks = due.blocks;
     if blocks.is_empty() {
-        return Ok(Asked::Prompt);
+        return Ok(Then::Prompt);
     }
     // Subscribed before the snapshot, so input that arrives between the
     // two is seen in the stream.
@@ -86,19 +92,19 @@ pub(crate) async fn ask(
         tokio::select! {
             stamps = answers(ui, &blocks) => {
                 let Some(stamps) = stamps else {
-                    return Ok(Asked::Prompt);
+                    return Ok(Then::Prompt);
                 };
                 stamps.iter().for_each(|s| questions.answered(s.block()));
                 let xml: Vec<String> = stamps.iter().map(Stamp::to_xml).collect();
-                return Ok(Asked::Stamps(xml.join("\n")));
+                return Ok(Then::Stamps(xml.join("\n")));
             }
             sent = moved_on(stream) => if !sent {
-                return Ok(Asked::Prompt);
+                return Ok(Then::Prompt);
             },
         }
     }
     ui.info("Another program sent input: it runs now, and the questions stay unanswered.");
-    Ok(Asked::MovedOn)
+    Ok(Then::MovedOn)
 }
 
 /// The human's answers to `blocks`, in order; None once they leave.
@@ -141,8 +147,8 @@ async fn answers(ui: &TermUi, blocks: &[DueBlock]) -> Option<Vec<Stamp>> {
 async fn line(ui: &TermUi, question: &str, hidden: bool) -> Option<String> {
     let _terminal = ui.stdin.lock().await;
     // The terminal's status says a question waits, never which.
-    let asking = render::Asked {
-        kind: render::Kind::Question,
+    let asking = Asked {
+        kind: Kind::Question,
         tool: None,
     };
     let mut answering = ui.ask(question, None, asking);

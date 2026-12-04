@@ -33,5 +33,5 @@ pub(crate) use self::open::asks_anything;
 pub(crate) use self::{
     draw::draw,
     open::Questions,
-    terminal::{Asked, ask, questions},
+    terminal::{Then, ask, questions},
 };
