@@ -66,23 +66,29 @@ impl<O: Write, E: Write> Renderer<O, E> {
             }
             LoopEvent::TurnEnd {
                 stop_reason, error, ..
-            } => {
-                self.end_answer();
-                let shown = self.shown_error.take();
-                match (error, *stop_reason == StopReason::Error) {
-                    (Some(e), true) if shown.as_ref() != Some(e) => {
-                        self.note(Tone::Error, &format!("turn failed: {e}"));
-                    }
-                    (Some(e), false) => self.note(Tone::Warning, &format!("turn stopped: {e}")),
-                    _ => {}
-                }
-                if *stop_reason == StopReason::Aborted {
-                    self.note(Tone::Warning, "interrupted");
-                }
-            }
+            } => self.turn_end(*stop_reason, error.as_deref()),
             // A model call shows in the spinner, the human typed the input,
             // and a kind newer than this terminal is not shown yet.
             _ => {}
+        }
+    }
+
+    /// The turn ended for `stop_reason`, with `error` if any: the answer
+    /// ends its line; a failure is said unless the model call's failure
+    /// already said it, an `error` with any other stop is a warning
+    /// (`turn stopped`), and so is an interrupt.
+    fn turn_end(&mut self, stop_reason: StopReason, error: Option<&str>) {
+        self.end_answer();
+        let shown = self.shown_error.take();
+        match (error, stop_reason == StopReason::Error) {
+            (Some(e), true) if shown.as_deref() != Some(e) => {
+                self.note(Tone::Error, &format!("turn failed: {e}"));
+            }
+            (Some(e), false) => self.note(Tone::Warning, &format!("turn stopped: {e}")),
+            _ => {}
+        }
+        if stop_reason == StopReason::Aborted {
+            self.note(Tone::Warning, "interrupted");
         }
     }
 }
