@@ -1,7 +1,9 @@
 //! The line that ends a turn (PLAN D85): `✻`, how long the turn worked,
-//! when it was done and, in the line mode, what it spent (its tokens, the
-//! part of them spent thinking, what it cost, and the session so far). The
-//! TUI's status row says what it spent instead.
+//! when it was done and what it spent (its tokens, the part of them spent
+//! thinking, what it cost, and the session so far), in the line mode and
+//! in the TUI's transcript alike: the TUI's status row says the running
+//! turn's, and the next turn takes it over, so the transcript keeps what
+//! each turn spent.
 
 use std::{io::Write, time::Duration};
 
@@ -51,8 +53,12 @@ impl<O: Write, E: Write> Renderer<O, E> {
         if self.json {
             return;
         }
-        let spent = self.pane.is_none().then_some((&ended.usage, session));
-        let line = turn_end_line(ended.duration_ms, &(self.wall_clock)(), spent);
+        let line = turn_end_line(
+            ended.duration_ms,
+            &(self.wall_clock)(),
+            &ended.usage,
+            session,
+        );
         self.end_line();
         self.open_block();
         self.note(Tone::Dim, &line);
@@ -62,19 +68,18 @@ impl<O: Write, E: Write> Renderer<O, E> {
 
 /// `✻ Worked for 11s · done 20:24 · 11.3k in / 654 out · $0.0009 · session
 /// $0.0012`: how long the turn took, when it was done (`done_at`, none when
-/// empty), and what it spent when `spent` is given.
+/// empty), and what it spent ([`cost_line`]).
 fn turn_end_line(
     duration_ms: u64,
     done_at: &str,
-    spent: Option<(&Usage, Option<SessionSpend>)>,
+    usage: &Usage,
+    session: Option<SessionSpend>,
 ) -> String {
     let mut parts = vec![format!("✻ Worked for {}", took(duration_ms))];
     if !done_at.is_empty() {
         parts.push(format!("done {done_at}"));
     }
-    if let Some((usage, session)) = spent {
-        parts.push(cost_line(usage, session));
-    }
+    parts.push(cost_line(usage, session));
     parts.join(" · ")
 }
 
@@ -221,22 +226,20 @@ mod tests {
         assert_eq!(dollars(&cost_line(&unpriced, counted(0.0009))), 1);
     }
 
-    /// The turn's end says how long it worked and when it was done; what
-    /// it spent only where it is given (the line mode: the TUI's status
-    /// row says that).
+    /// The turn's end says how long it worked, when it was done (where a
+    /// time is known) and what it spent.
     #[test]
-    fn the_turn_end_says_how_long_and_what_it_spent_where_asked() {
+    fn the_turn_end_says_how_long_when_and_what_it_spent() {
         let usage = Usage::default()
             .with_input(11_325)
             .with_output(654)
             .with_cost_usd(0.0009);
-        let line = turn_end_line(11_400, "20:24", Some((&usage, session(0.0012, false))));
+        let line = turn_end_line(11_400, "20:24", &usage, session(0.0012, false));
         assert!(line.contains("11s") && line.contains("20:24"), "{line}");
         let spent = counts(&line);
         assert!(spent.contains(&11_300) && spent.contains(&654), "{line}");
         assert!(line.contains("$0.0012"), "{line}");
-        let bare = turn_end_line(4_200, "", None);
-        assert!(bare.contains("4.2s"), "{bare}");
-        assert!(!bare.contains("done") && !bare.contains('$'), "{bare}");
+        let bare = turn_end_line(4_200, "", &usage, None);
+        assert!(bare.contains("4.2s") && !bare.contains("done"), "{bare}");
     }
 }

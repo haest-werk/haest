@@ -1,3 +1,5 @@
+mod turn_end;
+
 use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyModifiers};

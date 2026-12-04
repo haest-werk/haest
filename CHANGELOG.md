@@ -453,6 +453,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `real: edits go straight to disk`, `shut: no files and no shell`, where
   it said `sandbox workspace`. A narrow banner breaks after `sandbox:`
   before it breaks inside what follows.
+- haest-cli: in the TUI the line that ends a turn says what the turn
+  spent (`✻ Worked for 4.2s · done 20:24 · 1.2k in / 34 out · $0.0009`),
+  as the line mode's does. It said only how long: the status row showed
+  the spend, and the next turn's took its place, so the transcript kept
+  no turn's.
 
 ### Breaking changes
 
