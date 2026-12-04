@@ -506,6 +506,13 @@ Elsewhere:
   lines already written above it into the scrollback stay wrapped at the
   old width; a terminal that rewraps its own lines (most do) shows them
   as it chooses.
+- `ui = "tui"` on a terminal other than haest's controlling one
+  (`haest --ui tui > /dev/ttys005`, a harness that embeds haest): the
+  pane is measured on the terminal it draws on, but a resize of that
+  terminal sends haest no SIGWINCH (the kernel signals only the terminal's
+  own foreground jobs), so the pane follows the new size at its next draw
+  (the next key, or the status row's next tick during a turn), not at
+  once.
 - The `claude` profile reads part of Claude Code's setup, not all of it
   (see [The `claude` profile](../README.md#the-claude-profile)).
 - A shell or HTTP hook in Claude Code's dialect runs Claude Code's hook
