@@ -199,9 +199,13 @@ impl Fill {
         Self { bg, from: 0 }
     }
 
-    /// Where it starts on a row whose text is `width` wide.
-    pub(crate) fn start(self, width: usize) -> usize {
-        self.from.max(width)
+    /// The cells it takes on a row whose text is `text` columns wide, the
+    /// block's edge at column `edge`: the column it starts at (past the
+    /// text, and at least [`Self::from`]) and how many; None where the
+    /// text reaches the edge. Every place that draws a fill draws these.
+    pub(crate) fn cells(self, text: usize, edge: usize) -> Option<(usize, usize)> {
+        let start = self.from.max(text);
+        (start < edge).then(|| (start, edge - start))
     }
 }
 

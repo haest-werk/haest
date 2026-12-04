@@ -208,11 +208,12 @@ impl<S: Screen> Inline<S> {
                 let wide = u16::try_from(cell.symbol().width()).unwrap_or(1);
                 x += wide.max(1);
             }
-            if let Some(fill) = row.fill {
-                let start = u16::try_from(fill.start(usize::from(end))).unwrap_or(u16::MAX);
-                if start < edge {
-                    fills.push((Position::new(start, y), edge - start, fill.bg));
-                }
+            if let Some(fill) = row.fill
+                && let Some((start, cells)) = fill.cells(usize::from(end), usize::from(edge))
+            {
+                // Both under `edge`, a `u16`: neither is ever cut.
+                let column = |n: usize| u16::try_from(n).unwrap_or(edge);
+                fills.push((Position::new(column(start), y), column(cells), fill.bg));
             }
         }
         self.screen

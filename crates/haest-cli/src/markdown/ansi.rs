@@ -36,19 +36,16 @@ pub(crate) fn ansi(line: &Line, links: bool) -> String {
 /// block's edge, a column short of the screen's, as every block does.
 /// Empty for a row with no fill, or whose text reaches the edge.
 pub(crate) fn fill(line: &Line, edge: usize) -> String {
-    let Some(fill) = line.fill else {
-        return String::new();
-    };
     let width = line.width();
-    let start = fill.start(width);
-    let Some(cells) = edge.checked_sub(start).filter(|&n| n > 0) else {
+    let Some((fill, (start, cells))) = line
+        .fill
+        .and_then(|fill| Some((fill, fill.cells(width, edge)?)))
+    else {
         return String::new();
     };
-    let on = start - width;
-    let forward = if on > 0 {
-        format!("\x1b[{on}C")
-    } else {
-        String::new()
+    let forward = match start - width {
+        0 => String::new(),
+        on => format!("\x1b[{on}C"),
     };
     forward + &erase(fill.bg, cells)
 }

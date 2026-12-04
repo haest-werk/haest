@@ -44,11 +44,12 @@ pub(super) fn rows(lines: &[Line], width: u16) -> Vec<text::Line<'static>> {
         .into_iter()
         .map(|Row { mut line, fill }| {
             let end = line.width();
-            if let Some(fill) = fill.filter(|f| f.start(end) < edge) {
-                let start = fill.start(end);
+            if let Some(fill) = fill
+                && let Some((start, cells)) = fill.cells(end, edge)
+            {
                 line.spans.push(Span::raw(" ".repeat(start - end)));
                 let bg = Style::default().bg(ratatui_color(fill.bg));
-                line.spans.push(Span::styled(" ".repeat(edge - start), bg));
+                line.spans.push(Span::styled(" ".repeat(cells), bg));
             }
             line
         })
