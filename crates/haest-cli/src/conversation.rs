@@ -19,6 +19,7 @@ use crate::{
     fail,
     failed::build_failed,
     mods::{CliPrompter, TermPrompter},
+    palette,
     place::Place,
     print::{print_input, print_mode},
     render::{Exit, Renderer, TerminalOptions},
@@ -243,7 +244,8 @@ struct Stream {
 impl Stream {
     /// The stream, with `loaded`'s notes said in it. A background session's
     /// id is the one it was started under (`daemon`), whose socket the
-    /// starter waits for.
+    /// starter waits for. Where color shows, haest draws in the `theme`
+    /// setting's palette from here on, and says when it cannot.
     fn open(cli: &Cli, loaded: &Loaded, daemon: Option<String>, stdio: bool) -> Self {
         let opts = HubOptions {
             ring: loaded.config.event_ring,
@@ -262,10 +264,14 @@ impl Stream {
             config.settings.cwd.clone(),
             &config.settings.home,
         ));
+        // The theme is read only where its colors show.
+        let drawn = !cli.args.json && !stdio && term.shows_color();
+        let theme = drawn.then(|| palette::install(&config.theme, &config.settings));
         let ui = TermUi::with_hub(term, hub.clone());
         let ui = Arc::new(if stdio { ui.over_stdio() } else { ui });
         let shown = (!stdio).then(|| term::show(&ui, hub.subscribe(0)));
-        loaded.notes.iter().for_each(|n| ui.warn(n));
+        let theme = theme.flatten();
+        loaded.notes.iter().chain(&theme).for_each(|n| ui.warn(n));
         Self { hub, ui, shown }
     }
 

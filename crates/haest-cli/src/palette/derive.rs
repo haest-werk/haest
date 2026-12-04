@@ -21,7 +21,7 @@ use syntect::{
 };
 
 use super::{
-    Change, Palette, Syntax, Terminal, Tints, depth,
+    Bar, Change, Palette, Syntax, Terminal, Tints, depth,
     rgb::{Rgb, blend, hue, luminance},
 };
 use crate::markdown::Color;
@@ -102,70 +102,111 @@ pub(super) fn derived(name: &str, syntax: &Syntax, terminal: Terminal) -> Option
     let dark = luminance(bg) < 0.5;
     let fg = own(theme.settings.foreground).unwrap_or(if dark { WHITE } else { BLACK });
     let colors = colors(theme, bg);
-    let pick = |hue: &Hue, terminal_own: Color| {
-        nearest(&colors, hue).map_or(terminal_own, |c| depth(c, terminal.full))
-    };
+    let pick =
+        |hue: &Hue, named: Color| nearest(&colors, hue).map_or(named, |c| depth(c, terminal.full));
     let accent = own(theme.settings.accent)
         .filter(|&c| stands_out(c, bg))
         .map_or_else(|| pick(&CYAN, Color::Cyan), |c| depth(c, terminal.full));
-    let (error, success) = (nearest(&colors, &RED), nearest(&colors, &GREEN));
     let styles = Highlighter::new(theme);
-    let change = |scope: &str, role: Option<Rgb>, (own, hue, span): Fallback, tint: Color| {
-        let sign = role.map_or(own, |c| depth(c, terminal.full));
-        if !terminal.full {
-            return (sign, tint, None);
-        }
-        let set =
-            background(&styles, scope).filter(|&c| (luminance(c) < 0.5) == dark && span.holds(c));
-        let mixed = role.unwrap_or(hue);
-        let row = set.unwrap_or_else(|| toward(bg, mixed, side(ROW, dark)));
-        let word = toward(row, mixed, side(WORD, dark));
-        (sign, rgb(row), Some(rgb(word)))
+    let ground = Ground {
+        bg,
+        dark,
+        styles: &styles,
+        full: terminal.full,
     };
-    let tints = Tints::of(dark, false);
-    let (removed, removed_row, removed_word) =
-        change("markup.deleted.diff", error, REDDISH, tints.removed);
-    let (added, added_row, added_word) =
-        change("markup.inserted.diff", success, GREENISH, tints.added);
-    let bar = if terminal.full {
-        rgb(toward(bg, fg, side(BAR, dark)))
+    let deep = Tints::of(dark, false);
+    let removed = change(
+        &REMOVED,
+        nearest(&colors, &RED),
+        &ground,
+        (deep.removed, deep.removed_word),
+    );
+    let added = change(
+        &ADDED,
+        nearest(&colors, &GREEN),
+        &ground,
+        (deep.added, deep.added_word),
+    );
+    let on = if terminal.full {
+        rgb(toward(bg, fg, share(BAR, dark)))
     } else {
-        tints.bar
+        deep.bar
     };
     Some(Palette {
         name: name.to_owned(),
         accent,
-        success: added,
-        error: removed,
+        success: added.sign,
+        error: removed.sign,
         warning: pick(&YELLOW, Color::Yellow),
-        removed: Change {
-            sign: removed,
-            row: removed_row,
-            word: removed_word.unwrap_or(tints.removed_word),
+        removed,
+        added,
+        bar: Bar {
+            on,
+            text: Some(depth(fg, terminal.full)),
         },
-        added: Change {
-            sign: added,
-            row: added_row,
-            word: added_word.unwrap_or(tints.added_word),
-        },
-        bar,
-        text: Some(depth(fg, terminal.full)),
         dark,
-        syntax: syntax.clone(),
+        syntax: *syntax,
     })
 }
 
 const WHITE: Rgb = (255, 255, 255);
 const BLACK: Rgb = (0, 0, 0);
 
-/// A side of a diff: what stands for its role where the theme has no
-/// color for it (the terminal's own, and a color to tint the rows with),
-/// and the hues a row the theme sets must read as (zenburn sets one gray
-/// under both sides).
-type Fallback = (Color, Rgb, &'static Hue);
+/// What a theme's colors are drawn on: its background, which side of light
+/// and dark that is, its rules, and whether the terminal takes 24 bits.
+struct Ground<'a> {
+    bg: Rgb,
+    dark: bool,
+    styles: &'a Highlighter<'a>,
+    full: bool,
+}
 
-const REDDISH: Fallback = (Color::Red, (220, 50, 50), &RED);
-const GREENISH: Fallback = (Color::Green, (50, 180, 50), &GREEN);
+/// A side of a diff.
+struct Side {
+    /// The scope a theme sets the side's rows' background on.
+    scope: &'static str,
+    /// Its role in the terminal's own colors, where the theme has none.
+    named: Color,
+    /// What tints its rows where the theme has no color for its role.
+    tint: Rgb,
+    /// The hues a row the theme sets must read as (zenburn sets one gray
+    /// under both sides).
+    hue: &'static Hue,
+}
+
+const REMOVED: Side = Side {
+    scope: "markup.deleted.diff",
+    named: Color::Red,
+    tint: (220, 50, 50),
+    hue: &RED,
+};
+const ADDED: Side = Side {
+    scope: "markup.inserted.diff",
+    named: Color::Green,
+    tint: (50, 180, 50),
+    hue: &GREEN,
+};
+
+/// How `side` is drawn on `ground`, `role` the theme's color for it; with
+/// no 24 bits, on `deep`, the 256-color palette's own (row, word) picks for
+/// the theme's side of light and dark.
+fn change(side: &Side, role: Option<Rgb>, ground: &Ground<'_>, deep: (Color, Color)) -> Change {
+    let sign = role.map_or(side.named, |c| depth(c, ground.full));
+    if !ground.full {
+        let (row, word) = deep;
+        return Change { sign, row, word };
+    }
+    let mixed = role.unwrap_or(side.tint);
+    let row = background(ground.styles, side.scope)
+        .filter(|&c| (luminance(c) < 0.5) == ground.dark && side.hue.holds(c))
+        .unwrap_or_else(|| toward(ground.bg, mixed, share(ROW, ground.dark)));
+    let word = toward(row, mixed, share(WORD, ground.dark));
+    Change {
+        sign,
+        row: rgb(row),
+        word: rgb(word),
+    }
+}
 
 /// `from` with `share` of `to` mixed in, never past the middle of light
 /// and dark: a tint stays on its background's side, whatever the color
@@ -184,7 +225,7 @@ fn toward(from: Rgb, to: Rgb, share: f32) -> Rgb {
 }
 
 /// The share for a dark background, or for a light one.
-fn side(shares: (f32, f32), dark: bool) -> f32 {
+fn share(shares: (f32, f32), dark: bool) -> f32 {
     if dark { shares.0 } else { shares.1 }
 }
 

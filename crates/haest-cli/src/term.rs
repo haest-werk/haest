@@ -4,6 +4,7 @@
 //! a JSON line with --json. It is also the one reader of stdin at a time (the
 //! REPL prompt, or one approval ask).
 
+mod question;
 mod show;
 
 use std::{
@@ -15,17 +16,16 @@ use std::{
 use haest::{
     core::{compaction::CompactionResult, remedy::Limit, task_board::Task},
     runtime::{HubUi, Ui},
-    session::{Body, Frame, Hub},
+    session::{Frame, Hub},
     tools::{Job, SubagentEvent},
-    wire::{Envelope, Level, Outbound, Path, WIRE_V, now_ms},
+    wire::Level,
 };
-use tokio::sync::{oneshot, watch};
+use tokio::sync::watch;
 
 pub(crate) use self::show::show;
 use crate::{
     agents::AgentLog,
-    ask,
-    render::{Asked, Exit, Kind, Renderer},
+    render::{Exit, Renderer},
 };
 
 #[cfg(test)]
@@ -99,77 +99,6 @@ impl TermUi {
         self.term.lock().unwrap().refused(why);
     }
 
-    /// Asks this terminal's own question, answered on the next line (see
-    /// `ask.rs`): it goes into the stream, and once the terminal draws it,
-    /// everything else the stream carries waits until the guard says it was
-    /// answered (or drops, an ask given up), so the question stays the last
-    /// thing on the screen while the human reads it. `approval`: the
-    /// approval ask peers were given for the same question. While it is on
-    /// the screen, the terminal's status says `asked`. `hidden`: what is
-    /// typed to it never shows (an ANVIL `secret`), from its first draw on.
-    pub(crate) fn ask(
-        &self,
-        question: &str,
-        approval: Option<u64>,
-        asked: Asked,
-        hidden: bool,
-    ) -> Answering<'_> {
-        let (tell, drawn) = oneshot::channel();
-        let ask = Outbound::Ask {
-            text: question.to_string(),
-            approval,
-        };
-        // Under the terminal's lock: the renderer knows which frame is the
-        // question before it can draw that frame.
-        let mut term = self.term.lock().unwrap();
-        let hub = self.lines.hub();
-        let seq = hub.publish(Path::main(), ask.clone());
-        // The frame as the stream has it (its time is now, not the hub's
-        // stamp: the same moment, to the millisecond or so).
-        let frame = Envelope {
-            v: WIRE_V,
-            sid: hub.sid().to_string(),
-            seq,
-            ts: now_ms(),
-            path: Path::main(),
-            msg: None,
-            body: Body::Wire(ask),
-        };
-        term.answering(frame, tell, asked, hidden);
-        drop(term);
-        Answering {
-            ui: self,
-            drawn,
-            hidden,
-            enter: false,
-        }
-    }
-
-    /// The line the human types at `question`, drawn as the terminal's own
-    /// question ([`Self::ask`]), ended with Enter; `hidden`: not shown as it
-    /// is typed. None on Ctrl+D (keys typed before it included) or Ctrl+C,
-    /// or when the question can no longer be drawn (the conversation
-    /// ended).
-    pub(crate) async fn line(&self, question: &str, hidden: bool) -> Option<String> {
-        let _terminal = self.stdin.lock().await;
-        // The terminal's status says a question waits, never which.
-        let asking = Asked {
-            kind: Kind::Question,
-            tool: None,
-        };
-        let mut answering = self.ask(question, None, asking, hidden);
-        if !answering.drawn().await {
-            return None;
-        }
-        // In the TUI's pane while it is up, as an approval is answered there.
-        let line = tokio::select! {
-            line = answering.read() => line,
-            _ = tokio::signal::ctrl_c() => None,
-        };
-        answering.answered(line.as_deref());
-        line
-    }
-
     /// `text` as a notice once the stream has ended: numbered and kept as its
     /// next frame, which no subscriber gets any more, so it is returned for
     /// the caller to hand on, as the stream keeps it. None if the ring lost
@@ -214,54 +143,6 @@ impl TermUi {
         match frame {
             Some(frame) => term.frame(&frame, Instant::now()),
             None => term.notice(level, text),
-        }
-    }
-}
-
-/// Brackets the read of a question's answer ([`TermUi::ask`]).
-pub(crate) struct Answering<'a> {
-    ui: &'a TermUi,
-    /// Told once the terminal has drawn the question.
-    drawn: oneshot::Receiver<()>,
-    /// What is typed to it never shows.
-    hidden: bool,
-    /// The human ended the question's line.
-    enter: bool,
-}
-
-impl Answering<'_> {
-    /// Waits until the terminal has drawn the question: only what is typed
-    /// from then on answers it. False when it never will be (the stream the
-    /// terminal shows has ended).
-    pub(crate) async fn drawn(&mut self) -> bool {
-        (&mut self.drawn).await.is_ok()
-    }
-
-    /// The line the human types to the question once it is drawn: in the
-    /// TUI's pane while it is up, which reads the keys, else at the
-    /// terminal (`ask.rs`); never shown as it is typed when the question
-    /// is hidden. None as [`Self::answered`] takes it.
-    pub(crate) async fn read(&self) -> Option<String> {
-        let pane = self.ui.term.lock().unwrap().pane_reply();
-        match pane {
-            Some(reply) => reply.await.ok().flatten(),
-            None if self.hidden => ask::read_hidden().await,
-            None => ask::read_answer().await,
-        }
-    }
-
-    /// The read is over: `line` is what the human typed (None: stdin
-    /// closed, or Ctrl+D after keys). Only Enter ended the question's line
-    /// on the screen.
-    pub(crate) fn answered(mut self, line: Option<&str>) {
-        self.enter = line.is_some_and(|l| l.ends_with('\n'));
-    }
-}
-
-impl Drop for Answering<'_> {
-    fn drop(&mut self) {
-        if let Ok(mut term) = self.ui.term.lock() {
-            term.answered(self.enter);
         }
     }
 }

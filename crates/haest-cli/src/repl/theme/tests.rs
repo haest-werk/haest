@@ -42,11 +42,33 @@ fn a_theme_is_picked_by_its_number_or_its_name() {
 }
 
 /// Keeping a theme says the line that keeps it in the config file, and
-/// that file.
+/// that file, under the home as `~`. The setting spells the name as one
+/// can, and finds the theme: a file's name may have spaces and quotes.
 #[test]
 fn keeping_a_theme_says_how_to_keep_it_past_this_run() {
-    let said = kept("dracula", Path::new("/c"));
+    let said = kept("dracula", Path::new("/h/.config/haest"), Path::new("/h"));
     assert!(said.contains("theme = \"dracula\""), "{said}");
-    assert!(said.contains("/c/config.toml"), "{said}");
+    assert!(said.contains("~/.config/haest/config.toml"), "{said}");
     assert!(said.contains("HAEST_THEME=dracula"), "{said}");
+    let elsewhere = kept("dracula", Path::new("/c"), Path::new("/h"));
+    assert!(elsewhere.contains("/c/config.toml"), "{elsewhere}");
+    for name in ["My Theme", "say \"hi\" \\ there"] {
+        let list = [Listed {
+            name: name.into(),
+            source: palette::Source::File(format!("/c/themes/{name}.tmTheme").into()),
+        }];
+        let said = kept(name, Path::new("/c"), Path::new("/h"));
+        let setting = palette::slug(name);
+        assert!(
+            setting.chars().all(|c| c.is_alphanumeric() || c == '-'),
+            "{setting}"
+        );
+        assert!(said.contains(&format!("theme = \"{setting}\"")), "{said}");
+        assert!(
+            said.contains(&format!("HAEST_THEME={setting} "))
+                || said.ends_with(&format!("HAEST_THEME={setting}.")),
+            "{said}"
+        );
+        assert_eq!(palette::find(&list, &setting), Some(&list[0]), "{name}");
+    }
 }

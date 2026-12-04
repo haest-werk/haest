@@ -77,7 +77,10 @@ impl<O: Write, E: Write> Renderer<O, E> {
 /// the first, each line as typed (inert, tabs as spaces) in the theme's
 /// text color on the bar, cut at `width` into rows under the first's text.
 pub(super) fn echo_rows(text: &str, width: usize, palette: &Palette) -> Vec<Line> {
-    let (on, text_color) = palette.bar();
+    let palette::Bar {
+        on,
+        text: text_color,
+    } = palette.bar;
     let bar = Style {
         fg: text_color,
         ..Style::default().on(on)

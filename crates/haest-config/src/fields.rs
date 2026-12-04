@@ -221,11 +221,15 @@ pub struct Config {
     pub ui: UiMode,
     /// The colors haest-cli draws in, by the theme's name, as written:
     /// haest-cli looks it up and says when it has none by that name.
-    /// Default `ansi`, the terminal's own colors.
+    /// Default [`Config::DEFAULT_THEME`].
     pub theme: String,
 }
 
 impl Config {
+    /// The `theme` haest-cli draws in unless one is named: `ansi`, the
+    /// terminal's own colors.
+    pub const DEFAULT_THEME: &'static str = "ansi";
+
     /// Bare haest working in `cwd` with `home` as the home dir
     /// ([`Settings::bare`]), and the loader's own settings at their defaults:
     /// no profile, no trusted dirs, `env_passthrough = core`, no `env`, `mcp`
@@ -324,7 +328,7 @@ impl From<Settings> for Config {
             spinner: true,
             term_status: TermStatus::Auto,
             ui: UiMode::Line,
-            theme: "ansi".into(),
+            theme: Self::DEFAULT_THEME.into(),
         }
     }
 }

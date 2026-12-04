@@ -4,7 +4,6 @@
 use std::path::{Path, PathBuf};
 
 use super::*;
-use crate::palette::themes_dir;
 
 /// Every theme there is, with one of the human's own.
 fn listed() -> Vec<Listed> {
@@ -80,15 +79,46 @@ fn the_list_numbers_every_theme_down_columns_that_fit() {
     assert_eq!(one.len(), list.len(), "one column where no two fit");
 }
 
+/// A name is as wide as the columns it takes on the screen: one of wide
+/// letters, fewer of them than the longest name has, still fits its column.
+#[test]
+fn a_wide_name_is_measured_by_the_columns_it_takes() {
+    let mut list = palette::list(Path::new("/nowhere"));
+    list.push(Listed {
+        name: "\u{30c6}\u{30fc}\u{30de}".repeat(5),
+        source: Source::File(PathBuf::from("/c/themes/wide.tmTheme")),
+    });
+    for width in [60, 80, 100, 120] {
+        let rows = grid(&list, width, |_| Style::default());
+        let widest = rows.iter().map(Line::width).max().unwrap();
+        assert!(widest <= width, "{widest} columns in {width}");
+    }
+}
+
+/// The theme drawn in now is the one name in the accent, bold; the
+/// human's own are named after the list, with where they are.
+#[test]
+fn the_list_marks_the_theme_drawn_in_now() {
+    let accent = markdown::Color::Magenta;
+    let rows = listing(&listed(), "dracula", "~/.config/haest/themes", 80, accent);
+    let marked = Style::fg(accent).add(Modifier::BOLD);
+    let spans = rows.iter().flat_map(|r| &r.spans);
+    let styled: Vec<&Span> = spans.filter(|s| s.style == marked).collect();
+    assert_eq!(styled.len(), 1, "{styled:?}");
+    assert!(styled[0].text.ends_with(" dracula"), "{styled:?}");
+    let last = rows.last().unwrap().text();
+    assert!(last.contains("~/.config/haest/themes") && last.contains("Mine"));
+}
+
 /// The list goes to stderr with what it says of the human's own themes
 /// after it; through a pipe, as text alone.
 #[test]
 fn the_list_names_the_humans_own_themes_and_where_they_go() {
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let mut r = Renderer::new(&mut out, &mut err, false, false).tool_blocks(|| 60);
-    r.themes(&listed(), "ansi", &themes_dir(Path::new("/c")));
+    r.themes(&listed(), "ansi", "/c/themes");
     let theirs = palette::list(Path::new("/nowhere"));
-    r.themes(&theirs, "ansi", &themes_dir(Path::new("/c")));
+    r.themes(&theirs, "ansi", "/c/themes");
     drop(r);
     let err = String::from_utf8(err).unwrap();
     assert!(out.is_empty());

@@ -10,7 +10,7 @@ use two_face::theme::{EmbeddedLazyThemeSet, EmbeddedThemeName};
 
 use super::{
     rgb::{Rgb, hue, luminance},
-    themes::{Source, embedded},
+    themes::{Source, chosen, embedded},
     *,
 };
 
@@ -47,7 +47,7 @@ fn rgb_of(c: Color) -> Rgb {
 
 /// Every color a palette draws in, its tints included.
 fn every_color(p: &Palette) -> Vec<Color> {
-    let (bar, text) = p.bar();
+    let Bar { on: bar, text } = p.bar;
     let mut all = vec![p.accent, p.success, p.error, p.warning, bar];
     all.extend(text);
     for change in [p.removed, p.added] {
@@ -96,11 +96,11 @@ fn ansi_is_the_terminals_own_colors() {
             named,
             [Color::Cyan, Color::Green, Color::Red, Color::Yellow]
         );
-        assert_eq!(p.bar().1, None);
+        assert_eq!(p.bar.text, None);
         let tints = Tints::of(!terminal.light, terminal.full);
         assert_eq!(p.removed.row, tints.removed);
         assert_eq!(p.added.word, tints.added_word);
-        assert_eq!(p.bar().0, tints.bar);
+        assert_eq!(p.bar.on, tints.bar);
     }
 }
 
@@ -133,7 +133,7 @@ fn a_light_theme_never_gets_dark_tints() {
         let light = luminance(bg) >= 0.5;
         let p = of(name, FULL);
         let tints = [p.removed.row, p.removed.word, p.added.row, p.added.word];
-        for tint in tints.into_iter().chain([p.bar().0]) {
+        for tint in tints.into_iter().chain([p.bar.on]) {
             let tint_light = luminance(rgb_of(tint)) >= 0.5;
             assert_eq!(tint_light, light, "{name:?}: {tint:?} on {bg:?}");
         }
@@ -216,7 +216,7 @@ fn every_bat_theme_is_listed_once_and_loads() {
     for listed in &all {
         let same = find(&all, &listed.name);
         assert_eq!(same, Some(listed), "{} is found as itself", listed.name);
-        assert!(load(listed).is_ok(), "{}", listed.name);
+        assert!(load(listed, Path::new("/h")).is_ok(), "{}", listed.name);
     }
 }
 
@@ -264,25 +264,33 @@ fn your_own_themes_are_listed_by_file_name() {
         dracula.source,
         Source::File(dir.path().join("dracula.tmtheme"))
     );
-    let (palette, warning) = chosen("MINE", dir.path(), FULL);
+    let (palette, warning) = chosen("MINE", dir.path(), Path::new("/h"), FULL);
     assert_eq!((palette.name(), warning), ("Mine", None));
-    assert_eq!(palette.bar().1, Some(Color::Rgb(0xe0, 0xe0, 0xe0)));
+    assert_eq!(palette.bar.text, Some(Color::Rgb(0xe0, 0xe0, 0xe0)));
 }
 
 /// A theme that cannot be drawn in, a file that is no theme or a name
-/// that names none, gives `ansi` and one warning naming it.
+/// that names none, gives `ansi` and one warning naming it, and the file
+/// or the dir under the home as `~`.
 #[test]
 fn a_theme_that_cannot_be_drawn_falls_back_to_ansi_with_one_warning() {
-    let dir = tempfile::tempdir().unwrap();
-    let broken = dir.path().join("broken.tmTheme");
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().join("themes");
+    std::fs::create_dir(&dir).unwrap();
+    let broken = dir.join("broken.tmTheme");
     std::fs::write(&broken, "<plist><dict><key>settings").unwrap();
-    let (palette, warning) = chosen("broken", dir.path(), FULL);
+    let (palette, warning) = chosen("broken", &dir, home.path(), FULL);
     assert_eq!(palette.name(), DEFAULT);
     let warning = warning.unwrap();
+    assert!(warning.contains("~/themes/broken.tmTheme"), "{warning}");
+    let (_, warning) = chosen("broken", &dir, Path::new("/elsewhere"), FULL);
+    let warning = warning.unwrap();
     assert!(warning.contains(&broken.display().to_string()), "{warning}");
-    let (palette, warning) = chosen("no-such-theme", dir.path(), FULL);
+    let (palette, warning) = chosen("no-such-theme", &dir, home.path(), FULL);
     assert_eq!(palette.name(), DEFAULT);
-    assert!(warning.unwrap().contains("no-such-theme"));
-    let (palette, warning) = chosen("Dracula", dir.path(), FULL);
+    let warning = warning.unwrap();
+    assert!(warning.contains("no-such-theme"), "{warning}");
+    assert!(warning.contains("~/themes"), "{warning}");
+    let (palette, warning) = chosen("Dracula", &dir, home.path(), FULL);
     assert_eq!((palette.name(), warning), ("dracula", None));
 }

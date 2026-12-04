@@ -24,8 +24,7 @@ pub(crate) struct Place {
 impl Place {
     /// `cwd`, `home` the home directory; its branch read now.
     pub(crate) fn of(cwd: PathBuf, home: &Path) -> Self {
-        let shown = inert(&under_home(&cwd, home).unwrap_or_else(|| cwd.display().to_string()))
-            .into_owned();
+        let shown = shown(&cwd, home);
         let branch = branch(&cwd);
         let home = home.to_owned();
         Self {
@@ -74,6 +73,13 @@ pub(crate) fn checkout(home: &Path, rel: &str, branch: &str) -> PathBuf {
     std::fs::create_dir_all(dir.join(".git")).unwrap();
     std::fs::write(dir.join(".git/HEAD"), format!("ref: refs/heads/{branch}\n")).unwrap();
     dir
+}
+
+/// `path` as the terminal shows it: under `home` after `~`, anywhere else
+/// as it is; [`inert`].
+pub(crate) fn shown(path: &Path, home: &Path) -> String {
+    let shown = under_home(path, home).unwrap_or_else(|| path.display().to_string());
+    inert(&shown).into_owned()
 }
 
 /// `path` with `home` as `~`, when it is under it (a home of `/`, which

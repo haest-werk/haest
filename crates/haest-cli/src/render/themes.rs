@@ -4,10 +4,11 @@
 //! draws one: the human's turn on its bar, an answer with code in its
 //! prose and a code block, an edit's diff, and a command that failed.
 
-use std::{io::Write, path::Path};
+use std::io::Write;
 
 use haest::{ToolCall, ToolOutput};
 use serde_json::json;
+use unicode_width::UnicodeWidthStr;
 
 use super::{
     Lead, Renderer,
@@ -15,7 +16,7 @@ use super::{
     tool::{self, Block, Look},
 };
 use crate::{
-    markdown::{self, DIM, Line, Modifier, Span, Style},
+    markdown::{self, Color, DIM, Line, Modifier, Span, Style},
     palette::{self, Listed, Source},
 };
 
@@ -49,32 +50,12 @@ const FILE: &str = "src/greet.rs";
 const GUTTER: usize = 3;
 
 impl<O: Write, E: Write> Renderer<O, E> {
-    /// The themes in `list`, numbered in columns as wide as the screen,
-    /// `current` (the one drawn in now) in the accent; then the human's own
-    /// in `mine`, or where they go.
-    pub(crate) fn themes(&mut self, list: &[Listed], current: &str, mine: &Path) {
+    /// The themes in `list` ([`listing`]), `current` the one drawn in now,
+    /// `mine` where the human's own go, as the terminal shows it.
+    pub(crate) fn themes(&mut self, list: &[Listed], current: &str, mine: &str) {
         let width = (self.columns)().saturating_sub(1);
-        let accent = Style::fg(palette::current().accent).add(Modifier::BOLD);
-        let mut rows = vec![Line::default()];
-        rows.extend(grid(list, width, |l| {
-            if l.name == current {
-                accent
-            } else {
-                Style::default()
-            }
-        }));
-        let yours: Vec<&str> = list
-            .iter()
-            .filter(|l| matches!(l.source, Source::File(_)))
-            .map(|l| l.name.as_str())
-            .collect();
-        let dir = mine.display();
-        let said = match yours.as_slice() {
-            [] => format!("Your own go in {dir}, as .tmTheme files."),
-            names => format!("Yours, from {dir}: {}.", names.join(", ")),
-        };
-        rows.push(Line::default());
-        rows.push(Line::from(vec![Span::styled(said, DIM)]));
+        let accent = palette::current().accent;
+        let rows = listing(list, current, mine, width, accent);
         self.end_line();
         self.put_block(Block { rows, whole: None });
     }
@@ -115,6 +96,33 @@ impl<O: Write, E: Write> Renderer<O, E> {
     }
 }
 
+/// The themes in `list`, numbered in columns `width` wide, `current` in
+/// bold `accent`; then the human's own, from `mine`, or that theirs go
+/// there.
+fn listing(list: &[Listed], current: &str, mine: &str, width: usize, accent: Color) -> Vec<Line> {
+    let marked = Style::fg(accent).add(Modifier::BOLD);
+    let mut rows = vec![Line::default()];
+    rows.extend(grid(list, width, |l| {
+        if l.name == current {
+            marked
+        } else {
+            Style::default()
+        }
+    }));
+    let yours: Vec<&str> = list
+        .iter()
+        .filter(|l| matches!(l.source, Source::File(_)))
+        .map(|l| l.name.as_str())
+        .collect();
+    let said = match yours.as_slice() {
+        [] => format!("Add your own as .tmTheme files in {mine}."),
+        names => format!("Your own, from {mine}: {}.", names.join(", ")),
+    };
+    rows.push(Line::default());
+    rows.push(Line::from(vec![Span::styled(said, DIM)]));
+    rows
+}
+
 /// `list`'s names, numbered from 1, down each column then across, as many
 /// columns as `width` holds; each in its `style`.
 fn grid(list: &[Listed], width: usize, style: impl Fn(&Listed) -> Style) -> Vec<Line> {
@@ -123,7 +131,7 @@ fn grid(list: &[Listed], width: usize, style: impl Fn(&Listed) -> Style) -> Vec<
     let widest = list
         .iter()
         .enumerate()
-        .map(|(i, l)| cell(i, l).chars().count())
+        .map(|(i, l)| cell(i, l).width())
         .max()
         .unwrap_or(0);
     let columns = (width / (widest + GUTTER)).max(1);
@@ -133,7 +141,7 @@ fn grid(list: &[Listed], width: usize, style: impl Fn(&Listed) -> Style) -> Vec<
             let mut spans = Vec::new();
             for (i, l) in list.iter().enumerate().skip(row).step_by(height.max(1)) {
                 let text = cell(i, l);
-                let pad = widest + GUTTER - text.chars().count();
+                let pad = widest + GUTTER - text.width();
                 spans.push(Span::styled(text, style(l)));
                 spans.push(Span::plain(" ".repeat(pad)));
             }

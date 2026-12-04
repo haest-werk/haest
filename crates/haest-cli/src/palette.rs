@@ -23,10 +23,12 @@
 //! not.
 //!
 //! haest draws in the palette [`set`] last installed ([`current`]): the
-//! `theme` setting's as it starts, then `/theme`'s.
+//! `theme` setting's once a terminal that shows color opens ([`install`]),
+//! then `/theme`'s.
 
 mod derive;
 mod rgb;
+mod terminal;
 mod themes;
 
 use std::{
@@ -36,11 +38,14 @@ use std::{
 
 use syntect::highlighting::{self, Theme};
 
-pub(crate) use self::themes::{DEFAULT, Listed, Source, chosen, find, list, load, themes_dir};
+use self::terminal::Tints;
+pub(crate) use self::{
+    terminal::Terminal,
+    themes::{DEFAULT, Listed, Source, find, install, list, load, slug, themes_dir},
+};
 use crate::markdown::Color;
 
 /// The roles and tints haest draws in, and the colors of code.
-#[derive(Clone)]
 pub(crate) struct Palette {
     /// The theme's name, as `/theme` lists it.
     name: String,
@@ -57,9 +62,7 @@ pub(crate) struct Palette {
     /// A diff's added lines.
     pub(crate) added: Change,
     /// Under the human's turn.
-    bar: Color,
-    /// The text on the bar: the theme's own; None, the terminal's.
-    text: Option<Color>,
+    pub(crate) bar: Bar,
     /// The tints are dark: code in the terminal's colors on a changed line
     /// is drawn bright.
     dark: bool,
@@ -78,100 +81,25 @@ pub(crate) struct Change {
     pub(crate) word: Color,
 }
 
+/// The bar under the human's turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Bar {
+    /// Its background.
+    pub(crate) on: Color,
+    /// The text on it: the theme's own; None, the terminal's.
+    pub(crate) text: Option<Color>,
+}
+
 /// The colors of code: a syntax theme, drawn as deep as the terminal
-/// takes.
-#[derive(Clone)]
+/// takes. A copy is cheap: a highlighter keeps the one its block started
+/// in when `/theme` swaps the palette.
+#[derive(Clone, Copy)]
 pub(crate) struct Syntax {
-    /// Shared: a highlighter keeps the theme its block started in when
-    /// `/theme` swaps the palette.
-    theme: Arc<Theme>,
+    /// bat's, or a file of the human's kept for the run ([`load`]).
+    theme: &'static Theme,
     /// 24-bit color shows; else a color of the theme's own is the
     /// 256-color palette's nearest.
     full: bool,
-}
-
-/// What the terminal says of itself, in its variables.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct Terminal {
-    /// It takes 24-bit color: `COLORTERM` is `truecolor` or `24bit`.
-    pub(crate) full: bool,
-    /// Its background is light: `COLORFGBG`'s is white (7 or 15), as rxvt,
-    /// Konsole and iTerm2 set it. A light terminal that does not say so
-    /// counts as dark.
-    pub(crate) light: bool,
-}
-
-impl Terminal {
-    /// As the terminal's variables (`var`) say.
-    pub(crate) fn of(var: impl Fn(&str) -> Option<String>) -> Self {
-        let full = var("COLORTERM").is_some_and(|c| c == "truecolor" || c == "24bit");
-        let light = var("COLORFGBG")
-            .and_then(|c| c.rsplit(';').next().map(str::to_owned))
-            .is_some_and(|bg| bg == "7" || bg == "15");
-        Self { full, light }
-    }
-
-    /// As this process's environment says.
-    pub(crate) fn here() -> Self {
-        Self::of(|name| std::env::var(name).ok())
-    }
-}
-
-/// A diff's tints and the bar's, as the terminal's own colors get them.
-struct Tints {
-    removed: Color,
-    removed_word: Color,
-    added: Color,
-    added_word: Color,
-    bar: Color,
-}
-
-/// Claude Code's dark tints.
-const DARK: Tints = Tints {
-    removed: Color::Rgb(61, 1, 0),
-    removed_word: Color::Rgb(92, 2, 0),
-    added: Color::Rgb(2, 40, 0),
-    added_word: Color::Rgb(4, 71, 0),
-    bar: Color::Rgb(55, 55, 55),
-};
-
-/// Their nearest in the 256-color palette, picked by eye: the nearest by
-/// distance turns a dark green gray.
-const DARK_256: Tints = Tints {
-    removed: Color::Indexed(52),
-    removed_word: Color::Indexed(88),
-    added: Color::Indexed(22),
-    added_word: Color::Indexed(28),
-    bar: Color::Indexed(237),
-};
-
-/// Under dark text on a light background.
-const LIGHT: Tints = Tints {
-    removed: Color::Rgb(255, 225, 225),
-    removed_word: Color::Rgb(255, 185, 185),
-    added: Color::Rgb(225, 250, 225),
-    added_word: Color::Rgb(180, 240, 180),
-    bar: Color::Rgb(235, 235, 235),
-};
-
-const LIGHT_256: Tints = Tints {
-    removed: Color::Indexed(224),
-    removed_word: Color::Indexed(217),
-    added: Color::Indexed(194),
-    added_word: Color::Indexed(157),
-    bar: Color::Indexed(254),
-};
-
-impl Tints {
-    /// The tints for a `dark` background, 24-bit where `full`.
-    const fn of(dark: bool, full: bool) -> &'static Self {
-        match (dark, full) {
-            (true, true) => &DARK,
-            (true, false) => &DARK_256,
-            (false, true) => &LIGHT,
-            (false, false) => &LIGHT_256,
-        }
-    }
 }
 
 /// The `ansi` theme on a dark terminal that does not say it takes 24-bit
@@ -194,9 +122,9 @@ impl Palette {
     /// background of its own sets every color ([`derive`](mod@derive)); one without
     /// (bat's `ansi` and `base16`s, which name the terminal's own colors)
     /// gets the terminal's roles and tints, and colors only code.
-    pub(crate) fn of(name: &str, theme: Theme, terminal: Terminal) -> Self {
+    pub(crate) fn of(name: &str, theme: &'static Theme, terminal: Terminal) -> Self {
         let syntax = Syntax {
-            theme: Arc::new(theme),
+            theme,
             full: terminal.full,
         };
         if let Some(palette) = derive::derived(name, &syntax, terminal) {
@@ -220,8 +148,10 @@ impl Palette {
                 row: tints.added,
                 word: tints.added_word,
             },
-            bar: tints.bar,
-            text: None,
+            bar: Bar {
+                on: tints.bar,
+                text: None,
+            },
             dark,
             syntax,
         }
@@ -230,12 +160,6 @@ impl Palette {
     /// The theme's name, as `/theme` lists it.
     pub(crate) fn name(&self) -> &str {
         &self.name
-    }
-
-    /// The bar under the human's turn: its background, and the theme's
-    /// text color on it (none: the terminal's).
-    pub(crate) fn bar(&self) -> (Color, Option<Color>) {
-        (self.bar, self.text)
     }
 
     /// `fg`, a color of code on a changed line's tint: on a dark tint, one
@@ -269,16 +193,15 @@ impl fmt::Debug for Palette {
             .field("removed", &self.removed)
             .field("added", &self.added)
             .field("bar", &self.bar)
-            .field("text", &self.text)
             .field("dark", &self.dark)
             .finish_non_exhaustive()
     }
 }
 
 impl Syntax {
-    /// The syntax theme, for a highlighter to match its scopes.
-    pub(crate) fn theme(&self) -> &Arc<Theme> {
-        &self.theme
+    /// The syntax theme.
+    pub(crate) fn theme(&self) -> &'static Theme {
+        self.theme
     }
 
     /// A theme's color as haest draws it, bat's convention: one whose
@@ -331,8 +254,8 @@ pub(crate) fn current() -> Arc<Palette> {
 }
 
 /// From now on haest draws in `palette`.
-pub(crate) fn set(palette: Palette) {
-    *CURRENT.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(palette);
+pub(crate) fn set(palette: impl Into<Arc<Palette>>) {
+    *CURRENT.write().unwrap_or_else(PoisonError::into_inner) = palette.into();
 }
 
 #[cfg(test)]

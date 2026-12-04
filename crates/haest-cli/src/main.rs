@@ -160,14 +160,13 @@ async fn main() -> ExitCode {
         return acp::serve(env, cli.settings, cwd, home).await;
     }
     let defaults = Settings::bare(cwd, home);
-    let mut loaded = match Loader::standard(defaults, env, cli.settings.clone())
+    let loaded = match Loader::standard(defaults, env, cli.settings.clone())
         .load(&RealFs)
         .await
     {
         Ok(l) => l,
         Err(e) => return fail(2, load_failed(e)),
     };
-    draw_in_theme(&mut loaded);
     match command {
         Some(cmd) => {
             if matches!(cmd, Command::Ctl(_)) {
@@ -177,16 +176,6 @@ async fn main() -> ExitCode {
         }
         None => conversation::run(&cli, loaded).await,
     }
-}
-
-/// From now on haest draws in the `theme` setting's palette; a theme it
-/// cannot draw in is a note, and `ansi`.
-fn draw_in_theme(loaded: &mut Loaded) {
-    let mine = palette::themes_dir(&loaded.config.settings.config_dir);
-    let terminal = palette::Terminal::here();
-    let (drawn, note) = palette::chosen(&loaded.config.theme, &mine, terminal);
-    palette::set(drawn);
-    loaded.notes.extend(note);
 }
 
 /// A run that always draws lines (`run`), asked for the TUI's pane with

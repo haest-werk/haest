@@ -335,7 +335,7 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   far (the terminal's own 16), any other of bat's 32 themes
   (`catppuccin-mocha`, `dracula`, `github`, `gruvbox-dark`, `nord`,
   `solarized-light`, ...), or a `.tmTheme` file of your own in
-  `<config_dir>/themes/`, by its file name (one named as one of bat's
+  `<config dir>/themes/`, by its file name (one named as one of bat's
   takes its place). A name is spelled in any case, its spaces and
   punctuation ignored. A theme with a background of its own sets every
   color haest draws from its own colors: code in the answer and in a diff,
@@ -346,20 +346,22 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   never paints the terminal's background, so a theme reads as meant on a
   background like its own. 24-bit where `COLORTERM` says so, otherwise
   each color is the 256-color palette's nearest. `NO_COLOR`, a pipe,
-  `--json` and `--stdio` get no color, as before. A name with no theme,
-  or a file haest cannot read as one, is named in one warning, and haest
+  `--json` and `--stdio` get no color, as before, and read no theme. A
+  name with no theme, or a file haest cannot read as one, is named in one
+  warning at the terminal (a path under your home as `~/...`), and haest
   draws in `ansi`. Reading theme files adds the `plist` and `quick-xml`
   crates to the build (syntect's `plist-load`).
 - haest-cli: `/theme`, in the line mode and the TUI, lists the themes,
   numbered. A number or a name draws in that theme at once, with a sample
   in it: your turn, an answer with code, an edit's diff and a failed
   command. Enter keeps it for the run, Ctrl+D or Ctrl+C goes back to the
-  theme before. `/theme <name>` skips the list. haest never writes your
-  config file, so keeping a theme prints the `theme = "<name>"` line for
-  `<config_dir>/config.toml`, and `HAEST_THEME=<name>`. `haest attach` has
-  no `/theme`.
+  theme before. `/theme <name>` skips the list, and shows it if the name
+  names no theme. haest never writes your config file, so keeping another
+  theme prints the `theme = "<name>"` line for `<config dir>/config.toml`,
+  and `HAEST_THEME=<name>`, the name spelled as a setting takes it
+  (`My Theme.tmTheme` is `my-theme`). `haest attach` has no `/theme`.
 - haest-config: the `theme` setting (`HAEST_THEME`, `--theme`) and
-  `Config::theme`, a `String`, default `"ansi"`. The settings key is new;
+  `Config::theme`, a `String`, default `Config::DEFAULT_THEME` (`"ansi"`). The settings key is new;
   nothing else in the wire formats changed. The `markdown` setting's
   description no longer says a code block's syntax is not highlighted.
 

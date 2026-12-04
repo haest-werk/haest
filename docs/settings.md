@@ -1030,7 +1030,7 @@ flag          --ui tui
 
 ### `theme`
 
-The colors haest draws in at a terminal: ansi (the terminal's own 16), one of bat's themes (catppuccin-mocha, dracula, github, ...; /theme lists them) or a .tmTheme file of your own in &lt;config_dir>/themes, by its file name. Spelled in any case, spaces and punctuation ignored.
+The colors haest draws in at a terminal: ansi (the terminal's own 16), one of bat's themes (catppuccin-mocha, dracula, github, ...; /theme lists them) or a .tmTheme file of your own in &lt;config dir>/themes, by its file name. Spelled in any case, spaces and punctuation ignored.
 A theme colors code (in the answer's code blocks and in a tool call's diff), the accent (inline code, the mark before your prompt), what says how something went (a call that worked or failed, a warning) and the tints under a diff's changed lines and under your turn. `ansi`, the default, follows the terminal's own theme, light or dark. A theme with a background of its own colors all of these from its own colors, and a light one gets light tints; haest never paints the terminal's background, so a theme reads as meant on a background like its own. 24-bit where `COLORTERM` is `truecolor` or `24bit`, else each color is the 256-color palette's nearest. `NO_COLOR`, a pipe, `--json` and `--stdio` get no color whatever this says. A name haest has no theme for, or a file it cannot read as one, is named in one warning and haest draws in `ansi`. `/theme` lists the themes and shows a sample of code and a diff in the one you pick, on the spot; it never writes your config file, so it prints the line that keeps it.
 
 - Takes: text

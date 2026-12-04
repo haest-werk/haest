@@ -503,3 +503,42 @@ fn stdio_with_ui_tui_set_is_driven_as_ever() {
     assert_eq!(code, Some(0), "{stderr}");
     assert!(!stderr.contains("tui"), "{stderr}");
 }
+
+/// `/theme dracula` in the pane draws its sample in Dracula's own colors
+/// at once; Ctrl+D at its question goes back to `ansi` (the pane's accent
+/// the terminal's cyan again), and haest goes on in the pane until a second
+/// Ctrl+D quits, the terminal as it was.
+#[test]
+fn theme_in_the_pane_switches_and_ctrl_d_goes_back() {
+    /// Dracula's green and its accent, 24-bit; the pane's `❯` in `ansi`'s
+    /// accent, the terminal's cyan.
+    const DRACULA_GREEN: &str = "38;2;80;250;123";
+    const DRACULA_ACCENT: &str = "38;2;107;229;253";
+    const ANSI_MARK: &str = "38;5;6;49m❯";
+    let home = Home::new("tui-theme");
+    let model = FakeModel::new([]);
+    home.serve(&model);
+    let (mut pty, end) = sized(100, 40);
+    let mut command = pane_command(&home, &[], &end);
+    command.env("COLORTERM", "truecolor");
+    let mut child = Reaped(command.spawn().unwrap());
+    answer_the_panes_questions(&mut pty);
+    let up = pty.wait_for(Duration::from_secs(30), |s| s.contains(PANE_UP));
+    assert!(up, "no pane:\n{:?}", pty.screen());
+    pty.type_keys("/theme dracula\r");
+    let sample = pty.wait_for(Duration::from_secs(30), |s| s.contains(DRACULA_GREEN));
+    assert!(sample, "no sample in Dracula:\n{:?}", pty.screen());
+    let since = pty.screen().len();
+    pty.type_keys("\x04");
+    let back = pty.wait_for(Duration::from_secs(30), |s| s[since..].contains(ANSI_MARK));
+    let after = pty.screen()[since..].to_owned();
+    assert!(back, "not back in ansi:\n{after:?}");
+    assert!(!after.contains(DRACULA_ACCENT), "{after:?}");
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "Ctrl+D at /theme quit haest"
+    );
+    pty.type_keys("\x04");
+    assert_eq!(exit_code(&mut child, &pty), Some(0), "{:?}", pty.screen());
+    left_as_it_was(&end, &pty);
+}

@@ -21,7 +21,7 @@ use std::{
 };
 
 use haest::{
-    config::{Loaded, Markdown},
+    config::{Config, Loaded},
     core::error::report,
     session::{Body, Frame},
     transport::{TransportError, UnixPeer, connect_session, running_sessions},
@@ -33,6 +33,7 @@ use tokio::sync::{mpsc, watch};
 use self::view::{Line, Shown, View};
 use crate::{
     ctl::connect,
+    palette,
     place::Place,
     prompt::Prompt,
     render::{Renderer, TerminalOptions, inert},
@@ -62,13 +63,9 @@ pub(crate) async fn run(id: Option<&str>, loaded: &Loaded) -> ExitCode {
             "that session may only be watched: haest ctl events {} --follow",
             short(&peer.hello().sid)
         )),
-        Ok(peer) => {
-            let settings = &loaded.config.settings;
-            let place = Place::of(settings.cwd.clone(), &settings.home);
-            attached(peer, &history, loaded.config.markdown, drawing, place)
-                .await
-                .map_err(|e| report(&*e))
-        }
+        Ok(peer) => attached(peer, &history, &loaded.config, drawing)
+            .await
+            .map_err(|e| report(&*e)),
         Err(why) => Err(why),
     };
     match done {
@@ -116,16 +113,15 @@ async fn pick(dir: &Path, id: Option<&str>) -> Result<UnixPeer, String> {
 }
 
 /// The terminal attached to `peer` until the human leaves (what to say
-/// then) or the session ends; `markdown` as the setting says, and drawn as
-/// `drawing` says: in the TUI's pane or as lines (with why, at a terminal
-/// that cannot show the pane `ui = "tui"` asked for). Paths are named from
-/// `place`, where this terminal is.
+/// then) or the session ends; markdown and the theme as `config` says, and
+/// drawn as `drawing` says: in the TUI's pane or as lines (with why, at a
+/// terminal that cannot show the pane `ui = "tui"` asked for). Paths are
+/// named from where this terminal is.
 async fn attached(
     mut peer: UnixPeer,
     history: &Path,
-    markdown: Markdown,
+    config: &Config,
     drawing: Drawing,
-    place: Place,
 ) -> anyhow::Result<String> {
     let sid = short(&peer.hello().sid).to_string();
     let (session, model) = match &peer.hello().body {
@@ -139,10 +135,17 @@ async fn attached(
     // No spinner: the prompt stays open while turns run, and holds the last
     // row.
     let opts = TerminalOptions {
-        markdown,
+        markdown: config.markdown,
         ..TerminalOptions::default()
     };
-    let term = Renderer::terminal(opts).watching().at_place(place);
+    let place = Place::of(config.settings.cwd.clone(), &config.settings.home);
+    let mut term = Renderer::terminal(opts).watching().at_place(place);
+    // The theme is read only where its colors show.
+    if term.shows_color()
+        && let Some(note) = palette::install(&config.theme, &config.settings)
+    {
+        term.notice(Level::Warning, &note);
+    }
     let term = Arc::new(Mutex::new(term));
     term.lock().unwrap().notice(
         Level::Info,

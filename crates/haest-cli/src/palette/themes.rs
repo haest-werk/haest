@@ -6,27 +6,35 @@
 //! place.
 
 use std::{
+    collections::HashMap,
     fs,
     io::{Cursor, Read},
     path::{Path, PathBuf},
-    sync::LazyLock,
+    sync::{LazyLock, Mutex, PoisonError},
 };
 
 use anyhow::Context;
+use haest::{config::Config, settings::Settings};
 use syntect::highlighting::{Theme, ThemeSet};
 use two_face::theme::{EmbeddedLazyThemeSet, EmbeddedThemeName};
 
 use super::{Palette, Terminal};
+use crate::{place, render::inert};
 
 /// The theme haest draws in unless told otherwise: the terminal's own
 /// colors.
-pub(crate) const DEFAULT: &str = "ansi";
+pub(crate) const DEFAULT: &str = Config::DEFAULT_THEME;
 
 /// The largest theme file read: a `.tmTheme` is a few dozen kilobytes.
 const LARGEST: u64 = 4 * 1024 * 1024;
 
 /// bat's themes, each read in full only once it is drawn in.
 static EMBEDDED: LazyLock<EmbeddedLazyThemeSet> = LazyLock::new(two_face::theme::extra);
+
+/// The human's themes read so far, by file, each kept for the run: a
+/// palette's rules borrow their theme for as long as haest draws in it. A
+/// file is read once; an edit to it shows after a restart.
+static MINE: LazyLock<Mutex<HashMap<PathBuf, &'static Theme>>> = LazyLock::new(Mutex::default);
 
 /// A theme `/theme` lists: its name, and where it comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,8 +57,9 @@ pub(crate) fn themes_dir(config_dir: &Path) -> PathBuf {
 }
 
 /// Every theme: bat's, then the human's own files in `dir` (a dir that is
-/// not there holds none) by name, a file named as one of bat's in its
-/// place. A file whose name is not UTF-8 is left out.
+/// not there holds none) by name, made [`inert`], a file named as one of
+/// bat's in its place. A file whose name is not UTF-8, or has no letter or
+/// digit in it (no setting could name it), is left out.
 pub(crate) fn list(dir: &Path) -> Vec<Listed> {
     let bat = EmbeddedLazyThemeSet::theme_names()
         .iter()
@@ -63,8 +72,11 @@ pub(crate) fn list(dir: &Path) -> Vec<Listed> {
         let Some(name) = path.file_stem().and_then(|s| s.to_str()) else {
             continue;
         };
+        if key(name).is_empty() {
+            continue;
+        }
         let listed = Listed {
-            name: name.to_owned(),
+            name: inert(name).into_owned(),
             source: Source::File(path.clone()),
         };
         match out.iter_mut().find(|l| key(&l.name) == key(name)) {
@@ -102,19 +114,20 @@ pub(crate) fn find<'a>(list: &'a [Listed], name: &str) -> Option<&'a Listed> {
     list.iter().find(|l| key(&l.name) == wanted)
 }
 
-/// A name as it is looked up: its letters and digits, in lower case.
+/// A name as it is looked up: its letters and digits, in lower case
+/// (lowered first, as [`slug`] does, so a slug finds its theme).
 fn key(name: &str) -> String {
     name.chars()
-        .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_lowercase)
+        .filter(|c| c.is_alphanumeric())
         .collect()
 }
 
-/// bat's name for a theme as `/theme` lists it: lower case, each run of
-/// anything but letters and digits one `-` (`Solarized (dark)` is
-/// `solarized-dark`).
-fn slug(name: &str) -> String {
-    let lower = name.to_lowercase();
+/// A theme's name as a setting spells it: lower case, each run of anything
+/// but letters and digits one `-` (`Solarized (dark)` is `solarized-dark`,
+/// `My Theme` is `my-theme`). [`find`] finds the theme by it.
+pub(crate) fn slug(name: &str) -> String {
+    let lower: String = name.chars().flat_map(char::to_lowercase).collect();
     let words: Vec<&str> = lower
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
@@ -123,23 +136,32 @@ fn slug(name: &str) -> String {
 }
 
 /// bat's theme `name`.
-pub(super) fn embedded(name: EmbeddedThemeName) -> Theme {
-    EMBEDDED.get(name).clone()
+pub(super) fn embedded(name: EmbeddedThemeName) -> &'static Theme {
+    EMBEDDED.get(name)
 }
 
-/// `listed`'s theme.
+/// `listed`'s theme, a file of the human's read once for the run.
 ///
 /// # Errors
 ///
 /// When its file cannot be read, is larger than 4 MiB, or is not a theme:
-/// an error that names the file, then why.
-pub(crate) fn load(listed: &Listed) -> anyhow::Result<Theme> {
-    match &listed.source {
-        Source::Bat(name) => Ok(embedded(*name)),
-        Source::File(path) => {
-            read(path).with_context(|| format!("{} is not a theme haest can read", path.display()))
-        }
+/// an error that names the file (under `home` as `~`), then why.
+pub(crate) fn load(listed: &Listed, home: &Path) -> anyhow::Result<&'static Theme> {
+    let path = match &listed.source {
+        Source::Bat(name) => return Ok(embedded(*name)),
+        Source::File(path) => path,
+    };
+    let mut mine = MINE.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(theme) = mine.get(path) {
+        return Ok(theme);
     }
+    let theme = read(path).with_context(|| {
+        let file = place::shown(path, home);
+        format!("{file} is not a theme haest can read")
+    })?;
+    let theme: &'static Theme = Box::leak(Box::new(theme));
+    mine.insert(path.clone(), theme);
+    Ok(theme)
 }
 
 /// The theme in the file at `path`.
@@ -152,10 +174,26 @@ fn read(path: &Path) -> anyhow::Result<Theme> {
     Ok(ThemeSet::load_from_reader(&mut Cursor::new(bytes))?)
 }
 
+/// From now on haest draws in the palette the `theme` setting (`name`)
+/// names, the human's own themes in `settings`' config dir; the one
+/// warning that says why when it cannot, and haest draws in [`DEFAULT`].
+/// Only where color shows: elsewhere no theme is read.
+pub(crate) fn install(name: &str, settings: &Settings) -> Option<String> {
+    let dir = themes_dir(&settings.config_dir);
+    let (palette, note) = chosen(name, &dir, &settings.home, Terminal::here());
+    super::set(palette);
+    note
+}
+
 /// The palette the `theme` setting (`name`) names, on `terminal`, the
-/// human's own themes in `dir`. One that cannot be drawn in gives
-/// [`DEFAULT`]'s, and the one warning that says why.
-pub(crate) fn chosen(name: &str, dir: &Path, terminal: Terminal) -> (Palette, Option<String>) {
+/// human's own themes in `dir`, `home` the home dir. One that cannot be
+/// drawn in gives [`DEFAULT`]'s, and the one warning that says why.
+pub(super) fn chosen(
+    name: &str,
+    dir: &Path,
+    home: &Path,
+    terminal: Terminal,
+) -> (Palette, Option<String>) {
     let listed = list(dir);
     let fallback = |why: String| {
         let ansi = Palette::ansi(terminal);
@@ -163,12 +201,12 @@ pub(crate) fn chosen(name: &str, dir: &Path, terminal: Terminal) -> (Palette, Op
         (ansi, Some(note))
     };
     let Some(theme) = find(&listed, name) else {
-        let mine = dir.display();
+        let mine = place::shown(dir, home);
         return fallback(format!(
-            "no such theme (/theme lists them; your own go in {mine} as .tmTheme files)"
+            "no such theme (/theme lists them; add your own as .tmTheme files in {mine})"
         ));
     };
-    match load(theme) {
+    match load(theme, home) {
         Ok(loaded) => (Palette::of(&theme.name, loaded, terminal), None),
         Err(e) => fallback(format!("{e:#}")),
     }

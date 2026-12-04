@@ -17,7 +17,7 @@ fn the_humans_turn_is_a_bar_led_by_the_accents_prompt() {
     let lead = &rows[0].spans[0];
     assert_eq!(lead.style.fg, Some(dark.accent));
     let all = rows.iter().flat_map(|r| &r.spans);
-    assert!(all.clone().all(|s| s.style.bg == Some(dark.bar().0)));
+    assert!(all.clone().all(|s| s.style.bg == Some(dark.bar.on)));
 }
 
 /// A long turn, and one of several lines, goes on under its first row's
