@@ -10,7 +10,7 @@ use std::{
     fmt::Write as _,
     io::{self, Write},
     sync::{
-        Mutex, MutexGuard, Once, PoisonError,
+        Mutex, MutexGuard, Once, OnceLock, PoisonError,
         atomic::{AtomicBool, AtomicU16, Ordering},
     },
 };
@@ -38,25 +38,44 @@ static WRITING: Mutex<()> = Mutex::new(());
 /// to say once the terminal is restored.
 static PANICS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// The terminal set up for the pane: keys raw, paste bracketed, and
-/// Shift+Enter told apart from Enter where the terminal can. A panic from
-/// now on waits to be said ([`panic_hook`]). It stays so until the
-/// [`Armed`] given back is dropped, by a panic's unwinding too, or another
-/// way out restores it first.
+/// Whether the terminal tells Shift+Enter apart when asked to: asked once
+/// ([`ask_terminal`]).
+static TELLS_KEYS: OnceLock<bool> = OnceLock::new();
+
+/// Whether the terminal tells Shift+Enter apart when asked to. Asked the
+/// first time only, as its answer may take up to 2 s: before the pane takes
+/// any lock, with the runtime's other tasks moved off this thread
+/// (RS-INT-5).
+pub(super) fn ask_terminal() -> bool {
+    *TELLS_KEYS.get_or_init(|| {
+        super::blocking(|| matches!(terminal::supports_keyboard_enhancement(), Ok(true)))
+    })
+}
+
+/// The terminal set up for the pane ([`set_up`]). A panic from now on
+/// waits to be said ([`panic_hook`]). It stays so until the [`Armed`]
+/// given back is dropped, by a panic's unwinding too, or another way out
+/// restores it first.
 pub(super) fn arm() -> io::Result<Armed> {
     panic_hook();
+    // Dropped on an error too: what was set up by then is put back.
+    let armed = Armed(());
+    set_up()?;
+    Ok(armed)
+}
+
+/// Keys raw, paste bracketed, and Shift+Enter told apart from Enter where
+/// the terminal can.
+fn set_up() -> io::Result<()> {
     terminal::enable_raw_mode()?;
     ARMED.store(true, Ordering::SeqCst);
-    let armed = Armed(());
     let mut out = io::stdout();
     execute!(out, EnableBracketedPaste)?;
     let flags = KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES;
-    if matches!(terminal::supports_keyboard_enhancement(), Ok(true))
-        && execute!(out, PushKeyboardEnhancementFlags(flags)).is_ok()
-    {
+    if ask_terminal() && execute!(out, PushKeyboardEnhancementFlags(flags)).is_ok() {
         KEYBOARD.store(true, Ordering::SeqCst);
     }
-    Ok(armed)
+    Ok(())
 }
 
 /// The terminal set up for the pane ([`arm`]): dropped, it is as haest

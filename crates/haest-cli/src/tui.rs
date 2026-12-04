@@ -117,18 +117,22 @@ const LEAVING: Duration = Duration::from_millis(500);
 /// found it.
 pub(crate) fn leave_now(left: Option<std::sync::mpsc::Receiver<()>>) {
     if let Some(left) = left {
-        let wait = move || {
-            let _ = left.recv_timeout(LEAVING);
-        };
-        // The pane's task runs while this thread waits: a tokio worker's
-        // other tasks go to another thread first. On a runtime of one
-        // thread it never would, so nothing waits.
-        let flavor = tokio::runtime::Handle::try_current().map(|h| h.runtime_flavor());
-        if let Ok(tokio::runtime::RuntimeFlavor::MultiThread) = flavor {
-            tokio::task::block_in_place(wait);
-        }
+        // The pane's task runs meanwhile.
+        let _ = blocking(|| left.recv_timeout(LEAVING));
     }
     restore::now();
+}
+
+/// `wait`, which blocks (on the terminal's answer, or on the pane): on
+/// tokio's multi-thread runtime, the worker's other tasks go to another
+/// thread first, so none waits with it (RS-INT-5). Off the runtime, or on
+/// one of a single thread (a test's), it just runs.
+fn blocking<T>(wait: impl FnOnce() -> T) -> T {
+    let flavor = tokio::runtime::Handle::try_current().map(|h| h.runtime_flavor());
+    match flavor {
+        Ok(tokio::runtime::RuntimeFlavor::MultiThread) => tokio::task::block_in_place(wait),
+        _ => wait(),
+    }
 }
 
 /// The smallest terminal the pane starts on, columns and rows: a status
@@ -157,8 +161,11 @@ impl Tui {
             let why = format!("the terminal is {width}x{height}, too small for it");
             return Err(io::Error::other(why));
         }
+        // Asked before the renderer's lock: the answer may take a while.
+        restore::ask_terminal();
         // Under the renderer's lock: no line is written while the pane
-        // takes its place.
+        // takes its place (its cursor read is a wait too, but must see the
+        // renderer's last line).
         let mut renderer = term.lock().unwrap_or_else(PoisonError::into_inner);
         renderer.fresh_row();
         // Ctrl+C raised in the pane must never end haest the default way;

@@ -64,8 +64,10 @@ impl Screen for Live {
         Ok(Size { width, height })
     }
 
+    /// Asked, and waited for (up to 2 s at a terminal that never answers)
+    /// with the runtime's other tasks moved off this thread.
     fn cursor(&mut self) -> io::Result<Position> {
-        let (x, y) = crossterm::cursor::position()?;
+        let (x, y) = super::blocking(crossterm::cursor::position)?;
         Ok(Position { x, y })
     }
 

@@ -167,6 +167,31 @@ fn the_answer_held_back_goes_before_the_tool_call_after_it() {
     assert!(answer.is_some() && answer < tool, "{said:?}");
 }
 
+/// A wait on the terminal (where its cursor is, which keys it tells apart:
+/// up to 2 s at one that never answers) holds up none of the runtime's
+/// other tasks, on a runtime of one worker too (RS-INT-5).
+#[test]
+fn a_wait_on_the_terminal_holds_up_no_other_task() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let (began_tx, began) = oneshot::channel();
+        let waits = tokio::spawn(async move {
+            let _ = began_tx.send(());
+            blocking(|| std::thread::sleep(Duration::from_millis(600)));
+        });
+        began.await.unwrap();
+        let asked = std::time::Instant::now();
+        tokio::spawn(async {}).await.unwrap();
+        let took = asked.elapsed();
+        assert!(took < Duration::from_millis(300), "held up {took:?}");
+        waits.await.unwrap();
+    });
+}
+
 /// A peer answers first: its answer counts, the pane's prompt is
 /// withdrawn, and a key typed afterwards is the composer's, no answer.
 #[tokio::test]
