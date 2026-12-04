@@ -2,7 +2,10 @@
 //! prompt's requests and the keys, in the order each came, and draws the
 //! pane after each. A thread of its own reads the keys.
 
-use std::{thread, time::Duration, time::Instant};
+use std::{
+    io, thread,
+    time::{Duration, Instant},
+};
 
 use crossterm::event::{self, Event, KeyEvent};
 use tokio::{
@@ -84,58 +87,42 @@ pub(super) async fn run(
 ) -> UnboundedReceiver<Handoff> {
     let mut ticks = tokio::time::interval(SPIN_EVERY);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    let mut went = draw(&mut app);
+    let mut went = step(&mut app, |_| Ok(()));
     let lost = loop {
         // A write that failed ends the pane; when the terminal hung up,
         // that was the first sign of it (the status row draws every tick).
         if went.is_err() {
             break hung_up();
         }
-        tokio::select! {
-            handoff = handoffs.recv() => {
-                let Some(handoff) = handoff else { break false };
-                went = step(&mut app, |app| {
-                    app.receive(handoff)?;
-                    while let Ok(handoff) = handoffs.try_recv() {
-                        app.receive(handoff)?;
-                    }
-                    Ok(())
-                });
-                if app.leaving() {
-                    break false;
-                }
-            }
-            request = requests.recv() => {
-                let Some(request) = request else { break false };
-                went = step(&mut app, |app| app.request(request));
-            }
-            event = events.recv() => {
-                let event = match event {
-                    Some(TermEvent::Lost) | None => break true,
-                    Some(event) => event,
-                };
-                let mut act = Act::Nothing;
-                went = step(&mut app, |app| match event {
-                    TermEvent::Key(key, at) => {
-                        act = app.key(key, at)?;
-                        Ok(())
-                    }
-                    TermEvent::Paste(text, at) => {
-                        app.paste(&text, at);
-                        Ok(())
-                    }
-                    TermEvent::Resize | TermEvent::Lost => Ok(()),
-                });
-                match act {
-                    Act::Interrupt => interrupt(),
-                    // Not under the write lock: the restore takes it.
-                    Act::Stop if went.is_ok() => went = stop(&mut app),
-                    Act::Stop | Act::Nothing => {}
-                }
-            }
-            _ = ticks.tick(), if app.ticking() => went = draw(&mut app),
+        went = tokio::select! {
+            handoff = handoffs.recv() => match handoff {
+                Some(handoff) => handed(&mut app, handoff, &mut handoffs),
+                None => break false,
+            },
+            request = requests.recv() => match request {
+                Some(request) => step(&mut app, |app| app.request(request)),
+                None => break false,
+            },
+            event = events.recv() => match event {
+                Some(TermEvent::Lost) | None => break true,
+                Some(event) => sent(&mut app, event),
+            },
+            _ = ticks.tick(), if app.ticking() => step(&mut app, |_| Ok(())),
+        };
+        if app.leaving() {
+            break false;
         }
     };
+    leave(app, handoffs, lost)
+}
+
+/// The pane leaves the screen, and the terminal is as haest found it. With
+/// the terminal `lost`, what runs is stopped as Ctrl+C stops it (`App::lost`).
+fn leave(
+    mut app: App<Live>,
+    mut handoffs: UnboundedReceiver<Handoff>,
+    lost: bool,
+) -> UnboundedReceiver<Handoff> {
     if lost && app.lost() == Act::Interrupt {
         interrupt();
     }
@@ -151,38 +138,62 @@ pub(super) async fn run(
 /// `change` to the app, then the pane drawn, shown at once.
 fn step(
     app: &mut App<Live>,
-    change: impl FnOnce(&mut App<Live>) -> std::io::Result<()>,
-) -> std::io::Result<()> {
+    change: impl FnOnce(&mut App<Live>) -> io::Result<()>,
+) -> io::Result<()> {
     let _writing = restore::writing()?;
     app.inline.sync(true)?;
     change(app)?;
-    paint(app)?;
-    app.inline.sync(false)
-}
-
-fn draw(app: &mut App<Live>) -> std::io::Result<()> {
-    let _writing = restore::writing()?;
-    app.inline.sync(true)?;
-    paint(app)?;
-    app.inline.sync(false)
-}
-
-fn paint(app: &mut App<Live>) -> std::io::Result<()> {
     app.draw(Instant::now())?;
     restore::set_top(app.inline.area().y);
-    Ok(())
+    app.inline.sync(false)
+}
+
+/// What the renderer handed over to the app: `handoff`, and what came
+/// after it meanwhile, drawn once.
+fn handed(
+    app: &mut App<Live>,
+    handoff: Handoff,
+    rest: &mut UnboundedReceiver<Handoff>,
+) -> io::Result<()> {
+    step(app, |app| {
+        app.receive(handoff)?;
+        while let Ok(handoff) = rest.try_recv() {
+            app.receive(handoff)?;
+        }
+        Ok(())
+    })
+}
+
+/// What the terminal sent (a key, a paste, a new size) to the app, then
+/// what the key asks of haest beyond the pane.
+fn sent(app: &mut App<Live>, event: TermEvent) -> io::Result<()> {
+    let mut act = Act::Nothing;
+    let went = step(app, |app| match event {
+        TermEvent::Key(key, at) => {
+            act = app.key(key, at)?;
+            Ok(())
+        }
+        TermEvent::Paste(text, at) => {
+            app.paste(&text, at);
+            Ok(())
+        }
+        TermEvent::Resize | TermEvent::Lost => Ok(()),
+    });
+    match act {
+        Act::Interrupt => interrupt(),
+        // Not under the write lock: the restore takes it.
+        Act::Stop if went.is_ok() => return stop(app),
+        Act::Stop | Act::Nothing => {}
+    }
+    went
 }
 
 /// Ctrl+Z: the pane leaves the screen and haest stops, as Ctrl+Z stops it
 /// in line mode; once it goes on, the pane is drawn again from the
 /// cursor's row, under what the shell wrote meanwhile.
-fn stop(app: &mut App<Live>) -> std::io::Result<()> {
+fn stop(app: &mut App<Live>) -> io::Result<()> {
     restore::stop()?;
-    {
-        let _writing = restore::writing()?;
-        app.inline.restart()?;
-    }
-    draw(app)
+    step(app, |app| app.inline.restart())
 }
 
 /// Ctrl+C as the terminal sends it in line mode: this process gets SIGINT,

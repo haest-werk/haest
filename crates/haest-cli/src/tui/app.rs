@@ -258,26 +258,27 @@ impl<S: Screen> App<S> {
         self.status.ticking()
     }
 
-    /// The pane drawn as of `now`.
+    /// The pane drawn as of `now`, each part measured once at the screen's
+    /// width.
     pub(super) fn draw(&mut self, now: Instant) -> io::Result<()> {
         let width = self.inline.width()?;
-        let typed = self.typed.len();
+        let open = self.answer.open(width).unwrap_or_default();
         let pane = Pane {
-            open: self.answer.open(width).unwrap_or_default(),
-            status: self.status.line(now, typed, width),
+            open: transcript::rows(&open, width),
+            status: self.status.line(now, self.typed.len(), width),
             entry: match &self.asking {
-                Some(a) => Entry::Ask {
-                    prompt: &a.prompt,
-                    typed: &a.typed,
-                },
-                None => Entry::Composer(&self.composer),
+                Some(a) => {
+                    let asked = transcript::answered(&a.prompt, &a.typed);
+                    Entry::Ask(transcript::rows(&[asked], width))
+                }
+                None => Entry::Composer(self.composer.layout(width)),
             },
             completions: match &self.asking {
                 Some(_) => Vec::new(),
                 None => self.composer.completions(),
             },
         };
-        let height = pane.height(width, self.inline.max_height());
+        let height = pane.height(self.inline.max_height());
         self.inline.draw(height, |buf| pane.render(buf))?;
         if let Some(asking) = &mut self.asking {
             asking.shown.get_or_insert_with(Instant::now);

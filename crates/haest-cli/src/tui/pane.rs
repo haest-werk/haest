@@ -2,10 +2,9 @@
 //! status row, where the human types (the composer, or the approval asked),
 //! and the slash commands Tab completes. When it is taller than the screen
 //! allows, the answer's line goes first, then the completions, then the
-//! composer shrinks to the rows around its caret.
+//! composer shrinks to the rows around its caret. Each part comes measured
+//! at the pane's width, once for each draw.
 
-use super::{composer::Composer, transcript};
-use crate::markdown;
 use ratatui_core::{
     buffer::Buffer,
     layout::{Position, Rect},
@@ -13,22 +12,30 @@ use ratatui_core::{
     text::Line,
 };
 
+use super::composer::Layout;
+
 /// Where the human types.
-pub(super) enum Entry<'a> {
-    Composer(&'a Composer),
-    /// The approval's last line, and what was typed to it.
-    Ask {
-        prompt: &'a str,
-        typed: &'a str,
-    },
+pub(super) enum Entry {
+    Composer(Layout),
+    /// The approval's last line with what was typed to it, in rows.
+    Ask(Vec<Line<'static>>),
+}
+
+impl Entry {
+    fn height(&self) -> u16 {
+        match self {
+            Self::Composer(layout) => layout.height(),
+            Self::Ask(rows) => count(rows.len()),
+        }
+    }
 }
 
 /// What the pane shows.
 pub(super) struct Pane<'a> {
-    /// The answer's line still being written.
-    pub open: Vec<markdown::Line>,
+    /// The answer's line still being written, in rows.
+    pub open: Vec<Line<'static>>,
     pub status: Line<'static>,
-    pub entry: Entry<'a>,
+    pub entry: Entry,
     pub completions: Vec<&'a str>,
 }
 
@@ -40,26 +47,11 @@ struct Rows {
 }
 
 impl Pane<'_> {
-    fn open_rows(&self, width: u16) -> Vec<Line<'static>> {
-        transcript::rows(&self.open, width)
-    }
-
-    fn ask_rows(prompt: &str, typed: &str, width: u16) -> Vec<Line<'static>> {
-        transcript::rows(&[transcript::answered(prompt, typed)], width)
-    }
-
-    fn entry_rows(&self, width: u16) -> u16 {
-        match &self.entry {
-            Entry::Composer(c) => c.height(width),
-            Entry::Ask { prompt, typed } => rows(Self::ask_rows(prompt, typed, width).len()),
-        }
-    }
-
     /// The rows each part gets within `max`.
-    fn rows(&self, width: u16, max: u16) -> Rows {
+    fn rows(&self, max: u16) -> Rows {
         let mut r = Rows {
-            open: rows(self.open_rows(width).len()),
-            entry: self.entry_rows(width),
+            open: count(self.open.len()),
+            entry: self.entry.height(),
             completions: u16::from(!self.completions.is_empty()),
         };
         let total = |r: &Rows| 1 + r.open + r.entry + r.completions;
@@ -75,20 +67,19 @@ impl Pane<'_> {
         r
     }
 
-    /// Its height at `width` columns, at most `max` rows.
-    pub(super) fn height(&self, width: u16, max: u16) -> u16 {
-        let r = self.rows(width, max);
+    /// Its height, at most `max` rows.
+    pub(super) fn height(&self, max: u16) -> u16 {
+        let r = self.rows(max);
         1 + r.open + r.entry + r.completions
     }
 
     /// Drawn into `buf` (the pane's area); where the caret goes.
     pub(super) fn render(&self, buf: &mut Buffer) -> Option<Position> {
         let area = buf.area;
-        let r = self.rows(area.width, area.height);
+        let r = self.rows(area.height);
         let mut y = area.y;
-        let open = self.open_rows(area.width);
-        let skip = open.len().saturating_sub(usize::from(r.open));
-        for line in open.iter().skip(skip) {
+        let skip = self.open.len().saturating_sub(usize::from(r.open));
+        for line in self.open.iter().skip(skip) {
             buf.set_line(area.x, y, line, area.width);
             y += 1;
         }
@@ -96,9 +87,8 @@ impl Pane<'_> {
         y += 1;
         let entry = Rect::new(area.x, y, area.width, r.entry);
         let caret = match &self.entry {
-            Entry::Composer(c) => c.render(entry, buf),
-            Entry::Ask { prompt, typed } => {
-                let rows = Self::ask_rows(prompt, typed, area.width);
+            Entry::Composer(layout) => layout.render(entry, buf),
+            Entry::Ask(rows) => {
                 let shown = &rows[rows.len().saturating_sub(usize::from(r.entry))..];
                 for (row, line) in (y..).zip(shown) {
                     buf.set_line(area.x, row, line, area.width);
@@ -106,7 +96,7 @@ impl Pane<'_> {
                 let last = shown.last().map_or(0, Line::width);
                 let x = u16::try_from(last).unwrap_or(u16::MAX);
                 let x = x.min(area.width.saturating_sub(1));
-                Position::new(area.x + x, y + rows_of(shown).saturating_sub(1))
+                Position::new(area.x + x, y + count(shown.len()).saturating_sub(1))
             }
         };
         if r.completions > 0 {
@@ -120,10 +110,6 @@ impl Pane<'_> {
 }
 
 /// A count of rows as a screen's.
-fn rows(n: usize) -> u16 {
+fn count(n: usize) -> u16 {
     u16::try_from(n).unwrap_or(u16::MAX)
-}
-
-fn rows_of(lines: &[Line<'_>]) -> u16 {
-    rows(lines.len())
 }

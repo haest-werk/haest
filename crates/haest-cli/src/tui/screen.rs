@@ -50,6 +50,13 @@ pub(super) trait Screen {
     fn sync(&mut self, on: bool) -> io::Result<()>;
 }
 
+/// The terminal shows nothing of what is written from here ([`Screen::sync`]).
+const SYNC_ON: &[u8] = b"\x1b[?2026h";
+
+/// ... and all of it from here. The way out writes it too: a draw cut short
+/// leaves no update held back.
+pub(super) const SYNC_OFF: &[u8] = b"\x1b[?2026l";
+
 /// This process's terminal, through stdout.
 pub(super) struct Live(CrosstermBackend<io::Stdout>);
 
@@ -115,8 +122,7 @@ impl Screen for Live {
 
     /// Synchronized output (`?2026`); a terminal without it ignores it.
     fn sync(&mut self, on: bool) -> io::Result<()> {
-        self.0
-            .write_all(if on { b"\x1b[?2026h" } else { b"\x1b[?2026l" })?;
+        self.0.write_all(if on { SYNC_ON } else { SYNC_OFF })?;
         if on {
             Ok(())
         } else {

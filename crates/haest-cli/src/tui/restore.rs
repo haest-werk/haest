@@ -140,7 +140,7 @@ fn undo() {
         Show
     );
     // A draw cut short leaves no update held back.
-    let _ = out.write_all(b"\x1b[?2026l");
+    let _ = out.write_all(super::screen::SYNC_OFF);
     let _ = out.flush();
     let _ = terminal::disable_raw_mode();
     let panics = std::mem::take(&mut *PANICS.lock().unwrap_or_else(PoisonError::into_inner));
