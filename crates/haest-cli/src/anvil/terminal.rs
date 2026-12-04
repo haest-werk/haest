@@ -39,7 +39,8 @@ pub(crate) async fn questions(session: &Session) -> Result<Questions, SessionErr
     session
         .with(|rt| {
             let kinds = rt.hooks().settings().anvil;
-            Box::pin(async move { Questions::new(kinds, rt.agent().history()) })
+            let session = rt.session_id();
+            Box::pin(async move { Questions::new(kinds, session, rt.agent().history()) })
         })
         .await
 }
@@ -73,7 +74,11 @@ pub(crate) async fn ask(
         return Ok(Then::Prompt);
     }
     let history = session.history().await?.messages;
-    let due = questions.due(&history);
+    // Subscribed before the snapshot, so input that arrives between the
+    // two is seen in the stream.
+    let stream = session.subscribe(u64::MAX);
+    let now = session.snapshot().await?;
+    let due = questions.due(&now.session, &history);
     if !due.answered.is_empty() {
         let ids = due.answered.join(", ");
         ui.info(&format!(
@@ -84,11 +89,8 @@ pub(crate) async fn ask(
     if blocks.is_empty() {
         return Ok(Then::Prompt);
     }
-    // Subscribed before the snapshot, so input that arrives between the
-    // two is seen in the stream.
-    let stream = session.subscribe(u64::MAX);
     // Input waiting already moved the conversation on.
-    if session.snapshot().await?.queued == 0 {
+    if now.queued == 0 {
         tokio::select! {
             stamps = answers(ui, &blocks) => {
                 let Some(stamps) = stamps else {

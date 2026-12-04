@@ -53,17 +53,44 @@ fn said(text: &str) -> Message {
 
 const ENV: &str = "Where to?\n\n```anvil\n@choice id=env\n? Deploy where?\n- prod | Production\n- stage | Staging\n```\n";
 
-/// The ids of what is due now.
-fn due(questions: &mut Questions, history: &[Message]) -> Vec<String> {
-    let blocks = questions.due(history).blocks;
+/// The session the tests' conversation is in.
+const SESSION: &str = "s1";
+
+/// The ids of what is due now in `session`.
+fn due_in(session: &str, questions: &mut Questions, history: &[Message]) -> Vec<String> {
+    let blocks = questions.due(session, history).blocks;
     blocks
         .iter()
         .map(|due| due.block.id.as_ref().unwrap().as_str().to_owned())
         .collect()
 }
 
+/// The ids of what is due now in [`SESSION`].
+fn due(questions: &mut Questions, history: &[Message]) -> Vec<String> {
+    due_in(SESSION, questions, history)
+}
+
 fn asking(kinds: AnvilKinds) -> Questions {
-    Questions::new(kinds, &[])
+    Questions::new(kinds, SESSION.into(), &[])
+}
+
+/// A cleared conversation is a new session: an answer the last one asked
+/// is asked again there, the same text where the same message ends it
+/// included, and a block answered before the clear is not "already
+/// answered".
+#[test]
+fn a_new_session_starts_with_nothing_asked_or_answered() {
+    let mut questions = asking(AnvilKinds::ALL);
+    let history = [Message::user("go"), said(ENV)];
+    assert_eq!(due(&mut questions, &history), ["env"]);
+    questions.answered("env");
+    let now = questions.due("s2", &history);
+    assert!(now.answered.is_empty(), "{:?}", now.answered);
+    assert_eq!(now.blocks.len(), 1);
+    assert!(
+        due_in("s2", &mut questions, &history).is_empty(),
+        "asked twice"
+    );
 }
 
 #[test]
@@ -115,7 +142,7 @@ fn a_block_already_stamped_is_never_due() {
         Message::user(sent(stamp)),
         said(&format!("Again:\n\n{ENV}")),
     ];
-    let now = questions.due(&history);
+    let now = questions.due(SESSION, &history);
     assert!(now.blocks.is_empty());
     assert_eq!(now.answered, ["env"]);
 
@@ -167,7 +194,7 @@ fn only_the_kinds_asked_are_due() {
 #[test]
 fn a_resumed_answer_and_a_failed_turn_ask_nothing() {
     let history = [Message::user("go"), said(ENV)];
-    let mut questions = Questions::new(AnvilKinds::ALL, &history);
+    let mut questions = Questions::new(AnvilKinds::ALL, SESSION.into(), &history);
     assert!(due(&mut questions, &history).is_empty());
 
     let mut questions = asking(AnvilKinds::ALL);

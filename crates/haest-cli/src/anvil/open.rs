@@ -21,6 +21,9 @@ use crate::markdown::anvil_fences;
 /// The questions a conversation's answers ask, as one front end asks them.
 pub(crate) struct Questions {
     kinds: AnvilKinds,
+    /// The session the rest is of: a cleared conversation is a new one,
+    /// with nothing asked or answered in it.
+    session: String,
     /// The last answer whose questions were asked, or that was there when
     /// this began: an answer's questions are asked once.
     asked: Option<LastAnswer>,
@@ -29,11 +32,13 @@ pub(crate) struct Questions {
 }
 
 impl Questions {
-    /// `kinds` asked; `history`, the conversation as it starts here: the
-    /// answer it ends with (a resumed conversation's) is not asked again.
-    pub(crate) fn new(kinds: AnvilKinds, history: &[Message]) -> Self {
+    /// `kinds` asked; `history`, the conversation as it starts here in the
+    /// session `session`: the answer it ends with (a resumed
+    /// conversation's) is not asked again.
+    pub(crate) fn new(kinds: AnvilKinds, session: String, history: &[Message]) -> Self {
         Self {
             kinds,
+            session,
             asked: LastAnswer::last(history),
             answered: HashSet::new(),
         }
@@ -44,11 +49,18 @@ impl Questions {
         self.kinds.is_empty()
     }
 
-    /// What to ask now: the blocks of `history`'s last answer, the first
-    /// time it is seen; nothing when a turn ended any other way (a failed
-    /// or interrupted call, a tool still to answer). An unclosed fence is
-    /// never asked (§5).
-    pub(crate) fn due(&mut self, history: &[Message]) -> Due {
+    /// What to ask now in the session `session`, whose messages are
+    /// `history`: the blocks of its last answer, the first time it is seen;
+    /// nothing when a turn ended any other way (a failed or interrupted
+    /// call, a tool still to answer). An unclosed fence is never asked
+    /// (§5). A session other than the last one (`/clear` started it) starts
+    /// with nothing asked or answered.
+    pub(crate) fn due(&mut self, session: &str, history: &[Message]) -> Due {
+        if self.session != session {
+            self.session = session.to_owned();
+            self.asked = None;
+            self.answered.clear();
+        }
         let Some(answer) = LastAnswer::last(history) else {
             return Due::default();
         };

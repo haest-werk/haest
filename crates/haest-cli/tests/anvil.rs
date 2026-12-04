@@ -224,6 +224,36 @@ fn a_peers_input_at_a_question_runs_with_no_key_pressed() {
     assert!(last_turn(&requests[1]).contains("from a peer"));
 }
 
+/// `/clear` starts a fresh session, with nothing answered in it: a block
+/// answered before the clear is asked again when a later answer asks it.
+#[test]
+fn a_block_answered_before_a_clear_is_asked_again() {
+    let home = Home::new("anvil-clear");
+    let model = FakeModel::new([asking(), Reply::Text("Staging it is.".into()), asking()]);
+    home.serve(&model);
+    let (mut pty, end) = Pty::open();
+    let haest = Running::spawn(haest_on(&home, &["deploy"], &end));
+    drop(end);
+    let asked = pty.wait_for(WAIT, |s| s.contains(ASKED)) && pty.wait_for_flushes(WAIT, 1);
+    assert!(asked, "{}", pty.screen());
+    // No prompt opened yet: the first that does follows the stamps' turn.
+    let since = pty.screen().len();
+    pty.type_keys("2\n");
+    let cleared = pty.at_prompt(since, WAIT, "/clear\n")
+        && pty.wait_for(WAIT, |s| s.contains("fresh session"));
+    assert!(cleared, "{}", pty.screen());
+    let since = pty.screen().rfind("fresh session").unwrap();
+    assert!(pty.at_prompt(since, WAIT, "again\n"), "{}", pty.screen());
+    let again = pty.wait_for(WAIT, |s| s.matches(ASKED).count() == 2);
+    drop(haest);
+    assert!(again, "{}", pty.screen());
+    assert!(
+        !pty.screen().contains("Already answered"),
+        "{}",
+        pty.screen()
+    );
+}
+
 /// A fence that also names a kind the parser does not know is drawn as
 /// written, its rows unnumbered: the question lists them, numbered, so
 /// the number typed means a row the human can see.

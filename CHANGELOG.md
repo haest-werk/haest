@@ -136,7 +136,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   hidden), says
   why an answer is refused and asks again, and sends the answers as your
   next turn, one `<stamp>` per block as the anvil-md crate writes it. A
-  block you already answered in the conversation is not asked again, and
+  block you already answered in the conversation (since the last
+  `/clear`, which starts a new one) is not asked again, and
   the REPL says so; only a stamp in your own turn counts, inside the frame
   `AnvilMod` puts around it, never one a summary or a message quotes, nor
   one in a message held for your turn, which follows the frame. A turn
