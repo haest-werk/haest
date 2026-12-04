@@ -4,7 +4,7 @@ One Rust agent loop and tool harness. A model call, the tools it asks for, the
 results fed back, until the model answers without tools. Two hosts embed it:
 the `haest` CLI and brain.
 
-![haest in line mode at a terminal: the banner with its chess knight mascot, a Read, two Bash runs and an Edit drawn as blocks, the Edit's diff numbered by the file's lines with the removed line on red and the added one on green, and the answer drawn as markdown with a heading, a list and Python code](https://raw.githubusercontent.com/haest-werk/haest/main/docs/shots/cli/line.png)
+![haest in line mode at a terminal: the banner with its chestnut horse mascot, a Read, two Bash runs and an Edit drawn as blocks, the Edit's diff numbered by the file's lines with the removed line on red and the added one on green, and the answer drawn as markdown with a heading, a list and Python code](https://raw.githubusercontent.com/haest-werk/haest/main/docs/shots/cli/line.png)
 
 New here: [Install](#install) it, then [Use the CLI](#use-the-cli). After that,
 [docs/quickstart.md](https://github.com/haest-werk/haest/blob/main/docs/quickstart.md)
@@ -114,7 +114,7 @@ goes above the pane into the terminal's own scrollback, so scroll, search and co
 work as ever, and the transcript stays after you quit. Approvals are asked in the
 pane too. `-p`, `--json` and `--stdio` always draw lines.
 
-![haest's TUI pane at the bottom of a terminal: a Bash block and the end of an answer in the scrollback above it, then the composer between two rules holding a message typed on two lines, a row with the directory, its git branch and the model, and a row with the turn's spend, how full the context is and the Ctrl+J hint](https://raw.githubusercontent.com/haest-werk/haest/main/docs/shots/cli/tui.png)
+![haest's TUI pane at the bottom of a terminal: the end of an answer in the scrollback above it, then the composer between two rules holding a message typed on two lines, a row with the directory, its git branch and the model, and a row with the turn's spend, how full the context is and the Ctrl+J hint](https://raw.githubusercontent.com/haest-werk/haest/main/docs/shots/cli/tui.png)
 
 ### Slash commands
 
