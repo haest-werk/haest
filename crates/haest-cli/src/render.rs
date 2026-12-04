@@ -73,6 +73,8 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     err: E,
     json: bool,
     color: bool,
+    /// `NO_COLOR` is set: lines carry no colour, their modifiers stay.
+    no_color: bool,
     /// The last thing written to stdout did not end a line.
     open_line: bool,
     /// The failed model call this turn already showed: its turn end does not
@@ -139,6 +141,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             err,
             json,
             color,
+            no_color: false,
             open_line: false,
             shown_error: None,
             above: None,
@@ -172,6 +175,11 @@ impl<O: Write, E: Write> Renderer<O, E> {
     }
 
     fn paint(&self, tone: Tone, text: &str) -> String {
+        let tone = if self.no_color {
+            tone.uncolored()
+        } else {
+            tone
+        };
         tone.paint(text, self.color)
     }
 

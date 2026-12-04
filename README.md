@@ -830,6 +830,9 @@ The answer drawn as markdown at a terminal (`markdown = auto`):
 - Each block is drawn on its own, so a link by reference (`[text][name]`)
   shows as written and its `[name]: url` line shows dimmed where it is.
   Both in one quote or one list resolve.
+- Code is coloured a line at a time from the lines before it, never from
+  the lines after, as each line shows when it comes. A line longer than
+  16 KiB (a minified file) is drawn plain, and the rest of its block too.
 
 Elsewhere:
 

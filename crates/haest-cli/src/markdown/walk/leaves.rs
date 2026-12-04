@@ -6,20 +6,25 @@ use std::{mem::take, ops::Range};
 use pulldown_cmark::{CodeBlockKind, Tag, TagEnd};
 
 use super::{Run, Walk};
-use crate::markdown::{
-    fence::{Fence, closed, fence},
-    line::Span,
-    one_line,
-    table::Table,
+use crate::{
+    highlight::Highlighter,
+    markdown::{
+        fence::{Fence, closed, fence},
+        line::Span,
+        one_line,
+        table::Table,
+    },
 };
 
 /// A code block being read: what it is drawn as, whether it is fenced (an
-/// indented one has no fence to close), its text and where that ends.
+/// indented one has no fence to close), its text and where that ends, and
+/// where its colouring starts.
 pub(super) struct Code {
     fence: Fence,
     fenced: bool,
     body: String,
     body_end: Option<usize>,
+    highlighter: Highlighter,
 }
 
 impl Code {
@@ -31,27 +36,35 @@ impl Code {
 }
 
 impl Walk {
+    /// A code block starts: the first one drawn goes on with the colouring
+    /// handed in ([`Walk::resume`]), any other starts its own.
     pub(super) fn start_code(&mut self, kind: &CodeBlockKind<'_>) {
         self.begin(false);
         let (fence, fenced) = match kind {
             CodeBlockKind::Fenced(info) => (fence(info), true),
             CodeBlockKind::Indented => (fence(""), false),
         };
+        let highlighter = self.resume.take().unwrap_or_else(|| fence.highlighter());
         self.code = Some(Code {
             fence,
             fenced,
             body: String::new(),
             body_end: None,
+            highlighter,
         });
     }
 
     /// The code block, which ran over `range` of `src`, drawn: closed once
     /// its closing fence has come.
     pub(super) fn end_code(&mut self, src: &str, range: &Range<usize>) {
-        if let Some(code) = self.code.take() {
+        if let Some(mut code) = self.code.take() {
             let closed = !code.fenced || closed(src, range, code.body_end);
-            let lines = code.fence.draw(&code.body, self.room(), closed);
+            let room = self.room();
+            let lines = code
+                .fence
+                .draw(&code.body, room, closed, &mut code.highlighter);
             lines.into_iter().for_each(|l| self.line(l.spans));
+            self.highlighted = Some(code.highlighter);
         }
     }
 

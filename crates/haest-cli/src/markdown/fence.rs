@@ -11,9 +11,9 @@ use super::{
     line::{DIM, Line, Span},
     one_line,
     walk::{Step, steps},
-    wrap::{tabs, wrap},
+    wrap::wrap,
 };
-use crate::render::inert;
+use crate::highlight::Highlighter;
 
 /// The info string's first word that makes a fence an ANVIL block.
 const ANVIL: &str = "anvil";
@@ -50,13 +50,32 @@ impl Fence {
         }
     }
 
-    /// Its lines for `body`, the text after the opening fence, at `width`
-    /// columns; `closed`: its closing fence has come. Drawn open, a block
-    /// that streams draws the first lines of it drawn closed. A line of code
-    /// wider than `width` stays one line: code is never wrapped.
-    pub(super) fn draw(&self, body: &str, width: usize, closed: bool) -> Vec<Line> {
+    /// Where colouring its first line starts: its language's ([`Highlighter`];
+    /// plain for one haest does not know, and for ANVIL, which draws its
+    /// own).
+    pub(super) fn highlighter(&self) -> Highlighter {
         match self {
-            Self::Code(language) => code(language, body, width, closed),
+            Self::Code(language) => Highlighter::new(language),
+            Self::Anvil => Highlighter::new(""),
+        }
+    }
+
+    /// Its lines for `body`, the text after the opening fence, at `width`
+    /// columns; `closed`: its closing fence has come. Code is coloured from
+    /// where `highlighter` stands, and left where its last line leaves it:
+    /// a fence that streams goes on from there with its next lines. Drawn
+    /// open, a block that streams draws the first lines of it drawn closed.
+    /// A line of code wider than `width` stays one line: code is never
+    /// wrapped.
+    pub(super) fn draw(
+        &self,
+        body: &str,
+        width: usize,
+        closed: bool,
+        highlighter: &mut Highlighter,
+    ) -> Vec<Line> {
+        match self {
+            Self::Code(language) => code(language, body, width, closed, highlighter),
             Self::Anvil => crate::anvil::draw(body, width, closed),
         }
     }
@@ -115,13 +134,20 @@ pub(super) fn closed(src: &str, block: &Range<usize>, body_end: Option<usize>) -
 }
 
 /// A corner with its language, each line behind a gutter as it is (tabs to
-/// 4-column stops, nothing reflowed), and a corner once it has closed: a
-/// block the answer cut off stays open.
-fn code(language: &str, body: &str, width: usize, closed: bool) -> Vec<Line> {
+/// 4-column stops, nothing reflowed) in its language's colours, and a
+/// corner once it has closed: a block the answer cut off stays open.
+fn code(
+    language: &str,
+    body: &str,
+    width: usize,
+    closed: bool,
+    highlighter: &mut Highlighter,
+) -> Vec<Line> {
     let mut lines = wrap(&[Span::styled(format!("┌ {language}"), DIM)], width);
     lines.extend(body.lines().map(|text| {
-        let gutter = Span::styled("│ ", DIM);
-        Line::from(vec![gutter, Span::plain(tabs(&inert(text), 0))])
+        let mut spans = vec![Span::styled("│ ", DIM)];
+        spans.extend(highlighter.line(text));
+        Line::from(spans)
     }));
     if closed {
         lines.push(Line::from(vec![Span::styled("└", DIM)]));

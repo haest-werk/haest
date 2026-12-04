@@ -13,6 +13,7 @@ use ratatui_core::{
     backend::Backend,
     buffer::Cell,
     layout::{Position, Size},
+    style::Color,
 };
 use ratatui_crossterm::CrosstermBackend;
 
@@ -57,13 +58,43 @@ const SYNC_ON: &[u8] = b"\x1b[?2026h";
 /// leaves no update held back.
 pub(super) const SYNC_OFF: &[u8] = b"\x1b[?2026l";
 
-/// This process's terminal, through stdout.
-pub(super) struct Live(CrosstermBackend<io::Stdout>);
+/// This process's terminal, through stdout; with `NO_COLOR` set
+/// (`no_color`), its cells are drawn in no colour.
+pub(super) struct Live {
+    out: CrosstermBackend<io::Stdout>,
+    no_color: bool,
+}
 
 impl Live {
-    pub(super) fn new() -> Self {
-        Self(CrosstermBackend::new(io::stdout()))
+    pub(super) fn new(no_color: bool) -> Self {
+        Self {
+            out: CrosstermBackend::new(io::stdout()),
+            no_color,
+        }
     }
+}
+
+/// `cells` drawn on `out`; with `no_color`, each in its modifiers alone.
+/// haest drops the colours itself: crossterm's own `NO_COLOR` writes an
+/// empty SGR (`ESC [ ; m`) for each change of colour, which resets the
+/// bold or dim the cell just set.
+fn draw<'a, W: Write>(
+    out: &mut CrosstermBackend<W>,
+    cells: impl Iterator<Item = (u16, u16, &'a Cell)>,
+    no_color: bool,
+) -> io::Result<()> {
+    if !no_color {
+        return out.draw(cells);
+    }
+    let cells: Vec<(u16, u16, Cell)> = cells
+        .map(|(x, y, cell)| {
+            let mut cell = cell.clone();
+            cell.fg = Color::Reset;
+            cell.bg = Color::Reset;
+            (x, y, cell)
+        })
+        .collect();
+    out.draw(cells.iter().map(|(x, y, cell)| (*x, *y, cell)))
 }
 
 impl Screen for Live {
@@ -80,7 +111,7 @@ impl Screen for Live {
     }
 
     fn draw<'a>(&mut self, cells: impl Iterator<Item = (u16, u16, &'a Cell)>) -> io::Result<()> {
-        self.0.draw(cells)
+        draw(&mut self.out, cells, self.no_color)
     }
 
     /// A scroll region from the top row down to `bottom`, and a line feed
@@ -91,42 +122,42 @@ impl Screen for Live {
         if bottom == 0 || n == 0 {
             return Ok(());
         }
-        write!(self.0, "\x1b[1;{bottom}r")?;
-        queue!(self.0, MoveTo(0, bottom - 1))?;
+        write!(self.out, "\x1b[1;{bottom}r")?;
+        queue!(self.out, MoveTo(0, bottom - 1))?;
         for _ in 0..n {
-            self.0.write_all(b"\n")?;
+            self.out.write_all(b"\n")?;
         }
-        self.0.write_all(b"\x1b[r")
+        self.out.write_all(b"\x1b[r")
     }
 
     fn clear_from(&mut self, row: u16) -> io::Result<()> {
-        queue!(self.0, MoveTo(0, row), Clear(ClearType::FromCursorDown))
+        queue!(self.out, MoveTo(0, row), Clear(ClearType::FromCursorDown))
     }
 
     fn clear_row(&mut self, at: Position) -> io::Result<()> {
-        queue!(self.0, MoveTo(at.x, at.y), Clear(ClearType::UntilNewLine))
+        queue!(self.out, MoveTo(at.x, at.y), Clear(ClearType::UntilNewLine))
     }
 
     fn caret(&mut self, at: Position, shown: bool) -> io::Result<()> {
-        queue!(self.0, MoveTo(at.x, at.y))?;
+        queue!(self.out, MoveTo(at.x, at.y))?;
         if shown {
-            queue!(self.0, Show)
+            queue!(self.out, Show)
         } else {
-            queue!(self.0, Hide)
+            queue!(self.out, Hide)
         }
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        Backend::flush(&mut self.0)
+        Backend::flush(&mut self.out)
     }
 
     /// Synchronized output (`?2026`); a terminal without it ignores it.
     fn sync(&mut self, on: bool) -> io::Result<()> {
-        self.0.write_all(if on { SYNC_ON } else { SYNC_OFF })?;
+        self.out.write_all(if on { SYNC_ON } else { SYNC_OFF })?;
         if on {
             Ok(())
         } else {
-            Backend::flush(&mut self.0)
+            Backend::flush(&mut self.out)
         }
     }
 }
@@ -185,5 +216,59 @@ impl Screen for ratatui_core::backend::TestBackend {
 
     fn sync(&mut self, _on: bool) -> io::Result<()> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ratatui_core::{
+        buffer::Cell,
+        style::{Color, Modifier},
+    };
+    use ratatui_crossterm::CrosstermBackend;
+
+    /// A bold red cell and a dim one after it.
+    fn cells() -> [Cell; 2] {
+        let mut bold = Cell::new("a");
+        bold.set_fg(Color::Red).modifier = Modifier::BOLD;
+        let mut dim = Cell::new("b");
+        dim.modifier = Modifier::DIM;
+        [bold, dim]
+    }
+
+    /// Each SGR sequence `out` holds, its parameters.
+    fn sgr(out: &[u8]) -> Vec<String> {
+        String::from_utf8_lossy(out)
+            .split('\x1b')
+            .filter_map(|seq| seq.strip_prefix('[')?.split_once('m'))
+            .map(|(codes, _)| codes.to_owned())
+            .collect()
+    }
+
+    /// With `NO_COLOR`, the cells are drawn with their modifiers and no
+    /// colour, and nothing in between resets those modifiers.
+    #[test]
+    fn with_no_color_cells_keep_their_modifiers_and_lose_their_colour() {
+        let mut written = Vec::new();
+        let cells = cells();
+        let at = cells
+            .iter()
+            .enumerate()
+            .map(|(x, c)| (u16::try_from(x).unwrap(), 0, c));
+        super::draw(&mut CrosstermBackend::new(&mut written), at, true).unwrap();
+        let text = String::from_utf8_lossy(&written);
+        let before_b = &written[..text.find('b').unwrap()];
+        let codes = sgr(before_b);
+        assert!(
+            codes.iter().any(|c| c == "1"),
+            "bold: {codes:?} in {text:?}"
+        );
+        assert!(
+            codes.iter().all(|c| !c.is_empty()
+                && !c.starts_with(';')
+                && c.split(';')
+                    .all(|n| !matches!(n.parse::<u8>(), Ok(30..=49 | 90..=107)))),
+            "no colour and no reset: {codes:?} in {text:?}"
+        );
     }
 }

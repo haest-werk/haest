@@ -23,7 +23,7 @@ pub(crate) use self::{
     fence::anvil_fences,
     line::{Color, DIM, Line, Modifier, Span, Style},
     stream::Feed,
-    wrap::{keep, wrap},
+    wrap::{keep, tabs, wrap},
 };
 use crate::render::inert;
 
@@ -36,7 +36,7 @@ pub(crate) fn one_line(text: &str) -> String {
 /// `src`, markdown, drawn whole at `width` columns: a block's own markdown
 /// inside a fenced block (an ANVIL note's body).
 pub(crate) fn lines(src: &str, width: usize) -> Vec<Line> {
-    walk::draw(src, width, None).lines
+    walk::draw(src, width, None, None).lines
 }
 
 #[cfg(test)]

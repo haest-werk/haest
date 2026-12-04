@@ -6,7 +6,7 @@
 
 use std::{borrow::Cow, io::Write};
 
-use super::{Renderer, Tone, inert};
+use super::{Renderer, Tone, inert, tone::uncolored};
 use crate::markdown::{self, Feed, Line};
 
 /// The answer drawn as markdown.
@@ -82,10 +82,11 @@ impl<O: Write, E: Write> Renderer<O, E> {
     }
 
     /// Drawn lines of the answer, each whole: on stdout, or above the
-    /// prompt while it is open.
+    /// prompt while it is open; with no colour under `NO_COLOR`.
     fn drawn(&mut self, lines: Vec<Line>) {
         let links = self.drawing.as_ref().is_some_and(|d| d.links);
         for line in lines {
+            let line = if self.no_color { uncolored(line) } else { line };
             let text = markdown::ansi(&line, links);
             if self.prompting() {
                 self.put_line(Tone::Plain, text);

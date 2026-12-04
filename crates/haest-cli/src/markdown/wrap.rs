@@ -18,7 +18,7 @@ const TAB_STOP: usize = 4;
 
 /// `text` with each tab as the spaces to its stop ([`TAB_STOP`]), from
 /// column `column`: a tab in a cell would move the terminal's cursor.
-pub(super) fn tabs(text: &str, mut column: usize) -> String {
+pub(crate) fn tabs(text: &str, mut column: usize) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {

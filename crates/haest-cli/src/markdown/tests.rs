@@ -191,6 +191,27 @@ fn a_fence_closes_wherever_it_is() {
     }
 }
 
+/// A fence in a language haest knows is drawn in colour, each line's text
+/// as a fence with no language draws it; one it does not know, in none.
+#[test]
+fn a_fence_is_coloured_by_its_language_and_keeps_its_text() {
+    let code = "def greet(name):\n\treturn f\"Hello, {name}!\"  # \x1b[2J\n";
+    let body = |lines: &[Line]| lines[1..].iter().map(Line::text).collect::<Vec<_>>();
+    let coloured = |lines: &[Line]| {
+        lines
+            .iter()
+            .flat_map(|l| &l.spans)
+            .any(|s| s.style.fg.is_some())
+    };
+    let bare = whole(&format!("```\n{code}```\n"), 80);
+    let python = whole(&format!("```python\n{code}```\n"), 80);
+    let unknown = whole(&format!("```no-such-language\n{code}```\n"), 80);
+    assert_eq!(body(&python), body(&bare));
+    assert_eq!(body(&unknown), body(&bare));
+    assert!(coloured(&python), "{python:#?}");
+    assert!(!coloured(&unknown), "{unknown:#?}");
+}
+
 /// Nothing the model wrote reaches the terminal raw: an escape in a cell,
 /// in a link's URL or in a code block, raw or as an HTML entity, comes out
 /// as its escape. A URL that is not plain printable http(s) is never put in

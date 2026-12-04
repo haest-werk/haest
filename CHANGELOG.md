@@ -215,6 +215,20 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   terminal, `TERM=dumb`, a terminal under 20x5) says so and draws lines.
   Built on ratatui and crossterm, both pure Rust: `cargo install
   haest-cli` needs no native library (PLAN.md D79).
+- haest-cli: code in the answer is coloured by its language, in line mode
+  and in the pane alike: keywords, strings, names, numbers and comments in
+  a fenced block whose info string names one (`rust`, `ts`, `tsx`, `js`,
+  `python`, `bash`, `sh`, `json`, `toml`, `yaml`, `go`, `diff`, `html`,
+  `css`, `sql`, `md` and about 200 more: bat's syntaxes, by name or file
+  extension, plus `shell`, `console`, `jsx`, `jsonc` and `golang`). A block
+  with no language, or one haest does not know, stays plain. The colours
+  are the terminal's own 16 (bat's `ansi` theme), so they follow its theme,
+  light or dark. A block streams a line at a time as before, and a string
+  or a comment over several lines keeps its colour. The syntaxes load at
+  the first block in a named language (about 30 ms); a run with none loads
+  nothing. A line of code longer than 16 KiB is drawn plain, and the rest
+  of its block too. `markdown = off` draws no colour, as it draws no
+  markdown (PLAN.md D83).
 - haest-config: the `ui` setting (`Config::ui`, `HAEST_UI`, `--ui`), and
   `UiMode` (`line`, `tui`; `#[non_exhaustive]`), default `line`.
 - haest-core: `children::end_children(grace)`, for a host about to end
@@ -274,6 +288,13 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 
 ### Fixes
 
+- haest-cli: `NO_COLOR` (set to anything but empty, no-color.org) was not
+  honored: the answer drawn as markdown and haest's red and yellow lines
+  on stderr still carried colour. They carry none now; bold, dim and the
+  rest stay, and the text is the same. In the `ui = "tui"` pane, crossterm
+  already dropped the colours but wrote an empty SGR in their place, which
+  reset the bold or dim of the text beside them: haest drops the colours
+  itself now, so the pane keeps them.
 - haest-providers: OpenAI's Responses provider asked for a reasoning
   summary (`reasoning.summary = "auto"`) with every effort, and OpenAI
   refuses every such call from an organization it has not verified (400,

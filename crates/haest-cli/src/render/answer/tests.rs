@@ -10,7 +10,8 @@ fn text(text: &str) -> LoopEvent {
 }
 
 /// What `evs` put on stdout, drawn as markdown at 80 columns, and the
-/// stdout it had after the first `seen` of them.
+/// stdout it had after the first `seen` of them, both without their SGR
+/// codes.
 fn drawn(evs: &[LoopEvent], seen: usize) -> (String, String) {
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let mut early = String::new();
@@ -25,7 +26,48 @@ fn drawn(evs: &[LoopEvent], seen: usize) -> (String, String) {
             r.event(ev, Instant::now());
         }
     }
-    (String::from_utf8(out).unwrap(), early)
+    (strip(&String::from_utf8(out).unwrap()), strip(&early))
+}
+
+/// What an answer of `md` puts on stdout, drawn as markdown at 80 columns
+/// with its colours, or with `NO_COLOR` set (`no_color`).
+fn coloured(md: &str, no_color: bool) -> String {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    {
+        let mut r = Renderer::new(&mut out, &mut err, false, true)
+            .inert_answer()
+            .markdown(|| 80, false)
+            .with_no_color(no_color);
+        r.event(&text(md), Instant::now());
+        r.event(&turn_end(StopReason::EndTurn, None), Instant::now());
+    }
+    String::from_utf8(out).unwrap()
+}
+
+/// The SGR sequences in `out` that set a colour (30-49, 90-107).
+fn colours(out: &str) -> Vec<String> {
+    out.split('\x1b')
+        .filter_map(|seq| seq.strip_prefix('[')?.split_once('m'))
+        .map(|(codes, _)| codes)
+        .filter(|codes| {
+            codes.split(';').any(|c| {
+                c.parse::<u8>()
+                    .is_ok_and(|n| matches!(n, 30..=49 | 90..=107))
+            })
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
+/// With `NO_COLOR` set the answer is the same text, a code block's too, and
+/// no colour: only its modifiers (bold, dim) are written.
+#[test]
+fn with_no_color_the_answer_is_the_same_text_in_no_colour() {
+    let md = "# Fixed\n\nSee `greet()`:\n\n```python\ndef greet(name):\n    return f\"Hello, {name}!\"  # fixed\n```\n";
+    let (with, without) = (coloured(md, false), coloured(md, true));
+    assert_eq!(strip(&without), strip(&with));
+    assert!(!colours(&with).is_empty(), "{with:?}");
+    assert_eq!(colours(&without), Vec::<String>::new(), "{without:?}");
 }
 
 /// Code streams a line at a time once its fence opens; a fence the turn

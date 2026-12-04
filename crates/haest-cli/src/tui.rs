@@ -181,7 +181,7 @@ impl Tui {
         let _ = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt());
         restore::on_signals();
         let armed = restore::arm()?;
-        let inline = Inline::new(Live::new())?;
+        let inline = Inline::new(Live::new(renderer.no_color()))?;
         let (handoffs_tx, handoffs) = mpsc::unbounded_channel();
         let (requests_tx, requests) = mpsc::unbounded_channel();
         let (events_tx, events) = mpsc::unbounded_channel();

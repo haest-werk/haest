@@ -24,6 +24,7 @@ use super::{
     table::Table,
     wrap::wrap,
 };
+use crate::highlight::Highlighter;
 
 /// What haest reads as markdown: CommonMark, and GitHub's tables,
 /// strikethrough, task lists and footnotes.
@@ -32,12 +33,14 @@ const OPTIONS: Options = Options::ENABLE_TABLES
     .union(Options::ENABLE_TASKLISTS)
     .union(Options::ENABLE_FOOTNOTES);
 
-/// Markdown drawn: its lines, and the items of the list it starts with, if
-/// it is one (the stream shows every item but the last while the list goes
-/// on).
+/// Markdown drawn: its lines, the items of the list it starts with, if it
+/// is one (the stream shows every item but the last while the list goes
+/// on), and where the colouring of its last code block stands at its end (a
+/// fence the stream shows line by line goes on from there).
 pub(super) struct Drawn {
     pub(super) lines: Vec<Line>,
     pub(super) items: Vec<Item>,
+    pub(super) code: Option<Highlighter>,
 }
 
 /// An item of a top-level list: the line it is drawn from, where its text
@@ -51,12 +54,19 @@ pub(super) struct Item {
 
 /// `src`, markdown, at `width` columns; `number`: a top-level list it
 /// starts with goes on with this number (its first items were drawn
-/// before). Text the parser reads as no block (a link's definition) shows
-/// as it is, dimmed: its URL is not lost.
-pub(super) fn draw(src: &str, width: usize, number: Option<u64>) -> Drawn {
+/// before); `code`: a fence it starts with goes on with this colouring (its
+/// first lines were drawn before). Text the parser reads as no block (a
+/// link's definition) shows as it is, dimmed: its URL is not lost.
+pub(super) fn draw(
+    src: &str,
+    width: usize,
+    number: Option<u64>,
+    code: Option<Highlighter>,
+) -> Drawn {
     let mut walk = Walk {
         width,
         number,
+        resume: code,
         ..Walk::default()
     };
     steps(src, |step| match step {
@@ -67,6 +77,7 @@ pub(super) fn draw(src: &str, width: usize, number: Option<u64>) -> Drawn {
     Drawn {
         lines: walk.out,
         items: walk.items,
+        code: walk.highlighted,
     }
 }
 
@@ -134,6 +145,10 @@ struct Walk {
     styles: Vec<Style>,
     links: Vec<Link>,
     code: Option<Code>,
+    /// The colouring the first code block goes on with, until it starts.
+    resume: Option<Highlighter>,
+    /// Where the last code block drawn left its colouring.
+    highlighted: Option<Highlighter>,
     html: Option<String>,
     table: Option<Table>,
 }

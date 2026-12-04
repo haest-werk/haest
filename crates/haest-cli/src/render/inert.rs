@@ -39,7 +39,8 @@ impl Renderer<std::io::Stdout, std::io::Stderr> {
     /// not dumb (`TERM=dumb`: no escapes), and the stream is not `--json`.
     /// The status is reported, as `program_status` asks, when stderr is a
     /// terminal that is not dumb (wherever stdout goes) and the stream is
-    /// not `--json`, in the form the terminal takes ([`Target::of`]).
+    /// not `--json`, in the form the terminal takes ([`Target::of`]). With
+    /// `NO_COLOR` set ([`no_color`]) nothing it writes carries a colour.
     pub(crate) fn terminal(opts: TerminalOptions) -> Self {
         let TerminalOptions {
             json,
@@ -59,6 +60,7 @@ impl Renderer<std::io::Stdout, std::io::Stderr> {
             .then(|| Target::of(|name| std::env::var(name).ok()))
             .flatten();
         let r = Renderer::new(stdout, std::io::stderr(), json, color)
+            .with_no_color(no_color(std::env::var_os("NO_COLOR").as_deref()))
             .with_spinner(spinner)
             .with_program_status(to);
         // Byte for byte only into a file: a pipe can end on this terminal
@@ -83,6 +85,12 @@ impl Renderer<std::io::Stdout, std::io::Stderr> {
 /// (cargo draws no progress bar there either).
 fn spins(stdout: &(impl AsFd + IsTerminal), term: Option<OsString>) -> bool {
     (stdout.is_terminal() || is_a_file(stdout)) && term.as_deref() != Some(OsStr::new("dumb"))
+}
+
+/// `NO_COLOR`'s value (`value`) asks for no colour: it is set and not
+/// empty, whatever it says (no-color.org).
+fn no_color(value: Option<&OsStr>) -> bool {
+    value.is_some_and(|v| !v.is_empty())
 }
 
 /// `out` is a regular file (`> out.md`), not a terminal, a pipe or a socket.
@@ -180,6 +188,15 @@ mod tests {
         assert!(err.contains(r"- Bash true \u{1b}[2J"), "{err}");
         let once = inert("\x1b[2J\r\u{202e}").into_owned();
         assert_eq!(inert(&once), once, "a second pass changes nothing");
+    }
+
+    /// `NO_COLOR` set to anything but empty asks for no colour.
+    #[test]
+    fn no_color_is_any_value_but_empty() {
+        assert!(no_color(Some(OsStr::new("1"))));
+        assert!(no_color(Some(OsStr::new("false"))));
+        assert!(!no_color(Some(OsStr::new(""))));
+        assert!(!no_color(None));
     }
 
     /// Into a file the answer goes byte for byte (`haest -p ... > out.md`).

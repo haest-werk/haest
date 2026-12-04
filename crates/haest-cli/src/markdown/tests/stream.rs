@@ -19,11 +19,23 @@ const LISTS: &str = "7. one\n8. two\n   - nested\n   - nested two\n9. three\n\n 
 /// A fence whose language wraps its first line at 40 columns.
 const LONG_FENCE: &str = "```a-language-name-long-enough-to-wrap-at-forty-columns\nfn main() {}\n\tlet x = 1;\n```\nAfter.\n";
 
+/// Python whose string runs over three lines: its middle line is coloured
+/// as the string it is in, not as the code it reads as alone.
+const STRING_OVER_LINES: &str = "```python\ndef f():\n    \"\"\"Says\n    def not_code(): pass\n    \"\"\"\n    return 1\n```\nAfter.\n";
+
 /// However the answer arrives, a character at a time or in pieces, it
 /// draws what it draws whole.
 #[test]
 fn an_answer_streamed_in_pieces_draws_what_it_draws_whole() {
-    let inputs = [TABLE, NOT_CLOSED, BY_REFERENCE, LISTS, LONG_FENCE].map(String::from);
+    let inputs = [
+        TABLE,
+        NOT_CLOSED,
+        BY_REFERENCE,
+        LISTS,
+        LONG_FENCE,
+        STRING_OVER_LINES,
+    ]
+    .map(String::from);
     for md in inputs.into_iter().chain([doc()]) {
         for width in WIDTHS {
             let whole = whole(&md, width);

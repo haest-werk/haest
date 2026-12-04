@@ -28,6 +28,7 @@ use super::{
     line::Line,
     walk::{Drawn, draw},
 };
+use crate::highlight::Highlighter;
 
 /// The answer, fed a piece at a time and drawn as it can be.
 #[derive(Default)]
@@ -62,6 +63,9 @@ struct OnScreen {
     /// The piece at the head goes on with a list whose first items are on
     /// the screen: no blank line before it.
     list: Option<ListRest>,
+    /// The piece at the head is a fence whose first lines are on the
+    /// screen: where their colouring left off, for the lines after them.
+    code: Option<Highlighter>,
 }
 
 /// The rest of a list whose first items are on the screen.
@@ -155,10 +159,15 @@ impl Feed {
 
 impl OnScreen {
     /// `piece` drawn as the screen has it: at the width its first lines
-    /// were drawn at, going on with a list.
+    /// were drawn at, going on with a list or a fence's colouring.
     fn draw(&self, piece: &str, width: usize) -> Drawn {
         let number = self.list.and_then(|rest| rest.number);
-        draw(piece, self.width.unwrap_or(width), number)
+        draw(
+            piece,
+            self.width.unwrap_or(width),
+            number,
+            self.code.clone(),
+        )
     }
 
     /// `drawn`'s lines not on the screen yet, up to `upto`, into `out`,
@@ -197,10 +206,12 @@ impl OnScreen {
 
     /// A fence still open, `fence`: its lines onto the screen. Where its
     /// body starts in `fence`: the body has been shown and leaves the
-    /// text, its opening fence stays.
+    /// text, its opening fence stays, and its colouring goes on from where
+    /// the body left it.
     fn lines(&mut self, fence: &str, width: usize, out: &mut Vec<Line>) -> usize {
         let drawn = self.draw(fence, width);
         self.show(&drawn, drawn.lines.len(), width, out);
+        self.code = drawn.code;
         let body = fence.find('\n').map_or(fence.len(), |at| at + 1);
         self.given = self.draw(&fence[..body], width).lines.len();
         body
@@ -215,6 +226,7 @@ impl OnScreen {
             self.given = 0;
             self.width = None;
             self.list = None;
+            self.code = None;
         }
     }
 }
