@@ -69,3 +69,28 @@ fn a_table_is_drawn_only_once_it_is_whole() {
     let next = feed.push("\n", 80);
     assert_eq!(next, whole(TABLE, 80));
 }
+
+/// What is held is drawn as it stands: once more is fed, or at another
+/// width, it is drawn again, never kept from before (it is kept only
+/// while neither changed).
+#[test]
+fn what_is_held_follows_what_was_fed_and_the_width() {
+    let mut feed = Feed::default();
+    let text = |rows: &[Line]| rows.iter().map(Line::text).collect::<Vec<_>>().join("|");
+    feed.push("A paragraph that is still being", 80);
+    assert_eq!(text(&feed.held(80)), "A paragraph that is still being");
+    assert_eq!(text(&feed.held(80)), "A paragraph that is still being");
+    feed.push(" written", 80);
+    assert_eq!(
+        text(&feed.held(80)),
+        "A paragraph that is still being written"
+    );
+    assert_eq!(
+        text(&feed.held(20)),
+        "A paragraph that is|still being written"
+    );
+    feed.push("\n\nNext.", 80);
+    assert_eq!(text(&feed.held(20)), "|Next.");
+    feed.finish(80);
+    assert!(feed.held(80).is_empty());
+}

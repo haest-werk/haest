@@ -120,34 +120,9 @@ impl<S: Screen> App<S> {
                 self.inline.insert(&rows)
             }
             Handoff::AnswerEnd => self.answer_end(),
-            Handoff::Ask { question, hidden } => {
-                // What it asks goes above, whole; its last line stays in
-                // the pane for the answer.
-                let (above, prompt) = question.rsplit_once('\n').unwrap_or(("", &question));
-                if !above.is_empty() {
-                    self.inline.insert(&transcript::line(Tone::Yellow, above))?;
-                }
-                self.asking = Some(Asking {
-                    prompt: prompt.to_owned(),
-                    typed: String::new(),
-                    reply: Reply::Waiting(None),
-                    shown: None,
-                    hidden,
-                });
-                Ok(())
-            }
+            Handoff::Ask { question, hidden } => self.asked(&question, hidden),
             Handoff::Reply(to) => {
-                match &mut self.asking {
-                    Some(Asking {
-                        reply: Reply::Given(given),
-                        ..
-                    }) => {
-                        let _ = to.send(given.clone());
-                    }
-                    Some(asking) => asking.reply = Reply::Waiting(Some(to)),
-                    // Nothing asked: no answer comes.
-                    None => drop(to),
-                }
+                self.reply_to(to);
                 Ok(())
             }
             Handoff::AskOver => match self.asking.take() {
@@ -162,6 +137,39 @@ impl<S: Screen> App<S> {
                 self.leaving = Some(left);
                 Ok(())
             }
+        }
+    }
+
+    /// The terminal asks `question` (`hidden`: what is typed to it never
+    /// shows): what it asks goes above, whole; its last line stays in the
+    /// pane for the answer.
+    fn asked(&mut self, question: &str, hidden: bool) -> io::Result<()> {
+        let (above, prompt) = question.rsplit_once('\n').unwrap_or(("", question));
+        if !above.is_empty() {
+            self.inline.insert(&transcript::line(Tone::Yellow, above))?;
+        }
+        self.asking = Some(Asking {
+            prompt: prompt.to_owned(),
+            typed: String::new(),
+            reply: Reply::Waiting(None),
+            shown: None,
+            hidden,
+        });
+        Ok(())
+    }
+
+    /// The question's answer goes to `to`: now, if it was given already.
+    fn reply_to(&mut self, to: oneshot::Sender<Option<String>>) {
+        match &mut self.asking {
+            Some(Asking {
+                reply: Reply::Given(given),
+                ..
+            }) => {
+                let _ = to.send(given.clone());
+            }
+            Some(asking) => asking.reply = Reply::Waiting(Some(to)),
+            // Nothing asked: no answer comes.
+            None => drop(to),
         }
     }
 

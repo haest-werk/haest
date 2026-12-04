@@ -51,7 +51,7 @@ impl Answer {
 
     /// What it holds, drawn as it stands at `width` columns; None when it
     /// holds nothing.
-    pub(super) fn open(&self, width: u16) -> Option<Vec<Line>> {
+    pub(super) fn open(&mut self, width: u16) -> Option<Vec<Line>> {
         let lines = match self {
             Self::Markdown(feed) => feed.held(usize::from(width)),
             Self::Plain(pending) => plain(pending),

@@ -20,12 +20,13 @@
 //!
 //! [`Fence::streams`]: super::fence::Fence::streams
 
-use pulldown_cmark::{CodeBlockKind, Event, Tag, TagEnd};
+mod pieces;
+
+use pieces::{Hold, Piece, pieces};
 
 use super::{
-    fence::{closed, fence},
     line::Line,
-    walk::{Drawn, Step, draw, steps},
+    walk::{Drawn, draw},
 };
 
 /// The answer, fed a piece at a time and drawn as it can be.
@@ -34,6 +35,18 @@ pub(crate) struct Feed {
     /// The answer from the first piece not drawn whole yet.
     pending: String,
     screen: OnScreen,
+    /// Bytes fed so far: what is held changes only with them.
+    fed: usize,
+    /// What [`Feed::held`] drew last, kept while nothing was fed and the
+    /// width stays.
+    open: Option<Open>,
+}
+
+/// The rows [`Feed::held`] drew, after `fed` bytes, at `width` columns.
+struct Open {
+    fed: usize,
+    width: usize,
+    rows: Vec<Line>,
 }
 
 /// What the screen has of the answer.
@@ -58,35 +71,12 @@ struct ListRest {
     number: Option<u64>,
 }
 
-/// What may hold the last piece back.
-#[derive(Clone, Copy)]
-enum Hold {
-    /// Nothing: a heading, a rule, a fence that has closed.
-    None,
-    /// A blank line after it: a paragraph, a table, a quote.
-    Blank,
-    /// Nothing holds its lines as they come: a fence that streams.
-    Lines,
-    /// Its last item: a list.
-    Items,
-    /// The next block.
-    Next,
-}
-
-/// A top-level piece of the answer: a block, or text between blocks that
-/// the parser reads as none (a link's definition). Where its first line
-/// starts, where it ends, and what holds it.
-struct Piece {
-    start: usize,
-    end: usize,
-    hold: Hold,
-}
-
 impl Feed {
     /// `text`, the answer's next piece: the lines it lets out, at `width`
     /// columns.
     pub(crate) fn push(&mut self, text: &str, width: usize) -> Vec<Line> {
         self.pending.push_str(text);
+        self.fed += text.len();
         let mut out = Vec::new();
         let Some(end) = text
             .contains('\n')
@@ -135,35 +125,31 @@ impl Feed {
         let mut out = Vec::new();
         self.screen.give_whole(&src, &pieces(&src), width, &mut out);
         self.screen = OnScreen::default();
+        self.open = None;
         out
     }
-}
 
-impl Feed {
     /// What it holds and has not let out, drawn as it stands at `width`
     /// columns (the line still being written too): the rows a live view
     /// shows under what was let out, until they are let out themselves.
-    pub(crate) fn held(&self, width: usize) -> Vec<Line> {
+    /// Drawn again only once more was fed or the width changed.
+    pub(crate) fn held(&mut self, width: usize) -> Vec<Line> {
         if self.pending.is_empty() {
             return Vec::new();
+        }
+        if let Some(open) = &self.open
+            && (open.fed, open.width) == (self.fed, width)
+        {
+            return open.rows.clone();
         }
         let drawn = self.screen.draw(&self.pending, width);
         let rows = drawn.lines.get(self.screen.given..).unwrap_or_default();
         let set_off = self.screen.given == 0 && self.screen.drawn && self.screen.list.is_none();
         let blank = (set_off && !rows.is_empty()).then(Line::default);
-        blank.into_iter().chain(rows.iter().cloned()).collect()
-    }
-}
-
-impl Piece {
-    /// Nothing that may follow `src` (the text this piece ends) can change
-    /// it.
-    fn whole(&self, src: &str) -> bool {
-        match self.hold {
-            Hold::None => true,
-            Hold::Blank => ends_in_a_blank_line(&src[self.start..]),
-            Hold::Lines | Hold::Items | Hold::Next => false,
-        }
+        let rows: Vec<Line> = blank.into_iter().chain(rows.iter().cloned()).collect();
+        let fed = self.fed;
+        let open = Open { fed, width, rows };
+        self.open.insert(open).rows.clone()
     }
 }
 
@@ -231,77 +217,4 @@ impl OnScreen {
             self.list = None;
         }
     }
-}
-
-/// The top-level pieces of `src`, in order: its blocks, each from the start
-/// of its first line to the end of its own text, and each gap between them
-/// that is more than blank lines, held until the next block.
-fn pieces(src: &str) -> Vec<Piece> {
-    let mut out = Vec::new();
-    // Where the next block's first line starts; whether the last block is a
-    // fence, and where its text ends.
-    let (mut start, mut fenced, mut body_end) = (0, false, None);
-    steps(src, |step| match step {
-        Step::Gap(gap) => {
-            start = gap.end;
-            if src.get(gap.clone()).is_some_and(|t| !t.trim().is_empty()) {
-                out.push(Piece {
-                    start: gap.start,
-                    end: gap.end,
-                    hold: Hold::Next,
-                });
-            }
-        }
-        Step::Event {
-            event,
-            range,
-            depth,
-        } => match (depth, &event) {
-            (0, _) => {
-                fenced = matches!(
-                    event,
-                    Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_)))
-                );
-                body_end = None;
-                let hold = match &event {
-                    Event::Start(tag) => hold(tag),
-                    // A rule.
-                    _ => Hold::None,
-                };
-                out.push(Piece {
-                    start,
-                    end: range.end,
-                    hold,
-                });
-            }
-            (1, Event::Text(_)) => body_end = Some(range.end),
-            (1, Event::End(TagEnd::CodeBlock)) if fenced && closed(src, &range, body_end) => {
-                if let Some(fence) = out.last_mut() {
-                    fence.hold = Hold::None;
-                }
-            }
-            _ => {}
-        },
-    });
-    out
-}
-
-/// What holds a top-level block that starts with `tag`. A fence's closing
-/// fence makes it [`Hold::None`] once the parser has read it.
-fn hold(tag: &Tag<'_>) -> Hold {
-    match tag {
-        Tag::Heading { .. } => Hold::None,
-        Tag::Paragraph | Tag::Table(_) | Tag::BlockQuote(_) => Hold::Blank,
-        Tag::List(_) => Hold::Items,
-        Tag::CodeBlock(CodeBlockKind::Fenced(info)) if fence(info).streams() => Hold::Lines,
-        _ => Hold::Next,
-    }
-}
-
-/// The last line of `text` (which ends in a line break) is blank.
-fn ends_in_a_blank_line(text: &str) -> bool {
-    let body = text.strip_suffix('\n').unwrap_or(text);
-    body.rsplit('\n')
-        .next()
-        .is_some_and(|l| l.trim().is_empty())
 }
