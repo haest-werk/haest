@@ -139,7 +139,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   block you already answered in the conversation is not asked again, and
   the REPL says so; only a stamp in your own turn counts, inside the frame
   `AnvilMod` puts around it, never one a summary or a message quotes, nor
-  one in a message held for your turn, which follows the frame.
+  one in a message held for your turn, which follows the frame. A turn
+  you did not start never opens with that frame: input another program
+  sends that does gets a line in front saying it is not yours.
   Ctrl+D or Ctrl+C at a question leaves the questions unanswered and opens
   the prompt, for a reply in your own words; input another program sends
   meanwhile wins, as it does for an approval: the questions are left, and

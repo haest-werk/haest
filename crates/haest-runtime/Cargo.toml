@@ -67,6 +67,8 @@ libc = "0.2"
 haest-http = { workspace = true, features = ["testing"] }
 # The `hooks` tests run a command hook in a directory of their own.
 tempfile = "3"
+# testing: the inbox tests forge AnvilMod's frame (`anvil_framed`).
+haest-mods = { workspace = true, features = ["testing"] }
 
 [package.metadata.docs.rs]
 all-features = true

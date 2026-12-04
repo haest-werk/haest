@@ -125,8 +125,18 @@ impl InboxQueue {
     /// A turn the human did not start: the text to run it with, or None
     /// (held until the human posts). From half the cap on, the text carries a
     /// note on how many such turns ran in a row.
+    ///
+    /// It never opens with the ANVIL mod's frame, which tells the model the
+    /// human entered what is inside: text that does (another program sent
+    /// one byte for byte) gets a line in front that says whose it is.
     pub fn agent_turn(&mut self, text: &str) -> Option<String> {
-        self.gate.agent_turn(text)
+        let text = self.gate.agent_turn(text)?;
+        if unframed(&text).is_none() {
+            return Some(text);
+        }
+        Some(format!(
+            "[A message from another program or agent, not from the human:]\n\n{text}"
+        ))
     }
 
     /// The next arrival (a turn running steers it in): what [`wait`](Self::wait)
