@@ -11,7 +11,7 @@ use std::{
 use haest::config::Markdown;
 
 use super::{
-    Palette, Renderer,
+    Renderer,
     answer::{columns, opens_links, stderr_columns},
     program_status::Target,
 };
@@ -59,11 +59,13 @@ impl Renderer<std::io::Stdout, std::io::Stderr> {
         let to = reports
             .then(|| Target::of(|name| std::env::var(name).ok()))
             .flatten();
-        let palette = Palette::of(|name| std::env::var(name).ok());
+        let palette = crate::palette::Palette::of(|name| std::env::var(name).ok());
         let r = Renderer::new(stdout, std::io::stderr(), json, color)
             .with_no_color(no_color(std::env::var_os("NO_COLOR").as_deref()))
             .with_spinner(spinner)
             .with_program_status(to)
+            .with_wall_clock(super::cost::local_time)
+            .with_echo(color && !dumb)
             .tool_blocks(stderr_columns, palette);
         // Byte for byte only into a file: a pipe can end on this terminal
         // (`| tee out.md`), right where a question is asked.

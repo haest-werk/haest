@@ -1,10 +1,12 @@
 //! Tool calls' blocks.
 
+use std::path::{Path, PathBuf};
+
 use haest::ToolOutput;
 use serde_json::json;
 
 use super::*;
-use crate::{markdown::Color, render::tests::call};
+use crate::{markdown::Color, place::Place, render::tests::call};
 
 /// What a command printed, as Bash answers it: `exit` its exit code.
 pub(in crate::render) fn shell(stdout: &str, exit: i64) -> ToolOutput {
@@ -13,10 +15,11 @@ pub(in crate::render) fn shell(stdout: &str, exit: i64) -> ToolOutput {
     out.with_result(json!({"kind": "shell", "stdout": stdout, "stderr": "", "exitCode": exit}))
 }
 
-const LOOK: Look = Look {
+const LOOK: Look<'static> = Look {
     width: 60,
-    palette: palette::DARK,
+    palette: crate::palette::DARK,
     expand: "/expand",
+    place: None,
 };
 
 fn texts(rows: &[Line]) -> Vec<String> {
@@ -267,4 +270,74 @@ fn any_other_tool_shows_the_first_rows_of_its_text() {
     assert!(b.rows[2].text().contains("first"));
     let empty = block(&mcp, &ToolOutput::text(""), 3, LOOK);
     assert_eq!(empty.rows.len(), 3, "{:?}", texts(&empty.rows));
+}
+
+/// A path in a header says where it is from where haest works, as pi
+/// says it: inside the working directory relative to it, elsewhere under
+/// home after `~`, anywhere else whole. A command that names one is as it
+/// was given; so is a path the model gave relative.
+#[test]
+fn a_headers_path_is_named_from_where_haest_works() {
+    let place = Place::of(PathBuf::from("/home/j/work"), Path::new("/home/j"));
+    let look = Look {
+        place: Some(&place),
+        ..LOOK
+    };
+    let header = |tool: &str, input| {
+        let b = block(&call(tool, input), &ToolOutput::text(""), 3, look);
+        b.rows[1].text()
+    };
+    let read = |path: &str| header("Read", json!({ "file_path": path }));
+    assert!(read("/home/j/work/src/g.py").contains("Read(src/g.py)"));
+    assert!(read("/home/j/workshop/g.py").contains("Read(~/workshop/g.py)"));
+    assert!(read("/home/j/other/g.py").contains("Read(~/other/g.py)"));
+    assert!(read("/etc/hosts").contains("Read(/etc/hosts)"));
+    assert!(read("src/g.py").contains("Read(src/g.py)"));
+    let grep = header("Grep", json!({"pattern": "x", "path": "/home/j/work/src"}));
+    assert!(grep.contains("Grep(src)"), "{grep}");
+    let bash = block(
+        &call("Bash", json!({"command": "cat /home/j/work/g.py"})),
+        &shell("", 0),
+        3,
+        look,
+    );
+    assert!(bash.rows[1].text().contains("cat /home/j/work/g.py"));
+}
+
+/// A failed command's message wraps within the block, so its end (the
+/// reason) shows, up to the rows a block shows; it is never cut at the
+/// width.
+#[test]
+fn a_failed_commands_message_wraps_and_is_not_cut() {
+    let why = "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python: can't open file '/p/missing.py': [Errno 2] No such file or directory\n";
+    let mut out = shell("", 2);
+    out.result = Some(json!({"kind": "shell", "stdout": "", "stderr": why, "exitCode": 2}));
+    let b = block(
+        &call("Bash", json!({"command": "python3 missing.py"})),
+        &out,
+        3,
+        LOOK,
+    );
+    let rows = texts(&b.rows);
+    let shown: String = rows.iter().map(|r| r.trim()).collect::<Vec<_>>().join(" ");
+    assert!(shown.contains("No such file or directory"), "{shown}");
+    assert!(!shown.contains('…'), "{shown}");
+    assert!(b.rows.iter().all(|r| r.width() < LOOK.width), "{shown}");
+}
+
+/// A diff's changed lines are on their background up to a right margin as
+/// wide as the left one, inside the block's width (the screen's last
+/// column stays free, as on every row), not to the screen's edge.
+#[test]
+fn a_diffs_background_stops_at_the_right_margin() {
+    let edit = call("Edit", json!({"file_path": "/p/g.py"}));
+    let b = block(&edit, &edit_output(), 3, LOOK);
+    let changed = b.rows.iter().find(|r| r.text().contains("Helo,")).unwrap();
+    let block_width = LOOK.width - 1;
+    assert_eq!(
+        changed.width(),
+        block_width - INDENT.len(),
+        "{:?}",
+        changed.text()
+    );
 }

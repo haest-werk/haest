@@ -15,11 +15,7 @@ fn print_mode_prints_the_answer_and_the_cost_line_after_it() {
     let out = home.haest(&["-p", "say hello", "-m", "local:m"], &[LOCAL_KEY]);
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
     assert_eq!(String::from_utf8_lossy(&out.stdout), "hello there\n");
-    assert!(
-        stderr(&out).contains("10 in / 2 out tokens"),
-        "{}",
-        stderr(&out)
-    );
+    assert!(stderr(&out).contains("10 in / 2 out"), "{}", stderr(&out));
     let sent = model.requests();
     assert_eq!(sent.len(), 1);
     let last = &sent[0]["messages"].as_array().unwrap().last().unwrap()["content"];

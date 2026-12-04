@@ -15,23 +15,20 @@ use syntect::{
     highlighting::{self, FontStyle, HighlightIterator, HighlightState, Theme},
     parsing::{ParseState, ScopeStack, SyntaxSet},
 };
-use two_face::theme::EmbeddedThemeName;
 use unicode_width::UnicodeWidthStr;
 
 use crate::{
     markdown::{Color, Modifier, Span, Style, tabs},
+    palette,
     render::inert,
 };
 
 /// The syntaxes, each read in full only once a block in it comes.
 static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(two_face::syntax::extra_newlines);
 
-/// bat's `ansi` theme: each colour one of the terminal's own.
-static THEME: LazyLock<Theme> = LazyLock::new(|| {
-    two_face::theme::extra()
-        .get(EmbeddedThemeName::Ansi)
-        .clone()
-});
+/// The palette's syntax theme ([`palette::SYNTAX`]).
+static THEME: LazyLock<Theme> =
+    LazyLock::new(|| two_face::theme::extra().get(palette::SYNTAX).clone());
 
 /// The theme's scopes, ready to match.
 static STYLES: LazyLock<highlighting::Highlighter<'static>> =
@@ -135,13 +132,8 @@ fn known(language: &str) -> &str {
 /// terminal's default) is left to the terminal. The theme uses 1 to 6 only.
 fn ours(style: highlighting::Style) -> Style {
     let color = style.foreground;
-    let fg = match (color.a, color.r) {
-        (0, 1) => Some(Color::Red),
-        (0, 2) => Some(Color::Green),
-        (0, 3) => Some(Color::Yellow),
-        (0, 4) => Some(Color::Blue),
-        (0, 5) => Some(Color::Magenta),
-        (0, 6) => Some(Color::Cyan),
+    let fg = match color.a {
+        0 => Color::numbered(color.r),
         _ => None,
     };
     let font = [

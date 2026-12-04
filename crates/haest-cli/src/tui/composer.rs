@@ -9,7 +9,7 @@ use std::path::Path;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use rustyline::history::{FileHistory, History, SearchDirection};
 
-pub(super) use self::draw::{Layout, PREFIX};
+pub(super) use self::draw::Layout;
 
 pub(super) struct Composer {
     text: String,

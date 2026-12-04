@@ -1,13 +1,13 @@
 //! What the renderer hands the pane while it is on the screen: every line
 //! it would have written, the answer as it streams, the terminal's own
-//! question, and the status row each time a frame changes it. One channel,
-//! so the pane takes them in the order the renderer made them.
+//! question, and the status rows as the pane comes up and each time a
+//! frame changes them. One channel, so the pane takes them in the order
+//! the renderer made them.
 
-use haest::session::Frame;
 use tokio::sync::{mpsc, oneshot};
 
 use super::status::StatusRow;
-use crate::render::{Block, Tone, TurnStatus};
+use crate::render::{Block, Tone};
 
 /// One thing the renderer hands the pane.
 pub(crate) enum Handoff {
@@ -28,7 +28,7 @@ pub(crate) enum Handoff {
     Reply(oneshot::Sender<Option<String>>),
     /// The question was answered, or given up (a peer answered first).
     AskOver,
-    /// The status row, changed.
+    /// The status rows, as they are now.
     Status(StatusRow),
     /// haest exits now (the second Ctrl+C): the pane takes what came
     /// before this, puts what it holds of the answer into the transcript,
@@ -39,15 +39,11 @@ pub(crate) enum Handoff {
 /// The renderer's way to the pane.
 pub(crate) struct PaneHandle {
     handoffs: mpsc::UnboundedSender<Handoff>,
-    status: StatusRow,
 }
 
 impl PaneHandle {
     pub(super) fn new(handoffs: mpsc::UnboundedSender<Handoff>) -> Self {
-        Self {
-            handoffs,
-            status: StatusRow::default(),
-        }
+        Self { handoffs }
     }
 
     fn send(&self, handoff: Handoff) {
@@ -103,11 +99,8 @@ impl PaneHandle {
         rx
     }
 
-    /// A frame of the stream came, after which the renderer says the turn
-    /// is `turn`: the status row follows it.
-    pub(crate) fn frame(&mut self, frame: &Frame, turn: &TurnStatus) {
-        if self.status.on(frame, turn) {
-            self.send(Handoff::Status(self.status.clone()));
-        }
+    /// The status rows say `rows` now.
+    pub(crate) fn status(&self, rows: &StatusRow) {
+        self.send(Handoff::Status(rows.clone()));
     }
 }

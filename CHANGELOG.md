@@ -280,6 +280,39 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   cut into the transcript, in the line mode, the TUI and `haest attach`;
   Ctrl+O does the same in the TUI, also while a turn runs. `/help` names
   both.
+- haest-cli's screen is laid out as Claude Code's and pi's, in the line
+  mode and `ui = "tui"` alike (PLAN.md D85):
+  - The banner is short rows: `haest` and its version, the model with its
+    effort and the workspace, the directory with its git branch, and how to
+    get help or quit. It no longer shows the session's id: quitting a
+    conversation that said anything prints `haest --resume <id>`.
+  - The human's turn is a block: a gray bar across the screen with the
+    accent's `❯` before it, drawn over what the prompt left. The prompt is
+    `❯ ` in the accent.
+  - One blank row between blocks, never two: the human's turn, each tool
+    call, a thought, the answer, the turn's end, and the spinner's row.
+  - The answer is set two columns in, with a `●` before its first row.
+  - Thinking is a block that stays: a `∴ Thinking` header, then the text
+    dim and italic under it, folded at the width.
+  - A turn ends with `✻ Worked for 11s · done 20:24`, and in the line mode
+    what it spent after it (`11.3k in / 654 out · $0.0009 · session
+    $0.0012`).
+  - In the TUI the composer has a rule above and below it, and two rows
+    under it: the directory and branch, with the model and its effort at
+    the right; then what the turn spent, the session's spend and how full
+    the context is (`context 12% of 200.0k`), with `Ctrl+J new line` at the
+    right between turns.
+  - A tool call's header names a path inside the working directory
+    relative to it (`Edit(greet.py)`), one elsewhere under home after `~`,
+    and any other as it is, in every mode and in `/expand`. `--json` and
+    ACP keep the full path.
+  - A failed command's error wraps at spaces under its gutter, up to the
+    block's rows, where it was cut at the width. A diff's background stops
+    where the other blocks do, a column short of the screen's edge, and the
+    code on a changed row takes the terminal's bright colours on a dark
+    background.
+  - Every colour haest-cli draws comes from one palette
+    (`src/palette.rs`), the one place a theme will replace.
 
 ### Breaking changes
 
@@ -327,6 +360,16 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   block is plain text, with no escapes and no padding. stdout is
   unchanged. There is no setting that gives the old line back (PLAN.md
   D84).
+- haest-cli's text on stderr changes with the new layout (under Added),
+  with no setting that gives the old one back (PLAN.md D85): the banner;
+  `❯ ` where the prompt and a watcher's (`haest attach`, `haest ctl
+  events`) input line had `> `; the turn's end, `✻ Worked for 4s · done
+  22:31 · 11.3k in / 654 out · $0.0009 · session $0.0012` where it was
+  `11300 in / 654 out tokens, $0.0009 (session $0.0012)`; and the
+  thinking block's header, `∴ Thinking` where it was `thinking`. A
+  `2> log` capture holds the new text. The answer at a terminal is set two
+  columns in; stdout into a file or a pipe, `--json`, ACP and the session
+  file are unchanged.
 - Wire: Write and Edit now carry a diff (under Added) where they carried
   no `result`. A `--json` `tool_result` frame's `output.result` holds it,
   and so does the `rawOutput` of an ACP `tool_call_update`. Other tools'

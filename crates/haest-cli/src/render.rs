@@ -23,11 +23,14 @@
 
 mod above;
 mod answer;
+mod banner;
 mod blocks;
 mod call;
 mod cost;
+mod echo;
 mod held;
 mod inert;
+mod lead;
 mod pane;
 mod program_status;
 #[cfg(test)]
@@ -43,23 +46,26 @@ mod watch;
 use std::{collections::VecDeque, io::Write, sync::mpsc::Sender, time::Instant};
 
 use haest::{
-    LoopEvent, StopReason, Usage,
+    LoopEvent, StopReason,
     wire::{Framer, Outbound, Path, encode_line},
 };
 use serde::Serialize;
 
+pub(crate) use banner::Welcome;
 pub(crate) use blocks::NOTHING_CUT;
 pub(crate) use call::result_line;
-pub(crate) use cost::cost_line;
+pub(crate) use cost::{cost_line, count as tokens};
+pub(crate) use echo::PROMPT;
 pub(crate) use haest::wire::Level;
 #[cfg(test)]
 pub(crate) use inert::hides;
 pub(crate) use inert::{TerminalOptions, inert, is_a_file};
+pub(crate) use lead::Lead;
 pub(crate) use program_status::{Asked, Exit, Kind};
 pub(crate) use spinner::{SPIN_EVERY, phase_line};
 pub(crate) use status::TurnStatus;
 pub(crate) use tone::Tone;
-pub(crate) use tool::{Block, Palette};
+pub(crate) use tool::Block;
 
 use self::{
     answer::Drawing,
@@ -102,12 +108,20 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     framer: Framer,
     /// Subagents' names, for their lines.
     agents: AgentLog,
-    /// The last turn's usage, for the cost line once the turn is over.
-    usage: Option<Usage>,
+    /// The last turn, for the line that ends it once the session is idle.
+    last_turn: Option<cost::Ended>,
+    /// The time of day now, as the turn's end says when it was done; empty
+    /// where none is known.
+    wall_clock: fn() -> String,
     /// Inputs waiting for a turn, as the last status said.
     queued: usize,
     /// The answer's text was written as it streamed (its pieces seen).
     streamed: bool,
+    /// The human's turn is drawn as a block (stderr takes escapes).
+    echoes: bool,
+    /// Answer text reached the screen since the answer last ended: its
+    /// end sets it off from what follows.
+    answered: bool,
     /// A watcher's view (`haest ctl events`): each input that enters the
     /// conversation is written (at the terminal the human typed it).
     watching: bool,
@@ -141,8 +155,13 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     program: ProgramStatus,
     /// The columns a tool call's block takes, asked as each is drawn.
     columns: fn() -> usize,
-    /// A diff's backgrounds.
-    palette: Palette,
+    /// A diff's backgrounds, and the human's turn's.
+    palette: crate::palette::Palette,
+    /// Where haest works: paths inside it are shown relative to it.
+    place: Option<crate::place::Place>,
+    /// The pane's status rows, kept from the frames whether or not a pane
+    /// is up.
+    pane_rows: crate::tui::StatusRow,
     /// The whole of the last tool output a block cut, for `/expand`.
     cut: Option<Vec<crate::markdown::Line>>,
     /// How the last row on the screen sets off what comes next.
@@ -165,9 +184,12 @@ impl<O: Write, E: Write> Renderer<O, E> {
             answer_line: String::new(),
             framer: Framer::new(uuid::Uuid::new_v4().to_string()),
             agents: AgentLog::default(),
-            usage: None,
+            last_turn: None,
+            wall_clock: String::new,
             queued: 0,
             streamed: false,
+            echoes: false,
+            answered: false,
             watching: false,
             own: VecDeque::new(),
             inert_answer: false,
@@ -180,7 +202,9 @@ impl<O: Write, E: Write> Renderer<O, E> {
             thought: Thought::default(),
             program: ProgramStatus::default(),
             columns: || 80,
-            palette: Palette::default(),
+            palette: crate::palette::Palette::default(),
+            place: None,
+            pane_rows: crate::tui::StatusRow::default(),
             cut: None,
             gap: blocks::Gap::None,
         }
@@ -233,7 +257,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             _ => self.report_phase(),
         }
         if let LoopEvent::ThinkingDelta { text } = ev {
-            return self.think(text, now);
+            return self.think(text);
         }
         // Whatever the turn does next ends its thought.
         self.end_thinking();
@@ -252,7 +276,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
                 duration_ms,
                 ..
             } => self.tool_result(call, output, *duration_ms),
-            LoopEvent::Guard { text } => self.note(Tone::Yellow, &format!("! {text}")),
+            LoopEvent::Guard { text } => self.note(Tone::Warning, &format!("! {text}")),
             LoopEvent::Assistant { message } => {
                 // Its pieces were not seen (a replay from the ring folds
                 // them into the answer): the answer whole.
@@ -263,16 +287,14 @@ impl<O: Write, E: Write> Renderer<O, E> {
                 // starts on its own line.
                 self.end_answer();
                 if let Some(err) = &message.error_message {
-                    self.note(Tone::Red, &format!("model call failed: {err}"));
+                    self.note(Tone::Error, &format!("model call failed: {err}"));
                 }
                 self.shown_error = message.error_message.clone();
             }
             LoopEvent::User { message } if self.watching => {
-                if !self.own_input(&message.content) {
-                    self.note(
-                        Tone::Dim,
-                        &format!("> {}", anvil::as_sent(&message.content)),
-                    );
+                let text = anvil::as_sent(&message.content);
+                if !self.own_input(&message.content) && !self.echo(&text) {
+                    self.note(Tone::Dim, &format!("{PROMPT}{text}"));
                 }
             }
             LoopEvent::TurnEnd {
@@ -282,13 +304,13 @@ impl<O: Write, E: Write> Renderer<O, E> {
                 let shown = self.shown_error.take();
                 match (error, *stop_reason == StopReason::Error) {
                     (Some(e), true) if shown.as_ref() != Some(e) => {
-                        self.note(Tone::Red, &format!("turn failed: {e}"));
+                        self.note(Tone::Error, &format!("turn failed: {e}"));
                     }
-                    (Some(e), false) => self.note(Tone::Yellow, &format!("turn stopped: {e}")),
+                    (Some(e), false) => self.note(Tone::Warning, &format!("turn stopped: {e}")),
                     _ => {}
                 }
                 if *stop_reason == StopReason::Aborted {
-                    self.note(Tone::Yellow, "interrupted");
+                    self.note(Tone::Warning, "interrupted");
                 }
             }
             // A model call shows in the spinner, the human typed the input,
@@ -304,8 +326,8 @@ impl<O: Write, E: Write> Renderer<O, E> {
             return self.json_line(Outbound::Notice { level, text });
         }
         let tone = match level {
-            Level::Warning => Tone::Yellow,
-            Level::Error => Tone::Red,
+            Level::Warning => Tone::Warning,
+            Level::Error => Tone::Error,
             // Info, and a level a newer haest-wire adds: plain.
             _ => Tone::Dim,
         };

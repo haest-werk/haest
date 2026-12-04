@@ -410,7 +410,7 @@ fn a_terminal_too_small_for_the_pane_gets_lines_and_says_why() {
     // before then would be read as the answer).
     let prompt = |s: &str| {
         s.split_once("too small")
-            .is_some_and(|(_, p)| p.contains("> "))
+            .is_some_and(|(_, p)| p.contains("❯ "))
     };
     let drawn = pty.wait_for(Duration::from_secs(10), prompt);
     assert!(drawn, "no line prompt:\n{:?}", pty.screen());
@@ -436,9 +436,9 @@ fn stderr_not_at_the_terminal_gets_lines_and_says_why() {
             .spawn()
             .unwrap(),
     );
-    // The line prompt's `> `, or the pane's first question.
+    // The line prompt's `❯ `, or the pane's first question.
     let started = pty.wait_for(Duration::from_secs(30), |s| {
-        s.contains("> ") || s.contains("\x1b[c")
+        s.contains("❯ ") || s.contains("\x1b[c")
     });
     assert!(started, "nothing started:\n{:?}", pty.screen());
     assert!(

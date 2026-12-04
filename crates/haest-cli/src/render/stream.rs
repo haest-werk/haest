@@ -13,9 +13,9 @@ use super::{Level, Renderer, Tone};
 
 impl<O: Write, E: Write> Renderer<O, E> {
     /// One frame of the session's stream: in json mode its line as it is;
-    /// otherwise what the human reads of it. The cost line comes after a
-    /// turn of the conversation's own, with the session's total from the
-    /// status that follows it. `now`: when it came.
+    /// otherwise what the human reads of it. The line that ends a turn of
+    /// the conversation's own comes once the session is idle, with the
+    /// session's total from that status. `now`: when it came.
     pub(crate) fn frame(&mut self, frame: &Frame, now: Instant) {
         self.after_lost_question(frame.seq);
         if self.json {
@@ -24,8 +24,12 @@ impl<O: Write, E: Write> Renderer<O, E> {
         let subagent = frame.path.segments().nth(1);
         match (&frame.body, subagent) {
             (Body::Loop(ev), None) => {
-                if let LoopEvent::TurnEnd { usage, .. } = ev {
-                    self.usage = Some(usage.clone());
+                if let LoopEvent::TurnEnd {
+                    usage, duration_ms, ..
+                } = ev
+                {
+                    let (usage, duration_ms) = (usage.clone(), *duration_ms);
+                    self.last_turn = Some(super::cost::Ended { usage, duration_ms });
                 }
                 self.event(ev, now);
             }
@@ -36,10 +40,13 @@ impl<O: Write, E: Write> Renderer<O, E> {
             }
             (Body::Wire(wire), subagent) => self.wire(frame.seq, wire, subagent),
         }
-        // The pane's status row follows the frame, with the turn as this
-        // renderer sees it now (one `TurnStatus` for both).
-        if let Some(pane) = &mut self.pane {
-            pane.frame(frame, &self.status);
+        // The pane's status rows follow the frame, with the turn as this
+        // renderer sees it now (one `TurnStatus` for both); kept while no
+        // pane is up, so one that comes up has them.
+        if self.pane_rows.on(frame, &self.status)
+            && let Some(pane) = &self.pane
+        {
+            pane.status(&self.pane_rows);
         }
     }
 
@@ -74,9 +81,9 @@ impl<O: Write, E: Write> Renderer<O, E> {
                 }
                 self.queued = now.queued;
                 if now.state == State::Idle
-                    && let Some(usage) = self.usage.take()
+                    && let Some(ended) = self.last_turn.take()
                 {
-                    self.usage(&usage, now.usd);
+                    self.turn_ended(&ended, now.usd);
                 }
             }
             // A watcher's view of an ask another peer answers. At the

@@ -11,10 +11,11 @@ use std::ops::Range;
 
 use similar::{Algorithm, DiffTag, capture_diff_slices, diff_ratio};
 
-use super::{Palette, rows};
+use super::rows;
 use crate::{
     highlight::Highlighter,
     markdown::{Color, DIM, Span, Style},
+    palette::{self, Palette},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,23 +127,27 @@ impl Diff {
                     palette.removed,
                     palette.removed_word,
                     '-',
-                    Color::Red,
+                    palette::REMOVED,
                     &mut old,
                 ),
                 Side::Added => (
                     palette.added,
                     palette.added_word,
                     '+',
-                    Color::Green,
+                    palette::ADDED,
                     &mut new,
                 ),
             };
             let on = Style::default().on(bg);
             let mut row = vec![Span::styled(
                 format!("{number}{sign}"),
-                Style::fg(fg).on(bg),
+                Style::fg(palette.on_change(fg)).on(bg),
             )];
-            row.extend(marked(code.line(&line.text), marks, bg, word));
+            let mut spans = code.line(&line.text);
+            for span in &mut spans {
+                span.style.fg = span.style.fg.map(|c| palette.on_change(c));
+            }
+            row.extend(marked(spans, marks, bg, word));
             rows.push(rows::pad(rows::fit(row, width), width, on));
         }
         rows

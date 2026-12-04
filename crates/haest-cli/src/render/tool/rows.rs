@@ -1,10 +1,11 @@
 //! Text from a tool as rows a block shows: inert, tabs as spaces, each
-//! line one row, cut to the width ([`fit`]).
+//! line one row, cut to the width ([`fit`]); a failed call's message folded
+//! into it instead ([`folded`]), so its reason shows.
 
 use unicode_width::UnicodeWidthChar;
 
 use crate::{
-    markdown::{Span, Style, tabs},
+    markdown::{Span, Style, tabs, wrap},
     render::inert,
 };
 
@@ -22,6 +23,25 @@ pub(super) fn lines(text: &str) -> Vec<String> {
 /// tab as the spaces to its stop.
 pub(super) fn line(text: &str) -> String {
     tabs(&inert(text), 0)
+}
+
+/// `text`'s lines in `style`, each folded at spaces into rows of at most
+/// `width` columns, under its own indent: an error says why at its end.
+pub(super) fn folded(text: &str, style: Style, width: usize) -> Vec<Vec<Span>> {
+    let mut rows = Vec::new();
+    for line in lines(text) {
+        let words = line.trim_start();
+        let indent = (line.len() - words.len()).min(width / 2);
+        let room = width - indent;
+        if words.is_empty() {
+            rows.push(Vec::new());
+        }
+        for row in wrap(&[Span::styled(words, style)], room) {
+            let row = format!("{:indent$}{}", "", row.text());
+            rows.push(vec![Span::styled(row, style)]);
+        }
+    }
+    rows
 }
 
 /// `spans` in at most `width` columns: past it, cut, the last column
@@ -93,6 +113,13 @@ mod tests {
 
     /// Output that could act on the terminal is shown inert, a tab is
     /// spaces, and the newline that ends the text starts no row.
+    #[test]
+    fn a_message_folds_at_spaces_under_its_indent() {
+        let rows = folded("  File x.py, line 3\nbad", Style::default(), 10);
+        let rows: Vec<String> = rows.iter().map(|r| text(r)).collect();
+        assert_eq!(rows, ["  File", "  x.py,", "  line 3", "bad"]);
+    }
+
     #[test]
     fn output_lines_are_inert_with_tabs_as_spaces() {
         assert_eq!(lines("a\tb\n\x1b[31mred\n"), ["a   b", "\\u{1b}[31mred"]);

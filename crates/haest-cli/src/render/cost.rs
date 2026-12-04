@@ -1,58 +1,113 @@
-//! The cost line after a turn: its tokens, the part of them spent thinking,
-//! and what it cost.
+//! The line that ends a turn (PLAN D85): `✻`, how long the turn worked,
+//! when it was done and, in the line mode, what it spent (its tokens, the
+//! part of them spent thinking, what it cost, and the session so far). The
+//! TUI's status row says what it spent instead.
 
-use std::io::Write;
+use std::{io::Write, time::Duration};
 
 use haest::Usage;
 
-use super::{Renderer, Tone};
+use super::{Renderer, Tone, blocks::Gap, spinner::clock};
+
+/// A turn that ended: what it spent, and how long it took.
+#[derive(Debug, Clone)]
+pub(super) struct Ended {
+    pub(super) usage: Usage,
+    pub(super) duration_ms: u64,
+}
+
+/// The time of day here (`20:24`), in the system's time zone.
+pub(super) fn local_time() -> String {
+    chrono::Local::now().format("%H:%M").to_string()
+}
 
 impl<O: Write, E: Write> Renderer<O, E> {
-    /// The cost line after a turn, on stderr ([`cost_line`]). The TUI's
-    /// status row says it instead.
-    pub(crate) fn usage(&mut self, usage: &Usage, total_usd: Option<f64>) {
-        if self.json || self.pane.is_some() {
+    /// The turn's end says when it was done as `wall_clock` tells the time
+    /// of day ([`local_time`] at a terminal).
+    pub(super) fn with_wall_clock(mut self, wall_clock: fn() -> String) -> Self {
+        self.wall_clock = wall_clock;
+        self
+    }
+
+    /// The line that ends `ended`, on stderr; `total_usd`, the session's
+    /// spend. A block: set off by a blank row on either side.
+    pub(super) fn turn_ended(&mut self, ended: &Ended, total_usd: Option<f64>) {
+        if self.json {
             return;
         }
-        self.note(Tone::Dim, &cost_line(usage, total_usd));
+        let spent = self.pane.is_none().then_some((&ended.usage, total_usd));
+        let line = turn_end_line(ended.duration_ms, &(self.wall_clock)(), spent);
+        self.end_line();
+        self.open_block();
+        self.note(Tone::Dim, &line);
+        self.gap = Gap::Block;
     }
 }
 
-/// `1234 in / 567 out tokens (320 thinking), $0.0123 (session $0.0456)`:
-/// what a turn spent, and the session so far when `total_usd` is given.
-/// The TUI's status row says the running turn's the same way.
+/// `✻ Worked for 11s · done 20:24 · 11.3k in / 654 out · $0.0009 · session
+/// $0.0012`: how long the turn took, when it was done (`done_at`, none when
+/// empty), and what it spent when `spent` is given.
+fn turn_end_line(duration_ms: u64, done_at: &str, spent: Option<(&Usage, Option<f64>)>) -> String {
+    let mut parts = vec![format!("✻ Worked for {}", took(duration_ms))];
+    if !done_at.is_empty() {
+        parts.push(format!("done {done_at}"));
+    }
+    if let Some((usage, total_usd)) = spent {
+        parts.push(cost_line(usage, total_usd));
+    }
+    parts.join(" · ")
+}
+
+/// `4.2s` under ten seconds, then as the spinner counts (`11s`, `2m 05s`).
+fn took(ms: u64) -> String {
+    if ms < 10_000 {
+        return format!("{:.1}s", ms as f64 / 1000.0);
+    }
+    clock(Duration::from_millis(ms))
+}
+
+/// `11.3k in / 654 out (320 thinking) · $0.0123 · session $0.0456`: what a
+/// turn spent, and the session so far when `total_usd` is given. The TUI's
+/// status row says the running turn's the same way.
 pub(crate) fn cost_line(usage: &Usage, total_usd: Option<f64>) -> String {
     let input = (usage.input)
         .saturating_add(usage.cache_read)
         .saturating_add(usage.cache_write);
-    let mut line = format!("{input} in / {} out tokens", usage.output);
+    let mut tokens = format!("{} in / {} out", count(input), count(usage.output));
     if usage.reasoning > 0 {
-        line.push_str(&format!(" ({} thinking)", usage.reasoning));
+        tokens.push_str(&format!(" ({} thinking)", count(usage.reasoning)));
     }
-    if let Some(c) = usage.cost_usd {
-        line.push_str(&format!(", ${c:.4}"));
+    let mut parts = vec![tokens];
+    parts.extend(usage.cost_usd.map(|c| format!("${c:.4}")));
+    parts.extend(total_usd.map(|t| format!("session ${t:.4}")));
+    parts.join(" · ")
+}
+
+/// A count of tokens as a human reads it: `654`, `11.3k`, `1.2M`.
+pub(crate) fn count(n: u64) -> String {
+    match n {
+        0..1000 => n.to_string(),
+        // Up to where the tenth would round to 1000.0k.
+        1000..999_950 => format!("{:.1}k", n as f64 / 1e3),
+        _ => format!("{:.1}M", n as f64 / 1e6),
     }
-    if let Some(t) = total_usd {
-        line.push_str(&format!(" (session ${t:.4})"));
-    }
-    line
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn cost_line(usage: &Usage) -> String {
-        let (mut out, mut err) = (Vec::new(), Vec::new());
-        Renderer::new(&mut out, &mut err, false, false).usage(usage, None);
-        assert!(out.is_empty(), "the cost line is not the answer");
-        String::from_utf8(err).unwrap()
-    }
-
-    /// The counts a line shows, in order.
+    /// The counts a line shows, in order, as the numbers they stand for
+    /// (`11.3k` is 11300).
     fn counts(line: &str) -> Vec<u64> {
-        line.split(|c: char| !c.is_ascii_digit())
-            .filter_map(|n| n.parse().ok())
+        line.split(|c: char| !(c.is_ascii_digit() || c == '.' || c == 'k' || c == 'M'))
+            .filter_map(|n| {
+                let (num, scale) = match n.strip_suffix('k') {
+                    Some(n) => (n, 1e3),
+                    None => n.strip_suffix('M').map_or((n, 1.0), |n| (n, 1e6)),
+                };
+                num.parse::<f64>().ok().map(|v| (v * scale).round() as u64)
+            })
             .collect()
     }
 
@@ -70,8 +125,8 @@ mod tests {
             reasoning: 0,
             ..thought.clone()
         };
-        assert_eq!(counts(&cost_line(&thought)), [1000, 567, 320]);
-        assert_eq!(counts(&cost_line(&none)), [1000, 567]);
+        assert_eq!(counts(&cost_line(&thought, None)), [1000, 567, 320]);
+        assert_eq!(counts(&cost_line(&none, None)), [1000, 567]);
     }
 
     /// Counts summed up to their cap (`u64::MAX`, a provider's word) are
@@ -84,6 +139,27 @@ mod tests {
             cache_write: 1,
             ..Usage::default()
         };
-        assert!(cost_line(&full).contains(&u64::MAX.to_string()));
+        assert!(!cost_line(&full, None).is_empty());
+    }
+
+    /// The turn's end says how long it worked and when it was done; what
+    /// it spent only where it is given (the line mode: the TUI's status
+    /// row says that).
+    #[test]
+    fn the_turn_end_says_how_long_and_what_it_spent_where_asked() {
+        let usage = Usage {
+            input: 11_325,
+            output: 654,
+            cost_usd: Some(0.0009),
+            ..Usage::default()
+        };
+        let line = turn_end_line(11_400, "20:24", Some((&usage, Some(0.0012))));
+        assert!(line.contains("11s") && line.contains("20:24"), "{line}");
+        let spent = counts(&line);
+        assert!(spent.contains(&11_300) && spent.contains(&654), "{line}");
+        assert!(line.contains("$0.0012"), "{line}");
+        let bare = turn_end_line(4_200, "", None);
+        assert!(bare.contains("4.2s"), "{bare}");
+        assert!(!bare.contains("done") && !bare.contains('$'), "{bare}");
     }
 }

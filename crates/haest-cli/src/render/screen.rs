@@ -118,10 +118,12 @@ impl Tty {
         self.bytes(Some(Stream::Err))
     }
 
-    /// The screen's rows, colours left out; the row the cursor waits on is
-    /// one only when something is written on it. A carriage return goes
-    /// back to the row's start, `ESC [ 2 K` erases the row, a line feed
-    /// starts the next row (a terminal's `onlcr`).
+    /// The screen's rows, colours left out; the row the cursor waits on,
+    /// and any below it, are rows only when something is written on them
+    /// (a terminal shows an empty row there as nothing). A carriage return goes
+    /// back to the row's start, `ESC [ 2 K` erases the row, `ESC [ n A`
+    /// goes `n` rows up, `ESC [ J` erases from the cursor to the screen's
+    /// end, a line feed starts the next row (a terminal's `onlcr`).
     pub(crate) fn rows(&self) -> Vec<String> {
         let mut rows: Vec<Vec<char>> = vec![Vec::new()];
         let (mut row, mut col) = (0, 0);
@@ -148,6 +150,11 @@ impl Tty {
                     }
                     if csi == "2K" {
                         rows[row].clear();
+                    } else if csi == "J" || csi == "0J" {
+                        rows[row].truncate(col);
+                        rows.truncate(row + 1);
+                    } else if let Some(n) = csi.strip_suffix('A') {
+                        row = row.saturating_sub(n.parse().unwrap_or(1));
                     }
                 }
                 c => {
@@ -162,7 +169,7 @@ impl Tty {
                 }
             }
         }
-        if rows.last().is_some_and(Vec::is_empty) {
+        while rows.len() > row && rows.last().is_some_and(Vec::is_empty) {
             rows.pop();
         }
         rows.iter().map(|r| r.iter().collect()).collect()

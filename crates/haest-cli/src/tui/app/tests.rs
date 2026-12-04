@@ -104,8 +104,9 @@ fn the_composer_edits_in_the_pane_and_enter_gives_the_line_to_the_prompt() {
         line.try_recv().unwrap(),
         Typed::Line("helXlo\nworld".into())
     );
+    // The human's turn is the renderer's to draw, once the prompt has it.
     let said = transcript(&app).join("\n");
-    assert!(said.contains("helXlo") && said.contains("world"), "{said}");
+    assert!(!said.contains("helXlo"), "{said}");
     assert!(
         !pane(&app).contains("helXlo"),
         "the composer is empty again"
@@ -113,7 +114,7 @@ fn the_composer_edits_in_the_pane_and_enter_gives_the_line_to_the_prompt() {
 }
 
 /// A line typed while a turn runs waits, counted, and is the prompt's next
-/// line; it shows in the transcript when it is taken, after the turn.
+/// line, given when the prompt reads again after the turn.
 #[test]
 fn a_line_typed_while_a_turn_runs_waits_for_the_prompt() {
     let mut app = app(40, 10);
@@ -124,10 +125,7 @@ fn a_line_typed_while_a_turn_runs_waits_for_the_prompt() {
         .unwrap();
     let mut line = read(&mut app);
     assert_eq!(line.try_recv().unwrap(), Typed::Line("next".into()));
-    let said = transcript(&app);
-    let turn = said.iter().position(|l| l.contains("the turn's last line"));
-    let next = said.iter().position(|l| l.contains("next"));
-    assert!(turn < next && next.is_some(), "{said:?}");
+    assert!(!pane(&app).contains("waiting"), "{}", pane(&app));
 }
 
 /// Ctrl+C at the prompt drops the line, as rustyline does; while a turn
@@ -162,7 +160,7 @@ fn ctrl_c_and_ctrl_d_mean_what_they_mean_at_the_line_prompt() {
 /// again where the shell left the cursor, the composer as it was.
 #[test]
 fn ctrl_z_stops_haest_and_the_pane_starts_again_at_the_cursor() {
-    let mut app = app(40, 10);
+    let mut app = app(40, 14);
     typed(&mut app, "half");
     let act = key(&mut app, KeyCode::Char('z'), KeyModifiers::CONTROL);
     assert_eq!(act, Act::Stop);
@@ -215,6 +213,11 @@ fn the_status_row_follows_the_stream() {
         running.contains("Bash") && running.contains("acme:model-7"),
         "{running}"
     );
+    // A blank row between the transcript and what runs, as between blocks.
+    let rows: Vec<&str> = running.lines().map(str::trim_end).collect();
+    assert_eq!(rows[0], "", "{running}");
+    assert!(rows[1].contains("Bash"), "{running}");
+    assert!(rows[2].starts_with('─'), "{running}");
 
     let end = LoopEvent::TurnEnd {
         stop_reason: StopReason::EndTurn,
@@ -230,7 +233,11 @@ fn the_status_row_follows_the_stream() {
     show(&mut app, loop_frame(3, end));
     let after = pane(&app);
     assert!(!after.contains("Bash"), "{after}");
-    assert!(after.contains("4321") && after.contains("98"), "{after}");
+    assert!(after.contains("4.3k in / 98 out"), "{after}");
+    // Nothing runs: one blank row, never two.
+    let rows: Vec<&str> = after.lines().map(str::trim_end).collect();
+    assert_eq!(rows[0], "", "{after}");
+    assert!(rows[1].starts_with('─'), "{after}");
 }
 
 /// Keys typed before an approval's question showed (typed ahead while the

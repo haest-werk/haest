@@ -214,7 +214,7 @@ fn ctrl_d_at_the_prompt_never_runs_the_turn_that_waits() {
     // The prompt again, below the warning.
     let prompt = |s: &str| {
         s.find("have not run yet")
-            .is_some_and(|at| s[at..].contains("> "))
+            .is_some_and(|at| s[at..].contains("❯ "))
     };
     assert!(
         pty.wait_for(Duration::from_secs(10), prompt),

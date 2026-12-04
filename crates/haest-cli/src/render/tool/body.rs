@@ -9,8 +9,11 @@
 use haest::{ToolCall, ToolOutput};
 use serde_json::Value;
 
-use super::{Body, Palette, diff::Diff, rows};
-use crate::markdown::{Color, DIM, Modifier, Span, Style};
+use super::{Body, diff::Diff, rows};
+use crate::{
+    markdown::{DIM, Modifier, Span, Style},
+    palette::{self, Palette},
+};
 
 /// The rows of output a block shows; past it, one fewer and how many
 /// more there are (Claude Code shows about as many).
@@ -25,7 +28,7 @@ pub(super) fn of(call: &ToolCall, output: &ToolOutput, width: usize, palette: Pa
     let result = output.result.as_ref();
     let field = |key: &str| result.and_then(|r| r.get(key));
     match field("kind").and_then(Value::as_str) {
-        Some("shell") if let Some(result) = result => return shell(result, output),
+        Some("shell") if let Some(result) = result => return shell(result, output, width),
         Some("diff") if !output.is_error => {
             let diff = field("diff").and_then(Value::as_str);
             let path = field("path").and_then(Value::as_str).unwrap_or_default();
@@ -36,7 +39,7 @@ pub(super) fn of(call: &ToolCall, output: &ToolOutput, width: usize, palette: Pa
         _ => {}
     }
     if output.is_error {
-        return failed(&output.content);
+        return failed(&output.content, width);
     }
     let data = output.structured.as_ref();
     let plain = || text(&output.content, Style::default());
@@ -86,17 +89,20 @@ fn text(content: &str, style: Style) -> Body {
 }
 
 /// A call that failed: what it said, in red, its first line after
-/// `Error: ` (the bullet's colour is gone where colour does not show).
-fn failed(content: &str) -> Body {
-    let red = Style::fg(Color::Red);
-    let mut body = text(&format!("Error: {content}"), red);
-    body.summary = None;
-    body
+/// `Error: ` (the bullet's colour is gone where colour does not show),
+/// folded into `width` columns.
+fn failed(content: &str, width: usize) -> Body {
+    let red = Style::fg(palette::ERROR);
+    Body {
+        summary: None,
+        rows: rows::folded(&format!("Error: {content}"), red, width),
+        shown: OUTPUT_ROWS,
+    }
 }
 
 /// A command's output, stdout then stderr; one that failed says its exit
-/// code above it, all of it in red.
-fn shell(result: &Value, output: &ToolOutput) -> Body {
+/// code above it, all of it in red and folded into `width` columns.
+fn shell(result: &Value, output: &ToolOutput, width: usize) -> Body {
     let out = |key: &str| result.get(key).and_then(Value::as_str).unwrap_or_default();
     let printed = match (out("stdout"), out("stderr")) {
         (stdout, "") => stdout.to_owned(),
@@ -106,7 +112,7 @@ fn shell(result: &Value, output: &ToolOutput) -> Body {
     if !output.is_error {
         return text(&printed, Style::default());
     }
-    let red = Style::fg(Color::Red);
+    let red = Style::fg(palette::ERROR);
     let timed_out = output
         .structured
         .as_ref()
@@ -120,7 +126,8 @@ fn shell(result: &Value, output: &ToolOutput) -> Body {
     };
     Body {
         summary: Some(vec![Span::styled(why, red)]),
-        ..text(&printed, red)
+        rows: rows::folded(&printed, red, width),
+        shown: OUTPUT_ROWS,
     }
 }
 
@@ -149,7 +156,8 @@ fn edit(diff: &Diff, path: &str, width: usize, palette: Palette) -> Body {
     };
     Body {
         summary: Some(summary),
-        rows: diff.rows(path, width, palette),
+        // A right margin as wide as the left one.
+        rows: diff.rows(path, width.saturating_sub(super::INDENT.len()), palette),
         shown,
     }
 }

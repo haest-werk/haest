@@ -14,7 +14,10 @@ mod shows;
 
 use anvil_md::{Block, Fence, Kind, parse};
 
-use crate::markdown::{Color, DIM, Line, Modifier, Span, Style, one_line, wrap};
+use crate::{
+    markdown::{DIM, Line, Modifier, Span, Style, one_line, wrap},
+    palette,
+};
 
 /// What the gutter in front of each line of a frame takes.
 const GUTTER: &str = "│ ";
@@ -23,7 +26,7 @@ const GUTTER: &str = "│ ";
 const PROMPT: Style = Style::of(Modifier::BOLD);
 
 /// A warning, a cut-off fence, a warning note.
-const WARN: Style = Style::fg(Color::Yellow);
+const WARN: Style = Style::fg(palette::WARNING);
 
 /// `body`, an ANVIL fence's text, at `width` columns; `closed`: its closing
 /// fence came. Unclosed, it is parsed as the stream it is (every block

@@ -152,6 +152,30 @@ async fn an_approval_is_answered_in_the_pane() {
     assert!(command.is_some() && command < typed_y, "{said:?}");
 }
 
+/// The human's turn, once the prompt has it, goes into the transcript as
+/// a block: a blank row, `❯ ` and the first line, the next under it.
+#[test]
+fn the_humans_turn_goes_into_the_transcript_as_a_block() {
+    let (tx, mut handoffs) = mpsc::unbounded_channel();
+    let mut renderer = Renderer::new(std::io::sink(), std::io::sink(), false, false)
+        .tool_blocks(|| 60, crate::palette::Palette::default());
+    renderer.set_pane(Some(PaneHandle::new(tx)));
+    let inline = Inline::new(TestBackend::new(60, 14)).unwrap();
+    let mut app = App::new(inline, Composer::new(None), false);
+    renderer.notice(Level::Info, "before");
+    assert!(renderer.echo("hello\nworld"));
+    while let Ok(handoff) = handoffs.try_recv() {
+        app.receive(handoff).unwrap();
+    }
+    app.draw(std::time::Instant::now()).unwrap();
+    let said: Vec<String> = transcript(&app)
+        .iter()
+        .map(|l| l.trim_end().to_owned())
+        .collect();
+    let at = said.iter().position(|l| l == "before").unwrap();
+    assert_eq!(said[at + 1..at + 4], ["", "❯ hello", "  world"], "{said:?}");
+}
+
 /// Markdown the answer holds back (a paragraph a table could still follow)
 /// goes into the transcript before the tool call that comes after it, and
 /// drawn: the transcript reads in the order the turn ran.

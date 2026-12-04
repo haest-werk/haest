@@ -39,6 +39,8 @@ mod highlight;
 mod markdown;
 mod models;
 mod mods;
+mod palette;
+mod place;
 mod print;
 mod prompt;
 mod remedy;

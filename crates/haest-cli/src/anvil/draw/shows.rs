@@ -8,10 +8,13 @@
 use anvil_md::{Block, Kind, TaskState};
 
 use super::{DIM, Frame, PROMPT, Row, WARN};
-use crate::markdown::{self, Color, Span, Style, anvil_fences, one_line};
+use crate::{
+    markdown::{self, Span, Style, anvil_fences, one_line},
+    palette,
+};
 
 /// A note that says something is dangerous.
-const DANGER: Style = Style::fg(Color::Red);
+const DANGER: Style = Style::fg(palette::ERROR);
 
 /// `block`'s content into `frame`; what its head says.
 pub(super) fn body(frame: &mut Frame, block: &Block) -> Vec<Span> {

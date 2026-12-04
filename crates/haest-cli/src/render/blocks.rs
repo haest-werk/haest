@@ -10,9 +10,13 @@ use haest::{ToolCall, ToolOutput};
 use super::{
     Renderer,
     tone::uncolored,
-    tool::{self, Block, Look, Palette},
+    tool::{self, Block, Look},
 };
-use crate::markdown::{self, Line};
+use crate::{
+    markdown::{self, Line},
+    palette::Palette,
+    place::Place,
+};
 
 /// What says how to see a cut output whole, in the hint under it.
 const EXPAND_LINE: &str = "/expand";
@@ -44,11 +48,28 @@ impl<O: Write, E: Write> Renderer<O, E> {
         self.gap = if blank { Gap::Blank } else { Gap::None };
     }
 
+    /// A block other than a tool call's starts (a thought, the turn's
+    /// end): a blank row before it, unless the screen's last row is one.
+    pub(super) fn open_block(&mut self) {
+        if self.gap != Gap::Blank {
+            self.put_line(super::Tone::Plain, String::new());
+        }
+    }
+
     /// Tool blocks are `columns()` wide, a diff on `palette`'s
     /// backgrounds.
     pub(crate) fn tool_blocks(mut self, columns: fn() -> usize, palette: Palette) -> Self {
         self.columns = columns;
         self.palette = palette;
+        self
+    }
+
+    /// haest works at `place`: a path inside it is shown relative to it,
+    /// and the pane's rows say where it is.
+    pub(crate) fn at_place(mut self, place: Place) -> Self {
+        self.status.at(place.clone());
+        self.pane_rows = crate::tui::StatusRow::at(place.clone());
+        self.place = Some(place);
         self
     }
 
@@ -63,6 +84,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             } else {
                 EXPAND_LINE
             },
+            place: self.place.as_ref(),
         };
         let block = tool::block(call, output, duration_ms, look);
         if let Some(whole) = &block.whole {
@@ -99,7 +121,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
         if let Some(held) = &mut self.held {
             return held.block(block);
         }
-        self.settle();
+        self.unspin();
         if self.gap == Gap::Blank && block.rows.first().is_some_and(|r| r.spans.is_empty()) {
             block.rows.remove(0);
         }

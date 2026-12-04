@@ -1,19 +1,25 @@
-//! How a line is coloured where colour shows: the work's own lines dim, a
-//! failure red, a warning yellow, the answer plain. A line keeps its tone
+//! How a line is coloured where colour shows: the work's own lines dim, the
+//! model's thinking dim and italic, a failure and a warning in their
+//! colours ([`crate::palette`]), the answer plain. A line keeps its tone
 //! until it is written, where it is painted (stderr, the prompt) or drawn
 //! (the TUI's pane), both from the one style here.
 
 use std::io::Write;
 
 use super::Renderer;
-use crate::markdown::{self, Color, Line, Modifier, Span, Style};
+use crate::{
+    markdown::{self, Line, Modifier, Span, Style},
+    palette,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Tone {
     Plain,
     Dim,
-    Red,
-    Yellow,
+    /// The model's thinking: set apart from the work's own dim lines.
+    Thought,
+    Error,
+    Warning,
 }
 
 impl Tone {
@@ -22,8 +28,9 @@ impl Tone {
         match self {
             Self::Plain => Style::default(),
             Self::Dim => Style::of(Modifier::DIM),
-            Self::Red => Style::fg(Color::Red),
-            Self::Yellow => Style::fg(Color::Yellow),
+            Self::Thought => Style::of(Modifier::DIM | Modifier::ITALIC),
+            Self::Error => Style::fg(palette::ERROR),
+            Self::Warning => Style::fg(palette::WARNING),
         }
     }
 
@@ -31,8 +38,8 @@ impl Tone {
     /// dim line stays dim and a red one is plain.
     pub(crate) fn uncolored(self) -> Self {
         match self {
-            Self::Plain | Self::Red | Self::Yellow => Self::Plain,
-            Self::Dim => Self::Dim,
+            Self::Plain | Self::Error | Self::Warning => Self::Plain,
+            Self::Dim | Self::Thought => self,
         }
     }
 
@@ -79,16 +86,22 @@ mod tests {
     #[test]
     fn each_tone_paints_as_it_always_did() {
         assert_eq!(Tone::Dim.paint("a", true), "\x1b[2ma\x1b[0m");
-        assert_eq!(Tone::Red.paint("a", true), "\x1b[31ma\x1b[0m");
-        assert_eq!(Tone::Yellow.paint("a\nb", true), "\x1b[33ma\nb\x1b[0m");
+        assert_eq!(Tone::Error.paint("a", true), "\x1b[31ma\x1b[0m");
+        assert_eq!(Tone::Warning.paint("a\nb", true), "\x1b[33ma\nb\x1b[0m");
         assert_eq!(Tone::Plain.paint("a", true), "a");
-        assert_eq!(Tone::Red.paint("a", false), "a");
+        assert_eq!(Tone::Error.paint("a", false), "a");
     }
 
     /// With `NO_COLOR` no tone has a colour, and each keeps its modifiers.
     #[test]
     fn no_tone_has_a_colour_with_no_color() {
-        for tone in [Tone::Plain, Tone::Dim, Tone::Red, Tone::Yellow] {
+        for tone in [
+            Tone::Plain,
+            Tone::Dim,
+            Tone::Thought,
+            Tone::Error,
+            Tone::Warning,
+        ] {
             let style = tone.uncolored().style();
             assert_eq!(style.fg, None, "{tone:?}");
             assert_eq!(style.add, tone.style().add, "{tone:?}");

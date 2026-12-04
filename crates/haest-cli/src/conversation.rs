@@ -19,6 +19,7 @@ use crate::{
     fail,
     failed::build_failed,
     mods::{CliPrompter, TermPrompter},
+    place::Place,
     print::{print_input, print_mode},
     render::{Exit, Renderer, TerminalOptions},
     repl,
@@ -256,7 +257,11 @@ impl Stream {
             spinner: config.spinner,
             markdown: config.markdown,
             program_status: !stdio && config.term_status == TermStatus::Auto,
-        });
+        })
+        .at_place(Place::of(
+            config.settings.cwd.clone(),
+            &config.settings.home,
+        ));
         let ui = TermUi::with_hub(term, hub.clone());
         let ui = Arc::new(if stdio { ui.over_stdio() } else { ui });
         let shown = (!stdio).then(|| term::show(&ui, hub.subscribe(0)));

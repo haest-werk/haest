@@ -53,6 +53,7 @@ use tokio::{
 pub(crate) use self::{
     app::Typed,
     handle::{Handoff, PaneHandle},
+    status::StatusRow,
 };
 use self::{
     app::{App, Request},

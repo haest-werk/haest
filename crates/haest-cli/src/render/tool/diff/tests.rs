@@ -61,6 +61,32 @@ fn the_code_is_coloured_as_the_files_language_on_the_backgrounds() {
     assert!(unknown.iter().flatten().all(|s| s.style.fg.is_none()));
 }
 
+/// On a dark tint, the code of a changed line is in the terminal's bright
+/// colours, which read on red and green (the theme's magenta `return` did
+/// not); a line that did not change keeps the six it has, and so does a
+/// changed one on a light tint.
+#[test]
+fn code_on_a_dark_changed_line_is_bright_and_elsewhere_as_it_was() {
+    let diff = Diff::read("@@ -1,2 +1,2 @@\n def a():\n-    return 1\n+    return 2\n");
+    let colours = |palette: Palette, row: usize| -> Vec<Color> {
+        let rows = diff.rows("/p/g.py", 60, palette);
+        rows[row][1..].iter().filter_map(|s| s.style.fg).collect()
+    };
+    let dark = crate::palette::DARK;
+    let named = |c: &Color| !matches!(c, Color::Indexed(_) | Color::Rgb(..));
+    for changed in [1, 2] {
+        let fg = colours(dark, changed);
+        assert!(!fg.is_empty(), "{fg:?}");
+        assert!(
+            fg.iter().all(|c| matches!(c, Color::Indexed(9..=14))),
+            "{fg:?}"
+        );
+    }
+    assert!(colours(dark, 0).iter().all(named));
+    let light = Palette::of(|n| (n == "COLORFGBG").then(|| "0;15".to_owned()));
+    assert!(colours(light, 1).iter().all(named));
+}
+
 #[test]
 fn a_files_language_is_its_extension_or_its_name() {
     assert_eq!(language("/p/greet.py"), "py");

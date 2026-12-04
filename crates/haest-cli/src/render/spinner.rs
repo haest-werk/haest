@@ -12,7 +12,9 @@ use std::{
 use haest::session::Frame;
 
 use super::{
-    Renderer, Tone, inert,
+    Renderer, Tone,
+    blocks::Gap,
+    inert,
     inert::shortened,
     status::{Doing, Phase},
 };
@@ -36,6 +38,9 @@ const WORKING_SHOWS_AFTER: Duration = Duration::from_millis(500);
 /// draw turns wrapping off).
 const CLEAR: &str = "\r\x1b[2K\x1b[?7h";
 
+/// A row up.
+const UP: &str = "\x1b[1A";
+
 /// The spinner's state in a [`Renderer`].
 #[derive(Debug, Default)]
 pub(super) struct Spinner {
@@ -43,6 +48,8 @@ pub(super) struct Spinner {
     on: bool,
     /// Its line is on the screen now.
     drawn: bool,
+    /// It is drawn a row below where the next line goes.
+    lifted: bool,
 }
 
 impl<O: Write, E: Write> Renderer<O, E> {
@@ -74,16 +81,22 @@ impl<O: Write, E: Write> Renderer<O, E> {
             self.unspin();
             return false;
         };
-        let quiet =
-            self.thinking_shows(now) || self.prompting() || self.held.is_some() || self.open_line;
+        let quiet = self.prompting() || self.held.is_some() || self.open_line;
         match line {
             Some(line) if !quiet => {
-                // Its row of its own: a thought it paused on ends its line.
-                self.end_err_line();
+                // Under a block it is a row lower, a blank row between, as
+                // anything after a block is (PLAN D85); taken away, it
+                // leaves that row as it was, for what comes next to set.
+                let lower = !self.spinner.drawn && self.gap == Gap::Block;
+                self.spinner.lifted |= lower;
                 // No wrap while it is drawn (`?7l`): a line wider than the
                 // terminal is cut, never a second row the clear would miss.
                 // One write: nothing can come between its parts.
-                let drawn = format!("{CLEAR}\x1b[?7l{}\x1b[?7h", self.paint(Tone::Dim, &line));
+                let drawn = format!(
+                    "{CLEAR}{}\x1b[?7l{}\x1b[?7h",
+                    if lower { "\n" } else { "" },
+                    self.paint(Tone::Dim, &line)
+                );
                 let _ = self.err.write_all(drawn.as_bytes());
                 let _ = self.err.flush();
                 self.spinner.drawn = true;
@@ -93,18 +106,17 @@ impl<O: Write, E: Write> Renderer<O, E> {
         true
     }
 
-    /// What is written next starts a row of its own: the spinner's line is
-    /// erased, a thought's line ended.
-    pub(super) fn settle(&mut self) {
-        self.unspin();
-        self.end_err_line();
-    }
-
-    /// The spinner's line, if it is on the screen, is erased: whatever is
-    /// written next takes its row.
+    /// The spinner's line, if it is on the screen, is erased, and the
+    /// cursor is back where it was before the spinner: whatever is written
+    /// next goes there.
     pub(super) fn unspin(&mut self) {
         if std::mem::take(&mut self.spinner.drawn) {
-            let _ = self.err.write_all(CLEAR.as_bytes());
+            let up = if std::mem::take(&mut self.spinner.lifted) {
+                UP
+            } else {
+                ""
+            };
+            let _ = write!(self.err, "{CLEAR}{up}");
             let _ = self.err.flush();
         }
     }
@@ -134,7 +146,7 @@ pub(crate) fn phase_line(phase: &Phase, now: Instant) -> String {
 }
 
 /// `7s`, `2m 05s`, `1h 02m`.
-fn clock(elapsed: Duration) -> String {
+pub(super) fn clock(elapsed: Duration) -> String {
     let s = elapsed.as_secs();
     match s {
         0..60 => format!("{s}s"),

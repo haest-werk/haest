@@ -83,7 +83,8 @@ fn an_empty_thought_shows_nothing() {
 }
 
 /// While the prompt is open (`haest attach`), the thinking goes above it a
-/// whole line at a time, like every other line.
+/// whole row at a time, like every other line: its header, then its rows
+/// set in under it.
 #[test]
 fn while_the_prompt_is_open_the_thinking_goes_above_it_in_whole_lines() {
     let tty = Tty::default();
@@ -100,32 +101,52 @@ fn while_the_prompt_is_open_the_thinking_goes_above_it_in_whole_lines() {
         r.event(&ev, Instant::now());
     }
     let above: Vec<String> = rx.try_iter().collect();
-    let one = above.iter().position(|l| l == "one line");
-    let two = above.iter().position(|l| l == "two lines");
-    assert!(one.is_some() && one < two, "{above:?}");
+    let header = above.iter().position(|l| l == "∴ Thinking");
+    let one = above.iter().position(|l| l == "  one line");
+    let two = above.iter().position(|l| l == "  two lines");
+    assert!(header.is_some() && header < one && one < two, "{above:?}");
     assert!(tty.err().is_empty() && tty.out().is_empty());
 }
 
-/// A thought that pauses gives the spinner back on the row below it; when
-/// it goes on, its text takes that row, and nothing of the spinner stays.
+/// A thought is a block: a blank row and its header before it, its rows
+/// set in under the header, a blank row after it. A row shows once it is
+/// whole; until then the spinner keeps the row below, and nothing of the
+/// spinner stays.
 #[test]
-fn a_thought_that_pauses_gives_the_spinner_back_below_it() {
+fn a_thought_is_a_block_of_whole_rows_under_its_header() {
     let mut s = Shown::new(false, true, true);
     s.show(0, model_start());
-    s.show(100, thought("Hmm, let me"));
+    s.show(100, thought("Hmm, let me "));
     s.tick(500);
-    let streaming = s.tty.rows();
-    s.tick(5000);
     let paused = s.tty.rows();
-    assert_eq!(paused.len(), streaming.len() + 1, "{paused:?}");
-    assert_eq!(paused[..streaming.len()], streaming[..]);
+    assert_eq!(paused[paused.len() - 2], "∴ Thinking", "{paused:?}");
     let spinner = paused.last().unwrap().clone();
+    assert!(spinner.contains("thinking"), "{paused:?}");
 
-    s.show(6000, thought("see."));
-    s.show(6100, text("ok"));
-    s.show(6200, turn_end(StopReason::EndTurn, None));
+    s.show(600, thought("see.\nThen two."));
+    s.show(700, text("ok"));
+    s.show(800, turn_end(StopReason::EndTurn, None));
     let rows = s.tty.rows();
+    let header = rows.iter().position(|r| r == "∴ Thinking").unwrap();
+    assert_eq!(rows[header - 1], "", "{rows:?}");
+    assert_eq!(
+        rows[header + 1..header + 4],
+        ["  Hmm, let me see.", "  Then two.", ""],
+        "{rows:?}"
+    );
     assert!(!rows.contains(&spinner), "{rows:?}");
-    assert!(rows.iter().any(|r| r == "see."), "{rows:?}");
     assert_eq!(rows.last().map(String::as_str), Some("ok"));
+}
+
+/// A long thought folds into rows under its indent, as an answer's rows
+/// sit under its bullet: each starts at the indent and fits the screen.
+#[test]
+fn a_long_thought_folds_under_its_indent() {
+    let mut s = Shown::new(false, false, false);
+    s.show(0, thought(&"word ".repeat(40)));
+    s.show(1, text("ok"));
+    let rows = s.tty.rows();
+    let thought: Vec<&String> = rows.iter().filter(|r| r.starts_with("  word")).collect();
+    assert!(thought.len() > 1, "{rows:?}");
+    assert!(thought.iter().all(|r| r.chars().count() <= 80), "{rows:?}");
 }

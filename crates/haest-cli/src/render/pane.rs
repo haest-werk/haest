@@ -15,6 +15,9 @@ impl<O: Write, E: Write> Renderer<O, E> {
     pub(crate) fn set_pane(&mut self, pane: Option<PaneHandle>) {
         self.unspin();
         self.pane = pane;
+        if let Some(pane) = &self.pane {
+            pane.status(&self.pane_rows);
+        }
         self.hand_the_cut();
     }
 
@@ -22,19 +25,13 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// ended, the spinner off its row.
     pub(crate) fn fresh_row(&mut self) {
         self.end_line();
-        self.settle();
+        self.unspin();
     }
 
     /// The prompt in the pane waits for a line (`on`), or no longer does:
     /// what arrives meanwhile waits for Enter, as at the line prompt.
     pub(crate) fn set_reading(&mut self, on: bool) {
         self.reading = on;
-    }
-
-    /// Lines go whole: the line prompt is open, a question waits, or the
-    /// pane draws them.
-    pub(super) fn lines_whole(&self) -> bool {
-        self.prompting() || self.held.is_some() || self.pane.is_some()
     }
 
     /// The human's answer to the question in the pane, once given; None
@@ -74,7 +71,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             held.answer_end();
             return true;
         }
-        self.settle();
+        self.unspin();
         if let Some(pane) = &self.pane {
             pane.answer_end();
         }

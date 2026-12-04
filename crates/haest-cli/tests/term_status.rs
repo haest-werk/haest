@@ -94,7 +94,7 @@ fn the_repl_reports_an_approval_and_ctrl_d_clears_it() {
     // as a key.
     let prompt = |s: &str| {
         s.rfind("7501;state=done")
-            .is_some_and(|at| s[at..].contains("> "))
+            .is_some_and(|at| s[at..].contains("❯ "))
     };
     let ready = pty.wait_for(Duration::from_secs(30), prompt);
     assert!(ready, "no prompt after the turn:\n{}", pty.screen());

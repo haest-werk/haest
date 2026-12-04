@@ -11,7 +11,6 @@ use ratatui_core::{
     text::{self, Span},
 };
 
-use super::composer::PREFIX;
 use crate::{
     markdown::{self, Line},
     render::{Tone, inert},
@@ -26,24 +25,10 @@ pub(super) fn line(tone: Tone, text: &str) -> Vec<Line> {
         .collect()
 }
 
-/// What the human typed, as the line prompt leaves it on the screen: after
-/// its `> `, each further line indented under the first.
-pub(super) fn input(text: &str) -> Vec<Line> {
-    let indent = " ".repeat(PREFIX.len());
-    inert(text)
-        .split('\n')
-        .enumerate()
-        .map(|(i, row)| {
-            let lead = if i == 0 { PREFIX } else { indent.as_str() };
-            Line::from(vec![markdown::Span::plain(format!("{lead}{row}"))])
-        })
-        .collect()
-}
-
 /// The approval's last line, where it was answered, and what was typed.
 pub(super) fn answered(prompt: &str, typed: &str) -> Line {
     Line::from(vec![
-        markdown::Span::styled(inert(prompt), Tone::Yellow.style()),
+        markdown::Span::styled(inert(prompt), Tone::Warning.style()),
         markdown::Span::plain(inert(typed.trim_end_matches('\n'))),
     ])
 }
@@ -67,7 +52,8 @@ fn ratatui(row: &Line) -> text::Line<'static> {
         .into()
 }
 
-fn ratatui_style(from: markdown::Style) -> Style {
+/// `from` as ratatui's style.
+pub(in crate::tui) fn ratatui_style(from: markdown::Style) -> Style {
     let mut style = Style::default();
     if let Some(fg) = from.fg {
         style = style.fg(ratatui_color(fg));

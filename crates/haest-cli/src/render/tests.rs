@@ -1,5 +1,5 @@
 use haest::{
-    AssistantMessage, ToolCall, ToolOutput, ToolResultMessage,
+    AssistantMessage, ToolCall, ToolOutput, ToolResultMessage, Usage,
     session::{Body, Frame},
     wire::Outbound,
 };
@@ -254,7 +254,7 @@ fn a_watcher_sees_the_input_a_terminal_does_not_echo() {
     Renderer::new(&mut out, &mut err, false, false)
         .watching()
         .event(&user, Instant::now());
-    assert_eq!(String::from_utf8(err).unwrap(), "> fix the test\n");
+    assert_eq!(String::from_utf8(err).unwrap(), "❯ fix the test\n");
 }
 
 /// Another terminal's answer to an ANVIL block reaches a watcher as the
@@ -274,7 +274,7 @@ fn a_watcher_sees_an_anvil_answer_as_the_block_it_answered() {
         .event(&user, Instant::now());
     assert_eq!(
         String::from_utf8(err).unwrap(),
-        "> answered env: I picked Production.\n"
+        "❯ answered env: I picked Production.\n"
     );
 }
 

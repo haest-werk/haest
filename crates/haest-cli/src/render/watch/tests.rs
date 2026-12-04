@@ -35,7 +35,7 @@ fn a_watcher_does_not_echo_its_own_line_but_shows_anothers() {
         r.event(&user("Review a.rs carefully."), Instant::now());
         r.event(&user("mine"), Instant::now());
     });
-    assert_eq!(shown, "> theirs\n> mine\n");
+    assert_eq!(shown, "❯ theirs\n❯ mine\n");
 }
 
 /// A line that came back changed (what the gate held rode in with it) is
@@ -56,7 +56,7 @@ fn a_line_that_came_back_changed_leaves_the_later_ones_unechoed() {
         r.sent("3".into(), "third".into());
         r.event(&user("third"), Instant::now());
     });
-    assert_eq!(shown, format!("> {changed}\n> first\n"));
+    assert_eq!(shown, format!("❯ {changed}\n❯ first\n"));
 }
 
 /// A slash command that ran no turn (`/model`) is answered with no input
@@ -68,5 +68,5 @@ fn a_command_that_ran_no_turn_claims_no_later_input() {
         r.replied("1");
         r.event(&user("theirs"), Instant::now());
     });
-    assert_eq!(shown, "> theirs\n");
+    assert_eq!(shown, "❯ theirs\n");
 }

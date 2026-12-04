@@ -33,6 +33,7 @@ use tokio::sync::{mpsc, watch};
 use self::view::{Line, Shown, View};
 use crate::{
     ctl::connect,
+    place::Place,
     prompt::Prompt,
     render::{Renderer, TerminalOptions, inert},
     say::errln,
@@ -61,9 +62,13 @@ pub(crate) async fn run(id: Option<&str>, loaded: &Loaded) -> ExitCode {
             "that session may only be watched: haest ctl events {} --follow",
             short(&peer.hello().sid)
         )),
-        Ok(peer) => attached(peer, &history, loaded.config.markdown, drawing)
-            .await
-            .map_err(|e| report(&*e)),
+        Ok(peer) => {
+            let settings = &loaded.config.settings;
+            let place = Place::of(settings.cwd.clone(), &settings.home);
+            attached(peer, &history, loaded.config.markdown, drawing, place)
+                .await
+                .map_err(|e| report(&*e))
+        }
         Err(why) => Err(why),
     };
     match done {
@@ -113,12 +118,14 @@ async fn pick(dir: &Path, id: Option<&str>) -> Result<UnixPeer, String> {
 /// The terminal attached to `peer` until the human leaves (what to say
 /// then) or the session ends; `markdown` as the setting says, and drawn as
 /// `drawing` says: in the TUI's pane or as lines (with why, at a terminal
-/// that cannot show the pane `ui = "tui"` asked for).
+/// that cannot show the pane `ui = "tui"` asked for). Paths are named from
+/// `place`, where this terminal is.
 async fn attached(
     mut peer: UnixPeer,
     history: &Path,
     markdown: Markdown,
     drawing: Drawing,
+    place: Place,
 ) -> anyhow::Result<String> {
     let sid = short(&peer.hello().sid).to_string();
     let (session, model) = match &peer.hello().body {
@@ -135,7 +142,7 @@ async fn attached(
         markdown,
         ..TerminalOptions::default()
     };
-    let term = Renderer::terminal(opts).watching();
+    let term = Renderer::terminal(opts).watching().at_place(place);
     let term = Arc::new(Mutex::new(term));
     term.lock().unwrap().notice(
         Level::Info,

@@ -187,9 +187,9 @@ impl Walk {
     fn start(&mut self, tag: Tag<'_>, src: &str, range: Range<usize>) {
         match tag {
             Tag::Paragraph => self.open_run(),
-            Tag::Heading { level, .. } => {
+            Tag::Heading { .. } => {
                 self.open_run();
-                self.styles.push(inline::heading(level));
+                self.styles.push(inline::HEADING);
             }
             Tag::BlockQuote(_) => self.open(Kind::Quote),
             Tag::List(first) => self.list(first),

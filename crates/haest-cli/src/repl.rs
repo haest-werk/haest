@@ -44,6 +44,7 @@ use self::{
 use crate::{
     anvil::{self, Then},
     prompt::Prompt,
+    render::Welcome,
     run::{self, Session},
     term::{Runtime, TermUi},
 };
@@ -112,22 +113,32 @@ async fn read(prompt: &Prompt, ui: &TermUi) -> anyhow::Result<rustyline::Result<
     prompt.read(&ui.term, &ui.stdin).await
 }
 
-/// The first line on the terminal, and where the line history is kept.
-fn welcome(rt: &Runtime) -> std::path::PathBuf {
-    let restored = rt.agent().history().len();
-    let workspace = rt.agent().deps().shared().workspace().mode();
-    rt.hooks().info(&format!(
-        "haest {} -- {} -- {workspace} workspace -- session {}{}\n/help for commands, Ctrl+D to quit.",
-        env!("CARGO_PKG_VERSION"),
-        rt.agent().model_spec(),
-        rt.session_id(),
-        if restored > 0 {
-            format!(" ({restored} messages restored)")
-        } else {
-            String::new()
-        },
-    ));
-    rt.hooks().settings().data_dir.join("history")
+/// What the banner says of the conversation, and where the line history
+/// is kept.
+fn welcome(rt: &Runtime) -> (Welcome, std::path::PathBuf) {
+    let welcome = Welcome {
+        model: rt.agent().model_spec().to_string(),
+        effort: rt.agent().effort().map(|e| e.to_string()),
+        workspace: rt.agent().deps().shared().workspace().mode().to_string(),
+        restored: rt.agent().history().len(),
+    };
+    (welcome, rt.hooks().settings().data_dir.join("history"))
+}
+
+/// The quit's last line: how to go on with this conversation, once it has
+/// one to go on with.
+async fn say_how_to_resume(session: &Session, ui: &TermUi) {
+    let id = session
+        .with(|rt| {
+            let said = !rt.agent().history().is_empty();
+            Box::pin(async move { said.then(|| rt.session_id().to_string()) })
+        })
+        .await;
+    if let Ok(Some(id)) = id {
+        ui.info(&format!(
+            "Resume this conversation with haest --resume {id}"
+        ));
+    }
 }
 
 /// How the conversation at the prompt stopped.
@@ -291,7 +302,10 @@ pub(crate) async fn repl(
         .with(|rt| Box::pin(async move { welcome(rt) }))
         .await
     {
-        Ok(history) => Some(history),
+        Ok((welcome, history)) => {
+            ui.term.lock().unwrap().banner(&welcome);
+            Some(history)
+        }
         Err(SessionError::Closed) => None,
         Err(e) => return Err(e.into()),
     };
@@ -304,7 +318,10 @@ pub(crate) async fn repl(
         None => Ok(Stopped::Ended(None)),
     };
     let quit = match stopped {
-        Ok(Stopped::Quit(hold)) => Ok(hold),
+        Ok(Stopped::Quit(hold)) => {
+            say_how_to_resume(session, ui).await;
+            Ok(hold)
+        }
         Ok(Stopped::Ended(line)) => after_the_end(ui, &prompt, sandbox.as_ref(), line)
             .await
             .and(Err(SessionError::Closed.into())),

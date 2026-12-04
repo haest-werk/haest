@@ -132,10 +132,37 @@ fn work_between_the_steps_shows_once_it_lasts() {
     s.tick(53_000);
     let rows = s.tty.rows();
     let (work, result) = rows.split_last().unwrap();
+    let (blank, result) = result.split_last().unwrap();
     assert!(
-        result.last().is_some_and(|r| r.ends_with('x')) && work.contains("30"),
+        result.last().is_some_and(|r| r.ends_with('x')) && blank.is_empty() && work.contains("30"),
         "the result, then the work: {rows:?}"
     );
+}
+
+/// The spinner's row is set off from the block above it by a blank row, as
+/// anything after a block is, and the block after it does not add a second.
+#[test]
+fn the_spinner_keeps_a_blank_row_from_the_block_above() {
+    let mut s = Shown::new(false, true, true);
+    let ls = bash("l", "ls");
+    s.show(0, calling(std::slice::from_ref(&ls)));
+    s.show(1000, tool_result(ls, false));
+    s.show(2000, model_start());
+    let rows = s.tty.rows();
+    let n = rows.len();
+    assert!(n >= 3, "{rows:?}");
+    assert!(rows[n - 3].ends_with('x'), "the block: {rows:?}");
+    assert_eq!(rows[n - 2], "", "a blank row: {rows:?}");
+    assert!(!rows[n - 1].is_empty(), "the spinner: {rows:?}");
+
+    let cat = bash("c", "cat");
+    s.show(3000, calling(std::slice::from_ref(&cat)));
+    s.show(4000, tool_result(cat, false));
+    let rows = s.tty.rows();
+    let blanks = rows
+        .windows(2)
+        .filter(|w| w[0].is_empty() && w[1].is_empty());
+    assert_eq!(blanks.count(), 0, "never two blank rows: {rows:?}");
 }
 
 /// A frame that ends what the spinner shows takes it off the screen even

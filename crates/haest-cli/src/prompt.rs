@@ -6,23 +6,66 @@
 //! from it.
 
 use std::{
+    borrow::Cow,
     path::Path,
     sync::{Arc, Mutex, mpsc::Sender},
 };
 
 use haest::wire::Level;
-use rustyline::{DefaultEditor, ExternalPrinter, error::ReadlineError};
+use rustyline::{
+    Editor, ExternalPrinter, Helper, completion::Completer, error::ReadlineError,
+    highlight::Highlighter, hint::Hinter, history::DefaultHistory, validate::Validator,
+};
 
 use crate::{
+    markdown::{self, Line, Span, Style},
+    palette,
+    render::PROMPT,
     term::Term,
     tui::{Tui, Typed},
 };
+
+/// rustyline's editor, its prompt in the accent.
+type LineEditor = Editor<Accent, DefaultHistory>;
+
+/// The line prompt's `❯` in the accent, as the human's turn and the
+/// composer draw it; as it is with `NO_COLOR` (`color` false). rustyline
+/// asks for it only at a terminal that shows colour, and measures the
+/// prompt as it is.
+pub(crate) struct Accent {
+    color: bool,
+}
+
+impl Highlighter for Accent {
+    fn highlight_prompt<'b, 's: 'b, 'p: 'b>(&'s self, prompt: &'p str, _: bool) -> Cow<'b, str> {
+        if !self.color {
+            return Cow::Borrowed(prompt);
+        }
+        let accent = Style::fg(palette::ACCENT);
+        Cow::Owned(markdown::ansi(
+            &Line::from(vec![Span::styled(prompt, accent)]),
+            false,
+        ))
+    }
+}
+
+impl Completer for Accent {
+    type Candidate = String;
+}
+
+impl Hinter for Accent {
+    type Hint = String;
+}
+
+impl Validator for Accent {}
+
+impl Helper for Accent {}
 
 /// Where a line goes while the prompt waits: rustyline prints it above the
 /// prompt and redraws the half-typed line below. A thread of its own, since a
 /// print may wait on the editor. None when the terminal cannot (lines then go
 /// to stderr as ever).
-fn above_prompt(editor: &mut DefaultEditor) -> Option<Sender<String>> {
+fn above_prompt(editor: &mut LineEditor) -> Option<Sender<String>> {
     editor.create_external_printer().ok().map(printing)
 }
 
@@ -55,7 +98,7 @@ fn row(mut line: String) -> String {
 /// The prompt's line editor, and where a line goes while it waits for one.
 pub(crate) enum Prompt {
     Line {
-        editor: Arc<Mutex<DefaultEditor>>,
+        editor: Arc<Mutex<LineEditor>>,
         above: Option<Sender<String>>,
     },
     Pane(Tui),
@@ -63,9 +106,10 @@ pub(crate) enum Prompt {
 
 impl Prompt {
     /// A line editor with the lines in `history` (if any) under the arrow
-    /// keys.
-    pub(crate) fn new(history: Option<&Path>) -> rustyline::Result<Self> {
-        let mut editor = DefaultEditor::new()?;
+    /// keys, its prompt in the accent where `color`.
+    pub(crate) fn new(history: Option<&Path>, color: bool) -> rustyline::Result<Self> {
+        let mut editor = LineEditor::new()?;
+        editor.set_helper(Some(Accent { color }));
         if let Some(history) = history {
             let _ = editor.load_history(history);
         }
@@ -92,7 +136,8 @@ impl Prompt {
                 ),
             }
         }
-        Self::new(history)
+        let color = !term.lock().unwrap().no_color();
+        Self::new(history, color)
     }
 
     /// The next line the human types. The terminal is the prompt's
@@ -106,20 +151,31 @@ impl Prompt {
         let terminal = stdin.lock().await;
         let line = match self {
             Self::Line { editor, above } => {
+                term.lock().unwrap().prompt_opens();
                 term.lock().unwrap().set_above(above.clone());
                 let editor = editor.clone();
                 let line =
-                    tokio::task::spawn_blocking(move || editor.lock().unwrap().readline("> "))
+                    tokio::task::spawn_blocking(move || editor.lock().unwrap().readline(PROMPT))
                         .await;
-                term.lock().unwrap().set_above(None);
+                let mut term = term.lock().unwrap();
+                term.set_above(None);
+                if let Ok(Ok(line)) = &line {
+                    term.prompt_closed(line);
+                }
                 line?
             }
             Self::Pane(tui) => {
                 term.lock().unwrap().set_reading(true);
                 let typed = tui.read().await;
-                term.lock().unwrap().set_reading(false);
+                let mut term = term.lock().unwrap();
+                term.set_reading(false);
                 match typed {
-                    Typed::Line(line) => Ok(line),
+                    Typed::Line(line) => {
+                        if !line.trim().is_empty() {
+                            term.echo(&line);
+                        }
+                        Ok(line)
+                    }
                     Typed::Interrupted => Err(ReadlineError::Interrupted),
                     Typed::Eof => Err(ReadlineError::Eof),
                 }
@@ -205,5 +261,17 @@ mod tests {
             let got = seen.recv_timeout(Duration::from_secs(5)).unwrap();
             assert_eq!(got, row, "{line:?}");
         }
+    }
+
+    /// The line prompt's mark is in the accent where colour shows, and as
+    /// it is with `NO_COLOR`.
+    #[test]
+    fn the_prompts_mark_is_in_the_accent_unless_no_color() {
+        use super::{Accent, Highlighter, PROMPT};
+        let painted = Accent { color: true }.highlight_prompt(PROMPT, true);
+        assert!(painted.starts_with("\x1b[36m"), "{painted:?}");
+        assert!(painted.contains(PROMPT), "{painted:?}");
+        let plain = Accent { color: false }.highlight_prompt(PROMPT, true);
+        assert_eq!(plain, PROMPT);
     }
 }

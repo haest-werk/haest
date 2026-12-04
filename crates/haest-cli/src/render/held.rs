@@ -146,9 +146,10 @@ impl<O: Write, E: Write> Renderer<O, E> {
         {
             return held.out(text);
         }
-        self.settle();
+        self.unspin();
         if !text.is_empty() && (self.inert_answer || self.pane.is_some()) {
             self.space(false);
+            self.answered = true;
         }
         if let Some(pane) = &self.pane {
             return pane.answer(text);
@@ -163,7 +164,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
         if let Some(held) = &mut self.held {
             return held.line(tone, line);
         }
-        self.settle();
+        self.unspin();
         self.space(line.is_empty());
         let Some(line) = self.pane_line(tone, line) else {
             return;
@@ -204,7 +205,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// The stream this terminal shows has ended: a question not drawn yet
     /// never will be, and what is held of an answer it cut off is drawn.
     pub(crate) fn ended(&mut self) {
-        self.settle();
+        self.unspin();
         self.draw_the_rest();
         self.ended = true;
         if self.question.as_ref().is_some_and(|q| q.drawn.is_some()) {
@@ -252,12 +253,12 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// and the terminal's status says what it waits for.
     fn draw_question(&mut self, text: &str) {
         self.end_line();
-        self.settle();
+        self.unspin();
         if let Some(pane) = &self.pane {
             let hidden = self.question.as_ref().is_some_and(|q| q.hidden);
             pane.ask(text, hidden);
         } else {
-            let text = self.paint(Tone::Yellow, &inert(text));
+            let text = self.paint(Tone::Warning, &inert(text));
             let _ = write!(self.err, "{text}");
             let _ = self.err.flush();
         }
@@ -324,7 +325,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// this is where the human at the terminal reads why.
     pub(crate) fn refused(&mut self, why: &str) {
         if self.json {
-            self.note(Tone::Yellow, why);
+            self.note(Tone::Warning, why);
         }
     }
 
@@ -338,7 +339,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             let approval = None;
             return self.json_line(haest::wire::Outbound::Ask { text, approval });
         }
-        self.note(Tone::Yellow, question);
+        self.note(Tone::Warning, question);
     }
 }
 

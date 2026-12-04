@@ -5,7 +5,10 @@ use haest::{
 use serde_json::json;
 
 use super::*;
-use crate::render::tests::{loop_frame, wire_frame};
+use crate::{
+    place::{Place, checkout},
+    render::tests::{loop_frame, wire_frame},
+};
 
 /// The row as the renderer feeds it: each frame, then the turn as the
 /// renderer's own `TurnStatus` has it after the frame.
@@ -65,15 +68,15 @@ fn subagent(seq: u64, id: &str, body: Outbound) -> Frame {
     }
 }
 
-/// The row says what the running turn does as its frames come (the tool
-/// that runs), and once the turn ends, what it spent; the model it talks
-/// to stays.
+/// The activity row says what the running turn does as its frames come
+/// (the tool that runs); the rows under the composer, what it has spent so
+/// far and once it ended, the whole turn's; the model it talks to stays.
 #[test]
-fn the_row_follows_the_turn_from_its_tool_call_to_its_spend() {
+fn the_rows_follow_the_turn_from_its_tool_call_to_its_spend() {
     let now = Instant::now();
     let mut fed = Fed::default();
     assert!(fed.on(&wire_frame(1, status(0)), now));
-    assert!(text(&fed.row.line(now, 0, 200)).contains(MODEL));
+    assert!(text(&fed.row.footer(200)[0]).contains(MODEL));
 
     let start = LoopEvent::ToolCallStart {
         id: "c1".into(),
@@ -88,9 +91,10 @@ fn the_row_follows_the_turn_from_its_tool_call_to_its_spend() {
     message.usage.input = 1200;
     message.usage.output = 34;
     assert!(fed.on(&loop_frame(3, LoopEvent::Assistant { message }), now));
-    let running = text(&fed.row.line(now, 0, 200));
+    let running = text(&fed.row.activity(now, 0, 200));
     assert!(running.contains("cargo test"), "{running}");
-    assert!(counts(&running).contains(&1200), "spent so far: {running}");
+    let spent = text(&fed.row.footer(200)[1]);
+    assert!(spent.contains("1.2k in / 34 out"), "spent so far: {spent}");
 
     let usage = Usage {
         input: 5000,
@@ -106,16 +110,98 @@ fn the_row_follows_the_turn_from_its_tool_call_to_its_spend() {
     };
     assert!(fed.on(&loop_frame(4, end), now));
     assert!(!fed.row.ticking());
-    let after = text(&fed.row.line(now, 0, 200));
-    assert!(!after.contains("cargo test"), "{after}");
-    assert!(counts(&after).starts_with(&[5000, 60]), "{after}");
-    assert!(after.contains(MODEL), "{after}");
+    assert_eq!(text(&fed.row.activity(now, 0, 200)), "", "nothing runs");
+    let [place, spent] = fed.row.footer(200).map(|l| text(&l));
+    assert!(spent.contains("5.0k in / 60 out"), "{spent}");
+    assert!(place.contains(MODEL), "{place}");
+}
+
+/// Under the composer, as pi has them: where haest works and on which
+/// branch, then the model and its effort at the right; under that what the
+/// turn spent and how full the context is, then the key for a new line at
+/// the right.
+#[test]
+fn under_the_composer_the_rows_say_where_which_model_what_it_spent() {
+    let now = Instant::now();
+    let home = tempfile::tempdir().unwrap();
+    let work = checkout(home.path(), "p/work", "main");
+    let mut fed = Fed {
+        row: StatusRow::at(Place::of(work, home.path())),
+        ..Fed::default()
+    };
+    let snapshot = Snapshot {
+        state: State::Idle,
+        session: "s".into(),
+        model_spec: MODEL.into(),
+        effort: Some("low".into()),
+        usd: Some(0.0456),
+        context: Some(24_000),
+        window: Some(200_000),
+        ..Snapshot::default()
+    };
+    fed.on(&wire_frame(1, Outbound::Status(snapshot)), now);
+    let usage = Usage {
+        input: 11_300,
+        output: 654,
+        ..Usage::default()
+    };
+    let end = LoopEvent::TurnEnd {
+        stop_reason: StopReason::EndTurn,
+        usage,
+        duration_ms: 1,
+        error: None,
+        limit: None,
+    };
+    fed.on(&loop_frame(2, end), now);
+    let [place, spent] = fed.row.footer(80).map(|l| text(&l));
+    assert!(place.starts_with("~/p/work (main)"), "{place}");
+    assert!(place.ends_with("acme:big-model · low"), "{place}");
+    assert!(spent.starts_with("11.3k in / 654 out"), "{spent}");
+    assert!(
+        spent.contains("session $0.0456 · context 12% of 200.0k"),
+        "{spent}"
+    );
+    assert!(spent.ends_with("Ctrl+J new line"), "{spent}");
+    assert_eq!(place.width(), 80);
+    assert_eq!(spent.width(), 80);
+}
+
+/// A narrow terminal gets rows that fit it: the right side goes first, and
+/// a place too long keeps its end (the directory and its branch).
+#[test]
+fn narrow_rows_fit_and_keep_what_matters() {
+    let now = Instant::now();
+    let home = tempfile::tempdir().unwrap();
+    let long = "projects/somewhere/very/deep/inside/a/tree/work";
+    let work = checkout(home.path(), long, "main");
+    let mut fed = Fed {
+        row: StatusRow::at(Place::of(work, home.path())),
+        ..Fed::default()
+    };
+    fed.on(&wire_frame(1, status(4)), now);
+    let start = LoopEvent::ToolCallStart {
+        id: "c1".into(),
+        name: "Bash".into(),
+    };
+    fed.on(&loop_frame(2, start), now);
+    for width in [20, 30, 60] {
+        let shown = text(&fed.row.activity(now, 0, width));
+        assert!(shown.width() <= usize::from(width), "{width}: {shown}");
+        assert!(shown.contains("Bash"), "{width}: {shown}");
+        let [place, spent] = fed.row.footer(width).map(|l| text(&l));
+        assert!(place.width() <= usize::from(width), "{width}: {place}");
+        assert!(spent.width() <= usize::from(width), "{width}: {spent}");
+        assert!(place.ends_with("work (main)"), "{width}: {place}");
+    }
+    let wide = text(&fed.row.activity(now, 0, 200));
+    assert!(counts(&wide).contains(&4), "{wide}");
 }
 
 /// What waits (the stream's queue and the lines typed meanwhile), the jobs
-/// and the subagents running are counted, and each goes when it is over.
+/// and the subagents running are counted on the activity row, and each
+/// goes when it is over.
 #[test]
-fn the_row_counts_what_waits_and_what_runs_beside_the_turn() {
+fn the_activity_row_counts_what_waits_and_what_runs_beside_the_turn() {
     let now = Instant::now();
     let mut fed = Fed::default();
     fed.on(&wire_frame(1, status(2)), now);
@@ -134,52 +220,81 @@ fn the_row_counts_what_waits_and_what_runs_beside_the_turn() {
     assert!(fed.on(&started(3, "a1"), now));
     assert!(fed.on(&started(4, "a2"), now));
     // 2 queued + 1 typed, 1 job, 2 subagents.
-    assert_eq!(counts(&text(&fed.row.line(now, 1, 200))), [3, 1, 2]);
+    assert_eq!(counts(&text(&fed.row.activity(now, 1, 200))), [3, 1, 2]);
 
     let stopped = subagent(5, "a1", Outbound::SubagentStopped { ok: true });
     assert!(fed.on(&stopped, now));
     assert!(fed.on(&wire_frame(6, Outbound::Jobs { running: vec![] }), now));
     assert!(fed.on(&wire_frame(7, status(0)), now));
-    assert_eq!(counts(&text(&fed.row.line(now, 0, 200))), [1]);
+    assert_eq!(counts(&text(&fed.row.activity(now, 0, 200))), [1]);
     // The same again changes nothing.
     assert!(!fed.on(&wire_frame(8, status(0)), now));
 }
 
-/// A narrow terminal gets a row that fits it, and what the turn does is
-/// the last thing left out.
-#[test]
-fn a_narrow_row_keeps_what_the_turn_does() {
-    let now = Instant::now();
-    let mut fed = Fed::default();
-    fed.on(&wire_frame(1, status(4)), now);
-    let start = LoopEvent::ToolCallStart {
-        id: "c1".into(),
-        name: "Bash".into(),
-    };
-    fed.on(&loop_frame(2, start), now);
-    for width in [20, 30, 60] {
-        let shown = text(&fed.row.line(now, 0, width));
-        assert!(shown.width() <= usize::from(width), "{width}: {shown}");
-        assert!(shown.contains("Bash"), "{width}: {shown}");
-    }
-    let wide = text(&fed.row.line(now, 0, 200));
-    assert!(wide.contains(MODEL) && counts(&wide).contains(&4));
-}
-
-/// While no turn runs, the row names the key for a new line in the
+/// While no turn runs, the rows name the key for a new line in the
 /// composer that works at every terminal, tmux with no extended keys too
-/// (Shift+Enter is Enter there); it is the first thing a narrow row drops
-/// after the model, and a running turn's row has no room for it.
+/// (Shift+Enter is Enter there); while one runs, they do not.
 #[test]
-fn between_turns_the_row_names_the_key_for_a_new_line() {
+fn between_turns_the_rows_name_the_key_for_a_new_line() {
     let now = Instant::now();
     let mut fed = Fed::default();
     fed.on(&wire_frame(1, status(0)), now);
-    assert!(text(&fed.row.line(now, 0, 80)).contains("Ctrl+J new line"));
+    assert!(text(&fed.row.footer(80)[1]).contains("Ctrl+J new line"));
     let start = LoopEvent::ToolCallStart {
         id: "c1".into(),
         name: "Bash".into(),
     };
     fed.on(&loop_frame(2, start), now);
-    assert!(!text(&fed.row.line(now, 0, 80)).contains("Ctrl+J"));
+    assert!(!text(&fed.row.footer(80)[1]).contains("Ctrl+J"));
+}
+
+/// The conversation's spend never lags the turn's: while a turn runs it is
+/// what the conversation had spent before it plus what the turn has spent
+/// so far (a status that comes in between is not counted twice), and from
+/// the turn's end it is the whole of it.
+#[test]
+fn the_sessions_spend_includes_the_running_turns() {
+    let now = Instant::now();
+    let mut fed = Fed::default();
+    let snapshot = |state, usd| {
+        Outbound::Status(Snapshot {
+            state,
+            session: "s".into(),
+            model_spec: MODEL.into(),
+            usd: Some(usd),
+            ..Snapshot::default()
+        })
+    };
+    fed.on(&wire_frame(1, snapshot(State::Idle, 0.01)), now);
+    let start = LoopEvent::ToolCallStart {
+        id: "c1".into(),
+        name: "Bash".into(),
+    };
+    fed.on(&loop_frame(2, start), now);
+    let mut message = AssistantMessage::start("p", "m");
+    message.usage.input = 1200;
+    message.usage.cost_usd = Some(0.0005);
+    fed.on(&loop_frame(3, LoopEvent::Assistant { message }), now);
+    let spent = text(&fed.row.footer(200)[1]);
+    assert!(spent.contains("$0.0005 · session $0.0105"), "{spent}");
+
+    fed.on(&wire_frame(4, snapshot(State::Running, 0.0105)), now);
+    let spent = text(&fed.row.footer(200)[1]);
+    assert!(spent.contains("session $0.0105"), "counted once: {spent}");
+
+    let usage = Usage {
+        input: 1200,
+        cost_usd: Some(0.0005),
+        ..Usage::default()
+    };
+    let end = LoopEvent::TurnEnd {
+        stop_reason: StopReason::EndTurn,
+        usage,
+        duration_ms: 1,
+        error: None,
+        limit: None,
+    };
+    fed.on(&loop_frame(5, end), now);
+    let spent = text(&fed.row.footer(200)[1]);
+    assert!(spent.contains("session $0.0105"), "at the end: {spent}");
 }

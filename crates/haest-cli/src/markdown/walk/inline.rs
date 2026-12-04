@@ -2,16 +2,19 @@
 //! code), links and images with their URL after them, line breaks, task
 //! boxes. Raw HTML, a footnote's reference and maths show as their text.
 
-use pulldown_cmark::{Event, HeadingLevel, Tag, TagEnd};
+use pulldown_cmark::{Event, Tag, TagEnd};
 
 use super::{Walk, frames::Kind};
-use crate::markdown::{
-    ansi::openable,
-    line::{self, BREAK, Color, DIM, Modifier, Span, Style},
-    one_line,
+use crate::{
+    markdown::{
+        ansi::openable,
+        line::{self, BREAK, DIM, Modifier, Span, Style},
+        one_line,
+    },
+    palette,
 };
 
-const CODE: Style = Style::fg(Color::Cyan);
+const CODE: Style = Style::fg(palette::ACCENT);
 
 /// A link or an image open: its URL as shown, the URL its text opens (only
 /// one a terminal may be handed), and where its text starts in the run.
@@ -22,15 +25,9 @@ pub(super) struct Link {
     image: bool,
 }
 
-/// How a heading of `level` looks.
-pub(super) fn heading(level: HeadingLevel) -> Style {
-    let bold = Modifier::BOLD;
-    match level {
-        HeadingLevel::H1 => Style::fg(Color::Magenta).add(bold),
-        HeadingLevel::H2 => Style::fg(Color::Blue).add(bold),
-        _ => Style::of(bold),
-    }
-}
+/// How a heading looks, at any level: bold, in the text's own colour. The
+/// weight sets it off; a colour would be a second accent (PLAN D85).
+pub(super) const HEADING: Style = Style::of(Modifier::BOLD);
 
 impl Walk {
     pub(super) fn inline(&mut self, event: Event<'_>) {
@@ -150,7 +147,7 @@ impl Walk {
             });
         if let Some(marker) = item {
             let check = if done {
-                Span::styled("[x]", Style::fg(Color::Green))
+                Span::styled("[x]", Style::fg(palette::SUCCESS))
             } else {
                 Span::plain("[ ]")
             };

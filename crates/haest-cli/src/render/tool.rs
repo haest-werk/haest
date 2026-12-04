@@ -13,15 +13,17 @@
 
 mod body;
 mod diff;
-mod palette;
 mod rows;
 
 use haest::{ToolCall, ToolOutput};
 
-pub(crate) use self::palette::Palette;
 use self::rows::fit;
 use super::call::arg;
-use crate::markdown::{Color, DIM, Line, Modifier, Span, Style, one_line};
+use crate::{
+    markdown::{DIM, Line, Modifier, Span, Style, one_line},
+    palette::{self, Palette},
+    place::Place,
+};
 
 /// Where the gutter's first row starts its text, and every row after it.
 const GUTTER: &str = "  ⎿  ";
@@ -29,13 +31,15 @@ const INDENT: &str = "     ";
 
 /// How a block is drawn.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Look {
+pub(crate) struct Look<'a> {
     /// The columns a row may take.
     pub(crate) width: usize,
     pub(crate) palette: Palette,
     /// What shows the whole of a cut output, for its hint: `/expand`, or
     /// Ctrl+O in the TUI's pane.
     pub(crate) expand: &'static str,
+    /// Where haest works: a path is named from it ([`Place::name`]).
+    pub(crate) place: Option<&'a Place>,
 }
 
 /// A tool call's block.
@@ -58,9 +62,14 @@ struct Body {
 
 /// `call`'s block once `output` answered it, `duration_ms` after it
 /// started.
-pub(crate) fn block(call: &ToolCall, output: &ToolOutput, duration_ms: u64, look: Look) -> Block {
+pub(crate) fn block(
+    call: &ToolCall,
+    output: &ToolOutput,
+    duration_ms: u64,
+    look: Look<'_>,
+) -> Block {
     let width = look.width.saturating_sub(1).max(20);
-    let header = Line::from(fit(header(call, output, duration_ms), width));
+    let header = Line::from(fit(header(call, output, duration_ms, look.place), width));
     let body = body::of(call, output, width - INDENT.len(), look.palette);
     let lead = || vec![Line::default(), header.clone()];
     let hidden = body.rows.len().saturating_sub(body.shown);
@@ -91,12 +100,18 @@ pub(crate) fn block(call: &ToolCall, output: &ToolOutput, duration_ms: u64, look
 
 /// `● Bash(cargo test)`: green when the call worked, red when it failed; a
 /// call that took a second or more says how long. A tool that titled its
-/// finished call (`Notified you: X`) is named so.
-fn header(call: &ToolCall, output: &ToolOutput, duration_ms: u64) -> Vec<Span> {
+/// finished call (`Notified you: X`) is named so. A path is named from
+/// `place`.
+fn header(
+    call: &ToolCall,
+    output: &ToolOutput,
+    duration_ms: u64,
+    place: Option<&Place>,
+) -> Vec<Span> {
     let bullet = if output.is_error {
-        Color::Red
+        palette::ERROR
     } else {
-        Color::Green
+        palette::SUCCESS
     };
     let mut spans = vec![Span::styled("● ", Style::fg(bullet))];
     let bold = Style::of(Modifier::BOLD);
@@ -104,9 +119,9 @@ fn header(call: &ToolCall, output: &ToolOutput, duration_ms: u64) -> Vec<Span> {
         Some(title) => spans.push(Span::styled(one_line(title), bold)),
         None => {
             spans.push(Span::styled(one_line(&call.name), bold));
-            let arg = arg(call);
+            let arg = arg(call, place);
             if !arg.is_empty() {
-                spans.push(Span::plain(format!("({})", one_line(arg))));
+                spans.push(Span::plain(format!("({})", one_line(&arg))));
             }
         }
     }

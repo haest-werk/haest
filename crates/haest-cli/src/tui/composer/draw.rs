@@ -1,6 +1,7 @@
 //! The composer on the screen: its text in rows of the pane's width under
-//! the prompt's `> `, and where the caret is. A character that would act
-//! on the terminal (a pasted escape) shows as its escape.
+//! the prompt's `❯ ` (the accent: where the human's turn starts), and where
+//! the caret is. A character that would act on the terminal (a pasted
+//! escape) shows as its escape.
 
 use ratatui_core::{
     buffer::Buffer,
@@ -10,13 +11,16 @@ use ratatui_core::{
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::Composer;
-use crate::render::inert;
+use crate::{markdown, palette, render::inert, tui::transcript::ratatui_style};
 
 /// What the first row starts with, as at the line prompt.
-pub(in crate::tui) const PREFIX: &str = "> ";
+pub(in crate::tui) const PREFIX: &str = crate::render::PROMPT;
 
 /// What every further row starts with, so the text lines up.
 const INDENT: &str = "  ";
+
+/// The columns the prefix and the indent take.
+const LEAD: u16 = 2;
 
 /// The composer's text in rows of the pane's width, and the caret's row
 /// and column in them: laid out once for each draw.
@@ -33,7 +37,7 @@ impl Composer {
     /// together. Each row's width is kept as it grows, so the text is gone
     /// through once.
     pub(in crate::tui) fn layout(&self, width: u16) -> Layout {
-        let room = usize::from(width.saturating_sub(2).max(1));
+        let room = usize::from(width.saturating_sub(LEAD).max(1));
         let mut rows = vec![String::new()];
         // The last row's width; where its last character (with what goes
         // with it) starts, and its width.
@@ -96,13 +100,14 @@ impl Layout {
         let height = usize::from(area.height.max(1));
         let first = (row + 1).saturating_sub(height);
         let shown = self.rows.iter().enumerate().skip(first).take(height);
+        let accent = ratatui_style(markdown::Style::fg(palette::ACCENT));
         for (y, (i, text)) in (area.y..).zip(shown) {
             let lead = if i == 0 { PREFIX } else { INDENT };
-            buf.set_stringn(area.x, y, lead, area.width.into(), Style::default());
-            let room = usize::from(area.width).saturating_sub(lead.len());
-            buf.set_stringn(area.x + 2, y, text, room, Style::default());
+            buf.set_stringn(area.x, y, lead, area.width.into(), accent);
+            let room = usize::from(area.width.saturating_sub(LEAD));
+            buf.set_stringn(area.x + LEAD, y, text, room, Style::default());
         }
         let y = u16::try_from(row - first).unwrap_or(0);
-        Position::new(area.x + 2 + column, area.y + y)
+        Position::new(area.x + LEAD + column, area.y + y)
     }
 }

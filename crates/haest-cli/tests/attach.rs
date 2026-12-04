@@ -41,10 +41,28 @@ const EXIT_WAIT: Duration = Duration::from_secs(20);
 /// before the caller types.
 fn prompt_after(pty: &Pty, text: &str) {
     let ready = pty.wait_for(Duration::from_secs(30), |s| {
-        s.rfind(text).is_some_and(|at| s[at..].contains("> "))
+        s.rfind(text).is_some_and(|at| s[at..].contains("❯ "))
     });
     assert!(ready, "no prompt after {text:?}:\n{}", pty.screen());
     std::thread::sleep(Duration::from_millis(300));
+}
+
+/// `screen` with its SGR sequences (colours, bold) left out.
+fn without_styles(screen: &str) -> String {
+    let mut text = String::with_capacity(screen.len());
+    let mut rest = screen;
+    while let Some(at) = rest.find("\x1b[") {
+        text.push_str(&rest[..at]);
+        let after = &rest[at + 2..];
+        match after.find(|c: char| !(c.is_ascii_digit() || c == ';')) {
+            Some(end) if after[end..].starts_with('m') => rest = &after[end + 1..],
+            _ => {
+                text.push_str("\x1b[");
+                rest = after;
+            }
+        }
+    }
+    text + rest
 }
 
 /// Waits until the session's turns have ended with `messages` in history.
@@ -117,7 +135,7 @@ fn two_terminals_see_each_others_input() {
     one.type_keys("from the first terminal\n");
     prompt_after(&two, "an answer for both");
     assert!(
-        two.screen().contains("> from the first terminal"),
+        without_styles(&two.screen()).contains("❯ from the first terminal"),
         "the other terminal's input is not shown:\n{}",
         two.screen()
     );
@@ -164,8 +182,10 @@ fn a_line_that_comes_back_changed_leaves_the_next_one_shown_once() {
     );
     pty.type_keys("second line\n");
     prompt_after(&pty, "second answer");
+    // Once as typed at the prompt, once as the prompt's rows are drawn
+    // again as the human's turn; never a third time from the stream.
     let shown = pty.screen().matches("second line").count();
-    assert_eq!(shown, 1, "shown {shown} times:\n{}", pty.screen());
+    assert_eq!(shown, 2, "shown {shown} times:\n{}", pty.screen());
     pty.type_keys("/detach\n");
     assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
 }

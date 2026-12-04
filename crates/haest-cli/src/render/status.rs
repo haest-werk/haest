@@ -8,6 +8,7 @@ use std::time::Instant;
 use haest::{LoopEvent, ToolCall};
 
 use super::call::call_summary;
+use crate::place::Place;
 
 /// What the turn is doing now, and since when.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,11 +60,11 @@ impl Doing {
         }
     }
 
-    /// `call`, running.
-    fn runs(call: &ToolCall) -> Self {
+    /// `call`, running, a path in its input named from `place`.
+    fn runs(call: &ToolCall, place: Option<&Place>) -> Self {
         Self::Tool {
             name: call.name.clone(),
-            summary: call_summary(call),
+            summary: call_summary(call, place),
         }
     }
 }
@@ -76,9 +77,16 @@ pub(crate) struct TurnStatus {
     /// The last answer's tool calls that have no result yet, in call order:
     /// (id, what running it is).
     pending: Vec<(String, Doing)>,
+    /// Where haest works: a path is said from it.
+    place: Option<Place>,
 }
 
 impl TurnStatus {
+    /// A path is said from `place`.
+    pub(crate) fn at(&mut self, place: Place) {
+        self.place = Some(place);
+    }
+
     /// What the turn is doing now.
     pub(crate) fn phase(&self) -> Option<&Phase> {
         self.phase.as_ref()
@@ -102,7 +110,10 @@ impl TurnStatus {
             LoopEvent::Assistant { message } => {
                 self.pending.clear();
                 if message.error_message.is_none() {
-                    let calls = message.tool_calls().map(|c| (c.id.clone(), Doing::runs(c)));
+                    let place = self.place.as_ref();
+                    let calls = message
+                        .tool_calls()
+                        .map(|c| (c.id.clone(), Doing::runs(c, place)));
                     self.pending.extend(calls);
                 }
                 self.next_call(now, now);

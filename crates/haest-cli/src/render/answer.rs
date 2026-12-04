@@ -6,7 +6,7 @@
 
 use std::{borrow::Cow, io::Write};
 
-use super::{Renderer, Tone, inert, tone::uncolored};
+use super::{Renderer, Tone, blocks::Gap, inert, lead::Lead, tone::uncolored};
 use crate::markdown::{self, Feed, Line};
 
 /// The answer drawn as markdown.
@@ -17,6 +17,15 @@ pub(super) struct Drawing {
     columns: fn() -> usize,
     /// The terminal opens OSC 8 links.
     links: bool,
+    /// The answer set in the transcript's grid.
+    lead: Lead,
+}
+
+impl Drawing {
+    /// The columns the answer's markdown is drawn in, inside its margin.
+    fn room(&self) -> usize {
+        Lead::room((self.columns)())
+    }
 }
 
 impl<O: Write, E: Write> Renderer<O, E> {
@@ -27,6 +36,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             feed: Feed::default(),
             columns,
             links,
+            lead: Lead::default(),
         });
         self
     }
@@ -48,7 +58,8 @@ impl<O: Write, E: Write> Renderer<O, E> {
             return self.put_out(text);
         }
         if let Some(drawing) = &mut self.drawing {
-            let lines = drawing.feed.push(text, (drawing.columns)());
+            let lines = drawing.feed.push(text, drawing.room());
+            let lines = drawing.lead.set(lines);
             return self.drawn(lines);
         }
         let text = if self.inert_answer {
@@ -64,10 +75,14 @@ impl<O: Write, E: Write> Renderer<O, E> {
     }
 
     /// The answer has ended (whole, failed or cut off): what the drawing
-    /// holds is drawn, and a line left open is ended.
+    /// holds is drawn, and a line left open is ended. An answer on the
+    /// screen is a block: what follows it starts after a blank row.
     pub(super) fn end_answer(&mut self) {
         self.draw_the_rest();
         self.end_line();
+        if std::mem::take(&mut self.answered) {
+            self.gap = Gap::Block;
+        }
     }
 
     /// What the drawing (or the TUI's pane) holds of the answer, drawn.
@@ -76,7 +91,9 @@ impl<O: Write, E: Write> Renderer<O, E> {
             return;
         }
         if let Some(drawing) = &mut self.drawing {
-            let lines = drawing.feed.finish((drawing.columns)());
+            let lines = drawing.feed.finish(drawing.room());
+            let lines = drawing.lead.set(lines);
+            drawing.lead.end();
             self.drawn(lines);
         }
     }

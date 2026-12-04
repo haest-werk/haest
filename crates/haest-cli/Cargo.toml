@@ -63,6 +63,9 @@ base64 = "0.22"
 # one stamp serializer and its reader.
 anvil-md = "0.1"
 similar = "3"
+# The line that ends a turn says when it was done (src/render/cost.rs): the
+# time of day in the system's zone. Already in the build, through bashkit.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # `ui = "tui"`: the pane at the bottom of the terminal (src/tui.rs). Pure
 # Rust, so `cargo install haest-cli` needs no native library (PLAN D79).
 # ratatui's core (buffer, layout, styled text) and its crossterm backend,

@@ -9,14 +9,15 @@ use anvil_md::{Block, FieldType, Kind, OptionRow, safe_color, safe_font, safe_ur
 use super::{DIM, Frame, Row};
 use crate::{
     anvil::words::{about, picks},
-    markdown::{Color, Span, Style, one_line, openable},
+    markdown::{Span, Style, one_line, openable},
+    palette,
 };
 
 /// The row the agent would pick.
-const RECOMMENDED: Style = Style::fg(Color::Green);
+const RECOMMENDED: Style = Style::fg(palette::SUCCESS);
 
 /// A row that cannot be undone.
-const DESTRUCTIVE: Style = Style::fg(Color::Red);
+const DESTRUCTIVE: Style = Style::fg(palette::ERROR);
 
 /// `block`'s rows, fields or dials into `frame`; what its head says.
 pub(super) fn body(frame: &mut Frame, block: &Block) -> Vec<Span> {

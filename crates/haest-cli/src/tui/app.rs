@@ -12,7 +12,7 @@ use super::{
     composer::Composer,
     handle::Handoff,
     inline::Inline,
-    pane::{Entry, Pane},
+    pane::{self, Entry, Pane},
     screen::Screen,
     status::StatusRow,
     transcript,
@@ -159,7 +159,8 @@ impl<S: Screen> App<S> {
     fn asked(&mut self, question: &str, hidden: bool) -> io::Result<()> {
         let (above, prompt) = question.rsplit_once('\n').unwrap_or(("", question));
         if !above.is_empty() {
-            self.inline.insert(&transcript::line(Tone::Yellow, above))?;
+            self.inline
+                .insert(&transcript::line(Tone::Warning, above))?;
         }
         self.asking = Some(Asking {
             prompt: prompt.to_owned(),
@@ -260,19 +261,14 @@ impl<S: Screen> App<S> {
         }
     }
 
-    /// `typed` to the prompt waiting on `tx`; a line is left on the screen,
-    /// as the line prompt leaves it, once it is taken.
+    /// `typed` to the prompt waiting on `tx` (the renderer draws a line
+    /// into the transcript once the prompt has it, as the human's turn).
     fn give(&mut self, tx: oneshot::Sender<Typed>, typed: Typed) -> io::Result<()> {
-        let shown = match &typed {
-            Typed::Line(line) if !line.is_empty() => transcript::input(line),
-            _ => Vec::new(),
-        };
         if let Err(typed) = tx.send(typed) {
             // Nobody reads it now: it waits for the next read.
             self.typed.push_front(typed);
-            return Ok(());
         }
-        self.inline.insert(&shown)
+        Ok(())
     }
 
     /// The answer to the approval asked, given: to its prompter, or kept
@@ -310,7 +306,8 @@ impl<S: Screen> App<S> {
         let open = self.answer.open(width).unwrap_or_default();
         let pane = Pane {
             open: transcript::rows(&open, width),
-            status: self.status.line(now, self.typed.len(), width),
+            activity: self.status.activity(now, self.typed.len(), width),
+            footer: self.status.footer(pane::edge(width)),
             entry: match &self.asking {
                 Some(asking) => Entry::Ask(transcript::rows(&[asking.row()], width)),
                 None => Entry::Composer(self.composer.layout(width)),

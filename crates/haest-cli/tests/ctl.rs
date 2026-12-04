@@ -358,7 +358,7 @@ fn a_peers_close_at_the_prompt_leaves_the_sandbox_to_the_human() {
     let mut child = at_a_prompt(&home, &dir, &["write new.txt"], &end);
     let prompt = |s: &str| {
         s.find("wrote new.txt")
-            .is_some_and(|at| s[at..].contains("> "))
+            .is_some_and(|at| s[at..].contains("❯ "))
     };
     let ready = pty.wait_for(Duration::from_secs(30), prompt);
     assert!(ready, "no prompt after the turn:\n{}", pty.screen());
@@ -409,7 +409,7 @@ fn a_peers_close_with_nothing_to_lose_ends_the_prompt_at_once() {
     home.serve(&model);
     let (mut pty, end) = Pty::open();
     let mut child = at_a_prompt(&home, &dir, &["say hello"], &end);
-    let prompt = |s: &str| s.find("hello").is_some_and(|at| s[at..].contains("> "));
+    let prompt = |s: &str| s.find("hello").is_some_and(|at| s[at..].contains("❯ "));
     let ready = pty.wait_for(Duration::from_secs(30), prompt);
     assert!(ready, "no prompt after the turn:\n{}", pty.screen());
     std::thread::sleep(Duration::from_millis(300));

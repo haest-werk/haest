@@ -11,10 +11,10 @@ use unicode_width::UnicodeWidthStr;
 /// A colour: ratatui's `Color` of the same name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Color {
-    /// An error's tone ([`crate::render::Tone`]), ANVIL's danger.
+    /// The terminal's own six: which one says what is
+    /// [`crate::palette`]'s to choose.
     Red,
     Green,
-    /// A warning's tone, an approval asked ([`crate::render::Tone`]).
     Yellow,
     Blue,
     Magenta,
@@ -24,6 +24,22 @@ pub(crate) enum Color {
     Indexed(u8),
     /// 24-bit: a diff's background where the terminal says it takes it.
     Rgb(u8, u8, u8),
+}
+
+impl Color {
+    /// The terminal's own colour numbered `n`, of the six haest draws (1
+    /// red to 6 cyan), as a theme of the terminal's colours names it.
+    pub(crate) const fn numbered(n: u8) -> Option<Self> {
+        Some(match n {
+            1 => Self::Red,
+            2 => Self::Green,
+            3 => Self::Yellow,
+            4 => Self::Blue,
+            5 => Self::Magenta,
+            6 => Self::Cyan,
+            _ => return None,
+        })
+    }
 }
 
 /// Text modifiers: ratatui's `Modifier` bits of the same names.
@@ -146,7 +162,6 @@ pub(crate) struct Line {
 
 impl Line {
     /// Its columns on a terminal.
-    #[cfg(test)]
     pub(crate) fn width(&self) -> usize {
         width(&self.spans)
     }
