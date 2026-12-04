@@ -211,6 +211,26 @@ impl Pty {
     }
 }
 
+/// The words `screen` shows, in order: the text between its escape
+/// sequences, split at whitespace. ratatui draws a pane's row by moving the
+/// cursor over a cell the screen already holds (a blank in the default
+/// colors) rather than writing it again, so a plain row's words are apart
+/// in the bytes though the terminal shows them one space apart.
+pub(crate) fn words(screen: &str) -> Vec<&str> {
+    screen
+        .split('\x1b')
+        .map(|part| match part.strip_prefix('[') {
+            // A CSI sequence: parameters and intermediates, one final byte.
+            Some(csi) => {
+                let rest = csi.trim_start_matches(|c: char| ('\x20'..='\x3f').contains(&c));
+                rest.get(1..).unwrap_or("")
+            }
+            None => part,
+        })
+        .flat_map(str::split_whitespace)
+        .collect()
+}
+
 /// The terminal `end` reads keys a line at a time and echoes them, as a
 /// shell leaves it.
 pub(crate) fn keys_cooked(end: &OwnedFd) -> bool {

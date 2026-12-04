@@ -16,7 +16,7 @@ use serde_json::Value;
 use support::{
     FakeModel, Home, LOCAL_KEY, Parent, Reply, bash,
     osc::states,
-    pty::{Pty, keys_cooked},
+    pty::{Pty, keys_cooked, words},
     reaped::Reaped,
     stderr,
 };
@@ -371,7 +371,12 @@ fn an_anvil_question_is_answered_in_the_pane() {
     let (mut pty, end) = sized(80, 24);
     let mut child = haest_in_the_pane(&home, &["--anvil", "choice", "deploy"], &end);
     answer_the_panes_questions(&mut pty);
-    let asked = pty.wait_for(Duration::from_secs(30), |s| s.contains("Type 1 to 2"));
+    // Drawn plain, the question's row is its words with the cursor moved
+    // over the blanks between them.
+    let question = ["Type", "1", "to", "2:"];
+    let asked = pty.wait_for(Duration::from_secs(30), |s| {
+        words(s).windows(question.len()).any(|w| w == question)
+    });
     assert!(asked, "never asked:\n{:?}", pty.screen());
     pty.type_keys("2\r");
     let next = pty.wait_for(Duration::from_secs(30), |s| s.contains("Staging it is."));
