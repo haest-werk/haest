@@ -1,10 +1,11 @@
 //! SIGTERM, SIGHUP and SIGQUIT, for every part of haest that changes
 //! something a signal's end would leave changed (the terminal the pane set
 //! up, say). Each signal still ends haest by that signal, as it always did,
-//! after the steps registered with [`on_end`] have run, the last registered
-//! first. A run that registers none keeps the default handling. And the
-//! stop a key asks for where the terminal does not send it ([`stop`]), and
-//! the tools haest runs, which it ends on every way out ([`end_tools`]).
+//! once the tools haest runs are ended ([`end_tools`], first of all, so no
+//! write the terminal holds up keeps one running) and then the steps
+//! registered with [`on_end`] have run, the last registered first. A run
+//! that starts no [`watch`] keeps the default handling. And the stop a key
+//! asks for where the terminal does not send it ([`stop`]).
 //!
 //! Not for a background session's own process: it stops on SIGTERM and
 //! ignores SIGHUP itself (`daemon/host.rs`).
@@ -20,12 +21,13 @@ use tokio::signal::unix::{SignalKind, signal};
 /// The signals watched.
 const ENDING: [libc::c_int; 3] = [libc::SIGTERM, libc::SIGHUP, libc::SIGQUIT];
 
-/// How long the steps have before haest ends without them: a write the
-/// terminal holds up never keeps it from ending.
+/// How long the tools and the steps have before haest ends without them: a
+/// write the terminal holds up never keeps it from ending.
 const GRACE: Duration = Duration::from_secs(1);
 
 /// How long the tools haest runs have to end on SIGTERM before SIGKILL:
-/// half of [`GRACE`], so the SIGKILL goes out within it.
+/// half of [`GRACE`], so the SIGKILL goes out within it, and the steps
+/// after it still have the other half.
 const TOOL_GRACE: Duration = Duration::from_millis(500);
 
 /// Every tool haest runs ended (`haest::workspace::end_children`): SIGTERM,
@@ -33,10 +35,9 @@ const TOOL_GRACE: Duration = Duration::from_millis(500);
 /// which neither a signal to haest nor the terminal's hangup reaches, so
 /// haest ends them on its way out. A durable run's detached jobs are not
 /// among them: they run on for the turn's resume, until their lease runs
-/// out (PLAN D47, D49). Every way out calls it: SIGTERM, SIGHUP and SIGQUIT as a
-/// step ([`on_end`], registered where a conversation is served), the second
-/// Ctrl+C before its `exit`, and `main`'s return or a panic through it
-/// ([`ToolsEnd`]).
+/// out (PLAN D47, D49). Every way out calls it: SIGTERM, SIGHUP and SIGQUIT
+/// first of all, before any step ([`watch`]), the second Ctrl+C before its
+/// `exit`, and `main`'s return or a panic through it ([`ToolsEnd`]).
 pub(crate) fn end_tools() {
     haest::workspace::end_children(TOOL_GRACE);
 }
@@ -57,9 +58,10 @@ impl Drop for ToolsEnd {
 /// What the steps registered so far.
 static STEPS: Mutex<Steps> = Mutex::new(Steps(Vec::new()));
 
-/// `step` runs when SIGTERM, SIGHUP or SIGQUIT ends haest, before it ends,
-/// on a thread of its own. It stays registered: one that has nothing to put
-/// back (the pane already left) does nothing.
+/// `step` runs when SIGTERM, SIGHUP or SIGQUIT ends haest, before it ends
+/// and after the tools are ended, on a thread of its own. It stays
+/// registered: one that has nothing to put back (the pane already left)
+/// does nothing.
 ///
 /// # Panics
 ///
@@ -89,8 +91,24 @@ impl Steps {
     }
 }
 
-/// The signals watched from now on, once.
-fn watch() {
+/// A signal's end: `tools` first ([`end_tools`]), outside the steps, so no
+/// step's place in the order, and no write the terminal holds up in one,
+/// keeps a tool running; then `steps`, the last registered first. A
+/// `tools` that panics still lets them run.
+fn end(tools: impl FnOnce(), steps: &Mutex<Steps>) {
+    let _ = catch_unwind(AssertUnwindSafe(tools));
+    steps.lock().unwrap_or_else(PoisonError::into_inner).run();
+}
+
+/// SIGTERM, SIGHUP and SIGQUIT watched from now on (once): each ends the
+/// tools, then runs the steps ([`end`]), within [`GRACE`], and ends haest
+/// by itself. [`on_end`] starts it; a run with no step to register (`haest
+/// acp`) starts it here, so its tools end too.
+///
+/// # Panics
+///
+/// Called outside the tokio runtime.
+pub(crate) fn watch() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         for sig in ENDING {
@@ -100,10 +118,8 @@ fn watch() {
             };
             tokio::spawn(async move {
                 if caught.recv().await.is_some() {
-                    let steps = tokio::task::spawn_blocking(|| {
-                        STEPS.lock().unwrap_or_else(PoisonError::into_inner).run();
-                    });
-                    let _ = tokio::time::timeout(GRACE, steps).await;
+                    let ending = tokio::task::spawn_blocking(|| end(end_tools, &STEPS));
+                    let _ = tokio::time::timeout(GRACE, ending).await;
                     end_by(sig);
                 }
             });
@@ -145,9 +161,35 @@ fn end_by(sig: libc::c_int) {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex};
+    use std::sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    };
 
-    use super::Steps;
+    use super::{Steps, end};
+
+    /// A signal's end ends the tools before any step runs, whenever the
+    /// step was registered: a step the terminal holds up then cannot keep a
+    /// tool running. Tools that panic still let the steps run.
+    #[test]
+    fn the_tools_end_before_every_step() {
+        for tools_panic in [false, true] {
+            let tools_ended = Arc::new(AtomicBool::new(false));
+            let saw = Arc::new(Mutex::new(Vec::new()));
+            let mut steps = Steps(Vec::new());
+            for _ in 0..2 {
+                let (tools_ended, saw) = (Arc::clone(&tools_ended), Arc::clone(&saw));
+                steps.push(move || saw.lock().unwrap().push(tools_ended.load(Ordering::SeqCst)));
+            }
+            let ended = Arc::clone(&tools_ended);
+            let tools = move || {
+                ended.store(true, Ordering::SeqCst);
+                assert!(!tools_panic, "on purpose: the tools' end fails");
+            };
+            end(tools, &Mutex::new(steps));
+            assert_eq!(*saw.lock().unwrap(), [true, true], "panic: {tools_panic}");
+        }
+    }
 
     /// The steps run the last registered first, as what was set up last is
     /// put back first; one that panics keeps none after it from running.

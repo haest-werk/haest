@@ -80,7 +80,7 @@ pub(crate) async fn serve(
         return crate::fail(2, crate::load_failed(e));
     }
     // An editor that closes its agent with SIGTERM ends the tools too.
-    crate::signals::on_end(crate::signals::end_tools);
+    crate::signals::watch();
     match AcpAgent::new(files, cwd).serve_stdio().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => crate::fail(1, report(&e)),
