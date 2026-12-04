@@ -92,11 +92,12 @@ impl<S: Screen> App<S> {
         act
     }
 
-    /// A key while an approval is asked: the answer typed, then Enter;
-    /// Esc is no, Ctrl+D no answer (as at the line prompt: a y typed before
-    /// it is no yes, RS-INT-11). One read before the question
-    /// showed answers nothing (PLAN D79): a line typed ahead while the turn
-    /// ran, its Enter too, is not a yes.
+    /// A key while a question (an approval, an ANVIL question) is asked:
+    /// the answer typed, then Enter; Esc and Ctrl+D give no answer (as
+    /// Ctrl+D at the line prompt: a y typed before it is no yes,
+    /// RS-INT-11), so an approval is denied and ANVIL's questions are left.
+    /// One read before the question showed answers nothing (PLAN D79): a
+    /// line typed ahead while the turn ran, its Enter too, is not a yes.
     fn ask_key(&mut self, key: KeyEvent, at: Instant) {
         if self.replied() {
             return;
@@ -107,11 +108,9 @@ impl<S: Screen> App<S> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let answer = match key.code {
             KeyCode::Enter => Some(format!("{}\n", asking.typed)),
-            KeyCode::Esc => {
-                asking.typed.clear();
-                Some("\n".to_owned())
-            }
-            // It means leave: what was typed answers nothing.
+            // Both mean leave: what was typed answers nothing. An empty
+            // line instead would give an ANVIL question its defaults.
+            KeyCode::Esc => return self.reply(None),
             KeyCode::Char('d') if ctrl => return self.reply(None),
             KeyCode::Char('u') if ctrl => {
                 asking.typed.clear();
