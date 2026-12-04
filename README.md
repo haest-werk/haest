@@ -115,11 +115,11 @@ haest --ui tui                        # or ui = "tui" in config.toml
 
 The default, `line`, prints everything as normal terminal output and reads your next
 message with a line editor. `tui` pins a panel to the bottom of the terminal: a
-multi-line input box, a row with directory, branch, model and effort, and a row with
-what the turn cost and how full the context is. Output scrolls up into the normal
-scrollback, so scrolling, search and copy work as usual, and it stays there after you
-quit. Approval questions show up in the panel. `-p`, `--json` and `--stdio` always
-print plain lines.
+multi-line input box, a row with directory, branch, model and effort (and `sandbox`
+while your edits wait in one for `/apply`), and a row with what the turn cost and how
+full the context is. Output scrolls up into the normal scrollback, so scrolling,
+search and copy work as usual, and it stays there after you quit. Approval questions
+show up in the panel. `-p`, `--json` and `--stdio` always print plain lines.
 
 ![haest's TUI pane at the bottom of a terminal: the end of an answer in the scrollback above it, then the composer between two rules holding a message typed on two lines, a row with the directory, its git branch and the model, and a row with the turn's spend, how full the context is and the Ctrl+J hint](https://raw.githubusercontent.com/haest-werk/haest/main/docs/shots/cli/tui.png)
 
@@ -158,7 +158,7 @@ print plain lines.
 
 ### Tool calls and edits
 
-Each tool call is drawn as a block: a bullet, green when the call worked and red when
+Each tool call is drawn as a block: a green `●` when the call worked or a red `✗` when
 it failed, the tool's name, and what it worked on (a path, a command, a pattern).
 Under it is what the call did. Read says how many lines it read, never what they say.
 Bash shows what the command printed, with the exit code in red when it failed. Edit
@@ -169,9 +169,9 @@ A call that took a second or more says how long. A long output shows its first r
 and `… +K lines`; `/expand` (or Ctrl+O in the TUI) shows all of it.
 
 The answer is drawn as markdown at a terminal: headings, lists, quotes, tables that
-wrap to the width, links, and code colored by its language. There's no border around
-code, so you can copy it straight out. `--markdown off` (`markdown = "off"`) prints the
-model's raw text.
+wrap to the width, links, and code colored by its language on a faint shade of its
+own. There's no border around code, so you can copy it straight out. `--markdown off`
+(`markdown = "off"`) prints the model's raw text.
 
 ### Sessions and profiles
 
@@ -222,18 +222,20 @@ theme = "github"
 
 The `theme` setting picks the colors haest draws in at a terminal: code in the answer
 and in a diff, the accent (inline code, the `❯` before your prompt), the marks for a
-call that worked or failed, the shades under a diff's rows and the bar under your
-turn. `ansi`, the default, uses the terminal's own 16 colors, so it follows your
-terminal's theme, light or dark. It is one of bat's 32 themes, and any of bat's other
-31 works too (`catppuccin-mocha`, `dracula`, `github`, `gruvbox-dark`, `nord`,
+call that worked or failed, the shades under a diff's rows, code blocks and the bar
+under your turn. `ansi`, the default, uses the terminal's own 16 colors, so it follows
+your terminal's theme, light or dark. It is one of bat's 32 themes, and any of bat's
+other 31 works too (`catppuccin-mocha`, `dracula`, `github`, `gruvbox-dark`, `nord`,
 `solarized-light`, ...). Case, spaces and punctuation don't matter, so
 `Catppuccin Mocha` works.
 
-`/theme` lists the themes, numbered. Type a number or a name and haest draws in that
-theme at once, with a sample: your turn, an answer with code, an edit's diff and a
-failed command. Enter keeps it for the run; Ctrl+D or Ctrl+C goes back to the one
-before. `/theme <name>` skips the list. haest never writes your config file: when you
-keep a theme, haest prints the line to paste into your config.
+`/theme` lists the themes, numbered, in groups: the ones that use your terminal's own
+colors, then the themes made for your terminal's side, dark or light, then the other
+side's. Type a number or a name and haest draws in that theme at once, with a sample
+turn: your request, the edit's diff, the test run that fails after it, and an answer
+with code. Enter keeps it for the run; Ctrl+D or Ctrl+C goes back to the one before.
+`/theme <name>` skips the list. haest never writes your config file: when you keep a
+theme, haest prints the line to paste into your config.
 
 ![The /theme picker: 32 themes listed in three numbered columns, dracula typed at the prompt, and the sample drawn in dracula below it](https://raw.githubusercontent.com/haest-werk/haest/main/docs/shots/cli/theme-picker.png)
 
