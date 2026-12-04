@@ -87,7 +87,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             .as_ref()
             .is_some_and(|q| q.frame.seq == seq && q.drawn.is_some())
         {
-            self.draw_question(text);
+            self.draw_question();
         } else {
             self.ask(text);
         }
@@ -104,12 +104,12 @@ impl<O: Write, E: Write> Renderer<O, E> {
         if q.drawn.is_none() || seq <= q.frame.seq {
             return;
         }
-        // Copied out: writing it borrows the renderer.
-        let frame = q.frame.clone();
         if self.json {
+            // Copied out: writing it borrows the renderer.
+            let frame = q.frame.clone();
             self.json_frame(&frame);
         } else {
-            self.draw_question(asks(&frame));
+            self.draw_question();
         }
     }
 
@@ -117,21 +117,22 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// (in the pane while it is up); from now on every other line waits,
     /// and the terminal's status says what it waits for. Both callers hold
     /// the question; with none there is nothing to draw.
-    fn draw_question(&mut self, text: &str) {
+    fn draw_question(&mut self) {
         let Some(q) = &self.question else {
             return;
         };
+        let text = asks(&q.frame).to_owned();
         let (hidden, tone, asked) = (q.hidden, q.tone, q.asked.clone());
         self.end_line();
         self.unspin();
         if let Some(pane) = &self.pane {
             // Its blank row after a block goes in with its line, once it is
             // answered: meanwhile the pane keeps a row of its own above it.
-            pane.ask(text, hidden, tone);
+            pane.ask(&text, hidden, tone);
         } else {
             // After a block, a blank row first, as anything after one.
             self.space(false);
-            let text = self.paint(tone, &inert(text));
+            let text = self.paint(tone, &inert(&text));
             let _ = write!(self.err, "{text}");
             let _ = self.err.flush();
         }
