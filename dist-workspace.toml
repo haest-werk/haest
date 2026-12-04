@@ -15,7 +15,8 @@ installers = ["shell", "homebrew"]
 # Unix only: haest runs tools in process groups and handles SIGTERM/SIGHUP.
 targets = ["aarch64-apple-darwin", "x86_64-apple-darwin", "aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"]
 # `brew install haest-werk/tap/haest`. The publish job needs the repo secret
-# HOMEBREW_TAP_TOKEN: a token that may push to haest-werk/homebrew-tap.
+# HOMEBREW_TAP_TOKEN: Contents read and write on haest-werk/homebrew-tap
+# (CONTRIBUTING.md, "Releasing").
 tap = "haest-werk/homebrew-tap"
 formula = "haest"
 publish-jobs = ["homebrew"]

@@ -133,12 +133,21 @@
     `crates/haest-gui` with its own: each version really builds.
   - A review of the release diff by someone who did not write it, with
     every finding fixed or written down as a follow-up.
-  - `dist plan` lists the four archives, the shell installer and `haest.rb`.
-    Pushing the `vX.Y.Z` tag then runs `.github/workflows/release.yml`: it
-    builds the binaries, makes the GitHub release and pushes the formula to
-    `haest-werk/homebrew-tap` with the repo secret `HOMEBREW_TAP_TOKEN`.
-    The workflow is generated: change `dist-workspace.toml`, run
-    `dist generate`, commit both.
+  - `dist plan --tag=vX.Y.Z` lists the four archives, the shell installer
+    and `haest.rb` (a tag that is not haest-cli's version fails here), and
+    `dist generate --check` passes.
+- **Releasing** is pushing `main` and its `vX.Y.Z` tag together. The tag
+  runs `.github/workflows/release.yml`: it builds the binaries, makes the
+  GitHub release, then pushes `Formula/haest.rb` to `haest-werk/homebrew-tap`.
+  The workflow is generated: change `dist-workspace.toml`, run
+  `dist generate`, commit both. Only a tag on a commit that has the workflow
+  releases, so a version tagged before it never gets binaries.
+  - The formula step needs, before the tag: the tap repo with at least one
+    commit and a default branch the token may push to, and the Actions
+    secret `HOMEBREW_TAP_TOKEN` in `haest-werk/haest`. That token is a
+    fine-grained one owned by the `haest-werk` org, limited to the tap,
+    with Contents: read and write (a classic token needs `repo`). Without
+    either, the release exists and the formula step fails.
 - **Lints live in one place:** the root `Cargo.toml`'s `[workspace.lints]`,
   which every crate takes with `[lints] workspace = true` (a new crate too),
   and clippy's settings in `clippy.toml`. No crate sets a lint of its own.

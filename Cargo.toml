@@ -13,7 +13,9 @@ license = "MIT"
 # (CONTRIBUTING.md): rustyline's `cfg_select!` needs 1.95.
 rust-version = "1.95"
 repository = "https://github.com/haest-werk/haest"
-homepage = "https://github.com/haest-werk/haest"
+# The Homebrew formula needs a homepage (`brew style`); the README anchor keeps
+# nightly's `redundant_homepage` lint quiet.
+homepage = "https://github.com/haest-werk/haest#readme"
 readme = "README.md"
 keywords = ["agent", "llm", "ai", "tools", "mcp"]
 categories = ["development-tools"]
