@@ -210,7 +210,8 @@ fn ctrl_d_at_the_prompt_never_runs_the_turn_that_waits() {
     let waits = |s: &str| s.contains("haest takes it when you press Enter.");
     let arrived = pty.wait_for(Duration::from_secs(30), waits);
     assert!(arrived, "the job's end never waited:\n{}", pty.screen());
-    // Past the prompt's own start (it asks the terminal where its cursor is).
+    // The prompt opens after that line: a margin for the line editor to take
+    // the terminal (raw mode, bracketed paste on) before the key.
     std::thread::sleep(Duration::from_millis(300));
     pty.type_keys("\x04");
     let warned = |s: &str| s.contains("have not run yet");

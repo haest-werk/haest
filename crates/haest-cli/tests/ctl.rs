@@ -361,7 +361,8 @@ fn a_peers_close_at_the_prompt_leaves_the_sandbox_to_the_human() {
     };
     let ready = pty.wait_for(Duration::from_secs(30), prompt);
     assert!(ready, "no prompt after the turn:\n{}", pty.screen());
-    // Past the prompt's own start (it asks the terminal where its cursor is).
+    // A margin for the line editor to finish drawing the prompt, so `before`
+    // counts none of it.
     std::thread::sleep(Duration::from_millis(300));
     let before = pty.screen().len();
 

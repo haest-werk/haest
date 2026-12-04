@@ -45,8 +45,9 @@ fn exits(child: &mut Child) -> bool {
     false
 }
 
-/// Waits until `pty` shows `text` with the prompt after it; then past the
-/// prompt's own start (it asks the terminal where its cursor is).
+/// Waits until `pty` shows `text` with the prompt after it; then a margin
+/// for the line editor to finish opening it (raw mode, bracketed paste on)
+/// before the caller types.
 fn prompt_after(pty: &Pty, text: &str) {
     let ready = pty.wait_for(Duration::from_secs(30), |s| {
         s.rfind(text).is_some_and(|at| s[at..].contains("> "))
