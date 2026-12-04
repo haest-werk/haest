@@ -2,7 +2,8 @@
 //! something a signal's end would leave changed (the terminal the pane set
 //! up, say). Each signal still ends haest by that signal, as it always did,
 //! after the steps registered with [`on_end`] have run, the last registered
-//! first. A run that registers none keeps the default handling.
+//! first. A run that registers none keeps the default handling. And the
+//! stop a key asks for where the terminal does not send it ([`stop`]).
 //!
 //! Not for a background session's own process: it stops on SIGTERM and
 //! ignores SIGHUP itself (`daemon/host.rs`).
@@ -77,6 +78,18 @@ fn watch() {
             });
         }
     });
+}
+
+/// haest stops as Ctrl+Z stops it in line mode: SIGTSTP to its process
+/// group, as the terminal sends it there (and rustyline's own Ctrl+Z), so
+/// the shell sees its job stop. Returns once haest goes on (SIGCONT), or
+/// at once where nothing stops it (an orphaned group ignores SIGTSTP).
+pub(crate) fn stop() {
+    #[expect(unsafe_code, reason = "kill(2): SIGTSTP to this process group")]
+    // SAFETY: no memory is passed; 0 is this process's group.
+    unsafe {
+        libc::kill(0, libc::SIGTSTP);
+    }
 }
 
 /// haest ends by `sig`, its default action, as if never caught: the shell

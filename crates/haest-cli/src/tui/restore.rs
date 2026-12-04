@@ -1,9 +1,10 @@
 //! The terminal as haest found it, on every way out while the pane is up:
 //! the pane's quit, a panic that ends haest (the unwinding drops the pane,
 //! `Tui`'s drop), the second Ctrl+C's `exit(130)`, and SIGTERM, SIGHUP or
-//! SIGQUIT. Its rows are blanked, the caret shown, the keys cooked again.
-//! Global, since a signal and `std::process::exit` know nothing of the
-//! pane. A panic while the pane is up is said once it is restored.
+//! SIGQUIT; and while Ctrl+Z has haest stopped ([`stop`]). Its rows are
+//! blanked, the caret shown, the keys cooked again. Global, since a signal
+//! and `std::process::exit` know nothing of the pane. A panic while the
+//! pane is up is said once it is restored.
 
 use std::{
     backtrace::{Backtrace, BacktraceStatus},
@@ -87,6 +88,15 @@ impl Drop for Armed {
     fn drop(&mut self) {
         now();
     }
+}
+
+/// Ctrl+Z: the terminal as haest found it ([`now`]), haest stopped as
+/// Ctrl+Z stops it in line mode (`signals::stop`), and once it goes on,
+/// set up for the pane again (the keyboard question is not asked again).
+pub(super) fn stop() -> io::Result<()> {
+    now();
+    crate::signals::stop();
+    set_up()
 }
 
 /// The pane's first row is `row` now.

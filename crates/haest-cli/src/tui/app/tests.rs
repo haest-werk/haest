@@ -5,7 +5,10 @@ use haest::{
     LoopEvent, StopReason, Usage,
     wire::{Outbound, Snapshot, State},
 };
-use ratatui::backend::TestBackend;
+use ratatui::{
+    backend::{Backend, TestBackend},
+    layout::Position,
+};
 use tokio::sync::mpsc;
 
 use super::*;
@@ -136,6 +139,32 @@ fn ctrl_c_and_ctrl_d_mean_what_they_mean_at_the_line_prompt() {
     let mut line = read(&mut app);
     key(&mut app, KeyCode::Char('d'), KeyModifiers::CONTROL);
     assert_eq!(line.try_recv().unwrap(), Typed::Eof);
+}
+
+/// Ctrl+Z stops haest wherever the pane is (at the prompt, while an
+/// approval waits) and types nothing; once haest goes on, the pane starts
+/// again where the shell left the cursor, the composer as it was.
+#[test]
+fn ctrl_z_stops_haest_and_the_pane_starts_again_at_the_cursor() {
+    let mut app = app(40, 10);
+    typed(&mut app, "half");
+    let act = key(&mut app, KeyCode::Char('z'), KeyModifiers::CONTROL);
+    assert_eq!(act, Act::Stop);
+    assert_eq!(app.composer.text(), "half");
+
+    app.inline.leave().unwrap();
+    let shell = Position::new(0, 6);
+    let Ok(()) = app.inline.screen_mut().set_cursor_position(shell);
+    app.inline.restart().unwrap();
+    app.draw(Instant::now()).unwrap();
+    assert_eq!(app.inline.area().y, 6);
+    assert!(pane(&app).contains("half"), "{}", pane(&app));
+
+    app.piece(Piece::Ask("Allow? [y]es / [N]o: ".into()))
+        .unwrap();
+    app.draw(Instant::now()).unwrap();
+    let act = key(&mut app, KeyCode::Char('z'), KeyModifiers::CONTROL);
+    assert_eq!(act, Act::Stop);
 }
 
 /// The status row follows the stream's frames: the tool that runs while

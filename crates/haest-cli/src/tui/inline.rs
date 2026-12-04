@@ -33,24 +33,34 @@ pub(super) struct Inline<S: Screen> {
 }
 
 impl<S: Screen> Inline<S> {
-    /// The pane on `screen`, with no rows yet, from the cursor's row (the
-    /// next one when the cursor is not at the start of its row).
-    pub(super) fn new(mut screen: S) -> io::Result<Self> {
-        let size = screen.size()?;
-        let at = screen.cursor()?;
+    /// The pane on `screen`, from the cursor's row ([`Self::restart`]).
+    pub(super) fn new(screen: S) -> io::Result<Self> {
+        let mut inline = Self {
+            screen,
+            area: Rect::default(),
+            size: Size::default(),
+            shown: Buffer::empty(Rect::default()),
+            cursor: Position::default(),
+        };
+        inline.restart()?;
+        Ok(inline)
+    }
+
+    /// The pane from the cursor's row (the next one when the cursor is not
+    /// at the start of its row), with no rows yet: as it starts, and when
+    /// haest goes on after Ctrl+Z, under what the shell wrote meanwhile.
+    pub(super) fn restart(&mut self) -> io::Result<()> {
+        self.size = self.screen.size()?;
+        let at = self.screen.cursor()?;
         let top = if at.x > 0 {
             at.y.saturating_add(1)
         } else {
             at.y
         };
-        let area = Rect::new(0, top, size.width, 0);
-        Ok(Self {
-            screen,
-            area,
-            size,
-            shown: Buffer::empty(area),
-            cursor: Position::new(0, top),
-        })
+        self.area = Rect::new(0, top, self.size.width, 0);
+        self.shown = Buffer::empty(self.area);
+        self.cursor = self.area.as_position();
+        Ok(())
     }
 
     /// The pane's rows now.

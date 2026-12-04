@@ -192,8 +192,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   answered in the pane, a word and Enter as at the line prompt (what was
   typed before it showed answers nothing), and a
   peer's answer (`haest attach`, the broker) still wins first and takes
-  the pane's question away. Ctrl+C and Ctrl+D mean what they mean at the
-  line prompt. The terminal is put back as it was on every way out:
+  the pane's question away. Ctrl+C, Ctrl+D and Ctrl+Z mean what they mean
+  at the line prompt (after Ctrl+Z the terminal is the shell's, and `fg`
+  draws the pane again under what the shell wrote). The terminal is put
+  back as it was on every way out:
   quitting, a panic that ends haest (said under the transcript once the
   terminal is back; one that is caught leaves the pane up), the second
   Ctrl+C, and SIGTERM, SIGHUP or SIGQUIT, which then end haest by that

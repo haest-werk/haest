@@ -19,6 +19,9 @@ pub(super) enum Act {
     /// Ctrl+C while a turn or a command runs, or an approval waits: the
     /// interrupt the terminal sends in line mode (`run.rs` acts on it).
     Interrupt,
+    /// Ctrl+Z, anywhere: haest stops as it does in line mode, the pane off
+    /// the screen meanwhile (`drive.rs`).
+    Stop,
 }
 
 impl<S: Screen> App<S> {
@@ -28,6 +31,9 @@ impl<S: Screen> App<S> {
             return Ok(Act::Nothing);
         }
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        if ctrl && key.code == KeyCode::Char('z') {
+            return Ok(Act::Stop);
+        }
         if ctrl && key.code == KeyCode::Char('c') {
             if self.busy() {
                 return Ok(Act::Interrupt);

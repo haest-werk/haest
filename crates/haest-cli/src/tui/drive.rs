@@ -114,11 +114,10 @@ pub(super) async fn run(
                     Some(Input::Lost) | None => break true,
                     Some(typed) => typed,
                 };
+                let mut act = Act::Nothing;
                 went = step(&mut app, |app| match typed {
                     Input::Key(key, at) => {
-                        if app.key(key, at)? == Act::Interrupt {
-                            interrupt();
-                        }
+                        act = app.key(key, at)?;
                         Ok(())
                     }
                     Input::Paste(text, at) => {
@@ -127,6 +126,12 @@ pub(super) async fn run(
                     }
                     Input::Resize | Input::Lost => Ok(()),
                 });
+                match act {
+                    Act::Interrupt => interrupt(),
+                    // Not under the write lock: the restore takes it.
+                    Act::Stop if went.is_ok() => went = stop(&mut app),
+                    Act::Stop | Act::Nothing => {}
+                }
             }
             _ = ticks.tick(), if app.ticking() => went = draw(&mut app),
         }
@@ -166,6 +171,18 @@ fn paint(app: &mut App<Live>) -> std::io::Result<()> {
     app.draw(Instant::now())?;
     restore::set_top(app.inline.area().y);
     Ok(())
+}
+
+/// Ctrl+Z: the pane leaves the screen and haest stops, as Ctrl+Z stops it
+/// in line mode; once it goes on, the pane is drawn again from the
+/// cursor's row, under what the shell wrote meanwhile.
+fn stop(app: &mut App<Live>) -> std::io::Result<()> {
+    restore::stop()?;
+    {
+        let _writing = restore::writing()?;
+        app.inline.restart()?;
+    }
+    draw(app)
 }
 
 /// Ctrl+C as the terminal sends it in line mode: this process gets SIGINT,

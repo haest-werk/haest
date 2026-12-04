@@ -5,8 +5,11 @@
 mod support;
 
 use std::{
-    os::fd::{AsRawFd, OwnedFd},
-    process::Stdio,
+    os::{
+        fd::{AsRawFd, OwnedFd},
+        unix::process::CommandExt,
+    },
+    process::{Command, Stdio},
     time::{Duration, Instant},
 };
 
@@ -20,19 +23,24 @@ use support::{
 };
 
 /// `haest --ui tui` with `args`, its stdin, stdout and stderr on the
-/// terminal `end`; killed and reaped when dropped.
-fn haest_in_the_pane(home: &Home, args: &[&str], end: &OwnedFd) -> Reaped {
+/// terminal `end`, in a process group of its own, as a shell starts a job:
+/// Ctrl+Z in the pane stops that group (`signals::stop`), never the test.
+fn pane_command(home: &Home, args: &[&str], end: &OwnedFd) -> Command {
     let on = || Stdio::from(end.try_clone().unwrap());
     let base = ["--ui", "tui", "-m", "local:m", "--workspace", "real"];
-    let child = home
-        .command(&[&base[..], args].concat())
+    let mut command = home.command(&[&base[..], args].concat());
+    command
         .env(LOCAL_KEY.0, LOCAL_KEY.1)
         .stdin(on())
         .stdout(on())
         .stderr(on())
-        .spawn()
-        .unwrap();
-    Reaped(child)
+        .process_group(0);
+    command
+}
+
+/// [`pane_command`] started; killed and reaped when dropped.
+fn haest_in_the_pane(home: &Home, args: &[&str], end: &OwnedFd) -> Reaped {
+    Reaped(pane_command(home, args, end).spawn().unwrap())
 }
 
 /// A terminal of `cols` by `rows`, as a window's is (a bare one has no size).
@@ -91,10 +99,9 @@ fn exit_code(child: &mut Reaped, pty: &Pty) -> Option<i32> {
     child.wait().unwrap().code()
 }
 
-/// The terminal reads keys a line at a time and echoes them, as a shell
-/// left it; and after the pane last set it up, it was told to take paste
-/// plainly again and show the caret.
-fn left_as_it_was(end: &OwnedFd, screen: &str) {
+/// The terminal `end` reads keys a line at a time and echoes them, as a
+/// shell leaves it.
+fn keys_cooked(end: &OwnedFd) -> bool {
     let mut termios = std::mem::MaybeUninit::<libc::termios>::uninit();
     #[expect(unsafe_code, reason = "tcgetattr(3): how the terminal reads keys now")]
     // SAFETY: a valid descriptor and room for one termios.
@@ -104,11 +111,31 @@ fn left_as_it_was(end: &OwnedFd, screen: &str) {
     // SAFETY: tcgetattr succeeded, so every field is set.
     let termios = unsafe { termios.assume_init() };
     let cooked = libc::ICANON | libc::ECHO;
-    assert_eq!(
-        termios.c_lflag & cooked,
-        cooked,
-        "keys still raw:\n{screen:?}"
-    );
+    termios.c_lflag & cooked == cooked
+}
+
+/// Waits up to `within` for `pid`, a child of this test, to stop: whether
+/// it did (std's `try_wait` never says).
+fn stopped(pid: i32, within: Duration) -> bool {
+    let deadline = Instant::now() + within;
+    while Instant::now() < deadline {
+        let mut status = 0;
+        #[expect(unsafe_code, reason = "waitpid(2) with WUNTRACED: a stop")]
+        // SAFETY: a pointer to one int, which outlives the call.
+        let got = unsafe { libc::waitpid(pid, &raw mut status, libc::WUNTRACED | libc::WNOHANG) };
+        if got == pid {
+            return libc::WIFSTOPPED(status);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    false
+}
+
+/// The terminal reads keys a line at a time and echoes them, as a shell
+/// left it; and after the pane last set it up, it was told to take paste
+/// plainly again and show the caret.
+fn left_as_it_was(end: &OwnedFd, screen: &str) {
+    assert!(keys_cooked(end), "keys still raw:\n{screen:?}");
     let set_up = screen.rfind("\x1b[?2004h").expect("the pane never started");
     let after = &screen[set_up..];
     assert!(after.contains("\x1b[?2004l"), "{after:?}");
@@ -234,6 +261,54 @@ fn a_signal_that_ends_haest_leaves_the_terminal_as_it_was() {
     }
 }
 
+/// Ctrl+Z in the pane stops haest as it stops it in line mode, the
+/// terminal as haest found it meanwhile (the shell's); once it goes on
+/// (SIGCONT, the shell's `fg`), the pane is set up and drawn again from
+/// where the cursor is, without asking what the terminal can do again, and
+/// works on.
+#[test]
+fn ctrl_z_stops_haest_and_it_goes_on_in_the_pane() {
+    let home = Home::new("tui-ctrl-z");
+    let model = FakeModel::new(Vec::<Reply>::new());
+    home.serve(&model);
+    let (mut pty, end) = sized(80, 24);
+    let mut child = haest_in_the_pane(&home, &[], &end);
+    answer_the_panes_questions(&mut pty);
+    // The status row's hint, which only the pane draws.
+    let pane = |s: &str| s.contains("Ctrl+J new line");
+    let up = pty.wait_for(Duration::from_secs(30), pane);
+    assert!(up, "no pane:\n{:?}", pty.screen());
+    let pid = i32::try_from(child.id()).unwrap();
+    pty.type_keys("\x1a");
+    let stop = stopped(pid, Duration::from_secs(10));
+    assert!(stop, "Ctrl+Z did not stop haest:\n{:?}", pty.screen());
+    left_as_it_was(&end, &pty.screen());
+
+    let before = pty.screen().len();
+    let since = move |s: &str| s.get(before..).unwrap_or_default().to_owned();
+    assert!(signal(pid, libc::SIGCONT), "not sent");
+    let asks = |s: &str| since(s).contains("\x1b[6n");
+    let asked = pty.wait_for(Duration::from_secs(10), asks);
+    assert!(
+        asked,
+        "never asked where the cursor is:\n{:?}",
+        since(&pty.screen())
+    );
+    pty.type_keys("\x1b[6;1R");
+    let drawn = pty.wait_for(Duration::from_secs(10), |s| pane(&since(s)));
+    let again = since(&pty.screen());
+    assert!(drawn, "the pane was not drawn again:\n{again:?}");
+    assert!(again.contains("\x1b[?2004h"), "{again:?}");
+    assert!(
+        !again.contains("\x1b[c"),
+        "asked the keyboard again:\n{again:?}"
+    );
+    assert!(!keys_cooked(&end), "keys not raw again:\n{again:?}");
+    pty.type_keys("\x04");
+    assert_eq!(exit_code(&mut child, &pty), Some(0), "{:?}", pty.screen());
+    left_as_it_was(&end, &pty.screen());
+}
+
 /// The pane tells the terminal what haest does as line mode does (OSC
 /// 7501, `term_status = auto`): `working` through a turn, `blocked` while
 /// an approval waits in the pane, `done` once it answered, and the record
@@ -247,19 +322,13 @@ fn the_pane_reports_its_status_to_the_terminal_as_line_mode_does() {
     let gone = home.0.join("gone");
     std::fs::create_dir_all(&gone).unwrap();
     let (mut pty, end) = sized(80, 24);
-    let on = || Stdio::from(end.try_clone().unwrap());
-    let base = ["--ui", "tui", "-m", "local:m", "--workspace", "real"];
     let mut child = Reaped(
-        home.command(&[&base[..], &["--tools", "bash"]].concat())
-            .env(LOCAL_KEY.0, LOCAL_KEY.1)
+        pane_command(&home, &["--tools", "bash"], &end)
             .env("TERM", "xterm-ghostty")
             .env("TERM_PROGRAM", "ghostty")
             .env("TERM_PROGRAM_VERSION", "1.2.3")
             .env_remove("TMUX")
             .env_remove("TMUX_PANE")
-            .stdin(on())
-            .stdout(on())
-            .stderr(on())
             .spawn()
             .unwrap(),
     );
