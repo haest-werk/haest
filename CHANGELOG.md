@@ -463,7 +463,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   no turn's.
 - haest-cli: while a turn runs, the spinner's line and the TUI's activity
   row end with `Ctrl+C to stop`, dim, the first part to go where the row
-  is too narrow. Between turns it is not there.
+  is too narrow. Between turns it is not there. Once the first Ctrl+C asked
+  the turn to stop, it says `Ctrl+C again to quit` until the next turn
+  starts, as the second press does.
 
 ### Breaking changes
 

@@ -24,7 +24,9 @@ use self::fit::{beside, cut_end, cut_start, dim, keeping, sides};
 use super::transcript::ratatui_style;
 use crate::{
     place::Place,
-    render::{STOP, SessionSpend, Tone, TurnStatus, cost_line, effort, inert, phase_line, tokens},
+    render::{
+        SessionSpend, Tone, TurnStatus, cost_line, effort, inert, phase_line, stop_key, tokens,
+    },
 };
 
 /// Between two parts of a row.
@@ -73,6 +75,8 @@ pub(crate) struct StatusRow {
     agents: HashSet<Path>,
     /// The conversation's edits stay in a sandbox until /apply.
     sandbox: bool,
+    /// The running turn was asked to stop: a second Ctrl+C quits.
+    stopping: bool,
 }
 
 impl StatusRow {
@@ -88,6 +92,12 @@ impl StatusRow {
     /// disk: true when the rows say something else now.
     pub(crate) fn set_sandbox(&mut self, on: bool) -> bool {
         std::mem::replace(&mut self.sandbox, on) != on
+    }
+
+    /// The running turn was asked to stop (`asked`), or a new one started:
+    /// true when the rows say something else now.
+    pub(crate) fn set_stopping(&mut self, asked: bool) -> bool {
+        std::mem::replace(&mut self.stopping, asked) != asked
     }
 
     /// `frame` came, and the renderer, having seen it, says the turn is
@@ -174,7 +184,8 @@ impl StatusRow {
     /// The activity row as of `now`, at most `width` columns, with `typed`
     /// more lines waiting that the human typed while a turn ran: empty
     /// while nothing runs or waits. While a turn runs it ends with the key
-    /// that stops it ([`STOP`]), the first part to go on a narrow row.
+    /// that stops it, or once a stop was asked, the key that quits
+    /// ([`stop_key`]): the first part to go on a narrow row.
     pub(crate) fn activity(&self, now: Instant, typed: usize, width: u16) -> Line<'static> {
         let waiting = self.queued + typed;
         let agents = self.agents.len();
@@ -194,7 +205,7 @@ impl StatusRow {
             parts.push((count(agents, "subagent"), 3));
         }
         if phase.is_some() {
-            parts.push((STOP.to_owned(), 1));
+            parts.push((stop_key(self.stopping).to_owned(), 1));
         }
         let wide = |parts: &[(String, u8)]| {
             let text: usize = parts.iter().map(|(p, _)| p.width()).sum();

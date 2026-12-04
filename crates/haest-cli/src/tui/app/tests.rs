@@ -428,3 +428,4 @@ fn the_answer_streams_through_the_pane_into_the_transcript() {
 }
 
 mod blocks;
+mod stop;

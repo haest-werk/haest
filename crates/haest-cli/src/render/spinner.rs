@@ -1,6 +1,6 @@
 //! The spinner: one line on stderr at a terminal while a turn works, saying
 //! what it does ([`TurnStatus`](super::status::TurnStatus)), for how long,
-//! and how to stop it ([`STOP`]). The renderer draws it on each
+//! and how to stop it ([`stop_key`]). The renderer draws it on each
 //! [`tick`](Renderer::tick) and clears it before anything else is written,
 //! so it is only ever the last line, and never left behind.
 
@@ -34,6 +34,17 @@ const MAX_LABEL: usize = 56;
 /// does (the spinner's, the TUI's activity row) while one runs: a turn
 /// can run for minutes, and nothing else on the screen says how to stop it.
 pub(crate) const STOP: &str = "Ctrl+C to stop";
+
+/// What a second Ctrl+C does once the first asked the turn to stop: the
+/// turn may take a while to stop (a tool that holds on), and a second
+/// press quits haest.
+pub(crate) const QUIT: &str = "Ctrl+C again to quit";
+
+/// The key at the end of the line that says what the running turn does:
+/// [`STOP`], or [`QUIT`] once a stop was `asked`.
+pub(crate) fn stop_key(asked: bool) -> &'static str {
+    if asked { QUIT } else { STOP }
+}
 
 /// How long the turn works between steps before the spinner says so: the
 /// usual moment from one step to the next shows nothing, so `working` never
@@ -87,7 +98,8 @@ impl<O: Write, E: Write> Renderer<O, E> {
             self.unspin();
             return false;
         };
-        let line = line.map(|line| with_stop(line, (self.columns)().saturating_sub(1)));
+        let key = stop_key(self.stopping);
+        let line = line.map(|line| with_key(line, key, (self.columns)().saturating_sub(1)));
         let quiet = self.prompting() || self.held.is_some() || self.open_line;
         match line {
             Some(line) if !quiet => {
@@ -111,6 +123,18 @@ impl<O: Write, E: Write> Renderer<O, E> {
             _ => self.unspin(),
         }
         true
+    }
+
+    /// The running turn was asked to stop (`asked`: the first Ctrl+C), or a
+    /// new turn started: while it is asked, the spinner's line and the
+    /// pane's activity row end with what a second Ctrl+C does ([`QUIT`]).
+    pub(crate) fn stopping(&mut self, asked: bool) {
+        self.stopping = asked;
+        if self.pane_rows.set_stopping(asked)
+            && let Some(pane) = &self.pane
+        {
+            pane.status(&self.pane_rows);
+        }
     }
 
     /// The spinner's line, if it is on the screen, is erased, and the
@@ -141,12 +165,12 @@ fn spin_line(phase: &Phase, now: Instant) -> Option<String> {
     }
 }
 
-/// `line` with [`STOP`] after it where the two fit in `width` columns; else
-/// `line`, whose own end matters more. Only a conversation's own terminal
-/// draws a spinner (`haest attach` and `haest ctl events` draw none), and
-/// there Ctrl+C stops the turn.
-fn with_stop(line: String, width: usize) -> String {
-    let joined = format!("{line} · {STOP}");
+/// `line` with `key` ([`stop_key`]) after it where the two fit in `width`
+/// columns; else `line`, whose own end matters more. Only a conversation's
+/// own terminal draws a spinner (`haest attach` and `haest ctl events` draw
+/// none), and there Ctrl+C stops the turn.
+fn with_key(line: String, key: &str, width: usize) -> String {
+    let joined = format!("{line} · {key}");
     if joined.width() <= width {
         joined
     } else {

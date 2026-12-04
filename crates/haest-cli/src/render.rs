@@ -63,7 +63,9 @@ pub(crate) use inert::hides;
 pub(crate) use inert::{TerminalOptions, file_type, inert, is_a_file};
 pub(crate) use lead::Lead;
 pub(crate) use program_status::{Asked, Exit, Kind};
-pub(crate) use spinner::{SPIN_EVERY, STOP, phase_line};
+#[cfg(test)]
+pub(crate) use spinner::STOP;
+pub(crate) use spinner::{QUIT, SPIN_EVERY, phase_line, stop_key};
 pub(crate) use status::TurnStatus;
 pub(crate) use tone::Tone;
 pub(crate) use tool::Block;
@@ -150,6 +152,9 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     /// What the running turn is doing, for the spinner.
     status: TurnStatus,
     spinner: Spinner,
+    /// The running turn was asked to stop (the first Ctrl+C): the spinner's
+    /// line ends with what a second one does.
+    stopping: bool,
     /// The model's thinking on the screen.
     thought: Thought,
     /// What the terminal was told haest is doing.
@@ -198,6 +203,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             drawing: None,
             status: TurnStatus::default(),
             spinner: Spinner::default(),
+            stopping: false,
             thought: Thought::default(),
             program: ProgramStatus::default(),
             columns: || 80,

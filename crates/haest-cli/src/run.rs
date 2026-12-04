@@ -23,7 +23,7 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    render::Exit,
+    render::{Exit, QUIT},
     term::{Runtime, Term},
 };
 
@@ -178,8 +178,10 @@ fn turn_started(frame: &Frame) -> bool {
 /// (a tool that ignores the stop must not hold the terminal hostage), after
 /// [`wind_down`]. Between turns it does nothing here: the prompt reads its
 /// own Ctrl+C, a slash command has its own ([`unless_interrupted`]), and
-/// print mode's wait has its own ([`settle`]). `stream`
-/// says when a new turn starts; the watch ends with it. Quitting leaves
+/// print mode's wait has its own ([`settle`]). `stream` says when a new
+/// turn starts; the watch ends with it. While a stop is asked, `term` says
+/// a second Ctrl+C quits where it said what stops the turn
+/// ([`stopping`](crate::render::Renderer::stopping)). Quitting leaves
 /// `term` clean: no spinner on its last line.
 #[expect(
     clippy::exit,
@@ -192,10 +194,18 @@ pub(crate) fn watch_interrupts(
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
         let mut asked = false;
+        let stopping = |asked| {
+            let mut term = term.lock().unwrap_or_else(PoisonError::into_inner);
+            term.stopping(asked);
+        };
         loop {
             tokio::select! {
                 frame = stream.recv() => match frame {
-                    Some(frame) => asked &= !turn_started(&frame),
+                    Some(frame) if asked && turn_started(&frame) => {
+                        asked = false;
+                        stopping(false);
+                    }
+                    Some(_) => {}
                     None => return,
                 },
                 signal = tokio::signal::ctrl_c() => {
@@ -228,7 +238,8 @@ pub(crate) fn watch_interrupts(
                         std::process::exit(130);
                     }
                     asked = true;
-                    brakes.hooks.warn("Stopping the turn... (Ctrl+C again to quit)");
+                    stopping(true);
+                    brakes.hooks.warn(&format!("Stopping the turn... ({QUIT})"));
                 }
             }
         }

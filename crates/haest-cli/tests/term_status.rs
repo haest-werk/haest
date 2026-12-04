@@ -155,6 +155,42 @@ fn ctrl_c_reports_idle_and_leaves_the_record_cleared() {
     assert_eq!(seen[seen.len() - 2..], ["idle", "clear"], "{seen:?}");
 }
 
+/// What `hold.sh` runs: a process that leaves the tool's group, says so
+/// (the file `held`) and holds its output 4 s, which the stop's kill never
+/// reaches, so the stopped call waits for its output a while; then a long
+/// sleep.
+const HOLD: &str =
+    "perl -e 'use POSIX qw(setsid); setsid(); open(F, \">held\"); close(F); sleep 4' &\nsleep 30\n";
+
+/// After the first Ctrl+C the turn may take its time to stop (here a call
+/// whose output is held): meanwhile the spinner's line says a second
+/// Ctrl+C quits, where it said what stops the turn.
+#[test]
+fn after_the_first_ctrl_c_the_spinner_says_a_second_quits() {
+    let script = [bash("sh hold.sh"), Reply::Text("held".into())];
+    let (home, _model) = served("ts-quit-key", script);
+    std::fs::write(home.0.join("w/hold.sh"), HOLD).unwrap();
+    let (pty, end) = Pty::open();
+    let out = File::create(home.0.join("out.txt")).unwrap();
+    let files = Files {
+        out: Some(out),
+        ..Files::default()
+    };
+    let mut haest = haest_on(&home, &["-p", "hold"], end, &GHOSTTY, files);
+    let (stop, held) = ("hold.sh 0s · Ctrl+C to stop", home.0.join("w/held"));
+    let holds = pty.wait_for(Duration::from_secs(30), |s| {
+        s.contains(stop) && held.exists()
+    });
+    assert!(holds, "{:?}", pty.screen());
+    let since = pty.screen().len();
+    haest.signal(libc::SIGINT);
+    let quit = "· Ctrl+C again to quit";
+    let said = pty.wait_for(Duration::from_secs(5), |s| s[since..].contains(quit));
+    assert!(said, "{:?}", &pty.screen()[since..]);
+    let code = haest.code_within(Duration::from_secs(15));
+    assert!(code.is_some(), "still running:\n{:?}", pty.screen());
+}
+
 /// SIGTERM ends haest with the record cleared: under tmux the terminal
 /// outside never sees haest exit, so a `working` left behind would stay.
 #[test]
