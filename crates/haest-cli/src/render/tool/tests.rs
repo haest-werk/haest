@@ -1,5 +1,7 @@
 //! Tool calls' blocks.
 
+mod header;
+
 use std::{
     path::{Path, PathBuf},
     sync::LazyLock,
@@ -40,27 +42,6 @@ fn spans_with<'a>(rows: &'a [Line], text: &str) -> Vec<&'a Span> {
         .flat_map(|r| &r.spans)
         .filter(|s| s.text.contains(text))
         .collect()
-}
-
-/// A block starts on a row of its own after a blank one, with a bullet
-/// in the color of how the call ended, the tool's name in bold and the
-/// input that says what it did.
-#[test]
-fn a_block_opens_with_a_header_colored_by_how_the_call_ended() {
-    let bash = call("Bash", json!({"command": "python3 greet.py"}));
-    let ok = block(&bash, &shell("hi\n", 0), 3, look());
-    assert_eq!(ok.rows[0].text(), "");
-    let header = &ok.rows[1];
-    assert!(header.text().contains("Bash") && header.text().contains("python3 greet.py"));
-    assert_eq!(header.spans[0].style.fg, Some(Color::Green));
-    assert!(
-        spans_with(&ok.rows, "Bash")[0]
-            .style
-            .add
-            .contains(Modifier::BOLD)
-    );
-    let failed = block(&bash, &shell("boom\n", 1), 3, look());
-    assert_eq!(failed.rows[1].spans[0].style.fg, Some(Color::Red));
 }
 
 /// A long output shows its first rows and how many more there are; the

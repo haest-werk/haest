@@ -420,6 +420,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   scrolls away, and until `/apply` the edits are not on the disk. On a
   narrow terminal the model goes first and the place is cut at its start,
   so `sandbox` stays. The real workspace adds nothing.
+- haest-cli: a failed tool call's header starts with a red `✗` where a
+  good one has a green `●`, in the line mode and the TUI, so the two
+  differ where no color shows (`NO_COLOR`, a log): they differed by color
+  alone.
 
 ### Breaking changes
 

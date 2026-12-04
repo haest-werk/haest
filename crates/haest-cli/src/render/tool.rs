@@ -1,6 +1,6 @@
 //! A tool call drawn as a block, the way Claude Code and pi draw one: a
-//! blank row, then the header (a bullet, green when the call worked and red
-//! when it failed, the tool's name in bold, the input that says what it
+//! blank row, then the header (a green `●` when the call worked and a red
+//! `✗` when it failed, the tool's name in bold, the input that says what it
 //! does), then what it did under a gutter (`⎿`): a summary (`Read 8
 //! lines`), the first rows of its output, or a numbered diff of an edit.
 //! A long output shows its first rows and says how many more there are;
@@ -100,17 +100,18 @@ pub(crate) fn block(
     }
 }
 
-/// `● Bash(cargo test)`: green when the call worked, red when it failed; a
-/// call that took a second or more says how long. A tool that titled its
-/// finished call (`Notified you: X`) is named so. A path is named from
-/// where haest works.
+/// `● Bash(cargo test)` in green when the call worked, `✗ Bash(cargo
+/// test)` in red when it failed: the shape says it where no color shows
+/// (`NO_COLOR`, a log). A call that took a second or more says how long.
+/// A tool that titled its finished call (`Notified you: X`) is named so.
+/// A path is named from where haest works.
 fn header(call: &ToolCall, output: &ToolOutput, duration_ms: u64, look: Look<'_>) -> Vec<Span> {
     let bullet = if output.is_error {
-        look.palette.error
+        Span::styled("✗ ", Style::fg(look.palette.error))
     } else {
-        look.palette.success
+        Span::styled("● ", Style::fg(look.palette.success))
     };
-    let mut spans = vec![Span::styled("● ", Style::fg(bullet))];
+    let mut spans = vec![bullet];
     let bold = Style::of(Modifier::BOLD);
     match &output.title {
         Some(title) => spans.push(Span::styled(one_line(title), bold)),
