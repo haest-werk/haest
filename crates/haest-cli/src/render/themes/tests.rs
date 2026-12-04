@@ -148,12 +148,13 @@ fn the_list_names_the_humans_own_themes_and_where_they_go() {
     assert_eq!(err.matches("/c/themes").count(), 2, "{err}");
 }
 
-/// The sample is an exchange drawn as haest draws one: the human's turn,
-/// the answer's code, an edit's diff and a command that failed; in color
-/// where it shows, its text alone through a pipe, and no color under
-/// `NO_COLOR`.
+/// The sample is one turn drawn as haest draws one, in a turn's order:
+/// the human's ask, the edit's diff, the test run that failed, then the
+/// answer that names the failing test and shows its fix in a code block;
+/// in color where it shows, its text alone through a pipe, and no color
+/// under `NO_COLOR`.
 #[test]
-fn the_sample_is_an_exchange_in_the_palette() {
+fn the_sample_is_one_turn_in_the_palette() {
     let drawn = |color: bool, no_color: bool| {
         let (mut out, mut err) = (Vec::new(), Vec::new());
         Renderer::new(&mut out, &mut err, false, color)
@@ -164,9 +165,19 @@ fn the_sample_is_an_exchange_in_the_palette() {
         String::from_utf8(err).unwrap()
     };
     let plain = drawn(false, false);
-    for part in [TURN, "fn greet", FILE, "Helo", "cargo test", "E0425"] {
-        assert!(plain.contains(part), "{part} in {plain}");
-    }
+    let order = [
+        TURN,
+        FILE,
+        "Helo",
+        "cargo test",
+        "greets_by_name",
+        "assert_eq!",
+    ];
+    let at: Vec<Option<usize>> = order.iter().map(|part| plain.find(part)).collect();
+    assert!(at.iter().all(Option::is_some), "{order:?} in {plain}");
+    assert!(at.is_sorted(), "{order:?} in order in {plain}");
+    let answer = &plain[plain.rfind("cargo test").unwrap()..];
+    assert!(answer.contains("greets_by_name"), "{plain}");
     assert!(!plain.contains('\x1b'), "{plain:?}");
     let colored = drawn(true, false);
     assert!(colored.contains("\x1b[") && colored.contains(FILE));

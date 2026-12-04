@@ -441,6 +441,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   background, never written as spaces, so copying the block out of the
   terminal still gives its code and nothing more, in the line mode and the
   TUI. `NO_COLOR` draws no tint.
+- haest-cli: `/theme`'s sample is one turn in the order haest draws it:
+  the ask, the edit that fixes a typo, the test run that fails after it,
+  and an answer that says which test still expects the typo and shows the
+  line that fixes it. It was an answer about code that did not match the
+  edit under it, and a compile error that neither had caused.
 
 ### Breaking changes
 

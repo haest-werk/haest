@@ -1,8 +1,9 @@
 //! What `/theme` draws (`repl/theme.rs` asks the questions): the themes,
 //! numbered, and a sample in the palette haest draws in now, so a theme is
-//! seen before it is kept. The sample is a short exchange drawn as haest
-//! draws one: the human's turn on its bar, an answer with code in its
-//! prose and a code block, an edit's diff, and a command that failed.
+//! seen before it is kept. The sample is one short turn drawn as haest
+//! draws one, in its order: the human's ask on its bar, the edit that
+//! does it (its diff), the test run that fails after it, and the answer
+//! that says why, with code in its prose and a code block.
 
 use std::io::Write;
 
@@ -20,31 +21,34 @@ use crate::{
     palette::{self, Ground, Listed, Source},
 };
 
-/// The sample's turn.
+/// The sample's ask.
 const TURN: &str = "fix the typo in greet";
-
-/// The sample's answer: code in the prose, and a code block.
-const ANSWER: &str = "Fixed the typo in `greet`, which counts its calls now:
-
-```rust
-/// Greets `name`.
-fn greet(name: &str) -> String {
-    let count = 1; // calls so far
-    format!(\"Hello, {name}! ({count})\")
-}
-```";
-
-/// The sample's edit of that code: a word fixed, a line added.
-const DIFF: &str = "@@ -1,3 +1,4 @@
- fn greet(name: &str) -> String {
--    format!(\"Helo, {name}!\")
-+    let count = 1; // calls so far
-+    format!(\"Hello, {name}! ({count})\")
- }
-";
 
 /// The file the sample edits.
 const FILE: &str = "src/greet.rs";
+
+/// The edit: the typo fixed.
+const DIFF: &str = "@@ -1,3 +1,3 @@
+ pub fn greet(name: &str) -> String {
+-    format!(\"Helo, {name}!\")
++    format!(\"Hello, {name}!\")
+ }
+";
+
+/// The test run after it: a test still expects the typo.
+const TESTED: &str = "test tests::greets_by_name ... FAILED
+assertion `left == right` failed
+  left: \"Hello, Ada!\"
+ right: \"Helo, Ada!\"
+test result: FAILED. 0 passed; 1 failed";
+
+/// The answer: what was done, why the test fails, and its fix.
+const ANSWER: &str = "Fixed `Helo` in `greet`. `cargo test` fails now: \
+`greets_by_name` still expects the typo. Its assertion should read:
+
+```rust
+assert_eq!(greet(\"Ada\"), \"Hello, Ada!\");
+```";
 
 /// Between two columns of the list.
 const GUTTER: usize = 3;
@@ -74,9 +78,6 @@ impl<O: Write, E: Write> Renderer<O, E> {
             Line::default(),
         ];
         rows.extend(echo_rows(TURN, width, &palette));
-        rows.push(Line::default());
-        let answer = markdown::lines(ANSWER, Lead::room((self.columns)()));
-        rows.extend(Lead::default().set(answer));
         let look = Look {
             width: width + 1,
             palette: &palette,
@@ -85,6 +86,9 @@ impl<O: Write, E: Write> Renderer<O, E> {
         };
         rows.extend(tool::block(&call("Edit", FILE), &edited(), 4, look).rows);
         rows.extend(tool::block(&call("Bash", "cargo test"), &failed(), 900, look).rows);
+        rows.push(Line::default());
+        let answer = markdown::lines(ANSWER, Lead::room((self.columns)()));
+        rows.extend(Lead::default().set(answer));
         self.end_line();
         self.put_block(Block { rows, whole: None });
     }
@@ -222,12 +226,11 @@ fn edited() -> ToolOutput {
         .with_result(json!({"kind": "diff", "path": FILE, "diff": DIFF}))
 }
 
-/// A command that failed, as Bash answers.
+/// The test run that failed, as Bash answers.
 fn failed() -> ToolOutput {
-    let stderr = "error[E0425]: cannot find value `name` in this scope";
-    let mut out = ToolOutput::text(stderr);
+    let mut out = ToolOutput::text(TESTED);
     out.is_error = true;
-    out.with_result(json!({"kind": "shell", "stdout": "", "stderr": stderr, "exitCode": 101}))
+    out.with_result(json!({"kind": "shell", "stdout": TESTED, "stderr": "", "exitCode": 101}))
 }
 
 #[cfg(test)]
