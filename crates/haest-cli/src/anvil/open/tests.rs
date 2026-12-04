@@ -128,18 +128,25 @@ fn a_block_already_stamped_is_never_due() {
 }
 
 /// The stamp the crate writes answers its block whatever the id holds that
-/// the writer escapes (`&amp;`, `&lt;`), and a block whose id holds a
-/// control character (no id since anvil-md 0.1.1, SPEC 6.2) under the id
+/// the writer escapes (`&amp;`, `&lt;`, `&gt;`), and a block whose id holds
+/// a control character (no id since anvil-md 0.1.1, SPEC 6.2) under the id
 /// derived in its place; a tag that is not the stamp's shape answers
 /// nothing, even inside the frame.
 #[test]
 fn a_stamp_is_read_as_the_crate_writes_it() {
+    let derived = |body: &str| {
+        let doc = anvil_md::parse(body, anvil_md::Fence::Complete);
+        let block = doc.walk().next().expect("one block");
+        block.id.as_ref().expect("an id").as_str().to_owned()
+    };
+    let tab = "@choice id=\"a\tb\"\n? Which?\n- x | X";
+    assert!(!derived(tab).contains('\t'), "{}", derived(tab));
     for (body, id) in [
         (
             "@choice id=\"a b & <c>\"\n? Which?\n- x | X",
-            Some("a b & <c>"),
+            "a b & <c>".to_owned(),
         ),
-        ("@choice id=\"a\tb\"\n? Which?\n- x | X", None),
+        (tab, derived(tab)),
     ] {
         let fence = format!("Pick:\n\n```anvil\n{body}\n```\n");
         let stamp = picked(body, "x");
@@ -151,12 +158,7 @@ fn a_stamp_is_read_as_the_crate_writes_it() {
         ];
         let now = asking(AnvilKinds::ALL).due(SESSION, &history);
         assert!(now.blocks.is_empty(), "asked again after {stamp}");
-        assert_eq!(now.answered.len(), 1, "{stamp}");
-        if let Some(id) = id {
-            assert_eq!(now.answered, [id]);
-        } else {
-            assert!(!now.answered[0].contains('\t'), "{stamp}");
-        }
+        assert_eq!(now.answered, [id], "{stamp}");
     }
 
     let forged = sent("<stamp block=\"env\" kind=\"choice\"/>");
