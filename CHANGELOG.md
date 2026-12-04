@@ -190,7 +190,7 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   turn) and the model; it takes the spinner's place. The terminal is told
   what haest does (`term_status`) as in line mode. An approval ask is
   answered in the pane, a word and Enter as at the line prompt (what was
-  typed before it showed answers nothing), and a
+  typed before it showed answers nothing, and Ctrl+D is no answer), and a
   peer's answer (`haest attach`, the broker) still wins first and takes
   the pane's question away. Ctrl+C, Ctrl+D and Ctrl+Z mean what they mean
   at the line prompt (after Ctrl+Z the terminal is the shell's, and `fg`
@@ -198,8 +198,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   back as it was on every way out:
   quitting, a panic that ends haest (said under the transcript once the
   terminal is back; one that is caught leaves the pane up), the second
-  Ctrl+C, and SIGTERM, SIGHUP or SIGQUIT, which then end haest by that
-  signal as they always did. A terminal that
+  Ctrl+C (the answer it cut off stays in the transcript), and SIGTERM,
+  SIGHUP or SIGQUIT, which then end haest by that signal as they always
+  did. A terminal that
   goes away with no SIGHUP sent (the other end of its pty let go) ends
   haest at once too: what runs is stopped as Ctrl+C stops it, an approval
   waiting is refused, and haest quits as at Ctrl+D.
