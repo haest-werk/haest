@@ -35,6 +35,11 @@ fn text(line: &Line<'_>) -> String {
     line.spans.iter().map(|s| s.content.as_ref()).collect()
 }
 
+/// The spends a row shows, in order: the turn's, then the session's.
+fn dollars(row: &str) -> Vec<&str> {
+    row.split_whitespace().filter(|w| w.contains('$')).collect()
+}
+
 /// The numbers a row shows, in order.
 fn counts(row: &str) -> Vec<u64> {
     row.split(|c: char| !c.is_ascii_digit())
@@ -150,10 +155,8 @@ fn under_the_composer_the_rows_say_where_which_model_what_it_spent() {
     assert!(place.starts_with("~/p/work (main)"), "{place}");
     assert!(place.ends_with("acme:big-model · low"), "{place}");
     assert!(spent.starts_with("11.3k in / 654 out"), "{spent}");
-    assert!(
-        spent.contains("session $0.0456 · context 12% of 200.0k"),
-        "{spent}"
-    );
+    assert_eq!(dollars(&spent), ["$0.0456"], "the session's: {spent}");
+    assert!(spent.contains("12% of 200.0k"), "{spent}");
     assert!(spent.ends_with("Ctrl+J new line"), "{spent}");
     assert_eq!(place.width(), 80);
     assert_eq!(spent.width(), 80);
@@ -260,12 +263,12 @@ fn the_sessions_spend_includes_the_running_turns() {
     message.usage.input = 1200;
     message.usage.cost_usd = Some(0.0005);
     fed.on(&loop_frame(3, LoopEvent::Assistant { message }), now);
-    let spent = text(&fed.row.footer(200)[1]);
-    assert!(spent.contains("$0.0005 · session $0.0105"), "{spent}");
+    // The turn's spend, then the session's.
+    let shown = |fed: &Fed| dollars(&text(&fed.row.footer(200)[1])).join(" ");
+    assert_eq!(shown(&fed), "$0.0005 $0.0105");
 
     fed.on(&wire_frame(4, snapshot(State::Running, 0.0105)), now);
-    let spent = text(&fed.row.footer(200)[1]);
-    assert!(spent.contains("session $0.0105"), "counted once: {spent}");
+    assert_eq!(shown(&fed), "$0.0005 $0.0105", "counted once");
 
     let usage = Usage::default().with_input(1200).with_cost_usd(0.0005);
     let end = LoopEvent::TurnEnd {
@@ -276,6 +279,5 @@ fn the_sessions_spend_includes_the_running_turns() {
         limit: None,
     };
     fed.on(&loop_frame(5, end), now);
-    let spent = text(&fed.row.footer(200)[1]);
-    assert!(spent.contains("session $0.0105"), "at the end: {spent}");
+    assert_eq!(shown(&fed), "$0.0005 $0.0105", "at the end");
 }

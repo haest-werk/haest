@@ -2,6 +2,7 @@
 //! defaults: the guard's nudge and the ledger's warning.
 
 use super::{Action, Mark, Meter, Reading, Rearm, Scope, Site, Threshold, ThresholdRef};
+use crate::messages::dollars;
 
 /// The share of a turn cap at which the guard nudges the model: half.
 pub const NUDGE_SHARE: f64 = 0.5;
@@ -79,7 +80,7 @@ impl Threshold for CapNudge {
             ),
             Meter::Usd(_) => format!(
                 "This turn has spent {}; it stops at ${cap}.",
-                crate::messages::dollars(value, r.estimated)
+                dollars(value, r.estimated)
             ),
             _ => format!(
                 "This turn has billed {} tokens; it stops at {}.",

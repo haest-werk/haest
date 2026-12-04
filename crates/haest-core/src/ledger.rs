@@ -28,6 +28,8 @@
 //! ([`Ledger::set_thresholds`] changes them).
 
 pub(crate) mod hold;
+mod state;
+mod texts;
 
 use std::{
     fmt, mem,
@@ -37,13 +39,15 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 pub use hold::{Hold, NotAvailable};
+use state::State;
+pub(crate) use state::spent;
 
 use crate::{
     caps::{ConversationCap, ConversationCapOverrides, ConversationCaps},
-    messages::{Usage, add_cost, dollars, is_false, real_cost},
+    messages::{Usage, add_cost, is_false, real_cost},
     newest::Newest,
-    remedy::{Limit, Remedies},
-    threshold::{Action, Crossing, LedgerSite, Mark, Meter, Reading, Scope, Thresholds, Watch},
+    remedy::Remedies,
+    threshold::{Crossing, LedgerSite, Reading, Thresholds, Watch},
 };
 
 /// A ledger's whole state, as the session log keeps it.
@@ -109,13 +113,6 @@ crate::plug_ref! {
     pub struct LedgerHooksRef(dyn LedgerHooks);
 }
 
-const STAYS: &str = "Posting again will not reset it.";
-
-/// The conversation's USD.
-const USD: Meter = Meter::Usd(Scope::Conversation);
-/// The conversation's unpriced tokens.
-const TOKENS: Meter = Meter::Tokens(Scope::Conversation);
-
 /// What one conversation has spent across all its turns, and its caps.
 ///
 /// A cheap `Clone`: every clone is the same ledger, so the host keeps one to
@@ -166,19 +163,6 @@ pub struct Ledger {
     persists: Arc<Newest<LedgerSnapshot>>,
 }
 
-/// A ledger's sums, behind its lock.
-struct State {
-    usd: f64,
-    usd_estimated: bool,
-    unpriced_tokens: u64,
-    set: ConversationCapOverrides,
-    warnings: Watch<LedgerSite>,
-    defaults: ConversationCaps,
-    remedies: Remedies,
-    /// USD held for spenders running now ([`Ledger::reserve`]).
-    holds: hold::Holds,
-}
-
 /// What it has spent and its caps, as [`Ledger::snapshot`] and
 /// [`Ledger::caps`] say; `<locked>` while another thread holds it.
 impl fmt::Debug for Ledger {
@@ -210,18 +194,8 @@ impl Ledger {
     /// An empty ledger with `defaults` as its caps; `hooks` hear every charge
     /// and every new cap.
     pub fn new(defaults: ConversationCaps, hooks: impl Into<LedgerHooksRef>) -> Self {
-        let state = State {
-            usd: 0.0,
-            usd_estimated: false,
-            unpriced_tokens: 0,
-            set: ConversationCapOverrides::default(),
-            warnings: Watch::default(),
-            defaults,
-            remedies: Remedies::default(),
-            holds: hold::Holds::default(),
-        };
         Self {
-            state: Arc::new(Mutex::new(state)),
+            state: Arc::new(Mutex::new(State::new(defaults))),
             hooks: hooks.into(),
             persists: Arc::default(),
         }
@@ -375,133 +349,9 @@ impl Ledger {
         self.report(report);
     }
 
-    /// Why no further model call may go out in this conversation, or None.
-    /// The text ends with the host's remedy, if it has one.
-    pub fn exhausted(&self) -> Option<String> {
-        self.exhausted_at().map(|(text, _)| text)
-    }
-
-    /// [`exhausted`](Self::exhausted), and the cap that is spent.
-    pub(crate) fn exhausted_at(&self) -> Option<(String, Option<Limit>)> {
-        // The remedies run once the ledger is unlocked: one may read it.
-        let ([usd, tokens], remedies) = {
-            let state = self.state();
-            (state.readings(), state.remedies.clone())
-        };
-        let at_cap = |r: &Reading| Mark::share(1.0).reached(r);
-        let (r, text) = if at_cap(&usd) {
-            let (spent, cap) = (
-                dollars(usd.value, usd.estimated),
-                usd.cap.unwrap_or_default(),
-            );
-            let text =
-                format!("This conversation has spent {spent}; its budget is ${cap}. {STAYS}");
-            (usd, text)
-        } else if at_cap(&tokens) {
-            let (billed, cap) = (tokens.value as u64, tokens.cap.unwrap_or_default() as u64);
-            let text = format!(
-                "This conversation has billed {billed} tokens on models that report no price; the cap for those is {cap}. {STAYS}"
-            );
-            (tokens, text)
-        } else {
-            return None;
-        };
-        Some((r.remedied(text, &remedies), r.limit))
-    }
-
-    /// One line for the human: what was spent of each cap, "(no cap)" for
-    /// one that is off, and `≈` before USD that holds an estimate.
-    pub fn summary(&self) -> String {
-        let [usd, tokens] = self.readings();
-        format!("Conversation budget: {}; {}.", spent(&usd), spent(&tokens))
-    }
-
     /// The conversation's USD and unpriced tokens against the caps in force.
     pub(crate) fn readings(&self) -> [Reading; 2] {
         self.state().readings()
-    }
-}
-
-impl State {
-    fn caps(&self) -> ConversationCaps {
-        ConversationCaps {
-            max_usd: self.set.max_usd.unwrap_or(self.defaults.max_usd),
-            max_unpriced_tokens: self
-                .set
-                .max_unpriced_tokens
-                .unwrap_or(self.defaults.max_unpriced_tokens),
-        }
-    }
-
-    fn snapshot(&self) -> LedgerSnapshot {
-        LedgerSnapshot {
-            usd: self.usd,
-            unpriced_tokens: self.unpriced_tokens,
-            caps: (!self.set.is_empty()).then_some(self.set),
-            usd_estimated: self.usd_estimated,
-        }
-    }
-
-    fn readings(&self) -> [Reading; 2] {
-        let caps = self.caps();
-        let reading = |meter, value: f64, cap: f64, limit| {
-            Reading::new(meter, value)
-                .with_cap(cap)
-                .with_limit(Limit::Conversation(limit))
-        };
-        [
-            reading(
-                USD,
-                self.usd,
-                caps.max_usd,
-                ConversationCap::Usd(caps.max_usd),
-            )
-            .with_estimated(self.usd_estimated),
-            reading(
-                TOKENS,
-                self.unpriced_tokens as f64,
-                caps.max_unpriced_tokens as f64,
-                ConversationCap::UnpricedTokens(caps.max_unpriced_tokens),
-            ),
-        ]
-    }
-
-    /// What is spent counts as heard: a warning already past its mark stays
-    /// quiet, one under it re-arms.
-    fn rearm(&mut self) {
-        let readings = self.readings();
-        self.warnings
-            .settle(|m| readings.into_iter().find(|r| r.meter == m));
-    }
-
-    /// The warnings a charge crossed. Their text (the threshold's and the
-    /// host's remedy) is written once the ledger is unlocked.
-    fn due_warnings(&mut self) -> Vec<Crossing> {
-        let readings = self.readings();
-        self.warnings.check(
-            |m| readings.into_iter().find(|r| r.meter == m),
-            Action::Warn,
-        )
-    }
-}
-
-/// What a conversation meter stands at against its cap: "$8.00 spent of
-/// $10" (`≈$8.00` when some of it is an estimate), "900 unpriced tokens
-/// billed (no cap)".
-pub(crate) fn spent(r: &Reading) -> String {
-    let (used, cap) = match r.meter {
-        Meter::Usd(_) => (
-            format!("{} spent", dollars(r.value, r.estimated)),
-            r.cap.map(|cap| format!("${cap}")),
-        ),
-        _ => (
-            format!("{} unpriced tokens billed", r.value as u64),
-            r.cap.map(|cap| (cap as u64).to_string()),
-        ),
-    };
-    match cap {
-        Some(cap) => format!("{used} of {cap}"),
-        None => format!("{used} (no cap)"),
     }
 }
 

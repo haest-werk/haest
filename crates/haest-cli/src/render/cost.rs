@@ -94,7 +94,6 @@ fn took(ms: u64) -> String {
 /// and a session whose spend holds one ([`SessionSpend::estimated`]) its
 /// figure. The TUI's status row says the running turn's the same way.
 pub(crate) fn cost_line(usage: &Usage, session: Option<SessionSpend>) -> String {
-    let about = |estimated: bool| if estimated { "≈" } else { "" };
     let input = (usage.input)
         .saturating_add(usage.cache_read)
         .saturating_add(usage.cache_write);
@@ -103,15 +102,26 @@ pub(crate) fn cost_line(usage: &Usage, session: Option<SessionSpend>) -> String 
     if usage.reasoning > 0 {
         tokens.push_str(&format!(" ({} thinking)", count(usage.reasoning)));
     }
-    let dollars = |usd: f64, estimated| format!("{}${usd:.4}", about(estimated));
-    let turn = usage.cost_usd.map(|usd| dollars(usd, usage.estimated));
+    let turn = usage.cost_usd.map(|usd| spend(usd, usage.estimated));
     let session = session
-        .map(|s| dollars(s.usd, s.estimated))
+        .map(|s| spend(s.usd, s.estimated))
         .filter(|s| turn.as_ref() != Some(s));
     let mut parts = vec![tokens];
     parts.extend(turn);
     parts.extend(session.map(|s| format!("session {s}")));
     parts.join(" · ")
+}
+
+/// `$0.0123` as haest's text shows a spend, `≈$0.0123` when some of it is
+/// haest's estimate of a call cut before its provider counted it: the one
+/// place the CLI writes that mark on a spend.
+pub(crate) fn spend(usd: f64, estimated: bool) -> String {
+    format!("{}${usd:.4}", about(estimated))
+}
+
+/// `≈` before a figure that holds an estimate.
+fn about(estimated: bool) -> &'static str {
+    if estimated { "≈" } else { "" }
 }
 
 /// A count of tokens as a human reads it: `654`, `11.3k`, `1.2M`.
@@ -152,9 +162,9 @@ mod tests {
         assert_eq!(counts(&cost_line(&none, None)), [1000, 567]);
     }
 
-    /// The session's spend `usd`, counted by the providers.
-    fn session(usd: f64) -> Option<SessionSpend> {
-        let estimated = false;
+    /// The session's spend `usd`, `estimated` in part or counted by the
+    /// providers.
+    fn session(usd: f64, estimated: bool) -> Option<SessionSpend> {
         Some(SessionSpend { usd, estimated })
     }
 
@@ -170,22 +180,16 @@ mod tests {
             .with_output(80)
             .with_cost_usd(0.0007);
         let estimated = counted.clone().with_estimated(true);
-        let about = |usd| {
-            Some(SessionSpend {
-                usd,
-                estimated: true,
-            })
-        };
         // (how many figures are marked approximate, the figures)
         let shown = |usage: &Usage, session| {
             let line = cost_line(usage, session);
             (line.matches('≈').count(), counts(&line))
         };
-        assert_eq!(shown(&counted, session(0.0012)).0, 0);
-        let (marked, figures) = shown(&estimated, about(0.0012));
+        assert_eq!(shown(&counted, session(0.0012, false)).0, 0);
+        let (marked, figures) = shown(&estimated, session(0.0012, true));
         assert_eq!(marked, 3, "the tokens, the turn's cost, the session's");
-        assert_eq!(figures, shown(&counted, session(0.0012)).1);
-        let later = shown(&counted, about(0.0019));
+        assert_eq!(figures, shown(&counted, session(0.0012, false)).1);
+        let later = shown(&counted, session(0.0019, true));
         assert_eq!(later.0, 1, "a later counted turn: the session's");
     }
 
@@ -207,13 +211,14 @@ mod tests {
     #[test]
     fn the_sessions_spend_shows_once_it_differs_from_the_turns() {
         let dollars = |line: &str| line.matches('$').count();
+        let counted = |usd| session(usd, false);
         let unpriced = Usage::default().with_input(1000).with_output(50);
         let turn = unpriced.clone().with_cost_usd(0.0009);
-        assert_eq!(dollars(&cost_line(&turn, session(0.0009))), 1);
-        assert_eq!(dollars(&cost_line(&turn, session(0.000_900_000_1))), 1);
-        assert_eq!(dollars(&cost_line(&turn, session(0.0018))), 2);
+        assert_eq!(dollars(&cost_line(&turn, counted(0.0009))), 1);
+        assert_eq!(dollars(&cost_line(&turn, counted(0.000_900_000_1))), 1);
+        assert_eq!(dollars(&cost_line(&turn, counted(0.0018))), 2);
         assert_eq!(dollars(&cost_line(&turn, None)), 1);
-        assert_eq!(dollars(&cost_line(&unpriced, session(0.0009))), 1);
+        assert_eq!(dollars(&cost_line(&unpriced, counted(0.0009))), 1);
     }
 
     /// The turn's end says how long it worked and when it was done; what
@@ -225,7 +230,7 @@ mod tests {
             .with_input(11_325)
             .with_output(654)
             .with_cost_usd(0.0009);
-        let line = turn_end_line(11_400, "20:24", Some((&usage, session(0.0012))));
+        let line = turn_end_line(11_400, "20:24", Some((&usage, session(0.0012, false))));
         assert!(line.contains("11s") && line.contains("20:24"), "{line}");
         let spent = counts(&line);
         assert!(spent.contains(&11_300) && spent.contains(&654), "{line}");

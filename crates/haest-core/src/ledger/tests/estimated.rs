@@ -65,14 +65,28 @@ fn an_estimated_unpriced_call_leaves_the_usd_unmarked() {
 
 /// A snapshot written before the mark existed reads as counted, and a
 /// counted one is written as it always was: the session file keeps its
-/// shape.
+/// shape. A marked one carries the mark, and reads back as it was.
 #[test]
-fn the_mark_is_left_out_of_a_counted_snapshot() {
+fn the_session_file_carries_the_mark_only_when_it_is_set() {
     let old: LedgerSnapshot = serde_json::from_value(json!({"usd": 0.5, "unpricedTokens": 0}))
         .expect("a snapshot without the mark");
     assert!(!old.usd_estimated);
     assert_eq!(
         serde_json::to_value(&old).unwrap(),
         json!({"usd": 0.5, "unpricedTokens": 0})
+    );
+
+    let marked = LedgerSnapshot {
+        usd_estimated: true,
+        ..old
+    };
+    let line = serde_json::to_value(&marked).unwrap();
+    assert_eq!(
+        line,
+        json!({"usd": 0.5, "unpricedTokens": 0, "usdEstimated": true})
+    );
+    assert_eq!(
+        serde_json::from_value::<LedgerSnapshot>(line).unwrap(),
+        marked
     );
 }

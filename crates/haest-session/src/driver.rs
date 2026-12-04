@@ -379,22 +379,39 @@ impl Drop for EndsTheStream {
 
 /// The conversation now, as a peer reads it.
 fn snapshot(status: &DrivenStatus, state: State, queued: usize, last_seq: u64) -> Snapshot {
+    // Every field named and no `..` (this crate defines `DrivenStatus`, so
+    // `#[non_exhaustive]` allows it): a field `DrivenStatus` gains fails
+    // this build until the wire's snapshot carries it.
+    let DrivenStatus {
+        session,
+        model_spec,
+        effort,
+        usd,
+        usd_estimated,
+        messages,
+        context,
+        window,
+        compact_at,
+        compactions,
+        prefix,
+        plan_mode,
+    } = status;
     let mut now = Snapshot::default();
     now.state = state;
-    now.session.clone_from(&status.session);
-    now.model_spec.clone_from(&status.model_spec);
-    now.effort = status.effort.map(|e| e.as_str().to_string());
-    now.usd = status.usd;
-    now.usd_estimated = status.usd_estimated;
+    now.session.clone_from(session);
+    now.model_spec.clone_from(model_spec);
+    now.effort = effort.map(|e| e.as_str().to_string());
+    now.usd = *usd;
+    now.usd_estimated = *usd_estimated;
     now.queued = queued;
-    now.messages = status.messages;
-    now.context = status.context;
-    now.window = status.window;
-    now.compact_at = status.compact_at;
-    now.compactions = status.compactions;
-    now.system_tokens = status.prefix.map(|p| p.system);
-    now.tool_tokens = status.prefix.map(|p| p.tools);
-    now.plan_mode = status.plan_mode;
+    now.messages = *messages;
+    now.context = *context;
+    now.window = *window;
+    now.compact_at = *compact_at;
+    now.compactions = *compactions;
+    now.system_tokens = prefix.map(|p| p.system);
+    now.tool_tokens = prefix.map(|p| p.tools);
+    now.plan_mode = *plan_mode;
     now.last_seq = last_seq;
     now
 }

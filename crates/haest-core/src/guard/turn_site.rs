@@ -140,11 +140,9 @@ impl TurnReadings {
         let caps = self.caps.as_ref();
         let capped = |cap: f64| (cap > 0.0).then_some(cap);
         let turn = |value: f64, cap: Option<f64>, limit: Option<Limit>| Reading {
-            meter,
-            value,
             cap,
             limit,
-            estimated: false,
+            ..Reading::new(meter, value)
         };
         Some(match meter {
             Meter::Steps => turn(

@@ -21,7 +21,7 @@ use gpui_component::{
 };
 use gpui_kit_assets::IconName;
 
-use super::{fmt_ms, fmt_tokens, fmt_usd};
+use super::{fmt_ms, fmt_spend, fmt_tokens};
 use crate::{
     model::{
         AgentPhase, CacheSplit, Conn, Item, ItemKind, MAIN, NoticeLevel, SessionModel, Stream,
@@ -546,7 +546,7 @@ fn render_item(
                 parts.push(format!("{:.0}% cached", split.served * 100.));
             }
             if let Some(usd) = end.usage.cost_usd {
-                parts.push(fmt_usd(usd));
+                parts.push(fmt_spend(usd, end.usage.estimated));
             }
             v_flex()
                 .gap_1()

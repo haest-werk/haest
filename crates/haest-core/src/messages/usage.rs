@@ -114,9 +114,7 @@ impl AddAssign<&Usage> for Usage {
         self.cache_write = self.cache_write.saturating_add(u.cache_write);
         self.reasoning = self.reasoning.saturating_add(u.reasoning);
         self.cache_write_1h = self.cache_write_1h.saturating_add(u.cache_write_1h);
-        if u.estimated {
-            self.estimated = true;
-        }
+        self.estimated = self.estimated || u.estimated;
         if real_cost(u.cost_usd).is_some() {
             self.cost_usd = Some(add_cost(self.cost_usd.unwrap_or(0.0), u.cost_usd));
         }

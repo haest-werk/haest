@@ -59,6 +59,10 @@ pub(crate) struct StatusRow {
     /// says it only now and then, the turn's own spend comes with each of
     /// its model calls.
     before: Option<SessionSpend>,
+    /// A priced call of the running turn is haest's estimate: it is in the
+    /// conversation's USD, which the ledger marks for it. An unpriced one
+    /// adds nothing to that USD, and marks nothing.
+    priced_estimate: bool,
     /// Inputs that wait for a turn, as the last status said.
     queued: usize,
     jobs: usize,
@@ -111,7 +115,9 @@ impl StatusRow {
         self.turn.clone_from(turn);
         match ev {
             LoopEvent::Assistant { message } => {
-                *self.spent.get_or_insert_with(Usage::default) += &message.usage;
+                let u = &message.usage;
+                *self.spent.get_or_insert_with(Usage::default) += u;
+                self.priced_estimate |= u.estimated && u.cost_usd.is_some();
                 true
             }
             LoopEvent::TurnEnd { usage, .. } => {
@@ -130,6 +136,7 @@ impl StatusRow {
                 if was.is_none() && self.turn.phase().is_some() {
                     self.spent = None;
                     self.before = self.usd;
+                    self.priced_estimate = false;
                 }
                 was.as_ref() != self.turn.phase()
             }
@@ -137,12 +144,14 @@ impl StatusRow {
     }
 
     /// The conversation's spend with the running turn's so far in it,
-    /// estimated once a priced call in either was, as the ledger has it.
+    /// marked as the ledger marks it: once a priced call is an estimate,
+    /// before the turn, in it, or as a status in it says (a subagent's).
     fn session(&self) -> Option<SessionSpend> {
-        let turn = self.spent.as_ref().filter(|u| u.cost_usd.is_some());
+        let turn = self.spent.as_ref().and_then(|u| u.cost_usd);
+        let said = self.usd.is_some_and(|s| s.estimated);
         self.before.map(|before| SessionSpend {
-            usd: before.usd + turn.and_then(|u| u.cost_usd).unwrap_or(0.0),
-            estimated: before.estimated || turn.is_some_and(|u| u.estimated),
+            usd: before.usd + turn.unwrap_or(0.0),
+            estimated: before.estimated || said || self.priced_estimate,
         })
     }
 

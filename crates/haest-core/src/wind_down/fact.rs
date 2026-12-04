@@ -3,6 +3,7 @@
 use std::fmt;
 
 use crate::{
+    messages::dollars,
     remedy::{Limit, Remedies},
     threshold::{Crossing, Meter, Reading},
 };
@@ -86,7 +87,7 @@ pub(super) fn nearly_spent(r: &Reading) -> String {
         ),
         Meter::Usd(_) => format!(
             "the budget is nearly spent: {} of ${cap}{setting}",
-            crate::messages::dollars(spent, r.estimated)
+            dollars(spent, r.estimated)
         ),
         _ => format!("the budget is nearly spent: {spent} of {cap} tokens{setting}"),
     }
@@ -98,5 +99,22 @@ fn wall_clock(secs: f64) -> String {
         format!("{} min", (secs / 60.0).round())
     } else {
         format!("{} s", secs.round())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::threshold::Scope;
+
+    /// The wind-down's note says a spend as approximate when some of it is
+    /// haest's estimate of a call cut before its provider counted it.
+    #[test]
+    fn the_note_marks_an_estimated_spend() {
+        let near = Reading::new(Meter::Usd(Scope::Conversation), 0.9).with_cap(1.0);
+        let marked = nearly_spent(&near.with_estimated(true));
+        assert!(marked.contains('≈'), "{marked}");
+        let counted = nearly_spent(&near);
+        assert!(!counted.contains('≈'), "{counted}");
     }
 }

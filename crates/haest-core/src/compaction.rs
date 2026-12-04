@@ -123,12 +123,10 @@ pub(crate) fn last_context_tokens(messages: &[Message]) -> u64 {
 /// an empty history is never due.
 pub fn needs_compaction(messages: &[Message], cfg: &CompactionOptions) -> bool {
     last_assistant(messages).is_some_and(|a| {
+        let value = a.usage.context_tokens() as f64;
         let reading = Reading {
-            meter: Meter::ContextTokens,
-            value: a.usage.context_tokens() as f64,
             cap: Some(cfg.context_window as f64),
-            limit: None,
-            estimated: false,
+            ..Reading::new(Meter::ContextTokens, value)
         };
         cfg.mark().reached(&reading)
     })

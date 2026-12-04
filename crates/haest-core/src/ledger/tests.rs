@@ -14,7 +14,9 @@ use super::*;
 use crate::{
     agent::test_support::*,
     messages::StopReason,
+    remedy::Limit,
     testing::{ScriptedProvider, text_answer},
+    threshold::{Action, Mark, Meter, Scope},
     tool::ToolOutput,
 };
 
@@ -414,7 +416,7 @@ struct MarkPanicsAt {
 
 impl crate::threshold::Threshold for MarkPanicsAt {
     fn meter(&self) -> Meter {
-        USD
+        Meter::Usd(Scope::Conversation)
     }
     fn mark(&self) -> Mark {
         let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;

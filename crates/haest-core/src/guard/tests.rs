@@ -187,21 +187,32 @@ fn a_stop_ends_with_the_hosts_remedy_for_the_cap_that_stopped_it() {
     assert_eq!(refused.limit, Some(Limit::RequestTokens(10)));
 }
 
-/// A turn stopped at its USD cap says its dollars as approximate when some
-/// of them are haest's estimate of a call cut before its provider counted
-/// it; a counted spend reads as it is.
+/// A turn says its dollars as approximate when some of them are haest's
+/// estimate of a call cut before its provider counted it: in the nudge at
+/// half its USD cap and in the stop at the cap. A counted spend reads as it
+/// is.
 #[test]
-fn a_turns_estimated_spend_is_approximate_where_its_cap_stops_it() {
-    let caps = turn_caps(|l| l.max_turn_usd = 0.5);
-    let stop = |estimated| {
-        let guard = TurnGuard::new(Arc::new(TestHooks::default()), None, Remedies::default());
-        let spent = Usage::default()
-            .with_cost_usd(1.0)
-            .with_estimated(estimated);
-        guard.stop(&spent, Some(&caps)).unwrap().text
+fn a_turns_estimated_spend_is_approximate_where_it_is_nudged_and_stopped() {
+    let caps = turn_caps(|l| l.max_turn_usd = 1.0);
+    // (the nudge at half the cap, the stop past it)
+    let said = |estimated| {
+        let mut guard = TurnGuard::new(Arc::new(TestHooks::default()), None, Remedies::default());
+        let spent = |usd| {
+            Usage::default()
+                .with_cost_usd(usd)
+                .with_estimated(estimated)
+        };
+        let nudge = guard.nudge(&spent(0.5), Some(&caps)).expect("half the cap");
+        (nudge, guard.stop(&spent(2.0), Some(&caps)).unwrap().text)
     };
-    assert!(!stop(false).contains('≈'), "{}", stop(false));
-    assert!(stop(true).contains('≈'), "{}", stop(true));
+    let (nudge, stop) = said(false);
+    assert!(
+        !nudge.contains('≈') && !stop.contains('≈'),
+        "{nudge} / {stop}"
+    );
+    let (nudge, stop) = said(true);
+    assert!(nudge.contains('≈'), "{nudge}");
+    assert!(stop.contains('≈'), "{stop}");
 }
 
 /// Regression: a subagent's stop handed the host the TURN cap's limit, so its

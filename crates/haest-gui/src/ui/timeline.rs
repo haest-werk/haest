@@ -24,7 +24,7 @@ use gpui_component::{
 };
 use gpui_kit_assets::IconName;
 
-use super::{fmt_ms, fmt_tokens, fmt_usd};
+use super::{fmt_ms, fmt_spend, fmt_tokens};
 use crate::{
     model::{CacheSplit, Conn, MAIN, ModelCall, SessionModel, ToolBar, Turn},
     store::Store,
@@ -461,8 +461,10 @@ fn track(
     let end = turn.end_or(now);
     let took = end - turn.start_ts;
     let mut meta = vec![fmt_ms(took)];
-    if let Some(usd) = turn.usage.as_ref().and_then(|u| u.cost_usd) {
-        meta.push(fmt_usd(usd));
+    if let Some(u) = &turn.usage
+        && let Some(usd) = u.cost_usd
+    {
+        meta.push(fmt_spend(usd, u.estimated));
     }
     // Line one says how it ended when that was not the model finishing.
     let ending = if turn.end_ts.is_none() {
@@ -580,7 +582,7 @@ fn model_bar(
         let input = u.input + u.cache_read + u.cache_write;
         let mut line = format!("{} in · {} out", fmt_tokens(input), fmt_tokens(u.output));
         if let Some(usd) = u.cost_usd {
-            line.push_str(&format!(" · {}", fmt_usd(usd)));
+            line.push_str(&format!(" · {}", fmt_spend(usd, u.estimated)));
         }
         tip.push(line);
         if let Some(s) = split {

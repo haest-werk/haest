@@ -518,7 +518,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   summary) is not in the estimate. A Responses `response.failed` that says
   what it used is booked from that.
 - haest-cli: the turn's end line and the TUI status row show an estimated
-  turn's tokens and cost as `≈` (`≈233 in / 80 out · ≈$0.0007`).
+  turn's tokens and cost as `≈` (`≈233 in / 80 out · ≈$0.0007`), and
+  haest-gui an estimated turn's and model call's cost (the stream's turn
+  end, the timeline's track and its call's tooltip).
 - haest-core, haest-session, haest-wire, haest-runtime, haest-cli: the
   session's spend beside a turn's (`session $0.0012`) was never marked
   `≈`, though an estimated turn was in it. The conversation ledger kept
@@ -529,13 +531,13 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   a resumed session has it, and the status carries it
   (`DrivenStatus::usd_estimated`, the wire's `Snapshot::usd_estimated`).
   The turn's end line, the TUI status row (while the turn runs too),
-  `/budget`, haest-gui's session header and the texts at the
-  conversation's USD cap (the warning at 80%, the wind-down's note and the
-  stop at the cap, `This conversation has spent ≈$1.05`) show the
+  `/budget`, `haest ctl inspect`, haest-gui's session header and the texts
+  at the conversation's USD cap (the warning at 80%, the wind-down's note
+  and the stop at the cap, `This conversation has spent ≈$1.05`) show the
   session's figure as `≈$0.0012` from that turn on, and so do the texts at
   the turn's USD cap for an estimated turn (the nudge, the wind-down's
   note and the stop). An estimated call with no price adds to the
-  unpriced tokens only, and leaves the USD unmarked.
+  unpriced tokens only, and leaves the conversation's USD unmarked.
 - haest-cli: `NO_COLOR` (set to anything but empty, no-color.org) was not
   honored: the answer drawn as markdown and haest's red and yellow lines
   on stderr still carried colour. They carry none now; bold, dim and the

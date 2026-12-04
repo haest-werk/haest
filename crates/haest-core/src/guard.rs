@@ -41,7 +41,7 @@ use crate::{
     deps::ClockRef,
     events::TurnOutcome,
     ledger::Ledger,
-    messages::{StopReason, ToolCall, Usage},
+    messages::{StopReason, ToolCall, Usage, dollars},
     remedy::{Limit, Remedies},
     threshold::{NUDGE_SHARE, WAY_OUT, minutes},
     tool::ToolOutput,
@@ -260,7 +260,7 @@ impl TurnGuard {
                 cap: l.max_turn_usd,
                 stop: format!(
                     "it spent {}, the cap is ${}.",
-                    crate::messages::dollars(usd, usage.estimated),
+                    dollars(usd, usage.estimated),
                     l.max_turn_usd
                 ),
                 limit: l.usd_limit(),

@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 use crate::{
     args::Ctl,
     palette,
-    render::{Renderer, TerminalOptions, inert},
+    render::{Renderer, TerminalOptions, inert, spend},
     say::{errln, outln},
     term::Term,
     waits::{WAITING, WakeCtl, payload_of},
@@ -150,10 +150,17 @@ async fn inspect(dir: &Path, id: &str, json: bool) -> Result<(), String> {
     outln!("state     {}", field("state"));
     outln!("messages  {}", now["messages"]);
     outln!("queued    {}", now["queued"]);
-    if let Some(usd) = now["usd"].as_f64() {
-        outln!("cost      ${usd:.4}");
+    if let Some(cost) = cost(&now) {
+        outln!("cost      {cost}");
     }
     Ok(())
+}
+
+/// What the conversation has cost as the snapshot `now` says it, marked
+/// when some of it is an estimate; None when it keeps no ledger.
+fn cost(now: &Value) -> Option<String> {
+    let estimated = now["usdEstimated"].as_bool().unwrap_or(false);
+    now["usd"].as_f64().map(|usd| spend(usd, estimated))
 }
 
 /// Its stream: what the ring holds after `after`, then with `follow` every
@@ -305,3 +312,6 @@ fn answered(
         Err(_) => Err(format!("no answer in {} s", ANSWER_WAIT.as_secs())),
     }
 }
+
+#[cfg(test)]
+mod tests;
