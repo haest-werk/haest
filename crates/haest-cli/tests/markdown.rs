@@ -87,6 +87,45 @@ fn a_dumb_terminal_gets_the_models_text() {
     assert!(screen.contains("|:-----|------:|"), "{screen}");
 }
 
+/// An answer with a code block.
+const CODE: &str = "Run:\n\n```sh\necho hi\n```\n\nDone.\n";
+
+/// The screen once `haest -p go --theme <theme>` drew [`CODE`] on a
+/// terminal with its stderr in a file (`2>/dev/null`), so the terminal is
+/// not queried, and with no `COLORFGBG` it says neither light nor dark.
+fn drawn_with_stderr_elsewhere(theme: &str) -> String {
+    let home = Home::new(&format!("md-stderr-{theme}"));
+    let model = FakeModel::new([Reply::Text(CODE.into())]);
+    home.serve(&model);
+    let mut cmd = home.command(&["-m", "local:m", "-p", "go", "--theme", theme]);
+    cmd.env(LOCAL_KEY.0, LOCAL_KEY.1);
+    let stderr = File::create(home.0.join("stderr")).unwrap();
+    let (pty, end) = Pty::open();
+    let out = Stdio::from(end.try_clone().unwrap());
+    let mut child = Reaped(cmd.stdout(out).stderr(stderr).spawn().unwrap());
+    drop(end);
+    let done = child.exits(Duration::from_secs(30));
+    let shown = pty.wait_for(Duration::from_secs(10), |s| s.contains("Done."));
+    assert!(done && shown, "{:?}", pty.screen());
+    pty.screen()
+}
+
+/// With stderr elsewhere the answer on stdout is still drawn in color, so
+/// in the palette the `theme` setting names, on a terminal whose side
+/// haest does not know: `ansi`'s code block gets no tint (one for the
+/// wrong side would be a slab across the answer), and a theme with a
+/// background of its own gets its own.
+#[test]
+fn with_stderr_elsewhere_the_answer_takes_the_theme_on_an_unknown_side() {
+    let ansi = drawn_with_stderr_elsewhere("ansi");
+    assert!(!ansi.contains("\x1b[48;"), "{ansi:?}");
+    let dracula = drawn_with_stderr_elsewhere("dracula");
+    assert!(dracula.contains("\x1b[48;"), "{dracula:?}");
+    // `echo` in Dracula's cyan (#8be9fd), the 256-color palette's nearest;
+    // `ansi` draws it in the terminal's own (`36`).
+    assert!(dracula.contains("\x1b[38;5;117;"), "{dracula:?}");
+}
+
 /// What the stalled model starts its answer with: a paragraph, no line
 /// break after it.
 const STILL: &str = "Partway through a paragraph";

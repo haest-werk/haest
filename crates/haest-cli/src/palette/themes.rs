@@ -217,8 +217,9 @@ fn read(path: &Path) -> anyhow::Result<Theme> {
 /// From now on haest draws in the palette the `theme` setting (`name`)
 /// names, the human's own themes in `settings`' config dir; the one
 /// warning that says why when it cannot, and haest draws in [`DEFAULT`].
-/// Only where color shows: elsewhere no theme is read, and the terminal is
-/// not queried its background ([`Terminal::queried`]).
+/// Only where haest draws in color (`Renderer::draws_color`, the answer on
+/// stdout included): elsewhere no theme is read, and the terminal is not
+/// queried its background ([`Terminal::queried`]).
 pub(crate) fn install(name: &str, settings: &Settings) -> Option<String> {
     let dir = themes_dir(&settings.config_dir);
     let (palette, note) = chosen(name, &dir, &settings.home, Terminal::queried());

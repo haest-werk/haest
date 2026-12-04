@@ -116,8 +116,11 @@ pub(crate) struct Syntax {
 }
 
 /// The `ansi` theme on a dark terminal that does not say it takes 24-bit
-/// color: what haest draws in until a palette is [`set`]. Wherever color
-/// shows, [`install`] sets one on the terminal as it says it is first.
+/// color: what haest draws in until a palette is [`set`], so in the tests,
+/// and where nothing is drawn in color (`NO_COLOR`, `--json`, `--stdio`, a
+/// pipe). Wherever haest draws in color (`Renderer::draws_color`: stderr,
+/// the pane, or the answer on stdout), [`install`] first sets one on the
+/// terminal as it says it is, whose side may be unknown.
 impl Default for Palette {
     fn default() -> Self {
         Self::ansi(Terminal {

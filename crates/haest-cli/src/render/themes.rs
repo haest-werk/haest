@@ -93,10 +93,18 @@ impl<O: Write, E: Write> Renderer<O, E> {
         self.put_block(Block { rows, whole: None });
     }
 
-    /// Color shows on this terminal: not `NO_COLOR`, and stderr takes
-    /// styles or the TUI's pane is up.
+    /// Color shows on stderr, where `/theme`'s sample goes: not `NO_COLOR`,
+    /// and stderr takes styles or the TUI's pane is up.
     pub(crate) fn shows_color(&self) -> bool {
         !self.no_color && (self.color || self.pane.is_some())
+    }
+
+    /// haest draws in color anywhere: [`Renderer::shows_color`], or the
+    /// answer drawn as markdown on stdout (`haest -p 2>/dev/null` at a
+    /// terminal). Where it does, the `theme` setting is read
+    /// (`palette::install`).
+    pub(crate) fn draws_color(&self) -> bool {
+        self.shows_color() || (!self.no_color && self.drawing.is_some())
     }
 }
 

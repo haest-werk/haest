@@ -376,7 +376,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   never paints the terminal's background, so a theme reads as meant on a
   background like its own. 24-bit where `COLORTERM` says so, otherwise
   each color is the 256-color palette's nearest. `NO_COLOR`, a pipe,
-  `--json` and `--stdio` get no color, as before, and read no theme. A
+  `--json` and `--stdio` get no color, as before, and read no theme. With
+  stderr elsewhere (`haest -p 2>/dev/null`), the answer drawn at the
+  terminal is still in the theme. A
   name with no theme, or a file haest cannot read as one, is named in one
   warning at the terminal (a path under your home as `~/...`), and haest
   draws in `ansi`. Reading theme files adds the `plist` and `quick-xml`

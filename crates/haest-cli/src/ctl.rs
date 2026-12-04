@@ -60,7 +60,7 @@ pub(crate) async fn run(cmd: Ctl, config: &Config) -> ExitCode {
             let mut term = Renderer::terminal(opts).watching();
             // The theme is read only where its colors show.
             if !json
-                && term.shows_color()
+                && term.draws_color()
                 && let Some(note) = palette::install(&config.theme, &config.settings)
             {
                 term.notice(Level::Warning, &note);

@@ -141,7 +141,7 @@ async fn attached(
     let place = Place::of(config.settings.cwd.clone(), &config.settings.home);
     let mut term = Renderer::terminal(opts).watching().at_place(place);
     // The theme is read only where its colors show.
-    if term.shows_color()
+    if term.draws_color()
         && let Some(note) = palette::install(&config.theme, &config.settings)
     {
         term.notice(Level::Warning, &note);

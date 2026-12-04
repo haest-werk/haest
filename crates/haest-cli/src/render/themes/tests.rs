@@ -196,6 +196,26 @@ fn the_sample_is_one_turn_in_the_palette() {
     assert!(!shows(false, false) && !shows(true, true));
 }
 
+/// The answer drawn as markdown on stdout is drawn in color with stderr
+/// elsewhere (`haest -p 2>/dev/null`), so the theme is read for it, while
+/// `/theme`'s sample on stderr shows none; `NO_COLOR` draws none anywhere.
+#[test]
+fn the_answer_on_stdout_draws_color_where_stderr_shows_none() {
+    let term = |color: bool, markdown: bool, no_color: bool| {
+        let r = Renderer::new(Vec::new(), Vec::new(), false, color).with_no_color(no_color);
+        if markdown {
+            r.markdown(|| 80, false)
+        } else {
+            r
+        }
+    };
+    let answer_alone = term(false, true, false);
+    assert!(answer_alone.draws_color() && !answer_alone.shows_color());
+    assert!(term(true, false, false).draws_color());
+    assert!(!term(false, false, false).draws_color());
+    assert!(!term(true, true, true).draws_color());
+}
+
 /// On stderr the sample's code block is on its tint to the block's edge,
 /// a column short of the terminal's 60: after its text the row's cells
 /// are erased in the tint and the look reset, never written as spaces.

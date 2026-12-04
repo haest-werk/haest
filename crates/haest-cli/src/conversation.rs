@@ -274,7 +274,7 @@ impl Stream {
             &config.settings.home,
         ));
         // The theme is read only where its colors show.
-        let drawn = !cli.args.json && !stdio && term.shows_color();
+        let drawn = !cli.args.json && !stdio && term.draws_color();
         let theme = drawn.then(|| palette::install(&config.theme, &config.settings));
         let ui = TermUi::with_hub(term, hub.clone()).with_sources(loaded.resolved.clone());
         let ui = Arc::new(if stdio { ui.over_stdio() } else { ui });
