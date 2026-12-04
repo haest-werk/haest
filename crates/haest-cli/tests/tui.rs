@@ -17,11 +17,7 @@ use anvil_md::{Answer, Fence, StampOptions, parse};
 use haest::mods::__private::anvil::unframed;
 use serde_json::Value;
 use support::{
-    FakeModel, Home, LOCAL_KEY, Parent, Reply, bash,
-    osc::states,
-    pty::Pty,
-    reaped::{Reaped, signal},
-    stderr,
+    FakeModel, Home, LOCAL_KEY, Parent, Reply, bash, osc::states, pty::Pty, reaped::Reaped, stderr,
 };
 
 /// `haest --ui tui` with `args`, its stdin, stdout and stderr on the
@@ -271,8 +267,7 @@ fn a_signal_that_ends_haest_leaves_the_terminal_as_it_was() {
             "{name}: no pane:\n{:?}",
             pty.screen()
         );
-        let pid = i32::try_from(child.id()).unwrap();
-        assert!(signal(pid, sig), "{name}: not sent");
+        assert!(child.signal(sig), "{name}: not sent");
         assert!(
             exits(&mut child, Duration::from_secs(2)),
             "{name}: haest runs on 2 s later:\n{:?}",
@@ -308,7 +303,7 @@ fn ctrl_z_stops_haest_and_it_goes_on_in_the_pane() {
 
     let before = pty.screen().len();
     let since = move |s: &str| s.get(before..).unwrap_or_default().to_owned();
-    assert!(signal(pid, libc::SIGCONT), "not sent");
+    assert!(child.signal(libc::SIGCONT), "not sent");
     let asks = |s: &str| since(s).contains("\x1b[6n");
     let asked = pty.wait_for(Duration::from_secs(10), asks);
     assert!(

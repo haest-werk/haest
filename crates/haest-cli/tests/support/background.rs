@@ -13,18 +13,21 @@ use serde_json::{Value, json};
 
 use super::{
     ControlDir, Home, LOCAL_KEY,
-    reaped::{kill_tree, signal},
+    reaped::{Found, kill_tree},
     stderr, ty,
 };
 
 /// A background session, stopped (SIGKILL, the tools it runs too) when
 /// dropped if it still runs; what that cannot reach is in `reaped.rs`. Its
-/// pid is no child of the test's: a session that ended long before the
-/// drop leaves a pid the system may have given another process since.
+/// pid is no child of the test's, so nothing holds it: once the session
+/// ends, the system may give it to another process. It is known by the
+/// parent and start time `ps` gave it as it was found, and gets a signal
+/// only while those still hold.
 pub(crate) struct Background {
     /// Its stream id, whole.
     pub sid: String,
-    pid: i32,
+    /// None when it had ended already as it was found.
+    process: Option<Found>,
 }
 
 impl Background {
@@ -56,7 +59,8 @@ impl Background {
         let discovery: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
         assert_eq!(discovery["detached"], true, "{discovery}");
         let pid = discovery["pid"].as_i64().unwrap() as i32;
-        Self { sid, pid }
+        let process = Found::read(pid);
+        Self { sid, process }
     }
 
     /// The short id, as `--bg` prints it.
@@ -66,7 +70,7 @@ impl Background {
 
     /// Whether its process still runs.
     pub(crate) fn runs(&self) -> bool {
-        signal(self.pid, 0)
+        self.process.as_ref().is_some_and(Found::runs)
     }
 
     /// Waits up to 20 s for its process to end: true when it has.
@@ -84,8 +88,8 @@ impl Background {
 
 impl Drop for Background {
     fn drop(&mut self) {
-        if self.runs() {
-            kill_tree(self.pid);
+        if let Some(process) = self.process.take() {
+            kill_tree(process);
         }
     }
 }

@@ -5,14 +5,19 @@
 
 mod support;
 
-use std::{os::unix::fs::PermissionsExt, process::Output, time::Duration};
+use std::{
+    io::{BufRead, BufReader},
+    os::unix::{fs::PermissionsExt, process::ExitStatusExt},
+    process::{Command, Output, Stdio},
+    time::{Duration, Instant},
+};
 
 use serde_json::json;
 use support::{
     ControlDir, FakeModel, Home, LOCAL_KEY, Reply,
     background::{Background, Peer, answered},
     bash,
-    reaped::Reaped,
+    reaped::{Found, Reaped, kill_tree},
     stderr, ty,
 };
 
@@ -223,4 +228,73 @@ fn sigterm_stops_a_background_session_and_sighup_does_not() {
     );
     let out = ctl(&home, &dir, &["logs", bg.id()]);
     assert!(stdout(&out).contains("SIGTERM"), "{}", stdout(&out));
+}
+
+/// A background session's pid is no child of the test's, so the system
+/// may give it to another process once the session ends: the helpers that
+/// kill one check, before each signal, that `ps` still says the parent and
+/// start time it said as the process was found. A pid whose start time or
+/// parent changed is another process's, and gets nothing.
+#[test]
+fn a_pid_given_to_another_process_gets_no_signal() {
+    let mut sleep = Reaped(Command::new("sleep").arg("30").spawn().unwrap());
+    let found = Found::read(i32::try_from(sleep.id()).unwrap()).expect("ps sees the sleep");
+    assert_eq!(found.ppid, i32::try_from(std::process::id()).unwrap());
+    let started_again = Found {
+        started: "Thu Jan  1 00:00:00 1970".into(),
+        ..found.clone()
+    };
+    assert!(
+        !started_again.signal(libc::SIGKILL),
+        "a new start time was signalled"
+    );
+    // init: the parent of a process whose own parent ended.
+    let orphaned = Found {
+        ppid: 1,
+        ..found.clone()
+    };
+    assert!(
+        !orphaned.signal(libc::SIGKILL),
+        "a new parent was signalled"
+    );
+    assert!(sleep.try_wait().unwrap().is_none(), "the sleep was killed");
+    assert!(
+        found.signal(libc::SIGKILL),
+        "the sleep itself was not signalled"
+    );
+    assert_eq!(sleep.wait().unwrap().signal(), Some(libc::SIGKILL));
+}
+
+/// The tree under a process is killed to its last grandchild: each child
+/// before its parent, which would otherwise leave it init's, no longer
+/// the parent it was found with, and never killed.
+#[test]
+fn a_tree_is_killed_to_its_last_grandchild() {
+    let mut shell = Reaped(
+        Command::new("sh")
+            .args(["-c", "sleep 30 & echo $!; wait"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut line = String::new();
+    BufReader::new(shell.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let grandchild = Found::read(line.trim().parse().unwrap()).expect("ps sees the sleep");
+    let root = Found::read(i32::try_from(shell.id()).unwrap()).expect("ps sees the shell");
+    assert_eq!(grandchild.ppid, root.pid);
+    kill_tree(root);
+    assert_eq!(shell.wait().unwrap().signal(), Some(libc::SIGKILL));
+    // Gone, or its pid another process's: no sleep of this start runs.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let gone = || Found::read(grandchild.pid).is_none_or(|now| now.started != grandchild.started);
+    while !gone() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(
+        gone(),
+        "the grandchild runs on: {:?}",
+        Found::read(grandchild.pid)
+    );
 }
