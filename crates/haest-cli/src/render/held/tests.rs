@@ -149,6 +149,38 @@ fn the_prompter_is_told_when_its_own_question_is_drawn() {
     assert_eq!(drawn.try_recv(), Ok(()));
 }
 
+/// A question after a block starts after a blank row, as everything that
+/// follows a block does (PLAN D84's spacing); after a line it follows at
+/// once.
+#[test]
+fn a_question_after_a_block_starts_after_a_blank_row() {
+    let question = "Allow Bash?\n[y]es / [a]lways / [N]o: ";
+    let drawn_after = |block: bool| {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        {
+            let mut r = Renderer::new(&mut out, &mut err, false, false);
+            if block {
+                r.event(&read_result(false), Instant::now());
+            } else {
+                r.notice(Level::Info, "a line");
+            }
+            let _drawn = asking(&mut r, 1, question);
+            r.frame(&ask_frame(1, question), Instant::now());
+        }
+        String::from_utf8(err).unwrap()
+    };
+    let after_block = drawn_after(true);
+    assert!(
+        after_block.ends_with(&format!("\n\n{question}")),
+        "{after_block:?}"
+    );
+    let after_line = drawn_after(false);
+    assert!(
+        after_line.ends_with(&format!("a line\n{question}")),
+        "{after_line:?}"
+    );
+}
+
 /// A question whose frame the terminal lost (it fell behind the stream) is
 /// drawn before what came after it, and its prompter is told.
 #[test]

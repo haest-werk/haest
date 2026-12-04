@@ -258,6 +258,8 @@ impl<O: Write, E: Write> Renderer<O, E> {
             let hidden = self.question.as_ref().is_some_and(|q| q.hidden);
             pane.ask(text, hidden);
         } else {
+            // After a block, a blank row first, as anything after one.
+            self.space(false);
             let text = self.paint(Tone::Warning, &inert(text));
             let _ = write!(self.err, "{text}");
             let _ = self.err.flush();
