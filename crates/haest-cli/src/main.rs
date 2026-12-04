@@ -175,7 +175,7 @@ async fn main() -> ExitCode {
 /// A run that always draws lines (`run`), asked for the TUI's pane with
 /// `--ui tui`: it says why it draws lines.
 fn lines_note(cli: &args::Cli, loaded: &Loaded, run: &str) {
-    if let tui::Drawn::Lines(Some(note)) =
+    if let tui::Drawing::Lines(Some(note)) =
         tui::choose(loaded.config.ui, cli.given("ui"), Some(run), Ok(()))
     {
         errln!("haest: {}", render::inert(&note));

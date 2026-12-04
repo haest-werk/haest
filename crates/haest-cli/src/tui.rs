@@ -64,7 +64,7 @@ use crate::term::Term;
 
 /// What a run draws ([`choose`]).
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Drawn {
+pub(crate) enum Drawing {
     /// The pane.
     Pane,
     /// Lines; with a note, why not the pane the human asked for.
@@ -80,19 +80,19 @@ pub(crate) fn choose(
     flag: bool,
     lines: Option<&str>,
     terminal: Result<(), &str>,
-) -> Drawn {
+) -> Drawing {
     if !matches!(ui, UiMode::Tui) {
-        return Drawn::Lines(None);
+        return Drawing::Lines(None);
     }
     // A setting in a file applies to every run; only the flag asked this
     // one for the pane.
     if let Some(run) = lines {
         let note = format!("--ui tui draws an interactive haest only: {run} draws lines");
-        return Drawn::Lines(flag.then_some(note));
+        return Drawing::Lines(flag.then_some(note));
     }
     match terminal {
-        Ok(()) => Drawn::Pane,
-        Err(why) => Drawn::Lines(Some(format!("ui = tui: {why}, so haest draws lines"))),
+        Ok(()) => Drawing::Pane,
+        Err(why) => Drawing::Lines(Some(format!("ui = tui: {why}, so haest draws lines"))),
     }
 }
 

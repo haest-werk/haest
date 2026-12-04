@@ -23,21 +23,24 @@ use crate::{
 /// a run that always draws lines says why only when `--ui tui` asked it.
 #[test]
 fn the_pane_is_for_an_interactive_run_at_a_terminal() {
-    assert_eq!(choose(UiMode::Line, true, None, Ok(())), Drawn::Lines(None));
-    assert_eq!(choose(UiMode::Tui, false, None, Ok(())), Drawn::Pane);
+    assert_eq!(
+        choose(UiMode::Line, true, None, Ok(())),
+        Drawing::Lines(None)
+    );
+    assert_eq!(choose(UiMode::Tui, false, None, Ok(())), Drawing::Pane);
     let unasked = choose(UiMode::Tui, false, Some("-p"), Ok(()));
-    assert_eq!(unasked, Drawn::Lines(None));
+    assert_eq!(unasked, Drawing::Lines(None));
     let flagged = choose(UiMode::Tui, true, Some("--json"), Ok(()));
     assert_eq!(
         flagged,
-        Drawn::Lines(Some(
+        Drawing::Lines(Some(
             "--ui tui draws an interactive haest only: --json draws lines".into()
         ))
     );
     let no_terminal = choose(UiMode::Tui, false, None, Err("stdin is not a terminal"));
     assert_eq!(
         no_terminal,
-        Drawn::Lines(Some(
+        Drawing::Lines(Some(
             "ui = tui: stdin is not a terminal, so haest draws lines".into()
         ))
     );

@@ -40,7 +40,7 @@ pub(super) struct Pane<'a> {
 }
 
 /// How many rows each part takes.
-struct Rows {
+struct Heights {
     open: u16,
     entry: u16,
     completions: u16,
@@ -48,13 +48,13 @@ struct Rows {
 
 impl Pane<'_> {
     /// The rows each part gets within `max`.
-    fn rows(&self, max: u16) -> Rows {
-        let mut r = Rows {
+    fn heights(&self, max: u16) -> Heights {
+        let mut r = Heights {
             open: count(self.open.len()),
             entry: self.entry.height(),
             completions: u16::from(!self.completions.is_empty()),
         };
-        let total = |r: &Rows| 1 + r.open + r.entry + r.completions;
+        let total = |r: &Heights| 1 + r.open + r.entry + r.completions;
         if total(&r) > max {
             r.open = r.open.saturating_sub(total(&r) - max);
         }
@@ -69,14 +69,14 @@ impl Pane<'_> {
 
     /// Its height, at most `max` rows.
     pub(super) fn height(&self, max: u16) -> u16 {
-        let r = self.rows(max);
+        let r = self.heights(max);
         1 + r.open + r.entry + r.completions
     }
 
     /// Drawn into `buf` (the pane's area); where the caret goes.
     pub(super) fn render(&self, buf: &mut Buffer) -> Option<Position> {
         let area = buf.area;
-        let r = self.rows(area.height);
+        let r = self.heights(area.height);
         let mut y = area.y;
         let skip = self.open.len().saturating_sub(usize::from(r.open));
         for line in self.open.iter().skip(skip) {
