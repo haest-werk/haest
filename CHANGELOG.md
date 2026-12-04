@@ -296,9 +296,21 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   more says how long. A long output shows its first rows and
   `… +K lines`; a long line is cut to the width, never wrapped. The diff's
   shades use 24-bit color where `COLORTERM` says so, otherwise the
-  256-color palette, and lighter shades where `COLORFGBG` names a light
-  background. With `NO_COLOR` a block keeps its bold and dim and shows no
-  color.
+  256-color palette. On a light terminal they are light, as is the bar
+  under your turn. Light or dark is what the terminal answers when haest
+  queries it for its background once at startup (OSC 11, then DA1, which
+  nearly every terminal answers at once, so one that does not know OSC 11
+  costs one round trip), then `COLORFGBG`, then dark; a terminal that
+  answers neither holds haest up a second. The terminal is not queried
+  with `NO_COLOR`, `--json` or `--stdio`; through a pipe on stdout
+  (`haest -p | less`), or on stdin until haest has read it to its end
+  (`git diff | haest -p` is queried once the diff is read), as another
+  program in the pipeline may be reading the terminal; where stderr or
+  stdout is on another terminal than the controlling one; from a
+  background job; under GNU screen; or when keys typed ahead wait (they
+  stay for the prompt). A key typed during the query's round trip is
+  dropped, but Ctrl+C, Ctrl+\ and Ctrl+Z still signal. With `NO_COLOR` a
+  block keeps its bold and dim and shows no color.
 - haest-cli: `/expand` writes the whole of the last tool output a block
   cut into the transcript, in the line mode, the TUI and `haest attach`;
   Ctrl+O does the same in the TUI, also while a turn runs. `/help` names
@@ -511,26 +523,6 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 
 ### Fixes
 
-- haest-cli: on a light terminal that sets no `COLORFGBG` (macOS Terminal,
-  most Linux terminals), the default theme `ansi` drew a diff's shades and
-  the bar under your turn dark, under the terminal's dark text: about
-  1.2:1, unreadable. Where it draws in color, haest now queries the
-  terminal for its background once at startup (OSC 11, then DA1, which
-  nearly every terminal answers at once, so one that does not know OSC 11
-  costs one round trip), and draws light shades on a light one. A terminal
-  that answers neither holds haest up a second (long enough for a round
-  trip over SSH). Light or dark is the terminal's answer, then
-  `COLORFGBG`, then dark. Not queried: with `NO_COLOR`, `--json` or
-  `--stdio`; through a pipe on stdout (`haest -p | less`), or on stdin
-  until haest has read it to its end (`git diff | haest -p` is queried,
-  once the diff is read), as another program in the pipeline may be
-  reading the terminal (`fzf | haest -p "..."`); where stderr or stdout is
-  on another terminal than the controlling one; from a background job;
-  under GNU screen (one built to relay OSC 11 answers after DA1, so the
-  answer would land in the prompt); or when keys typed ahead wait (they
-  stay for the prompt). A key typed during the round trip itself is read
-  with the answer and dropped, but Ctrl+C, Ctrl+\ and Ctrl+Z still signal
-  once the terminal's modes are back.
 - haest-cli: `haest --help` closes with "Every setting above is also a
   HAEST_* variable", since the settings print before it; it said "below".
   haest-runtime: `/compact`'s description in `BUILTIN_COMMANDS` is spelled
