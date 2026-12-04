@@ -57,7 +57,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   model writes it and while it runs (`Bash cargo test 12s`), until its
   result line takes its place, and `working` when the turn runs and
   neither shows it (an automatic compaction before the first call, the
-  hooks between two steps) once that has lasted half a second. It is
+  hooks between two steps) once that has lasted half a second. The line
+  ends with `Ctrl+C to stop`, dim, the first part to go where the row is
+  too narrow; once the first Ctrl+C asked the turn to stop it says
+  `Ctrl+C again to quit` until the next turn starts. It is
   drawn only when stderr is a terminal and stdout is the terminal or a
   file (so `-p` and `-p ... > out.md` have it; through a pipe such as `|
   tee out.md` the answer reaches the screen after the spinner has taken
@@ -147,7 +150,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   setting names a line at a time (a row's number, numbers with commas for
   several, each field with its checks, a notch per dial; Enter keeps
   `default=`; a pick of a `!` row is confirmed first; a `secret` is typed
-  hidden), says
+  hidden), in the default text color (only an approval, which asks to run
+  something, is in the warning's color), says
   why an answer is refused and asks again, and sends the answers as your
   next turn, one `<stamp>` per block as the anvil-md crate (0.1, from
   crates.io) writes it. A
@@ -208,9 +212,16 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   completes slash commands with Tab and shares the line prompt's history
   file; a line typed while a turn runs waits for the turn's end. A status
   row under it says what the turn does and for how long, what waits, the
-  background jobs and subagents running, the turn's tokens and cost (the
-  cost line, which the pane shows there in place of writing it after each
-  turn) and the model; it takes the spinner's place. The terminal is told
+  background jobs and subagents running, the turn's tokens and cost and
+  the model; it takes the spinner's place, and while a turn runs it ends
+  with `Ctrl+C to stop` (`Ctrl+C again to quit` once the first was
+  pressed), as the spinner's line does. The line that ends a turn says
+  what the turn spent, as the line mode's does. In a sandbox, the first row under the composer ends
+  with `sandbox` in the theme's warning color, after the model and its
+  effort, for as long as the conversation runs: the banner that said so
+  scrolls away, and until `/apply` the edits are not on the disk. On a
+  narrow terminal the model goes first and the place is cut at its start,
+  so `sandbox` stays; the real workspace adds nothing. The terminal is told
   what haest does (`term_status`) as in line mode. An approval ask is
   answered in the pane, a word and Enter as at the line prompt (what was
   typed before it showed answers nothing, and Ctrl+D is no answer), and a
@@ -235,9 +246,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   process draw lines whatever the setting says, and print exactly what
   they printed (only the `--ui tui` flag gets a note on stderr why); an
   interactive run that cannot draw the pane (stdin, stdout or stderr not a
-  terminal, `TERM=dumb`, a terminal under 20x5) says so and draws lines.
-  Built on ratatui and crossterm, both pure Rust: `cargo install
-  haest-cli` needs no native library (PLAN.md D79).
+  terminal, `TERM=dumb`, a terminal under 20x5: stdout's, never
+  `/dev/tty`'s) says so and draws lines. Built on ratatui and crossterm,
+  both pure Rust: `cargo install haest-cli` needs no native library
+  (PLAN.md D79).
 - haest-cli: code in the answer is coloured by its language, in line mode
   and in the pane alike: keywords, strings, names, numbers and comments in
   a fenced block whose info string names one (`rust`, `ts`, `tsx`, `js`,
@@ -275,9 +287,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   that could not be read. The model never reads it; what it reads is as
   before (PLAN.md D84).
 - haest-cli draws each tool call as a block on stderr, as Claude Code and
-  pi do (PLAN.md D84). A block has a header: a bullet, green when the call
-  worked and red when it failed, the tool's name in bold, and the input
-  that says what it did (a path, a command, a pattern, a URL). Under a `⎿`
+  pi do (PLAN.md D84). A block has a header: a green `●` when the call
+  worked and a red `✗` when it failed (so the two differ where no color
+  shows: `NO_COLOR`, a log), the tool's name in bold, and the input that
+  says what it did (a path, a command, a pattern, a URL). Under a `⎿`
   gutter it shows:
   - Read: how many lines it read, never what they say.
   - Bash: what the command printed. A failed command shows its exit code
@@ -329,9 +342,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   - The answer is set two columns in, with a `●` before its first row.
   - Thinking is a block that stays: a `∴ Thinking` header, then the text
     dim and italic under it, folded at the width.
-  - A turn ends with `✻ Worked for 11s · done 20:24`, and in the line mode
-    what it spent after it (`11.3k in / 654 out · $0.0009 · session
-    $0.0012`).
+  - A turn ends with `✻ Worked for 11s · done 20:24`, and what it spent
+    after it (`11.3k in / 654 out · $0.0009 · session $0.0012`).
   - In the TUI the composer has a rule above and below it, and two rows
     under it: the directory and branch, with the model and its effort at
     the right; then what the turn spent, the session's spend and how full
@@ -352,11 +364,21 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   its lines at the answer's text column in its language's colours, with
   no `┌ language` label, no `│ ` before each line and no `└` under it, so
   code copied out of the terminal is the code. A blank row sets it off on
-  either side, as every other block. A block the answer cut off (no
-  closing fence when the turn ended, failed or was interrupted) ends in one
-  dim `…` row; a block that is still streaming never shows it. ANVIL
-  blocks are drawn as before (PLAN.md D78).
-- haest-cli: the turn's end in the line mode, and the TUI's spend row,
+  either side, as every other block. It is on a faint tint of its own, the
+  bar's under your turn made fainter (light on a light theme, dark on a
+  dark one), from its margin to a column short of the screen's edge, so a
+  command reads as code and not as a sentence of the prose around it. The
+  tint past each line's text is erased in that background, never written
+  as spaces, so copying the block out of the terminal still gives its code
+  and nothing more, in the line mode and the TUI. `NO_COLOR` draws no
+  tint, and neither does a theme in the terminal's own colors (`ansi`,
+  `base16`) on a terminal that says neither light nor dark (no OSC 11
+  answer, no `COLORFGBG`): a tint for the wrong side would be a slab
+  across the answer. A block the answer cut off (no closing fence when the
+  turn ended, failed or was interrupted) ends in one dim `…` row; a block
+  that is still streaming never shows it. ANVIL blocks are drawn as before
+  (PLAN.md D78).
+- haest-cli: the turn's end, and the TUI's spend row,
   show the session's spend only once it differs from the turn's: the
   first turn showed one figure twice (`$0.0009 · session $0.0009`), and
   now shows it once (PLAN.md D85).
@@ -383,10 +405,19 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   warning at the terminal (a path under your home as `~/...`), and haest
   draws in `ansi`. Reading theme files adds the `plist` and `quick-xml`
   crates to the build (syntect's `plist-load`).
-- haest-cli: `/theme`, in the line mode and the TUI, lists the themes,
-  numbered. A number or a name draws in that theme at once, with a sample
-  in it: your turn, an answer with code, an edit's diff and a failed
-  command. Enter keeps it for the run, Ctrl+D or Ctrl+C goes back to the
+- haest-cli: `/theme`, in the line mode and the TUI, lists the themes in
+  three groups, each under a dim label: "Your terminal's colors" (`ansi`,
+  `base16`, `base16-256`), then the themes on the terminal's side of light
+  and dark, then the other side's (a file of your own that cannot be read
+  comes last), numbered from 1 in the order shown. A number or a name
+  draws in that theme at once, with a sample in it: one turn in the order
+  haest draws it, your ask, the edit that fixes a typo, the test run that
+  fails after it, and an answer that says which test still expects the
+  typo and shows the line that fixes it. Its question is one line in the
+  default text color, naming the numbers it takes, what Enter keeps and
+  what Ctrl+D goes back to, since the list scrolls away after the first
+  sample: `1-32 or a name · Enter keeps dracula · Ctrl+D back to ansi`.
+  Enter keeps it for the run, Ctrl+D or Ctrl+C goes back to the
   theme before. `/theme <name>` skips the list, and shows it if the name
   names no theme. haest never writes your config file, so keeping another
   theme prints the `theme = "<name>"` line for `<config dir>/config.toml`,
@@ -412,65 +443,15 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   path's `/`, and it cuts a name only when the name is wider than the
   column, so nothing is cut off. A terminal too narrow to leave the text
   24 columns beside the mascot drops the mascot, and the text folds at
-  the full width.
+  the full width. The banner, and the TUI's first row, say the effort as
+  one (`low effort`, `effort off`). The banner says the workspace as its
+  setting's word and what it does with the edits: `sandbox: edits held
+  until /apply`, `real: edits go straight to disk`, `shut: no files and no
+  shell`; a narrow banner breaks after `sandbox:` before it breaks inside
+  what follows.
 - haest-core: `Reading::estimated` and `Reading::with_estimated`, set on
   a USD reading (the conversation's or the turn's) when some of its spend
   is haest's estimate of a call, so a threshold's text shows `≈$0.85`.
-- haest-cli: in a sandbox, the TUI's first row under the composer ends
-  with `sandbox` in the theme's warning color, after the model and its
-  effort, for as long as the conversation runs: the banner that said so
-  scrolls away, and until `/apply` the edits are not on the disk. On a
-  narrow terminal the model goes first and the place is cut at its start,
-  so `sandbox` stays. The real workspace adds nothing.
-- haest-cli: a failed tool call's header starts with a red `✗` where a
-  good one has a green `●`, in the line mode and the TUI, so the two
-  differ where no color shows (`NO_COLOR`, a log): they differed by color
-  alone. A subagent's tool call lines start with the same `●` and `✗`,
-  where they said `-` and `x`.
-- haest-cli: `/theme` lists the themes in three groups, each under a dim
-  label: "Your terminal's colors" (`ansi`, `base16`, `base16-256`), then
-  the themes on the terminal's side of light and dark, then the other
-  side's (a file of your own that cannot be read comes last). They are
-  numbered from 1 in the order shown. Its question is one line in the
-  default text color, where it was in the warning's color, and names the
-  numbers it takes, what Enter keeps and what Ctrl+D goes back to, since
-  the list scrolls away after the first sample: `1-32 or a name · Enter
-  keeps dracula · Ctrl+D back to ansi`. An ANVIL block's questions are
-  drawn in the default text color too: only an approval, which asks to
-  run something, keeps the warning's color.
-- haest-cli: a code block in the answer is on a faint tint of its own, the
-  bar's under your turn made fainter (light on a light theme, dark on a
-  dark one), from its margin to a column short of the screen's edge, so a
-  command reads as code and not as a sentence of the prose around it. Its
-  language's colors stay. The tint past each line's text is erased in that
-  background, never written as spaces, so copying the block out of the
-  terminal still gives its code and nothing more, in the line mode and the
-  TUI. `NO_COLOR` draws no tint, and neither does a theme in the
-  terminal's own colors (`ansi`, `base16`) on a terminal that says
-  neither light nor dark (no OSC 11 answer, no `COLORFGBG`): a tint for
-  the wrong side would be a slab across the answer.
-- haest-cli: `/theme`'s sample is one turn in the order haest draws it:
-  the ask, the edit that fixes a typo, the test run that fails after it,
-  and an answer that says which test still expects the typo and shows the
-  line that fixes it. It was an answer about code that did not match the
-  edit under it, and a compile error that neither had caused.
-- haest-cli: the banner and the TUI's first row say the effort as one
-  (`low effort`, `effort off`), where a bare `low` beside the model read
-  as nothing. The banner says the workspace as its setting's word and
-  what it does with the edits: `sandbox: edits held until /apply`,
-  `real: edits go straight to disk`, `shut: no files and no shell`, where
-  it said `sandbox workspace`. A narrow banner breaks after `sandbox:`
-  before it breaks inside what follows.
-- haest-cli: in the TUI the line that ends a turn says what the turn
-  spent (`✻ Worked for 4.2s · done 20:24 · 1.2k in / 34 out · $0.0009`),
-  as the line mode's does. It said only how long: the status row showed
-  the spend, and the next turn's took its place, so the transcript kept
-  no turn's.
-- haest-cli: while a turn runs, the spinner's line and the TUI's activity
-  row end with `Ctrl+C to stop`, dim, the first part to go where the row
-  is too narrow. Between turns it is not there. Once the first Ctrl+C asked
-  the turn to stop, it says `Ctrl+C again to quit` until the next turn
-  starts, as the second press does.
 
 ### Breaking changes
 
@@ -518,7 +499,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   line, so a `2> log` capture now holds blocks. Into a file or a pipe a
   block is plain text, with no escapes and no padding. stdout is
   unchanged. There is no setting that gives the old line back (PLAN.md
-  D84).
+  D84). A subagent's tool calls stay one line each, marked `●` and `✗`
+  where they were marked `-` and `x`.
 - haest-cli's text on stderr changes with the new layout (under Added),
   with no setting that gives the old one back (PLAN.md D85): the banner;
   `❯ ` where the prompt and a watcher's (`haest attach`, `haest ctl
@@ -749,12 +731,6 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   group, so if the server runs on past its stdin's close, what it started
   (the server a wrapper such as `npx` runs) goes with it; a connection
   dropped unclosed kills the group.
-- haest-cli: the `ui = "tui"` pane took the size of haest's controlling
-  terminal (`/dev/tty`), not of the terminal it draws on, stdout. Where
-  the two differ (`haest --ui tui > /dev/ttys005`, a harness that embeds
-  haest), it was drawn at the wrong width, or did not start ("the terminal
-  is 0x0, too small for it"). It now measures stdout's terminal, as the
-  line mode's answer already did.
 
 ## 0.10.2 (2026-12-03)
 
