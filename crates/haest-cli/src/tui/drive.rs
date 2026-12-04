@@ -126,9 +126,12 @@ fn leave(
     if lost && app.lost() == Act::Interrupt {
         interrupt();
     }
-    if let Ok(_writing) = restore::writing() {
-        // What came before the prompt was done is in the transcript.
-        let _ = app.leave(&mut handoffs);
+    if let Ok(_writing) = restore::writing()
+        // What came before the prompt was done is in the transcript, which
+        // may have moved the pane down: the restore blanks from its top now.
+        && let Ok(top) = app.leave(&mut handoffs)
+    {
+        restore::set_top(top);
     }
     restore::now();
     app.left();

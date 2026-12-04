@@ -178,13 +178,15 @@ impl<S: Screen> App<S> {
 
     /// The pane leaves the screen: first what the renderer sent it that
     /// it has not taken (`rest`), then what it holds of the answer, into
-    /// the transcript; its rows blanked.
-    pub(super) fn leave(&mut self, rest: &mut UnboundedReceiver<Handoff>) -> io::Result<()> {
+    /// the transcript; its rows blanked. The row they began at now, under
+    /// what went into the transcript: where the restore blanks from.
+    pub(super) fn leave(&mut self, rest: &mut UnboundedReceiver<Handoff>) -> io::Result<u16> {
         while let Ok(handoff) = rest.try_recv() {
             self.receive(handoff)?;
         }
         self.answer_end()?;
-        self.inline.leave()
+        self.inline.leave()?;
+        Ok(self.inline.area().y)
     }
 
     /// The pane has left and the terminal is restored: an exit waiting on

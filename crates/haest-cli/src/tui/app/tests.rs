@@ -359,7 +359,15 @@ fn leaving_on_the_way_out_keeps_what_the_pane_held() {
     app.receive(Handoff::Leave(left_tx)).unwrap();
     assert!(app.leaving());
     let (_tx, mut rest) = mpsc::unbounded_channel();
-    app.leave(&mut rest).unwrap();
+    let before = app.inline.area().y;
+    let top = app.leave(&mut rest).unwrap();
+    assert!(
+        top > before,
+        "the answer moved the pane down: {before} -> {top}"
+    );
+    // The restore blanks from there down (`restore::undo`); from where the
+    // pane began before, it would blank the answer.
+    app.inline.screen_mut().clear_from(top).unwrap();
     assert!(
         said(&app).contains("Partway through a paragraph"),
         "{}",
