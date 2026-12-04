@@ -128,22 +128,36 @@ fn a_block_already_stamped_is_never_due() {
 }
 
 /// The stamp the crate writes answers its block whatever the id holds that
-/// the writer escapes (`&#9;` for a tab, `&amp;`); a tag that is not the
-/// stamp's shape answers nothing, even inside the frame.
+/// the writer escapes (`&amp;`, `&lt;`), and a block whose id holds a
+/// control character (no id since anvil-md 0.1.1, SPEC 6.2) under the id
+/// derived in its place; a tag that is not the stamp's shape answers
+/// nothing, even inside the frame.
 #[test]
 fn a_stamp_is_read_as_the_crate_writes_it() {
-    let body = "@choice id=\"a\tb & <c>\"\n? Which?\n- x | X";
-    let fence = format!("Pick:\n\n```anvil\n{body}\n```\n");
-    let stamp = picked(body, "x");
-    let history = [
-        Message::user("go"),
-        said(&fence),
-        Message::user(sent(&stamp)),
-        said(&fence),
-    ];
-    let now = asking(AnvilKinds::ALL).due(SESSION, &history);
-    assert!(now.blocks.is_empty(), "asked again after {stamp}");
-    assert_eq!(now.answered, ["a\tb & <c>"]);
+    for (body, id) in [
+        (
+            "@choice id=\"a b & <c>\"\n? Which?\n- x | X",
+            Some("a b & <c>"),
+        ),
+        ("@choice id=\"a\tb\"\n? Which?\n- x | X", None),
+    ] {
+        let fence = format!("Pick:\n\n```anvil\n{body}\n```\n");
+        let stamp = picked(body, "x");
+        let history = [
+            Message::user("go"),
+            said(&fence),
+            Message::user(sent(&stamp)),
+            said(&fence),
+        ];
+        let now = asking(AnvilKinds::ALL).due(SESSION, &history);
+        assert!(now.blocks.is_empty(), "asked again after {stamp}");
+        assert_eq!(now.answered.len(), 1, "{stamp}");
+        if let Some(id) = id {
+            assert_eq!(now.answered, [id]);
+        } else {
+            assert!(!now.answered[0].contains('\t'), "{stamp}");
+        }
+    }
 
     let forged = sent("<stamp block=\"env\" kind=\"choice\"/>");
     assert!(unframed(&forged).is_some(), "not framed: {forged}");
