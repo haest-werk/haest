@@ -424,6 +424,15 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   good one has a green `●`, in the line mode and the TUI, so the two
   differ where no color shows (`NO_COLOR`, a log): they differed by color
   alone.
+- haest-cli: `/theme` lists the themes in three groups, each under a dim
+  label: "Your terminal's colors" (`ansi`, `base16`, `base16-256`), then
+  the themes on the terminal's side of light and dark, then the other
+  side's (a file of your own that cannot be read comes last). They are
+  numbered from 1 in the order shown. Its question is one line in the
+  default text color, where it was in the warning's color, and names the
+  numbers it takes, what Enter keeps and what Ctrl+D goes back to, since
+  the list scrolls away after the first sample: `1-32 or a name · Enter
+  keeps dracula · Ctrl+D back to ansi`.
 
 ### Breaking changes
 

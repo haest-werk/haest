@@ -44,7 +44,9 @@ pub(crate) use self::mascot::Ink;
 use self::terminal::Tints;
 pub(crate) use self::{
     terminal::Terminal,
-    themes::{DEFAULT, Listed, Source, find, install, list, load, slug, themes_dir},
+    themes::{
+        DEFAULT, Ground, Listed, Source, find, grouped, install, list, load, slug, themes_dir,
+    },
 };
 use crate::markdown::Color;
 

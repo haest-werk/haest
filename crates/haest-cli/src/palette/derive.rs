@@ -149,6 +149,12 @@ pub(super) fn derived(name: &str, syntax: &Syntax, terminal: Terminal) -> Option
     })
 }
 
+/// Whether `theme` draws on a dark background of its own; None for one
+/// with no background of its own, drawn in the terminal's colors.
+pub(super) fn on_dark(theme: &highlighting::Theme) -> Option<bool> {
+    own(theme.settings.background).map(dark)
+}
+
 const WHITE: Rgb = (255, 255, 255);
 const BLACK: Rgb = (0, 0, 0);
 

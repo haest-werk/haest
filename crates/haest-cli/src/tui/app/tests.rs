@@ -62,7 +62,13 @@ fn enter(app: &mut App<TestBackend>) {
 /// The terminal asks `question` in the pane (`hidden`: an ANVIL `secret`).
 fn ask(app: &mut App<TestBackend>, question: &str, hidden: bool) {
     let question = question.to_owned();
-    app.receive(Handoff::Ask { question, hidden }).unwrap();
+    let tone = Tone::Warning;
+    app.receive(Handoff::Ask {
+        question,
+        hidden,
+        tone,
+    })
+    .unwrap();
 }
 
 /// Its prompter waits for the answer: what it gets.

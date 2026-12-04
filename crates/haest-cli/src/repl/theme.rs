@@ -16,6 +16,7 @@ use haest::runtime::Ui;
 use crate::{
     palette::{self, Listed, Palette, Terminal},
     place,
+    render::Tone,
     run::Session,
     term::TermUi,
 };
@@ -75,9 +76,17 @@ pub(super) async fn theme(session: &Session, ui: &TermUi, name: &str) -> anyhow:
         })
         .await?;
     let dir = palette::themes_dir(&config_dir);
-    let (list, mine) = (palette::list(&dir), place::shown(&dir, &home));
+    let groups = palette::grouped(palette::list(&dir), &home, Terminal::here().light);
+    // Numbered as they are shown.
+    let list: Vec<Listed> = groups.iter().flat_map(|(_, group)| group.clone()).collect();
+    let mine = place::shown(&dir, &home);
     let before = palette::current();
-    let show_list = || ui.term.lock().unwrap().themes(&list, before.name(), &mine);
+    let show_list = || {
+        ui.term
+            .lock()
+            .unwrap()
+            .themes(&groups, before.name(), &mine)
+    };
     if !ui.term.lock().unwrap().shows_color() {
         ui.info("No color shows here (NO_COLOR is set, or stderr is no terminal): a theme picked counts, but its colors show only where color does.");
     }
@@ -92,7 +101,11 @@ pub(super) async fn theme(session: &Session, ui: &TermUi, name: &str) -> anyhow:
         let line = if let Some(line) = next.take() {
             line
         } else if let Some(line) = ui
-            .line(&question(before.name(), shown.as_deref()), false)
+            .line(
+                &question(list.len(), before.name(), shown.as_deref()),
+                false,
+                Tone::Plain,
+            )
             .await
         {
             line
@@ -144,14 +157,16 @@ fn back(ui: &TermUi, before: Arc<Palette>, shown: bool) {
     }
 }
 
-/// What the picker asks: `before` is the theme haest drew in when it
-/// opened, `shown` the one it shows now.
-fn question(before: &str, shown: Option<&str>) -> String {
+/// What the picker asks, one line: the numbers of the `listed` themes it
+/// takes (the list may have scrolled away), what Enter keeps and, once a
+/// theme is on show (`shown`), that Ctrl+D goes back to `before`, the
+/// theme haest drew in when it opened (Ctrl+C does too).
+fn question(listed: usize, before: &str, shown: Option<&str>) -> String {
     match shown {
-        None => format!("Theme, by its number or name (Enter keeps {before}): "),
-        Some(shown) => format!(
-            "Enter keeps {shown}; another number or name shows that one; Ctrl+D goes back to {before}: "
-        ),
+        None => format!("Theme 1-{listed} or a name · Enter keeps {before}: "),
+        Some(shown) => {
+            format!("1-{listed} or a name · Enter keeps {shown} · Ctrl+D back to {before}: ")
+        }
     }
 }
 

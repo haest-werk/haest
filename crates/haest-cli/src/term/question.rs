@@ -10,7 +10,7 @@ use tokio::sync::oneshot;
 use super::TermUi;
 use crate::{
     ask,
-    render::{Asked, Kind},
+    render::{Asked, Kind, Tone},
 };
 
 impl TermUi {
@@ -21,13 +21,15 @@ impl TermUi {
     /// thing on the screen while the human reads it. `approval`: the
     /// approval ask peers were given for the same question. While it is on
     /// the screen, the terminal's status says `asked`. `hidden`: what is
-    /// typed to it never shows (an ANVIL `secret`), from its first draw on.
+    /// typed to it never shows (an ANVIL `secret`), from its first draw on;
+    /// `tone`: how it is drawn.
     pub(crate) fn ask(
         &self,
         question: &str,
         approval: Option<u64>,
         asked: Asked,
         hidden: bool,
+        tone: Tone,
     ) -> Answering<'_> {
         let (tell, drawn) = oneshot::channel();
         let ask = Outbound::Ask {
@@ -50,7 +52,7 @@ impl TermUi {
             msg: None,
             body: Body::Wire(ask),
         };
-        term.answering(frame, tell, asked, hidden);
+        term.answering(frame, tell, asked, hidden, tone);
         drop(term);
         Answering {
             ui: self,
@@ -60,19 +62,19 @@ impl TermUi {
         }
     }
 
-    /// The line the human types at `question`, drawn as the terminal's own
-    /// question ([`Self::ask`]), ended with Enter; `hidden`: not shown as it
-    /// is typed. None on Ctrl+D (keys typed before it included) or Ctrl+C,
-    /// or when the question can no longer be drawn (the conversation
-    /// ended).
-    pub(crate) async fn line(&self, question: &str, hidden: bool) -> Option<String> {
+    /// The line the human types at `question`, drawn in `tone` as the
+    /// terminal's own question ([`Self::ask`]), ended with Enter; `hidden`:
+    /// not shown as it is typed. None on Ctrl+D (keys typed before it
+    /// included) or Ctrl+C, or when the question can no longer be drawn
+    /// (the conversation ended).
+    pub(crate) async fn line(&self, question: &str, hidden: bool, tone: Tone) -> Option<String> {
         let _terminal = self.stdin.lock().await;
         // The terminal's status says a question waits, never which.
         let asking = Asked {
             kind: Kind::Question,
             tool: None,
         };
-        let mut answering = self.ask(question, None, asking, hidden);
+        let mut answering = self.ask(question, None, asking, hidden, tone);
         if !answering.drawn().await {
             return None;
         }

@@ -87,6 +87,46 @@ pub(crate) fn list(dir: &Path) -> Vec<Listed> {
     out
 }
 
+/// What a theme draws on, which `/theme` lists it under.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Ground {
+    /// No background of its own: the terminal's colors (`ansi`, `base16`).
+    Terminal,
+    Dark,
+    Light,
+    /// A file of the human's that cannot be read: picking it says why.
+    Unread,
+}
+
+/// `list` grouped by what each theme draws on, in the order `/theme`
+/// shows them: the terminal's own colors, then the themes on the
+/// terminal's side (`light` or dark), then the other side's, then any
+/// file that cannot be read. Each group keeps `list`'s order; an empty one
+/// is left out. A file of the human's is read to know its side, once for
+/// the run ([`load`]).
+pub(crate) fn grouped(list: Vec<Listed>, home: &Path, light: bool) -> Vec<(Ground, Vec<Listed>)> {
+    let (ours, theirs) = if light {
+        (Ground::Light, Ground::Dark)
+    } else {
+        (Ground::Dark, Ground::Light)
+    };
+    let order = [Ground::Terminal, ours, theirs, Ground::Unread];
+    let mut groups: Vec<(Ground, Vec<Listed>)> = order.map(|g| (g, Vec::new())).into();
+    for listed in list {
+        let ground = match load(&listed, home).map(super::derive::on_dark) {
+            Ok(None) => Ground::Terminal,
+            Ok(Some(true)) => Ground::Dark,
+            Ok(Some(false)) => Ground::Light,
+            Err(_) => Ground::Unread,
+        };
+        if let Some((_, group)) = groups.iter_mut().find(|(g, _)| *g == ground) {
+            group.push(listed);
+        }
+    }
+    groups.retain(|(_, group)| !group.is_empty());
+    groups
+}
+
 /// The `.tmTheme` files in `dir`, by name; none when it cannot be read.
 fn files(dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(dir) else {

@@ -1,10 +1,12 @@
+mod tone;
+
 use std::time::Instant;
 
 use haest::{LoopEvent, StopReason, wire::Outbound};
 use tokio::sync::oneshot::{self, error::TryRecvError};
 
 use crate::render::{
-    Asked, Kind, Level, Renderer,
+    Asked, Kind, Level, Renderer, Tone,
     tests::{read_result, turn_end, wire_frame},
 };
 
@@ -32,7 +34,7 @@ pub(crate) fn asking<O: std::io::Write, E: std::io::Write>(
         kind: Kind::Permission,
         tool: Some("Bash".into()),
     };
-    r.answering(ask_frame(seq, text), tell, asked, false);
+    r.answering(ask_frame(seq, text), tell, asked, false, Tone::Warning);
     drawn
 }
 

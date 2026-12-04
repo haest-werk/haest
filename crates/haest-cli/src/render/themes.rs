@@ -17,7 +17,7 @@ use super::{
 };
 use crate::{
     markdown::{self, Color, DIM, Line, Modifier, Span, Style},
-    palette::{self, Listed, Source},
+    palette::{self, Ground, Listed, Source},
 };
 
 /// The sample's turn.
@@ -50,12 +50,12 @@ const FILE: &str = "src/greet.rs";
 const GUTTER: usize = 3;
 
 impl<O: Write, E: Write> Renderer<O, E> {
-    /// The themes in `list` ([`listing`]), `current` the one drawn in now,
-    /// `mine` where the human's own go, as the terminal shows it.
-    pub(crate) fn themes(&mut self, list: &[Listed], current: &str, mine: &str) {
+    /// The themes in `groups` ([`listing`]), `current` the one drawn in
+    /// now, `mine` where the human's own go, as the terminal shows it.
+    pub(crate) fn themes(&mut self, groups: &[(Ground, Vec<Listed>)], current: &str, mine: &str) {
         let width = (self.columns)().saturating_sub(1);
         let accent = palette::current().accent;
-        let rows = listing(list, current, mine, width, accent);
+        let rows = listing(groups, current, mine, width, accent);
         self.end_line();
         self.put_block(Block { rows, whole: None });
     }
@@ -96,20 +96,45 @@ impl<O: Write, E: Write> Renderer<O, E> {
     }
 }
 
-/// The themes in `list`, numbered in columns `width` wide, `current` in
-/// bold `accent`; then the human's own, from `mine`, or that theirs go
-/// there.
-fn listing(list: &[Listed], current: &str, mine: &str, width: usize, accent: Color) -> Vec<Line> {
+/// What `/theme` lists the themes of `ground` under.
+fn label(ground: Ground) -> &'static str {
+    match ground {
+        Ground::Terminal => "Your terminal's colors",
+        Ground::Dark => "Dark",
+        Ground::Light => "Light",
+        Ground::Unread => "Cannot be read",
+    }
+}
+
+/// The themes in `groups`, each group under its dim label, numbered from
+/// 1 across the groups in columns `width` wide, `current` in bold
+/// `accent`; then the human's own, from `mine`, or that theirs go there.
+fn listing(
+    groups: &[(Ground, Vec<Listed>)],
+    current: &str,
+    mine: &str,
+    width: usize,
+    accent: Color,
+) -> Vec<Line> {
     let marked = Style::fg(accent).add(Modifier::BOLD);
-    let mut rows = vec![Line::default()];
-    rows.extend(grid(list, width, |l| {
+    let style = |l: &Listed| {
         if l.name == current {
             marked
         } else {
             Style::default()
         }
-    }));
-    let yours: Vec<&str> = list
+    };
+    let all: Vec<&Listed> = groups.iter().flat_map(|(_, group)| group).collect();
+    let cells = Cells::of(&all, width);
+    let mut rows = Vec::new();
+    let mut first = 0;
+    for (ground, group) in groups {
+        rows.push(Line::default());
+        rows.push(Line::from(vec![Span::styled(label(*ground), DIM)]));
+        rows.extend(cells.grid(group, first, style));
+        first += group.len();
+    }
+    let yours: Vec<&str> = all
         .iter()
         .filter(|l| matches!(l.source, Source::File(_)))
         .map(|l| l.name.as_str())
@@ -123,32 +148,54 @@ fn listing(list: &[Listed], current: &str, mine: &str, width: usize, accent: Col
     rows
 }
 
-/// `list`'s names, numbered from 1, down each column then across, as many
-/// columns as `width` holds; each in its `style`.
-fn grid(list: &[Listed], width: usize, style: impl Fn(&Listed) -> Style) -> Vec<Line> {
-    let digits = list.len().to_string().len();
-    let cell = |i: usize, l: &Listed| format!("{:>digits$} {}", i + 1, l.name);
-    let widest = list
-        .iter()
-        .enumerate()
-        .map(|(i, l)| cell(i, l).width())
-        .max()
-        .unwrap_or(0);
-    let columns = (width / (widest + GUTTER)).max(1);
-    let height = list.len().div_ceil(columns);
-    (0..height)
-        .map(|row| {
-            let mut spans = Vec::new();
-            for (i, l) in list.iter().enumerate().skip(row).step_by(height.max(1)) {
-                let text = cell(i, l);
-                let pad = widest + GUTTER - text.width();
-                spans.push(Span::styled(text, style(l)));
-                spans.push(Span::plain(" ".repeat(pad)));
-            }
-            spans.pop();
-            Line::from(spans)
-        })
-        .collect()
+/// How every group's names are laid out, one shape for all, so their
+/// columns line up: a number `digits` wide, cells `widest` wide, as many
+/// columns as the width holds.
+struct Cells {
+    digits: usize,
+    widest: usize,
+    columns: usize,
+}
+
+impl Cells {
+    /// The shape for `all` the names listed, at `width` columns.
+    fn of(all: &[&Listed], width: usize) -> Self {
+        let digits = all.len().to_string().len();
+        let widest = all.iter().enumerate();
+        let widest = widest.map(|(i, l)| cell(digits, i, l).width()).max();
+        let widest = widest.unwrap_or(0);
+        Self {
+            digits,
+            widest,
+            columns: (width / (widest + GUTTER)).max(1),
+        }
+    }
+
+    /// `group`'s names, numbered on from `first` (0: from 1), down each
+    /// column then across; each in its `style`.
+    fn grid(&self, group: &[Listed], first: usize, style: impl Fn(&Listed) -> Style) -> Vec<Line> {
+        let height = group.len().div_ceil(self.columns);
+        (0..height)
+            .map(|row| {
+                let mut spans = Vec::new();
+                let column = group.iter().enumerate().skip(row).step_by(height.max(1));
+                for (i, l) in column {
+                    let text = cell(self.digits, first + i, l);
+                    let pad = self.widest + GUTTER - text.width();
+                    spans.push(Span::styled(text, style(l)));
+                    spans.push(Span::plain(" ".repeat(pad)));
+                }
+                spans.pop();
+                Line::from(spans)
+            })
+            .collect()
+    }
+}
+
+/// `l`, the `i`th listed from 0, as its cell says it, its number `digits`
+/// wide: `12 dracula`.
+fn cell(digits: usize, i: usize, l: &Listed) -> String {
+    format!("{:>digits$} {}", i + 1, l.name)
 }
 
 /// A call of `tool` whose input says `what` (the file it edits, the

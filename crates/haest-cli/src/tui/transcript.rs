@@ -25,10 +25,11 @@ pub(super) fn line(tone: Tone, text: &str) -> Vec<Line> {
         .collect()
 }
 
-/// The approval's last line, where it was answered, and what was typed.
-pub(super) fn answered(prompt: &str, typed: &str) -> Line {
+/// A question's last line in its `tone`, where it was answered, and what
+/// was typed.
+pub(super) fn answered(prompt: &str, typed: &str, tone: Tone) -> Line {
     Line::from(vec![
-        markdown::Span::styled(inert(prompt), Tone::Warning.style()),
+        markdown::Span::styled(inert(prompt), tone.style()),
         markdown::Span::plain(inert(typed.trim_end_matches('\n'))),
     ])
 }

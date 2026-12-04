@@ -26,6 +26,9 @@ pub(super) struct Question {
     asked: Asked,
     /// What is typed to it never shows (an ANVIL `secret`).
     hidden: bool,
+    /// How it is drawn: an approval as a warning, a question that warns of
+    /// nothing (`/theme`'s) plain.
+    tone: Tone,
 }
 
 /// What `frame`, an `ask`, asks.
@@ -183,13 +186,15 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// other line waits, so the question stays the last thing on the screen.
     /// `drawn` is told once it is on the screen, and drops untold if it never
     /// will be (the stream has ended). While it is, the terminal's status
-    /// says `asked`. `hidden`: what is typed to it never shows.
+    /// says `asked`. `hidden`: what is typed to it never shows; `tone`: how
+    /// it is drawn.
     pub(crate) fn answering(
         &mut self,
         frame: Frame,
         drawn: oneshot::Sender<()>,
         asked: Asked,
         hidden: bool,
+        tone: Tone,
     ) {
         if !self.ended {
             let drawn = Some(drawn);
@@ -198,6 +203,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
                 drawn,
                 asked,
                 hidden,
+                tone,
             });
         }
     }
@@ -254,15 +260,18 @@ impl<O: Write, E: Write> Renderer<O, E> {
     fn draw_question(&mut self, text: &str) {
         self.end_line();
         self.unspin();
+        let (hidden, tone) = self
+            .question
+            .as_ref()
+            .map_or((false, Tone::Warning), |q| (q.hidden, q.tone));
         if let Some(pane) = &self.pane {
             // Its blank row after a block goes in with its line, once it is
             // answered: meanwhile the pane keeps a row of its own above it.
-            let hidden = self.question.as_ref().is_some_and(|q| q.hidden);
-            pane.ask(text, hidden);
+            pane.ask(text, hidden, tone);
         } else {
             // After a block, a blank row first, as anything after one.
             self.space(false);
-            let text = self.paint(Tone::Warning, &inert(text));
+            let text = self.paint(tone, &inert(text));
             let _ = write!(self.err, "{text}");
             let _ = self.err.flush();
         }

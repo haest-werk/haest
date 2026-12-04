@@ -21,9 +21,14 @@ pub(crate) enum Handoff {
     /// The answer's text so far is whole (a thought, a tool call or the
     /// turn's end comes next): all of it goes into the transcript first.
     AnswerEnd,
-    /// The terminal's own question, answered in the pane; `hidden`: what is
-    /// typed to it never shows (an ANVIL `secret`), from its first draw on.
-    Ask { question: String, hidden: bool },
+    /// The terminal's own question, answered in the pane, drawn in `tone`;
+    /// `hidden`: what is typed to it never shows (an ANVIL `secret`), from
+    /// its first draw on.
+    Ask {
+        question: String,
+        hidden: bool,
+        tone: Tone,
+    },
     /// Where the answer to the question goes once the human gives it.
     Reply(oneshot::Sender<Option<String>>),
     /// The question was answered, or given up (a peer answered first).
@@ -70,10 +75,11 @@ impl PaneHandle {
         self.send(Handoff::AnswerEnd);
     }
 
-    pub(crate) fn ask(&self, question: &str, hidden: bool) {
+    pub(crate) fn ask(&self, question: &str, hidden: bool, tone: Tone) {
         self.send(Handoff::Ask {
             question: question.to_owned(),
             hidden,
+            tone,
         });
     }
 

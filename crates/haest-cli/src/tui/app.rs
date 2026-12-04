@@ -59,6 +59,8 @@ pub(super) struct Asking {
     /// prompt turns the terminal's echo off for it: known as it is asked,
     /// so not even its first draw shows a key.
     hidden: bool,
+    /// How it is drawn: an approval as a warning, `/theme`'s plain.
+    tone: Tone,
 }
 
 impl Asking {
@@ -72,7 +74,7 @@ impl Asking {
     /// was typed to it unless that is hidden.
     fn row(&self) -> Line {
         let typed = if self.hidden { "" } else { &self.typed };
-        transcript::answered(&self.prompt, typed)
+        transcript::answered(&self.prompt, typed, self.tone)
     }
 }
 
@@ -133,7 +135,11 @@ impl<S: Screen> App<S> {
                 self.inline.insert(&rows)
             }
             Handoff::AnswerEnd => self.answer_end(),
-            Handoff::Ask { question, hidden } => self.asked(&question, hidden),
+            Handoff::Ask {
+                question,
+                hidden,
+                tone,
+            } => self.asked(&question, hidden, tone),
             Handoff::Reply(to) => {
                 self.reply_to(to);
                 Ok(())
@@ -153,14 +159,13 @@ impl<S: Screen> App<S> {
         }
     }
 
-    /// The terminal asks `question` (`hidden`: what is typed to it never
-    /// shows): what it asks goes above, whole; its last line stays in the
-    /// pane for the answer.
-    fn asked(&mut self, question: &str, hidden: bool) -> io::Result<()> {
+    /// The terminal asks `question` in `tone` (`hidden`: what is typed to
+    /// it never shows): what it asks goes above, whole; its last line stays
+    /// in the pane for the answer.
+    fn asked(&mut self, question: &str, hidden: bool, tone: Tone) -> io::Result<()> {
         let (above, prompt) = question.rsplit_once('\n').unwrap_or(("", question));
         if !above.is_empty() {
-            self.inline
-                .insert(&transcript::line(Tone::Warning, above))?;
+            self.inline.insert(&transcript::line(tone, above))?;
         }
         self.asking = Some(Asking {
             prompt: prompt.to_owned(),
@@ -168,6 +173,7 @@ impl<S: Screen> App<S> {
             reply: Reply::Waiting(None),
             shown: None,
             hidden,
+            tone,
         });
         Ok(())
     }

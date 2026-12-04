@@ -5,14 +5,16 @@ use std::path::{Path, PathBuf};
 
 use super::*;
 
-/// Every theme there is, with one of the human's own.
-fn listed() -> Vec<Listed> {
+/// Every theme there is, with one of the human's own (a file not there,
+/// which cannot be read), grouped as `/theme` lists them on a dark
+/// terminal.
+fn listed() -> Vec<(Ground, Vec<Listed>)> {
     let mut list = palette::list(Path::new("/nowhere"));
     list.push(Listed {
         name: "Mine".into(),
         source: Source::File(PathBuf::from("/c/themes/Mine.tmTheme")),
     });
-    list
+    palette::grouped(list, Path::new("/nowhere"), false)
 }
 
 /// The numbers a row of the list shows, in order: each cell is a number
@@ -23,6 +25,13 @@ fn numbers(row: &Line) -> Vec<usize> {
         .step_by(2)
         .map(|w| w.parse().unwrap())
         .collect()
+}
+
+/// `group`'s rows, numbered on from `first`, at `width`, as one shape
+/// for `all` lays them out.
+fn grid(all: &[Listed], group: &[Listed], first: usize, width: usize) -> Vec<Line> {
+    let all: Vec<&Listed> = all.iter().collect();
+    Cells::of(&all, width).grid(group, first, |_| Style::default())
 }
 
 /// `text` sets a color somewhere: an SGR sequence with a foreground or a
@@ -39,44 +48,54 @@ fn colors(text: &str) -> bool {
     })
 }
 
-/// Every theme once, numbered from 1 down each column, in as many columns
-/// as the width holds, none wider than it; the one drawn in now in its own
-/// style.
+/// A group's themes, numbered on from where the group before it ended,
+/// down each column, in as many columns as the width holds, none wider
+/// than it.
 #[test]
-fn the_list_numbers_every_theme_down_columns_that_fit() {
-    let list = listed();
-    let marked = Style::fg(markdown::Color::Cyan);
-    let rows = grid(&list, 80, |l| {
-        if l.name == "dracula" {
-            marked
-        } else {
-            Style::default()
-        }
-    });
+fn a_group_numbers_its_themes_on_down_columns_that_fit() {
+    let all = palette::list(Path::new("/nowhere"));
+    let (group, first) = (&all[4..], 4);
+    let rows = grid(&all, group, first, 80);
     assert!(
-        rows.len() > 1 && rows.len() < list.len(),
+        rows.len() > 1 && rows.len() < group.len(),
         "{} rows",
         rows.len()
     );
     assert!(rows.iter().all(|r| r.width() <= 80));
     let height = rows.len();
     for (r, row) in rows.iter().enumerate() {
-        let want: Vec<usize> = (r..list.len()).step_by(height).map(|i| i + 1).collect();
+        let want: Vec<usize> = (r..group.len())
+            .step_by(height)
+            .map(|i| first + i + 1)
+            .collect();
         assert_eq!(numbers(row), want, "row {r}");
     }
-    for (i, l) in list.iter().enumerate() {
-        let row = &rows[i % height];
-        let span = row.spans.iter().find(|s| s.text.ends_with(&l.name));
-        let span = span.unwrap_or_else(|| panic!("{} not in {:?}", l.name, row.text()));
-        let want = if l.name == "dracula" {
-            marked
-        } else {
-            Style::default()
-        };
-        assert_eq!(span.style, want, "{}", l.name);
-    }
-    let one = grid(&list, 10, |_| Style::default());
-    assert_eq!(one.len(), list.len(), "one column where no two fit");
+    let one = grid(&all, group, first, 10);
+    assert_eq!(one.len(), group.len(), "one column where no two fit");
+}
+
+/// The list is the groups in order, each under its own dim label, every
+/// theme once, numbered from 1 in the order shown: the numbers a human
+/// types are the ones on the screen.
+#[test]
+fn the_list_numbers_every_theme_once_in_its_group() {
+    let groups = listed();
+    let rows = listing(&groups, "dracula", "~/themes", 100, markdown::Color::Cyan);
+    let labels: Vec<String> = rows
+        .iter()
+        .filter(|r| r.spans.len() == 1 && r.spans[0].style == DIM)
+        .map(Line::text)
+        .collect();
+    let want: Vec<&str> = groups.iter().map(|(g, _)| label(*g)).collect();
+    assert_eq!(labels[..want.len()], want, "{labels:?}");
+    let mut shown: Vec<usize> = rows
+        .iter()
+        .filter(|r| r.spans.len() > 1 || r.spans.first().is_some_and(|s| s.style != DIM))
+        .flat_map(numbers)
+        .collect();
+    shown.sort_unstable();
+    let count = groups.iter().map(|(_, g)| g.len()).sum::<usize>();
+    assert_eq!(shown, (1..=count).collect::<Vec<_>>());
 }
 
 /// A name is as wide as the columns it takes on the screen: one of wide
@@ -89,7 +108,7 @@ fn a_wide_name_is_measured_by_the_columns_it_takes() {
         source: Source::File(PathBuf::from("/c/themes/wide.tmTheme")),
     });
     for width in [60, 80, 100, 120] {
-        let rows = grid(&list, width, |_| Style::default());
+        let rows = grid(&list, &list, 0, width);
         let widest = rows.iter().map(Line::width).max().unwrap();
         assert!(widest <= width, "{widest} columns in {width}");
     }
@@ -118,7 +137,7 @@ fn the_list_names_the_humans_own_themes_and_where_they_go() {
     let mut r = Renderer::new(&mut out, &mut err, false, false).tool_blocks(|| 60);
     r.themes(&listed(), "ansi", "/c/themes");
     let theirs = palette::list(Path::new("/nowhere"));
-    r.themes(&theirs, "ansi", "/c/themes");
+    r.themes(&[(Ground::Dark, theirs)], "ansi", "/c/themes");
     drop(r);
     let err = String::from_utf8(err).unwrap();
     assert!(out.is_empty());
