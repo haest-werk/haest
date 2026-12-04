@@ -359,7 +359,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   names no theme. haest never writes your config file, so keeping another
   theme prints the `theme = "<name>"` line for `<config dir>/config.toml`,
   and `HAEST_THEME=<name>`, the name spelled as a setting takes it
-  (`My Theme.tmTheme` is `my-theme`). `haest attach` has no `/theme`.
+  (`My Theme.tmTheme` is `my-theme`). `haest attach` has no `/theme`;
+  it and `haest ctl events` at a terminal draw in the `theme` setting.
 - haest-config: the `theme` setting (`HAEST_THEME`, `--theme`) and
   `Config::theme`, a `String`, default `Config::DEFAULT_THEME` (`"ansi"`). The settings key is new;
   nothing else in the wire formats changed. The `markdown` setting's

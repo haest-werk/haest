@@ -102,10 +102,7 @@ async fn subcommand(cmd: Command, loaded: &Loaded) -> ExitCode {
         Command::Settings => show::settings_report(loaded)
             .iter()
             .for_each(|l| outln!("{}", render::inert(l))),
-        Command::Ctl(cmd) => {
-            let markdown = loaded.config.markdown;
-            return ctl::run(cmd, &loaded.config.control_dir(), &s.data_dir, markdown).await;
-        }
+        Command::Ctl(cmd) => return ctl::run(cmd, &loaded.config).await,
         #[cfg(feature = "daemon")]
         Command::Attach { id } => return attach::run(id.as_deref(), loaded).await,
         // Served before the load (main): each session loads its own directory's.

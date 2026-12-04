@@ -106,6 +106,62 @@ fn ctl_events_follow_shows_a_live_turn_until_the_run_ends() {
     assert!(dir.is_empty(), "the socket and its discovery file are gone");
 }
 
+/// `haest ctl events` at a terminal draws in the `theme` setting's colors,
+/// as the conversation's own terminal does: here Dracula's accent on the
+/// answer's inline code, 24-bit where `COLORTERM` says so.
+#[test]
+fn ctl_events_at_a_terminal_draws_in_the_theme() {
+    const DRACULA_ACCENT: &str = "38;2;107;229;253";
+    let home = Home::new("ctl-theme");
+    let dir = ControlDir::new("theme");
+    let model = FakeModel::new([bash("sleep 2"), Reply::Text("all `done`".into())]);
+    home.serve(&model);
+    let flag = dir.flag();
+    let args = [
+        "-p",
+        "go",
+        "-m",
+        "local:m",
+        "--workspace",
+        "real",
+        "--tools",
+        "bash",
+        "--control-socket",
+        "watch",
+        flag.as_str(),
+    ];
+    let run = Reaped(
+        home.command(&args)
+            .env(LOCAL_KEY.0, LOCAL_KEY.1)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let sid = dir.sid();
+
+    let (pty, end) = Pty::open();
+    let tty = || Stdio::from(end.try_clone().unwrap());
+    let mut watch = Reaped(
+        home.command(&["ctl", "events", &sid[..8], "--follow", flag.as_str()])
+            .env("HAEST_THEME", "dracula")
+            .env("COLORTERM", "truecolor")
+            .stdin(Stdio::null())
+            .stdout(tty())
+            .stderr(tty())
+            .spawn()
+            .unwrap(),
+    );
+    drop(end);
+    let ended = watch.exits(Duration::from_secs(30));
+    let run = run.wait_with_output().unwrap();
+    let screen = pty.hang_up();
+    assert!(ended, "{screen:?}");
+    assert_eq!(run.status.code(), Some(0), "{}", stderr(&run));
+    assert!(screen.contains("done"), "{screen:?}");
+    assert!(screen.contains(DRACULA_ACCENT), "{screen:?}");
+}
+
 #[test]
 fn a_command_socket_takes_input_and_an_interrupt_and_a_watch_one_refuses_them() {
     let home = Home::new("ctl-drive");

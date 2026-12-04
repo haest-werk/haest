@@ -855,7 +855,8 @@ Themes:
   among them shows a failed call in the terminal's red.
 - `/theme` keeps a theme until haest exits; haest never writes
   `config.toml`, so add the `theme = "..."` line it prints.
-- `haest attach` has no `/theme`; the `theme` setting applies there.
+- `haest attach` has no `/theme`; the `theme` setting applies there, and
+  to `haest ctl events` at a terminal.
 
 Elsewhere:
 

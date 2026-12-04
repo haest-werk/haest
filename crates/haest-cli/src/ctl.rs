@@ -13,16 +13,17 @@ use std::{
 };
 
 use haest::{
-    config::Markdown,
+    config::Config,
     core::{error::report, session::iso_utc},
     session::{Body, Frame},
     transport::{TransportError, UnixPeer, connect_session, running_sessions},
-    wire::{Control, Outbound, Request},
+    wire::{Control, Level, Outbound, Request},
 };
 use serde_json::{Value, json};
 
 use crate::{
     args::Ctl,
+    palette,
     render::{Renderer, TerminalOptions, inert},
     say::{errln, outln},
     term::Term,
@@ -32,19 +33,11 @@ use crate::{
 /// How long a question that is not a turn may take.
 const ANSWER_WAIT: Duration = Duration::from_secs(10);
 
-/// `cmd`, with the control sockets in `dir` and haest's data (the
-/// background sessions' logs) in `data_dir`; `markdown` for an answer
-/// `events` shows.
-pub(crate) async fn run(
-    cmd: Ctl,
-    dir: &Path,
-    #[cfg_attr(
-        not(feature = "daemon"),
-        expect(unused_variables, reason = "only background sessions' logs are in it")
-    )]
-    data_dir: &Path,
-    markdown: Markdown,
-) -> ExitCode {
+/// `cmd`, as `config` says: the control sockets in its control dir, haest's
+/// data (the background sessions' logs) in its data dir, and the markdown
+/// and the theme `events` draws in.
+pub(crate) async fn run(cmd: Ctl, config: &Config) -> ExitCode {
+    let dir = &config.control_dir();
     let done = match cmd {
         Ctl::List { json } => {
             list(dir, json).await;
@@ -61,17 +54,24 @@ pub(crate) async fn run(
             // terminal (`term::show`).
             let opts = TerminalOptions {
                 json,
-                markdown,
+                markdown: config.markdown,
                 ..TerminalOptions::default()
             };
-            let term = Renderer::terminal(opts).watching();
+            let mut term = Renderer::terminal(opts).watching();
+            // The theme is read only where its colors show.
+            if !json
+                && term.shows_color()
+                && let Some(note) = palette::install(&config.theme, &config.settings)
+            {
+                term.notice(Level::Warning, &note);
+            }
             events(dir, &id, after, follow, term).await
         }
         Ctl::Send { id, text } => send(dir, &id, &text.join(" ")).await,
         Ctl::Interrupt { id } => interrupt(dir, &id).await,
         Ctl::Stop { id } => stop(dir, &id).await,
         #[cfg(feature = "daemon")]
-        Ctl::Logs { id, follow } => logs::show(dir, data_dir, &id, follow).await,
+        Ctl::Logs { id, follow } => logs::show(dir, &config.settings.data_dir, &id, follow).await,
         Ctl::Wake(WakeCtl { id, event, payload }) => {
             match wake(dir, &id, &event, payload_of(payload.as_deref())).await {
                 Ok(code) => return code,
