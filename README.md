@@ -170,7 +170,8 @@ and `… +K lines`; `/expand` (or Ctrl+O in the TUI) shows all of it.
 
 The answer is drawn as markdown at a terminal: headings, lists, quotes, tables that
 wrap to the width, links, and code colored by its language on a faint shade of its
-own. There's no border around code, so you can copy it straight out. `--markdown off`
+own (none when haest can't tell whether your terminal is light or dark). There's no
+border around code, so you can copy it straight out. `--markdown off`
 (`markdown = "off"`) prints the model's raw text.
 
 ### Sessions and profiles

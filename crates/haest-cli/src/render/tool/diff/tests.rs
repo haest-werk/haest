@@ -85,7 +85,7 @@ fn code_on_a_dark_changed_line_is_bright_and_elsewhere_as_it_was() {
     assert!(colors(dark, 0).iter().all(named));
     let light = Palette::ansi(crate::palette::Terminal {
         full: false,
-        light: true,
+        side: crate::palette::Side::Light,
     });
     assert!(colors(&light, 1).iter().all(named));
 }

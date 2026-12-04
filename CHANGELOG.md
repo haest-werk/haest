@@ -443,7 +443,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   language's colors stay. The tint past each line's text is erased in that
   background, never written as spaces, so copying the block out of the
   terminal still gives its code and nothing more, in the line mode and the
-  TUI. `NO_COLOR` draws no tint.
+  TUI. `NO_COLOR` draws no tint, and neither does a theme in the
+  terminal's own colors (`ansi`, `base16`) on a terminal that says
+  neither light nor dark (no OSC 11 answer, no `COLORFGBG`): a tint for
+  the wrong side would be a slab across the answer.
 - haest-cli: `/theme`'s sample is one turn in the order haest draws it:
   the ask, the edit that fixes a typo, the test run that fails after it,
   and an answer that says which test still expects the typo and shows the

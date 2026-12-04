@@ -18,11 +18,11 @@ use super::{
 
 const FULL: Terminal = Terminal {
     full: true,
-    light: false,
+    side: Side::Dark,
 };
 const DEEP_256: Terminal = Terminal {
     full: false,
-    light: false,
+    side: Side::Dark,
 };
 
 fn of(name: EmbeddedThemeName, terminal: Terminal) -> Palette {
@@ -50,8 +50,9 @@ fn rgb_of(c: Color) -> Rgb {
 /// Every color a palette draws in, its tints included.
 fn every_color(p: &Palette) -> Vec<Color> {
     let Bar { on: bar, text } = p.bar;
-    let mut all = vec![p.accent, p.success, p.error, p.warning, bar, p.code];
+    let mut all = vec![p.accent, p.success, p.error, p.warning, bar];
     all.extend(text);
+    all.extend(p.code);
     for change in [p.removed, p.added] {
         all.extend([change.sign, change.row, change.word]);
     }
@@ -67,7 +68,11 @@ fn ansi_is_the_terminals_own_colors() {
         DEEP_256,
         Terminal {
             full: true,
-            light: true,
+            side: Side::Light,
+        },
+        Terminal {
+            full: true,
+            side: Side::Unknown,
         },
     ] {
         let p = of(EmbeddedThemeName::Ansi, terminal);
@@ -77,7 +82,7 @@ fn ansi_is_the_terminals_own_colors() {
             [Color::Cyan, Color::Green, Color::Red, Color::Yellow]
         );
         assert_eq!(p.bar.text, None);
-        let tints = Tints::of(!terminal.light, terminal.full);
+        let tints = Tints::of(!terminal.light(), terminal.full);
         assert_eq!(p.removed.row, tints.removed);
         assert_eq!(p.added.word, tints.added_word);
         assert_eq!(p.bar.on, tints.bar);
@@ -113,7 +118,8 @@ fn a_light_theme_never_gets_dark_tints() {
         let light = luminance(bg) >= 0.5;
         let p = of(name, FULL);
         let tints = [p.removed.row, p.removed.word, p.added.row, p.added.word];
-        for tint in tints.into_iter().chain([p.bar.on, p.code]) {
+        let code = p.code.expect("a theme with a background has a code tint");
+        for tint in tints.into_iter().chain([p.bar.on, code]) {
             let tint_light = luminance(rgb_of(tint)) >= 0.5;
             assert_eq!(tint_light, light, "{name:?}: {tint:?} on {bg:?}");
         }

@@ -81,10 +81,11 @@ impl Palette {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::palette::{Terminal, rgb::luminance};
+    use crate::palette::{Side, Terminal, rgb::luminance};
 
     fn on(full: bool) -> Palette {
-        Palette::ansi(Terminal { full, light: false })
+        let side = Side::Dark;
+        Palette::ansi(Terminal { full, side })
     }
 
     /// The horses' colors are their own at either depth: 24-bit where the

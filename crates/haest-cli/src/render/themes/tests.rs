@@ -208,7 +208,7 @@ fn the_samples_code_block_is_erased_in_its_tint() {
     let err = String::from_utf8(err).unwrap();
     let row = err.lines().find(|l| l.contains("assert_eq!")).unwrap();
     let text = "  assert_eq!(greet(\"Ada\"), \"Hello, Ada!\");";
-    let tint = crate::palette::current().code;
+    let tint = crate::palette::current().code.expect("a code tint");
     let erased = crate::markdown::erase(tint, 59 - text.len());
     assert!(row.ends_with(&erased), "{erased:?} ends {row:?}");
 }

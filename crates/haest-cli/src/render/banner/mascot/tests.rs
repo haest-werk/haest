@@ -28,7 +28,8 @@ fn shown(cell: &Span) -> (Option<Color>, Option<Color>) {
 #[test]
 fn every_cell_shows_its_two_pixels_colors() {
     for full in [true, false] {
-        let palette = palette::Palette::ansi(palette::Terminal { full, light: false });
+        let side = palette::Side::Dark;
+        let palette = palette::Palette::ansi(palette::Terminal { full, side });
         for mascot in ALL {
             let pixels = mascot.pixels();
             let color = |y: usize, x: usize| {

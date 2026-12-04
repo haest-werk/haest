@@ -7,10 +7,11 @@ use crate::markdown::{Color, Fill, Line, Span, erase, fill};
 
 /// A code block's rows, its blank ones too, are on the palette's code tint
 /// to the block's edge, in a list item from where its text starts; the
-/// rows around it are on none.
+/// rows around it are on none. (The palette tests draw in: `ansi` on a dark
+/// terminal, which has one.)
 #[test]
 fn a_code_blocks_rows_are_on_the_code_tint() {
-    let tint = crate::palette::current().code;
+    let tint = crate::palette::current().code.expect("a code tint");
     for (md, set_in) in [
         (
             "Intro.\n\n```python\ndef f():\n\n    pass\n```\n\nAfter.\n",
@@ -34,6 +35,28 @@ fn a_code_blocks_rows_are_on_the_code_tint() {
             assert!(text.iter().all(|s| s.style.bg == Some(tint)), "{row:?}");
         }
     }
+}
+
+/// With no code tint (the terminal's own colors on a terminal that said
+/// neither light nor dark) a code block's row sets no background and no
+/// fill: its syntax colors only, as the line mode writes it with nothing
+/// after its text.
+#[test]
+fn with_no_tint_a_code_row_has_no_background_and_no_fill() {
+    let spans = vec![
+        Span::styled("let", crate::markdown::Style::fg(Color::Magenta)),
+        Span::plain(""),
+        Span::plain(" x = 1;"),
+    ];
+    let row = crate::markdown::fence::on_tint(spans.clone(), None);
+    assert_eq!(row.fill, None, "{row:?}");
+    assert!(row.spans.iter().all(|s| s.style.bg.is_none()), "{row:?}");
+    assert_eq!(row.text(), "let x = 1;");
+    assert_eq!(fill(&row, 80), "");
+    let bg = Color::Rgb(1, 2, 3);
+    let tinted = crate::markdown::fence::on_tint(spans, Some(bg));
+    assert_eq!(tinted.fill, Some(Fill { bg, from: 0 }));
+    assert!(tinted.spans.iter().all(|s| s.style.bg == Some(bg)));
 }
 
 /// The tint past a row's text is erased in its background (`ECH`) to the

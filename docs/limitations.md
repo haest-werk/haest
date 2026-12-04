@@ -477,8 +477,11 @@ Tool calls drawn as blocks at a terminal:
 - A light terminal gets the diff's dark shades under `theme = "ansi"`
   when it answers no OSC 11 and sets no `COLORFGBG`, or when haest does
   not query it: under GNU screen, through a pipe (on stdout, or on stdin
-  not yet read to its end), or with keys typed ahead. A theme with a
-  background of its own picks shades on its own side.
+  not yet read to its end), or with keys typed ahead. On such a terminal,
+  light or dark, a code block in the answer gets no shade of its own: its
+  code is colored on the terminal's background, where a shade for the
+  wrong side would be a slab across the answer. A theme with a background
+  of its own picks shades on its own side, a code block's too.
 - Edit and Write draw no diff past 64 KB of diff, or for a write over a
   file over 1 MB; the block then shows what the model read.
 - `/expand` and Ctrl+O show the last output a block cut, not an earlier

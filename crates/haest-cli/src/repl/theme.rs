@@ -75,7 +75,7 @@ pub(super) async fn theme(session: &Session, ui: &TermUi, name: &str) -> anyhow:
         })
         .await?;
     let dir = palette::themes_dir(&config_dir);
-    let groups = palette::grouped(palette::list(&dir), &home, Terminal::here().light);
+    let groups = palette::grouped(palette::list(&dir), &home, Terminal::here().light());
     // Numbered as they are shown.
     let list: Vec<Listed> = groups.iter().flat_map(|(_, group)| group.clone()).collect();
     let mine = place::shown(&dir, &home);

@@ -146,7 +146,7 @@ pub(super) fn derived(name: &str, syntax: &Syntax, terminal: Terminal) -> Option
             on,
             text: Some(depth(fg, terminal.full)),
         },
-        code: fainter(on, under, terminal.full),
+        code: Some(fainter(on, under, terminal.full)),
         dark,
         syntax: *syntax,
     })

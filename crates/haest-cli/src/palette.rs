@@ -20,8 +20,10 @@
 //! 256-color palette's; light under a light theme, or for the terminal's
 //! own colors on a terminal whose background is light: as it answers when
 //! queried (OSC 11, [`background`](mod@background)), else as `COLORFGBG`
-//! says. On a dark tint, code in the terminal's colors takes their bright
-//! half, which reads on red and green where the dim half does not.
+//! says. One that says neither ([`Side::Unknown`]) gets the dark tints
+//! and no code tint: a code block is drawn on no background there. On a
+//! dark tint, code in the terminal's colors takes their bright half, which
+//! reads on red and green where the dim half does not.
 //!
 //! haest draws in the palette [`set`] last installed ([`current`]): the
 //! `theme` setting's once a terminal that shows color opens ([`install`]),
@@ -44,7 +46,7 @@ use syntect::highlighting::{self, Theme};
 pub(crate) use self::mascot::Ink;
 use self::terminal::Tints;
 pub(crate) use self::{
-    terminal::Terminal,
+    terminal::{Side, Terminal},
     themes::{
         DEFAULT, Ground, Listed, Source, find, grouped, install, list, load, slug, themes_dir,
     },
@@ -70,7 +72,10 @@ pub(crate) struct Palette {
     /// Under the human's turn.
     pub(crate) bar: Bar,
     /// Under a code block's rows in the answer: the bar's tint, fainter.
-    pub(crate) code: Color,
+    /// None for the terminal's own colors on a terminal that said neither
+    /// light nor dark: a tint made for one side would be a slab across the
+    /// answer on the other, where a block on no tint still reads (D78).
+    pub(crate) code: Option<Color>,
     /// The tints are dark: code in the terminal's colors on a changed line
     /// is drawn bright.
     dark: bool,
@@ -111,10 +116,14 @@ pub(crate) struct Syntax {
 }
 
 /// The `ansi` theme on a dark terminal that does not say it takes 24-bit
-/// color: what haest draws in until a palette is [`set`].
+/// color: what haest draws in until a palette is [`set`]. Wherever color
+/// shows, [`install`] sets one on the terminal as it says it is first.
 impl Default for Palette {
     fn default() -> Self {
-        Self::ansi(Terminal::default())
+        Self::ansi(Terminal {
+            full: false,
+            side: Side::Dark,
+        })
     }
 }
 
@@ -129,7 +138,9 @@ impl Palette {
     /// The palette of `theme`, named `name`, on `terminal`. A theme with a
     /// background of its own sets every color ([`derive`](mod@derive)); one without
     /// (bat's `ansi` and `base16`s, which name the terminal's own colors)
-    /// gets the terminal's roles and tints, and colors only code.
+    /// gets the terminal's roles and tints, and colors only code; on a
+    /// terminal that said neither light nor dark, the dark tints and no
+    /// code tint.
     pub(crate) fn of(name: &str, theme: &'static Theme, terminal: Terminal) -> Self {
         let syntax = Syntax {
             theme,
@@ -138,8 +149,9 @@ impl Palette {
         if let Some(palette) = derive::derived(name, &syntax, terminal) {
             return palette;
         }
-        let dark = !terminal.light;
+        let dark = !terminal.light();
         let tints = Tints::of(dark, terminal.full);
+        let known = terminal.side != Side::Unknown;
         Self {
             name: name.to_owned(),
             accent: Color::Cyan,
@@ -160,7 +172,7 @@ impl Palette {
                 on: tints.bar,
                 text: None,
             },
-            code: fainter(tints.bar, screen(dark), terminal.full),
+            code: known.then(|| fainter(tints.bar, screen(dark), terminal.full)),
             dark,
             syntax,
         }
@@ -255,7 +267,7 @@ fn depth(rgb: rgb::Rgb, full: bool) -> Color {
 pub(crate) fn dark() -> Palette {
     Palette::ansi(Terminal {
         full: true,
-        light: false,
+        side: Side::Dark,
     })
 }
 
