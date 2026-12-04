@@ -514,24 +514,23 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 - haest-cli: on a light terminal that sets no `COLORFGBG` (macOS Terminal,
   most Linux terminals), the default theme `ansi` drew a diff's shades and
   the bar under your turn dark, under the terminal's dark text: about
-  1.2:1, unreadable. Where it draws in color, haest now asks the terminal
-  its background once at startup (OSC 11, then DA1, which nearly every
-  terminal answers, so one that does not know OSC 11 costs one round
-  trip), and
-  draws light shades on a light one. A terminal that answers neither holds
-  haest up 100 ms (a second over SSH, where the answer itself takes a
-  round trip). Light or dark is the terminal's answer, then `COLORFGBG`,
-  then dark. Not asked: with `NO_COLOR`, `--json` or `--stdio`; through a
-  pipe on stdout (`haest -p | less`), or on stdin until haest has read it
-  to its end (`git diff | haest -p` is asked, once the diff is read), as
-  another program in the pipeline may be reading the terminal (`fzf |
-  haest -p "..."`);
-  where stderr or stdout is on another terminal than the controlling one;
-  from a background job; under GNU screen (one built to relay OSC 11
-  answers after DA1, so the answer would land in the prompt); or when keys
-  typed ahead wait (they stay for the prompt). A key typed during the round
-  trip itself is read with the answer and dropped, but Ctrl+C, Ctrl+\ and
-  Ctrl+Z still signal once the terminal's modes are back.
+  1.2:1, unreadable. Where it draws in color, haest now queries the
+  terminal for its background once at startup (OSC 11, then DA1, which
+  nearly every terminal answers at once, so one that does not know OSC 11
+  costs one round trip), and draws light shades on a light one. A terminal
+  that answers neither holds haest up a second (long enough for a round
+  trip over SSH). Light or dark is the terminal's answer, then
+  `COLORFGBG`, then dark. Not queried: with `NO_COLOR`, `--json` or
+  `--stdio`; through a pipe on stdout (`haest -p | less`), or on stdin
+  until haest has read it to its end (`git diff | haest -p` is queried,
+  once the diff is read), as another program in the pipeline may be
+  reading the terminal (`fzf | haest -p "..."`); where stderr or stdout is
+  on another terminal than the controlling one; from a background job;
+  under GNU screen (one built to relay OSC 11 answers after DA1, so the
+  answer would land in the prompt); or when keys typed ahead wait (they
+  stay for the prompt). A key typed during the round trip itself is read
+  with the answer and dropped, but Ctrl+C, Ctrl+\ and Ctrl+Z still signal
+  once the terminal's modes are back.
 - haest-cli: `haest --help` closes with "Every setting above is also a
   HAEST_* variable", since the settings print before it; it said "below".
   haest-runtime: `/compact`'s description in `BUILTIN_COMMANDS` is spelled

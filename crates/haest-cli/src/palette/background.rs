@@ -1,14 +1,14 @@
 //! The terminal's background, as it answers when queried: OSC 11 (`ESC ]
-//! 11 ; ? ESC \`), then DA1 (`ESC [ c`). Nearly every terminal
-//! answers DA1, and a terminal answers in order, so its answer is the sign
-//! that no answer to OSC 11 is coming: a terminal that does not know OSC 11
-//! costs one round trip. One that answers neither (Eterm, shellinabox)
-//! holds haest up [`WAIT`].
+//! 11 ; ? ESC \`), then DA1 (`ESC [ c`). Nearly every terminal answers
+//! DA1, and a terminal answers in order, so its answer is the sign that no
+//! answer to OSC 11 is coming: a terminal that does not know OSC 11 costs
+//! one round trip. One that answers neither (Eterm, shellinabox) holds
+//! haest up [`WAIT`].
 //!
 //! Queried on the controlling terminal (`/dev/tty`), its keys raw for the
 //! while ([`modes::Changed`]: put back on every way out, a signal's end
-//! too), and read a byte at a time, so a key typed after the answers stays
-//! for the prompt. Not queried:
+//! too), and read a byte at a time ([`answer`]), so a key typed after the
+//! answers stays for the prompt. Not queried:
 //! - through a pipe or a socket on stdout, or on stdin until haest has read
 //!   it to its end: another program in the pipeline may be reading the
 //!   terminal (`haest -p | less`, `fzf | haest -p "why"`), and would find
@@ -28,7 +28,7 @@
 //! A key typed in the round trip itself is read with the answers and lost,
 //! but for the keys that signal (Ctrl+C, Ctrl+\, Ctrl+Z): their signal goes
 //! out once the terminal's modes are back, as the terminal would have sent
-//! it.
+//! it. Past [`MOST`] bytes (a paste), the rest stays for the prompt.
 
 use std::{
     fs::{File, FileType},
@@ -40,25 +40,32 @@ use std::{
     time::{Duration, Instant},
 };
 
+use self::answer::{Answer, Scan};
 use super::rgb::Rgb;
 use crate::{modes, render::file_type};
 
-/// How long a terminal that answers neither question holds haest up.
-const WAIT: Duration = Duration::from_millis(100);
+mod answer;
 
-/// The same over SSH, whose round trip alone may take longer: an answer
-/// that comes once haest has stopped reading lands in the prompt as keys.
-const WAIT_SSH: Duration = Duration::from_secs(1);
+/// How long the answers are waited for: what a terminal that answers
+/// neither question holds haest up, as every other answers DA1 at once.
+/// Long, as an answer that comes once haest stopped reading lands in the
+/// prompt as keys, and a round trip over SSH alone can take hundreds of
+/// milliseconds. Once an answer has begun, one more wait for its end: then
+/// the read stops, whatever comes.
+const WAIT: Duration = Duration::from_secs(1);
+
+/// The most bytes read: both answers take under 100. Past it, what comes
+/// is keys (a paste), and stays for the prompt.
+const MOST: usize = 256;
 
 /// The query: OSC 11, then DA1.
 const QUERY: &[u8] = b"\x1b]11;?\x1b\\\x1b[c";
 
 /// The background of the terminal haest runs in, as it answers; None when
 /// it does not, or is not queried (the module's list). `var` reads the
-/// environment. Blocks up to [`WAIT`] ([`WAIT_SSH`] over SSH).
+/// environment. Blocks up to [`WAIT`], twice that for an answer begun late.
 pub(super) fn query(var: impl Fn(&str) -> Option<String>) -> Option<Rgb> {
-    let wait = wait(&var)?;
-    if shared() || !drawn_on() {
+    if under_screen(var) || shared() || !drawn_on() {
         return None;
     }
     let tty = File::options()
@@ -67,7 +74,7 @@ pub(super) fn query(var: impl Fn(&str) -> Option<String>) -> Option<Rgb> {
         .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK)
         .open("/dev/tty")
         .ok()?;
-    background_of(&tty, wait)
+    background_of(&tty, WAIT)
 }
 
 /// Another program may read the terminal meanwhile: stdout is a pipe or a
@@ -100,17 +107,12 @@ fn drawn_on() -> bool {
         && (!io::stdout().is_terminal() || in_the_foreground(libc::STDOUT_FILENO))
 }
 
-/// How long to wait for the answers where `var` reads the environment;
-/// None under GNU screen, where the terminal is not queried: `STY` is its
-/// own, and a `TERM` of `screen` outside tmux (`TMUX`) may be it, over
-/// SSH too.
-fn wait(var: impl Fn(&str) -> Option<String>) -> Option<Duration> {
+/// haest runs under GNU screen, where `var` reads the environment: `STY`
+/// is its own, and a `TERM` of `screen` outside tmux (`TMUX`) may be it,
+/// over SSH too.
+fn under_screen(var: impl Fn(&str) -> Option<String>) -> bool {
     let screen_term = var("TERM").is_some_and(|t| t.starts_with("screen"));
-    if var("STY").is_some() || (screen_term && var("TMUX").is_none()) {
-        return None;
-    }
-    let ssh = var("SSH_CONNECTION").is_some() || var("SSH_TTY").is_some();
-    Some(if ssh { WAIT_SSH } else { WAIT })
+    var("STY").is_some() || (screen_term && var("TMUX").is_none())
 }
 
 /// The background `tty` answers, waiting up to `wait` for the answers;
@@ -120,7 +122,7 @@ fn wait(var: impl Fn(&str) -> Option<String>) -> Option<Duration> {
 fn background_of(tty: &File, wait: Duration) -> Option<Rgb> {
     let fd = tty.as_raw_fd();
     let before = modes::current(fd)?;
-    let read = {
+    let answer = {
         let _raw = modes::Changed::on(fd, raw);
         // Raw first: a line typed without Enter waits too, readable only
         // once the keys are raw. A terminal that cannot be waited on is
@@ -130,7 +132,6 @@ fn background_of(tty: &File, wait: Duration) -> Option<Rgb> {
         }
         exchange(tty, wait)
     };
-    let answer = scan(&read);
     // To haest's group: the terminal's foreground group, where the
     // terminal sends it.
     signals(&answer.keys, &before)
@@ -139,22 +140,26 @@ fn background_of(tty: &File, wait: Duration) -> Option<Rgb> {
     answer.background
 }
 
-/// Keys raw: each byte read as it comes, nothing echoed, Ctrl+C a byte.
+/// Keys raw: each byte read as it comes (a read returns at the first,
+/// `VMIN` 1, with no timer, `VTIME` 0), nothing echoed, Ctrl+C a byte.
 fn raw(m: &mut libc::termios) {
     m.c_lflag &= !(libc::ICANON | libc::ECHO | libc::ISIG | libc::IEXTEN);
+    m.c_cc[libc::VMIN] = 1;
+    m.c_cc[libc::VTIME] = 0;
 }
 
-/// Writes `tty` the query and reads, a byte at a time, until the answer
-/// to DA1 or `wait` is up: what was read.
-fn exchange(mut tty: &File, wait: Duration) -> Vec<u8> {
-    let mut read = Vec::new();
+/// Writes `tty` the query and reads, a byte at a time, until the answer to
+/// DA1, [`MOST`] bytes, or the wait is up: `wait`, and once an answer has
+/// begun (its ESC), `wait` from then, once.
+fn exchange(mut tty: &File, wait: Duration) -> Answer {
+    let mut scan = Scan::default();
     if tty.write_all(QUERY).is_err() {
-        return read;
+        return scan.end();
     }
     let fd = tty.as_raw_fd();
-    let deadline = Instant::now() + wait;
-    // Scanned whole only at a `c`, the last byte of DA1's answer.
-    while !(read.last() == Some(&b'c') && scan(&read).answered) {
+    let mut deadline = Instant::now() + wait;
+    let mut begun = false;
+    while !scan.answered() && scan.pushed() < MOST {
         let left = deadline.saturating_duration_since(Instant::now());
         match modes::readable(fd, left) {
             Ok(true) => {}
@@ -163,13 +168,19 @@ fn exchange(mut tty: &File, wait: Duration) -> Vec<u8> {
             _ => break,
         }
         match modes::read_byte(fd) {
-            Ok(Some(byte)) => read.push(byte),
+            Ok(Some(byte)) => {
+                if byte == 0x1b && !begun {
+                    begun = true;
+                    deadline = Instant::now() + wait;
+                }
+                scan.push(byte);
+            }
             Err(e) if matches!(e.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock) => {}
             // The terminal hung up, or cannot be read.
             _ => break,
         }
     }
-    read
+    scan.end()
 }
 
 /// `fd` is this process's controlling terminal, and the process is in its
@@ -182,89 +193,6 @@ fn in_the_foreground(fd: RawFd) -> bool {
     let foreground = unsafe { libc::tcgetpgrp(fd) };
     // SAFETY: no memory is passed; it cannot fail.
     foreground != -1 && foreground == unsafe { libc::getpgrp() }
-}
-
-/// What the terminal sent back, as far as it was read.
-#[derive(Debug, Default, PartialEq, Eq)]
-struct Answer {
-    /// Its background, from its answer to OSC 11.
-    background: Option<Rgb>,
-    /// It answered DA1: no answer comes after it.
-    answered: bool,
-    /// What is in neither answer: keys typed meanwhile, an answer cut off.
-    keys: Vec<u8>,
-}
-
-/// What `read` holds: the answer to OSC 11 (`ESC ] 11 ; <color>`, ended by
-/// BEL, `ESC \`, or the next answer's ESC as rxvt-unicode 9.31 ends it), the
-/// answer to DA1 (`ESC [ ? <numbers> c`), and the keys around them.
-fn scan(read: &[u8]) -> Answer {
-    let mut answer = Answer::default();
-    let mut rest = read;
-    while let Some((&first, after)) = rest.split_first() {
-        if let Some((text, after)) = rest.strip_prefix(b"\x1b]").and_then(osc) {
-            if let Some(color) = text.strip_prefix(b"11;").and_then(color) {
-                answer.background = Some(color);
-            }
-            rest = after;
-        } else if let Some(after) = rest.strip_prefix(b"\x1b[?").and_then(da1) {
-            answer.answered = true;
-            rest = after;
-        } else {
-            answer.keys.push(first);
-            rest = after;
-        }
-    }
-    answer
-}
-
-/// An OSC string's text and what follows its end; None when it has not
-/// ended yet. A lone ESC may be rxvt-unicode's end or the start of ST:
-/// the next byte tells.
-fn osc(body: &[u8]) -> Option<(&[u8], &[u8])> {
-    let end = body.iter().position(|&b| b == 0x07 || b == 0x1b)?;
-    let (text, rest) = body.split_at(end);
-    match rest {
-        [0x07, after @ ..] | [0x1b, b'\\', after @ ..] => Some((text, after)),
-        [0x1b] => None,
-        _ => Some((text, rest)),
-    }
-}
-
-/// What follows the answer to DA1, after its `ESC [ ?`: its numbers and
-/// `;`s, then `c`. None when it is not one, or not whole yet.
-fn da1(body: &[u8]) -> Option<&[u8]> {
-    let numbers = body
-        .iter()
-        .take_while(|b| b.is_ascii_digit() || **b == b';')
-        .count();
-    body[numbers..].strip_prefix(b"c")
-}
-
-/// The color in an answer to OSC 11: `rgb:R/G/B` (or rxvt-unicode's
-/// `rgba:R/G/B/A`, its alpha not used), each channel 1 to 4 hex digits,
-/// scaled to 8 bits as X11 scales them.
-fn color(spec: &[u8]) -> Option<Rgb> {
-    let spec = std::str::from_utf8(spec).ok()?;
-    let (channels, count) = match spec.strip_prefix("rgb:") {
-        Some(channels) => (channels, 3),
-        None => (spec.strip_prefix("rgba:")?, 4),
-    };
-    let levels: Vec<u8> = channels.split('/').map(level).collect::<Option<_>>()?;
-    match levels[..] {
-        [r, g, b, ..] if levels.len() == count => Some((r, g, b)),
-        _ => None,
-    }
-}
-
-/// A channel of 1 to 4 hex digits, scaled to 0 to 255 and rounded.
-fn level(hex: &str) -> Option<u8> {
-    if !(1..=4).contains(&hex.len()) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    let value = u32::from_str_radix(hex, 16).ok()?;
-    let max = (1_u32 << (4 * hex.len())) - 1;
-    u8::try_from((value * 255 + max / 2) / max).ok()
 }
 
 /// The signals `keys` ask for, in order, on a terminal whose modes were

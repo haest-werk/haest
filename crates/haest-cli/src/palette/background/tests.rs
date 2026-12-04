@@ -1,5 +1,6 @@
-//! The answers read, and the query written on a pseudo-terminal that
-//! answers both, only DA1, or nothing.
+//! The query written on a pseudo-terminal that answers both questions,
+//! only DA1, nothing, an answer begun late, or a flood of keys; and when
+//! it is not written at all.
 
 use std::{
     fs::File,
@@ -13,138 +14,20 @@ use crate::{ask::tests::terminal, palette::tests::vars};
 
 const WHITE: Rgb = (255, 255, 255);
 
-/// DA1's answer, as xterm gives it.
-const DA1: &str = "\x1b[?62;22c";
-
-fn scanned(read: &str) -> Answer {
-    scan(read.as_bytes())
-}
-
-/// The answer to OSC 11 ends with ST, BEL (macOS Terminal) or the next
-/// answer's ESC (rxvt-unicode 9.31); DA1's ends the exchange.
+/// Not queried under GNU screen: its own `STY`, or a `TERM` of `screen`
+/// outside tmux.
 #[test]
-fn the_background_is_read_however_its_answer_ends() {
-    for end in ["\x1b\\", "\x07", ""] {
-        let answer = scanned(&format!("\x1b]11;rgb:ffff/ffff/ffff{end}{DA1}"));
-        let want = Answer {
-            background: Some(WHITE),
-            answered: true,
-            keys: Vec::new(),
-        };
-        assert_eq!(answer, want, "ended by {end:?}");
-    }
-}
-
-/// A channel is 1 to 4 hex digits, in any case, scaled to 8 bits;
-/// rxvt-unicode's `rgba:` has an alpha, not used.
-#[test]
-fn every_width_of_channel_is_scaled_to_8_bits() {
-    let color = |spec: &str| color(spec.as_bytes());
-    assert_eq!(color("rgb:f/f/f"), Some(WHITE));
-    assert_eq!(color("rgb:0/8/f"), Some((0, 136, 255)));
-    assert_eq!(color("rgb:fd/f6/e3"), Some((0xfd, 0xf6, 0xe3)));
-    assert_eq!(color("rgb:800/800/800"), Some((128, 128, 128)));
-    assert_eq!(color("rgb:FDFD/F6F6/E3E3"), Some((0xfd, 0xf6, 0xe3)));
-    assert_eq!(color("rgb:0000/2b2b/3636"), Some((0, 0x2b, 0x36)));
-    assert_eq!(color("rgba:ffff/ffff/ffff/c000"), Some(WHITE));
-}
-
-/// Anything but three channels of 1 to 4 hex digits (four for `rgba:`)
-/// is no color.
-#[test]
-fn a_color_that_is_not_one_is_none() {
-    for junk in [
-        "",
-        "rgb:",
-        "rgb:ff/ff",
-        "rgb:ff/ff/ff/ff",
-        "rgba:ff/ff/ff",
-        "rgb:fffff/0/0",
-        "rgb://0",
-        "rgb:zz/00/00",
-        "rgb:+f/0/0",
-        "rgb: f/0/0",
-        "#ffffff",
-        "white",
-        "rgb:ff/ff/ff\u{e9}",
-    ] {
-        assert_eq!(color(junk.as_bytes()), None, "{junk:?}");
-    }
-    let answer = scanned(&format!("\x1b]11;rgb:zz/0/0\x07{DA1}"));
-    assert_eq!((answer.background, answer.answered), (None, true));
-}
-
-/// Only DA1 answered: no background, and the exchange is over.
-#[test]
-fn da1_alone_is_no_background_and_the_end() {
-    for da1 in [DA1, "\x1b[?1;2c", "\x1b[?6c", "\x1b[?c"] {
-        let answer = scanned(da1);
-        assert_eq!(
-            (answer.background, answer.answered),
-            (None, true),
-            "{da1:?}"
-        );
-        assert!(answer.keys.is_empty());
-    }
-}
-
-/// Keys typed around the answers are kept apart from them, an arrow key's
-/// escape too; the answer to OSC 10 (the foreground) is not the
-/// background.
-#[test]
-fn keys_around_the_answers_are_keys() {
-    let answer = scanned(&format!(
-        "a\x03\x1b]10;rgb:0/0/0\x07\x1b[A\x1b]11;rgb:ffff/ffff/ffff\x1b\\b{DA1}"
-    ));
-    assert_eq!(answer.background, Some(WHITE));
-    assert!(answer.answered);
-    assert_eq!(answer.keys, b"a\x03\x1b[Ab");
-}
-
-/// Cut off before DA1's answer ends, nothing is answered yet, and an
-/// answer to OSC 11 not yet ended is no background: a lone ESC may still
-/// be ST's first byte.
-#[test]
-fn a_cut_off_answer_is_not_answered_yet() {
-    for cut in [
-        "",
-        "\x1b",
-        "\x1b]11;rgb:ffff/ff",
-        "\x1b]11;rgb:ffff/ffff/ffff\x1b",
-        "\x1b[?62;2",
-        "\x1b[?",
-    ] {
-        let answer = scanned(cut);
-        assert!(!answer.answered, "{cut:?}");
-        assert_eq!(answer.background, None, "{cut:?}");
-    }
-    for cut in [
-        "\x1b]11;rgb:ffff/ffff/ffff\x07",
-        "\x1b]11;rgb:ffff/ffff/ffff\x07\x1b[?62;2",
-    ] {
-        let answer = scanned(cut);
-        assert_eq!((answer.background, answer.answered), (Some(WHITE), false));
-    }
-}
-
-/// Not queried under GNU screen (its own `STY`, or a `TERM` of `screen`
-/// outside tmux); waited for a second over SSH, else 100 ms.
-#[test]
-fn how_long_the_answers_are_waited_for() {
-    let wait_with = |env: &[(&str, &str)]| wait(vars(env));
-    assert_eq!(wait_with(&[("TERM", "xterm-256color")]), Some(WAIT));
-    assert_eq!(wait_with(&[]), Some(WAIT));
-    let ssh = ("SSH_CONNECTION", "10.0.0.1 50000 10.0.0.2 22");
-    assert_eq!(wait_with(&[ssh]), Some(WAIT_SSH));
-    assert_eq!(wait_with(&[("SSH_TTY", "/dev/pts/3")]), Some(WAIT_SSH));
-    assert_eq!(wait_with(&[("STY", "123.pts-0.host")]), None);
-    assert_eq!(wait_with(&[("TERM", "screen")]), None);
-    assert_eq!(wait_with(&[("TERM", "screen.xterm-256color")]), None);
-    assert_eq!(wait_with(&[("TERM", "screen-256color"), ssh]), None);
+fn gnu_screen_is_told_by_sty_or_by_term_outside_tmux() {
+    let screen = |env: &[(&str, &str)]| under_screen(vars(env));
     let tmux = ("TMUX", "/tmp/tmux-501/default,1,0");
-    assert_eq!(wait_with(&[("TERM", "screen-256color"), tmux]), Some(WAIT));
-    assert_eq!(wait_with(&[("TERM", "tmux-256color"), tmux]), Some(WAIT));
-    assert_eq!(wait_with(&[("STY", "1.x"), tmux]), None);
+    assert!(screen(&[("STY", "123.pts-0.host")]));
+    assert!(screen(&[("TERM", "screen")]));
+    assert!(screen(&[("TERM", "screen.xterm-256color")]));
+    assert!(screen(&[("STY", "1.x"), tmux]));
+    assert!(!screen(&[]));
+    assert!(!screen(&[("TERM", "xterm-256color")]));
+    assert!(!screen(&[("TERM", "screen-256color"), tmux]));
+    assert!(!screen(&[("TERM", "tmux-256color"), tmux]));
 }
 
 /// The keys that signal, typed while the keys were raw, are the signals
@@ -193,14 +76,25 @@ fn a_pipe_is_drained_once_its_writer_is_done_and_it_is_read() {
 /// `answer` (nothing when empty). Its thread gives back what it read, and
 /// the keyboard: open until the test lets go of it, as a closed one hangs
 /// the terminal up (and macOS drops what it held).
-fn answering(mut keyboard: File, answer: &'static str) -> JoinHandle<(Vec<u8>, File)> {
+fn answering(keyboard: File, answer: &'static str) -> JoinHandle<(Vec<u8>, File)> {
+    answering_in(keyboard, vec![(Duration::ZERO, answer)])
+}
+
+/// [`answering`] in `parts`, each sent the time before it after the last.
+fn answering_in(
+    mut keyboard: File,
+    parts: Vec<(Duration, &'static str)>,
+) -> JoinHandle<(Vec<u8>, File)> {
     std::thread::spawn(move || {
         let mut queried = Vec::new();
         let mut byte = [0_u8];
         while !queried.ends_with(QUERY) && keyboard.read(&mut byte).unwrap() == 1 {
             queried.push(byte[0]);
         }
-        keyboard.write_all(answer.as_bytes()).unwrap();
+        for (pause, part) in parts {
+            std::thread::sleep(pause);
+            keyboard.write_all(part.as_bytes()).unwrap();
+        }
         (queried, keyboard)
     })
 }
@@ -315,4 +209,49 @@ async fn keys_typed_ahead_stay_and_the_terminal_is_not_queried() {
             "queried with {typed:?} typed ahead"
         );
     }
+}
+
+/// An answer that begins late (here at 600 ms of a 1 s wait) gets one more
+/// wait from its first byte for the rest, so DA1's answer, at 1.3 s, is
+/// read and not left for the prompt. And no more: an answer that never
+/// ends, with keys that keep coming (arrow keys, ESC and all), does not
+/// hold haest up past it.
+#[tokio::test]
+async fn an_answer_begun_late_gets_one_more_wait_and_no_more() {
+    let late = Duration::from_millis(600);
+    let (keyboard, end) = terminal();
+    let white = "\x1b]11;rgb:ffff/ffff/ffff\x07";
+    let parts = vec![(late, white), (Duration::from_millis(700), "\x1b[?62;22c")];
+    let answers = answering_in(keyboard, parts);
+    let background = background_of(&File::from(end.try_clone().unwrap()), WAIT);
+    assert_eq!(background, Some(WHITE));
+    let _keyboard = answers.join().unwrap();
+    assert_eq!(waiting_at(&end), b"", "DA1's answer was left");
+
+    let (keyboard, end) = terminal();
+    let mut parts = vec![(late, "\x1b[?62")];
+    // Keys until 2.1 s: each ESC moving the wait on would take it past 3 s.
+    parts.extend([(Duration::from_millis(100), "\x1b[A"); 15]);
+    let answers = answering_in(keyboard, parts);
+    let started = Instant::now();
+    let background = background_of(&File::from(end.try_clone().unwrap()), WAIT);
+    let took = started.elapsed();
+    assert_eq!(background, None);
+    assert!(took >= late + WAIT && took < late + WAIT * 2, "{took:?}");
+    let _keyboard = answers.join().unwrap();
+}
+
+/// A flood (a paste) is read only to [`MOST`] bytes: the read stops there,
+/// at once, and the rest stays for the prompt.
+#[tokio::test]
+async fn a_flood_is_read_to_its_cap_and_the_rest_stays() {
+    let (keyboard, end) = terminal();
+    let flood: &'static str = "x".repeat(1000).leak();
+    let terminal = answering(keyboard, flood);
+    let started = Instant::now();
+    let background = background_of(&File::from(end.try_clone().unwrap()), WAIT * 20);
+    assert_eq!(background, None);
+    assert!(started.elapsed() < WAIT * 10, "{:?}", started.elapsed());
+    let _keyboard = terminal.join().unwrap();
+    assert_eq!(waiting_at(&end).len(), 1000 - MOST);
 }
