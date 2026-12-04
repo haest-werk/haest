@@ -513,6 +513,9 @@ Elsewhere:
   own foreground jobs), so the pane follows the new size at its next draw
   (the next key, or the status row's next tick during a turn), not at
   once.
+- `haest attach`'s pane does not say `sandbox` on its first row, even
+  when the session holds its edits until `/apply`: what a session tells a
+  watcher when it attaches (its `hello`) carries no workspace mode.
 - The `claude` profile reads part of Claude Code's setup, not all of it
   (see [The `claude` profile](../README.md#the-claude-profile)).
 - A shell or HTTP hook in Claude Code's dialect runs Claude Code's hook
