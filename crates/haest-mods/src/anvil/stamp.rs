@@ -33,7 +33,7 @@ pub(super) fn carries_stamp(text: &str) -> bool {
 /// no line of it closes the fence, after a line that names the fence and
 /// before a line that says the block is answered for good: the turn as
 /// [`AnvilMod`](crate::AnvilMod) hands it to the model.
-pub fn framed(text: &str) -> String {
+pub(crate) fn framed(text: &str) -> String {
     let longest = text
         .split(|c| c != '`')
         .map(str::len)
@@ -45,8 +45,9 @@ pub fn framed(text: &str) -> String {
     format!("{open}{width}{named}\n{fence}\n{text}\n{fence}\n{AFTER}")
 }
 
-/// The text [`framed`] put inside the frame `turn` opens with: the human's
-/// answer, as the model read it. None when `turn` opens any other way (a
+/// The text inside the frame [`AnvilMod`](crate::AnvilMod) put around
+/// `turn`, which it opens with: the human's answer, as the model read it.
+/// None when `turn` opens any other way (a
 /// compaction's summary, a message that quotes a stamp): a stamp outside
 /// the frame was never sent as an answer, and nor is what follows the
 /// frame (a later mod's rewrite, what a gate held).

@@ -125,6 +125,12 @@ impl ModUi for TestUi {
     }
 }
 
+/// `text` as [`AnvilMod`](crate::AnvilMod) frames a user turn that
+/// carries a stamp: what a test forges, or expects a turn to hold.
+pub fn anvil_framed(text: &str) -> String {
+    crate::anvil::stamp::framed(text)
+}
+
 /// The mods' environment: [`CWD`], `workspace`, `ui`.
 pub fn env(ui: Arc<TestUi>, workspace: WorkspaceMode) -> ModEnv {
     ModEnv::new(CWD, workspace, ui)

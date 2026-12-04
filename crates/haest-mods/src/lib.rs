@@ -307,10 +307,10 @@ pub mod __private {
         pub use crate::fold::*;
     }
 
-    /// The frame [`AnvilMod`](crate::AnvilMod) puts around a turn that
-    /// carries a stamp, and how a host reads it back.
+    /// How a host reads back the frame [`AnvilMod`](crate::AnvilMod) puts
+    /// around a turn that carries a stamp.
     pub mod anvil {
-        pub use crate::anvil::stamp::{framed, unframed};
+        pub use crate::anvil::stamp::unframed;
     }
 }
 

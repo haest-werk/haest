@@ -5,8 +5,8 @@ use haest::{
     AssistantMessage, AssistantPart, Message, StopReason,
     core::workspace::WorkspaceMode,
     mods::{
-        __private::anvil::{framed, unframed},
-        AnvilMod, ApprovalDecision, ApprovalRequest, ModEnv, ModUi, Mods,
+        __private::anvil::unframed, AnvilMod, ApprovalDecision, ApprovalRequest, ModEnv, ModUi,
+        Mods,
     },
     settings::AnvilKinds,
 };
@@ -112,7 +112,7 @@ fn a_block_already_stamped_is_never_due() {
     let history = [
         Message::user("go"),
         said(ENV),
-        Message::user(framed(stamp)),
+        Message::user(sent(stamp)),
         said(&format!("Again:\n\n{ENV}")),
     ];
     let now = questions.due(&history);
