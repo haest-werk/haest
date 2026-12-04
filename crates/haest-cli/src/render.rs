@@ -9,7 +9,7 @@
 //!
 //! Nothing it writes to a terminal can act on it: the model's text, a tool
 //! call's input, a server's error and a peer's words all go through [`inert`],
-//! so none of them can move the cursor, set a scroll region or recolour what
+//! so none of them can move the cursor, set a scroll region or recolor what
 //! follows (an approval question included).
 //!
 //! At a terminal the answer is drawn as markdown (`markdown = auto`,
@@ -38,6 +38,7 @@ mod screen;
 mod spinner;
 mod status;
 mod stream;
+mod themes;
 mod thinking;
 mod tone;
 mod tool;
@@ -86,7 +87,7 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     err: E,
     json: bool,
     color: bool,
-    /// `NO_COLOR` is set: lines carry no colour, their modifiers stay.
+    /// `NO_COLOR` is set: lines carry no color, their modifiers stay.
     no_color: bool,
     /// The last thing written to stdout did not end a line.
     open_line: bool,
@@ -155,8 +156,6 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     program: ProgramStatus,
     /// The columns a tool call's block takes, asked as each is drawn.
     columns: fn() -> usize,
-    /// A diff's backgrounds, and the human's turn's.
-    palette: crate::palette::Palette,
     /// Where haest works: paths inside it are shown relative to it.
     place: Option<crate::place::Place>,
     /// The pane's status rows, kept from the frames whether or not a pane
@@ -202,7 +201,6 @@ impl<O: Write, E: Write> Renderer<O, E> {
             thought: Thought::default(),
             program: ProgramStatus::default(),
             columns: || 80,
-            palette: crate::palette::Palette::default(),
             place: None,
             pane_rows: crate::tui::StatusRow::default(),
             cut: None,

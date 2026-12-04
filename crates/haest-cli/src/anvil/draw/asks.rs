@@ -14,10 +14,14 @@ use crate::{
 };
 
 /// The row the agent would pick.
-const RECOMMENDED: Style = Style::fg(palette::SUCCESS);
+fn picked() -> Style {
+    Style::fg(palette::current().success)
+}
 
 /// A row that cannot be undone.
-const DESTRUCTIVE: Style = Style::fg(palette::ERROR);
+fn destructive() -> Style {
+    Style::fg(palette::current().error)
+}
 
 /// `block`'s rows, fields or dials into `frame`; what its head says.
 pub(super) fn body(frame: &mut Frame, block: &Block) -> Vec<Span> {
@@ -50,7 +54,7 @@ fn rows(frame: &mut Frame, block: &Block) {
     let rows = block.options.iter().enumerate().map(|(i, row)| {
         let number = format!("{:>digits$}  ", i + 1);
         let lead = if row.danger {
-            Span::styled(number, DESTRUCTIVE)
+            Span::styled(number, destructive())
         } else {
             Span::plain(number)
         };
@@ -58,10 +62,10 @@ fn rows(frame: &mut Frame, block: &Block) {
         let mut rest = vec![Span::styled(hint, DIM)];
         rest.extend(face(row));
         if recommended == Some(row.value.as_str()) {
-            rest.push(Span::styled("recommended", RECOMMENDED));
+            rest.push(Span::styled("recommended", picked()));
         }
         if row.danger {
-            rest.push(Span::styled("destructive", DESTRUCTIVE));
+            rest.push(Span::styled("destructive", destructive()));
         }
         Row::new(lead, Span::plain(one_line(&row.label)), rest)
     });
@@ -69,7 +73,7 @@ fn rows(frame: &mut Frame, block: &Block) {
 }
 
 /// What a gallery card shows that a terminal cannot: its image as a link,
-/// its swatch as the colours' codes, its typeface by name. Only what the
+/// its swatch as the colors' codes, its typeface by name. Only what the
 /// spec's allowlists pass (§8.3).
 fn face(row: &OptionRow) -> Vec<Span> {
     let mut face = Vec::new();

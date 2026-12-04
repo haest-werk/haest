@@ -14,8 +14,6 @@ use crate::{
     palette,
 };
 
-const CODE: Style = Style::fg(palette::ACCENT);
-
 /// A link or an image open: its URL as shown, the URL its text opens (only
 /// one a terminal may be handed), and where its text starts in the run.
 pub(super) struct Link {
@@ -25,14 +23,14 @@ pub(super) struct Link {
     image: bool,
 }
 
-/// How a heading looks, at any level: bold, in the text's own colour. The
-/// weight sets it off; a colour would be a second accent (PLAN D85).
+/// How a heading looks, at any level: bold, in the text's own color. The
+/// weight sets it off; a color would be a second accent (PLAN D85).
 pub(super) const HEADING: Style = Style::of(Modifier::BOLD);
 
 impl Walk {
     pub(super) fn inline(&mut self, event: Event<'_>) {
         match event {
-            Event::Code(text) => self.text(&text, CODE),
+            Event::Code(text) => self.text(&text, Style::fg(palette::current().accent)),
             Event::InlineHtml(text) | Event::InlineMath(text) | Event::DisplayMath(text) => {
                 self.text(&text, Style::default());
             }
@@ -147,7 +145,7 @@ impl Walk {
             });
         if let Some(marker) = item {
             let check = if done {
-                Span::styled("[x]", Style::fg(palette::SUCCESS))
+                Span::styled("[x]", Style::fg(palette::current().success))
             } else {
                 Span::plain("[ ]")
             };

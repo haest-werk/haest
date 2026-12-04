@@ -22,12 +22,7 @@ use super::{
     open::DueBlock,
     question::{Question, Taken},
 };
-use crate::{
-    ask,
-    render::{Asked, Kind},
-    run::Session,
-    term::TermUi,
-};
+use crate::{ask, run::Session, term::TermUi};
 
 /// The questions of `session` as it starts here: the kinds its `anvil`
 /// setting asks, and the answer it ends with (a resumed one's) already
@@ -129,7 +124,7 @@ async fn answers(ui: &TermUi, blocks: &[DueBlock]) -> Option<Vec<Stamp>> {
         // Its rows are numbered on the screen only in a frame.
         let mut question = Question::new(&due.block, drawn && due.framed);
         loop {
-            let Some(line) = line(ui, &question.ask(), question.hidden()).await else {
+            let Some(line) = ui.line(&question.ask(), question.hidden()).await else {
                 ui.info("Left the questions unanswered: reply at the prompt.");
                 return None;
             };
@@ -145,30 +140,6 @@ async fn answers(ui: &TermUi, blocks: &[DueBlock]) -> Option<Vec<Stamp>> {
         }
     }
     Some(stamps)
-}
-
-/// The line the human types at `question`, drawn as the terminal's own
-/// question, ended with Enter; `hidden`: not shown as it is typed. None on
-/// Ctrl+D (keys typed before it included) or Ctrl+C, or when the question
-/// can no longer be drawn (the conversation ended).
-async fn line(ui: &TermUi, question: &str, hidden: bool) -> Option<String> {
-    let _terminal = ui.stdin.lock().await;
-    // The terminal's status says a question waits, never which.
-    let asking = Asked {
-        kind: Kind::Question,
-        tool: None,
-    };
-    let mut answering = ui.ask(question, None, asking, hidden);
-    if !answering.drawn().await {
-        return None;
-    }
-    // In the TUI's pane while it is up, as an approval is answered there.
-    let line = tokio::select! {
-        line = answering.read() => line,
-        _ = tokio::signal::ctrl_c() => None,
-    };
-    answering.answered(line.as_deref());
-    line
 }
 
 /// Resolves once another program's input waits for a turn (true), or the

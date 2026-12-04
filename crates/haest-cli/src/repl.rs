@@ -26,6 +26,7 @@
 
 mod ended;
 mod quit;
+mod theme;
 
 use std::sync::Arc;
 
@@ -68,8 +69,7 @@ async fn send(session: &Session, hold: Hold, text: String) -> Result<(), Session
 const EXPAND: &str = "expand";
 
 /// What `/help` adds of this terminal's own.
-const TERMINAL_HELP: &str =
-    "In this terminal: /expand shows the last tool output it cut short, whole (Ctrl+O in the TUI).";
+const TERMINAL_HELP: &str = "In this terminal: /expand shows the last tool output it cut short, whole (Ctrl+O in the TUI); /theme picks the colors haest draws in, each shown on the spot.";
 
 /// One line the human typed: a slash command runs on the conversation; text
 /// goes as the human's turn, after the turns that waited. False = quit.
@@ -77,6 +77,10 @@ const TERMINAL_HELP: &str =
 async fn handle(session: &Session, ui: &TermUi, line: &str) -> anyhow::Result<bool> {
     if line.trim().strip_prefix('/') == Some(EXPAND) {
         ui.term.lock().unwrap().expand();
+        return Ok(true);
+    }
+    if let Some(name) = theme::command(line) {
+        theme::theme(session, ui, name).await?;
         return Ok(true);
     }
     let help = line.trim() == "/help";
@@ -275,9 +279,9 @@ async fn commands(session: &Session) -> Vec<String> {
             .commands
             .into_iter()
             .chain(inventory.skills)
-            .chain([EXPAND.to_owned()])
+            .chain([EXPAND.to_owned(), theme::THEME.to_owned()])
             .collect(),
-        Err(_) => vec![EXPAND.to_owned()],
+        Err(_) => vec![EXPAND.to_owned(), theme::THEME.to_owned()],
     }
 }
 

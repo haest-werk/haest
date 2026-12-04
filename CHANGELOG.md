@@ -228,7 +228,7 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   extension, plus `shell`, `console`, `jsx`, `jsonc` and `golang`). A block
   with no language, or one haest does not know, stays plain. The colours
   are the terminal's own 16 (bat's `ansi` theme), so they follow its theme,
-  light or dark. A block streams a line at a time as before, and a string
+  light or dark, unless the `theme` setting picks another. A block streams a line at a time as before, and a string
   or a comment over several lines keeps its colour. The syntaxes load at
   the first block in a named language (about 30 ms); a run with none loads
   nothing. A line of code longer than 16 KiB is drawn plain, and the rest
@@ -317,7 +317,7 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
     code on a changed row takes the terminal's bright colours on a dark
     background.
   - Every colour haest-cli draws comes from one palette
-    (`src/palette.rs`), the one place a theme will replace.
+    (`src/palette.rs`), the one place a theme sets.
 - haest-cli: a code block in the answer is drawn as Claude Code draws it:
   its lines at the answer's text column in its language's colours, with
   no `┌ language` label, no `│ ` before each line and no `└` under it, so
@@ -330,6 +330,38 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   show the session's spend only once it differs from the turn's: the
   first turn showed one figure twice (`$0.0009 · session $0.0009`), and
   now shows it once (PLAN.md D85).
+- haest-cli: color themes (PLAN.md D86). The `theme` setting picks the
+  colors haest draws in at a terminal: `ansi`, the default and the look so
+  far (the terminal's own 16), any other of bat's 32 themes
+  (`catppuccin-mocha`, `dracula`, `github`, `gruvbox-dark`, `nord`,
+  `solarized-light`, ...), or a `.tmTheme` file of your own in
+  `<config_dir>/themes/`, by its file name (one named as one of bat's
+  takes its place). A name is spelled in any case, its spaces and
+  punctuation ignored. A theme with a background of its own sets every
+  color haest draws from its own colors: code in the answer and in a diff,
+  the accent (inline code, the prompt's `❯`), what says a call worked or
+  failed and a warning, the shades under a diff's lines (the theme's own
+  where it sets them, else its red and green mixed into its background,
+  so a light theme gets light shades) and the bar under your turn. haest
+  never paints the terminal's background, so a theme reads as meant on a
+  background like its own. 24-bit where `COLORTERM` says so, otherwise
+  each color is the 256-color palette's nearest. `NO_COLOR`, a pipe,
+  `--json` and `--stdio` get no color, as before. A name with no theme,
+  or a file haest cannot read as one, is named in one warning, and haest
+  draws in `ansi`. Reading theme files adds the `plist` and `quick-xml`
+  crates to the build (syntect's `plist-load`).
+- haest-cli: `/theme`, in the line mode and the TUI, lists the themes,
+  numbered. A number or a name draws in that theme at once, with a sample
+  in it: your turn, an answer with code, an edit's diff and a failed
+  command. Enter keeps it for the run, Ctrl+D or Ctrl+C goes back to the
+  theme before. `/theme <name>` skips the list. haest never writes your
+  config file, so keeping a theme prints the `theme = "<name>"` line for
+  `<config_dir>/config.toml`, and `HAEST_THEME=<name>`. `haest attach` has
+  no `/theme`.
+- haest-config: the `theme` setting (`HAEST_THEME`, `--theme`) and
+  `Config::theme`, a `String`, default `"ansi"`. The settings key is new;
+  nothing else in the wire formats changed. The `markdown` setting's
+  description no longer says a code block's syntax is not highlighted.
 
 ### Breaking changes
 

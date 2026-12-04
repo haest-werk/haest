@@ -7,14 +7,16 @@
 
 use anvil_md::{Block, Kind, TaskState};
 
-use super::{DIM, Frame, PROMPT, Row, WARN};
+use super::{DIM, Frame, PROMPT, Row, warn};
 use crate::{
     markdown::{self, Span, Style, anvil_fences, one_line},
     palette,
 };
 
 /// A note that says something is dangerous.
-const DANGER: Style = Style::fg(palette::ERROR);
+fn danger() -> Style {
+    Style::fg(palette::current().error)
+}
 
 /// `block`'s content into `frame`; what its head says.
 pub(super) fn body(frame: &mut Frame, block: &Block) -> Vec<Span> {
@@ -55,8 +57,8 @@ fn note(frame: &mut Frame, block: &Block) -> Vec<Span> {
     top(frame, block);
     prose(frame, &block.prose);
     let head = match block.attr("tone") {
-        Some("warn") => Span::styled("warning", WARN),
-        Some("danger") => Span::styled("danger", DANGER),
+        Some("warn") => Span::styled("warning", warn()),
+        Some("danger") => Span::styled("danger", danger()),
         _ => Span::styled("note", DIM),
     };
     vec![head]

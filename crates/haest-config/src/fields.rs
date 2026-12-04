@@ -219,6 +219,10 @@ pub struct Config {
     /// `-p`, `--json`, `--stdio` and a stdin, stdout or stderr that is not
     /// a terminal always draw lines.
     pub ui: UiMode,
+    /// The colors haest-cli draws in, by the theme's name, as written:
+    /// haest-cli looks it up and says when it has none by that name.
+    /// Default `ansi`, the terminal's own colors.
+    pub theme: String,
 }
 
 impl Config {
@@ -228,7 +232,7 @@ impl Config {
     /// off, no routing, a ring of 1000 frames, not driven over stdio, no
     /// control socket, no broker link, no hooks, markdown drawn at a
     /// terminal, the spinner on, the status reported to the terminal, `ui =
-    /// line`.
+    /// line`, `theme = ansi`.
     pub fn bare(cwd: impl Into<PathBuf>, home: impl Into<PathBuf>) -> Self {
         Settings::bare(cwd, home).into()
     }
@@ -320,6 +324,7 @@ impl From<Settings> for Config {
             spinner: true,
             term_status: TermStatus::Auto,
             ui: UiMode::Line,
+            theme: "ansi".into(),
         }
     }
 }
@@ -352,6 +357,7 @@ impl fmt::Debug for Config {
             spinner,
             term_status,
             ui,
+            theme,
         } = self;
         f.debug_struct("Config")
             .field("settings", settings)
@@ -374,6 +380,7 @@ impl fmt::Debug for Config {
             .field("spinner", spinner)
             .field("term_status", term_status)
             .field("ui", ui)
+            .field("theme", theme)
             .finish()
     }
 }

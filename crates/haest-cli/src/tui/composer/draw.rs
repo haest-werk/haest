@@ -100,7 +100,7 @@ impl Layout {
         let height = usize::from(area.height.max(1));
         let first = (row + 1).saturating_sub(height);
         let shown = self.rows.iter().enumerate().skip(first).take(height);
-        let accent = ratatui_style(markdown::Style::fg(palette::ACCENT));
+        let accent = ratatui_style(markdown::Style::fg(palette::current().accent));
         for (y, (i, text)) in (area.y..).zip(shown) {
             let lead = if i == 0 { PREFIX } else { INDENT };
             buf.set_stringn(area.x, y, lead, area.width.into(), accent);

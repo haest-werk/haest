@@ -90,6 +90,25 @@ async fn code_web_search_and_switch_words_read_as_asked() {
     assert_eq!(s.image_models, Some(Vec::new()));
 }
 
+/// `theme` is `ansi` unset, and any name a file, the variable or the flag
+/// gives: which names a theme is the terminal's to say, so none is refused
+/// here.
+#[tokio::test]
+async fn the_theme_is_ansi_unless_named() {
+    let bare = run("/w", &[], &[], &[]).await.unwrap().config;
+    assert_eq!(bare.theme, "ansi");
+    let from_file = run("/w", &[(USER_FILE, r#"theme = "dracula""#)], &[], &[]);
+    assert_eq!(from_file.await.unwrap().config.theme, "dracula");
+    let env = [("HAEST_THEME", "Catppuccin Mocha")];
+    assert_eq!(
+        run("/w", &[], &env, &[]).await.unwrap().config.theme,
+        "Catppuccin Mocha"
+    );
+    let flag = run("/w", &[], &env, &[("theme", "my-own")]).await.unwrap();
+    assert_eq!(flag.config.theme, "my-own");
+    assert_eq!(flag.config.get("theme").as_deref(), Some("my-own"));
+}
+
 /// Every setting's bare value round-trips, and its example (what the settings
 /// reference shows) is a value it takes that is not the bare one.
 #[test]

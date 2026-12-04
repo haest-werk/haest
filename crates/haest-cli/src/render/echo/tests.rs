@@ -1,7 +1,7 @@
 //! The human's turn on the screen.
 
 use super::*;
-use crate::{palette::DARK, render::screen::Tty};
+use crate::render::screen::Tty;
 
 fn texts(rows: &[Line]) -> Vec<String> {
     rows.iter().map(Line::text).collect()
@@ -11,19 +11,20 @@ fn texts(rows: &[Line]) -> Vec<String> {
 /// on the bar's tint.
 #[test]
 fn the_humans_turn_is_a_bar_led_by_the_accents_prompt() {
-    let rows = echo_rows("hello", 20, DARK);
+    let dark = palette::dark();
+    let rows = echo_rows("hello", 20, &dark);
     assert_eq!(texts(&rows), [format!("❯ hello{:13}", "")]);
     let lead = &rows[0].spans[0];
-    assert_eq!(lead.style.fg, Some(palette::ACCENT));
+    assert_eq!(lead.style.fg, Some(dark.accent));
     let all = rows.iter().flat_map(|r| &r.spans);
-    assert!(all.clone().all(|s| s.style.bg == Some(DARK.bar())));
+    assert!(all.clone().all(|s| s.style.bg == Some(dark.bar().0)));
 }
 
 /// A long turn, and one of several lines, goes on under its first row's
 /// text, every row as wide as the bar.
 #[test]
 fn a_long_turn_goes_on_under_its_first_rows_text() {
-    let rows = echo_rows("one two three four\nfive", 12, DARK);
+    let rows = echo_rows("one two three four\nfive", 12, &palette::dark());
     let texts = texts(&rows);
     assert!(texts.len() >= 3, "{texts:?}");
     assert!(texts[0].starts_with("❯ one"), "{texts:?}");
@@ -97,7 +98,7 @@ fn an_empty_line_leaves_nothing() {
     assert_eq!(tty.rows(), ["before"]);
 }
 
-/// With `NO_COLOR` the turn is `❯ text`: no colour, no bar's padding.
+/// With `NO_COLOR` the turn is `❯ text`: no color, no bar's padding.
 #[test]
 fn with_no_color_the_turn_is_plain() {
     let tty = Tty::default();

@@ -157,8 +157,8 @@ async fn an_approval_is_answered_in_the_pane() {
 #[test]
 fn the_humans_turn_goes_into_the_transcript_as_a_block() {
     let (tx, mut handoffs) = mpsc::unbounded_channel();
-    let mut renderer = Renderer::new(std::io::sink(), std::io::sink(), false, false)
-        .tool_blocks(|| 60, crate::palette::Palette::default());
+    let mut renderer =
+        Renderer::new(std::io::sink(), std::io::sink(), false, false).tool_blocks(|| 60);
     renderer.set_pane(Some(PaneHandle::new(tx)));
     let inline = Inline::new(TestBackend::new(60, 14)).unwrap();
     let mut app = App::new(inline, Composer::new(None), false);

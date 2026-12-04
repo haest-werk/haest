@@ -26,7 +26,9 @@ const GUTTER: &str = "│ ";
 const PROMPT: Style = Style::of(Modifier::BOLD);
 
 /// A warning, a cut-off fence, a warning note.
-const WARN: Style = Style::fg(palette::WARNING);
+fn warn() -> Style {
+    Style::fg(palette::current().warning)
+}
 
 /// `body`, an ANVIL fence's text, at `width` columns; `closed`: its closing
 /// fence came. Unclosed, it is parsed as the stream it is (every block
@@ -167,8 +169,8 @@ impl Frame {
     fn warnings<'a>(&mut self, warnings: impl Iterator<Item = &'a String>) {
         for warning in warnings {
             self.hanging(
-                Span::styled("! ", WARN),
-                &[Span::styled(one_line(warning), WARN)],
+                Span::styled("! ", warn()),
+                &[Span::styled(one_line(warning), warn())],
             );
         }
     }
@@ -196,7 +198,7 @@ impl Frame {
         if closed {
             lines.push(Line::from(vec![Span::styled("└", DIM)]));
         } else {
-            let cut = Span::styled("cut off: the answer ended before this block closed", WARN);
+            let cut = Span::styled("cut off: the answer ended before this block closed", warn());
             lines.extend(edge("└ ", &[cut]));
         }
         lines

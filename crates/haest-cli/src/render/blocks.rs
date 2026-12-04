@@ -14,7 +14,7 @@ use super::{
 };
 use crate::{
     markdown::{self, Line},
-    palette::Palette,
+    palette,
     place::Place,
 };
 
@@ -56,11 +56,9 @@ impl<O: Write, E: Write> Renderer<O, E> {
         }
     }
 
-    /// Tool blocks are `columns()` wide, a diff on `palette`'s
-    /// backgrounds.
-    pub(crate) fn tool_blocks(mut self, columns: fn() -> usize, palette: Palette) -> Self {
+    /// Tool blocks are `columns()` wide.
+    pub(crate) fn tool_blocks(mut self, columns: fn() -> usize) -> Self {
         self.columns = columns;
-        self.palette = palette;
         self
     }
 
@@ -76,9 +74,10 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// `call`'s block, once `output` answered it after `duration_ms`.
     pub(super) fn tool_result(&mut self, call: &ToolCall, output: &ToolOutput, duration_ms: u64) {
         self.end_line();
+        let palette = palette::current();
         let look = Look {
             width: (self.columns)(),
-            palette: self.palette,
+            palette: &palette,
             expand: if self.pane.is_some() {
                 EXPAND_PANE
             } else {
@@ -139,7 +138,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
         }
     }
 
-    /// `row` as stderr shows it: styled where colour shows, its modifiers
+    /// `row` as stderr shows it: styled where color shows, its modifiers
     /// alone with `NO_COLOR`, its text alone where styles do not show. A
     /// diff row's padding, there only for its background, shows only with
     /// the background.

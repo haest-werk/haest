@@ -2,7 +2,7 @@
 //! Edit carry: every line numbered by the file, a removed line on a red
 //! background and an added one on green, the words that changed on a
 //! stronger one, the lines around it as they are, and `⋮` between hunks.
-//! A new file is its lines, numbered. The code is coloured as the file's
+//! A new file is its lines, numbered. The code is colored as the file's
 //! language (PLAN D83), the old side and the new side each by a
 //! [`Highlighter`] of its own fed its lines in order, so a line carries
 //! what the one before it left open; the diff's backgrounds go on top.
@@ -15,7 +15,7 @@ use super::rows;
 use crate::{
     highlight::Highlighter,
     markdown::{Color, DIM, Span, Style},
-    palette::{self, Palette},
+    palette::{Change, Palette},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,9 +91,9 @@ impl Diff {
         })
     }
 
-    /// Its rows at `width` columns, the code coloured as the file at
-    /// `path`'s; a new file's lines with their numbers only.
-    pub(super) fn rows(&self, path: &str, width: usize, palette: Palette) -> Vec<Vec<Span>> {
+    /// Its rows at `width` columns in `palette`, the code colored as the
+    /// file at `path`'s; a new file's lines with their numbers only.
+    pub(super) fn rows(&self, path: &str, width: usize, palette: &Palette) -> Vec<Vec<Span>> {
         let creates = self.creates();
         let digits = self
             .lines()
@@ -104,7 +104,8 @@ impl Diff {
             .len();
         let marks = marks(&self.0);
         let language = language(path);
-        let (mut old, mut new) = (Highlighter::new(language), Highlighter::new(language));
+        let highlighter = || Highlighter::new_with_colors(language, &palette.syntax);
+        let (mut old, mut new) = (highlighter(), highlighter());
         let mut rows = Vec::new();
         for (item, marks) in self.0.iter().zip(&marks) {
             let Item::Line(line) = item else {
@@ -113,7 +114,7 @@ impl Diff {
             };
             let number = format!(" {:>digits$} ", line.number);
             let side = if creates { Side::Same } else { line.side };
-            let (bg, word, sign, fg, code) = match side {
+            let (change, sign, code) = match side {
                 Side::Same => {
                     if !creates {
                         old.line(&line.text);
@@ -123,21 +124,14 @@ impl Diff {
                     rows.push(row);
                     continue;
                 }
-                Side::Removed => (
-                    palette.removed,
-                    palette.removed_word,
-                    '-',
-                    palette::REMOVED,
-                    &mut old,
-                ),
-                Side::Added => (
-                    palette.added,
-                    palette.added_word,
-                    '+',
-                    palette::ADDED,
-                    &mut new,
-                ),
+                Side::Removed => (palette.removed, '-', &mut old),
+                Side::Added => (palette.added, '+', &mut new),
             };
+            let Change {
+                sign: fg,
+                row: bg,
+                word,
+            } = change;
             let on = Style::default().on(bg);
             let mut row = vec![Span::styled(
                 format!("{number}{sign}"),

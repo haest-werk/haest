@@ -1,6 +1,6 @@
-//! How a line is coloured where colour shows: the work's own lines dim, the
+//! How a line is colored where color shows: the work's own lines dim, the
 //! model's thinking dim and italic, a failure and a warning in their
-//! colours ([`crate::palette`]), the answer plain. A line keeps its tone
+//! colors ([`crate::palette`]), the answer plain. A line keeps its tone
 //! until it is written, where it is painted (stderr, the prompt) or drawn
 //! (the TUI's pane), both from the one style here.
 
@@ -29,12 +29,12 @@ impl Tone {
             Self::Plain => Style::default(),
             Self::Dim => Style::of(Modifier::DIM),
             Self::Thought => Style::of(Modifier::DIM | Modifier::ITALIC),
-            Self::Error => Style::fg(palette::ERROR),
-            Self::Warning => Style::fg(palette::WARNING),
+            Self::Error => Style::fg(palette::current().error),
+            Self::Warning => Style::fg(palette::current().warning),
         }
     }
 
-    /// This tone with no colour (`NO_COLOR`): its modifiers alone, so a
+    /// This tone with no color (`NO_COLOR`): its modifiers alone, so a
     /// dim line stays dim and a red one is plain.
     pub(crate) fn uncolored(self) -> Self {
         match self {
@@ -53,7 +53,7 @@ impl Tone {
     }
 }
 
-/// `line` with no colour (`NO_COLOR`): each span in its modifiers alone.
+/// `line` with no color (`NO_COLOR`): each span in its modifiers alone.
 pub(crate) fn uncolored(mut line: Line) -> Line {
     for span in &mut line.spans {
         span.style = Style::of(span.style.add);
@@ -63,7 +63,7 @@ pub(crate) fn uncolored(mut line: Line) -> Line {
 
 impl<O: Write, E: Write> Renderer<O, E> {
     /// `NO_COLOR` is set (`no_color`): every line it writes, the answer's
-    /// and its own, carries no colour; bold, dim and the rest stay
+    /// and its own, carries no color; bold, dim and the rest stay
     /// (no-color.org).
     pub(crate) fn with_no_color(mut self, no_color: bool) -> Self {
         self.no_color = no_color;
@@ -71,7 +71,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
     }
 
     /// `NO_COLOR` is set: what draws for this renderer (the TUI's pane)
-    /// draws no colour either.
+    /// draws no color either.
     pub(crate) fn no_color(&self) -> bool {
         self.no_color
     }
@@ -92,9 +92,9 @@ mod tests {
         assert_eq!(Tone::Error.paint("a", false), "a");
     }
 
-    /// With `NO_COLOR` no tone has a colour, and each keeps its modifiers.
+    /// With `NO_COLOR` no tone has a color, and each keeps its modifiers.
     #[test]
-    fn no_tone_has_a_colour_with_no_color() {
+    fn no_tone_has_a_color_with_no_color() {
         for tone in [
             Tone::Plain,
             Tone::Dim,
@@ -108,9 +108,9 @@ mod tests {
         }
     }
 
-    /// A line with no colour keeps its text and its modifiers.
+    /// A line with no color keeps its text and its modifiers.
     #[test]
-    fn a_line_with_no_colour_keeps_its_text_and_modifiers() {
+    fn a_line_with_no_color_keeps_its_text_and_modifiers() {
         let bold = Modifier::BOLD;
         let line = Line::from(vec![
             Span::styled("def", Style::fg(Color::Magenta)),

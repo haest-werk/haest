@@ -33,7 +33,7 @@ whole config files.
 | Caps | [`max_turn_usd`](#max_turn_usd), [`max_turn_tokens`](#max_turn_tokens), [`max_request_tokens`](#max_request_tokens), [`max_turn_steps`](#max_turn_steps), [`max_turn_minutes`](#max_turn_minutes), [`max_repeats`](#max_repeats), [`max_conversation_usd`](#max_conversation_usd), [`max_conversation_tokens`](#max_conversation_tokens), [`wind_down_at`](#wind_down_at), [`context_window`](#context_window), [`compact_at`](#compact_at), [`timeouts`](#timeouts), [`limits`](#limits) |
 | Subagents | [`max_agent_turns`](#max_agent_turns), [`max_agent_depth`](#max_agent_depth), [`max_subagents`](#max_subagents), [`subagent_usd`](#subagent_usd), [`subagent_steps`](#subagent_steps), [`subagent_minutes`](#subagent_minutes), [`subagent_budgets`](#subagent_budgets) |
 | Watching and driving | [`event_ring`](#event_ring), [`stdio`](#stdio), [`background_session`](#background_session), [`control_socket`](#control_socket), [`control_dir`](#control_dir), [`broker_url`](#broker_url), [`broker_access`](#broker_access), [`durable`](#durable) |
-| Terminal | [`spinner`](#spinner), [`markdown`](#markdown), [`term_status`](#term_status), [`ui`](#ui) |
+| Terminal | [`spinner`](#spinner), [`markdown`](#markdown), [`term_status`](#term_status), [`ui`](#ui), [`theme`](#theme) |
 | Paths | [`data_dir`](#data_dir), [`config_dir`](#config_dir), [`debug`](#debug) |
 | [Profiles](#profiles) | the built-in ones, and your own |
 
@@ -986,7 +986,7 @@ flag          --spinner=false
 ### `markdown`
 
 How the answer shows when stdout is a terminal: auto (drawn as markdown: tables, code blocks, lists, headings, emphasis, links; not at TERM=dumb) or off (what a pipe gets). Whatever this says, a file gets the model's text byte for byte, a pipe that text with control characters as escapes, a --json stream its JSON.
-`haest -p ... > out.md` writes the model's text byte for byte whatever this says. Drawn, a table gets box borders and its columns aligned; one wider than the terminal wraps its cells at their spaces, and one whose words do not all fit even so shows each row as `header: value` lines. A code block is never wrapped or reflowed, and its syntax is not highlighted. A link shows its URL after its text, and is a link the terminal opens when the terminal is known to support them (OSC 8; `FORCE_HYPERLINK=1` or `0` decides for any terminal). The answer is drawn a block at a time, once nothing after it can change it: a paragraph, a table or a quote at the blank line after it, a list item when the next one starts, a code block line by line. Whatever is left when the turn ends, fails or is interrupted is drawn then. Since each block is drawn on its own, a link by reference (`[text][name]`) shows as written and its `[name]: url` line shows dimmed where it is, unless both are in one quote or list.
+`haest -p ... > out.md` writes the model's text byte for byte whatever this says. Drawn, a table gets box borders and its columns aligned; one wider than the terminal wraps its cells at their spaces, and one whose words do not all fit even so shows each row as `header: value` lines. A code block is never wrapped or reflowed, and its code is colored by its language (in the `theme`'s colors) when the fence names one haest knows. A link shows its URL after its text, and is a link the terminal opens when the terminal is known to support them (OSC 8; `FORCE_HYPERLINK=1` or `0` decides for any terminal). The answer is drawn a block at a time, once nothing after it can change it: a paragraph, a table or a quote at the blank line after it, a list item when the next one starts, a code block line by line. Whatever is left when the turn ends, fails or is interrupted is drawn then. Since each block is drawn on its own, a link by reference (`[text][name]`) shows as written and its `[name]: url` line shows dimmed where it is, unless both are in one quote or list.
 
 - Takes: one of `auto`, `off`
 - Default: `auto`
@@ -1026,6 +1026,21 @@ How an interactive haest draws itself at a terminal: line (the answer and its wo
 config.toml   ui = "tui"
 variable      HAEST_UI=tui
 flag          --ui tui
+```
+
+### `theme`
+
+The colors haest draws in at a terminal: ansi (the terminal's own 16), one of bat's themes (catppuccin-mocha, dracula, github, ...; /theme lists them) or a .tmTheme file of your own in &lt;config_dir>/themes, by its file name. Spelled in any case, spaces and punctuation ignored.
+A theme colors code (in the answer's code blocks and in a tool call's diff), the accent (inline code, the mark before your prompt), what says how something went (a call that worked or failed, a warning) and the tints under a diff's changed lines and under your turn. `ansi`, the default, follows the terminal's own theme, light or dark. A theme with a background of its own colors all of these from its own colors, and a light one gets light tints; haest never paints the terminal's background, so a theme reads as meant on a background like its own. 24-bit where `COLORTERM` is `truecolor` or `24bit`, else each color is the 256-color palette's nearest. `NO_COLOR`, a pipe, `--json` and `--stdio` get no color whatever this says. A name haest has no theme for, or a file it cannot read as one, is named in one warning and haest draws in `ansi`. `/theme` lists the themes and shows a sample of code and a diff in the one you pick, on the spot; it never writes your config file, so it prints the line that keeps it.
+
+- Takes: text
+- Default: `ansi`
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   theme = "dracula"
+variable      HAEST_THEME=dracula
+flag          --theme dracula
 ```
 
 ## Paths

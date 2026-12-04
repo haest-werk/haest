@@ -48,12 +48,15 @@ libc = "0.2"
 # The answer drawn as markdown at a terminal (markdown.rs): CommonMark and
 # GitHub's tables, parsed; no HTML writer, no command line.
 pulldown-cmark = { version = "0.13.6", default-features = false }
-# Code coloured by its language (src/highlight.rs, PLAN D83): Sublime Text
+# Code colored by its language (src/highlight.rs, PLAN D83): Sublime Text
 # syntaxes run a line at a time, so a fence that streams keeps its state from
-# line to line. `regex-fancy`: pure Rust, no oniguruma C build.
-syntect = { version = "5.3", default-features = false, features = ["parsing", "regex-fancy"] }
+# line to line. `regex-fancy`: pure Rust, no oniguruma C build. `plist-load`:
+# a theme of the human's own, a `.tmTheme` file (src/palette/themes.rs, PLAN
+# D86); it brings `plist`.
+syntect = { version = "5.3", default-features = false, features = ["parsing", "regex-fancy", "plist-load"] }
 # bat's syntaxes for syntect (TypeScript, TSX, TOML and 200 more beside
-# syntect's own) and its `ansi` theme: the terminal's own 16 colors.
+# syntect's own) and its 32 themes, `ansi` (the terminal's own 16 colors) the
+# default.
 two-face = { version = "0.5.3", default-features = false, features = ["syntect-fancy"] }
 # Columns on a terminal, CJK and emoji wide: tables, wrapping, the pane's
 # caret.

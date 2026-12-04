@@ -1,6 +1,9 @@
 //! Tool calls' blocks.
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::LazyLock,
+};
 
 use haest::ToolOutput;
 use serde_json::json;
@@ -15,12 +18,17 @@ pub(in crate::render) fn shell(stdout: &str, exit: i64) -> ToolOutput {
     out.with_result(json!({"kind": "shell", "stdout": stdout, "stderr": "", "exitCode": exit}))
 }
 
-const LOOK: Look<'static> = Look {
-    width: 60,
-    palette: crate::palette::DARK,
-    expand: "/expand",
-    place: None,
-};
+/// `ansi` on a dark terminal that takes 24-bit color.
+static DARK: LazyLock<Palette> = LazyLock::new(crate::palette::dark);
+
+fn look() -> Look<'static> {
+    Look {
+        width: 60,
+        palette: &DARK,
+        expand: "/expand",
+        place: None,
+    }
+}
 
 fn texts(rows: &[Line]) -> Vec<String> {
     rows.iter().map(Line::text).collect()
@@ -35,12 +43,12 @@ fn spans_with<'a>(rows: &'a [Line], text: &str) -> Vec<&'a Span> {
 }
 
 /// A block starts on a row of its own after a blank one, with a bullet
-/// in the colour of how the call ended, the tool's name in bold and the
+/// in the color of how the call ended, the tool's name in bold and the
 /// input that says what it did.
 #[test]
-fn a_block_opens_with_a_header_coloured_by_how_the_call_ended() {
+fn a_block_opens_with_a_header_colored_by_how_the_call_ended() {
     let bash = call("Bash", json!({"command": "python3 greet.py"}));
-    let ok = block(&bash, &shell("hi\n", 0), 3, LOOK);
+    let ok = block(&bash, &shell("hi\n", 0), 3, look());
     assert_eq!(ok.rows[0].text(), "");
     let header = &ok.rows[1];
     assert!(header.text().contains("Bash") && header.text().contains("python3 greet.py"));
@@ -51,7 +59,7 @@ fn a_block_opens_with_a_header_coloured_by_how_the_call_ended() {
             .add
             .contains(Modifier::BOLD)
     );
-    let failed = block(&bash, &shell("boom\n", 1), 3, LOOK);
+    let failed = block(&bash, &shell("boom\n", 1), 3, look());
     assert_eq!(failed.rows[1].spans[0].style.fg, Some(Color::Red));
 }
 
@@ -64,7 +72,7 @@ fn a_long_output_shows_its_first_rows_and_keeps_the_whole() {
         &call("Bash", json!({"command": "seq 1 40"})),
         &shell(&seq, 0),
         3,
-        LOOK,
+        look(),
     );
     let shown = texts(&b.rows);
     assert!(shown.len() <= 2 + body::OUTPUT_ROWS, "{shown:?}");
@@ -85,7 +93,7 @@ fn a_long_output_shows_its_first_rows_and_keeps_the_whole() {
         &call("Bash", json!({"command": "echo"})),
         &shell("a\nb\n", 0),
         3,
-        LOOK,
+        look(),
     );
     assert!(short.whole.is_none());
     assert_eq!(short.rows.len(), 4);
@@ -100,11 +108,11 @@ fn every_row_fits_the_width() {
         &call("Bash", json!({"command": cmd})),
         &shell(&long, 0),
         3,
-        LOOK,
+        look(),
     );
     assert_eq!(b.rows.len(), 3, "one row each: {:?}", texts(&b.rows));
     assert!(
-        b.rows.iter().all(|r| r.width() < LOOK.width),
+        b.rows.iter().all(|r| r.width() < look().width),
         "{:?}",
         texts(&b.rows)
     );
@@ -118,7 +126,7 @@ fn a_tools_output_cannot_act_on_the_terminal() {
         &call("Bash", json!({"command": "x"})),
         &shell("\x1b[2Jgone\n", 0),
         3,
-        LOOK,
+        look(),
     );
     let all: String = b.rows.iter().map(Line::text).collect();
     assert!(!all.contains('\x1b') && all.contains("gone"), "{all:?}");
@@ -132,7 +140,7 @@ fn a_failed_command_says_its_exit_code_in_red() {
         &call("Bash", json!({"command": "python3 x.py"})),
         &out,
         3,
-        LOOK,
+        look(),
     );
     let code = spans_with(&b.rows, "2");
     assert!(!code.is_empty(), "{:?}", texts(&b.rows));
@@ -149,7 +157,7 @@ fn a_failed_call_shows_its_error_and_a_slow_one_its_time() {
         &edit,
         &ToolOutput::error("old_string not found"),
         2500,
-        LOOK,
+        look(),
     );
     let said = spans_with(&b.rows, "not found");
     assert_eq!(said[0].style.fg, Some(Color::Red));
@@ -169,7 +177,7 @@ fn edit_output() -> ToolOutput {
 #[test]
 fn an_edit_shows_a_numbered_diff_with_its_changed_words_marked() {
     let edit = call("Edit", json!({"file_path": "/p/g.py"}));
-    let b = block(&edit, &edit_output(), 3, LOOK);
+    let b = block(&edit, &edit_output(), 3, look());
     let rows = texts(&b.rows);
     let at = |text: &str| rows.iter().position(|r| r.contains(text)).unwrap();
     assert!(rows[2].contains('1'), "the counts: {rows:?}");
@@ -180,7 +188,7 @@ fn an_edit_shows_a_numbered_diff_with_its_changed_words_marked() {
     );
     assert!(rows[at("def greet")].contains(" 1 "), "{rows:?}");
     assert!(rows[at("if x:")].contains(" 5 "), "{rows:?}");
-    let p = LOOK.palette;
+    let p = look().palette;
     let word = |row: usize, text: &str| {
         b.rows[row]
             .spans
@@ -188,15 +196,15 @@ fn an_edit_shows_a_numbered_diff_with_its_changed_words_marked() {
             .find(|s| s.text == text)
             .map(|s| s.style.bg)
     };
-    assert_eq!(word(old, "Helo"), Some(Some(p.removed_word)));
-    assert_eq!(word(new, "Hello"), Some(Some(p.added_word)));
+    assert_eq!(word(old, "Helo"), Some(Some(p.removed.word)));
+    assert_eq!(word(new, "Hello"), Some(Some(p.added.word)));
     // Past the indent, all of it on a background.
     assert!(b.rows[old].spans[1..].iter().all(|s| s.style.bg.is_some()));
     assert!(
         b.rows[new]
             .spans
             .iter()
-            .any(|s| s.style.bg == Some(p.added))
+            .any(|s| s.style.bg == Some(p.added.row))
     );
     // The background reaches across the block.
     assert_eq!(b.rows[old].width(), b.rows[new].width());
@@ -214,7 +222,7 @@ fn a_new_file_shows_its_numbered_lines() {
         &call("Write", json!({"file_path": "/p/n.py"})),
         &out,
         3,
-        LOOK,
+        look(),
     );
     let rows = texts(&b.rows);
     assert!(rows[2].contains('2'), "{rows:?}");
@@ -236,7 +244,7 @@ fn a_read_says_how_much_it_read() {
     let out = ToolOutput::text("     1\tdef greet(name):\n").with_structured(
         json!({"text": "", "startLine": 1, "endLine": 8, "totalLines": 8, "truncated": false}),
     );
-    let b = block(&call("Read", json!({"file_path": "g.py"})), &out, 3, LOOK);
+    let b = block(&call("Read", json!({"file_path": "g.py"})), &out, 3, look());
     let rows = texts(&b.rows);
     assert_eq!(rows.len(), 3, "{rows:?}");
     assert!(
@@ -251,7 +259,12 @@ fn a_search_says_how_many_it_found_then_lists_them() {
     let out = ToolOutput::text("src/a.rs\nsrc/b.rs\nsrc/c.rs").with_structured(
         json!({"files": ["/p/src/a.rs", "/p/src/b.rs", "/p/src/c.rs"], "truncated": false}),
     );
-    let b = block(&call("Glob", json!({"pattern": "**/*.rs"})), &out, 3, LOOK);
+    let b = block(
+        &call("Glob", json!({"pattern": "**/*.rs"})),
+        &out,
+        3,
+        look(),
+    );
     let rows = texts(&b.rows);
     assert!(rows[2].contains('3'), "{rows:?}");
     assert!(
@@ -265,10 +278,10 @@ fn a_search_says_how_many_it_found_then_lists_them() {
 #[test]
 fn any_other_tool_shows_the_first_rows_of_its_text() {
     let mcp = call("mcp__docs__search", json!({"query": "tokio"}));
-    let b = block(&mcp, &ToolOutput::text("first\nsecond"), 3, LOOK);
+    let b = block(&mcp, &ToolOutput::text("first\nsecond"), 3, look());
     assert_eq!(texts(&b.rows)[2..].len(), 2);
     assert!(b.rows[2].text().contains("first"));
-    let empty = block(&mcp, &ToolOutput::text(""), 3, LOOK);
+    let empty = block(&mcp, &ToolOutput::text(""), 3, look());
     assert_eq!(empty.rows.len(), 3, "{:?}", texts(&empty.rows));
 }
 
@@ -281,7 +294,7 @@ fn a_headers_path_is_named_from_where_haest_works() {
     let place = Place::of(PathBuf::from("/home/j/work"), Path::new("/home/j"));
     let look = Look {
         place: Some(&place),
-        ..LOOK
+        ..look()
     };
     let header = |tool: &str, input| {
         let b = block(&call(tool, input), &ToolOutput::text(""), 3, look);
@@ -316,13 +329,13 @@ fn a_failed_commands_message_wraps_and_is_not_cut() {
         &call("Bash", json!({"command": "python3 missing.py"})),
         &out,
         3,
-        LOOK,
+        look(),
     );
     let rows = texts(&b.rows);
     let shown: String = rows.iter().map(|r| r.trim()).collect::<Vec<_>>().join(" ");
     assert!(shown.contains("No such file or directory"), "{shown}");
     assert!(!shown.contains('…'), "{shown}");
-    assert!(b.rows.iter().all(|r| r.width() < LOOK.width), "{shown}");
+    assert!(b.rows.iter().all(|r| r.width() < look().width), "{shown}");
 }
 
 /// A diff's changed lines are on their background up to a right margin as
@@ -331,9 +344,9 @@ fn a_failed_commands_message_wraps_and_is_not_cut() {
 #[test]
 fn a_diffs_background_stops_at_the_right_margin() {
     let edit = call("Edit", json!({"file_path": "/p/g.py"}));
-    let b = block(&edit, &edit_output(), 3, LOOK);
+    let b = block(&edit, &edit_output(), 3, look());
     let changed = b.rows.iter().find(|r| r.text().contains("Helo,")).unwrap();
-    let block_width = LOOK.width - 1;
+    let block_width = look().width - 1;
     assert_eq!(
         changed.width(),
         block_width - INDENT.len(),

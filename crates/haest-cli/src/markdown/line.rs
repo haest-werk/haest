@@ -8,7 +8,7 @@ use std::ops::BitOr;
 
 use unicode_width::UnicodeWidthStr;
 
-/// A colour: ratatui's `Color` of the same name.
+/// A color: ratatui's `Color` of the same name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Color {
     /// The terminal's own six: which one says what is
@@ -19,26 +19,28 @@ pub(crate) enum Color {
     Blue,
     Magenta,
     Cyan,
-    /// One of the 256-colour palette's: a diff's background where the
-    /// terminal does not say it takes 24-bit colour.
+    /// One of the 256-color palette's: a tint, or a theme's color, where
+    /// the terminal does not say it takes 24-bit color.
     Indexed(u8),
-    /// 24-bit: a diff's background where the terminal says it takes it.
+    /// 24-bit: a tint, or a theme's color, where the terminal says it
+    /// takes it.
     Rgb(u8, u8, u8),
 }
 
 impl Color {
-    /// The terminal's own colour numbered `n`, of the six haest draws (1
-    /// red to 6 cyan), as a theme of the terminal's colours names it.
-    pub(crate) const fn numbered(n: u8) -> Option<Self> {
-        Some(match n {
+    /// The terminal's color numbered `n` in its 256-color palette, as a
+    /// theme of the terminal's colors names it: one of the six haest names
+    /// (1 red to 6 cyan), else `Indexed(n)`.
+    pub(crate) const fn numbered(n: u8) -> Self {
+        match n {
             1 => Self::Red,
             2 => Self::Green,
             3 => Self::Yellow,
             4 => Self::Blue,
             5 => Self::Magenta,
             6 => Self::Cyan,
-            _ => return None,
-        })
+            _ => Self::Indexed(n),
+        }
     }
 }
 
@@ -111,7 +113,7 @@ impl Style {
         }
     }
 
-    /// `other` over this one: its colours where it has them, both one's
+    /// `other` over this one: its colors where it has them, both one's
     /// modifiers (ratatui's `Style::patch`).
     pub(crate) fn patch(self, other: Self) -> Self {
         Self {
@@ -166,7 +168,7 @@ impl Line {
         width(&self.spans)
     }
 
-    /// Its text, without styles: what a terminal that shows no colour
+    /// Its text, without styles: what a terminal that shows no color
     /// gets.
     pub(crate) fn text(&self) -> String {
         self.spans.iter().map(|s| s.text.as_str()).collect()

@@ -1,51 +1,45 @@
-//! Code coloured by its language, a line at a time: a fenced block of the
+//! Code colored by its language, a line at a time: a fenced block of the
 //! answer ([`crate::markdown`]) and any other code haest shows. One
 //! [`Highlighter`] per block of code, fed its lines in order, so a string or
-//! a comment over several lines keeps its colour, however the lines came
+//! a comment over several lines keeps its color, however the lines came
 //! (PLAN D83).
 //!
 //! The grammars are bat's (Sublime Text syntaxes, from `two-face`), run by
-//! syntect in pure Rust. The colours are bat's `ansi` theme: the terminal's
-//! own palette, so they follow its theme, light or dark. Both load at the
-//! first block in a named language: a run with none pays nothing.
+//! syntect in pure Rust. The colors are the palette's syntax theme
+//! ([`palette::Syntax`]): bat's `ansi` by default, the terminal's own
+//! palette, so they follow its theme, light or dark; or the `theme`
+//! setting's. The syntaxes load at the first block in a named language: a
+//! run with none pays nothing.
 
 use std::sync::LazyLock;
 
 use syntect::{
-    highlighting::{self, FontStyle, HighlightIterator, HighlightState, Theme},
+    highlighting::{self, FontStyle, HighlightIterator, HighlightState},
     parsing::{ParseState, ScopeStack, SyntaxSet},
 };
 use unicode_width::UnicodeWidthStr;
 
 use crate::{
-    markdown::{Color, Modifier, Span, Style, tabs},
-    palette,
+    markdown::{Modifier, Span, Style, tabs},
+    palette::{self, Syntax},
     render::inert,
 };
 
 /// The syntaxes, each read in full only once a block in it comes.
 static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(two_face::syntax::extra_newlines);
 
-/// The palette's syntax theme ([`palette::SYNTAX`]).
-static THEME: LazyLock<Theme> =
-    LazyLock::new(|| two_face::theme::extra().get(palette::SYNTAX).clone());
-
-/// The theme's scopes, ready to match.
-static STYLES: LazyLock<highlighting::Highlighter<'static>> =
-    LazyLock::new(|| highlighting::Highlighter::new(&THEME));
-
-/// The longest line, in bytes, that is coloured. Colouring takes about 2 ms
+/// The longest line, in bytes, that is colored. Coloring takes about 2 ms
 /// a kilobyte on a long line, and a minified file is one line: a longer one
 /// is drawn plain, and the rest of its block too, since what it leaves open
 /// is not known.
 const LONGEST: usize = 16 * 1024;
 
-/// Code in one language, coloured a line at a time: where each line leaves
+/// Code in one language, colored a line at a time: where each line leaves
 /// the parse is where the next one starts.
 #[derive(Clone)]
 pub(crate) struct Highlighter {
     /// None: plain, for a language haest does not know, or from a line it
-    /// could not colour on.
+    /// could not color on.
     state: Option<State>,
 }
 
@@ -53,28 +47,40 @@ pub(crate) struct Highlighter {
 struct State {
     parse: ParseState,
     styles: HighlightState,
+    /// The colors: the palette's when the block began, kept to its end.
+    colors: Syntax,
 }
 
 impl Highlighter {
-    /// For code in `language`: a fence's info word or a file's extension,
-    /// in any case (`python`, `py`, `TSX`), or a file's whole name when it
-    /// has none (`Makefile`). An empty or unknown one draws plain, and an
-    /// empty one loads nothing.
+    /// For code in `language`, in the colors haest draws in now
+    /// ([`palette::current`]): see [`Self::new_with_colors`].
     pub(crate) fn new(language: &str) -> Self {
+        Self::new_with_colors(language, &palette::current().syntax)
+    }
+
+    /// For code in `language`, in `colors`: a fence's info word or a
+    /// file's extension, in any case (`python`, `py`, `TSX`), or a file's
+    /// whole name when it has none (`Makefile`). An empty or unknown one
+    /// draws plain, and an empty one loads nothing.
+    pub(crate) fn new_with_colors(language: &str, colors: &Syntax) -> Self {
         let syntax = match language {
             "" => None,
             _ => SYNTAXES.find_syntax_by_token(known(language)),
         };
-        let state = syntax.map(|syntax| State {
-            parse: ParseState::new(syntax),
-            styles: HighlightState::new(&STYLES, ScopeStack::new()),
+        let state = syntax.map(|syntax| {
+            let styles = highlighting::Highlighter::new(colors.theme());
+            State {
+                parse: ParseState::new(syntax),
+                styles: HighlightState::new(&styles, ScopeStack::new()),
+                colors: colors.clone(),
+            }
         });
         Self { state }
     }
 
     /// The block's next line, `text` (no line break), as spans: its text as
     /// it came but [`inert`], each tab as the spaces to its stop from the
-    /// line's start ([`tabs`]), coloured. Only a foreground and, in markdown,
+    /// line's start ([`tabs`]), colored. Only a foreground and, in markdown,
     /// bold and italic: a caller may add its own background.
     pub(crate) fn line(&mut self, text: &str) -> Vec<Span> {
         let Some(regions) = self.regions(text) else {
@@ -107,8 +113,15 @@ impl Highlighter {
             self.state = None;
             return None;
         };
-        let pieces = HighlightIterator::new(&mut state.styles, &ops, &line, &STYLES)
-            .map(|(style, piece)| (ours(style), piece.trim_end_matches('\n').to_owned()))
+        // The theme's rules, ready to match: a few microseconds against a
+        // line's 200 or so, so made a line at a time rather than kept.
+        let styles = highlighting::Highlighter::new(state.colors.theme());
+        let colors = &state.colors;
+        let pieces = HighlightIterator::new(&mut state.styles, &ops, &line, &styles)
+            .map(|(style, piece)| {
+                let piece = piece.trim_end_matches('\n').to_owned();
+                (ours(style, colors), piece)
+            })
             .collect();
         Some(pieces)
     }
@@ -127,15 +140,11 @@ fn known(language: &str) -> &str {
     }
 }
 
-/// A theme's style as haest's. bat's convention: a colour whose alpha is 0
-/// names a terminal colour by its number in red; any other (alpha 1: the
-/// terminal's default) is left to the terminal. The theme uses 1 to 6 only.
-fn ours(style: highlighting::Style) -> Style {
-    let color = style.foreground;
-    let fg = match color.a {
-        0 => Color::numbered(color.r),
-        _ => None,
-    };
+/// A theme's style as haest's: its foreground as `colors` draws it
+/// ([`Syntax::color`]), its bold, italic and underline. Its background is
+/// left to the terminal, or to the caller.
+fn ours(style: highlighting::Style, colors: &Syntax) -> Style {
+    let fg = colors.color(style.foreground);
     let font = [
         (FontStyle::BOLD, Modifier::BOLD),
         (FontStyle::ITALIC, Modifier::ITALIC),

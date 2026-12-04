@@ -38,18 +38,18 @@ fn hunks_read_as_lines_numbered_by_the_file() {
 #[test]
 fn a_diff_that_is_not_one_draws_without_a_panic() {
     let odd = format!("@@ -é +{} @@\n+x\n-\n\u{1b}\n", usize::MAX);
-    let rows = Diff::read(&odd).rows("f", 40, Palette::default());
+    let rows = Diff::read(&odd).rows("f", 40, &Palette::default());
     assert_eq!(rows.len(), 2);
 }
 
-/// The code is coloured as the file's language, on the diff's backgrounds;
+/// The code is colored as the file's language, on the diff's backgrounds;
 /// a file of no language haest knows is plain.
 #[test]
-fn the_code_is_coloured_as_the_files_language_on_the_backgrounds() {
+fn the_code_is_colored_as_the_files_language_on_the_backgrounds() {
     let diff = Diff::read("@@ -1 +1 @@\n-def a(): pass\n+def b(): pass\n");
     // The code's spans: past the number and the sign.
     let code = |path: &str| -> Vec<Vec<Span>> {
-        let rows = diff.rows(path, 60, Palette::default());
+        let rows = diff.rows(path, 60, &Palette::default());
         rows.into_iter().map(|r| r[1..].to_vec()).collect()
     };
     let python = code("/p/g.py");
@@ -62,29 +62,32 @@ fn the_code_is_coloured_as_the_files_language_on_the_backgrounds() {
 }
 
 /// On a dark tint, the code of a changed line is in the terminal's bright
-/// colours, which read on red and green (the theme's magenta `return` did
+/// colors, which read on red and green (the theme's magenta `return` did
 /// not); a line that did not change keeps the six it has, and so does a
 /// changed one on a light tint.
 #[test]
 fn code_on_a_dark_changed_line_is_bright_and_elsewhere_as_it_was() {
     let diff = Diff::read("@@ -1,2 +1,2 @@\n def a():\n-    return 1\n+    return 2\n");
-    let colours = |palette: Palette, row: usize| -> Vec<Color> {
+    let colors = |palette: &Palette, row: usize| -> Vec<Color> {
         let rows = diff.rows("/p/g.py", 60, palette);
         rows[row][1..].iter().filter_map(|s| s.style.fg).collect()
     };
-    let dark = crate::palette::DARK;
+    let dark = &crate::palette::dark();
     let named = |c: &Color| !matches!(c, Color::Indexed(_) | Color::Rgb(..));
     for changed in [1, 2] {
-        let fg = colours(dark, changed);
+        let fg = colors(dark, changed);
         assert!(!fg.is_empty(), "{fg:?}");
         assert!(
             fg.iter().all(|c| matches!(c, Color::Indexed(9..=14))),
             "{fg:?}"
         );
     }
-    assert!(colours(dark, 0).iter().all(named));
-    let light = Palette::of(|n| (n == "COLORFGBG").then(|| "0;15".to_owned()));
-    assert!(colours(light, 1).iter().all(named));
+    assert!(colors(dark, 0).iter().all(named));
+    let light = Palette::ansi(crate::palette::Terminal {
+        full: false,
+        light: true,
+    });
+    assert!(colors(&light, 1).iter().all(named));
 }
 
 #[test]

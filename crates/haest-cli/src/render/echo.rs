@@ -1,7 +1,7 @@
 //! The human's turn on the screen, set off as Claude Code sets it off: a
 //! bar the block's width in the palette's tint, the accent's `❯` before its
 //! first row, the text as it was typed (PLAN D85). It is a block, with a
-//! blank row on either side. Where colour does not show it is `❯ text`.
+//! blank row on either side. Where color does not show it is `❯ text`.
 //!
 //! In the line mode it takes the place of what the prompt left on the
 //! screen (rustyline's own `❯ text`, over as many rows as it took); in the
@@ -60,7 +60,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
         }
         let width = (self.columns)().saturating_sub(1).max(INDENT.len() + 1);
         let mut rows = vec![Line::default()];
-        rows.extend(echo_rows(text, width, self.palette));
+        rows.extend(echo_rows(text, width, &palette::current()));
         self.put_block(Block { rows, whole: None });
         true
     }
@@ -74,10 +74,14 @@ impl<O: Write, E: Write> Renderer<O, E> {
 }
 
 /// `text`'s rows, `width` columns of bar each: `❯ ` in the accent before
-/// the first, each line as typed (inert, tabs as spaces), cut at `width`
-/// into rows under the first's text.
-fn echo_rows(text: &str, width: usize, palette: Palette) -> Vec<Line> {
-    let bar = Style::default().on(palette.bar());
+/// the first, each line as typed (inert, tabs as spaces) in the theme's
+/// text color on the bar, cut at `width` into rows under the first's text.
+pub(super) fn echo_rows(text: &str, width: usize, palette: &Palette) -> Vec<Line> {
+    let (on, text_color) = palette.bar();
+    let bar = Style {
+        fg: text_color,
+        ..Style::default().on(on)
+    };
     let room = width - INDENT.len();
     let mut rows = Vec::new();
     for line in inert(text).split('\n') {
@@ -88,7 +92,7 @@ fn echo_rows(text: &str, width: usize, palette: Palette) -> Vec<Line> {
         }
         for row in cut {
             let lead = if rows.is_empty() {
-                Span::styled(PROMPT, Style::fg(palette::ACCENT).on(palette.bar()))
+                Span::styled(PROMPT, Style::fg(palette.accent).on(on))
             } else {
                 Span::styled(INDENT, bar)
             };

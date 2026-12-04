@@ -30,7 +30,7 @@ type LineEditor = Editor<Accent, DefaultHistory>;
 
 /// The line prompt's `❯` in the accent, as the human's turn and the
 /// composer draw it; as it is with `NO_COLOR` (`color` false). rustyline
-/// asks for it only at a terminal that shows colour, and measures the
+/// asks for it only at a terminal that shows color, and measures the
 /// prompt as it is.
 pub(crate) struct Accent {
     color: bool,
@@ -41,7 +41,7 @@ impl Highlighter for Accent {
         if !self.color {
             return Cow::Borrowed(prompt);
         }
-        let accent = Style::fg(palette::ACCENT);
+        let accent = Style::fg(palette::current().accent);
         Cow::Owned(markdown::ansi(
             &Line::from(vec![Span::styled(prompt, accent)]),
             false,
@@ -263,7 +263,7 @@ mod tests {
         }
     }
 
-    /// The line prompt's mark is in the accent where colour shows, and as
+    /// The line prompt's mark is in the accent where color shows, and as
     /// it is with `NO_COLOR`.
     #[test]
     fn the_prompts_mark_is_in_the_accent_unless_no_color() {

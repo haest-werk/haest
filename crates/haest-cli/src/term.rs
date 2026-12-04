@@ -25,7 +25,7 @@ pub(crate) use self::show::show;
 use crate::{
     agents::AgentLog,
     ask,
-    render::{Asked, Exit, Renderer},
+    render::{Asked, Exit, Kind, Renderer},
 };
 
 #[cfg(test)]
@@ -143,6 +143,31 @@ impl TermUi {
             hidden,
             enter: false,
         }
+    }
+
+    /// The line the human types at `question`, drawn as the terminal's own
+    /// question ([`Self::ask`]), ended with Enter; `hidden`: not shown as it
+    /// is typed. None on Ctrl+D (keys typed before it included) or Ctrl+C,
+    /// or when the question can no longer be drawn (the conversation
+    /// ended).
+    pub(crate) async fn line(&self, question: &str, hidden: bool) -> Option<String> {
+        let _terminal = self.stdin.lock().await;
+        // The terminal's status says a question waits, never which.
+        let asking = Asked {
+            kind: Kind::Question,
+            tool: None,
+        };
+        let mut answering = self.ask(question, None, asking, hidden);
+        if !answering.drawn().await {
+            return None;
+        }
+        // In the TUI's pane while it is up, as an approval is answered there.
+        let line = tokio::select! {
+            line = answering.read() => line,
+            _ = tokio::signal::ctrl_c() => None,
+        };
+        answering.answered(line.as_deref());
+        line
     }
 
     /// `text` as a notice once the stream has ended: numbered and kept as its

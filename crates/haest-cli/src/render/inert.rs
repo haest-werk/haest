@@ -40,7 +40,7 @@ impl Renderer<std::io::Stdout, std::io::Stderr> {
     /// The status is reported, as `program_status` asks, when stderr is a
     /// terminal that is not dumb (wherever stdout goes) and the stream is
     /// not `--json`, in the form the terminal takes ([`Target::of`]). With
-    /// `NO_COLOR` set ([`no_color`]) nothing it writes carries a colour.
+    /// `NO_COLOR` set ([`no_color`]) nothing it writes carries a color.
     pub(crate) fn terminal(opts: TerminalOptions) -> Self {
         let TerminalOptions {
             json,
@@ -59,14 +59,13 @@ impl Renderer<std::io::Stdout, std::io::Stderr> {
         let to = reports
             .then(|| Target::of(|name| std::env::var(name).ok()))
             .flatten();
-        let palette = crate::palette::Palette::of(|name| std::env::var(name).ok());
         let r = Renderer::new(stdout, std::io::stderr(), json, color)
             .with_no_color(no_color(std::env::var_os("NO_COLOR").as_deref()))
             .with_spinner(spinner)
             .with_program_status(to)
             .with_wall_clock(super::cost::local_time)
             .with_echo(color && !dumb)
-            .tool_blocks(stderr_columns, palette);
+            .tool_blocks(stderr_columns);
         // Byte for byte only into a file: a pipe can end on this terminal
         // (`| tee out.md`), right where a question is asked.
         if file {
@@ -91,7 +90,7 @@ fn spins(stdout: &(impl AsFd + IsTerminal), term: Option<OsString>) -> bool {
     (stdout.is_terminal() || is_a_file(stdout)) && term.as_deref() != Some(OsStr::new("dumb"))
 }
 
-/// `NO_COLOR`'s value (`value`) asks for no colour: it is set and not
+/// `NO_COLOR`'s value (`value`) asks for no color: it is set and not
 /// empty, whatever it says (no-color.org).
 fn no_color(value: Option<&OsStr>) -> bool {
     value.is_some_and(|v| !v.is_empty())
@@ -194,7 +193,7 @@ mod tests {
         assert_eq!(inert(&once), once, "a second pass changes nothing");
     }
 
-    /// `NO_COLOR` set to anything but empty asks for no colour.
+    /// `NO_COLOR` set to anything but empty asks for no color.
     #[test]
     fn no_color_is_any_value_but_empty() {
         assert!(no_color(Some(OsStr::new("1"))));

@@ -103,6 +103,7 @@ haest --tools read,grep,glob -p "what is this project?"
 haest --profile claude                # a conversation with what haest reads of Claude Code
 haest --resume                        # continue the latest session in this directory
 haest --ui tui                        # a pane at the bottom of the terminal (or ui = "tui"); the transcript goes into its scrollback
+haest --theme dracula                 # one of bat's 32 themes or a .tmTheme of your own; /theme picks one on the spot
 haest --durable -w real -p "migrate"  # EXPERIMENTAL: each turn kept in the session file as it runs (not in the sandbox)
 haest -r <id> --durable -w real -p    # a turn a kill stopped part way goes on where it stopped
 haest -r <id> --durable -w real --wake deploy='{"ok":true}' -p   # EXPERIMENTAL: a turn that waits for the event goes on
@@ -837,11 +838,24 @@ The answer drawn as markdown at a terminal (`markdown = auto`):
 
 Tool calls drawn as blocks at a terminal:
 
-- A light terminal that sets no `COLORFGBG` gets the diff's dark shades.
+- A light terminal that sets no `COLORFGBG` gets the diff's dark shades
+  under `theme = "ansi"` (a theme with a background of its own picks
+  shades on its own side).
 - Edit and Write draw no diff past 64 KB of diff, or for a write over a
   file over 1 MB; the block then shows what the model read.
 - `/expand` and Ctrl+O show the last output a block cut, not an earlier
   one.
+
+Themes:
+
+- haest never paints the terminal's background, so a theme reads as meant
+  only on a background like its own: GitHub's dark text on a black
+  terminal is hard to read. Pick one near your terminal's background.
+- A theme's roles come from its own text colors by hue: one with no red
+  among them shows a failed call in the terminal's red.
+- `/theme` keeps a theme until haest exits; haest never writes
+  `config.toml`, so add the `theme = "..."` line it prints.
+- `haest attach` has no `/theme`; the `theme` setting applies there.
 
 Elsewhere:
 
