@@ -176,7 +176,9 @@ async fn main() -> ExitCode {
 /// `--ui tui`: it says why it draws lines.
 #[expect(clippy::print_stderr, reason = "the CLI's own note")]
 fn lines_note(cli: &args::Cli, loaded: &Loaded, run: &str) {
-    if let Err(note) = tui::choose(loaded.config.ui, cli.given("ui"), Some(run), Ok(())) {
+    if let tui::Drawn::Lines(Some(note)) =
+        tui::choose(loaded.config.ui, cli.given("ui"), Some(run), Ok(()))
+    {
         eprintln!("haest: {}", render::inert(&note));
     }
 }

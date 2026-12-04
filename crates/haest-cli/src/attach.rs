@@ -38,6 +38,7 @@ use crate::{
     say::errln,
     short,
     term::Term,
+    tui::{self, Drawn},
 };
 
 /// How long /stop waits for the session to end.
@@ -54,13 +55,13 @@ pub(crate) async fn run(id: Option<&str>, loaded: &Loaded) -> ExitCode {
     let dir = loaded.config.control_dir();
     let history = loaded.config.settings.data_dir.join("history");
     // The terminal attached is interactive: the pane if the setting says so.
-    let pane = crate::tui::choose(loaded.config.ui, false, None, crate::tui::terminal());
+    let drawn = tui::choose(loaded.config.ui, false, None, tui::terminal());
     let done = match pick(&dir, id).await {
         Ok(peer) if peer.access() != Access::Command => Err(format!(
             "that session may only be watched: haest ctl events {} --follow",
             short(&peer.hello().sid)
         )),
-        Ok(peer) => attached(peer, &history, loaded.config.markdown, pane)
+        Ok(peer) => attached(peer, &history, loaded.config.markdown, drawn)
             .await
             .map_err(|e| report(&*e)),
         Err(why) => Err(why),
@@ -110,14 +111,14 @@ async fn pick(dir: &Path, id: Option<&str>) -> Result<UnixPeer, String> {
 }
 
 /// The terminal attached to `peer` until the human leaves (what to say
-/// then) or the session ends; `markdown` as the setting says. `pane`: the
-/// TUI's pane (Ok(true)), lines, or lines and why (`ui = "tui"` at a
-/// terminal that cannot show it).
+/// then) or the session ends; `markdown` as the setting says, and `drawn`
+/// in the TUI's pane or as lines (with why, at a terminal that cannot show
+/// the pane `ui = "tui"` asked for).
 async fn attached(
     mut peer: UnixPeer,
     history: &Path,
     markdown: Markdown,
-    pane: Result<bool, String>,
+    drawn: Drawn,
 ) -> anyhow::Result<String> {
     let sid = short(&peer.hello().sid).to_string();
     let (session, model) = match &peer.hello().body {
@@ -160,10 +161,10 @@ async fn attached(
         left: left.clone(),
     };
     let follow = tokio::spawn(following.run(peer, rx, ended_tx));
-    if let Err(note) = &pane {
+    if let Drawn::Lines(Some(note)) = &drawn {
         term.lock().unwrap().notice(Level::Warning, note);
     }
-    let prompt = Prompt::open(&term, Some(history), pane.unwrap_or(false))?;
+    let prompt = Prompt::open(&term, Some(history), drawn == Drawn::Pane)?;
     prompt.commands(OWN_WORDS.iter().map(|w| (*w).to_owned()).collect());
     let stdin = tokio::sync::Mutex::new(());
     let detached = format!(

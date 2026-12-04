@@ -104,9 +104,9 @@ fn pane(cli: &Cli, loaded: &mut Loaded, stdio: bool, print: bool, daemon: bool) 
         lines,
         crate::tui::terminal(),
     ) {
-        Ok(pane) => pane,
-        Err(note) => {
-            loaded.notes.push(note);
+        crate::tui::Drawn::Pane => true,
+        crate::tui::Drawn::Lines(note) => {
+            loaded.notes.extend(note);
             false
         }
     }

@@ -62,29 +62,37 @@ use self::{
 };
 use crate::term::Term;
 
-/// Whether this run draws the pane: Ok(true) it does; Ok(false) it draws
-/// lines, nothing to say; Err(note) it draws lines, and says why. `flag`:
-/// `--ui` was on the command line. `lines`: the run always draws lines
-/// (`-p`, `--json`, `--stdio`, `haest ctl`), named so. `terminal`: why
-/// this terminal cannot show the pane, if it cannot ([`terminal`]).
+/// What a run draws ([`choose`]).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Drawn {
+    /// The pane.
+    Pane,
+    /// Lines; with a note, why not the pane the human asked for.
+    Lines(Option<String>),
+}
+
+/// What this run draws. `flag`: `--ui` was on the command line. `lines`:
+/// the run always draws lines (`-p`, `--json`, `--stdio`, `haest ctl`),
+/// named so. `terminal`: why this terminal cannot show the pane, if it
+/// cannot ([`terminal`]).
 pub(crate) fn choose(
     ui: UiMode,
     flag: bool,
     lines: Option<&str>,
     terminal: Result<(), &str>,
-) -> Result<bool, String> {
+) -> Drawn {
     if !matches!(ui, UiMode::Tui) {
-        return Ok(false);
+        return Drawn::Lines(None);
     }
     // A setting in a file applies to every run; only the flag asked this
     // one for the pane.
     if let Some(run) = lines {
         let note = format!("--ui tui draws an interactive haest only: {run} draws lines");
-        return if flag { Err(note) } else { Ok(false) };
+        return Drawn::Lines(flag.then_some(note));
     }
     match terminal {
-        Ok(()) => Ok(true),
-        Err(why) => Err(format!("ui = tui: {why}, so haest draws lines")),
+        Ok(()) => Drawn::Pane,
+        Err(why) => Drawn::Lines(Some(format!("ui = tui: {why}, so haest draws lines"))),
     }
 }
 
