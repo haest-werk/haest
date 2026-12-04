@@ -90,6 +90,10 @@
   same commit (Added, Breaking changes, Fixes), naming the crate and the
   item. A release renames that heading to the version and date. Test-only
   and internal changes need none.
+- **Breaking changes are allowed** when they make the API better, provided
+  each one has an entry under "Breaking changes" naming the crate and the item.
+  Never keep a worse public shape only to avoid a break. The release bump has
+  to fit (a minor bump before 1.0), and `cargo semver-checks` has to agree.
 - **Tests defend behaviour.** A test fails only when behaviour changed: never
   assert wording, formatting or source text.
 - **Files stay small.** About 300 lines per `.rs` file, tests included in a
