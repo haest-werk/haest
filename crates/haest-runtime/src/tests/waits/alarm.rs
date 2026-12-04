@@ -1,17 +1,20 @@
 //! The alarm of a turn that waits goes by the wall clock: a ring before its
 //! time (a host's waker that rings early, tokio's clock ahead of the wall
 //! clock) arms it again, and the turn goes on once the wall clock gets there.
-//! Each test moves a fake wall clock itself, so none depends on how much
-//! real time passes while it runs.
+//! A conversation that ends while it waits disarms its alarm, and what the
+//! waker still holds of it never keeps the session locked. No test depends
+//! on how much real time passes while it runs: each moves a fake wall clock
+//! itself, or waits an hour it never reaches.
 
-use std::sync::Mutex;
+use std::{path::Path, sync::Mutex};
 
 use haest_core::{
-    now_ms,
+    ChildEnv, WorkspaceMode, now_ms,
     run::{Alarm, RunKey, Waker},
 };
 
 use super::*;
+use crate::BuildError;
 
 /// A host's waker that rings every alarm at once, early, and counts arms.
 /// At its third arm the wall clock gets to the alarm's time.
@@ -131,5 +134,66 @@ async fn a_conversation_that_ends_while_it_waits_disarms_its_alarm_once() {
         drop(rt);
         let disarmed = kept.disarmed.lock().unwrap().clone();
         assert_eq!(disarmed.len(), 1, "shut down first: {shut_down}");
+    }
+}
+
+/// Durable turns on the real disk in `dir`, where a session's lock is a
+/// real one.
+fn on_disk(dir: &Path) -> Settings {
+    Settings {
+        durable: true,
+        approvals: false,
+        workspace: WorkspaceMode::Shut,
+        data_dir: dir.join("data"),
+        ..Settings::bare(dir, dir)
+    }
+}
+
+/// A conversation on the real disk in `dir` whose model answers from `model`.
+async fn built_on_disk(
+    dir: &Path,
+    model: &ScriptedProvider,
+    resume: Resume,
+) -> Result<Runtime<Recorded>, BuildError> {
+    let inputs = RuntimeInputs::new(on_disk(dir), World::disk(ChildEnv::default()))
+        .with_models(model.resolver());
+    let opts = BuildOptions {
+        resume,
+        ..BuildOptions::default()
+    };
+    build(inputs, Recorded::default(), Deny, opts).await
+}
+
+/// A conversation that ends while its turn waits lets its session go as it
+/// is dropped, shut down first or not: another run resumes it at once,
+/// before this one's executor runs again (the alarm's timer it stopped
+/// included).
+#[tokio::test]
+async fn a_conversation_that_ends_while_it_waits_lets_its_session_go_at_once() {
+    for shut_down in [false, true] {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = std::fs::canonicalize(tmp.path()).unwrap();
+        let model = waits(json!({"seconds": 3600, "reason": "an hour"}));
+        let mut rt = built_on_disk(&dir, &model, Resume::New).await.unwrap();
+        turn_that_waits(&mut rt).await;
+        let id = rt.session_id();
+        if shut_down {
+            rt.shut_down().await;
+        }
+        drop(rt);
+        // On a thread and an executor of its own, while this one waits.
+        let resumed = std::thread::scope(|s| {
+            let resume = s.spawn(|| {
+                let exec = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap();
+                let model = ScriptedProvider::new([]);
+                exec.block_on(built_on_disk(&dir, &model, Resume::Id(id)))
+                    .map(drop)
+            });
+            resume.join().unwrap()
+        });
+        assert!(resumed.is_ok(), "shut down first: {shut_down}: {resumed:?}");
     }
 }

@@ -37,10 +37,14 @@ impl Durable {
         let Some(until) = waiting.until else {
             return;
         };
-        let (ring, hooks) = (self.ring.clone(), self.hooks.clone());
+        // The waker keeps the alarm as long as it likes, past a disarm and
+        // this conversation (haest-durable's TimerWaker until its executor
+        // drops the timer it stopped): it holds the UI, never the hooks,
+        // whose session file would stay locked with it.
+        let (ring, ui) = (self.ring.clone(), self.hooks.ui().clone());
         let alarm = Alarm::new(waiting.run.clone(), move |run| {
             if !said {
-                (hooks.ui()).arrival("The wait is over: the conversation goes on.");
+                ui.arrival("The wait is over: the conversation goes on.");
             }
             let _ = ring.send(run.clone());
         });

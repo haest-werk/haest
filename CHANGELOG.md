@@ -262,6 +262,14 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   refused as in use (`SessionFileError::InUse`) to a resume in the same
   process that came while a Bash call, a job or a hook was starting. It is
   now unlocked as it drops, then closed.
+- haest-runtime (feature `durable`): a `Runtime` dropped while its turn
+  waits lets its session go as it drops. The alarm it armed held the
+  runtime's hooks, and with them the session file and its lock, for as
+  long as the waker kept the alarm: haest-durable's `TimerWaker` until its
+  executor dropped the timer the disarm stopped, a host's waker
+  (`RuntimeInputs::with_waker`) as long as it liked. A resume of the
+  session in the same process was refused as in use
+  (`SessionFileError::InUse`) meanwhile. The alarm now holds only the UI.
 
 ## 0.10.2 (2026-12-03)
 
