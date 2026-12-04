@@ -43,6 +43,33 @@ fn a_failure_with_stderr_gone_still_exits_with_its_code() {
     assert_eq!(status.code(), Some(2));
 }
 
+/// A subcommand whose stdout or stderr is gone exits with its own code,
+/// as a failed run does: `haest models | head -0` lists to a pipe nobody
+/// reads, and `haest ctl send` fails to a closed stderr.
+#[test]
+fn a_subcommand_with_its_stream_gone_still_exits_with_its_code() {
+    let home = Home::new("stream-gone");
+    let gone = || {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        writer
+    };
+    let listed = home
+        .command(&["models"])
+        .stdout(gone())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    assert_eq!(listed.code(), Some(0), "models, stdout gone");
+    let failed = home
+        .command(&["ctl", "send", "no-such-session", "hi"])
+        .stdout(Stdio::null())
+        .stderr(gone())
+        .status()
+        .unwrap();
+    assert_eq!(failed.code(), Some(1), "ctl send, stderr gone");
+}
+
 /// A setting no one has stops the launch, and the `haest` command names one
 /// of its own that lists the settings there are (the library's message names
 /// no command). That command works with the same broken config, and its list

@@ -44,13 +44,14 @@ mod remedy;
 mod render;
 mod repl;
 mod run;
+mod say;
 mod session;
 mod show;
 mod stdio;
 mod term;
 mod waits;
 
-use std::{collections::HashMap, ffi::OsString, io::Write, path::PathBuf, process::ExitCode};
+use std::{collections::HashMap, ffi::OsString, path::PathBuf, process::ExitCode};
 
 use haest::{
     config::{Loaded, Loader, env_var},
@@ -63,27 +64,23 @@ use haest::{
 use crate::{
     args::{Args, Command},
     failed::load_failed,
+    say::{errln, outln},
 };
 
-/// The CLI's own error line on stderr, and `code`. A stderr that is gone
-/// (the terminal closed) loses the line: `eprintln!` would panic there
-/// (exit 101), and what runs after this (the conversation's close) would
-/// not.
+/// The CLI's own error line on stderr, and `code`.
 fn fail(code: u8, msg: impl std::fmt::Display) -> ExitCode {
     let msg = msg.to_string();
-    let _ = writeln!(std::io::stderr(), "haest: {}", render::inert(&msg));
+    errln!("haest: {}", render::inert(&msg));
     ExitCode::from(code)
 }
 
-#[expect(
-    clippy::print_stdout,
-    clippy::print_stderr,
-    reason = "a subcommand answers on the terminal"
-)]
 async fn subcommand(cmd: Command, loaded: &Loaded) -> ExitCode {
     let s = &loaded.config.settings;
     match cmd {
-        Command::Models => print!("{}", models::render(haest::providers::Catalog::builtin())),
+        Command::Models => {
+            let models = models::render(haest::providers::Catalog::builtin());
+            outln!("{}", models.trim_end_matches('\n'));
+        }
         Command::Sessions { here } => {
             let dir = sessions_dir(&s.data_dir);
             let rows: Vec<String> = list_sessions(&RealFs, &dir)
@@ -93,13 +90,13 @@ async fn subcommand(cmd: Command, loaded: &Loaded) -> ExitCode {
                 .map(|info| session::format_row(info, !here))
                 .collect();
             if rows.is_empty() {
-                eprintln!("No saved sessions{}.", if here { " here" } else { "" });
+                errln!("No saved sessions{}.", if here { " here" } else { "" });
             }
-            rows.iter().for_each(|r| println!("{r}"));
+            rows.iter().for_each(|r| outln!("{r}"));
         }
         Command::Settings => show::settings_report(loaded)
             .iter()
-            .for_each(|l| println!("{}", render::inert(l))),
+            .for_each(|l| outln!("{}", render::inert(l))),
         Command::Ctl(cmd) => {
             let markdown = loaded.config.markdown;
             return ctl::run(cmd, &loaded.config.control_dir(), &s.data_dir, markdown).await;

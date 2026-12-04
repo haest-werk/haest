@@ -35,6 +35,7 @@ use crate::{
     ctl::connect,
     prompt::Prompt,
     render::{Renderer, TerminalOptions, inert},
+    say::errln,
     short,
     term::Term,
 };
@@ -45,10 +46,6 @@ const STOP_WAIT: Duration = Duration::from_secs(30);
 /// What this prompt takes; the session's own commands follow (`/help`).
 const HELP: &str = "Here: Ctrl+D or /detach leaves the session running, /stop ends it, Ctrl+C stops the turn that runs, y / a / n answer an approval. The session's commands:";
 
-#[expect(
-    clippy::print_stderr,
-    reason = "`haest attach` answers on the terminal"
-)]
 pub(crate) async fn run(id: Option<&str>, loaded: &Loaded) -> ExitCode {
     let dir = loaded.config.control_dir();
     let history = loaded.config.settings.data_dir.join("history");
@@ -64,11 +61,11 @@ pub(crate) async fn run(id: Option<&str>, loaded: &Loaded) -> ExitCode {
     };
     match done {
         Ok(said) => {
-            eprintln!("{}", inert(&said));
+            errln!("{}", inert(&said));
             ExitCode::SUCCESS
         }
         Err(why) => {
-            eprintln!("haest: {}", inert(&why));
+            errln!("haest: {}", inert(&why));
             ExitCode::FAILURE
         }
     }

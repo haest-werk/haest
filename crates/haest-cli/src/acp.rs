@@ -4,7 +4,7 @@
 //! for the directory it names, loaded as `haest` would load them there, with
 //! this command's flags and environment.
 
-use std::{collections::HashMap, io::Write, path::PathBuf, process::ExitCode, sync::OnceLock};
+use std::{collections::HashMap, path::PathBuf, process::ExitCode, sync::OnceLock};
 
 use async_trait::async_trait;
 use haest::{
@@ -15,6 +15,8 @@ use haest::{
     settings::Settings,
     workspace::RealFs,
 };
+
+use crate::say::errln;
 
 /// haest's files, loaded for the directory each session names.
 struct HaestFiles {
@@ -50,9 +52,8 @@ impl HaestFiles {
 /// What the loader noted (a setting it skipped, a file it could not read) on
 /// stderr: stdout is the protocol's, and an editor keeps stderr in its log.
 fn note(loaded: &Loaded) {
-    let mut err = std::io::stderr().lock();
     for n in &loaded.notes {
-        let _ = writeln!(err, "haest: {}", crate::render::inert(n));
+        errln!("haest: {}", crate::render::inert(n));
     }
 }
 

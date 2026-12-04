@@ -222,6 +222,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   closed, the reader of a pipe quit) exits with its own code, and the
   REPL still closes the conversation after it: writing the error line
   panicked (exit 101) and skipped the close.
+- haest-cli: `haest models`, `sessions`, `settings`, `ctl`, `attach` and
+  `--bg` exit with their own code when their stdout or stderr is gone
+  (`haest models | head -0`, a closed terminal): each line they print
+  panicked there (exit 101).
 - haest-runtime: what the inbox's gate held until the human posted rides
   in inside `AnvilMod`'s frame when the human's turn carries a stamp. It
   was put in front of the frame, outside the fence that marks the turn

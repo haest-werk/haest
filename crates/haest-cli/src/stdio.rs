@@ -10,7 +10,7 @@ use haest::{
     wire::{Level, Origin, encode_line},
 };
 
-use crate::{fail, render, run::Session, term::TermUi};
+use crate::{fail, render, run::Session, say::errln, term::TermUi};
 
 /// What a `--stdio` parent's `/exit` is told: no terminal is there to quit.
 const STDIO_NO_EXIT: &str =
@@ -50,5 +50,5 @@ pub(crate) async fn stdio_lost(ui: &TermUi, sandbox: &Sandbox) {
         let _ = out.write_all(encode_line(&*frame).as_bytes());
         let _ = out.flush();
     }
-    let _ = writeln!(std::io::stderr().lock(), "{}", render::inert(&text));
+    errln!("{}", render::inert(&text));
 }

@@ -3,12 +3,6 @@
 //! what it allows: a `watch` one shows the conversation, a `command` one
 //! takes input, an interrupt and (EXPERIMENTAL) a waiting turn's event too.
 
-#![expect(
-    clippy::print_stdout,
-    clippy::print_stderr,
-    reason = "`haest ctl` answers on the terminal"
-)]
-
 #[cfg(feature = "daemon")]
 mod logs;
 
@@ -30,6 +24,7 @@ use serde_json::{Value, json};
 use crate::{
     args::Ctl,
     render::{Renderer, TerminalOptions, inert},
+    say::{errln, outln},
     term::Term,
     waits::{WAITING, WakeCtl, payload_of},
 };
@@ -87,7 +82,7 @@ pub(crate) async fn run(
     match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
-            eprintln!("haest: {}", inert(&why));
+            errln!("haest: {}", inert(&why));
             ExitCode::FAILURE
         }
     }
@@ -111,11 +106,11 @@ async fn list(dir: &Path, json: bool) {
                 })
             })
             .collect();
-        println!("{}", Value::Array(rows));
+        outln!("{}", Value::Array(rows));
         return;
     }
     if found.is_empty() {
-        eprintln!("No haest with a control socket runs here.");
+        errln!("No haest with a control socket runs here.");
     }
     for r in &found {
         let when = iso_utc(r.discovery.started_ms);
@@ -133,7 +128,7 @@ async fn list(dir: &Path, json: bool) {
                 ""
             }
         );
-        println!("{}", inert(&row));
+        outln!("{}", inert(&row));
     }
 }
 
@@ -143,20 +138,20 @@ async fn inspect(dir: &Path, id: &str, json: bool) -> Result<(), String> {
     let ask = peer.call(Request::Snapshot, |_| {});
     let now = answered(tokio::time::timeout(ANSWER_WAIT, ask).await)?.unwrap_or_default();
     if json {
-        println!("{now}");
+        outln!("{now}");
         return Ok(());
     }
     let field = |k: &str| inert(now[k].as_str().unwrap_or("-")).into_owned();
-    println!("session   {}", field("session"));
-    println!("model     {}", field("model"));
+    outln!("session   {}", field("session"));
+    outln!("model     {}", field("model"));
     if let Some(effort) = now["effort"].as_str() {
-        println!("effort    {}", inert(effort));
+        outln!("effort    {}", inert(effort));
     }
-    println!("state     {}", field("state"));
-    println!("messages  {}", now["messages"]);
-    println!("queued    {}", now["queued"]);
+    outln!("state     {}", field("state"));
+    outln!("messages  {}", now["messages"]);
+    outln!("queued    {}", now["queued"]);
     if let Some(usd) = now["usd"].as_f64() {
-        println!("cost      ${usd:.4}");
+        outln!("cost      ${usd:.4}");
     }
     Ok(())
 }
@@ -224,8 +219,8 @@ async fn send(dir: &Path, id: &str, text: &str) -> Result<(), String> {
     let end = answered(Ok(peer.call(turn, |_| {}).await))?.unwrap_or_default();
     let stop = end["stopReason"].as_str().unwrap_or("-");
     match end["error"].as_str() {
-        Some(error) => eprintln!("The turn ended ({}): {}", inert(stop), inert(error)),
-        None => eprintln!("The turn ended ({}).", inert(stop)),
+        Some(error) => errln!("The turn ended ({}): {}", inert(stop), inert(error)),
+        None => errln!("The turn ended ({}).", inert(stop)),
     }
     Ok(())
 }
@@ -235,7 +230,7 @@ async fn interrupt(dir: &Path, id: &str) -> Result<(), String> {
     let mut peer = connect(dir, id).await?;
     let stop = Request::Control(Control::Interrupt);
     answered(tokio::time::timeout(ANSWER_WAIT, peer.call(stop, |_| {})).await)?;
-    eprintln!("Interrupted.");
+    errln!("Interrupted.");
     Ok(())
 }
 
@@ -257,7 +252,7 @@ async fn stop(dir: &Path, id: &str) -> Result<(), String> {
         Ok(Err(e)) => return Err(report(&e)),
         Err(_) => return Err(format!("no answer in {} s", STOP_WAIT.as_secs())),
     }
-    eprintln!(
+    errln!(
         "Stopped: its session is saved (haest --resume {} goes on with it).",
         inert(&session)
     );
@@ -280,11 +275,11 @@ async fn wake(dir: &Path, id: &str, event: &str, payload: Value) -> Result<ExitC
     });
     let reply = tokio::time::timeout(ANSWER_WAIT, peer.call(wake, |_| {})).await;
     if let Ok(Err(TransportError::RetryLater(why))) = &reply {
-        eprintln!("haest: {}", inert(why));
+        errln!("haest: {}", inert(why));
         return Ok(ExitCode::from(WAITING));
     }
     answered(reply)?;
-    eprintln!(
+    errln!(
         "Sent the event \"{}\": the turn that waited for it goes on.",
         inert(&event)
     );

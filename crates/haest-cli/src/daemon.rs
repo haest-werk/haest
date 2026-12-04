@@ -28,7 +28,12 @@ use haest::{
 pub(crate) use host::serve;
 use spawn::{already_running, start};
 
-use crate::{args::Args, attach, fail, short};
+use crate::{
+    args::Args,
+    attach, fail,
+    say::{errln, outln},
+    short,
+};
 
 /// Why haest refuses a background session in the sandbox.
 pub(crate) const NEEDS_REAL: &str = "a background session needs the real workspace (-w real): the sandbox keeps its edits in memory, where nothing attached could /apply them";
@@ -90,11 +95,6 @@ pub(crate) async fn route(
 /// returns; otherwise this terminal attaches to it. A `--resume` of a
 /// session that already runs in the background starts nothing: `--bg`
 /// says so, the other attaches to it.
-#[expect(
-    clippy::print_stdout,
-    clippy::print_stderr,
-    reason = "the id on stdout, for a script; what to do with it on stderr"
-)]
 async fn background(args: &Args, loaded: &mut Loaded, attach: bool) -> ExitCode {
     if let Err(why) = fit(loaded) {
         return fail(2, why);
@@ -108,7 +108,7 @@ async fn background(args: &Args, loaded: &mut Loaded, attach: bool) -> ExitCode 
         Some(sid) => {
             if !attach {
                 let id = short(&sid);
-                eprintln!("That session already runs in the background, as {id}.");
+                errln!("That session already runs in the background, as {id}.");
             }
             sid
         }
@@ -121,8 +121,9 @@ async fn background(args: &Args, loaded: &mut Loaded, attach: bool) -> ExitCode 
         return attach::run(Some(&sid), loaded).await;
     }
     let id = short(&sid);
-    println!("{id}");
-    eprintln!(
+    // The id on stdout, for a script; what to do with it on stderr.
+    outln!("{id}");
+    errln!(
         "Running in the background: haest attach {id} opens it here, haest ctl logs {id} shows its log, haest ctl stop {id} ends it."
     );
     ExitCode::SUCCESS
