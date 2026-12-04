@@ -6,7 +6,17 @@ versioned on its own, is not in the workspace. Wire formats change only where an
 entry says so: the session file, `--json` NDJSON, `providers.json`,
 `.mcp.json`, the settings keys and the `HAEST_*` variables.
 
-## Unreleased
+## 0.11.0 (2026-12-05)
+
+haest-issues 0.10.0 goes with it: nothing in it changed, and its haest-core
+and haest-http are 0.11.0's. haest-gui 0.1.7 goes with it: it marks an
+estimated cost with `≈` (Fixes, below), and it depends on haest 0.11.0.
+
+The first release with prebuilt `haest` binaries and a Homebrew formula.
+`Usage`, `LedgerSnapshot`, `DrivenStatus`, `Snapshot` and `Config` are now
+`#[non_exhaustive]`, `Settings` gained fields, and haest-mcp builds on
+Unix only; Breaking changes lists every break. The wire stays `WIRE_V` 1:
+an older reader skips every new field.
 
 ### Added
 
