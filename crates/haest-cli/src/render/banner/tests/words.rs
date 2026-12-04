@@ -3,13 +3,16 @@
 
 use super::*;
 
-/// The effort reads as one, `off` too: never a bare word beside the model.
+/// Every effort reads as one, never a bare word beside the model; none
+/// (`Effort::Off`, whatever its word) reads as no effort, not as a level.
 #[test]
 fn the_effort_reads_as_an_effort() {
-    for word in ["low", "max", "off"] {
+    for &word in haest::Effort::WORDS {
         let said = effort(word);
         assert!(said.contains(word) && said.contains("effort"), "{said}");
     }
+    let off = effort(haest::Effort::Off.as_str());
+    assert_ne!(off, format!("{} effort", haest::Effort::Off), "{off}");
     let row = text_rows(&welcome(), None)[1].text();
     assert!(row.contains(&effort("low")), "{row}");
 }

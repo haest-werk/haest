@@ -17,7 +17,7 @@ mod mascot;
 
 use std::io::Write;
 
-use haest::core::WorkspaceMode;
+use haest::{Effort, core::WorkspaceMode};
 
 pub(crate) use self::mascot::Mascot;
 use super::{Renderer, tool::Block};
@@ -120,7 +120,7 @@ fn text_rows(welcome: &Welcome, place: Option<String>) -> Vec<Line> {
 /// The reasoning effort's `word` as a row says it: `low effort`, and
 /// `effort off` for none. The banner and the TUI's first row say it so.
 pub(crate) fn effort(word: &str) -> String {
-    if word == "off" {
+    if word == Effort::Off.as_str() {
         "effort off".to_owned()
     } else {
         format!("{word} effort")
