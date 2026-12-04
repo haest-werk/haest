@@ -8,7 +8,7 @@
 
 use std::io;
 
-use ratatui::{
+use ratatui_core::{
     buffer::{Buffer, Cell},
     layout::{Position, Rect, Size},
     text,

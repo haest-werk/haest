@@ -1,4 +1,4 @@
-use ratatui::backend::{Backend, TestBackend};
+use ratatui_core::backend::{Backend, TestBackend};
 
 use super::*;
 
@@ -8,7 +8,7 @@ pub(in crate::tui) fn rows(buf: &Buffer) -> Vec<String> {
     buf.content
         .chunks(width.max(1))
         .map(|row| {
-            let text: String = row.iter().map(ratatui::buffer::Cell::symbol).collect();
+            let text: String = row.iter().map(ratatui_core::buffer::Cell::symbol).collect();
             text.trim_end().to_owned()
         })
         .collect()
@@ -28,7 +28,7 @@ fn pane(inline: &mut Inline<impl Screen>, names: &[&str]) {
         .draw(height, |buf| {
             let area = buf.area;
             for (y, name) in (area.y..).zip(names) {
-                buf.set_string(0, y, name, ratatui::style::Style::default());
+                buf.set_string(0, y, name, ratatui_core::style::Style::default());
             }
             None
         })
@@ -180,7 +180,7 @@ impl Screen for Vt {
 
     fn draw<'a>(
         &mut self,
-        cells: impl Iterator<Item = (u16, u16, &'a ratatui::buffer::Cell)>,
+        cells: impl Iterator<Item = (u16, u16, &'a ratatui_core::buffer::Cell)>,
     ) -> io::Result<()> {
         let cells: Vec<_> = cells.collect();
         let last = cells.last().map(|&(x, y, _)| Position::new(x + 1, y));
@@ -242,7 +242,7 @@ impl Reflow {
         let old = self.screen.buffer().clone();
         let height = old.area.height;
         let Ok(cursor) = self.screen.get_cursor_position();
-        let mut rows: Vec<Vec<ratatui::buffer::Cell>> = Vec::new();
+        let mut rows: Vec<Vec<ratatui_core::buffer::Cell>> = Vec::new();
         let mut at = (0, 0);
         for y in 0..height {
             let cells: Vec<_> = (0..self.used[usize::from(y)])
@@ -288,7 +288,7 @@ impl Screen for Reflow {
 
     fn draw<'a>(
         &mut self,
-        cells: impl Iterator<Item = (u16, u16, &'a ratatui::buffer::Cell)>,
+        cells: impl Iterator<Item = (u16, u16, &'a ratatui_core::buffer::Cell)>,
     ) -> io::Result<()> {
         let cells: Vec<_> = cells.collect();
         for &(x, y, cell) in &cells {
@@ -339,7 +339,7 @@ fn typing(inline: &mut Inline<impl Screen>, names: &[&str]) {
         .draw(height, |buf| {
             let area = buf.area;
             for (y, name) in (area.y..).zip(names) {
-                buf.set_string(0, y, name, ratatui::style::Style::default());
+                buf.set_string(0, y, name, ratatui_core::style::Style::default());
             }
             let last = names.last().map_or(0, |n| n.width());
             Some(Position::new(

@@ -7,7 +7,7 @@ use haest::{
     session::{Body, Hub, SessionPrompter, Subscription},
     wire::{Answer, Answerer, Level, Outbound},
 };
-use ratatui::backend::TestBackend;
+use ratatui_core::backend::TestBackend;
 
 use super::{
     app::tests::{app, key, transcript, typed},

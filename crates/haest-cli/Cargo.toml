@@ -57,8 +57,11 @@ base64 = "0.22"
 anvil-md = "0.1"
 # `ui = "tui"`: the pane at the bottom of the terminal (src/tui.rs). Pure
 # Rust, so `cargo install haest-cli` needs no native library (PLAN D79).
-# `scrolling-regions`: TestBackend keeps a scrollback the tests read.
-ratatui = { version = "0.30", default-features = false, features = ["crossterm", "scrolling-regions"] }
+# ratatui's core (buffer, layout, styled text) and its crossterm backend,
+# not the `ratatui` crate: the pane draws no widget, and that one builds
+# ratatui-widgets whatever its features.
+ratatui-core = { version = "0.1.2", default-features = false, features = ["std"] }
+ratatui-crossterm = { version = "0.1.2", default-features = false, features = ["crossterm_0_29"] }
 # The terminal under it: raw mode, keys, bracketed paste, resize.
 # `use-dev-tty`: crossterm's poll(2) reader. Its default (mio) reader reads
 # a terminal that hung up (read gives 0) again and again inside one poll,
@@ -77,3 +80,9 @@ tokio = { workspace = true, features = ["process"] }
 tokio-util = { workspace = true, features = ["compat"] }
 # acp.rs: a scratch home a unit test's sessions load from.
 tempfile = "3"
+# `scrolling-regions`: the pane's tests draw on TestBackend, which keeps the
+# scrollback they read only with it. The pane itself scrolls with its own
+# escapes (src/tui/screen.rs). It adds methods to the Backend trait, so the
+# crossterm backend takes it too.
+ratatui-core = { version = "0.1.2", default-features = false, features = ["std", "scrolling-regions"] }
+ratatui-crossterm = { version = "0.1.2", default-features = false, features = ["crossterm_0_29", "scrolling-regions"] }

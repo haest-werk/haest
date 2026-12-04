@@ -2,7 +2,7 @@
 //! the prompt's `> `, and where the caret is. A character that would act
 //! on the terminal (a pasted escape) shows as its escape.
 
-use ratatui::{
+use ratatui_core::{
     buffer::Buffer,
     layout::{Position, Rect},
     style::Style,

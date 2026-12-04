@@ -11,7 +11,7 @@ use haest::{
     session::{Body, Frame},
     wire::{Outbound, Path},
 };
-use ratatui::{
+use ratatui_core::{
     style::{Modifier, Style},
     text::{Line, Span},
 };

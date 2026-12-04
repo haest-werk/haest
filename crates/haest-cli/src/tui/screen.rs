@@ -9,11 +9,12 @@ use crossterm::{
     queue,
     terminal::{Clear, ClearType},
 };
-use ratatui::{
-    backend::{Backend, CrosstermBackend},
+use ratatui_core::{
+    backend::Backend,
     buffer::Cell,
     layout::{Position, Size},
 };
+use ratatui_crossterm::CrosstermBackend;
 
 /// What the pane does to a terminal.
 pub(super) trait Screen {
@@ -125,7 +126,7 @@ impl Screen for Live {
 }
 
 #[cfg(test)]
-impl Screen for ratatui::backend::TestBackend {
+impl Screen for ratatui_core::backend::TestBackend {
     fn size(&mut self) -> io::Result<Size> {
         let Ok(size) = Backend::size(self);
         Ok(size)
@@ -152,13 +153,13 @@ impl Screen for ratatui::backend::TestBackend {
 
     fn clear_from(&mut self, row: u16) -> io::Result<()> {
         let Ok(()) = self.set_cursor_position(Position { x: 0, y: row });
-        let Ok(()) = self.clear_region(ratatui::backend::ClearType::AfterCursor);
+        let Ok(()) = self.clear_region(ratatui_core::backend::ClearType::AfterCursor);
         Ok(())
     }
 
     fn clear_row(&mut self, at: Position) -> io::Result<()> {
         let Ok(()) = self.set_cursor_position(at);
-        let Ok(()) = self.clear_region(ratatui::backend::ClearType::UntilNewLine);
+        let Ok(()) = self.clear_region(ratatui_core::backend::ClearType::UntilNewLine);
         Ok(())
     }
 

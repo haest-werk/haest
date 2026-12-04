@@ -6,7 +6,7 @@
 
 use super::{composer::Composer, transcript};
 use crate::markdown;
-use ratatui::{
+use ratatui_core::{
     buffer::Buffer,
     layout::{Position, Rect},
     style::{Modifier, Style},

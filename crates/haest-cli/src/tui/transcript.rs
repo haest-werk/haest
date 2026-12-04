@@ -6,7 +6,7 @@
 //! [`markdown::keep`] and made ratatui's in one place ([`ratatui`]). Every
 //! line goes through [`inert`] before it is styled.
 
-use ratatui::{
+use ratatui_core::{
     style::{Color, Modifier, Style},
     text::{self, Span},
 };

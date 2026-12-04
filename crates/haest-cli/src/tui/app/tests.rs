@@ -5,7 +5,7 @@ use haest::{
     LoopEvent, StopReason, Usage,
     wire::{Outbound, Snapshot, State},
 };
-use ratatui::{
+use ratatui_core::{
     backend::{Backend, TestBackend},
     layout::Position,
 };
