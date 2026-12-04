@@ -3,6 +3,8 @@
 //! parent driving haest over stdio has none). haest's own message says what
 //! happened; this is added after it.
 
+use std::fmt::Write as _;
+
 use haest::{
     ThinkingDisplay,
     config::{DEFS, Source},
@@ -93,14 +95,29 @@ fn profile_table(name: &str) -> String {
 }
 
 /// `name` as a TOML key: bare when it may be (letters, digits, `_`, `-`),
-/// else quoted.
+/// else a basic string, its quotes, backslashes and control characters
+/// escaped (a control character as `\uXXXX`; TOML refuses most of them
+/// raw).
 fn toml_key(name: &str) -> String {
     let bare = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
     if !name.is_empty() && name.chars().all(bare) {
-        name.into()
-    } else {
-        format!("\"{}\"", name.replace('\\', "\\\\").replace('"', "\\\""))
+        return name.into();
     }
+    let mut key = String::from("\"");
+    for c in name.chars() {
+        match c {
+            '"' | '\\' => {
+                key.push('\\');
+                key.push(c);
+            }
+            c if c.is_control() => {
+                let _ = write!(key, "\\u{:04X}", u32::from(c));
+            }
+            c => key.push(c),
+        }
+    }
+    key.push('"');
+    key
 }
 
 fn setting(key: &str) -> &'static haest::config::Def {
@@ -263,6 +280,24 @@ mod tests {
             let atop = format!("{line}\n{sets}");
             assert_eq!(shown_with(&user, &atop).await, asked, "{atop}");
         }
+    }
+
+    /// A profile's name may hold what a TOML string must escape: a quote,
+    /// a backslash, a control character. The table header the remedy
+    /// writes for it is still TOML, and names that profile: the line under
+    /// it asks for none.
+    #[tokio::test]
+    async fn a_profile_table_holds_for_a_name_toml_must_escape() {
+        let name = "a\"b\\c\td\u{1b}e\u{7f}";
+        // The same name as a TOML string, written by hand.
+        let user = "profile = \"a\\\"b\\\\c\\td\\u001Be\\u007F\"\n";
+        let line = file_line(Limit::ThinkingSummary.setting(), "omitted");
+        let there = format!("{}\n{line}\n", profile_table(name));
+        assert_eq!(
+            shown_with(user, &there).await,
+            ThinkingDisplay::Omitted,
+            "{there}"
+        );
     }
 
     #[test]
