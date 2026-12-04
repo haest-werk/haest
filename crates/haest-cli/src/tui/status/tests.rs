@@ -7,6 +7,25 @@ use serde_json::json;
 use super::*;
 use crate::render::tests::{loop_frame, wire_frame};
 
+/// The row as the renderer feeds it: each frame, then the turn as the
+/// renderer's own `TurnStatus` has it after the frame.
+#[derive(Default)]
+struct Fed {
+    row: StatusRow,
+    turn: TurnStatus,
+}
+
+impl Fed {
+    fn on(&mut self, frame: &Frame, now: Instant) -> bool {
+        if let Body::Loop(ev) = &frame.body
+            && frame.path.is_main()
+        {
+            self.turn.on(ev, now);
+        }
+        self.row.on(frame, &self.turn)
+    }
+}
+
 fn text(line: &Line<'_>) -> String {
     line.spans.iter().map(|s| s.content.as_ref()).collect()
 }
@@ -52,24 +71,24 @@ fn subagent(seq: u64, id: &str, body: Outbound) -> Frame {
 #[test]
 fn the_row_follows_the_turn_from_its_tool_call_to_its_spend() {
     let now = Instant::now();
-    let mut row = StatusRow::default();
-    assert!(row.on(&wire_frame(1, status(0)), now));
-    assert!(text(&row.line(now, 0, 200)).contains(MODEL));
+    let mut fed = Fed::default();
+    assert!(fed.on(&wire_frame(1, status(0)), now));
+    assert!(text(&fed.row.line(now, 0, 200)).contains(MODEL));
 
     let start = LoopEvent::ToolCallStart {
         id: "c1".into(),
         name: "Bash".into(),
     };
-    assert!(row.on(&loop_frame(2, start), now));
-    assert!(row.ticking(), "a turn runs: its clock moves");
+    assert!(fed.on(&loop_frame(2, start), now));
+    assert!(fed.row.ticking(), "a turn runs: its clock moves");
     let mut message = AssistantMessage::start("p", "m");
     message
         .content
         .push(AssistantPart::ToolCall(bash("cargo test")));
     message.usage.input = 1200;
     message.usage.output = 34;
-    assert!(row.on(&loop_frame(3, LoopEvent::Assistant { message }), now));
-    let running = text(&row.line(now, 0, 200));
+    assert!(fed.on(&loop_frame(3, LoopEvent::Assistant { message }), now));
+    let running = text(&fed.row.line(now, 0, 200));
     assert!(running.contains("cargo test"), "{running}");
     assert!(counts(&running).contains(&1200), "spent so far: {running}");
 
@@ -85,9 +104,9 @@ fn the_row_follows_the_turn_from_its_tool_call_to_its_spend() {
         error: None,
         limit: None,
     };
-    assert!(row.on(&loop_frame(4, end), now));
-    assert!(!row.ticking());
-    let after = text(&row.line(now, 0, 200));
+    assert!(fed.on(&loop_frame(4, end), now));
+    assert!(!fed.row.ticking());
+    let after = text(&fed.row.line(now, 0, 200));
     assert!(!after.contains("cargo test"), "{after}");
     assert!(counts(&after).starts_with(&[5000, 60]), "{after}");
     assert!(after.contains(MODEL), "{after}");
@@ -98,12 +117,12 @@ fn the_row_follows_the_turn_from_its_tool_call_to_its_spend() {
 #[test]
 fn the_row_counts_what_waits_and_what_runs_beside_the_turn() {
     let now = Instant::now();
-    let mut row = StatusRow::default();
-    row.on(&wire_frame(1, status(2)), now);
+    let mut fed = Fed::default();
+    fed.on(&wire_frame(1, status(2)), now);
     let jobs = Outbound::Jobs {
         running: vec![JobInfo::new("b1", "sleep 9", "wait")],
     };
-    assert!(row.on(&wire_frame(2, jobs), now));
+    assert!(fed.on(&wire_frame(2, jobs), now));
     let started = |seq, id: &str| {
         let body = Outbound::SubagentStarted {
             name: id.to_string(),
@@ -112,18 +131,18 @@ fn the_row_counts_what_waits_and_what_runs_beside_the_turn() {
         };
         subagent(seq, id, body)
     };
-    assert!(row.on(&started(3, "a1"), now));
-    assert!(row.on(&started(4, "a2"), now));
+    assert!(fed.on(&started(3, "a1"), now));
+    assert!(fed.on(&started(4, "a2"), now));
     // 2 queued + 1 typed, 1 job, 2 subagents.
-    assert_eq!(counts(&text(&row.line(now, 1, 200))), [3, 1, 2]);
+    assert_eq!(counts(&text(&fed.row.line(now, 1, 200))), [3, 1, 2]);
 
     let stopped = subagent(5, "a1", Outbound::SubagentStopped { ok: true });
-    assert!(row.on(&stopped, now));
-    assert!(row.on(&wire_frame(6, Outbound::Jobs { running: vec![] }), now));
-    assert!(row.on(&wire_frame(7, status(0)), now));
-    assert_eq!(counts(&text(&row.line(now, 0, 200))), [1]);
+    assert!(fed.on(&stopped, now));
+    assert!(fed.on(&wire_frame(6, Outbound::Jobs { running: vec![] }), now));
+    assert!(fed.on(&wire_frame(7, status(0)), now));
+    assert_eq!(counts(&text(&fed.row.line(now, 0, 200))), [1]);
     // The same again changes nothing.
-    assert!(!row.on(&wire_frame(8, status(0)), now));
+    assert!(!fed.on(&wire_frame(8, status(0)), now));
 }
 
 /// A narrow terminal gets a row that fits it, and what the turn does is
@@ -131,19 +150,19 @@ fn the_row_counts_what_waits_and_what_runs_beside_the_turn() {
 #[test]
 fn a_narrow_row_keeps_what_the_turn_does() {
     let now = Instant::now();
-    let mut row = StatusRow::default();
-    row.on(&wire_frame(1, status(4)), now);
+    let mut fed = Fed::default();
+    fed.on(&wire_frame(1, status(4)), now);
     let start = LoopEvent::ToolCallStart {
         id: "c1".into(),
         name: "Bash".into(),
     };
-    row.on(&loop_frame(2, start), now);
+    fed.on(&loop_frame(2, start), now);
     for width in [20, 30, 60] {
-        let shown = text(&row.line(now, 0, width));
+        let shown = text(&fed.row.line(now, 0, width));
         assert!(shown.width() <= usize::from(width), "{width}: {shown}");
         assert!(shown.contains("Bash"), "{width}: {shown}");
     }
-    let wide = text(&row.line(now, 0, 200));
+    let wide = text(&fed.row.line(now, 0, 200));
     assert!(wide.contains(MODEL) && counts(&wide).contains(&4));
 }
 
@@ -154,13 +173,13 @@ fn a_narrow_row_keeps_what_the_turn_does() {
 #[test]
 fn between_turns_the_row_names_the_key_for_a_new_line() {
     let now = Instant::now();
-    let mut row = StatusRow::default();
-    row.on(&wire_frame(1, status(0)), now);
-    assert!(text(&row.line(now, 0, 80)).contains("Ctrl+J new line"));
+    let mut fed = Fed::default();
+    fed.on(&wire_frame(1, status(0)), now);
+    assert!(text(&fed.row.line(now, 0, 80)).contains("Ctrl+J new line"));
     let start = LoopEvent::ToolCallStart {
         id: "c1".into(),
         name: "Bash".into(),
     };
-    row.on(&loop_frame(2, start), now);
-    assert!(!text(&row.line(now, 0, 80)).contains("Ctrl+J"));
+    fed.on(&loop_frame(2, start), now);
+    assert!(!text(&fed.row.line(now, 0, 80)).contains("Ctrl+J"));
 }

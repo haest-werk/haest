@@ -30,6 +30,8 @@ const NEWLINE: &str = "Ctrl+J new line";
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct StatusRow {
+    /// The renderer's own view of the running turn (the spinner's), as of
+    /// the last frame: the row keeps none of its own.
     turn: TurnStatus,
     model: String,
     /// The running turn's spend so far (its model calls), or once it ended,
@@ -45,10 +47,11 @@ pub(crate) struct StatusRow {
 }
 
 impl StatusRow {
-    /// `frame` came at `now`: true when the row says something else now.
-    pub(crate) fn on(&mut self, frame: &Frame, now: Instant) -> bool {
+    /// `frame` came, and the renderer, having seen it, says the turn is
+    /// `turn`: true when the row says something else now.
+    pub(crate) fn on(&mut self, frame: &Frame, turn: &TurnStatus) -> bool {
         match &frame.body {
-            Body::Loop(ev) if frame.path.is_main() => self.event(ev, now),
+            Body::Loop(ev) if frame.path.is_main() => self.event(ev, turn),
             Body::Wire(Outbound::Status(s)) if frame.path.is_main() => {
                 let model = inert(&s.model_spec).into_owned();
                 let next = (s.queued, s.usd, model);
@@ -66,10 +69,10 @@ impl StatusRow {
         }
     }
 
-    /// An event of the conversation's own turn.
-    fn event(&mut self, ev: &LoopEvent, now: Instant) -> bool {
+    /// An event of the conversation's own turn, after which it is `turn`.
+    fn event(&mut self, ev: &LoopEvent, turn: &TurnStatus) -> bool {
         let was = self.turn.phase().cloned();
-        self.turn.on(ev, now);
+        self.turn.clone_from(turn);
         match ev {
             LoopEvent::Assistant { message } => {
                 *self.spent.get_or_insert_with(Usage::default) += &message.usage;

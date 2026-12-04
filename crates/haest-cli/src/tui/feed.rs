@@ -3,13 +3,11 @@
 //! question, and the status row each time a frame changes it. One channel,
 //! so the pane takes them in the order the renderer made them.
 
-use std::time::Instant;
-
 use haest::session::Frame;
 use tokio::sync::{mpsc, oneshot};
 
 use super::status::StatusRow;
-use crate::render::Tone;
+use crate::render::{Tone, TurnStatus};
 
 /// One thing for the pane.
 pub(crate) enum Piece {
@@ -91,9 +89,10 @@ impl Feed {
         rx
     }
 
-    /// A frame of the stream came at `now`: the status row follows it.
-    pub(crate) fn frame(&mut self, frame: &Frame, now: Instant) {
-        if self.status.on(frame, now) {
+    /// A frame of the stream came, after which the renderer says the turn
+    /// is `turn`: the status row follows it.
+    pub(crate) fn frame(&mut self, frame: &Frame, turn: &TurnStatus) {
+        if self.status.on(frame, turn) {
             self.send(Piece::Status(self.status.clone()));
         }
     }

@@ -13,7 +13,10 @@ use tokio::sync::mpsc;
 
 use super::*;
 use crate::{
-    render::tests::{loop_frame, wire_frame},
+    render::{
+        Renderer,
+        tests::{loop_frame, wire_frame},
+    },
     tui::{feed::Feed, inline::tests::rows, keys::Act},
 };
 
@@ -167,15 +170,17 @@ fn ctrl_z_stops_haest_and_the_pane_starts_again_at_the_cursor() {
     assert_eq!(act, Act::Stop);
 }
 
-/// The status row follows the stream's frames: the tool that runs while
-/// it runs, the turn's tokens once it ends, the model all along.
+/// The status row follows the stream's frames as the renderer sees them:
+/// the tool that runs while it runs, the turn's tokens once it ends, the
+/// model all along.
 #[test]
 fn the_status_row_follows_the_stream() {
     let mut app = app(80, 10);
     let (tx, mut pieces) = mpsc::unbounded_channel();
-    let mut feed = Feed::new(tx);
+    let mut renderer = Renderer::new(std::io::sink(), std::io::sink(), false, false);
+    renderer.set_pane(Some(Feed::new(tx)));
     let mut show = |app: &mut App<TestBackend>, frame| {
-        feed.frame(&frame, Instant::now());
+        renderer.frame(&frame, Instant::now());
         while let Ok(piece) = pieces.try_recv() {
             app.piece(piece).unwrap();
         }
