@@ -142,7 +142,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   Ctrl+D or Ctrl+C at a question leaves the questions unanswered and opens
   the prompt, for a reply in your own words; input another program sends
   meanwhile wins, as it does for an approval: the questions are left, and
-  its turn runs at once, with no key pressed. `-p` and `haest attach` draw
+  its turn runs at once, with no key pressed. While a question waits, the
+  status haest reports to its terminal is `blocked` with `kind=question`,
+  never the question. `-p` and `haest attach` draw
   the blocks and ask none (`haest attach` says so when they are of a kind
   the session asks); `--json` and `--stdio` are as before.
 - haest-wire: `Inventory::anvil`, the ANVIL kinds the conversation's
