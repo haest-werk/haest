@@ -63,6 +63,13 @@ pub(crate) fn framed(text: &str) -> String {
 /// the frame was never sent as an answer, and nor is what follows the
 /// frame (a later mod's rewrite, what a gate held).
 pub fn unframed(turn: &str) -> Option<&str> {
+    split_frame(turn).map(|(inside, _)| inside)
+}
+
+/// [`unframed`], and what follows the frame in `turn` (what a gate held, a
+/// later mod's rewrite), empty when nothing does: the turn as a human
+/// watching it reads it, without the lines that are for the model.
+pub fn split_frame(turn: &str) -> Option<(&str, &str)> {
     let [open, named] = LEAD;
     let rest = turn.strip_prefix(open)?;
     let digits = rest.find(|c: char| !c.is_ascii_digit())?;
@@ -78,5 +85,6 @@ pub fn unframed(turn: &str) -> Option<&str> {
         .and_then(|r| r.strip_prefix('\n'))?;
     // The text holds no run of `width` backticks: the first is the close.
     let close = format!("\n{fence}\n{AFTER}");
-    rest.find(&close).map(|end| &rest[..end])
+    let end = rest.find(&close)?;
+    Some((&rest[..end], &rest[end + close.len()..]))
 }

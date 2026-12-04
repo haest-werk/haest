@@ -154,7 +154,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   status haest reports to its terminal is `blocked` with `kind=question`,
   never the question. `-p` and `haest attach` draw
   the blocks and ask none (`haest attach` says so when they are of a kind
-  the session asks); `--json` and `--stdio` are as before.
+  the session asks); `--json` and `--stdio` are as before. `haest attach`
+  and `haest ctl events` show another terminal's answer as the blocks it
+  answered (`answered env: I picked Production.`), never the frame and the
+  tags the model reads.
 - haest-tools: `AgentTurnGate::take_held`, what was held under its label
   and nothing else, for a host that passes the human's message on as it
   is (an ANVIL answer, framed as data) and puts what was held after it;

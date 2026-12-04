@@ -18,6 +18,8 @@
 //!   by the crate that writes the stamp. No terminal in it.
 //! - [`ask`]: this terminal's driver, run by the REPL between a turn's end
 //!   and its prompt. Its stamps go as one human turn.
+//! - [`as_sent`]: a human turn as a watcher shows it, the frame `AnvilMod`
+//!   put around one that carries stamps taken off and each stamp a line.
 //!
 //! `haest attach` draws the blocks and asks none (`asks_anything` says
 //! when it tells the human so); `-p`, `--json` and `--stdio` never ask.
@@ -26,6 +28,7 @@ mod draw;
 mod open;
 mod question;
 mod terminal;
+mod turn;
 mod words;
 
 #[cfg(feature = "daemon")]
@@ -34,6 +37,7 @@ pub(crate) use self::{
     draw::draw,
     open::Questions,
     terminal::{Then, ask, questions},
+    turn::as_sent,
 };
 
 #[cfg(test)]

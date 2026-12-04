@@ -6,7 +6,7 @@ use haest_settings::AnvilKinds;
 
 use super::{
     guide::guide,
-    stamp::{framed as frame, unframed},
+    stamp::{framed as frame, split_frame, unframed},
 };
 use crate::{AnvilMod, Mods, testing::*};
 
@@ -179,7 +179,8 @@ async fn a_stamp_tag_split_after_its_name_is_framed_too() {
 }
 
 /// A host reads back the text the frame holds, past what a later rewrite
-/// added after it, and only from a turn that opens with the frame: a
+/// added after it (and that, when it asks), and only from a turn that
+/// opens with the frame: a
 /// summary that quotes one, a frame cut short, or one that claims a fence
 /// longer than the turn is none.
 #[tokio::test]
@@ -190,6 +191,9 @@ async fn a_host_reads_back_only_the_text_a_frame_holds() {
     assert_eq!(unframed(&turn), Some(stamp));
     assert_eq!(unframed(&format!("{turn} (mine)")), Some(stamp));
     assert_eq!(unframed(&frame("")), Some(""));
+    assert_eq!(split_frame(&turn), Some((stamp, "")));
+    let after = "\n\n[held]\n\nfrom a peer";
+    assert_eq!(split_frame(&format!("{turn}{after}")), Some((stamp, after)));
 
     assert_eq!(unframed(stamp), None);
     assert_eq!(unframed(&format!("Summary: {turn}")), None);

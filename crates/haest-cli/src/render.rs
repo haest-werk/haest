@@ -57,7 +57,7 @@ use self::{
     status::TurnStatus,
     thinking::Thought,
 };
-use crate::agents::AgentLog;
+use crate::{agents::AgentLog, anvil};
 
 /// How events are written.
 #[expect(
@@ -244,7 +244,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             }
             LoopEvent::User { message } if self.watching => {
                 if !self.own_input(&message.content) {
-                    self.note(DIM, &format!("> {}", message.content));
+                    self.note(DIM, &format!("> {}", anvil::as_sent(&message.content)));
                 }
             }
             LoopEvent::TurnEnd {

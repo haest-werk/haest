@@ -311,7 +311,7 @@ pub mod __private {
     /// around a turn that carries a stamp, and tells a turn that reads like
     /// one.
     pub mod anvil {
-        pub use crate::anvil::stamp::{claims_an_answer, unframed};
+        pub use crate::anvil::stamp::{claims_an_answer, split_frame, unframed};
     }
 }
 
