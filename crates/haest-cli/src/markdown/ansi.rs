@@ -51,8 +51,12 @@ pub(crate) fn fill(line: &Line, edge: usize) -> String {
 }
 
 /// `cells` cells from the cursor erased in the background `bg` (`ECH`),
-/// the cursor left where it is, the look reset after.
+/// the cursor left where it is, the look reset after; nothing for none,
+/// where `ECH 0` would erase one.
 pub(crate) fn erase(bg: Color, cells: usize) -> String {
+    if cells == 0 {
+        return String::new();
+    }
     format!("\x1b[{}m\x1b[{cells}X\x1b[0m", color(bg, 40))
 }
 

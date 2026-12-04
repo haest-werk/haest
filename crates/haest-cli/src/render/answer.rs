@@ -26,6 +26,12 @@ impl Drawing {
     fn room(&self) -> usize {
         Lead::room((self.columns)())
     }
+
+    /// How its lines are written: with OSC 8 links or not, and the column
+    /// a code block's tint ends at, one short of the screen's edge.
+    fn look(&self) -> (bool, usize) {
+        (self.links, (self.columns)().saturating_sub(1))
+    }
 }
 
 impl<O: Write, E: Write> Renderer<O, E> {
@@ -60,7 +66,8 @@ impl<O: Write, E: Write> Renderer<O, E> {
         if let Some(drawing) = &mut self.drawing {
             let lines = drawing.feed.push(text, drawing.room());
             let lines = drawing.lead.set(lines);
-            return self.drawn(lines);
+            let look = drawing.look();
+            return self.drawn(lines, look);
         }
         let text = if self.inert_answer {
             inert(text)
@@ -94,18 +101,15 @@ impl<O: Write, E: Write> Renderer<O, E> {
             let lines = drawing.feed.finish(drawing.room());
             let lines = drawing.lead.set(lines);
             drawing.lead.end();
-            self.drawn(lines);
+            let look = drawing.look();
+            self.drawn(lines, look);
         }
     }
 
-    /// Drawn lines of the answer, each whole: on stdout, or above the
-    /// prompt while it is open; with no colour under `NO_COLOR`. A code
-    /// block's tint runs to the block's edge, a column short of the screen.
-    fn drawn(&mut self, lines: Vec<Line>) {
-        let Some(drawing) = &self.drawing else {
-            return;
-        };
-        let (links, edge) = (drawing.links, (drawing.columns)().saturating_sub(1));
+    /// Drawn lines of the answer, each whole, in the drawing's `look`
+    /// ([`Drawing::look`]): on stdout, or above the prompt while it is
+    /// open; with no colour under `NO_COLOR`.
+    fn drawn(&mut self, lines: Vec<Line>, (links, edge): (bool, usize)) {
         for line in lines {
             let line = if self.no_color { uncolored(line) } else { line };
             let text = markdown::ansi(&line, links) + &markdown::fill(&line, edge);

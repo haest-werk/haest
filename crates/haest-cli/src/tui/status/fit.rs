@@ -18,11 +18,12 @@ pub(super) fn sides(
     width: usize,
     cut: fn(&str, usize) -> String,
 ) -> Line<'static> {
-    let right = [Span::styled(right.to_owned(), dim())];
-    let fitted = (!right[0].content.is_empty()).then(|| beside(left, &right, width));
-    fitted
-        .flatten()
-        .unwrap_or_else(|| Line::from(Span::styled(cut(left, width), dim())))
+    if !right.is_empty()
+        && let Some(both) = beside(left, &[Span::styled(right.to_owned(), dim())], width)
+    {
+        return both;
+    }
+    Line::from(Span::styled(cut(left, width), dim()))
 }
 
 /// `left`, dim, at a row's start and `right` at its end, at least

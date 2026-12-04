@@ -3,7 +3,7 @@
 //! off says so.
 
 use super::{WIDTHS, doc, whole};
-use crate::markdown::{Color, Fill, Line, Span, fill};
+use crate::markdown::{Color, Fill, Line, Span, erase, fill};
 
 /// A code block's rows, its blank ones too, are on the palette's code tint
 /// to the block's edge, in a list item from where its text starts; the
@@ -57,6 +57,8 @@ fn a_rows_tint_is_erased_never_written() {
     );
     assert_eq!(fill(&row("abcdefghij", 0), 10), "");
     assert_eq!(fill(&Line::from(vec![Span::plain("ab")]), 10), "");
+    // `ECH 0` erases a cell: no cells is no escape at all.
+    assert_eq!(erase(bg, 0), "");
 }
 
 /// A fence the answer cut off says so, in a quote and in a list item as at
