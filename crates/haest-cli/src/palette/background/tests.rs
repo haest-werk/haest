@@ -1,6 +1,6 @@
 //! The query written on a pseudo-terminal that answers both questions,
-//! only DA1, nothing, an answer begun late, or a flood of keys; and when
-//! it is not written at all.
+//! only DA1, nothing, an answer that never ends, or a flood of keys; when
+//! the read stops; and when the query is not written at all.
 
 use std::{
     fs::File,
@@ -211,33 +211,42 @@ async fn keys_typed_ahead_stay_and_the_terminal_is_not_queried() {
     }
 }
 
-/// An answer that begins late (here at 600 ms of a 1 s wait) gets one more
-/// wait from its first byte for the rest, so DA1's answer, at 1.3 s, is
-/// read and not left for the prompt. And no more: an answer that never
-/// ends, with keys that keep coming (arrow keys, ESC and all), does not
-/// hold haest up past it.
-#[tokio::test]
-async fn an_answer_begun_late_gets_one_more_wait_and_no_more() {
-    let late = Duration::from_millis(600);
-    let (keyboard, end) = terminal();
-    let white = "\x1b]11;rgb:ffff/ffff/ffff\x07";
-    let parts = vec![(late, white), (Duration::from_millis(700), "\x1b[?62;22c")];
-    let answers = answering_in(keyboard, parts);
-    let background = background_of(&File::from(end.try_clone().unwrap()), WAIT);
-    assert_eq!(background, Some(WHITE));
-    let _keyboard = answers.join().unwrap();
-    assert_eq!(waiting_at(&end), b"", "DA1's answer was left");
+/// The read stops `wait` after the query; an answer's first byte (ESC)
+/// moves that to `wait` after it, once: a key or a later ESC moves nothing.
+#[test]
+fn the_deadline_moves_once_for_an_answer_begun() {
+    let asked = Instant::now();
+    let wait = Duration::from_secs(1);
+    let at = |ms| asked + Duration::from_millis(ms);
+    let mut deadline = Deadline::after(asked, wait);
+    assert_eq!(deadline.left(asked), wait);
+    deadline.came(b'x', at(100));
+    assert_eq!(deadline.left(asked), wait, "a key moved it");
+    deadline.came(0x1b, at(600));
+    assert_eq!(deadline.left(asked), Duration::from_millis(1600));
+    deadline.came(0x1b, at(1500));
+    assert_eq!(
+        deadline.left(asked),
+        Duration::from_millis(1600),
+        "moved twice"
+    );
+    assert_eq!(deadline.left(at(2000)), Duration::ZERO);
+}
 
+/// On a terminal: an answer begun late that never ends, keys (arrow keys,
+/// ESC and all) still coming, holds haest up no longer than its one extra
+/// wait.
+#[tokio::test]
+async fn an_answer_that_never_ends_stops_the_read_all_the_same() {
     let (keyboard, end) = terminal();
-    let mut parts = vec![(late, "\x1b[?62")];
-    // Keys until 2.1 s: each ESC moving the wait on would take it past 3 s.
-    parts.extend([(Duration::from_millis(100), "\x1b[A"); 15]);
+    let mut parts = vec![(Duration::from_millis(300), "\x1b[?62")];
+    parts.extend([(Duration::from_millis(100), "\x1b[A"); 30]);
     let answers = answering_in(keyboard, parts);
     let started = Instant::now();
     let background = background_of(&File::from(end.try_clone().unwrap()), WAIT);
     let took = started.elapsed();
     assert_eq!(background, None);
-    assert!(took >= late + WAIT && took < late + WAIT * 2, "{took:?}");
+    assert!(took >= WAIT && took < WAIT * 3, "{took:?}");
     let _keyboard = answers.join().unwrap();
 }
 

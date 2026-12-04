@@ -71,7 +71,7 @@ pub(super) fn query(var: impl Fn(&str) -> Option<String>) -> Option<Rgb> {
     let tty = File::options()
         .read(true)
         .write(true)
-        .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK)
+        .custom_flags(libc::O_NONBLOCK)
         .open("/dev/tty")
         .ok()?;
     background_of(&tty, WAIT)
@@ -88,13 +88,18 @@ fn shared() -> bool {
         || (piped(file_type(&io::stdin())) && !drained(libc::STDIN_FILENO))
 }
 
-/// `fd` came to its end: readable at once, with nothing to read.
+/// `fd` came to its end: readable at once, and then nothing to read. In
+/// that order: counted first, a write landing before the wait would look
+/// like the end.
 fn drained(fd: RawFd) -> bool {
+    if !matches!(modes::readable(fd, Duration::ZERO), Ok(true)) {
+        return false;
+    }
     let mut waiting: libc::c_int = 0;
     #[expect(unsafe_code, reason = "ioctl(2) FIONREAD: what waits to be read")]
     // SAFETY: FIONREAD writes one int, through a pointer to one.
     let counted = unsafe { libc::ioctl(fd, libc::FIONREAD, &raw mut waiting) };
-    counted == 0 && waiting == 0 && matches!(modes::readable(fd, Duration::ZERO), Ok(true))
+    counted == 0 && waiting == 0
 }
 
 /// What haest draws on is the terminal queried, `/dev/tty`, and haest is in
@@ -121,16 +126,17 @@ fn under_screen(var: impl Fn(&str) -> Option<String>) -> bool {
 /// modes are back.
 fn background_of(tty: &File, wait: Duration) -> Option<Rgb> {
     let fd = tty.as_raw_fd();
-    let before = modes::current(fd)?;
-    let answer = {
-        let _raw = modes::Changed::on(fd, raw);
+    let (answer, before) = {
+        let raw = modes::Changed::on(fd, raw);
+        // None: not a terminal, or a signal is ending haest.
+        let before = raw.before()?;
         // Raw first: a line typed without Enter waits too, readable only
         // once the keys are raw. A terminal that cannot be waited on is
         // not queried either.
         if !matches!(modes::readable(fd, Duration::ZERO), Ok(false)) {
             return None;
         }
-        exchange(tty, wait)
+        (exchange(tty, wait), before)
     };
     // To haest's group: the terminal's foreground group, where the
     // terminal sends it.
@@ -149,19 +155,16 @@ fn raw(m: &mut libc::termios) {
 }
 
 /// Writes `tty` the query and reads, a byte at a time, until the answer to
-/// DA1, [`MOST`] bytes, or the wait is up: `wait`, and once an answer has
-/// begun (its ESC), `wait` from then, once.
+/// DA1, [`MOST`] bytes, or the [`Deadline`].
 fn exchange(mut tty: &File, wait: Duration) -> Answer {
     let mut scan = Scan::default();
     if tty.write_all(QUERY).is_err() {
         return scan.end();
     }
     let fd = tty.as_raw_fd();
-    let mut deadline = Instant::now() + wait;
-    let mut begun = false;
+    let mut deadline = Deadline::after(Instant::now(), wait);
     while !scan.answered() && scan.pushed() < MOST {
-        let left = deadline.saturating_duration_since(Instant::now());
-        match modes::readable(fd, left) {
+        match modes::readable(fd, deadline.left(Instant::now())) {
             Ok(true) => {}
             Err(e) if e.kind() == ErrorKind::Interrupted => continue,
             // The wait is up, or the terminal cannot be waited on.
@@ -169,10 +172,7 @@ fn exchange(mut tty: &File, wait: Duration) -> Answer {
         }
         match modes::read_byte(fd) {
             Ok(Some(byte)) => {
-                if byte == 0x1b && !begun {
-                    begun = true;
-                    deadline = Instant::now() + wait;
-                }
+                deadline.came(byte, Instant::now());
                 scan.push(byte);
             }
             Err(e) if matches!(e.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock) => {}
@@ -181,6 +181,41 @@ fn exchange(mut tty: &File, wait: Duration) -> Answer {
         }
     }
     scan.end()
+}
+
+/// When the read of the answers stops: `wait` after the query, or `wait`
+/// after an answer's first byte (its ESC), moved that once only. A hard
+/// stop: keys that keep coming never move it again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Deadline {
+    at: Instant,
+    wait: Duration,
+    moved: bool,
+}
+
+impl Deadline {
+    /// `wait` after the query, written at `asked`.
+    fn after(asked: Instant, wait: Duration) -> Self {
+        Self {
+            at: asked + wait,
+            wait,
+            moved: false,
+        }
+    }
+
+    /// `byte` came at `now`: the first ESC moves the deadline to `wait`
+    /// from then.
+    fn came(&mut self, byte: u8, now: Instant) {
+        if byte == 0x1b && !self.moved {
+            self.at = now + self.wait;
+            self.moved = true;
+        }
+    }
+
+    /// What is left of the wait at `now`.
+    fn left(&self, now: Instant) -> Duration {
+        self.at.saturating_duration_since(now)
+    }
 }
 
 /// `fd` is this process's controlling terminal, and the process is in its

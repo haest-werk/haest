@@ -10,20 +10,19 @@ use std::{
     io,
     os::fd::RawFd,
     ptr::null_mut,
-    sync::{Mutex, Once, PoisonError},
+    sync::{Mutex, MutexGuard, Once, PoisonError},
     time::Duration,
 };
 
-/// The terminals a [`Changed`] holds, each with its modes from before, the
-/// latest last.
-static HELD: Mutex<Vec<(RawFd, libc::termios)>> = Mutex::new(Vec::new());
+/// Every terminal whose modes a [`Changed`] holds changed.
+static HELD: Held = Held(Mutex::new(Some(Vec::new())));
 
 /// A terminal's modes changed until this drops, or a signal ends haest:
 /// then they are as they were. Nothing changes on a descriptor that is
-/// not a terminal. Changes on one terminal nest: each drop puts back the
-/// modes its own change found.
+/// not a terminal, nor once a signal is ending haest. Changes on one
+/// terminal nest: each drop puts back the modes its own change found.
 #[must_use = "dropped, the terminal's modes are put back at once"]
-pub(crate) struct Changed(Option<RawFd>);
+pub(crate) struct Changed(Option<(RawFd, libc::termios)>);
 
 impl Changed {
     /// `fd`'s modes as `change` makes them from what they are now.
@@ -33,41 +32,70 @@ impl Changed {
     /// The first call, outside the tokio runtime (`signals::on_end`).
     pub(crate) fn on(fd: RawFd, change: impl FnOnce(&mut libc::termios)) -> Self {
         static ONCE: Once = Once::new();
-        ONCE.call_once(|| crate::signals::on_end(put_back_all));
-        let Some(saved) = current(fd) else {
-            return Self(None);
-        };
-        let mut changed = saved;
-        change(&mut changed);
-        HELD.lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push((fd, saved));
-        set_modes(fd, &changed);
-        Self(Some(fd))
+        ONCE.call_once(|| crate::signals::on_end(|| HELD.put_back_all()));
+        Self(HELD.change(fd, change).map(|before| (fd, before)))
+    }
+
+    /// The modes the change found; None when nothing changed.
+    pub(crate) fn before(&self) -> Option<libc::termios> {
+        self.0.map(|(_, before)| before)
     }
 }
 
 impl Drop for Changed {
     fn drop(&mut self) {
-        let Some(fd) = self.0 else {
-            return;
-        };
-        let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
-        // None: a signal's end put it back already.
-        if let Some(at) = held.iter().rposition(|&(f, _)| f == fd) {
-            let (_, saved) = held.remove(at);
-            set_modes(fd, &saved);
+        if let Some((fd, _)) = self.0 {
+            HELD.put_back(fd);
         }
     }
 }
 
-/// Every terminal a [`Changed`] holds as it was, the latest change undone
-/// first. Under the lock: a [`Changed`] dropping meanwhile waits, then
-/// finds nothing to put back, so its descriptor is still open here.
-fn put_back_all() {
-    let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
-    for (fd, saved) in held.drain(..).rev() {
-        set_modes(fd, &saved);
+/// The terminals whose modes are changed, each with its modes from before,
+/// the latest last; None once a signal is ending haest. Each step runs under
+/// the lock, so a signal's end never comes between a change and its being
+/// held (it would leave that change), and no change comes after it.
+struct Held(Mutex<Option<Vec<(RawFd, libc::termios)>>>);
+
+impl Held {
+    /// `fd`'s modes changed as `change` makes them, and held: the modes
+    /// found. None when nothing changed: `fd` is no terminal, or a signal
+    /// is ending haest.
+    fn change(&self, fd: RawFd, change: impl FnOnce(&mut libc::termios)) -> Option<libc::termios> {
+        let mut held = self.lock();
+        let held = held.as_mut()?;
+        let before = current(fd)?;
+        let mut changed = before;
+        change(&mut changed);
+        held.push((fd, before));
+        set_modes(fd, &changed);
+        Some(before)
+    }
+
+    /// The latest change held on `fd` undone; none when a signal's end put
+    /// it back already.
+    fn put_back(&self, fd: RawFd) {
+        let mut held = self.lock();
+        let Some(held) = held.as_mut() else {
+            return;
+        };
+        if let Some(at) = held.iter().rposition(|&(f, _)| f == fd) {
+            let (_, before) = held.remove(at);
+            set_modes(fd, &before);
+        }
+    }
+
+    /// Every change held undone, the latest first, and none made from now
+    /// on. Under the lock: a [`Changed`] dropping meanwhile waits, then
+    /// finds nothing to put back, so its descriptor is still open here.
+    fn put_back_all(&self) {
+        let mut held = self.lock();
+        for (fd, before) in held.take().into_iter().flatten().rev() {
+            set_modes(fd, &before);
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Option<Vec<(RawFd, libc::termios)>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -89,7 +117,7 @@ fn set_modes(fd: RawFd, modes: &libc::termios) {
     unsafe { libc::tcsetattr(fd, libc::TCSANOW, modes) };
 }
 
-/// Whether something waits at `fd` within `wait` (to the millisecond);
+/// Whether something waits at `fd` within `wait` (to the microsecond);
 /// Ok(false) once the wait is up. select(2), not poll(2): macOS's poll does
 /// not take a terminal device such as `/dev/tty`, and says POLLNVAL at
 /// once.
@@ -101,12 +129,10 @@ pub(crate) fn readable(fd: RawFd, wait: Duration) -> io::Result<bool> {
     if !usize::try_from(fd).is_ok_and(|fd| fd < libc::FD_SETSIZE) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    // Under a thousand: 16 bits, which `suseconds_t` takes on macOS (32)
-    // and Linux (64) alike.
-    let millis = u16::try_from(wait.subsec_millis()).unwrap_or(999);
     let mut timeout = libc::timeval {
         tv_sec: libc::time_t::try_from(wait.as_secs()).unwrap_or(libc::time_t::MAX),
-        tv_usec: libc::suseconds_t::from(millis) * 1000,
+        // Under a million, which `suseconds_t` holds (32 bits on macOS).
+        tv_usec: libc::suseconds_t::try_from(wait.subsec_micros()).unwrap_or_default(),
     };
     // SAFETY: an fd_set is plain bits, and all zero is the empty set.
     let mut set = unsafe { std::mem::zeroed::<libc::fd_set>() };
@@ -143,3 +169,6 @@ pub(crate) fn read_byte(fd: RawFd) -> io::Result<Option<u8>> {
         _ => Err(io::Error::last_os_error()),
     }
 }
+
+#[cfg(test)]
+mod tests;
