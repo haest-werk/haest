@@ -198,7 +198,7 @@ impl Detach for RealDetach {
         match started {
             Some(started) => Ok(DetachedProcess::new(pid, started)),
             None => {
-                exec::kill_group(pid);
+                exec::signal_group(pid, libc::SIGKILL);
                 Err(io::Error::other(
                     "this system does not say when a process started, so a job could not be found again",
                 ))
@@ -222,7 +222,7 @@ impl Detach for RealDetach {
         if self.state(process, files).await != DetachedState::Running {
             return false;
         }
-        exec::kill_group(process.pid);
+        exec::signal_group(process.pid, libc::SIGKILL);
         // Its end is reported once it is gone (and reaped, when this
         // process started it), as a job on pipes: a short wait.
         let deadline = std::time::Instant::now() + KILL_WAIT;

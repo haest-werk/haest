@@ -165,6 +165,14 @@ impl Found {
         Self::read(self.pid).is_some_and(|now| now == *self)
     }
 
+    /// The same process as it is now (its pid, its start), under whatever
+    /// parent: one whose parent ended without it is init's from then on,
+    /// which [`runs`](Self::runs) no longer counts as it. None once it is
+    /// gone.
+    pub(crate) fn now(&self) -> Option<Self> {
+        Self::read(self.pid).filter(|now| now.started == self.started)
+    }
+
     /// `sig` to it, only while its pid is still its own: true when sent.
     /// What `ps` said and the signal are two steps, so a pid given out
     /// again between them would still get it. [`kill_tree`] shuts that

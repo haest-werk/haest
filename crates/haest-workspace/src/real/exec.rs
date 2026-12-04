@@ -16,7 +16,10 @@ use haest_core::{
 };
 use tokio::{io::AsyncWriteExt, process::Command};
 
-use super::pipe::{Listener, Sink, drain, take};
+use super::{
+    live::Group,
+    pipe::{Listener, Sink, drain, take},
+};
 
 /// After a kill, how long the pipes may stay open (a grandchild that left the
 /// group still holds them) before the result is returned without them.
@@ -29,8 +32,8 @@ fn group_of(pid: u32) -> Option<libc::pid_t> {
     libc::pid_t::try_from(pid).ok().filter(|p| *p > 1)
 }
 
-/// Kill a detached child's whole process group (the child, and everything it
-/// spawned) with SIGKILL.
+/// `sig` to a detached child's whole process group (the child, and
+/// everything it spawned).
 ///
 /// `pid` is the id of a child that leads its own group, as
 /// [`RealWorkspace`](crate::RealWorkspace) starts every child; when the group
@@ -39,17 +42,17 @@ fn group_of(pid: u32) -> Option<libc::pid_t> {
 /// every process the caller may signal. Errors are ignored: a process that
 /// has exited is the goal.
 #[expect(unsafe_code, reason = "kill(2) signals a process group; std cannot")]
-pub(crate) fn kill_group(pid: u32) {
+pub(crate) fn signal_group(pid: u32, sig: libc::c_int) {
     let Some(pid) = group_of(pid) else {
         return;
     };
     // SAFETY: kill(2) takes plain integers and touches no memory of ours.
-    let group_gone = unsafe { libc::kill(-pid, libc::SIGKILL) } != 0;
+    let group_gone = unsafe { libc::kill(-pid, sig) } != 0;
     if group_gone {
         // Only an unreaped child can still be here (its callers wait on it
         // last), so this reaches it and nothing else.
         // SAFETY: the same call on the process alone: plain integers, no memory.
-        unsafe { libc::kill(pid, libc::SIGKILL) };
+        unsafe { libc::kill(pid, sig) };
     }
 }
 
@@ -107,23 +110,12 @@ fn not_started(program: &str, cwd: &Path, e: &io::Error) -> ExecResult {
     }
 }
 
-/// Kills the child's whole group if the run is dropped before it ends (a
-/// Code run that times out drops its calls in flight): `kill_on_drop` alone
-/// kills only bash, and `sleep 1000 &` or `npm run dev` would run on.
-struct KillGroupOnDrop(Option<u32>);
-
-impl Drop for KillGroupOnDrop {
-    fn drop(&mut self) {
-        if let Some(pid) = self.0 {
-            kill_group(pid);
-        }
-    }
-}
-
 /// Spawn `program args...` in its own process group, with `env` and nothing
 /// else, and collect its output (or hand it to `stream` as it arrives: then the
 /// result carries none). Its stdin is `stdin`, written whole and then closed,
-/// or empty. The deadline and the cancel token both kill the group.
+/// or empty. The deadline and the cancel token both kill the group, as does
+/// a drop of the call before it ends; while it runs, the group is one
+/// [`end_children`](super::end_children) ends.
 /// A panic in `stream` goes on once the call has cleaned up, as the trait's
 /// default raises it once the command has ended.
 pub(super) async fn spawn_collect(
@@ -157,7 +149,7 @@ pub(super) async fn spawn_collect(
         Err(e) => return not_started(&shown, &opts.cwd, &e),
     };
     let pid = child.id().unwrap_or(0);
-    let mut on_drop = KillGroupOnDrop(Some(pid));
+    let mut group = Group::enter(pid);
     let (out, err): (Sink, Sink) = Default::default();
     let listener = stream.map(|s| Arc::new(Listener::new(s)));
     // Held in a set, never detached: a dropped call drops the set, which
@@ -199,18 +191,18 @@ pub(super) async fn spawn_collect(
             s = &mut finished => s.ok(),
             _ = tokio::time::sleep(opts.timeout) => {
                 timed_out = true;
-                kill_group(pid);
+                signal_group(pid, libc::SIGKILL);
                 tokio::time::timeout(DRAIN_GRACE, &mut finished).await.ok().and_then(Result::ok)
             }
             _ = opts.cancel.cancelled() => {
-                kill_group(pid);
+                signal_group(pid, libc::SIGKILL);
                 tokio::time::timeout(DRAIN_GRACE, &mut finished).await.ok().and_then(Result::ok)
             }
         }
     };
     // It ended, or was killed above: the run was not dropped. Before the
     // await below: a reaped child's pid is no longer ours to kill.
-    on_drop.0 = None;
+    group.done();
     // The pipes are this call's no longer. A process that left the group may
     // hold them for good: stop reading, so nothing reaches `stream` after the
     // return and nothing more is kept. It gets SIGPIPE if it writes again.
@@ -241,20 +233,20 @@ mod tests {
         assert_eq!(group_of(4242), Some(4242));
     }
 
-    /// kill_group(0) would be kill(0): SIGKILL to the caller's own process group.
+    /// signal_group(0) would be kill(0): SIGKILL to the caller's own process group.
     /// Tried in a copy of this test binary that leads a group of its own, so
     /// nothing else is in reach. (1, kill(-1), is never tried: it would reach
     /// every process the user owns; the test above checks the refusal without a signal.)
     #[test]
-    fn kill_group_never_signals_the_callers_own_group() {
+    fn signal_group_never_signals_the_callers_own_group() {
         if std::env::var_os("HAEST_TEST_KILL_OWN_GROUP").is_some() {
-            kill_group(0);
+            signal_group(0, libc::SIGKILL);
             return;
         }
         use std::os::unix::process::CommandExt;
         let status = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
-                "real::exec::tests::kill_group_never_signals_the_callers_own_group",
+                "real::exec::tests::signal_group_never_signals_the_callers_own_group",
                 "--exact",
             ])
             .env("HAEST_TEST_KILL_OWN_GROUP", "1")

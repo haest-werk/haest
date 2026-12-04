@@ -3,7 +3,8 @@
 //! up, say). Each signal still ends haest by that signal, as it always did,
 //! after the steps registered with [`on_end`] have run, the last registered
 //! first. A run that registers none keeps the default handling. And the
-//! stop a key asks for where the terminal does not send it ([`stop`]).
+//! stop a key asks for where the terminal does not send it ([`stop`]), and
+//! the tools haest runs, which it ends on every way out ([`end_tools`]).
 //!
 //! Not for a background session's own process: it stops on SIGTERM and
 //! ignores SIGHUP itself (`daemon/host.rs`).
@@ -22,6 +23,36 @@ const ENDING: [libc::c_int; 3] = [libc::SIGTERM, libc::SIGHUP, libc::SIGQUIT];
 /// How long the steps have before haest ends without them: a write the
 /// terminal holds up never keeps it from ending.
 const GRACE: Duration = Duration::from_secs(1);
+
+/// How long the tools haest runs have to end on SIGTERM before SIGKILL:
+/// half of [`GRACE`], so the SIGKILL goes out within it.
+const TOOL_GRACE: Duration = Duration::from_millis(500);
+
+/// Every tool haest runs ended (`haest::workspace::end_children`): SIGTERM,
+/// [`TOOL_GRACE`], then SIGKILL. Each runs in a process group of its own,
+/// which neither a signal to haest nor the terminal's hangup reaches, so
+/// haest ends them on its way out. A durable run's detached jobs are not
+/// among them: they run on for the turn's resume, until their lease runs
+/// out (PLAN D47, D49). Every way out calls it: SIGTERM, SIGHUP and SIGQUIT as a
+/// step ([`on_end`], registered where a conversation is served), the second
+/// Ctrl+C before its `exit`, and `main`'s return or a panic through it
+/// ([`ToolsEnd`]).
+pub(crate) fn end_tools() {
+    haest::workspace::end_children(TOOL_GRACE);
+}
+
+/// [`end_tools`] once dropped. `main` holds it for its whole run, so its
+/// return, and a panic that unwinds through it, end the tools while the
+/// runtime's workers still reap them; it blocks only `main`'s own thread,
+/// no worker. `exit` and a signal's end drop nothing: those call
+/// [`end_tools`] themselves.
+pub(crate) struct ToolsEnd;
+
+impl Drop for ToolsEnd {
+    fn drop(&mut self) {
+        end_tools();
+    }
+}
 
 /// What the steps registered so far.
 static STEPS: Mutex<Steps> = Mutex::new(Steps(Vec::new()));

@@ -217,6 +217,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   haest-cli` needs no native library (PLAN.md D79).
 - haest-config: the `ui` setting (`Config::ui`, `HAEST_UI`, `--ui`), and
   `UiMode` (`line`, `tui`; `#[non_exhaustive]`), default `line`.
+- haest-workspace: `end_children(grace)`, for a host about to end while
+  the real workspace's children still run (by a signal it caught, by
+  `exit`): SIGTERM to each child's process group, up to `grace` for them to
+  end, then SIGKILL. From then on a child it starts is killed at once. A
+  durable run's detached job is not among them.
 
 ### Breaking changes
 
@@ -321,6 +326,15 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   (`RuntimeInputs::with_waker`) as long as it liked. A resume of the
   session in the same process was refused as in use
   (`SessionFileError::InUse`) meanwhile. The alarm now holds only the UI.
+- haest-cli: SIGTERM, SIGHUP (a terminal closed under haest) and SIGQUIT
+  left the tool haest was running (a long `bash`, a build, a dev server)
+  running on, orphaned: each tool runs in a process group of its own, which
+  those signals never reach. haest now ends every tool on its way out:
+  SIGTERM to its group, half a second, then SIGKILL, before the signal ends
+  haest; `haest acp` too. The second Ctrl+C's exit ends them as well, and a
+  return or a panic, which killed them with no SIGTERM first, now sends it.
+  A durable turn's detached background jobs still run on for its resume,
+  until their lease runs out.
 
 ## 0.10.2 (2026-12-03)
 

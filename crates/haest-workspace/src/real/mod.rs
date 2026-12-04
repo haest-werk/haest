@@ -10,6 +10,7 @@
 mod detach;
 mod exec;
 mod fs;
+mod live;
 mod lock;
 mod pipe;
 mod process;
@@ -28,6 +29,7 @@ use haest_core::{
 };
 
 pub use fs::RealFs;
+pub use live::end_children;
 
 /// The real disk and the real `bash`: the workspace where the agent's edits
 /// land on disk at once and its commands are real programs.
@@ -64,6 +66,9 @@ pub use fs::RealFs;
 ///   token both kill the whole group (`npm run dev` spawning node spawning
 ///   esbuild), as does dropping the call's future before it ends. A timeout
 ///   sets [`ExecResult::timed_out`]; a killed child reports exit `128 + 9`.
+///   A signal to the host or the terminal's hangup does not reach the
+///   group: a host that ends without dropping its calls ends them first
+///   with [`end_children`].
 /// - A call ends when the child has exited AND its output pipes have closed:
 ///   a command that leaves a process behind holding them (`server &`) runs
 ///   until that process closes them or the timeout kills the group. When the

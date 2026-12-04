@@ -33,7 +33,7 @@ struct Started {
 impl Drop for Started {
     fn drop(&mut self) {
         if process::started(self.process.pid).as_deref() == Some(self.process.started.as_str()) {
-            exec::kill_group(self.process.pid);
+            exec::signal_group(self.process.pid, libc::SIGKILL);
         }
     }
 }

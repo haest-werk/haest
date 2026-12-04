@@ -15,9 +15,9 @@ use crate::support::{FakeModel, Home, LOCAL_KEY, Reply, reaped::Reaped};
 /// started ([`Reaped`]).
 pub(crate) struct Running {
     child: Reaped,
-    /// Its tools when it was last signalled: a haest a signal killed leaves
-    /// them to run on, no longer its children, so its tree no longer has
-    /// them.
+    /// Its tools when it was last signalled: should its way out fail to end
+    /// them, they run on, no longer its children, so its tree no longer
+    /// has them.
     tools: Vec<i32>,
 }
 

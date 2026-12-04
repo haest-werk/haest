@@ -29,7 +29,9 @@
 //! [`RealWorkspace`] is the opt-out: the agent edits the project and runs real
 //! programs (git, a build, tests). Every child process gets the
 //! [`ChildEnv`](haest_core::ChildEnv) the host hands in and nothing else, and
-//! a timeout or a cancel kills its whole process group.
+//! a timeout or a cancel kills its whole process group. A host that ends
+//! while children still run (by a signal, by `exit`) ends them first with
+//! [`end_children`].
 //!
 //! [`SandboxWorkspace::open`] mounts the project at its own path as a
 //! copy-on-write overlay: reads come from disk, writes stay in memory. The
@@ -147,7 +149,7 @@ mod real;
 mod sandbox;
 
 pub use overlay::OverlayChanges;
-pub use real::{RealFs, RealWorkspace};
+pub use real::{RealFs, RealWorkspace, end_children};
 pub use sandbox::{MAX_SHELL_TIMEOUT, OpenSandboxError, SandboxMounts, SandboxWorkspace};
 
 use haest_core::workspace::{EXIT_NOT_FOUND, ExecResult, MAX_OUTPUT_BYTES};

@@ -1,16 +1,22 @@
 //! Ctrl+C on the `haest` binary: while no turn runs, and a supervisor's
-//! SIGINT to a durable run.
+//! SIGINT to a durable run. And the signals that end haest, which end the
+//! tools it runs too.
 
 mod support;
 
 use std::{
+    fs::File,
     io::{BufRead, BufReader},
-    process::Stdio,
+    process::{Command, Stdio},
     sync::mpsc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
-use support::{FakeModel, Home, LOCAL_KEY, Reply, bash, reaped::Reaped, stderr};
+use support::{
+    FakeModel, Home, LOCAL_KEY, Reply, bash,
+    reaped::{Found, Reaped, kill_tree},
+    stderr,
+};
 
 /// A mod's slash command whose promise never settles: Ctrl+C gives it up, and
 /// print mode exits with the shell's 130 rather than waiting for good.
@@ -118,4 +124,97 @@ fn sigint_with_no_terminal_suspends_a_durable_print_run() {
     let out = home.haest(&resume, &[LOCAL_KEY]);
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
     assert!(String::from_utf8_lossy(&out.stdout).contains("went on"));
+}
+
+/// A tool haest ran, found by [`tool_running`]: killed when the test ends
+/// if it still runs, under haest or, once haest is gone, under init.
+struct Tool(Found);
+
+impl Drop for Tool {
+    fn drop(&mut self) {
+        if let Some(left) = self.0.now() {
+            kill_tree(left);
+        }
+    }
+}
+
+/// The tool `haest` started that runs `command`, once it runs (30 s at
+/// most).
+fn tool_running(haest: &Reaped, command: &str) -> Tool {
+    let parent = haest.id().to_string();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let found = Command::new("pgrep")
+            .args(["-P", &parent, "-f", command])
+            .output()
+            .unwrap();
+        let pid = String::from_utf8_lossy(&found.stdout)
+            .split_whitespace()
+            .find_map(|p| p.parse().ok());
+        if let Some(tool) = pid.and_then(Found::read) {
+            return Tool(tool);
+        }
+        assert!(Instant::now() < deadline, "{command} never ran");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// `sig` ends haest while its turn runs `sleep 300`. The tool has a
+/// process group of its own, which the signal does not reach, so haest
+/// ends it on its way out: it is gone within the second haest gives what
+/// it puts back before a signal's end, and a margin.
+fn ending_haest_ends_its_tool(name: &str, sig: i32) {
+    let home = Home::new(name);
+    let model = FakeModel::new([bash("sleep 300"), Reply::Text("slept".into())]);
+    home.serve(&model);
+    let args = [
+        "-w",
+        "real",
+        "--approvals=false",
+        "--tools",
+        "bash",
+        "-p",
+        "sleep",
+        "-m",
+        "local:m",
+    ];
+    let log = home.0.join("err.log");
+    let mut haest = Reaped(
+        home.command(&args)
+            .env(LOCAL_KEY.0, LOCAL_KEY.1)
+            .stdout(Stdio::null())
+            .stderr(File::create(&log).unwrap())
+            .spawn()
+            .unwrap(),
+    );
+    let sleep = tool_running(&haest, "sleep 300");
+    assert!(sleep.0.runs(), "the sleep is not haest's: {:?}", sleep.0);
+    assert!(haest.signal(sig));
+    let sent = Instant::now();
+    let said = || std::fs::read_to_string(&log).unwrap_or_default();
+    assert!(
+        haest.exits(Duration::from_secs(10)),
+        "haest still runs 10 s after signal {sig}:\n{}",
+        said()
+    );
+    let within = sent + Duration::from_secs(3);
+    while sleep.0.now().is_some() && Instant::now() < within {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(
+        sleep.0.now(),
+        None,
+        "the tool outlived haest (signal {sig}):\n{}",
+        said()
+    );
+}
+
+#[test]
+fn sigterm_ends_the_tool_haest_runs() {
+    ending_haest_ends_its_tool("tool-term", libc::SIGTERM);
+}
+
+#[test]
+fn sighup_ends_the_tool_haest_runs() {
+    ending_haest_ends_its_tool("tool-hup", libc::SIGHUP);
 }
