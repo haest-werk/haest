@@ -1,5 +1,7 @@
+use std::time::Instant;
+
 use haest::{
-    AssistantMessage, ToolCall, ToolOutput, ToolResultMessage, Usage,
+    AssistantMessage, LoopEvent, StopReason, ToolCall, ToolOutput, ToolResultMessage, Usage,
     session::{Body, Frame},
     wire::Outbound,
 };

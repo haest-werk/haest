@@ -28,6 +28,7 @@ mod blocks;
 mod call;
 mod cost;
 mod echo;
+mod event;
 mod held;
 mod inert;
 mod lead;
@@ -44,12 +45,9 @@ mod tone;
 mod tool;
 mod watch;
 
-use std::{collections::VecDeque, io::Write, sync::mpsc::Sender, time::Instant};
+use std::{collections::VecDeque, io::Write, sync::mpsc::Sender};
 
-use haest::{
-    LoopEvent, StopReason,
-    wire::{Framer, Outbound, Path, encode_line},
-};
+use haest::wire::{Framer, Outbound, Path, encode_line};
 use serde::Serialize;
 
 pub(crate) use banner::{Mascot, Welcome, effort};
@@ -77,7 +75,7 @@ use self::{
     spinner::Spinner,
     thinking::Thought,
 };
-use crate::{agents::AgentLog, anvil};
+use crate::agents::AgentLog;
 
 /// How events are written.
 #[expect(
@@ -246,81 +244,6 @@ impl<O: Write, E: Write> Renderer<O, E> {
     fn note(&mut self, tone: Tone, text: &str) {
         self.end_line();
         self.put_line(tone, inert(text).into_owned());
-    }
-
-    /// `ev` of the conversation's own turn, come at `now`.
-    pub(crate) fn event(&mut self, ev: &LoopEvent, now: Instant) {
-        if self.json {
-            return self.json_line(ev);
-        }
-        self.status.on(ev, now);
-        match ev {
-            LoopEvent::TurnEnd {
-                stop_reason, error, ..
-            } => self.report_end(Status::ended(*stop_reason, error.as_deref())),
-            _ => self.report_phase(),
-        }
-        if let LoopEvent::ThinkingDelta { text } = ev {
-            return self.think(text);
-        }
-        // Whatever the turn does next ends its thought.
-        self.end_thinking();
-        match ev {
-            LoopEvent::TextDelta { text } => {
-                self.streamed = true;
-                self.answer(text);
-            }
-            // The narration before the call is whole (what the drawing
-            // holds of it is drawn) and ends its line: the spinner takes
-            // the next row while the call is written and runs.
-            LoopEvent::ToolCallStart { .. } => self.end_answer(),
-            LoopEvent::ToolResult {
-                call,
-                output,
-                duration_ms,
-                ..
-            } => self.tool_result(call, output, *duration_ms),
-            LoopEvent::Guard { text } => self.note(Tone::Warning, &format!("! {text}")),
-            LoopEvent::Assistant { message } => {
-                // Its pieces were not seen (a replay from the ring folds
-                // them into the answer): the answer whole.
-                if !std::mem::take(&mut self.streamed) {
-                    self.answer(&message.text());
-                }
-                // An answer is whole: the next one (a turn a hook kept going)
-                // starts on its own line.
-                self.end_answer();
-                if let Some(err) = &message.error_message {
-                    self.note(Tone::Error, &format!("model call failed: {err}"));
-                }
-                self.shown_error = message.error_message.clone();
-            }
-            LoopEvent::User { message } if self.watching => {
-                let text = anvil::as_sent(&message.content);
-                if !self.own_input(&message.content) && !self.echo(&text) {
-                    self.note(Tone::Dim, &format!("{PROMPT}{text}"));
-                }
-            }
-            LoopEvent::TurnEnd {
-                stop_reason, error, ..
-            } => {
-                self.end_answer();
-                let shown = self.shown_error.take();
-                match (error, *stop_reason == StopReason::Error) {
-                    (Some(e), true) if shown.as_ref() != Some(e) => {
-                        self.note(Tone::Error, &format!("turn failed: {e}"));
-                    }
-                    (Some(e), false) => self.note(Tone::Warning, &format!("turn stopped: {e}")),
-                    _ => {}
-                }
-                if *stop_reason == StopReason::Aborted {
-                    self.note(Tone::Warning, "interrupted");
-                }
-            }
-            // A model call shows in the spinner, the human typed the input,
-            // and a kind newer than this terminal is not shown yet.
-            _ => {}
-        }
     }
 
     /// A line for the human: stderr, or a `notice` line on stdout in json mode.
