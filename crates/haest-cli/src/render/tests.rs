@@ -102,7 +102,6 @@ fn every_json_line_carries_the_envelope_and_keeps_its_old_fields() {
         let mut r = Renderer::new(&mut out, &mut err, true, false);
         r.event(&LoopEvent::TextDelta { text: "a".into() }, Instant::now());
         r.notice(Level::Warning, "budget at half");
-        r.ask("Allow Bash?");
         r.event(&turn_end(StopReason::EndTurn, None), Instant::now());
     }
     let lines: Vec<Value> = String::from_utf8(out)
@@ -110,7 +109,7 @@ fn every_json_line_carries_the_envelope_and_keeps_its_old_fields() {
         .lines()
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
-    assert_eq!(lines.len(), 4);
+    assert_eq!(lines.len(), 3);
     let sid = lines[0]["sid"].as_str().unwrap().to_string();
     assert!(!sid.is_empty());
     for (n, line) in lines.iter().enumerate() {
@@ -132,13 +131,9 @@ fn every_json_line_carries_the_envelope_and_keeps_its_old_fields() {
             &json!("budget at half")
         )
     );
-    assert_eq!(
-        (&lines[2]["type"], &lines[2]["text"]),
-        (&json!("ask"), &json!("Allow Bash?"))
-    );
-    assert_eq!(lines[3]["stopReason"], "end_turn");
+    assert_eq!(lines[2]["stopReason"], "end_turn");
     // A Rust reader gets the event back from its line.
-    let back: haest::wire::Envelope<LoopEvent> = serde_json::from_value(lines[3].clone()).unwrap();
+    let back: haest::wire::Envelope<LoopEvent> = serde_json::from_value(lines[2].clone()).unwrap();
     assert!(matches!(back.body, LoopEvent::TurnEnd { .. }));
     assert!(err.is_empty());
 }

@@ -168,16 +168,12 @@ impl<O: Write, E: Write> Renderer<O, E> {
 
     /// A question nothing on this terminal reads the answer to (a watcher's
     /// view, or one given up before it was drawn): a line of its own on
-    /// stderr, so the next line does not join it, or an `ask` line on stdout
-    /// in json mode. It warns: its frame cannot tell an approval from a
-    /// question that warns of nothing, as `approval` is the peers' ask id,
-    /// None for an approval only the session's terminal answers.
+    /// stderr, so the next line does not join it. It warns: its frame
+    /// cannot tell an approval from a question that warns of nothing, as
+    /// `approval` is the peers' ask id, None for an approval only the
+    /// session's terminal answers. Never in json mode, where every frame is
+    /// its line as it is (`frame`).
     pub(in crate::render) fn ask(&mut self, question: &str) {
-        if self.json {
-            let text = question.to_string();
-            let approval = None;
-            return self.json_line(haest::wire::Outbound::Ask { text, approval });
-        }
         self.note(Tone::Warning, question);
     }
 }
