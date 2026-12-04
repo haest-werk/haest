@@ -123,7 +123,7 @@ fn welcome(rt: &Runtime) -> (Welcome, std::path::PathBuf) {
     let welcome = Welcome {
         model: rt.agent().model_spec().to_string(),
         effort: rt.agent().effort().map(|e| e.to_string()),
-        workspace: rt.agent().deps().shared().workspace().mode().to_string(),
+        workspace: rt.agent().deps().shared().workspace().mode(),
         restored: rt.agent().history().len(),
         mascot: Mascot::now(),
     };

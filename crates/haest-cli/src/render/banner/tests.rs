@@ -24,7 +24,7 @@ fn welcome() -> Welcome {
     Welcome {
         model: "anthropic:claude-haiku-5-5".into(),
         effort: Some("low".into()),
-        workspace: "real".into(),
+        workspace: WorkspaceMode::Real,
         restored: 0,
         mascot: Mascot::Knight,
     }
@@ -259,4 +259,23 @@ fn into_a_pipe_the_banner_rows_are_not_folded() {
         shown.lines().any(|row| row == line),
         "{line:?} in {shown:?}"
     );
+}
+
+/// The TUI's rows learn from the banner whether the edits stay in a
+/// sandbox: they keep saying it once the banner has scrolled away.
+#[test]
+fn the_banner_tells_the_panes_rows_of_a_sandbox() {
+    let says_sandbox = |workspace| {
+        let tty = Tty::default();
+        let (out, err) = tty.pipes();
+        let mut r = Renderer::new(out, err, false, true);
+        r.banner(&Welcome {
+            workspace,
+            ..welcome()
+        });
+        let [first, _] = r.pane_rows.footer(100);
+        first.spans.iter().any(|s| s.content == "sandbox")
+    };
+    assert!(says_sandbox(WorkspaceMode::Sandbox));
+    assert!(!says_sandbox(WorkspaceMode::Real));
 }

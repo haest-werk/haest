@@ -2,10 +2,13 @@
 //! running turn does and for how long (the spinner's phases), the inputs
 //! that wait, the jobs and subagents that run; blank when none does. Under
 //! it, as pi has them, two rows: where haest works and on which branch,
-//! with the model and its effort at the right; what the turn has spent
-//! (the cost line) and how full the context is, with the key for a new
-//! line at the right between turns. They follow the stream's frames; what
-//! does not fit a row is left out, the least needed first.
+//! with the model and its effort at the right, and `sandbox` after them
+//! while the edits stay in one; what the turn has spent (the cost line) and
+//! how full the context is, with the key for a new line at the right
+//! between turns. They follow the stream's frames; what does not fit a row
+//! is left out, the least needed first.
+
+mod fit;
 
 use std::{collections::HashSet, time::Instant};
 
@@ -14,15 +17,14 @@ use haest::{
     session::{Body, Frame},
     wire::{Outbound, Path},
 };
-use ratatui_core::{
-    style::{Modifier, Style},
-    text::{Line, Span},
-};
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use ratatui_core::text::{Line, Span};
+use unicode_width::UnicodeWidthStr;
 
+use self::fit::{beside, cut_end, cut_start, dim, keeping, sides};
+use super::transcript::ratatui_style;
 use crate::{
     place::Place,
-    render::{SessionSpend, TurnStatus, cost_line, inert, phase_line, tokens},
+    render::{SessionSpend, Tone, TurnStatus, cost_line, inert, phase_line, tokens},
 };
 
 /// Between two parts of a row.
@@ -34,8 +36,9 @@ const BETWEEN: &str = " · ";
 /// apart).
 const NEWLINE: &str = "Ctrl+J new line";
 
-/// The fewest columns between a row's left side and its right.
-const APART: usize = 2;
+/// What the rows say while the edits stay in a sandbox: until /apply they
+/// are not on the disk, so a test run there tests none of them.
+const SANDBOX: &str = "sandbox";
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct StatusRow {
@@ -68,6 +71,8 @@ pub(crate) struct StatusRow {
     jobs: usize,
     /// The subagents running, by their path in the stream.
     agents: HashSet<Path>,
+    /// The conversation's edits stay in a sandbox until /apply.
+    sandbox: bool,
 }
 
 impl StatusRow {
@@ -77,6 +82,12 @@ impl StatusRow {
             place: Some(place),
             ..Self::default()
         }
+    }
+
+    /// The conversation's edits stay in a sandbox (`on`), or go to the
+    /// disk: true when the rows say something else now.
+    pub(crate) fn set_sandbox(&mut self, on: bool) -> bool {
+        std::mem::replace(&mut self.sandbox, on) != on
     }
 
     /// `frame` came, and the renderer, having seen it, says the turn is
@@ -195,16 +206,11 @@ impl StatusRow {
         Line::from(Span::styled(text, dim()))
     }
 
-    /// The two rows under the composer, `width` columns each: where and
-    /// with which model; what the turn spent and the context's use, and
-    /// between turns the key for a new line.
+    /// The two rows under the composer, `width` columns each: where, with
+    /// which model, and whether in a sandbox; what the turn spent and the
+    /// context's use, and between turns the key for a new line.
     pub(crate) fn footer(&self, width: u16) -> [Line<'static>; 2] {
         let width = usize::from(width);
-        let place = self.place.as_ref().map(Place::line).unwrap_or_default();
-        let model = match &self.effort {
-            Some(effort) if !self.model.is_empty() => format!("{}{BETWEEN}{effort}", self.model),
-            _ => self.model.clone(),
-        };
         let mut spent: Vec<String> = Vec::new();
         if let Some(usage) = &self.spent {
             let usd = if self.turn.phase().is_some() {
@@ -223,65 +229,31 @@ impl StatusRow {
             ""
         };
         [
-            sides(&place, &model, width, cut_start),
+            self.place_row(width),
             sides(&spent.join(BETWEEN), key, width, cut_end),
         ]
     }
-}
 
-/// `left` at a row's start and `right` at its end, `width` wide; with no
-/// room for both, `left` alone, cut by `cut` where it is too long.
-fn sides(left: &str, right: &str, width: usize, cut: fn(&str, usize) -> String) -> Line<'static> {
-    let room = width.saturating_sub(left.width() + APART);
-    let text = if right.is_empty() || right.width() > room {
-        cut(left, width)
-    } else {
-        let gap = width - left.width() - right.width();
-        format!("{left}{:gap$}{right}", "")
-    };
-    Line::from(Span::styled(text, dim()))
-}
-
-/// `text` in `width` columns: its start, then `…`.
-fn cut_end(text: &str, width: usize) -> String {
-    if text.width() <= width {
-        return text.to_owned();
-    }
-    let mut kept = String::new();
-    let mut used = 0;
-    for c in text.chars() {
-        let w = c.width().unwrap_or(0);
-        if used + w + 1 > width {
-            break;
+    /// The first row under the composer, `width` wide: the place at the
+    /// left; the model and its effort at the right, then `sandbox` in the
+    /// warning's color while the edits stay in one. Narrow, the model goes
+    /// first; `sandbox` stays, the place cut at its start to leave it room.
+    fn place_row(&self, width: usize) -> Line<'static> {
+        let place = self.place.as_ref().map(Place::line).unwrap_or_default();
+        let mut model = match &self.effort {
+            Some(effort) if !self.model.is_empty() => format!("{}{BETWEEN}{effort}", self.model),
+            _ => self.model.clone(),
+        };
+        if !self.sandbox {
+            return sides(&place, &model, width, cut_start);
         }
-        kept.push(c);
-        used += w;
-    }
-    kept + "…"
-}
-
-/// `text` in `width` columns: `…`, then its end (a path's last directory
-/// and its branch say most).
-fn cut_start(text: &str, width: usize) -> String {
-    if text.width() <= width {
-        return text.to_owned();
-    }
-    let mut kept: Vec<char> = Vec::new();
-    let mut used = 0;
-    for c in text.chars().rev() {
-        let w = c.width().unwrap_or(0);
-        if used + w + 1 > width {
-            break;
+        let marker = Span::styled(SANDBOX, ratatui_style(Tone::Warning.style()));
+        if !model.is_empty() {
+            model.push_str(BETWEEN);
         }
-        kept.push(c);
-        used += w;
+        let right = [Span::styled(model, dim()), marker.clone()];
+        beside(&place, &right, width).unwrap_or_else(|| keeping(&place, marker, width))
     }
-    std::iter::once('…').chain(kept.into_iter().rev()).collect()
-}
-
-/// The rows' style: they are about the work, never the work itself.
-fn dim() -> Style {
-    Style::default().add_modifier(Modifier::DIM)
 }
 
 /// `12% of 200.0k`: how much of `window` `used` is, a tenth of a percent

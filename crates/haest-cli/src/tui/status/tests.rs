@@ -1,4 +1,5 @@
 mod estimated;
+mod sandbox;
 
 use haest::{
     AssistantMessage, AssistantPart, StopReason, ToolCall,

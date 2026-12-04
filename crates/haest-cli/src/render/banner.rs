@@ -17,6 +17,8 @@ mod mascot;
 
 use std::io::Write;
 
+use haest::core::WorkspaceMode;
+
 pub(crate) use self::mascot::Mascot;
 use super::{Renderer, tool::Block};
 use crate::{
@@ -40,8 +42,8 @@ pub(crate) struct Welcome {
     pub(crate) model: String,
     /// The reasoning effort's word; None: the model's own default.
     pub(crate) effort: Option<String>,
-    /// The workspace mode's word (`sandbox`, `real`).
-    pub(crate) workspace: String,
+    /// Where its edits go: kept in the sandbox, or on the disk.
+    pub(crate) workspace: WorkspaceMode,
     /// Messages a resumed conversation brought back.
     pub(crate) restored: usize,
     /// The mascot beside it.
@@ -59,10 +61,17 @@ const GAP: usize = 2;
 const TEXT_MIN: usize = 24;
 
 impl<O: Write, E: Write> Renderer<O, E> {
-    /// The banner, a block of its own.
+    /// The banner, a block of its own. The TUI's rows learn from it whether
+    /// the edits stay in a sandbox: the banner scrolls away, they stay.
     pub(crate) fn banner(&mut self, welcome: &Welcome) {
         if self.json {
             return;
+        }
+        let sandbox = welcome.workspace == WorkspaceMode::Sandbox;
+        if self.pane_rows.set_sandbox(sandbox)
+            && let Some(pane) = &self.pane
+        {
+            pane.status(&self.pane_rows);
         }
         let text = text_rows(welcome, self.place.as_ref().map(crate::place::Place::line));
         // Under `NO_COLOR` its silhouette: drawn in its colors, a cell

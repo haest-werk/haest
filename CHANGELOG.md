@@ -414,6 +414,12 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 - haest-core: `Reading::estimated` and `Reading::with_estimated`, set on
   a USD reading (the conversation's or the turn's) when some of its spend
   is haest's estimate of a call, so a threshold's text shows `≈$0.85`.
+- haest-cli: in a sandbox, the TUI's first row under the composer ends
+  with `sandbox` in the theme's warning color, after the model and its
+  effort, for as long as the conversation runs: the banner that said so
+  scrolls away, and until `/apply` the edits are not on the disk. On a
+  narrow terminal the model goes first and the place is cut at its start,
+  so `sandbox` stays. The real workspace adds nothing.
 
 ### Breaking changes
 
