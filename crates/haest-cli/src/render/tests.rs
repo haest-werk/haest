@@ -180,30 +180,6 @@ fn while_the_prompt_is_open_the_answer_goes_above_it_line_by_line() {
     assert!(err.is_empty());
 }
 
-/// A watcher that types into the conversation (`haest attach`) does not
-/// see its own line twice; another terminal's input is still shown.
-#[test]
-fn a_watcher_does_not_echo_its_own_line_but_shows_anothers() {
-    let user = |text: &str| LoopEvent::User {
-        message: haest::UserMessage {
-            content: text.into(),
-            media: vec![],
-        },
-    };
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    {
-        let mut r = Renderer::new(&mut out, &mut err, false, false).watching();
-        r.sent("mine");
-        r.event(&user("theirs"), Instant::now());
-        r.event(&user("mine"), Instant::now());
-        // A slash command's input is what it expanded to.
-        r.sent("/review a.rs");
-        r.event(&user("Review a.rs carefully."), Instant::now());
-        r.event(&user("mine"), Instant::now());
-    }
-    assert_eq!(String::from_utf8(err).unwrap(), "> theirs\n> mine\n");
-}
-
 #[test]
 fn a_notice_falls_back_to_stderr_when_the_printer_is_gone() {
     let (mut out, mut err) = (Vec::new(), Vec::new());

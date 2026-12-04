@@ -95,9 +95,10 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     /// conversation is written (at the terminal the human typed it).
     watching: bool,
     /// Lines this terminal sent the conversation it watches (`haest
-    /// attach`), oldest first, until each enters it: the prompt shows them
-    /// already, so their input is not written again ([`Self::sent`]).
-    own: VecDeque<String>,
+    /// attach`), oldest first, each with the id of the request that sent
+    /// it, until it enters or its request is answered: the prompt shows
+    /// them already, so their input is not written again ([`Self::sent`]).
+    own: VecDeque<(String, String)>,
     /// The answer is shown [`inert`] too: stdout is not a regular file, so it
     /// may end on this terminal (a pipe into `tee`). Into a file it goes byte
     /// for byte.

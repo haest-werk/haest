@@ -248,6 +248,13 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   own label, and the frame opens the turn and holds the human's text
   alone. The held messages were put in front of the frame, so the turn
   no longer opened with it (ANVIL section 8.1).
+- haest-cli: once a line typed at `haest attach` came back changed (what
+  the `max_agent_turns` gate held rode in with it, `AnvilMod` framed it, a
+  mod rewrote it) or was a slash command that ran no turn (`/model`),
+  every later line typed there showed twice: at the prompt, and again as
+  input entering the session. The terminal now waits for each line only
+  until its request is answered, which comes after the turn it went into
+  ends, and a line that came back changed shows as it entered.
 
 ## 0.10.2 (2026-12-03)
 

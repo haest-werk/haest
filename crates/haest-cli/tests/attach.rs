@@ -134,6 +134,47 @@ fn two_terminals_see_each_others_input() {
     assert!(bg.runs());
 }
 
+/// A line typed here comes back changed (the messages the `max_agent_turns`
+/// gate held ride in ahead of it): it shows as it entered the conversation,
+/// and the next line typed here still shows once, at the prompt.
+#[test]
+fn a_line_that_comes_back_changed_leaves_the_next_one_shown_once() {
+    let home = Home::new("attach-changed");
+    let dir = ControlDir::new("atchg");
+    let model = FakeModel::new([
+        Reply::Text("the agent's turn ran".into()),
+        Reply::Text("first answer".into()),
+        Reply::Text("second answer".into()),
+    ]);
+    home.serve(&model);
+    let config = home.0.join(".config/haest/config.toml");
+    std::fs::write(config, "max_agent_turns = 1\n").unwrap();
+    let (bg, _) = Background::start(&home, &dir, &[]);
+    // An agent's turn runs, and its next is held for the human's.
+    let mut agent = Peer::connect(&dir, &bg.sid);
+    for text in ["from an agent", "held for the human"] {
+        let id = agent.send(json!({"type": "turn", "text": text, "origin": "agent"}));
+        agent.reply(&id);
+    }
+
+    let (mut pty, end) = Pty::open();
+    let mut child = on_the_terminal(&home, &dir, &["attach", bg.id()], &end);
+    prompt_after(&pty, "the agent's turn ran");
+    pty.type_keys("first line\n");
+    prompt_after(&pty, "first answer");
+    assert!(
+        pty.screen().contains("held for the human"),
+        "what rode in is not shown:\n{}",
+        pty.screen()
+    );
+    pty.type_keys("second line\n");
+    prompt_after(&pty, "second answer");
+    let shown = pty.screen().matches("second line").count();
+    assert_eq!(shown, 1, "shown {shown} times:\n{}", pty.screen());
+    pty.type_keys("/detach\n");
+    assert!(exits(&mut child), "{}", pty.screen());
+}
+
 /// An approval the session asks is asked at the attached prompt, and the
 /// next line answers it.
 #[test]

@@ -165,6 +165,7 @@ async fn attached(
         if *ended.borrow() {
             break ended_text;
         }
+        // With the line typed, for input this terminal does not write again.
         let request = match line {
             Ok(typed) if typed.trim().is_empty() => continue,
             Ok(typed) => {
@@ -174,7 +175,7 @@ async fn attached(
                     Line::Detach => break detached,
                     Line::Stop => {
                         left.store(true, Ordering::Relaxed);
-                        let _ = tx.send(Request::Control(Control::Close)).await;
+                        let _ = tx.send((Request::Control(Control::Close), None)).await;
                         let _ = tokio::time::timeout(STOP_WAIT, ended.wait_for(|e| *e)).await;
                         break format!(
                             "Stopped {sid}: its session is saved (haest --resume {session} goes on with it)."
@@ -182,13 +183,10 @@ async fn attached(
                     }
                     Line::Help => {
                         term.lock().unwrap().notice(Level::Info, HELP);
-                        Request::turn("/help")
+                        (Request::turn("/help"), None)
                     }
-                    Line::Answer { ask, answer } => Request::ApprovalAnswer { ask, answer },
-                    Line::Send(text) => {
-                        term.lock().unwrap().sent(&text);
-                        Request::turn(text)
-                    }
+                    Line::Answer { ask, answer } => (Request::ApprovalAnswer { ask, answer }, None),
+                    Line::Send(text) => (Request::turn(text.clone()), Some(text)),
                 }
             }
             Err(ReadlineError::Interrupted) => {
@@ -198,7 +196,7 @@ async fn attached(
                 term.lock()
                     .unwrap()
                     .notice(Level::Info, "Stopping the turn.");
-                Request::Control(Control::Interrupt)
+                (Request::Control(Control::Interrupt), None)
             }
             Err(ReadlineError::Eof) => break detached,
             Err(e) => return Err(e.into()),
@@ -224,13 +222,14 @@ struct Following {
 }
 
 impl Following {
-    /// Show what `peer` sends and send it what the prompt asks (`requests`),
-    /// until the session ends or the prompt is done (`requests` closed);
-    /// `ended` says the session ended.
+    /// Show what `peer` sends and send it what the prompt asks (`requests`,
+    /// each with the line typed for it, if it is input), until the session
+    /// ends or the prompt is done (`requests` closed); `ended` says the
+    /// session ended.
     async fn run(
         self,
         mut peer: UnixPeer,
-        mut requests: mpsc::Receiver<Request>,
+        mut requests: mpsc::Receiver<(Request, Option<String>)>,
         ended: watch::Sender<bool>,
     ) {
         // Whether the session ended (else the human left).
@@ -246,9 +245,12 @@ impl Following {
                     }
                 },
                 request = requests.recv() => match request {
-                    Some(request) => {
-                        if peer.send(request).await.is_err() {
+                    Some((request, typed)) => {
+                        let Ok(id) = peer.send(request).await else {
                             break true;
+                        };
+                        if let Some(line) = typed {
+                            self.term.lock().unwrap().sent(id, line);
                         }
                     }
                     None => break false,
@@ -268,8 +270,12 @@ impl Following {
         }
     }
 
-    /// One frame, as [`View::frame`] says.
+    /// One frame, as [`View::frame`] says. A reply ends the wait for the
+    /// line its request sent ([`Renderer::replied`]).
     fn show(&self, frame: &Frame) {
+        if let Body::Wire(Outbound::Reply { id, .. }) = &frame.body {
+            self.term.lock().unwrap().replied(id);
+        }
         let shown = self.view.lock().unwrap().frame(frame);
         match shown {
             Shown::Frame => self.term.lock().unwrap().frame(frame, Instant::now()),
