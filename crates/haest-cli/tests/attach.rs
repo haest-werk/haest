@@ -5,11 +5,7 @@
 
 mod support;
 
-use std::{
-    os::fd::OwnedFd,
-    process::{Child, Stdio},
-    time::Duration,
-};
+use std::{os::fd::OwnedFd, process::Stdio, time::Duration};
 
 use serde_json::json;
 use support::{
@@ -37,16 +33,8 @@ fn on_the_terminal(home: &Home, dir: &ControlDir, args: &[&str], end: &OwnedFd) 
     )
 }
 
-/// Waits up to 20 s for `child` to exit: true when it has.
-fn exits(child: &mut Child) -> bool {
-    for _ in 0..200 {
-        if child.try_wait().unwrap().is_some() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    false
-}
+/// How long a haest at the terminal has to exit once it is told to.
+const EXIT_WAIT: Duration = Duration::from_secs(20);
 
 /// Waits until `pty` shows `text` with the prompt after it; then a margin
 /// for the line editor to finish opening it (raw mode, bracketed paste on)
@@ -88,7 +76,7 @@ fn attach_shows_what_ran_takes_a_turn_and_detaching_leaves_it_running() {
     prompt_after(&pty, "second answer");
     pty.type_keys("\x04");
     assert!(
-        exits(&mut child),
+        child.exits(EXIT_WAIT),
         "Ctrl+D did not detach:\n{}",
         pty.screen()
     );
@@ -100,7 +88,11 @@ fn attach_shows_what_ran_takes_a_turn_and_detaching_leaves_it_running() {
     let mut child = on_the_terminal(&home, &dir, &["attach"], &end);
     prompt_after(&pty, "second answer");
     pty.type_keys("/stop\n");
-    assert!(exits(&mut child), "/stop did not leave:\n{}", pty.screen());
+    assert!(
+        child.exits(EXIT_WAIT),
+        "/stop did not leave:\n{}",
+        pty.screen()
+    );
     assert!(pty.screen().contains("Stopped"), "{}", pty.screen());
     assert!(bg.ends(), "/stop did not end the session");
     assert_eq!(home.sessions().len(), 1);
@@ -132,7 +124,7 @@ fn two_terminals_see_each_others_input() {
     prompt_after(&one, "an answer for both");
     for (pty, child) in [(&mut one, &mut first), (&mut two, &mut second)] {
         pty.type_keys("/detach\n");
-        assert!(exits(child), "{}", pty.screen());
+        assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
     }
     assert!(bg.runs());
 }
@@ -175,7 +167,7 @@ fn a_line_that_comes_back_changed_leaves_the_next_one_shown_once() {
     let shown = pty.screen().matches("second line").count();
     assert_eq!(shown, 1, "shown {shown} times:\n{}", pty.screen());
     pty.type_keys("/detach\n");
-    assert!(exits(&mut child), "{}", pty.screen());
+    assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
 }
 
 /// An approval the session asks is asked at the attached prompt, and the
@@ -201,7 +193,7 @@ fn an_approval_is_answered_at_the_attached_prompt() {
         "the allowed command did not run"
     );
     pty.type_keys("/detach\n");
-    assert!(exits(&mut child), "{}", pty.screen());
+    assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
 }
 
 /// With `background_session` on (here its variable), a plain interactive
@@ -231,7 +223,7 @@ fn background_session_runs_an_interactive_haest_in_the_background() {
     pty.type_keys("hi\n");
     prompt_after(&pty, "hello from a background session");
     pty.type_keys("\x04");
-    assert!(exits(&mut child), "{}", pty.screen());
+    assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
 
     let bg = Background::found(&dir, "");
     assert!(bg.runs(), "Ctrl+D ended the background session");
@@ -257,7 +249,7 @@ fn background_session_runs_an_interactive_haest_in_the_background() {
     prompt_after(&pty, "hello from a background session");
     assert!(pty.screen().contains(bg.id()), "{}", pty.screen());
     pty.type_keys("/detach\n");
-    assert!(exits(&mut child), "{}", pty.screen());
+    assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
     let found = std::fs::read_dir(&dir.0).unwrap().filter(|e| {
         let name = e.as_ref().unwrap().file_name();
         name.to_string_lossy().ends_with(".json")

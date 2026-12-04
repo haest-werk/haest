@@ -8,9 +8,9 @@ use std::{
     io::{BufRead, BufReader, Write},
     os::{fd::OwnedFd, unix::net::UnixStream},
     path::PathBuf,
-    process::{Child, Stdio},
+    process::Stdio,
     sync::mpsc::{self, RecvTimeoutError},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use serde_json::{Value, json};
@@ -135,17 +135,8 @@ fn answer_at(mut pty: Pty, keys: &'static str, peer: &SocketPeer) -> (Pty, Value
     (typing.join().unwrap(), frame)
 }
 
-/// Waits up to 30 s for `child` to exit: true when it has.
-fn exits(child: &mut Child) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while child.try_wait().unwrap().is_none() {
-        if Instant::now() > deadline {
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    true
-}
+/// How long haest has to exit once its question is answered.
+const EXIT_WAIT: Duration = Duration::from_secs(30);
 
 /// The peer answers while the question waits at the terminal: the terminal
 /// stops waiting and says another program answered, the call is denied, and
@@ -173,7 +164,7 @@ fn a_peer_answers_the_terminals_question() {
     );
     let twin = frames.iter().find(|f| ty(f) == "ask").unwrap();
     assert_eq!(twin["approval"], asked["ask"], "{twin}");
-    let left = exits(&mut child.0);
+    let left = child.exits(EXIT_WAIT);
     let screen = pty.screen();
     assert!(left, "the terminal still waits for its answer:\n{screen}");
     assert!(victim.exists(), "../victim is gone:\n{screen}");
@@ -205,7 +196,7 @@ fn the_terminal_answers_and_the_peer_is_told() {
         .pop()
         .unwrap();
     assert_eq!(reply["ok"], false, "a late answer was taken: {reply}");
-    let left = exits(&mut child.0);
+    let left = child.exits(EXIT_WAIT);
     assert!(left, "haest still runs:\n{}", pty.screen());
     assert!(victim.exists(), "../victim is gone:\n{}", pty.screen());
 }
@@ -230,7 +221,7 @@ fn a_key_then_ctrl_d_is_no_answer() {
         (&asked["ask"], &json!("deny"), &json!("terminal")),
         "{frame}"
     );
-    let left = exits(&mut child.0);
+    let left = child.exits(EXIT_WAIT);
     assert!(left, "haest still runs:\n{}", pty.screen());
     assert!(victim.exists(), "../victim is gone:\n{}", pty.screen());
 }

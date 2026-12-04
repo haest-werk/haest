@@ -51,18 +51,6 @@ fn haest_on(home: &Home, args: &[&str], pty_end: &OwnedFd) -> Command {
     cmd
 }
 
-/// Waits up to `timeout` for `child` to exit: true when it has.
-fn exits_within(child: &mut Child, timeout: Duration) -> bool {
-    let deadline = Instant::now() + timeout;
-    while child.try_wait().unwrap().is_none() {
-        if Instant::now() > deadline {
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    true
-}
-
 /// Waits up to 30 s for `child` to exit; while it runs, Enter is pressed
 /// every half second (a human who means No). Enter is pressed again because
 /// one typed in the instant the question is drawn may be dropped with what
@@ -124,7 +112,7 @@ fn with_stderr_in_a_file_an_approval_is_refused_at_once() {
             .spawn()
             .unwrap(),
     );
-    let waits = !exits_within(&mut child, Duration::from_secs(20));
+    let waits = !child.exits(Duration::from_secs(20));
     let _ = child.kill();
     let err = std::fs::read_to_string(&log).unwrap();
     let rows: Vec<&str> = err.lines().collect();
@@ -171,7 +159,7 @@ fn with_json_and_stdout_in_a_file_an_approval_is_refused_at_once() {
             .spawn()
             .unwrap(),
     );
-    let waits = !exits_within(&mut child, Duration::from_secs(20));
+    let waits = !child.exits(Duration::from_secs(20));
     let _ = child.kill();
     let lines = std::fs::read_to_string(&out).unwrap();
     let last = lines.lines().last().unwrap_or_default();
@@ -235,7 +223,7 @@ fn ctrl_d_at_the_prompt_never_runs_the_turn_that_waits() {
     );
     std::thread::sleep(Duration::from_millis(300));
     pty.type_keys("\x04");
-    let quit = exits_within(&mut child, Duration::from_secs(20));
+    let quit = child.exits(Duration::from_secs(20));
     let _ = child.kill();
     assert!(quit, "a second Ctrl+D did not quit:\n{}", pty.screen());
     assert!(!ran.exists(), "quitting ran the turn:\n{}", pty.screen());

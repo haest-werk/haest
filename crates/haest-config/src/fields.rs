@@ -120,8 +120,9 @@ haest_core::word_enum! {
         #[default]
         Line = "line",
         /// A pane at the bottom of the terminal (a composer, a status row,
-        /// approval asks), with every finished line written above it into
-        /// the terminal's own scrollback.
+        /// approval asks and the answer's ANVIL questions), with every
+        /// finished line written above it into the terminal's own
+        /// scrollback.
         Tui = "tui",
     }
 }
