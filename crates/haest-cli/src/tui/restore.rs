@@ -91,11 +91,11 @@ impl Drop for Armed {
 }
 
 /// Ctrl+Z: the terminal as haest found it ([`now`]), haest stopped as
-/// Ctrl+Z stops it in line mode (`signals::stop`), and once it goes on,
+/// Ctrl+Z stops it in line mode (`signals::to_group`), and once it goes on,
 /// set up for the pane again (the keyboard question is not asked again).
 pub(super) fn stop() -> io::Result<()> {
     now();
-    crate::signals::stop();
+    crate::signals::to_group(libc::SIGTSTP);
     set_up()
 }
 

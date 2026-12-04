@@ -11,7 +11,7 @@ use super::{
 use crate::markdown::Color;
 
 /// What the terminal says of itself: in its variables, and its background
-/// when it was asked ([`Terminal::asked`]).
+/// when it was queried ([`Terminal::queried`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Terminal {
     /// It takes 24-bit color: `COLORTERM` is `truecolor` or `24bit`.
@@ -22,7 +22,7 @@ pub(crate) struct Terminal {
     pub(crate) light: bool,
 }
 
-/// The terminal's background as it answered, once it was asked; None
+/// The terminal's background as it answered, once it was queried; None
 /// inside when it did not answer.
 static ANSWERED: OnceLock<Option<Rgb>> = OnceLock::new();
 
@@ -43,16 +43,16 @@ impl Terminal {
     }
 
     /// As this process's environment says, and the background the terminal
-    /// answered if it was asked: never asks it.
+    /// answered if it was queried: never queries it.
     pub(crate) fn here() -> Self {
         Self::of(env, ANSWERED.get().copied().flatten())
     }
 
-    /// [`Terminal::here`], the terminal asked its background first, the
+    /// [`Terminal::here`], the terminal queried its background first, the
     /// first time only: only where haest draws in color, since a terminal
     /// that answers neither question holds haest up (`background.rs`).
-    pub(crate) fn asked() -> Self {
-        ANSWERED.get_or_init(|| crate::tui::blocking(|| background::ask(env)));
+    pub(crate) fn queried() -> Self {
+        ANSWERED.get_or_init(|| crate::tui::blocking(|| background::query(env)));
         Self::here()
     }
 }

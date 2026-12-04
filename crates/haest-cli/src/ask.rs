@@ -15,12 +15,13 @@
 //! next line typed at the REPL prompt.
 
 use std::{
-    io::IsTerminal,
+    io::{ErrorKind, IsTerminal},
     os::fd::RawFd,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
+    time::Duration,
 };
 
 use crate::modes;
@@ -104,25 +105,20 @@ fn read_line_until(stop: &AtomicBool) -> Option<String> {
     terminal_line(libc::STDIN_FILENO, stop)
 }
 
-/// Waits in 100 ms slices until `fd` has something to read, so a withdrawn
+/// How long each wait for a key lasts before the read looks whether it
+/// was withdrawn.
+const SLICE: Duration = Duration::from_millis(100);
+
+/// Waits in [`SLICE`]s until `fd` has something to read, so a withdrawn
 /// read lets go of stdin before the REPL reads it again. False once `stop`
 /// is raised, or when the wait fails.
 fn readable(fd: RawFd, stop: &AtomicBool) -> bool {
-    let mut pollfd = libc::pollfd {
-        fd,
-        events: libc::POLLIN,
-        revents: 0,
-    };
     while !stop.load(Ordering::Relaxed) {
-        #[expect(unsafe_code, reason = "poll(2) waits on stdin without taking it")]
-        // SAFETY: one valid, initialised pollfd, and the count says one.
-        let ready = unsafe { libc::poll(&raw mut pollfd, 1, 100) };
-        if ready > 0 {
-            return true;
-        }
-        let interrupted = std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted;
-        if ready < 0 && !interrupted {
-            return false;
+        match modes::readable(fd, SLICE) {
+            Ok(true) => return true,
+            Ok(false) => {}
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(_) => return false,
         }
     }
     false
@@ -139,27 +135,13 @@ fn terminal_line(fd: RawFd, stop: &AtomicBool) -> Option<String> {
         if !readable(fd, stop) {
             return None;
         }
-        let mut byte = 0_u8;
-        #[expect(
-            unsafe_code,
-            reason = "read(2) of one byte; std's Stdin would buffer what follows"
-        )]
-        // SAFETY: a valid one-byte buffer, and the count says one.
-        let n = unsafe { libc::read(fd, (&raw mut byte).cast(), 1) };
-        match n {
-            1 => line.push(byte),
+        match modes::read_byte(fd) {
+            Ok(Some(byte)) => line.push(byte),
             // Ctrl+D: on an empty line the terminal closed; after a key or
             // two it hands them over with no Enter. Neither is an answer.
-            0 => return None,
-            _ => {
-                let kind = std::io::Error::last_os_error().kind();
-                if !matches!(
-                    kind,
-                    std::io::ErrorKind::Interrupted | std::io::ErrorKind::WouldBlock
-                ) {
-                    return None;
-                }
-            }
+            Ok(None) => return None,
+            Err(e) if matches!(e.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock) => {}
+            Err(_) => return None,
         }
     }
     Some(String::from_utf8_lossy(&line).into_owned())

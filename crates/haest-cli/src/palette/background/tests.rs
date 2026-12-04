@@ -1,4 +1,4 @@
-//! The answers read, and the questions asked on a pseudo-terminal that
+//! The answers read, and the query written on a pseudo-terminal that
 //! answers both, only DA1, or nothing.
 
 use std::{
@@ -127,8 +127,8 @@ fn a_cut_off_answer_is_not_answered_yet() {
     }
 }
 
-/// Not asked under GNU screen (its own `STY`, or a `TERM` of `screen`
-/// outside tmux); asked for a second over SSH, else 100 ms.
+/// Not queried under GNU screen (its own `STY`, or a `TERM` of `screen`
+/// outside tmux); waited for a second over SSH, else 100 ms.
 #[test]
 fn how_long_the_answers_are_waited_for() {
     let wait_with = |env: &[(&str, &str)]| wait(vars(env));
@@ -153,7 +153,7 @@ fn how_long_the_answers_are_waited_for() {
 #[test]
 fn the_keys_that_signal_are_their_signals() {
     let (_keyboard, end) = terminal();
-    let mut modes = modes::modes(end.as_raw_fd()).unwrap();
+    let mut modes = modes::current(end.as_raw_fd()).unwrap();
     modes.c_lflag |= libc::ISIG;
     modes.c_cc[libc::VINTR] = 0x03;
     modes.c_cc[libc::VQUIT] = 0x1c;
@@ -195,19 +195,19 @@ fn a_pipe_is_drained_once_its_writer_is_done_and_it_is_read() {
 /// the terminal up (and macOS drops what it held).
 fn answering(mut keyboard: File, answer: &'static str) -> JoinHandle<(Vec<u8>, File)> {
     std::thread::spawn(move || {
-        let mut asked = Vec::new();
+        let mut queried = Vec::new();
         let mut byte = [0_u8];
-        while !asked.ends_with(QUESTIONS) && keyboard.read(&mut byte).unwrap() == 1 {
-            asked.push(byte[0]);
+        while !queried.ends_with(QUERY) && keyboard.read(&mut byte).unwrap() == 1 {
+            queried.push(byte[0]);
         }
         keyboard.write_all(answer.as_bytes()).unwrap();
-        (asked, keyboard)
+        (queried, keyboard)
     })
 }
 
 /// Something arrives at `fd` within `ms` milliseconds.
 fn arrives(fd: &impl AsRawFd, ms: u64) -> bool {
-    readable(fd.as_raw_fd(), Duration::from_millis(ms)).unwrap()
+    modes::readable(fd.as_raw_fd(), Duration::from_millis(ms)).unwrap()
 }
 
 /// What waits to be read at `end` now, its keys raw for the read.
@@ -224,7 +224,7 @@ fn waiting_at(end: &OwnedFd) -> Vec<u8> {
 
 /// The terminal's keys cooked and echoed, as a shell leaves them.
 fn cooked(end: &OwnedFd) -> bool {
-    let modes = modes::modes(end.as_raw_fd()).unwrap();
+    let modes = modes::current(end.as_raw_fd()).unwrap();
     let cooked = libc::ICANON | libc::ECHO | libc::ISIG;
     modes.c_lflag & cooked == cooked
 }
@@ -237,18 +237,18 @@ async fn a_terminal_that_answers_gives_its_background() {
     let (keyboard, end) = terminal();
     let terminal = answering(keyboard, "\x1b]11;rgb:ffff/ffff/ffff\x07\x1b[?62;22cx");
     let started = Instant::now();
-    let asked = asked(
+    let background = background_of(
         &File::from(end.try_clone().unwrap()),
         Duration::from_secs(20),
     );
-    assert_eq!(asked, Some(WHITE));
+    assert_eq!(background, Some(WHITE));
     assert!(
         started.elapsed() < Duration::from_secs(10),
         "{:?}",
         started.elapsed()
     );
-    let (questions, _keyboard) = terminal.join().unwrap();
-    assert_eq!(questions, QUESTIONS);
+    let (queried, _keyboard) = terminal.join().unwrap();
+    assert_eq!(queried, QUERY);
     assert!(cooked(&end));
     assert_eq!(waiting_at(&end), b"x");
 }
@@ -260,11 +260,11 @@ async fn a_terminal_that_answers_only_da1_costs_one_round_trip() {
     let (keyboard, end) = terminal();
     let terminal = answering(keyboard, "\x1b[?1;2c");
     let started = Instant::now();
-    let asked = asked(
+    let background = background_of(
         &File::from(end.try_clone().unwrap()),
         Duration::from_secs(20),
     );
-    assert_eq!(asked, None);
+    assert_eq!(background, None);
     assert!(
         started.elapsed() < Duration::from_secs(10),
         "{:?}",
@@ -283,33 +283,36 @@ async fn a_terminal_that_answers_nothing_holds_up_only_the_wait() {
     let terminal = answering(keyboard, "");
     let wait = Duration::from_millis(150);
     let started = Instant::now();
-    let asked = asked(&File::from(end.try_clone().unwrap()), wait);
+    let background = background_of(&File::from(end.try_clone().unwrap()), wait);
     let took = started.elapsed();
-    assert_eq!(asked, None);
+    assert_eq!(background, None);
     assert!(took >= wait && took < wait * 20, "{took:?}");
     let _keyboard = terminal.join().unwrap();
     assert!(cooked(&end));
 }
 
 /// Keys typed ahead (a line, or keys with no Enter) are not read: the
-/// terminal is not asked, and they stay for the prompt.
+/// terminal is not queried, and they stay for the prompt.
 #[tokio::test]
-async fn keys_typed_ahead_stay_and_the_terminal_is_not_asked() {
+async fn keys_typed_ahead_stay_and_the_terminal_is_not_queried() {
     for typed in ["ls\n", "fix the"] {
         let (mut keyboard, end) = terminal();
         keyboard.write_all(typed.as_bytes()).unwrap();
-        // Its echo, read off: the terminal has the keys before the ask.
+        // Its echo, read off: the terminal has the keys before the query.
         let mut echo = [0_u8; 64];
         while arrives(&keyboard, 200) {
             let _ = keyboard.read(&mut echo).unwrap();
         }
-        let asked = asked(
+        let background = background_of(
             &File::from(end.try_clone().unwrap()),
             Duration::from_secs(20),
         );
-        assert_eq!(asked, None, "{typed:?}");
+        assert_eq!(background, None, "{typed:?}");
         assert!(cooked(&end));
         assert_eq!(waiting_at(&end), typed.as_bytes(), "{typed:?}");
-        assert!(!arrives(&keyboard, 100), "asked with {typed:?} typed ahead");
+        assert!(
+            !arrives(&keyboard, 100),
+            "queried with {typed:?} typed ahead"
+        );
     }
 }

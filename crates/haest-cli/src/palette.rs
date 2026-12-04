@@ -18,7 +18,7 @@
 //! 24-bit where the terminal says it takes it (`COLORTERM`), else the
 //! 256-color palette's; light under a light theme, or for the terminal's
 //! own colors on a terminal whose background is light: as it answers when
-//! asked (OSC 11, [`background`](mod@background)), else as `COLORFGBG`
+//! queried (OSC 11, [`background`](mod@background)), else as `COLORFGBG`
 //! says. On a dark tint, code in the terminal's colors takes their bright
 //! half, which reads on red and green where the dim half does not.
 //!

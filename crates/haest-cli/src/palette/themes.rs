@@ -178,10 +178,10 @@ fn read(path: &Path) -> anyhow::Result<Theme> {
 /// names, the human's own themes in `settings`' config dir; the one
 /// warning that says why when it cannot, and haest draws in [`DEFAULT`].
 /// Only where color shows: elsewhere no theme is read, and the terminal is
-/// not asked its background ([`Terminal::asked`]).
+/// not queried its background ([`Terminal::queried`]).
 pub(crate) fn install(name: &str, settings: &Settings) -> Option<String> {
     let dir = themes_dir(&settings.config_dir);
-    let (palette, note) = chosen(name, &dir, &settings.home, Terminal::asked());
+    let (palette, note) = chosen(name, &dir, &settings.home, Terminal::queried());
     super::set(palette);
     note
 }

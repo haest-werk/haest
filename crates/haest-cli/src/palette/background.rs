@@ -1,21 +1,22 @@
-//! The terminal's background, as the terminal answers: OSC 11 asked
-//! (`ESC ] 11 ; ? ESC \`), then DA1 (`ESC [ c`). Nearly every terminal
+//! The terminal's background, as it answers when queried: OSC 11 (`ESC ]
+//! 11 ; ? ESC \`), then DA1 (`ESC [ c`). Nearly every terminal
 //! answers DA1, and a terminal answers in order, so its answer is the sign
 //! that no answer to OSC 11 is coming: a terminal that does not know OSC 11
 //! costs one round trip. One that answers neither (Eterm, shellinabox)
 //! holds haest up [`WAIT`].
 //!
-//! Asked on the controlling terminal (`/dev/tty`), its keys raw for the
+//! Queried on the controlling terminal (`/dev/tty`), its keys raw for the
 //! while ([`modes::Changed`]: put back on every way out, a signal's end
 //! too), and read a byte at a time, so a key typed after the answers stays
-//! for the prompt. Not asked:
+//! for the prompt. Not queried:
 //! - through a pipe or a socket on stdout, or on stdin until haest has read
 //!   it to its end: another program in the pipeline may be reading the
 //!   terminal (`haest -p | less`, `fzf | haest -p "why"`), and would find
 //!   its keys raw and the answer typed into it;
 //! - where haest draws on another terminal than its controlling one
 //!   (stderr or stdout on another terminal): that one's background is not
-//!   asked, and whoever has the controlling one would lose keys to it;
+//!   the one queried, and whoever has the controlling one would lose keys
+//!   to it;
 //! - from a background job: setting the terminal's modes would stop it
 //!   (SIGTTOU);
 //! - with keys typed ahead waiting: they would be read with the answers;
@@ -31,12 +32,11 @@
 
 use std::{
     fs::{File, FileType},
-    io::{self, ErrorKind, IsTerminal, Read, Write},
+    io::{self, ErrorKind, IsTerminal, Write},
     os::{
         fd::{AsRawFd, RawFd},
         unix::fs::{FileTypeExt, OpenOptionsExt},
     },
-    ptr::null_mut,
     time::{Duration, Instant},
 };
 
@@ -50,13 +50,13 @@ const WAIT: Duration = Duration::from_millis(100);
 /// that comes once haest has stopped reading lands in the prompt as keys.
 const WAIT_SSH: Duration = Duration::from_secs(1);
 
-/// OSC 11 asked, then DA1.
-const QUESTIONS: &[u8] = b"\x1b]11;?\x1b\\\x1b[c";
+/// The query: OSC 11, then DA1.
+const QUERY: &[u8] = b"\x1b]11;?\x1b\\\x1b[c";
 
 /// The background of the terminal haest runs in, as it answers; None when
-/// it does not, or is not asked (the module's list). `var` reads the
+/// it does not, or is not queried (the module's list). `var` reads the
 /// environment. Blocks up to [`WAIT`] ([`WAIT_SSH`] over SSH).
-pub(super) fn ask(var: impl Fn(&str) -> Option<String>) -> Option<Rgb> {
+pub(super) fn query(var: impl Fn(&str) -> Option<String>) -> Option<Rgb> {
     let wait = wait(&var)?;
     if shared() || !drawn_on() {
         return None;
@@ -67,14 +67,14 @@ pub(super) fn ask(var: impl Fn(&str) -> Option<String>) -> Option<Rgb> {
         .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK)
         .open("/dev/tty")
         .ok()?;
-    asked(&tty, wait)
+    background_of(&tty, wait)
 }
 
 /// Another program may read the terminal meanwhile: stdout is a pipe or a
 /// socket (`haest -p | less`), or stdin is one that what writes it may
 /// still write (`fzf | haest -p "why"`, which leaves it unread). A pipe on
 /// stdin read to its end (`git diff | haest -p`, which print mode reads
-/// before the terminal is asked) is not: what wrote it is done.
+/// before the terminal is queried) is not: what wrote it is done.
 fn shared() -> bool {
     let piped = |kind: Option<FileType>| kind.is_some_and(|k| k.is_fifo() || k.is_socket());
     piped(file_type(&io::stdout()))
@@ -86,13 +86,13 @@ fn drained(fd: RawFd) -> bool {
     let mut waiting: libc::c_int = 0;
     #[expect(unsafe_code, reason = "ioctl(2) FIONREAD: what waits to be read")]
     // SAFETY: FIONREAD writes one int, through a pointer to one.
-    let asked = unsafe { libc::ioctl(fd, libc::FIONREAD, &raw mut waiting) };
-    asked == 0 && waiting == 0 && matches!(readable(fd, Duration::ZERO), Ok(true))
+    let counted = unsafe { libc::ioctl(fd, libc::FIONREAD, &raw mut waiting) };
+    counted == 0 && waiting == 0 && matches!(modes::readable(fd, Duration::ZERO), Ok(true))
 }
 
-/// What haest draws on is the terminal asked, `/dev/tty`, and haest is in
+/// What haest draws on is the terminal queried, `/dev/tty`, and haest is in
 /// its foreground: stderr, where its colors go, and stdout where it is a
-/// terminal (the pane, the answer drawn). Asking another terminal than
+/// terminal (the pane, the answer drawn). Querying another terminal than
 /// the one drawn on gives the wrong one's background, and takes the keys
 /// of whoever has it.
 fn drawn_on() -> bool {
@@ -101,7 +101,7 @@ fn drawn_on() -> bool {
 }
 
 /// How long to wait for the answers where `var` reads the environment;
-/// None under GNU screen, where the terminal is not asked: `STY` is its
+/// None under GNU screen, where the terminal is not queried: `STY` is its
 /// own, and a `TERM` of `screen` outside tmux (`TMUX`) may be it, over
 /// SSH too.
 fn wait(var: impl Fn(&str) -> Option<String>) -> Option<Duration> {
@@ -117,31 +117,25 @@ fn wait(var: impl Fn(&str) -> Option<String>) -> Option<Duration> {
 /// None when keys typed ahead wait there (they stay), or no answer to
 /// OSC 11 came. The keys that signal, typed meanwhile, signal once the
 /// modes are back.
-fn asked(tty: &File, wait: Duration) -> Option<Rgb> {
+fn background_of(tty: &File, wait: Duration) -> Option<Rgb> {
     let fd = tty.as_raw_fd();
-    let before = modes::modes(fd)?;
+    let before = modes::current(fd)?;
     let read = {
         let _raw = modes::Changed::on(fd, raw);
         // Raw first: a line typed without Enter waits too, readable only
         // once the keys are raw. A terminal that cannot be waited on is
-        // not asked either.
-        if !matches!(readable(fd, Duration::ZERO), Ok(false)) {
+        // not queried either.
+        if !matches!(modes::readable(fd, Duration::ZERO), Ok(false)) {
             return None;
         }
         exchange(tty, wait)
     };
     let answer = scan(&read);
-    for sig in signals(&answer.keys, &before) {
-        #[expect(
-            unsafe_code,
-            reason = "kill(2): the signal a key typed meanwhile asked for"
-        )]
-        // SAFETY: no memory is passed; 0 is this process's group, the
-        // terminal's foreground group, where the terminal sends it.
-        unsafe {
-            libc::kill(0, sig);
-        }
-    }
+    // To haest's group: the terminal's foreground group, where the
+    // terminal sends it.
+    signals(&answer.keys, &before)
+        .into_iter()
+        .for_each(crate::signals::to_group);
     answer.background
 }
 
@@ -150,75 +144,32 @@ fn raw(m: &mut libc::termios) {
     m.c_lflag &= !(libc::ICANON | libc::ECHO | libc::ISIG | libc::IEXTEN);
 }
 
-/// Asks `tty` both questions and reads, a byte at a time, until the
-/// answer to DA1 or `wait` is up: what was read.
+/// Writes `tty` the query and reads, a byte at a time, until the answer
+/// to DA1 or `wait` is up: what was read.
 fn exchange(mut tty: &File, wait: Duration) -> Vec<u8> {
     let mut read = Vec::new();
-    if tty.write_all(QUESTIONS).is_err() {
+    if tty.write_all(QUERY).is_err() {
         return read;
     }
+    let fd = tty.as_raw_fd();
     let deadline = Instant::now() + wait;
     // Scanned whole only at a `c`, the last byte of DA1's answer.
     while !(read.last() == Some(&b'c') && scan(&read).answered) {
         let left = deadline.saturating_duration_since(Instant::now());
-        match readable(tty.as_raw_fd(), left) {
+        match modes::readable(fd, left) {
             Ok(true) => {}
             Err(e) if e.kind() == ErrorKind::Interrupted => continue,
             // The wait is up, or the terminal cannot be waited on.
             _ => break,
         }
-        let mut byte = [0_u8];
-        match tty.read(&mut byte) {
-            Ok(1) => read.push(byte[0]),
+        match modes::read_byte(fd) {
+            Ok(Some(byte)) => read.push(byte),
             Err(e) if matches!(e.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock) => {}
             // The terminal hung up, or cannot be read.
             _ => break,
         }
     }
     read
-}
-
-/// Whether something waits at `fd` within `wait` (to the millisecond);
-/// Ok(false) once the wait is up. select(2), not poll(2): macOS's poll does
-/// not take `/dev/tty`, and says POLLNVAL at once.
-#[expect(
-    unsafe_code,
-    reason = "select(2) and its fd_set: std cannot wait on a descriptor"
-)]
-fn readable(fd: RawFd, wait: Duration) -> io::Result<bool> {
-    if usize::try_from(fd).map_or(true, |fd| fd >= libc::FD_SETSIZE) {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
-    // Under a thousand: 16 bits, which `suseconds_t` takes on macOS (32)
-    // and Linux (64) alike.
-    let millis = u16::try_from(wait.subsec_millis()).unwrap_or(999);
-    let mut timeout = libc::timeval {
-        tv_sec: libc::time_t::try_from(wait.as_secs()).unwrap_or(libc::time_t::MAX),
-        tv_usec: libc::suseconds_t::from(millis) * 1000,
-    };
-    let mut set = std::mem::MaybeUninit::<libc::fd_set>::uninit();
-    // SAFETY: FD_ZERO writes the whole set.
-    unsafe { libc::FD_ZERO(set.as_mut_ptr()) };
-    // SAFETY: FD_ZERO initialised it.
-    let mut set = unsafe { set.assume_init() };
-    // SAFETY: `fd` is under FD_SETSIZE (above), so its bit is in the set.
-    unsafe { libc::FD_SET(fd, &raw mut set) };
-    // SAFETY: a valid set and timeval; `fd + 1` (no overflow under
-    // FD_SETSIZE) is one past the only descriptor in the set.
-    let ready = unsafe {
-        libc::select(
-            fd + 1,
-            &raw mut set,
-            null_mut(),
-            null_mut(),
-            &raw mut timeout,
-        )
-    };
-    match ready {
-        -1 => Err(io::Error::last_os_error()),
-        0 => Ok(false),
-        _ => Ok(true),
-    }
 }
 
 /// `fd` is this process's controlling terminal, and the process is in its

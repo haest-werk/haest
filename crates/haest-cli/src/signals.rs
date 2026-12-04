@@ -5,8 +5,8 @@
 //! ([`end_children`], first of all, so no write the terminal holds up keeps
 //! one running) and then the steps registered with [`on_end`] have run, the
 //! last registered first. A run that starts no [`watch`] keeps the default
-//! handling. And the stop a key asks for where the terminal does not send
-//! it ([`stop`]).
+//! handling. And the signal a key asks for where the terminal does not
+//! send it, haest having read the key ([`to_group`]).
 //!
 //! Not for a background session's own process: it stops on SIGTERM and
 //! ignores SIGHUP itself (`daemon/host.rs`).
@@ -130,15 +130,17 @@ pub(crate) fn watch() {
     });
 }
 
-/// haest stops as Ctrl+Z stops it in line mode: SIGTSTP to its process
-/// group, as the terminal sends it there (and rustyline's own Ctrl+Z), so
-/// the shell sees its job stop. Returns once haest goes on (SIGCONT), or
-/// at once where nothing stops it (an orphaned group ignores SIGTSTP).
-pub(crate) fn stop() {
-    #[expect(unsafe_code, reason = "kill(2): SIGTSTP to this process group")]
+/// `sig` to haest's process group, as the terminal sends the signal a key
+/// asks for there, where haest read the key itself: Ctrl+Z in the pane
+/// (SIGTSTP, as it stops haest in line mode and rustyline's own Ctrl+Z, so
+/// the shell sees its job stop), or a key typed while the terminal was
+/// queried its background. SIGTSTP returns once haest goes on (SIGCONT),
+/// or at once where nothing stops it (an orphaned group ignores it).
+pub(crate) fn to_group(sig: libc::c_int) {
+    #[expect(unsafe_code, reason = "kill(2): a signal to this process group")]
     // SAFETY: no memory is passed; 0 is this process's group.
     unsafe {
-        libc::kill(0, libc::SIGTSTP);
+        libc::kill(0, sig);
     }
 }
 
