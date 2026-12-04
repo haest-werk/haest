@@ -29,6 +29,14 @@ pub(super) fn carries_stamp(text: &str) -> bool {
         .any(|rest| rest.starts_with(|c: char| c.is_ascii_whitespace()))
 }
 
+/// Whether `text` reads like the human's ANVIL answer, wherever in it: it
+/// carries a stamp, or the line [`AnvilMod`](crate::AnvilMod) puts in front
+/// of one. How a host tells that a turn the human did not start must say
+/// whose it is before the model reads it.
+pub fn claims_an_answer(text: &str) -> bool {
+    carries_stamp(text) || text.contains(LEAD[0])
+}
+
 /// `text` inside a backtick fence longer than any run of backticks in it, so
 /// no line of it closes the fence, after a line that names the fence and
 /// before a line that says the block is answered for good: the turn as

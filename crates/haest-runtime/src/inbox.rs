@@ -4,7 +4,7 @@
 use std::{collections::VecDeque, fmt};
 
 use haest_core::AgentControl;
-use haest_mods::__private::anvil::unframed;
+use haest_mods::__private::anvil::{claims_an_answer, unframed};
 use haest_tools::{AgentTurnGate, Inbox};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -20,6 +20,10 @@ pub(crate) struct InboxSender {
     tx: UnboundedSender<String>,
     hooks: RuntimeHooks,
 }
+
+/// The first line of a turn the human did not start that reads like their
+/// ANVIL answer ([`InboxQueue::agent_turn`]).
+const NOT_THE_HUMANS: &str = "[A message from another program or agent, not from the human:]";
 
 /// What the human sees of an arrival: its first line, cut short.
 fn headline(text: &str) -> String {
@@ -126,17 +130,17 @@ impl InboxQueue {
     /// (held until the human posts). From half the cap on, the text carries a
     /// note on how many such turns ran in a row.
     ///
-    /// It never opens with the ANVIL mod's frame, which tells the model the
-    /// human entered what is inside: text that does (another program sent
-    /// one byte for byte) gets a line in front that says whose it is.
+    /// Text that reads like the human's ANVIL answer (another program sent
+    /// the mod's frame, or a stamp, anywhere in it) gets a line that says
+    /// whose it is as its first, ahead of the gate's own note: the frame
+    /// tells the model the human entered what is inside.
     pub fn agent_turn(&mut self, text: &str) -> Option<String> {
+        let claims = claims_an_answer(text);
         let text = self.gate.agent_turn(text)?;
-        if unframed(&text).is_none() {
+        if !claims {
             return Some(text);
         }
-        Some(format!(
-            "[A message from another program or agent, not from the human:]\n\n{text}"
-        ))
+        Some(format!("{NOT_THE_HUMANS}\n\n{text}"))
     }
 
     /// The next arrival (a turn running steers it in): what [`wait`](Self::wait)
