@@ -18,7 +18,9 @@ use super::{
 };
 
 /// A background session, stopped (SIGKILL, the tools it runs too) when
-/// dropped if it still runs.
+/// dropped if it still runs; what that cannot reach is in `reaped.rs`. Its
+/// pid is no child of the test's: a session that ended long before the
+/// drop leaves a pid the system may have given another process since.
 pub(crate) struct Background {
     /// Its stream id, whole.
     pub sid: String,

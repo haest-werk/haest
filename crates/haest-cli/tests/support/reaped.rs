@@ -2,6 +2,13 @@
 //! (an assertion that fails, a timeout, a panic), so a failing test leaves
 //! no process behind: not haest, nor a tool it runs. Every haest a test
 //! spawns is held in one.
+//!
+//! What it cannot reach:
+//! - a test binary that is killed (SIGKILL, a runner's timeout) or aborts
+//!   runs no drop: its haest and their tools run on;
+//! - a process that left the tree before the drop (a daemon's double
+//!   fork, a tool haest left behind when it exited on its own) has init as
+//!   its parent, and is not found under the child.
 
 use std::{
     io::{self, Read},
@@ -64,15 +71,18 @@ impl DerefMut for Reaped {
     }
 }
 
-/// `pid` and every process under it, SIGKILLed. haest runs each tool in a
-/// process group of its own and kills it on the way out; killed itself, it
-/// has no way out, and a kill of haest alone would leave the tool running.
+/// `pid` and every process under it (its children, theirs, and so on, in
+/// whatever process group), SIGKILLed. haest runs each tool in a process
+/// group of its own and kills it on the way out; killed itself, it has no
+/// way out, and a kill of haest alone would leave the tool running.
 pub(crate) fn kill_tree(pid: i32) {
-    // Stopped, it starts nothing new while its tree is read.
-    signal(pid, libc::SIGSTOP);
     let mut tree = vec![pid];
     let mut read = 0;
     while let Some(&parent) = tree.get(read) {
+        // Stopped before its children are read: it starts no new one, and
+        // reaps none, so no pid read here is another process's by the
+        // time it is killed.
+        signal(parent, libc::SIGSTOP);
         tree.extend(children(parent));
         read += 1;
     }
