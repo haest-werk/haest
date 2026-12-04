@@ -1,44 +1,23 @@
-//! [`end_children`] for real, each test's body in a copy of this test binary
-//! of its own: the call marks the whole process ending for good, and would
-//! end what every other test runs meanwhile.
+//! [`end_children`] for real on the real workspace's commands, each test's
+//! body in a copy of this test binary of its own: the call marks the whole
+//! process ending for good, and would end what every other test runs
+//! meanwhile.
 
 use std::{
-    os::unix::process::CommandExt,
     path::Path,
-    process::Command,
     sync::Arc,
     time::{Duration, Instant},
 };
 
 use haest_core::{
     ChildEnv,
+    children::end_children,
+    testing::in_a_copy,
     workspace::{DetachedState, ExecOptions, ExecResult, JobFiles, Workspace},
 };
 use tokio::task::JoinHandle;
 
-use super::*;
 use crate::RealWorkspace;
-
-/// Set in the copy that runs a test's body.
-const COPY: &str = "HAEST_TEST_END_CHILDREN";
-
-/// Whether this is the copy: else test `name` (its whole path) runs in one,
-/// in a process group of its own, and must pass there.
-fn in_the_copy(name: &str) -> bool {
-    if std::env::var_os(COPY).is_some() {
-        return true;
-    }
-    let out = Command::new(std::env::current_exe().unwrap())
-        .args([name, "--exact", "--nocapture"])
-        .env(COPY, "1")
-        .process_group(0)
-        .output()
-        .unwrap();
-    let said = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
-    assert!(out.status.success(), "{name} failed in its copy:\n{said}");
-    assert!(said.contains("1 passed"), "{name} did not run:\n{said}");
-    false
-}
 
 /// The real workspace with this test's PATH, so `sleep` is found.
 fn real() -> Arc<RealWorkspace> {
@@ -67,7 +46,7 @@ async fn written(dir: &Path, files: &[&str]) {
 /// new child is killed as it starts.
 #[test]
 fn ending_sends_term_then_kill_once_the_grace_is_over() {
-    if !in_the_copy("real::live::tests::ending_sends_term_then_kill_once_the_grace_is_over") {
+    if !in_a_copy("real::exec::tests::ending_sends_term_then_kill_once_the_grace_is_over") {
         return;
     }
     let rt = tokio::runtime::Runtime::new().unwrap();
@@ -104,7 +83,7 @@ fn ending_sends_term_then_kill_once_the_grace_is_over() {
 /// the children leaves it running.
 #[test]
 fn ending_leaves_a_detached_job_running() {
-    if !in_the_copy("real::live::tests::ending_leaves_a_detached_job_running") {
+    if !in_a_copy("real::exec::tests::ending_leaves_a_detached_job_running") {
         return;
     }
     let rt = tokio::runtime::Runtime::new().unwrap();

@@ -3,8 +3,9 @@
 //! carry); that failure is the server's, never the hub's.
 
 mod scrubbed;
+mod stdio;
 
-use std::{collections::BTreeMap, io, path::Path, process::Stdio, sync::OnceLock};
+use std::{collections::BTreeMap, io, path::Path, sync::OnceLock};
 
 use haest_core::ChildEnv;
 use haest_http::{
@@ -16,49 +17,44 @@ use haest_http::{
     reqwest_builder,
 };
 use rmcp::transport::{
-    StreamableHttpClientTransport, TokioChildProcess,
-    streamable_http_client::StreamableHttpClientTransportConfig,
+    StreamableHttpClientTransport, streamable_http_client::StreamableHttpClientTransportConfig,
 };
 
 use crate::McpStartError;
 use scrubbed::ScrubbedClient;
+pub(crate) use stdio::StdioServer;
 
 /// `command args...` with the host's handed env plus the server's own `env`
 /// over it -- not this process's environment -- in `cwd`. A bare command is
 /// found on that env's PATH, or with none in the system's default directories;
 /// a bare command not found there with no PATH given fails saying so. Its
-/// stderr is ignored; it is killed when the connection drops.
+/// stderr is ignored. It leads a process group of its own, listed among the
+/// children haest runs ([`StdioServer`]); its group is killed when the
+/// connection drops unclosed.
 pub(crate) fn stdio(
     command: &str,
     args: &[String],
     handed: &ChildEnv,
     env: &BTreeMap<String, String>,
     cwd: Option<&Path>,
-) -> Result<TokioChildProcess, McpStartError> {
+) -> Result<StdioServer, McpStartError> {
     let mut cmd = tokio::process::Command::new(command);
     cmd.args(args)
         .env_clear()
         .envs(handed.vars().iter().map(|(k, v)| (k, v)))
-        .envs(env)
-        .kill_on_drop(true);
+        .envs(env);
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
     }
     let no_path = handed.get("PATH").is_none() && !env.contains_key("PATH");
-    let (child, _stderr) = TokioChildProcess::builder(cmd)
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|source| {
-            let command = command.to_string();
-            let unsearched = no_path && !command.contains('/');
-            match source.kind() {
-                io::ErrorKind::NotFound if unsearched => {
-                    McpStartError::NotOnPath { command, source }
-                }
-                _ => McpStartError::Spawn { command, source },
-            }
-        })?;
-    Ok(child)
+    StdioServer::spawn(cmd).map_err(|source| {
+        let command = command.to_string();
+        let unsearched = no_path && !command.contains('/');
+        match source.kind() {
+            io::ErrorKind::NotFound if unsearched => McpStartError::NotOnPath { command, source },
+            _ => McpStartError::Spawn { command, source },
+        }
+    })
 }
 
 /// Header names and values as HTTP takes them, or the one that cannot be sent.

@@ -183,6 +183,40 @@ impl Found {
     }
 }
 
+/// A process a test found under haest (a tool it runs, an MCP server it
+/// started): killed, with all under it, when the test ends if it still
+/// runs, under haest or, once haest is gone, under init.
+pub(crate) struct Watched(pub(crate) Found);
+
+impl Drop for Watched {
+    fn drop(&mut self) {
+        if let Some(left) = self.0.now() {
+            kill_tree(left);
+        }
+    }
+}
+
+/// The tool `haest` started that runs `command`, once it runs (30 s at
+/// most).
+pub(crate) fn tool_running(haest: &Reaped, command: &str) -> Watched {
+    let parent = haest.id().to_string();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let found = Command::new("pgrep")
+            .args(["-P", &parent, "-f", command])
+            .output()
+            .unwrap();
+        let pid = String::from_utf8_lossy(&found.stdout)
+            .split_whitespace()
+            .find_map(|p| p.parse().ok());
+        if let Some(tool) = pid.and_then(Found::read) {
+            return Watched(tool);
+        }
+        assert!(Instant::now() < deadline, "{command} never ran");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// `root` and every process under it (its children, theirs, and so on, in
 /// whatever process group), SIGKILLed. haest runs each tool in a process
 /// group of its own and kills it on the way out; killed itself, it has no

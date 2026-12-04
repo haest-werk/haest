@@ -75,8 +75,19 @@
 //! nothing else of the host's environment: not even `PATH`, unless the host
 //! hands it in. A server named by a bare command is looked up on that `PATH`,
 //! or with none only in the system's default directories, and a failure to
-//! find it says the `PATH` is missing. Its stderr is discarded, and it is
-//! killed when its connection drops. An HTTP server's requests carry its
+//! find it says the `PATH` is missing. Its stderr is discarded.
+//!
+//! A stdio server leads a process group of its own, so neither a signal to
+//! the host nor the terminal's keys reach it (the Ctrl+C that stops a turn
+//! leaves its tools working). [`McpHub::close`] shuts it down as MCP's stdio
+//! shutdown asks, to its whole group: its stdin closes, then SIGTERM if it
+//! runs on, then SIGKILL; a connection dropped unclosed kills its group. A
+//! host that ends without either (by a signal it caught, by `exit`) ends
+//! it, stdin first, with
+//! [`end_children`](haest_core::children::end_children), which ends the
+//! real workspace's commands too.
+//!
+//! An HTTP server's requests carry its
 //! `headers`, never go through a proxy named by `HTTP_PROXY`, `HTTPS_PROXY` or
 //! `ALL_PROXY`, and follow only a same-origin 307 or 308 redirect, so the
 //! headers reach no one but the server.
@@ -214,6 +225,9 @@
 //! ```
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
+
+#[cfg(not(unix))]
+compile_error!("haest-mcp runs on Unix only (macOS, Linux): a stdio server's process group");
 
 mod config;
 mod hub;

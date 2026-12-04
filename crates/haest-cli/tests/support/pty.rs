@@ -189,6 +189,30 @@ impl Pty {
     }
 }
 
+/// `command` starts in a session of its own whose controlling terminal is
+/// its stdin (a [`Pty`]'s end): it leads the terminal's foreground process
+/// group, as a shell's job in the foreground does, so the keys the terminal
+/// turns into signals (Ctrl+C's SIGINT) reach that whole group.
+#[expect(unsafe_code, reason = "setsid(2) and TIOCSCTTY between fork and exec")]
+pub(crate) fn in_the_foreground(command: &mut std::process::Command) {
+    use std::os::unix::process::CommandExt;
+    let lead = || {
+        // SAFETY: setsid(2) takes nothing and is async-signal-safe.
+        if unsafe { libc::setsid() } == -1 {
+            return Err(std::io::Error::last_os_error());
+        }
+        // SAFETY: ioctl(2) on stdin with an integer argument;
+        // async-signal-safe.
+        if unsafe { libc::ioctl(0, libc::TIOCSCTTY.into(), 0) } == -1 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(())
+    };
+    // SAFETY: `lead` makes only async-signal-safe calls, between fork and
+    // exec, and touches no memory of the parent's.
+    unsafe { command.pre_exec(lead) };
+}
+
 /// The terminal `end` reads keys a line at a time and echoes them, as a
 /// shell leaves it.
 pub(crate) fn keys_cooked(end: &OwnedFd) -> bool {

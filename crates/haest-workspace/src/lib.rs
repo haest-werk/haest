@@ -31,7 +31,7 @@
 //! [`ChildEnv`](haest_core::ChildEnv) the host hands in and nothing else, and
 //! a timeout or a cancel kills its whole process group. A host that ends
 //! while children still run (by a signal, by `exit`) ends them first with
-//! [`end_children`].
+//! [`end_children`](haest_core::children::end_children).
 //!
 //! [`SandboxWorkspace::open`] mounts the project at its own path as a
 //! copy-on-write overlay: reads come from disk, writes stay in memory. The
@@ -149,7 +149,7 @@ mod real;
 mod sandbox;
 
 pub use overlay::OverlayChanges;
-pub use real::{RealFs, RealWorkspace, end_children};
+pub use real::{RealFs, RealWorkspace};
 pub use sandbox::{MAX_SHELL_TIMEOUT, OpenSandboxError, SandboxMounts, SandboxWorkspace};
 
 use haest_core::workspace::{EXIT_NOT_FOUND, ExecResult, MAX_OUTPUT_BYTES};

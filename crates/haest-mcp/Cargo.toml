@@ -27,12 +27,14 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "process"] }
 base64 = "0.22"
-# The official MCP SDK, client side: stdio servers as child processes, remote ones
-# over streamable HTTP. rmcp's HTTP transport runs only on a reqwest client, so it
-# is handed one configured and built by haest-http (no env proxy, TLS set up once).
+# The official MCP SDK, client side: stdio servers over the pipes of a child
+# haest starts itself (its own process group, on haest-core's list of children),
+# remote ones over streamable HTTP. rmcp's HTTP transport runs only on a reqwest
+# client, so it is handed one configured and built by haest-http (no env proxy,
+# TLS set up once).
 rmcp = { version = "3.9", default-features = false, features = [
     "client",
-    "transport-child-process",
+    "transport-async-rw",
     "transport-streamable-http-client-reqwest",
     "reqwest-tls-no-provider",
 ] }
@@ -40,6 +42,8 @@ haest-http = { workspace = true, features = ["reqwest"] }
 # The event type rmcp's HTTP client trait names; already in the tree through
 # rmcp. Named only to wrap reqwest's client so its errors lose the URL's key.
 sse-stream = "0.2"
+# SIGTERM and SIGKILL to a stdio server's process group.
+libc = "0.2"
 
 [dev-dependencies]
 haest-core = { workspace = true, features = ["testing"] }

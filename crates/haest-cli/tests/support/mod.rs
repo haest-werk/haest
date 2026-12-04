@@ -7,6 +7,7 @@
 )]
 
 pub(crate) mod background;
+pub(crate) mod mcp;
 pub(crate) mod osc;
 pub(crate) mod pty;
 pub(crate) mod reaped;

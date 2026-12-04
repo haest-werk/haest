@@ -7,14 +7,14 @@ mod support;
 use std::{
     fs::File,
     io::{BufRead, BufReader},
-    process::{Command, Stdio},
+    process::Stdio,
     sync::mpsc,
     time::{Duration, Instant},
 };
 
 use support::{
     FakeModel, Home, LOCAL_KEY, Reply, bash,
-    reaped::{Found, Reaped, kill_tree},
+    reaped::{Reaped, tool_running},
     stderr,
 };
 
@@ -124,39 +124,6 @@ fn sigint_with_no_terminal_suspends_a_durable_print_run() {
     let out = home.haest(&resume, &[LOCAL_KEY]);
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
     assert!(String::from_utf8_lossy(&out.stdout).contains("went on"));
-}
-
-/// A tool haest ran, found by [`tool_running`]: killed when the test ends
-/// if it still runs, under haest or, once haest is gone, under init.
-struct Tool(Found);
-
-impl Drop for Tool {
-    fn drop(&mut self) {
-        if let Some(left) = self.0.now() {
-            kill_tree(left);
-        }
-    }
-}
-
-/// The tool `haest` started that runs `command`, once it runs (30 s at
-/// most).
-fn tool_running(haest: &Reaped, command: &str) -> Tool {
-    let parent = haest.id().to_string();
-    let deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        let found = Command::new("pgrep")
-            .args(["-P", &parent, "-f", command])
-            .output()
-            .unwrap();
-        let pid = String::from_utf8_lossy(&found.stdout)
-            .split_whitespace()
-            .find_map(|p| p.parse().ok());
-        if let Some(tool) = pid.and_then(Found::read) {
-            return Tool(tool);
-        }
-        assert!(Instant::now() < deadline, "{command} never ran");
-        std::thread::sleep(Duration::from_millis(50));
-    }
 }
 
 /// `sig` ends haest while its turn runs `sleep 300`. The tool has a

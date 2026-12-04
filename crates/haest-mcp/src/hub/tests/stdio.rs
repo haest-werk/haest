@@ -52,12 +52,127 @@ while IFS= read -r line; do
 done
 "#;
 
+/// [`SH_SERVER`], noting each SIGTERM it gets in the file `signals` (and
+/// ending), then doing `at_eof` once its stdin closes ("": it ends).
+fn noting(signals: &str, at_eof: &str) -> String {
+    format!("trap 'echo TERM >> {signals}; exit 0' TERM\n{SH_SERVER}\n{at_eof}\n")
+}
+
+/// What a server does at EOF to run on: a child in its group, waited for.
+const RUN_ON: &str = "sleep 300 & echo $! > child; wait";
+
 fn alive(pid: &str) -> bool {
     std::process::Command::new("kill")
         .args(["-0", pid])
         .stderr(std::process::Stdio::null())
         .status()
         .is_ok_and(|s| s.success())
+}
+
+/// Waits ([`SETTLE`] at most) until `pid` is gone: whether it went.
+async fn gone(pid: &str) -> bool {
+    let gone = async {
+        while alive(pid) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(SETTLE, gone).await.is_ok()
+}
+
+/// The pid the server `name`'s `pid` tool answers with.
+async fn pid_of(hub: &McpHub, name: &str) -> String {
+    let tool = format!("mcp__{name}__pid");
+    let tool = hub.tools().into_iter().find(|t| t.name() == tool).unwrap();
+    tool.execute(JsonMap::new(), &ctx()).await.unwrap().content
+}
+
+fn read(dir: &TempDir, file: &str) -> String {
+    std::fs::read_to_string(dir.0.join(file)).unwrap_or_default()
+}
+
+/// A stdio server leads a process group of its own: the terminal's Ctrl+C,
+/// which goes to haest's group, never reaches it.
+#[tokio::test]
+async fn a_stdio_server_leads_a_process_group_of_its_own() {
+    let dir = TempDir::new();
+    let hub = McpHub::new().with_env(std::env::vars().collect());
+    hub.connect(&[sh("local", SH_SERVER, &dir, &[])]).await;
+    let pid = pid_of(&hub, "local").await;
+    let group = std::process::Command::new("ps")
+        .args(["-o", "pgid=", "-p", &pid])
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&group.stdout).trim(), pid);
+    hub.close().await;
+}
+
+/// Closing is MCP's stdio shutdown, to the server's whole group: its stdin
+/// closes; one that runs on gets SIGTERM, and what it started goes with it.
+#[tokio::test]
+async fn closing_a_server_that_runs_on_past_its_stdin_sends_its_group_sigterm() {
+    let dir = TempDir::new();
+    let hub = McpHub::new().with_env(std::env::vars().collect());
+    let server = noting("signals", RUN_ON);
+    hub.connect(&[sh("local", &server, &dir, &[])]).await;
+    let pid = pid_of(&hub, "local").await;
+    hub.close().await;
+    assert!(!alive(&pid), "the server outlived close");
+    assert!(
+        gone(read(&dir, "child").trim()).await,
+        "its child outlived it"
+    );
+    assert_eq!(read(&dir, "signals"), "TERM\n");
+}
+
+/// One that ignores SIGTERM too gets SIGKILL, with all it started.
+#[tokio::test]
+async fn closing_a_server_that_ignores_sigterm_kills_its_group() {
+    let dir = TempDir::new();
+    let hub = McpHub::new().with_env(std::env::vars().collect());
+    let server = format!("{SH_SERVER}\ntrap '' TERM; {RUN_ON}\n");
+    hub.connect(&[sh("local", &server, &dir, &[])]).await;
+    let pid = pid_of(&hub, "local").await;
+    hub.close().await;
+    assert!(!alive(&pid), "the server outlived close");
+    assert!(
+        gone(read(&dir, "child").trim()).await,
+        "its child outlived it"
+    );
+}
+
+/// A host's `end_children` ends a stdio server as close does, stdin
+/// first: one that ends then gets no signal, one that runs on SIGTERM.
+/// In a copy of this test binary: the call marks the whole process ending.
+#[test]
+fn end_children_ends_a_stdio_server_stdin_first() {
+    if !haest_core::testing::in_a_copy(
+        "hub::tests::stdio::end_children_ends_a_stdio_server_stdin_first",
+    ) {
+        return;
+    }
+    // Its workers reap the servers while `end_children` blocks.
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let dir = TempDir::new();
+        let hub = McpHub::new().with_env(std::env::vars().collect());
+        let ends = sh("ends", &noting("ends.signals", ""), &dir, &[]);
+        let runs_on = sh("runs_on", &noting("runs_on.signals", RUN_ON), &dir, &[]);
+        hub.connect(&[ends, runs_on]).await;
+        let pids = [pid_of(&hub, "ends").await, pid_of(&hub, "runs_on").await];
+        let grace = Duration::from_secs(1);
+        tokio::task::spawn_blocking(move || haest_core::children::end_children(grace))
+            .await
+            .unwrap();
+        for pid in &pids {
+            assert!(gone(pid).await, "{pid} outlived end_children");
+        }
+        assert_eq!(
+            read(&dir, "ends.signals"),
+            "",
+            "it was not asked by its stdin"
+        );
+        assert_eq!(read(&dir, "runs_on.signals"), "TERM\n");
+    });
 }
 
 #[tokio::test]

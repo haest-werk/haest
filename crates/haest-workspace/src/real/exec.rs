@@ -11,50 +11,17 @@ use std::{
 };
 
 use haest_core::{
+    __private::{Group, signal_group},
     ChildEnv,
     workspace::{EXIT_NOT_FOUND, ExecOptions, ExecResult, OutputChunks},
 };
 use tokio::{io::AsyncWriteExt, process::Command};
 
-use super::{
-    live::Group,
-    pipe::{Listener, Sink, drain, take},
-};
+use super::pipe::{Listener, Sink, drain, take};
 
 /// After a kill, how long the pipes may stay open (a grandchild that left the
 /// group still holds them) before the result is returned without them.
 const DRAIN_GRACE: Duration = Duration::from_secs(2);
-
-/// The group a child of `pid` leads, if `pid` can be one: never 0 (kill(0)
-/// is the caller's own group) or 1 (kill(-1) is every process the caller may
-/// signal, and init leads no child's group).
-fn group_of(pid: u32) -> Option<libc::pid_t> {
-    libc::pid_t::try_from(pid).ok().filter(|p| *p > 1)
-}
-
-/// `sig` to a detached child's whole process group (the child, and
-/// everything it spawned).
-///
-/// `pid` is the id of a child that leads its own group, as
-/// [`RealWorkspace`](crate::RealWorkspace) starts every child; when the group
-/// is gone already, the process alone is signalled. A pid of 0 or 1 is refused
-/// and nothing is signalled: `kill(0)` is the caller's own group, `kill(-1)`
-/// every process the caller may signal. Errors are ignored: a process that
-/// has exited is the goal.
-#[expect(unsafe_code, reason = "kill(2) signals a process group; std cannot")]
-pub(crate) fn signal_group(pid: u32, sig: libc::c_int) {
-    let Some(pid) = group_of(pid) else {
-        return;
-    };
-    // SAFETY: kill(2) takes plain integers and touches no memory of ours.
-    let group_gone = unsafe { libc::kill(-pid, sig) } != 0;
-    if group_gone {
-        // Only an unreaped child can still be here (its callers wait on it
-        // last), so this reaches it and nothing else.
-        // SAFETY: the same call on the process alone: plain integers, no memory.
-        unsafe { libc::kill(pid, sig) };
-    }
-}
 
 /// Where a bare name is looked up when the host hands in no `PATH`: the
 /// system's default, as `execvp` does. The child still gets no `PATH`.
@@ -115,7 +82,7 @@ fn not_started(program: &str, cwd: &Path, e: &io::Error) -> ExecResult {
 /// result carries none). Its stdin is `stdin`, written whole and then closed,
 /// or empty. The deadline and the cancel token both kill the group, as does
 /// a drop of the call before it ends; while it runs, the group is one
-/// [`end_children`](super::end_children) ends.
+/// [`end_children`](haest_core::children::end_children) ends.
 /// A panic in `stream` goes on once the call has cleaned up, as the trait's
 /// default raises it once the command has ended.
 pub(super) async fn spawn_collect(
@@ -221,40 +188,4 @@ pub(super) async fn spawn_collect(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn no_group_is_the_callers_own_or_every_process() {
-        // Never signalled for real: kill(-1) reaches everything the user owns.
-        assert_eq!(group_of(0), None);
-        assert_eq!(group_of(1), None);
-        assert_eq!(group_of(u32::MAX), None);
-        assert_eq!(group_of(4242), Some(4242));
-    }
-
-    /// signal_group(0) would be kill(0): SIGKILL to the caller's own process group.
-    /// Tried in a copy of this test binary that leads a group of its own, so
-    /// nothing else is in reach. (1, kill(-1), is never tried: it would reach
-    /// every process the user owns; the test above checks the refusal without a signal.)
-    #[test]
-    fn signal_group_never_signals_the_callers_own_group() {
-        if std::env::var_os("HAEST_TEST_KILL_OWN_GROUP").is_some() {
-            signal_group(0, libc::SIGKILL);
-            return;
-        }
-        use std::os::unix::process::CommandExt;
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "real::exec::tests::signal_group_never_signals_the_callers_own_group",
-                "--exact",
-            ])
-            .env("HAEST_TEST_KILL_OWN_GROUP", "1")
-            .process_group(0)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .unwrap();
-        assert!(status.success(), "the copy was killed: {status:?}");
-    }
-}
+mod tests;

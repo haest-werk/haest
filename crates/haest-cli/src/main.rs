@@ -139,8 +139,9 @@ fn working_dir(args: &Args) -> Result<PathBuf, String> {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    // Dropped last: whatever ends the run, the tools it runs end too.
-    let _tools = signals::ToolsEnd;
+    // Dropped last: whatever ends the run, the tools and MCP servers it
+    // runs end too.
+    let _children = signals::ChildrenEnd;
     let mut cli = match args::parse_from(std::env::args_os()) {
         Ok(c) => c,
         Err(e) => e.exit(),

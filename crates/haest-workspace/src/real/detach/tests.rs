@@ -33,7 +33,7 @@ struct Started {
 impl Drop for Started {
     fn drop(&mut self) {
         if process::started(self.process.pid).as_deref() == Some(self.process.started.as_str()) {
-            exec::signal_group(self.process.pid, libc::SIGKILL);
+            signal_group(self.process.pid, libc::SIGKILL);
         }
     }
 }
@@ -323,15 +323,6 @@ async fn a_job_outlives_the_process_that_started_it_killed_for_real() {
     );
     assert!(detach().kill(&job.process, &job.files).await);
     assert!(gone(cmd).await);
-}
-
-#[expect(unsafe_code, reason = "killpg(2) on a job group this test started")]
-fn signal_group(pgid: u32, signal: libc::c_int) {
-    // SAFETY: plain integers: the group of a job this test started, which
-    // still has members.
-    unsafe {
-        libc::killpg(libc::pid_t::try_from(pgid).unwrap(), signal);
-    }
 }
 
 #[tokio::test]

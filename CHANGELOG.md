@@ -217,14 +217,20 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   haest-cli` needs no native library (PLAN.md D79).
 - haest-config: the `ui` setting (`Config::ui`, `HAEST_UI`, `--ui`), and
   `UiMode` (`line`, `tui`; `#[non_exhaustive]`), default `line`.
-- haest-workspace: `end_children(grace)`, for a host about to end while
-  the real workspace's children still run (by a signal it caught, by
-  `exit`): SIGTERM to each child's process group, up to `grace` for them to
-  end, then SIGKILL. From then on a child it starts is killed at once. A
-  durable run's detached job is not among them.
+- haest-core: `children::end_children(grace)`, for a host about to end
+  while the processes haest runs still run (by a signal it caught, by
+  `exit`): each real-workspace command (haest-workspace) gets SIGTERM to its
+  process group, each stdio MCP server (haest-mcp) its stdin closed, as
+  MCP's stdio shutdown asks, and SIGTERM to its group at half of `grace` if
+  it runs on; once `grace` is over, SIGKILL to every group left. From then
+  on a child started is killed at once. A durable run's detached job is not
+  among them. Unix only.
 
 ### Breaking changes
 
+- haest-mcp builds on Unix only (macOS, Linux), as haest-workspace and
+  haest-cli do: a stdio server now leads a process group of its own. The
+  `haest` facade's default features never built anywhere else.
 - haest-settings' `Settings` gains the field `anvil` (`AnvilKinds::NONE` in
   `Settings::bare`): a struct literal without `..` names it.
 - haest-config's `Config` is `#[non_exhaustive]`, and gains the fields
@@ -335,6 +341,20 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   return or a panic, which killed them with no SIGTERM first, now sends it.
   A durable turn's detached background jobs still run on for its resume,
   until their lease runs out.
+- haest-mcp: a stdio MCP server ran in haest's own process group, so the
+  Ctrl+C that stops a turn at a terminal (line mode) reached it too: a
+  server that ends on SIGINT, as most do, was gone, and its tools failed
+  (`Transport closed`) for the rest of the conversation. Each stdio server
+  now leads a process group of its own, which the terminal's keys never
+  reach.
+- haest-mcp, haest-cli: SIGTERM, SIGHUP and SIGQUIT, and the second
+  Ctrl+C's exit, left a stdio MCP server that runs on past its stdin's
+  close running, orphaned. haest now ends every stdio server on its way
+  out with its tools (`end_children`): its stdin closes, then SIGTERM to
+  its group if it runs on, then SIGKILL, within the half second the tools
+  get. `McpHub::close` sends its SIGTERM and SIGKILL to the server's whole
+  group, so what the server started (the server a wrapper such as `npx`
+  runs) goes with it, and a connection dropped unclosed kills the group.
 
 ## 0.10.2 (2026-12-03)
 

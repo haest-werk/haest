@@ -34,6 +34,10 @@ base64 = "0.22"
 # SKILL.md frontmatter (block scalars, lists); pure Rust.
 yaml-rust2 = { version = "0.13", default-features = false }
 
+# `children`: kill(2) to the process groups of the children haest runs.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time", "test-util"] }
 

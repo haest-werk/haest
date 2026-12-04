@@ -29,6 +29,8 @@ regex = "1"
 tempfile = "3"
 
 [dev-dependencies]
+# testing: `in_a_copy`, for the tests that end every child.
+haest-core = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "test-util"] }
 
 [package.metadata.docs.rs]

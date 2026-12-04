@@ -213,8 +213,9 @@ pub(crate) fn watch_interrupts(
                         let work = (brakes.jobs.as_ref(), agents);
                         wind_down(ended, &brakes.hooks, work, brakes.supervised, QUIT_GRACE).await;
                         // `exit` drops no call: a tool still running (a
-                        // subagent's, a program's) is ended here.
-                        let _ = tokio::task::spawn_blocking(crate::signals::end_tools).await;
+                        // subagent's, a program's) and the MCP servers are
+                        // ended here.
+                        let _ = tokio::task::spawn_blocking(crate::signals::end_children).await;
                         // Held to the exit: nothing draws the spinner again,
                         // or tells the terminal anything after its last word.
                         let mut term = term.lock().unwrap_or_else(PoisonError::into_inner);

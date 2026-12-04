@@ -79,7 +79,8 @@ pub(crate) async fn serve(
     if let Err(e) = files.load(cwd.clone()).await {
         return crate::fail(2, crate::load_failed(e));
     }
-    // An editor that closes its agent with SIGTERM ends the tools too.
+    // An editor that closes its agent with SIGTERM ends the tools and the
+    // MCP servers too.
     crate::signals::watch();
     match AcpAgent::new(files, cwd).serve_stdio().await {
         Ok(()) => ExitCode::SUCCESS,

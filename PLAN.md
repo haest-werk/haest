@@ -180,7 +180,8 @@ One new crate only, `haest-bridges`: a crate exists to carry a dependency a host
 |---|---|---|
 | A tool set that changes | `LiveTools` (haest-core) | the runtime's own tools, the TypeScript mods' tools, D40 |
 | A tool-name or model-spec pattern (exact, or `prefix*`) | `matches` in haest-code, moved to haest-core for every crate (`pattern::name_matches`), and its one validity check beside it (`pattern::check`) | Code's `code_tools` (refused at load), hook matchers (the `claude` dialect too: Claude Code's regex matchers are not supported, D42; `Binding::with_matcher` debug-asserts it), `[cache.models."..."]` keys |
-| Starting a process on the host | haest-workspace's real exec (`spawn_collect`: process group, deadline, cancel, `ChildEnv`), given stdin | `ShellHook`; haest-mcp's stdio start keeps rmcp's own transport |
+| Starting a process on the host | haest-workspace's real exec (`spawn_collect`: process group, deadline, cancel, `ChildEnv`), given stdin | `ShellHook`; haest-mcp's stdio start spawns its own (a long-lived child whose pipes rmcp's connection holds), in a process group of its own like `spawn_collect`'s, and closes it as MCP's stdio shutdown asks |
+| Ending what haest started, on the way out | `haest_core::children`: every child leads a process group of its own and is on its one list (`Group`) until reaped; `end_children` ends them all (a command SIGTERM, a server its stdin first) | haest-workspace's commands, haest-mcp's stdio servers, haest-cli's `signals` (every way out) |
 | An HTTP request | haest-http's `HttpClient` | `HttpHook` |
 | The event JSON | the TypeScript mods' payloads and returns, typed once in haest-mods | the `js`, `shell` and `http` bridges |
 | Timeout, `on_error`, tool matcher for any hook | `Binding` in haest-mods (`HookSet` runs it) | every hook: Rust closures, `shell`, `http` |

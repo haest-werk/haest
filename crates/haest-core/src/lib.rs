@@ -156,6 +156,8 @@ pub mod agent;
 pub mod cache;
 pub mod caps;
 pub mod catalog;
+#[cfg(unix)]
+pub mod children;
 pub mod compaction;
 pub mod context;
 pub mod deferred_tools;
@@ -209,6 +211,11 @@ pub mod __private {
     /// whatever serde it depends on.
     pub use serde;
 
+    /// The one list of the children haest runs, which `end_children` ends:
+    /// haest-workspace's commands and haest-mcp's stdio servers each list
+    /// their process group in it while they run.
+    #[cfg(unix)]
+    pub use crate::children::list::{Group, signal_group};
     pub use crate::deferred_tools::split::{advertised_tools, callable_tools};
     pub use crate::expand::{expand_vars, is_var_name, unset_note};
     pub use crate::key_read::{OPENROUTER_URL, openrouter_base_url, read_key};

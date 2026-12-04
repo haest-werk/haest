@@ -1,11 +1,12 @@
 //! SIGTERM, SIGHUP and SIGQUIT, for every part of haest that changes
 //! something a signal's end would leave changed (the terminal the pane set
 //! up, say). Each signal still ends haest by that signal, as it always did,
-//! once the tools haest runs are ended ([`end_tools`], first of all, so no
-//! write the terminal holds up keeps one running) and then the steps
-//! registered with [`on_end`] have run, the last registered first. A run
-//! that starts no [`watch`] keeps the default handling. And the stop a key
-//! asks for where the terminal does not send it ([`stop`]).
+//! once the processes haest runs (its tools and MCP servers) are ended
+//! ([`end_children`], first of all, so no write the terminal holds up keeps
+//! one running) and then the steps registered with [`on_end`] have run, the
+//! last registered first. A run that starts no [`watch`] keeps the default
+//! handling. And the stop a key asks for where the terminal does not send
+//! it ([`stop`]).
 //!
 //! Not for a background session's own process: it stops on SIGTERM and
 //! ignores SIGHUP itself (`daemon/host.rs`).
@@ -21,37 +22,39 @@ use tokio::signal::unix::{SignalKind, signal};
 /// The signals watched.
 const ENDING: [libc::c_int; 3] = [libc::SIGTERM, libc::SIGHUP, libc::SIGQUIT];
 
-/// How long the tools and the steps have before haest ends without them: a
-/// write the terminal holds up never keeps it from ending.
+/// How long the children and the steps have before haest ends without
+/// them: a write the terminal holds up never keeps it from ending.
 const GRACE: Duration = Duration::from_secs(1);
 
-/// How long the tools haest runs have to end on SIGTERM before SIGKILL:
-/// half of [`GRACE`], so the SIGKILL goes out within it, and the steps
-/// after it still have the other half.
-const TOOL_GRACE: Duration = Duration::from_millis(500);
+/// How long the processes haest runs have to end before SIGKILL: half of
+/// [`GRACE`], so the SIGKILL goes out within it, and the steps after it
+/// still have the other half.
+const CHILD_GRACE: Duration = Duration::from_millis(500);
 
-/// Every tool haest runs ended (`haest::workspace::end_children`): SIGTERM,
-/// [`TOOL_GRACE`], then SIGKILL. Each runs in a process group of its own,
-/// which neither a signal to haest nor the terminal's hangup reaches, so
-/// haest ends them on its way out. A durable run's detached jobs are not
-/// among them: they run on for the turn's resume, until their lease runs
-/// out (PLAN D47, D49). Every way out calls it: SIGTERM, SIGHUP and SIGQUIT
-/// first of all, before any step ([`watch`]), the second Ctrl+C before its
-/// `exit`, and `main`'s return or a panic through it ([`ToolsEnd`]).
-pub(crate) fn end_tools() {
-    haest::workspace::end_children(TOOL_GRACE);
+/// Every process haest runs ended (`haest::core::children::end_children`):
+/// a tool gets SIGTERM, an MCP server its stdin closed and SIGTERM at half
+/// of [`CHILD_GRACE`] if it runs on (MCP's stdio shutdown), then SIGKILL.
+/// Each runs in a process group of its own, which neither a signal to haest
+/// nor the terminal's keys reach, so haest ends them on its way out. A
+/// durable run's detached jobs are not among them: they run on for the
+/// turn's resume, until their lease runs out (PLAN D47, D49). Every way out
+/// calls it: SIGTERM, SIGHUP and SIGQUIT first of all, before any step
+/// ([`watch`]), the second Ctrl+C before its `exit`, and `main`'s return or
+/// a panic through it ([`ChildrenEnd`]).
+pub(crate) fn end_children() {
+    haest::core::children::end_children(CHILD_GRACE);
 }
 
-/// [`end_tools`] once dropped. `main` holds it for its whole run, so its
-/// return, and a panic that unwinds through it, end the tools while the
+/// [`end_children`] once dropped. `main` holds it for its whole run, so its
+/// return, and a panic that unwinds through it, end the children while the
 /// runtime's workers still reap them; it blocks only `main`'s own thread,
 /// no worker. `exit` and a signal's end drop nothing: those call
-/// [`end_tools`] themselves.
-pub(crate) struct ToolsEnd;
+/// [`end_children`] themselves.
+pub(crate) struct ChildrenEnd;
 
-impl Drop for ToolsEnd {
+impl Drop for ChildrenEnd {
     fn drop(&mut self) {
-        end_tools();
+        end_children();
     }
 }
 
@@ -59,7 +62,7 @@ impl Drop for ToolsEnd {
 static STEPS: Mutex<Steps> = Mutex::new(Steps(Vec::new()));
 
 /// `step` runs when SIGTERM, SIGHUP or SIGQUIT ends haest, before it ends
-/// and after the tools are ended, on a thread of its own. It stays
+/// and after the children are ended, on a thread of its own. It stays
 /// registered: one that has nothing to put back (the pane already left)
 /// does nothing.
 ///
@@ -91,19 +94,19 @@ impl Steps {
     }
 }
 
-/// A signal's end: `tools` first ([`end_tools`]), outside the steps, so no
-/// step's place in the order, and no write the terminal holds up in one,
-/// keeps a tool running; then `steps`, the last registered first. A
-/// `tools` that panics still lets them run.
-fn end(tools: impl FnOnce(), steps: &Mutex<Steps>) {
-    let _ = catch_unwind(AssertUnwindSafe(tools));
+/// A signal's end: `children` first ([`end_children`]), outside the steps,
+/// so no step's place in the order, and no write the terminal holds up in
+/// one, keeps a tool or a server running; then `steps`, the last registered
+/// first. A `children` that panics still lets them run.
+fn end(children: impl FnOnce(), steps: &Mutex<Steps>) {
+    let _ = catch_unwind(AssertUnwindSafe(children));
     steps.lock().unwrap_or_else(PoisonError::into_inner).run();
 }
 
 /// SIGTERM, SIGHUP and SIGQUIT watched from now on (once): each ends the
-/// tools, then runs the steps ([`end`]), within [`GRACE`], and ends haest
-/// by itself. [`on_end`] starts it; a run with no step to register (`haest
-/// acp`) starts it here, so its tools end too.
+/// children, then runs the steps ([`end`]), within [`GRACE`], and ends
+/// haest by itself. [`on_end`] starts it; a run with no step to register
+/// (`haest acp`) starts it here, so its tools and MCP servers end too.
 ///
 /// # Panics
 ///
@@ -118,7 +121,7 @@ pub(crate) fn watch() {
             };
             tokio::spawn(async move {
                 if caught.recv().await.is_some() {
-                    let ending = tokio::task::spawn_blocking(|| end(end_tools, &STEPS));
+                    let ending = tokio::task::spawn_blocking(|| end(end_children, &STEPS));
                     let _ = tokio::time::timeout(GRACE, ending).await;
                     end_by(sig);
                 }
@@ -168,26 +171,31 @@ mod tests {
 
     use super::{Steps, end};
 
-    /// A signal's end ends the tools before any step runs, whenever the
+    /// A signal's end ends the children before any step runs, whenever the
     /// step was registered: a step the terminal holds up then cannot keep a
-    /// tool running. Tools that panic still let the steps run.
+    /// tool or a server running. Children whose end panics still let the
+    /// steps run.
     #[test]
-    fn the_tools_end_before_every_step() {
-        for tools_panic in [false, true] {
-            let tools_ended = Arc::new(AtomicBool::new(false));
+    fn the_children_end_before_every_step() {
+        for children_panic in [false, true] {
+            let children_ended = Arc::new(AtomicBool::new(false));
             let saw = Arc::new(Mutex::new(Vec::new()));
             let mut steps = Steps(Vec::new());
             for _ in 0..2 {
-                let (tools_ended, saw) = (Arc::clone(&tools_ended), Arc::clone(&saw));
-                steps.push(move || saw.lock().unwrap().push(tools_ended.load(Ordering::SeqCst)));
+                let (ended, saw) = (Arc::clone(&children_ended), Arc::clone(&saw));
+                steps.push(move || saw.lock().unwrap().push(ended.load(Ordering::SeqCst)));
             }
-            let ended = Arc::clone(&tools_ended);
-            let tools = move || {
+            let ended = Arc::clone(&children_ended);
+            let children = move || {
                 ended.store(true, Ordering::SeqCst);
-                assert!(!tools_panic, "on purpose: the tools' end fails");
+                assert!(!children_panic, "on purpose: the children's end fails");
             };
-            end(tools, &Mutex::new(steps));
-            assert_eq!(*saw.lock().unwrap(), [true, true], "panic: {tools_panic}");
+            end(children, &Mutex::new(steps));
+            assert_eq!(
+                *saw.lock().unwrap(),
+                [true, true],
+                "panic: {children_panic}"
+            );
         }
     }
 
