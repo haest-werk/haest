@@ -51,9 +51,9 @@ pulldown-cmark = { version = "0.13.6", default-features = false }
 unicode-width = "0.2.3"
 # The status reported to the terminal (OSC 7501) carries its text as base64.
 base64 = "0.22"
-# ANVIL blocks in the answer (anvil.rs): the parser, the field checks and the
-# one stamp serializer.
-anvil-md = { version = "0.1.0", path = "/Users/jonas/projects/anvil-md/.claude/worktrees/rust-parser/packages/rust" }
+# ANVIL blocks in the answer (anvil.rs): the parser, the field checks, the
+# one stamp serializer and its reader.
+anvil-md = "0.1"
 
 [dev-dependencies]
 # tests/broker.rs: a broker the run links to (tungstenite's blocking server).

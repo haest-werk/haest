@@ -135,12 +135,14 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `default=`; a pick of a `!` row is confirmed first; a `secret` is typed
   hidden), says
   why an answer is refused and asks again, and sends the answers as your
-  next turn, one `<stamp>` per block as the anvil-md crate writes it. A
+  next turn, one `<stamp>` per block as the anvil-md crate (0.1, from
+  crates.io) writes it. A
   block you already answered in the conversation (since the last
   `/clear`, which starts a new one) is not asked again, and
   the REPL says so; only a stamp in your own turn counts, inside the frame
   `AnvilMod` puts around it, never one a summary or a message quotes, nor
-  one in a message held for your turn, which follows the frame. A turn
+  one in a message held for your turn, which follows the frame, and only
+  a tag of the stamp's own shape, read back as anvil-md reads one. A turn
   you did not start that reads like your answer (that frame's words or a
   stamp anywhere in it, as another program can send) runs with a first
   line saying it is not yours.

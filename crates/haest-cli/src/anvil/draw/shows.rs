@@ -5,7 +5,7 @@
 //! attribute says otherwise, §4.15.1). Nothing a block holds is parsed and
 //! then left undrawn.
 
-use anvil_md::{Attr, Block, Kind, TaskState};
+use anvil_md::{Block, Kind, TaskState};
 
 use super::{DIM, Frame, PROMPT, Row, WARN};
 use crate::markdown::{self, Color, Span, Style, anvil_fences, one_line};
@@ -33,10 +33,6 @@ fn top(frame: &mut Frame, block: &Block) {
     frame.text(&block.subtext, DIM);
 }
 
-fn attr<'b>(block: &'b Block, key: &str) -> Option<&'b str> {
-    block.attrs.get(key).and_then(Attr::as_str)
-}
-
 /// A body of markdown, drawn as markdown. One that holds an ANVIL fence is
 /// drawn as its text, so a fence inside a fence is never drawn again (the
 /// spec's depth guard, §4.5).
@@ -55,7 +51,7 @@ fn prose(frame: &mut Frame, text: &str) {
 fn note(frame: &mut Frame, block: &Block) -> Vec<Span> {
     top(frame, block);
     prose(frame, &block.prose);
-    let head = match attr(block, "tone") {
+    let head = match block.attr("tone") {
         Some("warn") => Span::styled("warning", WARN),
         Some("danger") => Span::styled("danger", DANGER),
         _ => Span::styled("note", DIM),
@@ -112,7 +108,7 @@ fn chart(frame: &mut Frame, block: &Block) -> String {
         });
         frame.rows(rows.collect());
     }
-    match attr(block, "unit") {
+    match block.attr("unit") {
         Some(unit) => format!("chart · {}", one_line(unit)),
         None => "chart".to_owned(),
     }
@@ -156,9 +152,9 @@ fn flow(frame: &mut Frame, block: &Block) -> String {
 /// terminal never answers it.
 fn message(frame: &mut Frame, block: &Block) -> Vec<Span> {
     let subject = Some(block.prompt.as_str()).filter(|p| !p.trim().is_empty());
-    frame.text(subject.or(attr(block, "subject")).unwrap_or(""), PROMPT);
+    frame.text(subject.or(block.attr("subject")).unwrap_or(""), PROMPT);
     let envelope = ["from", "to", "cc", "bcc"].into_iter().filter_map(|key| {
-        let value = attr(block, key)?;
+        let value = block.attr(key)?;
         Some(Row::new(
             Span::plain(""),
             Span::styled(key, DIM),
@@ -170,16 +166,16 @@ fn message(frame: &mut Frame, block: &Block) -> Vec<Span> {
     for attachment in &block.meta {
         frame.text(&format!("+ {}", attachment.join(" · ")), DIM);
     }
-    if let Some(ask) = attr(block, "ask") {
+    if let Some(ask) = block.attr("ask") {
         frame.text(&format!("› {ask}"), DIM);
     }
-    let state = match attr(block, "state") {
+    let state = match block.attr("state") {
         Some(state) => one_line(state),
         None if block.attrs.get("sent").is_some() => "sent".to_owned(),
         None if block.attrs.get("error").is_some() => "failed".to_owned(),
         None => "draft · not sent".to_owned(),
     };
-    let channel = attr(block, "channel").map(one_line);
+    let channel = block.attr("channel").map(one_line);
     let head = [Some("message".to_owned()), channel, Some(state)];
     vec![Span::styled(
         head.into_iter().flatten().collect::<Vec<_>>().join(" · "),

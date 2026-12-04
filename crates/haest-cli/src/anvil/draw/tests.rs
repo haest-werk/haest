@@ -1,9 +1,9 @@
 //! What a drawn ANVIL fence promises, at 40, 80 and 120 columns: never how
 //! it looks.
 
-use anvil_md::{Fence, parse};
+use anvil_md::{Fence, Kind, parse};
 
-use super::draw;
+use super::{draw, names_an_unknown_kind};
 use crate::markdown::{
     Feed, Line, ansi,
     tests::{foreign, in_pieces, whole},
@@ -139,6 +139,34 @@ fn a_kind_nobody_knows_is_shown_as_written_with_its_warnings() {
             all.contains(warning.as_str()),
             "{warning:?} not shown:\n{all}"
         );
+    }
+}
+
+/// A header names an unknown kind exactly when the parser reads it as one,
+/// a note holding the line; `@end` closes a container and names nothing.
+#[test]
+fn a_kind_is_unknown_when_the_parser_does_not_know_it() {
+    let headers = [
+        ("@choice id=a", false),
+        ("@Choice id=a", false),
+        ("  @note tone=warn", false),
+        ("@grid", false),
+        ("@choice-x", false),
+        ("@stack\n@end", false),
+        ("@grid\n@END", false),
+        ("@poll id=p", true),
+        ("@notes", true),
+        ("@", true),
+        ("@ choice", true),
+        ("@\u{e9}", true),
+    ];
+    for (body, unknown) in headers {
+        let parsed = parse(body, Fence::Complete);
+        let parser = parsed
+            .walk()
+            .any(|b| b.kind == Kind::Note && !b.prose.is_empty());
+        assert_eq!(parser, unknown, "{body:?}: the parser");
+        assert_eq!(names_an_unknown_kind(body), unknown, "{body:?}");
     }
 }
 

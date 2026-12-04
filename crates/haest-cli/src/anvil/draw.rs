@@ -244,25 +244,18 @@ pub(super) fn frames(body: &str) -> bool {
     !names_an_unknown_kind(body)
 }
 
-/// `body` has a header naming a kind the parser does not know: each
-/// header line parsed on its own, as the parser reads it, so the one list
-/// of kinds is the parser's. An unknown one parses as a note holding the
-/// line itself; a real `@note` header alone holds nothing. `@end` closes a
-/// container.
+/// `body` has a header naming a kind the parser does not know: the word
+/// after the `@`, lowercased as the parser reads it, is no [`Kind`] (an
+/// `@` with no word is none either). `@end` closes a container.
 fn names_an_unknown_kind(body: &str) -> bool {
-    let closes = |rest: &str| {
-        let word = rest.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'));
-        word.take(1).any(|w| w.eq_ignore_ascii_case("end"))
+    let word = |rest: &str| {
+        let end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'));
+        rest[..end.unwrap_or(rest.len())].to_ascii_lowercase()
     };
     body.lines()
-        .map(str::trim)
-        .filter(|line| line.strip_prefix('@').is_some_and(|rest| !closes(rest)))
-        .any(|header| {
-            parse(header, Fence::Complete)
-                .blocks
-                .first()
-                .is_some_and(|b| b.kind == Kind::Note && !b.prose.is_empty())
-        })
+        .filter_map(|line| line.trim().strip_prefix('@'))
+        .map(word)
+        .any(|kind| kind != "end" && kind.parse::<Kind>().is_err())
 }
 
 #[cfg(test)]

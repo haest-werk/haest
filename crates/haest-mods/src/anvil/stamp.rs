@@ -22,7 +22,10 @@ const AFTER: &str =
 
 /// Whether `text` carries a stamp: a `<stamp` start tag with attributes (a
 /// stamp always names its `block` and `kind`), not `<stamped` or a bare
-/// `<stamp>`.
+/// `<stamp>`. Wider than the stamp's reader (anvil-md's `read_turn`) on
+/// purpose: a tag that is not the stamp's shape, forged or broken, is
+/// framed as data too, so the model never reads one outside the frame.
+/// Every tag that reader reads starts `<stamp` and white space.
 pub(super) fn carries_stamp(text: &str) -> bool {
     text.split("<stamp")
         .skip(1)

@@ -2,9 +2,10 @@
 //! answer that ended it, of the kinds the host answers (the `anvil`
 //! setting), each id once, none already answered in this conversation.
 //!
-//! An answer to a block is a `<stamp block="<id>"` tag the human sent: one
-//! inside the frame `AnvilMod` puts around their turn (a summary or a
-//! message that only quotes a stamp answers nothing). The conversation's
+//! An answer to a block is a stamp the human sent: one inside the frame
+//! `AnvilMod` puts around their turn (a summary or a message that only
+//! quotes a stamp answers nothing), the shape the crate writes (a tag that
+//! only looks like one answers nothing either). The conversation's
 //! history is searched for them, and the ids answered at this terminal are
 //! kept too, since a compaction folds old turns into a summary. A block
 //! answered before is not asked again, and the human is told so
@@ -12,7 +13,7 @@
 
 use std::collections::HashSet;
 
-use anvil_md::{Block, Fence, Kind, parse};
+use anvil_md::{Block, Fence, Kind, parse, read_turn};
 use haest::{Message, StopReason, mods::__private::anvil::unframed, settings::AnvilKinds};
 
 use super::draw::frames;
@@ -58,6 +59,7 @@ impl Questions {
     pub(crate) fn due(&mut self, session: &str, history: &[Message]) -> Due {
         if self.session != session {
             self.session = session.to_owned();
+            // A peer's clear: the new session's first answer is already here, unasked.
             self.asked = None;
             self.answered.clear();
         }
@@ -189,34 +191,19 @@ impl LastAnswer {
     }
 }
 
-/// The block ids the human answered in `history`: each `<stamp` tag's
-/// `block="..."` inside the frame of a user turn, its four escapes read
-/// back.
+/// The block ids the human answered in `history`: the `block=` of each
+/// stamp inside the frame of a user turn, read as the crate writes one
+/// ([`read_turn`]).
 fn stamped(history: &[Message]) -> impl Iterator<Item = String> {
     let sent = history.iter().filter_map(|m| match m {
         Message::User(user) => unframed(&user.content),
         _ => None,
     });
-    sent.flat_map(|text| text.split("<stamp").skip(1))
-        .filter(|rest| rest.starts_with(|c: char| c.is_ascii_whitespace()))
-        .filter_map(|rest| {
-            let tag = rest.split('>').next().unwrap_or_default();
-            let at = tag
-                .match_indices("block=\"")
-                .find(|(i, _)| tag[..*i].ends_with(|c: char| c.is_ascii_whitespace()));
-            at.and_then(|(i, key)| tag[i + key.len()..].split('"').next())
-        })
-        .map(unescape)
-}
-
-/// An attribute value as the stamp's one escaping policy wrote it, read
-/// back: `&amp;` last, so `&amp;lt;` stays `&lt;`.
-fn unescape(value: &str) -> String {
-    value
-        .replace("&quot;", "\"")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&amp;", "&")
+    sent.flat_map(|text| {
+        let turn = read_turn(text);
+        let ids = turn.stamps().iter().map(|tag| tag.block().to_owned());
+        ids.collect::<Vec<_>>()
+    })
 }
 
 #[cfg(test)]

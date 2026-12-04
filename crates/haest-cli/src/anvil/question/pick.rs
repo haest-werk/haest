@@ -1,7 +1,7 @@
 //! A pick from a @choice's or a @gallery's rows ([`Question::pick`]), and a
 //! destructive one asked a second time ([`Question::confirm`]).
 
-use anvil_md::{Answer, Attr, Stamp};
+use anvil_md::{Answer, Stamp};
 
 use super::{Question, Step, Taken};
 use crate::anvil::words::picks;
@@ -76,7 +76,7 @@ impl Question<'_> {
 
     /// What confirms a destructive pick, when the block names it.
     fn phrase(&self) -> Option<&str> {
-        self.block.attrs.get("phrase").and_then(Attr::as_str)
+        self.block.attr("phrase")
     }
 
     /// A destructive pick, asked a second time.

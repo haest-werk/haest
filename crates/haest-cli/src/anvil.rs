@@ -35,3 +35,6 @@ pub(crate) use self::{
     open::Questions,
     terminal::{Then, ask, questions},
 };
+
+#[cfg(test)]
+pub(crate) mod tests;
