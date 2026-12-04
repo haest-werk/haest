@@ -94,20 +94,40 @@ fn with_no_color_the_mascot_is_its_silhouette() {
     }
 }
 
+/// Every pixel of a grid is none (`.`) or has an ink: a letter with none
+/// would be a hole no one drew. The knight's eye is the one hole meant.
+#[test]
+fn every_pixel_has_an_ink_but_the_knights_eye() {
+    for mascot in ALL {
+        for (y, row) in mascot.pixels().iter().enumerate() {
+            for (x, pixel) in row.bytes().enumerate() {
+                let hole = (mascot, pixel) == (Mascot::Knight, b'e');
+                let drawn = pixel == b'.' || mascot.ink(pixel).is_some();
+                assert!(drawn || hole, "{mascot:?} at {x},{y}: {:?}", pixel as char);
+            }
+        }
+    }
+}
+
 /// On April 1st it is the Trojan horse, whatever the draw. Any other day,
-/// one draw in a hundred is, and the rest are the horse and the knight,
-/// half each.
+/// it is on exactly 100 of any 10,000 draws in a row, and the horse and
+/// the knight share the rest, each on 45% to 55% of them.
 #[test]
 fn the_trojan_horse_comes_on_april_1st_and_one_start_in_a_hundred() {
     for draw in [0, 1, 2, 99, 12_345, u64::MAX] {
         assert_eq!(Mascot::pick(4, 1, draw), Mascot::Trojan);
     }
-    for (month, day) in [(3, 31), (4, 2), (12, 5), (1, 4)] {
+    let days = [(3, 31), (4, 2), (12, 5), (1, 4)];
+    for ((month, day), first) in days.into_iter().zip([0, 37, 12_345, u64::MAX - 9_999]) {
         let mut count = [0; 3];
-        for draw in 0..10_000 {
+        for draw in first..=first + 9_999 {
             let picked = Mascot::pick(month, day, draw);
             count[ALL.iter().position(|&m| m == picked).unwrap()] += 1;
         }
-        assert_eq!(count, [4_950, 4_950, 100], "{month}/{day}");
+        let [horse, knight, trojan] = count;
+        let at = format!("{month}/{day} from {first}: {count:?}");
+        assert_eq!(trojan, 100, "{at}");
+        assert!((4_500..=5_500).contains(&horse), "{at}");
+        assert!((4_500..=5_500).contains(&knight), "{at}");
     }
 }

@@ -18,7 +18,9 @@ pub(crate) enum Ink {
     Mane,
     /// A horse's eye.
     Eye,
+    /// The chestnut's nostril.
     Nostril,
+    /// The chestnut's hooves.
     Hoof,
     /// The Trojan horse's planks.
     Wood,
@@ -26,11 +28,13 @@ pub(crate) enum Ink {
     Seam,
     /// The hatch open in its side.
     Hatch,
-    /// The Greek peeking out of it: his helmet and its crest.
+    /// The helmet of the Greek peeking out of the hatch.
     Helmet,
+    /// His helmet's crest.
     Crest,
-    /// What the Trojan horse stands on, and its wheels.
+    /// The platform the Trojan horse stands on.
     Platform,
+    /// The platform's wheels.
     Wheel,
     /// The knight: the theme's accent.
     Accent,

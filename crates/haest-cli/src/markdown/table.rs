@@ -10,7 +10,7 @@ use unicode_width::UnicodeWidthChar;
 
 use super::{
     line::{self, DIM, Line, Modifier, Span, Style},
-    wrap::wrap,
+    wrap::{WORDS, wrap},
 };
 
 const BOLD: Style = Style::of(Modifier::BOLD);
@@ -72,7 +72,7 @@ impl Table {
             if i == 0 {
                 lines.push(Line::default());
             }
-            lines.extend(wrap(prose, width));
+            lines.extend(wrap(prose, width, WORDS));
         }
         lines
     }
@@ -116,7 +116,10 @@ impl Table {
         let wrapped: Vec<Vec<Line>> = widths
             .iter()
             .enumerate()
-            .map(|(i, &w)| wrap(&restyled(cells.get(i).map_or(&[], Vec::as_slice), style), w))
+            .map(|(i, &w)| {
+                let cell = cells.get(i).map_or(&[][..], Vec::as_slice);
+                wrap(&restyled(cell, style), w, WORDS)
+            })
             .collect();
         let height = wrapped.iter().map(Vec::len).max().unwrap_or(0).max(1);
         (0..height)
@@ -144,7 +147,7 @@ impl Table {
                 }
                 spans.extend(restyled(cell, BOLD));
             }
-            return wrap(&spans, width);
+            return wrap(&spans, width, WORDS);
         }
         let mut lines = Vec::new();
         for (r, row) in self.rows.iter().enumerate() {
@@ -156,7 +159,7 @@ impl Table {
                 let mut spans = restyled(head, BOLD);
                 spans.push(Span::styled(": ", BOLD));
                 spans.extend(cell.iter().cloned());
-                lines.extend(wrap(&spans, width));
+                lines.extend(wrap(&spans, width, WORDS));
             }
         }
         lines

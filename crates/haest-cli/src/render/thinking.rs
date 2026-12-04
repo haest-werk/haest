@@ -8,7 +8,7 @@
 use std::io::Write;
 
 use super::{Renderer, Tone, blocks::Gap, inert, lead::Lead};
-use crate::markdown::{Span, wrap};
+use crate::markdown::{Span, WORDS, wrap};
 
 /// The thought's header.
 const HEADER: &str = "∴ Thinking";
@@ -66,7 +66,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// line has ended.
     fn thought_rows(&mut self, all: bool) {
         let room = Lead::room((self.columns)());
-        let rows = wrap(&[Span::plain(self.thought.line.as_str())], room);
+        let rows = wrap(&[Span::plain(self.thought.line.as_str())], room, WORDS);
         let out = if all {
             rows.len()
         } else {

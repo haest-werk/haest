@@ -33,24 +33,15 @@ const XTERM: [Rgb; 16] = [
 /// `c` as 24 bits: a color of the 256-color palette's cube or gray ramp as
 /// it is defined, one of the terminal's own 16 as xterm draws it.
 pub(super) fn of(c: Color) -> Rgb {
-    let n = match c {
-        Color::Rgb(r, g, b) => return (r, g, b),
-        Color::Red => 1,
-        Color::Green => 2,
-        Color::Yellow => 3,
-        Color::Blue => 4,
-        Color::Magenta => 5,
-        Color::Cyan => 6,
-        Color::Indexed(n) => n,
-    };
-    match n {
-        0..16 => XTERM[usize::from(n)],
-        16..232 => {
+    match c.number() {
+        Err(rgb) => rgb,
+        Ok(n @ 0..16) => XTERM[usize::from(n)],
+        Ok(n @ 16..232) => {
             let at = |i: u8| LEVELS[usize::from(i)];
             let i = n - 16;
             (at(i / 36), at(i / 6 % 6), at(i % 6))
         }
-        _ => {
+        Ok(n) => {
             let level = 8 + 10 * (n - 232);
             (level, level, level)
         }

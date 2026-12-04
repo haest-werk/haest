@@ -5,7 +5,7 @@
 use unicode_width::UnicodeWidthChar;
 
 use crate::{
-    markdown::{Span, Style, tabs, wrap},
+    markdown::{Span, Style, WORDS, tabs, wrap},
     render::inert,
 };
 
@@ -36,7 +36,7 @@ pub(super) fn folded(text: &str, style: Style, width: usize) -> Vec<Vec<Span>> {
         if words.is_empty() {
             rows.push(Vec::new());
         }
-        for row in wrap(&[Span::styled(words, style)], room) {
+        for row in wrap(&[Span::styled(words, style)], room, WORDS) {
             let row = format!("{:indent$}{}", "", row.text());
             rows.push(vec![Span::styled(row, style)]);
         }

@@ -461,6 +461,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   the git branch's ran the banner's and the TUI's status rows past the
   screen's width (a tab jumps to the next tab stop) or broke them at the
   left edge. A tab is now shown as spaces and a line break as `\n`.
+- haest-cli: a run of spaces inside a line of the answer, its thinking,
+  a table cell, a tool's error or an ANVIL block was drawn as one space.
+  It is now drawn as written; a row still never starts or ends with a
+  space.
 - haest-cli: at a terminal with `TERM=dumb`, stderr got styles (bold,
   dim, colors) as escape sequences the terminal shows as text. It now
   gets none, nor the banner's mascot, as the answer, the human's turn

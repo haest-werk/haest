@@ -23,7 +23,7 @@ pub(crate) use self::{
     fence::anvil_fences,
     line::{Color, DIM, Line, Modifier, Span, Style},
     stream::Feed,
-    wrap::{keep, tabs, wrap},
+    wrap::{Break, WORDS, keep, tabs, wrap},
 };
 use crate::render::inert;
 

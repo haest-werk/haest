@@ -42,6 +42,22 @@ impl Color {
             _ => Self::Indexed(n),
         }
     }
+
+    /// Its number in the terminal's 256-color palette, as
+    /// [`numbered`](Self::numbered) takes it (1 red to 6 cyan); a 24-bit
+    /// color has none, and is handed back as its red, green and blue.
+    pub(crate) const fn number(self) -> Result<u8, (u8, u8, u8)> {
+        match self {
+            Self::Red => Ok(1),
+            Self::Green => Ok(2),
+            Self::Yellow => Ok(3),
+            Self::Blue => Ok(4),
+            Self::Magenta => Ok(5),
+            Self::Cyan => Ok(6),
+            Self::Indexed(n) => Ok(n),
+            Self::Rgb(r, g, b) => Err((r, g, b)),
+        }
+    }
 }
 
 /// Text modifiers: ratatui's `Modifier` bits of the same names.
@@ -205,5 +221,20 @@ pub(crate) fn push(spans: &mut Vec<Span>, span: Span) {
             last.text.push_str(&span.text);
         }
         _ => spans.push(span),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Color;
+
+    /// A color's number is the one it was named by, the six's too; a
+    /// 24-bit color has none.
+    #[test]
+    fn a_color_numbered_n_has_the_number_n() {
+        for n in 0..=u8::MAX {
+            assert_eq!(Color::numbered(n).number(), Ok(n));
+        }
+        assert_eq!(Color::Rgb(1, 2, 3).number(), Err((1, 2, 3)));
     }
 }

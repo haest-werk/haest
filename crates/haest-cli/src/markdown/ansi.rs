@@ -58,15 +58,9 @@ fn sgr(style: Style) -> Option<String> {
 /// from 40: a named colour is `base` plus its number, the others take
 /// `base + 8` (`38;5;n`, `48;2;r;g;b`).
 fn color(c: Color, base: u8) -> String {
-    let named = |n: u8| (base + n).to_string();
-    match c {
-        Color::Red => named(1),
-        Color::Green => named(2),
-        Color::Yellow => named(3),
-        Color::Blue => named(4),
-        Color::Magenta => named(5),
-        Color::Cyan => named(6),
-        Color::Indexed(n) => format!("{};5;{n}", base + 8),
-        Color::Rgb(r, g, b) => format!("{};2;{r};{g};{b}", base + 8),
+    match (c, c.number()) {
+        (Color::Indexed(n), _) => format!("{};5;{n}", base + 8),
+        (_, Ok(n)) => (base + n).to_string(),
+        (_, Err((r, g, b))) => format!("{};2;{r};{g};{b}", base + 8),
     }
 }

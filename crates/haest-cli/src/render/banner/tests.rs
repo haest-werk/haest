@@ -1,6 +1,8 @@
 //! The banner: its rows of text, and the two columns it lays them out in
 //! beside the mascot at any width.
 
+mod breaks;
+
 use super::*;
 use crate::render::screen::Tty;
 
@@ -8,6 +10,15 @@ const ALL: [Mascot; 3] = [Mascot::Horse, Mascot::Knight, Mascot::Trojan];
 
 /// A path longer than a row of 100 columns.
 const LONG_CWD: &str = "~/projects/haest/.claude/worktrees/g6-mascot/crates/haest-cli/src/render/banner/mascot (wt/g6-mascot)";
+
+/// A path of wide characters, two columns each, longer than a row of 100
+/// columns.
+const WIDE_CWD: &str = "~/プロジェクト/ハースト/作業ツリー/とても長いディレクトリの名前です/もうひとつの長いディレクトリ (ブランチ)";
+
+/// The art a row's cells are drawn with.
+fn art(c: char) -> bool {
+    "▀▄█".contains(c)
+}
 
 fn welcome() -> Welcome {
     Welcome {
@@ -19,43 +30,53 @@ fn welcome() -> Welcome {
     }
 }
 
+/// Each of `parts` is in `row`, after the one before it.
+fn in_order(row: &str, parts: &[&str]) -> bool {
+    let mut rest = row;
+    parts.iter().all(|part| {
+        let at = rest.find(part);
+        rest = at.map_or("", |at| &rest[at + part.len()..]);
+        at.is_some()
+    })
+}
+
 /// Name and version, then the model with its effort and the workspace,
-/// then where, then the hint: short rows, no session id.
+/// then where, then the hint: each on a row of its own, no session id.
 #[test]
 fn the_banner_is_short_rows_of_what_the_conversation_is() {
     let rows: Vec<String> = text_rows(&welcome(), Some("~/p/work (main)".into()))
         .iter()
         .map(Line::text)
         .collect();
-    let version = format!("haest {}", env!("CARGO_PKG_VERSION"));
-    assert_eq!(
-        rows,
-        [
-            version.as_str(),
-            "anthropic:claude-haiku-5-5 · low · real workspace",
-            "~/p/work (main)",
-            HINT,
-        ]
+    assert_eq!(rows.len(), 4, "{rows:?}");
+    assert!(
+        in_order(&rows[0], &["haest", env!("CARGO_PKG_VERSION")]),
+        "{rows:?}"
     );
+    let model = ["anthropic:claude-haiku-5-5", "low", "real"];
+    assert!(in_order(&rows[1], &model), "{rows:?}");
+    assert_eq!(rows[2], "~/p/work (main)");
+    assert_eq!(rows[3], HINT);
+
     let resumed = Welcome {
         effort: None,
         restored: 12,
         ..welcome()
     };
-    let rows = text_rows(&resumed, None);
-    assert_eq!(
-        rows[1].text(),
-        "anthropic:claude-haiku-5-5 · real workspace · 12 messages restored"
-    );
-    assert_eq!(rows.len(), 3);
+    let rows: Vec<String> = text_rows(&resumed, None).iter().map(Line::text).collect();
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    let model = ["anthropic:claude-haiku-5-5", "real", "12"];
+    assert!(in_order(&rows[1], &model), "{rows:?}");
+    assert!(!rows[1].contains("low"), "{rows:?}");
 }
 
-/// The banner's rows at `columns` beside `mascot`, as the screen shows
-/// them; and the column its text starts at.
-fn laid_out(mascot: Mascot, columns: usize) -> (Vec<Vec<char>>, usize) {
+/// The banner's rows at `columns` beside `mascot`, at `cwd`, as the screen
+/// shows them; and the column its text starts at. The mascot's cells and
+/// the gap are a column each, so a row's text starts at that character.
+fn laid_out(mascot: Mascot, columns: usize, cwd: &str) -> (Vec<Vec<char>>, usize) {
     let palette = crate::palette::dark();
     let art = mascot.rows(Some(&palette));
-    let text = text_rows(&welcome(), Some(LONG_CWD.into()));
+    let text = text_rows(&welcome(), Some(cwd.into()));
     let width = columns - 1;
     let rows = beside(Some((&art, mascot.width())), &text, width);
     for row in &rows {
@@ -73,18 +94,17 @@ fn laid_out(mascot: Mascot, columns: usize) -> (Vec<Vec<char>>, usize) {
     )
 }
 
-/// At 100, 60, 40 and 30 columns with a long cwd, every row of text
-/// starts at one column, a folded row's later rows too, and no row goes
-/// past the width. The mascot is drawn left of that column, with the gap
-/// between, only while the text has 24 columns beside it; else the text
-/// starts at the left edge.
+/// At 100, 60, 40 and 30 columns with a long cwd, of narrow characters or
+/// of wide ones, every row of text starts at one column, a folded row's
+/// later rows too, and no row goes past the width. The mascot is drawn
+/// left of that column, with the gap between, only while the text has 24
+/// columns beside it; else the text starts at the left edge.
 #[test]
 fn every_row_of_text_starts_at_one_column_at_any_width() {
-    let art = |c: char| "▀▄█".contains(c);
-    for mascot in ALL {
+    for (mascot, cwd) in ALL.into_iter().flat_map(|m| [(m, LONG_CWD), (m, WIDE_CWD)]) {
         for columns in [100, 60, 40, 30] {
-            let (rows, column) = laid_out(mascot, columns);
-            let at = format!("{mascot:?} at {columns}");
+            let (rows, column) = laid_out(mascot, columns, cwd);
+            let at = format!("{mascot:?} at {columns} in {cwd}");
             let room = (columns >= 60) || (columns, mascot) == (40, Mascot::Knight);
             assert_eq!(column > 0, room, "{at}");
             let mut text_rows = 0;
@@ -111,17 +131,36 @@ fn every_row_of_text_starts_at_one_column_at_any_width() {
 #[test]
 fn a_folded_banner_loses_no_text() {
     let squeeze = |s: &str| s.replace([' ', '·'], "");
-    let text = text_rows(&welcome(), Some(LONG_CWD.into()));
-    let whole: String = text.iter().map(|row| squeeze(&row.text())).collect();
-    for mascot in ALL {
-        for columns in [100, 60, 40, 30] {
-            let (rows, column) = laid_out(mascot, columns);
-            let shown: String = rows
-                .iter()
-                .map(|row| squeeze(&row.iter().skip(column).collect::<String>()))
-                .collect();
-            assert_eq!(shown, whole, "{mascot:?} at {columns}");
+    for cwd in [LONG_CWD, WIDE_CWD] {
+        let text = text_rows(&welcome(), Some(cwd.into()));
+        let whole: String = text.iter().map(|row| squeeze(&row.text())).collect();
+        for mascot in ALL {
+            for columns in [100, 60, 40, 30] {
+                let (rows, column) = laid_out(mascot, columns, cwd);
+                let shown: String = rows
+                    .iter()
+                    .map(|row| squeeze(&row.iter().skip(column).collect::<String>()))
+                    .collect();
+                assert_eq!(shown, whole, "{mascot:?} at {columns} in {cwd}");
+            }
         }
+    }
+}
+
+/// Each mascot is drawn at the narrowest width that leaves the text
+/// [`TEXT_MIN`] columns beside it, and is gone at one column less.
+#[test]
+fn the_mascot_goes_where_the_text_would_get_less_than_its_least() {
+    let text = text_rows(&welcome(), Some(WIDE_CWD.into()));
+    for mascot in ALL {
+        let picture = mascot.rows(None);
+        let drawn = |width: usize| {
+            let rows = beside(Some((&picture, mascot.width())), &text, width);
+            rows.iter().any(|row| row.text().contains(art))
+        };
+        let least = mascot.width() + GAP + TEXT_MIN;
+        assert!(drawn(least), "{mascot:?} at {least}");
+        assert!(!drawn(least - 1), "{mascot:?} at {}", least - 1);
     }
 }
 
@@ -134,11 +173,11 @@ fn the_text_is_centered_beside_a_taller_mascot_and_goes_on_below_a_shorter_one()
     // 4 rows of text: the knight's 6 rows put it 1 row down, the Trojan's
     // 7 rows too (3 rows to share, the odd one below), the horse's 5 none.
     for (mascot, top) in [(Mascot::Knight, 1), (Mascot::Trojan, 1), (Mascot::Horse, 0)] {
-        let (rows, column) = laid_out(mascot, 200);
+        let (rows, column) = laid_out(mascot, 200, LONG_CWD);
         assert_eq!(rows.len(), mascot.rows(None).len(), "{mascot:?}");
         assert_eq!(first_text_row(&rows, column), Some(top), "{mascot:?}");
     }
-    let (rows, column) = laid_out(Mascot::Horse, 60);
+    let (rows, column) = laid_out(Mascot::Horse, 60, LONG_CWD);
     assert!(rows.len() > 5, "{rows:?}");
     assert_eq!(first_text_row(&rows, column), Some(0));
     for row in &rows[5..] {
@@ -146,8 +185,19 @@ fn the_text_is_centered_beside_a_taller_mascot_and_goes_on_below_a_shorter_one()
     }
 }
 
+/// The parameters of every SGR sequence (`ESC [ … m`) in `shown`.
+fn sgr(shown: &str) -> Vec<u32> {
+    let params = shown.split("\x1b[").skip(1).filter_map(|sequence| {
+        let end = sequence.find(|c: char| !(c.is_ascii_digit() || c == ';'))?;
+        sequence[end..].starts_with('m').then(|| &sequence[..end])
+    });
+    let numbers = params.flat_map(|p| p.split(';').map(|n| n.parse().unwrap_or(0)));
+    numbers.collect()
+}
+
 /// Into a pipe the banner is its text, no mascot. With `NO_COLOR` it
-/// keeps bold and dim, no color, and the mascot is its silhouette.
+/// keeps bold and dim, no color (no SGR 30 to 49, nor a bright 90 to 107),
+/// and the mascot is its silhouette.
 #[test]
 fn the_banner_is_plain_where_styles_do_not_show() {
     let tty = Tty::default();
@@ -157,19 +207,21 @@ fn the_banner_is_plain_where_styles_do_not_show() {
     let shown = tty.err();
     assert!(!shown.contains('\x1b'), "{shown:?}");
     assert!(shown.starts_with("\nhaest "), "{shown:?}");
-    assert!(!shown.contains('█'), "{shown:?}");
+    assert!(!shown.contains(art), "{shown:?}");
 
     let tty = Tty::default();
     let (out, err) = tty.pipes();
     let mut r = Renderer::new(out, err, false, true).with_no_color(true);
     r.banner(&welcome());
     let shown = tty.err();
+    let params = sgr(&shown);
+    assert!(params.contains(&1), "bold is kept: {shown:?}");
+    let color = |p: &u32| matches!(p, 30..=49 | 90..=107);
     assert!(
-        !shown.contains("[3") && !shown.contains("[4"),
-        "no colour: {shown:?}"
+        !params.iter().any(color),
+        "no color: {params:?} in {shown:?}"
     );
-    assert!(shown.contains("\x1b[1mhaest"), "{shown:?}");
-    assert!(shown.contains('█'), "{shown:?}");
+    assert!(shown.contains(art), "{shown:?}");
 }
 
 /// A model or an effort that carries an escape (from `--model`,

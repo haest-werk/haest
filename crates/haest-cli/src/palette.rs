@@ -165,20 +165,13 @@ impl Palette {
     }
 
     /// `fg`, a color of code on a changed line's tint: on a dark tint, one
-    /// of the terminal's six colors is its bright twin (`Indexed(9)` to
-    /// `Indexed(14)`, the same colors as SGR 91 to 96), which reads there.
-    /// A theme's own colors are drawn as they are.
+    /// of the terminal's six colors (numbered 1 to 6) is its bright twin
+    /// (`Indexed(9)` to `Indexed(14)`, the same colors as SGR 91 to 96),
+    /// which reads there. A theme's own colors are drawn as they are.
     pub(crate) fn on_change(&self, fg: Color) -> Color {
-        let bright = |n: u8| Color::Indexed(n + 8);
-        match fg {
-            _ if !self.dark => fg,
-            Color::Red => bright(1),
-            Color::Green => bright(2),
-            Color::Yellow => bright(3),
-            Color::Blue => bright(4),
-            Color::Magenta => bright(5),
-            Color::Cyan => bright(6),
-            other => other,
+        match fg.number() {
+            Ok(n @ 1..=6) if self.dark => Color::Indexed(n + 8),
+            _ => fg,
         }
     }
 }

@@ -22,7 +22,7 @@ use super::{
     line::{DIM, Line, Span, Style},
     one_line,
     table::Table,
-    wrap::wrap,
+    wrap::{WORDS, wrap},
 };
 use crate::highlight::Highlighter;
 
@@ -264,7 +264,7 @@ impl Walk {
     }
 
     fn wrapped(&mut self, spans: &[Span]) {
-        for row in wrap(spans, self.room()) {
+        for row in wrap(spans, self.room(), WORDS) {
             self.line(row.spans);
         }
     }

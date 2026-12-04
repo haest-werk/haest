@@ -6,25 +6,32 @@
 //!
 //! Left of the text stands haest's mascot ([`mascot`], PLAN D87), and the
 //! banner is two columns: the mascot, a gap, then the text, each of its
-//! rows folded inside that column ([`fold`]), so a long path or model
+//! rows folded inside that column ([`BREAKS`]), so a long path or model
 //! never runs back under the mascot. Text taller than the mascot goes on
 //! below it, a mascot taller than the text has the text centered beside
 //! it. Where the text's column would be narrower than [`TEXT_MIN`], or
 //! styles do not show (a pipe), there is no mascot and the text takes the
 //! width.
 
-mod fold;
 mod mascot;
 
 use std::io::Write;
 
-use self::fold::fold;
 pub(crate) use self::mascot::Mascot;
 use super::{Renderer, tool::Block};
 use crate::{
-    markdown::{DIM, Line, Modifier, Span, Style, one_line},
+    markdown::{Break, DIM, Line, Modifier, Span, Style, one_line, wrap},
     palette,
 };
+
+/// Where a banner row breaks, before it cuts a name: between its parts
+/// (the model, its effort, the workspace), then at a space, then after a
+/// path's `/`, so a path keeps its `(branch)` whole where it fits a row.
+const BREAKS: &[Break] = &[
+    Break::Between(" · "),
+    Break::Between(" "),
+    Break::After("/"),
+];
 
 /// What the banner says of the conversation.
 #[derive(Debug, Clone)]
@@ -102,8 +109,10 @@ fn text_rows(welcome: &Welcome, place: Option<String>) -> Vec<Line> {
 /// columns), the whole at most `width` columns; with no mascot, or no room
 /// for [`TEXT_MIN`] columns of text beside it, `text` folded at `width`.
 fn beside(mascot: Option<(&[Line], usize)>, text: &[Line], width: usize) -> Vec<Line> {
-    let folded =
-        |room: usize| -> Vec<Line> { text.iter().flat_map(|row| fold(row, room)).collect() };
+    let folded = |room: usize| -> Vec<Line> {
+        let rows = text.iter().map(|row| wrap(&row.spans, room, BREAKS));
+        rows.flatten().collect()
+    };
     let Some((art, columns)) = mascot.filter(|(_, columns)| width >= columns + GAP + TEXT_MIN)
     else {
         return folded(width);

@@ -15,7 +15,7 @@ mod shows;
 use anvil_md::{Block, Fence, Kind, parse};
 
 use crate::{
-    markdown::{DIM, Line, Modifier, Span, Style, one_line, wrap},
+    markdown::{DIM, Line, Modifier, Span, Style, WORDS, one_line, wrap},
     palette,
 };
 
@@ -101,7 +101,7 @@ impl Frame {
 
     /// `spans`, wrapped to the room.
     fn wrapped(&mut self, spans: &[Span]) {
-        for row in wrap(spans, self.room) {
+        for row in wrap(spans, self.room, WORDS) {
             self.line(row.spans);
         }
     }
@@ -117,7 +117,7 @@ impl Frame {
     /// indented to where the spans start.
     fn hanging(&mut self, lead: Span, spans: &[Span]) {
         let indent = lead.width();
-        let rows = wrap(spans, self.room.saturating_sub(indent).max(1));
+        let rows = wrap(spans, self.room.saturating_sub(indent).max(1), WORDS);
         for (i, row) in rows.into_iter().enumerate() {
             let first = if i == 0 {
                 lead.clone()
@@ -181,7 +181,7 @@ impl Frame {
     fn close(self, head: &[Span], closed: bool) -> Vec<Line> {
         let room = self.room;
         let edge = |corner: &str, spans: &[Span]| {
-            let mut rows = wrap(spans, room);
+            let mut rows = wrap(spans, room, WORDS);
             if rows.is_empty() {
                 rows.push(Line::default());
             }
