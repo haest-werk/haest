@@ -1,6 +1,6 @@
 //! A question is drawn in the tone its asker gives it: an approval as a
 //! warning, a question that warns of nothing (`/theme`'s) plain; one
-//! nothing here answers, in the tone of what it asks.
+//! nothing here answers warns, as its frame cannot say which it is.
 
 use super::*;
 
@@ -41,27 +41,24 @@ fn a_plain_question_sets_no_color_and_a_warning_does() {
     assert!(!sgr_before(&warning, text).is_empty(), "{warning:?}");
 }
 
-/// A question nothing on this terminal answers (a watcher's view of an
-/// ANVIL question, or one given up before it was drawn) is a line in the
-/// tone of what it asks: plain, but for an approval, which warns.
+/// A question nothing on this terminal answers (`haest ctl events` or
+/// `haest attach` watching, or the terminal's own given up before it was
+/// drawn) warns: its frame cannot say what it asks, as an approval only the
+/// session's terminal answers carries no `approval` (the peers' ask id),
+/// just as an ANVIL question does.
 #[test]
-fn a_question_nothing_here_answers_warns_only_for_an_approval() {
-    let text = "Which environment? 1-2: ";
-    let shown = |approval: Option<u64>| {
-        let (mut out, mut err) = (Vec::new(), Vec::new());
-        {
-            let mut r = Renderer::new(&mut out, &mut err, false, true);
-            let ask = Outbound::Ask {
-                text: text.into(),
-                approval,
-            };
-            r.frame(&wire_frame(1, ask), Instant::now());
-        }
-        String::from_utf8(err).unwrap()
-    };
-    let question = shown(None);
-    assert!(question.contains(text), "{question:?}");
-    assert!(sgr_before(&question, text).is_empty(), "{question:?}");
-    let approval = shown(Some(7));
-    assert!(!sgr_before(&approval, text).is_empty(), "{approval:?}");
+fn a_question_nothing_here_answers_warns_an_approval_with_no_peer_ask_too() {
+    let text = "Allow Bash? rm -rf build\n[y]es / [a]lways / [N]o: ";
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    {
+        let mut r = Renderer::new(&mut out, &mut err, false, true).watching();
+        let ask = Outbound::Ask {
+            text: text.into(),
+            approval: None,
+        };
+        r.frame(&wire_frame(1, ask), Instant::now());
+    }
+    let shown = String::from_utf8(err).unwrap();
+    assert!(shown.contains("Allow Bash?"), "{shown:?}");
+    assert!(!sgr_before(&shown, "Allow Bash?").is_empty(), "{shown:?}");
 }

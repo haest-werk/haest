@@ -102,7 +102,7 @@ fn every_json_line_carries_the_envelope_and_keeps_its_old_fields() {
         let mut r = Renderer::new(&mut out, &mut err, true, false);
         r.event(&LoopEvent::TextDelta { text: "a".into() }, Instant::now());
         r.notice(Level::Warning, "budget at half");
-        r.ask("Allow Bash?", true);
+        r.ask("Allow Bash?");
         r.event(&turn_end(StopReason::EndTurn, None), Instant::now());
     }
     let lines: Vec<Value> = String::from_utf8(out)
