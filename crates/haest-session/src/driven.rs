@@ -21,6 +21,9 @@ pub struct DrivenStatus {
     pub effort: Option<Effort>,
     /// What it has cost so far, when it keeps a ledger.
     pub usd: Option<f64>,
+    /// Some of `usd` is haest's estimate of a call cut before its provider
+    /// counted it ([`LedgerSnapshot::usd_estimated`](haest_core::ledger::LedgerSnapshot::usd_estimated)).
+    pub usd_estimated: bool,
     /// Messages in its history.
     pub messages: usize,
     /// What the last model call put in the context window, in tokens; None before any.
@@ -371,12 +374,13 @@ impl Driven for Agent {
     }
 
     fn status(&self) -> DrivenStatus {
-        let usd = self.deps().shared().ledger().map(Ledger::usd);
+        let spent = self.deps().shared().ledger().map(Ledger::snapshot);
         DrivenStatus {
             session: String::new(),
             model_spec: self.model_spec().to_string(),
             effort: self.effort(),
-            usd,
+            usd: spent.as_ref().map(|s| s.usd),
+            usd_estimated: spent.is_some_and(|s| s.usd_estimated),
             messages: Agent::history(self).len(),
             context: Some(self.context_tokens()).filter(|n| *n > 0),
             window: self.context_window(),

@@ -1,13 +1,17 @@
 //! What a status says about the context: nothing before a model call, then
-//! what the last call filled, against the window it is measured by.
+//! what the last call filled, against the window it is measured by. And
+//! what it says about the conversation's spend.
 
 use haest_core::{
-    Tools, Usage,
+    Agent, Tools, Usage,
+    caps::ConversationCaps,
+    ledger::{Ledger, NoLedgerHooks},
     testing::{ScriptedProvider, text_answer},
 };
+use serde_json::json;
 
 use super::{hub, support::*};
-use crate::{Input, start};
+use crate::{Input, SessionHandle, start};
 
 #[tokio::test]
 async fn the_status_carries_the_context_the_last_model_call_filled() {
@@ -34,5 +38,38 @@ async fn the_status_carries_the_context_the_last_model_call_filled() {
         now.compact_at, None,
         "a bare agent compacts only when asked"
     );
+    session.close().await;
+}
+
+/// Does the status, as a peer reads it on the wire, say that some of the
+/// conversation's spend is haest's estimate?
+async fn spend_estimated(session: &SessionHandle<Agent>) -> bool {
+    let now = serde_json::to_value(session.snapshot().await.unwrap()).unwrap();
+    now.get("usdEstimated") == Some(&json!(true))
+}
+
+/// The conversation's spend says so once a priced call in it was haest's
+/// estimate (its stream cut before the provider counted it), so a peer
+/// that shows the figure can mark it as approximate; a later counted call
+/// does not take that back, and a conversation of counted calls never says
+/// it.
+#[tokio::test]
+async fn the_status_says_when_the_conversations_spend_holds_an_estimate() {
+    let mut counted = text_answer("one");
+    counted.usage.cost_usd = Some(0.5);
+    let mut cut = text_answer("two");
+    cut.usage.cost_usd = Some(0.25);
+    cut.usage.estimated = true;
+    let model = ScriptedProvider::new([counted.clone(), cut, counted]);
+    let ledger = Ledger::new(ConversationCaps::default(), NoLedgerHooks);
+    let session = start(charged_agent(&model, &ledger), hub());
+
+    // (the turn's input, whether the spend after it holds an estimate)
+    for (input, estimated) in [("counted", false), ("cut", true), ("counted again", true)] {
+        let end = session.turn(Input::human(input)).await.unwrap();
+        assert_eq!(end.error, None);
+        assert_eq!(spend_estimated(&session).await, estimated, "after {input}");
+    }
+    assert_eq!(session.snapshot().await.unwrap().usd, Some(1.25));
     session.close().await;
 }

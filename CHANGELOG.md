@@ -450,6 +450,15 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `turn_end` frames, and a side question's answer. A usage the provider
   counted is written as before, without the key, and an older haest
   reading the new key ignores it.
+- haest-core's `LedgerSnapshot`, haest-session's `DrivenStatus` and
+  haest-wire's `Snapshot` gain the field `usd_estimated` (fixes, below): a
+  struct literal that names every field no longer compiles; end it with
+  `..Default::default()`.
+- Wire: a conversation whose USD holds an estimate carries
+  `"usdEstimated": true` in its status frames (the `--json` `status`
+  frame, a peer's snapshot) and in the session file's ledger record. A
+  conversation the providers counted is written as before, without the
+  key, and an older haest reading the new key ignores it.
 
 ### Fixes
 
@@ -492,8 +501,20 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   summary) is not in the estimate. A Responses `response.failed` that says
   what it used is booked from that.
 - haest-cli: the turn's end line and the TUI status row show an estimated
-  turn's tokens and cost as `≈` (`≈233 in / 80 out · ≈$0.0007`). The
-  session's figure beside them is not marked.
+  turn's tokens and cost as `≈` (`≈233 in / 80 out · ≈$0.0007`).
+- haest-core, haest-session, haest-wire, haest-runtime, haest-cli: the
+  session's spend beside a turn's (`session $0.0012`) was never marked
+  `≈`, though an estimated turn was in it. The conversation ledger kept
+  only the dollars of each call (`Ledger::charge`), so the session's
+  status had no way to say it. The ledger now marks its USD estimated once
+  a priced call it is charged is `Usage::estimated`
+  (`LedgerSnapshot::usd_estimated`), keeps the mark in the session file so
+  a resumed session has it, and the status carries it
+  (`DrivenStatus::usd_estimated`, the wire's `Snapshot::usd_estimated`).
+  The turn's end line, the TUI status row (while the turn runs too) and
+  `/budget` show the session's figure as `≈$0.0012` from that turn on. An
+  estimated call with no price adds to the unpriced tokens only, and
+  leaves the USD unmarked.
 - haest-cli: `NO_COLOR` (set to anything but empty, no-color.org) was not
   honored: the answer drawn as markdown and haest's red and yellow lines
   on stderr still carried colour. They carry none now; bold, dim and the

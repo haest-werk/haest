@@ -1,6 +1,7 @@
 //! The turn caps reset whenever anything posts; the ledger is the ceiling that does not.
 
 mod drops;
+mod estimated;
 
 use std::{
     sync::{Mutex, OnceLock, mpsc},
@@ -266,9 +267,8 @@ fn a_snapshot_names_only_the_caps_the_human_set_and_keeps_the_ts_shape() {
 fn unpriced_tokens_saturate_at_u64_max() {
     let (l, _) = ledger_with(0.0, 0);
     l.restore(&LedgerSnapshot {
-        usd: 0.0,
         unpriced_tokens: u64::MAX,
-        caps: None,
+        ..LedgerSnapshot::default()
     });
     l.charge(&Usage {
         input: 5,

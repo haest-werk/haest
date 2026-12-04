@@ -385,6 +385,7 @@ fn snapshot(status: &DrivenStatus, state: State, queued: usize, last_seq: u64) -
         model_spec: status.model_spec.clone(),
         effort: status.effort.map(|e| e.as_str().to_string()),
         usd: status.usd,
+        usd_estimated: status.usd_estimated,
         queued,
         messages: status.messages,
         context: status.context,

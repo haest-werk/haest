@@ -1183,10 +1183,7 @@ async fn status_frames_say_when_a_turn_runs_and_what_changed() {
 async fn a_change_a_snapshot_sees_goes_out_on_the_stream() {
     let model = answers(&[]);
     let ledger = Ledger::new(ConversationCaps::default(), NoLedgerHooks);
-    let shared = haest_core::SharedDeps::new(model.resolver(), "/", ShutWorkspace)
-        .with_ledger(ledger.clone());
-    let deps = AgentDeps::new(shared, Tools::new(), "");
-    let session = start(Agent::new(deps, AgentOptions::new("scripted:m")), hub());
+    let session = start(charged_agent(&model, &ledger), hub());
     let mut sub = session.subscribe(0);
 
     // Spent outside a turn, as a background subagent's calls are.

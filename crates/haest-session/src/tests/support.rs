@@ -17,6 +17,7 @@ use haest_core::{
     LoopEvent, Message, ModelError, Provider, ProviderEvent, ProviderRequest, ResolvedModel,
     ShutWorkspace, StopReason, Tool, ToolContext, ToolError, ToolOutput, Tools, TurnOutcome,
     error::BoxError,
+    ledger::Ledger,
     provider::ProviderStream,
     testing::{ScriptedProvider, text_answer},
 };
@@ -99,6 +100,16 @@ fn deps(models: impl Into<haest_core::ModelResolverRef>, tools: Tools) -> AgentD
 pub(super) fn agent(model: &ScriptedProvider, tools: Tools) -> Agent {
     Agent::new(
         deps(model.resolver(), tools),
+        AgentOptions::new("scripted:m"),
+    )
+}
+
+/// A bare agent over `model` whose spend goes on `ledger`.
+pub(super) fn charged_agent(model: &ScriptedProvider, ledger: &Ledger) -> Agent {
+    let shared = haest_core::SharedDeps::new(model.resolver(), "/", ShutWorkspace)
+        .with_ledger(ledger.clone());
+    Agent::new(
+        AgentDeps::new(shared, Tools::new(), ""),
         AgentOptions::new("scripted:m"),
     )
 }

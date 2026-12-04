@@ -40,7 +40,7 @@ pub use hold::{Hold, NotAvailable};
 
 use crate::{
     caps::{ConversationCap, ConversationCapOverrides, ConversationCaps},
-    messages::{Usage, add_cost, real_cost},
+    messages::{Usage, add_cost, is_false, real_cost},
     newest::Newest,
     remedy::{Limit, Remedies},
     threshold::{Action, Crossing, LedgerSite, Mark, Meter, Reading, Scope, Thresholds, Watch},
@@ -60,6 +60,12 @@ pub struct LedgerSnapshot {
     /// defaults.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caps: Option<ConversationCapOverrides>,
+    /// Some of `usd` is haest's estimate: a priced call in it was
+    /// [`Usage::estimated`] (its stream ended before the provider counted
+    /// it). Left out of the JSON when false, so a snapshot reads and writes
+    /// as it always did.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub usd_estimated: bool,
 }
 
 /// Where a [`Ledger`] reports: snapshots to persist, warnings for the human.
@@ -158,6 +164,7 @@ pub struct Ledger {
 /// A ledger's sums, behind its lock.
 struct State {
     usd: f64,
+    usd_estimated: bool,
     unpriced_tokens: u64,
     set: ConversationCapOverrides,
     warnings: Watch<LedgerSite>,
@@ -175,6 +182,7 @@ impl fmt::Debug for Ledger {
         match self.state.try_lock() {
             Ok(state) => out
                 .field("usd", &state.usd)
+                .field("usd_estimated", &state.usd_estimated)
                 .field("unpriced_tokens", &state.unpriced_tokens)
                 .field("held", &state.holds.total())
                 .field("caps", &state.caps()),
@@ -199,6 +207,7 @@ impl Ledger {
     pub fn new(defaults: ConversationCaps, hooks: impl Into<LedgerHooksRef>) -> Self {
         let state = State {
             usd: 0.0,
+            usd_estimated: false,
             unpriced_tokens: 0,
             set: ConversationCapOverrides::default(),
             warnings: Watch::default(),
@@ -302,6 +311,7 @@ impl Ledger {
     pub fn restore(&self, s: &LedgerSnapshot) {
         let mut state = self.state();
         state.usd = s.usd;
+        state.usd_estimated = s.usd_estimated;
         state.unpriced_tokens = s.unpriced_tokens;
         state.set = s.caps.unwrap_or_default();
         state.rearm();
@@ -312,15 +322,20 @@ impl Ledger {
     /// A priced call adds its USD; an unpriced one its billed tokens. A cost
     /// that is negative or not a finite number is no price: it would lower
     /// the spend, or switch the cap off and persist a snapshot that does not
-    /// read back. Then the snapshot is persisted and the human warned at a
-    /// crossing; a call with neither a price nor tokens changes nothing. The
-    /// USD stops at `f64::MAX`, the tokens at `u64::MAX`.
+    /// read back. A priced call that is [`Usage::estimated`] marks the USD
+    /// estimated from then on ([`LedgerSnapshot::usd_estimated`]). Then the
+    /// snapshot is persisted and the human warned at a crossing; a call with
+    /// neither a price nor tokens changes nothing. The USD stops at
+    /// `f64::MAX`, the tokens at `u64::MAX`.
     pub fn charge(&self, u: &Usage) {
         let priced = real_cost(u.cost_usd);
         let report = {
             let mut state = self.state();
             match priced {
-                Some(c) => state.usd = add_cost(state.usd, Some(c)),
+                Some(c) => {
+                    state.usd = add_cost(state.usd, Some(c));
+                    state.usd_estimated |= u.estimated;
+                }
                 None => {
                     state.unpriced_tokens = state.unpriced_tokens.saturating_add(u.context_tokens())
                 }
@@ -387,10 +402,17 @@ impl Ledger {
     }
 
     /// One line for the human: what was spent of each cap, "(no cap)" for
-    /// one that is off.
+    /// one that is off, and `≈` before USD that holds an estimate.
     pub fn summary(&self) -> String {
-        let [usd, tokens] = self.readings();
-        format!("Conversation budget: {}; {}.", spent(&usd), spent(&tokens))
+        let ([usd, tokens], about) = {
+            let state = self.state();
+            (state.readings(), if state.usd_estimated { "≈" } else { "" })
+        };
+        format!(
+            "Conversation budget: {about}{}; {}.",
+            spent(&usd),
+            spent(&tokens)
+        )
     }
 
     /// The conversation's USD and unpriced tokens against the caps in force.
@@ -415,6 +437,7 @@ impl State {
             usd: self.usd,
             unpriced_tokens: self.unpriced_tokens,
             caps: (!self.set.is_empty()).then_some(self.set),
+            usd_estimated: self.usd_estimated,
         }
     }
 

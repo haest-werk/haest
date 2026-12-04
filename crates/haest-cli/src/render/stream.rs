@@ -83,7 +83,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
                 if now.state == State::Idle
                     && let Some(ended) = self.last_turn.take()
                 {
-                    self.turn_ended(&ended, now.usd);
+                    self.turn_ended(&ended, super::cost::SessionSpend::of(now));
                 }
             }
             // A watcher's view of an ask another peer answers. At the

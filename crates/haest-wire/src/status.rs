@@ -47,6 +47,12 @@ pub struct Snapshot {
     /// What the conversation has cost so far, when its models are priced.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usd: Option<f64>,
+    /// Some of `usd` is haest's estimate: a priced call in the conversation
+    /// was cut before its provider counted it (the `estimated` of a
+    /// message's usage). A host showing `usd` marks it as approximate.
+    /// Absent while false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub usd_estimated: bool,
     /// Turns waiting to run.
     pub queued: usize,
     /// Messages in the history.

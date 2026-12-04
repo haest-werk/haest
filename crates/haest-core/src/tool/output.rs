@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::messages::MediaPart;
+use crate::messages::{MediaPart, is_false};
 
 #[cfg(doc)]
 use super::{MAX_TOOL_OUTPUT, Tool, ToolError};
@@ -86,10 +86,6 @@ pub struct ToolOutput {
     /// result lands as any result does.
     #[serde(default, skip_serializing_if = "is_false")]
     pub open_if_suspended: bool,
-}
-
-fn is_false(b: &bool) -> bool {
-    !*b
 }
 
 impl ToolOutput {

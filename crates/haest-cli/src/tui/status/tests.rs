@@ -1,3 +1,5 @@
+mod estimated;
+
 use haest::{
     AssistantMessage, AssistantPart, StopReason, ToolCall,
     wire::{Envelope, JobInfo, Snapshot, State},

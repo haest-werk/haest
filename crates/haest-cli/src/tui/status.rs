@@ -22,7 +22,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::{
     place::Place,
-    render::{TurnStatus, cost_line, inert, phase_line, tokens},
+    render::{SessionSpend, TurnStatus, cost_line, inert, phase_line, tokens},
 };
 
 /// Between two parts of a row.
@@ -54,11 +54,11 @@ pub(crate) struct StatusRow {
     /// the whole turn's; None before a turn's first model call ends.
     spent: Option<Usage>,
     /// The conversation's spend, as the last status said.
-    usd: Option<f64>,
+    usd: Option<SessionSpend>,
     /// The conversation's spend when the running turn started: a status
     /// says it only now and then, the turn's own spend comes with each of
     /// its model calls.
-    before: Option<f64>,
+    before: Option<SessionSpend>,
     /// Inputs that wait for a turn, as the last status said.
     queued: usize,
     jobs: usize,
@@ -84,7 +84,7 @@ impl StatusRow {
                 let model = inert(&s.model_spec).into_owned();
                 let effort = s.effort.as_deref().map(|e| inert(e).into_owned());
                 let context = s.context.zip(s.window).filter(|(_, w)| *w > 0);
-                let next = (s.queued, s.usd, model, effort, context);
+                let next = (s.queued, SessionSpend::of(s), model, effort, context);
                 let was = (
                     self.queued,
                     self.usd,
@@ -136,10 +136,14 @@ impl StatusRow {
         }
     }
 
-    /// The conversation's spend with the running turn's so far in it.
-    fn session(&self) -> Option<f64> {
-        let turn = self.spent.as_ref().and_then(|u| u.cost_usd).unwrap_or(0.0);
-        self.before.map(|before| before + turn)
+    /// The conversation's spend with the running turn's so far in it,
+    /// estimated once a priced call in either was, as the ledger has it.
+    fn session(&self) -> Option<SessionSpend> {
+        let turn = self.spent.as_ref().filter(|u| u.cost_usd.is_some());
+        self.before.map(|before| SessionSpend {
+            usd: before.usd + turn.and_then(|u| u.cost_usd).unwrap_or(0.0),
+            estimated: before.estimated || turn.is_some_and(|u| u.estimated),
+        })
     }
 
     /// A turn runs: the row's clock moves, drawn again every tick.

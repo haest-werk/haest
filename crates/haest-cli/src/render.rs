@@ -55,7 +55,7 @@ use serde::Serialize;
 pub(crate) use banner::{Mascot, Welcome};
 pub(crate) use blocks::NOTHING_CUT;
 pub(crate) use call::result_line;
-pub(crate) use cost::{cost_line, count as tokens};
+pub(crate) use cost::{SessionSpend, cost_line, count as tokens};
 pub(crate) use echo::PROMPT;
 pub(crate) use haest::wire::Level;
 #[cfg(test)]

@@ -83,7 +83,8 @@ fn is_zero(n: &u64) -> bool {
     *n == 0
 }
 
-fn is_false(b: &bool) -> bool {
+/// For serde's `skip_serializing_if`: a flag that is off is left out.
+pub(crate) fn is_false(b: &bool) -> bool {
     !*b
 }
 

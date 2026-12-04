@@ -16,6 +16,7 @@ use haest_core::{
     Agent, AgentControl, Effort, EventSink, Message, TurnOutcome,
     compaction::CompactionResult,
     error::BoxError,
+    ledger::{Ledger, LedgerSnapshot},
     session::RewindError,
     task_board::{Task, TaskStatus},
 };
@@ -29,12 +30,12 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{Runtime, Ui, ui::compacted_line};
 
-/// The conversation's spend so far, in US dollars, from `agent`'s ledger.
-/// None when the agent has no ledger (one [`build`](crate::build) made always
-/// has). A resumed session's spend includes what it cost before.
-fn session_usd(agent: &Agent) -> Option<f64> {
-    let ledger = agent.deps().shared().ledger()?;
-    Some(ledger.usd())
+/// The conversation's spend so far, from `agent`'s ledger: its US dollars,
+/// and whether some of them are an estimate. None when the agent has no
+/// ledger (one [`build`](crate::build) made always has). A resumed
+/// session's spend includes what it cost before.
+fn session_spend(agent: &Agent) -> Option<LedgerSnapshot> {
+    agent.deps().shared().ledger().map(Ledger::snapshot)
 }
 
 /// The mods' `prompt.submit`, as the session driver's rewriter.
@@ -160,11 +161,13 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
 
     fn status(&self) -> DrivenStatus {
         let spec = self.agent().model_spec();
+        let spent = session_spend(self.agent());
         DrivenStatus {
             session: self.session_id(),
             model_spec: spec.to_string(),
             effort: self.agent().effort(),
-            usd: session_usd(self.agent()),
+            usd: spent.as_ref().map(|s| s.usd),
+            usd_estimated: spent.is_some_and(|s| s.usd_estimated),
             messages: self.agent().history().len(),
             context: Some(self.agent().context_tokens()).filter(|n| *n > 0),
             window: Some(self.hooks().window(spec)),

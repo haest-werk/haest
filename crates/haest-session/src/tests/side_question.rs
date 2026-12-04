@@ -13,8 +13,8 @@ use std::{
 use async_trait::async_trait;
 
 use haest_core::{
-    Agent, AgentControl, AgentDeps, AgentOptions, AgentView, Effort, EventSink, Message,
-    ModelError, SharedDeps, ShutWorkspace, Tools, TurnOutcome, Usage,
+    Agent, AgentControl, AgentView, Effort, EventSink, Message, ModelError, Tools, TurnOutcome,
+    Usage,
     caps::ConversationCaps,
     error::BoxError,
     ledger::{Ledger, NoLedgerHooks},
@@ -27,7 +27,9 @@ use haest_wire::{
 
 use super::{
     hub,
-    support::{Recorded, Stall, agent, answers, eventually, stalling_agent, until, within},
+    support::{
+        Recorded, Stall, agent, answers, charged_agent, eventually, stalling_agent, until, within,
+    },
 };
 use tokio::sync::Notify;
 
@@ -199,13 +201,6 @@ fn each_failure_has_its_code() {
     assert_eq!(side(SideQuestionError::NoQuestion), Some(INVALID_REQUEST));
     assert_eq!(SessionError::TurnRuns.code(), Some(RETRY_LATER));
     assert_eq!(SessionError::Held.code(), None);
-}
-
-/// A bare agent over `model` whose spend goes on `ledger`.
-fn charged_agent(model: &ScriptedProvider, ledger: &Ledger) -> Agent {
-    let shared = SharedDeps::new(model.resolver(), "/", ShutWorkspace).with_ledger(ledger.clone());
-    let deps = AgentDeps::new(shared, Tools::new(), "");
-    Agent::new(deps, AgentOptions::new("scripted:m"))
 }
 
 /// What a side question cost is the conversation's: on its ledger, and in
