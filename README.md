@@ -1,21 +1,21 @@
 # haest
 
-One Rust agent loop and tool harness. A model call, the tools it asks for, the
-results fed back, until the model answers without tools. Two hosts embed it:
-the `haest` CLI and brain.
+haest is a coding agent for your terminal, and a Rust library for embedding the
+same agent in your own program. It calls a model, runs the tools the model asks
+for, feeds the results back, and repeats until the model answers.
 
 ![haest in line mode at a terminal: the banner with its chestnut horse mascot, a Read, two Bash runs and an Edit drawn as blocks, the Edit's diff numbered by the file's lines with the removed line on red and the added one on green, and the answer drawn as markdown with a heading, a list and Python code](https://raw.githubusercontent.com/haest-werk/haest/main/docs/shots/cli/line.png)
 
 New here: [Install](#install) it, then [Use the CLI](#use-the-cli). After that,
 [docs/quickstart.md](https://github.com/haest-werk/haest/blob/main/docs/quickstart.md)
-(the command and an embedded host, five minutes each), then
-[docs/howto.md](https://github.com/haest-werk/haest/blob/main/docs/howto.md) (one recipe per
-task). Decisions and status live in
-[PLAN.md](https://github.com/haest-werk/haest/blob/main/PLAN.md), what is not built yet in
-[ROADMAP.md](https://github.com/haest-werk/haest/blob/main/ROADMAP.md), working rules in
-[CONTRIBUTING.md](https://github.com/haest-werk/haest/blob/main/CONTRIBUTING.md),
-what each release changed in
-[CHANGELOG.md](https://github.com/haest-werk/haest/blob/main/CHANGELOG.md).
+takes five minutes for the CLI and five for embedding haest in your own Rust program,
+and [docs/howto.md](https://github.com/haest-werk/haest/blob/main/docs/howto.md) has one
+recipe per task. The rest:
+
+- [PLAN.md](https://github.com/haest-werk/haest/blob/main/PLAN.md): decisions and status
+- [ROADMAP.md](https://github.com/haest-werk/haest/blob/main/ROADMAP.md): what is not built yet
+- [CONTRIBUTING.md](https://github.com/haest-werk/haest/blob/main/CONTRIBUTING.md): working rules
+- [CHANGELOG.md](https://github.com/haest-werk/haest/blob/main/CHANGELOG.md): what each release changed
 
 On crates.io as [`haest`](https://crates.io/crates/haest) (docs on
 [docs.rs](https://docs.rs/haest/)), source at
@@ -23,32 +23,38 @@ On crates.io as [`haest`](https://crates.io/crates/haest) (docs on
 
 ## Install
 
-haest runs on macOS and Linux. Any one of these installs the `haest` command:
+haest runs on macOS and Linux. Pick one:
 
 ```sh
 brew install haest-werk/tap/haest     # Homebrew: prebuilt, puts `haest` on your PATH
-cargo install haest-cli               # from source, with Rust 1.95 or newer
 ```
 
-Every [GitHub release](https://github.com/haest-werk/haest/releases/) also has a
-shell installer for its prebuilt binaries (Apple Silicon and Intel Macs, ARM64 and
-x86_64 Linux), which puts `haest` in `~/.cargo/bin`. For the latest release:
+```sh
+cargo install haest-cli               # from source
+```
 
 ```sh
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/haest-werk/haest/releases/latest/download/haest-cli-installer.sh | sh
 ```
 
-Then give it a key. The default model runs on OpenRouter:
+`cargo install` needs Rust 1.95 or newer; `rustup update` gets it.
+[Releases](https://github.com/haest-werk/haest/releases/) from 0.11.0 on also have a
+shell installer (the last block) for their prebuilt binaries: Apple Silicon and Intel
+Macs, ARM64 and x86_64 Linux. It puts `haest` in `~/.cargo/bin`.
+
+Then give it a key. The default model runs on OpenRouter, and
+[openrouter.ai/keys](https://openrouter.ai/keys/) gives you one:
 
 ```sh
-export OPENROUTER_API_KEY=...         # openrouter: models; anthropic: takes ANTHROPIC_API_KEY, openai: OPENAI_API_KEY
-export HAEST_ANTHROPIC_API_KEY_COMMAND='pass show anthropic'  # or: HAEST_ first, a _COMMAND prints the key
+export OPENROUTER_API_KEY=...         # for the default model; anthropic:... models read ANTHROPIC_API_KEY, openai:... models OPENAI_API_KEY
 ```
 
-haest looks for each key as `HAEST_<NAME>` first, so it can have a key of its own
-beside a program that bills the plain one. A `_COMMAND` variable keeps the key out of
-the environment: haest runs it the first time it needs the key. Every provider's key
-and endpoint variable is in
+haest looks for each key as `HAEST_<NAME>` first, so you can give haest its own key,
+separate from other tools that read the plain variable (Claude Code bills
+`ANTHROPIC_API_KEY`, for example). To keep the key out of your environment, give haest
+a command that prints it: `export HAEST_OPENROUTER_API_KEY_COMMAND='pass show openrouter'`.
+haest runs it the first time it needs the key. Every provider's key and endpoint
+variable is in
 [docs/environment.md](https://github.com/haest-werk/haest/blob/main/docs/environment.md#provider-keys).
 
 From a checkout, `cargo run -p haest-cli --` takes the same arguments as `haest`.
@@ -62,24 +68,24 @@ haest -p "say hi"                     # one answer, then exit
 haest                                 # a conversation: type, Enter sends, Ctrl+D quits
 ```
 
-haest starts bare: a model and nothing else. No tools, no instruction files, no
-skills, no MCP servers, no mods, and the sandbox for a workspace. Ask a bare haest to
-fix a file and it can only tell you how. Turn on what a run needs:
+Out of the box haest is only a model. It has no tools, so it can't read or change
+files, and it ignores AGENTS.md, CLAUDE.md, skills, MCP servers and mods. Tools you
+turn on run in a sandbox unless you say otherwise. Turn on what a run needs:
 
 ```sh
 haest --tools read,grep,glob -p "what is this project?"
 haest --tools all                     # every built-in tool, in the sandbox
-haest --tools all -w real             # the same on the real disk, with your bash
-haest --profile claude                # what haest reads of Claude Code, all at once
+haest --tools all -w real             # the same on your real files, with your bash
+haest --profile claude                # everything haest can use from your Claude Code setup
 ```
 
-The sandbox is a bash interpreter over a copy-on-write overlay of the working
-directory, with no network and none of your programs (no `python3`, no `cargo`). The
-model's edits stay in it until you type `/apply`; `/changes` lists them, and quitting
-with edits not applied warns you once. `-w real` (`--workspace real`) works on the disk
-and runs your bash. There the approvals ask before a command that cannot be undone (a
-recursive delete, a rewrite of git history, `sudo`), and you answer `y`, `a` (always)
-or `n`. What you want on every run goes in `~/.config/haest/config.toml`
+The sandbox is a simulated bash working on a copy of the current directory, with no
+network and none of your installed programs (no `python3`, no `cargo`). The model's
+edits stay there until you type `/apply`. `/changes` lists them, and if you quit with
+unapplied edits, haest warns you first. `-w real` (`--workspace real`) works on your
+real files and runs your bash. In that mode haest asks before the commands it knows
+you can't undo (a recursive delete, rewriting git history, `sudo`). Answer `y`, `a`
+for always, or `n`. What you want on every run goes in `~/.config/haest/config.toml`
 ([Settings](#settings)).
 
 The default model is `openrouter:anthropic/claude-sonnet-5.5`. `-m` picks another
@@ -94,11 +100,12 @@ at random each start. Now and then something else shows up.
 `-p` (`--print`) answers once and exits; with no prompt after it, it reads the prompt
 from stdin. The answer goes to stdout and the work (tool blocks, the spinner, the
 cost) to stderr, so `haest -p "..." > answer.md` keeps the answer alone, as the model
-wrote it. `--json` writes every loop event as one JSON line instead.
+wrote it. `--json` prints every event instead (streamed text, each tool call and its
+result), one JSON object per line.
 
-Without `-p`, with a terminal on stdin, haest opens a conversation: type a line, Enter
-sends it, and the answer streams in. Quitting a conversation that said anything
-prints the command that resumes it.
+Run it without `-p` and you get a conversation: type a line, Enter sends it, and the
+answer streams in. When you quit a conversation that has started, haest prints the
+command that picks it back up.
 
 ### Line mode or the TUI
 
@@ -106,13 +113,13 @@ prints the command that resumes it.
 haest --ui tui                        # or ui = "tui" in config.toml
 ```
 
-`line`, the default, writes the answer and its work as lines and reads your next
-line with a line editor. `tui` draws a pane at the bottom of the terminal: a composer
-that takes several lines, then the directory and branch with the model and its
-effort, then what the turn spent and how full the context is. Every finished line
-goes above the pane into the terminal's own scrollback, so scroll, search and copy
-work as ever, and the transcript stays after you quit. Approvals are asked in the
-pane too. `-p`, `--json` and `--stdio` always draw lines.
+The default, `line`, prints everything as normal terminal output and reads your next
+message with a line editor. `tui` pins a panel to the bottom of the terminal: a
+multi-line input box, a row with directory, branch, model and effort, and a row with
+what the turn cost and how full the context is. Output scrolls up into the normal
+scrollback, so scrolling, search and copy work as usual, and it stays there after you
+quit. Approval questions show up in the panel. `-p`, `--json` and `--stdio` always
+print plain lines.
 
 ![haest's TUI pane at the bottom of a terminal: the end of an answer in the scrollback above it, then the composer between two rules holding a message typed on two lines, a row with the directory, its git branch and the model, and a row with the turn's spend, how full the context is and the Ctrl+J hint](https://raw.githubusercontent.com/haest-werk/haest/main/docs/shots/cli/tui.png)
 
@@ -124,29 +131,30 @@ pane too. `-p`, `--json` and `--stdio` always draw lines.
 |---|---|
 | `/model [provider:model]` | Show the model, or switch to another |
 | `/effort [level]` | Show the reasoning effort, or set it (`default`: the model's own) |
-| `/budget [usd]` | Show the spend and its caps, or cap the conversation's spend; `/budget tokens <n>` caps tokens of models with no price, `0` removes a cap |
+| `/budget [usd]` | Show what you've spent and the limits, or set a dollar limit. `/budget tokens <n>` limits tokens for models with no price. `0` removes a limit |
 | `/compact` | Summarize the conversation so far, to free its context window |
-| `/btw <question>` | Ask a side question: answered from the conversation, kept nowhere |
+| `/btw <question>` | Ask a quick side question about the conversation; nothing is saved |
 | `/clear` | Start a fresh session |
-| `/skills` | List the skills, looked for again |
-| `/changes`, `/apply` | Show what the sandbox changed in the project, write it to the project |
+| `/skills` | Look for skills again and list them |
+| `/changes`, `/apply` | List the sandbox's edits, write them to your real files |
 | `/plan [topic]` | Plan without changing anything: tools that are not read-only are refused until `/plan off` |
 | `/<skill> [args]` | Run a skill |
-| `/expand` | Write the last tool output a block cut short, whole |
-| `/theme [name]` | Pick the colors haest draws in, each shown on the spot ([Themes](#themes)) |
+| `/expand` | Show the full output of the last tool call that was cut short |
+| `/theme [name]` | Pick a color theme, with a live preview ([Themes](#themes)) |
 | `/exit` | End the conversation (`/quit` too) |
 
 ### Keys
 
-- Ctrl+C stops the turn that runs; a second one before it has stopped exits haest. At
-  the prompt it clears the line.
-- Ctrl+D on an empty line quits. When quitting would drop something (sandbox edits
-  not applied), haest says so first, and a second Ctrl+D quits.
+- Ctrl+C stops the current turn. Press it again before the turn has stopped and haest
+  quits. At the prompt it clears the line.
+- Ctrl+D on an empty line quits. If you have unapplied sandbox edits, haest warns you
+  first; a second Ctrl+D quits anyway.
 - Ctrl+Z hands the terminal back to your shell; `fg` brings haest back.
-- Up and Down walk your earlier lines, a history both modes share.
+- Up and Down step through what you typed before. Line mode and the TUI share the
+  history.
 - In the TUI: Ctrl+J starts a new line (so do Alt+Enter, and Shift+Enter where the
   terminal tells it apart, which tmux does not); Tab completes a slash command;
-  Ctrl+O writes the last tool output a block cut short, whole, also while a turn runs.
+  Ctrl+O does what `/expand` does, even while a turn is running.
 
 ### Tool calls and edits
 
@@ -158,19 +166,18 @@ and Write count the lines added and removed, then show the diff, numbered by the
 file's lines: removed rows on red, added rows on green, the changed words on a
 stronger shade, the code colored by its language. Glob and Grep show what they found.
 A call that took a second or more says how long. A long output shows its first rows
-and `… +K lines`; `/expand` (or Ctrl+O in the TUI) writes it whole.
+and `… +K lines`; `/expand` (or Ctrl+O in the TUI) shows all of it.
 
 The answer is drawn as markdown at a terminal: headings, lists, quotes, tables that
-wrap to the width, links, and code colored by its language, with no frame around it,
-so code you copy out is the code. `--markdown off` (`markdown = "off"`) writes the
-model's text as it is.
+wrap to the width, links, and code colored by its language. There's no border around
+code, so you can copy it straight out. `--markdown off` (`markdown = "off"`) prints the
+model's raw text.
 
 ### Sessions and profiles
 
 ```sh
 haest --resume                        # continue the latest session in this directory
 haest -r <id>                         # a session by its id; haest sessions lists them
-haest --profile claude                # a conversation with what haest reads of Claude Code
 ```
 
 Every conversation is saved as a session file under `~/.local/share/haest/sessions`
@@ -182,17 +189,17 @@ what that costs.
 ### Background, watching and driving
 
 ```sh
-haest --bg -w real "fix the build"    # the conversation runs on in the background: prints its id
+haest --bg -w real "fix the build"    # start it in the background and print the session id
 haest attach [id]                     # open it in this terminal (several may): Ctrl+D detaches, /stop ends it
 haest ctl logs <id> --follow          # its log; haest ctl stop <id> ends it
 HAEST_BACKGROUND_SESSION=true haest -w real   # every interactive haest runs in the background and attaches
 haest ctl events <id> --follow        # watch a haest running with control_socket = "watch" (haest ctl list finds it)
-haest --stdio                         # driven by a parent process: wire requests on stdin, frames on stdout
+haest --stdio                         # let another program drive haest: JSON requests on stdin, events on stdout
 haest --broker-url wss://broker.example/agents   # a broker watches the conversation; its token is HAEST_BROKER_TOKEN
 haest acp --profile claude            # an editor's agent (Zed, JetBrains): docs/howto.md, "Use haest from Zed (ACP)"
-haest --durable -w real -p "migrate"  # EXPERIMENTAL: each turn kept in the session file as it runs (not in the sandbox)
-haest -r <id> --durable -w real -p    # a turn a kill stopped part way goes on where it stopped
-haest -r <id> --durable -w real --wake deploy='{"ok":true}' -p   # EXPERIMENTAL: a turn that waits for the event goes on
+haest --durable -w real -p "migrate"  # EXPERIMENTAL: save each turn to the session file as it runs (not in the sandbox)
+haest -r <id> --durable -w real -p    # finish a turn that was killed halfway
+haest -r <id> --durable -w real --wake deploy='{"ok":true}' -p   # EXPERIMENTAL: send `deploy` to the turn waiting for it, so it carries on
 haest ctl wake <id> deploy '{"ok":true}'   # the same, to a haest running with control_socket = "command"
 haest settings                        # every setting, its value and where it came from
 haest models                          # the models haest knows
@@ -216,28 +223,28 @@ The `theme` setting picks the colors haest draws in at a terminal: code in the a
 and in a diff, the accent (inline code, the `❯` before your prompt), the marks for a
 call that worked or failed, the shades under a diff's rows and the bar under your
 turn. `ansi`, the default, uses the terminal's own 16 colors, so it follows your
-terminal's theme, light or dark. It is one of bat's 32 themes, and any other of them
-works too (`catppuccin-mocha`, `dracula`, `github`, `gruvbox-dark`, `nord`,
-`solarized-light`, ...). A name is spelled in any case, its spaces and punctuation
-ignored.
+terminal's theme, light or dark. It is one of bat's 32 themes, and any of bat's other
+31 works too (`catppuccin-mocha`, `dracula`, `github`, `gruvbox-dark`, `nord`,
+`solarized-light`, ...). Case, spaces and punctuation don't matter, so
+`Catppuccin Mocha` works.
 
 `/theme` lists the themes, numbered. Type a number or a name and haest draws in that
 theme at once, with a sample: your turn, an answer with code, an edit's diff and a
 failed command. Enter keeps it for the run; Ctrl+D or Ctrl+C goes back to the one
-before. `/theme <name>` skips the list. haest never writes your config file, so
-keeping a theme prints the `theme = "..."` line to add to it.
+before. `/theme <name>` skips the list. haest never writes your config file: when you
+keep a theme, haest prints the line to paste into your config.
 
 ![The /theme picker: 32 themes listed in three numbered columns, dracula typed at the prompt, and the sample drawn in dracula below it](https://raw.githubusercontent.com/haest-werk/haest/main/docs/shots/cli/theme-picker.png)
 
 A theme of your own is a `.tmTheme` file (the TextMate format bat and Sublime Text
 read) in `<config dir>/themes/`, which is `~/.config/haest/themes/` unless you moved
 the config dir. Its name is its file name, spelled as a setting: `My Theme.tmTheme`
-is `my-theme`. A file named as one of bat's themes takes its place.
+is `my-theme`. A file with the same name as a bat theme replaces it.
 
-haest never paints the terminal's background, so a theme reads as meant only on a
-background like its own: GitHub's dark text on a black terminal is hard to read. Pick
-one near your terminal's background. Colors are 24-bit where `COLORTERM` is
-`truecolor` or `24bit`, else the 256-color palette's nearest. `NO_COLOR` (set to
+haest never paints the terminal's background, so a theme only looks right on a
+terminal background close to its own: GitHub's dark text on a black terminal is hard
+to read. Colors are 24-bit where `COLORTERM` is `truecolor` or `24bit`; otherwise
+haest picks the nearest of the 256 colors. `NO_COLOR` (set to
 anything but empty) turns color off and keeps bold and dim; a pipe, `--json` and
 `--stdio` get no color either. `haest attach` and `haest ctl events` draw in the
 `theme` setting; only the conversation's own terminal has `/theme`.
@@ -246,7 +253,7 @@ anything but empty) turns color off and keeps bold and dim; a pipe, `--json` and
 
 haest starts bare: no tools, no instruction files, no skills, no MCP, no mods,
 no web search, in the sandbox. Every brake is on: approvals, turn caps and
-conversation caps. A run gets what you turn on. New behaviour is opt-in too:
+conversation caps. A run gets what you turn on. New behavior is opt-in too:
 `wind_down_at = 0.8` stops new subagents at 80% of a cap and tells the model
 once to conclude; it is off unless set, the `claude` profile included.
 
@@ -296,7 +303,7 @@ The rest is in `docs/`:
 | [docs/settings.md](https://github.com/haest-werk/haest/blob/main/docs/settings.md) | every setting: what it does, what it takes, its default, where it may be set, and an example in all three spellings; the built-in profiles. Written from the registry, so it is always the code's |
 | [docs/environment.md](https://github.com/haest-werk/haest/blob/main/docs/environment.md) | the variables haest reads (`HAEST_*`, `HOME`, the XDG dirs, provider keys), what a process haest starts gets (`env_passthrough`), passing a variable on purpose (`-E`, `[env]`), `${NAME}` in config files, recipes |
 | [docs/extending.md](https://github.com/haest-werk/haest/blob/main/docs/extending.md) | every way to change the agent while it runs: the host's `AgentHooks`, mods and their events, hooks bound per event in a `HookSet`, tools that change (`LiveTools`), compaction from a hook (an auto-compact mod file and its Rust twin), the prompt cache policy, mod files and their reloading, hooks in another process (`ShellHook`, `HttpHook`); which form to use |
-| [docs/limitations.md](https://github.com/haest-werk/haest/blob/main/docs/limitations.md) | the cases haest leaves alone on purpose, by area, and what still keeps a file safe |
+| [docs/limitations.md](https://github.com/haest-werk/haest/blob/main/docs/limitations.md) | the rare edge cases haest deliberately doesn't handle, by area, and how your files stay safe in them |
 | [docs/examples/](https://github.com/haest-werk/haest/tree/main/docs/examples/) | every runnable example, one line each, and the files: a whole `config.toml`, a project's `.haest/config.toml`, `.mcp.json`, `providers.json`, `HAEST_*` exports, a Claude Code hook script, a mod file; each run or loaded by a test |
 
 ### Trust
@@ -557,10 +564,11 @@ outside the crate, the public API only.
 
 ## Limitations
 
-haest leaves some rare cases alone on purpose: handling each would cost more code
-than the case is worth. [docs/limitations.md](https://github.com/haest-werk/haest/blob/main/docs/limitations.md)
-lists them by area (the sandbox's apply, sessions and durable turns, code a host
-plugs in, the Code tool, the terminal, themes) and says what still keeps a file safe.
+There are some rare edge cases haest deliberately doesn't handle, because the fix
+would cost more code than the case is worth.
+[docs/limitations.md](https://github.com/haest-werk/haest/blob/main/docs/limitations.md)
+lists them by area and, where your files are at stake, explains how they stay safe
+when you hit one.
 
 ## License
 

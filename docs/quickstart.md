@@ -7,15 +7,26 @@ Each takes about five minutes. Every command here was run against a real model.
 
 ### 1. Install it and give it a key
 
+Pick one (macOS, Linux):
+
 ```sh
-brew install haest-werk/tap/haest     # Homebrew: prebuilt, puts `haest` on your PATH (macOS, Linux)
-cargo install haest-cli               # or from source, with Rust 1.95 or newer
-export OPENROUTER_API_KEY=...         # anthropic: models take ANTHROPIC_API_KEY, openai: OPENAI_API_KEY
+brew install haest-werk/tap/haest     # Homebrew: prebuilt, puts `haest` on your PATH
 ```
 
-Every [GitHub release](https://github.com/haest-werk/haest/releases/) also has a shell
-installer; the README's [Install](../README.md#install) has its command. From a checkout,
-`cargo run -p haest-cli --` takes the same arguments as `haest`.
+```sh
+cargo install haest-cli               # from source
+```
+
+`cargo install` needs Rust 1.95 or newer; `rustup update` gets it. Releases from 0.11.0
+on also have a shell installer; the README's [Install](../README.md#install) has its
+command. Then the key, from [openrouter.ai/keys](https://openrouter.ai/keys/) for the
+default model:
+
+```sh
+export OPENROUTER_API_KEY=...         # for the default model; anthropic:... models read ANTHROPIC_API_KEY, openai:... models OPENAI_API_KEY
+```
+
+From a checkout, `cargo run -p haest-cli --` takes the same arguments as `haest`.
 
 ### 2. Ask something
 
