@@ -5,11 +5,11 @@ use std::{mem::take, ops::Range};
 
 use pulldown_cmark::{CodeBlockKind, Tag, TagEnd};
 
-use super::{Run, Walk};
+use super::{Rest, Run, Walk};
 use crate::{
     highlight::Highlighter,
     markdown::{
-        fence::{Fence, closed, fence},
+        fence::{End, Fence, closed, fence},
         line::Span,
         one_line,
         table::Table,
@@ -37,9 +37,11 @@ impl Code {
 
 impl Walk {
     /// A code block starts: the first one drawn goes on with the colouring
-    /// handed in ([`Walk::resume`]), any other starts its own.
+    /// handed in ([`Walk::resume`]), any other starts its own. What was
+    /// being gathered ends here; the blank row before it waits until it
+    /// draws a row ([`Walk::end_code`]).
     pub(super) fn start_code(&mut self, kind: &CodeBlockKind<'_>) {
-        self.begin(false);
+        self.end_run();
         let (fence, fenced) = match kind {
             CodeBlockKind::Fenced(info) => (fence(info), true),
             CodeBlockKind::Indented => (fence(""), false),
@@ -55,14 +57,23 @@ impl Walk {
     }
 
     /// The code block, which ran over `range` of `src`, drawn: closed once
-    /// its closing fence has come.
+    /// its closing fence has come, cut off when it never came and nothing
+    /// more of `src` will. A block that draws no row (code with no lines)
+    /// is not set off from the one before: it is not there.
     pub(super) fn end_code(&mut self, src: &str, range: &Range<usize>) {
         if let Some(mut code) = self.code.take() {
-            let closed = !code.fenced || closed(src, range, code.body_end);
+            let end = match self.rest {
+                _ if !code.fenced || closed(src, range, code.body_end) => End::Closed,
+                Rest::Coming => End::Open,
+                Rest::Ended => End::Cut,
+            };
             let room = self.room();
             let lines = code
                 .fence
-                .draw(&code.body, room, closed, &mut code.highlighter);
+                .draw(&code.body, room, end, &mut code.highlighter);
+            if !lines.is_empty() {
+                self.begin(false);
+            }
             lines.into_iter().for_each(|l| self.line(l.spans));
             self.highlighted = Some(code.highlighter);
         }

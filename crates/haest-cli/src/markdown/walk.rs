@@ -52,21 +52,35 @@ pub(super) struct Item {
     pub(super) number: Option<u64>,
 }
 
+/// Whether more of the markdown drawn may still come, which decides what a
+/// fence it leaves open is.
+#[derive(Clone, Copy, Default)]
+pub(super) enum Rest {
+    /// More may come: a fence left open is drawn as far as it got.
+    #[default]
+    Coming,
+    /// All of it has come: a fence left open was cut off, and says so.
+    Ended,
+}
+
 /// `src`, markdown, at `width` columns; `number`: a top-level list it
 /// starts with goes on with this number (its first items were drawn
 /// before); `code`: a fence it starts with goes on with this colouring (its
-/// first lines were drawn before). Text the parser reads as no block (a
-/// link's definition) shows as it is, dimmed: its URL is not lost.
+/// first lines were drawn before); `rest`: whether more of it may come.
+/// Text the parser reads as no block (a link's definition) shows as it is,
+/// dimmed: its URL is not lost.
 pub(super) fn draw(
     src: &str,
     width: usize,
     number: Option<u64>,
     code: Option<Highlighter>,
+    rest: Rest,
 ) -> Drawn {
     let mut walk = Walk {
         width,
         number,
         resume: code,
+        rest,
         ..Walk::default()
     };
     steps(src, |step| match step {
@@ -149,6 +163,7 @@ struct Walk {
     resume: Option<Highlighter>,
     /// Where the last code block drawn left its colouring.
     highlighted: Option<Highlighter>,
+    rest: Rest,
     html: Option<String>,
     table: Option<Table>,
 }

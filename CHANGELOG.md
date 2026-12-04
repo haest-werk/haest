@@ -32,7 +32,7 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   haest-runtime loads `AnvilMod` when it names a kind, right after the
   built-in mods.
 - haest-cli: the answer is drawn as markdown at a terminal: headings,
-  emphasis, code in a box that keeps its lines, nested and task lists,
+  emphasis, code that keeps its lines, nested and task lists,
   quotes, rules, links with their URL (clickable where the terminal is
   known to open them), images as their alt text, footnotes, and tables
   with borders that wrap their cells to the terminal's width and lose no
@@ -313,6 +313,18 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
     background.
   - Every colour haest-cli draws comes from one palette
     (`src/palette.rs`), the one place a theme will replace.
+- haest-cli: a code block in the answer is drawn as Claude Code draws it:
+  its lines at the answer's text column in its language's colours, with
+  no `┌ language` label, no `│ ` before each line and no `└` under it, so
+  code copied out of the terminal is the code. A blank row sets it off on
+  either side, as every other block. A block the answer cut off (no
+  closing fence when the turn ended, failed or was interrupted) ends in one
+  dim `…` row; a block that is still streaming never shows it. ANVIL
+  blocks are drawn as before (PLAN.md D78).
+- haest-cli: the turn's end in the line mode, and the TUI's spend row,
+  show the session's spend only once it differs from the turn's: the
+  first turn showed one figure twice (`$0.0009 · session $0.0009`), and
+  now shows it once (PLAN.md D85).
 
 ### Breaking changes
 

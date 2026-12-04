@@ -1,6 +1,7 @@
 //! What the drawing promises, at 40, 80 and 120 columns: never how it
-//! looks. What the stream promises: [`stream`].
+//! looks. What the stream promises: [`stream`]; a code block: [`code`].
 
+mod code;
 mod stream;
 
 use super::{Feed, Line, ansi};
@@ -170,46 +171,6 @@ fn a_hard_break_ends_a_row_and_only_that() {
             assert_eq!(whole(&two, width).len(), 2, "at {width}");
         }
     }
-}
-
-/// A fence draws closed once its closing fence comes, in a quote and in a
-/// list item as at the top: more lines than it drew open, starting with
-/// those.
-#[test]
-fn a_fence_closes_wherever_it_is() {
-    for (open, close) in [
-        ("```\ncode\n", "```\n"),
-        ("> ```\n> code\n", "> ```\n"),
-        ("- ```\n  code\n", "  ```\n"),
-    ] {
-        let opened = whole(open, 80);
-        let closed = whole(&format!("{open}{close}"), 80);
-        assert!(
-            closed.len() > opened.len() && closed.starts_with(&opened),
-            "{open:?}: {opened:#?} then {closed:#?}"
-        );
-    }
-}
-
-/// A fence in a language haest knows is drawn in colour, each line's text
-/// as a fence with no language draws it; one it does not know, in none.
-#[test]
-fn a_fence_is_coloured_by_its_language_and_keeps_its_text() {
-    let code = "def greet(name):\n\treturn f\"Hello, {name}!\"  # \x1b[2J\n";
-    let body = |lines: &[Line]| lines[1..].iter().map(Line::text).collect::<Vec<_>>();
-    let coloured = |lines: &[Line]| {
-        lines
-            .iter()
-            .flat_map(|l| &l.spans)
-            .any(|s| s.style.fg.is_some())
-    };
-    let bare = whole(&format!("```\n{code}```\n"), 80);
-    let python = whole(&format!("```python\n{code}```\n"), 80);
-    let unknown = whole(&format!("```no-such-language\n{code}```\n"), 80);
-    assert_eq!(body(&python), body(&bare));
-    assert_eq!(body(&unknown), body(&bare));
-    assert!(coloured(&python), "{python:#?}");
-    assert!(!coloured(&unknown), "{unknown:#?}");
 }
 
 /// Nothing the model wrote reaches the terminal raw: an escape in a cell,

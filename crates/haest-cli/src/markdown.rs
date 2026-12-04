@@ -36,7 +36,7 @@ pub(crate) fn one_line(text: &str) -> String {
 /// `src`, markdown, drawn whole at `width` columns: a block's own markdown
 /// inside a fenced block (an ANVIL note's body).
 pub(crate) fn lines(src: &str, width: usize) -> Vec<Line> {
-    walk::draw(src, width, None, None).lines
+    walk::draw(src, width, None, None, walk::Rest::Ended).lines
 }
 
 #[cfg(test)]

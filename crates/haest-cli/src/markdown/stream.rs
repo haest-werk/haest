@@ -6,7 +6,8 @@
 //! - a paragraph, a table or a quote: at a blank line, or the next block
 //! - a list: at the next block; each item but the last as the next starts
 //! - a fenced block that streams ([`Fence::streams`], code): line by line,
-//!   all of it once its closing fence comes
+//!   all of it once its closing fence comes; a row that says it was cut off
+//!   only once the answer ends without it
 //! - anything else (indented code, raw HTML, a footnote, a link's
 //!   definition): at the next block
 //!
@@ -26,7 +27,7 @@ use pieces::{Hold, Piece, pieces};
 
 use super::{
     line::Line,
-    walk::{Drawn, draw},
+    walk::{Drawn, Rest, draw},
 };
 use crate::highlight::Highlighter;
 
@@ -57,6 +58,10 @@ struct OnScreen {
     given: usize,
     /// The width they were drawn at: the piece keeps it until it is whole.
     width: Option<usize>,
+    /// Rows of the piece at the head are on the screen (a list's first
+    /// items, a fence's first lines, which may have left the text): the
+    /// rest of it follows them with no blank line.
+    started: bool,
     /// A piece of this answer is on the screen: the next one is set off
     /// from it by a blank line.
     drawn: bool,
@@ -102,7 +107,8 @@ impl Feed {
         } else {
             &pieces[..pieces.len() - 1]
         };
-        self.screen.give_whole(src, done, width, &mut out);
+        self.screen
+            .give_whole(src, done, width, Rest::Coming, &mut out);
         let held = || &src[last.start..last.end];
         // Where `pending` goes on from.
         let cut = match last.hold {
@@ -127,7 +133,8 @@ impl Feed {
             src.push('\n');
         }
         let mut out = Vec::new();
-        self.screen.give_whole(&src, &pieces(&src), width, &mut out);
+        self.screen
+            .give_whole(&src, &pieces(&src), width, Rest::Ended, &mut out);
         self.screen = OnScreen::default();
         self.open = None;
         out
@@ -146,10 +153,9 @@ impl Feed {
         {
             return open.rows.clone();
         }
-        let drawn = self.screen.draw(&self.pending, width);
+        let drawn = self.screen.draw(&self.pending, width, Rest::Coming);
         let rows = drawn.lines.get(self.screen.given..).unwrap_or_default();
-        let set_off = self.screen.given == 0 && self.screen.drawn && self.screen.list.is_none();
-        let blank = (set_off && !rows.is_empty()).then(Line::default);
+        let blank = (self.screen.sets_off() && !rows.is_empty()).then(Line::default);
         let rows: Vec<Line> = blank.into_iter().chain(rows.iter().cloned()).collect();
         let fed = self.fed;
         let open = Open { fed, width, rows };
@@ -159,15 +165,23 @@ impl Feed {
 
 impl OnScreen {
     /// `piece` drawn as the screen has it: at the width its first lines
-    /// were drawn at, going on with a list or a fence's colouring.
-    fn draw(&self, piece: &str, width: usize) -> Drawn {
-        let number = self.list.and_then(|rest| rest.number);
+    /// were drawn at, going on with a list or a fence's colouring; `rest`:
+    /// whether more of the answer may come.
+    fn draw(&self, piece: &str, width: usize, rest: Rest) -> Drawn {
+        let number = self.list.and_then(|list| list.number);
         draw(
             piece,
             self.width.unwrap_or(width),
             number,
             self.code.clone(),
+            rest,
         )
+    }
+
+    /// The next row of the piece at the head is set off by a blank line:
+    /// none of it is on the screen yet, and a piece before it is.
+    fn sets_off(&self) -> bool {
+        !self.started && self.drawn
     }
 
     /// `drawn`'s lines not on the screen yet, up to `upto`, into `out`,
@@ -177,12 +191,13 @@ impl OnScreen {
         if new.is_empty() {
             return;
         }
-        if self.given == 0 && self.drawn && self.list.is_none() {
+        if self.sets_off() {
             out.push(Line::default());
         }
         out.extend_from_slice(new);
         self.given = upto;
         self.width.get_or_insert(width);
+        self.started = true;
         self.drawn = true;
     }
 
@@ -190,7 +205,7 @@ impl OnScreen {
     /// screen. Where the last starts in `list`: the items before it leave
     /// the text, and the list goes on from it.
     fn items(&mut self, list: &str, width: usize, out: &mut Vec<Line>) -> usize {
-        let drawn = self.draw(list, width);
+        let drawn = self.draw(list, width, Rest::Coming);
         match drawn.items.last() {
             Some(item) if item.line > 0 => {
                 self.show(&drawn, item.line, width, out);
@@ -209,21 +224,29 @@ impl OnScreen {
     /// text, its opening fence stays, and its colouring goes on from where
     /// the body left it.
     fn lines(&mut self, fence: &str, width: usize, out: &mut Vec<Line>) -> usize {
-        let drawn = self.draw(fence, width);
+        let drawn = self.draw(fence, width, Rest::Coming);
         self.show(&drawn, drawn.lines.len(), width, out);
         self.code = drawn.code;
         let body = fence.find('\n').map_or(fence.len(), |at| at + 1);
-        self.given = self.draw(&fence[..body], width).lines.len();
+        self.given = self.draw(&fence[..body], width, Rest::Coming).lines.len();
         body
     }
 
     /// Each of `pieces` of `src`, whole: what of it is not on the screen
-    /// yet.
-    fn give_whole(&mut self, src: &str, pieces: &[Piece], width: usize, out: &mut Vec<Line>) {
+    /// yet; `rest`: whether more of the answer may come after `src`.
+    fn give_whole(
+        &mut self,
+        src: &str,
+        pieces: &[Piece],
+        width: usize,
+        rest: Rest,
+        out: &mut Vec<Line>,
+    ) {
         for piece in pieces {
-            let drawn = self.draw(&src[piece.start..piece.end], width);
+            let drawn = self.draw(&src[piece.start..piece.end], width, rest);
             self.show(&drawn, drawn.lines.len(), width, out);
             self.given = 0;
+            self.started = false;
             self.width = None;
             self.list = None;
             self.code = None;

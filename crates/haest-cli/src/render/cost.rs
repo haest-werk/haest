@@ -67,8 +67,9 @@ fn took(ms: u64) -> String {
 }
 
 /// `11.3k in / 654 out (320 thinking) · $0.0123 · session $0.0456`: what a
-/// turn spent, and the session so far when `total_usd` is given. The TUI's
-/// status row says the running turn's the same way.
+/// turn spent, and the session so far when `total_usd` is given and shows
+/// as a figure the turn's does not (on the first turn the two are one). The
+/// TUI's status row says the running turn's the same way.
 pub(crate) fn cost_line(usage: &Usage, total_usd: Option<f64>) -> String {
     let input = (usage.input)
         .saturating_add(usage.cache_read)
@@ -77,9 +78,12 @@ pub(crate) fn cost_line(usage: &Usage, total_usd: Option<f64>) -> String {
     if usage.reasoning > 0 {
         tokens.push_str(&format!(" ({} thinking)", count(usage.reasoning)));
     }
+    let dollars = |usd: f64| format!("${usd:.4}");
+    let turn = usage.cost_usd.map(dollars);
+    let session = total_usd.map(dollars).filter(|s| turn.as_ref() != Some(s));
     let mut parts = vec![tokens];
-    parts.extend(usage.cost_usd.map(|c| format!("${c:.4}")));
-    parts.extend(total_usd.map(|t| format!("session ${t:.4}")));
+    parts.extend(turn);
+    parts.extend(session.map(|s| format!("session {s}")));
     parts.join(" · ")
 }
 
@@ -140,6 +144,30 @@ mod tests {
             ..Usage::default()
         };
         assert!(!cost_line(&full, None).is_empty());
+    }
+
+    /// The session's spend is shown once it says something the turn's does
+    /// not: on the first turn the two are one figure, shown once; a session
+    /// whose spend shows as the turn's (it differs past the shown digits)
+    /// is that figure too. A turn with no cost shows the session's.
+    #[test]
+    fn the_sessions_spend_shows_once_it_differs_from_the_turns() {
+        let dollars = |line: &str| line.matches('$').count();
+        let turn = Usage {
+            input: 1000,
+            output: 50,
+            cost_usd: Some(0.0009),
+            ..Usage::default()
+        };
+        assert_eq!(dollars(&cost_line(&turn, Some(0.0009))), 1);
+        assert_eq!(dollars(&cost_line(&turn, Some(0.000_900_000_1))), 1);
+        assert_eq!(dollars(&cost_line(&turn, Some(0.0018))), 2);
+        assert_eq!(dollars(&cost_line(&turn, None)), 1);
+        let unpriced = Usage {
+            cost_usd: None,
+            ..turn
+        };
+        assert_eq!(dollars(&cost_line(&unpriced, Some(0.0009))), 1);
     }
 
     /// The turn's end says how long it worked and when it was done; what

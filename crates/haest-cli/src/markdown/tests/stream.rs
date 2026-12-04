@@ -23,6 +23,13 @@ const LONG_FENCE: &str = "```a-language-name-long-enough-to-wrap-at-forty-column
 /// as the string it is in, not as the code it reads as alone.
 const STRING_OVER_LINES: &str = "```python\ndef f():\n    \"\"\"Says\n    def not_code(): pass\n    \"\"\"\n    return 1\n```\nAfter.\n";
 
+/// A fence the answer cut off inside a string over lines, after a
+/// paragraph.
+const CUT_FENCE: &str = "Intro.\n\n```python\ndef f():\n    \"\"\"Says\n    def not_code(): pass\n";
+
+/// A fence with no lines, between two paragraphs.
+const EMPTY_FENCE: &str = "Intro.\n\n```rust\n```\n\nAfter.\n";
+
 /// However the answer arrives, a character at a time or in pieces, it
 /// draws what it draws whole.
 #[test]
@@ -34,6 +41,8 @@ fn an_answer_streamed_in_pieces_draws_what_it_draws_whole() {
         LISTS,
         LONG_FENCE,
         STRING_OVER_LINES,
+        CUT_FENCE,
+        EMPTY_FENCE,
     ]
     .map(String::from);
     for md in inputs.into_iter().chain([doc()]) {
@@ -80,6 +89,25 @@ fn a_table_is_drawn_only_once_it_is_whole() {
     assert!(early.is_empty(), "{early:#?}");
     let next = feed.push("\n", 80);
     assert_eq!(next, whole(TABLE, 80));
+}
+
+/// A fence that streams lets out each line of its code as it comes, and
+/// nothing else: no row before its first line but the blank one after the
+/// paragraph, none between its lines, none under the line still being
+/// written. Only once the answer ends with it still open does a row say it
+/// was cut off.
+#[test]
+fn a_streaming_fence_shows_only_its_code_until_the_answer_cuts_it() {
+    let text = |rows: &[Line]| rows.iter().map(Line::text).collect::<Vec<_>>();
+    let mut feed = Feed::default();
+    let first = feed.push("Intro.\n\n```python\nx = 1\n", 80);
+    assert_eq!(text(&first), ["Intro.", "", "x = 1"]);
+    assert_eq!(text(&feed.push("y = 2\n", 80)), ["y = 2"]);
+    feed.push("z", 80);
+    assert_eq!(text(&feed.held(80)), ["z"]);
+    let end = feed.finish(80);
+    assert_eq!(end.len(), 2, "{end:#?}");
+    assert_eq!(end[0].text(), "z");
 }
 
 /// What is held is drawn as it stands: once more is fed, or at another
