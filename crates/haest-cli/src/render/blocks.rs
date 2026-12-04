@@ -9,6 +9,7 @@ use haest::{ToolCall, ToolOutput};
 
 use super::{
     Renderer,
+    tone::uncolored,
     tool::{self, Block, Look, Palette},
 };
 use crate::markdown::{self, Line};
@@ -116,15 +117,27 @@ impl<O: Write, E: Write> Renderer<O, E> {
         }
     }
 
-    /// `row` as stderr shows it: styled where colour shows, its text alone
-    /// where it does not (a diff row's padding, there only for its
-    /// background, left out).
+    /// `row` as stderr shows it: styled where colour shows, its modifiers
+    /// alone with `NO_COLOR`, its text alone where styles do not show. A
+    /// diff row's padding, there only for its background, shows only with
+    /// the background.
     fn row(&self, row: &Line) -> String {
-        if self.color {
-            markdown::ansi(row, false)
-        } else {
-            row.text().trim_end().to_owned()
+        if !self.color {
+            return row.text().trim_end().to_owned();
         }
+        if !self.no_color {
+            return markdown::ansi(row, false);
+        }
+        let mut row = uncolored(row.clone());
+        while let Some(last) = row.spans.last_mut() {
+            let kept = last.text.trim_end().len();
+            if kept > 0 {
+                last.text.truncate(kept);
+                break;
+            }
+            row.spans.pop();
+        }
+        markdown::ansi(&row, false)
     }
 }
 

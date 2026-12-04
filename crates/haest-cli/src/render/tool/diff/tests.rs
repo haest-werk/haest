@@ -42,6 +42,33 @@ fn a_diff_that_is_not_one_draws_without_a_panic() {
     assert_eq!(rows.len(), 2);
 }
 
+/// The code is coloured as the file's language, on the diff's backgrounds;
+/// a file of no language haest knows is plain.
+#[test]
+fn the_code_is_coloured_as_the_files_language_on_the_backgrounds() {
+    let diff = Diff::read("@@ -1 +1 @@\n-def a(): pass\n+def b(): pass\n");
+    // The code's spans: past the number and the sign.
+    let code = |path: &str| -> Vec<Vec<Span>> {
+        let rows = diff.rows(path, 60, Palette::default());
+        rows.into_iter().map(|r| r[1..].to_vec()).collect()
+    };
+    let python = code("/p/g.py");
+    for row in &python {
+        assert!(row.iter().any(|s| s.style.fg.is_some()), "{row:?}");
+        assert!(row.iter().all(|s| s.style.bg.is_some()), "{row:?}");
+    }
+    let unknown = code("/p/g.no-such-language");
+    assert!(unknown.iter().flatten().all(|s| s.style.fg.is_none()));
+}
+
+#[test]
+fn a_files_language_is_its_extension_or_its_name() {
+    assert_eq!(language("/p/greet.py"), "py");
+    assert_eq!(language("src/a.tar.gz"), "gz");
+    assert_eq!(language("/p/Makefile"), "Makefile");
+    assert_eq!(language(".bashrc"), ".bashrc");
+}
+
 /// The words that changed are marked, a removed line paired with the
 /// added line in its place; two lines with little in common are marked
 /// whole by their background alone.

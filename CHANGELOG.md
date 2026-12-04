@@ -261,8 +261,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
     (or `Timed out`) and its output in red.
   - Edit and Write: how many lines were added and removed, then the diff.
     Lines are numbered by the file; removed lines are on red and added
-    lines on green, with the changed words on a stronger shade. A new file
-    shows its lines, numbered.
+    lines on green, with the changed words on a stronger shade, and the
+    code is colored by the file's language. A new file shows its lines,
+    numbered.
   - Glob and Grep: how many they found, then the list.
   - Skill: how many lines it loaded.
   - Any other tool (MCP servers' included): the first lines of what it
@@ -273,7 +274,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `… +K lines`; a long line is cut to the width, never wrapped. The diff's
   shades use 24-bit color where `COLORTERM` says so, otherwise the
   256-color palette, and lighter shades where `COLORFGBG` names a light
-  background.
+  background. With `NO_COLOR` a block keeps its bold and dim and shows no
+  color.
 - haest-cli: `/expand` writes the whole of the last tool output a block
   cut into the transcript, in the line mode, the TUI and `haest attach`;
   Ctrl+O does the same in the TUI, also while a turn runs. `/help` names

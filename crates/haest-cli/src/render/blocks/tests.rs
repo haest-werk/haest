@@ -110,14 +110,44 @@ fn a_block_has_one_blank_row_on_either_side() {
     assert_eq!(out, b"done");
 }
 
+/// An edit of `a = 1` to `a = 2` in a Python file.
+fn an_edit() -> LoopEvent {
+    let diff = "@@ -1 +1 @@\n-a = 1\n+a = 2\n";
+    let edit = ToolOutput::text("Edited /p/a.py (1 replacement)")
+        .with_result(json!({"kind": "diff", "path": "/p/a.py", "diff": diff}));
+    result(call("Edit", json!({"file_path": "/p/a.py"})), edit)
+}
+
+/// The SGR parameters `text` sets, each escape's in order.
+fn sgr_params(text: &str) -> Vec<u8> {
+    text.split("\x1b[")
+        .skip(1)
+        .filter_map(|s| s.split_once('m'))
+        .flat_map(|(params, _)| params.split(';').filter_map(|p| p.parse().ok()))
+        .collect()
+}
+
+/// With `NO_COLOR` a block keeps its bold and dim and carries no colour, a
+/// diff's backgrounds and their padding gone with the rest.
+#[test]
+fn with_no_color_a_block_keeps_its_modifiers_and_no_colour() {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    Renderer::new(&mut out, &mut err, false, true)
+        .with_no_color(true)
+        .event(&an_edit(), Instant::now());
+    let err = String::from_utf8(err).unwrap();
+    let params = sgr_params(&err);
+    assert!(params.contains(&1), "bold: {err:?}");
+    let colour = |p: &u8| matches!(p, 30..=49 | 90..=107);
+    assert!(!params.iter().any(colour), "{err:?}");
+    assert!(err.lines().all(|l| !l.ends_with(' ')), "{err:?}");
+}
+
 /// Where colour does not show, a block is its text alone: no escape, no
 /// background's padding.
 #[test]
 fn without_colour_a_block_is_text_alone() {
-    let diff = "@@ -1 +1 @@\n-a = 1\n+a = 2\n";
-    let edit = ToolOutput::text("Edited /p/a.py (1 replacement)")
-        .with_result(json!({"kind": "diff", "path": "/p/a.py", "diff": diff}));
-    let ev = result(call("Edit", json!({"file_path": "/p/a.py"})), edit);
+    let ev = an_edit();
     for color in [false, true] {
         let (mut out, mut err) = (Vec::new(), Vec::new());
         Renderer::new(&mut out, &mut err, false, color).event(&ev, Instant::now());

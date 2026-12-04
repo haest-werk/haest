@@ -2,14 +2,20 @@
 //! Edit carry: every line numbered by the file, a removed line on a red
 //! background and an added one on green, the words that changed on a
 //! stronger one, the lines around it as they are, and `⋮` between hunks.
-//! A new file is its lines, numbered.
+//! A new file is its lines, numbered. The code is coloured as the file's
+//! language (PLAN D83), the old side and the new side each by a
+//! [`Highlighter`] of its own fed its lines in order, so a line carries
+//! what the one before it left open; the diff's backgrounds go on top.
 
 use std::ops::Range;
 
 use similar::{Algorithm, DiffTag, capture_diff_slices, diff_ratio};
 
-use super::{Palette, code::Code, rows};
-use crate::markdown::{Color, DIM, Span, Style};
+use super::{Palette, rows};
+use crate::{
+    highlight::Highlighter,
+    markdown::{Color, DIM, Span, Style},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Side {
@@ -96,7 +102,8 @@ impl Diff {
             .to_string()
             .len();
         let marks = marks(&self.0);
-        let (mut old, mut new) = (Code::new(path), Code::new(path));
+        let language = language(path);
+        let (mut old, mut new) = (Highlighter::new(language), Highlighter::new(language));
         let mut rows = Vec::new();
         for (item, marks) in self.0.iter().zip(&marks) {
             let Item::Line(line) = item else {
@@ -107,7 +114,9 @@ impl Diff {
             let side = if creates { Side::Same } else { line.side };
             let (bg, word, sign, fg, code) = match side {
                 Side::Same => {
-                    old.line(&line.text);
+                    if !creates {
+                        old.line(&line.text);
+                    }
                     let mut row = vec![Span::styled(number, DIM), Span::plain(" ")];
                     row.extend(new.line(&line.text));
                     rows.push(row);
@@ -211,6 +220,16 @@ fn changed_words(old: &str, new: &str) -> Option<(Marks, Marks)> {
         }
     }
     Some((in_old, in_new))
+}
+
+/// What names the language of the file at `path`, for its [`Highlighter`]:
+/// its extension, or its whole name when it has none (`Makefile`).
+fn language(path: &str) -> &str {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => ext,
+        _ => name,
+    }
 }
 
 /// `text` as words: runs of letters, digits and `_`, runs of white space,

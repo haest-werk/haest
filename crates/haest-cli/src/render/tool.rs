@@ -12,7 +12,6 @@
 //! first rows of the text the model read.
 
 mod body;
-mod code;
 mod diff;
 mod palette;
 mod rows;
