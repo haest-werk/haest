@@ -24,14 +24,11 @@ use haest::{
 #[cfg(feature = "daemon")]
 pub(crate) use self::question::asked;
 use self::question::{question, waits};
-use crate::{
-    ask::{self, NoTerminal},
-    term::TermUi,
-};
+use crate::{ask::NoTerminal, term::TermUi};
 
 pub(crate) struct TermPrompter {
     ui: Arc<TermUi>,
-    /// Can a human answer here ([`ask::interactive`]).
+    /// Can a human answer here ([`crate::ask::interactive`]).
     interactive: Result<(), NoTerminal>,
 }
 
@@ -84,12 +81,7 @@ impl TermPrompter {
         if !answering.drawn().await {
             return ApprovalAnswer::Deny;
         }
-        // The TUI's pane reads the terminal: the answer is typed there.
-        let pane = self.ui.term.lock().unwrap().pane_reply();
-        let line = match pane {
-            Some(reply) => reply.await.ok().flatten(),
-            None => ask::read_answer().await,
-        };
+        let line = answering.read(false).await;
         answering.answered(line.as_deref());
         answer(line.as_deref())
     }

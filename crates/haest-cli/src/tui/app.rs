@@ -17,7 +17,7 @@ use super::{
     status::StatusRow,
     transcript,
 };
-use crate::render::Tone;
+use crate::{markdown::Line, render::Tone};
 
 /// What the human gave the prompt, as rustyline says it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,7 +41,8 @@ pub(super) enum Request {
     Save(PathBuf),
 }
 
-/// An approval asked in the pane.
+/// The terminal's own question asked in the pane: an approval, or an ANVIL
+/// question.
 pub(super) struct Asking {
     /// The question's last line, where the answer is typed.
     pub prompt: String,
@@ -50,6 +51,9 @@ pub(super) struct Asking {
     /// When the question was first drawn: what was typed before it was
     /// typed ahead, for the composer, and answers nothing.
     shown: Option<Instant>,
+    /// What is typed to it never shows (an ANVIL `secret`), as the line
+    /// prompt turns the terminal's echo off for it.
+    hidden: bool,
 }
 
 impl Asking {
@@ -57,6 +61,13 @@ impl Asking {
     /// drawn.
     pub(super) fn heard(&self, at: Instant) -> bool {
         self.shown.is_some_and(|shown| at >= shown)
+    }
+
+    /// Its row as the screen shows it: the question's last line, and what
+    /// was typed to it unless that is hidden.
+    fn row(&self) -> Line {
+        let typed = if self.hidden { "" } else { &self.typed };
+        transcript::answered(&self.prompt, typed)
     }
 }
 
@@ -120,28 +131,34 @@ impl<S: Screen> App<S> {
                     typed: String::new(),
                     reply: Reply::Waiting(None),
                     shown: None,
+                    hidden: false,
                 });
                 Ok(())
             }
-            Handoff::Reply(tx) => {
+            Handoff::Reply { to, hidden } => {
                 match &mut self.asking {
                     Some(Asking {
                         reply: Reply::Given(given),
                         ..
                     }) => {
-                        let _ = tx.send(given.clone());
+                        let _ = to.send(given.clone());
                     }
-                    Some(asking) => asking.reply = Reply::Waiting(Some(tx)),
+                    Some(asking) => {
+                        if hidden && !asking.hidden {
+                            // Typed before the answer was known to be
+                            // hidden, it showed: it answers nothing.
+                            asking.typed.clear();
+                            asking.hidden = true;
+                        }
+                        asking.reply = Reply::Waiting(Some(to));
+                    }
                     // Nothing asked: no answer comes.
-                    None => drop(tx),
+                    None => drop(to),
                 }
                 Ok(())
             }
             Handoff::AskOver => match self.asking.take() {
-                Some(asking) => {
-                    let record = transcript::answered(&asking.prompt, &asking.typed);
-                    self.inline.insert(&[record])
-                }
+                Some(asking) => self.inline.insert(&[asking.row()]),
                 None => Ok(()),
             },
             Handoff::Status(row) => {
@@ -267,10 +284,7 @@ impl<S: Screen> App<S> {
             open: transcript::rows(&open, width),
             status: self.status.line(now, self.typed.len(), width),
             entry: match &self.asking {
-                Some(a) => {
-                    let asked = transcript::answered(&a.prompt, &a.typed);
-                    Entry::Ask(transcript::rows(&[asked], width))
-                }
+                Some(asking) => Entry::Ask(transcript::rows(&[asking.row()], width)),
                 None => Entry::Composer(self.composer.layout(width)),
             },
             completions: match &self.asking {

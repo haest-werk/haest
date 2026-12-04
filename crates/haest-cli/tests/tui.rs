@@ -13,6 +13,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+use anvil_md::{Answer, Fence, StampOptions, parse};
+use haest::mods::__private::anvil::unframed;
 use serde_json::Value;
 use support::{
     FakeModel, Home, LOCAL_KEY, Parent, Reply, bash,
@@ -380,6 +382,41 @@ fn the_pane_reports_its_status_to_the_terminal_as_line_mode_does() {
         "{seen:?}"
     );
     assert_eq!(seen[seen.len() - 2..], ["done", "clear"], "{seen:?}");
+}
+
+/// An ANVIL question in the answer is asked in the pane once the turn has
+/// ended, as the line REPL asks it: the row typed there goes back as the
+/// next user turn, exactly the crate's stamp; then the pane goes on.
+#[test]
+fn an_anvil_question_is_answered_in_the_pane() {
+    const BLOCK: &str = "@choice id=env\n? Deploy where?\n- prod | Production\n- stage | Staging";
+    let home = Home::new("tui-anvil");
+    let asking = Reply::Text(format!("Pick one.\n\n```anvil\n{BLOCK}\n```\n"));
+    let model = FakeModel::new([asking, Reply::Text("Staging it is.".into())]);
+    home.serve(&model);
+    let (mut pty, end) = sized(80, 24);
+    let mut child = haest_in_the_pane(&home, &["--anvil", "choice", "deploy"], &end);
+    answer_the_panes_questions(&mut pty);
+    let asked = pty.wait_for(Duration::from_secs(30), |s| s.contains("Type 1 to 2"));
+    assert!(asked, "never asked:\n{:?}", pty.screen());
+    pty.type_keys("2\r");
+    let next = pty.wait_for(Duration::from_secs(30), |s| s.contains("Staging it is."));
+    assert!(next, "no turn after the answer:\n{:?}", pty.screen());
+    let sent = model.requests();
+    assert_eq!(sent.len(), 2, "{:?}", pty.screen());
+    let block = &parse(BLOCK, Fence::Complete).blocks[0];
+    let pick = Answer::Pick(vec!["stage".into()]);
+    let stamp = block.stamp(&pick, &StampOptions::new()).unwrap().to_xml();
+    let content = &sent[1]["messages"].as_array().unwrap().last().unwrap()["content"];
+    let turn: String = match content {
+        Value::String(text) => text.clone(),
+        Value::Array(parts) => parts.iter().filter_map(|p| p["text"].as_str()).collect(),
+        other => other.to_string(),
+    };
+    assert_eq!(unframed(&turn), Some(stamp.as_str()), "{turn}");
+    pty.type_keys("\x04");
+    assert_eq!(exit_code(&mut child, &pty), Some(0), "{:?}", pty.screen());
+    left_as_it_was(&end, &pty);
 }
 
 /// A terminal too small for the pane (a bare pseudo-terminal says it has no

@@ -24,6 +24,7 @@ use tokio::sync::{oneshot, watch};
 pub(crate) use self::show::show;
 use crate::{
     agents::AgentLog,
+    ask,
     render::{Asked, Exit, Renderer},
 };
 
@@ -199,6 +200,19 @@ impl Answering<'_> {
     /// terminal shows has ended).
     pub(crate) async fn drawn(&mut self) -> bool {
         (&mut self.drawn).await.is_ok()
+    }
+
+    /// The line the human types to the question once it is drawn: in the
+    /// TUI's pane while it is up, which reads the keys, else at the
+    /// terminal (`ask.rs`). `hidden`: never shown as it is typed. None as
+    /// [`Self::answered`] takes it.
+    pub(crate) async fn read(&self, hidden: bool) -> Option<String> {
+        let pane = self.ui.term.lock().unwrap().pane_reply(hidden);
+        match pane {
+            Some(reply) => reply.await.ok().flatten(),
+            None if hidden => ask::read_hidden().await,
+            None => ask::read_answer().await,
+        }
     }
 
     /// The read is over: `line` is what the human typed (None: stdin

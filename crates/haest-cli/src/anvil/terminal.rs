@@ -162,15 +162,9 @@ async fn line(ui: &TermUi, question: &str, hidden: bool) -> Option<String> {
     if !answering.drawn().await {
         return None;
     }
-    let read = async {
-        if hidden {
-            ask::read_hidden().await
-        } else {
-            ask::read_answer().await
-        }
-    };
+    // In the TUI's pane while it is up, as an approval is answered there.
     let line = tokio::select! {
-        line = read => line,
+        line = answering.read(hidden) => line,
         _ = tokio::signal::ctrl_c() => None,
     };
     answering.answered(line.as_deref());

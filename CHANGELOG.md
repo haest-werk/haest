@@ -192,7 +192,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   answered in the pane, a word and Enter as at the line prompt (what was
   typed before it showed answers nothing, and Ctrl+D is no answer), and a
   peer's answer (`haest attach`, the broker) still wins first and takes
-  the pane's question away. Ctrl+C, Ctrl+D and Ctrl+Z mean what they mean
+  the pane's question away. The answer's ANVIL questions are asked in the
+  pane once the turn has ended, as the line REPL asks them, and answered
+  there the same way; a `secret` never shows as it is typed. Ctrl+C,
+  Ctrl+D and Ctrl+Z mean what they mean
   at the line prompt (after Ctrl+Z the terminal is the shell's, and `fg`
   draws the pane again under what the shell wrote). The terminal is put
   back as it was on every way out:

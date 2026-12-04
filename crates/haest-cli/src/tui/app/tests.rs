@@ -245,7 +245,8 @@ fn keys_typed_before_an_approval_showed_do_not_answer_it() {
     press(&mut app, KeyCode::Char('n'), after);
     press(&mut app, KeyCode::Enter, after);
     let (tx, mut given) = oneshot::channel();
-    app.receive(Handoff::Reply(tx)).unwrap();
+    let hidden = false;
+    app.receive(Handoff::Reply { to: tx, hidden }).unwrap();
     assert_eq!(given.try_recv().unwrap(), Some("n\n".to_owned()));
 }
 
@@ -261,7 +262,8 @@ fn a_key_then_ctrl_d_at_an_approval_is_no_answer() {
     .unwrap();
     app.draw(Instant::now()).unwrap();
     let (tx, mut given) = oneshot::channel();
-    app.receive(Handoff::Reply(tx)).unwrap();
+    let hidden = false;
+    app.receive(Handoff::Reply { to: tx, hidden }).unwrap();
     typed(&mut app, "y");
     key(&mut app, KeyCode::Char('d'), KeyModifiers::CONTROL);
     assert_eq!(given.try_recv().unwrap(), None);
@@ -279,10 +281,41 @@ fn a_hang_up_at_an_approval_is_no_answer() {
     .unwrap();
     app.draw(Instant::now()).unwrap();
     let (tx, mut given) = oneshot::channel();
-    app.receive(Handoff::Reply(tx)).unwrap();
+    let hidden = false;
+    app.receive(Handoff::Reply { to: tx, hidden }).unwrap();
     typed(&mut app, "y");
     assert_eq!(app.lost(), Act::Interrupt);
     assert_eq!(given.try_recv().unwrap(), None);
+}
+
+/// A hidden answer (an ANVIL `secret`) typed in the pane never shows, there
+/// or in the transcript once answered, and reaches the question whole;
+/// what was typed before the pane knew it was hidden (it showed) answers
+/// nothing.
+#[test]
+fn a_hidden_answer_never_shows_in_the_pane() {
+    let mut app = app(60, 12);
+    app.receive(Handoff::Ask("token: field 1 of 1\nToken: ".into()))
+        .unwrap();
+    app.draw(Instant::now()).unwrap();
+    typed(&mut app, "seen");
+    let (to, mut given) = oneshot::channel();
+    app.receive(Handoff::Reply { to, hidden: true }).unwrap();
+    app.draw(Instant::now()).unwrap();
+    typed(&mut app, "s3cr3t");
+    let shown = pane(&app);
+    assert!(shown.contains("Token:"), "{shown}");
+    assert!(
+        !shown.contains("s3cr3t") && !shown.contains("seen"),
+        "{shown}"
+    );
+    key(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(given.try_recv().unwrap(), Some("s3cr3t\n".to_owned()));
+    app.receive(Handoff::AskOver).unwrap();
+    app.draw(Instant::now()).unwrap();
+    let said = transcript(&app).join("\n");
+    assert!(said.contains("Token:"), "{said}");
+    assert!(!said.contains("s3cr3t"), "{said}");
 }
 
 /// haest exiting at once (the second Ctrl+C) asks the pane to leave: what
