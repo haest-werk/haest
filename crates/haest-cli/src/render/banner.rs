@@ -27,10 +27,13 @@ use crate::{
 };
 
 /// Where a banner row breaks, before it cuts a name: between its parts
-/// (the model, its effort, the workspace), then at a space, then after a
-/// path's `/`, so a path keeps its `(branch)` whole where it fits a row.
+/// (the model, its effort, the workspace), then after a part's `word: `
+/// (`sandbox:`, what it means on the next row), then at a space, then
+/// after a path's `/`, so a path keeps its `(branch)` whole where it fits
+/// a row.
 const BREAKS: &[Break] = &[
     Break::Between(" · "),
+    Break::After(": "),
     Break::Between(" "),
     Break::After("/"),
 ];
@@ -102,8 +105,8 @@ fn text_rows(welcome: &Welcome, place: Option<String>) -> Vec<Line> {
     ]);
     // From `--model`, a variable or a file: shown, never acted on.
     let mut model = vec![one_line(&welcome.model)];
-    model.extend(welcome.effort.as_deref().map(one_line));
-    model.push(format!("{} workspace", welcome.workspace));
+    model.extend(welcome.effort.as_deref().map(|e| effort(&one_line(e))));
+    model.push(workspace(welcome.workspace));
     if welcome.restored > 0 {
         let s = if welcome.restored == 1 { "" } else { "s" };
         model.push(format!("{} message{s} restored", welcome.restored));
@@ -112,6 +115,27 @@ fn text_rows(welcome: &Welcome, place: Option<String>) -> Vec<Line> {
     rows.extend(place.map(dim));
     rows.push(dim(HINT.to_owned()));
     rows
+}
+
+/// The reasoning effort's `word` as a row says it: `low effort`, and
+/// `effort off` for none. The banner and the TUI's first row say it so.
+pub(crate) fn effort(word: &str) -> String {
+    if word == "off" {
+        "effort off".to_owned()
+    } else {
+        format!("{word} effort")
+    }
+}
+
+/// What `mode` does with the edits, after its setting's word (`-w`), so
+/// the banner says both what to set and what it means.
+fn workspace(mode: WorkspaceMode) -> String {
+    match mode {
+        WorkspaceMode::Sandbox => "sandbox: edits held until /apply".to_owned(),
+        WorkspaceMode::Real => "real: edits go straight to disk".to_owned(),
+        WorkspaceMode::Shut => "shut: no files and no shell".to_owned(),
+        other => format!("{other} workspace"),
+    }
 }
 
 /// `text` folded into the column right of `mascot` (its rows and its

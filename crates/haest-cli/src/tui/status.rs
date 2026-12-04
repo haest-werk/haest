@@ -24,7 +24,7 @@ use self::fit::{beside, cut_end, cut_start, dim, keeping, sides};
 use super::transcript::ratatui_style;
 use crate::{
     place::Place,
-    render::{SessionSpend, Tone, TurnStatus, cost_line, inert, phase_line, tokens},
+    render::{SessionSpend, Tone, TurnStatus, cost_line, effort, inert, phase_line, tokens},
 };
 
 /// Between two parts of a row.
@@ -235,13 +235,16 @@ impl StatusRow {
     }
 
     /// The first row under the composer, `width` wide: the place at the
-    /// left; the model and its effort at the right, then `sandbox` in the
-    /// warning's color while the edits stay in one. Narrow, the model goes
-    /// first; `sandbox` stays, the place cut at its start to leave it room.
+    /// left; the model and its effort (`low effort`, as the banner says it)
+    /// at the right, then `sandbox` in the warning's color while the edits
+    /// stay in one. Narrow, the model goes first; `sandbox` stays, the place
+    /// cut at its start to leave it room.
     fn place_row(&self, width: usize) -> Line<'static> {
         let place = self.place.as_ref().map(Place::line).unwrap_or_default();
         let mut model = match &self.effort {
-            Some(effort) if !self.model.is_empty() => format!("{}{BETWEEN}{effort}", self.model),
+            Some(word) if !self.model.is_empty() => {
+                format!("{}{BETWEEN}{}", self.model, effort(word))
+            }
             _ => self.model.clone(),
         };
         if !self.sandbox {

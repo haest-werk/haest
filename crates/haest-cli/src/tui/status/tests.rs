@@ -154,7 +154,7 @@ fn under_the_composer_the_rows_say_where_which_model_what_it_spent() {
     fed.on(&loop_frame(2, end), now);
     let [place, spent] = fed.row.footer(80).map(|l| text(&l));
     assert!(place.starts_with("~/p/work (main)"), "{place}");
-    assert!(place.ends_with("acme:big-model · low"), "{place}");
+    assert!(place.ends_with("acme:big-model · low effort"), "{place}");
     assert!(spent.starts_with("11.3k in / 654 out"), "{spent}");
     assert_eq!(dollars(&spent), ["$0.0456"], "the session's: {spent}");
     assert!(spent.contains("12% of 200.0k"), "{spent}");

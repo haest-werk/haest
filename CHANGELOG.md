@@ -446,6 +446,13 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   and an answer that says which test still expects the typo and shows the
   line that fixes it. It was an answer about code that did not match the
   edit under it, and a compile error that neither had caused.
+- haest-cli: the banner and the TUI's first row say the effort as one
+  (`low effort`, `effort off`), where a bare `low` beside the model read
+  as nothing. The banner says the workspace as its setting's word and
+  what it does with the edits: `sandbox: edits held until /apply`,
+  `real: edits go straight to disk`, `shut: no files and no shell`, where
+  it said `sandbox workspace`. A narrow banner breaks after `sandbox:`
+  before it breaks inside what follows.
 
 ### Breaking changes
 

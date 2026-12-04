@@ -2,6 +2,7 @@
 //! beside the mascot at any width.
 
 mod breaks;
+mod words;
 
 use super::*;
 use crate::render::screen::Tty;
