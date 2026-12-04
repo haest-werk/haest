@@ -3068,6 +3068,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "futures",
+ "libc",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3116,6 +3117,7 @@ dependencies = [
  "futures",
  "haest-core",
  "haest-http",
+ "libc",
  "rmcp",
  "serde_json",
  "sse-stream",
@@ -3130,6 +3132,7 @@ dependencies = [
  "async-trait",
  "haest-core",
  "haest-http",
+ "haest-settings",
  "regex",
  "serde",
  "serde_json",
@@ -3214,6 +3217,7 @@ dependencies = [
  "htmd",
  "serde",
  "serde_json",
+ "similar 3.2.1",
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
@@ -4664,18 +4668,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
-name = "nix"
-version = "0.31.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2bc81ce8148d3b4f3274da811f11cdd824ae661ee4ef732cdb229825cf5be7f7"
-dependencies = [
- "bitflags 2.13.2",
- "cfg-if",
- "cfg_aliases",
- "libc",
-]
-
-[[package]]
 name = "no_std_io2"
 version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5804,20 +5796,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "process-wrap"
-version = "10.0.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "89291549ac1d51b93677833a3de18d4ad0bc97b25cbea8a7b3dc5377c3990dab"
-dependencies = [
- "futures",
- "indexmap",
- "nix",
- "tokio",
- "tracing",
- "windows 0.62.2",
-]
-
-[[package]]
 name = "profiling"
 version = "1.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6416,7 +6394,6 @@ dependencies = [
  "libc",
  "percent-encoding",
  "pin-project-lite",
- "process-wrap",
  "reqwest",
  "serde",
  "serde_json",
