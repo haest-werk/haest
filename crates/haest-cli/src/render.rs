@@ -32,6 +32,7 @@ mod spinner;
 mod status;
 mod stream;
 mod thinking;
+mod tone;
 mod watch;
 
 use std::{collections::VecDeque, io::Write, sync::mpsc::Sender, time::Instant};
@@ -51,6 +52,7 @@ pub(crate) use inert::{TerminalOptions, inert, is_a_file};
 pub(crate) use program_status::{Asked, Exit, Kind};
 pub(crate) use spinner::{SPIN_EVERY, phase_line};
 pub(crate) use status::TurnStatus;
+pub(crate) use tone::Tone;
 
 use self::{
     answer::Drawing,
@@ -130,34 +132,9 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     program: ProgramStatus,
 }
 
-/// How a line is coloured where colour shows: the work's own lines dim, a
-/// failure red, a warning yellow, the answer plain. A line keeps its tone
-/// until it is written, where it is painted (stderr, the prompt) or drawn
-/// (the TUI's pane).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Tone {
-    Plain,
-    Dim,
-    Red,
-    Yellow,
-}
-
-impl Tone {
-    /// Its SGR sequence; None for plain text.
-    const fn sgr(self) -> Option<&'static str> {
-        match self {
-            Self::Plain => None,
-            Self::Dim => Some("\x1b[2m"),
-            Self::Red => Some("\x1b[31m"),
-            Self::Yellow => Some("\x1b[33m"),
-        }
-    }
-}
-
 const DIM: Tone = Tone::Dim;
 const RED: Tone = Tone::Red;
 const YELLOW: Tone = Tone::Yellow;
-const RESET: &str = "\x1b[0m";
 
 impl<O: Write, E: Write> Renderer<O, E> {
     pub(crate) fn new(out: O, err: E, json: bool, color: bool) -> Self {
@@ -199,10 +176,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
     }
 
     fn paint(&self, tone: Tone, text: &str) -> String {
-        match tone.sgr() {
-            Some(sgr) if self.color => format!("{sgr}{text}{RESET}"),
-            _ => text.to_string(),
-        }
+        tone.paint(text, self.color)
     }
 
     fn end_line(&mut self) {

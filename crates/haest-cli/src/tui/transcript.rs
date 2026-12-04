@@ -17,19 +17,9 @@ use crate::{
     render::{Tone, inert},
 };
 
-/// How a tone looks.
-fn style(tone: Tone) -> markdown::Style {
-    match tone {
-        Tone::Plain => markdown::Style::default(),
-        Tone::Dim => markdown::Style::of(markdown::Modifier::DIM),
-        Tone::Red => markdown::Style::fg(markdown::Color::Red),
-        Tone::Yellow => markdown::Style::fg(markdown::Color::Yellow),
-    }
-}
-
 /// A line of the renderer's (a notice may hold several rows) in `tone`.
 pub(super) fn line(tone: Tone, text: &str) -> Vec<Line> {
-    let style = style(tone);
+    let style = tone.style();
     inert(text)
         .split('\n')
         .map(|row| Line::from(vec![markdown::Span::styled(row, style)]))
@@ -53,7 +43,7 @@ pub(super) fn input(text: &str) -> Vec<Line> {
 /// The approval's last line, where it was answered, and what was typed.
 pub(super) fn answered(prompt: &str, typed: &str) -> Line {
     Line::from(vec![
-        markdown::Span::styled(inert(prompt), style(Tone::Yellow)),
+        markdown::Span::styled(inert(prompt), Tone::Yellow.style()),
         markdown::Span::plain(inert(typed.trim_end_matches('\n'))),
     ])
 }
