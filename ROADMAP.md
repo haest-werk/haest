@@ -19,8 +19,8 @@ Scheduled work: each is a gap in what haest does today.
 | Tool costs | a price per tool call (charged when it starts, settled when it ends) is not built |
 | Remote agents | remote subagents, haest driving another agent through a child or WebSocket backend, and a broker server are not built |
 
-The cases haest leaves alone on purpose are the README's
-[Limitations](README.md#limitations): handling each would cost more than the case is worth.
+The cases haest leaves alone on purpose are in
+[docs/limitations.md](docs/limitations.md): handling each would cost more than the case is worth.
 
 ## Ideas, not scheduled
 

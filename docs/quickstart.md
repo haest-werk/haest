@@ -8,11 +8,14 @@ Each takes about five minutes. Every command here was run against a real model.
 ### 1. Install it and give it a key
 
 ```sh
-cargo install haest-cli               # puts `haest` on your PATH (macOS, Linux)
+brew install haest-werk/tap/haest     # Homebrew: prebuilt, puts `haest` on your PATH (macOS, Linux)
+cargo install haest-cli               # or from source, with Rust 1.95 or newer
 export OPENROUTER_API_KEY=...         # anthropic: models take ANTHROPIC_API_KEY, openai: OPENAI_API_KEY
 ```
 
-From a checkout, `cargo run -p haest-cli --` takes the same arguments as `haest`.
+Every [GitHub release](https://github.com/haest-werk/haest/releases/) also has a shell
+installer; the README's [Install](../README.md#install) has its command. From a checkout,
+`cargo run -p haest-cli --` takes the same arguments as `haest`.
 
 ### 2. Ask something
 
@@ -84,6 +87,8 @@ conversation as a turn ends, once the context is past 60% of the window.
 
 ### Next
 
+- The README's [Use the CLI](../README.md#use-the-cli): line mode or the TUI, slash commands,
+  keys, sessions and themes.
 - [howto.md](howto.md): one recipe per task (hooks, mod files, tools that change, the cache).
 - [settings.md](settings.md): every setting, its default, and where it may be set.
 - [examples/](examples/): runnable examples and config files, one line each.

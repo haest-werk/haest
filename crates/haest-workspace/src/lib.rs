@@ -128,8 +128,8 @@
 //! macOS), a swap through a temporary name, a save that lands during the
 //! apply, a power cut right after a write, a hard-linked file, and what a
 //! file written over does not keep (extended attributes, ACLs, a process
-//! that has it open). The list is in the
-//! [repository README](https://github.com/haest-werk/haest#limitations).
+//! that has it open). The list is in the repository's
+//! [docs/limitations.md](https://github.com/haest-werk/haest/blob/main/docs/limitations.md).
 //!
 //! [`Workspace`]: haest_core::workspace::Workspace
 //! [`Workspace::prompt_note`]: haest_core::workspace::Workspace::prompt_note

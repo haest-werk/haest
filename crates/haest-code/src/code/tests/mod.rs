@@ -158,7 +158,7 @@ fn code_never_calls_itself_even_when_allowlisted() {
 /// A resumed durable run answers a Code call the stop cut off as
 /// interrupted when the program may call a tool with side effects: it never
 /// runs that program again, so no inner call that already ran runs twice
-/// (the README's "Limitations").
+/// (docs/limitations.md).
 #[test]
 fn a_cut_off_program_that_may_write_is_reported_not_run_again() {
     let code = code_over(builtins(), &[]);
