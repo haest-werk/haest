@@ -17,7 +17,7 @@ use support::{
     ControlDir, FakeModel, Home, LOCAL_KEY, Reply,
     background::{Background, Peer, answered},
     bash,
-    reaped::{Found, Reaped, kill_tree},
+    reaped::{Found, Reaped, ReapedAsync, kill_tree},
     stderr, ty,
 };
 
@@ -288,6 +288,37 @@ fn a_tree_is_killed_to_its_last_grandchild() {
     let gone = || Found::read(grandchild.pid).is_none_or(|now| now.started != grandchild.started);
     while !gone() && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(
+        gone(),
+        "the grandchild runs on: {:?}",
+        Found::read(grandchild.pid)
+    );
+}
+
+/// A child tokio spawned, held in `ReapedAsync`, is killed to its last
+/// grandchild when it drops (as acp.rs's `haest acp` and the Bash it runs);
+/// `kill_on_drop` alone kills only the child.
+#[tokio::test]
+async fn an_async_child_is_killed_to_its_last_grandchild() {
+    use tokio::io::{AsyncBufReadExt, BufReader as AsyncReader};
+
+    let mut cmd = tokio::process::Command::new("sh");
+    cmd.args(["-c", "sleep 30 & echo $!; wait"])
+        .stdout(Stdio::piped())
+        .kill_on_drop(true);
+    let mut shell = ReapedAsync(cmd.spawn().unwrap());
+    let mut line = String::new();
+    AsyncReader::new(shell.stdout.take().unwrap())
+        .read_line(&mut line)
+        .await
+        .unwrap();
+    let grandchild = Found::read(line.trim().parse().unwrap()).expect("ps sees the sleep");
+    drop(shell);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let gone = || Found::read(grandchild.pid).is_none_or(|now| now.started != grandchild.started);
+    while !gone() && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert!(
         gone(),

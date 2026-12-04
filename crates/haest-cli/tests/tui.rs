@@ -79,22 +79,10 @@ fn answer_the_panes_questions(pty: &mut Pty) {
     pty.type_keys("\x1b[3;1R");
 }
 
-/// Waits up to `within` for `child` to exit: whether it did.
-fn exits(child: &mut Reaped, within: Duration) -> bool {
-    let deadline = Instant::now() + within;
-    while Instant::now() < deadline {
-        if child.try_wait().unwrap().is_some() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    child.try_wait().unwrap().is_some()
-}
-
 /// Waits up to 20 s for `child` to exit; its code.
 fn exit_code(child: &mut Reaped, pty: &Pty) -> Option<i32> {
     assert!(
-        exits(child, Duration::from_secs(20)),
+        child.exits(Duration::from_secs(20)),
         "haest still runs 20 s later:\n{:?}",
         pty.screen()
     );
@@ -197,7 +185,7 @@ fn hangs_up_at(home: &Home, typed: &str, at: &str) {
     assert!(there, "never showed {at:?}:\n{:?}", pty.screen());
     let shown = pty.hang_up();
     assert!(
-        exits(&mut child, Duration::from_secs(2)),
+        child.exits(Duration::from_secs(2)),
         "haest runs on 2 s after its terminal went away:\n{shown:?}"
     );
 }
@@ -258,7 +246,7 @@ fn a_signal_that_ends_haest_leaves_the_terminal_as_it_was() {
         );
         assert!(child.signal(sig), "{name}: not sent");
         assert!(
-            exits(&mut child, Duration::from_secs(2)),
+            child.exits(Duration::from_secs(2)),
             "{name}: haest runs on 2 s later:\n{:?}",
             pty.screen()
         );

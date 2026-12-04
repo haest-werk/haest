@@ -14,6 +14,7 @@ use std::{
     io::{self, Read},
     ops::{Deref, DerefMut},
     process::{Child, Command, Output},
+    time::{Duration, Instant},
 };
 
 pub(crate) struct Reaped(pub(crate) Child);
@@ -49,18 +50,65 @@ impl Reaped {
         matches!(self.0.try_wait(), Ok(None))
             && i32::try_from(self.0.id()).is_ok_and(|pid| signal(pid, sig))
     }
+
+    /// Waits up to `within` for the child to exit: whether it did
+    /// ([`Child::wait`] then says how, at once).
+    pub(crate) fn exits(&mut self, within: Duration) -> bool {
+        let deadline = Instant::now() + within;
+        while Instant::now() < deadline {
+            if self.0.try_wait().is_ok_and(|status| status.is_some()) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        self.0.try_wait().is_ok_and(|status| status.is_some())
+    }
 }
 
 impl Drop for Reaped {
     fn drop(&mut self) {
         // Not yet reaped, so its pid is still its own.
-        if matches!(self.0.try_wait(), Ok(None))
-            && let Some(root) = i32::try_from(self.0.id()).ok().and_then(Found::read)
-        {
-            kill_tree(root);
+        if matches!(self.0.try_wait(), Ok(None)) {
+            kill_tree_of(self.0.id());
         }
         let _ = self.0.kill();
         let _ = self.0.wait();
+    }
+}
+
+/// [`Reaped`] for a child tokio spawned (a test that drives haest over
+/// async pipes): its tree killed when it drops, while it is not yet
+/// reaped. Spawned with `kill_on_drop`, tokio then reaps it.
+pub(crate) struct ReapedAsync(pub(crate) tokio::process::Child);
+
+impl Drop for ReapedAsync {
+    fn drop(&mut self) {
+        // tokio says its id until it has reaped it: its pid is its own.
+        if let Some(pid) = self.0.id() {
+            kill_tree_of(pid);
+        }
+    }
+}
+
+impl Deref for ReapedAsync {
+    type Target = tokio::process::Child;
+
+    fn deref(&self) -> &tokio::process::Child {
+        &self.0
+    }
+}
+
+impl DerefMut for ReapedAsync {
+    fn deref_mut(&mut self) -> &mut tokio::process::Child {
+        &mut self.0
+    }
+}
+
+/// The child `pid`, not yet reaped, and every process under it, killed
+/// ([`kill_tree`]).
+fn kill_tree_of(pid: u32) {
+    if let Some(root) = i32::try_from(pid).ok().and_then(Found::read) {
+        kill_tree(root);
     }
 }
 

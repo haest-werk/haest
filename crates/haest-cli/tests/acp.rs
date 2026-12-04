@@ -19,7 +19,7 @@ use agent_client_protocol::{
     },
 };
 use serde_json::Value;
-use support::{FakeModel, Home, LOCAL_KEY, Reply, bash};
+use support::{FakeModel, Home, LOCAL_KEY, Reply, bash, reaped::ReapedAsync};
 use tokio::sync::mpsc;
 use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 
@@ -103,13 +103,15 @@ where
         "bash",
     ];
     let mut cmd = tokio::process::Command::from(home.command(&args));
-    let mut child = cmd
-        .env(LOCAL_KEY.0, LOCAL_KEY.1)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .unwrap();
+    // Killed with the Bash it runs, however the test ends.
+    let mut child = ReapedAsync(
+        cmd.env(LOCAL_KEY.0, LOCAL_KEY.1)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap(),
+    );
     let to_haest = child.stdin.take().unwrap().compat_write();
     let from_haest = child.stdout.take().unwrap().compat();
     let (tx, rx) = mpsc::unbounded_channel();

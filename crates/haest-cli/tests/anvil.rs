@@ -10,7 +10,7 @@
 mod support;
 
 use std::{
-    process::{Child, Command, Stdio},
+    process::{Command, Stdio},
     time::Duration,
 };
 
@@ -59,33 +59,10 @@ fn haest_on(home: &Home, args: &[&str], pty_end: &std::os::fd::OwnedFd) -> Comma
     cmd
 }
 
-/// The `haest` under test: killed and reaped when it drops, however the
-/// test ends.
-struct Running(Child);
-
-impl Running {
-    fn spawn(mut cmd: Command) -> Self {
-        Self(cmd.spawn().unwrap())
-    }
-
-    /// Waits up to `timeout` for it to exit: true when it has.
-    fn exits(&mut self, timeout: Duration) -> bool {
-        let deadline = std::time::Instant::now() + timeout;
-        while std::time::Instant::now() < deadline {
-            if self.0.try_wait().unwrap().is_some() {
-                return true;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        false
-    }
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
+/// `cmd` started: the `haest` under test, killed with the tools it runs and
+/// reaped when it drops, however the test ends.
+fn spawn(mut cmd: Command) -> Reaped {
+    Reaped(cmd.spawn().unwrap())
 }
 
 /// The REPL asks the choice once the turn has ended; the row typed goes
@@ -96,7 +73,7 @@ fn an_answered_choice_goes_back_as_the_crates_stamp() {
     let model = FakeModel::new([asking(), Reply::Text("Staging it is.".into())]);
     home.serve(&model);
     let (mut pty, end) = Pty::open();
-    let haest = Running::spawn(haest_on(&home, &["deploy"], &end));
+    let haest = spawn(haest_on(&home, &["deploy"], &end));
     drop(end);
     let asked = pty.wait_for(WAIT, |s| s.contains(ASKED)) && pty.wait_for_flushes(WAIT, 1);
     assert!(asked, "{}", pty.screen());
@@ -125,7 +102,7 @@ fn a_question_tells_the_terminal_an_answer_is_waited_for() {
     let (mut pty, end) = Pty::open();
     let mut cmd = haest_on(&home, &["deploy"], &end);
     cmd.env("TERM", "xterm-256color");
-    let haest = Running::spawn(cmd);
+    let haest = spawn(cmd);
     drop(end);
     let asked = pty.wait_for(WAIT, |s| s.contains(ASKED)) && pty.wait_for_flushes(WAIT, 1);
     assert!(asked, "{}", pty.screen());
@@ -158,7 +135,7 @@ fn ctrl_d_leaves_the_questions_for_a_reply_in_the_humans_words() {
     let model = FakeModel::new([asking(), Reply::Text("Fine, neither.".into())]);
     home.serve(&model);
     let (mut pty, end) = Pty::open();
-    let haest = Running::spawn(haest_on(&home, &["deploy"], &end));
+    let haest = spawn(haest_on(&home, &["deploy"], &end));
     drop(end);
     let asked = pty.wait_for(WAIT, |s| s.contains(ASKED)) && pty.wait_for_flushes(WAIT, 1);
     assert!(asked, "{}", pty.screen());
@@ -193,19 +170,13 @@ fn sigterm_at_a_hidden_answer_leaves_the_terminals_echo_on() {
         .stdin(tty())
         .stdout(tty())
         .stderr(tty());
-    let mut haest = Reaped(cmd.spawn().unwrap());
+    let mut haest = spawn(cmd);
     let asked = pty.wait_for(WAIT, |s| s.contains("API key (")) && pty.wait_for_flushes(WAIT, 1);
     assert!(asked, "{}", pty.screen());
     assert!(!keys_cooked(&end), "echo on at a hidden answer");
     assert!(haest.signal(libc::SIGTERM), "not sent");
-    let deadline = std::time::Instant::now() + WAIT;
-    let status = loop {
-        if let Some(status) = haest.try_wait().unwrap() {
-            break status;
-        }
-        assert!(std::time::Instant::now() < deadline, "{}", pty.screen());
-        std::thread::sleep(Duration::from_millis(50));
-    };
+    assert!(haest.exits(WAIT), "{}", pty.screen());
+    let status = haest.wait().unwrap();
     assert_eq!(status.signal(), Some(libc::SIGTERM), "{status}");
     assert!(keys_cooked(&end), "echo still off:\n{}", pty.screen());
 }
@@ -219,7 +190,7 @@ fn keys_handed_over_with_ctrl_d_answer_nothing() {
     let model = FakeModel::new([asking()]);
     home.serve(&model);
     let (mut pty, end) = Pty::open();
-    let haest = Running::spawn(haest_on(&home, &["deploy"], &end));
+    let haest = spawn(haest_on(&home, &["deploy"], &end));
     drop(end);
     let asked = pty.wait_for(WAIT, |s| s.contains(ASKED)) && pty.wait_for_flushes(WAIT, 1);
     assert!(asked, "{}", pty.screen());
@@ -243,13 +214,13 @@ fn a_peers_input_at_a_question_runs_with_no_key_pressed() {
     let (pty, end) = Pty::open();
     let flag = dir.flag();
     let socket = ["--control-socket", "command", flag.as_str(), "deploy"];
-    let haest = Running::spawn(haest_on(&home, &socket, &end));
+    let haest = spawn(haest_on(&home, &socket, &end));
     drop(end);
     let asked = pty.wait_for(WAIT, |s| s.contains(ASKED)) && pty.wait_for_flushes(WAIT, 1);
     assert!(asked, "{}", pty.screen());
     let mut send = home.command(&["ctl", "send", &dir.sid(), "from a peer", &flag]);
     send.stdout(Stdio::null()).stderr(Stdio::null());
-    let mut peer = Running::spawn(send);
+    let mut peer = spawn(send);
     let ran = pty.wait_for(WAIT, |s| s.contains("Heard the peer."));
     let sent = peer.exits(WAIT);
     drop(haest);
@@ -268,7 +239,7 @@ fn a_block_answered_before_a_clear_is_asked_again() {
     let model = FakeModel::new([asking(), Reply::Text("Staging it is.".into()), asking()]);
     home.serve(&model);
     let (mut pty, end) = Pty::open();
-    let haest = Running::spawn(haest_on(&home, &["deploy"], &end));
+    let haest = spawn(haest_on(&home, &["deploy"], &end));
     drop(end);
     let asked = pty.wait_for(WAIT, |s| s.contains(ASKED)) && pty.wait_for_flushes(WAIT, 1);
     assert!(asked, "{}", pty.screen());
@@ -300,7 +271,7 @@ fn a_block_drawn_as_written_is_asked_with_its_rows_listed() {
     let model = FakeModel::new([Reply::Text(format!("Pick.\n\n```anvil\n{fence}\n```\n"))]);
     home.serve(&model);
     let (pty, end) = Pty::open();
-    let haest = Running::spawn(haest_on(&home, &["deploy"], &end));
+    let haest = spawn(haest_on(&home, &["deploy"], &end));
     drop(end);
     let asked = pty.wait_for(WAIT, |s| s.contains(ASKED));
     drop(haest);
@@ -328,7 +299,7 @@ fn a_run_that_answers_once_never_asks() {
         let model = FakeModel::new([asking()]);
         home.serve(&model);
         let (pty, end) = Pty::open();
-        let mut haest = Running::spawn(haest_on(&home, args, &end));
+        let mut haest = spawn(haest_on(&home, args, &end));
         drop(end);
         let exited = haest.exits(WAIT);
         drop(haest);
