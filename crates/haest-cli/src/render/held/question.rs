@@ -116,14 +116,15 @@ impl<O: Write, E: Write> Renderer<O, E> {
 
     /// The terminal's own question on stderr, its line open for the answer
     /// (in the pane while it is up); from now on every other line waits,
-    /// and the terminal's status says what it waits for.
+    /// and the terminal's status says what it waits for. Both callers hold
+    /// the question; with none there is nothing to draw.
     fn draw_question(&mut self, text: &str) {
+        let Some(q) = &self.question else {
+            return;
+        };
+        let (hidden, tone, asked) = (q.hidden, q.tone, q.asked.clone());
         self.end_line();
         self.unspin();
-        let (hidden, tone) = self
-            .question
-            .as_ref()
-            .map_or((false, Tone::Warning), |q| (q.hidden, q.tone));
         if let Some(pane) = &self.pane {
             // Its blank row after a block goes in with its line, once it is
             // answered: meanwhile the pane keeps a row of its own above it.
@@ -136,9 +137,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             let _ = self.err.flush();
         }
         self.held.get_or_insert_with(Held::default);
-        if let Some(asked) = self.question.as_ref().map(|q| q.asked.clone()) {
-            self.report(Status::Blocked(asked));
-        }
+        self.report(Status::Blocked(asked));
         self.drew_question();
     }
 
