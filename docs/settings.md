@@ -970,17 +970,17 @@ flag          --durable
 
 ### `spinner`
 
-A spinner line on stderr while a turn works: what it does (thinking, the tool call that runs) and for how long.
-Drawn only when stderr is a terminal and stdout is the terminal or a file, so `-p` at a terminal has it and stdout stays the answer alone. Not through a pipe (`| tee out.md`: the answer would reach the screen after the spinner took its row), at a `TERM=dumb` terminal, with `--json` or `--stdio`, while the prompt is open (`haest attach` keeps it open during a turn), or while haest asks you something. Work no model or tool call shows (an automatic compaction, the hooks between steps) reads `working` once it has lasted half a second. The model's thinking, when its text streams, takes the spinner's place, and the spinner comes back once it pauses.
+A spinner line on stderr while a turn works, saying what it does (thinking, the tool call that runs) and for how long: auto (drawn when stderr is a terminal) or off.
+auto draws it only when stderr is a terminal and stdout is the terminal or a file, so `-p` at a terminal has it and stdout stays the answer alone. Not through a pipe (`| tee out.md`: the answer would reach the screen after the spinner took its row), at a `TERM=dumb` terminal, with `--json` or `--stdio`, while the prompt is open (`haest attach` keeps it open during a turn), or while haest asks you something. Work no model or tool call shows (an automatic compaction, the hooks between steps) reads `working` once it has lasted half a second. The model's thinking, when its text streams, takes the spinner's place, and the spinner comes back once it pauses.
 
-- Takes: `true` or `false` (also `1`/`0`, `on`/`off`, `yes`/`no`); a flag alone is `true`
-- Default: `true`
+- Takes: one of `auto`, `off`
+- Default: `auto`
 - Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
 
 ```text
-config.toml   spinner = false
-variable      HAEST_SPINNER=false
-flag          --spinner=false
+config.toml   spinner = "off"
+variable      HAEST_SPINNER=off
+flag          --spinner off
 ```
 
 ### `markdown`

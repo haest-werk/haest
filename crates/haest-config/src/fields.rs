@@ -91,6 +91,23 @@ haest_core::word_enum! {
 }
 
 haest_core::word_enum! {
+    /// Whether a line on stderr says what a running turn does (thinking,
+    /// the tool call that runs) and for how long: the `spinner` setting. It
+    /// changes no run, no file and no pipe. haest may add a mode in a minor
+    /// release.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+    #[non_exhaustive]
+    pub enum Spinner ("spinner") {
+        /// Drawn when stderr is a terminal that is not dumb, stdout is the
+        /// terminal or a file, and the run is not `--json` or `--stdio`.
+        #[default]
+        Auto = "auto",
+        /// Never drawn.
+        Off = "off",
+    }
+}
+
+haest_core::word_enum! {
     /// Whether haest tells the terminal what it is doing: the `term_status`
     /// setting. A report is an escape sequence on stderr that the terminal
     /// shows where it likes (a tab, a badge), never text on the screen.
@@ -144,10 +161,6 @@ pub const CORE_VARS: &[&str] = &[
 /// from [`Config::bare`] or the loader, and is changed field by field.
 #[derive(Clone, PartialEq)]
 #[non_exhaustive]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each bool is one on/off setting of its own, reached by its name"
-)]
 pub struct Config {
     /// What the runtime is handed.
     pub settings: Settings,
@@ -208,10 +221,10 @@ pub struct Config {
     /// How the answer shows on a terminal ([`Markdown`]). Default auto:
     /// drawn as markdown when stdout is a terminal.
     pub markdown: Markdown,
-    /// A spinner line on stderr while a turn works, when stderr is a
-    /// terminal (never with `--json` or `--stdio`). Default on: it changes
-    /// no run, no file and no pipe.
-    pub spinner: bool,
+    /// Whether a spinner line on stderr says what a running turn does
+    /// ([`Spinner`]). Default auto: when stderr is a terminal (never with
+    /// `--json` or `--stdio`).
+    pub spinner: Spinner,
     /// Whether haest reports its status to the terminal ([`TermStatus`]).
     /// Default auto: when stderr is a terminal.
     pub term_status: TermStatus,
@@ -234,8 +247,8 @@ impl Config {
     /// ([`Settings::bare`]), and the loader's own settings at their defaults:
     /// no profile, no trusted dirs, `env_passthrough = core`, no `env`, `mcp`
     /// off, no routing, a ring of 1000 frames, not driven over stdio, no
-    /// control socket, no broker link, no hooks, markdown drawn at a
-    /// terminal, the spinner on, the status reported to the terminal, `ui =
+    /// control socket, no broker link, no hooks, markdown and the spinner
+    /// drawn at a terminal, the status reported to the terminal, `ui =
     /// line`, `theme = ansi`.
     pub fn bare(cwd: impl Into<PathBuf>, home: impl Into<PathBuf>) -> Self {
         Settings::bare(cwd, home).into()
@@ -325,7 +338,7 @@ impl From<Settings> for Config {
             broker_access: BrokerAccess::Watch,
             hooks: HookSettings::default(),
             markdown: Markdown::Auto,
-            spinner: true,
+            spinner: Spinner::Auto,
             term_status: TermStatus::Auto,
             ui: UiMode::Line,
             theme: Self::DEFAULT_THEME.into(),

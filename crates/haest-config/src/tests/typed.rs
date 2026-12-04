@@ -109,6 +109,29 @@ async fn the_theme_is_ansi_unless_named() {
     assert_eq!(flag.config.get("theme").as_deref(), Some("my-own"));
 }
 
+/// `spinner`, `markdown` and `term_status` are spelled alike, `auto` or
+/// `off`: a file that says `off` turns each off, and one that says `false`
+/// is refused, naming the setting.
+#[tokio::test]
+async fn the_terminal_switches_are_auto_or_off() {
+    let off = "spinner = \"off\"\nmarkdown = \"off\"\nterm_status = \"off\"";
+    let c = run("/w", &[(USER_FILE, off)], &[], &[])
+        .await
+        .unwrap()
+        .config;
+    assert_eq!(
+        (c.spinner, c.markdown, c.term_status),
+        (Spinner::Off, Markdown::Off, TermStatus::Off)
+    );
+    for key in ["spinner", "markdown", "term_status"] {
+        let text = format!("{key} = false");
+        let err = run("/w", &[(USER_FILE, &text)], &[], &[])
+            .await
+            .unwrap_err();
+        assert_eq!(refused(&err), Some((&file(USER_FILE), key)), "{err}");
+    }
+}
+
 /// Every setting's bare value round-trips, and its example (what the settings
 /// reference shows) is a value it takes that is not the bare one.
 #[test]

@@ -5,7 +5,7 @@
 use std::{io::IsTerminal, process::ExitCode, sync::Arc};
 
 use haest::{
-    config::{ControlSocket, Loaded, TermStatus},
+    config::{ControlSocket, Loaded, Spinner, TermStatus},
     runtime::{Sandbox, Ui},
     session::{Hold, Hub, HubOptions, SessionPrompter, start},
 };
@@ -256,7 +256,7 @@ impl Stream {
         let config = &loaded.config;
         let term = Renderer::terminal(TerminalOptions {
             json: cli.args.json,
-            spinner: config.spinner,
+            spinner: config.spinner == Spinner::Auto,
             markdown: config.markdown,
             program_status: !stdio && config.term_status == TermStatus::Auto,
         })

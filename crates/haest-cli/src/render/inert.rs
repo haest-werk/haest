@@ -23,7 +23,7 @@ use super::{
 pub(crate) struct TerminalOptions {
     /// One JSON line per frame on stdout (`--json`).
     pub(crate) json: bool,
-    /// The `spinner` setting.
+    /// `spinner = auto`: the spinner may be drawn, where [`spins`] says.
     pub(crate) spinner: bool,
     /// The `markdown` setting.
     pub(crate) markdown: Markdown,
