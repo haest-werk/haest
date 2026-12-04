@@ -100,7 +100,7 @@ impl Agent {
         let model = resolved.model().to_string();
         let accepts = shared.facts().input_modalities(self.model_spec());
         let messages = fit_for_model(&messages, accepts.as_ref(), &model, &NoHooks);
-        let prefix = self.request_prefix(&model).await;
+        let prefix = self.request_prefix(&resolved).await;
         let mut req = prefix
             .request(model, messages, cancel.clone())
             .with_prewarm(true);

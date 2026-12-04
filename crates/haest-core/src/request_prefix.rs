@@ -10,7 +10,9 @@ use crate::{
     deps::AgentDeps,
     effort::fit_effort,
     messages::Message,
-    provider::{Effort, ProviderRequest, ThinkingDisplay, ToolSpec, WebSearchOptions},
+    provider::{
+        Effort, ProviderRequest, ResolvedModel, ThinkingDisplay, ToolSpec, WebSearchOptions,
+    },
 };
 
 /// The part of a [`ProviderRequest`] that comes before the history.
@@ -64,7 +66,7 @@ impl RequestPrefix {
     }
 }
 
-/// The prefix for one call of `model` (the provider's id) under `spec`: the
+/// The prefix for one call of `resolved` (what `spec` resolved to): the
 /// system prompt built now, the tools [`ToolSource::tools`](crate::ToolSource::tools)
 /// advertises now, `effort` fitted to what the model takes, and the deps'
 /// thinking display and web search; no routing key or tool baseline, which
@@ -72,7 +74,7 @@ impl RequestPrefix {
 pub(crate) async fn build_request_prefix(
     deps: &AgentDeps,
     spec: &str,
-    model: &str,
+    resolved: &ResolvedModel,
     effort: Option<Effort>,
 ) -> RequestPrefix {
     let tools = deps
@@ -92,7 +94,7 @@ pub(crate) async fn build_request_prefix(
         effort: fit_effort(
             effort,
             spec,
-            model,
+            resolved,
             deps.shared().facts().as_ref(),
             deps.shared().hooks().as_ref(),
         ),

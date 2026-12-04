@@ -267,7 +267,7 @@ impl Agent {
             Err(e) => return refuse(&self.model_spec, &report(&e), t),
         };
         let LoopRequest { mut req, change } = (self.basis())
-            .request(resolved.model(), &self.history, t.cancel.clone())
+            .request(&resolved, &self.history, t.cancel.clone())
             .await;
         // Sized before it is announced: a request too big to send never
         // went out, so no ModelStart says it did.

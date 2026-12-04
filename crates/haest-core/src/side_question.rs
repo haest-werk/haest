@@ -225,7 +225,7 @@ impl AgentView {
             messages.push(answered(&resolved, &exchange.response));
         }
         messages.push(asked(question));
-        let built = basis.request(resolved.model(), &messages, cancel.clone());
+        let built = basis.request(&resolved, &messages, cancel.clone());
         let mut req = built.await.req;
         // What the check fixes, the turn's own calls tell.
         basis.plan(&mut req);

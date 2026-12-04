@@ -93,6 +93,14 @@ endpoint_options! {
 /// default). With no effort, `summarized` asks a model that thinks unasked
 /// (Claude 5 and later) for its text at its own effort, and turns no
 /// thinking on anywhere else ([`summary_needs_effort`](Self::summary_needs_effort)).
+/// `off` sends what turns the model's thinking off, from Anthropic's
+/// per-model table (`disabled`, or `between_tools` on Sonnet 5.5). A model
+/// whose thinking nothing turns off (Opus 5.5, Fable, Mythos, which refuse
+/// `disabled`) is one whose
+/// [`Provider::reasoning_mandatory`](haest_core::Provider::reasoning_mandatory)
+/// says so, by the model id sent, so the loop sends it the cheapest effort
+/// in place of `off` and tells the human, with or without a catalog row
+/// and through a gateway alike.
 /// Thinking is replayed, with its signature, only to this provider.
 ///
 /// A request with a [`tool_baseline`](haest_core::ProviderRequest::tool_baseline)
@@ -136,7 +144,11 @@ pub struct AnthropicProvider {
     sender: Sender,
 }
 
-sender_provider!(AnthropicProvider, AnthropicOptions);
+sender_provider!(AnthropicProvider, AnthropicOptions;
+    fn reasoning_mandatory(&self, model: &str) -> bool {
+        thinking::reasoning_mandatory(model)
+    }
+);
 
 impl AnthropicProvider {
     /// Sends `req` and streams the answer (the

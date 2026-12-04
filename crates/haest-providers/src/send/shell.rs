@@ -118,9 +118,10 @@ macro_rules! endpoint_options {
 /// `with_headers_timeout`, `with_stall_timeout`, `id`, and the
 /// [`Provider`](haest_core::Provider)
 /// impl that forwards to `id` and its own inherent `stream`,
-/// `check_prewarm` and `summary_needs_effort`.
+/// `check_prewarm` and `summary_needs_effort`, with any trait method
+/// written after a `;` (one with no inherent twin: RS-PUB-10).
 macro_rules! sender_provider {
-    ($name:ident, $opts:ty $(, $field:ident: $init:expr)* $(,)?) => {
+    ($name:ident, $opts:ty $(, $field:ident: $init:expr)* $(,)? $(; $($method:tt)*)?) => {
         impl $name {
             /// A provider sending over `http` (the client itself, or an `Arc` of one
             /// the host shares) with the default [`RetryPolicy`](crate::RetryPolicy).
@@ -192,6 +193,8 @@ macro_rules! sender_provider {
             fn summary_needs_effort(&self, model: &str) -> bool {
                 $name::summary_needs_effort(self, model)
             }
+
+            $($($method)*)?
         }
     };
 }

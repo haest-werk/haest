@@ -267,6 +267,19 @@ pub trait Provider: Send + Sync {
     fn summary_needs_effort(&self, _model: &str) -> bool {
         false
     }
+
+    /// Whether `model`'s reasoning is mandatory here: it thinks whatever a
+    /// request says, so [`Effort::Off`] cannot turn it off (the API refuses
+    /// it, or the model thinks at its own default). The loop then sends the
+    /// cheapest effort the model takes in place of `off` and tells the
+    /// human, as for a catalog row whose
+    /// [`Reasoning::mandatory`](crate::catalog::Reasoning::mandatory) is set
+    /// ([`AgentHooks::on_effort_fitted`](crate::AgentHooks::on_effort_fitted)).
+    ///
+    /// The default says false: only the catalog row decides.
+    fn reasoning_mandatory(&self, _model: &str) -> bool {
+        false
+    }
 }
 
 crate::plug_ref! {

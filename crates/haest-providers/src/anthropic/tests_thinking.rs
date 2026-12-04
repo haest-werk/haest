@@ -3,7 +3,7 @@
 //! `summarized` (PLAN.md D81).
 
 use haest_core::{
-    catalog::OpenRouterEffort,
+    Provider,
     provider::{Effort, ThinkingDisplay},
 };
 use serde_json::json;
@@ -102,22 +102,36 @@ fn reasoning_off_turns_thinking_off_where_the_model_can() {
 }
 
 /// B5's other half: where `off` has nothing to send (the model's thinking
-/// cannot be turned off), the catalog row says reasoning is mandatory, so
-/// haest-core sends the cheapest level it lists instead and tells the
-/// human. Every direct Claude row is one or the other, never both.
+/// cannot be turned off), the provider says reasoning is mandatory, by the
+/// model id it sends, so haest-core sends the cheapest level instead and
+/// tells the human. A model that thinks only when asked is neither.
 #[test]
-fn a_direct_claude_row_is_reasoning_mandatory_exactly_where_off_has_nothing_to_send() {
-    let catalog = crate::Catalog::builtin();
-    let rows: Vec<_> = (catalog.models())
-        .filter_map(|m| Some((m.spec.strip_prefix("anthropic:")?, m)))
-        .collect();
-    assert!(!rows.is_empty());
-    for (model, row) in rows {
-        let cannot_stop = thinks_unasked(model) && super::thinking::thinking_off(model).is_none();
-        let mandatory = row.reasoning.as_ref().filter(|r| r.mandatory);
-        assert_eq!(mandatory.is_some(), cannot_stop, "{model}");
-        let lists_low = mandatory.is_none_or(|r| r.efforts.contains(&OpenRouterEffort::Low));
-        assert!(lists_low, "{model}: off goes to its cheapest level, low");
+fn reasoning_is_mandatory_exactly_where_off_has_nothing_to_send() {
+    let provider = AnthropicProvider::new(
+        AnthropicOptions::new("gateway", "k"),
+        haest_http::HttpClientRef::default(),
+    );
+    let mandatory = |model| Provider::reasoning_mandatory(&provider, model);
+    for model in [
+        "claude-opus-5-5",
+        "claude-fable-5-2",
+        "claude-mythos-5",
+        "claude-mythos-preview",
+        "anthropic.claude-opus-5-5-v1:0",
+        "claude-opus-6",
+    ] {
+        assert!(mandatory(model), "{model}");
+    }
+    for model in [
+        "claude-haiku-5-5",
+        "claude-opus-5",
+        "claude-sonnet-5",
+        "claude-sonnet-5-5",
+        "claude-opus-4-6",
+        "claude-haiku-4-5",
+        "gpt-5.5",
+    ] {
+        assert!(!mandatory(model), "{model}");
     }
 }
 

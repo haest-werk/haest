@@ -1,5 +1,5 @@
 //! Fitting the reasoning level ([`Effort`]) to what the current model accepts,
-//! by its catalog row ([`Reasoning`]). Pure.
+//! by its catalog row ([`Reasoning`]) and its provider. Pure.
 //!
 //! Like media fitting ([`crate::media`]), this happens per REQUEST and never
 //! touches the stored setting: `off` stays `off`, so switching to a model that
@@ -7,7 +7,8 @@
 //!
 //! The loop's one fit, [`fit_effort`]: `off` on a model whose reasoning is
 //! mandatory. OpenRouter answers `enabled: false` there with a 400 on every
-//! turn, so the model gets the cheapest thinking it takes instead.
+//! turn, and Anthropic `disabled` on a model that is always on, so the model
+//! gets the cheapest thinking it takes instead.
 //! [`nearest_accepted_effort`] is for provider adapters (`haest-providers`)
 //! whose API refuses any level it does not list.
 
@@ -16,7 +17,7 @@ use std::cmp::Reverse;
 use crate::{
     catalog::{ModelFacts, OpenRouterEffort, Reasoning},
     deps::AgentHooks,
-    provider::Effort,
+    provider::{Effort, ResolvedModel},
 };
 
 /// haest's own levels, cheapest first. OpenRouter's `minimal` has no haest name, so the floor is `low`.
@@ -51,28 +52,37 @@ fn cheapest_listed(r: &Reasoning) -> Option<Effort> {
     LEVELS.into_iter().find(|l| listed(r, *l))
 }
 
-/// The effort the model behind `spec` may receive: `effort` as asked unless it
-/// is [`Effort::Off`] and the host's catalog row says reasoning is mandatory.
+/// The effort `resolved` (the model behind `spec`) may receive: `effort` as
+/// asked unless it is [`Effort::Off`] and reasoning is mandatory there, by
+/// the host's catalog row ([`ModelFacts::reasoning`]) or by the provider
+/// ([`Provider::reasoning_mandatory`](crate::Provider::reasoning_mandatory)
+/// for the model id it sends).
 ///
-/// Then the answer is the cheapest haest level the row lists (`low` when it
-/// lists none), and [`AgentHooks::on_effort_fitted`] hears about it with
-/// `model` (the provider's model id, for the human). The row comes from
-/// [`ModelFacts::reasoning`]; a host that returns None there gets `effort`
-/// back unchanged. None stays None: the model's own default.
+/// Then the answer is the cheapest haest level the row lists (`low` without
+/// a row, or one that lists none), and [`AgentHooks::on_effort_fitted`]
+/// hears about it with the provider's model id, for the human. None stays
+/// None: the model's own default.
 pub(crate) fn fit_effort(
     effort: Option<Effort>,
     spec: &str,
-    model: &str,
+    resolved: &ResolvedModel,
     facts: &dyn ModelFacts,
     hooks: &dyn AgentHooks,
 ) -> Option<Effort> {
     if effort != Some(Effort::Off) {
         return effort;
     }
-    let Some(reasoning) = facts.reasoning(spec).filter(|r| r.mandatory) else {
+    let row = facts.reasoning(spec);
+    let model = resolved.model();
+    if !(row.as_ref().is_some_and(|r| r.mandatory)
+        || resolved.provider().reasoning_mandatory(model))
+    {
         return effort;
-    };
-    let used = cheapest_listed(&reasoning).unwrap_or(Effort::Low);
+    }
+    let used = row
+        .as_ref()
+        .and_then(cheapest_listed)
+        .unwrap_or(Effort::Low);
     hooks.on_effort_fitted(model, used);
     Some(used)
 }
@@ -132,37 +142,80 @@ pub fn nearest_accepted_effort(effort: Effort, accepted: &Reasoning) -> Option<O
 mod tests {
     use std::sync::Mutex;
 
+    use futures::StreamExt;
+
     use super::*;
+    use crate::provider::{Provider, ProviderRequest, ProviderStream};
 
     fn r(mandatory: bool, efforts: &[OpenRouterEffort]) -> Reasoning {
         Reasoning::new(efforts.iter().copied()).with_mandatory(mandatory)
     }
 
-    struct Mandatory(Mutex<Vec<Effort>>);
-    impl ModelFacts for Mandatory {
+    /// The catalog row of every model (None: no row), and what the hooks
+    /// heard, by model id.
+    struct Rows(Option<Reasoning>, Mutex<Vec<(String, Effort)>>);
+    impl ModelFacts for Rows {
         fn reasoning(&self, _: &str) -> Option<Reasoning> {
-            Some(r(true, &[OpenRouterEffort::Medium, OpenRouterEffort::High]))
+            self.0.clone()
         }
     }
-    impl AgentHooks for Mandatory {
-        fn on_effort_fitted(&self, _: &str, used: Effort) {
-            self.0.lock().unwrap().push(used);
+    impl AgentHooks for Rows {
+        fn on_effort_fitted(&self, model: &str, used: Effort) {
+            self.1.lock().unwrap().push((model.to_string(), used));
         }
+    }
+
+    /// A provider whose say on reasoning being mandatory is the bool, for
+    /// the model `m` only.
+    struct Says(bool);
+    impl Provider for Says {
+        fn id(&self) -> &str {
+            "p"
+        }
+        fn stream(&self, _: ProviderRequest) -> ProviderStream {
+            futures::stream::empty().boxed()
+        }
+        fn reasoning_mandatory(&self, model: &str) -> bool {
+            self.0 && model == "m"
+        }
+    }
+
+    /// What `effort` becomes for model `m` with this row and provider, and
+    /// what the hooks heard.
+    fn fit(effort: Option<Effort>, row: Option<&Reasoning>, says: bool) -> Fitted {
+        let rows = Rows(row.cloned(), Mutex::default());
+        let resolved = ResolvedModel::new(Says(says), "m");
+        let fitted = fit_effort(effort, "p:m", &resolved, &rows, &rows);
+        (fitted, rows.1.into_inner().unwrap())
+    }
+    type Fitted = (Option<Effort>, Vec<(String, Effort)>);
+
+    /// `used` went out in place of `off`, and the hooks heard so for `m`.
+    fn sent(used: Effort) -> Fitted {
+        (Some(used), vec![("m".into(), used)])
     }
 
     #[test]
     fn off_on_a_mandatory_model_becomes_its_cheapest_level_and_says_so() {
-        let hooks = Mandatory(Mutex::default());
-        assert_eq!(
-            fit_effort(Some(Effort::Off), "s", "m", &hooks, &hooks),
-            Some(Effort::Medium)
-        );
-        assert_eq!(*hooks.0.lock().unwrap(), [Effort::Medium]);
-        assert_eq!(
-            fit_effort(Some(Effort::High), "s", "m", &hooks, &hooks),
-            Some(Effort::High)
-        );
-        assert_eq!(fit_effort(None, "s", "m", &hooks, &hooks), None);
+        let row = r(true, &[OpenRouterEffort::Medium, OpenRouterEffort::High]);
+        let off = Some(Effort::Off);
+        assert_eq!(fit(off, Some(&row), false), sent(Effort::Medium));
+        let high = Some(Effort::High);
+        assert_eq!(fit(high, Some(&row), true), (high, vec![]));
+        assert_eq!(fit(None, Some(&row), true), (None, vec![]));
+    }
+
+    /// The provider knows a model whose reasoning is mandatory by the id it
+    /// sends, with no catalog row (or one that does not say so): `off`
+    /// becomes `low`, or the cheapest level a row lists.
+    #[test]
+    fn off_where_the_provider_says_reasoning_is_mandatory_becomes_low_and_says_so() {
+        let off = Some(Effort::Off);
+        let lists = r(false, &[OpenRouterEffort::Medium, OpenRouterEffort::High]);
+        assert_eq!(fit(off, None, true), sent(Effort::Low));
+        assert_eq!(fit(off, Some(&lists), true), sent(Effort::Medium));
+        assert_eq!(fit(off, Some(&lists), false), (off, vec![]));
+        assert_eq!(fit(off, None, false), (off, vec![]));
     }
 
     #[test]

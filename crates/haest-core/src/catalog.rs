@@ -67,7 +67,8 @@ pub trait ModelFacts: Send + Sync {
     }
 
     /// The spec's reasoning row (which efforts it takes); None = unknown,
-    /// effort sent as asked.
+    /// effort sent as asked unless the provider says the model's reasoning
+    /// is mandatory ([`Provider::reasoning_mandatory`](crate::Provider::reasoning_mandatory)).
     fn reasoning(&self, spec: &str) -> Option<Reasoning> {
         self.model_info(spec)?.reasoning
     }

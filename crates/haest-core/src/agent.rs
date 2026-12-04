@@ -43,7 +43,7 @@ use crate::{
     guard::{SharedWatch, TurnGuard},
     media::fit_for_model,
     messages::{Message, StopReason, Usage},
-    provider::Effort,
+    provider::{Effort, ResolvedModel},
     request_prefix::RequestPrefix,
     threshold::Watch,
 };
@@ -438,15 +438,14 @@ impl Agent {
 
     /// Everything a model call sends ahead of the history; compaction reuses it.
     ///
-    /// `model` is the provider's model id the spec resolved to
-    /// ([`ResolvedModel::model`](crate::ResolvedModel::model)). Builds the
-    /// system prompt and the tool list afresh; a model that takes
-    /// mid-conversation tool changes also gets the conversation's tool
-    /// baseline, so every request of the conversation (the loop's, the
-    /// compaction summary, a pre-warm, a side question) sends the same
-    /// `tools`.
-    pub(crate) async fn request_prefix(&self, model: &str) -> RequestPrefix {
-        self.basis().prefix(model).await
+    /// `resolved` is what the spec resolved to: its provider has a say in the
+    /// effort, its model id is the one sent. Builds the system prompt and the
+    /// tool list afresh; a model that takes mid-conversation tool changes
+    /// also gets the conversation's tool baseline, so every request of the
+    /// conversation (the loop's, the compaction summary, a pre-warm, a side
+    /// question) sends the same `tools`.
+    pub(crate) async fn request_prefix(&self, resolved: &ResolvedModel) -> RequestPrefix {
+        self.basis().prefix(resolved).await
     }
 
     /// History as the current model may receive it (media it cannot take is withheld, with a note).

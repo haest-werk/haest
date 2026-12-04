@@ -12,7 +12,7 @@ use crate::{
     cache::{CachePolicyRef, PlanFix, RequestShape},
     deps::AgentDeps,
     messages::{Message, ToolChangeMessage},
-    provider::{Effort, ProviderRequest, ToolSpec},
+    provider::{Effort, ProviderRequest, ResolvedModel, ToolSpec},
     request_prefix::{RequestPrefix, build_request_prefix},
 };
 
@@ -40,13 +40,13 @@ pub(crate) struct LoopRequest {
 }
 
 impl Basis<'_> {
-    /// Everything a model call of `model` (the provider's id) sends ahead of
-    /// the history: the system prompt and the tools built now, the effort
-    /// fitted, the routing key, and for a model that takes mid-conversation
-    /// tool changes the conversation's tool baseline, so every request of
-    /// the conversation sends the same `tools`.
-    pub(crate) async fn prefix(&self, model: &str) -> RequestPrefix {
-        let built = build_request_prefix(self.deps, self.model_spec, model, self.effort).await;
+    /// Everything a model call of `resolved` sends ahead of the history: the
+    /// system prompt and the tools built now, the effort fitted, the routing
+    /// key, and for a model that takes mid-conversation tool changes the
+    /// conversation's tool baseline, so every request of the conversation
+    /// sends the same `tools`.
+    pub(crate) async fn prefix(&self, resolved: &ResolvedModel) -> RequestPrefix {
+        let built = build_request_prefix(self.deps, self.model_spec, resolved, self.effort).await;
         RequestPrefix {
             routing_key: self.routing_key.map(str::to_string),
             tool_baseline: self.tool_baseline(&built.tools),
@@ -60,17 +60,19 @@ impl Basis<'_> {
         sendable_for(self.deps, self.model_spec, messages, model)
     }
 
-    /// The loop's request of `messages` to `model`: the [`prefix`](Self::prefix),
-    /// then `messages` as the model may receive them, without an answer a
-    /// durable resume went past, then the tool change they call for, if any.
-    /// Its cache plan is the default until [`plan`](Self::plan) plans it.
+    /// The loop's request of `messages` to `resolved`: the
+    /// [`prefix`](Self::prefix), then `messages` as the model may receive
+    /// them, without an answer a durable resume went past, then the tool
+    /// change they call for, if any. Its cache plan is the default until
+    /// [`plan`](Self::plan) plans it.
     pub(crate) async fn request(
         &self,
-        model: &str,
+        resolved: &ResolvedModel,
         messages: &[Message],
         cancel: CancellationToken,
     ) -> LoopRequest {
-        let prefix = self.prefix(model).await;
+        let prefix = self.prefix(resolved).await;
+        let model = resolved.model();
         let mut messages = self.sendable(&past_cut_answers(messages), model);
         // The one place a tool change is found: on the tools this call
         // would send, after every hook had its say.

@@ -968,16 +968,6 @@
             "file"
           ],
           "contextWindow": 1000000,
-          "reasoning": {
-            "mandatory": true,
-            "efforts": [
-              "max",
-              "xhigh",
-              "high",
-              "medium",
-              "low"
-            ]
-          },
           "pricing": {
             "input": 8,
             "cachedInput": 0.2,
@@ -1004,16 +994,6 @@
             "file"
           ],
           "contextWindow": 1000000,
-          "reasoning": {
-            "mandatory": true,
-            "efforts": [
-              "max",
-              "xhigh",
-              "high",
-              "medium",
-              "low"
-            ]
-          },
           "pricing": {
             "input": 4,
             "cachedInput": 0.2,

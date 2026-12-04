@@ -225,6 +225,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   it runs on; once `grace` is over, SIGKILL to every group left. From then
   on a child started is killed at once. A durable run's detached job is not
   among them. Unix only.
+- haest-core: `Provider::reasoning_mandatory(model)`, default false:
+  whether the model's reasoning is mandatory on that provider, so the
+  loop sends the cheapest effort in place of `off` and tells the human,
+  as for a catalog row that says so. `AnthropicProvider` answers it from
+  Anthropic's per-model table (under Fixes).
 
 ### Breaking changes
 
@@ -284,13 +289,20 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   (no up-front thinking) on Sonnet 5.5, which refuses `disabled`. Opus
   5.5, Fable and Mythos refuse both: their thinking cannot be turned off.
   There `off` thought at the model's own default effort, with no word to
-  the human; the catalog rows `anthropic:claude-opus-5-5` and
-  `anthropic:claude-fable-5-2` now say reasoning is mandatory,
-  so `off` sends their cheapest level, `low`, and the human is told once.
-  A Mythos model has no catalog row and still gets nothing. A conversation
-  at `off` on any of these models, saved before this, writes its prompt
-  cache once more when resumed: a changed thinking setting starts a new
-  cached prefix.
+  the human; now it sends `low` and the human is told once (next entry).
+  A conversation at `off` on any of these models, saved before this,
+  writes its prompt cache once more when resumed: a changed thinking
+  setting starts a new cached prefix.
+- haest-providers, haest-core: `effort = off` on a Claude model whose
+  thinking cannot be turned off (Opus 5.5, Fable, Mythos) sent `low` and
+  told the human only where a catalog row said reasoning is mandatory, so
+  a Mythos model (no row) and a providers.json `"type": "anthropic"`
+  gateway serving one of them still thought at the model's own default,
+  with no word. The Anthropic provider now says so itself, by the model id
+  it sends (`Provider::reasoning_mandatory`, under Added): `off` sends
+  `low` there and the human is told once, with or without a row, directly
+  and through a gateway. The `anthropic:claude-opus-5-5` and
+  `anthropic:claude-fable-5-2` rows no longer carry a reasoning row.
 - haest-cli: input counts that add up past `u64::MAX` (a provider's
   numbers summed to their cap) stop there on the cost line: a debug build
   panicked, a release build showed a wrapped-around count.

@@ -29,7 +29,7 @@ impl Sizer {
             .models()
             .resolve(agent.model_spec())
             .ok()?;
-        let prefix = agent.request_prefix(resolved.model()).await;
+        let prefix = agent.request_prefix(&resolved).await;
         Some(Self {
             system: prefix.system,
             tools: prefix.tools,

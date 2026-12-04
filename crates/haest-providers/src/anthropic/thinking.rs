@@ -68,10 +68,10 @@ pub(crate) fn thinks_unasked(model: &str) -> bool {
 /// no effort: every one of these defaults to `high` or `medium`. None for
 /// the models whose thinking cannot be turned off (Opus 5.5, Fable, Mythos:
 /// a 400 with either), for a model haest does not know, and for one that
-/// thinks only when asked (no `thinking` field is off there). The first
-/// kind never gets here from a catalog row: those rows say reasoning is
-/// mandatory, so haest-core sends `low` in place of `off` and says so.
-pub(super) fn thinking_off(model: &str) -> Option<Value> {
+/// thinks only when asked (no `thinking` field is off there). The first two
+/// kinds never get here through the loop: their [`reasoning_mandatory`],
+/// so haest-core sends `low` in place of `off` and says so.
+fn thinking_off(model: &str) -> Option<Value> {
     match claude_model(model)? {
         ("haiku", Some((5, 5))) | ("opus" | "sonnet", Some((5, 0))) => {
             Some(json!({"type": "disabled"}))
@@ -79,6 +79,15 @@ pub(super) fn thinking_off(model: &str) -> Option<Value> {
         ("sonnet", Some((5, 5))) => Some(json!({"type": "between_tools"})),
         _ => None,
     }
+}
+
+/// Whether `model`'s reasoning is mandatory: it [`thinks_unasked`] and
+/// nothing turns that off ([`thinking_off`] has no value for it). That is
+/// Anthropic's "Always on" (Opus 5.5, Fable, Mythos, which answer `disabled`
+/// with a 400), and a later Claude the table does not name yet, which gets
+/// the cheapest effort rather than its own default.
+pub(crate) fn reasoning_mandatory(model: &str) -> bool {
+    thinks_unasked(model) && thinking_off(model).is_none()
 }
 
 fn budget(effort: Effort) -> u32 {
