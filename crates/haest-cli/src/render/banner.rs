@@ -22,7 +22,7 @@ use self::fold::fold;
 pub(crate) use self::mascot::Mascot;
 use super::{Renderer, tool::Block};
 use crate::{
-    markdown::{DIM, Line, Modifier, Span, Style},
+    markdown::{DIM, Line, Modifier, Span, Style, one_line},
     palette,
 };
 
@@ -64,8 +64,14 @@ impl<O: Write, E: Write> Renderer<O, E> {
         let look = (!self.no_color).then_some(&*palette);
         let art = self.color.then(|| welcome.mascot.rows(look));
         let mascot = art.as_deref().map(|rows| (rows, welcome.mascot.width()));
+        // Where styles do not show (a log), no width is known to fold at.
+        let width = if self.color {
+            (self.columns)().saturating_sub(1)
+        } else {
+            usize::MAX
+        };
         let mut rows = vec![Line::default()];
-        rows.extend(beside(mascot, &text, (self.columns)().saturating_sub(1)));
+        rows.extend(beside(mascot, &text, width));
         self.put_block(Block { rows, whole: None });
     }
 }
@@ -78,8 +84,9 @@ fn text_rows(welcome: &Welcome, place: Option<String>) -> Vec<Line> {
         Span::styled("haest", Style::of(Modifier::BOLD)),
         Span::styled(format!(" {}", env!("CARGO_PKG_VERSION")), DIM),
     ]);
-    let mut model = vec![welcome.model.clone()];
-    model.extend(welcome.effort.clone());
+    // From `--model`, a variable or a file: shown, never acted on.
+    let mut model = vec![one_line(&welcome.model)];
+    model.extend(welcome.effort.as_deref().map(one_line));
     model.push(format!("{} workspace", welcome.workspace));
     if welcome.restored > 0 {
         let s = if welcome.restored == 1 { "" } else { "s" };

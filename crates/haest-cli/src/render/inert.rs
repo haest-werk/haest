@@ -37,10 +37,11 @@ impl Renderer<std::io::Stdout, std::io::Stderr> {
     /// spinner is drawn only where [`spins`] says. The answer is drawn as
     /// markdown only when `markdown` says auto, stdout is a terminal that is
     /// not dumb (`TERM=dumb`: no escapes), and the stream is not `--json`.
-    /// The status is reported, as `program_status` asks, when stderr is a
-    /// terminal that is not dumb (wherever stdout goes) and the stream is
-    /// not `--json`, in the form the terminal takes ([`Target::of`]). With
-    /// `NO_COLOR` set ([`no_color`]) nothing it writes carries a color.
+    /// Styles go to stderr, the human's turn is drawn as a block there, and
+    /// the status is reported as `program_status` asks (wherever stdout
+    /// goes, never with `--json`, in the form the terminal takes:
+    /// [`Target::of`]), all only where [`styles`] says. With `NO_COLOR` set
+    /// ([`no_color`]) nothing it writes carries a color.
     pub(crate) fn terminal(opts: TerminalOptions) -> Self {
         let TerminalOptions {
             json,
@@ -49,13 +50,13 @@ impl Renderer<std::io::Stdout, std::io::Stderr> {
             program_status,
         } = opts;
         let stdout = std::io::stdout();
-        let color = std::io::stderr().is_terminal();
         let file = is_a_file(&stdout);
         let term = std::env::var_os("TERM");
+        let color = styles(&std::io::stderr(), term.as_deref());
         let dumb = term.as_deref() == Some(OsStr::new("dumb"));
         let draws = !json && markdown == Markdown::Auto && stdout.is_terminal() && !dumb;
         let spinner = spinner && spins(&stdout, term);
-        let reports = program_status && color && !dumb;
+        let reports = program_status && color;
         let to = reports
             .then(|| Target::of(|name| std::env::var(name).ok()))
             .flatten();
@@ -64,7 +65,7 @@ impl Renderer<std::io::Stdout, std::io::Stderr> {
             .with_spinner(spinner)
             .with_program_status(to)
             .with_wall_clock(super::cost::local_time)
-            .with_echo(color && !dumb)
+            .with_echo(color)
             .tool_blocks(stderr_columns);
         // Byte for byte only into a file: a pipe can end on this terminal
         // (`| tee out.md`), right where a question is asked.
@@ -88,6 +89,14 @@ impl Renderer<std::io::Stdout, std::io::Stderr> {
 /// (cargo draws no progress bar there either).
 fn spins(stdout: &(impl AsFd + IsTerminal), term: Option<OsString>) -> bool {
     (stdout.is_terminal() || is_a_file(stdout)) && term.as_deref() != Some(OsStr::new("dumb"))
+}
+
+/// Styles (bold, dim, color) go to `stderr`, at a terminal of type `term`:
+/// it is a terminal, and not a dumb one, which would show each escape as
+/// text. What else writes escapes to stderr (the human's turn drawn as a
+/// block, the status reported to the terminal) asks this too.
+fn styles(stderr: &impl IsTerminal, term: Option<&OsStr>) -> bool {
+    stderr.is_terminal() && term != Some(OsStr::new("dumb"))
 }
 
 /// `NO_COLOR`'s value (`value`) asks for no color: it is set and not
@@ -238,5 +247,19 @@ mod tests {
             !spins(&screen, Some("dumb".into())),
             "it cannot erase a line"
         );
+    }
+
+    /// Styles go to a stderr that is a terminal taking escapes: never to a
+    /// pipe or a file, and never to a dumb terminal, which would show each
+    /// escape as text.
+    #[test]
+    fn styles_go_only_to_a_terminal_that_takes_escapes() {
+        let xterm = Some(OsStr::new("xterm-256color"));
+        let (_keyboard, screen) = crate::ask::tests::terminal();
+        assert!(styles(&screen, xterm));
+        assert!(styles(&screen, None), "no TERM is no dumb terminal");
+        assert!(!styles(&screen, Some(OsStr::new("dumb"))), "dumb");
+        let (_reader, pipe) = std::io::pipe().unwrap();
+        assert!(!styles(&std::os::fd::OwnedFd::from(pipe), xterm), "a pipe");
     }
 }

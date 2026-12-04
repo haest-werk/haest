@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::render::inert;
+use crate::{markdown::tabs, render::inert};
 
 /// The working directory, and how it is shown.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,10 +76,17 @@ pub(crate) fn checkout(home: &Path, rel: &str, branch: &str) -> PathBuf {
 }
 
 /// `path` as the terminal shows it: under `home` after `~`, anywhere else
-/// as it is; [`inert`].
+/// as it is; [`on_one_row`].
 pub(crate) fn shown(path: &Path, home: &Path) -> String {
     let shown = under_home(path, home).unwrap_or_else(|| path.display().to_string());
-    inert(&shown).into_owned()
+    on_one_row(&shown)
+}
+
+/// A name from the file system (a directory's, a branch's) as one row of
+/// the screen shows it: [`inert`], a tab as spaces and a line break as
+/// `\n`, so neither moves the cursor off the row.
+fn on_one_row(name: &str) -> String {
+    tabs(&inert(name).replace('\n', "\\n"), 0)
 }
 
 /// `path` with `home` as `~`, when it is under it (a home of `/`, which
@@ -121,7 +128,7 @@ fn branch(dir: &Path) -> Option<String> {
         }
         None => head.get(..7)?,
     };
-    (!name.is_empty()).then(|| inert(name).into_owned())
+    (!name.is_empty()).then(|| on_one_row(name))
 }
 
 #[cfg(test)]
@@ -178,6 +185,21 @@ mod tests {
         std::fs::write(repo.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
         place.look_again();
         assert_eq!(place.line(), "~/repo (main)");
+    }
+
+    /// A tab or a line break in the directory's name or the branch's is
+    /// shown on the one row, never acted on: a tab would jump to the
+    /// terminal's next tab stop past the row's width, a line break start a
+    /// row at the left edge.
+    #[test]
+    fn a_tab_or_a_line_break_in_the_place_stays_on_its_row() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = checkout(tmp.path(), "a\tb\nc", "fix\tit\nnow");
+        let line = Place::of(dir, tmp.path()).line();
+        assert!(!line.contains(['\t', '\n']), "{line:?}");
+        for part in ["a", "b", "c", "fix", "it", "now"] {
+            assert!(line.contains(part), "{line:?}");
+        }
     }
 
     #[test]

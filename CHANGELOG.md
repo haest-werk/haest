@@ -373,7 +373,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   its mane a darker shade of it; the horses keep their own colors in any
   theme, 24-bit where `COLORTERM` says so, else from the 256-color
   palette. With `NO_COLOR` the mascot is its silhouette in the terminal's
-  own text color; into a pipe there is none. Each row of the banner's
+  own text color; into a pipe or a file there is none, and the rows are
+  not folded, as no width is known there. Each row of the banner's
   text now folds inside its column at the terminal's width, never back
   under the mascot: between the ` · ` parts, then at a space, then after a
   path's `/`, and it cuts a name only when the name is wider than the
@@ -452,6 +453,18 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 
 ### Fixes
 
+- haest-cli: the banner drew the model and the effort as they were set,
+  so one from `--model`, `HAEST_MODEL` or a config file that carried an
+  escape sequence acted on the terminal. They are now shown inert, a tab
+  or a line break as a space, as the TUI's status rows show them.
+- haest-cli: a tab or a line break in the working directory's name or
+  the git branch's ran the banner's and the TUI's status rows past the
+  screen's width (a tab jumps to the next tab stop) or broke them at the
+  left edge. A tab is now shown as spaces and a line break as `\n`.
+- haest-cli: at a terminal with `TERM=dumb`, stderr got styles (bold,
+  dim, colors) as escape sequences the terminal shows as text. It now
+  gets none, nor the banner's mascot, as the answer, the human's turn
+  and the status reported to the terminal already did not.
 - haest-cli: a question haest asks (an approval, an ANVIL question,
   `/theme`'s) right after a block had no blank row before it, in the line
   mode and in the TUI's transcript; it now has one, as everything after a

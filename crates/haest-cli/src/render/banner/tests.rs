@@ -171,3 +171,40 @@ fn the_banner_is_plain_where_styles_do_not_show() {
     assert!(shown.contains("\x1b[1mhaest"), "{shown:?}");
     assert!(shown.contains('█'), "{shown:?}");
 }
+
+/// A model or an effort that carries an escape (from `--model`,
+/// `HAEST_MODEL` or a config file) is shown inert: nothing the banner
+/// writes acts on the terminal.
+#[test]
+fn the_model_and_the_effort_are_shown_inert() {
+    let hostile = Welcome {
+        model: "anthropic:x\x1b[2J\x1b[H".into(),
+        effort: Some("low\x1b]0;title\x07".into()),
+        ..welcome()
+    };
+    for row in text_rows(&hostile, None) {
+        let text = row.text();
+        assert!(!text.contains(['\x1b', '\x07']), "{text:?}");
+    }
+}
+
+/// Where stderr is no terminal (a log), the banner's rows are not folded:
+/// no width is known there, so none is made up.
+#[test]
+fn into_a_pipe_the_banner_rows_are_not_folded() {
+    let tty = Tty::default();
+    let (out, err) = tty.pipes();
+    let home = std::path::Path::new("/nowhere/home");
+    let cwd = home.join("a/very/long/working/directory/that/no/terminal/is/narrow/enough/for");
+    let place = crate::place::Place::of(cwd, home);
+    let line = place.line();
+    let mut r = Renderer::new(out, err, false, false)
+        .tool_blocks(|| 30)
+        .at_place(place);
+    r.banner(&welcome());
+    let shown = tty.err();
+    assert!(
+        shown.lines().any(|row| row == line),
+        "{line:?} in {shown:?}"
+    );
+}
