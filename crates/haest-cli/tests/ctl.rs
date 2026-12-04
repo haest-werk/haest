@@ -13,19 +13,9 @@ use std::{
 
 use serde_json::{Value, json};
 use support::{
-    ControlDir, FakeModel, Home, LOCAL_KEY, Parent, Reply, bash, pty::Pty, reaped::Reaped, stderr,
-    ty,
+    ControlDir, FakeModel, Home, LOCAL_KEY, Parent, Reply, bash, ctl, pty::Pty, reaped::Reaped,
+    stderr, stdout, ty,
 };
-
-/// `haest ctl <args>` run to its end.
-fn ctl(home: &Home, dir: &ControlDir, args: &[&str]) -> std::process::Output {
-    let flag = dir.flag();
-    home.haest(&[&["ctl"], args, &[flag.as_str()]].concat(), &[])
-}
-
-fn stdout(out: &std::process::Output) -> String {
-    String::from_utf8_lossy(&out.stdout).into_owned()
-}
 
 fn mode(path: &Path) -> u32 {
     std::fs::metadata(path).unwrap().permissions().mode() & 0o777

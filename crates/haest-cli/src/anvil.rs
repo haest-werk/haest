@@ -23,9 +23,9 @@
 //!
 //! `haest attach` draws the blocks and asks none (`asks_anything` says
 //! when it tells the human so); `--json` and `--stdio` never ask. `-p`
-//! without `--json`, `haest acp` and a background session with no broker
-//! link that answers asks have the mod off: no block taught, no stamp
-//! framed ([`Front::anvil`](crate::front::Front::anvil)).
+//! without `--json`, `haest acp` and a background session have the mod
+//! off: no block taught, no stamp framed
+//! ([`Front::anvil`](crate::front::Front::anvil)).
 
 mod draw;
 mod open;

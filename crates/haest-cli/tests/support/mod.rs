@@ -143,6 +143,17 @@ pub(crate) fn stderr(out: &Output) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
 }
 
+pub(crate) fn stdout(out: &Output) -> String {
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// `haest ctl <args>` in `home`, against the sockets in `dir`, run to its
+/// end.
+pub(crate) fn ctl(home: &Home, dir: &ControlDir, args: &[&str]) -> Output {
+    let flag = dir.flag();
+    home.haest(&[&["ctl"], args, &[flag.as_str()]].concat(), &[])
+}
+
 /// One answer of the [`FakeModel`].
 #[derive(Debug, Clone)]
 pub(crate) enum Reply {

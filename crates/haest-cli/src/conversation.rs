@@ -70,9 +70,7 @@ pub(crate) async fn run(cli: &Cli, mut loaded: Loaded) -> ExitCode {
         () if stdio => Front::Stdio,
         () if args.json => Front::Json,
         () if print => Front::Print,
-        () if daemon.is_some() => Front::Background {
-            answered: BrokerLink::of(&loaded).is_some_and(|link| link.answers_asks()),
-        },
+        () if daemon.is_some() => Front::Background,
         () => Front::Terminal,
     };
     front.anvil(&mut loaded.config.settings);

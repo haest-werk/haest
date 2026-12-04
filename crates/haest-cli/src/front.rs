@@ -11,10 +11,9 @@ pub(crate) enum Front {
     /// block once the turn has ended.
     Terminal,
     /// A background session's own process. A terminal that attaches
-    /// (`haest attach`) draws ANVIL blocks and asks none; `answered`: a
-    /// broker link that may answer asks (`broker_access = command`) is
-    /// set, and its peer answers them.
-    Background { answered: bool },
+    /// (`haest attach`) draws ANVIL blocks and asks none, and a broker
+    /// link's turns are an agent's, never the human's answer.
+    Background,
     /// `--stdio`: a parent program drives the conversation.
     Stdio,
     /// `--json`: a program reads the frames.
@@ -32,7 +31,7 @@ impl Front {
     pub(crate) fn always_lines(self) -> Option<&'static str> {
         match self {
             Self::Terminal => None,
-            Self::Background { .. } => Some("a background session"),
+            Self::Background => Some("a background session"),
             Self::Stdio => Some("--stdio"),
             Self::Json => Some("--json"),
             Self::Print => Some("-p"),
@@ -42,20 +41,21 @@ impl Front {
 
     /// Leaves in `settings.anvil` (the kinds the setting asks for) only
     /// what is answered here. The setting names what the front end answers,
-    /// so it stands where something can: the REPL, a background session
-    /// with a broker link that answers asks, and the program driving
+    /// so it stands where something can: the REPL, and the program driving
     /// `--stdio` or reading `--json`, which set it for themselves. None
     /// where nothing answers a block: a print run ends with its answer, no
-    /// ACP client draws a block, and a background session with no such
-    /// link has only `haest attach`, which draws the blocks and asks none.
-    /// This is the one place it is decided: the settings the runtime is
-    /// built from carry the result, so the subagents and what the
-    /// conversation reports it offers say the same.
+    /// ACP client draws a block, and a background session has only
+    /// `haest attach`, which draws the blocks and asks none, and a broker
+    /// link, whose turns are an agent's: one that carries a stamp is told
+    /// to the model as not the human's and counts against
+    /// `max_agent_turns` (PLAN.md D80). This is the one place it is
+    /// decided: the settings the runtime is built from carry the result, so
+    /// the subagents and what the conversation reports it offers say the
+    /// same.
     pub(crate) fn anvil(self, settings: &mut Settings) {
         let answered = match self {
             Self::Terminal | Self::Stdio | Self::Json => true,
-            Self::Background { answered } => answered,
-            Self::Print | Self::Acp => false,
+            Self::Background | Self::Print | Self::Acp => false,
         };
         if !answered {
             settings.anvil = AnvilKinds::NONE;

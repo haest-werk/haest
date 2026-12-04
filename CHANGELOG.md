@@ -499,9 +499,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   user turn is not framed. That is `-p` or a prompt piped in, without
   `--json` (the run ends with its answer); `haest acp` (no ACP client
   draws a block, so an editor showed one as a code block); and a
-  background session with no broker link that answers asks
-  (`broker_access = command`), since `haest attach` draws the blocks and
-  asks none. The REPL, `--json` and `--stdio` keep the kinds `anvil`
+  background session, since `haest attach` draws the blocks and asks
+  none, and a broker link's turns are an agent's: one carrying a
+  `<stamp>` reaches the model as not the human's and counts against
+  `max_agent_turns`. The REPL, `--json` and `--stdio` keep the kinds `anvil`
   names, as before, and what a conversation reports it offers (the
   inventory's `anvil`) says the same.
 - haest-cli: what OpenAI's refused thinking summary suggests now works
