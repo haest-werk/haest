@@ -6,7 +6,7 @@ mod support;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use support::{ControlDir, FakeModel, Home, LOCAL_KEY, Parent, Reply, bash, stderr, ty};
+use support::{ControlDir, FakeModel, Home, LOCAL_KEY, Parent, Reply, bash, ctl, stderr, ty};
 
 fn wait(input: Value) -> Reply {
     Reply::Tool("Wait".into(), input)
@@ -305,9 +305,9 @@ fn ctl_wake_while_the_turn_runs_is_refused_at_once_and_taken_once_it_waits() {
     parent.turn("t1", "deploy, then wait for go");
     let sid = dir.sid();
     let wake = |payload: &str| {
-        let args = ["ctl", "wake", &sid[..8], "go", payload, flag.as_str()];
         let started = std::time::Instant::now();
-        (home.haest(&args, &[]), started.elapsed())
+        let out = ctl(&home, &dir, &["wake", &sid[..8], "go", payload]);
+        (out, started.elapsed())
     };
     let (early, took) = wake("{\"try\":1}");
     let retry_later = Some(75);

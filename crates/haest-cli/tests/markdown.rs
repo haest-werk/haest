@@ -10,7 +10,7 @@ use std::{
 };
 
 use support::{
-    ControlDir, FakeModel, Home, LOCAL_KEY, Reply, pty::Pty, reaped::Reaped, stalled::Stalled,
+    ControlDir, FakeModel, Home, LOCAL_KEY, Reply, ctl, pty::Pty, reaped::Reaped, stalled::Stalled,
 };
 
 /// An answer with a table, its text ending in a line break.
@@ -108,7 +108,7 @@ fn mid_answer(home: &Home, dir: &ControlDir, model: &Stalled) -> (Reaped, String
     );
     let sid = dir.sid();
     for _ in 0..100 {
-        let ring = home.haest(&["ctl", "events", &sid, "--json", flag.as_str()], &[]);
+        let ring = ctl(home, dir, &["events", &sid, "--json"]);
         if String::from_utf8_lossy(&ring.stdout).contains(STILL) {
             return (run, sid);
         }
