@@ -3,14 +3,31 @@
 //! its effort and the workspace, where haest works and on which branch, and
 //! how to get help or leave (PLAN D85). The session's id is not in it: the
 //! quit says how to resume (`repl.rs`).
+//!
+//! Left of the text stands haest's mascot ([`mascot`], PLAN D87), and the
+//! banner is two columns: the mascot, a gap, then the text, each of its
+//! rows folded inside that column ([`fold`]), so a long path or model
+//! never runs back under the mascot. Text taller than the mascot goes on
+//! below it, a mascot taller than the text has the text centered beside
+//! it. Where the text's column would be narrower than [`TEXT_MIN`], or
+//! styles do not show (a pipe), there is no mascot and the text takes the
+//! width.
+
+mod fold;
+mod mascot;
 
 use std::io::Write;
 
+use self::fold::fold;
+pub(crate) use self::mascot::Mascot;
 use super::{Renderer, tool::Block};
-use crate::markdown::{DIM, Line, Modifier, Span, Style};
+use crate::{
+    markdown::{DIM, Line, Modifier, Span, Style},
+    palette,
+};
 
 /// What the banner says of the conversation.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub(crate) struct Welcome {
     /// `provider:model`.
     pub(crate) model: String,
@@ -20,10 +37,19 @@ pub(crate) struct Welcome {
     pub(crate) workspace: String,
     /// Messages a resumed conversation brought back.
     pub(crate) restored: usize,
+    /// The mascot beside it.
+    pub(crate) mascot: Mascot,
 }
 
 /// What the banner's last row says.
 const HINT: &str = "/help for commands · Ctrl+D to quit";
+
+/// The columns between the mascot and the text.
+const GAP: usize = 2;
+
+/// The text's column is never narrower than this beside the mascot: a
+/// terminal too narrow for both drops the mascot.
+const TEXT_MIN: usize = 24;
 
 impl<O: Write, E: Write> Renderer<O, E> {
     /// The banner, a block of its own.
@@ -31,13 +57,22 @@ impl<O: Write, E: Write> Renderer<O, E> {
         if self.json {
             return;
         }
-        let rows = banner_rows(welcome, self.place.as_ref().map(crate::place::Place::line));
+        let text = text_rows(welcome, self.place.as_ref().map(crate::place::Place::line));
+        // Under `NO_COLOR` its silhouette: drawn in its colors, a cell
+        // holding two of them would lose one half once colors are stripped.
+        let palette = palette::current();
+        let look = (!self.no_color).then_some(&*palette);
+        let art = self.color.then(|| welcome.mascot.rows(look));
+        let mascot = art.as_deref().map(|rows| (rows, welcome.mascot.width()));
+        let mut rows = vec![Line::default()];
+        rows.extend(beside(mascot, &text, (self.columns)().saturating_sub(1)));
         self.put_block(Block { rows, whole: None });
     }
 }
 
-/// The banner's rows, after a blank one: at `place` when it is known.
-fn banner_rows(welcome: &Welcome, place: Option<String>) -> Vec<Line> {
+/// The banner's text, a [`Line`] for each of its rows: at `place` when it
+/// is known.
+fn text_rows(welcome: &Welcome, place: Option<String>) -> Vec<Line> {
     let dim = |text: String| Line::from(vec![Span::styled(text, DIM)]);
     let name = Line::from(vec![
         Span::styled("haest", Style::of(Modifier::BOLD)),
@@ -50,76 +85,36 @@ fn banner_rows(welcome: &Welcome, place: Option<String>) -> Vec<Line> {
         let s = if welcome.restored == 1 { "" } else { "s" };
         model.push(format!("{} message{s} restored", welcome.restored));
     }
-    let mut rows = vec![Line::default(), name, dim(model.join(" · "))];
+    let mut rows = vec![name, dim(model.join(" · "))];
     rows.extend(place.map(dim));
     rows.push(dim(HINT.to_owned()));
     rows
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::render::screen::Tty;
-
-    fn welcome() -> Welcome {
-        Welcome {
-            model: "anthropic:claude-haiku-5-5".into(),
-            effort: Some("low".into()),
-            workspace: "real".into(),
-            restored: 0,
-        }
-    }
-
-    /// Name and version, then the model with its effort and the workspace,
-    /// then where, then the hint: short rows, no session id.
-    #[test]
-    fn the_banner_is_short_rows_of_what_the_conversation_is() {
-        let rows: Vec<String> = banner_rows(&welcome(), Some("~/p/work (main)".into()))
-            .iter()
-            .map(Line::text)
-            .collect();
-        let version = format!("haest {}", env!("CARGO_PKG_VERSION"));
-        assert_eq!(
-            rows,
-            [
-                "",
-                version.as_str(),
-                "anthropic:claude-haiku-5-5 · low · real workspace",
-                "~/p/work (main)",
-                HINT,
-            ]
-        );
-        let resumed = Welcome {
-            effort: None,
-            restored: 12,
-            ..welcome()
-        };
-        let rows = banner_rows(&resumed, None);
-        assert_eq!(
-            rows[2].text(),
-            "anthropic:claude-haiku-5-5 · real workspace · 12 messages restored"
-        );
-        assert_eq!(rows.len(), 4);
-    }
-
-    /// Into a pipe, and with `NO_COLOR`, the banner is its text: bold and
-    /// dim are no colour, so `NO_COLOR` keeps them; a pipe gets none.
-    #[test]
-    fn the_banner_is_plain_where_styles_do_not_show() {
-        let tty = Tty::default();
-        let (out, err) = tty.pipes();
-        let mut r = Renderer::new(out, err, false, false);
-        r.banner(&welcome());
-        let shown = tty.err();
-        assert!(!shown.contains('\x1b'), "{shown:?}");
-        assert!(shown.starts_with("\nhaest "), "{shown:?}");
-
-        let tty = Tty::default();
-        let (out, err) = tty.pipes();
-        let mut r = Renderer::new(out, err, false, true).with_no_color(true);
-        r.banner(&welcome());
-        let shown = tty.err();
-        assert!(!shown.contains("[3"), "no colour: {shown:?}");
-        assert!(shown.contains("\x1b[1mhaest"), "{shown:?}");
-    }
+/// `text` folded into the column right of `mascot` (its rows and its
+/// columns), the whole at most `width` columns; with no mascot, or no room
+/// for [`TEXT_MIN`] columns of text beside it, `text` folded at `width`.
+fn beside(mascot: Option<(&[Line], usize)>, text: &[Line], width: usize) -> Vec<Line> {
+    let folded =
+        |room: usize| -> Vec<Line> { text.iter().flat_map(|row| fold(row, room)).collect() };
+    let Some((art, columns)) = mascot.filter(|(_, columns)| width >= columns + GAP + TEXT_MIN)
+    else {
+        return folded(width);
+    };
+    let text = folded(width - columns - GAP);
+    let top = art.len().saturating_sub(text.len()) / 2;
+    let blank = Line::from(vec![Span::plain(" ".repeat(columns))]);
+    (0..art.len().max(text.len()))
+        .map(|i| {
+            let mut row = art.get(i).unwrap_or(&blank).clone();
+            if let Some(words) = i.checked_sub(top).and_then(|i| text.get(i)) {
+                row.spans.push(Span::plain(" ".repeat(GAP)));
+                row.spans.extend(words.spans.iter().cloned());
+            }
+            row
+        })
+        .collect()
 }
+
+#[cfg(test)]
+mod tests;

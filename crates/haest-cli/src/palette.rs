@@ -27,6 +27,7 @@
 //! then `/theme`'s.
 
 mod derive;
+mod mascot;
 mod rgb;
 mod terminal;
 mod themes;
@@ -38,6 +39,7 @@ use std::{
 
 use syntect::highlighting::{self, Theme};
 
+pub(crate) use self::mascot::Ink;
 use self::terminal::Tints;
 pub(crate) use self::{
     terminal::Terminal,

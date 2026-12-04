@@ -1,8 +1,61 @@
 //! Color arithmetic on 24-bit colors: mixing two, reading one's hue and
 //! lightness, and its nearest in the 256-color palette.
 
+use crate::markdown::Color;
+
 /// A 24-bit color: red, green, blue.
 pub(crate) type Rgb = (u8, u8, u8);
+
+/// The 256-color palette's six levels of red, green and blue in its cube.
+const LEVELS: [u8; 6] = [0x00, 0x5f, 0x87, 0xaf, 0xd7, 0xff];
+
+/// The terminal's own 16 colors as xterm draws them: what haest takes them
+/// for, since no one knows what a terminal shows.
+const XTERM: [Rgb; 16] = [
+    (0, 0, 0),
+    (205, 0, 0),
+    (0, 205, 0),
+    (205, 205, 0),
+    (0, 0, 238),
+    (205, 0, 205),
+    (0, 205, 205),
+    (229, 229, 229),
+    (127, 127, 127),
+    (255, 0, 0),
+    (0, 255, 0),
+    (255, 255, 0),
+    (92, 92, 255),
+    (255, 0, 255),
+    (0, 255, 255),
+    (255, 255, 255),
+];
+
+/// `c` as 24 bits: a color of the 256-color palette's cube or gray ramp as
+/// it is defined, one of the terminal's own 16 as xterm draws it.
+pub(super) fn of(c: Color) -> Rgb {
+    let n = match c {
+        Color::Rgb(r, g, b) => return (r, g, b),
+        Color::Red => 1,
+        Color::Green => 2,
+        Color::Yellow => 3,
+        Color::Blue => 4,
+        Color::Magenta => 5,
+        Color::Cyan => 6,
+        Color::Indexed(n) => n,
+    };
+    match n {
+        0..16 => XTERM[usize::from(n)],
+        16..232 => {
+            let at = |i: u8| LEVELS[usize::from(i)];
+            let i = n - 16;
+            (at(i / 36), at(i / 6 % 6), at(i % 6))
+        }
+        _ => {
+            let level = 8 + 10 * (n - 232);
+            (level, level, level)
+        }
+    }
+}
 
 /// `a` with `share` (0 to 1) of `b` mixed in.
 pub(super) fn blend(a: Rgb, b: Rgb, share: f32) -> Rgb {
@@ -43,7 +96,6 @@ pub(super) fn luminance(c: Rgb) -> f32 {
 /// `colour_find_rgb`; the 16 the terminal sets itself are never picked,
 /// since no one knows what they show.
 pub(crate) fn nearest_256(c: Rgb) -> u8 {
-    const LEVELS: [u8; 6] = [0x00, 0x5f, 0x87, 0xaf, 0xd7, 0xff];
     let step = |v: u8| match v {
         0..48 => 0,
         48..114 => 1,
@@ -94,6 +146,19 @@ mod tests {
         // Dracula's pink and green.
         assert_eq!(nearest_256((0xff, 0x79, 0xc6)), 212);
         assert_eq!(nearest_256((0x50, 0xfa, 0x7b)), 84);
+    }
+
+    /// Each color of the 256-color palette past the terminal's own 16 is
+    /// its own nearest; those 16 are xterm's.
+    #[test]
+    fn a_color_of_the_256_color_palette_is_its_24_bits() {
+        for n in 16..=255 {
+            assert_eq!(nearest_256(of(Color::Indexed(n))), n);
+        }
+        assert_eq!(of(Color::Indexed(196)), (0xff, 0, 0));
+        assert_eq!(of(Color::Indexed(244)), (128, 128, 128));
+        assert_eq!(of(Color::Cyan), of(Color::Indexed(6)));
+        assert_eq!(of(Color::Rgb(1, 2, 3)), (1, 2, 3));
     }
 
     #[test]

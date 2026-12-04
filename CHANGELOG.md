@@ -365,6 +365,21 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   `Config::theme`, a `String`, default `Config::DEFAULT_THEME` (`"ansi"`). The settings key is new;
   nothing else in the wire formats changed. The `markdown` setting's
   description no longer says a code block's syntax is not highlighted.
+- haest-cli: the banner has haest's mascot left of its text, at a
+  terminal, in the line mode and the TUI (PLAN.md D87): a chestnut horse
+  or a chess knight, one or the other at random each start, and the
+  Trojan horse, a Greek peeking out of its hatch, every April 1st and on
+  about one start in a hundred. The knight is drawn in the theme's accent,
+  its mane a darker shade of it; the horses keep their own colors in any
+  theme, 24-bit where `COLORTERM` says so, else from the 256-color
+  palette. With `NO_COLOR` the mascot is its silhouette in the terminal's
+  own text color; into a pipe there is none. Each row of the banner's
+  text now folds inside its column at the terminal's width, never back
+  under the mascot: between the ` · ` parts, then at a space, then after a
+  path's `/`, and it cuts a name only when the name is wider than the
+  column, so nothing is cut off. A terminal too narrow to leave the text
+  24 columns beside the mascot drops the mascot, and the text folds at
+  the full width.
 
 ### Breaking changes
 

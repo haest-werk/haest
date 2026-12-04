@@ -45,7 +45,7 @@ use self::{
 use crate::{
     anvil::{self, Then},
     prompt::Prompt,
-    render::Welcome,
+    render::{Mascot, Welcome},
     run::{self, Session},
     term::{Runtime, TermUi},
 };
@@ -125,6 +125,7 @@ fn welcome(rt: &Runtime) -> (Welcome, std::path::PathBuf) {
         effort: rt.agent().effort().map(|e| e.to_string()),
         workspace: rt.agent().deps().shared().workspace().mode().to_string(),
         restored: rt.agent().history().len(),
+        mascot: Mascot::now(),
     };
     (welcome, rt.hooks().settings().data_dir.join("history"))
 }
