@@ -417,7 +417,7 @@ an older reader skips every new field.
   never paints the terminal's background, so a theme reads as meant on a
   background like its own. 24-bit where `COLORTERM` says so, otherwise
   each color is the 256-color palette's nearest. `NO_COLOR`, a pipe,
-  `--json` and `--stdio` get no color, as before, and read no theme. With
+  `--json` and `--stdio` get no color and read no theme. With
   stderr elsewhere (`haest -p 2>/dev/null`), the answer drawn at the
   terminal is still in the theme. A
   name with no theme, or a file haest cannot read as one, is named in one
@@ -630,28 +630,22 @@ an older reader skips every new field.
   effort failed there (B3). It asks only with `thinking_display =
   summarized`, and that refusal now ends with how to stop asking
   (`thinking_display` under Added).
-- haest-providers: `effort = off` did not turn thinking off on a Claude
-  model that thinks unasked (5 and later): the request carried no
+- haest-providers, haest-core: `effort = off` did not turn thinking off
+  on a Claude model that thinks unasked (5 and later): the request carried no
   `thinking` field, and the model thought anyway (B5). It now sends what
   Anthropic's per-model table turns it off with: `{"type": "disabled"}`
   on Claude Haiku 5.5, Opus 5 and Sonnet 5, `{"type": "between_tools"}`
   (no up-front thinking) on Sonnet 5.5, which refuses `disabled`. Opus
   5.5, Fable and Mythos refuse both: their thinking cannot be turned off.
   There `off` thought at the model's own default effort, with no word to
-  the human; now it sends `low` and the human is told once (next entry).
+  the human; now it sends `low` and the human is told once. The Anthropic
+  provider knows these models by the model id it sends
+  (`Provider::reasoning_mandatory`, under Added), so this holds with or
+  without a catalog row, directly and through a providers.json
+  `"type": "anthropic"` gateway.
   A conversation at `off` on any of these models, saved before this,
   writes its prompt cache once more when resumed: a changed thinking
   setting starts a new cached prefix.
-- haest-providers, haest-core: `effort = off` on a Claude model whose
-  thinking cannot be turned off (Opus 5.5, Fable, Mythos) sent `low` and
-  told the human only where a catalog row said reasoning is mandatory, so
-  a Mythos model (no row) and a providers.json `"type": "anthropic"`
-  gateway serving one of them still thought at the model's own default,
-  with no word. The Anthropic provider now says so itself, by the model id
-  it sends (`Provider::reasoning_mandatory`, under Added): `off` sends
-  `low` there and the human is told once, with or without a row, directly
-  and through a gateway. The `anthropic:claude-opus-5-5` and
-  `anthropic:claude-fable-5-2` rows no longer carry a reasoning row.
 - haest-cli: input counts that add up past `u64::MAX` (a provider's
   numbers summed to their cap) stop there on the cost line: a debug build
   panicked, a release build showed a wrapped-around count.
@@ -672,8 +666,7 @@ an older reader skips every new field.
   (`haest models | head -0`, a closed terminal): each line they print
   panicked there (exit 101).
 - haest-cli: once a line typed at `haest attach` came back changed (what
-  the `max_agent_turns` gate held rode in with it, `AnvilMod` framed it, a
-  mod rewrote it) or was a slash command that ran no turn (`/model`),
+  the `max_agent_turns` gate held rode in with it, a mod rewrote it) or was a slash command that ran no turn (`/model`),
   every later line typed there showed twice: at the prompt, and again as
   input entering the session. The terminal now waits for each line only
   until its request is answered, which comes after the turn it went into
