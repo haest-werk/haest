@@ -140,6 +140,38 @@ async fn closing_a_server_that_ignores_sigterm_kills_its_group() {
     );
 }
 
+/// A server that stops reading its stdin while a call is written to it
+/// (4 MiB, far past what the pipe holds) still ends on close: the stuck
+/// write holds the connection's writer, so the close shuts the pipe itself
+/// and goes on to SIGTERM, never waiting on that writer.
+#[tokio::test]
+async fn closing_a_server_that_stopped_reading_mid_call_still_ends_it() {
+    let dir = TempDir::new();
+    let hub = McpHub::new().with_env(std::env::vars().collect());
+    // Once its tools are listed it reads the first bytes of what comes
+    // next, says so, and never reads again.
+    let listed = r#"]}}\n' "$id" ;;"#;
+    assert!(SH_SERVER.contains(listed));
+    let deaf = r#"]}}\n' "$id"; head -c 1 > /dev/null; echo > started; exec sleep 300 ;;"#;
+    let server = format!("echo $$ > pid\n{}", SH_SERVER.replace(listed, deaf));
+    hub.connect(&[sh("local", &server, &dir, &[])]).await;
+    assert!(hub.failures().is_empty(), "{:?}", hub.failures());
+    let pid = read(&dir, "pid").trim().to_string();
+    let tool = hub.tools().into_iter().next().unwrap();
+    let big = input(json!({"text": "x".repeat(4 << 20)}));
+    let call = tokio::spawn(async move { tool.execute(big, &ctx()).await });
+    let started = async {
+        while !dir.0.join("started").exists() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let writing = tokio::time::timeout(SETTLE, started).await;
+    assert!(writing.is_ok(), "the call never reached the server");
+    hub.close().await;
+    assert!(!alive(&pid), "the server outlived close");
+    call.abort();
+}
+
 /// A host's `end_children` ends a stdio server as close does, stdin
 /// first: one that ends then gets no signal, one that runs on SIGTERM.
 /// In a copy of this test binary: the call marks the whole process ending.

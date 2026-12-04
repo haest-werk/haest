@@ -37,6 +37,8 @@ pub(crate) struct StdioServer {
     /// tokio has not reaped it yet, so its pid is still its own.
     group: Group,
     child: Child,
+    /// The pipe [`Stdin`] writes, which the close shuts itself.
+    stdin: Arc<Mutex<Option<ChildStdin>>>,
     io: AsyncRwTransport<RoleClient, ChildStdout, Stdin>,
 }
 
@@ -54,10 +56,12 @@ impl StdioServer {
         let stdout = child.stdout.take().expect("piped");
         let stdin = Arc::new(Mutex::new(child.stdin.take()));
         let listed = Arc::clone(&stdin);
+        let written = Stdin(Arc::clone(&stdin));
         Ok(Self {
             group: Group::enter_server(pid, move || close(&listed)),
             child,
-            io: AsyncRwTransport::new_client(stdout, Stdin(stdin)),
+            stdin,
+            io: AsyncRwTransport::new_client(stdout, written),
         })
     }
 
@@ -65,8 +69,10 @@ impl StdioServer {
     /// if it runs on, SIGTERM; if it still runs, SIGKILL. Each step waits
     /// [`WAIT`] for it to end. Once reaped, it is off the list.
     async fn shut_down(&mut self) -> io::Result<()> {
-        // Drops the writer, which closes the pipe; it never fails.
-        let _ = self.io.close().await;
+        // The pipe itself, never through the connection's writer: a write
+        // the server stopped reading holds that writer until rmcp drops its
+        // sends, which it does only once this has returned.
+        close(&self.stdin);
         for sig in [libc::SIGTERM, libc::SIGKILL] {
             if tokio::time::timeout(WAIT, self.child.wait()).await.is_ok() {
                 break;
@@ -110,9 +116,9 @@ impl Transport<RoleClient> for StdioServer {
     }
 }
 
-/// The server's stdin, which the connection writes and `end_children` may
-/// close first, from its own thread: shared, behind a lock, and closed by
-/// whichever comes first.
+/// The server's stdin as the connection writes it. The close and
+/// `end_children` (from its own thread) shut the pipe without it: shared,
+/// behind a lock, closed by whichever comes first.
 struct Stdin(Arc<Mutex<Option<ChildStdin>>>);
 
 impl AsyncWrite for Stdin {
@@ -137,12 +143,6 @@ impl AsyncWrite for Stdin {
     fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
         close(&self.0);
         Poll::Ready(Ok(()))
-    }
-}
-
-impl Drop for Stdin {
-    fn drop(&mut self) {
-        close(&self.0);
     }
 }
 

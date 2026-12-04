@@ -33,26 +33,23 @@ struct Child {
 enum Ask {
     /// SIGTERM to its group: a command.
     Term,
-    /// Its stdin closed, as MCP's stdio shutdown asks of a server, by this;
-    /// SIGTERM only if it runs on. Boxed: what holds a server's stdin is
-    /// haest-mcp's, a type haest-core cannot name.
-    Eof(Box<dyn FnOnce() + Send>),
-    /// [`end_children`] closed its stdin.
-    EofSent,
+    /// Its stdin closed, as MCP's stdio shutdown asks of a server, by this
+    /// (taken once [`end_children`] has it); SIGTERM only if it runs on.
+    /// Boxed: what holds a server's stdin is haest-mcp's, a type haest-core
+    /// cannot name.
+    Eof(Option<Box<dyn FnOnce() + Send>>),
 }
 
 impl Child {
     /// Asks it to end: SIGTERM to a command's group now, or a server's
     /// stdin closer handed back, to run once the list is let go.
     fn ask_to_end(&mut self) -> Option<Box<dyn FnOnce() + Send>> {
-        match std::mem::replace(&mut self.ask, Ask::EofSent) {
-            Ask::Eof(close) => Some(close),
-            Ask::EofSent => None,
+        match &mut self.ask {
             Ask::Term => {
-                self.ask = Ask::Term;
                 signal_group(self.pid, libc::SIGTERM);
                 None
             }
+            Ask::Eof(close) => close.take(),
         }
     }
 }
@@ -85,7 +82,7 @@ impl Group {
     /// when the process is ending. `close_stdin` runs at most once, on the
     /// thread that ends the children, with the list let go.
     pub fn enter_server(pid: u32, close_stdin: impl FnOnce() + Send + 'static) -> Self {
-        Self::list(pid, Ask::Eof(Box::new(close_stdin)))
+        Self::list(pid, Ask::Eof(Some(Box::new(close_stdin))))
     }
 
     fn list(pid: u32, ask: Ask) -> Self {
@@ -176,9 +173,11 @@ pub fn end_children(grace: Duration) {
     for close in closes {
         close();
     }
-    let eof_sent = |c: &Child| matches!(c.ask, Ask::EofSent);
-    wait_while(started.checked_add(grace / 2), eof_sent);
-    for child in live().children.iter().filter(|c| eof_sent(c)) {
+    // Every server on the list now had its stdin closed: one listed after
+    // the call was killed as it was listed.
+    let server = |c: &Child| matches!(c.ask, Ask::Eof(_));
+    wait_while(started.checked_add(grace / 2), server);
+    for child in live().children.iter().filter(|c| server(c)) {
         signal_group(child.pid, libc::SIGTERM);
     }
     wait_while(started.checked_add(grace), |_| true);

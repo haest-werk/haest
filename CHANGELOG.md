@@ -231,6 +231,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 - haest-mcp builds on Unix only (macOS, Linux), as haest-workspace and
   haest-cli do: a stdio server now leads a process group of its own. The
   `haest` facade's default features never built anywhere else.
+- haest-mcp (feature `rmcp`): its `rmcp` re-export no longer has
+  `rmcp::transport::{TokioChildProcess, ConfigureCommandExt,
+  child_process}`. haest-mcp starts a stdio server itself now and no longer
+  turns on rmcp's `transport-child-process`; a host that starts a server
+  process through rmcp depends on rmcp with that feature.
 - haest-settings' `Settings` gains the field `anvil` (`AnvilKinds::NONE` in
   `Settings::bare`): a struct literal without `..` names it.
 - haest-config's `Config` is `#[non_exhaustive]`, and gains the fields
@@ -353,8 +358,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   out with its tools (`end_children`): its stdin closes, then SIGTERM to
   its group if it runs on, then SIGKILL, within the half second the tools
   get. `McpHub::close` sends its SIGTERM and SIGKILL to the server's whole
-  group, so what the server started (the server a wrapper such as `npx`
-  runs) goes with it, and a connection dropped unclosed kills the group.
+  group, so if the server runs on past its stdin's close, what it started
+  (the server a wrapper such as `npx` runs) goes with it; a connection
+  dropped unclosed kills the group.
 
 ## 0.10.2 (2026-12-03)
 
