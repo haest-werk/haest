@@ -75,14 +75,18 @@ pub(crate) async fn run(cli: &Cli, mut loaded: Loaded) -> ExitCode {
     };
     front.anvil(&mut loaded.config.settings);
     let pane = pane(cli, &mut loaded, front);
-    let stream = Stream::open(cli, &loaded, daemon.clone(), stdio);
     // What print mode asks, read before the build: with nothing to ask, the
-    // run fails having created no session.
-    if let Err(why) = args.wake.needs(loaded.config.settings.durable) {
+    // run fails having created no session. And before the stream opens: a
+    // pipe on stdin read to its end, the terminal may be asked its
+    // background (`palette::install`), what wrote the pipe being done.
+    let needs = args.wake.needs(loaded.config.settings.durable);
+    let resuming = args.resume.is_some() && loaded.config.settings.durable;
+    let input = (print && needs.is_ok()).then(|| print_input(args, resuming));
+    let stream = Stream::open(cli, &loaded, daemon.clone(), stdio);
+    if let Err(why) = needs {
         return stream.ended(2, why).await;
     }
-    let resuming = args.resume.is_some() && loaded.config.settings.durable;
-    let input = match print.then(|| print_input(args, resuming)) {
+    let input = match input {
         Some(None) => {
             let why = "nothing to ask: give a prompt, or pipe one on stdin";
             return stream.ended(2, why).await;

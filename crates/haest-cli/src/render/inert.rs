@@ -107,11 +107,14 @@ fn no_color(value: Option<&OsStr>) -> bool {
 
 /// `out` is a regular file (`> out.md`), not a terminal, a pipe or a socket.
 pub(crate) fn is_a_file(out: &impl AsFd) -> bool {
-    out.as_fd()
-        .try_clone_to_owned()
-        .map(std::fs::File::from)
-        .and_then(|f| f.metadata())
-        .is_ok_and(|m| m.is_file())
+    file_type(out).is_some_and(|t| t.is_file())
+}
+
+/// What `fd` is open on (a file, a pipe, a terminal, ...); None when that
+/// cannot be told.
+pub(crate) fn file_type(fd: &impl AsFd) -> Option<std::fs::FileType> {
+    let file = std::fs::File::from(fd.as_fd().try_clone_to_owned().ok()?);
+    file.metadata().ok().map(|m| m.file_type())
 }
 
 /// `text` with nothing in it a terminal acts on: every control character but

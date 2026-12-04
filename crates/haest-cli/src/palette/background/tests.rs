@@ -168,6 +168,27 @@ fn the_keys_that_signal_are_their_signals() {
     assert!(signals(keys, &modes).is_empty());
 }
 
+/// A pipe or a socket has come to its end only once what writes it closed
+/// it and all it wrote was read: until then a program may still be writing
+/// it, from the same terminal.
+#[test]
+fn a_pipe_is_drained_once_its_writer_is_done_and_it_is_read() {
+    let (mut reader, mut writer) = std::io::pipe().unwrap();
+    assert!(!drained(reader.as_raw_fd()), "nothing written yet");
+    writer.write_all(b"diff").unwrap();
+    assert!(!drained(reader.as_raw_fd()), "written");
+    drop(writer);
+    assert!(!drained(reader.as_raw_fd()), "closed, not read");
+    reader.read_to_end(&mut Vec::new()).unwrap();
+    assert!(drained(reader.as_raw_fd()), "closed and read");
+
+    let (mut ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+    assert!(!drained(ours.as_raw_fd()), "a socket still open");
+    drop(theirs);
+    ours.read_to_end(&mut Vec::new()).unwrap();
+    assert!(drained(ours.as_raw_fd()), "a socket closed and read");
+}
+
 /// A terminal on `keyboard`'s side: reads both questions, then sends
 /// `answer` (nothing when empty). Its thread gives back what it read, and
 /// the keyboard: open until the test lets go of it, as a closed one hangs

@@ -9,6 +9,13 @@
 //! while ([`modes::Changed`]: put back on every way out, a signal's end
 //! too), and read a byte at a time, so a key typed after the answers stays
 //! for the prompt. Not asked:
+//! - through a pipe or a socket on stdout, or on stdin until haest has read
+//!   it to its end: another program in the pipeline may be reading the
+//!   terminal (`haest -p | less`, `fzf | haest -p "why"`), and would find
+//!   its keys raw and the answer typed into it;
+//! - where haest draws on another terminal than its controlling one
+//!   (stderr or stdout on another terminal): that one's background is not
+//!   asked, and whoever has the controlling one would lose keys to it;
 //! - from a background job: setting the terminal's modes would stop it
 //!   (SIGTTOU);
 //! - with keys typed ahead waiting: they would be read with the answers;
@@ -23,18 +30,18 @@
 //! it.
 
 use std::{
-    fs::File,
-    io::{self, ErrorKind, Read, Write},
+    fs::{File, FileType},
+    io::{self, ErrorKind, IsTerminal, Read, Write},
     os::{
         fd::{AsRawFd, RawFd},
-        unix::fs::OpenOptionsExt,
+        unix::fs::{FileTypeExt, OpenOptionsExt},
     },
     ptr::null_mut,
     time::{Duration, Instant},
 };
 
 use super::rgb::Rgb;
-use crate::modes;
+use crate::{modes, render::file_type};
 
 /// How long a terminal that answers neither question holds haest up.
 const WAIT: Duration = Duration::from_millis(100);
@@ -51,16 +58,46 @@ const QUESTIONS: &[u8] = b"\x1b]11;?\x1b\\\x1b[c";
 /// environment. Blocks up to [`WAIT`] ([`WAIT_SSH`] over SSH).
 pub(super) fn ask(var: impl Fn(&str) -> Option<String>) -> Option<Rgb> {
     let wait = wait(&var)?;
+    if shared() || !drawn_on() {
+        return None;
+    }
     let tty = File::options()
         .read(true)
         .write(true)
         .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK)
         .open("/dev/tty")
         .ok()?;
-    if !in_the_foreground(tty.as_raw_fd()) {
-        return None;
-    }
     asked(&tty, wait)
+}
+
+/// Another program may read the terminal meanwhile: stdout is a pipe or a
+/// socket (`haest -p | less`), or stdin is one that what writes it may
+/// still write (`fzf | haest -p "why"`, which leaves it unread). A pipe on
+/// stdin read to its end (`git diff | haest -p`, which print mode reads
+/// before the terminal is asked) is not: what wrote it is done.
+fn shared() -> bool {
+    let piped = |kind: Option<FileType>| kind.is_some_and(|k| k.is_fifo() || k.is_socket());
+    piped(file_type(&io::stdout()))
+        || (piped(file_type(&io::stdin())) && !drained(libc::STDIN_FILENO))
+}
+
+/// `fd` came to its end: readable at once, with nothing to read.
+fn drained(fd: RawFd) -> bool {
+    let mut waiting: libc::c_int = 0;
+    #[expect(unsafe_code, reason = "ioctl(2) FIONREAD: what waits to be read")]
+    // SAFETY: FIONREAD writes one int, through a pointer to one.
+    let asked = unsafe { libc::ioctl(fd, libc::FIONREAD, &raw mut waiting) };
+    asked == 0 && waiting == 0 && matches!(readable(fd, Duration::ZERO), Ok(true))
+}
+
+/// What haest draws on is the terminal asked, `/dev/tty`, and haest is in
+/// its foreground: stderr, where its colors go, and stdout where it is a
+/// terminal (the pane, the answer drawn). Asking another terminal than
+/// the one drawn on gives the wrong one's background, and takes the keys
+/// of whoever has it.
+fn drawn_on() -> bool {
+    in_the_foreground(libc::STDERR_FILENO)
+        && (!io::stdout().is_terminal() || in_the_foreground(libc::STDOUT_FILENO))
 }
 
 /// How long to wait for the answers where `var` reads the environment;
@@ -184,11 +221,13 @@ fn readable(fd: RawFd, wait: Duration) -> io::Result<bool> {
     }
 }
 
-/// This process is in the foreground of the terminal `fd`.
+/// `fd` is this process's controlling terminal, and the process is in its
+/// foreground.
 #[expect(unsafe_code, reason = "tcgetpgrp(3) and getpgrp(2)")]
 fn in_the_foreground(fd: RawFd) -> bool {
-    // SAFETY: no memory is passed; a descriptor that is not a terminal is
-    // an error (-1), never a process group.
+    // SAFETY: no memory is passed; a descriptor that is not the
+    // controlling terminal (another terminal, or none) is an error (-1,
+    // ENOTTY), never a process group.
     let foreground = unsafe { libc::tcgetpgrp(fd) };
     // SAFETY: no memory is passed; it cannot fail.
     foreground != -1 && foreground == unsafe { libc::getpgrp() }

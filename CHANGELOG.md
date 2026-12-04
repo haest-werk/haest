@@ -521,9 +521,14 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   draws light shades on a light one. A terminal that answers neither holds
   haest up 100 ms (a second over SSH, where the answer itself takes a
   round trip). Light or dark is the terminal's answer, then `COLORFGBG`,
-  then dark. Not asked: with `NO_COLOR`, `--json` or `--stdio`, through a
-  pipe, from a background job, under GNU screen (one built to relay OSC 11
-  answers after DA1, so the answer would land in the prompt), or when keys
+  then dark. Not asked: with `NO_COLOR`, `--json` or `--stdio`; through a
+  pipe on stdout (`haest -p | less`), or on stdin until haest has read it
+  to its end (`git diff | haest -p` is asked, once the diff is read), as
+  another program in the pipeline may be reading the terminal (`fzf |
+  haest -p "..."`);
+  where stderr or stdout is on another terminal than the controlling one;
+  from a background job; under GNU screen (one built to relay OSC 11
+  answers after DA1, so the answer would land in the prompt); or when keys
   typed ahead wait (they stay for the prompt). A key typed during the round
   trip itself is read with the answer and dropped, but Ctrl+C, Ctrl+\ and
   Ctrl+Z still signal once the terminal's modes are back.

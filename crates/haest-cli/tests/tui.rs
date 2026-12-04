@@ -5,10 +5,7 @@
 mod support;
 
 use std::{
-    os::{
-        fd::{AsRawFd, OwnedFd},
-        unix::process::CommandExt,
-    },
+    os::fd::{AsRawFd, OwnedFd},
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
@@ -24,19 +21,23 @@ use support::{
     stderr,
 };
 
-/// `haest --ui tui` with `args`, its stdin, stdout and stderr on the
-/// terminal `end`, in a process group of its own, as a shell starts a job:
-/// Ctrl+Z in the pane stops that group (`signals::stop`), never the test.
+/// `haest --ui tui`'s flags, the model `local:m`.
+const PANE: [&str; 6] = ["--ui", "tui", "-m", "local:m", "--workspace", "real"];
+
+/// `haest --ui tui` with `args`, in a session of its own
+/// ([`Home::command`]), its stdin, stdout and stderr on the terminal `end`.
 fn pane_command(home: &Home, args: &[&str], end: &OwnedFd) -> Command {
+    on_the_pane(home.command(&[&PANE[..], args].concat()), end)
+}
+
+/// `command` with its stdin, stdout and stderr on the terminal `end`.
+fn on_the_pane(mut command: Command, end: &OwnedFd) -> Command {
     let on = || Stdio::from(end.try_clone().unwrap());
-    let base = ["--ui", "tui", "-m", "local:m", "--workspace", "real"];
-    let mut command = home.command(&[&base[..], args].concat());
     command
         .env(LOCAL_KEY.0, LOCAL_KEY.1)
         .stdin(on())
         .stdout(on())
-        .stderr(on())
-        .process_group(0);
+        .stderr(on());
     command
 }
 
@@ -267,7 +268,8 @@ fn ctrl_z_stops_haest_and_it_goes_on_in_the_pane() {
     let model = FakeModel::new(Vec::<Reply>::new());
     home.serve(&model);
     let (mut pty, end) = sized(80, 24);
-    let mut child = haest_in_the_pane(&home, &[], &end);
+    // A job of the tests' session: Ctrl+Z stops its group, never the test.
+    let mut child = Reaped(on_the_pane(home.job(&PANE), &end).spawn().unwrap());
     answer_the_panes_questions(&mut pty);
     let pane = |s: &str| s.contains(PANE_UP);
     let up = pty.wait_for(Duration::from_secs(30), pane);
