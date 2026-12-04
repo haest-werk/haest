@@ -2,7 +2,7 @@
 //! (`/theme`'s picker, an ANVIL block) warns of nothing and is plain; an
 //! approval warns, and is drawn so.
 
-use super::*;
+use super::{approval::Asked, *};
 
 /// The tone of the next question the pane is handed.
 async fn asked_in(handoffs: &mut UnboundedReceiver<Handoff>) -> render::Tone {

@@ -71,13 +71,6 @@ fn ask(app: &mut App<TestBackend>, question: &str, hidden: bool) {
     .unwrap();
 }
 
-/// Its prompter waits for the answer: what it gets.
-fn reply(app: &mut App<TestBackend>) -> oneshot::Receiver<Option<String>> {
-    let (to, given) = oneshot::channel();
-    app.receive(Handoff::Reply(to)).unwrap();
-    given
-}
-
 fn read(app: &mut App<TestBackend>) -> oneshot::Receiver<Typed> {
     let (tx, rx) = oneshot::channel();
     app.request(Request::Read(tx)).unwrap();
@@ -237,114 +230,6 @@ fn the_status_row_follows_the_stream() {
     assert!(rows[1].starts_with('─'), "{after}");
 }
 
-/// Keys typed before an approval's question showed (typed ahead while the
-/// turn ran) answer nothing; keys typed once it shows do. A paste too.
-#[test]
-fn keys_typed_before_an_approval_showed_do_not_answer_it() {
-    let mut app = app(60, 12);
-    let before = Instant::now();
-    ask(&mut app, "Bash: rm -rf build\nAllow? [y]es / [n]o: ", false);
-    let press = |app: &mut App<TestBackend>, code, at| {
-        app.key(KeyEvent::new(code, KeyModifiers::NONE), at)
-            .unwrap();
-    };
-    app.paste("yes", before);
-    press(&mut app, KeyCode::Char('y'), before);
-    press(&mut app, KeyCode::Enter, before);
-    assert!(!app.replied(), "typed ahead, it answered:\n{}", pane(&app));
-
-    app.draw(Instant::now()).unwrap();
-    let after = Instant::now();
-    press(&mut app, KeyCode::Char('n'), after);
-    press(&mut app, KeyCode::Enter, after);
-    let mut given = reply(&mut app);
-    assert_eq!(given.try_recv().unwrap(), Some("n\n".to_owned()));
-}
-
-/// y then Ctrl+D at an approval in the pane answers nothing, as at the line
-/// prompt (RS-INT-11, fail closed): Ctrl+D means leave, and only Enter ends
-/// an answer.
-#[test]
-fn a_key_then_ctrl_d_at_an_approval_is_no_answer() {
-    let mut app = app(60, 12);
-    ask(&mut app, "Bash: rm -rf build\nAllow? [y]es / [N]o: ", false);
-    app.draw(Instant::now()).unwrap();
-    let mut given = reply(&mut app);
-    typed(&mut app, "y");
-    key(&mut app, KeyCode::Char('d'), KeyModifiers::CONTROL);
-    assert_eq!(given.try_recv().unwrap(), None);
-}
-
-/// Esc at a question in the pane gives no answer, as Ctrl+D: an empty line
-/// would answer an ANVIL question with its defaults, a choice the human
-/// never made. An approval given none is denied, as ever.
-#[test]
-fn esc_at_a_question_is_no_answer() {
-    let mut app = app(60, 12);
-    ask(&mut app, "deploy: where to?\nType 1 to 2: ", false);
-    app.draw(Instant::now()).unwrap();
-    let mut given = reply(&mut app);
-    typed(&mut app, "2");
-    key(&mut app, KeyCode::Esc, KeyModifiers::NONE);
-    assert_eq!(given.try_recv().unwrap(), None);
-}
-
-/// The terminal hangs up while an approval waits, a y typed to it: the
-/// approval gets no answer (refused, as at a line prompt whose terminal
-/// closed, RS-INT-11), and the turn waiting on it is interrupted.
-#[test]
-fn a_hang_up_at_an_approval_is_no_answer() {
-    let mut app = app(60, 12);
-    ask(&mut app, "Bash: rm -rf build\nAllow? [y]es / [N]o: ", false);
-    app.draw(Instant::now()).unwrap();
-    let mut given = reply(&mut app);
-    typed(&mut app, "y");
-    assert_eq!(app.lost(), Act::Interrupt);
-    assert_eq!(given.try_recv().unwrap(), None);
-}
-
-/// A hidden answer (an ANVIL `secret`) typed in the pane never shows, there
-/// or in the transcript once answered, and reaches the question whole.
-#[test]
-fn a_hidden_answer_never_shows_in_the_pane() {
-    let mut app = app(60, 12);
-    ask(&mut app, "token: field 1 of 1\nToken: ", true);
-    app.draw(Instant::now()).unwrap();
-    let mut given = reply(&mut app);
-    typed(&mut app, "s3cr3t");
-    let shown = pane(&app);
-    assert!(shown.contains("Token:"), "{shown}");
-    assert!(!shown.contains("s3cr3t"), "{shown}");
-    key(&mut app, KeyCode::Enter, KeyModifiers::NONE);
-    assert_eq!(given.try_recv().unwrap(), Some("s3cr3t\n".to_owned()));
-    app.receive(Handoff::AskOver).unwrap();
-    app.draw(Instant::now()).unwrap();
-    let said = transcript(&app).join("\n");
-    assert!(said.contains("Token:"), "{said}");
-    assert!(!said.contains("s3cr3t"), "{said}");
-}
-
-/// A secret typed, and Enter pressed, before its prompter waits for the
-/// answer never shows either: the pane knows it is hidden from the
-/// question's first draw, not from the wait one task later.
-#[test]
-fn a_secret_answered_before_its_prompter_waits_never_shows() {
-    let mut app = app(60, 12);
-    ask(&mut app, "token: field 1 of 1\nToken: ", true);
-    app.draw(Instant::now()).unwrap();
-    typed(&mut app, "s3cr3t");
-    app.draw(Instant::now()).unwrap();
-    let shown = pane(&app);
-    key(&mut app, KeyCode::Enter, KeyModifiers::NONE);
-    let mut given = reply(&mut app);
-    app.receive(Handoff::AskOver).unwrap();
-    app.draw(Instant::now()).unwrap();
-    let said = transcript(&app).join("\n");
-    assert!(!shown.contains("s3cr3t"), "shown as typed:\n{shown}");
-    assert!(!said.contains("s3cr3t"), "in the transcript:\n{said}");
-    assert_eq!(given.try_recv().unwrap(), Some("s3cr3t\n".to_owned()));
-}
-
 /// haest exiting at once (the second Ctrl+C) asks the pane to leave: what
 /// the renderer sent before (the answer's end) and what the pane held of
 /// the answer go into the transcript before its rows are blanked, and the
@@ -382,35 +267,6 @@ fn leaving_on_the_way_out_keeps_what_the_pane_held() {
     assert!(left.try_recv().is_ok());
 }
 
-/// The first draw after the screen narrowed measures the pane at the new
-/// width: a composer line that now takes two rows gets both.
-#[test]
-fn the_first_draw_after_a_resize_measures_the_pane_at_the_new_width() {
-    let mut app = app(40, 10);
-    typed(&mut app, &"a".repeat(30));
-    app.inline.screen_mut().resize(20, 10);
-    app.draw(Instant::now()).unwrap();
-    let shown = pane(&app);
-    assert_eq!(shown.matches('a').count(), 30, "{shown}");
-}
-
-/// An answer that comes right after the screen narrowed (a list item whole
-/// in its first piece) is drawn at the new width: the item's rows under
-/// its first are indented under its text, not cut from a wider row.
-#[test]
-fn an_answer_right_after_a_resize_is_drawn_at_the_new_width() {
-    let inline = Inline::new(TestBackend::new(40, 10)).unwrap();
-    let mut app = App::new(inline, Composer::new(None), true);
-    app.draw(Instant::now()).unwrap();
-    app.inline.screen_mut().resize(20, 10);
-    let text = "- one two three four five six seven eight nine\n- next\n";
-    app.receive(Handoff::Answer(text.into())).unwrap();
-    app.draw(Instant::now()).unwrap();
-    let said = transcript(&app);
-    let five = said.iter().find(|row| row.contains("five"));
-    assert!(five.is_some_and(|row| row.starts_with("  ")), "{said:?}");
-}
-
 /// The answer goes into the transcript a whole line at a time; the line
 /// still being written shows in the pane meanwhile.
 #[test]
@@ -427,5 +283,7 @@ fn the_answer_streams_through_the_pane_into_the_transcript() {
     assert!(!pane(&app).contains("second"));
 }
 
+mod asking;
 mod blocks;
+mod resize;
 mod stop;
