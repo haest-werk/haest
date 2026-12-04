@@ -1,6 +1,8 @@
 //! The alarm of a turn that waits goes by the wall clock: a ring before its
 //! time (a host's waker that rings early, tokio's clock ahead of the wall
 //! clock) arms it again, and the turn goes on once the wall clock gets there.
+//! Each test moves a fake wall clock itself, so none depends on how much
+//! real time passes while it runs.
 
 use std::sync::Mutex;
 
@@ -12,12 +14,20 @@ use haest_core::{
 use super::*;
 
 /// A host's waker that rings every alarm at once, early, and counts arms.
-#[derive(Clone, Default)]
-struct Early(Arc<Mutex<usize>>);
+/// At its third arm the wall clock gets to the alarm's time.
+#[derive(Clone)]
+struct Early(Arc<Mutex<usize>>, FakeWallClock);
 
 impl Waker for Early {
-    fn arm(&self, _at_ms: u64, alarm: Alarm) {
-        *self.0.lock().unwrap() += 1;
+    fn arm(&self, at_ms: u64, alarm: Alarm) {
+        let arms = {
+            let mut arms = self.0.lock().unwrap();
+            *arms += 1;
+            *arms
+        };
+        if arms == 3 {
+            self.1.set(at_ms);
+        }
         alarm.ring();
     }
     fn disarm(&self, _run: &RunKey) {}
@@ -25,12 +35,13 @@ impl Waker for Early {
 
 #[tokio::test]
 async fn a_ring_before_its_time_arms_the_wait_again_until_the_wall_clock_gets_there() {
+    let wall = FakeWallClock::install(START_MS);
     let fs = Arc::new(MemFs::new());
     let model = ScriptedProvider::new([
         tool_answer(&[("w1", "Wait", json!({"seconds": 0.3, "reason": "a moment"}))]),
         text_answer("on"),
     ]);
-    let early = Early::default();
+    let early = Early(Arc::default(), wall);
     let inputs = RuntimeInputs::new(durable(), World::files(fs.clone()))
         .with_models(model.resolver())
         .with_waker(early.clone());
@@ -43,10 +54,8 @@ async fn a_ring_before_its_time_arms_the_wait_again_until_the_wall_clock_gets_th
         .await
         .expect("it rings once its time comes");
     assert!(now_ms() >= until, "not before its time");
-    assert!(
-        *early.0.lock().unwrap() > 1,
-        "each early ring armed it again"
-    );
+    // The turn's end armed it; each of the two early rings armed it again.
+    assert_eq!(*early.0.lock().unwrap(), 3);
     let input = rt.next_agent_turn().expect("the turn goes on");
     let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
     assert_eq!(end.stop_reason, StopReason::EndTurn);
@@ -62,6 +71,7 @@ mod driven {
     /// still goes on, once the wall clock passes its time.
     #[tokio::test(start_paused = true)]
     async fn over_a_session_a_wait_goes_on_once_the_wall_clock_passes_its_time() {
+        let wall = FakeWallClock::install(START_MS);
         let fs = Arc::new(MemFs::new());
         let model = ScriptedProvider::new([
             tool_answer(&[("w1", "Wait", json!({"seconds": 1.5, "reason": "a moment"}))]),
@@ -73,7 +83,7 @@ mod driven {
         assert_eq!(end.stop_reason, StopReason::Waiting);
         tokio::time::sleep(Duration::from_secs(3600)).await;
         assert_eq!(model.requests().len(), 1, "not before the wall clock");
-        std::thread::sleep(Duration::from_millis(1700));
+        wall.set(START_MS + 1_700);
         tokio::time::sleep(Duration::from_secs(120)).await;
         assert_eq!(model.requests().len(), 2, "the turn went on");
         session.close().await;

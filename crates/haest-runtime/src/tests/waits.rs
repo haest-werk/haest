@@ -12,7 +12,7 @@ use std::{sync::Arc, time::Duration};
 use haest_core::{
     LoopEvent, Message, ProviderRequest, StopReason,
     fs::MemFs,
-    testing::{ScriptedProvider, text_answer, tool_answer},
+    testing::{FakeWallClock, ScriptedProvider, text_answer, tool_answer},
 };
 use haest_settings::Settings;
 use serde_json::{Value, json};
@@ -27,6 +27,11 @@ mod compaction;
 mod events;
 mod full_disk;
 mod rewind;
+
+/// Where the wall clock starts in a test that moves it itself
+/// ([`FakeWallClock`]): one whose check is "not before its time" cannot
+/// leave that to real time, which a loaded machine spends in a blink.
+const START_MS: u64 = 1_800_000_000_000;
 
 /// Durable turns, no tool but Wait, sessions under `/data`.
 pub(super) fn durable() -> Settings {
@@ -118,6 +123,7 @@ async fn wait_is_offered_only_when_turns_are_durable() {
 
 #[tokio::test]
 async fn a_wait_survives_a_restart_and_goes_on_once_its_time_comes() {
+    let wall = FakeWallClock::install(START_MS);
     let fs = Arc::new(MemFs::new());
     let first = waits(json!({"seconds": 0.4, "reason": "the build"}));
     let mut rt = built(&fs, durable(), &first, Resume::New).await;
@@ -138,6 +144,7 @@ async fn a_wait_survives_a_restart_and_goes_on_once_its_time_comes() {
         Some(waiting.run.clone())
     );
     assert_eq!(rt.next_agent_turn(), None, "its time has not come");
+    wall.set(START_MS + 400);
     tokio::time::timeout(Duration::from_secs(5), rt.alarm())
         .await
         .expect("the alarm rings once its time comes");

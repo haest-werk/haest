@@ -5,6 +5,8 @@
 //! next scripted [`AssistantMessage`] and records every request, so a test
 //! drives a whole [`Agent`](crate::Agent) turn offline and then checks what
 //! the loop sent. [`text_answer`] and [`tool_answer`] build the script.
+//! [`FakeWallClock`] stands in for the wall clock, so a test that waits
+//! for a time moves it by hand instead of sleeping.
 //!
 //! Not part of the API and not covered by semver, like every `testing`
 //! module and feature in haest: for `dev-dependencies` only, it changes in
@@ -65,6 +67,8 @@
 //! # }
 //! ```
 
+mod wall_clock;
+
 use std::{
     collections::VecDeque,
     fmt,
@@ -81,6 +85,9 @@ use crate::{
         ModelError, Provider, ProviderEvent, ProviderRequest, ProviderStream, ResolvedModel,
     },
 };
+
+pub use wall_clock::FakeWallClock;
+pub(crate) use wall_clock::installed_now_ms;
 
 /// A provider that answers with scripted messages, in order, and records every request.
 /// Out of script = an error answer, so a loop that calls too often fails loudly.

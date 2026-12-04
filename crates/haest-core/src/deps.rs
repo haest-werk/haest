@@ -77,8 +77,13 @@ crate::plug_ref! {
 }
 
 /// Milliseconds since the Unix epoch, by the wall clock; 0 if the clock is
-/// set before 1970. What [`WallClock`] reads.
+/// set before 1970. What [`WallClock`] reads. With the `testing` feature, a
+/// `testing::FakeWallClock` installed on this thread answers instead.
 pub fn now_ms() -> u64 {
+    #[cfg(any(test, feature = "testing"))]
+    if let Some(now) = crate::testing::installed_now_ms() {
+        return now;
+    }
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64)
