@@ -16,7 +16,8 @@
 //! setting asks has them asked before the prompt opens (`anvil.rs`); the
 //! answers go as the human's next turn. Ctrl+D or Ctrl+C there leaves them
 //! unanswered, and the prompt opens; input another program sends meanwhile
-//! leaves them too, and its turn runs at once.
+//! leaves them too, and its turn runs next (unless the gate on turns the
+//! human did not start holds it for their next message).
 //!
 //! The conversation may end under the prompt: a peer with command access
 //! closes it, or it fails. The prompt says so at once, with what leaving
@@ -181,7 +182,8 @@ async fn prompting(
             // human's next turn, after what already waited.
             match anvil::ask(session, ui, &mut questions).await? {
                 Then::Prompt => {}
-                // Another program's input runs first, with no key pressed.
+                // Another program's input goes first, with no key pressed
+                // (it runs, or the gate holds it for the human's message).
                 Then::MovedOn => {
                     drop(hold);
                     continue;

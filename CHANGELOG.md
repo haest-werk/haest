@@ -145,8 +145,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   sends that does gets a line in front saying it is not yours.
   Ctrl+D or Ctrl+C at a question leaves the questions unanswered and opens
   the prompt, for a reply in your own words; input another program sends
-  meanwhile wins, as it does for an approval: the questions are left, and
-  its turn runs at once, with no key pressed. While a question waits, the
+  meanwhile wins, as it does for an approval: the questions are left,
+  with no key pressed, and its turn runs (or, past the `max_agent_turns`
+  cap, goes with your next message). While a question waits, the
   status haest reports to its terminal is `blocked` with `kind=question`,
   never the question. `-p` and `haest attach` draw
   the blocks and ask none (`haest attach` says so when they are of a kind

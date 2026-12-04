@@ -6,8 +6,9 @@
 //! Ctrl+D or Ctrl+C leaves the questions: none is answered, and the prompt
 //! opens for a reply in the human's own words, which goes as an ordinary
 //! turn. Input another program sends meanwhile wins, as a peer's answer to
-//! an approval does (D44): the questions are left, and its turn runs at
-//! once, with no key pressed ([`Then::MovedOn`]).
+//! an approval does (D44): the questions are left, with no key pressed,
+//! and its turn runs, or the gate holds it for the human's next message
+//! ([`Then::MovedOn`]).
 
 use anvil_md::Stamp;
 use haest::{
@@ -51,8 +52,10 @@ pub(crate) enum Then {
     /// Nothing was asked, or the human left the questions: the prompt
     /// opens.
     Prompt,
-    /// Another program's input waits for a turn: it runs now, and the
-    /// questions stay unanswered.
+    /// Another program's input waits for a turn: the questions stay
+    /// unanswered, and it runs next, unless the gate on turns the human did
+    /// not start holds it for the human's next message (the
+    /// `max_agent_turns` cap).
     MovedOn,
     /// The stamps of the blocks answered, one per line in the order
     /// asked: the human's next turn.
@@ -105,7 +108,9 @@ pub(crate) async fn ask(
             },
         }
     }
-    ui.info("Another program sent input: it runs now, and the questions stay unanswered.");
+    ui.info(
+        "Another program sent input, so the questions stay unanswered: it runs next, or goes with your next message if haest holds it.",
+    );
     Ok(Then::MovedOn)
 }
 
