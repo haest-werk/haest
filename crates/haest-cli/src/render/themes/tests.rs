@@ -195,3 +195,20 @@ fn the_sample_is_one_turn_in_the_palette() {
     assert!(shows(true, false));
     assert!(!shows(false, false) && !shows(true, true));
 }
+
+/// On stderr the sample's code block is on its tint to the block's edge,
+/// a column short of the terminal's 60: after its text the row's cells
+/// are erased in the tint and the look reset, never written as spaces.
+#[test]
+fn the_samples_code_block_is_erased_in_its_tint() {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    Renderer::new(&mut out, &mut err, false, true)
+        .tool_blocks(|| 60)
+        .sample();
+    let err = String::from_utf8(err).unwrap();
+    let row = err.lines().find(|l| l.contains("assert_eq!")).unwrap();
+    let text = "  assert_eq!(greet(\"Ada\"), \"Hello, Ada!\");";
+    let tint = crate::palette::current().code;
+    let erased = crate::markdown::erase(tint, 59 - text.len());
+    assert!(row.ends_with(&erased), "{erased:?} ends {row:?}");
+}
