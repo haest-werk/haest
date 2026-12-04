@@ -195,16 +195,13 @@ fn sigterm_stops_a_background_session_and_sighup_does_not() {
     let model = FakeModel::new([Reply::Text("hi".into())]);
     home.serve(&model);
     let (bg, _) = Background::start(&home, &dir, &[]);
-    let pid = |sig: &str| {
-        let file = dir.0.join(format!("{}.json", bg.sid));
-        let d: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
-        let pid = d["pid"].to_string();
-        std::process::Command::new("kill")
-            .args([sig, &pid])
-            .status()
-            .unwrap()
-    };
-    assert!(pid("-HUP").success());
+    // The process its discovery file names, which runs now; signalled only
+    // while it is still that process.
+    let file = dir.0.join(format!("{}.json", bg.sid));
+    let d: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    let pid = i32::try_from(d["pid"].as_i64().unwrap()).unwrap();
+    let session = Found::read(pid).expect("the session's process runs");
+    assert!(session.signal(libc::SIGHUP), "SIGHUP not sent");
     std::thread::sleep(Duration::from_millis(500));
     assert!(bg.runs(), "SIGHUP stopped it");
     // Its log, followed until it ends.
@@ -216,7 +213,7 @@ fn sigterm_stops_a_background_session_and_sighup_does_not() {
             .unwrap(),
     );
     std::thread::sleep(Duration::from_millis(300));
-    assert!(pid("-TERM").success());
+    assert!(session.signal(libc::SIGTERM), "SIGTERM not sent");
     assert!(bg.ends(), "SIGTERM did not stop it");
     assert!(dir.is_empty());
     let followed = follow.wait_with_output().unwrap();
