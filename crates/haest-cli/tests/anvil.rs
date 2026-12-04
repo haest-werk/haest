@@ -274,8 +274,10 @@ fn a_block_drawn_as_written_is_asked_with_its_rows_listed() {
         screen.contains("- prod | Production"),
         "drawn as written:\n{screen}"
     );
+    // A row of its own: the number, then the label, however spaced.
     let question = &screen[screen.rfind("Deploy where?").unwrap()..];
-    assert!(question.contains("  1  Production"), "{question}");
+    let listed = |l: &str| l.split_whitespace().eq(["1", "Production"]);
+    assert!(question.lines().any(listed), "{question}");
 }
 
 /// `-p` (and `--json -p`) draws the answer and exits: one model call, no
