@@ -48,8 +48,10 @@ impl PaneHandle {
     }
 
     fn send(&self, handoff: Handoff) {
-        // The pane is gone: haest is on its way out, and what is left is
-        // written as lines ([`super::Tui::finish`]).
+        // A pane that left hands its channel back, and what it never took is
+        // written as lines ([`super::Tui::finish`]). A send fails only when
+        // the pane's task dropped the channel: it panicked or was aborted,
+        // and what was sent is lost with it.
         let _ = self.handoffs.send(handoff);
     }
 

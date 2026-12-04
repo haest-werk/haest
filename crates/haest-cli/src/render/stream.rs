@@ -9,7 +9,7 @@ use haest::{
     wire::{Answer, Answerer, Outbound, State, encode_line},
 };
 
-use super::{DIM, Level, Renderer};
+use super::{Level, Renderer, Tone};
 
 impl<O: Write, E: Write> Renderer<O, E> {
     /// One frame of the session's stream: in json mode its line as it is;
@@ -95,7 +95,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
                 &format!("{tool_name} asks for approval: {description} (ask {ask})"),
             ),
             (Outbound::ApprovalWithdrawn { ask }, _) if self.watching => {
-                self.note(DIM, &format!("(approval ask {ask} withdrawn)"));
+                self.note(Tone::Dim, &format!("(approval ask {ask} withdrawn)"));
             }
             (Outbound::ApprovalAnswered { ask, answer, by }, _) => {
                 self.approval_answered(*ask, *answer, *by);
@@ -129,7 +129,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             (Outbound::Gap { missed, .. }, _) => {
                 let n = missed.map_or("Some".to_string(), |n| n.to_string());
                 self.note(
-                    DIM,
+                    Tone::Dim,
                     &format!("({n} events not shown: the terminal fell behind)"),
                 );
             }
@@ -148,7 +148,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
                 _ => "by another program",
             };
             let line = format!("(approval ask {ask} answered {who}: {answer})");
-            return self.note(DIM, &line);
+            return self.note(Tone::Dim, &line);
         }
         if by == Answerer::Terminal {
             return;

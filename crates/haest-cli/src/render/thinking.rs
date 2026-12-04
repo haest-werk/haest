@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::{DIM, Renderer, Tone, inert};
+use super::{Renderer, Tone, inert};
 
 /// A thought that sends nothing for this long has paused: the spinner
 /// comes back below it.
@@ -42,7 +42,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             // The text block before it is whole: what the drawing holds of
             // it is drawn above the thought.
             self.end_answer();
-            self.put_line(DIM, "thinking".into());
+            self.put_line(Tone::Dim, "thinking".into());
             self.thought.open = true;
             self.thought.ends = 1;
         }
@@ -56,7 +56,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
         }
         let text = std::mem::take(&mut self.thought.line);
         self.unspin();
-        let piece = self.paint(DIM, &text);
+        let piece = self.paint(Tone::Dim, &text);
         let _ = write!(self.err, "{piece}");
         let _ = self.err.flush();
         let ends = text.len() - text.trim_end_matches('\n').len();
@@ -69,7 +69,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
 
     /// One whole line of the thought.
     fn thought_line(&mut self, line: &str) {
-        self.put_line(DIM, line.to_owned());
+        self.put_line(Tone::Dim, line.to_owned());
         self.thought.ends = if line.is_empty() {
             self.thought.ends + 1
         } else {

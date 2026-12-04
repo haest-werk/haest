@@ -132,10 +132,6 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     program: ProgramStatus,
 }
 
-const DIM: Tone = Tone::Dim;
-const RED: Tone = Tone::Red;
-const YELLOW: Tone = Tone::Yellow;
-
 impl<O: Write, E: Write> Renderer<O, E> {
     pub(crate) fn new(out: O, err: E, json: bool, color: bool) -> Self {
         Self {
@@ -229,10 +225,14 @@ impl<O: Write, E: Write> Renderer<O, E> {
                 duration_ms,
                 ..
             } => {
-                let tone = if output.is_error { RED } else { DIM };
+                let tone = if output.is_error {
+                    Tone::Red
+                } else {
+                    Tone::Dim
+                };
                 self.note(tone, &result_line(call, output.is_error, *duration_ms));
             }
-            LoopEvent::Guard { text } => self.note(YELLOW, &format!("! {text}")),
+            LoopEvent::Guard { text } => self.note(Tone::Yellow, &format!("! {text}")),
             LoopEvent::Assistant { message } => {
                 // Its pieces were not seen (a replay from the ring folds
                 // them into the answer): the answer whole.
@@ -243,13 +243,16 @@ impl<O: Write, E: Write> Renderer<O, E> {
                 // starts on its own line.
                 self.end_answer();
                 if let Some(err) = &message.error_message {
-                    self.note(RED, &format!("model call failed: {err}"));
+                    self.note(Tone::Red, &format!("model call failed: {err}"));
                 }
                 self.shown_error = message.error_message.clone();
             }
             LoopEvent::User { message } if self.watching => {
                 if !self.own_input(&message.content) {
-                    self.note(DIM, &format!("> {}", anvil::as_sent(&message.content)));
+                    self.note(
+                        Tone::Dim,
+                        &format!("> {}", anvil::as_sent(&message.content)),
+                    );
                 }
             }
             LoopEvent::TurnEnd {
@@ -259,13 +262,13 @@ impl<O: Write, E: Write> Renderer<O, E> {
                 let shown = self.shown_error.take();
                 match (error, *stop_reason == StopReason::Error) {
                     (Some(e), true) if shown.as_ref() != Some(e) => {
-                        self.note(RED, &format!("turn failed: {e}"));
+                        self.note(Tone::Red, &format!("turn failed: {e}"));
                     }
-                    (Some(e), false) => self.note(YELLOW, &format!("turn stopped: {e}")),
+                    (Some(e), false) => self.note(Tone::Yellow, &format!("turn stopped: {e}")),
                     _ => {}
                 }
                 if *stop_reason == StopReason::Aborted {
-                    self.note(YELLOW, "interrupted");
+                    self.note(Tone::Yellow, "interrupted");
                 }
             }
             // A model call shows in the spinner, the human typed the input,
@@ -281,10 +284,10 @@ impl<O: Write, E: Write> Renderer<O, E> {
             return self.json_line(Outbound::Notice { level, text });
         }
         let tone = match level {
-            Level::Warning => YELLOW,
-            Level::Error => RED,
+            Level::Warning => Tone::Yellow,
+            Level::Error => Tone::Red,
             // Info, and a level a newer haest-wire adds: plain.
-            _ => DIM,
+            _ => Tone::Dim,
         };
         self.note(tone, text);
     }

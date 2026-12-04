@@ -12,7 +12,7 @@ use std::{
 use haest::session::Frame;
 
 use super::{
-    DIM, Renderer, inert,
+    Renderer, Tone, inert,
     inert::shortened,
     status::{Doing, Phase},
 };
@@ -83,7 +83,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
                 // No wrap while it is drawn (`?7l`): a line wider than the
                 // terminal is cut, never a second row the clear would miss.
                 // One write: nothing can come between its parts.
-                let drawn = format!("{CLEAR}\x1b[?7l{}\x1b[?7h", self.paint(DIM, &line));
+                let drawn = format!("{CLEAR}\x1b[?7l{}\x1b[?7h", self.paint(Tone::Dim, &line));
                 let _ = self.err.write_all(drawn.as_bytes());
                 let _ = self.err.flush();
                 self.spinner.drawn = true;

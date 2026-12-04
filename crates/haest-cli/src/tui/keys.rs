@@ -65,9 +65,7 @@ impl<S: Screen> App<S> {
                     self.typed(Typed::Line(line))?;
                 }
             }
-            _ => {
-                self.composer.edit(key);
-            }
+            _ => self.composer.edit(key),
         }
         Ok(Act::Nothing)
     }

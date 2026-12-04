@@ -48,8 +48,9 @@ pub(super) struct Asking {
     pub prompt: String,
     pub typed: String,
     reply: Reply,
-    /// When the question was first drawn: what was typed before it was
-    /// typed ahead, for the composer, and answers nothing.
+    /// When the question was first drawn: a key or a paste read before it
+    /// was typed ahead and is dropped (`App::ask_key`, `App::paste`), so it
+    /// answers nothing.
     shown: Option<Instant>,
     /// What is typed to it never shows (an ANVIL `secret`), as the line
     /// prompt turns the terminal's echo off for it: known as it is asked,

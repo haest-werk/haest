@@ -5,7 +5,7 @@ use std::io::Write;
 
 use haest::Usage;
 
-use super::{DIM, Renderer};
+use super::{Renderer, Tone};
 
 impl<O: Write, E: Write> Renderer<O, E> {
     /// The cost line after a turn, on stderr ([`cost_line`]). The TUI's
@@ -14,7 +14,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
         if self.json || self.pane.is_some() {
             return;
         }
-        self.note(DIM, &cost_line(usage, total_usd));
+        self.note(Tone::Dim, &cost_line(usage, total_usd));
     }
 }
 

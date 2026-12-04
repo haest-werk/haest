@@ -12,7 +12,7 @@ use haest::{
 };
 use tokio::sync::oneshot;
 
-use super::{Asked, DIM, Renderer, Status, Tone, YELLOW, inert};
+use super::{Asked, Renderer, Status, Tone, inert};
 
 /// The terminal's own question, from when it goes into the stream until it
 /// is answered or given up.
@@ -234,7 +234,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             let hidden = self.question.as_ref().is_some_and(|q| q.hidden);
             pane.ask(text, hidden);
         } else {
-            let text = self.paint(YELLOW, &inert(text));
+            let text = self.paint(Tone::Yellow, &inert(text));
             let _ = write!(self.err, "{text}");
             let _ = self.err.flush();
         }
@@ -291,7 +291,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             1 => "1 line".to_owned(),
             n => format!("{n} lines"),
         };
-        self.note(DIM, &format!("({lines} not shown while haest asked)"));
+        self.note(Tone::Dim, &format!("({lines} not shown while haest asked)"));
     }
 
     /// An approval refused, since nobody could answer it here, said on
@@ -300,7 +300,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// this is where the human at the terminal reads why.
     pub(crate) fn refused(&mut self, why: &str) {
         if self.json {
-            self.note(YELLOW, why);
+            self.note(Tone::Yellow, why);
         }
     }
 
@@ -314,7 +314,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             let approval = None;
             return self.json_line(haest::wire::Outbound::Ask { text, approval });
         }
-        self.note(YELLOW, question);
+        self.note(Tone::Yellow, question);
     }
 }
 

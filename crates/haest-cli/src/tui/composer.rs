@@ -83,8 +83,8 @@ impl Composer {
         self.caret += text.len();
     }
 
-    /// An editing key: true when it was one.
-    pub(super) fn edit(&mut self, key: KeyEvent) -> bool {
+    /// An editing key; any other key does nothing.
+    pub(super) fn edit(&mut self, key: KeyEvent) {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         match key.code {
@@ -113,9 +113,8 @@ impl Composer {
             KeyCode::Up => self.up(),
             KeyCode::Down => self.down(),
             KeyCode::Tab => self.complete(),
-            _ => return false,
+            _ => {}
         }
-        true
     }
 
     /// Ctrl+D with text: the character under the caret goes.
