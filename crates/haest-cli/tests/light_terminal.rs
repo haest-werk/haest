@@ -157,6 +157,26 @@ fn a_pipe_on_stdin_read_to_its_end_lets_the_terminal_be_queried() {
     assert!(!screen.contains("rgb:"), "the answer shows: {screen:?}");
 }
 
+/// `haest -p` typed at a terminal, its prompt to come on stdin, shows its
+/// notes (here a theme that names none) before the prompt is typed, not
+/// once Ctrl+D ends it: only a pipe on stdin is read before the stream
+/// opens.
+#[test]
+fn print_mode_at_a_terminal_shows_its_notes_before_the_prompt() {
+    let (home, _model) = served("print-notes");
+    let (mut pty, end) = Pty::answering(ASKED, WHITE);
+    let args = ["-m", "local:m", "--theme", "no-such-theme", "-p"];
+    let haest = on(home.command(&args), &end);
+    drop(end);
+    let noted = pty.wait_for(Duration::from_secs(10), |s| s.contains("no-such-theme"));
+    assert!(noted, "no note before the prompt: {:?}", pty.screen());
+    pty.type_keys("hi\n\x04");
+    let done = pty.wait_for(WAIT, |s| s.contains("Done."));
+    let screen = pty.screen();
+    drop(haest);
+    assert!(done, "{screen:?}");
+}
+
 /// haest queries only the terminal it draws on: with stderr (where its
 /// colors go) or stdout (where the answer is drawn) on another terminal,
 /// neither terminal is queried.
