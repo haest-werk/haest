@@ -29,7 +29,10 @@ use haest_http::Request;
 
 use crate::{
     driver::{drive, not_sent},
-    send::{OPENAI_URL, Sender, bearer_post, endpoint, endpoint_options, sender_provider},
+    send::{
+        OPENAI_URL, Sender, bearer_post, endpoint, endpoint_options, sender_provider,
+        with_session_header,
+    },
 };
 
 endpoint_options! {
@@ -178,11 +181,16 @@ impl ResponsesProvider {
     }
 
     fn http_request(&self, req: &ProviderRequest) -> Request {
-        bearer_post(
+        let post = bearer_post(
             endpoint(self.opts.base_url(), OPENAI_URL, "responses"),
             &self.opts.api_key,
             &build_responses_body(&self.opts, req),
             &self.opts.headers,
+        );
+        with_session_header(
+            post,
+            self.opts.session_header.as_deref(),
+            req.routing_key.as_deref(),
         )
     }
 }

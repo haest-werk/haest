@@ -6,8 +6,9 @@
 
 /// The options type `$name` of a dialect that takes an id, a key, a base URL,
 /// headers and prices: the struct, `new`, `id`, `base_url`, `with_base_url`,
-/// `with_header`, `with_pricing`, and a Debug that shows neither the key, nor
-/// a header's value, nor a `user:password@` in the base URL.
+/// `with_header`, `with_session_header`, `with_pricing`, and a Debug that
+/// shows neither the key, nor a header's value, nor a `user:password@` in the
+/// base URL.
 ///
 /// `api` names the dialect's own API in prose, `url` is its base URL, `path`
 /// the path a request goes to under the base URL, and `key` the header the
@@ -29,6 +30,7 @@ macro_rules! endpoint_options {
             pub(crate) api_key: String,
             pub(crate) base_url: Option<String>,
             pub(crate) headers: Vec<(String, String)>,
+            pub(crate) session_header: Option<String>,
             pub(crate) pricing: ::std::collections::HashMap<String, ::haest_core::catalog::ModelPricing>,
         }
 
@@ -41,6 +43,7 @@ macro_rules! endpoint_options {
                     api_key: api_key.into(),
                     base_url: None,
                     headers: Vec::new(),
+                    session_header: None,
                     pricing: ::std::collections::HashMap::new(),
                 }
             }
@@ -83,6 +86,19 @@ macro_rules! endpoint_options {
                 self
             }
 
+            /// These options sending the request's routing key (the
+            /// conversation's session id) as the header `name`, so a gateway
+            /// that routes by it keeps one conversation on one upstream
+            /// (OpenCode's needs `x-opencode-session`). A request with no
+            /// routing key sends no such header, and one goes on last: it
+            /// replaces a static header of the same name
+            /// ([`with_header`](Self::with_header)).
+            #[must_use]
+            pub fn with_session_header(mut self, name: impl Into<String>) -> Self {
+                self.session_header = Some(name.into());
+                self
+            }
+
             /// These options with `pricing` added, by model id, over the prices
             #[doc = concat!("already set: the cost of an answer, which ", $api, " does not")]
             /// report. A model with no price is booked by its tokens only.
@@ -105,6 +121,7 @@ macro_rules! endpoint_options {
                     .field("api_key", &REDACTED)
                     .field("base_url", &self.base_url.as_deref().map(UrlDebug))
                     .field("headers", &HeaderNames(&self.headers))
+                    .field("session_header", &self.session_header)
                     .field("pricing", &self.pricing)
                     .finish()
             }

@@ -36,7 +36,7 @@ use haest_http::Request;
 use crate::{
     cache::cache_control,
     driver::{drive, drive_json, not_sent},
-    send::{Sender, configured, endpoint, endpoint_options, sender_provider},
+    send::{Sender, configured, endpoint, endpoint_options, sender_provider, with_session_header},
 };
 
 const DEFAULT_MAX_TOKENS: u32 = 32_000;
@@ -228,6 +228,11 @@ impl AnthropicProvider {
             .with_json(&build_anthropic_params(&self.opts.id, req))
             .with_header("accept", "application/json");
         let post = configured(post, &self.opts.headers);
+        let post = with_session_header(
+            post,
+            self.opts.session_header.as_deref(),
+            req.routing_key.as_deref(),
+        );
         if sends_tool_changes(req) {
             with_beta(post, INLINE_TOOLS_BETA)
         } else {

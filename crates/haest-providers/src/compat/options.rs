@@ -34,6 +34,7 @@ pub struct CompatOptions {
     pub(crate) api_key: String,
     pub(crate) base_url: Option<String>,
     pub(crate) headers: Vec<(String, String)>,
+    pub(crate) session_header: Option<String>,
     pub(crate) reasoning_effort: Option<Reasoning>,
     pub(crate) pricing: HashMap<String, ModelPricing>,
     pub(crate) routing: Option<RoutingScopes>,
@@ -49,6 +50,7 @@ impl CompatOptions {
             api_key: api_key.into(),
             base_url: None,
             headers: Vec::new(),
+            session_header: None,
             reasoning_effort: None,
             pricing: HashMap::new(),
             routing: None,
@@ -99,6 +101,18 @@ impl CompatOptions {
         self
     }
 
+    /// These options sending the request's routing key (the conversation's
+    /// session id) as the header `name`, so a gateway that routes by it keeps
+    /// one conversation on one upstream (OpenCode's needs
+    /// `x-opencode-session`). A request with no routing key sends no such
+    /// header, and one goes on last: it replaces a static header of the same
+    /// name ([`with_header`](Self::with_header)).
+    #[must_use]
+    pub fn with_session_header(mut self, name: impl Into<String>) -> Self {
+        self.session_header = Some(name.into());
+        self
+    }
+
     /// These options sending a top-level `reasoning_effort`, fitted to the
     /// nearest of the levels `reasoning` lists (off only when it lists
     /// `none`). Without it no `reasoning_effort` is sent.
@@ -138,6 +152,7 @@ impl fmt::Debug for CompatOptions {
             .field("api_key", &REDACTED)
             .field("base_url", &self.base_url.as_deref().map(UrlDebug))
             .field("headers", &HeaderNames(&self.headers))
+            .field("session_header", &self.session_header)
             .field("reasoning_effort", &self.reasoning_effort)
             .field("pricing", &self.pricing)
             .field("routing", &self.routing)

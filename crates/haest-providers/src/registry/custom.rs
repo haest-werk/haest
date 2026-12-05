@@ -19,7 +19,7 @@ use crate::{
     anthropic::AnthropicOptions,
     catalog::Catalog,
     compat::CompatOptions,
-    send::{HeaderNames, REDACTED, UrlDebug},
+    send::{HeaderNames, REDACTED, UrlDebug, host_is},
 };
 
 haest_core::word_enum! {
@@ -51,6 +51,7 @@ pub enum Dialect ("provider type") {
 /// | `apiKey` | [`api_key`](Self::api_key) | the key itself |
 /// | `apiKeyEnv` | [`api_key_env`](Self::api_key_env) | the name to ask the host for the key |
 /// | `headers` | [`headers`](Self::headers) | an object of headers sent on every request |
+/// | `sessionHeader` | [`session_header`](Self::session_header) | the header the conversation's session id goes in, for a gateway that routes by it |
 /// | `reasoningEffort` | [`reasoning_effort`](Self::reasoning_effort) | `{ "efforts": [...], "mandatory": bool }` |
 /// | `pricing` | [`pricing`](Self::pricing) | `{ "<model id>": { "input", "cachedInput", "output", "cacheWrite"?, "cacheWrite1h"? } }` |
 /// | `cache` | [`cache`](Self::cache) | `{ "<model id>": { "minCacheableTokens"?, "ttl1h"?, "prewarmMaxTokens"?, "toolChanges"? } }` |
@@ -67,6 +68,9 @@ pub enum Dialect ("provider type") {
 /// `reasoningEffort` applies to `type: "openai"` only: send a top-level
 /// `reasoning_effort`, fitted to the listed levels
 /// ([`CompatOptions::with_reasoning_effort`]). Absent = no effort is sent.
+/// `sessionHeader` names the header the conversation's session id goes in
+/// (the `session_header` field); a server under `opencode.ai` gets
+/// `x-opencode-session` without it.
 /// `pricing` applies to both types: USD per 1M tokens per model id, for an
 /// API that returns no cost (the Messages API never does); a catalog row's
 /// `pricing` fills in for a model not listed here. `cacheWrite1h` prices a
@@ -120,6 +124,11 @@ pub struct CustomProviderConfig {
     /// `headers`; a value that is not a string is skipped. One named like a
     /// default header, in any case, replaces it.
     pub headers: Vec<(String, String)>,
+    /// `sessionHeader`: the header the conversation's session id goes in, for
+    /// a gateway that routes by it. None = no such header, except that a
+    /// [`base_url`](Self::base_url) under `opencode.ai` gets
+    /// `x-opencode-session`, which OpenCode's gateway requires.
+    pub session_header: Option<String>,
     /// `reasoningEffort`: the effort levels the server takes; None sends no effort.
     pub reasoning_effort: Option<Reasoning>,
     /// `pricing`: USD per 1M tokens, by model id (the spec without `name:`).
@@ -136,6 +145,7 @@ impl fmt::Debug for CustomProviderConfig {
             .field("api_key", &self.api_key.as_ref().map(|_| REDACTED))
             .field("api_key_env", &self.api_key_env)
             .field("headers", &HeaderNames(&self.headers))
+            .field("session_header", &self.session_header)
             .field("reasoning_effort", &self.reasoning_effort)
             .field("pricing", &self.pricing)
             .field("cache", &self.cache)
@@ -154,13 +164,18 @@ impl<'de> Deserialize<'de> for CustomProviderConfig {
 /// What a custom provider sends when it has no key: a local server takes any.
 const NO_KEY: &str = "none";
 
+/// The header OpenCode's gateway routes a conversation by (it requires one on
+/// every request it serves).
+const OPENCODE_SESSION_HEADER: &str = "x-opencode-session";
+
 /// The keys a providers.json entry has, in the order its docs list them.
-pub(super) const ENTRY_KEYS: [&str; 8] = [
+pub(super) const ENTRY_KEYS: [&str; 9] = [
     "type",
     "baseURL",
     "apiKey",
     "apiKeyEnv",
     "headers",
+    "sessionHeader",
     "reasoningEffort",
     "pricing",
     "cache",
@@ -292,7 +307,7 @@ impl CustomProviderConfig {
     /// `baseURL`, `apiKey` or `apiKeyEnv` is not a string (`null` included:
     /// delete `apiKey` or `apiKeyEnv` to leave it unset; a `baseURL` takes the
     /// server's URL, since an entry with none is one for the dialect's own
-    /// API),
+    /// API), `sessionHeader` is not a string,
     /// `reasoningEffort` lacks an `efforts` array or a `mandatory` boolean,
     /// a `pricing` row lacks a numeric `input`, `cachedInput` or `output`, or
     /// has a `cacheWrite` or `cacheWrite1h` that is not a number, or a
@@ -342,6 +357,7 @@ impl CustomProviderConfig {
             api_key: opt_string(v, "apiKey")?,
             api_key_env: opt_string(v, "apiKeyEnv")?,
             headers,
+            session_header: opt_string(v, "sessionHeader")?,
             reasoning_effort: reasoning(v.get("reasoningEffort"))?,
             pricing: by_model(v.get("pricing"), |model, source| EntryProblem::Pricing {
                 model,
@@ -385,13 +401,25 @@ impl CustomProviderConfig {
         self.key(keys).unwrap_or_else(|| NO_KEY.into())
     }
 
+    /// The header a request's session id goes in: `sessionHeader` when the
+    /// entry names one, else `x-opencode-session` for a server under
+    /// `opencode.ai`, whose gateway requires it. None = no such header.
+    fn resolved_session_header(&self) -> Option<String> {
+        self.session_header.clone().or_else(|| {
+            let base = self.base_url.as_deref()?;
+            host_is(base, "opencode.ai").then(|| OPENCODE_SESSION_HEADER.to_owned())
+        })
+    }
+
     /// A `type: "anthropic"` entry as the options of the provider `name`: the
-    /// entry's URL, key ([`key`](Self::key)) and headers. Its prices are the
-    /// built-in catalog's for `name:` models, then the entry's own over them.
+    /// entry's URL, key ([`key`](Self::key)), headers and session header. Its
+    /// prices are the built-in catalog's for `name:` models, then the entry's
+    /// own over them.
     pub(crate) fn anthropic_options(&self, name: &str, keys: &dyn KeySource) -> AnthropicOptions {
         let opts = AnthropicOptions {
             base_url: self.base_url.clone(),
             headers: self.headers.clone(),
+            session_header: self.resolved_session_header(),
             pricing: Catalog::builtin().provider_pricing(name),
             ..AnthropicOptions::new(name, self.sent_key(keys))
         };
@@ -399,13 +427,14 @@ impl CustomProviderConfig {
     }
 
     /// A `type: "openai"` entry as the options of the provider `name`, the
-    /// plain body: the entry's URL, key ([`key`](Self::key)), headers and
-    /// effort levels. Its prices are the built-in catalog's for `name:`
-    /// models, then the entry's own over them.
+    /// plain body: the entry's URL, key ([`key`](Self::key)), headers, session
+    /// header and effort levels. Its prices are the built-in catalog's for
+    /// `name:` models, then the entry's own over them.
     pub(crate) fn compat_options(&self, name: &str, keys: &dyn KeySource) -> CompatOptions {
         let opts = CompatOptions {
             base_url: self.base_url.clone(),
             headers: self.headers.clone(),
+            session_header: self.resolved_session_header(),
             reasoning_effort: self.reasoning_effort.clone(),
             pricing: Catalog::builtin().provider_pricing(name),
             ..CompatOptions::new(name, self.sent_key(keys))

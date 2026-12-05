@@ -8,6 +8,16 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 
 ## Unreleased
 
+### Added
+
+- haest-providers: a `providers.json` entry may name `sessionHeader`, the
+  header the conversation's session id goes in, for a gateway that routes
+  by it; an entry whose `baseURL` is under `opencode.ai` gets
+  `x-opencode-session` without naming it. OpenCode's gateway refuses a
+  request without one (`MissingSessionID`). `CompatOptions`,
+  `AnthropicOptions` and `ResponsesOptions` gain `with_session_header`.
+  This adds a key to `providers.json`.
+
 ### Fixes
 
 - haest-cli: under GNU screen started inside tmux, the terminal status

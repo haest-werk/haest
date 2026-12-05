@@ -235,6 +235,17 @@ fn the_wire_request_goes_to_responses() {
 }
 
 #[test]
+fn the_wire_request_carries_the_session_id_in_the_header_it_names() {
+    let t = FakeHttp::new([]);
+    let opts = ResponsesOptions::new("openai", "k").with_session_header("x-session");
+    let provider = ResponsesProvider::new(opts, t);
+    let req = provider.http_request(&request("gpt-5.5").with_routing_key("session-1"));
+    assert_eq!(req.header("x-session"), Some("session-1"));
+    let req = provider.http_request(&request("gpt-5.5"));
+    assert_eq!(req.header("x-session"), None);
+}
+
+#[test]
 fn the_key_and_header_values_never_show_in_debug_output() {
     let mut o = ResponsesOptions::new("openai", "sk-SECRET");
     o.headers = vec![("x-proxy-key".into(), "HEADER-SECRET".into())];

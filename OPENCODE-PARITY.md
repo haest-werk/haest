@@ -1,7 +1,8 @@
 # OpenCode Go in haest
 
 Status: checked against the OpenCode V2 docs and the live Go endpoint on
-2026-12-05. haest at `0.11.1` (`6475e899`).
+2026-12-05. haest at `0.11.1` (`6475e899`), plus the `sessionHeader` patch in
+the commit after it.
 
 ## Verdict
 
@@ -10,18 +11,17 @@ Status: checked against the OpenCode V2 docs and the live Go endpoint on
   OpenAI Responses, Anthropic Messages and Gemini endpoints for third-party
   harnesses. Hermes, Claude Code, Codex, ZCode, Pi, jcode, OpenClaw, Kilo Code
   CLI and MiMo Code are already validated; Raycast has a setup page.
-- **haest can use it through `providers.json`**, but Go requires a
-  `x-opencode-session` header on every text request and haest does not send
-  one. Without it Go answers `400 MissingSessionID`. Today the workaround is a
-  static header in `providers.json`; the correct fix is a small `sessionHeader`
-  patch in haest-providers.
+- **haest uses it through `providers.json`.** Go requires a
+  `x-opencode-session` header on every text request. A `baseURL` under
+  `opencode.ai` gets it automatically: haest sends the conversation's session
+  id (`ProviderRequest::routing_key`) in that header. Without it Go answers
+  `400 MissingSessionID`.
 - **Everything else fits haest's existing Chat Completions provider**: tools,
   streaming, images, reasoning text, token usage, and `usage.cost` (which Go
   reports as `0` inside the subscription).
 
-The practical answer: yes, with one caveat. Create a Console personal API key,
-add one `providers.json` entry, and either accept the static-header stopgap or
-land the patch described below.
+The practical answer: yes. Create a Console personal API key and add one
+`providers.json` entry; the session header is handled by haest.
 
 ## What Go is
 
@@ -83,16 +83,14 @@ ignores both today, so the allowance meter lives in `/v1/usage` or Console.
     "type": "openai",
     "baseURL": "https://opencode.ai/inference/go/openai/v1",
     "apiKeyEnv": "OPENCODE_API_KEY",
-    "headers": {
-      "User-Agent": "haest/0.11",
-      "x-opencode-session": "haest-local"
-    }
+    "headers": { "User-Agent": "haest/0.11" }
   }
 }
 ```
 
-The `x-opencode-session` line is the stopgap described below. Delete it after
-the `sessionHeader` patch.
+No `x-opencode-session` line: haest sends it for a `baseURL` under
+`opencode.ai` (see below). Any other gateway can opt in with
+`"sessionHeader": "<header name>"`.
 
 Give haest the key. `apiKeyEnv` makes haest ask for `HAEST_OPENCODE_API_KEY`
 first, then `OPENCODE_API_KEY`, and it also honors
@@ -140,14 +138,14 @@ levels:
     "type": "openai",
     "baseURL": "https://opencode.ai/inference/go/openai/v1",
     "apiKeyEnv": "OPENCODE_API_KEY",
-    "headers": { "User-Agent": "haest/0.11", "x-opencode-session": "haest-local" },
+    "headers": { "User-Agent": "haest/0.11" },
     "reasoningEffort": { "efforts": ["max"], "mandatory": true }
   },
   "opencode-go-glm": {
     "type": "openai",
     "baseURL": "https://opencode.ai/inference/go/openai/v1",
     "apiKeyEnv": "OPENCODE_API_KEY",
-    "headers": { "User-Agent": "haest/0.11", "x-opencode-session": "haest-local" },
+    "headers": { "User-Agent": "haest/0.11" },
     "reasoningEffort": { "efforts": ["low", "high", "max"], "mandatory": true }
   }
 }
@@ -171,10 +169,7 @@ credential", while no key at all returns "OpenCode Go requires an API key").
     "type": "anthropic",
     "baseURL": "https://opencode.ai/inference/go/anthropic",
     "apiKeyEnv": "OPENCODE_API_KEY",
-    "headers": {
-      "User-Agent": "haest/0.11",
-      "x-opencode-session": "haest-local"
-    }
+    "headers": { "User-Agent": "haest/0.11" }
   }
 }
 ```
@@ -188,7 +183,7 @@ prices an answer from the `pricing` map instead. The Go gateway does add
 not look at it. With Go that would show list-price spend you do not actually
 pay. Chat Completions is the honest route for accounting.
 
-## The one blocker: `x-opencode-session`
+## The session header: `x-opencode-session`
 
 Go requires a stable per-conversation session id on every text request:
 
@@ -196,7 +191,7 @@ Go requires a stable per-conversation session id on every text request:
 x-opencode-session: ses_...
 ```
 
-Verified today against `https://opencode.ai/inference/go`:
+Verified on 2026-12-05 against `https://opencode.ai/inference/go`:
 
 ```sh
 # no header -> 400, before auth is even checked
@@ -213,19 +208,7 @@ curl -sS -X POST https://opencode.ai/inference/go/openai/v1/chat/completions \
 The same check applies to `/anthropic/v1/messages`. The models endpoint does
 not need it.
 
-### Stopgap today
-
-A static `headers` entry passes the presence check:
-
-```json
-"headers": { "x-opencode-session": "haest-local" }
-```
-
-This works, but it is not parity. Go asks for a stable id **per
-conversation** so it can keep routing and prompt-cache locality. One constant
-puts every conversation in one bucket. Use it only until the patch lands.
-
-### Proper fix: a `sessionHeader` provider key
+### What haest sends
 
 haest already has the value: `ProviderRequest::routing_key` is the
 conversation's session id, set by the runtime at
@@ -235,36 +218,21 @@ conversation's session id, set by the runtime at
 .with_routing_key(hooks.store().session_id())
 ```
 
-Today only the OpenRouter flavor sends it (as `session_id`). The Go gateway
-wants the same value in a header.
+A provider entry whose `baseURL` is under `opencode.ai` sends it as
+`x-opencode-session` on every request. Any other gateway opts in with
+`"sessionHeader": "<header name>"`, and the value is still the conversation's
+id, so Go's routing and prompt-cache locality work as they do in OpenCode. A
+static `headers` entry of the same name is replaced, so a stale value cannot
+shadow the live one. The header goes out in all three dialects: Chat
+Completions, Anthropic Messages and Responses.
 
-Patch points, in haest's own style:
+Implementation: `session_header` on `CompatOptions`, `AnthropicOptions` and
+`ResponsesOptions` (`with_session_header`), applied after the static headers in
+each dialect's `http_request`; `sessionHeader` is a `providers.json` key
+(`ENTRY_KEYS`) with the `opencode.ai` default in `registry/custom.rs`; and
+`host_is` generalizes the host check `is_openai_api` used.
 
-1. `crates/haest-providers/src/send/shell.rs` (`endpoint_options!`): add
-   `session_header: Option<String>` and `with_session_header`, plus the Debug
-   field. This covers `AnthropicOptions` and `ResponsesOptions`.
-2. `crates/haest-providers/src/compat/options.rs`: add the same field and
-   setter to `CompatOptions`.
-3. `crates/haest-providers/src/registry/custom.rs`:
-   - add `sessionHeader` to `ENTRY_KEYS` (line 158) and the table in the
-     `CustomProviderConfig` docs;
-   - read it in `from_json` (line 318) with `opt_string`;
-   - set it in `anthropic_options` (line 391) and `compat_options` (line 405).
-4. `crates/haest-providers/src/anthropic/mod.rs::http_request` (line 223):
-   after `configured(post, &self.opts.headers)`, add the header from
-   `req.routing_key` when `session_header` is set.
-5. `crates/haest-providers/src/compat/mod.rs::http_request` (line 204): same,
-   after `bearer_post` has applied the static headers, so the runtime value
-   wins over a static `headers` entry of the same name.
-6. Tests: one per dialect (header present from `routing_key`, absent without
-   one, static header overridden), plus a `providers.json` parse test.
-
-Recommended default: if `sessionHeader` is absent and the base URL host is
-`opencode.ai` or under it, default the header name to `x-opencode-session`.
-Then the Go entry is just `baseURL` + `apiKeyEnv`, and any other gateway can
-opt in explicitly.
-
-After the patch the config becomes:
+The config is just `baseURL` + `apiKeyEnv`:
 
 ```json
 {
@@ -272,21 +240,17 @@ After the patch the config becomes:
     "type": "openai",
     "baseURL": "https://opencode.ai/inference/go/openai/v1",
     "apiKeyEnv": "OPENCODE_API_KEY",
-    "headers": { "User-Agent": "haest/0.11" },
-    "sessionHeader": "x-opencode-session"
+    "headers": { "User-Agent": "haest/0.11" }
   }
 }
 ```
-
-Size: about six files and 60 lines including tests. No new dependency, no
-protocol change.
 
 ## Parity table
 
 | Area | OpenCode | haest today | Workaround / fix |
 |---|---|---|---|
 | Auth | `/connect` OAuth or Console key | API key only | Create a Console personal key; `apiKeyEnv` |
-| Session header | Sent automatically | Not sent; Go returns `400` | Static `headers` stopgap; `sessionHeader` patch |
+| Session header | Sent automatically | Sent from the conversation's session id for `opencode.ai` base URLs, or a `sessionHeader` name | None |
 | Model list | Live `/models` picker | `haest models` is the built-in catalog only | `-m` resolves any id; query the Go endpoint |
 | Context window | Per model | 200K fallback for custom providers | `context_window` setting; per-model facts patch |
 | Reasoning effort | Per model variants | Per provider entry | Omit, or one entry per model family; per-model facts patch |
@@ -387,7 +351,7 @@ regions can narrow, and a model that needs Global (LongCat, DeepSeek) returns
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `400 MissingSessionID` | No `x-opencode-session` header | Static header stopgap, or the `sessionHeader` patch |
+| `400 MissingSessionID` | No `x-opencode-session` header | None for a `baseURL` under `opencode.ai`; name it with `sessionHeader` elsewhere |
 | `401 Invalid credential` | Wrong key, or a key from a workspace without Go | Create a Console personal key in the Go workspace |
 | `403` on one model | Workspace privacy regions, or a free-tier model | Enable Global for restricted models; free-tier models are OpenCode-only |
 | `haest models` has no Go models | It lists the bundled catalog only | Expected; `-m opencode-go:<id>` still resolves |
@@ -459,9 +423,8 @@ haest:
 
 ## Bottom line
 
-Go is a normal model gateway that happens to be sold by OpenCode. haest can
-use it today with a `providers.json` entry and a static
-`x-opencode-session`; the real fix is the `sessionHeader` key described above.
-After that, `haest -m opencode-go:kimi-k3` is the whole setup, and the only
-remaining differences are per-model facts (window and effort) and the Go
-allowance meter.
+Go is a normal model gateway that happens to be sold by OpenCode. haest uses
+it with a `providers.json` entry: a `baseURL` under `opencode.ai` sends the
+conversation's session id in `x-opencode-session`, so
+`haest -m opencode-go:kimi-k3` is the whole setup. The remaining differences
+are per-model facts (window and effort) and the Go allowance meter.

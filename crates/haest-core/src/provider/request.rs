@@ -57,9 +57,11 @@ pub struct ProviderRequest {
     /// What routes this request to the same upstream as the others of its
     /// conversation (the conversation's id, say), so it lands where its
     /// prompt cache is; None = nothing. It is not a cache key: OpenRouter takes
-    /// it as `session_id`, its sticky routing, and no other provider routes,
-    /// so none sends it. The key OpenAI's own API partitions its cache by is
-    /// the plan's [`CachePlan::partition_key`].
+    /// it as `session_id`, its sticky routing, and a provider whose options
+    /// name a session header (OpenCode's gateway takes
+    /// `x-opencode-session`) sends it as that header; otherwise it is not
+    /// sent. The key OpenAI's own API partitions its cache by is the plan's
+    /// [`CachePlan::partition_key`].
     pub routing_key: Option<String>,
     /// A cache pre-warm: the provider reads the request into its prompt
     /// cache and generates as little as it can (nothing on Anthropic's own

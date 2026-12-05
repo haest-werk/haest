@@ -48,7 +48,7 @@ pub(crate) use stream::{StreamState, apply_chunk, finish_message};
 use crate::{
     driver::{Step, StreamFold, drive, not_sent, openai_error},
     estimate::UsageEstimate,
-    send::{OPENAI_URL, Sender, bearer_post, endpoint, sender_provider},
+    send::{OPENAI_URL, Sender, bearer_post, endpoint, sender_provider, with_session_header},
     sse::SseEvent,
     web_search::web_search_tool,
 };
@@ -202,11 +202,16 @@ impl CompatProvider {
     }
 
     fn http_request(&self, req: &ProviderRequest) -> Request {
-        bearer_post(
+        let post = bearer_post(
             endpoint(self.opts.base_url(), OPENAI_URL, "chat/completions"),
             &self.opts.api_key,
             &build_compat_body(&self.opts, req),
             &self.opts.headers,
+        );
+        with_session_header(
+            post,
+            self.opts.session_header.as_deref(),
+            req.routing_key.as_deref(),
         )
     }
 }

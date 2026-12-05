@@ -204,18 +204,26 @@ pub(crate) fn random_hex(n: usize) -> String {
 /// OpenAI's own API: where both OpenAI dialects go when no base URL is set.
 pub(crate) const OPENAI_URL: &str = "https://api.openai.com/v1";
 
+/// Whether `url`'s host is `domain` or under it: `api.openai.com` and
+/// `eu.api.openai.com` are under `api.openai.com`, `api.openai.com.evil` is
+/// not. The userinfo (`user:password@`) and port are not part of the host,
+/// and a trailing dot is ignored.
+pub(crate) fn host_is(url: &str, domain: &str) -> bool {
+    let authority = &url[authority(url)];
+    let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let host = host_port.split(':').next().unwrap_or(host_port);
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    host.strip_suffix(domain)
+        .is_some_and(|prefix| prefix.is_empty() || prefix.ends_with('.'))
+}
+
 /// Whether an OpenAI dialect with `base_url` reaches OpenAI's own API: none
 /// set ([`OPENAI_URL`]), or a host of `api.openai.com` or under it (a
 /// regional one such as `eu.api.openai.com`). Only there does a field that
 /// only OpenAI documents (`prompt_cache_key`, from a request's partition key)
 /// go out; an unknown server may refuse a field it does not know.
 pub(crate) fn is_openai_api(base_url: Option<&str>) -> bool {
-    let Some(url) = base_url else { return true };
-    let authority = &url[authority(url)];
-    let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-    let host = host_port.split(':').next().unwrap_or(host_port);
-    let host = host.trim_end_matches('.').to_ascii_lowercase();
-    host == "api.openai.com" || host.ends_with(".api.openai.com")
+    base_url.is_none_or(|url| host_is(url, "api.openai.com"))
 }
 
 /// `path` under `base` (None = `default`), however many slashes its path
@@ -250,6 +258,21 @@ pub(crate) fn configured(req: Request, extra: &[(String, String)]) -> Request {
         .fold(req, |req, (name, value)| req.with_header(name, value))
 }
 
+/// `req` sending the request's routing key (the conversation's session id) as
+/// the header `name`, when the options name one and the request has a key;
+/// otherwise `req` as it is. It goes on last, so it replaces a static header
+/// of the same name ([`Request::with_header`]).
+pub(crate) fn with_session_header(
+    req: Request,
+    name: Option<&str>,
+    routing_key: Option<&str>,
+) -> Request {
+    match (name, routing_key) {
+        (Some(name), Some(key)) => req.with_header(name, key),
+        _ => req,
+    }
+}
+
 /// What an options type's Debug output shows: a key as `<redacted>`, the
 /// configured headers by name only (a proxy's key rides in one), a base URL
 /// without its `user:password@`.
@@ -277,6 +300,29 @@ mod tests {
             "https://api.openai.com@evil.example/v1",
         ] {
             assert!(!is_openai_api(Some(theirs)), "{theirs}");
+        }
+    }
+
+    #[test]
+    fn a_host_is_its_domain_or_under_it() {
+        for ours in [
+            "https://opencode.ai",
+            "https://opencode.ai/inference/go/openai/v1",
+            "https://api.opencode.ai/v1",
+            "https://OPENCODE.AI:443/v1?x=1",
+            "https://opencode.ai./v1",
+            "https://user:pass@opencode.ai/v1",
+        ] {
+            assert!(host_is(ours, "opencode.ai"), "{ours}");
+        }
+        for theirs in [
+            "https://notopencode.ai/v1",
+            "https://opencode.ai.evil.example/v1",
+            "https://evil.example/opencode.ai/v1",
+            "https://opencode.ai@evil.example/v1",
+            "http://localhost:1234/v1",
+        ] {
+            assert!(!host_is(theirs, "opencode.ai"), "{theirs}");
         }
     }
 
