@@ -8,7 +8,9 @@
 //! No test sleeps for haest to be ready: `/theme`'s question is answered
 //! once the terminal saw it drop what was typed ahead
 //! ([`Pty::wait_for_flushes`]), the prompt once the line editor has the
-//! terminal ([`Pty::at_prompt`]).
+//! terminal ([`Pty::at_prompt`]). What the prompt looks like is read once
+//! its mark is on the screen, not once the line editor has the terminal:
+//! it draws the prompt after that.
 
 mod support;
 
@@ -196,7 +198,8 @@ fn a_theme_that_cannot_be_drawn_is_named_in_one_warning() {
         ("no-such-theme", "no-such-theme"),
     ] {
         let (pty, haest) = on_a_terminal(&home, &[("HAEST_THEME", theme)]);
-        let open = pty.wait_for(WAIT, |s| s.contains("\x1b[?2004h"));
+        // The prompt's mark, drawn after the line editor took the terminal.
+        let open = pty.wait_for(WAIT, |s| s.contains('❯'));
         let screen = pty.screen();
         drop(haest);
         assert!(open, "{screen}");

@@ -23,7 +23,7 @@ use support::{
     FakeModel, Home, LOCAL_KEY, Parent, Reply, bash,
     osc::states,
     pty::{Pty, keys_cooked, words},
-    reaped::Reaped,
+    reaped::{Reaped, tool_running},
     stderr,
 };
 
@@ -144,6 +144,10 @@ fn the_pane_reports_its_status_to_the_terminal_as_line_mode_does() {
     let blocked = |s: &str| states(s).last().is_some_and(|l| l == "blocked:permission");
     let asked = pty.wait_for(Duration::from_secs(30), blocked);
     assert!(asked, "never blocked:\n{:?}", states(&pty.screen()));
+    // Reported as it is asked, before the pane draws the question: a key
+    // read before that answers nothing.
+    let drawn = pty.drawn(0, Duration::from_secs(30), |s| words(s).contains(&"[N]o:"));
+    assert!(drawn, "the approval was not drawn:\n{:?}", pty.screen());
     pty.type_keys("y\r");
     let done = |s: &str| states(s).last().is_some_and(|l| l == "done");
     let answered = pty.wait_for(Duration::from_secs(30), done);
@@ -185,7 +189,7 @@ fn an_anvil_question_is_answered_in_the_pane() {
     // Drawn plain, the question's row is its words with the cursor moved
     // over the blanks between them.
     let question = ["Type", "1", "to", "2:"];
-    let asked = pty.wait_for(Duration::from_secs(30), |s| {
+    let asked = pty.drawn(0, Duration::from_secs(30), |s| {
         words(s).windows(question.len()).any(|w| w == question)
     });
     assert!(asked, "never asked:\n{:?}", pty.screen());
@@ -230,9 +234,19 @@ fn theme_in_the_pane_switches_and_ctrl_d_goes_back() {
     answer_the_panes_questions(&mut pty);
     let up = pty.wait_for(Duration::from_secs(30), |s| s.contains(PANE_UP));
     assert!(up, "no pane:\n{:?}", pty.screen());
+    let typed = pty.screen().len();
     pty.type_keys("/theme dracula\r");
-    let sample = pty.wait_for(Duration::from_secs(30), |s| s.contains(DRACULA_GREEN));
-    assert!(sample, "no sample in Dracula:\n{:?}", pty.screen());
+    // The sample, then the picker's question: a key read before the
+    // question's frame is typed ahead and answers nothing.
+    let question = ["Ctrl+D", "back", "to", "ansi:"];
+    let asked = pty.drawn(typed, Duration::from_secs(30), |s| {
+        s.contains(DRACULA_GREEN) && words(s).windows(question.len()).any(|w| w == question)
+    });
+    assert!(
+        asked,
+        "no sample in Dracula, or no question:\n{:?}",
+        pty.screen()
+    );
     let since = pty.screen().len();
     pty.type_keys("\x04");
     let back = pty.wait_for(Duration::from_secs(30), |s| s[since..].contains(ANSI_MARK));

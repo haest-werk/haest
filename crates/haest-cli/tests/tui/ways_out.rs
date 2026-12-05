@@ -54,8 +54,9 @@ fn ctrl_c_mid_turn_stops_the_turn_and_the_pane_goes_on() {
     let mut child = haest_in_the_pane(&home, &["--tools", "bash"], &end);
     answer_the_panes_questions(&mut pty);
     pty.type_keys("wait a while\r");
-    let runs = pty.wait_for(Duration::from_secs(30), |s| s.contains("sleep 20"));
-    assert!(runs, "the tool never ran:\n{:?}", pty.screen());
+    // Its process, not its row: the pane draws only the cells of a row that
+    // changed, so the row's words may never be one run of bytes.
+    let _sleep = tool_running(&child, "sleep 20");
     pty.type_keys("\x03");
     let stopped = pty.wait_for(Duration::from_secs(15), |s| s.contains("interrupted"));
     assert!(stopped, "the turn was not stopped:\n{:?}", pty.screen());
@@ -65,10 +66,20 @@ fn ctrl_c_mid_turn_stops_the_turn_and_the_pane_goes_on() {
     left_as_it_was(&end, &pty);
 }
 
-/// haest in the pane in `home`, with bash; once `typed` gets the screen to
-/// show `at`, the terminal goes away (its window closed): haest ends
-/// within 2 s, as nobody can see or answer the pane any more.
-fn hangs_up_at(home: &Home, typed: &str, at: &str) {
+/// Where haest is when its terminal goes away.
+enum At {
+    /// The screen shows this.
+    Shown(&'static str),
+    /// Its turn runs this command (seen as a process: the pane draws only
+    /// the cells of a row that changed, so a row's words may never be one
+    /// run of bytes).
+    Running(&'static str),
+}
+
+/// haest in the pane in `home`, with bash; once `typed` gets it `at`
+/// there, the terminal goes away (its window closed): haest ends within
+/// 2 s, as nobody can see or answer the pane any more.
+fn hangs_up_at(home: &Home, typed: &str, at: At) {
     let (mut pty, end) = sized(80, 24);
     let mut child = haest_in_the_pane(home, &["--tools", "bash"], &end);
     drop(end);
@@ -76,8 +87,14 @@ fn hangs_up_at(home: &Home, typed: &str, at: &str) {
     let up = pty.wait_for(Duration::from_secs(30), |s| s.contains(PANE_UP));
     assert!(up, "no pane:\n{:?}", pty.screen());
     pty.type_keys(typed);
-    let there = pty.wait_for(Duration::from_secs(30), |s| s.contains(at));
-    assert!(there, "never showed {at:?}:\n{:?}", pty.screen());
+    let _tool = match at {
+        At::Shown(text) => {
+            let there = pty.wait_for(Duration::from_secs(30), |s| s.contains(text));
+            assert!(there, "never showed {text:?}:\n{:?}", pty.screen());
+            None
+        }
+        At::Running(command) => Some(tool_running(&child, command)),
+    };
     let shown = pty.hang_up();
     assert!(
         child.exits(Duration::from_secs(2)),
@@ -90,8 +107,8 @@ fn hangs_up_at(home: &Home, typed: &str, at: &str) {
 #[test]
 fn a_terminal_that_hangs_up_ends_haest() {
     for (name, typed, at) in [
-        ("tui-hangup-idle", "", PANE_UP),
-        ("tui-hangup-turn", "wait a while\r", "sleep 20"),
+        ("tui-hangup-idle", "", At::Shown(PANE_UP)),
+        ("tui-hangup-turn", "wait a while\r", At::Running("sleep 20")),
     ] {
         let home = Home::new(name);
         let model = FakeModel::new([bash("sleep 20"), Reply::Text("never".into())]);
@@ -112,7 +129,7 @@ fn a_terminal_that_hangs_up_at_an_approval_ends_haest() {
     home.serve(&model);
     let gone = home.0.join("gone");
     std::fs::create_dir_all(&gone).unwrap();
-    hangs_up_at(&home, "run it\r", "[N]o:");
+    hangs_up_at(&home, "run it\r", At::Shown("[N]o:"));
     assert!(gone.exists(), "what the approval asked about ran");
 }
 

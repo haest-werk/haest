@@ -98,7 +98,9 @@ fn attach_shows_what_ran_takes_a_turn_and_detaching_leaves_it_running() {
         "Ctrl+D did not detach:\n{}",
         pty.screen()
     );
-    assert!(pty.screen().contains("Detached"), "{}", pty.screen());
+    // Said as it left; the terminal may not have shown it yet.
+    let said = pty.wait_for(EXIT_WAIT, |s| s.contains("Detached"));
+    assert!(said, "{}", pty.screen());
     assert!(bg.runs(), "detaching ended the session");
 
     // Attached again (the one background session here: no id needed).
@@ -111,7 +113,8 @@ fn attach_shows_what_ran_takes_a_turn_and_detaching_leaves_it_running() {
         "/stop did not leave:\n{}",
         pty.screen()
     );
-    assert!(pty.screen().contains("Stopped"), "{}", pty.screen());
+    let said = pty.wait_for(EXIT_WAIT, |s| s.contains("Stopped"));
+    assert!(said, "{}", pty.screen());
     assert!(bg.ends(), "/stop did not end the session");
     assert_eq!(home.sessions().len(), 1);
 }

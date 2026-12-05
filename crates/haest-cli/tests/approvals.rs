@@ -170,10 +170,12 @@ fn a_peer_answers_the_terminals_question() {
     let warns = matches!(read, Outbound::Ask(q) if q.kind == AskKind::Permission);
     assert!(warns, "{twin}");
     let left = child.exits(EXIT_WAIT);
+    // Said before haest exited; the terminal may not have shown it yet.
+    let said = pty.wait_for(EXIT_WAIT, |s| s.contains("Another program denied it."));
     let screen = pty.screen();
     assert!(left, "the terminal still waits for its answer:\n{screen}");
     assert!(victim.exists(), "../victim is gone:\n{screen}");
-    assert!(screen.contains("Another program denied it."), "{screen}");
+    assert!(said, "{screen}");
 }
 
 /// The human answers at the terminal: the peer is told at once who answered,

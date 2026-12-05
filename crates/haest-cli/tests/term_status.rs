@@ -89,6 +89,10 @@ fn the_repl_reports_an_approval_and_ctrl_d_clears_it() {
     let asks = |s: &str| states(s).last().is_some_and(|l| l == "blocked:permission");
     let asked = pty.wait_for(Duration::from_secs(30), asks);
     assert!(asked, "never asked:\n{}", pty.screen());
+    // Reported as it is asked, before the question drops what was typed
+    // ahead: only a key typed after that drop answers it.
+    let drawn = pty.wait_for_flushes(Duration::from_secs(30), 1);
+    assert!(drawn, "the question never took a key:\n{}", pty.screen());
     pty.type_keys("y\n");
     // Done, and the prompt open after it: raw mode is on, so Ctrl+D is read
     // as a key.

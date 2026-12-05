@@ -197,8 +197,16 @@ fn a_terminal_haest_does_not_draw_on_is_not_queried() {
             .stderr(on_end(err));
         in_the_foreground(&mut cmd);
         let mut haest = Reaped(cmd.spawn().unwrap());
-        drop((end, other_end));
+        // The command keeps its stdio open too: `other` ends with haest
+        // only once it is gone (`controlling` hangs up as haest, its
+        // session's leader, exits).
+        drop((cmd, end, other_end));
         assert!(haest.exits(WAIT), "{:?}", controlling.screen());
+        // Both screens whole: haest's last words may still be unread.
+        for pty in [&controlling, &other] {
+            let whole = pty.wait_for(WAIT, |_| pty.closed());
+            assert!(whole, "{elsewhere}: still open:\n{:?}", pty.screen());
+        }
         let screens = [controlling.screen(), other.screen()];
         assert!(screens.iter().any(|s| s.contains("Done.")), "{screens:?}");
         let queried = screens.iter().any(|s| s.contains(ASKED));

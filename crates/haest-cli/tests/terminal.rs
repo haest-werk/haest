@@ -175,10 +175,12 @@ fn with_json_and_stdout_in_a_file_an_approval_is_refused_at_once() {
         lines.lines().any(|l| refused(&l)),
         "the file does not say why: {lines}"
     );
-    let shown = pty.screen();
+    // Said before haest exited; the terminal may not have shown it yet.
+    let said = |s: &str| s.contains("Denied") && s.contains("stdout");
     assert!(
-        shown.contains("Denied") && shown.contains("stdout"),
-        "{shown}"
+        pty.wait_for(Duration::from_secs(10), said),
+        "{}",
+        pty.screen()
     );
 }
 

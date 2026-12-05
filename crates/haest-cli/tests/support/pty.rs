@@ -3,8 +3,9 @@
 //!
 //! It runs in packet mode, so it also sees each time haest drops what was
 //! typed ahead (`tcflush`): a question at the terminal takes only what is
-//! typed after that ([`Pty::flushes`]). A test waits for that, or for the
-//! prompt to open ([`Pty::at_prompt`]), instead of sleeping.
+//! typed after that ([`Pty::flushes`]). A test waits for that, for the
+//! prompt to open ([`Pty::at_prompt`]) or, in the TUI's pane, for the frame
+//! that draws a question to end ([`Pty::drawn`]), instead of sleeping.
 
 use std::{
     fs::File,
@@ -92,10 +93,15 @@ impl Pty {
             // when the test hangs up. In packet mode each read is a status
             // byte: 0, and what was shown after it; else what changed, with
             // no data. A flush does not wake a read that waits (macOS), so
-            // the reader looks again every 20 ms.
+            // the reader looks again every 20 ms. A flush's status is read
+            // ahead of what haest showed before it and is still queued (the
+            // question it drew), so it counts once nothing is left to read.
+            let mut unread = 0;
             while !stop.load(Ordering::Relaxed) {
+                let wait = if unread > 0 { 0 } else { 20 };
                 // SAFETY: one valid pollfd.
-                if unsafe { libc::poll(&raw mut ready, 1, 20) } == 0 {
+                if unsafe { libc::poll(&raw mut ready, 1, wait) } == 0 {
+                    flushes.fetch_add(std::mem::take(&mut unread), Ordering::SeqCst);
                     continue;
                 }
                 let Ok(n @ 1..) = screen.read(&mut buf) else {
@@ -114,12 +120,11 @@ impl Pty {
                             query = None;
                         }
                     }
-                    status if status & libc::TIOCPKT_FLUSHREAD != 0 => {
-                        flushes.fetch_add(1, Ordering::SeqCst);
-                    }
+                    status if status & libc::TIOCPKT_FLUSHREAD != 0 => unread += 1,
                     _ => {}
                 }
             }
+            flushes.fetch_add(unread, Ordering::SeqCst);
         });
         let keyboard = File::from(master);
         let pty = Self {
@@ -150,7 +155,8 @@ impl Pty {
 
     /// How many times haest dropped what was typed ahead at this terminal
     /// so far: a question does once it is drawn, and takes only what is
-    /// typed after that.
+    /// typed after that. Each counts once what haest showed before it is
+    /// on [`Pty::screen`].
     pub(crate) fn flushes(&self) -> usize {
         self.flushed.load(Ordering::SeqCst)
     }
@@ -180,6 +186,25 @@ impl Pty {
             self.type_keys(keys);
         }
         open
+    }
+
+    /// Waits up to `timeout` until the TUI's pane has drawn what satisfies
+    /// `done` past byte `since`, in frames it finished: the pane ends each
+    /// with `ESC [?2026l` (synchronized output off), where a terminal shows
+    /// it. A question it draws takes only the keys read after that (PLAN
+    /// D79), so a test waits here, not for the question's bytes, before it
+    /// types the answer.
+    pub(crate) fn drawn(
+        &self,
+        since: usize,
+        timeout: Duration,
+        done: impl Fn(&str) -> bool,
+    ) -> bool {
+        self.wait_for(timeout, |s| {
+            s.get(since..)
+                .and_then(|s| s.rfind("\x1b[?2026l").map(|end| &s[..end]))
+                .is_some_and(&done)
+        })
     }
 
     /// Waits up to `timeout` for the screen to satisfy `done`.
