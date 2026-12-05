@@ -245,6 +245,22 @@
     doc = concat!("[`acp`]: https://docs.rs/haest/", env!("CARGO_PKG_VERSION"), "/haest/acp/")
 )]
 #![cfg_attr(
+    not(any(
+        feature = "bridge-js",
+        feature = "bridge-shell",
+        feature = "bridge-http"
+    )),
+    doc = concat!(
+        "[`bridges`]: https://docs.rs/haest/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest/bridges/"
+    )
+)]
+#![cfg_attr(
+    not(feature = "code"),
+    doc = concat!("[`code`]: https://docs.rs/haest/", env!("CARGO_PKG_VERSION"), "/haest/code/")
+)]
+#![cfg_attr(
     not(feature = "config"),
     doc = concat!(
         "[`config`]: https://docs.rs/haest/",
@@ -261,11 +277,54 @@
     )
 )]
 #![cfg_attr(
+    not(feature = "http"),
+    doc = concat!(
+        "[`http`]: https://docs.rs/haest/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest/http/\n",
+        "[`http::HttpClient`]: https://docs.rs/haest/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest/http/trait.HttpClient.html",
+    )
+)]
+// `tools` and `mcp` turn reqwest on whatever `reqwest` says: WebFetch and
+// rmcp run on it.
+#![cfg_attr(
+    not(all(
+        feature = "http",
+        any(feature = "reqwest", feature = "tools", feature = "mcp")
+    )),
+    doc = concat!(
+        "[`http::ReqwestClient`]: https://docs.rs/haest/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest/http/struct.ReqwestClient.html"
+    )
+)]
+#![cfg_attr(
+    not(feature = "mcp"),
+    doc = concat!("[`mcp`]: https://docs.rs/haest/", env!("CARGO_PKG_VERSION"), "/haest/mcp/")
+)]
+#![cfg_attr(
+    not(feature = "mods"),
+    doc = concat!("[`mods`]: https://docs.rs/haest/", env!("CARGO_PKG_VERSION"), "/haest/mods/")
+)]
+#![cfg_attr(
     not(feature = "prompt"),
     doc = concat!(
         "[`prompt`]: https://docs.rs/haest/",
         env!("CARGO_PKG_VERSION"),
         "/haest/prompt/"
+    )
+)]
+#![cfg_attr(
+    not(feature = "providers"),
+    doc = concat!(
+        "[`providers`]: https://docs.rs/haest/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest/providers/\n",
+        "[`providers::ProviderRegistry`]: https://docs.rs/haest/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest/providers/struct.ProviderRegistry.html",
     )
 )]
 #![cfg_attr(
@@ -285,11 +344,30 @@
     )
 )]
 #![cfg_attr(
+    not(feature = "settings"),
+    doc = concat!(
+        "[`settings`]: https://docs.rs/haest/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest/settings/"
+    )
+)]
+#![cfg_attr(
     not(feature = "testing"),
     doc = concat!(
         "[`core::testing`]: https://docs.rs/haest/",
         env!("CARGO_PKG_VERSION"),
         "/haest/core/testing/"
+    )
+)]
+#![cfg_attr(
+    not(feature = "tools"),
+    doc = concat!(
+        "[`tools`]: https://docs.rs/haest/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest/tools/\n",
+        "[`tools::builtin_tools`]: https://docs.rs/haest/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest/tools/fn.builtin_tools.html",
     )
 )]
 #![cfg_attr(
@@ -303,6 +381,20 @@
 #![cfg_attr(
     not(feature = "wire"),
     doc = concat!("[`wire`]: https://docs.rs/haest/", env!("CARGO_PKG_VERSION"), "/haest/wire/")
+)]
+#![cfg_attr(
+    not(feature = "workspace"),
+    doc = concat!(
+        "[`workspace`]: https://docs.rs/haest/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest/workspace/\n",
+        "[`workspace::RealWorkspace`]: https://docs.rs/haest/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest/workspace/struct.RealWorkspace.html\n",
+        "[`workspace::SandboxWorkspace`]: https://docs.rs/haest/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest/workspace/struct.SandboxWorkspace.html",
+    )
 )]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 

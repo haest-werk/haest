@@ -2004,12 +2004,12 @@ below).
   notices gets. They now go through the same escape. A listed session's
   directory stays the real path, as the editor opens the session there
   (docs/limitations.md).
-- haest, haest-runtime, haest-session, haest-transport, haest-bridges:
-  their docs built with default features (a host's own `cargo doc`)
-  linked items only another feature brings in, which rustdoc could not
-  resolve (under `-D warnings` the doc build failed). Such a link now goes
-  to the item on docs.rs, which builds every feature. The facade built
-  with no default features still has such links (docs/limitations.md).
+- haest, haest-runtime, haest-session, haest-transport, haest-bridges,
+  haest-http, haest-config: their docs built with their default features
+  or fewer (a host's own `cargo doc`) linked items only a feature that was
+  off brings in, which rustdoc could not resolve (under `-D warnings` the
+  doc build failed). Such a link now goes to the item on docs.rs, which
+  builds every feature.
 
 ## 0.11.1 (2026-12-05)
 

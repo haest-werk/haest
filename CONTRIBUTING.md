@@ -154,6 +154,21 @@
   It writes the CLI's pages over the library's in `target/doc/haest`,
   and a later `cargo doc --workspace` counts as fresh and leaves them;
   `cargo clean --doc` brings the library's pages back.
+  `cargo doc --workspace` builds every crate with the features the whole
+  workspace turns on, so a link to an item only a feature brings in always
+  resolves there. A host's own `cargo doc` builds a crate with its default
+  features, or with fewer: each library crate with features builds its own
+  docs both ways (a link to such an item takes a docs.rs fallback, as in
+  `crates/haest/src/lib.rs`):
+  ```sh
+  for c in $(cargo metadata --no-deps --format-version 1 | jq -r '.packages[]
+      | select(.features != {}) | select(any(.targets[]; .kind | index("lib")))
+      | .name'); do
+    RUSTDOCFLAGS="-D warnings" cargo +nightly doc -p "$c" --no-deps &&
+      RUSTDOCFLAGS="-D warnings" cargo +nightly doc -p "$c" --no-deps --no-default-features ||
+      { echo "docs of $c"; break; }
+  done
+  ```
   Code behind a feature no workspace crate turns on runs only when asked:
   `cargo clippy --workspace --all-targets --no-default-features -- -D warnings`,
   `cargo test -p haest-http --features http`, `cargo test -p haest-http --no-default-features`,

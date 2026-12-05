@@ -199,7 +199,9 @@
 //! ```
 //!
 // Built with no bridge, the crate is empty and haest-mods, which the docs
-// link, is not a dependency: the links go to docs.rs.
+// link, is not a dependency: the links go to docs.rs. They name haest-mods'
+// docs by this crate's version, which holds only while the two crates share
+// one version (the workspace's): give either its own and this must name it.
 #![cfg_attr(
     not(any(feature = "js", feature = "shell", feature = "http")),
     doc = concat!(

@@ -81,7 +81,7 @@
 //! # Features
 //!
 //! - `reqwest` (default): [`ReqwestClient`], [`build_reqwest`] and the
-//!   [`reqwest`](mod@reqwest) re-export. Off, this crate is the trait and its
+//!   [`reqwest`][mod@reqwest] re-export. Off, this crate is the trait and its
 //!   types only, it builds no reqwest, rustls or ring, and the default client
 //!   refuses every request ([`HttpError::Request`]) until a host hands in its
 //!   own: what a host with its own HTTP stack (a gateway, a recorder) wants.
@@ -117,7 +117,22 @@
 //! # #[cfg(not(feature = "http"))]
 //! # fn main() {}
 //! ```
-
+//!
+// Built without `reqwest`, its items the docs link are not there: the links
+// go to docs.rs, which builds every feature (reqwest's own docs for the
+// re-export).
+#![cfg_attr(
+    not(feature = "reqwest"),
+    doc = concat!(
+        "[`ReqwestClient`]: https://docs.rs/haest-http/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest_http/struct.ReqwestClient.html\n",
+        "[`build_reqwest`]: https://docs.rs/haest-http/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest_http/fn.build_reqwest.html\n",
+        "[mod@reqwest]: https://docs.rs/reqwest/0.13/reqwest/",
+    )
+)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod client_ref;
@@ -197,6 +212,15 @@ pub use response::{Body, Response};
 ///
 /// [`ReqwestClient`] is the default; the crate docs have a fake. A part
 /// that sends holds one as an [`HttpClientRef`].
+///
+#[cfg_attr(
+    not(feature = "reqwest"),
+    doc = concat!(
+        "[`ReqwestClient`]: https://docs.rs/haest-http/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest_http/struct.ReqwestClient.html"
+    )
+)]
 #[async_trait]
 pub trait HttpClient: Send + Sync {
     /// Send `req`. Returns once the status and headers are in; the body streams.

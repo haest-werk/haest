@@ -63,11 +63,20 @@ impl HttpClientRef {
 
 /// What every part that sends uses unless handed another client.
 impl Default for HttpClientRef {
-    /// The process's shared [`ReqwestClient`](crate::ReqwestClient), built on
+    /// The process's shared [`ReqwestClient`][crate::ReqwestClient], built on
     /// the first request. Without the `reqwest` feature there is none: a
     /// client that refuses every request with
     /// [`HttpError::Request`](crate::HttpError::Request), saying a host must
     /// hand one in.
+    ///
+    #[cfg_attr(
+        not(feature = "reqwest"),
+        doc = concat!(
+            "[crate::ReqwestClient]: https://docs.rs/haest-http/",
+            env!("CARGO_PKG_VERSION"),
+            "/haest_http/struct.ReqwestClient.html"
+        )
+    )]
     fn default() -> Self {
         #[cfg(feature = "reqwest")]
         let client = crate::ReqwestClient::new();

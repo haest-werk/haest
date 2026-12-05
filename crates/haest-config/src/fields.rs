@@ -58,6 +58,15 @@ pub struct Config {
     pub mcp: bool,
     /// MCP config files named on purpose, as written: read into
     /// [`crate::Loaded::mcp_servers`] whatever `mcp` and trust say.
+    ///
+    #[cfg_attr(
+        not(feature = "mcp"),
+        doc = concat!(
+            "[`crate::Loaded::mcp_servers`]: https://docs.rs/haest-config/",
+            env!("CARGO_PKG_VERSION"),
+            "/haest_config/struct.Loaded.html#structfield.mcp_servers"
+        )
+    )]
     pub mcp_config: Vec<String>,
     /// OpenRouter's provider routing, the JSON as written: parsed into
     /// [`crate::Loaded::routing`].

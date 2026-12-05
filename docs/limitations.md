@@ -748,11 +748,3 @@ Elsewhere:
   to open the session there: a bidi control or a character that draws as
   nothing in it reaches the editor as it is, and whether it shows is the
   editor's. The session's title is escaped.
-- The `haest` facade's docs link its modules (`http`, `mods`, `tools`,
-  ...) and items in them. Built with its default features, or with every
-  feature (docs.rs), each link resolves; a link to an off feature's item
-  goes to docs.rs. Built with `default-features = false` and a subset of
-  features, a link to a default feature's module that is off does not
-  resolve: rustdoc warns, and draws it as plain text in its brackets
-  (`[http::HttpClient]`). Every subset links a different set, so only
-  those two builds are kept clean.

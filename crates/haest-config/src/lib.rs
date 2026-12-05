@@ -167,7 +167,17 @@
 //!   [`Loaded::mcp_servers`]. With `default-features = false` the loader
 //!   builds no MCP client (rmcp, reqwest, rustls): `mcp = true` is then a
 //!   note in [`Loaded::notes`] and no `.mcp.json` is read.
-
+//!
+// Built without `mcp`, the field the docs link is not there: the link goes
+// to docs.rs, which builds every feature.
+#![cfg_attr(
+    not(feature = "mcp"),
+    doc = concat!(
+        "[`Loaded::mcp_servers`]: https://docs.rs/haest-config/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest_config/struct.Loaded.html#structfield.mcp_servers"
+    )
+)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod error;
