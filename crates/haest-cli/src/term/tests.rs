@@ -4,6 +4,7 @@
 
 use std::{
     sync::{Arc, mpsc},
+    task::{Context, Waker},
     time::Duration,
 };
 
@@ -55,6 +56,8 @@ async fn the_prompt_opens_once_the_turn_is_drawn() {
         ui.shown_so_far().await;
         ui.term.lock().unwrap().prompt_opens(Some(printer));
     };
+    // Not `async { show(&ui) }`: an async block yielding the task's handle
+    // is denied (clippy::async_yields_async).
     let mut shown = None;
     tokio::join!(opens, async { shown = Some(show(&ui)) });
     hub.close();
@@ -74,8 +77,12 @@ async fn once_the_stream_has_ended_the_prompt_opens_at_once() {
     hub.close();
     shown.await.unwrap();
     hub.notice(Level::Info, "after the end");
-    let opens = tokio::time::timeout(Duration::from_secs(5), ui.shown_so_far()).await;
-    opens.expect("the prompt waited 5 s for a frame no terminal gets");
+    let opens = std::pin::pin!(ui.shown_so_far());
+    let mut cx = Context::from_waker(Waker::noop());
+    assert!(
+        opens.poll(&mut cx).is_ready(),
+        "the prompt waits for a frame no terminal gets"
+    );
 }
 
 #[tokio::test]
