@@ -34,7 +34,8 @@ async fn endings(hub: &Hub, sub: &mut Subscription, ask: u64) -> Vec<Outbound> {
         .collect()
 }
 
-/// The ask names the call it holds up, so a peer shows it on that call.
+/// The ask names the call it holds up, so a peer shows it on that call, and
+/// says what the call does and what it runs, each in its own field.
 #[tokio::test]
 async fn an_ask_names_its_tool_call() {
     let hub = Hub::new("s1");
@@ -51,6 +52,8 @@ async fn an_ask_names_its_tool_call() {
         (asked.ask, asked.tool_call_id.as_deref()),
         (open.ask(), Some("call-7"))
     );
+    let said = (asked.description.as_str(), asked.preview.as_str());
+    assert_eq!(said, ("remove the build dir", "rm -rf build"));
 }
 
 /// A peer's answer ends the ask for everyone: the stream says a peer gave
