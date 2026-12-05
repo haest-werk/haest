@@ -37,8 +37,8 @@ pub(crate) struct Target {
 impl Target {
     /// What the terminal whose environment `var` reads (a variable's value
     /// by its name) takes. None when it takes no report: a VTE before 0.54
-    /// and the Linux console print an OSC they do not know, GNU screen lets
-    /// none through, and a tmux pane haest cannot name would have its
+    /// and the Linux console print an OSC they do not know, GNU screen
+    /// passes none on whole, and a tmux pane haest cannot name would have its
     /// `clear` wipe every record on the terminal outside.
     pub(crate) fn of(var: impl Fn(&str) -> Option<String>) -> Option<Self> {
         let old_vte = var("VTE_VERSION").is_some_and(|v| !at_least(&v, &[5400]));
@@ -66,11 +66,15 @@ impl Target {
 /// inside the other: a screen started in tmux has tmux's variables, and a
 /// tmux started in screen has `STY`.
 ///
-/// Nothing haest tells the terminal gets through screen, so it tells it
-/// nothing there: screen drops an OSC it does not know (7501, 9;4) and
+/// Nothing haest tells the terminal gets through screen whole, so it tells
+/// it nothing there. Screen drops an OSC it does not know (7501, 9;4) and
 /// prints as text the tail of one past its buffer (255 bytes in 4.0, 767
-/// in 5.0); it hands a DCS's text on raw, so tmux's passthrough shows
-/// `tmux;` on the terminal outside; and its answer to an OSC 11 query can
+/// in 5.0). It hands a DCS's text on raw, so tmux's passthrough shows
+/// `tmux;` on the terminal outside. That raw DCS, screen's own
+/// passthrough, fails too: it reaches only a terminal showing haest's
+/// window, so a hidden or detached one would keep `working` for good; it
+/// is cut at the same buffer; and inside tmux the ST that ends tmux's
+/// passthrough ends screen's DCS first. Its answer to an OSC 11 query can
 /// come after the query is over (`palette/background.rs`).
 pub(crate) fn under_screen(var: impl Fn(&str) -> Option<String>) -> bool {
     let screen_term = var("TERM").is_some_and(|t| t.starts_with("screen"));

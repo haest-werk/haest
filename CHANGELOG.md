@@ -6,6 +6,28 @@ versioned on its own, is not in the workspace. Wire formats change only where an
 entry says so: the session file, `--json` NDJSON, `providers.json`,
 `.mcp.json`, the settings keys and the `HAEST_*` variables.
 
+## Unreleased
+
+### Fixes
+
+- haest-cli: under GNU screen started inside tmux, the terminal status
+  report (`term_status = auto`) went through tmux's passthrough, as
+  `TMUX` is set there, but the terminal haest writes to is screen, which
+  hands such a sequence on raw: `tmux;` showed as text at each report (a
+  turn's phases and its end, a question, the exit), and what haest wrote
+  next could vanish. Under screen alone the report went raw, which screen
+  drops, but one longer than its buffer (255 bytes in screen 4.0, an
+  error's reason) showed its tail as text. haest now reports nothing
+  under screen (`STY`, or a `TERM` starting `screen` outside tmux), in
+  tmux or not, as no report gets through it whole; under tmux alone
+  nothing changes.
+- haest-cli: under GNU screen with a `term` of its own (`term
+  xterm-256color` in `.screenrc`), started from a terminal that opens
+  links, the answer's links went out as OSC 8, which screen drops, and a
+  URL longer than its buffer showed its tail as text before the link's
+  words. Links are now off under screen, as they were for a `TERM`
+  starting `screen`.
+
 ## 0.11.1 (2026-12-05)
 
 haest-issues 0.10.1 and haest-gui 0.1.8 go with it: nothing in either
@@ -36,22 +58,6 @@ changed, and they depend on 0.11.1's crates.
   the start after it (`nedo` for `done`). Now a line already on the
   screen ends before the prompt opens, and a start the prompt closed on
   goes on, whole, above the reopened prompt or after the human's line.
-- haest-cli: under GNU screen started inside tmux, the terminal status
-  report (`term_status = auto`) went through tmux's passthrough, as
-  `TMUX` is set there, but the terminal haest writes to is screen, which
-  hands such a sequence on raw: `tmux;` showed as text at each report (a
-  turn's phases and its end, a question, the exit), and what haest wrote
-  next could vanish. Under screen alone the report went raw, which screen
-  drops, but one longer than its buffer (255 bytes in screen 4.0, an
-  error's reason) showed its tail as text. haest now reports nothing
-  under screen (`STY`, or a `TERM` of `screen` outside tmux), in tmux or
-  not, as no report gets through it; under tmux alone nothing changes.
-- haest-cli: under GNU screen with a `term` of its own (`term
-  xterm-256color` in `.screenrc`), started from a terminal that opens
-  links, the answer's links went out as OSC 8, which screen drops, and a
-  URL longer than its buffer showed its tail as text before the link's
-  words. Links are now off under screen, as they were for a `TERM` of
-  `screen`.
 
 ## 0.11.0 (2026-12-05)
 
