@@ -8,6 +8,7 @@
 //! each seeing the others' input. An answer's ANVIL blocks are drawn and
 //! never asked here: it says so, and a reply goes in the human's words.
 
+mod follow;
 mod view;
 
 use std::{
@@ -17,20 +18,23 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use haest::{
     config::{Config, Loaded},
     core::error::report,
-    session::{Body, Frame},
-    transport::{TransportError, UnixPeer, connect_session, running_sessions},
+    session::Body,
+    transport::{UnixPeer, connect_session, running_sessions},
     wire::{Access, Control, Level, Outbound, Request},
 };
 use rustyline::error::ReadlineError;
 use tokio::sync::{mpsc, watch};
 
-use self::view::{Line, Shown, View};
+use self::{
+    follow::Following,
+    view::{Line, View},
+};
 use crate::{
     ctl::connect,
     palette,
@@ -39,7 +43,6 @@ use crate::{
     render::{Renderer, TerminalOptions, inert},
     say::errln,
     short,
-    term::Term,
     tui::{self, Drawing},
 };
 
@@ -241,84 +244,4 @@ async fn attached(
     prompt.save(history);
     prompt.close().await;
     Ok(said)
-}
-
-/// The stream, shown as it goes by.
-struct Following {
-    term: Arc<Mutex<Term>>,
-    view: Arc<Mutex<View>>,
-    /// The human has left: the end of the stream is no news.
-    left: Arc<AtomicBool>,
-}
-
-impl Following {
-    /// Show what `peer` sends and send it what the prompt asks (`requests`,
-    /// each with the line typed for it, if it is input), until the session
-    /// ends or the prompt is done (`requests` closed); `ended` says the
-    /// session ended.
-    async fn run(
-        self,
-        mut peer: UnixPeer,
-        mut requests: mpsc::Receiver<(Request, Option<String>)>,
-        ended: watch::Sender<bool>,
-    ) {
-        // Whether the session ended (else the human left).
-        let session_ended = loop {
-            tokio::select! {
-                frame = peer.recv() => match frame {
-                    None => break true,
-                    Some(Ok(frame)) => self.show(&frame),
-                    Some(Err(TransportError::NotAFrame(_))) => {}
-                    Some(Err(e)) => {
-                        self.say(Level::Error, &report(&e));
-                        break true;
-                    }
-                },
-                request = requests.recv() => match request {
-                    Some((request, typed)) => {
-                        let Ok(id) = peer.send(request).await else {
-                            break true;
-                        };
-                        if let Some(line) = typed {
-                            self.term.lock().unwrap().sent(id, line);
-                        }
-                    }
-                    None => break false,
-                },
-            }
-        };
-        // The stream may stop in the middle of an answer: what is held of it
-        // is drawn.
-        self.term.lock().unwrap().ended();
-        if !session_ended {
-            return;
-        }
-        ended.send_replace(true);
-        if !self.left.load(Ordering::Relaxed) {
-            let text = "The background session has ended: press Enter to leave.";
-            self.say(Level::Warning, text);
-        }
-    }
-
-    /// One frame, as [`View::frame`] says. A reply ends the wait for the
-    /// line its request sent ([`Renderer::replied`]).
-    fn show(&self, frame: &Frame) {
-        if let Body::Wire(Outbound::Reply { id, .. }) = &frame.body {
-            self.term.lock().unwrap().replied(id);
-        }
-        let shown = self.view.lock().unwrap().frame(frame);
-        match shown {
-            Shown::Frame => self.term.lock().unwrap().frame(frame, Instant::now()),
-            Shown::FrameThen(level, text) => {
-                self.term.lock().unwrap().frame(frame, Instant::now());
-                self.say(level, &text);
-            }
-            Shown::Line(level, text) => self.say(level, &text),
-            Shown::Nothing => {}
-        }
-    }
-
-    fn say(&self, level: Level, text: &str) {
-        self.term.lock().unwrap().notice(level, text);
-    }
 }
