@@ -6,7 +6,7 @@ use std::{
     collections::HashMap,
     path::PathBuf,
     sync::{
-        Arc, Mutex, PoisonError,
+        Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicU64, Ordering},
     },
 };
@@ -78,7 +78,7 @@ impl State {
         format!("acp-{}", self.streams.fetch_add(1, Ordering::Relaxed) + 1)
     }
 
-    fn sessions(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<Live>>> {
+    fn sessions(&self) -> MutexGuard<'_, HashMap<String, Arc<Live>>> {
         self.sessions.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -160,14 +160,23 @@ impl Relay {
 }
 
 /// The tool calls the client has been told of that have not run yet, by
-/// id, each with the content the client holds of it (an edit's diff): an
-/// approval ask on one of them is shown on it, and says that content again,
-/// since the ask's content replaces the call's.
+/// id, each with what it holds of it: an approval ask on one of them is
+/// shown on it, and says its content again, since the ask's content
+/// replaces the call's.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Announced(Arc<Mutex<HashMap<String, Vec<ToolCallContent>>>>);
+pub(crate) struct Announced(Arc<Mutex<HashMap<String, Held>>>);
+
+/// What the client holds of a call that has not run.
+#[derive(Debug, Default)]
+pub(crate) struct Held {
+    /// Its content as the forwarder told it (an edit's diff).
+    pub(crate) content: Vec<ToolCallContent>,
+    /// An ask on it replaced that content with the ask's own.
+    pub(crate) asked: bool,
+}
 
 impl Announced {
-    fn calls(&self) -> std::sync::MutexGuard<'_, HashMap<String, Vec<ToolCallContent>>> {
+    fn calls(&self) -> MutexGuard<'_, HashMap<String, Held>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -177,19 +186,23 @@ impl Announced {
         let mut calls = self.calls();
         let held = calls.entry(id.to_string()).or_default();
         if let Some(content) = content {
-            *held = content.to_vec();
+            held.content = content.to_vec();
         }
     }
 
-    /// The content the client holds of call `id`; None when it was not
-    /// told of the call, or the call has run.
-    pub(crate) fn held(&self, id: &str) -> Option<Vec<ToolCallContent>> {
-        self.calls().get(id).cloned()
+    /// An ask goes out on call `id`: the content the client holds of it,
+    /// which the ask's own replaces; None when it was not told of the
+    /// call, or the call has run.
+    pub(crate) fn ask(&self, id: &str) -> Option<Vec<ToolCallContent>> {
+        let mut calls = self.calls();
+        let held = calls.get_mut(id)?;
+        held.asked = true;
+        Some(held.content.clone())
     }
 
     /// Call `id` has run: no ask comes on it any more, so what it held is
-    /// let go. Whether the client had been told of it.
-    pub(crate) fn ran(&self, id: &str) -> bool {
-        self.calls().remove(id).is_some()
+    /// let go, and handed back; None when the client was not told of it.
+    pub(crate) fn ran(&self, id: &str) -> Option<Held> {
+        self.calls().remove(id)
     }
 }

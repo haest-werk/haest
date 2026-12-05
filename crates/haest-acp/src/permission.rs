@@ -54,7 +54,7 @@ impl AcpPrompter {
     /// file's load).
     fn call_for(&self, tell: &Teller, req: &ApprovalRequest) -> (String, Vec<ToolCallContent>) {
         if let Some(id) = &req.tool_use_id
-            && let Some(held) = self.announced.held(id)
+            && let Some(held) = self.announced.ask(id)
         {
             return (id.clone(), held);
         }
@@ -113,9 +113,10 @@ fn shell(req: &ApprovalRequest) -> bool {
 /// a shell's (it is what runs), else with its tool's name (a mod file's
 /// path), as [`approval_text`].
 fn made(id: String, req: &ApprovalRequest) -> AcpCall {
+    let shell = shell(req);
     let (kind, title) = match req.input_preview.as_str() {
-        command if shell(req) && !command.is_empty() => (ToolKind::Execute, command),
-        _ if shell(req) => (ToolKind::Execute, req.tool_name.as_str()),
+        command if shell && !command.is_empty() => (ToolKind::Execute, command),
+        _ if shell => (ToolKind::Execute, req.tool_name.as_str()),
         _ => (ToolKind::Other, req.tool_name.as_str()),
     };
     AcpCall::new(id, approval_text(title))

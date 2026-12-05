@@ -19,7 +19,7 @@ use tokio::sync::{oneshot, watch};
 
 use crate::{
     config,
-    state::Announced,
+    state::{Announced, Held},
     tell::{Teller, agent_text, agent_thought},
     translate::{call_fields, new_call, result_fields, stream_plan, tool_kind},
 };
@@ -244,7 +244,7 @@ impl Forwarder {
                     .kind(kind)
                     .status(ToolCallStatus::Pending);
                 said.started.insert(id.clone());
-                self.announced.told(id, Some(&call.content));
+                self.announced.told(id, Some(&[]));
                 self.tell.send(session, SessionUpdate::ToolCall(call));
             }
             LoopEvent::Assistant { message } => {
@@ -287,17 +287,29 @@ impl Forwarder {
                 ..
             } => {
                 let kind = self.kind(&call.name);
-                if !self.announced.ran(&call.id) {
+                let held = self.announced.ran(&call.id);
+                if held.is_none() {
                     let entry = new_call(call, &kind, &self.cwd, ToolCallStatus::InProgress);
                     self.tell.send(session, SessionUpdate::ToolCall(entry));
                 }
-                let fields = result_fields(
+                let mut fields = result_fields(
                     &kind,
                     message.is_error,
                     &message.content,
                     output.result.as_ref(),
                     output.title.as_deref(),
                 );
+                // An ask put its own content on the call: a result that
+                // brings none (an edit that went through) puts back what
+                // the call held, so the card no longer says why it asked.
+                if let Some(Held {
+                    content,
+                    asked: true,
+                }) = held
+                    && fields.content.is_none()
+                {
+                    fields = fields.content(content);
+                }
                 let update = ToolCallUpdate::new(call.id.clone(), fields);
                 self.tell
                     .send(session, SessionUpdate::ToolCallUpdate(update));

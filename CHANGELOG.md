@@ -87,7 +87,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   call's whole content, and the ask sent the description alone. The
   human saw why haest asked but not what the call changes, and the diff
   stayed gone once the call had run. The ask now says the call's content
-  again, then why it asks. An ask on a call that shows none of its input
+  again, then why it asks, and once the call has run its card shows the
+  diff alone. An ask on a call that shows none of its input
   (ExitPlanMode, whose plan went only as the call's raw input) now shows
   the ask's preview before why it asks.
 - haest-acp: an ask to load a mod file (`mod_reload = ask`) is shown on a

@@ -114,11 +114,28 @@ async fn an_ask_on_a_write_keeps_the_diff_in_the_permission_dialog() {
         let why = content.iter().filter_map(|c| c["content"]["text"].as_str());
         let why: String = why.collect();
         assert!(why.contains("the gate asks"), "not why it asks: {ask:#}");
+        // Once it ran, the call shows its diff alone: the ask is over.
+        let last = last_content(&seen, "call-1");
+        let last = last.unwrap_or_else(|| panic!("no content: {seen:#?}"));
+        assert!(matches!(&last[..], [d] if d["type"] == "diff"), "{last:#?}");
         Ok(())
     })
     .await;
     let notes = std::fs::read_to_string(home.0.join("w/notes.txt")).unwrap();
     assert_eq!(notes, "the new notes", "the allowed write ran");
+}
+
+/// The content the client last got for call `id`, from whatever carried
+/// it (the call, an update of it, an ask on it): each replaces the last.
+fn last_content<'a>(seen: &'a [Seen], id: &str) -> Option<&'a Vec<Value>> {
+    seen.iter().rev().find_map(|s| {
+        let call = match s {
+            Seen::Update(u) => u,
+            Seen::Asked(a) => &a["toolCall"],
+        };
+        let content = call["content"].as_array();
+        content.filter(|_| call["toolCallId"] == id)
+    })
 }
 
 /// An ask to load a mod file the agent made names the file the human lets
