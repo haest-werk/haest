@@ -5,7 +5,7 @@ use std::{sync::Arc, time::Instant};
 
 use tokio::{task::JoinHandle, time::MissedTickBehavior};
 
-use super::{Shown, TermUi};
+use super::{ShownUpTo, TermUi};
 use crate::render::SPIN_EVERY;
 
 /// Tells the [`TermUi`] the stream has been shown to its end when dropped:
@@ -14,7 +14,7 @@ struct ShownToTheEnd(Arc<TermUi>);
 
 impl Drop for ShownToTheEnd {
     fn drop(&mut self) {
-        self.0.shown.send_replace(Shown::ToTheEnd);
+        self.0.shown.send_replace(ShownUpTo::ToTheEnd);
     }
 }
 
@@ -36,7 +36,7 @@ pub(crate) fn show(ui: &Arc<TermUi>) -> JoinHandle<()> {
                     let Some(frame) = frame else { break };
                     spinning = term.lock().unwrap().show_frame(&frame, Instant::now());
                     // In seq order; a gap's is the last frame given.
-                    done.0.shown.send_replace(Shown::Through(frame.seq));
+                    done.0.shown.send_replace(ShownUpTo::Through(frame.seq));
                 }
                 _ = ticks.tick(), if spinning => {
                     spinning = term.lock().unwrap().tick(Instant::now());
