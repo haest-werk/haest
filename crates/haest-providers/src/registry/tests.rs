@@ -458,10 +458,7 @@ fn debug_names_the_providers_but_never_an_entry_key() {
     }))
     .with_entry(
         "typed",
-        CustomProviderConfig {
-            api_key: Some("sk-TYPED-SECRET".into()),
-            ..CustomProviderConfig::openai("http://u:TYPED-SECRET@h/v1")
-        },
+        CustomProviderConfig::openai("http://u:TYPED-SECRET@h/v1").with_api_key("sk-TYPED-SECRET"),
     );
     let reg = registry(keys(&[("OPENROUTER_API_KEY", "KEY-SECRET")]), custom)
         .with_provider("own", ScriptedProvider::new([]));

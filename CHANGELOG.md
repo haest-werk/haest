@@ -19,8 +19,13 @@ below).
   by it; an entry whose `baseURL` is under `opencode.ai` gets
   `x-opencode-session` without naming it. OpenCode's gateway refuses a
   request without one (`MissingSessionID`). `CompatOptions`,
-  `AnthropicOptions` and `ResponsesOptions` gain `with_session_header`.
-  This adds a key to `providers.json`.
+  `AnthropicOptions` and `ResponsesOptions` gain `with_session_header`,
+  and `CustomProviderConfig` gains the field `session_header` (Breaking
+  changes, below). This adds a key to `providers.json`.
+- haest-providers: `CustomProviderConfig` gains a setter for every key
+  its constructors leave unset: `with_api_key`, `with_api_key_env`,
+  `with_header`, `with_session_header`, `with_reasoning_effort`,
+  `with_pricing` and `with_cache` (Breaking changes, below).
 - haest-mods: `approval_text`, an approval ask's text (its tool name,
   description or preview) as a front end draws it for the human to
   decide on. Every control character but a newline, every bidi control,
@@ -161,6 +166,18 @@ below).
   sent back, in a plain run too, an id it never issued (`call_0-2`), and
   session files, events and hooks hold it. The JSON shape is unchanged;
   what `messages` promises of the id changed.
+- haest-providers' `CustomProviderConfig` gains the field
+  `session_header` (under Added) and is now `#[non_exhaustive]`, so a
+  struct literal of it no longer compiles outside haest-providers, one
+  ending in `..Default::default()` or `..CustomProviderConfig::openai(url)`
+  included, and a pattern needs `..`. Start from
+  `CustomProviderConfig::openai(url)`, `anthropic(url)` or `default()` and
+  chain the new setters (Added):
+  `CustomProviderConfig::anthropic(url).with_api_key_env("GATEWAY_API_KEY")`
+  for `CustomProviderConfig { api_key_env: Some("GATEWAY_API_KEY".into()),
+  ..CustomProviderConfig::anthropic(url) }`. A field can still be read, and
+  set in place on a `mut` value (`dialect`, which has no setter). A key
+  added later no longer breaks anything.
 
 ### Fixes
 

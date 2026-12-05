@@ -80,29 +80,40 @@ pub enum Dialect ("provider type") {
 /// against it and keeps a conversation warm only where it says a pre-warm
 /// goes out ([`CatalogFacts`](crate::CatalogFacts) answers with both).
 ///
-/// A host builds one in Rust as well ([`openai`](Self::openai),
-/// [`anthropic`](Self::anthropic), or the fields over `Default`, which is an
-/// entry with no keys: Chat Completions at OpenAI's own API) and hands it to
+/// A host builds one in Rust as well, from [`openai`](Self::openai) or
+/// [`anthropic`](Self::anthropic) (a server's URL), or `Default` (an entry
+/// with no keys: Chat Completions at OpenAI's own API), then a `with_*`
+/// setter for each other key it sets, and hands it to
 /// [`ProviderRegistry::with_custom_provider`](super::ProviderRegistry::with_custom_provider).
-/// It deserializes from an entry's JSON as [`from_json`](Self::from_json)
-/// reads it.
+/// It is `#[non_exhaustive]`, so a key it gains later breaks no host: outside
+/// this crate it is never a struct literal. Its fields read as they are, and
+/// may be set in place (`dialect` on `Default` makes an entry for
+/// Anthropic's own API). It deserializes from an entry's JSON as
+/// [`from_json`](Self::from_json) reads it.
 ///
 /// Its Debug output shows neither `apiKey` nor a header's value.
 ///
 /// ```
-/// use haest_providers::{CustomProviderConfig, ProviderRegistry};
+/// use haest_providers::{CustomProviderConfig, Dialect, ProviderRegistry};
 ///
-/// let gateway = CustomProviderConfig {
-///     api_key_env: Some("GATEWAY_API_KEY".into()),
-///     ..CustomProviderConfig::anthropic("https://llm-gateway.example.com")
-/// };
+/// let gateway = CustomProviderConfig::anthropic("https://llm-gateway.example.com")
+///     .with_api_key_env("GATEWAY_API_KEY")
+///     .with_header("X-Team", "platform");
 /// let keys = |name: &str| (name == "GATEWAY_API_KEY").then(|| "gw-key".to_string());
 /// assert_eq!(gateway.key(&keys).as_deref(), Some("gw-key"));
 ///
-/// let registry = ProviderRegistry::new(keys).with_custom_provider("gateway", gateway);
+/// // Anthropic's own API, under a key of its own.
+/// let mut direct = CustomProviderConfig::default().with_api_key_env("GATEWAY_API_KEY");
+/// direct.dialect = Dialect::Anthropic;
+///
+/// let registry = ProviderRegistry::new(keys)
+///     .with_custom_provider("gateway", gateway)
+///     .with_custom_provider("direct", direct);
 /// assert!(registry.resolve("gateway:claude-opus-5-5").is_ok());
+/// assert!(registry.resolve("direct:claude-opus-5-5").is_ok());
 /// ```
 #[derive(Clone, PartialEq, Default)]
+#[non_exhaustive]
 pub struct CustomProviderConfig {
     /// `type`: the wire dialect.
     pub dialect: Dialect,
@@ -183,6 +194,70 @@ impl CustomProviderConfig {
             dialect: Dialect::Anthropic,
             ..Self::openai(base_url)
         }
+    }
+
+    /// This entry with `apiKey`: the key itself.
+    #[must_use]
+    pub fn with_api_key(mut self, key: impl Into<String>) -> Self {
+        self.api_key = Some(key.into());
+        self
+    }
+
+    /// This entry with `apiKeyEnv`: the name the host's [`KeySource`] is
+    /// asked for when it has no `apiKey`.
+    #[must_use]
+    pub fn with_api_key_env(mut self, name: impl Into<String>) -> Self {
+        self.api_key_env = Some(name.into());
+        self
+    }
+
+    /// This entry sending `name: value` on every request (`headers`), after
+    /// the headers before it.
+    #[must_use]
+    pub fn with_header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.headers.push((name.into(), value.into()));
+        self
+    }
+
+    /// This entry sending the conversation's session id in the header `name`
+    /// (`sessionHeader`, [`session_header`](Self::session_header)).
+    #[must_use]
+    pub fn with_session_header(mut self, name: impl Into<String>) -> Self {
+        self.session_header = Some(name.into());
+        self
+    }
+
+    /// This entry with `reasoningEffort`: the effort levels the server takes.
+    #[must_use]
+    pub fn with_reasoning_effort(mut self, reasoning: Reasoning) -> Self {
+        self.reasoning_effort = Some(reasoning);
+        self
+    }
+
+    /// This entry with `pricing` added, by model id, over the prices already
+    /// set.
+    #[must_use]
+    pub fn with_pricing(
+        mut self,
+        pricing: impl IntoIterator<Item = (impl Into<String>, ModelPricing)>,
+    ) -> Self {
+        let rows = pricing.into_iter().map(|(model, row)| (model.into(), row));
+        self.pricing.extend(rows);
+        self
+    }
+
+    /// This entry with `cache` facts added, by model id, over the ones
+    /// already set.
+    #[must_use]
+    pub fn with_cache(
+        mut self,
+        cache: impl IntoIterator<Item = (impl Into<String>, CacheFacts)>,
+    ) -> Self {
+        let rows = cache
+            .into_iter()
+            .map(|(model, facts)| (model.into(), facts));
+        self.cache.extend(rows);
+        self
     }
 
     /// The key this entry sends: `apiKey` itself, else the one the host's

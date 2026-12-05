@@ -28,6 +28,8 @@ mod tests_custom;
 #[cfg(test)]
 mod tests_file;
 #[cfg(test)]
+mod tests_headers;
+#[cfg(test)]
 mod tests_pricing;
 #[cfg(test)]
 mod tests_renewed;
