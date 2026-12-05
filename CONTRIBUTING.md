@@ -112,9 +112,7 @@
   (`rustdoc::private_intra_doc_links` fires only when private items are not
   documented). The private items' docs get a run of their own, with the same
   flags and `--document-private-items`; docs.rs never builds them, so only
-  this run checks their links. Known exception until it is fixed: the
-  redundant link in `ProviderRequest::tool_baseline`'s docs
-  (`crates/haest-core/src/provider/request.rs`).
+  this run checks their links.
   Neither run documents the CLI: its binary is `doc = false`, since it shares the
   name `haest` with the library. The CLI's docs get a run of their own, with
   the same flags:

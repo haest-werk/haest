@@ -28,7 +28,7 @@ pub struct ProviderRequest {
     /// The `tools` array the conversation's requests keep sending to a model
     /// that takes mid-conversation tool changes
     /// ([`CacheFacts::tool_changes`](crate::catalog::CacheFacts::tool_changes)),
-    /// with the [`Message::ToolChange`](crate::Message::ToolChange)s in
+    /// with the [`Message::ToolChange`]s in
     /// `messages` saying what changed since. The loop sets it for such a
     /// model only. A provider that renders tool changes (Anthropic's) sends
     /// this as its tools and each change where history holds it, so the
