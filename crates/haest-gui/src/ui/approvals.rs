@@ -23,7 +23,7 @@ use gpui_component::{
     v_flex,
 };
 use gpui_kit_assets::IconName;
-use haest::wire::{Answer, AskKind};
+use haest::wire::Answer;
 
 use super::model_short;
 use crate::{
@@ -216,11 +216,16 @@ impl Render for ApprovalPanel {
                         h_flex()
                             .gap_2()
                             .text_xs()
-                            // A question that warns of nothing (an ANVIL
-                            // block's) is no alarm.
-                            .child(Icon::new(IconName::ShieldAlert).xsmall().text_color(
-                                if ask.kind == AskKind::Question { t.muted_foreground } else { t.warning },
-                            ))
+                            // An approval's shield, in the warning's color;
+                            // a question that warns of nothing (an ANVIL
+                            // block's) is no alarm, and says it is a question.
+                            .child(if ask.alarms() {
+                                Icon::new(IconName::ShieldAlert).xsmall().text_color(t.warning)
+                            } else {
+                                Icon::new(IconName::MessageCircleQuestionMark)
+                                    .xsmall()
+                                    .text_color(t.muted_foreground)
+                            })
                             .when(!ask.tool_name.is_empty(), |el| {
                                 el.child(
                                     div()

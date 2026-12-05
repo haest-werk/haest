@@ -394,10 +394,43 @@ fn fixture(rec: &Path, out: &Path) -> Result<()> {
     cam.change(&store, |s| s.tab = Tab::Timeline);
     cam.shoot_main(&store, MAIN_SIZE, "23-timeline-long")?;
 
-    // The approval queue across three haests: one answerable, one sent, one
-    // asked at a terminal, one on a watch socket.
+    // A terminal's question that warns of nothing (an ANVIL block's) waits
+    // alone: counted plain, with the question glyph, and no alarm.
     let store = played(&mut cam, &frames[..=ask_at], Access::Command);
     let t0 = frames[ask_at].ts;
+    cam.change(&store, |s| {
+        // The recording's own approval, answered: only the question waits.
+        if let Some(x) = s.sessions.first_mut() {
+            x.asks.clear();
+        }
+        s.sessions.push(extra_session(
+            "5e7a90c2d114",
+            Access::Command,
+            "anthropic:claude-haiku-5-5",
+            t0 + 3_200,
+            vec![anvil_question()],
+        ));
+    });
+    cam.shoot_main(&store, MAIN_SIZE, "17-main-with-a-question")?;
+    // Beside an approval asked at a terminal alone: the shield in the
+    // warning's color there, the question glyph plain here.
+    cam.change(&store, |s| {
+        s.sessions.push(extra_session(
+            "91d4ee3a6f20",
+            Access::Watch,
+            "anthropic:claude-opus-5-5",
+            t0 + 2_500,
+            vec![Outbound::Ask(Question::new(
+                "Allow Bash: sudo launchctl kickstart -k system/com.example.agent?",
+                AskKind::Permission,
+            ))],
+        ));
+    });
+    cam.shoot_panel(&store, "35-approvals-terminal-asks")?;
+
+    // The approval queue across four haests: one answerable, one sent, one
+    // asked at a terminal, a terminal's question, one on a watch socket.
+    let store = played(&mut cam, &frames[..=ask_at], Access::Command);
     cam.change(&store, |s| {
         s.sessions.push(extra_session("2b8e41d07c55", Access::Command, "openrouter:anthropic/claude-sonnet-5.5", t0 + 1_500, vec![
             Outbound::ApprovalAsk {
@@ -429,6 +462,8 @@ fn fixture(rec: &Path, out: &Path) -> Result<()> {
                 AskKind::Permission,
             )),
         ]));
+        // An ANVIL block's question, answered at its terminal: no alarm.
+        s.sessions.push(extra_session("5e7a90c2d114", Access::Command, "anthropic:claude-haiku-5-5", t0 + 3_200, vec![anvil_question()]));
         s.sessions.push(extra_session("c03f6b5e1a88", Access::Watch, "openai:gpt-6.1-sol", t0 + 4_000, vec![
             Outbound::ApprovalAsk {
                 ask: 7,
@@ -450,6 +485,14 @@ fn fixture(rec: &Path, out: &Path) -> Result<()> {
     cam.shoot_panel(&store, "33-approvals-sent")?;
     cam.shoot_main(&store, MAIN_SIZE, "16-main-with-asks")?;
     Ok(())
+}
+
+/// The question an ANVIL block asks on its terminal: it warns of nothing.
+fn anvil_question() -> Outbound {
+    Outbound::Ask(Question::new(
+        "Deploy where?\n  1. staging\n  2. production\nType 1 to 2: ",
+        AskKind::Question,
+    ))
 }
 
 /// A store with `frames` applied, as a replay would.
