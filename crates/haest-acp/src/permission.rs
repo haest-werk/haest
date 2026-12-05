@@ -12,7 +12,9 @@ use agent_client_protocol::v1::schema::{
     ToolCallUpdateFields, ToolKind,
 };
 use async_trait::async_trait;
-use haest_mods::{ApprovalAnswer, ApprovalRequest, Prompter, SHELL_TOOLS, approval_text};
+use haest_mods::{
+    ApprovalAnswer, ApprovalRequest, EXIT_PLAN_TOOL, Prompter, SHELL_TOOLS, approval_text,
+};
 use haest_session::Hub;
 
 use crate::{
@@ -124,150 +126,35 @@ fn made(id: String, req: &ApprovalRequest) -> AcpCall {
 /// The ask on call `id` as the dialog shows it: what the client `held` of
 /// the call (an edit's diff), else `req`'s preview where the call does not
 /// show it as its title (a mod file's content, a plan); then why `req`
-/// asks. Every word as [`approval_text`]. The protocol's update replaces a
-/// call's whole content, so what the call held is said again.
+/// asks. The protocol's update replaces a call's whole content, so what
+/// the call held is said again as the client was told it: a diff is the
+/// file's own text, unescaped (docs/limitations.md). The preview and why
+/// it asks are [`approval_text`]. A client renders a text block as
+/// Markdown (the schema: "Clients SHOULD render this text as Markdown"),
+/// so a preview other than a plan, which is Markdown, goes as a code
+/// block, shown as written.
 fn asked(id: String, mut held: Vec<ToolCallContent>, req: &ApprovalRequest) -> ToolCallUpdate {
-    let text = |t: &str| ToolCallContent::from(approval_text(t).into_owned());
     if held.is_empty() && !shell(req) && !req.input_preview.is_empty() {
-        held.push(text(&req.input_preview));
+        let preview = approval_text(&req.input_preview);
+        let shown = match req.tool_name.as_str() {
+            EXIT_PLAN_TOOL => preview.into_owned(),
+            _ => code_block(&preview),
+        };
+        held.push(ToolCallContent::from(shown));
     }
-    held.push(text(&req.description));
+    let why = approval_text(&req.description).into_owned();
+    held.push(ToolCallContent::from(why));
     ToolCallUpdate::new(id, ToolCallUpdateFields::new().content(held))
 }
 
-#[cfg(test)]
-mod tests {
-    use std::path::Path;
-
-    use haest_core::ToolCall;
-    use serde_json::json;
-
-    use super::*;
-    use crate::translate::new_call;
-
-    /// Call `call-1` of the tool `name` of haest's `kind`, as the client is
-    /// told it before it runs.
-    fn told(name: &str, kind: &str, input: serde_json::Value) -> AcpCall {
-        let call = ToolCall {
-            id: "call-1".into(),
-            name: name.into(),
-            input: input.as_object().unwrap().clone(),
-        };
-        new_call(&call, kind, Path::new("/w"), ToolCallStatus::Pending)
-    }
-
-    /// A Write of `content` to `notes.txt`: its diff is its content.
-    fn a_write(content: &str) -> AcpCall {
-        let input = json!({"file_path": "notes.txt", "content": content});
-        told("Write", "file.write", input)
-    }
-
-    /// The text blocks of `call`'s content.
-    fn texts(call: &AcpCall) -> Vec<String> {
-        let text = |c: &ToolCallContent| match c {
-            ToolCallContent::Content(c) => serde_json::to_value(&c.content).ok(),
-            _ => None,
-        };
-        let texts = call.content.iter().filter_map(text);
-        texts
-            .filter_map(|t| t["text"].as_str().map(str::to_string))
-            .collect()
-    }
-
-    /// The call the client holds once an ask on it is applied, as the
-    /// protocol's own merge applies an update.
-    fn shown(mut call: AcpCall, req: &ApprovalRequest) -> AcpCall {
-        let ask = asked(call.tool_call_id.to_string(), call.content.clone(), req);
-        call.update(ask.fields);
-        call
-    }
-
-    /// An ask on an edit or a write leaves the diff the human judges it
-    /// by in the dialog, and says why it asks beside it: the protocol's
-    /// update replaces the call's whole content, so the ask carries both.
-    #[test]
-    fn an_ask_on_a_write_keeps_its_diff_in_the_dialog() {
-        let write = a_write("the new notes");
-        let diff = write.content.clone();
-        assert!(matches!(diff[..], [ToolCallContent::Diff(_)]), "{diff:?}");
-        let req = ApprovalRequest::new("Write", "the gate asks before a write")
-            .with_tool_use_id("call-1");
-        let dialog = shown(write, &req);
-        assert_eq!(dialog.content[..1], diff[..], "the diff is gone");
-        assert!(texts(&dialog).iter().any(|t| t.contains("the gate asks")));
-    }
-
-    /// An ask on a call that shows none of its input (a plan to carry out,
-    /// told only as its raw input) shows the ask's preview, what the human
-    /// reads to decide, before why it asks.
-    #[test]
-    fn an_ask_on_a_call_that_shows_no_input_shows_its_preview() {
-        let plan = "1. write the tests\n2. fix the bug";
-        let call = told("ExitPlanMode", "plan.exit", json!({"plan": plan}));
-        assert!(call.content.is_empty(), "{call:?}");
-        let req = ApprovalRequest::new("ExitPlanMode", "leave plan mode?")
-            .with_input_preview(plan)
-            .with_tool_use_id("call-1");
-        let dialog = shown(call, &req);
-        assert_eq!(texts(&dialog), [plan, "leave plan mode?"], "{dialog:?}");
-    }
-
-    /// An ask on a call that holds nothing (a command) shows why it asks.
-    #[test]
-    fn an_ask_on_a_command_shows_why_it_asks() {
-        let req = ApprovalRequest::new("Bash", "the gate asks before a command")
-            .with_input_preview("make");
-        let call = made("approval-1".into(), &req);
-        let dialog = shown(call, &req);
-        assert_eq!(dialog.title, "make", "a command is its call's title");
-        assert_eq!(dialog.kind, ToolKind::Execute);
-        assert_eq!(texts(&dialog), ["the gate asks before a command"]);
-    }
-
-    /// An ask to load a mod file names the file the human lets run: the
-    /// call made for it is titled with its path, the tool's name, and the
-    /// file's content, all of it, is that call's content.
-    #[test]
-    fn an_ask_to_load_a_mod_file_names_the_file() {
-        let code = "export default function (haest) {\n  haest.notice('hi')\n}\n";
-        let req = ApprovalRequest::new("/home/me/.config/haest/mods/fresh.js", "load it?")
-            .with_input_preview(code)
-            .with_key(code);
-        let dialog = shown(made("approval-1".into(), &req), &req);
-        assert_eq!(dialog.title, "/home/me/.config/haest/mods/fresh.js");
-        assert!(texts(&dialog).iter().any(|t| t == code), "{dialog:?}");
-        assert!(texts(&dialog).iter().any(|t| t == "load it?"), "{dialog:?}");
-    }
-
-    /// What the client is shown, as JSON, holds none of `chars` raw and
-    /// each as its escape.
-    fn shows_as_escapes(shown: &str, chars: &[char]) {
-        for c in chars {
-            let escape = c.escape_unicode().to_string();
-            assert!(!shown.contains(*c), "{escape} raw in {shown:?}");
-            assert!(shown.contains(&escape[1..]), "{escape} in {shown}");
-        }
-    }
-
-    /// The permission dialog hides nothing of what the human allows: in a
-    /// call made for the ask (titled with its command or its tool's name,
-    /// holding its preview) and in why it asks, a bidi override and a
-    /// character that draws blank show as their escapes.
-    #[test]
-    fn the_dialogs_text_shows_what_could_hide_part_of_it() {
-        let pad = "\u{3164}".repeat(40);
-        let hidden = ['\u{202e}', '\u{3164}'];
-        let tricky = format!("rm -rf build #\u{202e}{pad}");
-        let load = ApprovalRequest::new(
-            format!("/work/.haest/mods/\u{202e}sj.ydit{pad}"),
-            format!("load the changed mod file \u{202e}{pad}"),
-        )
-        .with_input_preview(tricky.clone());
-        let command = ApprovalRequest::new("Bash", "run it").with_input_preview(tricky);
-        for req in [load, command] {
-            let dialog = shown(made("approval-1".into(), &req), &req);
-            let dialog = serde_json::to_string(&dialog).unwrap();
-            shows_as_escapes(&dialog, &hidden);
-        }
-    }
+/// `text` as a Markdown code block, shown as written: fenced with one
+/// backtick more than its longest run of them, and three at least.
+fn code_block(text: &str) -> String {
+    let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(longest.max(2) + 1);
+    let text = text.strip_suffix('\n').unwrap_or(text);
+    format!("{fence}\n{text}\n{fence}")
 }
+
+#[cfg(test)]
+mod tests;

@@ -32,6 +32,8 @@ thiserror = { workspace = true }
 
 [dev-dependencies]
 haest-core = { workspace = true, features = ["testing"] }
+# What a client that renders text as Markdown shows of the permission dialog.
+pulldown-cmark = { version = "0.13.6", default-features = false }
 haest-settings = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "io-util"] }
 

@@ -514,6 +514,11 @@ Approval asks:
   character is there and shows as itself, only in another order:
   read a command with right-to-left letters in it with that in mind.
   Escaping them would make every Hebrew or Arabic name unreadable.
+- In an editor's permission dialog, an edit's or a write's diff is the
+  file's own text, as the editor needs it to show the change truly: a
+  bidi control or a character that draws as nothing in it reaches the
+  editor as it is, and whether it shows is the editor's. The call's
+  title (its path) and why haest asks are escaped.
 
 Elsewhere:
 

@@ -1225,6 +1225,7 @@ dependencies = [
  "haest-session",
  "haest-settings",
  "haest-wire",
+ "pulldown-cmark",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",

@@ -72,15 +72,15 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 - haest-acp: the permission dialog an editor shows for an approval ask
   held raw text a human decides on: the title of the call the ask is on
   (its command or path, told to the client before the ask), the
-  description of why it asks, and the title of a call made for an ask
-  the client was not told of (the ask's preview: a subagent's command, or
-  the whole new content of a changed mod file; else its tool's name, a
-  deleted mod file's path). A bidi override (U+202E) could reorder the
-  command, and a character that draws as nothing or as blank cells could
-  hide part of it. So could the line for a call an earlier ALWAYS let
-  through. Every call's title, the ask's description and preview, and
-  that line now go through `haest_mods::approval_text`; `rawInput` still
-  carries the call's input as it is.
+  description of why it asks, and what a call made for an ask the client
+  was not told of shows (a subagent's command; a changed or deleted mod
+  file's path, and its new content). A bidi override (U+202E) could
+  reorder the command, and a character that draws as nothing or as blank
+  cells could hide part of it. So could the line for a call an earlier
+  ALWAYS let through. Every call's title, the ask's description and
+  preview, and that line now go through `haest_mods::approval_text`;
+  `rawInput` and an edit's diff still carry the call's input as it is
+  (docs/limitations.md).
 - haest-acp: an approval ask on an edit or a write (today only a mod's
   own ask) replaced the call's diff in the editor's permission dialog
   with the ask's description: the protocol's tool call update replaces a
@@ -93,7 +93,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 - haest-acp: an ask to load a mod file (`mod_reload = ask`) is shown on a
   call made for it, which was titled with the file's whole content and
   named no file. That call is now titled with the file's path, and the
-  file's content is its content in the dialog. A call made for a
+  dialog shows the file's content as a code block, as written: an editor
+  renders a text block as Markdown, which would hide a comment, make a
+  heading of a `#` line and drop indentation. A call made for a
   subagent's command is still titled with the command.
 
 ## 0.11.1 (2026-12-05)
