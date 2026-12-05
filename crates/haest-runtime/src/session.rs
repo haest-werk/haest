@@ -352,9 +352,11 @@ impl Ui for HubUi {
 /// A task as the stream carries it.
 fn task_info(t: &Task) -> TaskInfo {
     let status = match t.status {
-        TaskStatus::Pending => TaskState::Pending,
         TaskStatus::InProgress => TaskState::InProgress,
         TaskStatus::Completed => TaskState::Completed,
+        // Pending, and a newer haest's status (`Unknown`): never claimed
+        // started or done, as the wire reads a word it does not know.
+        _ => TaskState::Pending,
     };
     let mut info = TaskInfo::new(&t.id, &t.subject, status);
     info.active_form.clone_from(&t.active_form);

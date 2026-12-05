@@ -305,11 +305,11 @@ fn set_fields(task: &mut Task, patch: TaskPatch, now: u64) {
     set(&mut task.description, patch.description);
     set(&mut task.active_form, patch.active_form);
     set(&mut task.owner, patch.owner);
-    if let Some(PatchStatus::Set(status)) = patch.status {
-        task.status = status;
-    }
     task.updated_at = now;
-    if patch.status == Some(PatchStatus::Set(TaskStatus::Completed)) {
-        task.completed_at = Some(now);
+    if let Some(PatchStatus::Set(status)) = patch.status {
+        if status == TaskStatus::Completed {
+            task.completed_at = Some(now);
+        }
+        task.status = status;
     }
 }

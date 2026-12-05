@@ -1,24 +1,103 @@
 //! What the board holds: a [`Task`], and what creating and changing one takes.
 
-use serde::{Deserialize, Serialize};
+use std::{fmt, str::FromStr};
 
-crate::word_enum! {
-    /// Where a task stands. `as_str` is the wire name (`in_progress`).
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum TaskStatus ("task status") {
-        /// Not started; every new task begins here.
-        Pending = "pending",
-        /// Being worked on now.
-        InProgress = "in_progress",
-        /// Done.
-        Completed = "completed",
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+use crate::words::UnknownWord;
+
+/// Where a task stands, written as a word: [`as_str`](Self::as_str) is the
+/// word in the session file and in the model's task list (`in_progress`).
+/// `FromStr` and serde take only the words this haest sets
+/// ([`WORDS`](Self::WORDS)); a [`Task`] read from a session file keeps any
+/// other as [`Unknown`](Self::Unknown).
+///
+/// ```
+/// use haest_core::task_board::{Task, TaskStatus};
+///
+/// assert_eq!("in_progress".parse(), Ok(TaskStatus::InProgress));
+/// assert!("cancelled".parse::<TaskStatus>().is_err());
+///
+/// let line = r#"{"id":"1","subject":"s","status":"cancelled","updatedAt":4}"#;
+/// let task: Task = serde_json::from_str(line)?;
+/// assert_eq!(task.status, TaskStatus::Unknown("cancelled".into()));
+/// assert_eq!(serde_json::to_value(&task)?["status"], "cancelled");
+/// # Ok::<(), serde_json::Error>(())
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum TaskStatus {
+    /// Not started; every new task begins here.
+    Pending,
+    /// Being worked on now.
+    InProgress,
+    /// Done.
+    Completed,
+    /// A status a newer haest added (`cancelled`), as its session file has
+    /// it. Kept as written, never read as one of the above (RS-INT-11): the
+    /// model's list shows that word, so a task a newer haest closed is never
+    /// a to-do the model takes up, and every save writes the word back. It
+    /// holds no word this haest knows.
+    Unknown(String),
+}
+
+impl TaskStatus {
+    /// Every status this haest sets, in order.
+    pub const ALL: &'static [TaskStatus] = &[Self::Pending, Self::InProgress, Self::Completed];
+    /// Their words, in the order of [`Self::ALL`]: what `FromStr` takes.
+    pub const WORDS: &'static [&'static str] = &["pending", "in_progress", "completed"];
+
+    /// The word it is written as.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Pending => "pending",
+            Self::InProgress => "in_progress",
+            Self::Completed => "completed",
+            Self::Unknown(word) => word,
+        }
     }
 }
 
-/// A status a newer haest added, in a session file's task list, reads as
-/// [`TaskStatus::Pending`]: the task is kept, never claimed started or done.
-impl crate::words::Unknown for TaskStatus {
-    const UNKNOWN: Self = TaskStatus::Pending;
+impl fmt::Display for TaskStatus {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for TaskStatus {
+    type Err = UnknownWord;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let known = Self::ALL.iter().find(|v| v.as_str() == s);
+        known.cloned().ok_or_else(|| UnknownWord {
+            what: "task status",
+            word: s.to_string(),
+            expected: Self::WORDS,
+        })
+    }
+}
+
+impl Serialize for TaskStatus {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for TaskStatus {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let word = String::deserialize(d)?;
+        word.parse().map_err(serde::de::Error::custom)
+    }
+}
+
+/// A task's status as a session file has it: a word this haest does not
+/// know kept as [`TaskStatus::Unknown`]. Only a value that is not a string
+/// is refused.
+fn status_as_written<'de, D: Deserializer<'de>>(d: D) -> Result<TaskStatus, D::Error> {
+    let word = String::deserialize(d)?;
+    Ok(word
+        .parse()
+        .unwrap_or_else(|_unknown| TaskStatus::Unknown(word)))
 }
 
 /// One task on the list, in Claude Code's shape (camelCase on the wire).
@@ -36,7 +115,7 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_form: Option<String>,
     /// Where it stands.
-    #[serde(deserialize_with = "crate::words::lenient")]
+    #[serde(deserialize_with = "status_as_written")]
     pub status: TaskStatus,
     /// The ids that must finish before this one.
     #[serde(default)]
@@ -55,7 +134,7 @@ pub struct Task {
 }
 
 /// What an update may set: a status, or removing the task.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PatchStatus {
     /// Move the task to this status.
     Set(TaskStatus),

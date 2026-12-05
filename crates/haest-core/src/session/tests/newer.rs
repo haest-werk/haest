@@ -19,7 +19,7 @@ fn message_line(message: Message, edit: impl FnOnce(&mut Value)) -> String {
 /// model change or task list is lost on resume: an answer's stop reason reads
 /// as `error`, a media part of an unknown kind is left out, an effort
 /// unchanged (the model change in the same record kept), a task's status
-/// `pending`.
+/// kept as written.
 #[test]
 fn a_newer_haests_words_replay() {
     let user = Message::User(UserMessage {
@@ -52,7 +52,7 @@ fn a_newer_haests_words_replay() {
     assert_eq!(s.model_spec.as_deref(), Some("openrouter:m2"));
     assert_eq!(s.effort, EffortChange::Unchanged);
     let tasks = s.tasks.unwrap();
-    assert_eq!(tasks[0].status, TaskStatus::Pending);
+    assert_eq!(tasks[0].status, TaskStatus::Unknown("blocked".into()));
 }
 
 /// A durable run's `run_end` with a stop reason a newer haest added still

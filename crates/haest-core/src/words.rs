@@ -31,8 +31,9 @@ pub struct UnknownWord {
 /// What a session record's or an event's reader takes a word this haest does
 /// not know (a newer haest's) as: the reading that claims no more than the
 /// newer haest said. Implemented beside each word type a record or an event
-/// carries ([`StopReason`](crate::StopReason),
-/// [`TaskStatus`](crate::task_board::TaskStatus)).
+/// carries ([`StopReason`](crate::StopReason)). A word that a save writes
+/// back keeps it as written instead
+/// ([`TaskStatus::Unknown`](crate::task_board::TaskStatus::Unknown)).
 pub(crate) trait Unknown {
     /// That reading.
     const UNKNOWN: Self;
@@ -330,7 +331,7 @@ mod tests {
     };
 
     /// What the session file writes is the word a config reads, and back.
-    fn round_trips<T>(all: &[T], word: fn(&T) -> &'static str)
+    fn round_trips<T>(all: &[T], word: fn(&T) -> &str)
     where
         T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
     {
@@ -348,6 +349,9 @@ mod tests {
         round_trips(WorkspaceMode::ALL, |v| v.as_str());
         round_trips(DeferMode::ALL, |v| v.as_str());
         round_trips(TaskStatus::ALL, |v| v.as_str());
+        // Written by hand, as it keeps a word it does not know: one list.
+        let words: Vec<&str> = TaskStatus::ALL.iter().map(TaskStatus::as_str).collect();
+        assert_eq!(words, TaskStatus::WORDS);
         round_trips(MediaKind::ALL, |v| v.as_str());
         round_trips(StopReason::ALL, |v| v.as_str());
         round_trips(InputModality::ALL, |v| v.as_str());

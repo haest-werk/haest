@@ -197,3 +197,22 @@ fn on_change_may_change_the_board() {
     assert_eq!(*heard.lock().unwrap(), [1, 2]);
     assert_eq!(board.list().len(), 2);
 }
+
+/// A status a newer haest added (`cancelled`), read from its session file,
+/// stays as written: never a to-do the model would take up, and the next
+/// save, after a change to another task, writes the word back.
+#[test]
+fn a_newer_haests_status_is_kept_as_written() {
+    let line = r#"{"id":"1","subject":"s","status":"cancelled","updatedAt":4}"#;
+    let task: Task = serde_json::from_str(line).unwrap();
+    assert_ne!(task.status, TaskStatus::Pending);
+    assert_eq!(task.status.as_str(), "cancelled");
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let log = heard.clone();
+    let board = TaskBoard::new(move |tasks: &[Task]| log.lock().unwrap().push(tasks.to_vec()));
+    board.restore(vec![task]);
+    board.create(new("next")).unwrap();
+    let saved = heard.lock().unwrap().pop().unwrap();
+    let saved = serde_json::to_value(&saved[0]).unwrap();
+    assert_eq!(saved["status"], "cancelled");
+}

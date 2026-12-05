@@ -81,6 +81,12 @@ below).
 - haest-gui: `model::Ask` gains the field `kind` (an `AskKind`), and is
   `#[non_exhaustive]` now: haest-gui makes it from the frames, so outside
   haest-gui it is read, never built, and a later field breaks nobody.
+- haest-core: `task_board::TaskStatus` gains the variant
+  `Unknown(String)`, a status a newer haest added as its session file has
+  it, and is `#[non_exhaustive]`: a `match` needs a `_` arm. Holding a
+  word, it is no longer `Copy`, and `as_str` borrows it (`&self -> &str`);
+  `task_board::PatchStatus`, which holds one, is no longer `Copy` either.
+  `FromStr` and serde on their own still take only `WORDS`.
 
 ### Fixes
 
@@ -109,10 +115,13 @@ below).
   resumes by asking the model again, and an answer read so still goes to
   the model when the results of its tool calls follow it, or they would
   answer no call and the provider would refuse every later request. An
-  effort reads as unchanged, a task's status as `pending`, a `turn_end`'s
-  limit as none (its `error` still says it), and a media part of a kind
-  haest does not know is left out with the message kept. The words on
-  their own stay strict.
+  effort reads as unchanged, a `turn_end`'s limit as none (its `error`
+  still says it), and a media part of a kind haest does not know is left
+  out with the message kept. A task's status is kept as written
+  (`TaskStatus::Unknown`, below): the model's task list shows that word,
+  so a task a newer haest closed (`cancelled`) is never a to-do the model
+  takes up, and the next save writes the word back. The words on their
+  own stay strict.
 - haest-core: a `turn_end` whose `limit` named a time past any clock
   (`{"setting":"max_turn_minutes","value":1e300}`, from another program
   or a hand-edited stream) panicked whoever read it: `haest ctl events`,
