@@ -37,6 +37,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   URL longer than its buffer showed its tail as text before the link's
   words. Links are now off under screen, as they were for a `TERM`
   starting `screen`.
+- haest-cli: an approval drew U+2065 in a command as it is, and a
+  terminal draws it as nothing. It is the one default-ignorable code point
+  the approval did not escape; it now shows as `\u{2065}`, as the others
+  do.
 
 ## 0.11.1 (2026-12-05)
 
