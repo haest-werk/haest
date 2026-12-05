@@ -124,6 +124,36 @@ fn a_wait_a_message_ended_says_what_has_not_come_and_how_to_wait_again() {
     );
 }
 
+/// A record a newer haest wrote on the call's behalf, of a kind this one
+/// does not know, ended the wait: the call says it ended, what it waited
+/// for, and how to wait again. It made all of the call's records fail to
+/// read, and the call was answered as interrupted.
+#[test]
+fn a_wait_a_newer_haest_ended_says_it_ended_and_how_to_wait_again() {
+    let key = haest_core::run::RunKey::new("s1/1").effect_key("w1");
+    let record = |state: WaitState| ToolRecord::new(key.clone(), "w1", json!(state));
+    let newer = json!({"wait": "cancelled", "by": "a newer haest"});
+    let call = ToolCall {
+        id: "w1".into(),
+        name: WAIT_TOOL_NAME.into(),
+        input: JsonMap::new(),
+    };
+    let records = [
+        record(waiting(None, Some("deploy"))),
+        ToolRecord::new(key.clone(), "w1", newer),
+    ];
+    let resumed = WaitTool.on_resume_call(&call, &records);
+    let out = answer(resumed.expect("the records read"));
+    over(&out);
+    let said = out.content;
+    let again = said.contains(WAIT_TOOL_NAME);
+    assert!(said.contains("\"deploy\"") && again, "{said}");
+    assert!(!said.contains("message"), "no message came in: {said}");
+    // A record of a kind this haest knows that does not read still fails.
+    let broken = ToolRecord::new(key, "w1", json!({"wait": "event"}));
+    assert!(WaitTool.on_resume_call(&call, &[broken]).is_err());
+}
+
 #[test]
 fn a_wait_cut_off_before_it_recorded_is_reported() {
     assert!(matches!(resumed(&[], 0), ResumeCall::Report));

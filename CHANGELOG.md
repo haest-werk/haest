@@ -190,6 +190,16 @@ below).
   run) and that more may have run. Such a program is never run again, a
   read-only one or one in the background included: the record may stand
   for a step with side effects.
+- haest-durable: a record a newer haest adds to end a Wait call (a kind of
+  wake this haest does not know) was skipped by the host, so the run still
+  waited: one waiting for an event alone waited for good, as whatever
+  ended the wait does not end it again. Gone on with by a message, the
+  call was answered as interrupted, since the record made all of the
+  call's records fail to read. Such a record now ends the wait: the run
+  goes on at its next resume, and the call says the wait ended, what it
+  waited for, which may not have come, and to call Wait again if it still
+  needs to. Going on is safe, as a Wait call has no side effects and the
+  calls after it have not run.
 - haest-gui: a kind of message a newer haest adds failed the whole
   `history` reply that catches the window up after lost frames: the window
   said it could not catch up, and what the lost frames held stayed

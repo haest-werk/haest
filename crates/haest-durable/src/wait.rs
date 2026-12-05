@@ -35,9 +35,10 @@ pub const WAIT_TOOL_NAME: &str = "Wait";
 /// The call records its wait ([`ToolContext::record`]) and answers that it
 /// waits ([`ToolOutput::waiting`]). On resume ([`Tool::on_resume_call`]) it
 /// answers with what woke it: the event and its payload, a message that came
-/// in first, or the time; when nothing did and the time has not come, it
-/// waits again. The host arms its waker with the time and records an event
-/// on the call's behalf ([`Waiting`](crate::Waiting)).
+/// in first, or the time; a record of a kind a newer haest added ends it
+/// too, unread. When nothing did and the time has not come, it waits again.
+/// The host arms its waker with the time and records an event on the
+/// call's behalf ([`Waiting`](crate::Waiting)).
 ///
 /// # Examples
 ///
@@ -179,16 +180,31 @@ fn asked(input: &JsonMap, now: u64) -> Result<(Option<u64>, Option<String>, Stri
     Ok((until, event, reason.to_string()))
 }
 
-/// What a wait says while it waits: `Waiting until <time>, or for the event
-/// "deploy": the build.`
-fn said(until: Option<u64>, event: Option<&str>, reason: &str) -> String {
-    let what = match (until.map(iso_utc), event) {
+/// What a wait waits for: `until <time>, or for the event "deploy"`.
+fn awaited(until: Option<u64>, event: Option<&str>) -> String {
+    match (until.map(iso_utc), event) {
         (Some(t), Some(e)) => format!("until {t}, or for the event \"{e}\""),
         (Some(t), None) => format!("until {t}"),
         (None, Some(e)) => format!("for the event \"{e}\""),
         (None, None) => "for nothing".into(),
-    };
-    format!("Waiting {what}: {reason}")
+    }
+}
+
+/// What a wait says while it waits: `Waiting until <time>, or for the event
+/// "deploy": the build.`
+fn said(until: Option<u64>, event: Option<&str>, reason: &str) -> String {
+    format!("Waiting {}: {reason}", awaited(until, event))
+}
+
+/// What a wait a newer haest ended says ([`WaitState::Newer`]): that it
+/// ended, not why, and how to wait again for what may not have come.
+fn ended_by_newer(until: Option<u64>, event: Option<&str>) -> String {
+    format!(
+        "The wait ended: a newer haest recorded what ended it, which this one cannot read. It \
+         waited {}, and that may not have come. Call Wait again if you still need to wait for \
+         it.",
+        awaited(until, event)
+    )
 }
 
 /// What a wait a message ended says: what it waited for has not come, and
@@ -225,6 +241,7 @@ fn resumed(states: &[WaitState], now: u64) -> ResumeCall {
             payload => format!("The event \"{event}\" came, with: {payload}"),
         }),
         WaitState::Message => Some(ended_early(until, event.as_deref())),
+        WaitState::Newer => Some(ended_by_newer(until, event.as_deref())),
         WaitState::Waiting { .. } => None,
     });
     if let Some(text) = woke {

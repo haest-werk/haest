@@ -5,7 +5,8 @@
 //! review's edges: a compaction while it waits (compaction.rs), an alarm
 //! that rings before its time (alarm.rs), the events sent to it
 //! (events.rs), one sent while the disk is full (full_disk.rs), a rewind
-//! while it waits (rewind.rs).
+//! while it waits (rewind.rs), a record a newer haest wrote to it
+//! (newer.rs).
 
 use std::{sync::Arc, time::Duration};
 
@@ -26,6 +27,7 @@ mod alarm;
 mod compaction;
 mod events;
 mod full_disk;
+mod newer;
 mod rewind;
 
 /// Where the wall clock starts in a test that moves it itself
