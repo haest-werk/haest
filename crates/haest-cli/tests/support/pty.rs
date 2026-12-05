@@ -43,6 +43,13 @@ const O_CLOFORK: libc::c_int = 0x0800_0000;
 #[cfg(not(target_os = "macos"))]
 const O_CLOFORK: libc::c_int = 0;
 
+/// `EREDRIVEOPEN`, from xnu's `bsd/sys/errno.h`: an open of a new
+/// pseudo-terminal raced another one's close, and the kernel's own ten
+/// tries at it ran out (`vn_open_auth`, "the tty allocation race"). It is
+/// the kernel's to retry, and leaks out under load: 20 in 113,000 opens
+/// from 16 threads. One more open gets a terminal. No other system has it.
+const EREDRIVEOPEN: i32 = -6;
+
 /// A new pseudo-terminal's two ends, each close-on-exec from the moment it
 /// is open: a child another test starts meanwhile inherits neither, and
 /// gets the terminal as its stdio only. openpty(3) cannot say so, and an
@@ -55,8 +62,15 @@ const O_CLOFORK: libc::c_int = 0;
 #[expect(unsafe_code, reason = "std cannot open a pseudo-terminal's first end")]
 fn ends() -> (OwnedFd, OwnedFd) {
     let flags = libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC | O_CLOFORK;
-    // SAFETY: no memory is passed.
-    let master = unsafe { libc::posix_openpt(flags) };
+    let raced = || io::Error::last_os_error().raw_os_error() == Some(EREDRIVEOPEN);
+    let mut master = -1;
+    for _ in 0..100 {
+        // SAFETY: no memory is passed.
+        master = unsafe { libc::posix_openpt(flags) };
+        if master >= 0 || !raced() {
+            break;
+        }
+    }
     assert!(master >= 0, "posix_openpt: {}", io::Error::last_os_error());
     // SAFETY: posix_openpt made it, and nothing else owns it.
     let master = unsafe { OwnedFd::from_raw_fd(master) };
