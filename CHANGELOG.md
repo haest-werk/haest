@@ -396,11 +396,14 @@ below).
   the entry is read, as a name with a space or a `:` was.
 - haest-mcp, haest-mods: the error refusing a header's name showed the
   name whole, so a header line pasted in as a name
-  (`"Authorization: Bearer sk-..."`, or the same without its `:`, in an
-  MCP server's `headers` or a `url` hook's) put its secret in the
-  message. The name now shows only up to its first character a header
-  name cannot hold (a space, a `:`, a `(`): `McpStartError::HeaderName`
-  holds it so, and the hook's refusal says it so. A providers.json
+  (`"Authorization: Bearer sk-..."`, or the same with a space, a tab or
+  an `=` for the `:`, in an MCP server's `headers` or a `url` hook's) put
+  its secret in the message, and haest-mcp's put a control character in
+  it raw. The name now shows only up to its first character a header
+  name cannot hold, a `…` marking the cut (`"x(a)"` as `"x…"`):
+  `McpStartError::HeaderName` holds it so, and the hook's refusal says it
+  so. haest-mcp's reads as the others do, `header "x…" has a name HTTP
+  cannot carry`, no longer `is not a valid name`. A providers.json
   entry's refused header shows the same way.
 - haest-cli: under GNU screen started inside tmux, the terminal status
   report (`term_status = auto`) went through tmux's passthrough, as

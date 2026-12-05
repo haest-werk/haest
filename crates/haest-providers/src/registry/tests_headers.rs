@@ -155,13 +155,14 @@ fn a_header_name_http_cannot_carry_fails_the_resolve() {
         CustomProviderConfig::anthropic("http://gw").with_header("x:a", "v"),
     );
     let reg = registry(keys(&[]), custom);
-    // Each named up to its first character a name cannot hold.
+    // Each named up to its first character a name cannot hold, a `…`
+    // marking the cut.
     for (name, from, header) in [
         ("empty", SetBy::File("sessionHeader"), ""),
-        ("spaced", SetBy::File("sessionHeader"), "x"),
-        ("fixed", SetBy::File("headers"), "x"),
+        ("spaced", SetBy::File("sessionHeader"), "x…"),
+        ("fixed", SetBy::File("headers"), "x…"),
         ("typed", SetBy::Host("session_header"), ""),
-        ("typed_fixed", SetBy::Host("headers"), "x"),
+        ("typed_fixed", SetBy::Host("headers"), "x…"),
     ] {
         let spec = format!("{name}:m");
         let e = reg.resolve(&spec).expect_err(name);
@@ -252,13 +253,15 @@ fn a_header_http_cannot_carry_fails_before_the_key_is_asked_for() {
 
 /// A refused name may be a whole pasted header line, whose value is a
 /// secret: the error, as shown and in Debug output, has the name only up
-/// to its first character HTTP does not take in one (the `:`, or a space).
+/// to its first character HTTP does not take in one (a `:`, a space, a
+/// tab, an `=`).
 #[test]
 fn a_refused_header_line_shows_its_name_and_never_its_value() {
     let line = "Authorization: Bearer sk-SECRET";
     let custom = entries(json!({
         "json": {"baseURL": "http://gw/v1", "headers": {"Authorization: Bearer sk-SECRET": "v"}},
         "json_spaced": {"baseURL": "http://gw/v1", "headers": {"Authorization Bearer sk-SECRET": "v"}},
+        "json_tab": {"baseURL": "http://gw/v1", "headers": {"Authorization\tBearer sk-SECRET": "v"}},
     }))
     .with_entry(
         "rust",
@@ -268,13 +271,24 @@ fn a_refused_header_line_shows_its_name_and_never_its_value() {
         "rust_spaced",
         CustomProviderConfig::anthropic("http://gw")
             .with_session_header("Authorization Bearer sk-SECRET"),
+    )
+    .with_entry(
+        "rust_equals",
+        CustomProviderConfig::openai("http://gw/v1").with_header("Authorization=Bearer sk-SECRET", "v"),
     );
     let reg = registry(keys(&[]), custom);
-    for name in ["json", "json_spaced", "rust", "rust_spaced"] {
+    for name in [
+        "json",
+        "json_spaced",
+        "json_tab",
+        "rust",
+        "rust_spaced",
+        "rust_equals",
+    ] {
         let e = reg.resolve(&format!("{name}:m")).expect_err(name);
         let shown = format!("{e:?}\n{}", haest_core::error::report(&e));
         assert!(!shown.contains("sk-SECRET"), "{name}: {shown}");
         assert!(!shown.contains("Bearer"), "{name}: {shown}");
-        assert!(shown.contains("Authorization"), "{name}: {shown}");
+        assert!(shown.contains("Authorization…"), "{name}: {shown}");
     }
 }

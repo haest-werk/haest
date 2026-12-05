@@ -1,6 +1,8 @@
 //! What HTTP takes as a header's name and value, and the error that refuses
 //! one: it names the header, never its value.
 
+use std::borrow::Cow;
+
 /// The longest header name the `http` crate takes, in bytes (its
 /// `MAX_HEADER_NAME_LEN`).
 const MAX_NAME_LEN: usize = 65_535;
@@ -15,7 +17,7 @@ fn is_token(b: u8) -> bool {
 /// characters ([`is_token`]), which is what the `http` crate (and so
 /// reqwest) takes. An empty name, a longer one, a space, a `:` or a
 /// character past ASCII cannot.
-pub(crate) fn is_header_name(name: &str) -> bool {
+fn is_header_name(name: &str) -> bool {
     (1..=MAX_NAME_LEN).contains(&name.len()) && name.bytes().all(is_token)
 }
 
@@ -24,28 +26,29 @@ pub(crate) fn is_header_name(name: &str) -> bool {
 /// which is what the `http` crate (and so reqwest) takes. A line break
 /// would end the header, and the rest of the value would be read as one of
 /// its own.
-pub(crate) fn is_header_value(value: &str) -> bool {
+fn is_header_value(value: &str) -> bool {
     value.bytes().all(|b| b == b'\t' || !b.is_ascii_control())
 }
 
-/// A header name as an error that refuses it shows it: up to its first
-/// character HTTP does not take in a name. A name HTTP cannot carry may be
-/// a whole pasted header line, with its `:` (`Authorization: Bearer
-/// sk-...`) or without (`Authorization Bearer sk-...`), and what follows
-/// the name is then a secret.
-pub fn shown_header_name(name: &str) -> &str {
-    // Every byte before the first that is not a token is ASCII, so the cut
-    // falls on a character's edge.
-    let end = name
-        .bytes()
-        .position(|b| !is_token(b))
-        .unwrap_or(name.len());
-    &name[..end]
+/// A header name as an error or Debug output shows it: its token
+/// characters (letters, digits and ``!#$%&'*+-.^_`|~``) up to the first
+/// that is not one, then `…` when it was cut there (`x(a)` as `x…`); a
+/// name with no other character shows whole. A name HTTP cannot carry may
+/// be a whole pasted header line (`Authorization: Bearer sk-...`, or with
+/// a space, a tab or an `=` for the `:`), and what follows the name is
+/// then a secret. What shows holds no control character.
+pub fn shown_header_name(name: &str) -> Cow<'_, str> {
+    match name.bytes().position(|b| !is_token(b)) {
+        // Every byte before it is ASCII, so the cut falls on a
+        // character's edge.
+        Some(end) => Cow::Owned(format!("{}…", &name[..end])),
+        None => Cow::Borrowed(name),
+    }
 }
 
 /// A header HTTP cannot carry: [`check_header`]'s and
 /// [`check_header_name`]'s error. Each holds the header's name as
-/// [`shown_header_name`] shows it (`x(a)` as `x`), and never the value: a
+/// [`shown_header_name`] shows it (`x(a)` as `x…`), and never the value: a
 /// header may carry a key.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum HeaderRefused {
@@ -67,7 +70,7 @@ pub fn check_header_name(name: &str) -> Result<(), HeaderRefused> {
     if is_header_name(name) {
         Ok(())
     } else {
-        Err(HeaderRefused::Name(shown_header_name(name).to_owned()))
+        Err(HeaderRefused::Name(shown_header_name(name).into_owned()))
     }
 }
 
@@ -87,9 +90,9 @@ pub fn check_header(name: &str, value: &str) -> Result<(), HeaderRefused> {
 
 /// A request's `headers` refused, before anything is sent, when HTTP cannot
 /// carry one: what `ReqwestClient` and the `http` conversion check, so the
-/// error says which header, where reqwest's and http's own say neither. It covers every way a header gets there (a
-/// setter cannot fail, a routing key or a hook's `${NAME}` is filled in
-/// late).
+/// error says which header, where reqwest's and http's own say neither.
+/// It covers every way a header gets there (a setter cannot fail, a
+/// routing key or a hook's `${NAME}` is filled in late).
 #[cfg(any(feature = "reqwest", feature = "http"))]
 pub(crate) fn check_headers(headers: &[(String, String)]) -> Result<(), crate::HttpError> {
     headers
@@ -122,21 +125,25 @@ mod tests {
         }
     }
 
-    /// A name shows up to its first character HTTP does not take in one, so
-    /// a pasted header line shows as its name, with or without its `:`; a
-    /// name HTTP takes shows whole.
+    /// A name shows up to its first character HTTP does not take in one,
+    /// and a `…` marks the cut, so a pasted header line shows as its name
+    /// (whatever ends it: a `:`, a space, a tab, an `=`) and a name cut
+    /// short never reads as one HTTP takes. A name with no such character
+    /// shows whole.
     #[test]
     fn a_refused_name_shows_up_to_its_first_character_http_does_not_take() {
         for (name, shown) in [
-            ("Authorization: Bearer sk-1", "Authorization"),
-            ("Authorization Bearer sk-1", "Authorization"),
-            ("Authorization:Bearer", "Authorization"),
-            ("x:a:b", "x"),
-            ("x(a)", "x"),
-            ("x\nsk-1", "x"),
-            ("x-é", "x-"),
-            ("é", ""),
-            (": v", ""),
+            ("Authorization: Bearer sk-1", "Authorization…"),
+            ("Authorization Bearer sk-1", "Authorization…"),
+            ("Authorization\tBearer sk-1", "Authorization…"),
+            ("X-Api-Key=sk-1", "X-Api-Key…"),
+            ("Authorization:Bearer", "Authorization…"),
+            ("x:a:b", "x…"),
+            ("x(a)", "x…"),
+            ("x\nsk-1", "x…"),
+            ("x-é", "x-…"),
+            ("é", "…"),
+            (": v", "…"),
             ("", ""),
             ("x-key_1.~", "x-key_1.~"),
         ] {
@@ -148,7 +155,7 @@ mod tests {
             let shown = if is_header_name(&name) {
                 name.as_str()
             } else {
-                "x"
+                "x…"
             };
             assert_eq!(shown_header_name(&name), shown, "{c:?}");
         }
@@ -179,16 +186,22 @@ mod tests {
         assert_eq!(check_header("X-Key", "sk-1"), Ok(()));
         let refused = check_header("X-Key", "sk-SECRET\n").unwrap_err();
         assert_eq!(refused, HeaderRefused::Value("X-Key".into()));
-        for line in [
-            "Authorization: Bearer sk-SECRET",
-            "Authorization Bearer sk-SECRET",
+        for (line, name) in [
+            ("Authorization: Bearer sk-SECRET", "Authorization…"),
+            ("Authorization Bearer sk-SECRET", "Authorization…"),
+            ("Authorization\tBearer sk-SECRET", "Authorization…"),
+            ("X-Api-Key=sk-SECRET", "X-Api-Key…"),
         ] {
             let refused = check_header(line, "\n").unwrap_err();
-            assert_eq!(refused, HeaderRefused::Name("Authorization".into()));
+            assert_eq!(refused, HeaderRefused::Name(name.into()));
             for shown in [format!("{refused}"), format!("{refused:?}")] {
                 assert!(!shown.contains("SECRET"), "{shown}");
             }
         }
+        assert_eq!(
+            check_header("x(a)", "v").unwrap_err().to_string(),
+            "header \"x…\" has a name HTTP cannot carry"
+        );
         assert_eq!(check_header_name("x-session"), Ok(()));
         assert_eq!(
             check_header_name(""),
@@ -227,24 +240,24 @@ mod tests {
 
     /// Requests with a header HTTP cannot carry, each with what refuses it:
     /// a routing key with a line break as a session header's value, and a
-    /// pasted header line as a name, with and without its `:`. No byte of
+    /// pasted header line as a name, whatever ends its name. No byte of
     /// `SECRET` may show.
     #[cfg(any(feature = "reqwest", feature = "http"))]
-    fn unsendable() -> [(crate::Request, HeaderRefused); 3] {
+    fn unsendable() -> Vec<(crate::Request, HeaderRefused)> {
         let get = || crate::Request::get("http://127.0.0.1:9/");
-        [
+        let line = |line: &str, name: &str| {
+            let refused = HeaderRefused::Name(name.into());
+            (get().with_header(line, "v"), refused)
+        };
+        vec![
             (
                 get().with_header("X-Session", "s1\r\nX-Evil: SECRET"),
                 HeaderRefused::Value("X-Session".into()),
             ),
-            (
-                get().with_header("Authorization: Bearer SECRET", "v"),
-                HeaderRefused::Name("Authorization".into()),
-            ),
-            (
-                get().with_header("Authorization Bearer SECRET", "v"),
-                HeaderRefused::Name("Authorization".into()),
-            ),
+            line("Authorization: Bearer SECRET", "Authorization…"),
+            line("Authorization Bearer SECRET", "Authorization…"),
+            line("Authorization\tBearer SECRET", "Authorization…"),
+            line("X-Api-Key=SECRET", "X-Api-Key…"),
         ]
     }
 

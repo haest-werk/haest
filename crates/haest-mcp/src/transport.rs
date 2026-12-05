@@ -59,7 +59,7 @@ pub(crate) fn stdio(
 }
 
 /// Header names and values as HTTP takes them, or the one that cannot be
-/// sent, named up to its first character a name cannot hold
+/// sent: a refused name up to its first character a name cannot hold
 /// ([`shown_header_name`]).
 pub(crate) fn header_map(
     headers: &BTreeMap<String, String>,
@@ -67,14 +67,13 @@ pub(crate) fn header_map(
     headers
         .iter()
         .map(|(k, v)| {
-            let shown = || shown_header_name(k).to_owned();
             let name = HeaderName::try_from(k.as_str()).map_err(|e| McpStartError::HeaderName {
-                name: shown(),
+                name: shown_header_name(k).into_owned(),
                 source: e.into(),
             })?;
             let value =
                 HeaderValue::try_from(v.as_str()).map_err(|e| McpStartError::HeaderValue {
-                    name: shown(),
+                    name: k.clone(),
                     source: e.into(),
                 })?;
             Ok((name, value))
@@ -130,26 +129,33 @@ mod tests {
         assert!(matches!(e, McpStartError::HeaderValue { name, .. } if name == "X-Bad"));
         let bad = BTreeMap::from([("X Bad".to_string(), "v".to_string())]);
         let e = header_map(&bad).unwrap_err();
-        assert!(matches!(e, McpStartError::HeaderName { name, .. } if name == "X"));
+        assert_eq!(e.to_string(), "header \"X…\" has a name HTTP cannot carry");
+        assert!(matches!(e, McpStartError::HeaderName { name, .. } if name == "X…"));
     }
 
-    /// A whole pasted header line as a name, with or without its `:`: the
-    /// error names the header, never what follows it, a secret.
+    /// A whole pasted header line as a name, whatever ends its name: the
+    /// error names the header, never what follows it, a secret; and a
+    /// control character in a name (an ANSI escape) never reaches the
+    /// terminal.
     #[test]
     fn a_header_line_as_a_name_shows_no_value() {
-        for line in [
-            "Authorization: Bearer sk-SECRET",
-            "Authorization Bearer sk-SECRET",
+        for (line, name) in [
+            ("Authorization: Bearer sk-SECRET", "Authorization…"),
+            ("Authorization Bearer sk-SECRET", "Authorization…"),
+            ("Authorization\tBearer sk-SECRET", "Authorization…"),
+            ("X-Api-Key=sk-SECRET", "X-Api-Key…"),
+            ("\u{1b}[2JX-Key", "…"),
         ] {
             let headers = BTreeMap::from([(line.to_string(), "v".to_string())]);
             let e = header_map(&headers).unwrap_err();
             let shown = format!("{e:?}\n{e}");
             assert!(
-                !shown.contains("sk-SECRET") && !shown.contains("Bearer"),
+                !shown.contains("SECRET") && !shown.contains("Bearer"),
                 "{shown}"
             );
+            assert!(!shown.contains('\u{1b}'), "{shown:?}");
             assert!(
-                matches!(&e, McpStartError::HeaderName { name, .. } if name == "Authorization"),
+                matches!(&e, McpStartError::HeaderName { name: n, .. } if n == name),
                 "{e:?}"
             );
         }
