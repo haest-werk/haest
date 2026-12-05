@@ -23,6 +23,7 @@ use crate::{Token, words::lenient};
 /// # Ok::<(), serde_json::Error>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct Hello {
     /// The session file's id.
@@ -93,6 +94,7 @@ impl Hello {
 /// let done = haest_wire::Reply::done("r2").with_code(haest_wire::RETRY_LATER);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct Reply {
     /// The request's id.

@@ -95,6 +95,7 @@ impl Compacted {
 /// # Ok::<(), serde_json::Error>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct SubagentStarted {
     /// Its address, as the agent tools name it (unique while it runs).

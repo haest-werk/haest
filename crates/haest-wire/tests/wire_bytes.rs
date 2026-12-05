@@ -656,6 +656,25 @@ fn every_task_state_reads_back_as_itself() {
     }
 }
 
+/// The frames that hold a struct naming its keys in camelCase (`hello`,
+/// `reply`, `subagent_started`, `job_ended`) read and write the bytes they
+/// always have, every field present: each key is one word, or renamed on
+/// its own (`hello`'s `model`).
+#[test]
+fn the_frames_made_of_structs_keep_their_bytes() {
+    let lines = [
+        r#"{"type":"hello","session":"x","model":"m","pid":7,"access":"command","token":"t"}"#,
+        r#"{"type":"reply","id":"r1","ok":true,"result":{"n":1}}"#,
+        r#"{"type":"reply","id":"r2","ok":false,"error":"busy","code":"retry_later"}"#,
+        r#"{"type":"subagent_started","name":"reader","parent":"main","description":"d"}"#,
+        r#"{"type":"job_ended","job":"b1","how":"killed","code":137}"#,
+    ];
+    for line in lines {
+        let read: Outbound = serde_json::from_str(line).unwrap();
+        assert_eq!(serde_json::to_string(&read).unwrap(), line);
+    }
+}
+
 /// The inventory a reply carries: camelCase keys, an MCP server's state as
 /// a word, its error only when it failed, the ANVIL kinds only when some
 /// are asked.
