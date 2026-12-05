@@ -183,6 +183,10 @@ impl ProviderRegistry {
     ///
     /// - the providers.json entry cannot be used (the [`EntryProblem`] its
     ///   source);
+    /// - a value whose source the host set could not be read (its
+    ///   [`why_none`](KeySource::why_none), a key command that failed): a
+    ///   built-in's key or `*_BASE_URL`, or a custom entry's `apiKeyEnv`.
+    ///   The error's source is the host's reason;
     /// - a custom entry, read from providers.json or built by the host in
     ///   Rust, has a header HTTP cannot carry: its `sessionHeader`'s name
     ///   or a name in its `headers` that is empty or holds a character no
