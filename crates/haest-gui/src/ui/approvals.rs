@@ -28,7 +28,7 @@ use haest::wire::Answer;
 
 use super::model_short;
 use crate::{
-    model::{AskId, Waiting, approval_queue},
+    model::{AskId, Waiting, approval_queue, keyed},
     store::Store,
 };
 
@@ -106,13 +106,9 @@ impl ApprovalPanel {
         panel
     }
 
-    /// The queue's keys, oldest first.
+    /// The asks the keys move among and answer, oldest first ([`keyed`]).
     fn keys(&self, cx: &App) -> Vec<Key> {
-        let store = self.store.read(cx);
-        approval_queue(&store.sessions)
-            .into_iter()
-            .map(|(s, a)| (s.sid.clone(), a.id))
-            .collect()
+        keyed(approval_queue(&self.store.read(cx).sessions))
     }
 
     /// New asks get their arrival time; gone ones are forgotten; the
@@ -207,11 +203,14 @@ impl Render for ApprovalPanel {
                     .border_1()
                     .border_color(if selected && focused { t.ring } else { t.border })
                     .bg(if selected { t.list_active } else { t.group_box })
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.selected = Some(select_key.clone());
-                        cx.notify();
-                    }))
+                    // Only a card the keys can answer is picked: one that
+                    // says to answer it elsewhere is read, not selected.
+                    .when(answerable, |el| {
+                        el.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
+                            this.selected = Some(select_key.clone());
+                            cx.notify();
+                        }))
+                    })
                     // Line one: which tool, and which haest asks.
                     .child(
                         h_flex()

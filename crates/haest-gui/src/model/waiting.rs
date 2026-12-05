@@ -4,7 +4,7 @@
 
 use haest::wire::AskKind;
 
-use super::{Ask, SessionModel};
+use super::{Ask, AskId, SessionModel};
 
 /// How many asks wait, by what they ask, and how many haest-gui can answer.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -44,6 +44,20 @@ impl Waiting {
             .collect::<Vec<_>>()
             .join(" · ")
     }
+}
+
+/// The asks the panel's keys move among and answer, oldest first, by
+/// session id and ask: the approvals haest-gui can answer here
+/// ([`SessionModel::answerable`]). A card that says to answer it elsewhere
+/// is never selected, so Enter never lands where it would do nothing.
+pub fn keyed<'a>(
+    queue: impl IntoIterator<Item = (&'a SessionModel, &'a Ask)>,
+) -> Vec<(String, AskId)> {
+    queue
+        .into_iter()
+        .filter(|(s, a)| s.answerable(a))
+        .map(|(s, a)| (s.sid.clone(), a.id))
+        .collect()
 }
 
 impl Ask {
@@ -126,5 +140,29 @@ mod tests {
         command.apply(&frame(1, approval()));
         let one = Waiting::of(approval_queue([&watched, &terminal, &command]));
         assert_eq!((one.approvals, one.answerable), (3, 1));
+    }
+
+    /// The panel's keys move among, and answer, only the approvals
+    /// haest-gui can answer: Enter never lands on a card that says to answer
+    /// it elsewhere, where it would do nothing.
+    #[test]
+    fn the_keys_move_only_among_the_approvals_answerable_here() {
+        let session = |sid: &str, access| {
+            let mut s = SessionModel::new(sid, access);
+            s.conn = Conn::Live;
+            s
+        };
+        let approval = |n| Outbound::approval_ask(n, "Bash", None, "run make", "make", None);
+        let mut watched = session("w", Access::Watch);
+        watched.apply(&frame(1, approval(1)));
+        let mut terminal = session("t", Access::Command);
+        terminal.apply(&frame(2, asked("Allow Bash: make?", AskKind::Permission)));
+        terminal.apply(&frame(3, asked("Deploy where? ", AskKind::Question)));
+        let mut command = session("c", Access::Command);
+        command.apply(&frame(4, approval(7)));
+        let queue = approval_queue([&watched, &terminal, &command]);
+        assert_eq!(queue.len(), 4);
+        assert_eq!(keyed(queue), [("c".to_string(), AskId::Approval(7))]);
+        assert!(keyed(approval_queue([&watched, &terminal])).is_empty());
     }
 }

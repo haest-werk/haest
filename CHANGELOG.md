@@ -132,6 +132,10 @@ below).
   ("Waiting 2 approvals · 1 question"); empty, it says "Nothing waiting",
   and so does the title bar's button, which said "Approvals". Cmd+Shift+A
   still opens it.
+- haest-gui: the panel's keyboard selection could land on a card haest-gui
+  cannot answer (asked at a terminal alone, or on a watch socket), and
+  Enter or Delete then did nothing, with no word why. The keys, and a
+  click, now select only an approval haest-gui can answer.
 - haest-cli: under GNU screen started inside tmux, the terminal status
   report (`term_status = auto`) went through tmux's passthrough, as
   `TMUX` is set there, but the terminal haest writes to is screen, which

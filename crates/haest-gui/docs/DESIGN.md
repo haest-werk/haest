@@ -104,7 +104,7 @@ asks alone, or one on a watch socket or a lost connection.
 | Element | Why |
 |---|---|
 | Ask card | line one: what it asks (an approval's shield in the warning's color; a terminal's question that warns of nothing, an ANVIL block's, the question glyph, muted), the tool (mono) and which haest asks (model + short id, muted), and "at its terminal too" when the same question waits at that haest's own terminal (the first answer counts, wherever it comes from); then why it asks, in haest's words; then its input preview (mono; a shell command whole) |
-| Selected row | the one the keyboard answers |
+| Selected row | the one the keyboard answers: only an approval haest-gui can answer is ever selected, by key or by click; a card that says to answer it elsewhere is read, never selected, so Enter never lands where it would do nothing |
 | Allow (primary) / Always (outline) / Deny (ghost, apart) | answer this ask; tooltips give the keys, and Always says exactly what it will allow from now on. Once sent the buttons give way to "Sent: allow. Waiting for the haest." |
 | Terminal ask row (read-only) | a question only its own terminal can answer (a haest with a watch socket, or the `ask` tool): haest-gui shows it, says to answer it there, and drops it at that haest's turn end (the wire has no frame for its answer) |
 
