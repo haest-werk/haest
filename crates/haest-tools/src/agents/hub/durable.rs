@@ -54,6 +54,10 @@ pub(crate) enum AgentRecord {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         unread: Option<String>,
     },
+    /// A kind of record a newer haest added: skipped, so the call's other
+    /// records still read (RS-INT-11). Never written.
+    #[serde(other)]
+    Newer,
 }
 
 /// A member as its Agent call recorded it: enough to run it again.
@@ -233,8 +237,8 @@ fn found(records: &[ToolRecord]) -> Vec<Found> {
                     f.unread = unread;
                 }
             }
-            // Another tool's record.
-            Err(_) => {}
+            // A newer haest's kind of record, or another tool's record.
+            Ok(AgentRecord::Newer) | Err(_) => {}
         }
     }
     found

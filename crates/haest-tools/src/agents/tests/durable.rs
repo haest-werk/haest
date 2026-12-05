@@ -25,6 +25,8 @@ use crate::{
     jobs::tests::until,
 };
 
+mod newer;
+
 fn key() -> RunKey {
     RunKey::new("s1/1")
 }

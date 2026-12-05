@@ -177,6 +177,11 @@ below).
   the model of its end again, though it had taken the first notice in. Such
   an end now reads as `lost` (ended, how not known here), and the job stays
   ended.
+- haest-tools: a kind of record a newer haest adds to a durable run's Agent
+  call made all of the call's records fail to read: on resume the call was
+  answered as interrupted, and the member it started was not gone on with.
+  Such a record is now skipped. One of a known kind that does not read
+  still fails the call.
 - haest-core: a `turn_end` whose `limit` named a time past any clock
   (`{"setting":"max_turn_minutes","value":1e300}`, from another program
   or a hand-edited stream) panicked whoever read it: `haest ctl events`,
