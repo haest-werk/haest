@@ -26,10 +26,16 @@ impl<O: Write, E: Write> Renderer<O, E> {
         self.above = above;
     }
 
-    /// The line prompt closed: lines go to stderr again.
-    pub(crate) fn prompt_closes(&mut self) {
+    /// The line prompt closed, on the `line` the human gave (None when it
+    /// gave none: interrupted, or the input ended): lines go to stderr
+    /// again, and the rows the prompt took for `line` are drawn again as
+    /// the human's turn ([`Self::echo_over_the_prompt`]).
+    pub(crate) fn prompt_closes(&mut self, line: Option<&str>) {
         self.unspin();
         self.above = None;
+        if let Some(line) = line {
+            self.echo_over_the_prompt(line);
+        }
     }
 
     /// The line prompt is, or is about to be, the row after the screen's

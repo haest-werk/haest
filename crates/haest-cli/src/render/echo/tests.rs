@@ -83,10 +83,10 @@ fn the_line_prompts_rows_are_drawn_again_as_the_turn() {
     r.note(super::super::Tone::Dim, "before");
     r.prompt_opens(None);
     rustyline.write_all(b"\xe2\x9d\xaf first\n").unwrap();
-    r.prompt_closed("first");
+    r.prompt_closes(Some("first"));
     r.prompt_opens(None);
     rustyline.write_all(b"\xe2\x9d\xaf second\n").unwrap();
-    r.prompt_closed("second");
+    r.prompt_closes(Some("second"));
     let rows: Vec<String> = tty.rows().iter().map(|r| r.trim_end().to_owned()).collect();
     assert_eq!(rows, ["before", "", "❯ first", "", "❯ second"]);
     assert!(
@@ -105,7 +105,7 @@ fn an_empty_line_leaves_nothing() {
     r.note(super::super::Tone::Dim, "before");
     r.prompt_opens(None);
     rustyline.write_all("❯ \n".as_bytes()).unwrap();
-    r.prompt_closed("  ");
+    r.prompt_closes(Some("  "));
     assert_eq!(tty.rows(), ["before"]);
 }
 
@@ -261,8 +261,7 @@ fn a_line_cut_by_the_humans_turn(rest: &str, reopen: bool) -> (Vec<String>, Stri
     prompt.prints();
     // Enter: rustyline ends the prompt's row.
     prompt.screen.write_all(b"steer\n").unwrap();
-    r.prompt_closes();
-    r.prompt_closed("steer");
+    r.prompt_closes(Some("steer"));
     if reopen {
         r.prompt_opens(Some(tx));
         prompt.opens();
@@ -298,7 +297,7 @@ fn where_escapes_do_not_show_the_turn_is_not_drawn() {
     let (out, err) = tty.pipes();
     let mut r = Renderer::new(out, err, false, false);
     r.prompt_opens(None);
-    r.prompt_closed("hi");
+    r.prompt_closes(Some("hi"));
     r.echo("hi");
     assert_eq!(tty.err(), "");
 }

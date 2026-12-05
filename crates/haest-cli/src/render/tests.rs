@@ -147,7 +147,7 @@ fn while_the_prompt_is_open_a_notice_goes_above_it_and_after_it_back_to_stderr()
         r.prompt_opens(Some(tx));
         assert!(r.prompting());
         r.notice(Level::Info, "job b1 exited");
-        r.prompt_closes();
+        r.prompt_closes(None);
         assert!(!r.prompting());
         r.notice(Level::Info, "after");
     }

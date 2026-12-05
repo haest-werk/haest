@@ -195,7 +195,7 @@ mod tests {
             r.frame(&wire_frame(2, idle(1)), Instant::now());
             // Already said: the same count again says nothing.
             r.frame(&wire_frame(3, idle(1)), Instant::now());
-            r.prompt_closes();
+            r.prompt_closes(None);
             // Not prompting: the turn about to run shows itself.
             r.frame(&wire_frame(4, idle(2)), Instant::now());
         }

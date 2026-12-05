@@ -29,10 +29,10 @@ const INDENT: &str = "  ";
 const TAB_STOP: usize = 8;
 
 impl<O: Write, E: Write> Renderer<O, E> {
-    /// The line prompt gave `line`: the rows it took are drawn again as the
-    /// human's turn, where the terminal takes escapes (an empty line leaves
-    /// none).
-    pub(crate) fn prompt_closed(&mut self, line: &str) {
+    /// The line prompt gave `line` ([`Self::prompt_closes`]): the rows it
+    /// took are drawn again as the human's turn, where the terminal takes
+    /// escapes (an empty line leaves none).
+    pub(super) fn echo_over_the_prompt(&mut self, line: &str) {
         if !self.echoes || self.json || self.pane.is_some() {
             return;
         }

@@ -156,11 +156,11 @@ impl Prompt {
                 let line =
                     tokio::task::spawn_blocking(move || editor.lock().unwrap().readline(PROMPT))
                         .await;
-                let mut term = term.lock().unwrap();
-                term.prompt_closes();
-                if let Ok(Ok(line)) = &line {
-                    term.prompt_closed(line);
-                }
+                let typed = match &line {
+                    Ok(Ok(line)) => Some(line.as_str()),
+                    _ => None,
+                };
+                term.lock().unwrap().prompt_closes(typed);
                 line?
             }
             Self::Pane(tui) => {
