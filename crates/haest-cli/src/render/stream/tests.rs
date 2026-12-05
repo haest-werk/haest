@@ -50,10 +50,8 @@ fn an_approval_ask_and_its_ending_are_lines_for_a_watcher() {
         let mut r = Renderer::new(&mut out, &mut err, false, false).watching();
         r.frame(&wire_frame(1, approval_ask(3)), Instant::now());
         // The terminal's own question on the same ask: said already.
-        let twin = Outbound::Ask {
-            text: "Allow Bash? [y]es / [a]lways / [N]o: ".into(),
-            approval: Some(3),
-        };
+        let twin = Outbound::ask("Allow Bash? [y]es / [a]lways / [N]o: ", Level::Warning)
+            .with_approval(3);
         r.frame(&wire_frame(2, twin), Instant::now());
         r.frame(
             &wire_frame(3, Outbound::ApprovalWithdrawn { ask: 3 }),

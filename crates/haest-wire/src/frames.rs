@@ -38,18 +38,35 @@ word_enum! {
 }
 
 word_enum! {
-    /// How much a [`Outbound::Notice`] matters. More levels may come: a
-    /// `match` has a `_` arm.
+    /// How much a [`Outbound::Notice`] or an [`Outbound::Ask`] matters. More
+    /// levels may come: a `match` has a `_` arm.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     #[non_exhaustive]
     pub enum Level ("level") {
-        /// Needs nothing from the human.
+        /// Nothing to beware of: a line to read, a question that risks
+        /// nothing (an ANVIL block's).
         Info = "info",
-        /// Something was skipped or held, and the run goes on.
+        /// Something to beware of: a step skipped or held while the run goes
+        /// on, or a tool call that waits for the human's approval.
         Warning = "warning",
         /// Something failed.
         Error = "error",
     }
+}
+
+/// The level of an [`Outbound::Ask`] whose frame names none: one from a
+/// haest that wrote none (0.11.1 and older), which cannot say whether it
+/// asks an approval, so it is taken as one.
+fn warning() -> Level {
+    Level::Warning
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes a reference"
+)]
+fn is_warning(level: &Level) -> bool {
+    *level == Level::Warning
 }
 
 word_enum! {
@@ -147,16 +164,27 @@ pub enum Outbound {
         /// The line.
         text: String,
     },
-    /// A question a terminal asks the human, answered there.
+    /// A question a terminal asks the human, answered there. Made with
+    /// [`Outbound::ask`]; it may gain fields, so a pattern ends in `..`.
+    #[non_exhaustive]
     Ask {
         /// The question.
         text: String,
         /// The approval ask this question is the terminal's side of (a
         /// conversation at a terminal also puts its approval asks to its
         /// peers): that ask's `approval_answered` or `approval_withdrawn`
-        /// ends this question too. None: a question only the terminal asks.
+        /// ends this question too. None: a question only the terminal asks,
+        /// an approval nobody else may answer among them.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         approval: Option<u64>,
+        /// How much it matters, so a peer draws it as the terminal does:
+        /// [`Level::Warning`] for an approval, [`Level::Info`] for a
+        /// question that warns of nothing (an ANVIL block's, a picker's).
+        /// Absent on the wire: `warning`, which a haest that wrote none
+        /// (0.11.1 and older) means too, since its frame cannot say which
+        /// it asks.
+        #[serde(default = "warning", skip_serializing_if = "is_warning")]
+        level: Level,
     },
     /// The conversation's state changed: a turn started or ended, the model,
     /// effort or session changed, a turn was queued.
@@ -359,6 +387,45 @@ pub enum Outbound {
 }
 
 impl Outbound {
+    /// A terminal's question `text`, at `level` ([`Level::Warning`] for an
+    /// approval), naming no approval ask: [`with_approval`](Self::with_approval)
+    /// names the one it is the other side of.
+    ///
+    /// ```
+    /// use haest_wire::{Level, Outbound};
+    ///
+    /// let pick = Outbound::ask("Which color? 1-3: ", Level::Info);
+    /// let line = serde_json::to_string(&pick)?;
+    /// assert_eq!(line, r#"{"type":"ask","text":"Which color? 1-3: ","level":"info"}"#);
+    ///
+    /// // An approval's level is the one a frame without a level reads as.
+    /// let allow = Outbound::ask("Allow Bash? ", Level::Warning).with_approval(3);
+    /// let line = serde_json::to_string(&allow)?;
+    /// assert_eq!(line, r#"{"type":"ask","text":"Allow Bash? ","approval":3}"#);
+    /// assert!(matches!(
+    ///     serde_json::from_str::<Outbound>(&line)?,
+    ///     Outbound::Ask { level: Level::Warning, approval: Some(3), .. }
+    /// ));
+    /// # Ok::<(), serde_json::Error>(())
+    /// ```
+    pub fn ask(text: impl Into<String>, level: Level) -> Self {
+        Outbound::Ask {
+            text: text.into(),
+            approval: None,
+            level,
+        }
+    }
+
+    /// The same question, the terminal's side of approval ask `ask`; any
+    /// other frame stays as it is.
+    #[must_use]
+    pub fn with_approval(mut self, ask: u64) -> Self {
+        if let Outbound::Ask { approval, .. } = &mut self {
+            *approval = Some(ask);
+        }
+        self
+    }
+
     /// A reply that did it, giving back `result` (if any).
     pub fn done(id: impl Into<String>, result: Option<Value>) -> Self {
         Outbound::Reply {

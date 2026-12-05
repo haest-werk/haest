@@ -65,7 +65,7 @@ impl Asked {
     }
 
     /// The next frame of the stream that `pick` finds something in.
-    async fn next<T>(&mut self, pick: impl Fn(&Outbound) -> Option<T>) -> T {
+    pub(super) async fn next<T>(&mut self, pick: impl Fn(&Outbound) -> Option<T>) -> T {
         loop {
             let frame = tokio::time::timeout(Duration::from_secs(5), self.peer.recv())
                 .await

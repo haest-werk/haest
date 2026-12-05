@@ -95,7 +95,7 @@ fn a_short_id_is_eight_chars() {
 fn subagent_count_notices_are_left_out_other_notices_stay() {
     let mut s = session();
     let note = |text: &str| Outbound::Notice {
-        level: haest::wire::Level::Info,
+        level: Level::Info,
         text: text.into(),
     };
     s.apply(&frame(1, 10, main_path(), note("Subagents running: 1")));

@@ -154,10 +154,7 @@ fn every_outbound_frame_is_the_line_it_was() {
             level: Level::Error,
             text: "e".into(),
         },
-        Outbound::Ask {
-            text: "a".into(),
-            approval: None,
-        },
+        Outbound::ask("a", Level::Warning),
         Outbound::Status({
             let mut s = Snapshot::default();
             s.state = State::Running;
@@ -257,10 +254,7 @@ fn every_outbound_frame_is_the_line_it_was() {
 #[test]
 fn a_frames_message_number_and_the_rewind_verb_are_the_lines_they_are() {
     let mut framer = Framer::new("s1").with_clock(|| 1000);
-    let ask = || Outbound::Ask {
-        text: "?".into(),
-        approval: None,
-    };
+    let ask = || Outbound::ask("?", Level::Warning);
     pinned(
         &framer.stamp(Path::main(), ask()),
         r#"{"v":1,"sid":"s1","seq":1,"ts":1000,"path":["main"],"type":"ask","text":"?"}"#,
@@ -302,10 +296,7 @@ fn the_approval_frames_added_since_are_the_lines_they_are() {
             preview: "p".into(),
             key: None,
         },
-        Outbound::Ask {
-            text: "a".into(),
-            approval: Some(3),
-        },
+        Outbound::ask("a", Level::Warning).with_approval(3),
         Outbound::ApprovalAnswered {
             ask: 3,
             answer: Answer::Deny,
@@ -334,6 +325,29 @@ fn the_approval_frames_added_since_are_the_lines_they_are() {
     for (frame, line) in frames.into_iter().zip(lines) {
         pinned(&framer.stamp(Path::main(), frame), line);
     }
+}
+
+/// What a terminal's question gained so a peer draws it as the terminal
+/// does: its level, absent for an approval's (`warning`), so the ask lines
+/// above, an approval's, are the lines they were. A line with no level, which
+/// is also every question a haest of 0.11.1 or older wrote, reads as a warning.
+#[test]
+fn an_asks_level_is_the_line_it_is() {
+    let mut framer = Framer::new("s1").with_clock(|| 1000);
+    pinned(
+        &framer.stamp(Path::main(), Outbound::ask("Pick one: ", Level::Info)),
+        r#"{"v":1,"sid":"s1","seq":1,"ts":1000,"path":["main"],"type":"ask","text":"Pick one: ","level":"info"}"#,
+    );
+    pinned(
+        &framer.stamp(
+            Path::main(),
+            Outbound::ask("a", Level::Info).with_approval(3),
+        ),
+        r#"{"v":1,"sid":"s1","seq":2,"ts":1000,"path":["main"],"type":"ask","text":"a","approval":3,"level":"info"}"#,
+    );
+    let older = r#"{"type":"ask","text":"Which color? 1-3: "}"#;
+    let read: Outbound = serde_json::from_str(older).unwrap();
+    assert_eq!(read, Outbound::ask("Which color? 1-3: ", Level::Warning));
 }
 
 /// What a status gained for a host's context meter: the context the last

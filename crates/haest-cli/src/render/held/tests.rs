@@ -7,14 +7,13 @@ use haest::{LoopEvent, StopReason, wire::Outbound};
 use tokio::sync::oneshot::{self, error::TryRecvError};
 
 use crate::render::{
-    Asked, Kind, Level, Renderer, Tone,
+    Asked, Kind, Level, Renderer,
     tests::{read_result, turn_end, wire_frame},
 };
 
-/// Frame `seq` of the stream: the question `text`.
+/// Frame `seq` of the stream: the approval `text`.
 pub(crate) fn ask_frame(seq: u64, text: &str) -> haest::session::Frame {
-    let (text, approval) = (text.into(), None);
-    wire_frame(seq, Outbound::Ask { text, approval })
+    wire_frame(seq, Outbound::ask(text, Level::Warning))
 }
 
 /// Frame `seq` of the stream: a line for the human.
@@ -35,7 +34,7 @@ pub(crate) fn asking<O: std::io::Write, E: std::io::Write>(
         kind: Kind::Permission,
         tool: Some("Bash".into()),
     };
-    r.answering(ask_frame(seq, text), tell, asked, false, Tone::Warning);
+    r.answering(ask_frame(seq, text), tell, asked, false);
     drawn
 }
 

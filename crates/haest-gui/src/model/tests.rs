@@ -9,7 +9,9 @@ use haest::core::{
     tool::ToolOutput,
 };
 use haest::session::{Body, Frame};
-use haest::wire::{Access, Answer, Answerer, Envelope, Outbound, Path, Snapshot, State, WIRE_V};
+use haest::wire::{
+    Access, Answer, Answerer, Envelope, Level, Outbound, Path, Snapshot, State, WIRE_V,
+};
 use serde_json::json;
 
 use super::*;

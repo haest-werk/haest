@@ -99,12 +99,12 @@ impl<'de> Deserialize<'de> for Path {
 /// makes stream frames; [`Envelope::connection`] makes a connection's own.
 ///
 /// ```
-/// use haest_wire::{Envelope, Framer, Outbound, Path};
+/// use haest_wire::{Envelope, Framer, Level, Outbound, Path};
 ///
 /// let mut framer = Framer::new("s1").with_clock(|| 1000);
-/// let frame = framer.stamp(Path::main(), Outbound::Ask { text: "Allow?".into(), approval: None });
+/// let frame = framer.stamp(Path::main(), Outbound::ask("Pick one: ", Level::Info));
 /// let line = serde_json::to_string(&frame)?;
-/// assert_eq!(line, r#"{"v":1,"sid":"s1","seq":1,"ts":1000,"path":["main"],"type":"ask","text":"Allow?"}"#);
+/// assert_eq!(line, r#"{"v":1,"sid":"s1","seq":1,"ts":1000,"path":["main"],"type":"ask","text":"Pick one: ","level":"info"}"#);
 ///
 /// let back: Envelope<Outbound> = serde_json::from_str(&line)?;
 /// assert_eq!(back, frame);
@@ -167,10 +167,10 @@ impl<B> Envelope<B> {
 /// unless [`with_clock`](Self::with_clock) gives another (a test's).
 ///
 /// ```
-/// use haest_wire::{Framer, Outbound, Path};
+/// use haest_wire::{Framer, Level, Outbound, Path};
 ///
 /// let mut framer = Framer::new("s1").starting_after(41);
-/// let frame = framer.stamp(Path::main(), Outbound::Ask { text: "?".into(), approval: None });
+/// let frame = framer.stamp(Path::main(), Outbound::ask("?", Level::Info));
 /// assert_eq!((frame.seq, framer.seq()), (42, 42));
 /// ```
 #[derive(Debug, Clone)]
@@ -232,7 +232,7 @@ impl Framer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Outbound;
+    use crate::{Level, Outbound};
 
     /// The framer stamps the envelope and counts up.
     #[test]
@@ -240,24 +240,12 @@ mod tests {
         static T: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(100);
         let tick = || T.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         let mut f = Framer::new("sess_1").with_clock(tick);
-        let a = f.stamp(
-            Path::main(),
-            Outbound::Ask {
-                text: "hi".into(),
-                approval: None,
-            },
-        );
+        let a = f.stamp(Path::main(), Outbound::ask("hi", Level::Info));
         assert_eq!(
             (a.v, a.sid.as_str(), a.seq, a.ts),
             (WIRE_V, "sess_1", 1, 101)
         );
-        let b = f.stamp(
-            Path::subagent("x"),
-            Outbound::Ask {
-                text: "yo".into(),
-                approval: None,
-            },
-        );
+        let b = f.stamp(Path::subagent("x"), Outbound::ask("yo", Level::Info));
         assert_eq!((b.seq, f.seq()), (2, 2));
         assert_eq!(b.path, Path::subagent("x"));
     }

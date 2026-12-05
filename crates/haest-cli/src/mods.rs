@@ -26,7 +26,7 @@ use haest::{
 #[cfg(feature = "daemon")]
 pub(crate) use self::question::asked;
 use self::question::{question, waits};
-use crate::{ask::NoTerminal, render::Tone, term::TermUi};
+use crate::{ask::NoTerminal, term::TermUi};
 
 pub(crate) struct TermPrompter {
     ui: Arc<TermUi>,
@@ -81,9 +81,7 @@ impl TermPrompter {
         // Nothing else reaches the screen until it is answered, or given up
         // (the read dropped: the guard lets go then too).
         let hidden = false;
-        let mut answering =
-            self.ui
-                .ask(&question(req), approval, waits(req), hidden, Tone::Warning);
+        let mut answering = self.ui.ask(&question(req), approval, waits(req), hidden);
         // Only what is typed once the question is on the screen answers it.
         if !answering.drawn().await {
             return ApprovalAnswer::Deny;

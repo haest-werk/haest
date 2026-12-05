@@ -163,7 +163,10 @@ mod tests {
             );
             r.event(&tool_result(bash, false), Instant::now());
             r.notice(Level::Warning, "a server said\r\x1b[2KAllow Bash?");
-            r.ask("Allow Bash? \u{202e}dlihc\u{202c}\n[y]es / [a]lways / [N]o: ");
+            r.ask(
+                "Allow Bash? \u{202e}dlihc\u{202c}\n[y]es / [a]lways / [N]o: ",
+                Level::Warning,
+            );
         }
         for (name, bytes) in [("stdout", out), ("stderr", err.clone())] {
             let text = String::from_utf8(bytes).unwrap();

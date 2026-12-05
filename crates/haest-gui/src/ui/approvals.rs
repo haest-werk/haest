@@ -23,7 +23,7 @@ use gpui_component::{
     v_flex,
 };
 use gpui_kit_assets::IconName;
-use haest::wire::Answer;
+use haest::wire::{Answer, Level};
 
 use super::model_short;
 use crate::{
@@ -215,7 +215,11 @@ impl Render for ApprovalPanel {
                         h_flex()
                             .gap_2()
                             .text_xs()
-                            .child(Icon::new(IconName::ShieldAlert).xsmall().text_color(t.warning))
+                            // A question that warns of nothing (an ANVIL
+                            // block's) is no alarm.
+                            .child(Icon::new(IconName::ShieldAlert).xsmall().text_color(
+                                if ask.level == Level::Warning { t.warning } else { t.muted_foreground },
+                            ))
                             .when(!ask.tool_name.is_empty(), |el| {
                                 el.child(
                                     div()

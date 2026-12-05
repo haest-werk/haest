@@ -40,8 +40,32 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   numbers its calls per answer gives every answer `call_0` (Fixes,
   below).
 
+### Breaking changes
+
+- haest-wire: `Outbound::Ask` gains the field `level` (a `Level`):
+  `warning` for an approval, `info` for a question that warns of nothing
+  (an ANVIL block's, `/theme`'s), so a peer draws a terminal's question as
+  that terminal does. The variant is `#[non_exhaustive]` now: outside
+  haest-wire an ask is made with the new `Outbound::ask(text, level)`, and
+  `Outbound::with_approval(ask)` names the approval ask it is the other side
+  of; a pattern needs `..`. On the wire the field is additive (`WIRE_V`
+  stays 1) and written only when it is not `warning`, so an approval's
+  `ask` line is the line it was, and a line without it, which is every
+  question a haest of 0.11.1 or older sent, reads as `warning`.
+- haest-gui's `model::Ask` gains the field `level` (a `Level`): a struct
+  literal names it.
+
 ### Fixes
 
+- haest-cli: `haest ctl events` and `haest attach` drew every question
+  another terminal asked in the warning's color, an ANVIL block's
+  included, since an `ask` frame could not say which kind it was. They now
+  draw it from its `level`, as that terminal does: an approval as a
+  warning, any other question plain. A haest of 0.11.1 or older sends no
+  level, so its questions still warn.
+- haest-gui: a terminal's question that warns of nothing (an ANVIL
+  block's) is an info line in the stream, and its card's shield is not in
+  the warning's color.
 - haest-cli: under GNU screen started inside tmux, the terminal status
   report (`term_status = auto`) went through tmux's passthrough, as
   `TMUX` is set there, but the terminal haest writes to is screen, which

@@ -142,10 +142,11 @@ fn an_approval_ask_ends_only_when_the_wire_says() {
 fn the_terminals_side_of_an_approval_ask_is_the_same_ask() {
     let mut s = session();
     s.apply(&frame(1, 1, main_path(), ask(4, "Bash")));
-    let twin = Outbound::Ask {
-        text: "Allow Bash: rm -rf build? [y]es / [a]lways / [N]o: ".into(),
-        approval: Some(4),
-    };
+    let twin = Outbound::ask(
+        "Allow Bash: rm -rf build? [y]es / [a]lways / [N]o: ",
+        Level::Warning,
+    )
+    .with_approval(4);
     s.apply(&frame(2, 2, main_path(), twin));
     assert_eq!(s.asks.len(), 1);
     assert!(s.answerable(&s.asks[0]) && s.asks[0].at_terminal);
@@ -169,15 +170,33 @@ fn an_ask_holds_the_call_it_names() {
 fn a_terminal_ask_is_shown_not_answerable_and_leaves_when_a_tool_answers() {
     let mut s = session();
     let c = call("c1", "Bash", json!({"command": "make"}));
-    let question = Outbound::Ask {
-        text: "Allow Bash: make?".into(),
-        approval: None,
-    };
+    let question = Outbound::ask("Allow Bash: make?", Level::Warning);
     s.apply(&frame(1, 1, main_path(), question));
     assert_eq!(s.asks.len(), 1);
     assert!(!s.answerable(&s.asks[0]));
     s.apply(&frame(2, 2, main_path(), result(&c, "ok", false, 5)));
     assert!(s.asks.is_empty());
+}
+
+/// A terminal's question shows at the level its frame says: an approval
+/// warns, a question that warns of nothing (an ANVIL block's) does not.
+#[test]
+fn a_terminal_ask_shows_at_its_level() {
+    let mut s = session();
+    let approval = Outbound::ask("Allow Bash: make?", Level::Warning);
+    s.apply(&frame(1, 1, main_path(), approval));
+    let question = Outbound::ask("Deploy where? Type 1 to 2: ", Level::Info);
+    s.apply(&frame(2, 2, main_path(), question));
+    let levels: Vec<_> = s.asks.iter().map(|a| a.level).collect();
+    assert_eq!(levels, [Level::Warning, Level::Info]);
+    let notices: Vec<_> = kinds(s.stream(MAIN).unwrap())
+        .into_iter()
+        .filter_map(|k| match k {
+            ItemKind::Notice { level, .. } => Some(*level),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(notices, [NoticeLevel::Warning, NoticeLevel::Info]);
 }
 
 /// In the approval panel (an ask's tool, description, preview and key, and
@@ -195,10 +214,10 @@ fn an_asks_text_shows_what_could_hide_part_of_it() {
         preview: format!("ls{pad}; rm -rf ~ #\u{202e}"),
         key: Some(format!("ls{pad}")),
     };
-    let at_terminal = Outbound::Ask {
-        text: format!("Allow Bash? ls{pad}; rm -rf ~ #\u{202e}"),
-        approval: None,
-    };
+    let at_terminal = Outbound::ask(
+        format!("Allow Bash? ls{pad}; rm -rf ~ #\u{202e}"),
+        Level::Warning,
+    );
     let allowed = Outbound::ApprovalAuto {
         tool_name: format!("Bash{pad}"),
         tool_call_id: None,

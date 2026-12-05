@@ -74,7 +74,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
                 },
                 _,
             ) if self.watching => {}
-            (Outbound::Ask { text, .. }, _) => self.asked(seq, text),
+            (Outbound::Ask { text, level, .. }, _) => self.asked(seq, text, *level),
             (Outbound::Status(now), None) => {
                 // Only another program queues input while the prompt is
                 // open (the human's own line waits for it to close).

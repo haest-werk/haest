@@ -6,7 +6,7 @@ use std::io::Write;
 
 use haest::{
     session::{Body, Frame},
-    wire::Outbound,
+    wire::{Level, Outbound},
 };
 use tokio::sync::oneshot;
 
@@ -25,17 +25,26 @@ pub(in crate::render) struct Question {
     asked: Asked,
     /// What is typed to it never shows (an ANVIL `secret`).
     hidden: bool,
-    /// How it is drawn: an approval as a warning, a question that warns of
-    /// nothing (`/theme`'s) plain.
-    tone: Tone,
 }
 
-/// What `frame`, an `ask`, asks.
-fn asks(frame: &Frame) -> &str {
+/// What `frame`, an `ask`, asks, and the tone it is drawn in.
+fn asks(frame: &Frame) -> (&str, Tone) {
     match &frame.body {
-        Body::Wire(Outbound::Ask { text, .. }) => text,
+        Body::Wire(Outbound::Ask { text, level, .. }) => (text, tone(*level)),
         // Only an ask is a question (`TermUi::ask` makes it).
-        _ => "",
+        _ => ("", Tone::Plain),
+    }
+}
+
+/// How a question at `level` is drawn, at its own terminal and by a watcher
+/// alike: an approval's warning as a warning, one that warns of nothing
+/// (an ANVIL block's, `/theme`'s) plain.
+fn tone(level: Level) -> Tone {
+    match level {
+        Level::Warning => Tone::Warning,
+        Level::Error => Tone::Error,
+        // Info, and a level a newer haest-wire adds.
+        _ => Tone::Plain,
     }
 }
 
@@ -45,15 +54,14 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// other line waits, so the question stays the last thing on the screen.
     /// `drawn` is told once it is on the screen, and drops untold if it never
     /// will be (the stream has ended). While it is, the terminal's status
-    /// says `asked`. `hidden`: what is typed to it never shows; `tone`: how
-    /// it is drawn.
+    /// says `asked`. `hidden`: what is typed to it never shows. It is drawn
+    /// in its frame's level.
     pub(crate) fn answering(
         &mut self,
         frame: Frame,
         drawn: oneshot::Sender<()>,
         asked: Asked,
         hidden: bool,
-        tone: Tone,
     ) {
         if !self.ended {
             let drawn = Some(drawn);
@@ -62,7 +70,6 @@ impl<O: Write, E: Write> Renderer<O, E> {
                 drawn,
                 asked,
                 hidden,
-                tone,
             });
         }
     }
@@ -78,10 +85,10 @@ impl<O: Write, E: Write> Renderer<O, E> {
         }
     }
 
-    /// Frame `seq` asks `text`: the terminal's own question is drawn with its
-    /// line open for the answer; any other (a watcher's, or one given up
-    /// before it was drawn) is a line like the rest.
-    pub(in crate::render) fn asked(&mut self, seq: u64, text: &str) {
+    /// Frame `seq` asks `text` at `level`: the terminal's own question is
+    /// drawn with its line open for the answer; any other (a watcher's, or
+    /// one given up before it was drawn) is a line like the rest.
+    pub(in crate::render) fn asked(&mut self, seq: u64, text: &str, level: Level) {
         if self
             .question
             .as_ref()
@@ -89,7 +96,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
         {
             self.draw_question();
         } else {
-            self.ask(text);
+            self.ask(text, level);
         }
     }
 
@@ -121,8 +128,8 @@ impl<O: Write, E: Write> Renderer<O, E> {
         let Some(q) = &self.question else {
             return;
         };
-        let text = asks(&q.frame).to_owned();
-        let (hidden, tone, asked) = (q.hidden, q.tone, q.asked.clone());
+        let (text, tone) = asks(&q.frame);
+        let (text, hidden, asked) = (text.to_owned(), q.hidden, q.asked.clone());
         self.end_line();
         self.unspin();
         if let Some(pane) = &self.pane {
@@ -168,13 +175,11 @@ impl<O: Write, E: Write> Renderer<O, E> {
     }
 
     /// A question nothing on this terminal reads the answer to (a watcher's
-    /// view, or one given up before it was drawn): a line of its own on
-    /// stderr, so the next line does not join it. It warns: its frame
-    /// cannot tell an approval from a question that warns of nothing, as
-    /// `approval` is the peers' ask id, None for an approval only the
-    /// session's terminal answers. Never in json mode, where every frame is
-    /// its line as it is (`frame`).
-    pub(in crate::render) fn ask(&mut self, question: &str) {
-        self.note(Tone::Warning, question);
+    /// view, or one given up before it was drawn), asked at `level`: a line
+    /// of its own on stderr, so the next line does not join it, in the tone
+    /// its own terminal draws it in. Never in json mode, where every frame
+    /// is its line as it is (`frame`).
+    pub(in crate::render) fn ask(&mut self, question: &str, level: Level) {
+        self.note(tone(level), question);
     }
 }

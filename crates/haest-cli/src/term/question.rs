@@ -3,14 +3,14 @@
 
 use haest::{
     session::Body,
-    wire::{Envelope, Outbound, Path, WIRE_V, now_ms},
+    wire::{Envelope, Level, Outbound, Path, WIRE_V, now_ms},
 };
 use tokio::sync::oneshot;
 
 use super::TermUi;
 use crate::{
     ask,
-    render::{Asked, Kind, Tone},
+    render::{Asked, Kind},
 };
 
 impl TermUi {
@@ -21,20 +21,25 @@ impl TermUi {
     /// thing on the screen while the human reads it. `approval`: the
     /// approval ask peers were given for the same question. While it is on
     /// the screen, the terminal's status says `asked`. `hidden`: what is
-    /// typed to it never shows (an ANVIL `secret`), from its first draw on;
-    /// `tone`: how it is drawn.
+    /// typed to it never shows (an ANVIL `secret`), from its first draw on.
+    /// What `asked` asks sets how it is drawn, here and by every watcher (its
+    /// frame's `level`): an approval as a warning, a question plain.
     pub(crate) fn ask(
         &self,
         question: &str,
         approval: Option<u64>,
         asked: Asked,
         hidden: bool,
-        tone: Tone,
     ) -> Answering<'_> {
         let (tell, drawn) = oneshot::channel();
-        let ask = Outbound::Ask {
-            text: question.to_string(),
-            approval,
+        let level = match asked.kind {
+            Kind::Permission => Level::Warning,
+            Kind::Question => Level::Info,
+        };
+        let ask = Outbound::ask(question, level);
+        let ask = match approval {
+            Some(n) => ask.with_approval(n),
+            None => ask,
         };
         // Under the terminal's lock: the renderer knows which frame is the
         // question before it can draw that frame.
@@ -52,7 +57,7 @@ impl TermUi {
             msg: None,
             body: Body::Wire(ask),
         };
-        term.answering(frame, tell, asked, hidden, tone);
+        term.answering(frame, tell, asked, hidden);
         drop(term);
         Answering {
             ui: self,
@@ -76,7 +81,7 @@ impl TermUi {
             kind: Kind::Question,
             tool: None,
         };
-        let mut answering = self.ask(question, None, asking, hidden, Tone::Plain);
+        let mut answering = self.ask(question, None, asking, hidden);
         if !answering.drawn().await {
             return None;
         }

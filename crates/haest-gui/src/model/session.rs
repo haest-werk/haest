@@ -54,6 +54,9 @@ pub struct Ask {
     pub arrived_ts: u64,
     /// The haest asks the same at its own terminal: the first answer counts.
     pub at_terminal: bool,
+    /// How much it matters: `Warning` for an approval, `Info` for a
+    /// terminal's question that warns of nothing (an ANVIL block's).
+    pub level: Level,
     /// The answer haest-gui sent, while the haest has not confirmed it.
     pub answering: Option<Answer>,
 }
@@ -225,14 +228,10 @@ impl SessionModel {
     fn wire(&mut self, agent: &str, w: &Outbound, frame: &Frame) {
         match w {
             Outbound::Notice { level, text } => {
-                let level = match level {
-                    Level::Warning => NoticeLevel::Warning,
-                    Level::Error => NoticeLevel::Error,
-                    _ => NoticeLevel::Info,
-                };
                 // The subagent's own row and the Agents tab say this already.
                 if !is_subagent_count(text) {
-                    self.stream_mut(agent).notice(level, text.clone());
+                    self.stream_mut(agent)
+                        .notice(notice_level(*level), text.clone());
                 }
             }
             // The terminal's side of an approval ask: the same ask, which
@@ -244,7 +243,7 @@ impl SessionModel {
                     a.at_terminal = true;
                 }
             }
-            Outbound::Ask { text, .. } => {
+            Outbound::Ask { text, level, .. } => {
                 let text = shown(text);
                 let line = format!("Asked on its own terminal: {}", text.trim());
                 self.asks.push(Ask {
@@ -256,9 +255,10 @@ impl SessionModel {
                     key: None,
                     arrived_ts: frame.ts,
                     at_terminal: true,
+                    level: *level,
                     answering: None,
                 });
-                self.stream_mut(agent).notice(NoticeLevel::Warning, line);
+                self.stream_mut(agent).notice(notice_level(*level), line);
             }
             Outbound::Status(now) => {
                 self.state = now.state;
@@ -289,6 +289,7 @@ impl SessionModel {
                     key: key.as_deref().map(shown),
                     arrived_ts: frame.ts,
                     at_terminal: false,
+                    level: Level::Warning,
                     answering: None,
                 });
                 self.stream_mut(agent).notice(NoticeLevel::Warning, line);
@@ -405,6 +406,15 @@ impl SessionModel {
 /// question) as the views draw it ([`approval_text`]).
 fn shown(text: &str) -> String {
     approval_text(text).into_owned()
+}
+
+/// How a notice or a terminal's question at `level` shows in the stream.
+fn notice_level(level: Level) -> NoticeLevel {
+    match level {
+        Level::Warning => NoticeLevel::Warning,
+        Level::Error => NoticeLevel::Error,
+        _ => NoticeLevel::Info,
+    }
 }
 
 /// `answer` as a past tense: "allowed", "allowed always", "denied".

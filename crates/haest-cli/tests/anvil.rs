@@ -231,6 +231,40 @@ fn a_peers_input_at_a_question_runs_with_no_key_pressed() {
     assert!(last_turn(&requests[1]).contains("from a peer"));
 }
 
+/// A watcher (`haest ctl events` at a terminal) draws the REPL's question
+/// as the REPL does: plain, never in the warning's color an approval takes,
+/// since its frame says it warns of nothing.
+#[test]
+fn a_watcher_draws_the_question_plain() {
+    let home = Home::new("anvil-watch");
+    let dir = ControlDir::new("anvilwatch");
+    let model = FakeModel::new([asking()]);
+    home.serve(&model);
+    let (pty, end) = Pty::open();
+    let flag = dir.flag();
+    let socket = ["--control-socket", "command", flag.as_str(), "deploy"];
+    let haest = spawn(haest_on(&home, &socket, &end));
+    drop(end);
+    let asked = pty.wait_for(WAIT, |s| s.contains(ASKED));
+    assert!(asked, "{}", pty.screen());
+    let (watch, end) = Pty::open();
+    let tty = || Stdio::from(end.try_clone().unwrap());
+    let mut events = home.command(&["ctl", "events", &dir.sid(), flag.as_str()]);
+    events.stdout(tty()).stderr(tty());
+    let watcher = spawn(events);
+    drop(end);
+    let shown = watch.wait_for(WAIT, |s| s.contains(ASKED));
+    drop((watcher, haest));
+    let screen = watch.screen();
+    assert!(shown, "{screen:?}");
+    // The question is one painted span: the last style set before its end
+    // is the one it is drawn in.
+    let before = &screen[..screen.rfind(ASKED).unwrap()];
+    let style = before.rfind("\x1b[").map(|at| &before[at..]);
+    let warning = "\x1b[33m";
+    assert!(!style.is_some_and(|s| s.starts_with(warning)), "{screen:?}");
+}
+
 /// `/clear` starts a fresh session, with nothing answered in it: a block
 /// answered before the clear is asked again when a later answer asks it.
 #[test]

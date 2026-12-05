@@ -86,10 +86,7 @@ fn a_question_after_a_block_starts_after_a_blank_row_in_the_pane() {
     let themes = crate::palette::list(std::path::Path::new("/nowhere"));
     let themes = [(crate::palette::Ground::Terminal, themes[..2].to_vec())];
     renderer.themes(&themes, "ansi", "~/themes");
-    let ask = Outbound::Ask {
-        text: "Which one? ".into(),
-        approval: None,
-    };
+    let ask = Outbound::ask("Which one? ", Level::Info);
     let frame = Envelope {
         v: WIRE_V,
         sid: "s".into(),
@@ -104,7 +101,7 @@ fn a_question_after_a_block_starts_after_a_blank_row_in_the_pane() {
         kind: render::Kind::Question,
         tool: None,
     };
-    renderer.answering(frame.clone(), tell, asked, false, render::Tone::Warning);
+    renderer.answering(frame.clone(), tell, asked, false);
     renderer.frame(&frame, std::time::Instant::now());
     let mut said = |app: &mut App<TestBackend>| {
         while let Ok(handoff) = handoffs.try_recv() {
