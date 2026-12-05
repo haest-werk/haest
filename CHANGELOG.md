@@ -148,6 +148,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   so the human could allow `make` while `make && rm -rf ~` ran. The
   dialog now shows the command the gate judged, as a code block, when it
   is not the title (docs/limitations.md).
+- haest-acp: a durable turn that waits (`durable = true`, a Wait call)
+  let go of the call it waits on when it ended waiting. When it went on in
+  the same process (its time came, or its event), the call's result told
+  the editor of that call again, as a new `tool_call` under the same id,
+  before how it ended. The call now ends on the one the editor holds.
 
 ## 0.11.1 (2026-12-05)
 

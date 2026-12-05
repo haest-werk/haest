@@ -1,0 +1,197 @@
+//! What the forwarder tells the client of the main agent's tool calls, and
+//! what it keeps of them for an ask, event by event.
+
+use std::path::PathBuf;
+
+use agent_client_protocol::{Agent, ByteStreams, v1::schema::Plan};
+use haest_core::{
+    AssistantMessage, AssistantPart, LoopEvent, StopReason, ToolCall, ToolOutput,
+    ToolResultMessage, ToolSourceRef, Tools, Usage,
+};
+use haest_mods::ApprovalRequest;
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
+
+use super::*;
+use crate::state::ClientCaps;
+
+/// The main agent's session.
+fn main_session() -> SessionId {
+    SessionId::from("s")
+}
+
+/// Call `c` of `tool`, with `input`.
+fn call(tool: &str, input: Value) -> ToolCall {
+    ToolCall {
+        id: "c".into(),
+        name: tool.into(),
+        input: input.as_object().cloned().unwrap_or_default(),
+    }
+}
+
+/// Call `call` streamed, then the answer that makes it.
+fn made(call: &ToolCall) -> [LoopEvent; 2] {
+    let started = LoopEvent::ToolCallStart {
+        id: call.id.clone(),
+        name: call.name.clone(),
+    };
+    let mut message = AssistantMessage::start("p", "m");
+    message.content.push(AssistantPart::ToolCall(call.clone()));
+    message.stop_reason = StopReason::ToolUse;
+    [started, LoopEvent::Assistant { message }]
+}
+
+/// `call`'s result, `text`, as the model reads it.
+fn result(call: &ToolCall, text: &str) -> LoopEvent {
+    let message = ToolResultMessage {
+        tool_call_id: call.id.clone(),
+        tool_name: call.name.clone(),
+        content: text.into(),
+        is_error: false,
+        media: Vec::new(),
+    };
+    LoopEvent::ToolResult {
+        call: call.clone(),
+        message,
+        output: ToolOutput::text(text),
+        duration_ms: 1,
+    }
+}
+
+/// The turn's end, for `stop_reason`.
+fn turn_end(stop_reason: StopReason) -> LoopEvent {
+    LoopEvent::TurnEnd {
+        stop_reason,
+        usage: Usage::default(),
+        duration_ms: 1,
+        error: None,
+        limit: None,
+    }
+}
+
+/// What the forwarder keeps of the main agent's calls, and what it does:
+/// `drive` gives it events, the tools' kinds by name in `kinds`; the
+/// updates the client was told, as JSON, once `drive` is done.
+async fn forwarded(
+    kinds: &[(&str, &str)],
+    announced: &Announced,
+    drive: impl AsyncFnOnce(&mut Forwarder),
+) -> Vec<Value> {
+    let (ours, client) = tokio::io::duplex(1 << 20);
+    let (read, write) = tokio::io::split(ours);
+    let transport = ByteStreams::new(write.compat_write(), read.compat());
+    Agent
+        .v1()
+        .connect_with(transport, async |conn| {
+            let tell = Teller {
+                conn,
+                session: main_session(),
+                caps: ClientCaps::default(),
+            };
+            let (tools, cwd) = (ToolSourceRef::new(Tools::new()), PathBuf::from("/w"));
+            let shown = (String::new(), None);
+            let mut forward = Forwarder::new(
+                tell,
+                tools,
+                cwd,
+                announced.clone(),
+                shown,
+                Plan::new(vec![]),
+            );
+            for (tool, kind) in kinds {
+                forward.kinds.insert((*tool).into(), (*kind).into());
+            }
+            drive(&mut forward).await;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let mut lines = BufReader::new(client).lines();
+    let mut told = Vec::new();
+    while let Some(line) = lines.next_line().await.unwrap() {
+        let message: Value = serde_json::from_str(&line).unwrap();
+        if message["method"] == "session/update" {
+            told.push(message["params"]["update"].clone());
+        }
+    }
+    told
+}
+
+/// The main agent's `events`, one frame each.
+fn say(forward: &mut Forwarder, events: impl IntoIterator<Item = LoopEvent>) {
+    for ev in events {
+        forward.main(&Body::Loop(ev));
+    }
+}
+
+/// The updates in `told` of kind `of` about call `c`.
+fn about_c<'a>(told: &'a [Value], of: &str) -> Vec<&'a Value> {
+    let about = told.iter().filter(|u| u["toolCallId"] == "c");
+    about.filter(|u| u["sessionUpdate"] == of).collect()
+}
+
+/// A turn that waits (a durable run's Wait) goes on in this process, its
+/// alarm or its event: the call it waits on gets its result then. The
+/// client was told of that call once, and is told how it ended on it.
+#[tokio::test]
+async fn a_call_a_turn_waits_on_ends_on_the_call_the_client_holds() {
+    let wait = call("Wait", json!({"seconds": 60}));
+    let announced = Announced::default();
+    let told = forwarded(&[], &announced, async |forward| {
+        say(forward, made(&wait));
+        say(forward, [turn_end(StopReason::Waiting)]);
+        say(
+            forward,
+            [result(&wait, "waited"), turn_end(StopReason::EndTurn)],
+        );
+    })
+    .await;
+    assert_eq!(about_c(&told, "tool_call").len(), 1, "{told:#?}");
+    let ended = about_c(&told, "tool_call_update");
+    assert_eq!(ended.last().unwrap()["status"], "completed", "{told:#?}");
+}
+
+/// A turn's end lets go of the calls of it that never got a result (a
+/// failed answer's): an ask under the id of one is never shown on it.
+#[tokio::test]
+async fn a_turns_end_lets_go_of_the_calls_it_never_answered() {
+    let bash = call("Bash", json!({"command": "make"}));
+    let announced = Announced::default();
+    let ask = ApprovalRequest::new("Bash", "run it?").with_tool_use_id("c");
+    forwarded(&[], &announced, async |forward| {
+        say(forward, made(&bash));
+        assert!(announced.ask(&main_session(), &ask).is_some(), "told");
+        say(forward, [turn_end(StopReason::Error)]);
+    })
+    .await;
+    assert_eq!(announced.ask(&main_session(), &ask), None, "never answered");
+}
+
+/// A write's result brings no content (its diff stays): when an ask put
+/// its own on the call, the call's diff is told again; when none did, the
+/// client still holds the diff, and nothing is told again.
+#[tokio::test]
+async fn a_writes_diff_is_told_again_only_after_an_ask() {
+    let write = call("Write", json!({"file_path": "n.txt", "content": "new"}));
+    let kinds = [("Write", "file.write")];
+    for asked in [false, true] {
+        let announced = Announced::default();
+        let ask = ApprovalRequest::new("Write", "write it?").with_tool_use_id("c");
+        let told = forwarded(&kinds, &announced, async |forward| {
+            say(forward, made(&write));
+            if asked {
+                announced.ask(&main_session(), &ask).expect("told");
+            }
+            say(forward, [result(&write, "wrote n.txt")]);
+        })
+        .await;
+        let updates = about_c(&told, "tool_call_update");
+        let content = &updates.last().unwrap()["content"];
+        if asked {
+            assert_eq!(content[0]["type"], "diff", "{told:#?}");
+        } else {
+            assert!(content.is_null(), "told again: {told:#?}");
+        }
+    }
+}

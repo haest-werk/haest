@@ -27,7 +27,11 @@ impl Forwarder {
         ev: &LoopEvent,
         main: bool,
     ) {
-        if let LoopEvent::TurnEnd { .. } = ev {
+        // A turn that waits goes on in this process (its alarm, its event),
+        // and the call it waits on gets its result then.
+        if let LoopEvent::TurnEnd { stop_reason, .. } = ev
+            && *stop_reason != StopReason::Waiting
+        {
             self.announced.ended(session);
         }
         match ev {

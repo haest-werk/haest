@@ -226,3 +226,6 @@ impl Forwarder {
         kind
     }
 }
+
+#[cfg(test)]
+mod tests;
