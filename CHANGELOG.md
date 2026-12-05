@@ -80,6 +80,20 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   earlier ALWAYS let through. Every call's title, the ask's description
   and that line now go through `haest_mods::approval_text`; `rawInput`
   still carries the call's input as it is.
+- haest-acp: an approval ask on an edit or a write (today only a mod's
+  own ask) replaced the call's diff in the editor's permission dialog
+  with the ask's description: the protocol's tool call update replaces a
+  call's whole content, and the ask sent the description alone. The
+  human saw why haest asked but not what the call changes, and the diff
+  stayed gone once the call had run. The ask now says the call's content
+  again, then why it asks. An ask on a call that shows none of its input
+  (ExitPlanMode, whose plan went only as the call's raw input) now shows
+  the ask's preview before why it asks.
+- haest-acp: an ask to load a mod file (`mod_reload = ask`) is shown on a
+  call made for it, which was titled with the file's whole content and
+  named no file. That call is now titled with the file's path, and the
+  file's content is its content in the dialog. A call made for a
+  subagent's command is still titled with the command.
 
 ## 0.11.1 (2026-12-05)
 

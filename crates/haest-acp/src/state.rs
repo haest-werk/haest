@@ -3,7 +3,7 @@
 //! share.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     path::PathBuf,
     sync::{
         Arc, Mutex, PoisonError,
@@ -13,7 +13,7 @@ use std::{
 
 use agent_client_protocol::{
     Error,
-    v1::schema::{ClientCapabilities, SessionId},
+    v1::schema::{ClientCapabilities, SessionId, ToolCallContent},
 };
 use haest_runtime::{HubUi, Runtime};
 use haest_session::SessionHandle;
@@ -159,19 +159,37 @@ impl Relay {
     }
 }
 
-/// The tool calls the client has been told of, by id: an approval ask on
-/// one of them is shown on it.
+/// The tool calls the client has been told of that have not run yet, by
+/// id, each with the content the client holds of it (an edit's diff): an
+/// approval ask on one of them is shown on it, and says that content again,
+/// since the ask's content replaces the call's.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Announced(Arc<Mutex<HashSet<String>>>);
+pub(crate) struct Announced(Arc<Mutex<HashMap<String, Vec<ToolCallContent>>>>);
 
 impl Announced {
-    pub(crate) fn insert(&self, id: &str) {
-        let mut ids = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        ids.insert(id.to_string());
+    fn calls(&self) -> std::sync::MutexGuard<'_, HashMap<String, Vec<ToolCallContent>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(crate) fn contains(&self, id: &str) -> bool {
-        let ids = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        ids.contains(id)
+    /// The client was told of call `id`, and that its content is `content`
+    /// when there is one: an update's content replaces the call's.
+    pub(crate) fn told(&self, id: &str, content: Option<&[ToolCallContent]>) {
+        let mut calls = self.calls();
+        let held = calls.entry(id.to_string()).or_default();
+        if let Some(content) = content {
+            *held = content.to_vec();
+        }
+    }
+
+    /// The content the client holds of call `id`; None when it was not
+    /// told of the call, or the call has run.
+    pub(crate) fn held(&self, id: &str) -> Option<Vec<ToolCallContent>> {
+        self.calls().get(id).cloned()
+    }
+
+    /// Call `id` has run: no ask comes on it any more, so what it held is
+    /// let go. Whether the client had been told of it.
+    pub(crate) fn ran(&self, id: &str) -> bool {
+        self.calls().remove(id).is_some()
     }
 }

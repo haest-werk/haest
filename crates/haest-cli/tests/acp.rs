@@ -91,21 +91,18 @@ fn text(t: &str) -> Vec<ContentBlock> {
     vec![ContentBlock::Text(TextContent::new(t))]
 }
 
-/// `haest acp` on the [`FakeModel`] in `home`'s project, the real disk, Bash
-/// on; `drive` runs as the client, its permission requests allowed once.
-async fn with_haest<F>(home: &Home, drive: F)
+/// The flags of a run with Bash on.
+const BASH: &[&str] = &["--tools", "bash"];
+
+/// `haest acp` on the [`FakeModel`] in `home`'s project, the real disk,
+/// `flags` added (the tools it has: [`BASH`]); `drive` runs as the client,
+/// its permission requests allowed once.
+async fn with_haest<F>(home: &Home, flags: &[&str], drive: F)
 where
     F: AsyncFnOnce(ConnectionTo<agent_client_protocol::Agent>, Told, PathBuf) -> Result<(), Error>,
 {
-    let args = [
-        "acp",
-        "-m",
-        "local:m",
-        "--workspace",
-        "real",
-        "--tools",
-        "bash",
-    ];
+    let mut args = vec!["acp", "-m", "local:m", "--workspace", "real"];
+    args.extend_from_slice(flags);
     let mut cmd = tokio::process::Command::from(home.command(&args));
     // Killed with the Bash it runs, however the test ends.
     let mut child = ReapedAsync(

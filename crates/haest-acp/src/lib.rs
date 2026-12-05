@@ -34,7 +34,7 @@
 //! | `tool_call`, `tool_call_update` | each call as it starts (pending), its input (in progress) and its result (completed or failed); a kind per tool (Read: read, Edit and Write: edit, Grep and Glob: search, Bash: execute, WebFetch: fetch, Agent and the task tools: think); the files it touches; an edit's or a write's diff |
 //! | `plan` | the task list, each time it changes |
 //! | `available_commands_update` | haest's own commands (all but `/exit`), the mods' commands, the skills a person may call |
-//! | `session/request_permission` | an approval ask on the call it holds up: allow, allow always (the same tool and key), deny; withdrawn (`$/cancel_request`) when the turn is interrupted or the ask times out |
+//! | `session/request_permission` | an approval ask on the call it holds up, showing what the call holds (an edit's diff) and why it asks: allow, allow always (the same tool and key), deny; withdrawn (`$/cancel_request`) when the turn is interrupted or the ask times out |
 //! | modes | `default` and `plan` (haest's plan mode), set by the client or by `/plan`, told with `current_mode_update` |
 //! | config options | the model (the built-in catalog) and the effort, told again with `config_option_update` when they change |
 //! | `notice` | haest's notices, for a client that takes them (`session.notices`); else warnings and errors as a quoted part of the agent's message |

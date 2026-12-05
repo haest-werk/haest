@@ -14,7 +14,7 @@ async fn an_editor_opens_a_session_allows_a_call_and_loads_it_again() {
     home.serve(&model);
     let build = home.0.join("w/build");
 
-    with_haest(&home, async |cx, mut told, cwd| {
+    with_haest(&home, BASH, async |cx, mut told, cwd| {
         let init = cx
             .send_request(InitializeRequest::new(ProtocolVersion::V1))
             .block_task()
@@ -92,7 +92,7 @@ async fn an_editors_session_teaches_no_anvil_block() {
     let config = home.0.join(".config/haest/config.toml");
     std::fs::write(config, "anvil = [\"choice\"]").unwrap();
 
-    with_haest(&home, async |cx, _told, cwd| {
+    with_haest(&home, BASH, async |cx, _told, cwd| {
         cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
             .block_task()
             .await?;
@@ -122,7 +122,7 @@ async fn an_editor_cancels_a_turn_and_its_prompt_answers_cancelled() {
     let model = FakeModel::new([bash("sleep 30"), Reply::Text("never".into())]);
     home.serve(&model);
 
-    with_haest(&home, async |cx, mut told, cwd| {
+    with_haest(&home, BASH, async |cx, mut told, cwd| {
         cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
             .block_task()
             .await?;

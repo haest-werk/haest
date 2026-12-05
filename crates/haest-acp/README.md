@@ -58,7 +58,7 @@ async fn serve() -> Result<(), haest_acp::AcpError> {
 | `session/prompt` | one turn; resource links as their path, embedded text in a `<context>` block; a `/command` runs the conversation's command (`/compact`, a mod's, a skill) |
 | `session/cancel` | the turn interrupted; its prompt answers `cancelled` |
 | `session/update` | message and thought chunks; tool calls with a kind per tool, the files they touch and an edit's diff; the task list as the plan; the commands; mode and option changes; notices; subagents as child sessions |
-| `session/request_permission` | an approval ask on the call it holds up: allow, allow always, deny; withdrawn when the turn is interrupted |
+| `session/request_permission` | an approval ask on the call it holds up, showing what the call holds (an edit's diff) and why it asks: allow, allow always, deny; withdrawn when the turn is interrupted |
 | modes, config options | `default` and `plan` (plan mode); the model (the built-in catalog) and the effort |
 
 ## Limitations

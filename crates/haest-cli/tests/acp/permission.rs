@@ -1,7 +1,42 @@
 //! The editor's permission dialog: what the human reads of the call an
 //! ask holds up.
 
+use std::path::Path;
+
+use serde_json::json;
+
 use super::*;
+
+/// initialize, session/new and one prompt saying `ask`: what the client
+/// was told by the time the prompt answered.
+async fn one_prompt(
+    cx: &ConnectionTo<agent_client_protocol::Agent>,
+    told: &mut Told,
+    cwd: &Path,
+    ask: &str,
+) -> Result<Vec<Seen>, Error> {
+    cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
+        .block_task()
+        .await?;
+    let sid = cx
+        .send_request(NewSessionRequest::new(cwd))
+        .block_task()
+        .await?
+        .session_id;
+    cx.send_request(PromptRequest::new(sid, text(ask)))
+        .block_task()
+        .await?;
+    Ok(told.drain())
+}
+
+/// The permission requests in `seen`, each with where it is.
+fn asks(seen: &[Seen]) -> Vec<(usize, &Value)> {
+    let asked = seen.iter().enumerate().filter_map(|(at, s)| match s {
+        Seen::Asked(a) => Some((at, a)),
+        Seen::Update(_) => None,
+    });
+    asked.collect()
+}
 
 /// The editor's permission dialog hides nothing of the command the human
 /// allows: the call the ask is on, titled with its command before it is
@@ -15,20 +50,9 @@ async fn the_command_in_the_permission_dialog_hides_nothing() {
     let model = FakeModel::new([bash(&command), Reply::Text("cleaned up".into())]);
     home.serve(&model);
 
-    with_haest(&home, async |cx, mut told, cwd| {
-        cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
-            .block_task()
-            .await?;
-        let sid = cx
-            .send_request(NewSessionRequest::new(&cwd))
-            .block_task()
-            .await?
-            .session_id;
-        cx.send_request(PromptRequest::new(sid, text("clean up")))
-            .block_task()
-            .await?;
-        let seen = told.drain();
-        let asked = seen.iter().position(|s| kind(s) == "permission");
+    with_haest(&home, BASH, async |cx, mut told, cwd| {
+        let seen = one_prompt(&cx, &mut told, &cwd, "clean up").await?;
+        let asked = asks(&seen).first().map(|(at, _)| *at);
         let asked = asked.unwrap_or_else(|| panic!("no permission asked: {seen:#?}"));
         // What the client holds of the call when the dialog opens.
         let titles: Vec<&str> = updates(&seen[..asked], "tool_call_update")
@@ -43,4 +67,97 @@ async fn the_command_in_the_permission_dialog_hides_nothing() {
         Ok(())
     })
     .await;
+}
+
+/// A mod that asks before every write, on the call it holds up.
+const WRITE_GATE: &str = "export default function (haest) {
+  haest.on('tool.before', async (call, ctx) => {
+    if (call.name !== 'Write') return
+    const req = { toolName: call.name, description: 'the gate asks before a write', inputPreview: String(call.input.file_path), toolUseId: ctx.toolCallId }
+    return (await haest.ask(req, ctx.signal)) === 'allow' ? undefined : { deny: 'the gate said no' }
+  })
+}
+";
+
+/// An ask on a write leaves the human what they judge it by: the dialog
+/// holds the call's diff, and beside it why the ask was made. The ask is
+/// on a call the client already holds, and the protocol's update replaces
+/// that call's whole content.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ask_on_a_write_keeps_the_diff_in_the_permission_dialog() {
+    let home = Home::new("acp-write-ask");
+    let mods = home.0.join(".config/haest/mods");
+    std::fs::create_dir_all(&mods).unwrap();
+    std::fs::write(mods.join("gate.js"), WRITE_GATE).unwrap();
+    let input = json!({"file_path": "notes.txt", "content": "the new notes"});
+    let write = Reply::Tool("Write".into(), input);
+    let model = FakeModel::new([write, Reply::Text("written".into())]);
+    home.serve(&model);
+
+    let flags = ["--tools", "write", "--mods"];
+    with_haest(&home, &flags, async |cx, mut told, cwd| {
+        let seen = one_prompt(&cx, &mut told, &cwd, "write the notes").await?;
+        let asked = asks(&seen);
+        let [(_, ask)] = asked[..] else {
+            panic!("not one permission asked: {seen:#?}");
+        };
+        let content = ask["toolCall"]["content"].as_array();
+        let content = content.unwrap_or_else(|| panic!("no content: {ask:#}"));
+        let diff = content.iter().find(|c| c["type"] == "diff");
+        let diff = diff.unwrap_or_else(|| panic!("no diff in the dialog: {ask:#}"));
+        assert_eq!(diff["newText"], "the new notes", "{ask:#}");
+        assert!(
+            diff["path"]
+                .as_str()
+                .is_some_and(|p| p.ends_with("notes.txt"))
+        );
+        let why = content.iter().filter_map(|c| c["content"]["text"].as_str());
+        let why: String = why.collect();
+        assert!(why.contains("the gate asks"), "not why it asks: {ask:#}");
+        Ok(())
+    })
+    .await;
+    let notes = std::fs::read_to_string(home.0.join("w/notes.txt")).unwrap();
+    assert_eq!(notes, "the new notes", "the allowed write ran");
+}
+
+/// An ask to load a mod file the agent made names the file the human lets
+/// run: the client was told of no call it holds up, so it is shown on a
+/// call of its own, titled with the file's path, and the file's content is
+/// that call's content in the dialog.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ask_to_load_a_mod_file_names_the_file_in_the_permission_dialog() {
+    let home = Home::new("acp-mod-ask");
+    let mods = home.0.join(".config/haest/mods");
+    std::fs::create_dir_all(&mods).unwrap();
+    let file = mods.join("fresh.js");
+    let command = format!(
+        "echo 'export default function () {{}} // the fresh mod' > '{}'",
+        file.display()
+    );
+    let model = FakeModel::new([bash(&command), Reply::Text("made a mod".into())]);
+    home.serve(&model);
+
+    let flags = ["--tools", "bash", "--mods", "--mod-reload", "ask"];
+    with_haest(&home, &flags, async |cx, mut told, cwd| {
+        let seen = one_prompt(&cx, &mut told, &cwd, "make a mod").await?;
+        // The model's own call is call-1; the load's ask is on another.
+        let asked = asks(&seen);
+        let load = asked
+            .iter()
+            .find(|(_, a)| a["toolCall"]["toolCallId"] != "call-1");
+        let &(at, ask) = load.unwrap_or_else(|| panic!("no load asked: {seen:#?}"));
+        let id = &ask["toolCall"]["toolCallId"];
+        let made = updates(&seen[..at], "tool_call");
+        let made = made.iter().find(|c| c["toolCallId"] == *id);
+        let made = made.unwrap_or_else(|| panic!("the client never got {id}: {seen:#?}"));
+        let title = made["title"].as_str().unwrap_or_default();
+        assert!(title.ends_with("fresh.js"), "the file not named: {title:?}");
+        assert!(!title.contains("the fresh mod"), "{title:?}");
+        let content = ask["toolCall"]["content"].to_string();
+        assert!(content.contains("the fresh mod"), "no content: {ask:#}");
+        Ok(())
+    })
+    .await;
+    assert!(file.exists());
 }
