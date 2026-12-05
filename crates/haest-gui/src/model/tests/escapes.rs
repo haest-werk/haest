@@ -82,7 +82,10 @@ fn a_tool_cards_input_shows_what_could_hide_part_of_it() {
     let ask = ApprovalAsk::new(1, "Bash", "delete files", command.clone());
     let ask = Outbound::ApprovalAsk(ask.with_tool_call_id("c1"));
     s.apply(&frame(s.last_seq + 1, 2000, main_path(), ask));
-    assert!(s.holds(MAIN, "c1"));
+    assert!(s.holds(CallKey {
+        agent: MAIN,
+        call_id: "c1"
+    }));
     let card = |s: &SessionModel| {
         let items = &s.stream(MAIN).unwrap().items;
         let found = items.iter().find_map(|it| match &it.kind {

@@ -8,9 +8,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 
 ## Unreleased
 
-haest-gui 0.2.0 goes with it: its `model::Ask` changed (Breaking changes,
-below), and it draws a terminal's question apart from an approval (Fixes,
-below).
+haest-gui 0.2.0 goes with it: its `model::Ask` and
+`SessionModel::holds` changed (Breaking changes, below), and it draws a
+terminal's question apart from an approval (Fixes, below).
 
 ### Added
 
@@ -1039,10 +1039,11 @@ below).
   haest-gui it is read, never built, and a later field breaks nobody.
 - haest-gui: `model::stream::TurnSummary` gains the fields `error_kind` and
   `wound_down`, and is `#[non_exhaustive]` now, as `model::Ask` is.
-- haest-gui: `SessionModel::holds` takes the agent beside the call's id,
-  `holds(agent, call_id)`, and `model::Ask` gains `agent`, the agent whose
-  call the ask holds up (`MAIN` or a subagent's id, as the model's
-  streams are keyed): two agents' calls may share an id (Fixes, below).
+- haest-gui: `SessionModel::holds` takes a `CallKey { agent, call_id }`,
+  the agent whose call it is beside the call's id, as named fields that
+  cannot change places; `model::Ask` gains `agent` (`MAIN` or a
+  subagent's id, as the model's streams are keyed) and `Ask::call`, its
+  `CallKey`. Two agents' calls may share an id (Fixes, below).
 - haest-core: `task_board::TaskStatus` gains the variant
   `Unknown(TaskStatusWord)`, a status a newer haest added as its session
   file has it, and is `#[non_exhaustive]`: a `match` needs a `_` arm.

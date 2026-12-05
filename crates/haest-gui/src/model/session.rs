@@ -433,12 +433,33 @@ impl SessionModel {
         matches!(ask.id, AskId::Approval(_)) && self.can_command()
     }
 
-    /// An approval ask waits on `agent`'s tool call `call_id` (and haest-gui
-    /// has not answered it yet): its card says so. By the agent too, since
-    /// two agents' calls may share an id ([`Ask::agent`]).
-    pub fn holds(&self, agent: &str, call_id: &str) -> bool {
-        self.asks.iter().any(|a| {
-            a.agent == agent && a.tool_call_id.as_deref() == Some(call_id) && a.answering.is_none()
+    /// An approval ask waits on `call` (and haest-gui has not answered it
+    /// yet): its card says so.
+    pub fn holds(&self, call: CallKey<'_>) -> bool {
+        (self.asks.iter()).any(|a| a.call() == Some(call) && a.answering.is_none())
+    }
+}
+
+/// A tool call as an ask names it: whose it is and its id. Two agents'
+/// calls may share an id (a provider that numbers its calls per answer
+/// gives every answer `call_0`), so the agent is part of the key. Its
+/// fields are named where it is made, so the two cannot change places.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct CallKey<'a> {
+    /// The agent whose call it is: [`MAIN`], or a subagent's id (as
+    /// [`SessionModel::streams`] are keyed).
+    pub agent: &'a str,
+    /// The call's id, as the model and haest's frames name it.
+    pub call_id: &'a str,
+}
+
+impl Ask {
+    /// The call it holds up, when the haest names it.
+    pub fn call(&self) -> Option<CallKey<'_>> {
+        let call_id = self.tool_call_id.as_deref()?;
+        Some(CallKey {
+            agent: &self.agent,
+            call_id,
         })
     }
 }

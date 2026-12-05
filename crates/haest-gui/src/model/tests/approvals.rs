@@ -191,13 +191,21 @@ fn the_terminals_side_of_an_approval_ask_is_the_same_ask() {
 fn an_ask_holds_the_call_it_names() {
     let mut s = session();
     s.apply(&frame(1, 1, main_path(), ask(7, "Bash")));
-    assert!(s.holds(MAIN, "c7"));
-    assert!(!s.holds(MAIN, "c8"), "another Bash call is not held");
+    assert!(s.holds(main_call("c7")));
+    assert!(!s.holds(main_call("c8")), "another Bash call is not held");
     s.answering(AskId::Approval(7), Answer::Deny);
     assert!(
-        !s.holds(MAIN, "c7"),
+        !s.holds(main_call("c7")),
         "answered here: no longer waiting on a human"
     );
+}
+
+/// The main agent's call `call_id`.
+fn main_call(call_id: &str) -> CallKey<'_> {
+    CallKey {
+        agent: MAIN,
+        call_id,
+    }
 }
 
 /// Two agents' calls may share an id: a provider that numbers its calls per
@@ -211,13 +219,17 @@ fn an_ask_holds_its_own_agents_call_of_a_shared_id() {
     let on_call_0 = |n| ApprovalAsk::new(n, "Bash", "run Bash", "make").with_tool_call_id("call_0");
     let (theirs, mine) = (on_call_0(1).with_subagent("a1"), on_call_0(2));
     s.apply(&frame(2, 2, main_path(), Outbound::ApprovalAsk(theirs)));
-    assert!(s.holds("a1", "call_0"), "the subagent's call waits");
-    assert!(!s.holds(MAIN, "call_0"), "not main's of the same id");
+    let sub_call = CallKey {
+        agent: "a1",
+        call_id: "call_0",
+    };
+    assert!(s.holds(sub_call), "the subagent's call waits");
+    assert!(!s.holds(main_call("call_0")), "not main's of the same id");
 
     s.apply(&frame(3, 3, main_path(), Outbound::ApprovalAsk(mine)));
     s.answering(AskId::Approval(1), Answer::Allow);
-    assert!(s.holds(MAIN, "call_0"), "main's own ask holds main's");
-    assert!(!s.holds("a1", "call_0"), "the subagent's is answered");
+    assert!(s.holds(main_call("call_0")), "main's own ask holds main's");
+    assert!(!s.holds(sub_call), "the subagent's is answered");
 }
 
 /// What becomes of a subagent's call (asked, allowed by an earlier always,
