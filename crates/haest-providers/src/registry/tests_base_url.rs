@@ -4,7 +4,7 @@
 use serde_json::json;
 
 use super::{
-    tests::{entries, keys, registry},
+    tests::{AskedKeys, entries, keys, registry},
     *,
 };
 
@@ -83,4 +83,38 @@ fn a_refused_base_url_names_where_it_was_set() {
         assert_eq!(refused.map(|r| r.from), Some(from), "{name}");
         haest_core::testing::assert_causes_said_once(&e);
     }
+}
+
+/// A custom entry's base URL is checked before its key is read, as its
+/// headers are: an entry whose `baseURL` cannot be used asks the host's key
+/// source nothing, so a key command (haest-config's `Keys` runs one per
+/// `apiKeyEnv`) never runs for a provider that cannot be used.
+#[test]
+fn a_custom_base_url_that_cannot_be_used_fails_before_the_key_is_asked_for() {
+    let misread = "http://user:1234/s3cret@gw.example/v1";
+    let custom = entries(json!({
+        "json": {"baseURL": misread, "apiKeyEnv": "GW_KEY"},
+        "fine": {"baseURL": "http://gw/v1", "apiKeyEnv": "GW_KEY"},
+    }))
+    .with_entry(
+        "rust",
+        CustomProviderConfig::anthropic("https:///v1").with_api_key_env("GW_KEY"),
+    );
+    let keys = AskedKeys::default();
+    let reg = registry(keys.clone(), custom);
+    for (name, from) in [
+        ("json", SetBy::File("baseURL")),
+        ("rust", SetBy::Host("base_url")),
+    ] {
+        let e = reg.resolve(&format!("{name}:m")).expect_err(name);
+        let ModelError::Unavailable { source, .. } = &e else {
+            panic!("{name}: {e:?}");
+        };
+        let refused = source.downcast_ref::<Refused<haest_http::EndpointUrlError>>();
+        assert_eq!(refused.map(|r| r.from), Some(from), "{name}");
+        assert_eq!(keys.take(), Vec::<String>::new(), "{name}");
+    }
+    // The recorder records: a usable entry asks for its key.
+    assert!(reg.resolve("fine:m").is_ok());
+    assert!(keys.take().contains(&"GW_KEY".to_owned()));
 }

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use haest_core::{KeySource, provider::ModelError, testing::ScriptedProvider};
 use serde_json::json;
@@ -30,6 +30,35 @@ pub(super) fn registry(keys: impl Into<KeySourceRef>, custom: CustomProviders) -
         ProviderRegistry::new(keys).with_custom(custom),
         &FakeHttp::new([]),
     )
+}
+
+/// A key source that answers every name with a key and records each name
+/// it is asked for, by `key` or `why_none`: what a key command would run
+/// for.
+#[derive(Clone, Default)]
+pub(super) struct AskedKeys(Arc<Mutex<Vec<String>>>);
+
+impl AskedKeys {
+    fn asked(&self, name: &str) {
+        self.0.lock().expect("not poisoned").push(name.to_owned());
+    }
+
+    /// The names asked for since the last take.
+    pub(super) fn take(&self) -> Vec<String> {
+        std::mem::take(&mut self.0.lock().expect("not poisoned"))
+    }
+}
+
+impl KeySource for AskedKeys {
+    fn key(&self, name: &str) -> Option<String> {
+        self.asked(name);
+        Some("gw-key".into())
+    }
+
+    fn why_none(&self, name: &str) -> Option<String> {
+        self.asked(name);
+        None
+    }
 }
 
 fn missing_key(reg: &ProviderRegistry, spec: &str) -> Option<String> {

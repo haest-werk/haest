@@ -412,6 +412,12 @@ below).
   `ResponsesOptions`, their `session_header` included), a
   `CustomProviderConfig`'s, a `HookEntry`'s, an `HttpHook`'s and an MCP
   `HttpTransport`'s. Each name now shows as a refused one does.
+- haest-providers: a `providers.json` entry (or a `CustomProviderConfig`)
+  whose `baseURL` cannot be used (an `@` past its host, or no host) was
+  refused only after its key was read, so with `apiKeyEnv` the host's key
+  source was asked for it first: haest-config's `Keys` ran its key
+  command for a provider that then failed. The base URL is now checked
+  with the headers, before any key is read.
 - haest-cli: under GNU screen started inside tmux, the terminal status
   report (`term_status = auto`) went through tmux's passthrough, as
   `TMUX` is set there, but the terminal haest writes to is screen, which

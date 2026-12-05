@@ -1,12 +1,11 @@
 //! The headers a custom provider sends: its own, the session header, and
 //! the names and values an entry may set.
 
-use haest_core::KeySource;
 use haest_http::__private::HeaderRefused;
 use serde_json::json;
 
 use super::{
-    tests::{entries, keys, over, registry},
+    tests::{AskedKeys, entries, keys, over, registry},
     *,
 };
 use crate::testing::{FakeHttp, FakeReply, collect, request};
@@ -212,34 +211,13 @@ fn a_header_value_http_cannot_carry_fails_the_resolve() {
 /// a provider that cannot be used.
 #[test]
 fn a_header_http_cannot_carry_fails_before_the_key_is_asked_for() {
-    /// Every name it is asked for, by `key` or `why_none`.
-    #[derive(Clone, Default)]
-    struct Recording(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
-    impl Recording {
-        fn asked(&self, name: &str) {
-            self.0.lock().expect("not poisoned").push(name.to_owned());
-        }
-        fn take(&self) -> Vec<String> {
-            std::mem::take(&mut self.0.lock().expect("not poisoned"))
-        }
-    }
-    impl KeySource for Recording {
-        fn key(&self, name: &str) -> Option<String> {
-            self.asked(name);
-            Some("gw-key".into())
-        }
-        fn why_none(&self, name: &str) -> Option<String> {
-            self.asked(name);
-            None
-        }
-    }
     let custom = entries(json!({
         "session": {"baseURL": "http://gw/v1", "apiKeyEnv": "GW_KEY", "sessionHeader": ""},
         "value": {"type": "anthropic", "baseURL": "http://gw", "apiKeyEnv": "GW_KEY",
             "headers": {"X-Team": "a\nb"}},
         "fine": {"baseURL": "http://gw/v1", "apiKeyEnv": "GW_KEY", "sessionHeader": "x-session"},
     }));
-    let keys = Recording::default();
+    let keys = AskedKeys::default();
     let reg = registry(keys.clone(), custom);
     for name in ["session", "value"] {
         let spec = format!("{name}:m");

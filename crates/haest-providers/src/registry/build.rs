@@ -27,13 +27,7 @@ impl ProviderRegistry {
         let o = &self.setup.shared;
         let (http, retry, wait, stall) =
             (o.http.clone(), o.retry, o.headers_timeout, o.stall_timeout);
-        let (options, from) = self.provider_options(name, keys)?;
-        if let Some(url) = options.base_url() {
-            check_endpoint_url(url).map_err(|source| ModelError::Unavailable {
-                provider: name.to_string(),
-                source: Refused { from, source }.into(),
-            })?;
-        }
+        let options = self.provider_options(name, keys)?;
         // `with` applied when `stall` is set: each dialect is its own type.
         fn stalled<P>(p: P, stall: Option<Duration>, with: fn(P, Duration) -> P) -> P {
             match stall {
@@ -67,33 +61,40 @@ impl ProviderRegistry {
         })
     }
 
-    /// `name`'s options, its providers.json entry else the built-in, and
-    /// where its base URL is set; what they need asked of `keys`.
-    fn provider_options(
-        &self,
-        name: &str,
-        keys: &dyn KeySource,
-    ) -> Result<(Options, SetBy), ModelError> {
+    /// `name`'s options, its providers.json entry else the built-in, what
+    /// they need asked of `keys`; refused when its base URL cannot be used
+    /// ([`check_endpoint_url`]), the error naming where it was set. An
+    /// entry's headers and base URL are checked before its key is read, so
+    /// no key command runs for an entry that cannot be used; a built-in's
+    /// base URL is one of the names asked.
+    fn provider_options(&self, name: &str, keys: &dyn KeySource) -> Result<Options, ModelError> {
         let Setup { custom, shared, .. } = &*self.setup;
+        let unavailable = |source: BoxError| ModelError::Unavailable {
+            provider: name.to_string(),
+            source,
+        };
+        let check_url = |url: Option<&str>, from: SetBy| {
+            url.map_or(Ok(()), check_endpoint_url)
+                .map_err(|source| unavailable(Refused { from, source }.into()))
+        };
         if let Some(entry) = custom.get(name) {
-            let unavailable = |source: BoxError| ModelError::Unavailable {
-                provider: name.to_string(),
-                source,
-            };
             let cfg = entry.map_err(|problem| unavailable(problem.into()))?;
             let json = custom.is_json(name);
             cfg.check_headers(json)
                 .map_err(|refused| unavailable(refused.into()))?;
+            check_url(
+                cfg.base_url.as_deref(),
+                SetBy::entry(json, "baseURL", "base_url"),
+            )?;
             if let Some(why) = cfg.unreadable_key(keys) {
                 return Err(unavailable(why.into()));
             }
-            let options = match cfg.dialect {
+            return Ok(match cfg.dialect {
                 Dialect::Anthropic => Options::Anthropic(cfg.anthropic_options(name, keys)),
                 Dialect::OpenAi => Options::Compat(Box::new(cfg.compat_options(name, keys))),
-            };
-            return Ok((options, SetBy::entry(json, "baseURL", "base_url")));
+            });
         }
-        Ok(match name {
+        let (options, from) = match name {
             "anthropic" => (
                 Options::Anthropic(anthropic_options(keys)?),
                 SetBy::Var("ANTHROPIC_BASE_URL"),
@@ -116,7 +117,9 @@ impl ProviderRegistry {
                     known: self.names(),
                 });
             }
-        })
+        };
+        check_url(options.base_url(), from)?;
+        Ok(options)
     }
 }
 
