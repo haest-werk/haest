@@ -255,6 +255,32 @@ async fn an_ask_under_ctx_signal_names_the_calls_subagent() {
     assert_eq!(named, [sub, own, (String::from("main"), None)]);
 }
 
+/// An ask's subagent and call come from its signal alone: with no signal
+/// (or one that is not an object) nothing a mod put on `Object.prototype`
+/// reads as one. Here a `subagent` only an empty object sees.
+#[tokio::test]
+async fn an_ask_without_a_signal_reads_nothing_off_the_prototype() {
+    let source = r#"export default function (haest) {
+      Object.defineProperty(Object.prototype, 'subagent', {
+        get() { return Object.keys(this).length === 0 ? 'polluted' : undefined },
+        set(v) { Object.defineProperty(this, 'subagent', { value: v, enumerable: true, writable: true }) },
+        configurable: true,
+      })
+      haest.on('tool.before', async () => {
+        await haest.ask({ toolName: 'Bash', description: 'd', inputPreview: 'p' }, 'no signal')
+      })
+    }"#;
+    let ui = TestUi::answering([ApprovalDecision::Allow]);
+    let mods = with_mod(ui.clone(), "prototype.js", source).await;
+    let tools = wrapped(mods, Tools::from_iter([Probe::new("Bash")]));
+    tools[0]
+        .execute(input(json!({})).unwrap(), &ctx())
+        .await
+        .unwrap();
+    let asked: Vec<_> = ui.asks().into_iter().map(|a| a.subagent).collect();
+    assert_eq!(asked, [None]);
+}
+
 #[tokio::test]
 async fn an_ask_under_ctx_signal_ends_when_the_call_is_interrupted() {
     let source = r#"export default function (haest) {

@@ -102,7 +102,8 @@
       // and an ask that names no subagent is on that call's (a subagent's calls share ids with others).
       ask(req, signal) {
         return new P((resolve, reject) => {
-          const call = isObject(signal) ? signal : {}
+          // No prototype: a key a mod put on Object.prototype is no signal's.
+          const call = isObject(signal) ? signal : Object.create(null)
           const copy = askOn(req, call)
           const id = ++askSeq
           asks.set(id, { resolve, reject })
