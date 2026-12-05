@@ -5,7 +5,9 @@
 use agent_client_protocol::v1::schema::{
     SessionId, SessionUpdate, ToolCall as AcpCall, ToolCallStatus, ToolCallUpdate,
 };
-use haest_core::{AssistantPart, LoopEvent, StopReason};
+use haest_core::{
+    AssistantMessage, AssistantPart, LoopEvent, StopReason, ToolCall, ToolOutput, ToolResultMessage,
+};
 use haest_wire::Level;
 
 use super::{Forwarder, Said};
@@ -47,71 +49,13 @@ impl Forwarder {
                 self.announced.told(session, id, Some(&[]));
                 self.tell.send(session, SessionUpdate::ToolCall(call));
             }
-            LoopEvent::Assistant { message } => {
-                if !said.thinking {
-                    let thought: String = message
-                        .content
-                        .iter()
-                        .filter_map(|p| match p {
-                            AssistantPart::Thinking { thinking, .. } => Some(thinking.as_str()),
-                            _ => None,
-                        })
-                        .collect();
-                    if !thought.is_empty() {
-                        self.tell.send(session, agent_thought(thought));
-                    }
-                }
-                let text = message.text();
-                if !said.text && !text.is_empty() {
-                    self.tell.send(session, agent_text(text));
-                }
-                for call in message.tool_calls() {
-                    let kind = self.kind(&call.name);
-                    let running = ToolCallStatus::InProgress;
-                    let update = if said.started.contains(&call.id) {
-                        let fields = call_fields(call, &kind, &self.cwd).status(running);
-                        let content = fields.content.as_deref();
-                        self.announced.told(session, &call.id, content);
-                        SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(call.id.clone(), fields))
-                    } else {
-                        let entry = new_call(call, &kind, &self.cwd, running);
-                        self.announced.told(session, &call.id, Some(&entry.content));
-                        SessionUpdate::ToolCall(entry)
-                    };
-                    self.tell.send(session, update);
-                }
-            }
+            LoopEvent::Assistant { message } => self.answer(session, said, message),
             LoopEvent::ToolResult {
                 call,
                 message,
                 output,
                 ..
-            } => {
-                let kind = self.kind(&call.name);
-                let held = self.announced.ran(&call.id);
-                if held.is_none() {
-                    let entry = new_call(call, &kind, &self.cwd, ToolCallStatus::InProgress);
-                    self.tell.send(session, SessionUpdate::ToolCall(entry));
-                }
-                let mut fields = result_fields(
-                    &kind,
-                    message.is_error,
-                    &message.content,
-                    output.result.as_ref(),
-                    output.title.as_deref(),
-                );
-                // An ask put its own content on the call: a result that
-                // brings none (an edit that went through) puts back what
-                // the call held, so the card no longer says why it asked.
-                if fields.content.is_none()
-                    && let Some(before) = held.and_then(Held::before_ask)
-                {
-                    fields = fields.content(before);
-                }
-                let update = ToolCallUpdate::new(call.id.clone(), fields);
-                self.tell
-                    .send(session, SessionUpdate::ToolCallUpdate(update));
-            }
+            } => self.result(session, call, message, output),
             LoopEvent::Guard { text } if main => self.tell.notice(Level::Warning, text),
             // A cap or the budget stopped the turn: the human hears why. A
             // turn that failed says so in the prompt's answer instead.
@@ -126,5 +70,77 @@ impl Forwarder {
             // subagent's guard and turn end, an event newer than this crate.
             _ => {}
         }
+    }
+
+    /// A complete answer: what its stream did not say (its reasoning and
+    /// text), then each of its calls running, the client told its input.
+    fn answer(&mut self, session: &SessionId, said: &Said, message: &AssistantMessage) {
+        if !said.thinking {
+            let thought: String = message
+                .content
+                .iter()
+                .filter_map(|p| match p {
+                    AssistantPart::Thinking { thinking, .. } => Some(thinking.as_str()),
+                    _ => None,
+                })
+                .collect();
+            if !thought.is_empty() {
+                self.tell.send(session, agent_thought(thought));
+            }
+        }
+        let text = message.text();
+        if !said.text && !text.is_empty() {
+            self.tell.send(session, agent_text(text));
+        }
+        for call in message.tool_calls() {
+            let kind = self.kind(&call.name);
+            let running = ToolCallStatus::InProgress;
+            let update = if said.started.contains(&call.id) {
+                let fields = call_fields(call, &kind, &self.cwd).status(running);
+                let content = fields.content.as_deref();
+                self.announced.told(session, &call.id, content);
+                SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(call.id.clone(), fields))
+            } else {
+                let entry = new_call(call, &kind, &self.cwd, running);
+                self.announced.told(session, &call.id, Some(&entry.content));
+                SessionUpdate::ToolCall(entry)
+            };
+            self.tell.send(session, update);
+        }
+    }
+
+    /// A call's result: the call told first when the client was not told
+    /// of it, then how it ended.
+    fn result(
+        &mut self,
+        session: &SessionId,
+        call: &ToolCall,
+        message: &ToolResultMessage,
+        output: &ToolOutput,
+    ) {
+        let kind = self.kind(&call.name);
+        let held = self.announced.ran(&call.id);
+        if held.is_none() {
+            let entry = new_call(call, &kind, &self.cwd, ToolCallStatus::InProgress);
+            self.tell.send(session, SessionUpdate::ToolCall(entry));
+        }
+        let mut fields = result_fields(
+            &kind,
+            message.is_error,
+            &message.content,
+            output.result.as_ref(),
+            output.title.as_deref(),
+        );
+        // An ask put its own content on the call: a result that brings none
+        // (an edit that went through) puts back what the call held, so the
+        // card no longer says why it asked.
+        if fields.content.is_none()
+            && let Some(before) = held.and_then(Held::before_ask)
+        {
+            fields = fields.content(before);
+        }
+        let update = ToolCallUpdate::new(call.id.clone(), fields);
+        self.tell
+            .send(session, SessionUpdate::ToolCallUpdate(update));
     }
 }
