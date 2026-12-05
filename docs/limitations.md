@@ -519,6 +519,10 @@ Approval asks:
   bidi control or a character that draws as nothing in it reaches the
   editor as it is, and whether it shows is the editor's. The call's
   title (its path) and why haest asks are escaped.
+- An ask to load a mod file is located at the file, so the editor can
+  open it, unless the file's path holds a character `approval_text`
+  escapes: a location is the real path, which the editor draws its own
+  way. Then only the call's title, escaped, names the file.
 
 Elsewhere:
 

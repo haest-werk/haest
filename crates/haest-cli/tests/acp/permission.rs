@@ -205,8 +205,9 @@ fn last_content<'a>(seen: &'a [Seen], id: &str) -> Option<&'a Vec<Value>> {
 
 /// An ask to load a mod file the agent made names the file the human lets
 /// run: the client was told of no call it holds up, so it is shown on a
-/// call of its own, titled with the file's path, and the file's content is
-/// that call's content in the dialog.
+/// call of its own, titled with the file's path and located at the file,
+/// and the file's content is in the dialog. Once allowed, that call is
+/// told it completed.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_ask_to_load_a_mod_file_names_the_file_in_the_permission_dialog() {
     let home = Home::new("acp-mod-ask");
@@ -238,6 +239,13 @@ async fn an_ask_to_load_a_mod_file_names_the_file_in_the_permission_dialog() {
         assert!(!title.contains("the fresh mod"), "{title:?}");
         let content = ask["toolCall"]["content"].to_string();
         assert!(content.contains("the fresh mod"), "no content: {ask:#}");
+        let at_file = made["locations"][0]["path"].as_str().unwrap_or_default();
+        let located = Path::new(at_file).is_absolute() && at_file.ends_with("fresh.js");
+        assert!(located, "not located at the file: {made:#}");
+        let ended = updates(&seen[at..], "tool_call_update");
+        let ended = ended.iter().find(|u| u["toolCallId"] == *id);
+        let ended = ended.unwrap_or_else(|| panic!("{id} never told it ended: {seen:#?}"));
+        assert_eq!(ended["status"], "completed", "allowed: {ended:#}");
         Ok(())
     })
     .await;

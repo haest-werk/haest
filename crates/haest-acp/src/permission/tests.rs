@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use agent_client_protocol::v1::schema::ToolCallLocation;
 use haest_core::ToolCall;
 use pulldown_cmark::{Event, Parser};
 use serde_json::json;
@@ -113,6 +114,26 @@ fn an_ask_to_load_a_mod_file_names_the_file() {
     let shown: Vec<String> = texts(&dialog).iter().map(|t| rendered(t)).collect();
     assert!(shown.iter().any(|t| t == code), "{shown:#?}");
     assert!(shown.iter().any(|t| t == "load it?"), "{shown:#?}");
+}
+
+/// The call made for a mod file's load is located at the file, so the
+/// editor can open what the human lets run; a call made for any other ask
+/// is located nowhere, and so is a path a location would draw raw.
+#[test]
+fn a_call_made_for_a_mod_files_load_is_located_at_the_file() {
+    let path = std::env::temp_dir().join("fresh.js");
+    let req = ApprovalRequest::new(path.display().to_string(), "load it?");
+    let load = made("approval-1".into(), &req);
+    assert_eq!(load.locations, [ToolCallLocation::new(path)]);
+    let plan = made(
+        "approval-2".into(),
+        &ApprovalRequest::new("ExitPlanMode", "go?"),
+    );
+    assert!(plan.locations.is_empty(), "{plan:?}");
+    let hidden = std::env::temp_dir().join("\u{202e}sj.ydit");
+    let req = ApprovalRequest::new(hidden.display().to_string(), "load it?");
+    let hidden = made("approval-3".into(), &req);
+    assert!(hidden.locations.is_empty(), "{hidden:?}");
 }
 
 /// A mod file's code reaches the human as written where the client

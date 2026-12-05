@@ -1,15 +1,18 @@
 //! [`AcpPrompter`]: haest's approval asks as the client's
 //! `session/request_permission`.
 
-use std::sync::{
-    Arc, OnceLock,
-    atomic::{AtomicU64, Ordering},
+use std::{
+    path::Path,
+    sync::{
+        Arc, OnceLock,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use agent_client_protocol::v1::schema::{
     PermissionOption, PermissionOptionKind, RequestPermissionOutcome, RequestPermissionRequest,
-    SessionId, SessionUpdate, ToolCall as AcpCall, ToolCallContent, ToolCallStatus, ToolCallUpdate,
-    ToolCallUpdateFields, ToolKind,
+    SessionId, SessionUpdate, ToolCall as AcpCall, ToolCallContent, ToolCallLocation,
+    ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
 };
 use async_trait::async_trait;
 use haest_mods::{
@@ -54,6 +57,30 @@ struct On {
     id: String,
     /// The call's content as the client holds it.
     held: Vec<ToolCallContent>,
+    /// It was made for the ask: nothing else tells it how it ends.
+    made: bool,
+}
+
+/// A call made for an ask, told how the ask ended once it is over:
+/// completed when the human allowed it, failed otherwise. Dropped before
+/// an answer (the gate gave the ask up), it is told failed too.
+struct MadeCall<'t> {
+    tell: &'t Teller,
+    id: String,
+    allowed: bool,
+}
+
+impl Drop for MadeCall<'_> {
+    fn drop(&mut self) {
+        let status = if self.allowed {
+            ToolCallStatus::Completed
+        } else {
+            ToolCallStatus::Failed
+        };
+        let fields = ToolCallUpdateFields::new().status(status);
+        let ended = ToolCallUpdate::new(self.id.clone(), fields);
+        self.tell.tell(SessionUpdate::ToolCallUpdate(ended));
+    }
 }
 
 impl AcpPrompter {
@@ -67,16 +94,24 @@ impl AcpPrompter {
             && let Some((session, held)) = self.announced.ask(id)
         {
             let id = id.clone();
-            return On { session, id, held };
+            let made = false;
+            return On {
+                session,
+                id,
+                held,
+                made,
+            };
         }
         let n = self.unnamed.fetch_add(1, Ordering::Relaxed) + 1;
         let id = format!("approval-{n}");
         tell.tell(SessionUpdate::ToolCall(made(id.clone(), req)));
         let session = tell.session.clone();
+        let (held, made) = (Vec::new(), true);
         On {
             session,
             id,
-            held: Vec::new(),
+            held,
+            made,
         }
     }
 }
@@ -91,6 +126,11 @@ impl Prompter for AcpPrompter {
         // call this ask holds up.
         self.relay.reached(self.hub.last_seq()).await;
         let on = self.call_for(tell, req);
+        let mut made = on.made.then(|| MadeCall {
+            tell,
+            id: on.id.clone(),
+            allowed: false,
+        });
         let call = asked(on.id, on.held, req);
         let options = vec![
             PermissionOption::new(ALLOW, "Allow", PermissionOptionKind::AllowOnce),
@@ -100,7 +140,7 @@ impl Prompter for AcpPrompter {
         let ask = RequestPermissionRequest::new(on.session, call, options);
         // Dropped unanswered (the gate gave up), the request is withdrawn.
         let answer = tell.conn.send_request(ask).block_task().await;
-        match answer.map(|a| a.outcome) {
+        let answer = match answer.map(|a| a.outcome) {
             Ok(RequestPermissionOutcome::Selected(picked)) => match &*picked.option_id.0 {
                 ALLOW => ApprovalAnswer::Allow,
                 ALWAYS => ApprovalAnswer::AllowAlways,
@@ -109,7 +149,11 @@ impl Prompter for AcpPrompter {
             // Cancelled (the client's turn was cancelled), an outcome newer
             // than this crate, or no answer: it fails closed.
             _ => ApprovalAnswer::Deny,
+        };
+        if let Some(made) = &mut made {
+            made.allowed = matches!(answer, ApprovalAnswer::Allow | ApprovalAnswer::AllowAlways);
         }
+        answer
     }
 
     /// An ask an earlier ALWAYS answered: an `approval_auto` frame, so the
@@ -127,7 +171,11 @@ fn shell(req: &ApprovalRequest) -> bool {
 
 /// The call `id` made for `req`, titled with its command whole when it is
 /// a shell's (it is what runs), else with its tool's name (a mod file's
-/// path), as [`approval_text`].
+/// path), as [`approval_text`]. An ask whose tool's name is an absolute
+/// path, a mod file's load, is located at that file, so the editor can
+/// open what the human lets run. A location is the real path, which the
+/// editor draws its own way, so a path with anything to escape in it is
+/// not located: its title names it.
 fn made(id: String, req: &ApprovalRequest) -> AcpCall {
     let shell = shell(req);
     let (kind, title) = match req.input_preview.as_str() {
@@ -135,9 +183,16 @@ fn made(id: String, req: &ApprovalRequest) -> AcpCall {
         _ if shell => (ToolKind::Execute, req.tool_name.as_str()),
         _ => (ToolKind::Other, req.tool_name.as_str()),
     };
-    AcpCall::new(id, approval_text(title))
+    let call = AcpCall::new(id, approval_text(title))
         .kind(kind)
-        .status(ToolCallStatus::Pending)
+        .status(ToolCallStatus::Pending);
+    let file = Path::new(&req.tool_name);
+    let plain = approval_text(&req.tool_name) == req.tool_name.as_str();
+    if file.is_absolute() && plain && !shell {
+        call.locations(vec![ToolCallLocation::new(file)])
+    } else {
+        call
+    }
 }
 
 /// The ask on call `id` as the dialog shows it: what the client `held` of
