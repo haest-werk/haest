@@ -13,7 +13,7 @@ use haest_core::{
     },
     words::UnknownWord,
 };
-use haest_http::{__private::check_header, redacted_url};
+use haest_http::{__private::check_headers, redacted_url};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _, ser::SerializeMap};
 use serde_json::{Map, Value};
 
@@ -542,12 +542,11 @@ impl HookEntry {
             return Err("`headers` are for a `url` hook only".into());
         }
         // A `${NAME}` in a value is filled in later (`filled`), so only a
-        // value written with a control character in it is refused here; a
-        // filled-in one is refused when the hook sends, naming the header.
-        self.headers
-            .iter()
-            .try_for_each(|(name, value)| check_header(name, value))
-            .map_err(|refused| refused.to_string())
+        // value written with a control character in it is refused here. A
+        // filled-in one is refused when the hook sends through haest's own
+        // client (haest-http's `ReqwestClient`), naming the header; a host's
+        // own client refuses it as that client does.
+        check_headers(&self.headers).map_err(|refused| refused.to_string())
     }
 }
 

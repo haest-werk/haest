@@ -2,7 +2,7 @@
 //! options of the provider it names.
 
 use haest_core::KeySource;
-use haest_http::__private::{HeaderRefused, check_header, check_header_name};
+use haest_http::__private::{HeaderRefused, check_header_name, check_headers};
 
 use super::CustomProviderConfig;
 use crate::{
@@ -48,10 +48,7 @@ impl CustomProviderConfig {
         if let Some(name) = &self.session_header {
             check_header_name(name).map_err(refused("sessionHeader", "session_header"))?;
         }
-        self.headers
-            .iter()
-            .try_for_each(|(name, value)| check_header(name, value))
-            .map_err(refused("headers", "headers"))
+        check_headers(&self.headers).map_err(refused("headers", "headers"))
     }
 
     /// [`key`](Self::key), or the placeholder.

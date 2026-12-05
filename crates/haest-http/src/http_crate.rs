@@ -9,7 +9,7 @@ use std::{
 use bytes::{Buf, Bytes};
 use http_body::Body as HttpBody;
 
-use crate::{Body, BoxError, HttpError, Method, Request, Response, header::check_headers};
+use crate::{Body, BoxError, HttpError, Method, Request, Response, header::check_request_headers};
 
 impl From<Method> for http::Method {
     fn from(method: Method) -> Self {
@@ -40,7 +40,7 @@ impl TryFrom<Request> for http::Request<Bytes> {
             headers,
             body,
         } = req;
-        check_headers(&headers)?;
+        check_request_headers(&headers)?;
         let mut out = http::Request::builder()
             .method(http::Method::from(method))
             .uri(url);

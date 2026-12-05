@@ -145,7 +145,7 @@ pub mod testing;
 #[doc(hidden)]
 pub mod __private {
     pub use crate::endpoint::{authority, join_path};
-    pub use crate::header::{HeaderRefused, check_header, check_header_name, shown_header_name};
+    pub use crate::header::{HeaderRefused, check_header_name, check_headers, shown_header_name};
     pub use crate::redact::{HeaderNames, REDACTED, UrlDebug, shown_url};
     #[cfg(feature = "reqwest")]
     pub use crate::reqwest_client::without_credentials;

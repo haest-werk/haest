@@ -46,7 +46,7 @@ pub fn shown_header_name(name: &str) -> Cow<'_, str> {
     }
 }
 
-/// A header HTTP cannot carry: [`check_header`]'s and
+/// A header HTTP cannot carry: [`check_headers`]' and
 /// [`check_header_name`]'s error. Each holds the header's name as
 /// [`shown_header_name`] shows it (`x(a)` as `x…`), and never the value: a
 /// header may carry a key.
@@ -75,11 +75,7 @@ pub fn check_header_name(name: &str) -> Result<(), HeaderRefused> {
 }
 
 /// `name: value` refused when HTTP cannot carry it, its name checked first.
-///
-/// # Errors
-///
-/// [`HeaderRefused::Name`] or [`HeaderRefused::Value`].
-pub fn check_header(name: &str, value: &str) -> Result<(), HeaderRefused> {
+fn check_header(name: &str, value: &str) -> Result<(), HeaderRefused> {
     check_header_name(name)?;
     if is_header_value(value) {
         Ok(())
@@ -88,17 +84,26 @@ pub fn check_header(name: &str, value: &str) -> Result<(), HeaderRefused> {
     }
 }
 
+/// `headers`, each `(name, value)`, refused at the first one HTTP cannot
+/// carry, its name checked before its value.
+///
+/// # Errors
+///
+/// That header's [`HeaderRefused::Name`] or [`HeaderRefused::Value`].
+pub fn check_headers(headers: &[(String, String)]) -> Result<(), HeaderRefused> {
+    headers
+        .iter()
+        .try_for_each(|(name, value)| check_header(name, value))
+}
+
 /// A request's `headers` refused, before anything is sent, when HTTP cannot
 /// carry one: what `ReqwestClient` and the `http` conversion check, so the
 /// error says which header, where reqwest's and http's own say neither.
 /// It covers every way a header gets there (a setter cannot fail, a
 /// routing key or a hook's `${NAME}` is filled in late).
 #[cfg(any(feature = "reqwest", feature = "http"))]
-pub(crate) fn check_headers(headers: &[(String, String)]) -> Result<(), crate::HttpError> {
-    headers
-        .iter()
-        .try_for_each(|(name, value)| check_header(name, value))
-        .map_err(|refused| crate::HttpError::Request(refused.into()))
+pub(crate) fn check_request_headers(headers: &[(String, String)]) -> Result<(), crate::HttpError> {
+    check_headers(headers).map_err(|refused| crate::HttpError::Request(refused.into()))
 }
 
 #[cfg(test)]

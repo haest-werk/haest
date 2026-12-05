@@ -10,7 +10,9 @@ use async_trait::async_trait;
 use futures::StreamExt;
 use reqwest::{StatusCode, redirect};
 
-use crate::{Body, HttpClient, HttpError, Method, Request, Response, header::check_headers};
+use crate::{
+    Body, HttpClient, HttpError, Method, Request, Response, header::check_request_headers,
+};
 
 /// How many redirects one request may follow.
 const MAX_REDIRECTS: usize = 10;
@@ -230,7 +232,7 @@ impl ReqwestClient {
     /// among them), and [`HttpError::Connect`] when the server cannot be
     /// reached or does not answer.
     pub async fn send(&self, req: Request) -> Result<Response, HttpError> {
-        check_headers(&req.headers)?;
+        check_request_headers(&req.headers)?;
         let method = match req.method {
             Method::Get => reqwest::Method::GET,
             Method::Post => reqwest::Method::POST,
