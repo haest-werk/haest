@@ -6,7 +6,10 @@ versioned on its own, is not in the workspace. Wire formats change only where an
 entry says so: the session file, `--json` NDJSON, `providers.json`,
 `.mcp.json`, the settings keys and the `HAEST_*` variables.
 
-## Unreleased
+## 0.11.1 (2026-12-05)
+
+haest-issues 0.10.1 and haest-gui 0.1.8 go with it: nothing in either
+changed, and they depend on 0.11.1's crates.
 
 ### Fixes
 
