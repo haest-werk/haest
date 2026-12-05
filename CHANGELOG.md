@@ -418,6 +418,9 @@ below).
   It is how haest-cli's question and haest-acp's dialog already drew a
   command, now in one place that haest-gui draws through too (Fixes,
   below).
+- haest-gui: `AgentNode::shown_name` and `shown_description`, a
+  subagent's name and task as the views draw them (`approval_preview`);
+  `name` stays as written, as a parent is found by it.
 - A subagent's tool calls say whose they are: `AgentDeps::with_subagent`
   and `subagent` (haest-core), set by haest-tools for every subagent to
   the id its events go out under; `ToolContext::subagent` and
@@ -1900,6 +1903,13 @@ below).
   off the screen: 3000 Hangul fillers drew as 24,000 characters of
   `\u{3164}`. It now counts them, as haest-gui and haest-acp do
   (`haest_mods::approval_preview`, Added).
+- haest-gui: it drew some text others wrote as it was: a subagent's name
+  and task (its row in the stream, the Agents tab), a tool's name as the
+  model called it and the title its result gave itself (its card, its
+  bar in the timeline), and every notice (a provider's error body, a
+  mod's words). A bidi override could reorder them, and a run of
+  characters that draw blank push the rest out of sight. They now go
+  through `haest_mods::approval_preview`, as an ask's text does.
 - haest-acp: the permission dialog an editor shows for an approval ask
   held raw text a human decides on: the title of the call the ask is on
   (its command or path, told to the client before the ask), the

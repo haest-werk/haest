@@ -2,6 +2,7 @@
 //! answer, which replaces them, and its tool calls' results.
 
 use haest::core::messages::{AssistantMessage, AssistantPart, StopReason, ToolCall};
+use haest::mods::approval_preview;
 
 use super::{ItemKind, NoticeLevel, Stream, ToolCard, ToolStatus, input_preview};
 
@@ -84,7 +85,7 @@ impl Stream {
                 AssistantPart::ToolCall(call) => {
                     self.push(ItemKind::Tool(ToolCard {
                         call_id: call.id.clone(),
-                        name: call.name.clone(),
+                        name: approval_preview(&call.name),
                         preview: input_preview(&call.name, &call.input),
                         input: Some(call.input.clone()),
                         status: ToolStatus::Running,
@@ -117,7 +118,7 @@ impl Stream {
             None => {
                 self.push(ItemKind::Tool(ToolCard {
                     call_id: call.id.clone(),
-                    name: call.name.clone(),
+                    name: approval_preview(&call.name),
                     preview: input_preview(&call.name, &call.input),
                     input: Some(call.input.clone()),
                     status: ToolStatus::Running,
@@ -133,7 +134,8 @@ impl Stream {
         if let ItemKind::Tool(card) = &mut self.items[ix].kind {
             card.status = status;
             card.result = Some(content.to_string());
-            card.title = title;
+            // The tool's own words, from a mod's tool too.
+            card.title = title.as_deref().map(approval_preview);
             if card.input.is_none() {
                 card.preview = input_preview(&call.name, &call.input);
                 card.input = Some(call.input.clone());

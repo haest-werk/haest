@@ -11,6 +11,7 @@ use haest::core::{
     messages::{StopReason, Usage},
     remedy::Limit,
 };
+use haest::mods::approval_preview;
 
 use super::stream::stop_words;
 
@@ -34,7 +35,8 @@ pub struct ModelCall {
 pub struct ToolBar {
     /// The call's id.
     pub call_id: String,
-    /// The tool's name.
+    /// The tool's name as the model called it, as the views draw it
+    /// (`approval_preview`).
     pub name: String,
     /// The batch it ran in, within its turn.
     pub batch: usize,
@@ -208,7 +210,7 @@ impl Timeline {
                 for call in message.tool_calls() {
                     turn.tools.push(ToolBar {
                         call_id: call.id.clone(),
-                        name: call.name.clone(),
+                        name: approval_preview(&call.name),
                         batch,
                         lane,
                         start_ts: ts,
@@ -241,7 +243,7 @@ impl Timeline {
                         turn.batches += 1;
                         turn.tools.push(ToolBar {
                             call_id: call.id.clone(),
-                            name: call.name.clone(),
+                            name: approval_preview(&call.name),
                             batch,
                             lane: 0,
                             start_ts: start,

@@ -5,6 +5,8 @@
 //! subagent's name); a frame's path carries the subagent's id. A name is
 //! unique while it runs, so a parent is found among the running ones first.
 
+use haest::mods::approval_preview;
+
 /// The root agent's id: the conversation's own agent.
 pub const MAIN: &str = "main";
 
@@ -40,6 +42,20 @@ pub struct AgentNode {
     pub ended_ts: Option<u64>,
     /// Its turns so far (a subagent may be sent more work).
     pub runs: usize,
+}
+
+impl AgentNode {
+    /// Its name as the views draw it: the model's words, so
+    /// [`approval_preview`], as an ask's text is. `name` stays as written: a
+    /// parent is found by it.
+    pub fn shown_name(&self) -> String {
+        approval_preview(&self.name)
+    }
+
+    /// What it was asked to do, as the views draw it ([`approval_preview`]).
+    pub fn shown_description(&self) -> String {
+        approval_preview(&self.description)
+    }
 }
 
 /// The tree.

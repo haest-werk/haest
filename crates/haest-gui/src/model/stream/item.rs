@@ -34,7 +34,8 @@ pub enum ToolStatus {
 pub struct ToolCard {
     /// The call's id, as the model and haest's frames name it.
     pub call_id: String,
-    /// The tool's name.
+    /// The tool's name as the model called it, as the views draw it
+    /// (`approval_preview`).
     pub name: String,
     /// Its input, once the model finished writing it.
     pub input: Option<Map<String, Value>>,
@@ -44,7 +45,8 @@ pub struct ToolCard {
     pub status: ToolStatus,
     /// What the model reads back.
     pub result: Option<String>,
-    /// The tool's own title for the finished call, when it has one.
+    /// The tool's own title for the finished call, when it has one, as the
+    /// views draw it (`approval_preview`).
     pub title: Option<String>,
     /// Which batch of the turn it ran in, and its place in that batch.
     pub batch: usize,

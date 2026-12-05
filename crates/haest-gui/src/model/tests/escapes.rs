@@ -102,3 +102,61 @@ fn a_tool_cards_input_shows_what_could_hide_part_of_it() {
     feed(&mut s, vec![result(&held, "", false, 5)]);
     shows_escapes(&card(&s));
 }
+
+/// What others wrote, drawn beyond an ask: a subagent's name and task (its
+/// row in the stream, and in the Agents tab), a tool's name and the title
+/// its result gave itself (its card, its timeline bar), and a notice (a
+/// provider's error body, a mod's words). A bidi override and padding that
+/// draws blank show as their escapes, the padding counted.
+#[test]
+fn what_others_wrote_shows_what_could_hide_part_of_it() {
+    let pad = "\u{3164}".repeat(40);
+    let mut s = session();
+    let started = SubagentStarted::new(
+        format!("reader\u{202e}{pad}"),
+        "main",
+        format!("read \u{202e}{pad}"),
+    );
+    let started = Outbound::SubagentStarted(started);
+    s.apply(&frame(1, 1, Path::subagent("a1"), started));
+    let tool = call(
+        "c1",
+        &format!("Bash\u{202e}{pad}"),
+        json!({"command": "make"}),
+    );
+    let mut done = result(&tool, "ok", false, 5);
+    if let LoopEvent::ToolResult { output, .. } = &mut done {
+        output.title = Some(format!("Ran \u{202e}{pad}"));
+    }
+    let called = answer(
+        vec![AssistantPart::ToolCall(tool.clone())],
+        Usage::default(),
+    );
+    feed(&mut s, vec![user("go"), model_start(), called, done]);
+    let notice = Outbound::Notice {
+        level: Level::Warning,
+        text: format!("quota \u{202e}{pad}"),
+    };
+    s.apply(&frame(s.last_seq + 1, 9000, main_path(), notice));
+
+    let mut drawn: Vec<String> = Vec::new();
+    for item in &s.stream(MAIN).unwrap().items {
+        match &item.kind {
+            ItemKind::Agent {
+                name, description, ..
+            } => drawn.extend([name.clone(), description.clone()]),
+            ItemKind::Tool(card) => drawn.extend([card.name.clone(), card.title.clone().unwrap()]),
+            ItemKind::Notice { text, .. } => drawn.push(text.clone()),
+            _ => {}
+        }
+    }
+    let node = s.tree.get("a1").unwrap();
+    drawn.extend([node.shown_name(), node.shown_description()]);
+    let turn = s.timelines[MAIN].turns.last().unwrap();
+    drawn.extend(turn.tools.iter().map(|bar| bar.name.clone()));
+    assert_eq!(drawn.len(), 8, "{drawn:?}");
+    for text in drawn {
+        assert!(!text.contains(['\u{202e}', '\u{3164}']), "{text:?}");
+        assert!(text.contains(r"\u{202e}"), "{text}");
+    }
+}

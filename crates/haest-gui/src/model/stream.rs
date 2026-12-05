@@ -15,6 +15,7 @@ use haest::core::{
     LoopEvent,
     messages::{Message, ToolCall},
 };
+use haest::mods::approval_preview;
 use serde_json::Map;
 
 pub use item::{AgentPhase, Item, ItemKind, NoticeLevel, ToolCard, ToolStatus};
@@ -111,10 +112,11 @@ impl Stream {
             self.touch(ix);
             return;
         }
+        // The model's words, drawn as an ask's are.
         self.push(ItemKind::Agent {
             id: id.into(),
-            name: name.into(),
-            description: description.into(),
+            name: approval_preview(name),
+            description: approval_preview(description),
             phase,
         });
     }
@@ -152,7 +154,7 @@ impl Stream {
                 self.call_start.get_or_insert(self.items.len());
                 self.push(ItemKind::Tool(ToolCard {
                     call_id: id.clone(),
-                    name: name.clone(),
+                    name: approval_preview(name),
                     input: None,
                     preview: String::new(),
                     status: ToolStatus::Running,

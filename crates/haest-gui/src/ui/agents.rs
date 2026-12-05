@@ -96,7 +96,7 @@ impl Render for AgentsView {
                                 .text_sm()
                                 .truncate()
                                 .font_family(t.mono_font_family.clone())
-                                .child(node.name.clone()),
+                                .child(node.shown_name()),
                         )
                         .child(
                             div()
@@ -106,7 +106,8 @@ impl Render for AgentsView {
                                 .child(if node.description.is_empty() {
                                     state_word(node)
                                 } else {
-                                    format!("{} · {}", state_word(node), node.description)
+                                    let what = node.shown_description();
+                                    format!("{} · {what}", state_word(node))
                                 }),
                         ),
                 )
@@ -166,7 +167,7 @@ impl Render for AgentsView {
                     div()
                         .text_sm()
                         .font_family(t.mono_font_family.clone())
-                        .child(n.name.clone()),
+                        .child(n.shown_name()),
                 )
                 .child(
                     div()
@@ -180,7 +181,7 @@ impl Render for AgentsView {
                         } else if n.description.is_empty() {
                             state_word(n)
                         } else {
-                            format!("{} · {}", state_word(n), n.description)
+                            format!("{} · {}", state_word(n), n.shown_description())
                         }),
                 )
         });
