@@ -104,7 +104,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 - haest-acp: an ask to load a mod file (`mod_reload = ask`) is shown on a
   call made for it, which was titled with the file's whole content and
   named no file. That call is now titled with the file's path and
-  located at the file, so the editor can open it (docs/limitations.md),
+  located at the file, so the editor can open it (docs/limitations.md;
+  the unload of a deleted one is located nowhere, as there is no file),
   and the dialog shows the file's content as a code block, as written: an
   editor renders a text block as Markdown, which would hide a comment,
   make a heading of a `#` line and drop indentation. A code block keeps
@@ -120,7 +121,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   (a mod file's load, a subagent's command) stayed pending in the editor
   once the ask was answered: nothing told it the ask had ended. It is now
   told completed when the human allowed it, failed when they denied it or
-  haest gave the ask up (a cancelled turn, a timeout).
+  haest gave the ask up (a cancelled turn, a timeout). Completed says the
+  human allowed it, not that what the ask held up then ran well
+  (docs/limitations.md).
 - haest-acp: for an editor that takes subagents (the `subagents` client
   capability), an approval ask on a subagent's tool call went out on the
   conversation's session, while the call is on the subagent's own child

@@ -126,7 +126,9 @@ fn an_ask_to_load_a_mod_file_names_the_file() {
 /// is located nowhere, and so is a path a location would draw raw.
 #[test]
 fn a_call_made_for_a_mod_files_load_is_located_at_the_file() {
-    let path = std::env::temp_dir().join("fresh.js");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("fresh.js");
+    std::fs::write(&path, "export default function () {}\n").unwrap();
     let req = ApprovalRequest::new(path.display().to_string(), "load it?");
     let load = made("approval-1".into(), &req);
     assert_eq!(load.locations, [ToolCallLocation::new(path)]);
@@ -139,6 +141,18 @@ fn a_call_made_for_a_mod_files_load_is_located_at_the_file() {
     let req = ApprovalRequest::new(hidden.display().to_string(), "load it?");
     let hidden = made("approval-3".into(), &req);
     assert!(hidden.locations.is_empty(), "{hidden:?}");
+}
+
+/// The ask to unload a mod file that was deleted is located nowhere: the
+/// editor has no file to open. Its call's title names the file.
+#[test]
+fn a_call_made_for_a_deleted_mod_files_unload_is_located_nowhere() {
+    let dir = tempfile::tempdir().unwrap();
+    let gone = dir.path().join("gone.js");
+    let req = ApprovalRequest::new(gone.display().to_string(), "unload it?");
+    let unload = made("approval-1".into(), &req);
+    assert!(unload.locations.is_empty(), "{unload:?}");
+    assert_eq!(unload.title, gone.display().to_string());
 }
 
 /// A call made for an ask ends completed when the human allows it, once or

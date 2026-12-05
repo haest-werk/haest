@@ -527,7 +527,14 @@ Approval asks:
 - An ask to load a mod file is located at the file, so the editor can
   open it, unless the file's path holds a character `approval_text`
   escapes: a location is the real path, which the editor draws its own
-  way. Then only the call's title, escaped, names the file.
+  way. Then only the call's title, escaped, names the file. The ask to
+  unload a mod file that was deleted is located nowhere: there is no file
+  to open.
+- A call made for an ask the editor was not told of (a mod file's load,
+  a command of a subagent it is not shown) ends completed when the human
+  allowed it, and failed when they denied it or haest gave the ask up.
+  Completed says the human allowed it, not that what the ask held up then
+  ran well.
 - An ask names the subagent whose call it holds up, never the
   conversation's own agent, so an editor cannot tell an ask of the main
   agent's from one a mod made without naming its agent. When a subagent

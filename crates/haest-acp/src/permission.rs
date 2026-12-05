@@ -178,9 +178,10 @@ fn shell(req: &ApprovalRequest) -> bool {
 
 /// The call `id` made for `req`, titled with its command whole when it is
 /// a shell's (it is what runs), else with its tool's name (a mod file's
-/// path), as [`shown`]. An ask whose tool's name is an absolute
-/// path, a mod file's load, is located at that file, so the editor can
-/// open what the human lets run. A location is the real path, which the
+/// path), as [`shown`]. An ask whose tool's name is the absolute path of a
+/// file, a mod file's load, is located at that file, so the editor can
+/// open what the human lets run; the unload of a deleted one is not, as
+/// there is no file to open. A location is the real path, which the
 /// editor draws its own way, so a path with anything to escape in it is
 /// not located: its title names it.
 fn made(id: String, req: &ApprovalRequest) -> AcpCall {
@@ -195,7 +196,7 @@ fn made(id: String, req: &ApprovalRequest) -> AcpCall {
         .status(ToolCallStatus::Pending);
     let file = Path::new(&req.tool_name);
     let plain = matches!(approval_text(&req.tool_name), Cow::Borrowed(_));
-    if file.is_absolute() && plain {
+    if file.is_absolute() && plain && file.is_file() {
         call.locations(vec![ToolCallLocation::new(file)])
     } else {
         call
