@@ -116,8 +116,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   row as `⟨n blank lines⟩`, more than 8 spaces or tabs as `⟨n spaces⟩`
   (an indentation up to 40 columns stays). Hundreds of blank lines, or
   thousands of spaces on a line, before the code that runs pushed it
-  below the dialog's fold or off to its right. So is a command in the
-  title of its call, told or made for an ask. A call made for a
+  below the dialog's fold or off to its right. So is every title the
+  editor is told for a call (a command, a path, a search's pattern, a
+  URL) and the title of a call made for an ask. A call made for a
   subagent's command is still titled with the command.
 - haest-acp: a call made for an approval ask the client was not told of
   (a mod file's load, a subagent's command) stayed pending in the editor
