@@ -105,7 +105,10 @@ below).
   the model change in it, a new task status the whole task list, a new
   media kind the whole message, and a new limit setting the `turn_end`.
   Now a stop reason reads as `error` (never a clean finish, nor one a
-  durable run resumes from), an effort as unchanged, a task's status as
+  durable run resumes from; an answer read so still goes to the model
+  when the results of its tool calls follow it, or they would answer no
+  call and the provider would refuse every later request), an effort as
+  unchanged, a task's status as
   `pending`, a `turn_end`'s limit as none (its `error` still says it), and
   a media part of a kind haest does not know is left out with the message
   kept. The words on their own stay strict.
