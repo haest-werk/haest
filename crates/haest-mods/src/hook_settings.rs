@@ -13,10 +13,7 @@ use haest_core::{
     },
     words::UnknownWord,
 };
-use haest_http::{
-    __private::{is_header_name, shown_header_name},
-    redacted_url,
-};
+use haest_http::{__private::check_header, redacted_url};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _, ser::SerializeMap};
 use serde_json::{Map, Value};
 
@@ -212,7 +209,8 @@ impl HookSettings {
     /// empty command, a URL that is not `http://` or `https://`, the
     /// `claude` dialect on an event Claude Code lacks, a matcher on an
     /// event that is not about a tool or one that is not haest's pattern, a
-    /// zero timeout, headers on a command, a header name that is not one.
+    /// zero timeout, headers on a command, a header HTTP cannot carry (its
+    /// name, or a control character but tab in its value).
     pub fn with_entry(mut self, event: ModEvent, entry: HookEntry) -> Result<Self, HookEntryError> {
         entry
             .check(event)
@@ -543,13 +541,13 @@ impl HookEntry {
         if !self.headers.is_empty() && matches!(self.target, Target::Command(_)) {
             return Err("`headers` are for a `url` hook only".into());
         }
-        for (name, _) in &self.headers {
-            if !is_header_name(name) {
-                let name = shown_header_name(name);
-                return Err(format!("`{name}` is not a header name"));
-            }
-        }
-        Ok(())
+        // A `${NAME}` in a value is filled in later (`filled`), so only a
+        // value written with a control character in it is refused here; a
+        // filled-in one is refused when the hook sends, naming the header.
+        self.headers
+            .iter()
+            .try_for_each(|(name, value)| check_header(name, value))
+            .map_err(|refused| refused.to_string())
     }
 }
 

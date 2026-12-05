@@ -478,7 +478,8 @@ impl ProviderRegistry {
             };
             let cfg = entry.map_err(|problem| unavailable(Box::new(problem)))?;
             let json = custom.is_json(name);
-            (cfg.check_header_names(json)).map_err(|refused| unavailable(Box::new(refused)))?;
+            cfg.check_headers(json)
+                .map_err(|refused| unavailable(refused.into()))?;
             if let Some(why) = cfg.unreadable_key(keys) {
                 return Err(unavailable(why.into()));
             }

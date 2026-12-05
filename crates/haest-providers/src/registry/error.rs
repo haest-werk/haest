@@ -3,6 +3,7 @@
 use std::{fmt, path::PathBuf};
 
 use haest_core::words::UnknownWord;
+use haest_http::__private::HeaderRefused;
 
 use super::custom::ENTRY_KEYS;
 
@@ -117,18 +118,18 @@ impl fmt::Display for UnknownKey {
     }
 }
 
-/// A header name an entry sets that HTTP cannot carry (empty, or with a
-/// space, a `:` or another character no header name has), and where it was
-/// set: resolving the entry's provider fails with this, so no request goes
-/// out with it.
+/// A header an entry sets that HTTP cannot carry (a name that is empty, or
+/// has a space, a `:` or another character no header name has; a value
+/// with a control character but tab), and where it was set: resolving the
+/// entry's provider fails with this, so no request goes out with it.
 #[derive(Debug, thiserror::Error)]
-#[error("{from}: {name:?} is not a header name")]
-pub(crate) struct HeaderNameRefused {
+#[error("{from}")]
+pub(crate) struct EntryHeaderRefused {
     /// The providers.json key, or the field of an entry the host built in Rust.
     pub(crate) from: &'static str,
-    /// The name as it was set, up to its first `:`: a refused name may be a
-    /// whole pasted header line, and what follows its `:` a secret.
-    pub(crate) name: String,
+    /// The header, named up to its first `:`, and whether its name or its
+    /// value is refused; never the value, which may be a key.
+    pub(crate) source: HeaderRefused,
 }
 
 /// Why `<config dir>/providers.json` could not be read

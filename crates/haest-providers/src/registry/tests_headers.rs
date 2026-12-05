@@ -1,14 +1,25 @@
 //! The headers a custom provider sends: its own, the session header, and
-//! the names an entry may set.
+//! the names and values an entry may set.
 
+use haest_http::__private::HeaderRefused;
 use serde_json::json;
 
 use super::{
-    error::HeaderNameRefused,
+    error::EntryHeaderRefused,
     tests::{entries, keys, over, registry},
     *,
 };
 use crate::testing::{FakeHttp, FakeReply, collect, request};
+
+/// What `spec`'s resolve was refused with as a header an entry sets: where
+/// it was set, and the header; None when it was not.
+fn refused_header(reg: &ProviderRegistry, spec: &str) -> Option<(&'static str, HeaderRefused)> {
+    let Err(ModelError::Unavailable { source, .. }) = reg.resolve(spec) else {
+        return None;
+    };
+    let refused = source.downcast_ref::<EntryHeaderRefused>()?;
+    Some((refused.from, refused.source.clone()))
+}
 
 /// A configured header replaces a default of the same name, whatever its case:
 /// a proxy that takes its key in `x-api-key` gets that one only.
@@ -151,15 +162,44 @@ fn a_header_name_http_cannot_carry_fails_the_resolve() {
         ("typed", "the session_header the host gave it", ""),
         ("typed_fixed", "the headers the host gave it", "x"),
     ] {
-        let e = reg.resolve(&format!("{name}:m")).expect_err(name);
-        let ModelError::Unavailable { provider, source } = &e else {
+        let spec = format!("{name}:m");
+        let e = reg.resolve(&spec).expect_err(name);
+        let ModelError::Unavailable { provider, .. } = &e else {
             panic!("{name}: {e:?}");
         };
         assert_eq!(provider, name);
-        let refused = source.downcast_ref::<HeaderNameRefused>();
-        let refused = refused.map(|r| (r.from, r.name.as_str()));
-        assert_eq!(refused, Some((from, header)), "{name}");
+        let refused = HeaderRefused::Name(header.into());
+        assert_eq!(refused_header(&reg, &spec), Some((from, refused)), "{name}");
         haest_core::testing::assert_causes_said_once(&e);
+    }
+    assert!(reg.resolve("fine:m").is_ok());
+}
+
+/// A header value HTTP cannot carry (a control character but tab: a line
+/// break, DEL), from providers.json or set in Rust, fails the provider's
+/// resolve. The error names where it was set and the header, never the
+/// value, which may be a key. A tab and a letter past ASCII go through.
+#[test]
+fn a_header_value_http_cannot_carry_fails_the_resolve() {
+    let custom = entries(json!({
+        "broken": {"baseURL": "http://gw/v1", "headers": {"X-Key": "sk-SECRET\r\nX-Evil: 1"}},
+        "fine": {"baseURL": "http://gw/v1", "headers": {"X-Key": "sk-SECRET\tcafé"}},
+    }))
+    .with_entry(
+        "typed",
+        CustomProviderConfig::anthropic("http://gw").with_header("X-Key", "sk-SECRET\u{7f}"),
+    );
+    let reg = registry(keys(&[]), custom);
+    for (name, from) in [
+        ("broken", "providers.json headers"),
+        ("typed", "the headers the host gave it"),
+    ] {
+        let spec = format!("{name}:m");
+        let e = reg.resolve(&spec).expect_err(name);
+        let shown = format!("{e:?}\n{}", haest_core::error::report(&e));
+        assert!(!shown.contains("sk-SECRET"), "{name}: {shown}");
+        let refused = HeaderRefused::Value("X-Key".into());
+        assert_eq!(refused_header(&reg, &spec), Some((from, refused)), "{name}");
     }
     assert!(reg.resolve("fine:m").is_ok());
 }

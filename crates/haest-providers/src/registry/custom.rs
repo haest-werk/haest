@@ -61,8 +61,10 @@ pub enum Dialect ("provider type") {
 /// ([`EntryProblem::NotAString`](super::EntryProblem::NotAString)), `null` included: an entry leaves one
 /// unset by not having the key. A `sessionHeader`, or a name in `headers`,
 /// that HTTP cannot carry (empty, or with a space, a `:` or another
-/// character no header name has) fails the provider's resolve, the error
-/// naming the key, so no request goes out with it.
+/// character no header name has), or a value in `headers` with a control
+/// character other than tab (a line break), fails the provider's resolve,
+/// the error naming the key and the header (never its value), so no
+/// request goes out with it.
 ///
 /// `reasoningEffort` applies to `type: "openai"` only: send a top-level
 /// `reasoning_effort`, fitted to the listed levels
@@ -132,8 +134,8 @@ pub struct CustomProviderConfig {
     /// `api_key` is absent (the haest CLI answers from its environment).
     pub api_key_env: Option<String>,
     /// `headers`; a value that is not a string is skipped. One named like a
-    /// default header, in any case, replaces it. A name HTTP cannot carry
-    /// fails the provider's resolve.
+    /// default header, in any case, replaces it. A name or a value HTTP
+    /// cannot carry fails the provider's resolve.
     pub headers: Vec<(String, String)>,
     /// `sessionHeader`: the header the conversation's session id goes in, for
     /// a gateway that routes by it. None = no such header, except that a

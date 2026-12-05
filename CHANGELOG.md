@@ -370,6 +370,14 @@ below).
   provider's resolve, the error naming the provider and `headers`, as a
   `baseURL` that cannot be used does. So does one in the `headers` of a
   `CustomProviderConfig` a host builds in Rust.
+- haest-providers, haest-mods: a header value with a control character
+  other than tab (a line break, a NUL, DEL), in a `providers.json`
+  entry's `headers`, a `CustomProviderConfig`'s, or a `url` hook's, was
+  taken, and every request with it then failed with the HTTP client's own
+  error, which named neither the header nor where it was set. Such a
+  value now fails the provider's resolve, the error naming the provider,
+  `headers` and the header, never the value; a hook's is refused when its
+  entry is read.
 - haest-mods: a `url` hook's header named with a character no HTTP header
   name has (`(`, `/`, `"`, `,`, `;` and the like) passed the check a
   `[[hooks."<event>"]]` entry gets, and every call of the hook then

@@ -2,12 +2,12 @@
 //! options of the provider it names.
 
 use haest_core::KeySource;
-use haest_http::__private::{is_header_name, shown_header_name};
+use haest_http::__private::{check_header, check_header_name};
 
 use super::CustomProviderConfig;
 use crate::{
     anthropic::AnthropicOptions, catalog::Catalog, compat::CompatOptions,
-    registry::error::HeaderNameRefused, send::host_is,
+    registry::error::EntryHeaderRefused, send::host_is,
 };
 
 /// What a custom provider sends when it has no key: a local server takes any.
@@ -29,10 +29,12 @@ impl CustomProviderConfig {
         haest_core::__private::read_key(keys, self.api_key_env.as_deref()?).err()
     }
 
-    /// Refuses a header name HTTP cannot carry, `sessionHeader`'s or one in
-    /// `headers`, naming where it was set: the providers.json key when the
-    /// entry was read from `json`, else the field the host set in Rust.
-    pub(crate) fn check_header_names(&self, json: bool) -> Result<(), HeaderNameRefused> {
+    /// Refuses a header HTTP cannot carry: `sessionHeader`'s name (its
+    /// value is each request's routing key), or a name or a value in
+    /// `headers`. The error names where it was set (the providers.json key
+    /// when the entry was read from `json`, else the field the host set in
+    /// Rust) and the header, never a value.
+    pub(crate) fn check_headers(&self, json: bool) -> Result<(), EntryHeaderRefused> {
         let (session, fixed) = if json {
             ("providers.json sessionHeader", "providers.json headers")
         } else {
@@ -41,15 +43,19 @@ impl CustomProviderConfig {
                 "the headers the host gave it",
             )
         };
-        let mut names = (self.session_header.iter().map(|name| (session, name)))
-            .chain(self.headers.iter().map(|(name, _)| (fixed, name)));
-        match names.find(|(_, name)| !is_header_name(name)) {
-            Some((from, name)) => Err(HeaderNameRefused {
-                from,
-                name: shown_header_name(name).to_owned(),
-            }),
-            None => Ok(()),
+        if let Some(name) = &self.session_header {
+            check_header_name(name).map_err(|source| EntryHeaderRefused {
+                from: session,
+                source,
+            })?;
         }
+        self.headers
+            .iter()
+            .try_for_each(|(name, value)| check_header(name, value))
+            .map_err(|source| EntryHeaderRefused {
+                from: fixed,
+                source,
+            })
     }
 
     /// [`key`](Self::key), or the placeholder.

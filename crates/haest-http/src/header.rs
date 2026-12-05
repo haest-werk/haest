@@ -1,4 +1,5 @@
-//! What HTTP takes as a header's name, and how an error shows a refused one.
+//! What HTTP takes as a header's name and value, and the error that refuses
+//! one: it names the header, never its value.
 
 /// The longest header name the `http` crate takes, in bytes (its
 /// `MAX_HEADER_NAME_LEN`).
@@ -8,9 +9,18 @@ const MAX_NAME_LEN: usize = 65_535;
 /// token characters, letters, digits and ``!#$%&'*+-.^_`|~``, which is what
 /// the `http` crate (and so reqwest) takes. An empty name, a longer one, a
 /// space, a `:` or a character past ASCII cannot.
-pub fn is_header_name(name: &str) -> bool {
+pub(crate) fn is_header_name(name: &str) -> bool {
     let token = |b: u8| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b);
     (1..=MAX_NAME_LEN).contains(&name.len()) && name.bytes().all(token)
+}
+
+/// Whether `value` can go out as a header's value: any text with no
+/// control character but tab (no byte 0x00 to 0x1F but 0x09, no 0x7F),
+/// which is what the `http` crate (and so reqwest) takes. A line break
+/// would end the header, and the rest of the value would be read as one of
+/// its own.
+pub(crate) fn is_header_value(value: &str) -> bool {
+    value.bytes().all(|b| b == b'\t' || !b.is_ascii_control())
 }
 
 /// A header name as an error that refuses it shows it: up to its first
@@ -19,6 +29,48 @@ pub fn is_header_name(name: &str) -> bool {
 /// secret.
 pub fn shown_header_name(name: &str) -> &str {
     name.split_once(':').map_or(name, |(name, _)| name)
+}
+
+/// A header HTTP cannot carry: [`check_header`]'s and
+/// [`check_header_name`]'s error. Each holds the header's name as
+/// [`shown_header_name`] shows it, and never the value: a header may carry
+/// a key.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum HeaderRefused {
+    /// Its name is not 1 to 65,535 of RFC 9110's token characters.
+    #[error("header {0:?} has a name HTTP cannot carry")]
+    Name(String),
+    /// Its value holds a control character other than tab.
+    #[error("header {0:?} has a value HTTP cannot carry")]
+    Value(String),
+}
+
+/// `name` refused when HTTP cannot carry it as a header's name, whatever
+/// the value (a session header's is the request's routing key).
+///
+/// # Errors
+///
+/// [`HeaderRefused::Name`].
+pub fn check_header_name(name: &str) -> Result<(), HeaderRefused> {
+    if is_header_name(name) {
+        Ok(())
+    } else {
+        Err(HeaderRefused::Name(shown_header_name(name).to_owned()))
+    }
+}
+
+/// `name: value` refused when HTTP cannot carry it, its name checked first.
+///
+/// # Errors
+///
+/// [`HeaderRefused::Name`] or [`HeaderRefused::Value`].
+pub fn check_header(name: &str, value: &str) -> Result<(), HeaderRefused> {
+    check_header_name(name)?;
+    if is_header_value(value) {
+        Ok(())
+    } else {
+        Err(HeaderRefused::Value(name.to_owned()))
+    }
 }
 
 #[cfg(test)]
@@ -62,6 +114,47 @@ mod tests {
     fn a_header_name_past_65535_bytes_is_refused() {
         assert!(is_header_name(&"a".repeat(65_535)));
         assert!(!is_header_name(&"a".repeat(65_536)));
+    }
+
+    /// A value is any text with no control character but tab.
+    #[test]
+    fn a_header_value_is_text_with_no_control_character_but_tab() {
+        for value in ["", "Bearer sk-1", "a\tb", "café", "€", " x "] {
+            assert!(is_header_value(value), "{value:?}");
+        }
+        for value in ["a\nb", "a\r", "\0", "a\u{1b}[2J", "a\u{7f}"] {
+            assert!(!is_header_value(value), "{value:?}");
+        }
+    }
+
+    /// A refused header names itself as an error shows a name, never its
+    /// value, and a bad name is said before a bad value.
+    #[test]
+    fn a_refused_header_is_named_without_its_value() {
+        assert_eq!(check_header("X-Key", "sk-1"), Ok(()));
+        let refused = check_header("X-Key", "sk-SECRET\n").unwrap_err();
+        assert_eq!(refused, HeaderRefused::Value("X-Key".into()));
+        let refused = check_header("Authorization: Bearer sk-SECRET", "\n").unwrap_err();
+        assert_eq!(refused, HeaderRefused::Name("Authorization".into()));
+        for shown in [format!("{refused}"), format!("{refused:?}")] {
+            assert!(!shown.contains("SECRET"), "{shown}");
+        }
+        assert_eq!(check_header_name("x-session"), Ok(()));
+        assert_eq!(
+            check_header_name(""),
+            Err(HeaderRefused::Name(String::new()))
+        );
+    }
+
+    /// The values the `http` crate takes, and so reqwest.
+    #[cfg(feature = "http")]
+    #[test]
+    fn a_header_value_is_what_the_http_crate_takes() {
+        for c in (0..=u8::MAX).map(char::from).chain(['€', '\u{2028}']) {
+            let value = format!("v{c}");
+            let theirs = http::HeaderValue::from_str(&value).is_ok();
+            assert_eq!(is_header_value(&value), theirs, "{c:?}");
+        }
     }
 
     /// The names the `http` crate takes, and so reqwest: what a check here
