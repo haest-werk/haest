@@ -5,6 +5,7 @@ use std::{io::Write, time::Instant};
 
 use haest::{
     LoopEvent,
+    mods::approval_text,
     session::{Body, Frame},
     wire::{Answer, Answerer, Outbound, State, encode_line},
 };
@@ -90,9 +91,9 @@ impl<O: Write, E: Write> Renderer<O, E> {
                     self.turn_ended(&ended, super::SessionSpend::of(now));
                 }
             }
-            // A watcher's view of an ask another peer answers. At the
-            // conversation's own terminal the ask is its own question,
-            // drawn as one, and given up with it.
+            // A watcher's view of an ask another peer answers, its text
+            // as the conversation's own terminal shows it. There the ask
+            // is its own question, drawn as one, and given up with it.
             (
                 Outbound::ApprovalAsk {
                     ask,
@@ -103,7 +104,11 @@ impl<O: Write, E: Write> Renderer<O, E> {
                 _,
             ) if self.watching => self.notice(
                 Level::Warning,
-                &format!("{tool_name} asks for approval: {description} (ask {ask})"),
+                &format!(
+                    "{} asks for approval: {} (ask {ask})",
+                    approval_text(tool_name),
+                    approval_text(description)
+                ),
             ),
             (Outbound::ApprovalWithdrawn { ask }, _) if self.watching => {
                 self.note(Tone::Dim, &format!("(approval ask {ask} withdrawn)"));
@@ -174,126 +179,4 @@ impl<O: Write, E: Write> Renderer<O, E> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::render::tests::{status_of, wire_frame};
-
-    fn idle(queued: usize) -> Outbound {
-        let mut status = status_of(State::Idle, "m");
-        status.queued = queued;
-        Outbound::Status(status)
-    }
-
-    #[test]
-    fn input_from_another_program_queued_while_the_prompt_is_open_is_announced_above_it() {
-        let (mut out, mut err) = (Vec::new(), Vec::new());
-        let (tx, rx) = std::sync::mpsc::channel();
-        {
-            let mut r = Renderer::new(&mut out, &mut err, false, false);
-            r.frame(&wire_frame(1, idle(0)), Instant::now());
-            r.prompt_opens(Some(tx));
-            r.frame(&wire_frame(2, idle(1)), Instant::now());
-            // Already said: the same count again says nothing.
-            r.frame(&wire_frame(3, idle(1)), Instant::now());
-            r.prompt_closes(None);
-            // Not prompting: the turn about to run shows itself.
-            r.frame(&wire_frame(4, idle(2)), Instant::now());
-        }
-        let above: Vec<String> = rx.try_iter().collect();
-        assert_eq!(above.len(), 1, "{above:?}");
-        assert!(above[0].contains("press Enter"), "{above:?}");
-        assert!(err.is_empty() && out.is_empty());
-    }
-
-    fn approval_ask(ask: u64) -> Outbound {
-        Outbound::ApprovalAsk {
-            ask,
-            tool_name: "Bash".into(),
-            tool_call_id: Some("call-1".into()),
-            description: "delete the build dir".into(),
-            preview: "rm -rf build".into(),
-            key: None,
-        }
-    }
-
-    fn answered(ask: u64, answer: Answer, by: Answerer) -> Outbound {
-        Outbound::ApprovalAnswered { ask, answer, by }
-    }
-
-    #[test]
-    fn an_approval_ask_and_its_ending_are_lines_for_a_watcher() {
-        let (mut out, mut err) = (Vec::new(), Vec::new());
-        {
-            let mut r = Renderer::new(&mut out, &mut err, false, false).watching();
-            r.frame(&wire_frame(1, approval_ask(3)), Instant::now());
-            // The terminal's own question on the same ask: said already.
-            let twin = Outbound::Ask {
-                text: "Allow Bash? [y]es / [a]lways / [N]o: ".into(),
-                approval: Some(3),
-            };
-            r.frame(&wire_frame(2, twin), Instant::now());
-            r.frame(
-                &wire_frame(3, Outbound::ApprovalWithdrawn { ask: 3 }),
-                Instant::now(),
-            );
-            r.frame(&wire_frame(4, approval_ask(4)), Instant::now());
-            r.frame(
-                &wire_frame(5, answered(4, Answer::Deny, Answerer::Terminal)),
-                Instant::now(),
-            );
-            r.frame(&wire_frame(6, approval_ask(5)), Instant::now());
-            r.frame(
-                &wire_frame(7, answered(5, Answer::Allow, Answerer::Peer)),
-                Instant::now(),
-            );
-        }
-        let err = String::from_utf8(err).unwrap();
-        assert!(
-            err.contains("Bash asks for approval: delete the build dir"),
-            "{err}"
-        );
-        assert!(!err.contains("[y]es"), "the question twice: {err}");
-        assert!(err.contains("withdrawn"), "{err}");
-        assert!(
-            err.contains("ask 4 answered at its terminal: deny"),
-            "{err}"
-        );
-        assert!(
-            err.contains("ask 5 answered by another program: allow"),
-            "{err}"
-        );
-    }
-
-    /// At the conversation's own terminal an approval ask is the terminal's
-    /// own question: its frames add no line, except a peer's answer, which
-    /// says why the question ended.
-    #[test]
-    fn at_its_own_terminal_only_a_peers_answer_is_a_line() {
-        let (mut out, mut err) = (Vec::new(), Vec::new());
-        {
-            let mut r = Renderer::new(&mut out, &mut err, false, false);
-            r.frame(&wire_frame(1, approval_ask(3)), Instant::now());
-            r.frame(
-                &wire_frame(2, Outbound::ApprovalWithdrawn { ask: 3 }),
-                Instant::now(),
-            );
-            r.frame(&wire_frame(3, approval_ask(4)), Instant::now());
-            r.frame(
-                &wire_frame(4, answered(4, Answer::Deny, Answerer::Terminal)),
-                Instant::now(),
-            );
-        }
-        assert!(err.is_empty(), "{}", String::from_utf8_lossy(&err));
-        {
-            let mut r = Renderer::new(&mut out, &mut err, false, false);
-            r.frame(&wire_frame(1, approval_ask(5)), Instant::now());
-            r.frame(
-                &wire_frame(2, answered(5, Answer::Deny, Answerer::Peer)),
-                Instant::now(),
-            );
-        }
-        let err = String::from_utf8(err).unwrap();
-        assert!(err.contains("Another program denied it."), "{err}");
-        assert!(out.is_empty());
-    }
-}
+mod tests;

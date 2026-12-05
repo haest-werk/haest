@@ -17,6 +17,14 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   request without one (`MissingSessionID`). `CompatOptions`,
   `AnthropicOptions` and `ResponsesOptions` gain `with_session_header`.
   This adds a key to `providers.json`.
+- haest-mods: `approval_text`, an approval ask's text (its tool name,
+  description or preview) as a front end draws it for the human to
+  decide on. Every control character but a newline, every character that
+  reorders text or draws as nothing or as blank cells, and every
+  whitespace character but a space and a newline shows as its escape
+  (`\u{202e}`, `\u{3164}`), a tab as `⟨tab⟩`. It is the escape haest-cli's
+  approval question always drew its text with, now in one place that
+  haest-cli and haest-gui both draw approval text through (Fixes, below).
 
 ### Fixes
 
@@ -41,6 +49,22 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   is wherever haest escapes the bidi controls and zero-width characters
   around it (an approval's command, a tool's output, the answer, a
   watcher's notices). It now shows as `\u{2065}` there, as they do.
+- haest-cli: `haest ctl events` drew an approval ask's tool name and
+  description with only control characters and bidi controls escaped, so
+  a character that draws blank or as nothing (a Hangul filler, U+2800, a
+  variation selector, a tag character) went out as it is, and a run of
+  them could push the rest of the description out of sight. So did the
+  line for a call an earlier ALWAYS let through (at the conversation's
+  own terminal, in `haest attach` and in `haest ctl events`), and the
+  lines saying an ask waits for the terminal or was denied since nobody
+  could answer it. Each now draws the ask's text as the approval question
+  does, through `haest_mods::approval_text`.
+- haest-gui: the approval panel drew an ask's tool name, description,
+  preview and key, and the stream its lines about asks, with nothing
+  escaped: a bidi control (U+202E) could reorder a command, and a
+  character that draws as nothing or as blank cells could hide part of
+  it. They are now drawn through `haest_mods::approval_text`, as haest-cli
+  draws them.
 
 ## 0.11.1 (2026-12-05)
 

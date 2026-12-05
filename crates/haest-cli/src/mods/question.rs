@@ -1,9 +1,9 @@
 //! An approval asked on the terminal: the command as it runs, with nothing in
-//! it that can hide part of it, then what is asked, last.
+//! it that can hide part of it ([`approval_text`]), then what is asked, last.
 
-use haest::mods::ApprovalRequest;
+use haest::mods::{ApprovalRequest, approval_text};
 
-use crate::render::{Asked, Kind, inert};
+use crate::render::{Asked, Kind};
 
 /// A command longer than this many characters is counted where it is asked.
 const LONG: usize = 500;
@@ -38,7 +38,8 @@ pub(crate) fn asked(req: &ApprovalRequest) -> String {
     if preview.is_empty() || preview == req.description.trim() {
         return asked;
     }
-    let command = visible(&squeezed(&inert(preview)));
+    let counted = squeezed(preview);
+    let command = approval_text(&counted);
     let (lines, chars) = (command.lines().count(), command.chars().count());
     let above = match (lines, chars > LONG) {
         (1, false) => String::new(),
@@ -53,40 +54,7 @@ pub(crate) fn asked(req: &ApprovalRequest) -> String {
 /// `text` as the terminal shows it, each further line indented under the
 /// first.
 fn shown(text: &str) -> String {
-    visible(&inert(text)).replace('\n', "\n  ")
-}
-
-/// How a tab is shown: the word break bash makes of it, in notation that is
-/// not shell syntax (`\t` would read as the letter `t`).
-const TAB: &str = "⟨tab⟩";
-
-/// `text`, [`inert`] already, with nothing in it that passes for a space or
-/// draws as nothing: a tab as [`TAB`], and any other whitespace but a space
-/// or a newline, and every [`blank`] character, as its escape.
-fn visible(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '\t' => out.push_str(TAB),
-            c if (c.is_whitespace() && !c.is_ascii()) || blank(c) => {
-                out.extend(c.escape_unicode());
-            }
-            c => out.push(c),
-        }
-    }
-    out
-}
-
-/// Not whitespace, yet drawn as blank cells or as nothing: the Hangul
-/// fillers, the blank braille pattern, the musical null notehead, and the
-/// default-ignorable code points [`inert`] leaves as they are.
-fn blank(c: char) -> bool {
-    matches!(c,
-        '\u{00ad}' | '\u{034f}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}'
-        | '\u{180b}'..='\u{180f}' | '\u{206a}'..='\u{206f}' | '\u{2800}' | '\u{3164}'
-        | '\u{fe00}'..='\u{fe0f}' | '\u{ffa0}' | '\u{fff0}'..='\u{fff8}'
-        | '\u{1bca0}'..='\u{1bca3}' | '\u{1d159}' | '\u{1d173}'..='\u{1d17a}'
-        | '\u{e0000}'..='\u{e0fff}')
+    approval_text(text).replace('\n', "\n  ")
 }
 
 /// Spaces and tabs: what pads a command.
@@ -134,7 +102,8 @@ const INDENT: usize = 40;
 fn counted_padding(line: &str) -> String {
     let body = line.trim_start_matches(pads);
     let indent = &line[..line.len() - body.len()];
-    let tab = TAB.chars().count();
+    // A tab's width as the question draws it.
+    let tab = approval_text("\t").chars().count();
     let width: usize = indent
         .chars()
         .map(|c| if c == '\t' { tab } else { 1 })

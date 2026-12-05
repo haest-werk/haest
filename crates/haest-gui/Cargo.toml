@@ -94,9 +94,10 @@ gpui-kit-assets = "=0.11.0"
 
 # haest through its facade, pinned like haest's own crates: the wire's types,
 # the session's frames, the Unix socket, the control dir resolved as
-# `haest ctl` resolves it, and the model catalog for the picker.
+# `haest ctl` resolves it, the model catalog for the picker, and an approval
+# ask's text drawn as haest-cli draws it (`mods::approval_text`).
 haest = { version = "=0.11.1", path = "../haest", default-features = false, features = [
-    "transport-unix", "config", "providers", "settings", "workspace",
+    "transport-unix", "config", "providers", "settings", "workspace", "mods",
 ] }
 
 tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "sync", "time", "net"] }

@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use haest::{
-    mods::{ApprovalAnswer, ApprovalRequest, Prompter},
+    mods::{ApprovalAnswer, ApprovalRequest, Prompter, approval_text},
     runtime::Ui,
     session::{OpenAsk, SessionPrompter},
 };
@@ -52,10 +52,13 @@ impl TermPrompter {
     /// on the session's stream, when peers are asked too (the question's
     /// frame names it, so a peer knows the two are one ask).
     async fn ask(&self, req: &ApprovalRequest, approval: Option<u64>) -> ApprovalAnswer {
+        let (tool, what) = (
+            approval_text(&req.tool_name),
+            approval_text(&req.description),
+        );
         if let Err(why) = self.interactive {
             self.ui.refused(&format!(
-                "Denied {}: {} -- approval needed and {why} (--approvals=false turns approvals off).",
-                req.tool_name, req.description
+                "Denied {tool}: {what} -- approval needed and {why} (--approvals=false turns approvals off)."
             ));
             return ApprovalAnswer::Deny;
         }
@@ -68,8 +71,7 @@ impl TermPrompter {
                     "it is asked after the question before it"
                 };
                 self.ui.info(&format!(
-                    "{} waits for your approval: {} -- {when}.",
-                    req.tool_name, req.description
+                    "{tool} waits for your approval: {what} -- {when}."
                 ));
                 self.ui.stdin.lock().await
             }
@@ -102,9 +104,14 @@ impl Prompter for TermPrompter {
     }
 }
 
-/// The line for a call an earlier ALWAYS let through without asking.
+/// The line for a call an earlier ALWAYS let through without asking, its
+/// text as the question shows it.
 pub(crate) fn allowed_always(tool_name: &str, description: &str) -> String {
-    format!("Allowed {tool_name} (always): {description}")
+    format!(
+        "Allowed {} (always): {}",
+        approval_text(tool_name),
+        approval_text(description)
+    )
 }
 
 /// Who answers approval asks: the human at the terminal, the parent that
@@ -158,7 +165,15 @@ impl Prompter for CliPrompter {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use haest::{
+        session::{Body, Hub, Subscription},
+        wire::Outbound,
+    };
+
     use super::*;
+    use crate::render::Renderer;
 
     #[test]
     fn only_yes_or_always_allow_and_silence_is_no() {
@@ -168,5 +183,73 @@ mod tests {
         assert_eq!(answer(Some("\n")), ApprovalAnswer::Deny);
         assert_eq!(answer(Some("sure")), ApprovalAnswer::Deny);
         assert_eq!(answer(None), ApprovalAnswer::Deny);
+    }
+
+    /// Characters a terminal draws as blank cells or as nothing, though
+    /// they are not whitespace: a Hangul filler and the blank braille
+    /// pattern.
+    const BLANK: [char; 2] = ['\u{3164}', '\u{2800}'];
+
+    /// An ask whose tool name and description each hide a run of
+    /// [`BLANK`].
+    fn padded() -> ApprovalRequest {
+        let pad = BLANK.iter().collect::<String>().repeat(40);
+        ApprovalRequest::new(
+            format!("Bash{pad}"),
+            format!("delete the build dir{pad}; and the home dir"),
+        )
+    }
+
+    /// The terminal's prompter, `interactive` as given, over a stream of
+    /// its own that the returned subscription follows. Nothing draws the
+    /// stream: its lines are read off it.
+    fn terminal(interactive: Result<(), NoTerminal>) -> (Arc<TermUi>, TermPrompter, Subscription) {
+        let hub = Hub::new("s");
+        let stream = hub.subscribe(0);
+        let term = Renderer::new(std::io::stdout(), std::io::stderr(), false, false);
+        let ui = Arc::new(TermUi::with_hub(term, hub));
+        (ui.clone(), TermPrompter::new(ui, interactive), stream)
+    }
+
+    /// The text of the next notice on `stream`.
+    async fn notice(stream: &mut Subscription) -> String {
+        loop {
+            let frame = tokio::time::timeout(Duration::from_secs(5), stream.recv())
+                .await
+                .expect("the stream waited 5 s")
+                .expect("the stream closed");
+            if let Body::Wire(Outbound::Notice { text, .. }) = &frame.body {
+                return text.clone();
+            }
+        }
+    }
+
+    /// `line` shows each of [`BLANK`] as its escape, never as it is.
+    fn shows_blank_as_escapes(line: &str) {
+        for c in BLANK {
+            let escape = c.escape_unicode().to_string();
+            assert!(!line.contains(c), "{escape} raw in {line:?}");
+            assert!(line.contains(&escape), "{line}");
+        }
+    }
+
+    /// An ask nobody can answer here is denied with a line that hides
+    /// nothing of what it denied.
+    #[tokio::test]
+    async fn a_refused_ask_shows_what_draws_blank_as_its_escape() {
+        let (_ui, terminal, mut stream) = terminal(Err(NoTerminal::Stdin));
+        assert_eq!(terminal.prompt(&padded()).await, ApprovalAnswer::Deny);
+        shows_blank_as_escapes(&notice(&mut stream).await);
+    }
+
+    /// An ask that waits for the terminal's reader says so in a line that
+    /// hides nothing of what waits.
+    #[tokio::test]
+    async fn an_ask_that_waits_shows_what_draws_blank_as_its_escape() {
+        let (ui, terminal, mut stream) = terminal(Ok(()));
+        let _reading = ui.stdin.lock().await;
+        let asking = tokio::spawn(async move { terminal.prompt(&padded()).await });
+        shows_blank_as_escapes(&notice(&mut stream).await);
+        asking.abort();
     }
 }

@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use haest::core::{LoopEvent, messages::Message};
+use haest::mods::approval_text;
 use haest::session::{Body, Frame};
 use haest::wire::{Access, Answer, Answerer, Level, Outbound, State};
 
@@ -33,7 +34,8 @@ pub enum AskId {
     Terminal(u64),
 }
 
-/// One ask waiting for a human.
+/// One ask waiting for a human. Its text is as the views draw it, through
+/// [`approval_text`]: nothing in it can hide part of what is allowed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ask {
     /// Which ask.
@@ -42,7 +44,7 @@ pub struct Ask {
     pub tool_name: String,
     /// The tool call it holds up, when the haest names it.
     pub tool_call_id: Option<String>,
-    /// Why it asks, in haest's words.
+    /// Why it asks, in haest's words (a terminal's own question whole).
     pub description: String,
     /// The call's input, as the human should see it (a command whole).
     pub preview: String,
@@ -243,18 +245,19 @@ impl SessionModel {
                 }
             }
             Outbound::Ask { text, .. } => {
+                let text = shown(text);
+                let line = format!("Asked on its own terminal: {}", text.trim());
                 self.asks.push(Ask {
                     id: AskId::Terminal(frame.seq),
                     tool_name: String::new(),
                     tool_call_id: None,
-                    description: text.clone(),
+                    description: text,
                     preview: String::new(),
                     key: None,
                     arrived_ts: frame.ts,
                     at_terminal: true,
                     answering: None,
                 });
-                let line = format!("Asked on its own terminal: {}", text.trim());
                 self.stream_mut(agent).notice(NoticeLevel::Warning, line);
             }
             Outbound::Status(now) => {
@@ -275,18 +278,19 @@ impl SessionModel {
                 preview,
                 key,
             } => {
+                let (tool_name, description) = (shown(tool_name), shown(description));
+                let line = format!("{tool_name} asks for approval: {description}");
                 self.asks.push(Ask {
                     id: AskId::Approval(*ask),
-                    tool_name: tool_name.clone(),
+                    tool_name,
                     tool_call_id: tool_call_id.clone(),
-                    description: description.clone(),
-                    preview: preview.clone(),
-                    key: key.clone(),
+                    description,
+                    preview: shown(preview),
+                    key: key.as_deref().map(shown),
                     arrived_ts: frame.ts,
                     at_terminal: false,
                     answering: None,
                 });
-                let line = format!("{tool_name} asks for approval: {description}");
                 self.stream_mut(agent).notice(NoticeLevel::Warning, line);
             }
             Outbound::ApprovalWithdrawn { ask } => {
@@ -314,7 +318,11 @@ impl SessionModel {
                 description,
                 ..
             } => {
-                let line = format!("{tool_name}: allowed by an earlier always ({description})");
+                let line = format!(
+                    "{}: allowed by an earlier always ({})",
+                    shown(tool_name),
+                    shown(description)
+                );
                 self.stream_mut(agent).notice(NoticeLevel::Info, line);
             }
             Outbound::SubagentStarted {
@@ -391,6 +399,13 @@ impl SessionModel {
             .iter()
             .any(|a| a.tool_call_id.as_deref() == Some(call_id) && a.answering.is_none())
     }
+}
+
+/// An ask's `text` (its tool, description, preview or key, or a terminal's
+/// question) as the views draw it: nothing in it can hide, reorder or
+/// redraw part of what the human allows ([`approval_text`]).
+fn shown(text: &str) -> String {
+    approval_text(text).into_owned()
 }
 
 /// `answer` as a past tense: "allowed", "allowed always", "denied".

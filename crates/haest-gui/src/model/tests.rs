@@ -654,6 +654,66 @@ fn a_terminal_ask_is_shown_not_answerable_and_leaves_when_a_tool_answers() {
     assert!(s.asks.is_empty());
 }
 
+/// Nothing in an ask's text can hide or reorder part of it: in the
+/// approval panel (its tool, description, preview and key, and a
+/// terminal's own question) and in the stream's lines about it, a bidi
+/// override and a character that draws blank show as their escapes.
+#[test]
+fn an_asks_text_shows_what_could_hide_part_of_it() {
+    let pad = "\u{3164}".repeat(40);
+    let mut s = session();
+    let hiding = Outbound::ApprovalAsk {
+        ask: 1,
+        tool_name: format!("Bash{pad}"),
+        tool_call_id: None,
+        description: format!("list the files \u{202e}dlihc\u{202c}{pad}"),
+        preview: format!("ls{pad}; rm -rf ~ #\u{202e}"),
+        key: Some(format!("ls{pad}")),
+    };
+    let at_terminal = Outbound::Ask {
+        text: format!("Allow Bash? ls{pad}; rm -rf ~ #\u{202e}"),
+        approval: None,
+    };
+    let allowed = Outbound::ApprovalAuto {
+        tool_name: format!("Bash{pad}"),
+        tool_call_id: None,
+        description: format!("list the files{pad}; rm -rf ~ #\u{202e}"),
+        key: None,
+    };
+    s.apply(&frame(1, 1, main_path(), hiding));
+    s.apply(&frame(2, 2, main_path(), at_terminal));
+    s.apply(&frame(3, 3, main_path(), allowed));
+
+    let ask = &s.asks[0];
+    for (part, text) in [("description", &ask.description), ("preview", &ask.preview)] {
+        assert!(!text.contains(['\u{202e}', '\u{3164}']), "{part}: {text:?}");
+        assert!(text.contains(r"\u{3164}"), "{part}: {text}");
+    }
+    let mut drawn: Vec<&str> = s
+        .asks
+        .iter()
+        .flat_map(|a| [&a.tool_name, &a.description, &a.preview])
+        .map(String::as_str)
+        .chain(s.asks.iter().filter_map(|a| a.key.as_deref()))
+        .collect();
+    drawn.extend(
+        kinds(s.stream(MAIN).unwrap())
+            .into_iter()
+            .filter_map(|k| match k {
+                ItemKind::Notice { text, .. } => Some(text.as_str()),
+                _ => None,
+            }),
+    );
+    // Two asks' three parts, one key, three lines.
+    assert_eq!(drawn.len(), 2 * 3 + 1 + 3, "{drawn:?}");
+    for text in drawn {
+        assert!(
+            !text.contains(['\u{202e}', '\u{202c}', '\u{3164}']),
+            "{text:?}"
+        );
+    }
+}
+
 #[test]
 fn a_watch_socket_cannot_answer() {
     let mut s = SessionModel::new("s1", Access::Watch);

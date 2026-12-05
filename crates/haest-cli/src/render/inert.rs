@@ -9,6 +9,9 @@ use std::{
 };
 
 use haest::config::Markdown;
+// `inert` and `hides` are haest-mods': its `approval_text` escapes what
+// `inert` does and more, from the one list of characters that hide text.
+pub(crate) use haest::mods::__private::text::{hides, inert};
 
 use super::{
     Renderer,
@@ -115,37 +118,6 @@ pub(crate) fn is_a_file(out: &impl AsFd) -> bool {
 pub(crate) fn file_type(fd: &impl AsFd) -> Option<std::fs::FileType> {
     let file = std::fs::File::from(fd.as_fd().try_clone_to_owned().ok()?);
     file.metadata().ok().map(|m| m.file_type())
-}
-
-/// `text` with nothing in it a terminal acts on: every control character but
-/// a newline and a tab, and every character that reorders or hides text, as
-/// its escape (`\u{1b}`, `\r`, `\u{202e}`). An escape is printable, so a
-/// second pass changes nothing.
-pub(crate) fn inert(text: &str) -> Cow<'_, str> {
-    let acts = |c: char| hides(c) || (c.is_control() && c != '\n' && c != '\t');
-    if !text.chars().any(acts) {
-        return Cow::Borrowed(text);
-    }
-    let mut out = String::with_capacity(text.len() + 16);
-    for c in text.chars() {
-        if hides(c) {
-            out.extend(c.escape_unicode());
-        } else if acts(c) {
-            out.extend(c.escape_default());
-        } else {
-            out.push(c);
-        }
-    }
-    Cow::Owned(out)
-}
-
-/// Bidi controls and zero-width characters: they reorder text or hide it.
-/// U+2065, unassigned between them, is default-ignorable: a terminal draws
-/// it as nothing too.
-pub(crate) fn hides(c: char) -> bool {
-    matches!(c,
-        '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
-        | '\u{2060}'..='\u{2069}' | '\u{feff}')
 }
 
 /// `text` cut to `max` characters, its last one `…` when it is cut.

@@ -200,6 +200,10 @@ pub enum Outbound {
     /// it with `approval_answer`. A conversation at a terminal asks there
     /// too ([`Ask`](Self::Ask) with this `approval`): the first answer wins,
     /// and [`ApprovalAnswered`](Self::ApprovalAnswered) says whose it was.
+    /// Its `tool_name`, `description` and `preview` come from a mod and the
+    /// model's call: a peer draws them with every character that could
+    /// hide, reorder or redraw part of them as its escape (in Rust,
+    /// haest-mods' `approval_text`).
     ApprovalAsk {
         /// The ask's number, for the answer.
         ask: u64,

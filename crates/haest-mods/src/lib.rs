@@ -243,7 +243,10 @@
 //! [`ModUi::ask`]; most hosts answer it through an [`ApprovalGate`] over
 //! their own [`Prompter`] (a terminal question, a dialog). An ALWAYS answer
 //! covers the same command only, never the whole tool. [`ApprovalGate`'s
-//! example](ApprovalGate#examples) builds such a host.
+//! example](ApprovalGate#examples) builds such a host. Whatever draws an
+//! ask's text for the human (its tool name, description and preview, at a
+//! terminal, in a window, or read off the wire by a peer) draws it through
+//! [`approval_text`], so nothing in it can hide part of what they allow.
 //!
 //! ```
 //! assert!(haest_mods::irreversible_reason("git push --force").is_some());
@@ -313,6 +316,13 @@ pub mod __private {
     pub mod anvil {
         pub use crate::anvil::stamp::{claims_an_answer, split_frame, unframed};
     }
+
+    /// The part of [`approval_text`](crate::approval_text)'s escape that
+    /// keeps a terminal from acting on text: haest-cli draws every text
+    /// through `inert`, and splits its status reports on what `hides`.
+    pub mod text {
+        pub use crate::ask::{hides, inert};
+    }
 }
 
 pub use anvil::AnvilMod;
@@ -320,7 +330,7 @@ pub use api::{Before, Mod, ModRef, ModToolCall, Step, TurnEnd};
 pub use approval::{
     ApprovalMod, AutoJudge, AutoJudgeRef, BashVerdict, SHELL_TOOLS, irreversible_reason,
 };
-pub use ask::{ApprovalDecision, ApprovalRequest};
+pub use ask::{ApprovalDecision, ApprovalRequest, approval_text};
 pub use decision::{Compact, ModelAfterDecision, ModelBeforeDecision, TurnEndDecision};
 pub use decorate::{ModSystemPrompt, ModTools};
 pub use env::{ModEnv, ModUi, ModUiRef};

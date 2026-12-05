@@ -96,39 +96,6 @@ fn a_blank_drawing_character_shows_as_its_escape() {
     }
 }
 
-/// Every default-ignorable code point (`Default_Ignorable_Code_Point` in
-/// Unicode 18.0's DerivedCoreProperties.txt, its 27 lines as 17 ranges)
-/// draws as nothing, so each shows as its escape. U+2065, unassigned, was
-/// the one neither `hides` nor `blank` held.
-#[test]
-fn every_default_ignorable_code_point_shows_as_its_escape() {
-    const IGNORABLE: &[(u32, u32)] = &[
-        (0x00ad, 0x00ad),
-        (0x034f, 0x034f),
-        (0x061c, 0x061c),
-        (0x115f, 0x1160),
-        (0x17b4, 0x17b5),
-        (0x180b, 0x180f),
-        (0x200b, 0x200f),
-        (0x202a, 0x202e),
-        (0x2060, 0x206f),
-        (0x3164, 0x3164),
-        (0xfe00, 0xfe0f),
-        (0xfeff, 0xfeff),
-        (0xffa0, 0xffa0),
-        (0xfff0, 0xfff8),
-        (0x1bca0, 0x1bca3),
-        (0x1d173, 0x1d17a),
-        (0xe0000, 0xe0fff),
-    ];
-    let chars = IGNORABLE.iter().flat_map(|&(a, b)| a..=b);
-    for c in chars.filter_map(char::from_u32) {
-        let q = question(&ask(&format!("rm -rf ./build{c}")));
-        assert!(!q.contains(c), "{} raw in the question", c.escape_unicode());
-        assert!(q.contains(&c.escape_unicode().to_string()), "{q}");
-    }
-}
-
 /// A tab shows as the word break bash makes of it, never as `\t`, which
 /// bash would read as the letter `t`.
 #[test]
