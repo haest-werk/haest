@@ -212,6 +212,11 @@ below).
   a frame was handled reached no listener. The watch keeps one listener
   now, and so do print mode's wait for background work and a slash
   command Ctrl+C gives up.
+- haest-cli: with the TUI's pane up and `term_status` on, a status report
+  (OSC 7501, OSC 9;4) could land in the middle of one of the pane's
+  frames, cutting a color sequence in two: the terminal then printed the
+  rest of it (`;48;2;92;44;53m`) as text. A report now waits for the
+  frame's end.
 - haest-wire: a frame carrying a word this haest does not know (one a
   newer haest adds) failed to read, and a peer dropped the frame whole: an
   `approval_answered` with a new `by` or `answer` left its ask queued for

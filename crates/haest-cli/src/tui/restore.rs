@@ -107,7 +107,7 @@ pub(super) fn set_top(row: u16) {
 /// Held while the pane writes to the terminal: Err once the terminal is
 /// restored, when the pane must write nothing more.
 pub(super) fn writing() -> io::Result<MutexGuard<'static, ()>> {
-    let held = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
+    let held = between_frames();
     if ARMED.load(Ordering::SeqCst) {
         Ok(held)
     } else {
@@ -115,11 +115,25 @@ pub(super) fn writing() -> io::Result<MutexGuard<'static, ()>> {
     }
 }
 
+/// Held while something else writes to the terminal the pane draws on (a
+/// status report), whether the pane is up or not: what it writes lands
+/// between two of the pane's frames, never inside one, where it would cut
+/// an escape sequence in two.
+pub(crate) fn between_frames() -> MutexGuard<'static, ()> {
+    WRITING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Whether the pane's frames are held off now ([`between_frames`]).
+#[cfg(test)]
+pub(crate) fn frames_held_off() -> bool {
+    WRITING.try_lock().is_err()
+}
+
 /// The terminal as haest found it: the pane's rows blanked, the caret
 /// shown, keys cooked. A second call does nothing; with no pane up, nor
 /// does the first.
 pub(crate) fn now() {
-    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
+    let _writing = between_frames();
     undo();
 }
 
