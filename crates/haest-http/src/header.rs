@@ -1,12 +1,16 @@
 //! What HTTP takes as a header's name.
 
-/// Whether `name` can go out as a header's name: one or more of RFC 9110's
+/// The longest header name the `http` crate takes, in bytes (its
+/// `MAX_HEADER_NAME_LEN`).
+const MAX_NAME_LEN: usize = 65_535;
+
+/// Whether `name` can go out as a header's name: 1 to 65,535 of RFC 9110's
 /// token characters, letters, digits and ``!#$%&'*+-.^_`|~``, which is what
-/// the `http` crate (and so reqwest) takes. An empty name, a space, a `:` or
-/// a character past ASCII cannot.
+/// the `http` crate (and so reqwest) takes. An empty name, a longer one, a
+/// space, a `:` or a character past ASCII cannot.
 pub fn is_header_name(name: &str) -> bool {
     let token = |b: u8| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b);
-    !name.is_empty() && name.bytes().all(token)
+    (1..=MAX_NAME_LEN).contains(&name.len()) && name.bytes().all(token)
 }
 
 #[cfg(test)]
@@ -33,6 +37,13 @@ mod tests {
         }
     }
 
+    /// The `http` crate takes a name of at most 65,535 bytes.
+    #[test]
+    fn a_header_name_past_65535_bytes_is_refused() {
+        assert!(is_header_name(&"a".repeat(65_535)));
+        assert!(!is_header_name(&"a".repeat(65_536)));
+    }
+
     /// The names the `http` crate takes, and so reqwest: what a check here
     /// lets through never fails the send.
     #[cfg(feature = "http")]
@@ -43,6 +54,11 @@ mod tests {
             let ours = std::str::from_utf8(&name).is_ok_and(is_header_name);
             let theirs = http::HeaderName::from_bytes(&name).is_ok();
             assert_eq!(ours, theirs, "{b:#04x}");
+        }
+        for len in [65_535, 65_536] {
+            let name = "a".repeat(len);
+            let theirs = http::HeaderName::from_bytes(name.as_bytes()).is_ok();
+            assert_eq!(is_header_name(&name), theirs, "{len} bytes");
         }
     }
 }
