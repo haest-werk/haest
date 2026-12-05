@@ -105,7 +105,23 @@
 //! # Ok(())
 //! # }
 //! ```
-
+//!
+// Built without its feature, an item the docs link is not there: the link
+// goes to docs.rs, which builds every feature.
+#![cfg_attr(
+    not(feature = "approvals"),
+    doc = concat!(
+        "[`SessionPrompter`]: https://docs.rs/haest-session/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest_session/struct.SessionPrompter.html\n",
+        "[`SessionPrompter::open`]: https://docs.rs/haest-session/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest_session/struct.SessionPrompter.html#method.open\n",
+        "[`OpenAsk`]: https://docs.rs/haest-session/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest_session/struct.OpenAsk.html",
+    )
+)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod aside;

@@ -740,3 +740,11 @@ Elsewhere:
   reader. A well-formed range on a PDF is refused with a correction
   (read the whole PDF); on any other file it is an input error. The range
   syntax is validated either way.
+- The `haest` facade's docs link its modules (`http`, `mods`, `tools`,
+  ...) and items in them. Built with its default features, or with every
+  feature (docs.rs), each link resolves; a link to an off feature's item
+  goes to docs.rs. Built with `default-features = false` and a subset of
+  features, a link to a default feature's module that is off does not
+  resolve: rustdoc warns, and draws it as plain text in its brackets
+  (`[http::HttpClient]`). Every subset links a different set, so only
+  those two builds are kept clean.

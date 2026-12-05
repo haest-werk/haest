@@ -172,7 +172,17 @@
 //!     println!("stopped {} subagents and {} jobs", stopped.subagents, stopped.jobs);
 //! }
 //! ```
-
+//!
+// Built without its feature, an item the docs link is not there: the link
+// goes to docs.rs, which builds every feature.
+#![cfg_attr(
+    not(feature = "session"),
+    doc = concat!(
+        "[`HubUi`]: https://docs.rs/haest-runtime/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest_runtime/struct.HubUi.html"
+    )
+)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 #[cfg(feature = "session")]

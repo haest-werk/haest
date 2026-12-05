@@ -84,7 +84,39 @@
 //! # Ok(())
 //! # }
 //! ```
-
+//!
+// Built without its feature, a transport the docs link is not there: the
+// link goes to docs.rs, which builds every feature.
+#![cfg_attr(
+    not(feature = "stdio"),
+    doc = concat!(
+        "[`Stdio`]: https://docs.rs/haest-transport/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest_transport/struct.Stdio.html"
+    )
+)]
+#![cfg_attr(
+    not(feature = "broker"),
+    doc = concat!(
+        "[`Broker`]: https://docs.rs/haest-transport/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest_transport/struct.Broker.html"
+    )
+)]
+#![cfg_attr(
+    not(feature = "unix"),
+    doc = concat!(
+        "[`UnixSocket`]: https://docs.rs/haest-transport/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest_transport/struct.UnixSocket.html\n",
+        "[`running_sessions`]: https://docs.rs/haest-transport/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest_transport/fn.running_sessions.html\n",
+        "[`connect_session`]: https://docs.rs/haest-transport/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest_transport/fn.connect_session.html",
+    )
+)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 use std::path::PathBuf;

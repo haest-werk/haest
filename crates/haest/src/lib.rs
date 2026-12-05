@@ -237,7 +237,73 @@
 //!   the model, warn the human, wind down, stop). A host adds its own
 //!   beside haest's; `cargo run -p haest --example threshold` runs two.
 //! - `cargo install haest-cli` gets the `haest` command line agent.
-
+//!
+// Built without its feature, a module the docs link is not there: the link
+// goes to docs.rs, which builds every feature.
+#![cfg_attr(
+    not(feature = "acp"),
+    doc = concat!("[`acp`]: https://docs.rs/haest/", env!("CARGO_PKG_VERSION"), "/haest/acp/")
+)]
+#![cfg_attr(
+    not(feature = "config"),
+    doc = concat!(
+        "[`config`]: https://docs.rs/haest/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest/config/"
+    )
+)]
+#![cfg_attr(
+    not(feature = "durable"),
+    doc = concat!(
+        "[`durable`]: https://docs.rs/haest/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest/durable/"
+    )
+)]
+#![cfg_attr(
+    not(feature = "prompt"),
+    doc = concat!(
+        "[`prompt`]: https://docs.rs/haest/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest/prompt/"
+    )
+)]
+#![cfg_attr(
+    not(feature = "runtime"),
+    doc = concat!(
+        "[`runtime`]: https://docs.rs/haest/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest/runtime/"
+    )
+)]
+#![cfg_attr(
+    not(feature = "session"),
+    doc = concat!(
+        "[`session`]: https://docs.rs/haest/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest/session/"
+    )
+)]
+#![cfg_attr(
+    not(feature = "testing"),
+    doc = concat!(
+        "[`core::testing`]: https://docs.rs/haest/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest/core/testing/"
+    )
+)]
+#![cfg_attr(
+    not(feature = "transport"),
+    doc = concat!(
+        "[`transport`]: https://docs.rs/haest/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest/transport/"
+    )
+)]
+#![cfg_attr(
+    not(feature = "wire"),
+    doc = concat!("[`wire`]: https://docs.rs/haest/", env!("CARGO_PKG_VERSION"), "/haest/wire/")
+)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 #[doc(inline)]

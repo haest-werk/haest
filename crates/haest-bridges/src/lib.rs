@@ -1,11 +1,11 @@
 //! Bridges: mods and hooks written outside Rust, speaking haest's mod
 //! protocol.
 //!
-//! A bridge is a [`Hook<E>`](haest_mods::Hook) or a [`Mod`](haest_mods::Mod)
+//! A bridge is a [`Hook<E>`][haest_mods::Hook] or a [`Mod`][haest_mods::Mod]
 //! that does three things for each event: encodes the event's payload, carries
 //! it to code that is not the host's Rust (a script, a process, a server),
 //! and decodes that code's answer as the event's decision. The payload and
-//! decision types are haest-mods' ([`Event`](haest_mods::Event)), and their
+//! decision types are haest-mods' ([`Event`][haest_mods::Event]), and their
 //! JSON is the words every bridge speaks (`{ deny }`, `{ input }`, `{ stop }`,
 //! `{ steer }`, `{ continue }`, `{ compact }`), so a handler means the same
 //! whichever bridge carries it. What a decision then does is haest-mods' too:
@@ -20,9 +20,9 @@
 //! | `shell` | a command per event, `ShellHook`: the event as JSON on its stdin, the decision on its stdout, exit 2 a blocking answer; run on the host by haest-workspace's real exec |
 //! | `http` | a POST per event, `HttpHook`: the event as the JSON body, the decision as the response's, through haest-http's `HttpClient` |
 //!
-//! `ShellHook` and `HttpHook` are [`Hook`](haest_mods::Hook)s, bound per
-//! event in a [`HookSet`](haest_mods::HookSet) with a
-//! [`Binding`](haest_mods::Binding)'s timeout, `on_error` and tool matcher
+//! `ShellHook` and `HttpHook` are [`Hook`][haest_mods::Hook]s, bound per
+//! event in a [`HookSet`][haest_mods::HookSet] with a
+//! [`Binding`][haest_mods::Binding]'s timeout, `on_error` and tool matcher
 //! like a Rust closure. Each speaks a dialect: `Haest` (the default, every
 //! event: the payload's own JSON with the event's name, the decision's own
 //! JSON back) or `Claude` (Claude Code's hook JSON, so its hook scripts run
@@ -30,16 +30,16 @@
 //! what each answer and exit code does, and what fails closed.
 //!
 //! A config file binds the same hooks with no Rust: haest-mods'
-//! [`HookSettings`](haest_mods::HookSettings) is the `hooks` setting
+//! [`HookSettings`][haest_mods::HookSettings] is the `hooks` setting
 //! (`[[hooks."tool.before"]]` entries, each a `command` or a `url`), and
 //! with `shell` or `http` on, `HookHost::bind` makes it the one
-//! [`HookSet`](haest_mods::HookSet) a conversation adds as a mod.
+//! [`HookSet`][haest_mods::HookSet] a conversation adds as a mod.
 //! haest-config reads it, haest-runtime binds it.
 //!
 //! A bridge proves it takes every decision as a Rust closure bound in a
-//! [`HookSet`](haest_mods::HookSet) does with haest-mods' `testing`
+//! [`HookSet`][haest_mods::HookSet] does with haest-mods' `testing`
 //! feature: `decision_cases` lists one answer per decision and what it must
-//! change, and `effect` drives an event through any [`Mods`](haest_mods::Mods).
+//! change, and `effect` drives an event through any [`Mods`][haest_mods::Mods].
 //! A test of an HTTP hook posts to haest-http's `testing::Server` (its
 //! `testing` feature). Like every `testing` module and feature in haest,
 //! both kits are for `dev-dependencies` only and outside semver.
@@ -115,7 +115,7 @@
 //! # A mod file in the loop
 //!
 //! The loop events run where the host put
-//! [`ModLoopHooks`](haest_mods::ModLoopHooks) around its hooks. This mod hides the
+//! [`ModLoopHooks`][haest_mods::ModLoopHooks] around its hooks. This mod hides the
 //! host's `Push` tool from the model, and holds every turn until the tests
 //! ran: `turn.end` keeps it going with a message.
 //!
@@ -197,7 +197,41 @@
 //! # #[cfg(not(feature = "js"))]
 //! # fn main() {}
 //! ```
-
+//!
+// Built with no bridge, the crate is empty and haest-mods, which the docs
+// link, is not a dependency: the links go to docs.rs.
+#![cfg_attr(
+    not(any(feature = "js", feature = "shell", feature = "http")),
+    doc = concat!(
+        "[haest_mods::Hook]: https://docs.rs/haest-mods/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest_mods/trait.Hook.html\n",
+        "[haest_mods::Mod]: https://docs.rs/haest-mods/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest_mods/trait.Mod.html\n",
+        "[haest_mods::Event]: https://docs.rs/haest-mods/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest_mods/trait.Event.html\n",
+        "[haest_mods::HookSet]: https://docs.rs/haest-mods/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest_mods/struct.HookSet.html\n",
+        "[haest_mods::Binding]: https://docs.rs/haest-mods/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest_mods/struct.Binding.html\n",
+        "[haest_mods::HookSettings]: https://docs.rs/haest-mods/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest_mods/struct.HookSettings.html\n",
+        "[haest_mods::Mods]: https://docs.rs/haest-mods/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest_mods/struct.Mods.html\n",
+        "[`haest_mods::load_mods`]: https://docs.rs/haest-mods/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest_mods/fn.load_mods.html\n",
+        "[haest_mods::ModLoopHooks]: https://docs.rs/haest-mods/",
+        env!("CARGO_PKG_VERSION"),
+        "/haest_mods/struct.ModLoopHooks.html",
+    )
+)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 #[cfg(any(feature = "shell", feature = "http"))]

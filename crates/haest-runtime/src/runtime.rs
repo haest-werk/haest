@@ -256,7 +256,7 @@ impl<U> Runtime<U> {
     ///
     /// With the `durable` setting on (feature `durable`), the turn is a
     /// durable run kept in the session file. A turn a resumed session
-    /// stopped part way in ([`unfinished_turn`](Self::unfinished_turn)), or
+    /// stopped part way in ([`unfinished_turn`][unfinished]), or
     /// one whose wait is over, goes on first, then `input` runs as a turn of
     /// its own; when that turn waits again, `input` ends that wait and is
     /// steered into it, as into a turn whose wait is not over. `input` does
@@ -273,6 +273,16 @@ impl<U> Runtime<U> {
     /// The whole call is one busy period ([`AgentControl::busy`](haest_core::AgentControl::busy)):
     /// a stop anywhere in it, between the turn that goes on and `input`'s
     /// included, keeps `input` from running.
+    ///
+    #[cfg_attr(feature = "durable", doc = "[unfinished]: Self::unfinished_turn")]
+    #[cfg_attr(
+        not(feature = "durable"),
+        doc = concat!(
+            "[unfinished]: https://docs.rs/haest-runtime/",
+            env!("CARGO_PKG_VERSION"),
+            "/haest_runtime/struct.Runtime.html#method.unfinished_turn"
+        )
+    )]
     pub async fn run(&mut self, input: &str, sink: &mut dyn EventSink) -> TurnOutcome {
         self.run_input(MainInput::own(input), sink).await
     }
