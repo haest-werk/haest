@@ -28,19 +28,27 @@ fn is_header_value(value: &str) -> bool {
     value.bytes().all(|b| b == b'\t' || !b.is_ascii_control())
 }
 
+/// The most of a header name an error or Debug output shows.
+const SHOWN_NAME_LEN: usize = 64;
+
 /// A header name as an error or Debug output shows it: its token
 /// characters (letters, digits and ``!#$%&'*+-.^_`|~``) up to the first
-/// that is not one, then `…` when it was cut there (`x(a)` as `x…`); a
-/// name with no other character shows whole. A name HTTP cannot carry may
-/// be a whole pasted header line (`Authorization: Bearer sk-...`, or with
-/// a space, a tab or an `=` for the `:`), and what follows the name is
-/// then a secret. What shows holds no control character.
+/// that is not one, and at most 64 of them, then `…` when it was cut
+/// (`x(a)` as `x…`); a shorter name with no other character shows whole.
+/// A name HTTP cannot carry may be a whole pasted header line
+/// (`Authorization: Bearer sk-...`, or with a space, a tab or an `=` for
+/// the `:`), and what follows the name is then a secret. What shows holds
+/// no control character.
 pub fn shown_header_name(name: &str) -> String {
-    match name.bytes().position(|b| !is_token(b)) {
-        // Every byte before it is ASCII, so the cut falls on a
-        // character's edge.
-        Some(end) => format!("{}…", &name[..end]),
-        None => name.to_owned(),
+    let tokens = name
+        .bytes()
+        .position(|b| !is_token(b))
+        .unwrap_or(name.len());
+    // Every byte before `tokens` is ASCII, so the cut falls on a
+    // character's edge.
+    match tokens.min(SHOWN_NAME_LEN) {
+        end if end == name.len() => name.to_owned(),
+        end => format!("{}…", &name[..end]),
     }
 }
 
@@ -78,7 +86,7 @@ fn check_header(name: &str, value: &str) -> Result<(), HeaderRefused> {
     if is_header_value(value) {
         Ok(())
     } else {
-        Err(HeaderRefused::Value(name.to_owned()))
+        Err(HeaderRefused::Value(shown_header_name(name)))
     }
 }
 
@@ -162,6 +170,28 @@ mod tests {
             };
             assert_eq!(shown_header_name(&name), shown, "{c:?}");
         }
+    }
+
+    /// A name shows at most its first 64 characters, then `…`: a name of
+    /// nothing but token characters past 65,535 bytes is refused, and an
+    /// error never holds 64 KiB of it, nor of a long name refused for its
+    /// value.
+    #[test]
+    fn a_shown_name_is_at_most_64_characters() {
+        let a = |n: usize| "a".repeat(n);
+        let cut = format!("{}…", a(64));
+        assert_eq!(shown_header_name(&a(64)), a(64));
+        assert_eq!(shown_header_name(&a(65)), cut);
+        assert_eq!(shown_header_name(&a(65_536)), cut);
+        assert_eq!(shown_header_name(&format!("{}: sk-1", a(100))), cut);
+        assert_eq!(
+            check_header_name(&a(65_536)),
+            Err(HeaderRefused::Name(cut.clone()))
+        );
+        assert_eq!(
+            check_headers(&[(a(100), "\n".into())]),
+            Err(HeaderRefused::Value(cut))
+        );
     }
 
     /// The `http` crate takes a name of at most 65,535 bytes.

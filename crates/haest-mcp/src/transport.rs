@@ -73,7 +73,7 @@ pub(crate) fn header_map(
             })?;
             let value =
                 HeaderValue::try_from(v.as_str()).map_err(|e| McpStartError::HeaderValue {
-                    name: k.clone(),
+                    name: shown_header_name(k),
                     source: e.into(),
                 })?;
             Ok((name, value))
@@ -127,6 +127,15 @@ mod tests {
         let bad = BTreeMap::from([("X-Bad".to_string(), "line\nbreak".to_string())]);
         let e = header_map(&bad).unwrap_err();
         assert!(matches!(e, McpStartError::HeaderValue { name, .. } if name == "X-Bad"));
+        // A name HTTP takes shows at most its first 64 characters.
+        let long = "x".repeat(100);
+        let bad = BTreeMap::from([(long, "line\nbreak".to_string())]);
+        let e = header_map(&bad).unwrap_err();
+        let cut = format!("{}…", "x".repeat(64));
+        assert!(
+            matches!(&e, McpStartError::HeaderValue { name, .. } if *name == cut),
+            "{e:?}"
+        );
         let bad = BTreeMap::from([("X Bad".to_string(), "v".to_string())]);
         let e = header_map(&bad).unwrap_err();
         assert_eq!(e.to_string(), "header \"X…\" has a name HTTP cannot carry");
