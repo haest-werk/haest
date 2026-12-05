@@ -1,0 +1,140 @@
+//! The conversation at the prompt, line after line, until the human quits
+//! or it ends under the prompt: the turns that wait run and the answer's
+//! ANVIL questions are asked before the prompt opens, the session is held
+//! while it is open, and a quit is guarded by what it would drop.
+
+use haest::{
+    runtime::Ui,
+    session::{Hold, SessionError},
+};
+use rustyline::error::ReadlineError;
+
+use super::{
+    handle,
+    quit::{QuitGuard, before_quitting},
+    read, send,
+};
+use crate::{
+    anvil::{self, Then},
+    prompt::Prompt,
+    run::Session,
+    term::TermUi,
+};
+
+/// How the conversation at the prompt stopped.
+pub(super) enum Stopped {
+    /// The human quit; the session is still held.
+    Quit(Hold),
+    /// The conversation ended under the prompt, with the line the human
+    /// typed as it did, which it never took: Enter on an empty line and
+    /// Ctrl+D come as an empty one, a wish to leave.
+    Ended(Option<String>),
+}
+
+/// Whether `e` is the conversation's end.
+fn ended(e: &anyhow::Error) -> bool {
+    matches!(e.downcast_ref::<SessionError>(), Some(SessionError::Closed))
+}
+
+/// The conversation at the prompt, until the human quits or it ends.
+pub(super) async fn converse(
+    session: &Session,
+    ui: &TermUi,
+    prompt: &Prompt,
+    first: Option<String>,
+) -> anyhow::Result<Stopped> {
+    // The human's last line until the conversation has taken it.
+    let mut untaken = None;
+    match prompting(session, ui, prompt, first, &mut untaken).await {
+        Err(e) if ended(&e) => Ok(Stopped::Ended(untaken)),
+        quit => quit.map(Stopped::Quit),
+    }
+}
+
+/// [`converse`] until the human quits: the session is still held then. The
+/// conversation's end is [`SessionError::Closed`], with the line the human
+/// typed as it came in `untaken` ([`Stopped::Ended`]).
+async fn prompting(
+    session: &Session,
+    ui: &TermUi,
+    prompt: &Prompt,
+    first: Option<String>,
+    untaken: &mut Option<String>,
+) -> anyhow::Result<Hold> {
+    let mut questions = anvil::questions(session).await?;
+    let mut go_on = match first {
+        Some(p) => handle(session, ui, &p).await?,
+        None => true,
+    };
+    let mut guard = QuitGuard::default();
+    // Kept from a Ctrl+D to the quit it asks for: what waits starts only if
+    // the human goes on.
+    let mut held: Option<Hold> = None;
+    loop {
+        if go_on {
+            guard.went_on();
+            // Every turn that waits runs before the prompt opens.
+            session.idle().await;
+        }
+        // No turn starts while the prompt is open, or while a quit is
+        // decided; the terminal is the prompt's (an approval ask waits for
+        // it to return).
+        let hold = match held.take() {
+            Some(hold) => hold,
+            None => session.hold().await?,
+        };
+        if go_on {
+            // The answer's ANVIL questions, asked before the prompt opens
+            // (still held: nothing starts meanwhile). The answers go as the
+            // human's next turn, after what already waited.
+            match anvil::ask(session, ui, &mut questions).await? {
+                Then::Prompt => {}
+                // Another program's input goes first, with no key pressed
+                // (it runs, or the gate holds it for the human's message).
+                Then::MovedOn => {
+                    drop(hold);
+                    continue;
+                }
+                Then::Stamps(stamps) => {
+                    send(session, hold, stamps).await?;
+                    continue;
+                }
+            }
+        } else {
+            let lost = session
+                .with(|rt| Box::pin(async move { before_quitting(rt).await }))
+                .await?;
+            match guard.quit(lost) {
+                Some(lost) => ui.warn(&lost),
+                None => return Ok(hold),
+            }
+        }
+        let line = read(prompt, ui).await?;
+        *untaken = match &line {
+            Ok(line) => Some(line.clone()),
+            Err(ReadlineError::Eof) => Some(String::new()),
+            Err(_) => None,
+        };
+        // Ctrl+D asks to quit: still held, so whether it may is decided
+        // before anything that waits can start.
+        if matches!(line, Err(ReadlineError::Eof)) {
+            held = Some(hold);
+        } else {
+            drop(hold);
+        }
+        go_on = match line {
+            Ok(line) if line.trim().is_empty() => true,
+            Ok(line) => {
+                prompt.remember(&line);
+                // What arrived while the prompt was open came first.
+                session.idle().await;
+                let go_on = handle(session, ui, &line).await?;
+                *untaken = None;
+                go_on
+            }
+            Err(ReadlineError::Interrupted) => true,
+            Err(ReadlineError::Eof) => false,
+            Err(e) => return Err(e.into()),
+        };
+    }
+}
