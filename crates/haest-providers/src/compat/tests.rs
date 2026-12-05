@@ -137,14 +137,21 @@ async fn unparseable_tool_arguments_are_surfaced_not_thrown() {
     );
 }
 
+/// The id it gets is the one its start streamed: a host that showed the
+/// call as it started finds its answer under it.
 #[tokio::test]
-async fn a_tool_call_streamed_without_an_id_gets_one() {
-    let (_, msg) = run(&[chunk(
+async fn a_tool_call_streamed_without_an_id_gets_one_from_its_start() {
+    let (events, msg) = run(&[chunk(
         json!({"tool_calls": [{"index": 0, "function": {"name": "X", "arguments": "{}"}}]}),
     )])
     .await;
     let call = msg.tool_calls().next().unwrap();
     assert!(call.id.starts_with("call_") && call.id.len() > 5);
+    let started = ProviderEvent::ToolCallStart {
+        id: call.id.clone(),
+        name: "X".into(),
+    };
+    assert!(events.contains(&started), "{events:?}");
 }
 
 pub(super) fn body_with(opts: &CompatOptions, model: &str, effort: Option<Effort>) -> Value {

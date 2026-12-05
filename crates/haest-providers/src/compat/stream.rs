@@ -151,8 +151,11 @@ fn apply_tool_delta(tc: &Value, st: &mut StreamState, out: &mut Vec<ProviderEven
         existing.args.push_str(&str_field(function, "arguments"));
         return;
     }
+    // A server that sends no id gets one here, as the call starts: its
+    // start and the answer carry the same id.
+    let id = Some(str_field(tc, "id")).filter(|id| !id.is_empty());
     let acc = ToolAcc {
-        id: str_field(tc, "id"),
+        id: id.unwrap_or_else(|| format!("call_{}", random_hex(8))),
         name: str_field(function, "name"),
         args: str_field(function, "arguments"),
     };
@@ -216,13 +219,8 @@ pub(crate) fn apply_chunk(
 }
 
 fn tool_part(t: ToolAcc) -> AssistantPart {
-    let id = if t.id.is_empty() {
-        format!("call_{}", random_hex(8))
-    } else {
-        t.id
-    };
     AssistantPart::ToolCall(ToolCall {
-        id,
+        id: t.id,
         name: t.name,
         input: parse_args(&t.args),
     })

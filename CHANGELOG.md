@@ -178,6 +178,11 @@ below).
   is now given as its start streams, so the start, the answer and the
   result carry the same id (docs/limitations.md: outside a durable run, a
   repeated id stays as the provider gave it).
+- haest-providers: a Chat Completions server that streams a tool call
+  without an id had the call's start go out with no id, and the answer
+  under the one haest makes up for it (`call_` and 8 hex digits), so an
+  editor over ACP kept a card for it pending. The id is now made as the
+  call starts, and both carry it.
 - haest-wire: a frame carrying a word this haest does not know (one a
   newer haest adds) failed to read, and a peer dropped the frame whole: an
   `approval_answered` with a new `by` or `answer` left its ask queued for
