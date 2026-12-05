@@ -117,6 +117,20 @@ impl fmt::Display for UnknownKey {
     }
 }
 
+/// A header name an entry sets that HTTP cannot carry (empty, or with a
+/// space, a `:` or another character no header name has), and where it was
+/// set: resolving the entry's provider fails with this, so no request goes
+/// out with it.
+#[derive(Debug, thiserror::Error)]
+#[error("{from}: {name:?} is not a header name")]
+pub(crate) struct HeaderNameRefused {
+    /// The providers.json key, or the field of an entry the host built in Rust.
+    pub(crate) from: &'static str,
+    /// The name as it was set: a header's name is no secret (Debug output
+    /// shows it).
+    pub(crate) name: String,
+}
+
 /// Why `<config dir>/providers.json` could not be read
 /// ([`load_custom_providers`](super::load_custom_providers)). Every variant's
 /// message names the file; the io or JSON error is the source. More variants

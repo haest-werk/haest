@@ -45,6 +45,7 @@ use std::{
 
 use haest_core::{
     KeySource, KeySourceRef,
+    error::BoxError,
     provider::{ModelError, ModelResolver, ProviderRef, ResolvedModel, parse_model_spec},
     remedy::Remedies,
 };
@@ -351,7 +352,9 @@ impl ProviderRegistry {
     /// [`ModelError::BadSpec`] or [`ModelError::UnknownProvider`] for a spec
     /// it cannot place, [`ModelError::MissingKey`] when a built-in's key is
     /// missing from the key source, and [`ModelError::Unavailable`] when the
-    /// providers.json entry cannot be used (the [`EntryProblem`] its source)
+    /// providers.json entry cannot be used (the [`EntryProblem`] its source),
+    /// names a header HTTP cannot carry (its `sessionHeader` or a name in its
+    /// `headers`: empty, or with a space or a `:`; the error names the key),
     /// or the provider's base URL (a built-in's `*_BASE_URL`, an entry's
     /// `baseURL`) has an `@` past its host or no host: a password with an
     /// unescaped `/`, `?` or `#` reads to a URL parser as another host, and
@@ -469,21 +472,21 @@ impl ProviderRegistry {
     ) -> Result<(Options, &'static str), ModelError> {
         let Setup { custom, shared, .. } = &*self.setup;
         if let Some(entry) = custom.get(name) {
-            let cfg = entry.map_err(|problem| ModelError::Unavailable {
+            let unavailable = |source: BoxError| ModelError::Unavailable {
                 provider: name.to_string(),
-                source: Box::new(problem),
-            })?;
+                source,
+            };
+            let cfg = entry.map_err(|problem| unavailable(Box::new(problem)))?;
+            let json = custom.is_json(name);
+            (cfg.check_header_names(json)).map_err(|refused| unavailable(Box::new(refused)))?;
             if let Some(why) = cfg.unreadable_key(keys) {
-                return Err(ModelError::Unavailable {
-                    provider: name.to_string(),
-                    source: why.into(),
-                });
+                return Err(unavailable(why.into()));
             }
             let options = match cfg.dialect {
                 Dialect::Anthropic => Options::Anthropic(cfg.anthropic_options(name, keys)),
                 Dialect::OpenAi => Options::Compat(Box::new(cfg.compat_options(name, keys))),
             };
-            let from = if custom.is_json(name) {
+            let from = if json {
                 "providers.json baseURL"
             } else {
                 HOST_BASE_URL

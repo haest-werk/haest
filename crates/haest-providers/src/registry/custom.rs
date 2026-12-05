@@ -9,12 +9,14 @@ use haest_core::{
     KeySource,
     catalog::{CacheFacts, ModelPricing, Reasoning},
 };
+use haest_http::__private::is_header_name;
 use serde::{Deserialize, Deserializer, de::Error as _};
 use serde_json::Value;
 
 pub use providers::{CustomProviders, load_custom_providers};
 pub(crate) use read::ENTRY_KEYS;
 
+use super::error::HeaderNameRefused;
 use crate::{
     anthropic::AnthropicOptions,
     catalog::Catalog,
@@ -63,7 +65,10 @@ pub enum Dialect ("provider type") {
 /// and the conversation to the dialect's own API. So is a `baseURL`,
 /// `apiKey` or `apiKeyEnv` that is not a string
 /// ([`EntryProblem::NotAString`](super::EntryProblem::NotAString)), `null` included: an entry leaves one
-/// unset by not having the key.
+/// unset by not having the key. A `sessionHeader`, or a name in `headers`,
+/// that HTTP cannot carry (empty, or with a space, a `:` or another
+/// character no header name has) fails the provider's resolve, the error
+/// naming the key, so no request goes out with it.
 ///
 /// `reasoningEffort` applies to `type: "openai"` only: send a top-level
 /// `reasoning_effort`, fitted to the listed levels
@@ -133,12 +138,15 @@ pub struct CustomProviderConfig {
     /// `api_key` is absent (the haest CLI answers from its environment).
     pub api_key_env: Option<String>,
     /// `headers`; a value that is not a string is skipped. One named like a
-    /// default header, in any case, replaces it.
+    /// default header, in any case, replaces it. A name HTTP cannot carry
+    /// fails the provider's resolve.
     pub headers: Vec<(String, String)>,
     /// `sessionHeader`: the header the conversation's session id goes in, for
     /// a gateway that routes by it. None = no such header, except that a
     /// [`base_url`](Self::base_url) under `opencode.ai` gets
-    /// `x-opencode-session`, which OpenCode's gateway requires.
+    /// `x-opencode-session`, which OpenCode's gateway requires. A name HTTP
+    /// cannot carry (empty, or with a space or a `:`) fails the provider's
+    /// resolve.
     pub session_header: Option<String>,
     /// `reasoningEffort`: the effort levels the server takes; None sends no effort.
     pub reasoning_effort: Option<Reasoning>,
@@ -284,6 +292,29 @@ impl CustomProviderConfig {
             return None;
         }
         haest_core::__private::read_key(keys, self.api_key_env.as_deref()?).err()
+    }
+
+    /// Refuses a header name HTTP cannot carry, `sessionHeader`'s or one in
+    /// `headers`, naming where it was set: the providers.json key when the
+    /// entry was read from `json`, else the field the host set in Rust.
+    pub(crate) fn check_header_names(&self, json: bool) -> Result<(), HeaderNameRefused> {
+        let (session, fixed) = if json {
+            ("providers.json sessionHeader", "providers.json headers")
+        } else {
+            (
+                "the session_header the host gave it",
+                "the headers the host gave it",
+            )
+        };
+        let mut names = (self.session_header.iter().map(|name| (session, name)))
+            .chain(self.headers.iter().map(|(name, _)| (fixed, name)));
+        match names.find(|(_, name)| !is_header_name(name)) {
+            Some((from, name)) => Err(HeaderNameRefused {
+                from,
+                name: name.clone(),
+            }),
+            None => Ok(()),
+        }
     }
 
     /// [`key`](Self::key), or the placeholder.

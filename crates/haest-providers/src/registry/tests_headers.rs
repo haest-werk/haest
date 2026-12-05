@@ -4,7 +4,8 @@
 use serde_json::json;
 
 use super::{
-    tests::{entries, keys, over},
+    error::HeaderNameRefused,
+    tests::{entries, keys, over, registry},
     *,
 };
 use crate::testing::{FakeHttp, FakeReply, collect, request};
@@ -119,4 +120,46 @@ fn a_session_header_that_is_not_a_string_is_refused() {
             ..
         })
     ));
+}
+
+/// A header name HTTP cannot carry (empty, a space, a delimiter), as
+/// `sessionHeader` or in `headers`, fails the provider's resolve: the error
+/// names the provider and where the name was set, the providers.json key or
+/// the field of an entry the host built in Rust. Sent, every request would
+/// fail with the HTTP client's own error, naming neither.
+#[test]
+fn a_header_name_http_cannot_carry_fails_the_resolve() {
+    let custom = entries(json!({
+        "empty": {"baseURL": "http://gw/v1", "sessionHeader": ""},
+        "spaced": {"type": "anthropic", "baseURL": "http://gw", "sessionHeader": "x session"},
+        "fixed": {"baseURL": "http://gw/v1", "headers": {"x(a)": "v"}},
+        "fine": {"baseURL": "http://gw/v1", "sessionHeader": "x-session", "headers": {"X-Team": "a"}},
+    }))
+    .with_entry(
+        "typed",
+        CustomProviderConfig::openai("http://gw/v1").with_session_header(""),
+    )
+    .with_entry(
+        "typed_fixed",
+        CustomProviderConfig::anthropic("http://gw").with_header("x:a", "v"),
+    );
+    let reg = registry(keys(&[]), custom);
+    for (name, from, header) in [
+        ("empty", "providers.json sessionHeader", ""),
+        ("spaced", "providers.json sessionHeader", "x session"),
+        ("fixed", "providers.json headers", "x(a)"),
+        ("typed", "the session_header the host gave it", ""),
+        ("typed_fixed", "the headers the host gave it", "x:a"),
+    ] {
+        let e = reg.resolve(&format!("{name}:m")).expect_err(name);
+        let ModelError::Unavailable { provider, source } = &e else {
+            panic!("{name}: {e:?}");
+        };
+        assert_eq!(provider, name);
+        let refused = source.downcast_ref::<HeaderNameRefused>();
+        let refused = refused.map(|r| (r.from, r.name.as_str()));
+        assert_eq!(refused, Some((from, header)), "{name}");
+        haest_core::testing::assert_causes_said_once(&e);
+    }
+    assert!(reg.resolve("fine:m").is_ok());
 }

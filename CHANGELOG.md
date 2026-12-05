@@ -18,7 +18,10 @@ below).
   header the conversation's session id goes in, for a gateway that routes
   by it; an entry whose `baseURL` is under `opencode.ai` gets
   `x-opencode-session` without naming it. OpenCode's gateway refuses a
-  request without one (`MissingSessionID`). `CompatOptions`,
+  request without one (`MissingSessionID`). A `sessionHeader` HTTP cannot
+  carry as a header name (`""`, `"x session"`, `"x:y"`) fails the
+  provider's resolve, the error naming the provider and `sessionHeader`;
+  no request goes out with it. `CompatOptions`,
   `AnthropicOptions` and `ResponsesOptions` gain `with_session_header`,
   and `CustomProviderConfig` gains the field `session_header` (Breaking
   changes, below). This adds a key to `providers.json`.
@@ -360,6 +363,13 @@ below).
   cannot answer (asked at a terminal alone, or on a watch socket), and
   Enter or Delete then did nothing, with no word why. The keys, and a
   click, now select only an approval haest-gui can answer.
+- haest-providers: a `providers.json` entry's `headers` could name a
+  header HTTP cannot carry (`""`, `"x team"`, `"x(a)"`), and every request
+  of that provider then failed with the HTTP client's own error, which
+  named neither the entry nor the key. Such a name now fails the
+  provider's resolve, the error naming the provider and `headers`, as a
+  `baseURL` that cannot be used does. So does one in the `headers` of a
+  `CustomProviderConfig` a host builds in Rust.
 - haest-mods: a `url` hook's header named with a character no HTTP header
   name has (`(`, `/`, `"`, `,`, `;` and the like) passed the check a
   `[[hooks."<event>"]]` entry gets, and every call of the hook then
