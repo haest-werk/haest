@@ -170,10 +170,10 @@ below).
   draws its prompt the moment a question is over. The colors are back
   first now.
 - haest-cli: Ctrl+C typed the moment one of the terminal's own questions
-  (`/theme`'s picker, an ANVIL block's field) took keys could be lost, and
-  the question waited on: its Ctrl+C listener was made only after the read
-  had started, and a listener never sees a signal sent before it. It is
-  made before the read now.
+  (`/theme`'s picker, an ANVIL block's field) showed could be lost, and
+  the question waited on: its Ctrl+C listener was made only once the
+  question was drawn, and a listener never sees a signal sent before it.
+  It is made before the question is asked now.
 - haest-core: a provider that numbers its calls per answer (`call_0` in
   every one) repeats ids. A durable run renamed a repeated one
   (`call_0-2`) only once the answer had landed, after the call's start

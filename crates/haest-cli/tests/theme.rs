@@ -126,6 +126,30 @@ fn ctrl_c_at_theme_goes_back() {
     assert!(asked, "{}", pty.screen());
 }
 
+/// Ctrl+C typed the moment `/theme`'s question shows, before it takes any
+/// key, goes back all the same: haest listens for it before it asks.
+#[test]
+fn ctrl_c_as_the_question_shows_goes_back() {
+    let home = Home::new("theme-ctrl-c-shown");
+    let model = FakeModel::new([]);
+    home.serve(&model);
+    let (mut pty, haest) = on_a_terminal(&home, &[("COLORTERM", "truecolor")]);
+    assert!(
+        pty.at_prompt(0, WAIT, "/theme dracula\n"),
+        "{}",
+        pty.screen()
+    );
+    let shown = pty.wait_for(WAIT, |s| s.contains("Ctrl+D back to ansi: "));
+    assert!(shown, "{}", pty.screen());
+    let since = pty.screen().len();
+    pty.type_keys("\x03");
+    let ansi = |s: &str| s[since..].contains(&prompt_in(ANSI_ACCENT));
+    let back = pty.wait_for(WAIT, ansi);
+    let screen = pty.screen()[since..].to_owned();
+    drop(haest);
+    assert!(back, "{screen:?}");
+}
+
 /// `/theme` with a name that names no theme lists the themes, which it
 /// skipped: "a number from the list" is one on the screen.
 #[test]

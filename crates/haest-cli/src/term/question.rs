@@ -86,22 +86,19 @@ impl TermUi {
             kind: AskKind::Question,
             tool: None,
         };
+        // Listening before the question is asked: a Ctrl+C typed once it
+        // shows is never lost, as a listener made after a signal never
+        // sees it.
+        let interrupt = signal(SignalKind::interrupt());
         let mut answering = self.ask(question, None, asking, hidden);
-        let line = if answering.drawn().await {
-            // Listening before the read starts, which drops what was typed
-            // ahead: a Ctrl+C typed once the question takes keys is never
-            // lost, as a listener made after a signal never sees it.
-            match signal(SignalKind::interrupt()) {
-                // In the TUI's pane while it is up, as an approval is
-                // answered there.
-                Ok(mut interrupt) => tokio::select! {
-                    line = answering.read() => line,
-                    _ = interrupt.recv() => None,
-                },
-                Err(_) => None,
-            }
-        } else {
-            None
+        let line = match (answering.drawn().await, interrupt) {
+            // In the TUI's pane while it is up, as an approval is answered
+            // there.
+            (true, Ok(mut interrupt)) => tokio::select! {
+                line = answering.read() => line,
+                _ = interrupt.recv() => None,
+            },
+            _ => None,
         };
         settle(line.as_deref());
         answering.answered(line.as_deref());
