@@ -138,29 +138,20 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   id alone, but a provider that numbers its calls per answer gives a
   subagent's calls the ids of its parent's. A subagent's command asked
   under the id of the main agent's Agent call that runs it went out on
-  that Agent call, and the dialog showed no command at all; 0.11.1 did
-  this already, for every editor. Its result then let go of the main
-  agent's call, whose own result told the editor of it a second time.
-  And with two agents' edits or writes under one id, the later one's diff
-  replaced the earlier one's, so the human could allow one write while
-  reading the other's diff. A call is now held by the session it is on
-  and its id, and an ask names its subagent (`ApprovalRequest::subagent`,
-  Added): it goes on its own call, or on a call made for it when the
-  editor does not show that agent's calls. A guard besides: an ask is
-  never shown on a call of another tool, nor, when it names no subagent,
-  on a call whose id another session's call of the same tool has too; it
-  gets a call made for it (docs/limitations.md).
+  that Agent call, in every editor, and the dialog showed no command at
+  all. A call is now held by the session it is on and its id, and an ask
+  names its subagent (`ApprovalRequest::subagent`, Added): it goes on its
+  own call, or on a call made for it when the editor does not show that
+  agent's calls. A guard besides: an ask is never shown on a call of
+  another tool, nor, when it names no subagent, on a call whose id
+  another session's call of the same tool has too; it gets a call made
+  for it (docs/limitations.md).
 - haest-acp: an approval ask on a command the client was told of showed
   the command only as the call's title, the model's command. A mod may
   rewrite a command before the gate judges it (a hook's `updatedInput`),
   so the human could allow `make` while `make && rm -rf ~` ran. The
   dialog now shows the command the gate judged, as a code block, when it
   is not the title (docs/limitations.md).
-- haest-acp: a durable turn that waits (`durable = true`, a Wait call)
-  let go of the call it waits on when it ended waiting. When it went on in
-  the same process (its time came, or its event), the call's result told
-  the editor of that call again, as a new `tool_call` under the same id,
-  before how it ended. The call now ends on the one the editor holds.
 - haest-acp: a call made for an approval ask the editor was not told of
   was numbered per open of its session (`approval-1`, `approval-2`), but
   session/load and session/resume open a session again under its id, and
