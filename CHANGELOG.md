@@ -155,6 +155,12 @@ below).
   `Source::Profile(name)`, which a config file's `[profiles.<name>]`
   table's values keep. A host that matched `Source::Profile` to find any
   profile's value matches both.
+- haest-core: `ToolCall::id` was the provider's id outside a durable run.
+  Now every run renames an id an earlier call of the conversation had
+  (Fixes, below), so a `Provider` that numbers its calls per answer is
+  sent back, in a plain run too, an id it never issued (`call_0-2`), and
+  session files, events and hooks hold it. The JSON shape is unchanged;
+  what `messages` promises of the id changed.
 
 ### Fixes
 
@@ -168,27 +174,24 @@ below).
   the question waited on: its Ctrl+C listener was made only after the read
   had started, and a listener never sees a signal sent before it. It is
   made before the read now.
-- haest-core: a durable run on a provider that numbers its calls per
-  answer (`call_0` in every one) streamed a call's start
-  (`LoopEvent::ToolCallStart`) under the provider's id, and its answer and
-  result under the id haest makes unique (`call_0-2`). Whoever drew the
-  call as it started never saw it end: an editor over ACP kept a pending
-  card for it for good, under the id of the earlier call, which it was
-  told of a second time, and got the call again as a new one. A call's id
-  is now given as its start streams, so the start, the answer and the
-  result carry the same id.
-- haest-core: outside a durable run, such a provider's repeated id was
-  kept, so two calls of one conversation shared it: an editor over ACP,
-  where a call's id is unique in its session, was told the later call
-  under the earlier one's card, and two calls' `--json` events and wire
-  frames carried one id. Every run now gives each call an id of its own
-  in the conversation (PLAN D90): a provider's id stays as it is unless an
-  earlier call had it, and is then renamed with a suffix (`call_0-2`) as
-  its start streams, which the model reads from then on and every event,
-  the session file included, carries. A provider that never repeats an id
-  sees no change. An id stays taken after a compaction or a rewind drops
-  its call, and after `Agent::replace_history`: a durable run's turns
-  could reuse one once a compaction had summarised it away.
+- haest-core: a provider that numbers its calls per answer (`call_0` in
+  every one) repeats ids. A durable run renamed a repeated one
+  (`call_0-2`) only once the answer had landed, after the call's start
+  (`LoopEvent::ToolCallStart`) had streamed under the provider's id:
+  whoever drew the call as it started never saw it end, and an editor
+  over ACP kept a pending card for it for good, under the earlier call's
+  id, which it was told of a second time. Outside a durable run the
+  repeat was kept, so two calls of one conversation shared an id: the
+  editor was told the later call on the earlier one's card, and two
+  calls' `--json` events and wire frames carried one id. Every run now
+  gives each call an id of its own in the conversation as its start
+  streams (PLAN D90): the provider's, unless an earlier call had it, then
+  renamed with a suffix. The start, the answer, the result, the session
+  file and the model all carry it, and a provider that never repeats an
+  id sees no change (Breaking changes, above). An id stays taken after a
+  compaction or a rewind drops its call, after `Agent::replace_history`,
+  and when a durable run resumes on its own messages: a durable run's
+  later turns could reuse one a compaction had summarised away.
 - haest-acp: a call the editor was told of as its start streamed, in an
   answer that then failed, stayed pending for good: the failed answer
   drops its calls, so no result ever came. Such a call, and one whose

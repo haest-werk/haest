@@ -336,10 +336,11 @@ Sessions:
   is lost with the torn line.
 - A tool call's id is its own among the calls the agent has had since it
   was built: a resumed conversation knows the ids of the history it was
-  handed, not of the calls a compaction summarised away before. A call
-  after the resume can get such an id; the session file then holds two
-  calls under it, which a resume reads apart by place, and an editor that
-  loads the session is told only the kept history.
+  handed, not of the calls a compaction summarised away or a rewind
+  dropped before. A call after the resume can get such an id; the session
+  file then holds two calls under it, which a resume reads apart (by
+  place, and a rewound one not at all), and an editor that loads the
+  session is told only the kept history.
 - Over ACP, a call the editor was told of that never ran ends failed when
   its turn ends: one whose answer failed, and one whose result was lost
   in a gap in the stream, which may have run.

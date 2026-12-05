@@ -215,7 +215,11 @@ impl Agent {
         }
         let usage = restored.map(|s| s.usage).unwrap_or_default();
         let mut turn = Turn::new(cancel, guard, sink).journaled(journal.clone(), usage);
+        // The run's messages join the history in `resume`, not through a
+        // model call: their calls' ids, and those its records name, are
+        // taken.
         if let Some(run) = &stored {
+            self.call_ids.saw(&run.messages);
             self.call_ids.saw_records(&run.records);
         }
         let (base, served, end) = match stored {

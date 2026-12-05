@@ -26,7 +26,7 @@ impl Turn<'_> {
                     self.sink.emit(LoopEvent::ThinkingDelta { text });
                 }
                 ProviderEvent::ToolCallStart { id, name } => {
-                    let id = ids.start(id);
+                    let id = ids.start(id, &name);
                     self.sink.emit(LoopEvent::ToolCallStart { id, name });
                 }
                 // The answer itself; complete_streaming keeps it.

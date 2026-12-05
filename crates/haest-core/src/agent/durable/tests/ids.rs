@@ -79,6 +79,55 @@ async fn a_repeated_call_id_streams_as_the_id_the_call_is_given() {
     assert_eq!(own.len(), 3, "each call its own id: {started:?}");
 }
 
+/// A resumed run goes on from its own messages, which the agent that
+/// resumes it was not built with (a host resumes on the starting history).
+/// Their calls' ids stay taken whether or not a tool recorded anything
+/// under them: a later call never gets one, nor an earlier call's effect
+/// key.
+#[tokio::test]
+async fn a_resumed_run_gives_no_call_an_id_its_earlier_calls_had() {
+    let (store, key, log) = (MemoryRunStore::new(), RunKey::new("job"), Log::default());
+    let hung = Arc::new(Notify::new());
+    let tools = || {
+        let hangs = Probe::new("H", false, &log).hangs(&hung);
+        [Probe::new("A", true, &log).arc(), hangs.arc()]
+    };
+    let p = ScriptedProvider::new([
+        tool_answer(&[("call_0", "A", json!({}))]),
+        tool_answer(&[("call_0", "H", json!({}))]),
+    ]);
+    let (mut agent, _) = durable(&p, &store, &tools(), None);
+    kill_when(&hung, agent.run_durable(&key, "go", &mut no_events())).await;
+    drop(agent);
+
+    let p2 = ScriptedProvider::new([
+        tool_answer(&[("call_0", "A", json!({}))]),
+        text_answer("done"),
+    ]);
+    let (mut agent, _) = durable(&p2, &store, &tools(), None);
+    agent
+        .run_durable(&key, "go", &mut no_events())
+        .await
+        .unwrap();
+    let ids: Vec<&str> = (agent.history().iter())
+        .filter_map(|m| match m {
+            Message::Assistant(a) => Some(a.tool_calls().map(|c| c.id.as_str())),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let own: std::collections::HashSet<&str> = ids.iter().copied().collect();
+    assert_eq!(own.len(), 3, "each call its own id: {ids:?}");
+    let keys: Vec<Option<String>> = log
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|s| s.effect_key.clone())
+        .collect();
+    let own_keys: std::collections::HashSet<&Option<String>> = keys.iter().collect();
+    assert_eq!(own_keys.len(), keys.len(), "an effect key twice: {keys:?}");
+}
+
 #[tokio::test]
 async fn a_call_is_handed_only_its_own_records_when_the_provider_repeats_ids() {
     let (store, key) = (MemoryRunStore::new(), RunKey::new("job"));
