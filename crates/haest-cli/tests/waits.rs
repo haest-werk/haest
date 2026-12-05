@@ -6,17 +6,12 @@ mod support;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use support::{ControlDir, FakeModel, Home, LOCAL_KEY, Parent, Reply, bash, ctl, stderr, ty};
+use support::{
+    ControlDir, FakeModel, Home, LOCAL_KEY, Parent, Reply, bash, ctl, first_user, stderr, ty,
+};
 
 fn wait(input: Value) -> Reply {
     Reply::Tool("Wait".into(), input)
-}
-
-/// The user message a request starts from: whose request it is.
-fn first_user(body: &Value) -> String {
-    let messages = body["messages"].as_array().cloned().unwrap_or_default();
-    let user = messages.iter().find(|m| m["role"] == "user");
-    user.map(|m| m["content"].to_string()).unwrap_or_default()
 }
 
 /// A background subagent's answer that comes in while print mode settles

@@ -8,21 +8,17 @@ use std::{
 
 use agent_client_protocol::v1::schema::{
     ConfigOptionUpdate, ErrorStopReason, IdleStateUpdate, IdleStopReason, Plan, RunningStateUpdate,
-    SessionId, SessionUpdate, StateUpdate, SubagentUpdate, ToolCall as AcpCall, ToolCallStatus,
-    ToolCallUpdate,
+    SessionId, SessionUpdate, StateUpdate, SubagentUpdate,
 };
-use haest_core::{AssistantPart, Effort, LoopEvent, StopReason, ToolSourceRef};
+use haest_core::{Effort, ToolSourceRef};
 use haest_mods::__private::text::allowed_always;
 use haest_session::{Body, Frame, Subscription};
 use haest_wire::{Level, Outbound, Snapshot, TaskInfo};
 use tokio::sync::{oneshot, watch};
 
-use crate::{
-    config,
-    state::{Announced, Held},
-    tell::{Teller, agent_text, agent_thought},
-    translate::{call_fields, new_call, result_fields, stream_plan, tool_kind},
-};
+use crate::{config, state::Announced, tell::Teller, translate::stream_plan};
+
+mod event;
 
 /// What one agent's stream (main's, or a subagent's) has said of the model
 /// call that runs: its text and reasoning streamed, the calls it started.
@@ -223,110 +219,5 @@ impl Forwarder {
             .unwrap_or_default();
         self.kinds.insert(name.to_string(), kind.clone());
         kind
-    }
-
-    /// One loop event of an agent whose updates go to `session`; `main`
-    /// for the conversation's own (the task list and a turn's end are its).
-    fn event(&mut self, session: &SessionId, said: &mut Said, ev: &LoopEvent, main: bool) {
-        match ev {
-            LoopEvent::ModelStart { .. } => *said = Said::default(),
-            LoopEvent::TextDelta { text } => {
-                said.text = true;
-                self.tell.send(session, agent_text(text.clone()));
-            }
-            LoopEvent::ThinkingDelta { text } => {
-                said.thinking = true;
-                self.tell.send(session, agent_thought(text.clone()));
-            }
-            LoopEvent::ToolCallStart { id, name } => {
-                let kind = tool_kind(&self.kind(name));
-                let call = AcpCall::new(id.clone(), name.clone())
-                    .kind(kind)
-                    .status(ToolCallStatus::Pending);
-                said.started.insert(id.clone());
-                self.announced.told(id, Some(&[]));
-                self.tell.send(session, SessionUpdate::ToolCall(call));
-            }
-            LoopEvent::Assistant { message } => {
-                if !said.thinking {
-                    let thought: String = message
-                        .content
-                        .iter()
-                        .filter_map(|p| match p {
-                            AssistantPart::Thinking { thinking, .. } => Some(thinking.as_str()),
-                            _ => None,
-                        })
-                        .collect();
-                    if !thought.is_empty() {
-                        self.tell.send(session, agent_thought(thought));
-                    }
-                }
-                let text = message.text();
-                if !said.text && !text.is_empty() {
-                    self.tell.send(session, agent_text(text));
-                }
-                for call in message.tool_calls() {
-                    let kind = self.kind(&call.name);
-                    let running = ToolCallStatus::InProgress;
-                    let update = if said.started.contains(&call.id) {
-                        let fields = call_fields(call, &kind, &self.cwd).status(running);
-                        self.announced.told(&call.id, fields.content.as_deref());
-                        SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(call.id.clone(), fields))
-                    } else {
-                        let entry = new_call(call, &kind, &self.cwd, running);
-                        self.announced.told(&call.id, Some(&entry.content));
-                        SessionUpdate::ToolCall(entry)
-                    };
-                    self.tell.send(session, update);
-                }
-            }
-            LoopEvent::ToolResult {
-                call,
-                message,
-                output,
-                ..
-            } => {
-                let kind = self.kind(&call.name);
-                let held = self.announced.ran(&call.id);
-                if held.is_none() {
-                    let entry = new_call(call, &kind, &self.cwd, ToolCallStatus::InProgress);
-                    self.tell.send(session, SessionUpdate::ToolCall(entry));
-                }
-                let mut fields = result_fields(
-                    &kind,
-                    message.is_error,
-                    &message.content,
-                    output.result.as_ref(),
-                    output.title.as_deref(),
-                );
-                // An ask put its own content on the call: a result that
-                // brings none (an edit that went through) puts back what
-                // the call held, so the card no longer says why it asked.
-                if let Some(Held {
-                    content,
-                    asked: true,
-                }) = held
-                    && fields.content.is_none()
-                {
-                    fields = fields.content(content);
-                }
-                let update = ToolCallUpdate::new(call.id.clone(), fields);
-                self.tell
-                    .send(session, SessionUpdate::ToolCallUpdate(update));
-            }
-            LoopEvent::Guard { text } if main => self.tell.notice(Level::Warning, text),
-            // A cap or the budget stopped the turn: the human hears why. A
-            // turn that failed says so in the prompt's answer instead.
-            LoopEvent::TurnEnd {
-                stop_reason,
-                error: Some(error),
-                ..
-            } if main && !matches!(stop_reason, StopReason::Error | StopReason::Aborted) => {
-                self.tell.notice(Level::Warning, error);
-            }
-            // The user's own message (the client shows what it sent), a
-            // subagent's guard and turn end, an event newer than this crate.
-            _ => {}
-        }
     }
 }

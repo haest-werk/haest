@@ -98,6 +98,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   renders a text block as Markdown, which would hide a comment, make a
   heading of a `#` line and drop indentation. A call made for a
   subagent's command is still titled with the command.
+- haest-acp: for an editor that takes subagents (the `subagents` client
+  capability), an approval ask on a subagent's tool call went out on the
+  conversation's session, while the call is on the subagent's own child
+  session, so the editor looked for the call in the wrong session. The
+  ask now goes out on the session that holds the call.
 
 ## 0.11.1 (2026-12-05)
 

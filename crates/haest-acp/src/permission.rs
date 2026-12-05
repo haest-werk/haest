@@ -8,7 +8,7 @@ use std::sync::{
 
 use agent_client_protocol::v1::schema::{
     PermissionOption, PermissionOptionKind, RequestPermissionOutcome, RequestPermissionRequest,
-    SessionUpdate, ToolCall as AcpCall, ToolCallContent, ToolCallStatus, ToolCallUpdate,
+    SessionId, SessionUpdate, ToolCall as AcpCall, ToolCallContent, ToolCallStatus, ToolCallUpdate,
     ToolCallUpdateFields, ToolKind,
 };
 use async_trait::async_trait;
@@ -47,21 +47,37 @@ pub(crate) struct AcpPrompter {
     pub(crate) unnamed: AtomicU64,
 }
 
+/// The tool call an ask is shown on.
+struct On {
+    /// The session the client holds the call in.
+    session: SessionId,
+    id: String,
+    /// The call's content as the client holds it.
+    held: Vec<ToolCallContent>,
+}
+
 impl AcpPrompter {
-    /// The tool call the ask is shown on, and the content the client holds
-    /// of it: the call it holds up when the client knows it, else one made
-    /// for the ask (a call of a subagent the client is not shown, a mod
-    /// file's load).
-    fn call_for(&self, tell: &Teller, req: &ApprovalRequest) -> (String, Vec<ToolCallContent>) {
+    /// The tool call the ask is shown on: the call it holds up when the
+    /// client knows it, in the session it is on (a subagent's own, for a
+    /// client that takes subagents), else one made for the ask on this
+    /// session (a call of a subagent the client is not shown, a mod file's
+    /// load).
+    fn call_for(&self, tell: &Teller, req: &ApprovalRequest) -> On {
         if let Some(id) = &req.tool_use_id
-            && let Some(held) = self.announced.ask(id)
+            && let Some((session, held)) = self.announced.ask(id)
         {
-            return (id.clone(), held);
+            let id = id.clone();
+            return On { session, id, held };
         }
         let n = self.unnamed.fetch_add(1, Ordering::Relaxed) + 1;
         let id = format!("approval-{n}");
         tell.tell(SessionUpdate::ToolCall(made(id.clone(), req)));
-        (id, Vec::new())
+        let session = tell.session.clone();
+        On {
+            session,
+            id,
+            held: Vec::new(),
+        }
     }
 }
 
@@ -74,14 +90,14 @@ impl Prompter for AcpPrompter {
         // Everything the stream holds is told first, so the client has the
         // call this ask holds up.
         self.relay.reached(self.hub.last_seq()).await;
-        let (id, held) = self.call_for(tell, req);
-        let call = asked(id, held, req);
+        let on = self.call_for(tell, req);
+        let call = asked(on.id, on.held, req);
         let options = vec![
             PermissionOption::new(ALLOW, "Allow", PermissionOptionKind::AllowOnce),
             PermissionOption::new(ALWAYS, "Allow always", PermissionOptionKind::AllowAlways),
             PermissionOption::new(DENY, "Deny", PermissionOptionKind::RejectOnce),
         ];
-        let ask = RequestPermissionRequest::new(tell.session.clone(), call, options);
+        let ask = RequestPermissionRequest::new(on.session, call, options);
         // Dropped unanswered (the gate gave up), the request is withdrawn.
         let answer = tell.conn.send_request(ask).block_task().await;
         match answer.map(|a| a.outcome) {

@@ -53,7 +53,7 @@ async fn an_editor_opens_a_session_allows_a_call_and_loads_it_again() {
         assert_eq!(running["title"], "rm -rf build");
         let ask = seen.iter().find_map(|s| match s {
             Seen::Asked(a) => Some(a),
-            Seen::Update(_) => None,
+            Seen::Update(..) => None,
         });
         let ask = ask.unwrap_or_else(|| panic!("no permission asked: {seen:#?}"));
         assert_eq!(

@@ -184,8 +184,11 @@ pub(crate) fn ctl(home: &Home, dir: &ControlDir, args: &[&str]) -> Output {
 pub(crate) enum Reply {
     /// Text, then the end of the answer.
     Text(String),
-    /// One tool call: its name and its input.
+    /// One tool call: its name and its input. Its id is `call-1`.
     Tool(String, Value),
+    /// One tool call with an id of its own, then its name and its input:
+    /// for calls that must not share one (a subagent's beside main's).
+    ToolWithId(String, String, Value),
 }
 
 /// An OpenAI-compatible model on a local socket: each request gets the next
@@ -242,6 +245,14 @@ pub(crate) fn system_prompt(body: &Value) -> String {
         .collect()
 }
 
+/// The user message a request `body` starts from: whose request it is (a
+/// subagent's starts from its prompt).
+pub(crate) fn first_user(body: &Value) -> String {
+    let messages = body["messages"].as_array().cloned().unwrap_or_default();
+    let user = messages.iter().find(|m| m["role"] == "user");
+    user.map(|m| m["content"].to_string()).unwrap_or_default()
+}
+
 /// The model was taught to ask with ANVIL blocks in a request `body`: its
 /// system prompt shows the block's fence.
 pub(crate) fn teaches_anvil(body: &Value) -> bool {
@@ -254,19 +265,21 @@ fn sse(reply: Option<Reply>) -> String {
         json!({"id": "c", "object": "chat.completion.chunk", "created": 0, "model": "m",
                "choices": [{"index": 0, "delta": delta, "finish_reason": reason}]})
     };
+    let tool = |id: &str, name: String, input: Value| {
+        let call = json!({"index": 0, "id": id, "type": "function",
+                          "function": {"name": name, "arguments": input.to_string()}});
+        vec![
+            chunk(json!({"tool_calls": [call]}), None),
+            chunk(json!({}), Some("tool_calls")),
+        ]
+    };
     let chunks = match reply {
         Some(Reply::Text(text)) => vec![
             chunk(json!({"content": text}), None),
             chunk(json!({}), Some("stop")),
         ],
-        Some(Reply::Tool(name, input)) => {
-            let call = json!({"index": 0, "id": "call-1", "type": "function",
-                              "function": {"name": name, "arguments": input.to_string()}});
-            vec![
-                chunk(json!({"tool_calls": [call]}), None),
-                chunk(json!({}), Some("tool_calls")),
-            ]
-        }
+        Some(Reply::Tool(name, input)) => tool("call-1", name, input),
+        Some(Reply::ToolWithId(id, name, input)) => tool(&id, name, input),
         None => vec![
             chunk(json!({"content": "out of script"}), None),
             chunk(json!({}), Some("stop")),

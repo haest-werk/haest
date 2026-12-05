@@ -27,11 +27,11 @@ use support::{FakeModel, Home, LOCAL_KEY, Reply, bash, reaped::ReapedAsync, teac
 use tokio::sync::mpsc;
 use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 
-/// What the client was told: an update (as JSON, the way it travelled), or
-/// a permission request (allowed once).
+/// What the client was told: an update (as JSON, the way it travelled) and
+/// the session it is about, or a permission request (allowed once).
 #[derive(Debug)]
 enum Seen {
-    Update(Value),
+    Update(Value, String),
     Asked(Value),
 }
 
@@ -63,7 +63,7 @@ impl Told {
 
 fn kind(s: &Seen) -> &str {
     match s {
-        Seen::Update(u) => u["sessionUpdate"].as_str().unwrap_or_default(),
+        Seen::Update(u, _) => u["sessionUpdate"].as_str().unwrap_or_default(),
         Seen::Asked(_) => "permission",
     }
 }
@@ -72,7 +72,7 @@ fn updates<'a>(seen: &'a [Seen], of: &str) -> Vec<&'a Value> {
     let of_kind = seen.iter().filter(|s| kind(s) == of);
     of_kind
         .filter_map(|s| match s {
-            Seen::Update(u) => Some(u),
+            Seen::Update(u, _) => Some(u),
             Seen::Asked(_) => None,
         })
         .collect()
@@ -123,7 +123,8 @@ where
         .v1()
         .on_receive_notification(
             async move |n: SessionNotification, _cx| {
-                let _ = tx.send(Seen::Update(serde_json::to_value(&n.update).unwrap()));
+                let update = serde_json::to_value(&n.update).unwrap();
+                let _ = tx.send(Seen::Update(update, n.session_id.0.to_string()));
                 Ok(())
             },
             on_receive_notification!(),

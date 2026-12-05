@@ -161,18 +161,30 @@ impl Relay {
 
 /// The tool calls the client has been told of that have not run yet, by
 /// id, each with what it holds of it: an approval ask on one of them is
-/// shown on it, and says its content again, since the ask's content
-/// replaces the call's.
+/// shown on it, in its session, and says its content again, since the
+/// ask's content replaces the call's. A call's id is its provider's, which
+/// is unique across a conversation's agents.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Announced(Arc<Mutex<HashMap<String, Held>>>);
 
 /// What the client holds of a call that has not run.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct Held {
+    /// The session it is on: the conversation's, or a subagent's child
+    /// session for a client that takes subagents.
+    pub(crate) session: SessionId,
     /// Its content as the forwarder told it (an edit's diff).
     pub(crate) content: Vec<ToolCallContent>,
     /// An ask on it replaced that content with the ask's own.
     pub(crate) asked: bool,
+}
+
+impl Held {
+    /// The content an ask replaced with its own, to put back; None when no
+    /// ask did.
+    pub(crate) fn before_ask(self) -> Option<Vec<ToolCallContent>> {
+        self.asked.then_some(self.content)
+    }
 }
 
 impl Announced {
@@ -180,29 +192,81 @@ impl Announced {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The client was told of call `id`, and that its content is `content`
-    /// when there is one: an update's content replaces the call's.
-    pub(crate) fn told(&self, id: &str, content: Option<&[ToolCallContent]>) {
+    /// The client was told of call `id` on `session`, and that its content
+    /// is `content` when there is one: an update's content replaces the
+    /// call's.
+    pub(crate) fn told(&self, session: &SessionId, id: &str, content: Option<&[ToolCallContent]>) {
         let mut calls = self.calls();
-        let held = calls.entry(id.to_string()).or_default();
+        let held = calls.entry(id.to_string()).or_insert_with(|| Held {
+            session: session.clone(),
+            content: Vec::new(),
+            asked: false,
+        });
         if let Some(content) = content {
             held.content = content.to_vec();
         }
     }
 
-    /// An ask goes out on call `id`: the content the client holds of it,
-    /// which the ask's own replaces; None when it was not told of the
-    /// call, or the call has run.
-    pub(crate) fn ask(&self, id: &str) -> Option<Vec<ToolCallContent>> {
+    /// An ask goes out on call `id`: the session the call is on, and the
+    /// content the client holds of it, which the ask's own replaces; None
+    /// when it was not told of the call, or the call has run.
+    pub(crate) fn ask(&self, id: &str) -> Option<(SessionId, Vec<ToolCallContent>)> {
         let mut calls = self.calls();
         let held = calls.get_mut(id)?;
         held.asked = true;
-        Some(held.content.clone())
+        Some((held.session.clone(), held.content.clone()))
     }
 
     /// Call `id` has run: no ask comes on it any more, so what it held is
     /// let go, and handed back; None when the client was not told of it.
     pub(crate) fn ran(&self, id: &str) -> Option<Held> {
         self.calls().remove(id)
+    }
+
+    /// The turn of the agent whose calls are on `session` has ended: a call
+    /// of it still held never gets a result (a failed answer's calls are
+    /// dropped, a durable run renames its ids, a result was lost in a gap),
+    /// so it is let go. Another agent's calls (a subagent's that runs on)
+    /// stay.
+    pub(crate) fn ended(&self, session: &SessionId) {
+        self.calls().retain(|_, held| held.session != *session);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A turn's end lets go of what its agent's calls held, the ones that
+    /// will never get a result too (a failed answer's, a durable run's
+    /// renamed ids): an agent still running keeps its own.
+    #[test]
+    fn a_turns_end_lets_go_of_its_agents_calls() {
+        let (main, sub) = (SessionId::from("s"), SessionId::from("s:sub"));
+        let calls = Announced::default();
+        calls.told(&main, "stripped", Some(&[]));
+        calls.told(&sub, "running", Some(&[]));
+        calls.ended(&main);
+        assert!(calls.ask("stripped").is_none(), "it will never run");
+        let (session, _) = calls.ask("running").expect("the subagent runs on");
+        assert_eq!(session, sub);
+    }
+
+    /// An ask on a call marks it, and its result hands back what it held
+    /// before the ask, once.
+    #[test]
+    fn a_call_that_ran_hands_back_what_it_held_once() {
+        let main = SessionId::from("s");
+        let calls = Announced::default();
+        calls.told(&main, "c", Some(&[ToolCallContent::from("the diff")]));
+        calls.told(&main, "c", None);
+        let (_, held) = calls.ask("c").expect("told");
+        assert_eq!(held, [ToolCallContent::from("the diff")]);
+        let ran = calls.ran("c").expect("told");
+        assert_eq!(ran.before_ask(), Some(held));
+        assert!(calls.ran("c").is_none());
+        calls.told(&main, "d", Some(&[]));
+        let ran = calls.ran("d").expect("told");
+        assert_eq!(ran.before_ask(), None, "no ask: nothing to put back");
     }
 }

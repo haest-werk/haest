@@ -3,9 +3,10 @@
 
 use std::path::Path;
 
+use agent_client_protocol::v1::schema::{ClientCapabilities, SubagentCapabilities};
 use serde_json::json;
 
-use super::*;
+use super::{support::first_user, *};
 
 /// initialize, session/new and one prompt saying `ask`: what the client
 /// was told by the time the prompt answered.
@@ -33,7 +34,7 @@ async fn one_prompt(
 fn asks(seen: &[Seen]) -> Vec<(usize, &Value)> {
     let asked = seen.iter().enumerate().filter_map(|(at, s)| match s {
         Seen::Asked(a) => Some((at, a)),
-        Seen::Update(_) => None,
+        Seen::Update(..) => None,
     });
     asked.collect()
 }
@@ -125,12 +126,76 @@ async fn an_ask_on_a_write_keeps_the_diff_in_the_permission_dialog() {
     assert_eq!(notes, "the new notes", "the allowed write ran");
 }
 
+/// A model whose main agent hands `SUBTASK` to a subagent (call
+/// `call-main`), and whose subagent runs `rm -rf build` (call `call-sub`),
+/// which asks.
+fn a_subagent_that_deletes() -> FakeModel {
+    let (mut main_calls, mut sub_calls) = (0, 0);
+    FakeModel::routed(move |body| {
+        let (n, first, last) = if first_user(body).contains("SUBTASK") {
+            sub_calls += 1;
+            let rm = json!({"command": "rm -rf build", "description": "clean"});
+            (sub_calls, ("call-sub", "Bash", rm), "sub done")
+        } else {
+            main_calls += 1;
+            let task = json!({"description": "sub", "prompt": "SUBTASK: clean up"});
+            (main_calls, ("call-main", "Agent", task), "all done")
+        };
+        Some(match n {
+            1 => Reply::ToolWithId(first.0.into(), first.1.into(), first.2),
+            _ => Reply::Text(last.into()),
+        })
+    })
+}
+
+/// For a client that takes subagents, a subagent's calls go out on its own
+/// child session, and so does an ask on one: the client finds the call the
+/// ask is on in the session the ask names.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ask_on_a_subagents_call_goes_out_on_the_subagents_session() {
+    let home = Home::new("acp-sub-ask");
+    std::fs::create_dir_all(home.0.join("w/build")).unwrap();
+    let model = a_subagent_that_deletes();
+    home.serve(&model);
+
+    let flags = ["--tools", "bash", "--agents"];
+    with_haest(&home, &flags, async |cx, mut told, cwd| {
+        let caps = ClientCapabilities::new().subagents(SubagentCapabilities::new());
+        let init = InitializeRequest::new(ProtocolVersion::V1).client_capabilities(caps);
+        cx.send_request(init).block_task().await?;
+        let new = NewSessionRequest::new(&cwd);
+        let sid = cx.send_request(new).block_task().await?.session_id;
+        let prompt = PromptRequest::new(sid.clone(), text("clean up"));
+        cx.send_request(prompt).block_task().await?;
+        let seen = told.drain();
+        let asked = asks(&seen);
+        let ask = asked
+            .iter()
+            .find(|(_, a)| a["toolCall"]["toolCallId"] == "call-sub");
+        let &(_, ask) = ask.unwrap_or_else(|| panic!("the call never asked: {seen:#?}"));
+        let owner = seen.iter().find_map(|s| match s {
+            Seen::Update(u, session) if u["toolCallId"] == "call-sub" => Some(session),
+            _ => None,
+        });
+        let owner = owner.unwrap_or_else(|| panic!("the call was never told: {seen:#?}"));
+        assert_ne!(
+            owner.as_str(),
+            &*sid.0,
+            "a subagent's call is on its session"
+        );
+        assert_eq!(ask["sessionId"], owner.as_str(), "{ask:#}");
+        Ok(())
+    })
+    .await;
+    assert!(!home.0.join("w/build").exists(), "the allowed command ran");
+}
+
 /// The content the client last got for call `id`, from whatever carried
 /// it (the call, an update of it, an ask on it): each replaces the last.
 fn last_content<'a>(seen: &'a [Seen], id: &str) -> Option<&'a Vec<Value>> {
     seen.iter().rev().find_map(|s| {
         let call = match s {
-            Seen::Update(u) => u,
+            Seen::Update(u, _) => u,
             Seen::Asked(a) => &a["toolCall"],
         };
         let content = call["content"].as_array();
