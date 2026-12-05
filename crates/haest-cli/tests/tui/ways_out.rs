@@ -54,9 +54,15 @@ fn ctrl_c_mid_turn_stops_the_turn_and_the_pane_goes_on() {
     let mut child = haest_in_the_pane(&home, &["--tools", "bash"], &end);
     answer_the_panes_questions(&mut pty);
     pty.type_keys("wait a while\r");
-    // Its process, not its row: the pane draws only the cells of a row that
-    // changed, so the row's words may never be one run of bytes.
     let _sleep = tool_running(&child, "sleep 20");
+    // The pane shows it running. Its row's words, not its bytes: the pane
+    // draws only the cells of a row that changed, so the row may never be
+    // one run of bytes.
+    let row = ["Bash", "sleep", "20"];
+    let shown = pty.drawn(0, Duration::from_secs(30), |s| {
+        words(s).windows(row.len()).any(|w| w == row)
+    });
+    assert!(shown, "the pane never showed the tool:\n{:?}", pty.screen());
     pty.type_keys("\x03");
     let stopped = pty.wait_for(Duration::from_secs(15), |s| s.contains("interrupted"));
     assert!(stopped, "the turn was not stopped:\n{:?}", pty.screen());

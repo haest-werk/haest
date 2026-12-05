@@ -7,12 +7,15 @@ use std::{
     fs::File,
     os::fd::OwnedFd,
     path::PathBuf,
-    process::{Child, Command, Stdio},
-    time::{Duration, Instant},
+    process::{Command, Stdio},
+    time::Duration,
 };
 
 use serde_json::json;
 use support::{FakeModel, Home, LOCAL_KEY, Reply, bash, pty::Pty, reaped::Reaped};
+
+/// How long a test waits for anything haest shows.
+const WAIT: Duration = Duration::from_secs(10);
 
 /// How the question ends, right where the answer goes.
 const ASKED: &str = "[y]es / [a]lways / [N]o: ";
@@ -51,19 +54,15 @@ fn haest_on(home: &Home, args: &[&str], pty_end: &OwnedFd) -> Command {
     cmd
 }
 
-/// Waits up to 30 s for `child` to exit; while it runs, Enter is pressed
-/// every half second (a human who means No). Enter is pressed again because
-/// one typed in the instant the question is drawn may be dropped with what
-/// was typed before it.
-fn enter_until_exit(child: &mut Child, pty: &mut Pty) {
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while child.try_wait().unwrap().is_none() {
-        if Instant::now() > deadline {
-            panic!("haest still runs 30 s later:\n{}", pty.screen());
-        }
-        pty.type_keys("\n");
-        std::thread::sleep(Duration::from_millis(500));
-    }
+/// Enter once the question takes keys (it drops what was typed before it,
+/// [`Pty::wait_for_flushes`]): a human who means No. Then waits up to 30 s
+/// for `child` to exit.
+fn enter_once_asked(child: &mut Reaped, pty: &mut Pty) {
+    let takes = pty.wait_for_flushes(Duration::from_secs(30), 1);
+    assert!(takes, "the question never took a key:\n{}", pty.screen());
+    pty.type_keys("\n");
+    let left = child.exits(Duration::from_secs(30));
+    assert!(left, "haest still runs 30 s later:\n{}", pty.screen());
 }
 
 /// Keys typed before the question is drawn, then Enter once it is, answer
@@ -76,7 +75,7 @@ fn typed_ahead_is_not_the_answer(name: &str, typed: &str) {
     pty.type_keys(typed);
     let asked = pty.wait_for(Duration::from_secs(30), |s| s.contains(ASKED));
     assert!(asked, "never asked:\n{}", pty.screen());
-    enter_until_exit(&mut child, &mut pty);
+    enter_once_asked(&mut child, &mut pty);
     assert!(
         victim.exists(),
         "{typed:?}, typed before the question was drawn, answered it: ../victim is gone\n{}",
@@ -141,7 +140,7 @@ fn with_json_the_question_on_stdout_is_asked_though_stderr_is_a_file() {
     );
     let asked = pty.wait_for(Duration::from_secs(30), |s| s.contains(r#""type":"ask""#));
     assert!(asked, "never asked:\n{}", pty.screen());
-    enter_until_exit(&mut child, &mut pty);
+    enter_once_asked(&mut child, &mut pty);
     assert!(victim.exists(), "../victim is gone:\n{}", pty.screen());
 }
 
@@ -205,25 +204,17 @@ fn ctrl_d_at_the_prompt_never_runs_the_turn_that_waits() {
     let waits = |s: &str| s.contains("haest takes it when you press Enter.");
     let arrived = pty.wait_for(Duration::from_secs(30), waits);
     assert!(arrived, "the job's end never waited:\n{}", pty.screen());
-    // The prompt opens after that line: a margin for the line editor to take
-    // the terminal (raw mode, bracketed paste on) before the key.
-    std::thread::sleep(Duration::from_millis(300));
+    // The prompt opens after that line.
+    let open = pty.prompt_after("haest takes it when you press Enter.", WAIT);
+    assert!(open, "no prompt:\n{}", pty.screen());
     pty.type_keys("\x04");
     let warned = |s: &str| s.contains("have not run yet");
     pty.wait_for(Duration::from_secs(10), |s| warned(s) || ran.exists());
     assert!(!ran.exists(), "one Ctrl+D ran the turn:\n{}", pty.screen());
     assert!(warned(&pty.screen()), "no warning:\n{}", pty.screen());
     // The prompt again, below the warning.
-    let prompt = |s: &str| {
-        s.find("have not run yet")
-            .is_some_and(|at| s[at..].contains("❯ "))
-    };
-    assert!(
-        pty.wait_for(Duration::from_secs(10), prompt),
-        "{}",
-        pty.screen()
-    );
-    std::thread::sleep(Duration::from_millis(300));
+    let open = pty.prompt_after("have not run yet", WAIT);
+    assert!(open, "no prompt after the warning:\n{}", pty.screen());
     pty.type_keys("\x04");
     let quit = child.exits(Duration::from_secs(20));
     let _ = child.kill();

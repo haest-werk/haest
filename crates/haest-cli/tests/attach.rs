@@ -36,15 +36,11 @@ fn on_the_terminal(home: &Home, dir: &ControlDir, args: &[&str], end: &OwnedFd) 
 /// How long a haest at the terminal has to exit once it is told to.
 const EXIT_WAIT: Duration = Duration::from_secs(20);
 
-/// Waits until `pty` shows `text` with the prompt after it; then a margin
-/// for the line editor to finish opening it (raw mode, bracketed paste on)
-/// before the caller types.
+/// Waits until `pty` shows `text` with the line editor's prompt open after
+/// it ([`Pty::prompt_after`]): what the caller types next is the editor's.
 fn prompt_after(pty: &Pty, text: &str) {
-    let ready = pty.wait_for(Duration::from_secs(30), |s| {
-        s.rfind(text).is_some_and(|at| s[at..].contains("❯ "))
-    });
+    let ready = pty.prompt_after(text, Duration::from_secs(30));
     assert!(ready, "no prompt after {text:?}:\n{}", pty.screen());
-    std::thread::sleep(Duration::from_millis(300));
 }
 
 /// `screen` with its SGR sequences (colours, bold) left out.

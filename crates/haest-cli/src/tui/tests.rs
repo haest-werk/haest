@@ -166,15 +166,20 @@ fn a_wait_on_the_terminal_holds_up_no_other_task() {
         .unwrap();
     runtime.block_on(async {
         let (began_tx, began) = oneshot::channel();
+        let (ran_tx, ran) = std::sync::mpsc::channel();
+        // The wait ends once another task has run: on the one worker, that
+        // task runs only if the wait moved it off. (The 10 s are a way out
+        // of a held-up worker, never a measure.)
         let waits = tokio::spawn(async move {
             let _ = began_tx.send(());
-            blocking(|| std::thread::sleep(Duration::from_millis(600)));
+            blocking(move || ran.recv_timeout(Duration::from_secs(10)).is_ok())
         });
         began.await.unwrap();
-        let asked = std::time::Instant::now();
-        tokio::spawn(async {}).await.unwrap();
-        let took = asked.elapsed();
-        assert!(took < Duration::from_millis(300), "held up {took:?}");
-        waits.await.unwrap();
+        tokio::spawn(async move {
+            let _ = ran_tx.send(());
+        })
+        .await
+        .unwrap();
+        assert!(waits.await.unwrap(), "the wait held up the other task");
     });
 }

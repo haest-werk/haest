@@ -8,12 +8,14 @@ use std::{
     os::{fd::OwnedFd, unix::fs::PermissionsExt, unix::net::UnixStream},
     path::Path,
     process::Stdio,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use serde_json::{Value, json};
 use support::{
-    ControlDir, FakeModel, Home, LOCAL_KEY, Parent, Reply, bash, ctl, pty::Pty, reaped::Reaped,
+    ControlDir, FakeModel, Home, LOCAL_KEY, Parent, Reply, bash, ctl,
+    pty::Pty,
+    reaped::{Reaped, tool_running},
     stderr, stdout, ty,
 };
 
@@ -205,8 +207,7 @@ fn a_command_socket_takes_input_and_an_interrupt_and_a_watch_one_refuses_them() 
 
     // interrupt: the parent's running turn stops.
     host.turn("t1", "sleep");
-    host.until(|f| ty(f) == "assistant");
-    std::thread::sleep(Duration::from_millis(300));
+    let _sleep = tool_running(&host.child, "sleep 30");
     let out = ctl(&home, &dir, &["interrupt", &sid[..6]]);
     assert!(out.status.success(), "{}", stderr(&out));
     let frames = host.reply("t1");
@@ -358,14 +359,14 @@ fn a_peers_close_of_a_print_run_names_what_the_sandbox_drops() {
             .unwrap(),
     );
     let sid = dir.sid();
-    // The model was asked again: new.txt is written and the sleep runs.
-    for _ in 0..300 {
-        if model.requests().len() >= 2 {
-            break;
-        }
+    // The model was asked again: new.txt is written (the first call's
+    // result went with that request), and the turn runs on. The sandbox's
+    // bash runs no process to wait for.
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while model.requests().len() < 2 {
+        assert!(Instant::now() < deadline, "the model was not asked again");
         std::thread::sleep(Duration::from_millis(50));
     }
-    std::thread::sleep(Duration::from_millis(300));
     // Its reply may not come: the run exits as the conversation ends.
     let _peer = send_close(&dir, &sid);
 
@@ -402,15 +403,8 @@ fn a_peers_close_at_the_prompt_leaves_the_sandbox_to_the_human() {
     home.serve(&model);
     let (mut pty, end) = Pty::open();
     let mut child = at_a_prompt(&home, &dir, &["write new.txt"], &end);
-    let prompt = |s: &str| {
-        s.find("wrote new.txt")
-            .is_some_and(|at| s[at..].contains("❯ "))
-    };
-    let ready = pty.wait_for(Duration::from_secs(30), prompt);
+    let ready = pty.prompt_after("wrote new.txt", Duration::from_secs(30));
     assert!(ready, "no prompt after the turn:\n{}", pty.screen());
-    // A margin for the line editor to finish drawing the prompt, so `before`
-    // counts none of it.
-    std::thread::sleep(Duration::from_millis(300));
     let before = pty.screen().len();
 
     assert!(peer_closes(&dir, &dir.sid()), "the close was not served");
@@ -455,10 +449,8 @@ fn a_peers_close_with_nothing_to_lose_ends_the_prompt_at_once() {
     home.serve(&model);
     let (mut pty, end) = Pty::open();
     let mut child = at_a_prompt(&home, &dir, &["say hello"], &end);
-    let prompt = |s: &str| s.find("hello").is_some_and(|at| s[at..].contains("❯ "));
-    let ready = pty.wait_for(Duration::from_secs(30), prompt);
+    let ready = pty.prompt_after("hello", Duration::from_secs(30));
     assert!(ready, "no prompt after the turn:\n{}", pty.screen());
-    std::thread::sleep(Duration::from_millis(300));
     let before = pty.screen().len();
 
     assert!(peer_closes(&dir, &dir.sid()), "the close was not served");

@@ -134,12 +134,7 @@ fn sigint_with_no_terminal_suspends_a_durable_print_run() {
             .spawn()
             .unwrap(),
     );
-    let deadline = std::time::Instant::now() + Duration::from_secs(20);
-    while model.requests().is_empty() && std::time::Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    // The shell command runs now.
-    std::thread::sleep(Duration::from_millis(700));
+    let _sleep = tool_running(&child, "sleep 20");
     let pid = child.id().to_string();
     let mut interrupt = std::process::Command::new("kill");
     let sent = interrupt.args(["-INT", &pid]).status().unwrap();

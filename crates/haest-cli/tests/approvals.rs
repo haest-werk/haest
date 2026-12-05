@@ -9,7 +9,7 @@ use std::{
     os::{fd::OwnedFd, unix::net::UnixStream},
     path::PathBuf,
     process::Stdio,
-    sync::mpsc::{self, RecvTimeoutError},
+    sync::mpsc,
     time::Duration,
 };
 
@@ -117,23 +117,14 @@ impl SocketPeer {
     }
 }
 
-/// Types `keys` at the terminal every 300 ms until `peer` sees the ask
-/// answered (a key typed the instant the question is drawn may be dropped
-/// with what was typed before it): the terminal back, and that frame.
-fn answer_at(mut pty: Pty, keys: &'static str, peer: &SocketPeer) -> (Pty, Value) {
-    let (tx, answered) = mpsc::channel::<()>();
-    let typing = std::thread::spawn(move || {
-        loop {
-            pty.type_keys(keys);
-            let waited = answered.recv_timeout(Duration::from_millis(300));
-            if waited != Err(RecvTimeoutError::Timeout) {
-                return pty;
-            }
-        }
-    });
-    let frame = peer.until(|f| ty(f) == "approval_answered").pop().unwrap();
-    let _ = tx.send(());
-    (typing.join().unwrap(), frame)
+/// Types `keys` once the question takes keys (it drops what was typed
+/// before it, [`Pty::wait_for_flushes`]): the frame in which `peer` sees
+/// the ask answered.
+fn answer_at(pty: &mut Pty, keys: &str, peer: &SocketPeer) -> Value {
+    let takes = pty.wait_for_flushes(Duration::from_secs(30), 1);
+    assert!(takes, "the question never took a key:\n{}", pty.screen());
+    pty.type_keys(keys);
+    peer.until(|f| ty(f) == "approval_answered").pop().unwrap()
 }
 
 /// How long haest has to exit once its question is answered.
@@ -184,14 +175,14 @@ fn a_peer_answers_the_terminals_question() {
 fn the_terminal_answers_and_the_peer_is_told() {
     let (home, _model, victim) = victim_run("ask-term");
     let dir = ControlDir::new("askterm");
-    let (pty, end) = Pty::open();
+    let (mut pty, end) = Pty::open();
     let mut child = at_the_terminal(&home, &dir, &end);
     let mut peer = SocketPeer::follow(&dir);
 
     let asked = peer.until(|f| ty(f) == "approval_ask").pop().unwrap();
     let drawn = pty.wait_for(Duration::from_secs(30), |s| s.contains(ASKED));
     assert!(drawn, "the terminal never asked:\n{}", pty.screen());
-    let (pty, frame) = answer_at(pty, "n\n", &peer);
+    let frame = answer_at(&mut pty, "n\n", &peer);
     assert_eq!(
         (&frame["ask"], &frame["answer"], &frame["by"]),
         (&asked["ask"], &json!("deny"), &json!("terminal")),
@@ -215,14 +206,14 @@ fn the_terminal_answers_and_the_peer_is_told() {
 fn a_key_then_ctrl_d_is_no_answer() {
     let (home, _model, victim) = victim_run("ask-eof");
     let dir = ControlDir::new("askeof");
-    let (pty, end) = Pty::open();
+    let (mut pty, end) = Pty::open();
     let mut child = at_the_terminal(&home, &dir, &end);
     let peer = SocketPeer::follow(&dir);
 
     let asked = peer.until(|f| ty(f) == "approval_ask").pop().unwrap();
     let drawn = pty.wait_for(Duration::from_secs(30), |s| s.contains(ASKED));
     assert!(drawn, "the terminal never asked:\n{}", pty.screen());
-    let (pty, frame) = answer_at(pty, "y\x04", &peer);
+    let frame = answer_at(&mut pty, "y\x04", &peer);
     assert_eq!(
         (&frame["ask"], &frame["answer"], &frame["by"]),
         (&asked["ask"], &json!("deny"), &json!("terminal")),

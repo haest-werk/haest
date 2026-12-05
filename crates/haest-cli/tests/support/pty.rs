@@ -50,8 +50,11 @@ fn ends() -> (OwnedFd, OwnedFd) {
     let master = unsafe { OwnedFd::from_raw_fd(master) };
     let fd = master.as_raw_fd();
     // SAFETY: a valid descriptor; no memory is passed.
-    let unlocked = unsafe { libc::grantpt(fd) == 0 && libc::unlockpt(fd) == 0 };
-    assert!(unlocked, "grantpt: {}", io::Error::last_os_error());
+    let granted = unsafe { libc::grantpt(fd) };
+    assert_eq!(granted, 0, "grantpt: {}", io::Error::last_os_error());
+    // SAFETY: as above.
+    let unlocked = unsafe { libc::unlockpt(fd) };
+    assert_eq!(unlocked, 0, "unlockpt: {}", io::Error::last_os_error());
     let name = {
         // ptsname(3) names it in a buffer of its own: one test at a time.
         static NAMING: Mutex<()> = Mutex::new(());
@@ -206,6 +209,20 @@ impl Pty {
             self.type_keys(keys);
         }
         open
+    }
+
+    /// Waits up to `timeout` until the screen shows `text` (its last time)
+    /// with the line editor's prompt after it, and the editor has the
+    /// terminal: it turns bracketed paste on once it does (`ESC [?2004h`)
+    /// and off as it lets go, so a key typed from then on is the editor's.
+    /// A line shown while the prompt is open is drawn above it, the prompt
+    /// drawn again below. False when it did not in time.
+    pub(crate) fn prompt_after(&self, text: &str, timeout: Duration) -> bool {
+        self.wait_for(timeout, |s| {
+            let on = s.rfind("\x1b[?2004h");
+            let editing = on.is_some_and(|on| s.rfind("\x1b[?2004l").is_none_or(|off| on > off));
+            editing && s.rfind(text).is_some_and(|at| s[at..].contains('❯'))
+        })
     }
 
     /// Waits up to `timeout` until the TUI's pane has drawn what satisfies
