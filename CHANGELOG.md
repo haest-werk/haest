@@ -197,11 +197,14 @@ below).
   drops its calls, so no result ever came. Such a call, and one whose
   result was lost in a gap in the stream, now ends failed when its turn
   ends (docs/limitations.md).
-- haest-providers: a Chat Completions server that streams a tool call
-  without an id had the call's start go out with no id, and the answer
-  under the one haest makes up for it (`call_` and 8 hex digits), so an
-  editor over ACP kept a card for it pending. The id is now made as the
-  call starts, and both carry it.
+- haest-providers: a tool call's start could stream under another id than
+  its answer carried, so an editor over ACP kept a card for it pending. A
+  Chat Completions server or OpenAI's Responses API (`openai`) that
+  starts a call without an id had the start go out with none, and the
+  answer under the one haest makes up for it (`call_` and 8 hex digits);
+  the Responses provider also took the `call_id` of the call's final item
+  over the one its start named. The id is now fixed as the call starts,
+  made up there when the server names none, and the answer carries it.
 - haest-wire: a frame carrying a word this haest does not know (one a
   newer haest adds) failed to read, and a peer dropped the frame whole: an
   `approval_answered` with a new `by` or `answer` left its ask queued for

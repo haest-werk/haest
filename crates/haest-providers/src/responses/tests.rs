@@ -211,6 +211,38 @@ async fn unparseable_function_arguments_are_surfaced_not_thrown() {
     );
 }
 
+/// A call's final item naming another `call_id` than its start did, or a
+/// start that named none: the answer carries the id the start streamed
+/// under, so the host finds the call it was told of.
+#[tokio::test]
+async fn a_function_call_keeps_the_id_its_start_streamed_under() {
+    let call = |id: Option<&str>| {
+        let mut item = json!({"type": "function_call", "name": "X", "arguments": "{}"});
+        if let Some(id) = id {
+            item["call_id"] = json!(id);
+        }
+        item
+    };
+    let (events, msg) = run(&[
+        added(0, call(None)),
+        item_done(0, call(Some("call_late"))),
+        added(1, call(Some("call_1"))),
+        item_done(1, call(Some("call_other"))),
+        completed(),
+    ])
+    .await;
+    let started: Vec<&str> = (events.iter())
+        .filter_map(|e| match e {
+            ProviderEvent::ToolCallStart { id, .. } => Some(id.as_str()),
+            _ => None,
+        })
+        .collect();
+    let answered: Vec<&str> = msg.tool_calls().map(|c| c.id.as_str()).collect();
+    assert_eq!(answered, started);
+    assert!(started[0].starts_with("call_") && started[0].len() > 5);
+    assert_eq!(started[1], "call_1");
+}
+
 #[tokio::test]
 async fn a_refusal_item_ends_as_refusal() {
     let (_, msg) = run(&[

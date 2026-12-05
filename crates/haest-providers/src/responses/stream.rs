@@ -3,7 +3,8 @@
 //! Output items arrive keyed by `output_index` and are folded into parts in
 //! that order, because a replayed reasoning item must sit right before the
 //! item it produced. `output_item.done` carries each item's final form
-//! (encrypted reasoning, complete arguments) and wins over the deltas.
+//! (encrypted reasoning, complete arguments) and wins over the deltas, but
+//! not over a call's id: that is the one its start streamed under.
 
 use std::collections::BTreeMap;
 
@@ -19,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     driver::{PartAcc, Step, StreamFold, count, openai_json, parse_args, str_field, text_of},
     estimate::UsageEstimate,
-    send::Refusal,
+    send::{Refusal, random_hex},
     sse::SseEvent,
 };
 
@@ -106,8 +107,11 @@ impl ResponsesFold {
             "message" => AssistantPart::Text {
                 text: String::new(),
             },
+            // The id the start streams under is the call's for good: one
+            // the item does not name is given here.
             "function_call" => AssistantPart::ToolCall(ToolCall {
-                id: str_field(item, "call_id"),
+                id: (text_of(item.get("call_id")).map(str::to_string))
+                    .unwrap_or_else(|| format!("call_{}", random_hex(8))),
                 name: str_field(item, "name"),
                 input: Default::default(),
             }),
@@ -171,12 +175,10 @@ impl ResponsesFold {
                     .iter()
                     .any(|c| c.get("type").and_then(Value::as_str) == Some("refusal"));
             }
-            (Some("function_call"), AssistantPart::ToolCall(call)) => {
+            // The call keeps the id its start streamed under.
+            (Some("function_call"), AssistantPart::ToolCall(_)) => {
                 if let Some(args) = item.get("arguments").and_then(Value::as_str) {
                     acc.json = args.to_string();
-                }
-                if let Some(id) = text_of(item.get("call_id")) {
-                    call.id = id.to_string();
                 }
             }
             _ => {}
