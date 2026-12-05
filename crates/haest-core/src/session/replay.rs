@@ -116,18 +116,12 @@ pub(crate) struct Repaired {
 /// result, and one a full disk cut short can hold a result whose call never
 /// landed: every provider refuses both. Each call with no result is answered
 /// after its siblings' results with an error saying so, and each result that
-/// answers no call of the answer it follows is dropped. A tool change goes
-/// right before the next answer that says something
-/// ([`says_something`](crate::messages::AssistantMessage::says_something)):
-/// one a newer haest recorded with
-/// an answer this haest reads as empty would else sit right before the next
-/// user message, as providers skip an empty answer. With no such answer
-/// after it, the change is left out, and the next request that ends on a
-/// user or tool message sends it again, as it sends a change made after a
-/// turn ends. Never written: the
-/// file keeps what happened and every replay makes the same repair, so a
-/// resumed conversation's history -- what a later compaction counted its tail
-/// on -- is rebuilt exactly.
+/// answers no call of the answer it follows is dropped. Every other message
+/// keeps its place, a tool change too: which answers a provider is sent,
+/// and so where a change can go, is its converter's to say. Never written:
+/// the file keeps what happened and every replay makes the same repair, so
+/// a resumed conversation's history -- what a later compaction counted its
+/// tail on -- is rebuilt exactly.
 pub(crate) fn answer_interrupted(messages: Vec<Message>) -> Repaired {
     repair(messages, false)
 }
@@ -150,22 +144,11 @@ fn repair(messages: Vec<Message>, leave_pending: bool) -> Repaired {
         pending: Vec::new(),
         dropped: 0,
     };
-    // Tool changes waiting for the answer that says something.
-    let mut changes = Vec::new();
     let mut rest = messages.into_iter().peekable();
     while let Some(m) = rest.next() {
         let calls: Vec<ToolCall> = match &m {
-            Message::Assistant(a) => {
-                if a.says_something() {
-                    out.messages.append(&mut changes);
-                }
-                a.tool_calls().cloned().collect()
-            }
-            Message::ToolChange(_) => {
-                changes.push(m);
-                continue;
-            }
-            Message::User(_) => {
+            Message::Assistant(a) => a.tool_calls().cloned().collect(),
+            Message::User(_) | Message::ToolChange(_) => {
                 out.messages.push(m);
                 continue;
             }

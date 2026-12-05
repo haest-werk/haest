@@ -173,19 +173,23 @@ below).
   sent a result without its call, and it counts in `corrupt_lines`. A
   message of a role a newer haest adds is left out, as before, and no
   longer counted there. The terminal's warning for those lines no longer
-  calls them torn: they may be a newer haest's. An answer left with
-  nothing to send (every part of it such a part) is
-  skipped by the providers, so the tool change recorded with it now goes
-  right before the next answer that says something, or, with none, is sent
-  again with the next request: it never sits right before a user message,
-  where Anthropic refuses it. A rewind to such an answer keeps every
-  result right after it, a left-out call's included: it stopped at the
-  first result of a call this haest does not read, so the calls after it
-  that ran replayed as interrupted, and the rewind record cut their
-  results for a newer haest too. The session file is never rewritten: what
-  was left out stays in it for a haest that knows it. A part or a change
-  with no `type`, or one of a known `type` that does not read, is still
-  refused.
+  calls them torn: they may be a newer haest's. A rewind to such an answer
+  keeps every result right after it, a left-out call's included: it
+  stopped at the first result of a call this haest does not read, so the
+  calls after it that ran replayed as interrupted, and the rewind record
+  cut their results for a newer haest too. The session file is never
+  rewritten: what was left out stays in it for a haest that knows it. A
+  part or a change with no `type`, or one of a known `type` that does not
+  read, is still refused.
+- haest-providers: a tool change recorded with an answer that Anthropic is
+  sent as nothing sat right before the next user message, which Anthropic
+  refuses, so every later request of the conversation failed. Two kinds of
+  answer do that: one whose only part is thinking another provider signed
+  (thinking replays only to the one that signed it), after a switch of
+  provider, and one whose parts are all of a kind a newer haest adds. The
+  Anthropic converter now puts each tool change right before the next
+  answer it sends, or at the end of the request; the change and its
+  baseline stay in history where they were recorded.
 - haest-tools: a durable run's job that ended in a way a newer haest adds
   lost its `ended` record: a resume took the job as never ended and told
   the model of its end again, though it had taken the first notice in. Such

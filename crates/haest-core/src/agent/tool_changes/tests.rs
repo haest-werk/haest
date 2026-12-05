@@ -17,7 +17,7 @@ use crate::{
     caps::estimate_request_tokens,
     catalog::{CacheFacts, ModelFacts},
     compaction::{CompactionOptions, compact},
-    messages::{AssistantMessage, AssistantPart, StopReason},
+    messages::StopReason,
     provider::ProviderRequest,
     session::{SessionRecord, replay},
     testing::{ScriptedProvider, text_answer, tool_answer},
@@ -215,19 +215,19 @@ fn the_request_estimate_counts_the_baseline_once_as_the_tools() {
 #[test]
 fn an_empty_answer_says_nothing_and_a_signed_thought_or_a_call_does() {
     let mut empty = AssistantMessage::start("anthropic", "m");
-    assert!(!empty.says_something());
+    assert!(!says_something(&empty));
     empty.content.push(AssistantPart::Text {
         text: String::new(),
     });
-    assert!(!empty.says_something());
+    assert!(!says_something(&empty));
     let mut thought = AssistantMessage::start("anthropic", "m");
     thought.content.push(AssistantPart::Thinking {
         thinking: "hm".into(),
         signature: Some("sig".into()),
         redacted: None,
     });
-    assert!(thought.says_something());
-    assert!(tool_answer(&[("c", "A", json!({}))]).says_something());
+    assert!(says_something(&thought));
+    assert!(says_something(&tool_answer(&[("c", "A", json!({}))])));
 }
 
 #[tokio::test]

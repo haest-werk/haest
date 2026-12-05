@@ -4,6 +4,7 @@
 //! each message back.
 
 use super::*;
+use crate::messages::{ToolChange, ToolChangeMessage};
 
 /// A message line as haest writes it from 0.10 on: its number in `n`.
 fn numbered(n: u64, m: Message) -> String {
@@ -138,6 +139,35 @@ fn a_compaction_right_after_a_rewind_replays_as_it_ran() {
     let texts: Vec<String> = replay(&file(&kept)).messages.iter().map(text_of).collect();
     assert!(texts[0].contains('S'), "{texts:?}");
     assert_eq!(texts[1..], ["one", "third"]);
+}
+
+/// A tool change recorded with an answer that has nothing to send (its
+/// parts all of a kind a newer haest added) keeps its place, and every
+/// message its number. Moved past the next user message, the change took
+/// that message's number and the answer's out of reach, so a peer could
+/// not rewind to the user's second message.
+#[test]
+fn a_tool_change_before_an_empty_answer_leaves_every_number_in_place() {
+    let change = Message::ToolChange(ToolChangeMessage {
+        changes: vec![ToolChange::Removed {
+            name: "Clock".into(),
+        }],
+        baseline: Some(Vec::new()),
+    });
+    let mut empty = json!(Message::Assistant(text_answer("x")));
+    empty["content"] = json!([{"type": "verdict", "text": "a newer haest's"}]);
+    let lines = [
+        user("one"),
+        message(change),
+        json!({"type": "message", "t": 1, "message": empty}).to_string(),
+        user("two"),
+        answer("done"),
+    ];
+    let s = replay(&file(&lines));
+    assert_eq!(
+        s.numbers.of(&s.messages),
+        [Some(1), Some(2), Some(3), Some(4), Some(5)]
+    );
 }
 
 /// Each message replay gives back names its number in the file; the

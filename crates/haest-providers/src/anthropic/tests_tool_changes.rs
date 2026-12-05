@@ -353,14 +353,13 @@ fn roles(messages: &[Message]) -> Vec<String> {
 /// An answer left with nothing to send (its parts all of a kind a newer
 /// haest added) is not sent, and the tool change recorded with it sat
 /// right before the next user message on every request. The change now
-/// goes right before the next answer that says something, and with none
-/// in the file it is left to the next request, as a change made after a
-/// turn ends is.
+/// goes right before the next answer that is sent, or, with none, ends the
+/// request, as a change made after a turn ends does; its baseline is kept.
 #[test]
 fn a_tool_change_whose_answer_says_nothing_never_sits_before_a_user_message() {
     let mut resumed = replayed_after_a_newer_answer(&[]);
     resumed.push(Message::user("second"));
-    assert_eq!(roles(&resumed), ["user"]);
+    assert_eq!(roles(&resumed), ["user", "system"]);
     let answered = [
         Message::user("second"),
         Message::Assistant(text_answer("ok")),
