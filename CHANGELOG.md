@@ -182,6 +182,14 @@ below).
   answered as interrupted, and the member it started was not gone on with.
   Such a record is now skipped. One of a known kind that does not read
   still fails the call.
+- haest-code: the same for a Code call's records. One kind a newer haest
+  adds made all of them fail to read: on resume the call was answered only
+  with "its saved state could not be read", and a program in the
+  background was cut short the same way. Now the answer says what the
+  rest of its records say (the calls that finished, the ones that may have
+  run) and that more may have run. Such a program is never run again, a
+  read-only one or one in the background included: the record may stand
+  for a step with side effects.
 - haest-core: a `turn_end` whose `limit` named a time past any clock
   (`{"setting":"max_turn_minutes","value":1e300}`, from another program
   or a hand-edited stream) panicked whoever read it: `haest ctl events`,

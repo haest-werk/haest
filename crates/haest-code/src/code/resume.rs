@@ -77,6 +77,18 @@ pub(crate) enum Inner {
     BackgroundDone { program: String, text: String },
     /// The program in the background is done with: no resume takes it on.
     BackgroundEnd { program: String },
+    /// A kind of record a newer haest added, never written here (RS-INT-11):
+    /// the rest of the call's records still read. What it says is not known
+    /// here, and it may stand for a step with side effects, so a program
+    /// with one is never run again ([`has_newer`]), and its answer says that
+    /// more of its calls may have run.
+    #[serde(other)]
+    Newer,
+}
+
+/// Whether `records` hold one a newer haest wrote ([`Inner::Newer`]).
+pub(crate) fn has_newer(records: &[Inner]) -> bool {
+    records.iter().any(|r| matches!(r, Inner::Newer))
 }
 
 /// The hash a record keeps of an inner call's input: the same input, the
@@ -166,7 +178,8 @@ pub(crate) fn calls(records: &[Inner]) -> BTreeMap<usize, Told> {
             }
             Inner::Background { .. }
             | Inner::BackgroundDone { .. }
-            | Inner::BackgroundEnd { .. } => {}
+            | Inner::BackgroundEnd { .. }
+            | Inner::Newer => {}
         }
     }
     calls
@@ -180,11 +193,16 @@ pub(crate) fn tally(records: &[Inner]) -> Vec<Told> {
 /// What the answer to a cut-off program opens with when it is not run again.
 const NOT_RUN_AGAIN: &str = "Interrupted: haest stopped before this Code program finished. It did not finish, and it is not run again.";
 
+/// What the answer adds when the program's records hold one a newer haest
+/// wrote ([`Inner::Newer`]).
+const NEWER: &str = "\nIt also recorded steps that a newer haest wrote and this one cannot read: more of its calls may have run.";
+
 /// The answer to a Code call a stop cut off, from what its program
 /// recorded (`records`, oldest first, [`tally`]): the program did not
 /// finish, the calls that finished (ok or failed), and the ones with side
 /// effects that started and may have run, each as its tool and its inputs'
-/// names. A record that does not read as [`Inner`] is the caller's error.
+/// names; and, when a newer haest's record is among them, that more may
+/// have run. A record that does not read as [`Inner`] is the caller's error.
 pub(crate) fn cut_off(records: &[Inner]) -> String {
     told_after(NOT_RUN_AGAIN, records)
 }
@@ -205,7 +223,8 @@ pub(crate) fn told_after(opening: &str, records: &[Inner]) -> String {
         .filter(|c| c.fared == Fared::MayHaveRun)
         .map(line)
         .collect();
-    if finished.is_empty() && started.is_empty() {
+    let newer = has_newer(records);
+    if finished.is_empty() && started.is_empty() && !newer {
         text.push_str(" None of its tool calls with side effects had started.");
         return text;
     }
@@ -217,14 +236,19 @@ pub(crate) fn told_after(opening: &str, records: &[Inner]) -> String {
         text.push_str("\nTool calls it started that may have run (each with its inputs' names):");
         text.extend(started);
     }
+    if newer {
+        text.push_str(NEWER);
+    }
     text
 }
 
-/// `records` as the program's [`Inner`] records.
+/// `records` as the program's [`Inner`] records, one of a kind a newer
+/// haest added as [`Inner::Newer`].
 ///
 /// # Errors
 ///
-/// The first record that is not one, as [`ToolRecord::read`] says.
+/// The first record that is not one (no `inner`, or a known kind that
+/// does not read), as [`ToolRecord::read`] says.
 pub(crate) fn read(records: &[ToolRecord]) -> Result<Vec<Inner>, haest_core::run::RecordError> {
     records.iter().map(ToolRecord::read).collect()
 }

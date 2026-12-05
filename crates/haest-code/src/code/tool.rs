@@ -287,12 +287,17 @@ impl CodeTool {
     /// call itself recorded (`records`: a subagent's own records tell where
     /// it got to). One call a tool can only report (a message sent) and the
     /// program is not run again: asked here, before anything goes on, so
-    /// no replay stops at it after a subagent before it has gone on.
+    /// no replay stops at it after a subagent before it has gone on. Nor is
+    /// one with a record a newer haest wrote ([`Inner::Newer`]): it may
+    /// stand for a step with side effects.
     ///
     /// The one check, asked twice of the same records: by a resume
     /// ([`Self::on_resume_call`], [`Self::adopt`]), and at a suspend, to
     /// learn whether to leave the call open for one ([`Self::replays_now`]).
     fn replays(&self, id: &str, told: &[Inner], records: &[ToolRecord]) -> bool {
+        if resume::has_newer(told) {
+            return false;
+        }
         let (tools, _) = self.callable_now();
         let again = |(n, c): (&usize, &resume::Told)| {
             let Some(tool) = (&tools).into_iter().find(|t| t.name() == c.name) else {

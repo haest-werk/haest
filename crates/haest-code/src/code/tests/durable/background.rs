@@ -20,10 +20,10 @@ use super::{
 };
 use crate::{AdoptedPrograms, BackgroundCode, testkit::MemWorkspace};
 
-type Inbox = Arc<Mutex<Vec<String>>>;
+pub(super) type Inbox = Arc<Mutex<Vec<String>>>;
 
 /// Programs in the background, what each delivers kept in the inbox.
-fn behind() -> (BackgroundCode, Inbox) {
+pub(super) fn behind() -> (BackgroundCode, Inbox) {
     let inbox = Inbox::default();
     let heard = inbox.clone();
     let code = BackgroundCode::new(std::time::Duration::from_secs(60), move |text| {
@@ -32,13 +32,13 @@ fn behind() -> (BackgroundCode, Inbox) {
     (code, inbox)
 }
 
-fn in_background(code: &str) -> haest_core::messages::AssistantMessage {
+pub(super) fn in_background(code: &str) -> haest_core::messages::AssistantMessage {
     let input = json!({"code": code, "run_in_background": true, "description": "fan out"});
     tool_answer(&[("c1", "Code", input)])
 }
 
 /// Every program has ended, within ten seconds.
-async fn all_ended(code: &BackgroundCode) {
+pub(super) async fn all_ended(code: &BackgroundCode) {
     tokio::time::timeout(std::time::Duration::from_secs(10), code.stopped())
         .await
         .expect("the programs end");
