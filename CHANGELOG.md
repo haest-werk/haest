@@ -23,6 +23,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   the prompt was not set off from it: the prompt sat right under every
   block drawn above it (a tool call, the line that ends each turn). Each
   now has its blank row, as when the prompt is closed.
+- haest-cli: `haest attach` in the line mode with `markdown = off`:
+  attached in the middle of an answer, or after a line typed while one
+  streamed, the prompt opened on the answer's unfinished line (`done❯`).
+  The line now ends before the prompt opens.
 
 ## 0.11.0 (2026-12-05)
 

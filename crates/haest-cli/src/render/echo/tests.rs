@@ -156,21 +156,25 @@ fn a_turn() -> [Frame; 5] {
     ]
 }
 
-/// The screen's rows once [`a_turn`] is drawn and the line prompt opens
-/// before its frame `at` (past the last: after all of them).
-fn the_turn_then_the_prompt(at: usize) -> Vec<String> {
+/// The screen's rows once `frames` are drawn, the answer as markdown or as
+/// it is, and the line prompt opens before frame `at` (past the last:
+/// after all of them).
+fn the_turn_then_the_prompt(frames: &[Frame], markdown: bool, at: usize) -> Vec<String> {
     let tty = Tty::default();
     let (out, err) = tty.pipes();
-    let mut r = Renderer::new(out, err, false, false)
-        .inert_answer()
-        .markdown(|| 80, false);
+    let r = Renderer::new(out, err, false, false).inert_answer();
+    let mut r = if markdown {
+        r.markdown(|| 80, false)
+    } else {
+        r
+    };
     let (tx, printed) = mpsc::channel();
     let mut prompt = LinePrompt {
         screen: tty.pipes().1,
         printed,
     };
     let mut open = Some(tx);
-    for (i, frame) in a_turn().iter().enumerate() {
+    for (i, frame) in frames.iter().enumerate() {
         if i == at {
             r.prompt_opens(open.take());
             prompt.opens();
@@ -185,27 +189,30 @@ fn the_turn_then_the_prompt(at: usize) -> Vec<String> {
     tty.rows().iter().map(|r| r.trim_end().to_owned()).collect()
 }
 
-/// The terminal draws the stream on a task of its own, so the REPL's
-/// prompt may open before the turn's last frames are drawn (they then go
-/// above it), and `haest attach` keeps it open while turns run: in every
-/// order the screen is the one where the turn was drawn first, the prompt
-/// a blank row under the turn's end, as under any block.
+/// The prompt may open while a turn is drawn: `haest attach` keeps it open
+/// while turns run (and opens it again after each line, or on a session
+/// in the middle of an answer), and the REPL's has background frames drawn
+/// above it. In every order, the answer as markdown or as it is, the
+/// screen is the one where the turn was drawn first, the prompt a blank
+/// row under the turn's end, as under any block.
 #[test]
 fn the_prompt_sits_a_blank_row_under_the_turn_whenever_it_opens() {
-    let frames = a_turn().len();
-    let drawn_first = the_turn_then_the_prompt(frames);
-    let n = drawn_first.len();
-    assert!(n > 3, "{drawn_first:#?}");
-    assert_eq!(drawn_first[n - 2..], ["", "❯"], "{drawn_first:#?}");
-    assert!(!drawn_first[n - 3].is_empty(), "{drawn_first:#?}");
-    let other: Vec<(usize, Vec<String>)> = (0..frames)
-        .map(|at| (at, the_turn_then_the_prompt(at)))
-        .filter(|(_, rows)| *rows != drawn_first)
-        .collect();
-    assert!(
-        other.is_empty(),
-        "drawn first: {drawn_first:?}\nthe prompt opened before frame n: {other:#?}"
-    );
+    let frames = a_turn();
+    for markdown in [true, false] {
+        let drawn_first = the_turn_then_the_prompt(&frames, markdown, frames.len());
+        let n = drawn_first.len();
+        assert!(n > 3, "{drawn_first:#?}");
+        assert_eq!(drawn_first[n - 2..], ["", "❯"], "{drawn_first:#?}");
+        assert!(!drawn_first[n - 3].is_empty(), "{drawn_first:#?}");
+        let other: Vec<(usize, Vec<String>)> = (0..frames.len())
+            .map(|at| (at, the_turn_then_the_prompt(&frames, markdown, at)))
+            .filter(|(_, rows)| *rows != drawn_first)
+            .collect();
+        assert!(
+            other.is_empty(),
+            "markdown {markdown}, drawn first: {drawn_first:?}\nthe prompt opened before frame n: {other:#?}"
+        );
+    }
 }
 
 /// Where stderr is no terminal the human's turn is not drawn: the prompt's

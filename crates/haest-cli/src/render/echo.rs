@@ -30,10 +30,13 @@ const TAB_STOP: usize = 8;
 
 impl<O: Write, E: Write> Renderer<O, E> {
     /// The line prompt opens on the next row, and lines go to `above` (its
-    /// printer; None where the terminal has none) until it closes: a block
-    /// just before it gets its blank row first, as anything after a block
-    /// does. One call: no frame is drawn between that row and the switch.
+    /// printer; None where the terminal has none) until it closes: the
+    /// answer's line still open ends first (the rest of the answer goes
+    /// above the prompt), and a block just before it gets its blank row, as
+    /// anything after a block does. One call: no frame is drawn between
+    /// that row and the switch.
     pub(crate) fn prompt_opens(&mut self, above: Option<Sender<String>>) {
+        self.end_line();
         self.under_the_prompt();
         self.set_above(above);
     }
