@@ -18,17 +18,19 @@ below).
   header the conversation's session id goes in, for a gateway that routes
   by it; an entry whose `baseURL` is under `opencode.ai` gets
   `x-opencode-session` without naming it. OpenCode's gateway refuses a
-  request without one (`MissingSessionID`). A `sessionHeader` HTTP cannot
-  carry as a header name (`""`, `"x session"`, `"x:y"`) fails the
+  request without one (`MissingSessionID`). A `sessionHeader` that HTTP
+  cannot carry as a header name (`""`, `"x session"`, `"x:y"`) fails the
   provider's resolve, the error naming the provider and `sessionHeader`;
   no request goes out with it. `CompatOptions`,
   `AnthropicOptions` and `ResponsesOptions` gain `with_session_header`,
   and `CustomProviderConfig` gains the field `session_header` (Breaking
   changes, below). This adds a key to `providers.json`.
 - haest-providers: `CustomProviderConfig` gains a setter for every key
-  its constructors leave unset: `with_api_key`, `with_api_key_env`,
-  `with_header`, `with_session_header`, `with_reasoning_effort`,
-  `with_pricing` and `with_cache` (Breaking changes, below).
+  but `type` and `baseURL`, which its constructors set (`openai(url)`,
+  `anthropic(url)`; `dialect` is set in place on `default()`):
+  `with_api_key`, `with_api_key_env`, `with_header`,
+  `with_session_header`, `with_reasoning_effort`, `with_pricing` and
+  `with_cache` (Breaking changes, below).
 - haest-mods: `approval_text`, an approval ask's text (its tool name,
   description or preview) as a front end draws it for the human to
   decide on. Every control character but a newline, every bidi control,
