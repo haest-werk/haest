@@ -191,11 +191,15 @@ pub(crate) fn tally(records: &[Inner]) -> Vec<Told> {
 }
 
 /// What the answer to a cut-off program opens with when it is not run again.
-const NOT_RUN_AGAIN: &str = "Interrupted: haest stopped before this Code program finished. It did not finish, and it is not run again.";
+pub(crate) const NOT_RUN_AGAIN: &str = "Interrupted: haest stopped before this Code program finished. It did not finish, and it is not run again.";
 
 /// What the answer adds when the program's records hold one a newer haest
 /// wrote ([`Inner::Newer`]).
-const NEWER: &str = "\nIt also recorded steps that a newer haest wrote and this one cannot read: more of its calls may have run.";
+pub(crate) const NEWER: &str = "\nIt also recorded steps that a newer haest wrote and this one cannot read: more of its calls may have run.";
+
+/// What the answer adds when the program's records say no call with side
+/// effects had started.
+pub(crate) const NONE_STARTED: &str = " None of its tool calls with side effects had started.";
 
 /// The answer to a Code call a stop cut off, from what its program
 /// recorded (`records`, oldest first, [`tally`]): the program did not
@@ -225,7 +229,7 @@ pub(crate) fn told_after(opening: &str, records: &[Inner]) -> String {
         .collect();
     let newer = has_newer(records);
     if finished.is_empty() && started.is_empty() && !newer {
-        text.push_str(" None of its tool calls with side effects had started.");
+        text.push_str(NONE_STARTED);
         return text;
     }
     if !finished.is_empty() {

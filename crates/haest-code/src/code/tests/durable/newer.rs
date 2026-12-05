@@ -19,7 +19,10 @@ use super::{
     code_answer, code_tool, kill_when, program,
     stand_ins::{Log, Step, Sub, count},
 };
-use crate::testkit::MemWorkspace;
+use crate::{
+    code::resume::{NEWER, NONE_STARTED, NOT_RUN_AGAIN},
+    testkit::MemWorkspace,
+};
 
 /// Adds to the Code call `c1` of the run `key` a record of a kind a newer
 /// haest added.
@@ -79,6 +82,7 @@ async fn the_answer_still_says_what_the_records_this_haest_knows_say() {
     let at = |needle: &str| (told.find(needle)).unwrap_or_else(|| panic!("{needle}: {told}"));
     assert!(is_error, "the program did not finish: {told}");
     assert!(at("- Note {text} (ok)") < at("may have run") && at("may have run") < at("- Send {}"));
+    assert!(told.ends_with(NEWER), "that more may have run: {told}");
 }
 
 /// A program that may only read runs again on resume, but not once a
@@ -96,8 +100,11 @@ async fn a_program_with_a_record_this_haest_does_not_know_is_not_run_again() {
     let (told, is_error) = killed_with_a_newer_record(&steps, code, &hung).await;
     assert_eq!(*log.lock().unwrap(), ["Look", "Scan"], "run again: {told}");
     assert!(is_error, "{told}");
-    assert!(told.contains("Code program finished"), "{told}");
-    assert!(!told.contains("None of its tool calls"), "{told}");
+    assert!(told.starts_with(NOT_RUN_AGAIN), "not run again: {told}");
+    assert!(
+        told.ends_with(NEWER) && !told.contains(NONE_STARTED),
+        "{told}"
+    );
 }
 
 /// A program in the background cut off by a stop is taken on again at a
@@ -140,6 +147,7 @@ async fn a_program_in_the_background_with_such_a_record_is_cut_short() {
         said.len() == 1 && said[0].contains("- Sub {text}"),
         "{said:?}"
     );
+    assert!(said[0].contains(NEWER), "that more may have run: {said:?}");
     let again = (count(&log, "work:a"), count(&log, "on:slow"));
     assert_eq!(again, (1, 0), "run again: {log:?}");
 }
