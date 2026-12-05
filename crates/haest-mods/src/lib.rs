@@ -299,6 +299,7 @@ mod registry;
 #[cfg(any(test, feature = "testing"))]
 #[cfg_attr(docsrs, doc(cfg(feature = "testing")))]
 pub mod testing;
+mod text;
 
 /// What the other haest crates share, and nothing a host needs: not part of
 /// the API, and not covered by semver. It changes in any release.
@@ -322,7 +323,7 @@ pub mod __private {
     /// keeps a terminal from acting on text: haest-cli draws every text
     /// through `inert`, and splits its status reports on what `hides`.
     pub mod text {
-        pub use crate::ask::{hides, inert};
+        pub use crate::text::{hides, inert};
     }
 }
 
@@ -331,7 +332,7 @@ pub use api::{Before, Mod, ModRef, ModToolCall, Step, TurnEnd};
 pub use approval::{
     ApprovalMod, AutoJudge, AutoJudgeRef, BashVerdict, SHELL_TOOLS, irreversible_reason,
 };
-pub use ask::{ApprovalDecision, ApprovalRequest, approval_text};
+pub use ask::{ApprovalDecision, ApprovalRequest};
 pub use decision::{Compact, ModelAfterDecision, ModelBeforeDecision, TurnEndDecision};
 pub use decorate::{ModSystemPrompt, ModTools};
 pub use env::{ModEnv, ModUi, ModUiRef};
@@ -352,3 +353,4 @@ pub use payload::{
 };
 pub use plan::{EXIT_PLAN_TOOL, PLAN_COMMAND, PLAN_PROMPT, PLANNING_TOOLS, PlanMod};
 pub use registry::{CommandOutcome, Mods};
+pub use text::approval_text;

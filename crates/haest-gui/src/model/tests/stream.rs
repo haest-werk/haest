@@ -1,0 +1,153 @@
+//! The stream: a live answer, its tool cards and their input previews.
+
+use super::*;
+
+#[test]
+fn deltas_stream_into_a_live_answer_that_the_assistant_frame_replaces() {
+    let mut s = session();
+    feed(
+        &mut s,
+        vec![
+            user("hi"),
+            model_start(),
+            LoopEvent::ThinkingDelta { text: "hm".into() },
+            LoopEvent::TextDelta { text: "Hel".into() },
+            LoopEvent::TextDelta { text: "lo".into() },
+        ],
+    );
+    let main = s.stream(MAIN).unwrap();
+    assert!(main.streaming);
+    assert_eq!(
+        kinds(main),
+        [
+            &ItemKind::User { text: "hi".into() },
+            &ItemKind::Thinking {
+                text: "hm".into(),
+                live: false
+            },
+            &ItemKind::Answer {
+                text: "Hello".into(),
+                live: true
+            },
+        ]
+    );
+    feed(
+        &mut s,
+        vec![answer(
+            vec![thinking("hmm."), text("Hello!")],
+            Usage::default(),
+        )],
+    );
+    let main = s.stream(MAIN).unwrap();
+    assert!(!main.streaming);
+    assert_eq!(
+        kinds(main)[1..],
+        [
+            &ItemKind::Thinking {
+                text: "hmm.".into(),
+                live: false
+            },
+            &ItemKind::Answer {
+                text: "Hello!".into(),
+                live: false
+            },
+        ]
+    );
+}
+
+/// A late peer gets a call's `assistant` without its deltas (the ring
+/// dropped them): the answer is whole all the same.
+#[test]
+fn an_answer_without_its_deltas_is_whole() {
+    let mut s = session();
+    feed(
+        &mut s,
+        vec![
+            user("hi"),
+            model_start(),
+            answer(vec![text("Done.")], Usage::default()),
+        ],
+    );
+    assert_eq!(
+        kinds(s.stream(MAIN).unwrap())[1],
+        &ItemKind::Answer {
+            text: "Done.".into(),
+            live: false
+        }
+    );
+}
+
+#[test]
+fn a_tool_card_gets_its_input_preview_then_its_result() {
+    let mut s = session();
+    let bash = call("c1", "Bash", json!({"command": "ls -la\n/tmp"}));
+    feed(
+        &mut s,
+        vec![
+            user("list"),
+            model_start(),
+            LoopEvent::ToolCallStart {
+                id: "c1".into(),
+                name: "Bash".into(),
+            },
+            answer(
+                vec![AssistantPart::ToolCall(bash.clone())],
+                Usage::default(),
+            ),
+        ],
+    );
+    let card = |s: &SessionModel| match &s.stream(MAIN).unwrap().items.last().unwrap().kind {
+        ItemKind::Tool(c) => c.clone(),
+        other => panic!("not a tool card: {other:?}"),
+    };
+    let running = card(&s);
+    assert_eq!(running.preview, "ls -la /tmp");
+    assert_eq!(running.status, ToolStatus::Running);
+    feed(&mut s, vec![result(&bash, "total 0", true, 42)]);
+    let done = card(&s);
+    assert_eq!(
+        done.status,
+        ToolStatus::Done {
+            ms: Some(42),
+            error: true
+        }
+    );
+    assert_eq!(done.result.as_deref(), Some("total 0"));
+}
+
+#[test]
+fn an_item_changes_its_rev_but_keeps_its_uid_as_it_grows() {
+    let mut s = session();
+    feed(
+        &mut s,
+        vec![model_start(), LoopEvent::TextDelta { text: "a".into() }],
+    );
+    let before = s.stream(MAIN).unwrap().items[0].clone();
+    feed(&mut s, vec![LoopEvent::TextDelta { text: "b".into() }]);
+    let after = &s.stream(MAIN).unwrap().items[0];
+    assert_eq!(after.uid, before.uid);
+    assert!(after.rev > before.rev);
+}
+
+#[test]
+fn a_frame_already_applied_is_skipped() {
+    let mut s = session();
+    assert!(s.apply(&frame(5, 1, main_path(), user("once"))));
+    assert!(!s.apply(&frame(5, 1, main_path(), user("once"))));
+    assert!(!s.apply(&frame(3, 1, main_path(), user("older"))));
+    assert_eq!(s.stream(MAIN).unwrap().items.len(), 1);
+}
+
+#[test]
+fn input_previews_say_what_a_call_does_on_one_line() {
+    use crate::model::stream::{input_preview, one_line};
+    let input = |v: serde_json::Value| v.as_object().cloned().unwrap();
+    assert_eq!(
+        input_preview("Read", &input(json!({"file_path": "/a/b.rs"}))),
+        "/a/b.rs"
+    );
+    assert_eq!(input_preview("Todo", &input(json!({"n": 1}))), r#"{"n":1}"#);
+    assert_eq!(input_preview("X", &input(json!({}))), "");
+    assert_eq!(one_line("abcdef", 4), "abc…");
+    assert_eq!(one_line("a\nb", 10), "a b");
+}
