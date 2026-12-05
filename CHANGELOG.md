@@ -8,6 +8,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 
 ## Unreleased
 
+haest-gui 0.2.0 goes with it: its `model::Ask` changed (Breaking changes,
+below), and it draws a terminal's question apart from an approval (Fixes,
+below).
+
 ### Added
 
 - haest-providers: a `providers.json` entry may name `sessionHeader`, the
@@ -57,8 +61,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   of 0.11.1 or older sent, reads as `permission`, and so does a kind this
   haest does not know: such an ask is never dropped, nor shown as
   harmless.
-- haest-gui: `model::Ask` gains the field `kind` (an `AskKind`): a struct
-  literal names it.
+- haest-gui: `model::Ask` gains the field `kind` (an `AskKind`), and is
+  `#[non_exhaustive]` now: haest-gui makes it from the frames, so outside
+  haest-gui it is read, never built, and a later field breaks nobody.
 
 ### Fixes
 

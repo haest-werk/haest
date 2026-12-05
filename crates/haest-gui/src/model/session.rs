@@ -35,8 +35,10 @@ pub enum AskId {
 }
 
 /// One ask waiting for a human. Its text is as the views draw it, through
-/// [`approval_text`].
+/// [`approval_text`]. haest-gui makes it from the frames: more fields may
+/// come.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Ask {
     /// Which ask.
     pub id: AskId,
