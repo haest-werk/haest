@@ -25,6 +25,8 @@ use crate::{
     jobs::tests::{alive, gone, until},
 };
 
+mod newer;
+
 /// The lease of a test's jobs: one that leaks ends within seconds.
 const LEASE: Duration = Duration::from_secs(5);
 

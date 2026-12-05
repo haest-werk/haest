@@ -135,11 +135,17 @@ pub(crate) enum JobRecord {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "how", rename_all = "snake_case")]
 pub(crate) enum JobEnd {
-    Exited { code: i32 },
+    Exited {
+        code: i32,
+    },
     Killed,
     Expired,
-    Lost,
     NotStarted,
+    /// Ended, how not known here. An end a newer haest added reads as this
+    /// (RS-INT-11), so its `ended` record still ends the job, and the model
+    /// is not told of it again.
+    #[serde(other)]
+    Lost,
 }
 
 impl JobEnd {

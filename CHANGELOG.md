@@ -172,6 +172,11 @@ below).
   The session file is never rewritten: what was left out stays in it for a
   haest that knows it. A part or a change with no `type`, or one of a known
   `type` that does not read, is still refused.
+- haest-tools: a durable run's job that ended in a way a newer haest adds
+  lost its `ended` record: a resume took the job as never ended and told
+  the model of its end again, though it had taken the first notice in. Such
+  an end now reads as `lost` (ended, how not known here), and the job stays
+  ended.
 - haest-core: a `turn_end` whose `limit` named a time past any clock
   (`{"setting":"max_turn_minutes","value":1e300}`, from another program
   or a hand-edited stream) panicked whoever read it: `haest ctl events`,
