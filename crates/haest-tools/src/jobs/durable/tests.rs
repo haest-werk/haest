@@ -1095,20 +1095,91 @@ async fn a_job_that_ends_as_the_hub_lets_go_keeps_its_files_for_the_resume() {
     );
 }
 
+/// Gates a job's command waits at: FIFOs in the job's directory, each read
+/// for one line (`read -r _ < go1`), so the test, not the clock, decides
+/// when the job goes on.
+struct Gates(PathBuf);
+
+impl Gates {
+    fn new(dir: &std::path::Path, names: &[&str]) -> Self {
+        for name in names {
+            let made = std::process::Command::new("mkfifo")
+                .arg(dir.join(name))
+                .status()
+                .unwrap();
+            assert!(made.success(), "mkfifo {name}");
+        }
+        Self(dir.to_path_buf())
+    }
+
+    /// Let the job past gate `name`, once it waits there. Opened without
+    /// blocking (no reader yet: ENXIO, tried again), so a job that never
+    /// gets there fails the test instead of hanging it.
+    async fn open(&self, name: &str) {
+        use std::{io::Write as _, os::unix::fs::OpenOptionsExt as _};
+        let path = self.0.join(name);
+        let end = Instant::now() + Duration::from_secs(30);
+        loop {
+            let opened = std::fs::OpenOptions::new()
+                .write(true)
+                .custom_flags(libc::O_NONBLOCK)
+                .open(&path);
+            match opened {
+                Ok(mut fifo) => {
+                    fifo.write_all(b"\n").unwrap();
+                    return;
+                }
+                Err(e) if e.raw_os_error() == Some(libc::ENXIO) && Instant::now() < end => {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                Err(e) => panic!("the job never waited at {name}: {e}"),
+            }
+        }
+    }
+}
+
+/// A file cut back past its cap starts its offsets over, so the read the
+/// model made before the cut (far into the old file) must not outlive the
+/// one it made after it: the last read stands. The job waits at a gate
+/// between each step, so the order is the test's, whatever the machine's
+/// load: what it printed before the cut is read while the file is under its
+/// cap (no cut can come first), the file grows past it and is cut, then
+/// what it printed after the cut is read.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_last_read_stands_after_the_file_was_cut_back() {
     let rig = Rig::new(Duration::from_secs(30));
+    let gates = Gates::new(&rig.dir, &["go1", "go2", "go3", "hold"]);
+    // 60 MB is under the 64 MiB cap; 8 MB more is past it.
     rig.launch(
-        "head -c 68000000 /dev/zero; echo; echo before-cut; sleep 3; echo after-cut-1; sleep 2; echo after-cut-2; sleep 30",
+        "head -c 60000000 /dev/zero; echo; echo before-cut; read -r _ < go1; \
+         head -c 8000000 /dev/zero; read -r _ < go2; echo after-cut-1; \
+         read -r _ < go3; echo after-cut-2; read -r _ < hold",
         "call-1",
     )
     .await;
-    let has = |text: &str| rig.hub.buffer("b1").is_some_and(|b| b.contains(text));
-    until(10_000, || has("before-cut")).await;
+    let shown = async |text: &str| {
+        let has = || rig.hub.buffer("b1").is_some_and(|b| b.contains(text));
+        until(30_000, &has).await;
+        assert!(has(), "the job's output never showed {text:?}");
+    };
+    shown("before-cut").await;
     rig.hub.take("b1");
-    until(10_000, || has("after-cut-1")).await;
+    gates.open("go1").await;
+    // The watchdog's cut, seen in the file itself: the hub may skip the
+    // line that says so, when more than its buffer follows it.
+    let output = rig.first_job().0.files.output();
+    let size = || std::fs::metadata(&output).map_or(u64::MAX, |m| m.len());
+    until(30_000, || size() < 60_000_000).await;
+    assert!(
+        size() < 60_000_000,
+        "the file was never cut: {} bytes",
+        size()
+    );
+    gates.open("go2").await;
+    shown("after-cut-1").await;
     rig.hub.take("b1");
-    until(10_000, || has("after-cut-2")).await;
+    gates.open("go3").await;
+    shown("after-cut-2").await;
     rig.hub.release_all();
     let (again, _notices) = hub(&rig.jobs_dir, Duration::from_secs(30));
     rig.adopt(&again, &rig.records()).await;
@@ -1120,6 +1191,11 @@ async fn the_last_read_stands_after_the_file_was_cut_back() {
             _ => None,
         })
         .collect();
+    // The case itself: a read far into the old file, then a smaller one.
+    assert!(
+        matches!(reads[..], [before, after, ..] if before >= 60_000_000 && after < before),
+        "reads recorded: {reads:?}"
+    );
     assert_eq!(
         taken.as_deref(),
         Some("after-cut-2\n"),
