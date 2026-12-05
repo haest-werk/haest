@@ -65,7 +65,7 @@ fn the_answer_goes_to_stdout_and_the_work_to_stderr() {
     assert!(err.contains("Read") && err.contains("src/a.rs"), "{err}");
 }
 
-pub(super) fn turn_end(stop_reason: StopReason, error: Option<&str>) -> LoopEvent {
+pub(crate) fn turn_end(stop_reason: StopReason, error: Option<&str>) -> LoopEvent {
     LoopEvent::TurnEnd {
         stop_reason,
         usage: Usage::default(),
@@ -220,7 +220,7 @@ fn main_frame(seq: u64, body: Body) -> Frame {
     }
 }
 
-pub(super) fn answer(text: &str) -> LoopEvent {
+pub(crate) fn answer(text: &str) -> LoopEvent {
     let mut message = AssistantMessage::start("p", "m");
     message
         .content

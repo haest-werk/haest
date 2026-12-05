@@ -52,8 +52,19 @@ pub(crate) struct TermUi {
     /// Where each setting got its value, for a remedy that says how to
     /// change one; None: every one at its default.
     sources: Option<Resolved>,
-    /// The terminal has shown the stream to its end ([`show`]).
-    shown: watch::Sender<bool>,
+    /// How far the terminal has shown the stream ([`show`]).
+    shown: watch::Sender<Shown>,
+}
+
+/// How far the terminal has shown the stream ([`show`]). Declared in this
+/// order: the end comes after every frame.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Shown {
+    /// Every frame through this seq is on the screen.
+    Through(u64),
+    /// The stream has ended, and every frame it gave is on the screen; one
+    /// published after that reaches no terminal.
+    ToTheEnd,
 }
 
 impl TermUi {
@@ -79,7 +90,7 @@ impl TermUi {
             log: Mutex::default(),
             slash: true,
             sources: None,
-            shown: watch::Sender::new(false),
+            shown: watch::Sender::new(Shown::Through(0)),
         }
     }
 
@@ -142,8 +153,24 @@ impl TermUi {
     /// Resolves once the terminal has shown the stream to its end: the
     /// conversation has ended, and every frame it made is on the screen.
     pub(crate) async fn shown(&self) {
+        self.shown_up_to(Shown::ToTheEnd).await;
+    }
+
+    /// Resolves once the terminal has drawn every frame the stream holds so
+    /// far, or shown it to its end: the REPL opens its prompt then. A
+    /// session's frames are in the stream before it says it is idle, but
+    /// the terminal draws them on a task of its own ([`show`]), and a
+    /// prompt that opened before it drew the turn's last ones (its end
+    /// comes with the idle status) had them drawn as though it were open.
+    pub(crate) async fn shown_so_far(&self) {
+        let seq = self.lines.hub().last_seq();
+        self.shown_up_to(Shown::Through(seq)).await;
+    }
+
+    /// Resolves once the terminal has shown the stream as far as `at`.
+    async fn shown_up_to(&self, at: Shown) {
         let mut shown = self.shown.subscribe();
-        let _ = shown.wait_for(|shown| *shown).await;
+        let _ = shown.wait_for(|shown| *shown >= at).await;
     }
 
     /// `text` on the terminal once the conversation has ended (the stream

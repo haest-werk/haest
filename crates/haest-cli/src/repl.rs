@@ -110,10 +110,13 @@ async fn handle(session: &Session, ui: &TermUi, line: &str) -> anyhow::Result<bo
     }
 }
 
-/// The next line at `prompt`: the terminal is the prompt's meanwhile (an
-/// approval ask waits for it to return), and a line printed now lands above
-/// it.
+/// The next line at `prompt`, which opens once the terminal has drawn what
+/// the stream holds (the turn that ended, with the line that ends it, and
+/// what was said since): under it, never among it. The terminal is the
+/// prompt's meanwhile (an approval ask waits for it to return), and a line
+/// printed now lands above it.
 async fn read(prompt: &Prompt, ui: &TermUi) -> anyhow::Result<rustyline::Result<String>> {
+    ui.shown_so_far().await;
     prompt.read(&ui.term, &ui.stdin).await
 }
 

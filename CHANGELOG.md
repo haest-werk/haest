@@ -10,14 +10,19 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 
 ### Fixes
 
-- haest-cli: in the line mode the prompt sometimes opened right under the
-  line that ends a turn (`✻ Worked for ...`), with no blank row between
-  them, and under `haest attach` it always did. The terminal draws the
-  stream on a task of its own, so a turn's last lines may come once the
-  prompt is open, and attach keeps it open while turns run; what they
-  drew above it was not set off from it. A block drawn above the open
-  prompt now has its blank row before the prompt, as one drawn before it
-  opened does.
+- haest-cli: in the line mode the REPL opened its prompt as soon as the
+  session was idle, often before the terminal had drawn the end of the
+  turn (it draws the stream on a task of its own). The prompt then sat
+  right under the line that ends the turn (`✻ Worked for ...`) with no
+  blank row, the answer's last lines went above the open prompt instead
+  of to stdout, and with `markdown = off` its last line ended in the
+  prompt (`done❯`). The REPL now opens its prompt once the terminal has
+  drawn the turn.
+- haest-cli: `haest attach` in the line mode (the TUI pane was never
+  affected) keeps its prompt open while turns run, and what it drew above
+  the prompt was not set off from it: the prompt sat right under every
+  block drawn above it (a tool call, the line that ends each turn). Each
+  now has its blank row, as when the prompt is closed.
 
 ## 0.11.0 (2026-12-05)
 
