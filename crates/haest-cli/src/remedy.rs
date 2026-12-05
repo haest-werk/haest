@@ -60,7 +60,8 @@ pub(crate) fn remedy(limit: Limit, slash: bool, from: &Source) -> Option<String>
 /// is named only where a file, a profile or the defaults set the value:
 /// in that file; under that profile's table in the file whose table set
 /// it, since a later file's table wins over an earlier one's (the
-/// project's over the user's); or in any config file.
+/// project's over the user's), and in any file when no file's table did
+/// (a built-in profile set it: `full`); or in any config file.
 fn asks_for_none(key: &str, from: &Source) -> String {
     let def = setting(key);
     let none = ThinkingDisplay::Omitted;
@@ -75,7 +76,7 @@ fn asks_for_none(key: &str, from: &Source) -> String {
         Source::Profile(name) => {
             let table = profile_table(name);
             format!(
-                "{line} under {table} in the config file whose {table} sets it (or {var}, {flag})"
+                "{line} under {table} in a config file, the one whose {table} sets it if one does (or {var}, {flag})"
             )
         }
         _ => format!("{line} in a config file (or {var}, {flag})"),

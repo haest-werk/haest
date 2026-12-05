@@ -12,7 +12,7 @@ use toml::Value;
 
 use super::*;
 use crate::{
-    profiles::BUILTIN,
+    profiles::{BUILTIN, builtin},
     registry::{Def, Scope, project_limit, takes_all, up_to, whole_up_to},
     value::var_parts,
 };
@@ -237,13 +237,13 @@ fn setting(out: &mut String, def: &Def) {
 }
 
 fn profiles(out: &mut String) {
-    out.push_str("\n## Profiles\n\n`profile` picks a named set of settings. It sits over the config files and\nunder the variables and flags. A `[profiles.<name>]` table in a config file\nadds to a built-in profile (its keys win) or makes a new one:\n\n```toml\nprofile = \"review\"\n\n[profiles.review]\ntools = [\"read\", \"grep\", \"glob\"]\n```\n");
-    for (name, values) in BUILTIN {
+    out.push_str("\n## Profiles\n\n`profile` picks a named set of settings. It sits over the config files and\nunder the variables and flags. A `[profiles.<name>]` table in a config file\nadds to a built-in profile (its keys win) or makes a new one:\n\n```toml\nprofile = \"review\"\n\n[profiles.review]\ntools = [\"read\", \"grep\", \"glob\"]\n```\n\n[`profile`](#profile) says what each built-in profile is for.\n");
+    for (name, _) in BUILTIN {
         let _ = write!(
             out,
             "\n### `{name}` (built in)\n\n| Setting | Value |\n|---|---|\n"
         );
-        for (key, value) in *values {
+        for (key, value) in builtin(name).into_iter().flatten() {
             let _ = writeln!(out, "| [`{key}`](#{key}) | `{value}` |");
         }
     }

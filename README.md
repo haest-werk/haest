@@ -79,6 +79,7 @@ haest --tools read,grep,glob -p "what is this project?"
 haest --tools all                     # every built-in tool, in the sandbox
 haest --tools all -w real             # the same on your real files, with your bash
 haest --profile claude                # everything haest can use from your Claude Code setup
+haest --profile full                  # the same, plus ANVIL questions and the model's thinking
 ```
 
 The sandbox is a simulated bash working on a copy of the current directory, with no
@@ -188,7 +189,8 @@ Every conversation is saved as a session file under `~/.local/share/haest/sessio
 and skills, every built-in tool, subagents, web search, the project's MCP servers and
 the real workspace, and at an interactive terminal draws the pane, as Claude Code
 does. [The `claude` profile](#the-claude-profile) says what it reads and what that
-costs.
+costs. `--profile full` adds ANVIL questions and the model's thinking text
+([The `full` profile](#the-full-profile)).
 
 ### Background, watching and driving
 
@@ -343,6 +345,28 @@ file's own, so to keep `ui = "line"` with it, put that under
 That context costs tokens on every call. One "reply ok" turn on this machine
 (2026-11-10, claude-sonnet-5.5): bare sent 179 input tokens ($0.0004),
 `--profile claude` sent 45,764 ($0.11).
+
+### The `full` profile
+
+`--profile full` is for you at a terminal. It sets everything `claude` sets,
+plus two things `claude` leaves off. The model may ask you questions as ANVIL
+blocks (`anvil`, all four kinds): once its turn ends, haest asks you each
+one and sends your answers as your next turn. And haest asks the
+provider for the model's thinking text (`thinking_display = "summarized"`),
+shown dimmed while it works. It leaves the model, the effort and the theme
+to you. `-p`, `haest acp` and a background session turn ANVIL off, since
+nothing there answers a block.
+
+Two warnings:
+
+- claudewerk must never use it, nor any program that drives haest and
+  teaches ANVIL itself. `--stdio` and `--json` keep ANVIL on, so the model
+  would get two ANVIL guides and each answer would be framed twice. Such a
+  program uses `claude`.
+- On an `openai:` model with an effort, every call fails with a 400 unless
+  OpenAI has verified your organization. The error says how to turn the
+  thinking text off (`--thinking-display omitted`, or
+  `thinking_display = "omitted"` under `[profiles.full]` in your config file).
 
 ## Background jobs, sessions, files
 

@@ -83,43 +83,6 @@ async fn the_xdg_dirs_say_they_came_from_the_variable() {
     assert_eq!(r.resolved.source("data_dir").to_string(), "XDG_DATA_HOME");
 }
 
-#[test]
-fn a_built_in_profile_sets_only_what_a_profile_may() {
-    for (name, values) in profiles::BUILTIN {
-        for (key, raw) in *values {
-            let def = registry::find(key).unwrap_or_else(|| panic!("{name}: {key}"));
-            assert_eq!(def.scope, Scope::Any, "{name}: {key}");
-            assert!(*key != "profile", "{name}");
-            value::check(def, raw).unwrap_or_else(|e| panic!("{name}: {key}: {e}"));
-        }
-    }
-}
-
-/// Of how a turn is shown, `claude` sets only the pane (`ui = tui`, PLAN.md
-/// D22's one exception): the model's thinking and ANVIL stay the default,
-/// as a host driving haest with the profile expects. It wins over the
-/// user's own file, so it leaves the switches that are on by default to
-/// that file; a `ui` of the user's own is kept under `[profiles.claude]`.
-#[tokio::test]
-async fn the_claude_profile_draws_the_pane_and_shows_nothing_more() {
-    let file = "profile = \"claude\"\nui = \"line\"\nspinner = \"off\"";
-    let r = run("/w", &[(USER_FILE, file)], &[], &[]).await.unwrap();
-    let (c, bare) = (&r.config, Settings::bare("/w", HOME));
-    assert_eq!(c.ui, UiMode::Tui);
-    assert_eq!(c.settings.thinking_display, bare.thinking_display);
-    assert_eq!(c.settings.anvil, bare.anvil);
-    for key in ["thinking_display", "anvil"] {
-        assert_eq!(r.resolved.source(key), Source::Default, "{key}");
-    }
-    assert_eq!(c.spinner, Spinner::Off);
-    let kept = format!("{file}\n[profiles.claude]\nui = \"line\"");
-    let c = run("/w", &[(USER_FILE, &kept)], &[], &[])
-        .await
-        .unwrap()
-        .config;
-    assert_eq!(c.ui, UiMode::Line);
-}
-
 /// A loader, what it loaded and the config in it are logged with `{:?}`:
 /// the names show, never a key, a passed variable's value or a URL's userinfo.
 #[tokio::test]

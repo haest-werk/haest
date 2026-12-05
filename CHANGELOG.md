@@ -53,6 +53,18 @@ below).
   The two have one shape: `ALL`, `WORDS`, `from_word`, `as_str`, `Hash`,
   and a `Display` a width pads (`{:12}`). New on `TaskState`: `ALL` and
   `WORDS`; new on `TaskStatus`: `Hash`.
+- haest-config: a second built-in profile, `full` (`--profile full`), for
+  a human at a terminal: everything `claude` sets, plus every ANVIL kind
+  (`anvil = choice,gallery,input,scale`) and the model's thinking text
+  (`thinking_display = summarized`). It sets no model, effort or theme.
+  claudewerk must never use it, nor any program that drives haest and
+  teaches ANVIL itself: `--stdio` and `--json` keep `anvil`, so the model
+  would get two ANVIL guides and each answer would be framed twice. Under
+  it an `openai:` model with an effort fails with a 400 for an
+  organization OpenAI has not verified; the error says how to turn the
+  thinking text off. haest-cli: when only a built-in profile asked for
+  the thinking text, the refused summary's advice names any config
+  file's `[profiles.<name>]`, not a file whose table set it.
 
 ### Breaking changes
 
@@ -117,6 +129,15 @@ below).
   newer haest's), which may let the call run, so a reader says only that
   the ask was answered (Fixes, below). Build one with `answer:
   Some(answer)`. None is written as no `answer` key.
+- haest-config: a config file's `[profiles.full]` table used to be the
+  whole profile. It now adds to the built-in `full` (its keys
+  win, as a table does to `claude`), so it also gets every built-in key
+  it does not set itself: `context`, `skills`, `skill_catalog`, `tools`
+  (`all`), `agents`, `web_search`, `mcp` (`true`), `workspace` (`real`),
+  `env_passthrough` (`all`: every variable, API keys included, reaches
+  what haest starts), `ui` (`tui`), `anvil` and `thinking_display`. To
+  keep a table that stands alone, rename it (`[profiles.mine]`) and pick
+  it by that name (`profile = "mine"`).
 
 ### Fixes
 

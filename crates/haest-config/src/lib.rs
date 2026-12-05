@@ -43,11 +43,14 @@
 //! # Profiles
 //!
 //! A profile is a named set of settings, picked with `profile` in any layer.
-//! haest ships one: `claude`, which turns on everything Claude Code has that
+//! haest ships two. `claude` turns on everything Claude Code has that
 //! haest reads (instruction files, skills, every tool, subagents, web search,
 //! the project's MCP servers, the real workspace, the whole environment for
 //! what haest starts) and draws a turn at an interactive terminal as
-//! Claude Code does (the pane, `ui = tui`). A config file's
+//! Claude Code does (the pane, `ui = tui`). `full` is `claude` for a human
+//! at a terminal, plus every ANVIL kind (`anvil`) and the model's thinking
+//! text (`thinking_display = summarized`); a program that drives haest and
+//! teaches ANVIL itself must not use it, or the model gets two guides. A config file's
 //! `[profiles.<name>]` table adds to a built-in profile (its keys win) or
 //! defines a new one. The profile's values win over the config files' own
 //! and lose to variables and flags.

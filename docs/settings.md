@@ -41,7 +41,7 @@ whole config files.
 
 ### `profile`
 
-A named set of settings: claude (built in: everything Claude Code has that haest reads, and the pane at the bottom of an interactive terminal, as Claude Code draws a turn), or a [profiles.&lt;name>] table in a config file.
+A named set of settings: claude or full (built in), or a [profiles.&lt;name>] table in a config file. claude is everything Claude Code has that haest reads, and the pane at the bottom of an interactive terminal, as Claude Code draws a turn. full is everything claude sets, plus ANVIL questions and the model's thinking text, for a human at a terminal. claudewerk must never use full, nor any program that drives haest and teaches ANVIL itself: the model would get two ANVIL guides, and each answer would be framed twice. Under full, an openai: model with an effort fails every call with a 400 unless OpenAI has verified your organization; the error says how to turn the thinking text off.
 
 - Takes: text
 - Default: unset
@@ -1100,6 +1100,8 @@ profile = "review"
 tools = ["read", "grep", "glob"]
 ```
 
+[`profile`](#profile) says what each built-in profile is for.
+
 ### `claude` (built in)
 
 | Setting | Value |
@@ -1114,3 +1116,20 @@ tools = ["read", "grep", "glob"]
 | [`workspace`](#workspace) | `real` |
 | [`env_passthrough`](#env_passthrough) | `all` |
 | [`ui`](#ui) | `tui` |
+
+### `full` (built in)
+
+| Setting | Value |
+|---|---|
+| [`context`](#context) | `agents,claude` |
+| [`skills`](#skills) | `all` |
+| [`skill_catalog`](#skill_catalog) | `true` |
+| [`tools`](#tools) | `all` |
+| [`agents`](#agents) | `true` |
+| [`web_search`](#web_search) | `native` |
+| [`mcp`](#mcp) | `true` |
+| [`workspace`](#workspace) | `real` |
+| [`env_passthrough`](#env_passthrough) | `all` |
+| [`ui`](#ui) | `tui` |
+| [`anvil`](#anvil) | `choice,gallery,input,scale` |
+| [`thinking_display`](#thinking_display) | `summarized` |

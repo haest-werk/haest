@@ -5,6 +5,7 @@ mod examples;
 mod handed;
 mod hooks;
 mod loader;
+mod profiles;
 mod reference;
 mod refused;
 mod send;
@@ -159,7 +160,10 @@ tools = ["read", "grep"]"#;
     };
     // Each profile once: the file's [profiles.claude] adds to the built-in one.
     let known: Vec<&str> = known.iter().map(String::as_str).collect();
-    assert_eq!((name.as_str(), known), ("nope", vec!["claude", "review"]));
+    assert_eq!(
+        (name.as_str(), known),
+        ("nope", vec!["claude", "full", "review"])
+    );
 }
 
 type Pairs = &'static [(&'static str, &'static str)];
