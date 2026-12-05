@@ -202,9 +202,11 @@ pub(crate) fn restore(
     board: &TaskBoard,
     opts: AgentOptions,
 ) -> AgentOptions {
+    // corrupt_lines counts a newer haest's lines too, so the warning names
+    // both causes.
     if saved.corrupt_lines > 0 {
         hooks.warn(&format!(
-            "Skipped {} torn line(s) in the session file.",
+            "Left out {} line(s) of the session file that this haest cannot use (cut short by a crash, or written by a newer haest).",
             saved.corrupt_lines
         ));
     }

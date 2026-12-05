@@ -104,8 +104,8 @@ fn task_board(hooks: &RuntimeHooks) -> TaskBoard {
 ///
 /// What goes wrong after that start is told to `ui`, never returned: an MCP
 /// server that did not start, a stdio server a [`World::files`] cannot run, a mod
-/// that did not load, GenerateImage turned on with no key for it, torn lines
-/// skipped in a resumed session.
+/// that did not load, GenerateImage turned on with no key for it, lines of a
+/// resumed session it cannot use.
 ///
 /// Needs a tokio runtime: the session file's writer, the servers and the
 /// background jobs run on it.
