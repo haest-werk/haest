@@ -7,7 +7,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, OnceLock,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, Ordering},
     },
 };
 
@@ -126,7 +126,6 @@ pub(crate) async fn open(
         hub: hub.clone(),
         relay: relay.clone(),
         announced: announced.clone(),
-        unnamed: AtomicU64::new(0),
     };
     let opts = BuildOptions {
         resume: req.resume,

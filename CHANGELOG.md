@@ -153,6 +153,12 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   the same process (its time came, or its event), the call's result told
   the editor of that call again, as a new `tool_call` under the same id,
   before how it ended. The call now ends on the one the editor holds.
+- haest-acp: a call made for an approval ask the editor was not told of
+  was numbered per open of its session (`approval-1`, `approval-2`), but
+  session/load and session/resume open a session again under its id, and
+  the editor may still hold the calls made before: a new ask's call took
+  an old one's id, and the editor showed it on that card. Each such call
+  now has an id of its own (`approval-` and a random UUID).
 
 ## 0.11.1 (2026-12-05)
 

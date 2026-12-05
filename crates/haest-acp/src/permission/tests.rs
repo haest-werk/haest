@@ -154,6 +154,17 @@ fn a_call_made_for_an_ask_ends_as_the_human_answered() {
     assert_eq!(ended(None), ToolCallStatus::Failed, "given up unanswered");
 }
 
+/// A call made for an ask has an id no other call of its session has had:
+/// session/load and session/resume open a session again under its id, and
+/// the client may still hold the calls made for asks in an earlier open.
+#[test]
+fn a_call_made_for_an_ask_has_an_id_no_open_of_its_session_gave() {
+    let ids = [made_id(), made_id(), made_id()];
+    let unique: std::collections::HashSet<&String> = ids.iter().collect();
+    assert_eq!(unique.len(), ids.len(), "{ids:?}");
+    assert!(ids.iter().all(|id| id.starts_with("approval-")), "{ids:?}");
+}
+
 /// A mod file's code reaches the human as written where the client
 /// renders text as Markdown: a comment, a heading, a link, an escape, a
 /// run of backticks and the code's indentation are shown, not acted on.

@@ -4,10 +4,7 @@
 use std::{
     borrow::Cow,
     path::Path,
-    sync::{
-        Arc, OnceLock,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::{Arc, OnceLock},
 };
 
 use agent_client_protocol::v1::schema::{
@@ -48,8 +45,6 @@ pub(crate) struct AcpPrompter {
     pub(crate) hub: Hub,
     pub(crate) relay: Relay,
     pub(crate) announced: Announced,
-    /// Asks on a call the client was not told of, so far.
-    pub(crate) unnamed: AtomicU64,
 }
 
 /// The tool call an ask is shown on.
@@ -103,8 +98,7 @@ impl AcpPrompter {
             let (id, made) = (id.clone(), None);
             return On { id, call, made };
         }
-        let n = self.unnamed.fetch_add(1, Ordering::Relaxed) + 1;
-        let id = format!("approval-{n}");
+        let id = made_id();
         let new = made(id.clone(), req);
         let call = OnCall {
             session: tell.session.clone(),
@@ -123,6 +117,14 @@ impl AcpPrompter {
             made: Some(made),
         }
     }
+}
+
+/// The id of a call made for an ask: one no call of its session has had.
+/// session/load and session/resume open a session again under its id, in
+/// this process or a later one, and the client may still hold the calls
+/// made for asks before.
+fn made_id() -> String {
+    format!("approval-{}", uuid::Uuid::new_v4().simple())
 }
 
 #[async_trait]

@@ -29,6 +29,8 @@ tokio-util = { workspace = true, features = ["compat"] }
 async-trait = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+# A call made for an approval ask gets an id no open of its session gave.
+uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 haest-core = { workspace = true, features = ["testing"] }
