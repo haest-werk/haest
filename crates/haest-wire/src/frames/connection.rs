@@ -1,4 +1,5 @@
-//! What the connection frames that may grow carry: [`Hello`] and [`Reply`].
+//! What the connection frames that may grow carry: [`Hello`] and [`Reply`]
+//! (a refused one made as a [`Refusal`]).
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -75,7 +76,7 @@ impl Hello {
 /// use haest_wire::{Outbound, RETRY_LATER, Reply};
 ///
 /// let busy = Reply::refused("r1", "a turn is running").with_code(RETRY_LATER);
-/// let line = serde_json::to_string(&Outbound::Reply(busy))?;
+/// let line = serde_json::to_string(&Outbound::Reply(busy.into()))?;
 /// assert_eq!(
 ///     line,
 ///     r#"{"type":"reply","id":"r1","ok":false,"error":"a turn is running","code":"retry_later"}"#
@@ -84,6 +85,12 @@ impl Hello {
 /// let line = serde_json::to_string(&Outbound::Reply(done))?;
 /// assert_eq!(line, r#"{"type":"reply","id":"r2","ok":true,"result":{"n":1}}"#);
 /// # Ok::<(), serde_json::Error>(())
+/// ```
+///
+/// Only a refusal takes a code: a reply that did it has no kind of refusal.
+///
+/// ```compile_fail
+/// let done = haest_wire::Reply::done("r2").with_code(haest_wire::RETRY_LATER);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -125,16 +132,16 @@ impl Reply {
         }
     }
 
-    /// Request `id` is refused, saying why, with no code until
-    /// [`with_code`](Self::with_code) gives it one.
-    pub fn refused(id: impl Into<String>, error: impl std::fmt::Display) -> Self {
-        Self {
+    /// Request `id` is refused, saying why: a [`Refusal`], with no code until
+    /// [`Refusal::with_code`] gives it one, and the reply through `From`.
+    pub fn refused(id: impl Into<String>, error: impl std::fmt::Display) -> Refusal {
+        Refusal(Self {
             id: id.into(),
             ok: false,
             result: None,
             error: Some(error.to_string()),
             code: None,
-        }
+        })
     }
 
     /// The same reply, giving back `result`.
@@ -143,14 +150,32 @@ impl Reply {
         self.result = Some(result);
         self
     }
+}
 
-    /// The same reply, refused with `code` ([`RETRY_LATER`](crate::RETRY_LATER));
-    /// a reply that did it stays as it is, as it has no kind of refusal.
-    #[must_use]
+/// A refused request's [`Reply`], made with [`Reply::refused`]: only a
+/// refusal has a kind of refusal, so only this takes a
+/// [`code`](Reply::code). It is the reply through `From` (`.into()`).
+///
+/// ```
+/// use haest_wire::{INVALID_REQUEST, Reply};
+///
+/// let reply: Reply = Reply::refused("r1", "no such job").with_code(INVALID_REQUEST).into();
+/// assert_eq!((reply.ok, reply.code.as_deref()), (false, Some(INVALID_REQUEST)));
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[must_use]
+pub struct Refusal(Reply);
+
+impl Refusal {
+    /// The same refusal, with `code` ([`RETRY_LATER`](crate::RETRY_LATER)).
     pub fn with_code(mut self, code: impl Into<String>) -> Self {
-        if !self.ok {
-            self.code = Some(code.into());
-        }
+        self.0.code = Some(code.into());
         self
+    }
+}
+
+impl From<Refusal> for Reply {
+    fn from(refusal: Refusal) -> Self {
+        refusal.0
     }
 }

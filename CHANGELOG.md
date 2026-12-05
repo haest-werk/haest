@@ -81,13 +81,16 @@ below).
   `JobEnded::new(job, how)` with `.with_code(code)`,
   `Hello::new(session, model_spec, pid, access)` with `.with_token(token)`,
   and `Reply::done(id)` with `.with_result(value)` or
-  `Reply::refused(id, error)` with `.with_code(code)`. Wrap one in its
-  variant (`Outbound::Reply(reply)`), and match it as `Outbound::Reply(r)`,
-  reading `r.id`. `Outbound::done`, `Outbound::refused` and
-  `Outbound::with_code` are gone: use `Reply`'s. The others, each one fact
-  whole (`Notice`, `Rewound`, `ApprovalWithdrawn`, `ApprovalAnswered`,
-  `SubagentStopped`, `Jobs`, `JobOutput`, `Tasks`, `Gap`), stay as they
-  were. The lines on the wire do not change.
+  `Reply::refused(id, error)` with `.with_code(code)`. A refusal is made as
+  the new `Refusal`, the only one that takes a code (a reply that did it
+  has no kind of refusal), and is the `Reply` through `.into()`. Wrap one
+  in its variant (`Outbound::Reply(reply)`), and match it as
+  `Outbound::Reply(r)`, reading `r.id`. `Outbound::done`,
+  `Outbound::refused` and `Outbound::with_code` are gone: use `Reply`'s
+  (`Outbound::with_code` on a reply that did it did nothing). The others,
+  each one fact whole (`Notice`, `Rewound`, `ApprovalWithdrawn`,
+  `ApprovalAnswered`, `SubagentStopped`, `Jobs`, `JobOutput`, `Tasks`,
+  `Gap`), stay as they were. The lines on the wire do not change.
 - haest-gui: `model::Ask` gains the field `kind` (an `AskKind`), and is
   `#[non_exhaustive]` now: haest-gui makes it from the frames, so outside
   haest-gui it is read, never built, and a later field breaks nobody.

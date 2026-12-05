@@ -151,7 +151,7 @@ fn an_answer_before_the_inventory_is_judged_when_it_comes() {
         let reply = match (ok, result) {
             (true, Some(result)) => Reply::done(id).with_result(result),
             (true, None) => Reply::done(id),
-            (false, _) => Reply::refused(id, "no such session"),
+            (false, _) => Reply::refused(id, "no such session").into(),
         };
         wire_frame(seq, Outbound::Reply(reply))
     };

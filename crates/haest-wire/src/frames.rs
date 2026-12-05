@@ -8,7 +8,7 @@ mod conversation;
 use serde::{Deserialize, Serialize};
 
 pub use approval::{ApprovalAsk, ApprovalAuto};
-pub use connection::{Hello, Reply};
+pub use connection::{Hello, Refusal, Reply};
 pub use conversation::{Compacted, SubagentStarted};
 
 use crate::{

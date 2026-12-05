@@ -492,8 +492,8 @@ impl Link {
 
     /// An answer that is ready, sent from a task like every other reply: it
     /// counts toward the cap, and it never holds up the connection.
-    fn reply(&mut self, reply: Reply) {
-        let tx = self.tx.clone();
+    fn reply(&mut self, reply: impl Into<Reply>) {
+        let (tx, reply) = (self.tx.clone(), reply.into());
         self.tasks.spawn(async move {
             let _ = tx.send(Out::Conn(Outbound::Reply(reply))).await;
         });
@@ -529,8 +529,8 @@ impl Link {
                 Ok(Some(result)) => Reply::done(id).with_result(result),
                 Ok(None) => Reply::done(id),
                 Err(e) => match e.code() {
-                    Some(code) => Reply::refused(id, report(&e)).with_code(code),
-                    None => Reply::refused(id, report(&e)),
+                    Some(code) => Reply::refused(id, report(&e)).with_code(code).into(),
+                    None => Reply::refused(id, report(&e)).into(),
                 },
             };
             if after_frames && let Ok(now) = backend.snapshot().await {
@@ -559,7 +559,7 @@ impl Link {
                 if out.await.is_err() {
                     let why = "its catch-up was not written: a later events request replaced it";
                     let _ = tx
-                        .send(Out::Conn(Outbound::Reply(Reply::refused(owed, why))))
+                        .send(Out::Conn(Outbound::Reply(Reply::refused(owed, why).into())))
                         .await;
                 }
             });

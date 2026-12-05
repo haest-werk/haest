@@ -180,7 +180,7 @@ fn every_outbound_frame_is_the_line_it_was() {
             missed: Some(2),
         },
         Outbound::Reply(Reply::done("r1").with_result(json!({"n": 1}))),
-        Outbound::Reply(Reply::refused("r2", "no")),
+        Outbound::Reply(Reply::refused("r2", "no").into()),
     ];
     let lines = [
         r#"{"v":1,"sid":"s1","seq":1,"ts":1000,"path":["main"],"type":"notice","level":"info","text":"n"}"#,
