@@ -270,7 +270,7 @@ impl Mod for ApprovalMod {
         .with_input_preview(command.clone())
         .with_key(command)
         // The call it holds up, so a prompter shows the ask on that call.
-        .on_call(ctx);
+        .with_call(ctx);
         Ok(match haest.ask(req, ctx.cancel()).await {
             ApprovalDecision::Allow => Before::Pass,
             ApprovalDecision::Deny => Before::Deny(format!(

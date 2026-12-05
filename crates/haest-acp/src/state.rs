@@ -240,25 +240,26 @@ impl Announced {
     }
 
     /// An ask goes out on the call `req` holds up, of the conversation on
-    /// `main`: the session that call is on (its agent's, `req.agent`), and
-    /// its title and content as the client holds them; the ask's content
-    /// replaces the call's. None when the client was not told of that
-    /// call, or it has run: the ask goes on a call made for it.
+    /// `main`: the session that call is on (its subagent's,
+    /// `req.subagent`), and its title and content as the client holds
+    /// them; the ask's content replaces the call's. None when the client
+    /// was not told of that call, or it has run: the ask goes on a call made
+    /// for it.
     ///
-    /// GUARD, past the fix that the ask names its agent: None too when the
-    /// call is held under another tool than the ask's (the ask is not about
-    /// it), or when the ask names no agent and a call with that id is held
-    /// on another session as well (it may be either's). A made call shows
-    /// the ask's own preview, never another call's.
+    /// GUARD, past the fix that the ask names its subagent: None too when
+    /// the call is held under another tool than the ask's (the ask is not
+    /// about it), or when the ask names no subagent and a call with that id
+    /// is held on another session as well (it may be either's). A made call
+    /// shows the ask's own preview, never another call's.
     pub(crate) fn ask(&self, main: &SessionId, req: &ApprovalRequest) -> Option<OnCall> {
         let id = req.tool_use_id.as_ref()?;
-        let session = match &req.agent {
+        let session = match &req.subagent {
             Some(agent) => subagent_session(main, agent),
             None => main.clone(),
         };
         let mut calls = self.calls();
         let elsewhere = |(on, other): &(SessionId, String)| other == id && *on != session;
-        if req.agent.is_none() && calls.keys().any(elsewhere) {
+        if req.subagent.is_none() && calls.keys().any(elsewhere) {
             return None;
         }
         let held = calls.get_mut(&(session.clone(), id.clone()))?;

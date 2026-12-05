@@ -27,16 +27,18 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   haest-cli's approval question always drew its text with, now in one
   place that haest-cli, haest-gui and haest-acp all draw approval text
   through (Fixes, below).
-- A subagent's tool calls say whose they are: `AgentDeps::with_agent`
-  and `agent` (haest-core), set by haest-tools for every subagent to the
-  id its events go out under; `ToolContext::agent` and `with_agent`;
-  `ApprovalRequest::agent` and `ApprovalRequest::on_call(ctx)`, which
-  names the call's id and agent at once (haest-mods' approval and plan
-  asks use it); `ToolCallContext::agent`, a mod file's and a hook's
-  `ctx.agent` (left out for the conversation's own agent). A mod file's
-  `haest.ask(req, ctx.signal)` names the call's agent when `req` names
-  none. Two agents' calls may share an id: a provider that numbers its
-  calls per answer gives every answer `call_0` (Fixes, below).
+- A subagent's tool calls say whose they are: `AgentDeps::with_subagent`
+  and `subagent` (haest-core), set by haest-tools for every subagent to
+  the id its events go out under; `ToolContext::subagent` and
+  `with_subagent`, which a Code program's own calls carry too;
+  `ApprovalRequest::subagent` and `ApprovalRequest::with_call(ctx)`, which
+  names the call's id and subagent at once (haest-mods' approval and plan
+  asks use it); `ToolCallContext::subagent`, a mod file's and a hook's
+  `ctx.subagent` (left out for the conversation's own agent). A mod
+  file's `haest.ask(req, ctx.signal)` names the call's subagent when
+  `req` names none. Two agents' calls may share an id: a provider that
+  numbers its calls per answer gives every answer `call_0` (Fixes,
+  below).
 
 ### Fixes
 
@@ -139,7 +141,7 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   And with two agents' edits or writes under one id, the later one's diff
   replaced the earlier one's, so the human could allow one write while
   reading the other's diff. A call is now held by the session it is on
-  and its id, and an ask names its agent (`ApprovalRequest::agent`,
+  and its id, and an ask names its subagent (`ApprovalRequest::subagent`,
   Added): it goes on its own call, or on a call made for it when the
   editor does not show that agent's calls. A guard besides: an ask is
   never shown on a call of another tool, nor, when it names no agent, on

@@ -328,7 +328,7 @@ fn tool_call() -> Value {
 }
 
 fn ctx() -> Value {
-    json!({ "cwd": DIR, "toolCallId": "toolu_01", "agent": "haest-reviewer-19af0c2d7e01" })
+    json!({ "cwd": DIR, "toolCallId": "toolu_01", "subagent": "haest-reviewer-19af0c2d7e01" })
 }
 
 const SESSION_FIELDS: [(&str, &str); 2] = [
@@ -355,7 +355,7 @@ const CALL_FIELDS: [(&str, &str); 6] = [
         "the call's id; `null` when the loop gave it none",
     ),
     (
-        "ctx.agent",
+        "ctx.subagent",
         "the subagent the call is one of, by its id; left out for the conversation's own agent. A subagent's call may have the id of another agent's",
     ),
 ];

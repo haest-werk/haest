@@ -11,11 +11,11 @@ fn sessions() -> (SessionId, SessionId) {
     (main, sub)
 }
 
-/// An ask of `tool` on call `id`, of the subagent `agent` (None: the
+/// An ask of `tool` on call `id`, of the subagent `subagent` (None: the
 /// conversation's own agent).
-fn ask(tool: &str, id: &str, agent: Option<&str>) -> ApprovalRequest {
+fn ask(tool: &str, id: &str, subagent: Option<&str>) -> ApprovalRequest {
     let mut req = ApprovalRequest::new(tool, "go?").with_tool_use_id(id);
-    req.agent = agent.map(str::to_string);
+    req.subagent = subagent.map(str::to_string);
     req
 }
 

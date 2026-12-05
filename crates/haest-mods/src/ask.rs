@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 /// [`ModUi::ask`](crate::ModUi::ask).
 ///
 /// A mod file builds one as the `req` of `haest.ask(req, signal)`, in
-/// camelCase: `{ toolName, description, inputPreview, toolUseId?, agent?, key? }`.
+/// camelCase: `{ toolName, description, inputPreview, toolUseId?, subagent?, key? }`.
 /// More may come: a native mod builds one with [`new`](Self::new) and a
 /// `with_*` setter per further part, the preview included, so the command
 /// and the question can never be swapped.
@@ -41,18 +41,21 @@ pub struct ApprovalRequest {
     /// never drawn raw.
     /// Empty when there is nothing to show but the question.
     pub input_preview: String,
-    /// The tool call this ask holds up, when the mod knows it.
+    /// The tool call this ask holds up, when the mod knows it. A front end
+    /// shows the ask on that call only when `tool_name` is the call's own
+    /// tool; an ask about another tool (a mod's own question asked during
+    /// the call) gets a place of its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_use_id: Option<String>,
     /// The subagent whose call this ask holds up, by its id
-    /// ([`ToolContext::agent`](haest_core::ToolContext::agent)); None for
-    /// the conversation's own agent. Two agents' calls may share an id
+    /// ([`ToolContext::subagent`](haest_core::ToolContext::subagent)); None
+    /// for the conversation's own agent. Two agents' calls may share an id
     /// (a provider that numbers its calls per answer), so a front end
     /// that shows the ask on its call finds that call by both. A mod
-    /// file's ask under a call's `ctx.signal` names the call's agent
+    /// file's ask under a call's `ctx.signal` names the call's subagent
     /// when it names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub agent: Option<String>,
+    pub subagent: Option<String>,
     /// What the human's ALWAYS on this ask covers (asks with the same tool and key
     /// answer themselves); None = the description. A Bash ask uses the exact command.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -69,7 +72,7 @@ impl ApprovalRequest {
             description: description.into(),
             input_preview: String::new(),
             tool_use_id: None,
-            agent: None,
+            subagent: None,
             key: None,
         }
     }
@@ -82,19 +85,23 @@ impl ApprovalRequest {
         self
     }
 
-    /// The tool call this ask holds up.
+    /// The tool call this ask holds up, by its id alone: for a host that
+    /// has only the id. A mod inside the call uses
+    /// [`with_call`](Self::with_call), which names its subagent too.
     #[must_use]
     pub fn with_tool_use_id(mut self, id: impl Into<String>) -> Self {
         self.tool_use_id = Some(id.into());
         self
     }
 
-    /// The tool call this ask holds up, `ctx`'s: its id and, for a
-    /// subagent's call, its agent. Nothing for a context outside the loop.
+    /// The tool call this ask holds up, the one `ctx` runs: its
+    /// [`tool_use_id`](Self::tool_use_id) and its
+    /// [`subagent`](Self::subagent), both set from `ctx` (None for a
+    /// context outside the loop, and for the conversation's own agent).
     #[must_use]
-    pub fn on_call(mut self, ctx: &haest_core::ToolContext) -> Self {
+    pub fn with_call(mut self, ctx: &haest_core::ToolContext) -> Self {
         self.tool_use_id = ctx.tool_call_id().map(str::to_string);
-        self.agent = ctx.agent().map(str::to_string);
+        self.subagent = ctx.subagent().map(str::to_string);
         self
     }
 

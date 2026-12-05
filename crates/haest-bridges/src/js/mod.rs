@@ -17,7 +17,7 @@
 //! `haest.notice(text)`. The events are haest-mods' list (`ModEvent`),
 //! handed to the JavaScript half (bootstrap.js) at load. Handlers of
 //! `tool.before`, `tool.after` and a tool's `execute` get
-//! `ctx = { cwd, toolCallId, agent?, signal }`, and every event's handler gets the
+//! `ctx = { cwd, toolCallId, subagent?, signal }`, and every event's handler gets the
 //! session the conversation is on, as a `HookSet` binding does. `.ts` is
 //! type-stripped first. There
 //! is no `node:` API, no `import`, no timer, no network and no file access:
@@ -127,9 +127,9 @@ use tool::JsTool;
 /// in Rust or in another process gets and answers the same, `session`
 /// included.
 /// `call` is a [`ModToolCall`] and `output` a tool output, both in camelCase.
-/// `ctx` is `{ cwd, toolCallId, agent?, signal }` (`agent`: a subagent's
-/// call's, which `haest.ask(req, ctx.signal)` names when `req` names
-/// none); a tool's `execute` gets it too,
+/// `ctx` is `{ cwd, toolCallId, subagent?, signal }` (`subagent`: a
+/// subagent's call's, which `haest.ask(req, ctx.signal)` names when `req`
+/// names none); a tool's `execute` gets it too,
 /// and returns a string or `{ content, isError }`. `lastMessage` and
 /// `answer` are messages as a session file writes them, less media bytes,
 /// thinking signatures and provider state; the loop events never see the

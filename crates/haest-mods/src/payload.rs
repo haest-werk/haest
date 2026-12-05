@@ -121,11 +121,11 @@ pub struct ToolCallContext {
     /// The call's id, when the loop gave it one (`null` in JSON otherwise).
     pub tool_call_id: Option<String>,
     /// The subagent the call is one of, by its id
-    /// ([`ToolContext::agent`]); left out of the JSON for the
+    /// ([`ToolContext::subagent`]); left out of the JSON for the
     /// conversation's own agent. An ask on the call names it
-    /// ([`ApprovalRequest::agent`](crate::ApprovalRequest::agent)).
+    /// ([`ApprovalRequest::subagent`](crate::ApprovalRequest::subagent)).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub agent: Option<String>,
+    pub subagent: Option<String>,
 }
 
 impl ToolCallContext {
@@ -134,7 +134,7 @@ impl ToolCallContext {
         Self {
             cwd: ctx.cwd().to_path_buf(),
             tool_call_id: ctx.tool_call_id().map(str::to_string),
-            agent: ctx.agent().map(str::to_string),
+            subagent: ctx.subagent().map(str::to_string),
         }
     }
 }

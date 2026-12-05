@@ -137,7 +137,7 @@ pub(super) async fn approve(
     )
     .with_input_preview(plan.clone())
     .with_key(format!("plan mode round {}\n{plan}", switch.round()))
-    .on_call(ctx);
+    .with_call(ctx);
     match haest.ask(req, ctx.cancel()).await {
         ApprovalDecision::Allow => Before::Pass,
         _ => Before::Deny(

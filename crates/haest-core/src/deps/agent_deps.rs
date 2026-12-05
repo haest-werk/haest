@@ -36,7 +36,7 @@ pub struct AgentDeps {
     system_prompt: SystemPromptRef,
     /// `pub(super)`: `shared.rs` forwards each shared setter onto it.
     pub(super) shared: SharedDeps,
-    agent: Option<String>,
+    subagent: Option<String>,
 }
 
 impl AgentDeps {
@@ -52,25 +52,25 @@ impl AgentDeps {
             tools: tools.into(),
             system_prompt: system_prompt.into(),
             shared,
-            agent: None,
+            subagent: None,
         }
     }
 
     /// Which subagent this agent is, by its id; None for the
     /// conversation's own agent. Each of its tool calls carries it
-    /// ([`ToolContext::agent`](crate::ToolContext::agent)).
-    pub fn agent(&self) -> Option<&str> {
-        self.agent.as_deref()
+    /// ([`ToolContext::subagent`](crate::ToolContext::subagent)).
+    pub fn subagent(&self) -> Option<&str> {
+        self.subagent.as_deref()
     }
 
     /// These deps for the subagent `id`: the id the agent tools give it,
     /// which its events go out under (a host's stream, haest-tools'
     /// `SubagentEvent`). Two agents' calls may share an id, a provider
     /// that numbers its calls per answer gives every answer `call_0`, so
-    /// a call is told apart by its agent and its id.
+    /// a call is told apart by its subagent and its id.
     #[must_use]
-    pub fn with_agent(mut self, id: impl Into<String>) -> Self {
-        self.agent = Some(id.into());
+    pub fn with_subagent(mut self, id: impl Into<String>) -> Self {
+        self.subagent = Some(id.into());
         self
     }
 

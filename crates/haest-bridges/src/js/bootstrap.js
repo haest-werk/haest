@@ -92,12 +92,12 @@
         outbox.push({ type: 'command', name: bare })
       },
       // `signal` is the handler's ctx.signal: the ask ends (deny) when that call is interrupted,
-      // and an ask that names no agent is on that call's (a subagent's calls share ids with others).
+      // and an ask that names no subagent is on that call's (a subagent's calls share ids with others).
       ask(req, signal) {
         return new P((resolve, reject) => {
           const copy = plain(req, 'haest.ask(req)')
-          if (isObject(copy) && copy.agent === undefined && isObject(signal) && typeof signal.agent === 'string') {
-            copy.agent = signal.agent
+          if (isObject(copy) && copy.subagent === undefined && isObject(signal) && typeof signal.subagent === 'string') {
+            copy.subagent = signal.subagent
           }
           const id = ++askSeq
           asks.set(id, { resolve, reject })
@@ -165,7 +165,7 @@
           const args = parse(json)
           // An event's `{ nth, payload }`, or a tool's `{ name, input, ctx }`.
           const { ctx } = isObject(args.payload) ? args.payload : args
-          if (isObject(ctx)) ctx.signal = freeze(typeof ctx.agent === 'string' ? { id, agent: ctx.agent } : { id })
+          if (isObject(ctx)) ctx.signal = freeze(typeof ctx.subagent === 'string' ? { id, subagent: ctx.subagent } : { id })
           return ops[op](args)
         })
         .then(v => stringify(v ?? null) ?? 'null')
