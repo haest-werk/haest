@@ -2,7 +2,7 @@
 //! options of the provider it names.
 
 use haest_core::KeySource;
-use haest_http::__private::is_header_name;
+use haest_http::__private::{is_header_name, shown_header_name};
 
 use super::CustomProviderConfig;
 use crate::{
@@ -46,7 +46,7 @@ impl CustomProviderConfig {
         match names.find(|(_, name)| !is_header_name(name)) {
             Some((from, name)) => Err(HeaderNameRefused {
                 from,
-                name: name.clone(),
+                name: shown_header_name(name).to_owned(),
             }),
             None => Ok(()),
         }

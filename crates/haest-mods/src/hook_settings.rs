@@ -13,7 +13,10 @@ use haest_core::{
     },
     words::UnknownWord,
 };
-use haest_http::{__private::is_header_name, redacted_url};
+use haest_http::{
+    __private::{is_header_name, shown_header_name},
+    redacted_url,
+};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _, ser::SerializeMap};
 use serde_json::{Map, Value};
 
@@ -542,6 +545,7 @@ impl HookEntry {
         }
         for (name, _) in &self.headers {
             if !is_header_name(name) {
+                let name = shown_header_name(name);
                 return Err(format!("`{name}` is not a header name"));
             }
         }

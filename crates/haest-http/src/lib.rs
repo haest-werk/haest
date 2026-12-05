@@ -138,13 +138,14 @@ pub mod testing;
 /// Shared by haest's crates, not part of the API: the Debug redaction their
 /// option and tracker types use, a URL as an error message shows it, the
 /// scrubbing of a reqwest error's URL, putting a path under a configured
-/// base URL, where a configured URL's authority is, and whether a configured
-/// header name can be sent. haest-issues, versioned on its own, never uses
-/// it (CONTRIBUTING, "One path per item").
+/// base URL, where a configured URL's authority is, whether a configured
+/// header name can be sent, and a refused one as an error shows it.
+/// haest-issues, versioned on its own, never uses it (CONTRIBUTING, "One
+/// path per item").
 #[doc(hidden)]
 pub mod __private {
     pub use crate::endpoint::{authority, join_path};
-    pub use crate::header::is_header_name;
+    pub use crate::header::{is_header_name, shown_header_name};
     pub use crate::redact::{HeaderNames, REDACTED, UrlDebug, shown_url};
     #[cfg(feature = "reqwest")]
     pub use crate::reqwest_client::without_credentials;

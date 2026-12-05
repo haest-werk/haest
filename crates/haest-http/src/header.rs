@@ -1,4 +1,4 @@
-//! What HTTP takes as a header's name.
+//! What HTTP takes as a header's name, and how an error shows a refused one.
 
 /// The longest header name the `http` crate takes, in bytes (its
 /// `MAX_HEADER_NAME_LEN`).
@@ -11,6 +11,14 @@ const MAX_NAME_LEN: usize = 65_535;
 pub fn is_header_name(name: &str) -> bool {
     let token = |b: u8| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b);
     (1..=MAX_NAME_LEN).contains(&name.len()) && name.bytes().all(token)
+}
+
+/// A header name as an error that refuses it shows it: up to its first
+/// `:`. A name HTTP cannot carry may be a whole pasted header line
+/// (`Authorization: Bearer sk-...`), and what follows the `:` is then a
+/// secret.
+pub fn shown_header_name(name: &str) -> &str {
+    name.split_once(':').map_or(name, |(name, _)| name)
 }
 
 #[cfg(test)]
@@ -35,6 +43,18 @@ mod tests {
         ] {
             assert!(!is_header_name(name), "{name:?}");
         }
+    }
+
+    /// A pasted header line shows as its name; a name with no `:` shows whole.
+    #[test]
+    fn a_refused_name_shows_up_to_its_first_colon() {
+        assert_eq!(
+            shown_header_name("Authorization: Bearer sk-1"),
+            "Authorization"
+        );
+        assert_eq!(shown_header_name("x:a:b"), "x");
+        assert_eq!(shown_header_name("x(a)"), "x(a)");
+        assert_eq!(shown_header_name(": v"), "");
     }
 
     /// The `http` crate takes a name of at most 65,535 bytes.

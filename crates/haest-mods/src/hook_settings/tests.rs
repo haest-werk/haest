@@ -348,6 +348,14 @@ fn entries_built_in_rust_are_the_files_and_held_to_its_rules() {
             HookEntry::http("https://a.example").with_header("x(a)", TOKEN),
             "`x(a)` is not a header name",
         ),
+        // A whole pasted header line: its name shows, never what follows
+        // the `:`, a secret.
+        (
+            ModEvent::TurnEnd,
+            HookEntry::http("https://a.example")
+                .with_header(format!("authorization: Bearer {TOKEN}"), "v"),
+            "`authorization` is not a header name",
+        ),
     ];
     for (event, entry, says) in refused {
         let why = HookSettings::default()

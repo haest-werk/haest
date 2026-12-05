@@ -149,7 +149,7 @@ fn a_header_name_http_cannot_carry_fails_the_resolve() {
         ("spaced", "providers.json sessionHeader", "x session"),
         ("fixed", "providers.json headers", "x(a)"),
         ("typed", "the session_header the host gave it", ""),
-        ("typed_fixed", "the headers the host gave it", "x:a"),
+        ("typed_fixed", "the headers the host gave it", "x"),
     ] {
         let e = reg.resolve(&format!("{name}:m")).expect_err(name);
         let ModelError::Unavailable { provider, source } = &e else {
@@ -162,4 +162,27 @@ fn a_header_name_http_cannot_carry_fails_the_resolve() {
         haest_core::testing::assert_causes_said_once(&e);
     }
     assert!(reg.resolve("fine:m").is_ok());
+}
+
+/// A refused name may be a whole pasted header line, whose value is a
+/// secret: the error, as shown and in Debug output, has the name only up
+/// to its first `:`.
+#[test]
+fn a_refused_header_line_shows_its_name_and_never_its_value() {
+    let line = "Authorization: Bearer sk-SECRET";
+    let custom = entries(json!({
+        "json": {"baseURL": "http://gw/v1", "headers": {"Authorization: Bearer sk-SECRET": "v"}},
+    }))
+    .with_entry(
+        "rust",
+        CustomProviderConfig::openai("http://gw/v1").with_session_header(line),
+    );
+    let reg = registry(keys(&[]), custom);
+    for name in ["json", "rust"] {
+        let e = reg.resolve(&format!("{name}:m")).expect_err(name);
+        let shown = format!("{e:?}\n{}", haest_core::error::report(&e));
+        assert!(!shown.contains("sk-SECRET"), "{name}: {shown}");
+        assert!(!shown.contains("Bearer"), "{name}: {shown}");
+        assert!(shown.contains("Authorization"), "{name}: {shown}");
+    }
 }

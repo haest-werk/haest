@@ -126,8 +126,8 @@ impl fmt::Display for UnknownKey {
 pub(crate) struct HeaderNameRefused {
     /// The providers.json key, or the field of an entry the host built in Rust.
     pub(crate) from: &'static str,
-    /// The name as it was set: a header's name is no secret (Debug output
-    /// shows it).
+    /// The name as it was set, up to its first `:`: a refused name may be a
+    /// whole pasted header line, and what follows its `:` a secret.
     pub(crate) name: String,
 }
 

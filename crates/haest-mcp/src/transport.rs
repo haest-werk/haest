@@ -9,6 +9,7 @@ use std::{collections::BTreeMap, io, path::Path, sync::OnceLock};
 
 use haest_core::ChildEnv;
 use haest_http::{
+    __private::shown_header_name,
     build_reqwest, check_endpoint_url,
     reqwest::{
         self,
@@ -57,20 +58,22 @@ pub(crate) fn stdio(
     })
 }
 
-/// Header names and values as HTTP takes them, or the one that cannot be sent.
+/// Header names and values as HTTP takes them, or the one that cannot be
+/// sent, named up to its first `:` ([`shown_header_name`]).
 pub(crate) fn header_map(
     headers: &BTreeMap<String, String>,
 ) -> Result<std::collections::HashMap<HeaderName, HeaderValue>, McpStartError> {
     headers
         .iter()
         .map(|(k, v)| {
+            let shown = || shown_header_name(k).to_owned();
             let name = HeaderName::try_from(k.as_str()).map_err(|e| McpStartError::HeaderName {
-                name: k.clone(),
+                name: shown(),
                 source: e.into(),
             })?;
             let value =
                 HeaderValue::try_from(v.as_str()).map_err(|e| McpStartError::HeaderValue {
-                    name: k.clone(),
+                    name: shown(),
                     source: e.into(),
                 })?;
             Ok((name, value))
@@ -127,6 +130,20 @@ mod tests {
         let bad = BTreeMap::from([("X Bad".to_string(), "v".to_string())]);
         let e = header_map(&bad).unwrap_err();
         assert!(matches!(e, McpStartError::HeaderName { name, .. } if name == "X Bad"));
+    }
+
+    /// A whole pasted header line as a name: the error names the header,
+    /// never what follows its `:`, a secret.
+    #[test]
+    fn a_header_line_as_a_name_shows_no_value() {
+        let line = "Authorization: Bearer sk-SECRET".to_string();
+        let e = header_map(&BTreeMap::from([(line, "v".to_string())])).unwrap_err();
+        let shown = format!("{e:?}\n{e}");
+        assert!(
+            !shown.contains("sk-SECRET") && !shown.contains("Bearer"),
+            "{shown}"
+        );
+        assert!(matches!(e, McpStartError::HeaderName { name, .. } if name == "Authorization"));
     }
 
     #[tokio::test]

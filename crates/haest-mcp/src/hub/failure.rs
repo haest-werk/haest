@@ -63,7 +63,9 @@ pub enum McpStartError {
     /// An HTTP server's header has a name HTTP does not take.
     #[error("header \"{name}\" is not a valid name")]
     HeaderName {
-        /// The header, as configured.
+        /// The header's name as configured, up to its first `:`: a refused
+        /// name may be a whole pasted header line, and what follows its
+        /// `:` a secret.
         name: String,
         /// Why HTTP does not take it.
         source: BoxError,
@@ -71,7 +73,7 @@ pub enum McpStartError {
     /// An HTTP server's header has a value HTTP cannot carry.
     #[error("header \"{name}\" has a value HTTP cannot carry")]
     HeaderValue {
-        /// The header, as configured.
+        /// The header's name as configured, up to its first `:`.
         name: String,
         /// Why HTTP cannot carry it.
         source: BoxError,

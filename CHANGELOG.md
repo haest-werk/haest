@@ -375,6 +375,13 @@ below).
   `[[hooks."<event>"]]` entry gets, and every call of the hook then
   failed, as the HTTP client refuses such a name. It is now refused when
   the entry is read, as a name with a space or a `:` was.
+- haest-mcp, haest-mods: the error refusing a header's name showed the
+  name whole, so a header line pasted in as a name
+  (`"Authorization: Bearer sk-..."`, in an MCP server's `headers` or a
+  `url` hook's) put its secret in the message. The name now shows only up
+  to its first `:`: `McpStartError::HeaderName` and `HeaderValue` hold it
+  so, and the hook's refusal says it so. A providers.json entry's refused
+  header shows the same way.
 - haest-cli: under GNU screen started inside tmux, the terminal status
   report (`term_status = auto`) went through tmux's passthrough, as
   `TMUX` is set there, but the terminal haest writes to is screen, which
