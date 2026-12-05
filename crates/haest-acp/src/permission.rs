@@ -61,25 +61,35 @@ struct On {
     made: bool,
 }
 
-/// A call made for an ask, told how the ask ended once it is over:
-/// completed when the human allowed it, failed otherwise. Dropped before
-/// an answer (the gate gave the ask up), it is told failed too.
-struct MadeCall<'t> {
-    tell: &'t Teller,
+/// A call made for an ask, which `tell` tells how the ask ended once it is
+/// over: failed, unless the human allowed it. Dropped before an answer
+/// (the gate gave the ask up: a cancelled turn, a timeout), it is told
+/// failed too.
+struct MadeCall<F: FnMut(SessionUpdate)> {
     id: String,
-    allowed: bool,
+    ended: ToolCallStatus,
+    tell: F,
 }
 
-impl Drop for MadeCall<'_> {
+impl<F: FnMut(SessionUpdate)> MadeCall<F> {
+    fn new(id: String, tell: F) -> Self {
+        let ended = ToolCallStatus::Failed;
+        Self { id, ended, tell }
+    }
+
+    /// The human answered the ask: allowed, the call completed.
+    fn answered(&mut self, answer: ApprovalAnswer) {
+        if matches!(answer, ApprovalAnswer::Allow | ApprovalAnswer::AllowAlways) {
+            self.ended = ToolCallStatus::Completed;
+        }
+    }
+}
+
+impl<F: FnMut(SessionUpdate)> Drop for MadeCall<F> {
     fn drop(&mut self) {
-        let status = if self.allowed {
-            ToolCallStatus::Completed
-        } else {
-            ToolCallStatus::Failed
-        };
-        let fields = ToolCallUpdateFields::new().status(status);
+        let fields = ToolCallUpdateFields::new().status(self.ended);
         let ended = ToolCallUpdate::new(self.id.clone(), fields);
-        self.tell.tell(SessionUpdate::ToolCallUpdate(ended));
+        (self.tell)(SessionUpdate::ToolCallUpdate(ended));
     }
 }
 
@@ -126,11 +136,9 @@ impl Prompter for AcpPrompter {
         // call this ask holds up.
         self.relay.reached(self.hub.last_seq()).await;
         let on = self.call_for(tell, req);
-        let mut made = on.made.then(|| MadeCall {
-            tell,
-            id: on.id.clone(),
-            allowed: false,
-        });
+        let mut made = on
+            .made
+            .then(|| MadeCall::new(on.id.clone(), |update| tell.tell(update)));
         let call = asked(on.id, on.held, req);
         let options = vec![
             PermissionOption::new(ALLOW, "Allow", PermissionOptionKind::AllowOnce),
@@ -151,7 +159,7 @@ impl Prompter for AcpPrompter {
             _ => ApprovalAnswer::Deny,
         };
         if let Some(made) = &mut made {
-            made.allowed = matches!(answer, ApprovalAnswer::Allow | ApprovalAnswer::AllowAlways);
+            made.answered(answer);
         }
         answer
     }

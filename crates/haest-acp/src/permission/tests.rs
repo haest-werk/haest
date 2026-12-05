@@ -136,6 +136,46 @@ fn a_call_made_for_a_mod_files_load_is_located_at_the_file() {
     assert!(hidden.locations.is_empty(), "{hidden:?}");
 }
 
+/// What the call `approval-1`, made for an ask, is told by the time the
+/// ask is over: after `answer`, or given up unanswered.
+fn made_call_told(answer: Option<ApprovalAnswer>) -> Vec<SessionUpdate> {
+    let mut told = Vec::new();
+    let mut made = MadeCall::new("approval-1".into(), |update| told.push(update));
+    if let Some(answer) = answer {
+        made.answered(answer);
+    }
+    drop(made);
+    told
+}
+
+/// `told` is one update, telling `approval-1` it failed.
+fn told_failed(told: &[SessionUpdate]) {
+    let [SessionUpdate::ToolCallUpdate(ended)] = told else {
+        panic!("not one update: {told:#?}");
+    };
+    assert_eq!(ended.tool_call_id.to_string(), "approval-1");
+    assert_eq!(
+        ended.fields.status,
+        Some(ToolCallStatus::Failed),
+        "{told:#?}"
+    );
+}
+
+/// A call made for an ask the human denies is told it failed: it never
+/// ran.
+#[test]
+fn a_call_made_for_an_ask_the_human_denies_is_told_it_failed() {
+    told_failed(&made_call_told(Some(ApprovalAnswer::Deny)));
+}
+
+/// A call made for an ask haest gives up unanswered (a cancelled turn, a
+/// timeout: the gate drops the ask) is told it failed, and nothing tells
+/// it completed first.
+#[test]
+fn a_call_made_for_an_ask_given_up_unanswered_is_told_it_failed() {
+    told_failed(&made_call_told(None));
+}
+
 /// A mod file's code reaches the human as written where the client
 /// renders text as Markdown: a comment, a heading, a link, an escape, a
 /// run of backticks and the code's indentation are shown, not acted on.
