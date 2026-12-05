@@ -34,7 +34,7 @@ async fn next_list(sub: &mut Subscription) -> Vec<(String, String, TaskState)> {
             if let Body::Wire(Outbound::Tasks { tasks }) = &frame.body {
                 let seen = tasks
                     .iter()
-                    .map(|t| (t.id.clone(), t.subject.clone(), t.status));
+                    .map(|t| (t.id.clone(), t.subject.clone(), t.status.clone()));
                 return seen.collect();
             }
         }
@@ -86,4 +86,23 @@ async fn every_change_to_the_task_list_is_the_whole_list_on_the_stream() {
 
     rt.clear().await.unwrap();
     assert_eq!(next_list(&mut sub).await, [], "cleared");
+}
+
+/// A task a newer haest gave a status this haest does not know goes out on
+/// the stream with that word, so no watcher shows it as a to-do.
+#[tokio::test]
+async fn a_newer_haests_task_status_goes_out_as_written() {
+    let (fs, hub) = (Arc::new(MemFs::new()), Hub::new("s1"));
+    let mut sub = hub.subscribe(0);
+    let rt = on_hub(&fs, &hub, Resume::New).await;
+    let board = rt.board().clone();
+    let cancelled = serde_json::json!({
+        "id": "1", "subject": "Ship it", "status": "cancelled", "updatedAt": 1
+    });
+    board.restore(vec![serde_json::from_value(cancelled).unwrap()]);
+
+    board.create(task("Run the tests")).unwrap();
+    let listed = next_list(&mut sub).await;
+    let words: Vec<String> = listed.iter().map(|(.., s)| s.to_string()).collect();
+    assert_eq!(words, ["cancelled", "pending"]);
 }

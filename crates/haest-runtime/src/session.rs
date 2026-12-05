@@ -13,11 +13,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use haest_core::{
-    AgentControl, Effort, EventSink, Message, TurnOutcome,
-    compaction::CompactionResult,
-    error::BoxError,
-    session::RewindError,
-    task_board::{Task, TaskStatus},
+    AgentControl, Effort, EventSink, Message, TurnOutcome, compaction::CompactionResult,
+    error::BoxError, session::RewindError, task_board::Task,
 };
 use haest_mods::Mods;
 use haest_session::{Driven, DrivenStatus, Hub, RewritePrompt, RewritePromptRef};
@@ -347,15 +344,11 @@ impl Ui for HubUi {
     }
 }
 
-/// A task as the stream carries it.
+/// A task as the stream carries it. Its status is the same word on the
+/// stream as on the board, so a newer haest's (`TaskStatus::Unknown`) goes
+/// out as written: a watcher never shows it as a to-do.
 fn task_info(t: &Task) -> TaskInfo {
-    let status = match t.status {
-        TaskStatus::InProgress => TaskState::InProgress,
-        TaskStatus::Completed => TaskState::Completed,
-        // Pending, and a newer haest's status (`Unknown`): never claimed
-        // started or done, as the wire reads a word it does not know.
-        _ => TaskState::Pending,
-    };
+    let status = TaskState::from_word(t.status.as_str());
     let mut info = TaskInfo::new(&t.id, &t.subject, status);
     info.active_form.clone_from(&t.active_form);
     info.description.clone_from(&t.description);

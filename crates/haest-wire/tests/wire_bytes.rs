@@ -347,8 +347,9 @@ fn a_notice_at_a_level_this_haest_does_not_know_reads_as_a_warning() {
 }
 
 /// Every word a frame carries that a newer haest may add reads as its
-/// enum's safe word (RS-INT-11), or as None where no word is safe (an
-/// `approval_answered`'s `answer`): the frame is never lost (an
+/// enum's safe word (RS-INT-11), as None where no word is safe (an
+/// `approval_answered`'s `answer`), or as written where a reader shows the
+/// word (a task's state): the frame is never lost (an
 /// `approval_answered` dropped leaves a dead ask queued), and the reading
 /// never claims more than the newer haest said. A peer's own
 /// `approval_answer` with an answer haest does not know stays refused
@@ -387,7 +388,11 @@ fn a_frames_word_this_haest_does_not_know_reads_as_its_safe_word() {
         (
             r#"{"type":"tasks","tasks":[{"id":"1","subject":"ship","status":"blocked"}]}"#,
             Outbound::Tasks {
-                tasks: vec![TaskInfo::new("1", "ship", TaskState::Pending)],
+                tasks: vec![TaskInfo::new(
+                    "1",
+                    "ship",
+                    TaskState::Unknown("blocked".into()),
+                )],
             },
         ),
     ];
@@ -629,6 +634,15 @@ fn the_tasks_frame_is_the_line_it_is() {
     for (frame, line) in frames.into_iter().zip(lines) {
         pinned(&framer.stamp(Path::main(), frame), line);
     }
+}
+
+/// A task state a newer haest added (`cancelled`) is kept as written: a
+/// tasks frame read and written again says the same word, never `pending`.
+#[test]
+fn a_newer_haests_task_state_is_kept_as_written() {
+    let line = r#"{"type":"tasks","tasks":[{"id":"1","subject":"ship","status":"cancelled"}]}"#;
+    let read: Outbound = serde_json::from_str(line).unwrap();
+    assert_eq!(serde_json::to_string(&read).unwrap(), line);
 }
 
 /// The inventory a reply carries: camelCase keys, an MCP server's state as

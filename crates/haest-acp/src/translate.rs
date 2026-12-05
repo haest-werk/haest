@@ -9,11 +9,7 @@ use agent_client_protocol::v1::schema::{
     ToolCall as AcpCall, ToolCallContent, ToolCallLocation, ToolCallStatus, ToolCallUpdateFields,
     ToolKind,
 };
-use haest_core::{
-    JsonMap, StopReason, ToolCall,
-    remedy::Limit,
-    task_board::{Task, TaskStatus},
-};
+use haest_core::{JsonMap, StopReason, ToolCall, remedy::Limit, task_board::Task};
 use haest_mods::{__private::text::squeezed, approval_text};
 use haest_wire::{TaskInfo, TaskState};
 use serde_json::Value;
@@ -171,39 +167,38 @@ pub(crate) fn result_fields(
     fields
 }
 
-/// The task list as the protocol's plan: every task, in order, with its status.
+/// The task list as the protocol's plan: every task, in order, with its
+/// status. The board's status words are the stream's, read as the stream's
+/// reader reads them.
 pub(crate) fn plan(tasks: &[Task]) -> Plan {
-    plan_of(tasks.iter().map(|t| {
-        let status = match t.status {
-            TaskStatus::InProgress => PlanEntryStatus::InProgress,
-            TaskStatus::Completed => PlanEntryStatus::Completed,
-            // Pending, and a status newer than this crate: not started.
-            _ => PlanEntryStatus::Pending,
-        };
-        (t.subject.as_str(), status)
-    }))
+    plan_of(
+        tasks
+            .iter()
+            .map(|t| (t.subject.as_str(), TaskState::from_word(t.status.as_str()))),
+    )
 }
 
 /// The task list as the stream's `tasks` frame carries it, as the plan the
 /// client shows: the same entries [`plan`] makes of the board's.
 pub(crate) fn stream_plan(tasks: &[TaskInfo]) -> Plan {
-    plan_of(tasks.iter().map(|t| {
-        let status = match t.status {
-            TaskState::InProgress => PlanEntryStatus::InProgress,
-            TaskState::Completed => PlanEntryStatus::Completed,
-            // Pending, and a state newer than this crate: not started.
-            _ => PlanEntryStatus::Pending,
-        };
-        (t.subject.as_str(), status)
-    }))
+    plan_of(tasks.iter().map(|t| (t.subject.as_str(), t.status.clone())))
 }
 
-/// One plan entry per task, in order.
-fn plan_of<'t>(tasks: impl Iterator<Item = (&'t str, PlanEntryStatus)>) -> Plan {
-    let entries = tasks
-        .map(|(subject, status)| PlanEntry::new(subject, PlanEntryPriority::Medium, status))
-        .collect();
-    Plan::new(entries)
+/// One plan entry per task, in order. A state the protocol has no status for
+/// (a newer haest's `cancelled`) claims no work done (pending), and the
+/// entry's text says its word, so the client never shows the task as a
+/// plain to-do.
+fn plan_of<'t>(tasks: impl Iterator<Item = (&'t str, TaskState)>) -> Plan {
+    let entry = |(subject, state): (&str, TaskState)| {
+        let (text, status) = match state {
+            TaskState::Pending => (subject.to_owned(), PlanEntryStatus::Pending),
+            TaskState::InProgress => (subject.to_owned(), PlanEntryStatus::InProgress),
+            TaskState::Completed => (subject.to_owned(), PlanEntryStatus::Completed),
+            newer => (format!("{subject} ({newer})"), PlanEntryStatus::Pending),
+        };
+        PlanEntry::new(text, PlanEntryPriority::Medium, status)
+    };
+    Plan::new(tasks.map(entry).collect())
 }
 
 /// How a turn that did not fail ended, in the protocol's words; None for

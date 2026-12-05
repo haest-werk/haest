@@ -167,15 +167,40 @@ fn the_task_list_is_a_plan_in_order() {
     // The stream's tasks frame makes the same plan.
     let streamed: Vec<TaskInfo> = (tasks.iter())
         .map(|t| {
-            let state = match t.status.as_str() {
-                "completed" => TaskState::Completed,
-                "in_progress" => TaskState::InProgress,
-                _ => TaskState::Pending,
-            };
+            let state = TaskState::from_word(t.status.as_str());
             TaskInfo::new(t.id.clone(), t.subject.clone(), state)
         })
         .collect();
     assert_eq!(shown(&stream_plan(&streamed)), want, "the stream's");
+}
+
+/// A status a newer haest added (`cancelled`) has no plan status of its
+/// own: the entry claims no work done (pending) and its text carries the
+/// word, so the client never shows it as a plain to-do. The board's plan and
+/// the stream's alike.
+#[test]
+fn a_task_status_this_haest_does_not_know_is_said_in_the_plan() {
+    let task: Task = serde_json::from_value(json!({
+        "id": "4", "subject": "Ship it", "status": "cancelled", "updatedAt": 0
+    }))
+    .unwrap();
+    let streamed: TaskInfo = serde_json::from_value(json!({
+        "id": "4", "subject": "Ship it", "status": "cancelled"
+    }))
+    .unwrap();
+    let plans = [
+        ("the board's", plan(&[task])),
+        ("the stream's", stream_plan(&[streamed])),
+    ];
+    for (whose, plan) in plans {
+        let entry = &plan.entries[0];
+        let said = &entry.content;
+        assert!(
+            said.contains("Ship it") && said.contains("cancelled"),
+            "{whose}: {said:?}"
+        );
+        assert_eq!(entry.status, PlanEntryStatus::Pending, "{whose}");
+    }
 }
 
 #[test]

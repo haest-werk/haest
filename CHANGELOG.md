@@ -47,6 +47,8 @@ below).
   human: every kind but `Question` does, an approval and any kind a newer
   haest-wire adds alike. `haest ctl events`, `haest attach`, the terminal
   status report and haest-gui all draw a question by it.
+- haest-wire: `TaskState::from_word`, the state a word names as a frame's
+  reader takes it: one this haest does not know kept as `Unknown`.
 
 ### Breaking changes
 
@@ -95,6 +97,11 @@ below).
   word, it is no longer `Copy`, and `as_str` borrows it (`&self -> &str`);
   `task_board::PatchStatus`, which holds one, is no longer `Copy` either.
   `FromStr` and serde on their own still take only `WORDS`.
+- haest-wire: `TaskState` gains the variant `Unknown(String)`, a state a
+  newer haest added as its frame has it, the way `TaskStatus` keeps one.
+  Holding a word, it is no longer `Copy`, and `as_str` borrows it
+  (`&self -> &str`). `FromStr` and serde on their own still take only the
+  words this haest knows.
 - haest-wire: `Outbound::ApprovalAnswered`'s `answer` is an
   `Option<Answer>` now: None is an answer this haest does not know (a
   newer haest's), which may let the call run, so a reader says only that
@@ -111,8 +118,10 @@ below).
   notice's `level` as `warning`, an `approval_answered`'s `by` as `peer`, a
   `compacted` trigger as `auto`, a `job_ended`'s `how` as `lost`, a
   `hello`'s `access` as `watch`, a `status` (or `snapshot` reply) `state`
-  as `running`, a task's `status` as `pending`, an inventory's MCP server
-  `status` as `failed`, and a request's `origin` as `agent`. No answer is
+  as `running`, an inventory's MCP server `status` as `failed`, and a
+  request's `origin` as `agent`. A task's `status` is kept as written
+  (`TaskState::Unknown`, below), as the session file keeps it: a reader
+  shows a newer haest's word, never `pending`. No answer is
   safe to read a new one as (it may let the call run), so an
   `approval_answered`'s `answer` reads as none: the ask ends, and
   `haest attach`, `haest ctl events` and haest-gui say it was answered
@@ -137,8 +146,10 @@ below).
   out with the message kept. A task's status is kept as written
   (`TaskStatus::Unknown`, below): the model's task list shows that word,
   so a task a newer haest closed (`cancelled`) is never a to-do the model
-  takes up, and the next save writes the word back. The words on their
-  own stay strict.
+  takes up, and the next save writes the word back. The `tasks` frame
+  carries the same word, and an ACP client's plan shows it beside the
+  task (a pending entry: the protocol has no status for it), never as a
+  plain to-do. The words on their own stay strict.
 - haest-core: a `turn_end` whose `limit` named a time past any clock
   (`{"setting":"max_turn_minutes","value":1e300}`, from another program
   or a hand-edited stream) panicked whoever read it: `haest ctl events`,

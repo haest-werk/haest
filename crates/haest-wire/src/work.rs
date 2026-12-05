@@ -2,9 +2,14 @@
 //! background jobs ([`JobInfo`], [`JobEnd`]) and its task list
 //! ([`TaskInfo`], [`TaskState`]).
 
-use serde::{Deserialize, Serialize};
+use std::{fmt, str::FromStr};
 
-use crate::words::{lenient, word_enum};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
+
+use crate::{
+    UnknownWord,
+    words::{lenient, word_enum},
+};
 
 /// A running background job, as [`Outbound::Jobs`](crate::Outbound::Jobs)
 /// lists it.
@@ -100,19 +105,108 @@ impl JobEnded {
     }
 }
 
-word_enum! {
-    /// Where a task stands ([`TaskInfo`]). In a frame, a word this haest
-    /// does not know reads as `pending`: never claimed started or done.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    #[non_exhaustive]
-    pub enum TaskState ("task state", unknown = Pending) {
-        /// Not started.
-        Pending = "pending",
-        /// Being worked on now.
-        InProgress = "in_progress",
-        /// Done.
-        Completed = "completed",
+/// Where a task stands ([`TaskInfo`]), written as a word: [`as_str`](Self::as_str)
+/// is the word in the frame (`in_progress`). `FromStr` and serde take only
+/// the words this haest knows; a [`TaskInfo`] read from a frame keeps any
+/// other as [`Unknown`](Self::Unknown).
+///
+/// ```
+/// use haest_wire::{TaskInfo, TaskState};
+///
+/// assert_eq!("in_progress".parse(), Ok(TaskState::InProgress));
+/// assert!("cancelled".parse::<TaskState>().is_err());
+///
+/// let task: TaskInfo = serde_json::from_str(r#"{"id":"1","subject":"s","status":"cancelled"}"#)?;
+/// assert_eq!(task.status, TaskState::Unknown("cancelled".into()));
+/// assert_eq!(task.status.as_str(), "cancelled");
+/// # Ok::<(), serde_json::Error>(())
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum TaskState {
+    /// Not started.
+    Pending,
+    /// Being worked on now.
+    InProgress,
+    /// Done.
+    Completed,
+    /// A state a newer haest added (`cancelled`), as its frame has it. Kept
+    /// as written, never read as one of the above (RS-INT-11): a reader shows
+    /// that word, so a task a newer haest closed is never shown as a to-do,
+    /// and a frame passed on says it again. It holds no word this haest
+    /// knows.
+    Unknown(String),
+}
+
+impl TaskState {
+    /// The words this haest knows, in the order of the variants.
+    const WORDS: &'static [&'static str] = &["pending", "in_progress", "completed"];
+
+    /// The state `word` names, as a frame's reader takes it: one this haest
+    /// does not know kept as written ([`Unknown`](Self::Unknown)).
+    ///
+    /// ```
+    /// use haest_wire::TaskState;
+    ///
+    /// assert_eq!(TaskState::from_word("completed"), TaskState::Completed);
+    /// assert_eq!(TaskState::from_word("cancelled"), TaskState::Unknown("cancelled".into()));
+    /// ```
+    pub fn from_word(word: &str) -> Self {
+        word.parse().unwrap_or_else(|_| Self::Unknown(word.into()))
     }
+
+    /// The word on the wire, as `Display` writes it.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Pending => "pending",
+            Self::InProgress => "in_progress",
+            Self::Completed => "completed",
+            Self::Unknown(word) => word,
+        }
+    }
+}
+
+/// The word; a width pads it (`{:12}`).
+impl fmt::Display for TaskState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad(self.as_str())
+    }
+}
+
+impl FromStr for TaskState {
+    type Err = UnknownWord;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "pending" => Ok(Self::Pending),
+            "in_progress" => Ok(Self::InProgress),
+            "completed" => Ok(Self::Completed),
+            _ => Err(UnknownWord {
+                what: "task state",
+                word: s.to_string(),
+                expected: Self::WORDS,
+            }),
+        }
+    }
+}
+
+impl Serialize for TaskState {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for TaskState {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let word = String::deserialize(d)?;
+        word.parse().map_err(de::Error::custom)
+    }
+}
+
+/// A task's state as a frame has it ([`TaskState::from_word`]). Only a value
+/// that is not a string is refused.
+fn state_as_written<'de, D: Deserializer<'de>>(d: D) -> Result<TaskState, D::Error> {
+    Ok(TaskState::from_word(&String::deserialize(d)?))
 }
 
 /// One task on the conversation's list, as
@@ -126,7 +220,7 @@ pub struct TaskInfo {
     /// What to do, in a line.
     pub subject: String,
     /// Where it stands.
-    #[serde(deserialize_with = "lenient")]
+    #[serde(deserialize_with = "state_as_written")]
     pub status: TaskState,
     /// What is being done while it is in progress ("Running tests").
     #[serde(default, skip_serializing_if = "Option::is_none")]
