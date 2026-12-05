@@ -47,7 +47,7 @@ pub struct RuntimeInputs {
     pub(crate) hook_settings: HookSettings,
     pub(crate) models: Option<ModelResolverRef>,
     pub(crate) plan: Option<PlanMod>,
-    pub(crate) summary_warning: bool,
+    pub(crate) thinking_summary_warning: bool,
     #[cfg(feature = "prompt")]
     pub(crate) prompt_template: Option<haest_prompt::PromptTemplate>,
     #[cfg(feature = "durable")]
@@ -59,7 +59,9 @@ impl RuntimeInputs {
     /// keys, no custom providers, no MCP servers, no routing, the default
     /// client ([`HttpClientRef::default`]: the shared `ReqwestClient`, built
     /// on the first request), no mods of the host's own, no hooks from a
-    /// config, the built-in providers for the models.
+    /// config, the built-in providers for the models, and the start-up
+    /// warning that a thinking summary shows nothing without an effort on
+    /// ([`with_thinking_summary_warning`](Self::with_thinking_summary_warning)).
     ///
     /// With no keys, [`build`](fn@crate::build) fails unless the model's provider needs none:
     /// hand in the [`keys`](Self::with_keys) the settings' providers use.
@@ -78,7 +80,7 @@ impl RuntimeInputs {
             hook_settings: HookSettings::default(),
             models: None,
             plan: None,
-            summary_warning: true,
+            thinking_summary_warning: true,
             #[cfg(feature = "prompt")]
             prompt_template: None,
             #[cfg(feature = "durable")]
@@ -244,8 +246,8 @@ impl RuntimeInputs {
     /// and on a model where it needs an effort the warning would come at
     /// every start.
     #[must_use]
-    pub fn with_summary_warning(mut self, on: bool) -> Self {
-        self.summary_warning = on;
+    pub fn with_thinking_summary_warning(mut self, on: bool) -> Self {
+        self.thinking_summary_warning = on;
         self
     }
 
@@ -348,9 +350,9 @@ impl RuntimeInputs {
     }
 
     /// Whether a summary that shows nothing is warned about
-    /// ([`with_summary_warning`](Self::with_summary_warning)).
-    pub fn summary_warning(&self) -> bool {
-        self.summary_warning
+    /// ([`with_thinking_summary_warning`](Self::with_thinking_summary_warning)).
+    pub fn thinking_summary_warning(&self) -> bool {
+        self.thinking_summary_warning
     }
 }
 

@@ -67,11 +67,12 @@ below).
 - haest-config: `Source::BuiltinProfile(name)`, where a value came from a
   profile haest ships and no file's table of it set the value;
   `haest settings` shows it as `profile full (built in)`.
-- haest-runtime: `RuntimeInputs::with_summary_warning(bool)` and
-  `summary_warning()`: whether the conversation warns as it starts that
-  `thinking_display = summarized` shows nothing without an `effort` (on
-  by default). haest's `runtime_inputs` turns it off when only a built-in
-  profile set `thinking_display`, so `full` on an `openai:` model (or a
+- haest-runtime: `RuntimeInputs::with_thinking_summary_warning(bool)` and
+  `thinking_summary_warning()`: whether the conversation warns as it
+  starts that `thinking_display = summarized` shows nothing without an
+  `effort` (on by default). haest's `runtime_inputs` turns it off when
+  `thinking_display`'s winning value is a built-in profile's (the profile
+  wins over the files' own keys), so `full` on an `openai:` model (or a
   Claude 4.8 or older) with no effort no longer says so at every start.
 - haest-cli: when only a built-in profile set the thinking text, the
   refused summary's advice names `[profiles.<name>]` in any config file

@@ -30,7 +30,7 @@ async fn warnings_if(asked: bool, model: &str, effort: Option<Effort>) -> usize 
     let world = World::files(Arc::new(MemFs::new()));
     let inputs = RuntimeInputs::new(settings, world)
         .with_keys(every_key)
-        .with_summary_warning(asked);
+        .with_thinking_summary_warning(asked);
     let rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
         .await
         .unwrap();

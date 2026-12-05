@@ -224,6 +224,7 @@ pub use value::env_var;
 /// | `.with_mcp_servers(..)` | `mcp_servers` (the `mcp` feature) |
 /// | `.with_routing(..)` | `routing` |
 /// | `.with_hook_settings(..)` | `hooks` |
+/// | `.with_thinking_summary_warning(..)` | off when `resolved.source("thinking_display")` is [`Source::BuiltinProfile`]: nobody asked for the summary by name |
 /// | `.with_http(..)` | not loaded: the host's own client; by default the shared `ReqwestClient` |
 ///
 /// Show the human every [`notes`](Self::notes) line before the run starts.

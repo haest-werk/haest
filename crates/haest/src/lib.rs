@@ -345,11 +345,12 @@ pub use haest_workspace as workspace;
 /// provider keys (the loader's environment), providers.json, the trusted
 /// `.mcp.json` servers, the OpenRouter routing and the `hooks` setting's
 /// commands and URLs, sent over the default reqwest client. A
-/// `thinking_display` only a built-in profile set
-/// ([`Source::BuiltinProfile`](config::Source::BuiltinProfile)) was not
-/// asked for by name, so the start-up warning that it shows nothing
-/// without an effort is off
-/// ([`with_summary_warning`](runtime::RuntimeInputs::with_summary_warning)).
+/// `thinking_display` whose winning value is a built-in profile's
+/// ([`Source::BuiltinProfile`](config::Source::BuiltinProfile); the
+/// profile wins over the files' own keys, so a file's line under it does
+/// not count) is taken as not asked for by name: the start-up warning
+/// that it shows nothing without an effort is off
+/// ([`with_thinking_summary_warning`](runtime::RuntimeInputs::with_thinking_summary_warning)).
 ///
 /// Show [`Loaded::notes`](config::Loaded::notes) to the human first: they are
 /// not part of the inputs. A host in another world sets its own
@@ -369,7 +370,7 @@ pub fn runtime_inputs(loaded: config::Loaded) -> runtime::RuntimeInputs {
         .with_providers(loaded.providers)
         .with_mcp_servers(loaded.mcp_servers)
         .with_hook_settings(loaded.hooks)
-        .with_summary_warning(by_name);
+        .with_thinking_summary_warning(by_name);
     match loaded.routing {
         Some(routing) => inputs.with_routing(routing),
         None => inputs,

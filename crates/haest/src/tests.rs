@@ -31,7 +31,7 @@ async fn loaded(file: &str, flags: &[(&str, &str)]) -> Loaded {
 async fn a_summary_only_a_built_in_profile_asked_for_is_not_warned_about() {
     let full = [("profile", "full")];
     let warns = async |file: &str, flags: &[(&str, &str)]| {
-        runtime_inputs(loaded(file, flags).await).summary_warning()
+        runtime_inputs(loaded(file, flags).await).thinking_summary_warning()
     };
     assert!(!warns("", &full).await);
     let by_flag = [("profile", "full"), ("thinking_display", "summarized")];
