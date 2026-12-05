@@ -1,11 +1,13 @@
 //! [`Outbound`]: the frames the wire adds beside the conversation's events,
 //! and the words they use.
 
+mod make;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    Answer, Snapshot,
+    Answer, Snapshot, Token,
     words::word_enum,
     work::{JobEnd, JobInfo, TaskInfo},
 };
@@ -93,52 +95,6 @@ word_enum! {
         /// haest's own: the loop's check before a model call, idle
         /// compaction, a mod's decision.
         Auto = "auto",
-    }
-}
-
-/// A credential a frame carries (a broker's token, in `hello`). On the wire
-/// it is the plain string; `Debug` never shows it.
-///
-/// ```
-/// use haest_wire::Token;
-///
-/// let token = Token::new("sekrit");
-/// assert_eq!(format!("{token:?}"), "Token(<redacted>)");
-/// assert_eq!(serde_json::to_string(&token)?, r#""sekrit""#);
-/// assert_eq!(token.expose(), "sekrit");
-/// # Ok::<(), serde_json::Error>(())
-/// ```
-#[derive(Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct Token(String);
-
-impl Token {
-    /// `token`, kept out of `Debug` output.
-    pub fn new(token: impl Into<String>) -> Self {
-        Self(token.into())
-    }
-
-    /// The token itself: to check it, or send it on.
-    pub fn expose(&self) -> &str {
-        &self.0
-    }
-}
-
-impl From<String> for Token {
-    fn from(token: String) -> Self {
-        Self(token)
-    }
-}
-
-impl From<&str> for Token {
-    fn from(token: &str) -> Self {
-        Self(token.into())
-    }
-}
-
-impl std::fmt::Debug for Token {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Token(<redacted>)")
     }
 }
 
@@ -384,103 +340,4 @@ pub enum Outbound {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         code: Option<String>,
     },
-}
-
-impl Outbound {
-    /// A terminal's question `text`, at `level` ([`Level::Warning`] for an
-    /// approval), naming no approval ask: [`with_approval`](Self::with_approval)
-    /// names the one it is the other side of.
-    ///
-    /// ```
-    /// use haest_wire::{Level, Outbound};
-    ///
-    /// let pick = Outbound::ask("Which color? 1-3: ", Level::Info);
-    /// let line = serde_json::to_string(&pick)?;
-    /// assert_eq!(line, r#"{"type":"ask","text":"Which color? 1-3: ","level":"info"}"#);
-    ///
-    /// // An approval's level is the one a frame without a level reads as.
-    /// let allow = Outbound::ask("Allow Bash? ", Level::Warning).with_approval(3);
-    /// let line = serde_json::to_string(&allow)?;
-    /// assert_eq!(line, r#"{"type":"ask","text":"Allow Bash? ","approval":3}"#);
-    /// assert!(matches!(
-    ///     serde_json::from_str::<Outbound>(&line)?,
-    ///     Outbound::Ask { level: Level::Warning, approval: Some(3), .. }
-    /// ));
-    /// # Ok::<(), serde_json::Error>(())
-    /// ```
-    pub fn ask(text: impl Into<String>, level: Level) -> Self {
-        Outbound::Ask {
-            text: text.into(),
-            approval: None,
-            level,
-        }
-    }
-
-    /// The same question, the terminal's side of approval ask `ask`; any
-    /// other frame stays as it is.
-    #[must_use]
-    pub fn with_approval(mut self, ask: u64) -> Self {
-        if let Outbound::Ask { approval, .. } = &mut self {
-            *approval = Some(ask);
-        }
-        self
-    }
-
-    /// A reply that did it, giving back `result` (if any).
-    pub fn done(id: impl Into<String>, result: Option<Value>) -> Self {
-        Outbound::Reply {
-            id: id.into(),
-            ok: true,
-            result,
-            error: None,
-            code: None,
-        }
-    }
-
-    /// A reply that refuses, saying why.
-    pub fn refused(id: impl Into<String>, error: impl std::fmt::Display) -> Self {
-        Outbound::Reply {
-            id: id.into(),
-            ok: false,
-            result: None,
-            error: Some(error.to_string()),
-            code: None,
-        }
-    }
-
-    /// The same reply, refused with `code` ([`RETRY_LATER`](crate::RETRY_LATER)); a reply that
-    /// did it stays as it is.
-    #[must_use]
-    pub fn with_code(mut self, with: &str) -> Self {
-        if let Outbound::Reply {
-            ok: false, code, ..
-        } = &mut self
-        {
-            *code = Some(with.to_string());
-        }
-        self
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A hello's token is a credential: Debug output never shows it, the
-    /// line still carries it.
-    #[test]
-    fn a_hello_never_prints_its_token() {
-        let hello = Outbound::Hello {
-            session: "x".into(),
-            model_spec: "m".into(),
-            pid: 1,
-            access: Access::Watch,
-            token: Some("sekrit-token".into()),
-        };
-        let shown = format!("{hello:?}");
-        assert!(!shown.contains("sekrit-token"), "{shown}");
-        assert!(shown.contains("<redacted>"), "{shown}");
-        let line = serde_json::to_string(&hello).unwrap();
-        assert!(line.contains(r#""token":"sekrit-token""#), "{line}");
-    }
 }

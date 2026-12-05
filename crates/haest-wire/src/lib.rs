@@ -147,6 +147,7 @@ mod lines;
 mod ring;
 mod side;
 mod status;
+mod token;
 mod work;
 
 pub use codes::{
@@ -154,12 +155,13 @@ pub use codes::{
     RETRY_LATER, TURN_OPEN, UNKNOWN_MESSAGE,
 };
 pub use envelope::{Envelope, Framer, Path, WIRE_V, now_ms};
-pub use frames::{Access, Answerer, CompactTrigger, Level, Origin, Outbound, Token};
+pub use frames::{Access, Answerer, CompactTrigger, Level, Origin, Outbound};
 pub use inbound::{Answer, Control, DecodeError, Inbound, Request, decode, decode_value};
 pub use inventory::{Inventory, McpServerInfo, McpState};
 pub use lines::{LineDecoder, LineTooLong, encode_line};
 pub use ring::{Classify, FrameKind, Replay, Ring};
 pub use side::{SideAnswer, SideExchange};
 pub use status::{Snapshot, State};
+pub use token::Token;
 pub use words::UnknownWord;
 pub use work::{JobEnd, JobInfo, TaskInfo, TaskState};
