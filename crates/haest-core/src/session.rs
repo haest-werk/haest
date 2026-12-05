@@ -147,7 +147,12 @@ pub enum SessionRecord {
         /// What the summarised messages said.
         summary: String,
         /// How many of the latest messages were kept as they were, counted
-        /// before their tool changes were dropped.
+        /// before their tool changes were dropped. The count is the
+        /// writer's: an older haest that leaves out a message a newer one
+        /// wrote (or a result whose call it left out) counts it over other
+        /// messages, so its cut can fall a message or more from the newer
+        /// one's. Replay's repair still keeps the history valid: no call
+        /// without its result, no result without its call.
         kept: usize,
         /// The last answer's calls with no result were left open (a durable
         /// run that waits holds them): replay leaves them open too, where it
