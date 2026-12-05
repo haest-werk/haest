@@ -378,6 +378,14 @@ below).
   value now fails the provider's resolve, the error naming the provider,
   `headers` and the header, never the value; a hook's is refused when its
   entry is read.
+- haest-http: `ReqwestClient` and the `http` feature's conversion into
+  `http::Request` handed a header HTTP cannot carry on to reqwest or
+  `http`, whose error named no header: a routing key with a line break,
+  sent in the header a provider's `with_session_header` names; a name or
+  value set with an options type's `with_header`; a `url` hook's value
+  filled in from `${NAME}`. Each now refuses such a request before
+  anything is sent, with `HttpError::Request`, whose source names the
+  header up to its first `:` and never shows its value.
 - haest-mods: a `url` hook's header named with a character no HTTP header
   name has (`(`, `/`, `"`, `,`, `;` and the like) passed the check a
   `[[hooks."<event>"]]` entry gets, and every call of the hook then

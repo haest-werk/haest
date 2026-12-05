@@ -9,7 +9,7 @@ use std::{
 use bytes::{Buf, Bytes};
 use http_body::Body as HttpBody;
 
-use crate::{Body, BoxError, HttpError, Method, Request, Response};
+use crate::{Body, BoxError, HttpError, Method, Request, Response, header::check_headers};
 
 impl From<Method> for http::Method {
     fn from(method: Method) -> Self {
@@ -28,7 +28,8 @@ impl From<Method> for http::Method {
 /// # Errors
 ///
 /// [`HttpError::Request`] when the URL is not a URI, or a header's name or
-/// value cannot go on the wire.
+/// value cannot go on the wire (the error names the header up to its first
+/// `:`, never its value).
 impl TryFrom<Request> for http::Request<Bytes> {
     type Error = HttpError;
 
@@ -39,6 +40,7 @@ impl TryFrom<Request> for http::Request<Bytes> {
             headers,
             body,
         } = req;
+        check_headers(&headers)?;
         let mut out = http::Request::builder()
             .method(http::Method::from(method))
             .uri(url);

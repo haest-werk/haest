@@ -106,7 +106,12 @@ impl CompatOptions {
     /// one conversation on one upstream (OpenCode's needs
     /// `x-opencode-session`). A request with no routing key sends no such
     /// header, and one goes on last: it replaces a static header of the same
-    /// name ([`with_header`](Self::with_header)).
+    /// name ([`with_header`](Self::with_header)). Through haest's own
+    /// client, a `name` HTTP cannot carry, or a routing key with a control
+    /// character other than tab (a line break), fails each request that
+    /// sends the header with
+    /// [`HttpError::Request`](haest_http::HttpError::Request), which names
+    /// the header and never shows the key.
     #[must_use]
     pub fn with_session_header(mut self, name: impl Into<String>) -> Self {
         self.session_header = Some(name.into());

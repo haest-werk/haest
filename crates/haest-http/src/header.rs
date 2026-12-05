@@ -73,6 +73,19 @@ pub fn check_header(name: &str, value: &str) -> Result<(), HeaderRefused> {
     }
 }
 
+/// A request's `headers` refused, before anything is sent, when HTTP cannot
+/// carry one: what `ReqwestClient` and the `http` conversion check, so the
+/// error says which header, where reqwest's and http's own say neither. It covers every way a header gets there (a
+/// setter cannot fail, a routing key or a hook's `${NAME}` is filled in
+/// late).
+#[cfg(any(feature = "reqwest", feature = "http"))]
+pub(crate) fn check_headers(headers: &[(String, String)]) -> Result<(), crate::HttpError> {
+    headers
+        .iter()
+        .try_for_each(|(name, value)| check_header(name, value))
+        .map_err(|refused| crate::HttpError::Request(refused.into()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -172,6 +185,57 @@ mod tests {
             let name = "a".repeat(len);
             let theirs = http::HeaderName::from_bytes(name.as_bytes()).is_ok();
             assert_eq!(is_header_name(&name), theirs, "{len} bytes");
+        }
+    }
+
+    /// Requests with a header HTTP cannot carry, each with what refuses it:
+    /// a routing key with a line break as a session header's value, and a
+    /// pasted header line as a name. No byte of `SECRET` may show.
+    #[cfg(any(feature = "reqwest", feature = "http"))]
+    fn unsendable() -> [(crate::Request, HeaderRefused); 2] {
+        let get = || crate::Request::get("http://127.0.0.1:9/");
+        [
+            (
+                get().with_header("X-Session", "s1\r\nX-Evil: SECRET"),
+                HeaderRefused::Value("X-Session".into()),
+            ),
+            (
+                get().with_header("Authorization: Bearer SECRET", "v"),
+                HeaderRefused::Name("Authorization".into()),
+            ),
+        ]
+    }
+
+    /// `e` is a request error whose source is `refused`, and neither its
+    /// text nor its Debug output shows a secret.
+    #[cfg(any(feature = "reqwest", feature = "http"))]
+    fn assert_refused(e: &crate::HttpError, refused: &HeaderRefused) {
+        use std::error::Error as _;
+        assert!(matches!(e, crate::HttpError::Request(_)), "{e:?}");
+        let source = e.source().and_then(|s| s.downcast_ref::<HeaderRefused>());
+        assert_eq!(source, Some(refused), "{e:?}");
+        let shown = format!("{e:?} {e} {refused}");
+        assert!(!shown.contains("SECRET"), "{shown}");
+    }
+
+    /// The default client refuses such a request before it sends anything
+    /// (RS-TEST-2: reqwest's own error named neither the header nor where).
+    #[cfg(feature = "reqwest")]
+    #[tokio::test]
+    async fn the_default_client_names_a_header_it_cannot_send() {
+        for (req, refused) in unsendable() {
+            let e = crate::ReqwestClient::new().send(req).await.unwrap_err();
+            assert_refused(&e, &refused);
+        }
+    }
+
+    /// So does the conversion into the `http` crate's request.
+    #[cfg(feature = "http")]
+    #[test]
+    fn the_http_conversion_names_a_header_it_cannot_carry() {
+        for (req, refused) in unsendable() {
+            let e = http::Request::<bytes::Bytes>::try_from(req).unwrap_err();
+            assert_refused(&e, &refused);
         }
     }
 }
