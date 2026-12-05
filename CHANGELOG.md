@@ -173,9 +173,14 @@ below).
   skipped by the providers, so the tool change recorded with it now goes
   right before the next answer that says something, or, with none, is sent
   again with the next request: it never sits right before a user message,
-  where Anthropic refuses it. The session file is never rewritten: what was left out stays in it for a
-  haest that knows it. A part or a change with no `type`, or one of a known
-  `type` that does not read, is still refused.
+  where Anthropic refuses it. A rewind to such an answer keeps every
+  result right after it, a left-out call's included: it stopped at the
+  first result of a call this haest does not read, so the calls after it
+  that ran replayed as interrupted, and the rewind record cut their
+  results for a newer haest too. The session file is never rewritten: what
+  was left out stays in it for a haest that knows it. A part or a change
+  with no `type`, or one of a known `type` that does not read, is still
+  refused.
 - haest-tools: a durable run's job that ended in a way a newer haest adds
   lost its `ended` record: a resume took the job as never ended and told
   the model of its end again, though it had taken the first notice in. Such

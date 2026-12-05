@@ -136,6 +136,35 @@ fn a_cut_at_an_answer_or_one_result_keeps_every_result_of_its_calls() {
     assert_eq!(rewind_point(&text, 1).unwrap(), 1, "a user message");
 }
 
+/// A newer haest's answer holds a call of a kind this haest does not read
+/// (left out as a part it does not know) before one it does. A cut at the
+/// answer met the newer call's result first, matched it to no call, and
+/// stopped there: `c1`, which ran, replayed as interrupted, and the rewind
+/// record cut both results for a newer haest too. Every result right after
+/// the answer is kept.
+#[test]
+fn a_cut_at_an_answer_keeps_the_results_of_calls_this_haest_does_not_read() {
+    let mut newer = json!(Message::Assistant(tool_answer(&[(
+        "c1",
+        "Read",
+        json!({"path": "/a"})
+    )])));
+    let hosted = json!({"type": "hosted_call", "id": "h1"});
+    newer["content"].as_array_mut().unwrap().insert(0, hosted);
+    let mut lines = vec![
+        user("read it"),
+        json!({"type": "message", "t": 1, "message": newer}).to_string(),
+        message(Message::Tool(result("h1"))),
+        message(Message::Tool(result("c1"))),
+        user("next"),
+    ];
+    let point = rewind_point(&file(&lines), 2).unwrap();
+    assert_eq!(point, 4);
+    lines.push(rewind(point));
+    let last = replay(&file(&lines)).messages.pop();
+    assert_eq!(last, Some(Message::Tool(result("c1"))), "it ran");
+}
+
 #[test]
 fn a_rewind_voids_a_compaction_written_after_its_point_and_keeps_one_before() {
     let compaction = line(&SessionRecord::Compaction {

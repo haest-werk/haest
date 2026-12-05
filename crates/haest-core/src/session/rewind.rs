@@ -178,10 +178,9 @@ fn dropped(line: &Line, at: u64, to: u64) -> bool {
 }
 
 /// The number of the last message a rewind to message `number` of the
-/// session file `text` keeps: `number` itself, or, when it is an answer
-/// with tool calls or one of their results, the last of the results right
-/// after that answer which answer its calls, so no call is cut from its
-/// result.
+/// session file `text` keeps: the last of the tool results right after it,
+/// so no call is cut from its result (a call this haest cannot read
+/// included), or `number` itself when none follows.
 ///
 /// ```
 /// use haest_core::session::{RewindError, rewind_point};
@@ -218,27 +217,14 @@ pub fn rewind_point(text: &str, number: u64) -> Result<u64, RewindError> {
     let at = (messages.iter())
         .position(|(n, _)| *n == number)
         .ok_or_else(unknown)?;
-    // The answer whose results a cut here must keep whole.
-    let answer = match messages[at].1 {
-        Message::ToolChange(_) => return Err(unknown()),
-        Message::User(_) => return Ok(number),
-        Message::Assistant(a) => Some(a),
-        Message::Tool(_) => messages[..at].iter().rev().find_map(|(_, m)| match m {
-            Message::Assistant(a) => Some(a),
-            _ => None,
-        }),
-    };
-    let Some(answer) = answer else {
-        return Ok(number);
-    };
-    let mut last = number;
-    for (n, m) in &messages[at + 1..] {
-        match m {
-            Message::Tool(r) if answer.tool_calls().any(|c| c.id == r.tool_call_id) => last = *n,
-            _ => break,
-        }
+    if let Message::ToolChange(_) = messages[at].1 {
+        return Err(unknown());
     }
-    Ok(last)
+    // Every result right after it, whichever call each answers: one of a
+    // call this haest cannot read (a part a newer haest added) is kept too,
+    // and replay pairs results with calls, so this never does.
+    let results = (messages[at + 1..].iter()).take_while(|(_, m)| matches!(m, Message::Tool(_)));
+    Ok(results.last().map_or(number, |(n, _)| *n))
 }
 
 #[cfg(test)]
