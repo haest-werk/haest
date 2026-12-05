@@ -102,16 +102,16 @@ pub(crate) fn cost_line(usage: &Usage, session: Option<SessionSpend>) -> String 
     let input = (usage.input)
         .saturating_add(usage.cache_read)
         .saturating_add(usage.cache_write);
-    let (i, o) = (count(input), count(usage.output));
-    let mut tokens = format!("{}{i} in / {o} out", about(usage.estimated));
+    let (i, o) = (tokens(input), tokens(usage.output));
+    let mut counts = format!("{}{i} in / {o} out", about(usage.estimated));
     if usage.reasoning > 0 {
-        tokens.push_str(&format!(" ({} thinking)", count(usage.reasoning)));
+        counts.push_str(&format!(" ({} thinking)", tokens(usage.reasoning)));
     }
     let turn = usage.cost_usd.map(|usd| spend(usd, usage.estimated));
     let session = session
         .map(|s| spend(s.usd, s.estimated))
         .filter(|s| turn.as_ref() != Some(s));
-    let mut parts = vec![tokens];
+    let mut parts = vec![counts];
     parts.extend(turn);
     parts.extend(session.map(|s| format!("session {s}")));
     parts.join(" · ")
@@ -130,7 +130,7 @@ fn about(estimated: bool) -> &'static str {
 }
 
 /// A count of tokens as a human reads it: `654`, `11.3k`, `1.2M`.
-pub(crate) fn count(n: u64) -> String {
+pub(crate) fn tokens(n: u64) -> String {
     match n {
         0..1000 => n.to_string(),
         // Up to where the tenth would round to 1000.0k.
