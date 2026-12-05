@@ -3,6 +3,23 @@
 
 use super::*;
 
+/// `said` with each turn's end time (`done 18:07`) as `done --:--`: two runs
+/// either side of a minute's turn say the same thing at different times.
+fn untimed(said: &str) -> String {
+    let mut parts = said.split(" · done ");
+    let first = parts.next().unwrap_or_default().to_string();
+    parts.fold(first, |text, after| {
+        format!("{text} · done --:--{}", after.get(5..).unwrap_or(after))
+    })
+}
+
+#[test]
+fn a_turns_end_time_is_left_out_of_what_two_runs_said() {
+    let at = |time| format!("\n✻ Worked for 0.0s · done {time} · 10 in / 2 out\n");
+    assert_eq!(untimed(&at("18:07")), untimed(&at("18:08")));
+    assert_eq!(untimed("no turn ended"), "no turn ended");
+}
+
 /// A terminal too small for the pane (a bare pseudo-terminal says it has no
 /// size) gets the line prompt, and says why.
 #[test]
@@ -82,7 +99,8 @@ fn runs_that_draw_lines_print_what_they_always_printed() {
     let flag = run(&["--ui", "tui", "-p", "say it"], &[]);
     assert_eq!(plain.stdout, set.stdout);
     assert_eq!(plain.stdout, flag.stdout);
-    assert_eq!(stderr(&plain), stderr(&set), "a setting says nothing");
+    let (plain_said, set_said) = (untimed(&stderr(&plain)), untimed(&stderr(&set)));
+    assert_eq!(plain_said, set_said, "a setting says nothing");
     assert!(stderr(&flag).contains("--ui tui"), "{}", stderr(&flag));
 
     // --json: the same frames, kind by kind (ids and times are the run's).
