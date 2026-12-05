@@ -29,11 +29,9 @@ impl TermUi {
         hidden: bool,
     ) -> Answering<'_> {
         let (tell, drawn) = oneshot::channel();
-        let ask = Question::new(question, asked.kind);
-        let ask = Outbound::Ask(match approval {
-            Some(n) => ask.with_approval(n),
-            None => ask,
-        });
+        let mut ask = Question::new(question, asked.kind);
+        ask.approval = approval;
+        let ask = Outbound::Ask(ask);
         // Under the terminal's lock: the renderer knows which frame is the
         // question before it can draw that frame.
         let mut term = self.term.lock().unwrap();

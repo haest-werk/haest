@@ -27,23 +27,23 @@ pub(in crate::render) struct Question {
     hidden: bool,
 }
 
-/// What `frame`, an `ask`, asks, and the tone it is drawn in.
-fn asks(frame: &Frame) -> (&str, Tone) {
+/// What `frame`, an `ask`, asks.
+fn asks(frame: &Frame) -> &str {
     match &frame.body {
-        Body::Wire(Outbound::Ask(q)) => (&q.text, tone(q.kind)),
+        Body::Wire(Outbound::Ask(q)) => &q.text,
         // Only an ask is a question (`TermUi::ask` makes it).
-        _ => ("", Tone::Plain),
+        _ => "",
     }
 }
 
 /// How a question of `kind` is drawn, at its own terminal and by a watcher
-/// alike: an approval as a warning, a question that warns of nothing (an
-/// ANVIL block's, `/theme`'s) plain.
+/// alike: one that warns (an approval) as a warning, one that warns of
+/// nothing (an ANVIL block's, `/theme`'s) plain.
 fn tone(kind: AskKind) -> Tone {
-    match kind {
-        AskKind::Question => Tone::Plain,
-        // Permission, and a kind a newer haest-wire adds: the alarming one.
-        _ => Tone::Warning,
+    if kind.warns() {
+        Tone::Warning
+    } else {
+        Tone::Plain
     }
 }
 
@@ -128,8 +128,8 @@ impl<O: Write, E: Write> Renderer<O, E> {
         let Some(q) = &self.question else {
             return;
         };
-        let (text, tone) = asks(&q.frame);
-        let (text, hidden, asked) = (text.to_owned(), q.hidden, q.asked.clone());
+        let (text, tone) = (asks(&q.frame).to_owned(), tone(q.asked.kind));
+        let (hidden, asked) = (q.hidden, q.asked.clone());
         self.end_line();
         self.unspin();
         if let Some(pane) = &self.pane {

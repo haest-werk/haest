@@ -25,6 +25,23 @@ word_enum! {
     }
 }
 
+impl AskKind {
+    /// Whether a question of this kind warns the human: every kind but a
+    /// [`Question`](Self::Question) does, an approval and any kind a newer
+    /// haest-wire adds alike. A peer draws one that warns as an alarm, and
+    /// one that does not plainly.
+    ///
+    /// ```
+    /// use haest_wire::AskKind;
+    ///
+    /// assert!(AskKind::Permission.warns());
+    /// assert!(!AskKind::Question.warns());
+    /// ```
+    pub fn warns(self) -> bool {
+        self != AskKind::Question
+    }
+}
+
 /// A question a terminal asks the human, answered there: what an
 /// [`Outbound::Ask`](crate::Outbound::Ask) frame carries. Made with
 /// [`Question::new`]; it may gain fields, so a pattern ends in `..`.

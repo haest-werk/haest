@@ -13,4 +13,4 @@ pub use agents::{AgentNode, AgentState, AgentTree, MAIN};
 pub use session::{Ask, AskId, Conn, SessionModel, agent_of, approval_queue, short};
 pub use stream::{AgentPhase, Item, ItemKind, NoticeLevel, Stream, ToolCard, ToolStatus};
 pub use timeline::{CacheSplit, ModelCall, Timeline, ToolBar, Turn};
-pub use waiting::{Waiting, keyed};
+pub(crate) use waiting::{Waiting, keyed};

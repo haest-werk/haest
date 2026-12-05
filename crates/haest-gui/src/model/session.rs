@@ -401,14 +401,14 @@ fn notice_level(level: Level) -> NoticeLevel {
     }
 }
 
-/// How a terminal's question of `kind` shows in the stream: an approval as
-/// a warning, as its terminal draws it; a question that warns of nothing as
-/// plain information.
+/// How a terminal's question of `kind` shows in the stream: one that warns
+/// (an approval) as a warning, as its terminal draws it; a question that
+/// warns of nothing as plain information.
 fn ask_level(kind: AskKind) -> NoticeLevel {
-    match kind {
-        AskKind::Question => NoticeLevel::Info,
-        // Permission, and a kind a newer haest asks: the alarming one.
-        _ => NoticeLevel::Warning,
+    if kind.warns() {
+        NoticeLevel::Warning
+    } else {
+        NoticeLevel::Info
     }
 }
 

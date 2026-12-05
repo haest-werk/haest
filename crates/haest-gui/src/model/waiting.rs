@@ -2,29 +2,26 @@
 //! the alarm (the warning's color, the approval panel shown), a question
 //! that warns of nothing (an ANVIL block's) never does.
 
-use haest::wire::AskKind;
-
 use super::{Ask, AskId, SessionModel};
 
 /// How many asks wait, by what they ask, and how many haest-gui can answer.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct Waiting {
+pub(crate) struct Waiting {
     /// Approvals, and asks of a kind this haest-gui does not know (read as
-    /// approvals: [`Ask::alarms`]).
-    pub approvals: usize,
+    /// approvals: [`AskKind::warns`](haest::wire::AskKind::warns)).
+    pub(crate) approvals: usize,
     /// A terminal's questions that warn of nothing.
-    pub questions: usize,
+    pub(crate) questions: usize,
     /// The approvals haest-gui can answer here
     /// ([`SessionModel::answerable`]): what the panel's keys answer.
-    pub answerable: usize,
+    pub(crate) answerable: usize,
 }
 
 impl Waiting {
     /// What waits in `queue` (an [`approval_queue`](super::approval_queue)).
-    pub fn of<'a>(queue: impl IntoIterator<Item = (&'a SessionModel, &'a Ask)>) -> Self {
+    pub(crate) fn of<'a>(queue: impl IntoIterator<Item = (&'a SessionModel, &'a Ask)>) -> Self {
         queue.into_iter().fold(Self::default(), |mut w, (s, a)| {
-            if a.alarms() {
+            if a.kind.warns() {
                 w.approvals += 1;
             } else {
                 w.questions += 1;
@@ -36,7 +33,7 @@ impl Waiting {
 
     /// What waits, each kind counted ("2 approvals · 1 question"); empty
     /// when nothing does.
-    pub fn label(self) -> String {
+    pub(crate) fn label(self) -> String {
         [(self.approvals, "approval"), (self.questions, "question")]
             .into_iter()
             .filter(|(n, _)| *n > 0)
@@ -50,7 +47,7 @@ impl Waiting {
 /// session id and ask: the approvals haest-gui can answer here
 /// ([`SessionModel::answerable`]). A card that says to answer it elsewhere
 /// is never selected, so Enter never lands where it would do nothing.
-pub fn keyed<'a>(
+pub(crate) fn keyed<'a>(
     queue: impl IntoIterator<Item = (&'a SessionModel, &'a Ask)>,
 ) -> Vec<(String, AskId)> {
     queue
@@ -60,19 +57,10 @@ pub fn keyed<'a>(
         .collect()
 }
 
-impl Ask {
-    /// It asks for an approval, or for something this haest-gui does not
-    /// know (which may be one): it raises the alarm. A question that warns
-    /// of nothing does not.
-    pub fn alarms(&self) -> bool {
-        self.kind != AskKind::Question
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use haest::session::Frame;
-    use haest::wire::{Access, ApprovalAsk, Envelope, Outbound, Path, Question, WIRE_V};
+    use haest::wire::{Access, ApprovalAsk, AskKind, Envelope, Outbound, Path, Question, WIRE_V};
 
     use super::*;
     use crate::model::{AskId, Conn, SessionModel, approval_queue};
@@ -109,7 +97,7 @@ mod tests {
         assert_eq!((waiting.approvals, waiting.questions), (2, 1));
         let alarms: Vec<_> = queue
             .iter()
-            .filter(|(_, a)| a.alarms())
+            .filter(|(_, a)| a.kind.warns())
             .map(|(_, a)| a.id)
             .collect();
         assert_eq!(alarms, [AskId::Approval(1), AskId::Terminal(3)]);

@@ -153,7 +153,7 @@ pub(crate) fn run(args: Args) -> anyhow::Result<()> {
                 move |store, cx| {
                     let keys: HashSet<String> = approval_queue(&store.read(cx).sessions)
                         .iter()
-                        .filter(|(_, a)| a.alarms())
+                        .filter(|(_, a)| a.kind.warns())
                         .map(|(s, a)| format!("{}:{:?}", s.sid, a.id))
                         .collect();
                     let new = keys.iter().any(|k| !approvals.borrow().seen.contains(k));

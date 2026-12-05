@@ -67,9 +67,10 @@ fn state(status: &Status) -> &'static str {
 /// The `kind` word: OSC 7501's, which the wire's `AskKind` takes its words
 /// from; a kind OSC 7501 has no word for reports the one that alarms.
 fn kind(kind: AskKind) -> &'static str {
-    match kind {
-        AskKind::Question => "question",
-        _ => "permission",
+    if kind.warns() {
+        "permission"
+    } else {
+        "question"
     }
 }
 
@@ -78,10 +79,9 @@ fn kind(kind: AskKind) -> &'static str {
 fn msg(status: &Status) -> Option<Cow<'_, str>> {
     match status {
         Status::Working(text) | Status::Error(text) => Some(Cow::Borrowed(text)),
-        Status::Blocked(Asked {
-            kind: AskKind::Question,
-            ..
-        }) => Some(Cow::Borrowed("Waiting for your answer")),
+        Status::Blocked(asked) if !asked.kind.warns() => {
+            Some(Cow::Borrowed("Waiting for your answer"))
+        }
         Status::Blocked(Asked {
             tool: Some(tool), ..
         }) => Some(Cow::Owned(format!("Allow {tool}?"))),

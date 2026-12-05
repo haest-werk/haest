@@ -43,6 +43,10 @@ below).
   `req` names none. Two agents' calls may share an id: a provider that
   numbers its calls per answer gives every answer `call_0` (Fixes,
   below).
+- haest-wire: `AskKind::warns`, whether a question of that kind warns the
+  human: every kind but `Question` does, an approval and any kind a newer
+  haest-wire adds alike. `haest ctl events`, `haest attach`, the terminal
+  status report and haest-gui all draw a question by it.
 
 ### Breaking changes
 

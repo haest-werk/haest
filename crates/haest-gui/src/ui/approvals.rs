@@ -219,7 +219,7 @@ impl Render for ApprovalPanel {
                             // An approval's shield, in the warning's color;
                             // a question that warns of nothing (an ANVIL
                             // block's) is no alarm, and says it is a question.
-                            .child(if ask.alarms() {
+                            .child(if ask.kind.warns() {
                                 Icon::new(IconName::ShieldAlert).xsmall().text_color(t.warning)
                             } else {
                                 Icon::new(IconName::MessageCircleQuestionMark)
