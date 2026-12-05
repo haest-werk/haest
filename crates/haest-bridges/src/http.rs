@@ -8,7 +8,7 @@ use std::{
 
 use async_trait::async_trait;
 use haest_core::{error::BoxError, workspace::MAX_OUTPUT_BYTES};
-use haest_http::{HttpClientRef, Request, redacted_url};
+use haest_http::{__private::HeaderNames, HttpClientRef, Request, redacted_url};
 use haest_mods::{Event, Hook};
 use tokio_util::sync::CancellationToken;
 
@@ -91,14 +91,14 @@ pub struct HttpHook<D = Haest> {
     cwd: Option<PathBuf>,
 }
 
-/// The URL without its credentials, each header's name without its value.
+/// The URL without its credentials, each header's name without its value
+/// (a pasted header line only up to its name).
 impl<D: fmt::Debug> fmt::Debug for HttpHook<D> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let headers: Vec<&str> = self.headers.iter().map(|(name, _)| name.as_str()).collect();
         f.debug_struct("HttpHook")
             .field("url", &redacted_url(&self.url))
             .field("dialect", &self.dialect)
-            .field("headers", &headers)
+            .field("headers", &HeaderNames(&self.headers))
             .field("cwd", &self.cwd)
             .finish_non_exhaustive()
     }

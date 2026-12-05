@@ -253,6 +253,14 @@ fn debug_shows_a_header_by_its_name_and_a_url_without_its_credentials() {
         shown.contains("authorization") && shown.contains("review.example"),
         "{shown}"
     );
+    // An entry not yet checked shows a pasted header line as its name only.
+    let entry = HookEntry::http("https://a.example")
+        .with_header(format!("authorization: Bearer {TOKEN}"), "v");
+    let shown = format!("{entry:?}");
+    assert!(
+        !shown.contains(TOKEN) && shown.contains("authorization…"),
+        "{shown}"
+    );
 }
 
 /// A Rust host builds what a file holds, entry by entry, and is refused

@@ -13,7 +13,10 @@ use haest_core::{
     },
     words::UnknownWord,
 };
-use haest_http::{__private::check_headers, redacted_url};
+use haest_http::{
+    __private::{HeaderNames, check_headers},
+    redacted_url,
+};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _, ser::SerializeMap};
 use serde_json::{Map, Value};
 
@@ -103,8 +106,8 @@ const KEYS: &[&str] = &[
 /// `model.after` (Claude Code has no such event), a `matcher` on an event
 /// that is not about a tool (or one that is a regular expression, which
 /// Claude Code's matchers are and haest's are not), `headers` on a command.
-/// Its Debug output shows each header by its name only and a URL without
-/// its credentials.
+/// Its Debug output shows each header by its name only (a pasted header
+/// line only up to its name) and a URL without its credentials.
 /// [docs/hooks.md](https://github.com/haest-werk/haest/blob/main/docs/hooks.md)
 /// has every key, and every event's input and answers as JSON.
 ///
@@ -677,12 +680,11 @@ impl fmt::Debug for HookEntry {
             Target::Command(command) => s.field("command", command),
             Target::Url(url) => s.field("url", &redacted_url(url)),
         };
-        let headers: Vec<&str> = self.header_names().collect();
         s.field("dialect", &self.dialect)
             .field("matcher", &self.matcher)
             .field("timeout", &self.timeout)
             .field("on_error", &self.on_error)
-            .field("headers", &headers)
+            .field("headers", &HeaderNames(&self.headers))
             .finish()
     }
 }

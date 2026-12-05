@@ -240,9 +240,10 @@ mod tests {
     fn debug_shows_no_credential_of_the_url_or_the_headers() {
         let req = Request::post("https://user:pa55@gateway.test/v1/chat")
             .with_header("Authorization", "Bearer sk-secret")
+            .with_header("X-Api-Key=sk-pasted", "v")
             .with_json(&serde_json::json!({"model": "m"}));
         let shown = format!("{req:?}");
-        for secret in ["pa55", "user:", "sk-secret"] {
+        for secret in ["pa55", "user:", "sk-secret", "sk-pasted"] {
             assert!(!shown.contains(secret), "{secret} in {shown}");
         }
         assert!(shown.contains("gateway.test/v1/chat"), "{shown}");

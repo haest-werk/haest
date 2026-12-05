@@ -129,10 +129,11 @@ async fn a_server_that_never_answers_is_given_up_on_at_the_timeout_and_on_an_int
 #[test]
 fn its_debug_shows_no_credentials_and_no_header_values() {
     let hook = HttpHook::new("https://user:secret@review.internal/hook?token=abc")
-        .with_header("authorization", "Bearer t0k3n");
+        .with_header("authorization", "Bearer t0k3n")
+        .with_header("x-api-key=pasted-k3y", "v");
     let shown = format!("{hook:?}");
     assert!(
-        !shown.contains("secret") && !shown.contains("t0k3n"),
+        !shown.contains("secret") && !shown.contains("t0k3n") && !shown.contains("k3y"),
         "{shown}"
     );
     assert!(shown.contains("authorization"), "{shown}");

@@ -16,7 +16,7 @@ use serde_json::Value;
 pub use providers::{CustomProviders, load_custom_providers};
 pub(in crate::registry) use read::ENTRY_KEYS;
 
-use crate::send::{HeaderNames, REDACTED, UrlDebug};
+use crate::send::{HeaderNames, REDACTED, UrlDebug, shown_header_name};
 
 haest_core::word_enum! {
 /// The wire dialect of a custom provider: its providers.json `type`. More
@@ -92,7 +92,9 @@ pub enum Dialect ("provider type") {
 /// Anthropic's own API). It deserializes from an entry's JSON as
 /// [`from_json`](Self::from_json) reads it.
 ///
-/// Its Debug output shows neither `apiKey` nor a header's value.
+/// Its Debug output shows neither `apiKey` nor a header's value, and a
+/// header name (`sessionHeader`'s too) only up to its first character a
+/// name cannot hold, so a pasted header line shows as its name.
 ///
 /// ```
 /// use haest_providers::{CustomProviderConfig, Dialect, ProviderRegistry};
@@ -160,7 +162,10 @@ impl fmt::Debug for CustomProviderConfig {
             .field("api_key", &self.api_key.as_ref().map(|_| REDACTED))
             .field("api_key_env", &self.api_key_env)
             .field("headers", &HeaderNames(&self.headers))
-            .field("session_header", &self.session_header)
+            .field(
+                "session_header",
+                &self.session_header.as_deref().map(shown_header_name),
+            )
             .field("reasoning_effort", &self.reasoning_effort)
             .field("pricing", &self.pricing)
             .field("cache", &self.cache)

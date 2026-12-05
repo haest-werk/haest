@@ -280,7 +280,11 @@ fn the_wire_request_carries_the_session_id_in_the_header_it_names() {
 #[test]
 fn the_key_and_header_values_never_show_in_debug_output() {
     let mut o = ResponsesOptions::new("openai", "sk-SECRET");
-    o.headers = vec![("x-proxy-key".into(), "HEADER-SECRET".into())];
+    o.headers = vec![
+        ("x-proxy-key".into(), "HEADER-SECRET".into()),
+        ("X-Api-Key=LINE-SECRET".into(), "v".into()),
+    ];
+    o.session_header = Some("x-session\tSESSION-SECRET".into());
     o.base_url = Some("https://user:URL-SECRET@gw.test/v1".into());
     let shown = format!("{o:?}");
     assert!(!shown.contains("SECRET"), "{shown}");

@@ -332,7 +332,11 @@ fn the_last_tool_carries_the_cache_breakpoint() {
 #[test]
 fn the_key_and_header_values_never_show_in_debug_output() {
     let mut o = AnthropicOptions::new("anthropic", "sk-ant-SECRET");
-    o.headers = vec![("x-proxy-key".into(), "HEADER-SECRET".into())];
+    o.headers = vec![
+        ("x-proxy-key".into(), "HEADER-SECRET".into()),
+        ("Authorization Bearer LINE-SECRET".into(), "v".into()),
+    ];
+    o.session_header = Some("x-session: SESSION-SECRET".into());
     o.base_url = Some("https://user:URL-SECRET@gw.test/v1".into());
     let shown = format!("{o:?}");
     assert!(!shown.contains("SECRET"), "{shown}");

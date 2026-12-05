@@ -133,7 +133,8 @@ fn the_key_and_header_values_never_show_in_debug_output() {
         "baseURL": "http://user:URL-SECRET@localhost:1234/v1",
         "apiKey": "sk-SECRET",
         "apiKeyEnv": "LOCAL_KEY",
-        "headers": {"x-proxy-key": "HEADER-SECRET"}
+        "headers": {"x-proxy-key": "HEADER-SECRET", "Authorization: Bearer LINE-SECRET": "v"},
+        "sessionHeader": "x-session SESSION-SECRET"
     });
     let cfg = CustomProviderConfig::from_json(&entry).unwrap();
     let shown = format!("{cfg:?}");

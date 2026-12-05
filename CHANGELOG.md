@@ -405,6 +405,13 @@ below).
   so. haest-mcp's reads as the others do, `header "x…" has a name HTTP
   cannot carry`, no longer `is not a valid name`. A providers.json
   entry's refused header shows the same way.
+- haest-http, haest-providers, haest-mods, haest-bridges, haest-mcp: Debug
+  output, which never shows a header's value, showed its name whole, so
+  a header line pasted in as a name put its secret in a `{:?}` log line:
+  a `Request`'s, an options type's (`CompatOptions`, `AnthropicOptions`,
+  `ResponsesOptions`, their `session_header` included), a
+  `CustomProviderConfig`'s, a `HookEntry`'s, an `HttpHook`'s and an MCP
+  `HttpTransport`'s. Each name now shows as a refused one does.
 - haest-cli: under GNU screen started inside tmux, the terminal status
   report (`term_status = auto`) went through tmux's passthrough, as
   `TMUX` is set there, but the terminal haest writes to is screen, which

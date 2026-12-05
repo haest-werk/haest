@@ -26,8 +26,9 @@ fn the_builders_set_what_the_struct_would() {
 
 #[test]
 fn debug_names_headers_and_variables_but_never_their_values() {
-    let http =
-        McpTransport::http("https://h.test/mcp").with_header("Authorization", "Bearer s3cret");
+    let http = McpTransport::http("https://h.test/mcp")
+        .with_header("Authorization", "Bearer s3cret")
+        .with_header("X-Key: line-s3cret", "v");
     let stdio = McpTransport::stdio("srv").with_env_var("GITHUB_TOKEN", "ghp_s3cret");
     let config = McpServerConfig::new("s", http.clone());
     for shown in [

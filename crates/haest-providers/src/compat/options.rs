@@ -8,7 +8,7 @@ use haest_core::catalog::{ModelPricing, Reasoning};
 use super::CompatFlavor;
 use crate::{
     routing::RoutingScopes,
-    send::{HeaderNames, REDACTED, UrlDebug},
+    send::{HeaderNames, REDACTED, UrlDebug, shown_header_name},
 };
 
 /// How a [`CompatProvider`](super::CompatProvider) reaches its server and what it sends.
@@ -16,7 +16,8 @@ use crate::{
 /// [`CompatOptions::new`] takes the two every provider needs and leaves the
 /// rest plain ([`CompatFlavor::Generic`], no extras); set the others with the
 /// `with_*` setters. Its Debug output shows neither the key, nor a header's
-/// value, nor a `user:password@` in the base URL.
+/// value (nor a pasted header line past its name), nor a `user:password@`
+/// in the base URL.
 ///
 /// ```
 /// use haest_providers::{CompatFlavor, CompatOptions};
@@ -157,7 +158,10 @@ impl fmt::Debug for CompatOptions {
             .field("api_key", &REDACTED)
             .field("base_url", &self.base_url.as_deref().map(UrlDebug))
             .field("headers", &HeaderNames(&self.headers))
-            .field("session_header", &self.session_header)
+            .field(
+                "session_header",
+                &self.session_header.as_deref().map(shown_header_name),
+            )
             .field("reasoning_effort", &self.reasoning_effort)
             .field("pricing", &self.pricing)
             .field("routing", &self.routing)

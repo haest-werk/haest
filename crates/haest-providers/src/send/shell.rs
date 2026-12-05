@@ -7,8 +7,8 @@
 /// The options type `$name` of a dialect that takes an id, a key, a base URL,
 /// headers and prices: the struct, `new`, `id`, `base_url`, `with_base_url`,
 /// `with_header`, `with_session_header`, `with_pricing`, and a Debug that
-/// shows neither the key, nor a header's value, nor a `user:password@` in the
-/// base URL.
+/// shows neither the key, nor a header's value (nor a pasted header line
+/// past its name), nor a `user:password@` in the base URL.
 ///
 /// `api` names the dialect's own API in prose, `url` is its base URL, `path`
 /// the path a request goes to under the base URL, and `key` the header the
@@ -120,13 +120,13 @@ macro_rules! endpoint_options {
 
         impl ::std::fmt::Debug for $name {
             fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-                use $crate::send::{HeaderNames, REDACTED, UrlDebug};
+                use $crate::send::{HeaderNames, REDACTED, UrlDebug, shown_header_name};
                 f.debug_struct(stringify!($name))
                     .field("id", &self.id)
                     .field("api_key", &REDACTED)
                     .field("base_url", &self.base_url.as_deref().map(UrlDebug))
                     .field("headers", &HeaderNames(&self.headers))
-                    .field("session_header", &self.session_header)
+                    .field("session_header", &self.session_header.as_deref().map(shown_header_name))
                     .field("pricing", &self.pricing)
                     .finish()
             }

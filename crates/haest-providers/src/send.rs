@@ -274,9 +274,10 @@ pub(crate) fn with_session_header(
 }
 
 /// What an options type's Debug output shows: a key as `<redacted>`, the
-/// configured headers by name only (a proxy's key rides in one), a base URL
-/// without its `user:password@`.
-pub(crate) use haest_http::__private::{HeaderNames, REDACTED, UrlDebug};
+/// configured headers by name only (a proxy's key rides in one) and a
+/// header name as a refused one shows (a pasted header line only up to its
+/// name), a base URL without its `user:password@`.
+pub(crate) use haest_http::__private::{HeaderNames, REDACTED, UrlDebug, shown_header_name};
 
 #[cfg(test)]
 mod tests {
