@@ -48,6 +48,7 @@ use crate::{
     threshold::Watch,
 };
 
+use call_ids::CallIds;
 pub use control::AgentControl;
 use control::Running;
 pub(crate) use delivery::Delivery;
@@ -204,6 +205,8 @@ pub struct Agent {
     pub(crate) prefix: Option<PrefixSize>,
     /// What its views read ([`AgentView`]).
     published: Published,
+    /// Every id its calls have had, so each new call's is its own.
+    call_ids: CallIds,
 }
 
 /// The model, the effort, how long the history is and whether a turn runs;
@@ -224,6 +227,8 @@ impl Agent {
     /// An idle agent with `deps` and `opts`. Nothing is sent until [`Agent::run`].
     pub fn new(deps: AgentDeps, opts: AgentOptions) -> Self {
         let thresholds = Watch::new(deps.shared().thresholds().clone());
+        let mut call_ids = CallIds::default();
+        call_ids.saw(&opts.history);
         Self {
             history: opts.history,
             model_spec: opts.model_spec,
@@ -237,6 +242,7 @@ impl Agent {
             compactions: 0,
             prefix: None,
             published: Published::default(),
+            call_ids,
         }
     }
 
@@ -340,7 +346,10 @@ impl Agent {
 
     /// Replace history wholesale (compaction, a cleared conversation, an
     /// edit between turns). Does not fire [`on_message`](crate::AgentHooks::on_message).
+    /// The ids the old history's calls had stay taken: a call made later
+    /// gets one of its own ([`ToolCall::id`](crate::ToolCall::id)).
     pub fn replace_history(&mut self, history: Vec<Message>) {
+        self.call_ids.saw(&history);
         self.history = history;
         self.holds_open = false;
         self.publish();

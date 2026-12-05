@@ -251,3 +251,20 @@ pub(crate) fn roles(messages: &[Message]) -> Vec<&'static str> {
 pub(crate) fn count(events: &[LoopEvent], pred: impl Fn(&LoopEvent) -> bool) -> usize {
     events.iter().filter(|e| pred(e)).count()
 }
+
+/// The ids the calls of `events` were told under, in order: as each start
+/// streamed, as each answer holds them, and as each result names its call.
+pub(crate) fn told_call_ids(events: &[LoopEvent]) -> [Vec<&str>; 3] {
+    let mut told = [Vec::new(), Vec::new(), Vec::new()];
+    for e in events {
+        match e {
+            LoopEvent::ToolCallStart { id, .. } => told[0].push(id.as_str()),
+            LoopEvent::Assistant { message } => {
+                told[1].extend(message.tool_calls().map(|c| c.id.as_str()));
+            }
+            LoopEvent::ToolResult { call, .. } => told[2].push(call.id.as_str()),
+            _ => {}
+        }
+    }
+    told
+}

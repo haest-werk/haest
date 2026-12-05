@@ -46,13 +46,24 @@ fn last_status(seen: &[Seen]) -> HashMap<String, String> {
 /// each once, each ended, each ask on its own call.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_durable_run_tells_each_call_once_under_the_id_it_ends_under() {
-    let home = Home::new("acp-call-ids");
+    two_calls_under_one_id("acp-call-ids-durable", &[BASH, &["--durable"]].concat()).await;
+}
+
+/// The same in a plain run: every run gives a repeated id one of its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plain_run_tells_each_call_once_under_the_id_it_ends_under() {
+    two_calls_under_one_id("acp-call-ids-plain", BASH).await;
+}
+
+/// `haest acp` with `flags`, two answers that each call `call_0`, then the
+/// answer: two calls told, each once, each ended, each ask on its own call.
+async fn two_calls_under_one_id(home: &str, flags: &[&str]) {
+    let home = Home::new(home);
     let replies = [call_0("echo one"), call_0("echo two")];
     let model = FakeModel::new(replies.into_iter().chain([Reply::Text("both ran".into())]));
     home.serve(&model);
 
-    let flags = [BASH, &["--durable"]].concat();
-    with_haest(&home, &flags, async |cx, mut told, cwd| {
+    with_haest(&home, flags, async |cx, mut told, cwd| {
         let seen = one_prompt(&cx, &mut told, &cwd, v1(), "run both").await?;
         let calls = last_status(&seen);
         assert_eq!(calls.len(), 2, "{seen:#?}");

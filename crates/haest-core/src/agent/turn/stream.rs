@@ -2,27 +2,23 @@
 
 use super::Turn;
 use crate::{
+    agent::call_ids::CallIds,
     events::LoopEvent,
-    messages::{AssistantMessage, AssistantPart, Message, StopReason},
+    messages::{AssistantMessage, AssistantPart, StopReason},
     provider::{ProviderEvent, ProviderRequest, ResolvedModel},
 };
 
 impl Turn<'_> {
-    /// `resolved`'s answer to `req`, a model call after `history`, each
-    /// piece of its stream an event as it arrives. A durable run gives each
-    /// call its id as its start streams
-    /// ([`CallIds`](crate::agent::call_ids::CallIds)), so the host hears of
-    /// a call under the id its answer and its result carry.
+    /// `resolved`'s answer to `req`, each piece of its stream an event as it
+    /// arrives. Each call gets its id from `ids` as its start streams, so the
+    /// host hears of a call under the id its answer and its result carry.
     pub(in crate::agent) async fn stream(
         &mut self,
         resolved: &ResolvedModel,
         req: ProviderRequest,
-        history: &[Message],
+        ids: &mut CallIds,
     ) -> AssistantMessage {
-        let durable = self.journal.is_some();
-        if durable {
-            self.call_ids.answering(history);
-        }
+        let mut ids = ids.answer();
         let mut msg = resolved
             .complete_streaming(req, |ev| match ev {
                 ProviderEvent::TextDelta(text) => self.sink.emit(LoopEvent::TextDelta { text }),
@@ -30,7 +26,7 @@ impl Turn<'_> {
                     self.sink.emit(LoopEvent::ThinkingDelta { text });
                 }
                 ProviderEvent::ToolCallStart { id, name } => {
-                    let id = if durable { self.call_ids.start(id) } else { id };
+                    let id = ids.start(id);
                     self.sink.emit(LoopEvent::ToolCallStart { id, name });
                 }
                 // The answer itself; complete_streaming keeps it.
@@ -42,8 +38,8 @@ impl Turn<'_> {
             // history with no result, and the next request would be refused.
             msg.content
                 .retain(|part| !matches!(part, AssistantPart::ToolCall(_)));
-        } else if durable {
-            self.call_ids.unique(&mut msg);
+        } else {
+            ids.finish(&mut msg);
         }
         msg
     }

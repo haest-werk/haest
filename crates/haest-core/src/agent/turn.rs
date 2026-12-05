@@ -6,10 +6,7 @@ use std::time::Instant;
 
 use tokio_util::sync::CancellationToken;
 
-use super::{
-    PrefixSize, call_ids::CallIds, delivery::suspended, request::LoopRequest,
-    tool_changes::says_something,
-};
+use super::{PrefixSize, delivery::suspended, request::LoopRequest, tool_changes::says_something};
 use crate::{
     agent::Agent,
     caps::estimate_request_parts,
@@ -46,8 +43,6 @@ pub(super) struct Turn<'s> {
     /// A call answered that the turn waits (a durable run only): it ends
     /// [`StopReason::Waiting`] once the step's tools are done.
     pub(super) waiting: bool,
-    /// The ids a durable run's calls have had ([`CallIds`]).
-    pub(super) call_ids: CallIds,
 }
 
 impl<'s> Turn<'s> {
@@ -64,7 +59,6 @@ impl<'s> Turn<'s> {
             journal: None,
             refused_by: None,
             waiting: false,
-            call_ids: CallIds::default(),
         }
     }
 
@@ -284,7 +278,7 @@ impl Agent {
         self.plan_cache(&mut req);
         self.cache.last_plan = Some(req.cache.clone());
         let sent_at = self.deps.shared().clock().now_ms();
-        let msg = t.stream(&resolved, req, &self.history).await;
+        let msg = t.stream(&resolved, req, &mut self.call_ids).await;
         if !matches!(msg.stop_reason, StopReason::Error | StopReason::Aborted) {
             // Measured with its own request: a failed call leaves the last
             // answered call's pair.

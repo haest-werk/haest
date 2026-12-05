@@ -4,7 +4,7 @@
 use std::time::Instant;
 
 use crate::{
-    agent::{Agent, call_ids::CallIds, control::Running, turn::Turn},
+    agent::{Agent, control::Running, turn::Turn},
     events::{EventSink, Forward, TurnOutcome},
     messages::{Message, StopReason},
     run::{
@@ -216,7 +216,7 @@ impl Agent {
         let usage = restored.map(|s| s.usage).unwrap_or_default();
         let mut turn = Turn::new(cancel, guard, sink).journaled(journal.clone(), usage);
         if let Some(run) = &stored {
-            turn.call_ids = CallIds::of(&run.records);
+            self.call_ids.saw_records(&run.records);
         }
         let (base, served, end) = match stored {
             None => {

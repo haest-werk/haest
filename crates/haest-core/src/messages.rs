@@ -75,10 +75,12 @@ pub enum AssistantPart {
 /// the same `id`, even when the turn is aborted.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolCall {
-    /// The provider's id for this call; [`ToolResultMessage::tool_call_id`] repeats it.
-    /// In a durable run, an id an earlier call had is made unique with a
-    /// suffix (`call_0-2`) as the call starts streaming: a provider that
-    /// numbers its calls per answer repeats them.
+    /// The call's id, its own in the conversation; [`ToolResultMessage::tool_call_id`]
+    /// repeats it. It is the provider's, unless the provider repeats an id
+    /// an earlier call of the conversation had (one that numbers its calls
+    /// per answer, `call_0` in every one): then the loop renames it with a
+    /// suffix (`call_0-2`) as the call starts streaming, and the model
+    /// reads that id from then on.
     pub id: String,
     /// The tool's name as the model wrote it; it may name no tool at all.
     pub name: String,

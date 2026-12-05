@@ -176,8 +176,19 @@ below).
   card for it for good, under the id of the earlier call, which it was
   told of a second time, and got the call again as a new one. A call's id
   is now given as its start streams, so the start, the answer and the
-  result carry the same id (docs/limitations.md: outside a durable run, a
-  repeated id stays as the provider gave it).
+  result carry the same id.
+- haest-core: outside a durable run, such a provider's repeated id was
+  kept, so two calls of one conversation shared it: an editor over ACP,
+  where a call's id is unique in its session, was told the later call
+  under the earlier one's card, and two calls' `--json` events and wire
+  frames carried one id. Every run now gives each call an id of its own
+  in the conversation (PLAN D90): a provider's id stays as it is unless an
+  earlier call had it, and is then renamed with a suffix (`call_0-2`) as
+  its start streams, which the model reads from then on and every event,
+  the session file included, carries. A provider that never repeats an id
+  sees no change. An id stays taken after a compaction or a rewind drops
+  its call, and after `Agent::replace_history`: a durable run's turns
+  could reuse one once a compaction had summarised it away.
 - haest-providers: a Chat Completions server that streams a tool call
   without an id had the call's start go out with no id, and the answer
   under the one haest makes up for it (`call_` and 8 hex digits), so an

@@ -53,15 +53,11 @@ impl Tool for Noter {
     }
 }
 
-/// The calls' ids as `pick` finds them in `events`, in order.
-fn ids<'e>(events: &'e [LoopEvent], pick: impl Fn(&'e LoopEvent) -> Vec<&'e str>) -> Vec<&'e str> {
-    events.iter().flat_map(pick).collect()
-}
-
 /// A host hears of each call under the id it ends under: the id a repeated
 /// one is given is what its start streams, not the provider's, so the
 /// start, the answer and the result name one call. Two calls of one answer
-/// under one id each get their own too.
+/// under one id each get their own too. A plain run's twin is in
+/// agent/tests/call_ids.rs.
 #[tokio::test]
 async fn a_repeated_call_id_streams_as_the_id_the_call_is_given() {
     let log = Log::default();
@@ -76,18 +72,7 @@ async fn a_repeated_call_id_streams_as_the_id_the_call_is_given() {
     let key = RunKey::new("job");
     agent.run_durable(&key, "go", &mut events).await.unwrap();
 
-    let started = ids(&events, |e| match e {
-        LoopEvent::ToolCallStart { id, .. } => vec![id.as_str()],
-        _ => Vec::new(),
-    });
-    let answered = ids(&events, |e| match e {
-        LoopEvent::Assistant { message } => message.tool_calls().map(|c| c.id.as_str()).collect(),
-        _ => Vec::new(),
-    });
-    let results = ids(&events, |e| match e {
-        LoopEvent::ToolResult { call, .. } => vec![call.id.as_str()],
-        _ => Vec::new(),
-    });
+    let [started, answered, results] = told_call_ids(&events);
     assert_eq!(started, answered);
     assert_eq!(started, results);
     let own: std::collections::HashSet<&str> = started.iter().copied().collect();

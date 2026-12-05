@@ -334,6 +334,12 @@ Sessions:
   off) before the next record. A host that opens `DurableSession` over a
   file it did not load so must do it itself, or the first record after
   is lost with the torn line.
+- A tool call's id is its own among the calls the agent has had since it
+  was built: a resumed conversation knows the ids of the history it was
+  handed, not of the calls a compaction summarised away before. A call
+  after the resume can get such an id; the session file then holds two
+  calls under it, which a resume reads apart by place, and an editor that
+  loads the session is told only the kept history.
 
 Code a host plugs in is trusted to keep its contract; haest does not
 guard against it:
@@ -553,11 +559,6 @@ Approval asks:
 Elsewhere:
 
 - Unix only (macOS, Linux).
-- Outside a durable run, a tool call keeps the id its provider gave it. A
-  provider that numbers its calls per answer (`call_0` in every one)
-  repeats ids, so an editor over ACP, where a call's id is unique in its
-  session, is told a later call under an earlier one's id, and two calls'
-  `--json` events share it. A durable run makes each id its own.
 - `ui = "tui"`: resizing the terminal redraws the pane at the bottom, but
   lines already written above it into the scrollback stay wrapped at the
   old width; a terminal that rewraps its own lines (most do) shows them
