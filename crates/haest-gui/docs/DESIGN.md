@@ -31,7 +31,7 @@ the rest.
 | Sidebar: "Sessions" heading | names the list |
 | Session row | one haest with a control socket on this machine. Shows its model (what it is), the short stream id (which one, mono), its access (`watch`/`command`: what haest-gui may do with it), a state dot (running/idle/ended: is it working) and, when attached, an attached mark. Click: attach and show it |
 | Row detach button (attached rows only) | stop following it; its asks leave the approval queue. The row's text truncates before it |
-| Title bar, trailing edge: approvals button | opens the approval panel (Cmd+Shift+A); warning-coloured "N waiting" when asks wait across every attached haest. In the title bar because it belongs to the app, not to one session |
+| Title bar, trailing edge: approvals button | opens the approval panel (Cmd+Shift+A); says what waits across every attached haest, approvals and a terminal's questions counted apart ("2 approvals · 1 question"). Warning-coloured with the shield only while an approval waits; a question that warns of nothing (an ANVIL block's) is counted plain, with the question glyph, and raises no alarm. In the title bar because it belongs to the app, not to one session |
 | Header: session title | which haest this is: model, a state dot and word; under it the short id, access, cost (once there is any) and message count |
 | Header tabs: Stream, Timeline, Agents | the three ways to read one session |
 | Header: model select, effort select (command only) | change the model or effort from the next turn on (the tooltip says so) |
@@ -93,7 +93,10 @@ long sessions (tracks scroll vertically), narrow (the label column shrinks).
 ## Approval panel (I3)
 
 A small always-on-top window (`WindowKind::PopUp`). Asks from every attached
-haest land in one queue, oldest first. A new ask opens it without taking focus.
+haest land in one queue, oldest first. A new approval opens it without taking
+focus; a terminal's question that warns of nothing waits in it unannounced.
+Its header counts approvals and questions apart, and gives the keys only while
+an approval waits.
 
 | Element | Why |
 |---|---|

@@ -31,7 +31,7 @@ use super::{
     timeline::TimelineView,
 };
 use crate::{
-    model::{Conn, approval_queue},
+    model::{Conn, Waiting, approval_queue},
     store::{Store, Tab as View},
 };
 
@@ -270,7 +270,8 @@ impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let t = cx.theme().clone();
         let narrow = f32::from(window.viewport_size().width) < NARROW_PX;
-        let waiting = approval_queue(&self.store.read(cx).sessions).len();
+        let queue = approval_queue(&self.store.read(cx).sessions);
+        let waiting = Waiting::of(queue.iter().map(|(_, a)| *a));
         let open_approvals = self.open_approvals.clone();
 
         let title_bar = TitleBar::new().child(
@@ -286,15 +287,21 @@ impl Render for MainWindow {
                 )
                 .child(div().flex_1())
                 .child(
+                    // Only an approval raises the alarm: a question that
+                    // warns of nothing is counted, plain.
                     Button::new("show-approvals")
                         .xsmall()
-                        .when(waiting > 0, |b| b.warning())
-                        .when(waiting == 0, |b| b.ghost())
-                        .icon(IconName::ShieldAlert)
-                        .label(if waiting == 0 {
+                        .when(waiting.approvals > 0, |b| b.warning())
+                        .when(waiting.approvals == 0, |b| b.ghost())
+                        .icon(if waiting.approvals == 0 && waiting.questions > 0 {
+                            IconName::MessageCircleQuestionMark
+                        } else {
+                            IconName::ShieldAlert
+                        })
+                        .label(if waiting == Waiting::default() {
                             "Approvals".to_string()
                         } else {
-                            format!("{waiting} waiting")
+                            waiting.label()
                         })
                         .tooltip("Show the approval panel (Cmd+Shift+A)")
                         .on_click(move |_, _, cx| open_approvals(true, cx)),

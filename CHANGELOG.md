@@ -77,8 +77,12 @@ below).
   a question plain. A haest of 0.11.1 or older sends no kind, so its
   questions still warn.
 - haest-gui: a terminal's question that warns of nothing (an ANVIL
-  block's) is an info line in the stream, and its card's shield is not in
-  the warning's color.
+  block's) raised the approval alarm: the title bar's button counted it in
+  the warning's color as "1 waiting", the approval panel opened for it and
+  its header counted it as an approval. Approvals and questions are now
+  counted apart ("2 approvals · 1 question"); only an approval colors the
+  button and opens the panel, and a question is an info line in the
+  stream.
 - haest-cli: under GNU screen started inside tmux, the terminal status
   report (`term_status = auto`) went through tmux's passthrough, as
   `TMUX` is set there, but the terminal haest writes to is screen, which

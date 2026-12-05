@@ -12,6 +12,7 @@ gpui_kit_assets::icon_assets!(
         CircleStop,
         Hand,
         Maximize2,
+        MessageCircleQuestionMark,
         OctagonX,
         ShieldAlert,
         Unplug,

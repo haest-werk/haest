@@ -145,12 +145,15 @@ pub(crate) fn run(args: Args) -> anyhow::Result<()> {
                 window: None,
                 seen: HashSet::new(),
             }));
-            // A new ask shows the panel, without taking focus from anything.
+            // A new approval shows the panel, without taking focus from
+            // anything. A question that warns of nothing waits in it
+            // unannounced: it raises no alarm.
             cx.observe(&store, {
                 let approvals = approvals.clone();
                 move |store, cx| {
                     let keys: HashSet<String> = approval_queue(&store.read(cx).sessions)
                         .iter()
+                        .filter(|(_, a)| a.alarms())
                         .map(|(s, a)| format!("{}:{:?}", s.sid, a.id))
                         .collect();
                     let new = keys.iter().any(|k| !approvals.borrow().seen.contains(k));
