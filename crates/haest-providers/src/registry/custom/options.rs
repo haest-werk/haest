@@ -2,12 +2,15 @@
 //! options of the provider it names.
 
 use haest_core::KeySource;
-use haest_http::__private::{check_header, check_header_name};
+use haest_http::__private::{HeaderRefused, check_header, check_header_name};
 
 use super::CustomProviderConfig;
 use crate::{
-    anthropic::AnthropicOptions, catalog::Catalog, compat::CompatOptions,
-    registry::error::EntryHeaderRefused, send::host_is,
+    anthropic::AnthropicOptions,
+    catalog::Catalog,
+    compat::CompatOptions,
+    registry::error::{Refused, SetBy},
+    send::host_is,
 };
 
 /// What a custom provider sends when it has no key: a local server takes any.
@@ -34,28 +37,21 @@ impl CustomProviderConfig {
     /// `headers`. The error names where it was set (the providers.json key
     /// when the entry was read from `json`, else the field the host set in
     /// Rust) and the header, never a value.
-    pub(crate) fn check_headers(&self, json: bool) -> Result<(), EntryHeaderRefused> {
-        let (session, fixed) = if json {
-            ("providers.json sessionHeader", "providers.json headers")
-        } else {
-            (
-                "the session_header the host gave it",
-                "the headers the host gave it",
-            )
+    pub(in crate::registry) fn check_headers(
+        &self,
+        json: bool,
+    ) -> Result<(), Refused<HeaderRefused>> {
+        let refused = |key, field| {
+            let from = SetBy::entry(json, key, field);
+            move |source| Refused { from, source }
         };
         if let Some(name) = &self.session_header {
-            check_header_name(name).map_err(|source| EntryHeaderRefused {
-                from: session,
-                source,
-            })?;
+            check_header_name(name).map_err(refused("sessionHeader", "session_header"))?;
         }
         self.headers
             .iter()
             .try_for_each(|(name, value)| check_header(name, value))
-            .map_err(|source| EntryHeaderRefused {
-                from: fixed,
-                source,
-            })
+            .map_err(refused("headers", "headers"))
     }
 
     /// [`key`](Self::key), or the placeholder.

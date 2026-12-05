@@ -1,9 +1,9 @@
-//! What is wrong with a providers.json entry, and why providers.json cannot be read.
+//! What is wrong with a providers.json entry, why providers.json cannot be
+//! read, and a provider's setting refused at resolve.
 
 use std::{fmt, path::PathBuf};
 
 use haest_core::words::UnknownWord;
-use haest_http::__private::HeaderRefused;
 
 use super::custom::ENTRY_KEYS;
 
@@ -118,18 +118,53 @@ impl fmt::Display for UnknownKey {
     }
 }
 
-/// A header an entry sets that HTTP cannot carry (a name that is empty, or
-/// has a space, a `:` or another character no header name has; a value
-/// with a control character but tab), and where it was set: resolving the
-/// entry's provider fails with this, so no request goes out with it.
+/// Where a provider's setting was set, as the error refusing it says, so
+/// the human knows which one to fix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SetBy {
+    /// A variable the host's key source answers (`ANTHROPIC_BASE_URL`).
+    Var(&'static str),
+    /// A providers.json key (`baseURL`).
+    File(&'static str),
+    /// A field of an entry the host built in Rust (`base_url`), which is in
+    /// no providers.json.
+    Host(&'static str),
+}
+
+impl SetBy {
+    /// A custom entry's setting: providers.json's `key` when the entry was
+    /// read from JSON, else the `field` the host set in Rust.
+    pub(super) fn entry(json: bool, key: &'static str, field: &'static str) -> Self {
+        if json {
+            Self::File(key)
+        } else {
+            Self::Host(field)
+        }
+    }
+}
+
+impl fmt::Display for SetBy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Var(name) => f.write_str(name),
+            Self::File(key) => write!(f, "providers.json {key}"),
+            Self::Host(field) => write!(f, "the {field} the host gave it"),
+        }
+    }
+}
+
+/// A provider's setting refused when the provider is resolved, so no
+/// request goes out with it: a base URL haest-http's `check_endpoint_url`
+/// refuses, or a header HTTP cannot carry (named up to its first `:`,
+/// never its value). Its text is where it was set; what is wrong is its
+/// source.
 #[derive(Debug, thiserror::Error)]
 #[error("{from}")]
-pub(crate) struct EntryHeaderRefused {
-    /// The providers.json key, or the field of an entry the host built in Rust.
-    pub(crate) from: &'static str,
-    /// The header, named up to its first `:`, and whether its name or its
-    /// value is refused; never the value, which may be a key.
-    pub(crate) source: HeaderRefused,
+pub(super) struct Refused<E> {
+    /// Where the setting was set.
+    pub(super) from: SetBy,
+    /// What is wrong with it.
+    pub(super) source: E,
 }
 
 /// Why `<config dir>/providers.json` could not be read

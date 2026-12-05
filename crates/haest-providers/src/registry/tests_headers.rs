@@ -5,7 +5,6 @@ use haest_http::__private::HeaderRefused;
 use serde_json::json;
 
 use super::{
-    error::EntryHeaderRefused,
     tests::{entries, keys, over, registry},
     *,
 };
@@ -13,11 +12,11 @@ use crate::testing::{FakeHttp, FakeReply, collect, request};
 
 /// What `spec`'s resolve was refused with as a header an entry sets: where
 /// it was set, and the header; None when it was not.
-fn refused_header(reg: &ProviderRegistry, spec: &str) -> Option<(&'static str, HeaderRefused)> {
+fn refused_header(reg: &ProviderRegistry, spec: &str) -> Option<(SetBy, HeaderRefused)> {
     let Err(ModelError::Unavailable { source, .. }) = reg.resolve(spec) else {
         return None;
     };
-    let refused = source.downcast_ref::<EntryHeaderRefused>()?;
+    let refused = source.downcast_ref::<Refused<HeaderRefused>>()?;
     Some((refused.from, refused.source.clone()))
 }
 
@@ -156,11 +155,11 @@ fn a_header_name_http_cannot_carry_fails_the_resolve() {
     );
     let reg = registry(keys(&[]), custom);
     for (name, from, header) in [
-        ("empty", "providers.json sessionHeader", ""),
-        ("spaced", "providers.json sessionHeader", "x session"),
-        ("fixed", "providers.json headers", "x(a)"),
-        ("typed", "the session_header the host gave it", ""),
-        ("typed_fixed", "the headers the host gave it", "x"),
+        ("empty", SetBy::File("sessionHeader"), ""),
+        ("spaced", SetBy::File("sessionHeader"), "x session"),
+        ("fixed", SetBy::File("headers"), "x(a)"),
+        ("typed", SetBy::Host("session_header"), ""),
+        ("typed_fixed", SetBy::Host("headers"), "x"),
     ] {
         let spec = format!("{name}:m");
         let e = reg.resolve(&spec).expect_err(name);
@@ -191,8 +190,8 @@ fn a_header_value_http_cannot_carry_fails_the_resolve() {
     );
     let reg = registry(keys(&[]), custom);
     for (name, from) in [
-        ("broken", "providers.json headers"),
-        ("typed", "the headers the host gave it"),
+        ("broken", SetBy::File("headers")),
+        ("typed", SetBy::Host("headers")),
     ] {
         let spec = format!("{name}:m");
         let e = reg.resolve(&spec).expect_err(name);

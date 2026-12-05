@@ -11,7 +11,7 @@ use super::{CustomProviderConfig, Dialect};
 use crate::registry::{EntryProblem, UnknownKey};
 
 /// The keys a providers.json entry has, in the order its docs list them.
-pub(crate) const ENTRY_KEYS: [&str; 9] = [
+pub(in crate::registry) const ENTRY_KEYS: [&str; 9] = [
     "type",
     "baseURL",
     "apiKey",

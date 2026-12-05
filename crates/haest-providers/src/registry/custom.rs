@@ -14,7 +14,7 @@ use serde::{Deserialize, Deserializer, de::Error as _};
 use serde_json::Value;
 
 pub use providers::{CustomProviders, load_custom_providers};
-pub(crate) use read::ENTRY_KEYS;
+pub(in crate::registry) use read::ENTRY_KEYS;
 
 use crate::send::{HeaderNames, REDACTED, UrlDebug};
 

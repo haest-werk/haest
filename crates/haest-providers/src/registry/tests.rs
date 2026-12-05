@@ -161,18 +161,18 @@ fn a_refused_base_url_names_where_it_was_set() {
         .with_entry("rust", CustomProviderConfig::anthropic(misread));
     let reg = registry(keys, custom);
     for (name, from) in [
-        ("anthropic", "ANTHROPIC_BASE_URL"),
-        ("openai", "providers.json baseURL"),
-        ("openrouter", "OPENROUTER_BASE_URL"),
-        ("paperinstruments", "PAPERINSTRUMENTS_BASE_URL"),
-        ("json", "providers.json baseURL"),
-        ("rust", HOST_BASE_URL),
+        ("anthropic", SetBy::Var("ANTHROPIC_BASE_URL")),
+        ("openai", SetBy::File("baseURL")),
+        ("openrouter", SetBy::Var("OPENROUTER_BASE_URL")),
+        ("paperinstruments", SetBy::Var("PAPERINSTRUMENTS_BASE_URL")),
+        ("json", SetBy::File("baseURL")),
+        ("rust", SetBy::Host("base_url")),
     ] {
         let e = reg.resolve(&format!("{name}:m")).expect_err(name);
         let ModelError::Unavailable { source, .. } = &e else {
             panic!("{name}: {e:?}");
         };
-        let refused = source.downcast_ref::<BaseUrlRefused>();
+        let refused = source.downcast_ref::<Refused<haest_http::EndpointUrlError>>();
         assert_eq!(refused.map(|r| r.from), Some(from), "{name}");
         haest_core::testing::assert_causes_said_once(&e);
     }

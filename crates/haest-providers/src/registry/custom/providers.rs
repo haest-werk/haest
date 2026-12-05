@@ -90,7 +90,7 @@ impl CustomProviders {
 
     /// Whether the entry `name` was read from JSON (a providers.json text),
     /// not built in Rust.
-    pub(crate) fn is_json(&self, name: &str) -> bool {
+    pub(in crate::registry) fn is_json(&self, name: &str) -> bool {
         matches!(self.entries.get(name), Some(Entry::Json(_)))
     }
 

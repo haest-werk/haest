@@ -55,6 +55,7 @@ pub(crate) use builtin::paper_instruments_options;
 use builtin::{anthropic_options, openai_options, openrouter_options};
 pub use custom::{CustomProviderConfig, CustomProviders, Dialect, load_custom_providers};
 pub use error::{EntryProblem, ProvidersFileError, UnknownKey};
+use error::{Refused, SetBy};
 
 use haest_http::{HttpClientRef, check_endpoint_url};
 
@@ -427,7 +428,7 @@ impl ProviderRegistry {
         if let Some(url) = options.base_url() {
             check_endpoint_url(url).map_err(|source| ModelError::Unavailable {
                 provider: name.to_string(),
-                source: Box::new(BaseUrlRefused { from, source }),
+                source: Refused { from, source }.into(),
             })?;
         }
         // `with` applied when `stall` is set: each dialect is its own type.
@@ -469,14 +470,14 @@ impl ProviderRegistry {
         &self,
         name: &str,
         keys: &dyn KeySource,
-    ) -> Result<(Options, &'static str), ModelError> {
+    ) -> Result<(Options, SetBy), ModelError> {
         let Setup { custom, shared, .. } = &*self.setup;
         if let Some(entry) = custom.get(name) {
             let unavailable = |source: BoxError| ModelError::Unavailable {
                 provider: name.to_string(),
                 source,
             };
-            let cfg = entry.map_err(|problem| unavailable(Box::new(problem)))?;
+            let cfg = entry.map_err(|problem| unavailable(problem.into()))?;
             let json = custom.is_json(name);
             cfg.check_headers(json)
                 .map_err(|refused| unavailable(refused.into()))?;
@@ -487,26 +488,24 @@ impl ProviderRegistry {
                 Dialect::Anthropic => Options::Anthropic(cfg.anthropic_options(name, keys)),
                 Dialect::OpenAi => Options::Compat(Box::new(cfg.compat_options(name, keys))),
             };
-            let from = if json {
-                "providers.json baseURL"
-            } else {
-                HOST_BASE_URL
-            };
-            return Ok((options, from));
+            return Ok((options, SetBy::entry(json, "baseURL", "base_url")));
         }
         Ok(match name {
             "anthropic" => (
                 Options::Anthropic(anthropic_options(keys)?),
-                "ANTHROPIC_BASE_URL",
+                SetBy::Var("ANTHROPIC_BASE_URL"),
             ),
-            "openai" => (Options::Responses(openai_options(keys)?), "OPENAI_BASE_URL"),
+            "openai" => (
+                Options::Responses(openai_options(keys)?),
+                SetBy::Var("OPENAI_BASE_URL"),
+            ),
             "openrouter" => (
                 Options::Compat(Box::new(openrouter_options(keys, shared)?)),
-                "OPENROUTER_BASE_URL",
+                SetBy::Var("OPENROUTER_BASE_URL"),
             ),
             "paperinstruments" => (
                 Options::Compat(Box::new(paper_instruments_options(keys)?)),
-                "PAPERINSTRUMENTS_BASE_URL",
+                SetBy::Var("PAPERINSTRUMENTS_BASE_URL"),
             ),
             _ => {
                 return Err(ModelError::UnknownProvider {
@@ -516,22 +515,6 @@ impl ProviderRegistry {
             }
         })
     }
-}
-
-/// Where a custom entry the host built in Rust set its base URL: it came
-/// from no providers.json.
-const HOST_BASE_URL: &str = "the base_url the host gave it";
-
-/// A provider's base URL [`check_endpoint_url`] refused, and where it was
-/// set (`ANTHROPIC_BASE_URL`, an entry's `baseURL`, the `base_url` of an
-/// entry the host built): the human then knows which one to fix.
-#[derive(Debug, thiserror::Error)]
-#[error("{from}")]
-struct BaseUrlRefused {
-    /// The variable or the providers.json key the URL came from.
-    from: &'static str,
-    /// What is wrong with it.
-    source: haest_http::EndpointUrlError,
 }
 
 /// The names it resolves, what it builds with and what it has built; never
