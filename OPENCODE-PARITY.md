@@ -232,18 +232,8 @@ each dialect's `http_request`; `sessionHeader` is a `providers.json` key
 (`ENTRY_KEYS`) with the `opencode.ai` default in `registry/custom.rs`; and
 `host_is` generalizes the host check `is_openai_api` used.
 
-The config is just `baseURL` + `apiKeyEnv`:
-
-```json
-{
-  "opencode-go": {
-    "type": "openai",
-    "baseURL": "https://opencode.ai/inference/go/openai/v1",
-    "apiKeyEnv": "OPENCODE_API_KEY",
-    "headers": { "User-Agent": "haest/0.11" }
-  }
-}
-```
+The Route A entry above needs no header of its own: `baseURL` and `apiKeyEnv`
+are the whole config.
 
 ## Parity table
 
