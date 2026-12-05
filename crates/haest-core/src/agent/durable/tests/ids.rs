@@ -1,6 +1,7 @@
 //! A provider that repeats call ids (`call_0` in every answer): in a durable
 //! run each call still gets its own id, so its records and effect key are its
-//! own and never another call's.
+//! own and never another call's, and the host hears of it under that id from
+//! its start on.
 
 use serde_json::json;
 
@@ -50,6 +51,47 @@ impl Tool for Noter {
         ctx.record(&input).await.unwrap();
         Ok(ToolOutput::text("noted"))
     }
+}
+
+/// The calls' ids as `pick` finds them in `events`, in order.
+fn ids<'e>(events: &'e [LoopEvent], pick: impl Fn(&'e LoopEvent) -> Vec<&'e str>) -> Vec<&'e str> {
+    events.iter().flat_map(pick).collect()
+}
+
+/// A host hears of each call under the id it ends under: the id a repeated
+/// one is given is what its start streams, not the provider's, so the
+/// start, the answer and the result name one call. Two calls of one answer
+/// under one id each get their own too.
+#[tokio::test]
+async fn a_repeated_call_id_streams_as_the_id_the_call_is_given() {
+    let log = Log::default();
+    let p = ScriptedProvider::new([
+        tool_answer(&[("call_0", "A", json!({}))]),
+        tool_answer(&[("call_0", "A", json!({})), ("call_0", "A", json!({}))]),
+        text_answer("done"),
+    ]);
+    let tools = [Probe::new("A", true, &log).arc()];
+    let (mut agent, _) = durable(&p, &MemoryRunStore::new(), &tools, None);
+    let mut events = Vec::new();
+    let key = RunKey::new("job");
+    agent.run_durable(&key, "go", &mut events).await.unwrap();
+
+    let started = ids(&events, |e| match e {
+        LoopEvent::ToolCallStart { id, .. } => vec![id.as_str()],
+        _ => Vec::new(),
+    });
+    let answered = ids(&events, |e| match e {
+        LoopEvent::Assistant { message } => message.tool_calls().map(|c| c.id.as_str()).collect(),
+        _ => Vec::new(),
+    });
+    let results = ids(&events, |e| match e {
+        LoopEvent::ToolResult { call, .. } => vec![call.id.as_str()],
+        _ => Vec::new(),
+    });
+    assert_eq!(started, answered);
+    assert_eq!(started, results);
+    let own: std::collections::HashSet<&str> = started.iter().copied().collect();
+    assert_eq!(own.len(), 3, "each call its own id: {started:?}");
 }
 
 #[tokio::test]

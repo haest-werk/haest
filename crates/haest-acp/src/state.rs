@@ -286,10 +286,10 @@ impl Announced {
 
     /// The turn of the agent whose calls are on `session` has ended, not to
     /// wait: a call of it still held never gets a result (a failed answer's
-    /// calls are dropped, a durable run renames its ids, a result was lost
-    /// in a gap), so it is let go. Another agent's calls (a subagent's that
-    /// runs on) stay. A turn that waits is not ended: the call it waits on
-    /// gets its result when it goes on.
+    /// calls are dropped, a result was lost in a gap), so it is let go.
+    /// Another agent's calls (a subagent's that runs on) stay. A turn that
+    /// waits is not ended: the call it waits on gets its result when it
+    /// goes on.
     pub(crate) fn ended(&self, session: &SessionId) {
         self.calls().retain(|(on, _), _| on != session);
     }

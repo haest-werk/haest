@@ -18,8 +18,7 @@ use crate::{
     events::{EventSink, LoopEvent, TurnOutcome},
     guard::TurnGuard,
     media::user_message,
-    messages::{AssistantMessage, AssistantPart, Message, StopReason, ToolCall, Usage},
-    provider::ProviderEvent,
+    messages::{AssistantMessage, Message, StopReason, ToolCall, Usage},
     remedy::Limit,
     run::Journal,
     session::{interrupted, split_pending},
@@ -27,6 +26,7 @@ use crate::{
 };
 
 mod journaled;
+mod stream;
 
 /// What a call of an answer is told when the turn ends before it ran, the
 /// turn not cancelled (a hook's error).
@@ -284,28 +284,8 @@ impl Agent {
         self.plan_cache(&mut req);
         self.cache.last_plan = Some(req.cache.clone());
         let sent_at = self.deps.shared().clock().now_ms();
-        let mut msg = resolved
-            .complete_streaming(req, |ev| match ev {
-                ProviderEvent::TextDelta(text) => t.sink.emit(LoopEvent::TextDelta { text }),
-                ProviderEvent::ThinkingDelta(text) => {
-                    t.sink.emit(LoopEvent::ThinkingDelta { text })
-                }
-                ProviderEvent::ToolCallStart { id, name } => {
-                    t.sink.emit(LoopEvent::ToolCallStart { id, name })
-                }
-                // The answer itself; complete_streaming keeps it.
-                ProviderEvent::Done(_) => {}
-            })
-            .await;
-        if matches!(msg.stop_reason, StopReason::Error | StopReason::Aborted) {
-            // A failed answer runs no tool, so a call in it would stay in
-            // history with no result, and the next request would be refused.
-            msg.content
-                .retain(|part| !matches!(part, AssistantPart::ToolCall(_)));
-        } else {
-            if t.journal.is_some() {
-                t.call_ids.unique(&mut msg, &self.history);
-            }
+        let msg = t.stream(&resolved, req, &self.history).await;
+        if !matches!(msg.stop_reason, StopReason::Error | StopReason::Aborted) {
             // Measured with its own request: a failed call leaves the last
             // answered call's pair.
             self.prefix = Some(PrefixSize::answered(parts, &msg.usage));

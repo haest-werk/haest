@@ -232,14 +232,11 @@ Sessions:
   `WakeError::Record` after an earlier record failed to land although
   the event itself landed (it reads the file back). A host's own waker
   that rings early prints "The wait is over" on each early ring.
-- Durable runs, as built: a provider's repeated call id is made unique
-  as the answer lands, so over ACP the `ToolCallStart` streamed before it
-  carries the provider's id and the answer the new one, and a client
-  shows a pending call that never ends. A run whose input never landed
-  (killed right after its `run` record) that plain turns then went past
-  (durable turns off for a while) reads as a turn that stopped part way,
-  the plain turns' messages as its own: a resume with durable turns on
-  goes on with it.
+- Durable runs, as built: a run whose input never landed (killed right
+  after its `run` record) that plain turns then went past (durable turns
+  off for a while) reads as a turn that stopped part way, the plain
+  turns' messages as its own: a resume with durable turns on goes on with
+  it.
 - Control sockets too deep for a socket's path go in
   `/tmp/haest-<uid>`, the uid of the control dir's owner: a haest run as
   root on a user's dir creates it root-owned, and that user's own haest
@@ -556,6 +553,11 @@ Approval asks:
 Elsewhere:
 
 - Unix only (macOS, Linux).
+- Outside a durable run, a tool call keeps the id its provider gave it. A
+  provider that numbers its calls per answer (`call_0` in every one)
+  repeats ids, so an editor over ACP, where a call's id is unique in its
+  session, is told a later call under an earlier one's id, and two calls'
+  `--json` events share it. A durable run makes each id its own.
 - `ui = "tui"`: resizing the terminal redraws the pane at the bottom, but
   lines already written above it into the scrollback stay wrapped at the
   old width; a terminal that rewraps its own lines (most do) shows them

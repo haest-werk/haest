@@ -83,7 +83,8 @@ pub enum LoopEvent {
     },
     /// A tool call began in the model's stream: the text before it was narration.
     ToolCallStart {
-        /// The call's id.
+        /// The call's id, the one its answer and its result carry: in a
+        /// durable run, also an id haest made unique ([`ToolCall::id`]).
         id: String,
         /// The tool's name.
         name: String,

@@ -168,6 +168,16 @@ below).
   the question waited on: its Ctrl+C listener was made only after the read
   had started, and a listener never sees a signal sent before it. It is
   made before the read now.
+- haest-core: a durable run on a provider that numbers its calls per
+  answer (`call_0` in every one) streamed a call's start
+  (`LoopEvent::ToolCallStart`) under the provider's id, and its answer and
+  result under the id haest makes unique (`call_0-2`). Whoever drew the
+  call as it started never saw it end: an editor over ACP kept a pending
+  card for it for good, under the id of the earlier call, which it was
+  told of a second time, and got the call again as a new one. A call's id
+  is now given as its start streams, so the start, the answer and the
+  result carry the same id (docs/limitations.md: outside a durable run, a
+  repeated id stays as the provider gave it).
 - haest-wire: a frame carrying a word this haest does not know (one a
   newer haest adds) failed to read, and a peer dropped the frame whole: an
   `approval_answered` with a new `by` or `answer` left its ask queued for

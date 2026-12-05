@@ -76,6 +76,9 @@ pub enum AssistantPart {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolCall {
     /// The provider's id for this call; [`ToolResultMessage::tool_call_id`] repeats it.
+    /// In a durable run, an id an earlier call had is made unique with a
+    /// suffix (`call_0-2`) as the call starts streaming: a provider that
+    /// numbers its calls per answer repeats them.
     pub id: String,
     /// The tool's name as the model wrote it; it may name no tool at all.
     pub name: String,

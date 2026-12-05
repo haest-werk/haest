@@ -1,6 +1,8 @@
 //! `haest acp` driven by the Agent Client Protocol's own client, as an editor
 //! drives it: the binary a child on pipes, against a model on a local socket.
 
+#[path = "acp/call_ids.rs"]
+mod call_ids;
 #[path = "acp/permission.rs"]
 mod permission;
 #[path = "acp/sessions.rs"]
