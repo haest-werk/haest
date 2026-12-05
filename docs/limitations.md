@@ -519,6 +519,11 @@ Approval asks:
   bidi control or a character that draws as nothing in it reaches the
   editor as it is, and whether it shows is the editor's. The call's
   title (its path) and why haest asks are escaped.
+- A mod may rewrite a call's input before the gate asks on it (a hook's
+  `updatedInput`). In an editor's permission dialog, an ask on a command
+  then shows the command that runs below the call's title, which is the
+  model's. An ask on an edit or a write shows the model's diff, as the
+  editor was told it, not the rewrite.
 - An ask to load a mod file is located at the file, so the editor can
   open it, unless the file's path holds a character `approval_text`
   escapes: a location is the real path, which the editor draws its own

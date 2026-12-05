@@ -142,6 +142,12 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   never shown on a call of another tool, nor, when it names no agent, on
   a call whose id another session's call has too; it gets a call made for
   it (docs/limitations.md).
+- haest-acp: an approval ask on a command the client was told of showed
+  the command only as the call's title, the model's command. A mod may
+  rewrite a command before the gate judges it (a hook's `updatedInput`),
+  so the human could allow `make` while `make && rm -rf ~` ran. The
+  dialog now shows the command the gate judged, as a code block, when it
+  is not the title (docs/limitations.md).
 
 ## 0.11.1 (2026-12-05)
 

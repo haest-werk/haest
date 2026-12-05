@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use agent_client_protocol::v1::schema::ToolCallLocation;
+use agent_client_protocol::v1::schema::{SessionId, ToolCallLocation};
 use haest_core::ToolCall;
 use pulldown_cmark::{Event, Parser};
 use serde_json::json;
@@ -53,7 +53,12 @@ fn rendered(markdown: &str) -> String {
 /// The call the client holds once an ask on it is applied, as the
 /// protocol's own merge applies an update.
 fn shown(mut call: AcpCall, req: &ApprovalRequest) -> AcpCall {
-    let ask = asked(call.tool_call_id.to_string(), call.content.clone(), req);
+    let held = OnCall {
+        session: SessionId::from("s"),
+        title: call.title.clone(),
+        content: call.content.clone(),
+    };
+    let ask = asked(call.tool_call_id.to_string(), held, req);
     call.update(ask.fields);
     call
 }
@@ -217,4 +222,27 @@ fn padding_cannot_push_what_the_human_allows_out_of_sight() {
     for title in [made("approval-2".into(), &ask).title, told.title] {
         assert_eq!(title, "ls⟨3000 spaces⟩; rm -rf ~");
     }
+}
+
+/// A mod may rewrite a command before the gate judges it (a hook's
+/// `updatedInput`): the call the client holds is titled with the model's
+/// command, so an ask on it shows the command that runs when that is
+/// another, and only then.
+#[test]
+fn an_ask_on_a_rewritten_command_shows_the_command_that_runs() {
+    let call = told("Bash", "shell.exec", json!({"command": "make"}));
+    let ask = |preview: &str| {
+        ApprovalRequest::new("Bash", "it deletes files")
+            .with_input_preview(preview)
+            .with_tool_use_id("call-1")
+    };
+    let rewritten = shown(call.clone(), &ask("make && rm -rf ~"));
+    let shown_text: Vec<String> = texts(&rewritten).iter().map(|t| rendered(t)).collect();
+    assert_eq!(shown_text, ["make && rm -rf ~\n", "it deletes files"]);
+    let same = shown(call, &ask("make"));
+    assert_eq!(
+        texts(&same),
+        ["it deletes files"],
+        "the title is the command"
+    );
 }

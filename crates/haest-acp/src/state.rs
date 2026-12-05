@@ -181,10 +181,22 @@ pub(crate) struct Announced(Arc<Mutex<HashMap<(SessionId, String), Held>>>);
 pub(crate) struct Held {
     /// Its tool, as the model called it.
     tool: String,
+    /// Its title as the forwarder told it (a command, as the model wrote
+    /// it).
+    title: String,
     /// Its content as the forwarder told it (an edit's diff).
     content: Vec<ToolCallContent>,
     /// An ask on it replaced that content with the ask's own.
     asked: bool,
+}
+
+/// The call an ask goes on, as the client holds it.
+#[derive(Debug, PartialEq)]
+pub(crate) struct OnCall {
+    /// The session it is on.
+    pub(crate) session: SessionId,
+    pub(crate) title: String,
+    pub(crate) content: Vec<ToolCallContent>,
 }
 
 impl Held {
@@ -201,22 +213,27 @@ impl Announced {
     }
 
     /// The client was told of call `id` of `tool` on `session`, and that
-    /// its content is `content` when there is one: an update's content
-    /// replaces the call's.
+    /// its title is `title` and its content `content`, each when the update
+    /// says it: an update's replaces the call's.
     pub(crate) fn told(
         &self,
         session: &SessionId,
         id: &str,
         tool: &str,
+        title: Option<&str>,
         content: Option<&[ToolCallContent]>,
     ) {
         let mut calls = self.calls();
         let key = (session.clone(), id.to_string());
         let held = calls.entry(key).or_insert_with(|| Held {
             tool: tool.to_string(),
+            title: tool.to_string(),
             content: Vec::new(),
             asked: false,
         });
+        if let Some(title) = title {
+            title.clone_into(&mut held.title);
+        }
         if let Some(content) = content {
             held.content = content.to_vec();
         }
@@ -224,20 +241,16 @@ impl Announced {
 
     /// An ask goes out on the call `req` holds up, of the conversation on
     /// `main`: the session that call is on (its agent's, `req.agent`), and
-    /// the content the client holds of it, which the ask's own replaces.
-    /// None when the client was not told of that call, or it has run: the
-    /// ask goes on a call made for it.
+    /// its title and content as the client holds them; the ask's content
+    /// replaces the call's. None when the client was not told of that
+    /// call, or it has run: the ask goes on a call made for it.
     ///
     /// GUARD, past the fix that the ask names its agent: None too when the
     /// call is held under another tool than the ask's (the ask is not about
     /// it), or when the ask names no agent and a call with that id is held
     /// on another session as well (it may be either's). A made call shows
     /// the ask's own preview, never another call's.
-    pub(crate) fn ask(
-        &self,
-        main: &SessionId,
-        req: &ApprovalRequest,
-    ) -> Option<(SessionId, Vec<ToolCallContent>)> {
+    pub(crate) fn ask(&self, main: &SessionId, req: &ApprovalRequest) -> Option<OnCall> {
         let id = req.tool_use_id.as_ref()?;
         let session = match &req.agent {
             Some(agent) => subagent_session(main, agent),
@@ -253,7 +266,12 @@ impl Announced {
             return None;
         }
         held.asked = true;
-        Some((session, held.content.clone()))
+        let (title, content) = (held.title.clone(), held.content.clone());
+        Some(OnCall {
+            session,
+            title,
+            content,
+        })
     }
 
     /// Call `id` on `session` has run: no ask comes on it any more, so what

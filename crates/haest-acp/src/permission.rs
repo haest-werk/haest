@@ -12,8 +12,8 @@ use std::{
 
 use agent_client_protocol::v1::schema::{
     PermissionOption, PermissionOptionKind, RequestPermissionOutcome, RequestPermissionRequest,
-    SessionId, SessionUpdate, ToolCall as AcpCall, ToolCallContent, ToolCallLocation,
-    ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
+    SessionUpdate, ToolCall as AcpCall, ToolCallContent, ToolCallLocation, ToolCallStatus,
+    ToolCallUpdate, ToolCallUpdateFields, ToolKind,
 };
 use async_trait::async_trait;
 use haest_mods::{
@@ -22,7 +22,7 @@ use haest_mods::{
 use haest_session::Hub;
 
 use crate::{
-    state::{Announced, Relay},
+    state::{Announced, OnCall, Relay},
     tell::Teller,
     translate::shown,
 };
@@ -54,11 +54,9 @@ pub(crate) struct AcpPrompter {
 
 /// The tool call an ask is shown on.
 struct On<'t> {
-    /// The session the client holds the call in.
-    session: SessionId,
     id: String,
-    /// The call's content as the client holds it.
-    held: Vec<ToolCallContent>,
+    /// The call as the client holds it.
+    call: OnCall,
     /// The call made for the ask, when it is one: nothing else tells it
     /// how it ends.
     made: Option<MadeCall<'t>>,
@@ -100,28 +98,28 @@ impl AcpPrompter {
     /// file's load, an ask [`Announced::ask`] does not trust on a call).
     fn call_for<'t>(&self, tell: &'t Teller, req: &ApprovalRequest) -> On<'t> {
         if let Some(id) = &req.tool_use_id
-            && let Some((session, held)) = self.announced.ask(&tell.session, req)
+            && let Some(call) = self.announced.ask(&tell.session, req)
         {
             let (id, made) = (id.clone(), None);
-            return On {
-                session,
-                id,
-                held,
-                made,
-            };
+            return On { id, call, made };
         }
         let n = self.unnamed.fetch_add(1, Ordering::Relaxed) + 1;
         let id = format!("approval-{n}");
-        tell.tell(SessionUpdate::ToolCall(made(id.clone(), req)));
+        let new = made(id.clone(), req);
+        let call = OnCall {
+            session: tell.session.clone(),
+            title: new.title.clone(),
+            content: Vec::new(),
+        };
+        tell.tell(SessionUpdate::ToolCall(new));
         let made = MadeCall {
             tell,
             id: id.clone(),
             answer: None,
         };
         On {
-            session: tell.session.clone(),
             id,
-            held: Vec::new(),
+            call,
             made: Some(made),
         }
     }
@@ -136,13 +134,9 @@ impl Prompter for AcpPrompter {
         // Everything the stream holds is told first, so the client has the
         // call this ask holds up.
         self.relay.reached(self.hub.last_seq()).await;
-        let On {
-            session,
-            id,
-            held,
-            mut made,
-        } = self.call_for(tell, req);
-        let call = asked(id, held, req);
+        let On { id, call, mut made } = self.call_for(tell, req);
+        let session = call.session.clone();
+        let call = asked(id, call, req);
         let options = vec![
             PermissionOption::new(ALLOW, "Allow", PermissionOptionKind::AllowOnce),
             PermissionOption::new(ALWAYS, "Allow always", PermissionOptionKind::AllowAlways),
@@ -206,25 +200,34 @@ fn made(id: String, req: &ApprovalRequest) -> AcpCall {
     }
 }
 
-/// The ask on call `id` as the dialog shows it: what the client `held` of
-/// the call (an edit's diff), else `req`'s preview where the call does not
-/// show it as its title (a mod file's content, a plan); then why `req`
-/// asks. The protocol's update replaces a call's whole content, so what
-/// the call held is said again as the client was told it: a diff is the
-/// file's own text, unescaped (docs/limitations.md). Why it asks is
-/// [`approval_text`]. A client renders a text block as Markdown (the
-/// schema: "Clients SHOULD render this text as Markdown"), so a preview
-/// other than a plan goes as a code block, written as [`shown`]: a code
-/// block keeps every space and does not wrap, so its padding is counted.
-/// A plan is Markdown, [`approval_text`], whose renderer folds runs of
-/// space.
-fn asked(id: String, mut held: Vec<ToolCallContent>, req: &ApprovalRequest) -> ToolCallUpdate {
-    if held.is_empty() && !shell(req) && !req.input_preview.is_empty() {
+/// The ask on call `id` as the dialog shows it: what the client holds of
+/// the `call` (an edit's diff), else `req`'s preview where the call's title
+/// is not it (a mod file's content, a plan, a command a mod rewrote after
+/// the model wrote it: the gate judges the command that runs); then why
+/// `req` asks. The protocol's update replaces a call's whole content, so
+/// what the call held is said again as the client was told it: a diff is
+/// the file's own text, unescaped, and the model's, not a mod's rewrite
+/// (docs/limitations.md). Why it asks is [`approval_text`]. A client
+/// renders a text block as Markdown (the schema: "Clients SHOULD render
+/// this text as Markdown"), so a preview other than a plan goes as a code
+/// block, written as [`shown`]: a code block keeps every space and does
+/// not wrap, so its padding is counted. A plan is Markdown,
+/// [`approval_text`], whose renderer folds runs of space.
+fn asked(id: String, call: OnCall, req: &ApprovalRequest) -> ToolCallUpdate {
+    let OnCall {
+        title,
+        content: mut held,
+        ..
+    } = call;
+    let preview = &req.input_preview;
+    if held.is_empty() && !preview.is_empty() {
         let preview = match req.tool_name.as_str() {
-            EXIT_PLAN_TOOL => approval_text(&req.input_preview).into_owned(),
-            _ => code_block(&shown(&req.input_preview)),
+            EXIT_PLAN_TOOL => Some(approval_text(preview).into_owned()),
+            _ => Some(shown(preview))
+                .filter(|p| *p != title)
+                .map(|p| code_block(&p)),
         };
-        held.push(ToolCallContent::from(preview));
+        held.extend(preview.map(ToolCallContent::from));
     }
     let why = approval_text(&req.description).into_owned();
     held.push(ToolCallContent::from(why));
