@@ -7,8 +7,11 @@
 //!   - thinking blocks replay only with their signature, and only to the
 //!     provider (the endpoint) that signed them;
 //!   - a mid-conversation `system` message (a tool change) follows a user
-//!     turn and precedes an assistant turn or ends the array; the loop
-//!     places it so, this file only renders it.
+//!     turn and precedes an assistant turn or ends the array. The loop
+//!     records each change right before its answer, but whether an answer
+//!     is sent depends on the provider (thinking replays only to the one
+//!     that signed it), so this file places it: right before the next
+//!     answer it sends, or at the end.
 
 use haest_core::{
     cache::{CachePlan, CacheTtl},
@@ -182,7 +185,11 @@ fn is_thinking(block: &Value) -> bool {
 /// and PDFs go as base64 blocks; audio and video, which the API does not take,
 /// become a text note. With `tool_changes`, a [`Message::ToolChange`] is a
 /// `system` message of `tool_addition` / `tool_removal` blocks; without, it
-/// is left out. The newest block outside a system message gets the rolling
+/// is left out. A tool change goes right before the next answer that has a
+/// block to send, or ends the array: one recorded with an answer sent as
+/// nothing (thinking another provider signed, parts of a kind with no
+/// block) would else sit right before a user turn, which the API refuses.
+/// The newest block outside a system message gets the rolling
 /// breakpoint, with `cache.history`'s TTL, as Anthropic advises for a new
 /// system message (the next request's breakpoint moves past it); a message
 /// the plan chose gets one on its last block that is not thinking, with its
@@ -197,10 +204,19 @@ pub(crate) fn to_anthropic_messages(
     let mut out: Vec<(&'static str, Vec<Value>)> = Vec::new();
     // Each chosen message's blocks: its TTL, its turn, where its blocks start.
     let mut chosen = Vec::new();
+    // Tool changes held for the next answer this provider is sent.
+    let mut held: Vec<Value> = Vec::new();
     for (i, msg) in messages.iter().enumerate() {
         let (role, blocks) = blocks_of(msg, provider_id, tool_changes);
+        if role == SYSTEM {
+            held.extend(blocks);
+            continue;
+        }
         if blocks.is_empty() {
             continue;
+        }
+        if matches!(msg, Message::Assistant(_)) && !held.is_empty() {
+            out.push((SYSTEM, std::mem::take(&mut held)));
         }
         let count = blocks.len();
         match out.last_mut() {
@@ -210,7 +226,10 @@ pub(crate) fn to_anthropic_messages(
         let turn = out.len() - 1;
         let start = out[turn].1.len() - count;
         let ttl = cache.messages.iter().find(|(at, _)| *at == i).map(|m| m.1);
-        chosen.extend(ttl.filter(|_| role != SYSTEM).map(|ttl| (ttl, turn, start)));
+        chosen.extend(ttl.map(|ttl| (ttl, turn, start)));
+    }
+    if !held.is_empty() {
+        out.push((SYSTEM, held));
     }
     for (ttl, turn, start) in chosen {
         let last = out[turn].1[start..]

@@ -6,7 +6,7 @@
 use haest_core::{
     ProviderRequest,
     cache::CacheTtl,
-    messages::{Message, ToolChange, ToolChangeMessage},
+    messages::{AssistantMessage, AssistantPart, Message, ToolChange, ToolChangeMessage},
     provider::ToolSpec,
     testing::text_answer,
 };
@@ -367,4 +367,29 @@ fn a_tool_change_whose_answer_says_nothing_never_sits_before_a_user_message() {
     ];
     let later = replayed_after_a_newer_answer(&answered);
     assert_eq!(roles(&later), ["user", "system", "assistant"]);
+}
+
+/// An answer whose only part is thinking another provider signed is not
+/// sent to this one, so the tool change recorded with it, right before it,
+/// sat right before the next user message, which Anthropic refuses. Only
+/// this converter knows which answers it sends; the change waits for the
+/// next turn of an answer it sends, or ends the request.
+#[test]
+fn a_tool_change_whose_answer_is_not_sent_here_never_sits_before_a_user_message() {
+    let mut thought = AssistantMessage::start("openrouter", "m");
+    thought.content.push(AssistantPart::Thinking {
+        thinking: "the weather first".into(),
+        signature: Some("sig".into()),
+        redacted: None,
+    });
+    let added = vec![ToolChange::Added { tool: db_query() }];
+    let mut history = vec![
+        Message::user("first"),
+        change(added, Some(vec![get_weather()])),
+        Message::Assistant(thought),
+        Message::user("second"),
+    ];
+    assert_eq!(roles(&history), ["user", "system"]);
+    history.push(Message::Assistant(text_answer("ok")));
+    assert_eq!(roles(&history), ["user", "system", "assistant"]);
 }
