@@ -52,9 +52,15 @@ async fn start(command: &str, lease: Duration) -> Started {
     }
 }
 
-/// The job's state once it is not running, polled for at most `within`.
-async fn end_of(job: &Started, within: Duration) -> DetachedState {
-    let deadline = Instant::now() + within;
+/// How long a test waits for what a job does: each wait ends as soon as
+/// that is done. A job takes this long only when it is wrong. On a loaded
+/// machine one is late, by seconds: every step of a job is a process to
+/// start (the wrapper, its watchdog, the pipe's `cat`, the command).
+const LATE: Duration = Duration::from_secs(60);
+
+/// The job's state once it is not running, waited for up to [`LATE`].
+async fn end_of(job: &Started) -> DetachedState {
+    let deadline = Instant::now() + LATE;
     loop {
         let state = detach().state(&job.process, &job.files).await;
         if state != DetachedState::Running || Instant::now() > deadline {
@@ -69,20 +75,23 @@ fn alive(pid: i32) -> bool {
     process::started(u32::try_from(pid).unwrap()).is_some()
 }
 
-/// Waits up to two seconds for `pid` to be gone.
+/// Waits up to [`LATE`] for `pid` to be gone.
 async fn gone(pid: i32) -> bool {
-    for _ in 0..80 {
+    let deadline = Instant::now() + LATE;
+    while Instant::now() < deadline {
         if !alive(pid) {
             return true;
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
-    false
+    !alive(pid)
 }
 
-/// The pid a job's command wrote to `name` in its cwd.
+/// The pid a job's command wrote to `name` in its cwd, waited for up to
+/// [`LATE`].
 async fn pid_in(dir: &Path, name: &str) -> i32 {
-    for _ in 0..200 {
+    let deadline = Instant::now() + LATE;
+    while Instant::now() < deadline {
         if let Ok(text) = std::fs::read_to_string(dir.join(name))
             && let Ok(pid) = text.trim().parse()
         {
@@ -91,6 +100,30 @@ async fn pid_in(dir: &Path, name: &str) -> i32 {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     panic!("{name} was never written");
+}
+
+/// A job's lease, renewed as a durable run renews it until dropped: a job
+/// of a short lease that a loaded machine starts late is not ended by its
+/// lease before the test has seen its command run. Once dropped, the lease
+/// runs out.
+struct Held(tokio::task::JoinHandle<()>);
+
+impl Held {
+    fn of(job: &Started) -> Self {
+        let files = job.files.clone();
+        Self(tokio::spawn(async move {
+            loop {
+                let _ = detach().hold(&files).await;
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+        }))
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 const HOUR: Duration = Duration::from_secs(3600);
@@ -102,10 +135,7 @@ async fn a_job_prints_to_its_file_and_leaves_its_exit_code() {
         detach().state(&job.process, &job.files).await,
         DetachedState::Running
     );
-    assert_eq!(
-        end_of(&job, Duration::from_secs(10)).await,
-        DetachedState::Exited(3)
-    );
+    assert_eq!(end_of(&job).await, DetachedState::Exited(3));
     let all = detach().read(&job.files, 0, 1024).await.unwrap();
     assert_eq!(String::from_utf8(all).unwrap(), "hi\noops\n");
     assert_eq!(detach().size(&job.files).await.unwrap(), 8);
@@ -130,10 +160,7 @@ async fn a_job_prints_to_its_file_and_leaves_its_exit_code() {
 async fn what_a_job_left_running_ends_with_it() {
     let job = start("sleep 30 & echo $! > leftover; exit 0", HOUR).await;
     let leftover = pid_in(job.files.dir().parent().unwrap(), "leftover").await;
-    assert_eq!(
-        end_of(&job, Duration::from_secs(10)).await,
-        DetachedState::Exited(0)
-    );
+    assert_eq!(end_of(&job).await, DetachedState::Exited(0));
     assert!(gone(leftover).await, "the job's sleep runs on");
 }
 
@@ -208,10 +235,7 @@ async fn a_job_whose_lease_nobody_renews_kills_itself() {
         DetachedState::Running,
         "a renewed lease keeps it"
     );
-    assert_eq!(
-        end_of(&job, Duration::from_secs(15)).await,
-        DetachedState::Expired
-    );
+    assert_eq!(end_of(&job).await, DetachedState::Expired);
     assert!(gone(job.process.pid as i32).await);
 }
 
@@ -225,10 +249,7 @@ async fn a_job_is_found_again_by_its_process_alone() {
         detach().state(&found, &job.files).await,
         DetachedState::Running
     );
-    assert_eq!(
-        end_of(&job, Duration::from_secs(10)).await,
-        DetachedState::Exited(0)
-    );
+    assert_eq!(end_of(&job).await, DetachedState::Exited(0));
     assert_eq!(detach().read(&job.files, 0, 64).await.unwrap(), b"done\n");
 }
 
@@ -332,22 +353,27 @@ async fn a_sigterm_to_the_jobs_group_leaves_its_watchdog() {
         Duration::from_secs(2),
     )
     .await;
+    // Held until the command runs and has the TERM: the TERM reaches a job
+    // its lease has not ended yet.
+    let held = Held::of(&job);
     let cmd = pid_in(job.files.dir().parent().unwrap(), "cmd").await;
     signal_group(job.process.pid, libc::SIGTERM);
-    tokio::time::sleep(Duration::from_secs(8)).await;
-    let runs_on = alive(cmd);
-    let state = detach().state(&job.process, &job.files).await;
+    drop(held);
+    // With no watchdog, the command would run on to its `sleep`'s end.
+    let state = end_of(&job).await;
+    let runs_on = !gone(cmd).await;
     signal_group(job.process.pid, libc::SIGKILL);
-    assert!(
-        !runs_on,
-        "6 s past its lease the command still runs, with no watchdog; the job stands as {state:?}"
+    assert_eq!(
+        (runs_on, state),
+        (false, DetachedState::Expired),
+        "after its lease: (the command runs on, the job stands as)"
     );
 }
 
 #[tokio::test]
 async fn a_command_that_signals_its_own_group_still_leaves_an_end() {
     let job = start("trap 'kill 0' EXIT; echo work; exit 5", HOUR).await;
-    let end = end_of(&job, Duration::from_secs(5)).await;
+    let end = end_of(&job).await;
     assert!(
         matches!(end, DetachedState::Exited(_)),
         "how it ended is not known: {end:?}"
@@ -363,10 +389,7 @@ async fn a_job_that_writes_to_dev_stderr_keeps_its_output() {
         HOUR,
     )
     .await;
-    assert_eq!(
-        end_of(&job, Duration::from_secs(10)).await,
-        DetachedState::Exited(0)
-    );
+    assert_eq!(end_of(&job).await, DetachedState::Exited(0));
     let all = detach().read(&job.files, 0, 1024).await.unwrap();
     assert_eq!(
         String::from_utf8(all).unwrap(),
@@ -388,7 +411,7 @@ async fn a_job_whose_files_are_given_relative_leaves_its_exit_code() {
         files,
         _dir: cwd,
     };
-    let end = end_of(&job, Duration::from_secs(5)).await;
+    let end = end_of(&job).await;
     let out = detach().read(&job.files, 0, 400).await.unwrap();
     let _ = std::fs::remove_dir_all(&rel);
     assert_eq!(
@@ -430,10 +453,13 @@ async fn a_job_that_prints_past_the_cap_is_cut_back_and_told_so() {
         cap: 100_000,
         ..detach()
     };
-    // 1 MB at once, then a second for the watchdog to look.
-    let command = "head -c 1000000 /dev/zero | tr '\\0' x; sleep 3; echo last";
+    // 1 MB at once; the last line once the watchdog has cut the file.
+    let out = files.output().display().to_string();
+    let command = format!(
+        "head -c 1000000 /dev/zero | tr '\\0' x; until grep -q 'was cut' '{out}'; do sleep 0.1; done; echo last"
+    );
     let process = small
-        .start(command, dir.path(), &files, HOUR)
+        .start(&command, dir.path(), &files, HOUR)
         .await
         .unwrap();
     let job = Started {
@@ -441,10 +467,7 @@ async fn a_job_that_prints_past_the_cap_is_cut_back_and_told_so() {
         files,
         _dir: dir,
     };
-    assert_eq!(
-        end_of(&job, Duration::from_secs(10)).await,
-        DetachedState::Exited(0)
-    );
+    assert_eq!(end_of(&job).await, DetachedState::Exited(0));
     let size = small.size(&job.files).await.unwrap();
     assert!(size < 100_000, "the file was never cut back: {size} bytes");
     let all = small.read(&job.files, 0, 100_000).await.unwrap();
@@ -474,7 +497,7 @@ async fn a_job_whose_path_has_no_cat_keeps_its_output() {
         files,
         _dir: dir,
     };
-    let end = end_of(&job, Duration::from_secs(10)).await;
+    let end = end_of(&job).await;
     let out = d.read(&job.files, 0, 400).await.unwrap();
     assert_eq!(
         (end, String::from_utf8_lossy(&out).as_ref()),
@@ -504,16 +527,40 @@ async fn a_system_without_tools_in_its_own_dirs_finds_them_on_the_jobs_path() {
         files,
         _dir: dir,
     };
+    // Held until the command has run and printed: what it printed is all
+    // through the pipe before its lease ends the job.
+    let held = Held::of(&job);
     let cmd = pid_in(job.files.dir().parent().unwrap(), "cmd").await;
-    tokio::time::sleep(Duration::from_secs(6)).await;
-    let runs_on = alive(cmd);
-    let state = d.state(&job.process, &job.files).await;
+    let printed = async {
+        while !d
+            .read(&job.files, 0, 400)
+            .await
+            .unwrap()
+            .ends_with(b"line-2\n")
+        {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    };
+    let printed = tokio::time::timeout(LATE, printed).await.is_ok();
+    drop(held);
+    let state = end_of(&job).await;
+    let runs_on = !gone(cmd).await;
     let out = d.read(&job.files, 0, 400).await.unwrap();
     signal_group(job.process.pid, libc::SIGKILL);
     assert_eq!(
-        (runs_on, state, String::from_utf8_lossy(&out).as_ref()),
-        (false, DetachedState::Expired, "line-1\nwarning\nline-2\n"),
-        "4 s past its lease: (the command runs on, the job stands as, its output)"
+        (
+            printed,
+            runs_on,
+            state,
+            String::from_utf8_lossy(&out).as_ref()
+        ),
+        (
+            true,
+            false,
+            DetachedState::Expired,
+            "line-1\nwarning\nline-2\n"
+        ),
+        "after its lease: (printed, the command runs on, the job stands as, its output)"
     );
 }
 
@@ -532,37 +579,39 @@ async fn the_other_common_signals_to_the_jobs_group_leave_its_watchdog() {
         ("INT", libc::SIGINT),
     ];
     let command = "trap '' QUIT USR1 USR2 PIPE ALRM HUP INT; echo $$ > cmd; sleep 30";
-    let mut jobs = Vec::new();
+    // Each held from its start until its command runs and has its signal:
+    // the signal reaches a job its lease has not ended yet.
+    let (mut jobs, mut held) = (Vec::new(), Vec::new());
     for _ in signals {
-        jobs.push(start(command, Duration::from_secs(2)).await);
+        let job = start(command, Duration::from_secs(2)).await;
+        held.push(Held::of(&job));
+        jobs.push(job);
     }
     let mut cmds = Vec::new();
     for (job, (_, signal)) in jobs.iter().zip(signals) {
         cmds.push(pid_in(job.files.dir().parent().unwrap(), "cmd").await);
         signal_group(job.process.pid, signal);
     }
-    tokio::time::sleep(Duration::from_secs(8)).await;
+    drop(held);
+    // With no watchdog, a command would run on to its `sleep`'s end.
     let mut ran_on = Vec::new();
     for ((job, cmd), (name, _)) in jobs.iter().zip(&cmds).zip(signals) {
-        let state = detach().state(&job.process, &job.files).await;
-        if alive(*cmd) || state != DetachedState::Expired {
+        let state = end_of(job).await;
+        if !gone(*cmd).await || state != DetachedState::Expired {
             ran_on.push((name, state));
         }
         signal_group(job.process.pid, libc::SIGKILL);
     }
     assert!(
         ran_on.is_empty(),
-        "6 s past their lease, these jobs' commands run on or their end is wrong: {ran_on:?}"
+        "after their lease, these jobs' commands run on or their end is wrong: {ran_on:?}"
     );
 }
 
 #[tokio::test]
 async fn a_cut_keeps_the_files_end_after_its_line() {
     let job = start("printf abcdefghij; exit 0", HOUR).await;
-    assert_eq!(
-        end_of(&job, Duration::from_secs(5)).await,
-        DetachedState::Exited(0)
-    );
+    assert_eq!(end_of(&job).await, DetachedState::Exited(0));
     let size = detach().cut(&job.files, 6, b"[cut]\n").await.unwrap();
     let all = detach().read(&job.files, 0, 100).await.unwrap();
     assert_eq!(
