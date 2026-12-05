@@ -147,9 +147,13 @@
   - `cargo +<rust-version> check --workspace --all-targets`, with the
     `rust-version` from the root `Cargo.toml`, and the same in
     `crates/haest-gui` with its own: each version really builds. There,
-    too, `RUSTDOCFLAGS="-D warnings" cargo +<its rust-version> doc --no-deps`:
-    haest-gui is outside the workspace, so the docs gate above never
-    builds its docs.
+    too, `RUSTDOCFLAGS="-D warnings" cargo +<its rust-version> doc --no-deps`,
+    the same with `--document-private-items`, and its binary's own:
+    `RUSTDOCFLAGS="-D warnings" cargo +<its rust-version> rustdoc --bin haest-gui -- --document-private-items`.
+    haest-gui is outside the workspace, so the docs gates above never
+    build its docs, and `cargo doc` leaves out a binary named as its
+    library is. That last run writes the binary's pages over the
+    library's, and cargo warns of the collision.
   - A review of the release diff by someone who did not write it, with
     every finding fixed or written down as a follow-up.
   - `dist plan --tag=vX.Y.Z` lists the four archives, the shell installer
