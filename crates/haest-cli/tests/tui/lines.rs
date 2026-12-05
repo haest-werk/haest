@@ -3,21 +3,47 @@
 
 use super::*;
 
-/// `said` with each turn's end time (`done 18:07`) as `done --:--`: two runs
-/// either side of a minute's turn say the same thing at different times.
+/// `said` with the wall clock left out of each turn's footer: how long the
+/// turn took (`Worked for 0.0s` as `Worked for --`) and when it ended
+/// (`done 18:07` as `done --:--`). Two runs say the same thing at different
+/// times: a minute can turn between them, and a slow one takes `0.1s`.
 fn untimed(said: &str) -> String {
-    let mut parts = said.split(" · done ");
-    let first = parts.next().unwrap_or_default().to_string();
-    parts.fold(first, |text, after| {
-        format!("{text} · done --:--{}", after.get(5..).unwrap_or(after))
-    })
+    const WORKED: &str = "✻ Worked for ";
+    let clock = |field: &str| {
+        let time = field.strip_prefix("done ").unwrap_or_default().as_bytes();
+        time.len() == 5
+            && (time.iter().enumerate()).all(|(i, b)| {
+                if i == 2 {
+                    *b == b':'
+                } else {
+                    b.is_ascii_digit()
+                }
+            })
+    };
+    let footer = |line: &str| {
+        let Some(at) = line.find(WORKED) else {
+            return line.to_string();
+        };
+        let (before, rest) = line.split_at(at + WORKED.len());
+        let fields = rest.split(" · ").skip(1);
+        let fields = fields.map(|f| if clock(f) { "done --:--" } else { f });
+        let fields: Vec<&str> = std::iter::once("--").chain(fields).collect();
+        format!("{before}{}", fields.join(" · "))
+    };
+    said.split('\n').map(footer).collect::<Vec<_>>().join("\n")
 }
 
 #[test]
-fn a_turns_end_time_is_left_out_of_what_two_runs_said() {
-    let at = |time| format!("\n✻ Worked for 0.0s · done {time} · 10 in / 2 out\n");
-    assert_eq!(untimed(&at("18:07")), untimed(&at("18:08")));
-    assert_eq!(untimed("no turn ended"), "no turn ended");
+fn a_turns_clock_is_left_out_of_what_two_runs_said() {
+    let at = |took, time| format!("\n✻ Worked for {took} · done {time} · 10 in / 2 out\n");
+    assert_eq!(untimed(&at("0.0s", "18:07")), untimed(&at("0.1s", "18:08")));
+    // Only the clock: the rest of the footer is still compared.
+    let more = at("0.0s", "18:07").replace("10 in", "11 in");
+    assert_ne!(untimed(&at("0.0s", "18:07")), untimed(&more));
+    // A `done` that is no time, or outside a footer, stays.
+    let late = at("0.0s", "later");
+    assert_eq!(untimed(&late), late.replace("0.0s", "--"));
+    assert_eq!(untimed("no turn · done 18:07"), "no turn · done 18:07");
 }
 
 /// A terminal too small for the pane (a bare pseudo-terminal says it has no
