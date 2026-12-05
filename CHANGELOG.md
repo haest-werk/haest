@@ -104,14 +104,15 @@ below).
   durable run not seen as ended); a new effort lost the `config` record and
   the model change in it, a new task status the whole task list, a new
   media kind the whole message, and a new limit setting the `turn_end`.
-  Now a stop reason reads as `error` (never a clean finish, nor one a
-  durable run resumes from; an answer read so still goes to the model
-  when the results of its tool calls follow it, or they would answer no
-  call and the provider would refuse every later request), an effort as
-  unchanged, a task's status as
-  `pending`, a `turn_end`'s limit as none (its `error` still says it), and
-  a media part of a kind haest does not know is left out with the message
-  kept. The words on their own stay strict.
+  Now a stop reason reads as `error`, never a clean finish: like any
+  failed call, a durable run stopped on such an answer (with no `run_end`)
+  resumes by asking the model again, and an answer read so still goes to
+  the model when the results of its tool calls follow it, or they would
+  answer no call and the provider would refuse every later request. An
+  effort reads as unchanged, a task's status as `pending`, a `turn_end`'s
+  limit as none (its `error` still says it), and a media part of a kind
+  haest does not know is left out with the message kept. The words on
+  their own stay strict.
 - haest-cli: `haest ctl events` and `haest attach` drew every question
   another terminal asked in the warning's color, an ANVIL block's
   included, since an `ask` frame could not say which kind it was. They now

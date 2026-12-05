@@ -114,9 +114,11 @@ crate::word_enum! {
 }
 
 /// A stop reason a newer haest added, in a session file or an event, reads as
-/// [`StopReason::Error`]: never claimed a clean finish, nor
-/// [`Aborted`](StopReason::Aborted) or [`Waiting`](StopReason::Waiting), which
-/// a durable run resumes from.
+/// [`StopReason::Error`], the reading that claims least: no clean finish, no
+/// cut ([`Aborted`](StopReason::Aborted)), no wait on a tool
+/// ([`Waiting`](StopReason::Waiting)). Like any failed call it leaves a
+/// durable run resumable: a run whose last answer reads so, and that has no
+/// `run_end`, resumes by asking the model again.
 impl crate::words::Unknown for StopReason {
     const UNKNOWN: Self = StopReason::Error;
 }
