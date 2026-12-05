@@ -257,12 +257,25 @@ fn a_watcher_draws_the_question_plain() {
     drop((watcher, haest));
     let screen = watch.screen();
     assert!(shown, "{screen:?}");
-    // The question is one painted span: the last style set before its end
-    // is the one it is drawn in.
+    // Nothing styles the question: no color, no dim, no bold. It is one
+    // span, so the last SGR before its end would be the one it is drawn
+    // in; there is none, or it resets what came before.
     let before = &screen[..screen.rfind(ASKED).unwrap()];
-    let style = before.rfind("\x1b[").map(|at| &before[at..]);
-    let warning = "\x1b[33m";
-    assert!(!style.is_some_and(|s| s.starts_with(warning)), "{screen:?}");
+    let last = sgrs(before).pop();
+    let plain = last.is_none_or(|p| p.is_empty() || p == "0");
+    assert!(plain, "drawn in SGR {last:?}: {screen:?}");
+}
+
+/// The parameters of each SGR sequence (`ESC [ <params> m`) in `text`, in
+/// order; other CSI sequences (the cursor's, a line's erase) are not one.
+fn sgrs(text: &str) -> Vec<&str> {
+    text.split("\x1b[")
+        .skip(1)
+        .filter_map(|seq| {
+            let end = seq.find(|c: char| ('@'..='~').contains(&c))?;
+            seq[end..].starts_with('m').then(|| &seq[..end])
+        })
+        .collect()
 }
 
 /// `/clear` starts a fresh session, with nothing answered in it: a block
