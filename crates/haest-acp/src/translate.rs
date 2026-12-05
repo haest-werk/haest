@@ -14,6 +14,7 @@ use haest_core::{
     remedy::Limit,
     task_board::{Task, TaskStatus},
 };
+use haest_mods::approval_text;
 use haest_wire::{TaskInfo, TaskState};
 use serde_json::Value;
 
@@ -42,8 +43,16 @@ fn arg<'a>(input: &'a JsonMap, key: &str) -> Option<&'a str> {
 }
 
 /// What the call does, in a line: the command a shell runs, the file a file
-/// tool touches, the pattern a search looks for; else the tool's name.
+/// tool touches, the pattern a search looks for; else the tool's name. It
+/// is what the human reads of the call, in the permission dialog too (an
+/// ask is on the call the client was told), so it is [`approval_text`]:
+/// nothing in it can hide or reorder part of what runs.
 pub(crate) fn title(name: &str, kind: &str, input: &JsonMap) -> String {
+    approval_text(&said(name, kind, input)).into_owned()
+}
+
+/// [`title`] as the input has it.
+fn said(name: &str, kind: &str, input: &JsonMap) -> String {
     let shown = match kind {
         "file.read" => arg(input, "file_path").map(|p| format!("Read {p}")),
         "file.write" => arg(input, "file_path").map(|p| format!("Write {p}")),

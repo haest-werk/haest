@@ -10,6 +10,7 @@ use haest::core::{
     LoopEvent,
     messages::{AssistantMessage, AssistantPart, Message, StopReason, ToolCall, Usage},
 };
+use haest::mods::approval_text;
 use serde_json::{Map, Value};
 
 /// How much a notice matters.
@@ -46,7 +47,7 @@ pub struct ToolCard {
     pub name: String,
     /// Its input, once the model finished writing it.
     pub input: Option<Map<String, Value>>,
-    /// One line that says what the call does.
+    /// One line that says what the call does ([`input_preview`]).
     pub preview: String,
     /// Where it is.
     pub status: ToolStatus,
@@ -482,7 +483,10 @@ impl Stream {
 }
 
 /// One line that says what a call does: a shell command whole, a path, or
-/// the input as compact JSON.
+/// the input as compact JSON. It is [`approval_text`], escaped before it
+/// is made one line, so a carriage return or a tab shows as what it is
+/// rather than as a space: on a call that waits for approval this is the
+/// command the human allows, the same card before and after the answer.
 pub fn input_preview(tool: &str, input: &Map<String, Value>) -> String {
     const KEYS: [&str; 8] = [
         "command",
@@ -506,7 +510,7 @@ pub fn input_preview(tool: &str, input: &Map<String, Value>) -> String {
         None if input.is_empty() => String::new(),
         None => Value::Object(input.clone()).to_string(),
     };
-    one_line(&line, 240)
+    one_line(&approval_text(&line), 240)
 }
 
 /// `text` on one line, at most `max` chars, an ellipsis when cut.

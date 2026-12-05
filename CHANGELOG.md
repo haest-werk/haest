@@ -64,7 +64,18 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   escaped: a bidi control (U+202E) could reorder a command, and a
   character that draws as nothing or as blank cells could hide part of
   it. They are now drawn through `haest_mods::approval_text`, as haest-cli
-  draws them.
+  draws them. So is the one line of input on every tool card in the
+  stream (a command, a path), the card of a call that waits for approval
+  included, which showed the same command raw beside the escaped panel.
+- haest-acp: the permission dialog an editor shows for an approval ask
+  held raw text a human decides on: the title of the call the ask is on
+  (its command or path, told to the client before the ask), the
+  description of why it asks, and the title of a call made for an ask
+  the client was not told of (a command, or a mod file's path). A bidi
+  override (U+202E) could reorder the command, and a character that draws
+  as nothing or as blank cells could hide part of it. Every call's title,
+  and the ask's description, now go through `haest_mods::approval_text`;
+  `rawInput` still carries the call's input as it is.
 
 ## 0.11.1 (2026-12-05)
 

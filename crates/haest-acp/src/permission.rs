@@ -12,7 +12,7 @@ use agent_client_protocol::v1::schema::{
     ToolCallUpdateFields, ToolKind,
 };
 use async_trait::async_trait;
-use haest_mods::{ApprovalAnswer, ApprovalRequest, Prompter, SHELL_TOOLS};
+use haest_mods::{ApprovalAnswer, ApprovalRequest, Prompter, SHELL_TOOLS, approval_text};
 use haest_session::Hub;
 
 use crate::{
@@ -57,16 +57,12 @@ impl AcpPrompter {
         }
         let n = self.unnamed.fetch_add(1, Ordering::Relaxed) + 1;
         let id = format!("approval-{n}");
-        let title = match req.input_preview.as_str() {
-            "" => req.tool_name.clone(),
-            preview => preview.to_string(),
-        };
         let kind = if SHELL_TOOLS.contains(&req.tool_name.as_str()) {
             ToolKind::Execute
         } else {
             ToolKind::Other
         };
-        let call = AcpCall::new(id.clone(), title)
+        let call = AcpCall::new(id.clone(), title(req))
             .kind(kind)
             .status(ToolCallStatus::Pending);
         tell.tell(SessionUpdate::ToolCall(call));
@@ -84,8 +80,7 @@ impl Prompter for AcpPrompter {
         // call this ask holds up.
         self.relay.reached(self.hub.last_seq()).await;
         let id = self.call_for(tell, req);
-        let why = ToolCallContent::from(req.description.clone());
-        let call = ToolCallUpdate::new(id, ToolCallUpdateFields::new().content(vec![why]));
+        let call = ToolCallUpdate::new(id, ToolCallUpdateFields::new().content(vec![why(req)]));
         let options = vec![
             PermissionOption::new(ALLOW, "Allow", PermissionOptionKind::AllowOnce),
             PermissionOption::new(ALWAYS, "Allow always", PermissionOptionKind::AllowAlways),
@@ -110,5 +105,55 @@ impl Prompter for AcpPrompter {
     /// record of what ran stays complete (the client is told it as a line).
     fn auto_approved(&self, req: &ApprovalRequest) {
         self.hub.auto_approved(req);
+    }
+}
+
+/// The title of a call made for `req`: its preview (a command whole), else
+/// its tool's name, as [`approval_text`].
+fn title(req: &ApprovalRequest) -> String {
+    let said = match req.input_preview.as_str() {
+        "" => &req.tool_name,
+        preview => preview,
+    };
+    approval_text(said).into_owned()
+}
+
+/// Why `req` asks: its description as [`approval_text`], the content of
+/// the call it holds up.
+fn why(req: &ApprovalRequest) -> ToolCallContent {
+    ToolCallContent::from(approval_text(&req.description).into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What the client is shown, as JSON, holds none of `chars` raw and
+    /// each as its escape.
+    fn shows_as_escapes(shown: &str, chars: &[char]) {
+        for c in chars {
+            let escape = c.escape_unicode().to_string();
+            assert!(!shown.contains(*c), "{escape} raw in {shown:?}");
+            assert!(shown.contains(&escape[1..]), "{escape} in {shown}");
+        }
+    }
+
+    /// The permission dialog hides nothing of what the human allows: in the
+    /// title of a call made for the ask (its command, else its tool's name)
+    /// and in why it asks, a bidi override and a character that draws blank
+    /// show as their escapes.
+    #[test]
+    fn the_dialogs_text_shows_what_could_hide_part_of_it() {
+        let pad = "\u{3164}".repeat(40);
+        let hidden = ['\u{202e}', '\u{3164}'];
+        let req = ApprovalRequest::new(
+            format!("/work/.haest/mods/\u{202e}sj.ydit{pad}"),
+            format!("load the changed mod file \u{202e}{pad}"),
+        );
+        shows_as_escapes(&title(&req), &hidden);
+        let why = serde_json::to_string(&why(&req)).unwrap();
+        shows_as_escapes(&why, &hidden);
+        let command = req.with_input_preview(format!("rm -rf build #\u{202e}{pad}"));
+        shows_as_escapes(&title(&command), &hidden);
     }
 }

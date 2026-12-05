@@ -714,6 +714,52 @@ fn an_asks_text_shows_what_could_hide_part_of_it() {
     }
 }
 
+/// The card of a call that waits for approval shows its input as the
+/// approval panel shows the ask: nothing in it can hide or reorder part of
+/// it. So does the same card once answered, and every other call's.
+#[test]
+fn a_tool_cards_input_shows_what_could_hide_part_of_it() {
+    let command = format!("rm -rf build #\u{202e}dlihc{}", "\u{3164}".repeat(40));
+    let held = call("c1", "Bash", json!({ "command": command }));
+    let mut s = session();
+    feed(
+        &mut s,
+        vec![
+            user("clean up"),
+            model_start(),
+            answer(
+                vec![AssistantPart::ToolCall(held.clone())],
+                Usage::default(),
+            ),
+        ],
+    );
+    let ask = Outbound::ApprovalAsk {
+        ask: 1,
+        tool_name: "Bash".into(),
+        tool_call_id: Some("c1".into()),
+        description: "delete files".into(),
+        preview: command.clone(),
+        key: None,
+    };
+    s.apply(&frame(s.last_seq + 1, 2000, main_path(), ask));
+    assert!(s.holds("c1"));
+    let card = |s: &SessionModel| {
+        let items = &s.stream(MAIN).unwrap().items;
+        let found = items.iter().find_map(|it| match &it.kind {
+            ItemKind::Tool(c) if c.call_id == "c1" => Some(c.preview.clone()),
+            _ => None,
+        });
+        found.unwrap_or_else(|| panic!("no card for c1: {items:?}"))
+    };
+    let shows_escapes = |preview: &str| {
+        assert!(!preview.contains(['\u{202e}', '\u{3164}']), "{preview:?}");
+        assert!(preview.contains(r"\u{202e}dlihc\u{3164}"), "{preview}");
+    };
+    shows_escapes(&card(&s));
+    feed(&mut s, vec![result(&held, "", false, 5)]);
+    shows_escapes(&card(&s));
+}
+
 #[test]
 fn a_watch_socket_cannot_answer() {
     let mut s = SessionModel::new("s1", Access::Watch);

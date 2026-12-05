@@ -52,6 +52,24 @@ fn a_title_says_what_the_call_does_and_falls_back_to_the_tools_name() {
     assert_eq!(title("mcp__x__y", "mcp.call", &bash), "mcp__x__y");
 }
 
+/// A call's title is what the human reads of it, in the permission dialog
+/// too: an ask is on the call the client was told, titled before it is
+/// asked. Nothing in it can hide or reorder part of the command or path.
+#[test]
+fn a_title_shows_what_could_hide_part_of_it() {
+    let hidden = format!("rm -rf build #\u{202e}dlihc{}", "\u{3164}".repeat(40));
+    let bash = input(json!({ "command": hidden }));
+    let read = input(json!({ "file_path": hidden }));
+    for shown in [
+        title("Bash", "shell.exec", &bash),
+        title("Read", "file.read", &read),
+        title("Bash\u{202e}", "mcp.call", &bash),
+    ] {
+        assert!(!shown.contains(['\u{202e}', '\u{3164}']), "{shown:?}");
+        assert!(shown.contains(r"\u{202e}"), "{shown}");
+    }
+}
+
 #[test]
 fn an_edit_carries_its_file_and_the_text_it_replaces() {
     let edit = call(
