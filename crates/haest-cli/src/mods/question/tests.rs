@@ -96,9 +96,10 @@ fn a_blank_drawing_character_shows_as_its_escape() {
     }
 }
 
-/// Every default-ignorable code point (Unicode's DerivedCoreProperties,
-/// `Default_Ignorable_Code_Point`) draws as nothing, so each shows as its
-/// escape. U+2065, reserved, was the one neither `hides` nor `blank` held.
+/// Every default-ignorable code point (`Default_Ignorable_Code_Point` in
+/// Unicode 18.0's DerivedCoreProperties.txt, its 27 lines as 17 ranges)
+/// draws as nothing, so each shows as its escape. U+2065, unassigned, was
+/// the one neither `hides` nor `blank` held.
 #[test]
 fn every_default_ignorable_code_point_shows_as_its_escape() {
     const IGNORABLE: &[(u32, u32)] = &[

@@ -140,10 +140,12 @@ pub(crate) fn inert(text: &str) -> Cow<'_, str> {
 }
 
 /// Bidi controls and zero-width characters: they reorder text or hide it.
+/// U+2065, unassigned between them, is default-ignorable: a terminal draws
+/// it as nothing too.
 pub(crate) fn hides(c: char) -> bool {
     matches!(c,
         '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
-        | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
+        | '\u{2060}'..='\u{2069}' | '\u{feff}')
 }
 
 /// `text` cut to `max` characters, its last one `…` when it is cut.
