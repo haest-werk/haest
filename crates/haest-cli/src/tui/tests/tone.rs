@@ -40,7 +40,8 @@ async fn a_question_for_a_line_is_drawn_plain() {
     ui.term.lock().unwrap().set_pane(Some(PaneHandle::new(tx)));
     let _shown = term::show(&ui);
     let asking = ui.clone();
-    let line = tokio::spawn(async move { asking.line("Theme 1-3 or a name: ", false).await });
+    let line =
+        tokio::spawn(async move { asking.line("Theme 1-3 or a name: ", false, |_| {}).await });
     assert_eq!(asked_in(&mut handoffs).await, render::Tone::Plain);
     let kind = loop {
         let frame = stream.recv().await.expect("the stream closed");

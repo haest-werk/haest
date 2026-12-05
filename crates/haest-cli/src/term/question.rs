@@ -65,7 +65,18 @@ impl TermUi {
     /// (the conversation ended). Plain: such a question (an ANVIL block's,
     /// `/theme`'s) warns of nothing; an approval, which does, is asked
     /// through [`Self::ask`] as a warning.
-    pub(crate) async fn line(&self, question: &str, hidden: bool) -> Option<String> {
+    ///
+    /// `settle` gets the line while the question is still the last thing
+    /// on the screen: what it changes (`/theme`'s colors) is in place
+    /// before anything after the question is drawn, the TUI's prompt
+    /// included, which the pane draws again the moment the question is
+    /// over.
+    pub(crate) async fn line(
+        &self,
+        question: &str,
+        hidden: bool,
+        settle: impl FnOnce(Option<&str>),
+    ) -> Option<String> {
         let _terminal = self.stdin.lock().await;
         // The terminal's status says a question waits, never which.
         let asking = Asked {
@@ -73,14 +84,17 @@ impl TermUi {
             tool: None,
         };
         let mut answering = self.ask(question, None, asking, hidden);
-        if !answering.drawn().await {
-            return None;
-        }
-        // In the TUI's pane while it is up, as an approval is answered there.
-        let line = tokio::select! {
-            line = answering.read() => line,
-            _ = tokio::signal::ctrl_c() => None,
+        let line = if answering.drawn().await {
+            // In the TUI's pane while it is up, as an approval is answered
+            // there.
+            tokio::select! {
+                line = answering.read() => line,
+                _ = tokio::signal::ctrl_c() => None,
+            }
+        } else {
+            None
         };
+        settle(line.as_deref());
         answering.answered(line.as_deref());
         line
     }

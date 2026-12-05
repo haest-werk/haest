@@ -158,6 +158,11 @@ below).
 
 ### Fixes
 
+- haest-cli: Ctrl+D or Ctrl+C at `/theme`'s picker in the TUI's pane could
+  draw the prompt once in the theme just left before going back: the
+  picker closed its question before it set the colors back, and the pane
+  draws its prompt the moment a question is over. The colors are back
+  first now.
 - haest-wire: a frame carrying a word this haest does not know (one a
   newer haest adds) failed to read, and a peer dropped the frame whole: an
   `approval_answered` with a new `by` or `answer` left its ask queued for

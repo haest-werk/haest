@@ -103,12 +103,18 @@ pub(super) async fn theme(session: &Session, ui: &TermUi, name: &str) -> anyhow:
             .line(
                 &question(list.len(), before.name(), shown.as_deref()),
                 false,
+                // Back while the question is up: the pane draws its prompt
+                // the moment it is over, and never in the theme left.
+                |line| {
+                    if line.is_none() {
+                        back(ui, before.clone(), shown.is_some());
+                    }
+                },
             )
             .await
         {
             line
         } else {
-            back(ui, before, shown.is_some());
             return Ok(());
         };
         match pick(&list, &line) {

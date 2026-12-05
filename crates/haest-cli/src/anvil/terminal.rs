@@ -125,7 +125,7 @@ async fn answers(ui: &TermUi, blocks: &[DueBlock]) -> Option<Vec<Stamp>> {
         // Its rows are numbered on the screen only in a frame.
         let mut question = Question::new(&due.block, drawn && due.framed);
         loop {
-            let Some(line) = ui.line(&question.ask(), question.hidden()).await else {
+            let Some(line) = ui.line(&question.ask(), question.hidden(), |_| {}).await else {
                 ui.info("Left the questions unanswered: reply at the prompt.");
                 return None;
             };
