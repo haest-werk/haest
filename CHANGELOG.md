@@ -410,9 +410,10 @@ below).
   it raw. The name now shows only up to its first character a header
   name cannot hold, and at most 64 characters of it, a `…` marking the
   cut (`"x(a)"` as `"x…"`):
-  `McpStartError::HeaderName` holds it so, and the hook's refusal says it
-  so. haest-mcp's reads as the others do, `header "x…" has a name HTTP
-  cannot carry`, no longer `is not a valid name`.
+  `McpStartError::HeaderName` holds it so, and the hook's refusals say it
+  so, the one for a header whose value is not text (`header "x…" must be
+  text`) included. haest-mcp's reads as the others do, `header "x…" has a
+  name HTTP cannot carry`, no longer `is not a valid name`.
 - haest-http, haest-providers, haest-mods, haest-bridges, haest-mcp: Debug
   output, which never shows a header's value, showed its name whole, so
   a header line pasted in as a name put its secret in a `{:?}` log line:

@@ -14,7 +14,7 @@ use haest_core::{
     words::UnknownWord,
 };
 use haest_http::{
-    __private::{HeaderNames, check_headers},
+    __private::{HeaderNames, check_headers, shown_header_name},
     redacted_url,
 };
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _, ser::SerializeMap};
@@ -597,7 +597,7 @@ fn read_headers(headers: &Value) -> Result<Vec<(String, String)>, String> {
     let mut read = Vec::new();
     for (name, value) in headers {
         let Value::String(value) = value else {
-            return Err(format!("header `{name}` must be text"));
+            return Err(format!("header {:?} must be text", shown_header_name(name)));
         };
         read.push((name.clone(), value.clone()));
     }
