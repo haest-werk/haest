@@ -50,8 +50,9 @@ below).
 - haest-core and haest-wire: `TaskStatus::from_word` and
   `TaskState::from_word`, the status a word names as a session file's or a
   frame's reader takes it: one this haest does not know kept as `Unknown`.
-  The two have one shape: `ALL`, `WORDS`, `from_word`, `as_str`, `Hash`
-  (new on `TaskStatus`), and a `Display` a width pads (`{:12}`).
+  The two have one shape: `ALL`, `WORDS`, `from_word`, `as_str`, `Hash`,
+  and a `Display` a width pads (`{:12}`). New on `TaskState`: `ALL` and
+  `WORDS`; new on `TaskStatus`: `Hash`.
 
 ### Breaking changes
 
