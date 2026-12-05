@@ -107,7 +107,14 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   located at the file, so the editor can open it (docs/limitations.md),
   and the dialog shows the file's content as a code block, as written: an
   editor renders a text block as Markdown, which would hide a comment,
-  make a heading of a `#` line and drop indentation. A call made for a
+  make a heading of a `#` line and drop indentation. A code block keeps
+  every space and does not wrap, so its padding is counted, as the
+  terminal's question counts a command's: more than 2 blank lines in a
+  row as `⟨n blank lines⟩`, more than 8 spaces or tabs as `⟨n spaces⟩`
+  (an indentation up to 40 columns stays). Hundreds of blank lines, or
+  thousands of spaces on a line, before the code that runs pushed it
+  below the dialog's fold or off to its right. So is a command in the
+  title of its call, told or made for an ask. A call made for a
   subagent's command is still titled with the command.
 - haest-acp: a call made for an approval ask the client was not told of
   (a mod file's load, a subagent's command) stayed pending in the editor

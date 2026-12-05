@@ -100,8 +100,11 @@ fn blank(c: char) -> bool {
         | '\u{e0000}'..='\u{e0fff}')
 }
 
+/// A tab as [`approval_text`] shows it: the word break a shell makes of it.
+const TAB: &str = "⟨tab⟩";
+
 /// `text` with every character `escapes` holds for as its escape (a tab
-/// as `⟨tab⟩`), borrowed when it holds for none.
+/// as [`TAB`]), borrowed when it holds for none.
 fn escaped(text: &str, escapes: impl Fn(char) -> bool) -> Cow<'_, str> {
     if !text.chars().any(&escapes) {
         return Cow::Borrowed(text);
@@ -110,11 +113,102 @@ fn escaped(text: &str, escapes: impl Fn(char) -> bool) -> Cow<'_, str> {
     for c in text.chars() {
         match c {
             c if !escapes(c) => out.push(c),
-            '\t' => out.push_str("⟨tab⟩"),
+            '\t' => out.push_str(TAB),
             c => out.extend(c.escape_default()),
         }
     }
     Cow::Owned(out)
+}
+
+/// Spaces and tabs: what pads a command.
+fn pads(c: char) -> bool {
+    c == ' ' || c == '\t'
+}
+
+/// `text` with its padding counted instead of drawn, so no padding can push
+/// the rest of a command off the screen, or out of a dialog that does not
+/// wrap: more than 2 blank lines in a row as one `⟨n blank lines⟩` line,
+/// and more than 8 spaces or tabs in a row as `⟨n spaces⟩`. Bash does not
+/// care how much space separates its words, and inside quotes the count
+/// says exactly what is there. Draw the result through [`approval_text`].
+///
+/// ```
+/// use haest_mods::__private::text::squeezed;
+///
+/// let padded = format!("ls{}; rm -rf ~\n\n\n\nx", " ".repeat(300));
+/// assert_eq!(squeezed(&padded), "ls⟨300 spaces⟩; rm -rf ~\n⟨3 blank lines⟩\nx");
+/// ```
+#[must_use]
+pub fn squeezed(text: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut blank: Vec<&str> = Vec::new();
+    for line in text.split('\n') {
+        if line.chars().all(pads) {
+            blank.push(line);
+            continue;
+        }
+        blank_lines(&mut out, &mut blank);
+        out.push(counted_padding(line));
+    }
+    blank_lines(&mut out, &mut blank);
+    out.join("\n")
+}
+
+/// A run of blank lines into `out`, as it is or counted.
+fn blank_lines(out: &mut Vec<String>, run: &mut Vec<&str>) {
+    if run.len() > 2 {
+        out.push(format!("⟨{} blank lines⟩", run.len()));
+    } else {
+        out.extend(run.iter().map(|l| counted_padding(l)));
+    }
+    run.clear();
+}
+
+/// A line's indentation up to this many columns is drawn as it is: a
+/// script's nesting reads as written, and no more than a row of it can stand
+/// before a line.
+const INDENT: usize = 40;
+
+/// `line` with its indentation past [`INDENT`] columns, and each run of more
+/// than 8 spaces or tabs inside it, counted. A tab is as wide as [`TAB`].
+fn counted_padding(line: &str) -> String {
+    let body = line.trim_start_matches(pads);
+    let indent = &line[..line.len() - body.len()];
+    let tab = TAB.chars().count();
+    let width: usize = indent
+        .chars()
+        .map(|c| if c == '\t' { tab } else { 1 })
+        .sum();
+    let mut out = if width <= INDENT {
+        indent.to_owned()
+    } else {
+        counted(indent)
+    };
+    let mut run = String::new();
+    for c in body.chars() {
+        if pads(c) {
+            run.push(c);
+        } else {
+            out.push_str(&counted(&run));
+            run.clear();
+            out.push(c);
+        }
+    }
+    out + &counted(&run)
+}
+
+/// A run of spaces and tabs: as it is up to 8, counted past that.
+fn counted(run: &str) -> String {
+    let n = run.chars().count();
+    if n <= 8 {
+        run.to_owned()
+    } else if !run.contains('\t') {
+        format!("⟨{n} spaces⟩")
+    } else if !run.contains(' ') {
+        format!("⟨{n} tabs⟩")
+    } else {
+        format!("⟨{n} spaces and tabs⟩")
+    }
 }
 
 #[cfg(test)]

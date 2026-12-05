@@ -323,9 +323,11 @@ pub mod __private {
     /// keeps a terminal from acting on text: haest-cli draws every text
     /// through `inert`, and splits its status reports on what `hides`.
     /// And `allowed_always`, the line haest-cli and haest-acp tell the
-    /// human for a call an earlier ALWAYS let through.
+    /// human for a call an earlier ALWAYS let through, and `squeezed`, a
+    /// command's padding counted, which haest-cli's question and haest-acp's
+    /// dialog draw a command or a file's content through.
     pub mod text {
-        pub use crate::text::{allowed_always, hides, inert};
+        pub use crate::text::{allowed_always, hides, inert, squeezed};
     }
 }
 

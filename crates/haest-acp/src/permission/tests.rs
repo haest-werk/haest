@@ -193,3 +193,28 @@ fn the_dialogs_text_shows_what_could_hide_part_of_it() {
         shows_as_escapes(&dialog, &hidden);
     }
 }
+
+/// Padding cannot push what the human allows out of sight: a run of blank
+/// lines or of spaces, in a mod file's code in the dialog, in the title of
+/// a call made for an ask and in the title a command's call is told with,
+/// is counted, as the terminal counts it. A code block keeps every space
+/// and does not wrap.
+#[test]
+fn padding_cannot_push_what_the_human_allows_out_of_sight() {
+    let pad = " ".repeat(3000);
+    let code = format!("{}evil(){pad}x()\n", "\n".repeat(300));
+    let req = ApprovalRequest::new("/home/me/.config/haest/mods/fresh.js", "load it?")
+        .with_input_preview(code);
+    let dialog = shown(made("approval-1".into(), &req), &req);
+    let code = rendered(&texts(&dialog)[0]);
+    assert_eq!(
+        code, "⟨300 blank lines⟩\nevil()⟨3000 spaces⟩x()\n",
+        "{code:?}"
+    );
+    let command = format!("ls{pad}; rm -rf ~");
+    let ask = ApprovalRequest::new("Bash", "run it?").with_input_preview(command.clone());
+    let told = told("Bash", "shell.exec", json!({ "command": command }));
+    for title in [made("approval-2".into(), &ask).title, told.title] {
+        assert_eq!(title, "ls⟨3000 spaces⟩; rm -rf ~");
+    }
+}

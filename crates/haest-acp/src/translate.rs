@@ -14,7 +14,7 @@ use haest_core::{
     remedy::Limit,
     task_board::{Task, TaskStatus},
 };
-use haest_mods::approval_text;
+use haest_mods::{__private::text::squeezed, approval_text};
 use haest_wire::{TaskInfo, TaskState};
 use serde_json::Value;
 
@@ -45,11 +45,16 @@ fn arg<'a>(input: &'a JsonMap, key: &str) -> Option<&'a str> {
 /// What the call does, in a line: the command a shell runs, the file a file
 /// tool touches, the pattern a search looks for; else the tool's name. It
 /// is what the human reads of the call, in the permission dialog too (an
-/// ask is on the call the client was told), so it is [`approval_text`]:
-/// every control character but a newline, every bidi control and every
-/// character that draws as nothing shows as its escape.
+/// ask is on the call the client was told), so it is [`shown`].
 pub(crate) fn title(name: &str, kind: &str, input: &JsonMap) -> String {
-    approval_text(&said(name, kind, input)).into_owned()
+    shown(&said(name, kind, input))
+}
+
+/// `text` (a call's title, a command, a file's content) as the human
+/// decides on it: its padding counted ([`squeezed`]), so no run of blank
+/// lines or spaces pushes the rest out of sight, then [`approval_text`].
+pub(crate) fn shown(text: &str) -> String {
+    approval_text(&squeezed(text)).into_owned()
 }
 
 /// [`title`] as the input has it.

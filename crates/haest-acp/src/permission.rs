@@ -24,6 +24,7 @@ use haest_session::Hub;
 use crate::{
     state::{Announced, Relay},
     tell::Teller,
+    translate::shown,
 };
 
 /// The option that allows the call.
@@ -181,7 +182,7 @@ fn shell(req: &ApprovalRequest) -> bool {
 
 /// The call `id` made for `req`, titled with its command whole when it is
 /// a shell's (it is what runs), else with its tool's name (a mod file's
-/// path), as [`approval_text`]. An ask whose tool's name is an absolute
+/// path), as [`shown`]. An ask whose tool's name is an absolute
 /// path, a mod file's load, is located at that file, so the editor can
 /// open what the human lets run. A location is the real path, which the
 /// editor draws its own way, so a path with anything to escape in it is
@@ -193,7 +194,7 @@ fn made(id: String, req: &ApprovalRequest) -> AcpCall {
         _ if shell => (ToolKind::Execute, req.tool_name.as_str()),
         _ => (ToolKind::Other, req.tool_name.as_str()),
     };
-    let call = AcpCall::new(id, approval_text(title))
+    let call = AcpCall::new(id, shown(title))
         .kind(kind)
         .status(ToolCallStatus::Pending);
     let file = Path::new(&req.tool_name);
@@ -210,19 +211,20 @@ fn made(id: String, req: &ApprovalRequest) -> AcpCall {
 /// show it as its title (a mod file's content, a plan); then why `req`
 /// asks. The protocol's update replaces a call's whole content, so what
 /// the call held is said again as the client was told it: a diff is the
-/// file's own text, unescaped (docs/limitations.md). The preview and why
-/// it asks are [`approval_text`]. A client renders a text block as
-/// Markdown (the schema: "Clients SHOULD render this text as Markdown"),
-/// so a preview other than a plan, which is Markdown, goes as a code
-/// block, shown as written.
+/// file's own text, unescaped (docs/limitations.md). Why it asks is
+/// [`approval_text`]. A client renders a text block as Markdown (the
+/// schema: "Clients SHOULD render this text as Markdown"), so a preview
+/// other than a plan goes as a code block, written as [`shown`]: a code
+/// block keeps every space and does not wrap, so its padding is counted.
+/// A plan is Markdown, [`approval_text`], whose renderer folds runs of
+/// space.
 fn asked(id: String, mut held: Vec<ToolCallContent>, req: &ApprovalRequest) -> ToolCallUpdate {
     if held.is_empty() && !shell(req) && !req.input_preview.is_empty() {
-        let preview = approval_text(&req.input_preview);
-        let shown = match req.tool_name.as_str() {
-            EXIT_PLAN_TOOL => preview.into_owned(),
-            _ => code_block(&preview),
+        let preview = match req.tool_name.as_str() {
+            EXIT_PLAN_TOOL => approval_text(&req.input_preview).into_owned(),
+            _ => code_block(&shown(&req.input_preview)),
         };
-        held.push(ToolCallContent::from(shown));
+        held.push(ToolCallContent::from(preview));
     }
     let why = approval_text(&req.description).into_owned();
     held.push(ToolCallContent::from(why));
