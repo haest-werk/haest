@@ -154,6 +154,21 @@ fn a_wait_a_newer_haest_ended_says_it_ended_and_how_to_wait_again() {
     assert!(WaitTool.on_resume_call(&call, &[broken]).is_err());
 }
 
+/// A wake this haest reads wins over one a newer haest recorded, wherever
+/// it is: the first one won, and a newer record before the event hid the
+/// event and its payload.
+#[test]
+fn a_known_wake_wins_over_a_newer_haests() {
+    let event = WaitState::Event {
+        event: "go".into(),
+        payload: json!({"build": 7}),
+    };
+    let states = [waiting(None, Some("go")), WaitState::Newer, event];
+    let out = answer(resumed(&states, 0));
+    over(&out);
+    assert!(out.content.contains(r#"{"build":7}"#), "{out:?}");
+}
+
 #[test]
 fn a_wait_cut_off_before_it_recorded_is_reported() {
     assert!(matches!(resumed(&[], 0), ResumeCall::Report));

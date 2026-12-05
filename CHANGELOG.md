@@ -207,8 +207,9 @@ below).
   call's records fail to read. Such a record now ends the wait: the run
   goes on at its next resume, and the call says the wait ended, what it
   waited for, which may not have come, and to call Wait again if it still
-  needs to. Going on is safe, as a Wait call has no side effects and the
-  calls after it have not run.
+  needs to; an event or a message among its records is still what the
+  call says, wherever it is. Going on is safe, as a Wait call has no side
+  effects and the calls after it have not run.
 - haest-gui: a kind of message a newer haest adds failed the whole
   `history` reply that catches the window up after lost frames: the window
   said it could not catch up, and what the lost frames held stayed

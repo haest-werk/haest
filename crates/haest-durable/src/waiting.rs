@@ -42,7 +42,8 @@ pub(crate) enum WaitState {
     /// call itself records only `waiting`; every other record is what a
     /// host recorded to end the wait, so this one ends it too (RS-INT-11):
     /// the run goes on at its next resume, and the call says the wait ended
-    /// but not why. Skipped instead, a wait for an event alone would wait
+    /// but not why (a wake this haest reads, wherever it is among the
+    /// records, is said instead). Skipped, a wait for an event alone would wait
     /// for good, as whatever ended it does not end it again. Going on is
     /// the safe side: a Wait call has no side effects, and the calls after
     /// it have not run (they run when it goes on). At worst the model waits

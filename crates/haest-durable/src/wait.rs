@@ -235,15 +235,18 @@ fn resumed(states: &[WaitState], now: u64) -> ResumeCall {
         // Cut off before it recorded its wait.
         return ResumeCall::Report;
     };
-    let woke = states.iter().find_map(|s| match s {
+    // A wake this haest reads, wherever it is among the records; one a
+    // newer haest recorded only when there is none.
+    let known = states.iter().find_map(|s| match s {
         WaitState::Event { event, payload } => Some(match payload {
             Value::Null => format!("The event \"{event}\" came."),
             payload => format!("The event \"{event}\" came, with: {payload}"),
         }),
         WaitState::Message => Some(ended_early(until, event.as_deref())),
-        WaitState::Newer => Some(ended_by_newer(until, event.as_deref())),
-        WaitState::Waiting { .. } => None,
+        WaitState::Waiting { .. } | WaitState::Newer => None,
     });
+    let newer = || states.contains(&WaitState::Newer);
+    let woke = known.or_else(|| newer().then(|| ended_by_newer(until, event.as_deref())));
     if let Some(text) = woke {
         return ResumeCall::Answer(ToolOutput::text(text));
     }
