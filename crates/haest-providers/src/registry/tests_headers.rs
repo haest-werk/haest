@@ -5,6 +5,7 @@ use haest_http::__private::HeaderRefused;
 use serde_json::json;
 
 use super::{
+    error::Refused,
     tests::{AskedKeys, entries, keys, over, registry},
     *,
 };

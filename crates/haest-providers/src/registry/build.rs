@@ -4,11 +4,11 @@
 use std::time::Duration;
 
 use haest_core::{KeySource, ProviderRef, error::BoxError, provider::ModelError};
-use haest_http::check_endpoint_url;
 
 use super::{
-    Dialect, ProviderRegistry, Refused, SetBy, Setup,
+    Dialect, ProviderRegistry, SetBy, Setup,
     builtin::{anthropic_options, openai_options, openrouter_options},
+    error::check_base_url,
     paper_instruments_options,
 };
 use crate::{
@@ -63,29 +63,24 @@ impl ProviderRegistry {
 
     /// `name`'s options, its providers.json entry else the built-in, what
     /// they need asked of `keys`; refused when its base URL cannot be used
-    /// ([`check_endpoint_url`]), the error naming where it was set. An
-    /// entry's headers and base URL are checked before its key is read, so
-    /// no key command runs for an entry that cannot be used; a built-in's
-    /// base URL is one of the names asked.
+    /// ([`check_base_url`]), the error naming where it was set. An entry's
+    /// headers and base URL, and a built-in's base URL, are checked before
+    /// the key is read, so no key command runs for a provider that cannot
+    /// be used.
     fn provider_options(&self, name: &str, keys: &dyn KeySource) -> Result<Options, ModelError> {
         let Setup { custom, shared, .. } = &*self.setup;
         let unavailable = |source: BoxError| ModelError::Unavailable {
             provider: name.to_string(),
             source,
         };
-        let check_url = |url: Option<&str>, from: SetBy| {
-            url.map_or(Ok(()), check_endpoint_url)
-                .map_err(|source| unavailable(Refused { from, source }.into()))
-        };
         if let Some(entry) = custom.get(name) {
             let cfg = entry.map_err(|problem| unavailable(problem.into()))?;
             let json = custom.is_json(name);
             cfg.check_headers(json)
                 .map_err(|refused| unavailable(refused.into()))?;
-            check_url(
-                cfg.base_url.as_deref(),
-                SetBy::entry(json, "baseURL", "base_url"),
-            )?;
+            if let Some(url) = &cfg.base_url {
+                check_base_url(name, url, SetBy::entry(json, "baseURL", "base_url"))?;
+            }
             if let Some(why) = cfg.unreadable_key(keys) {
                 return Err(unavailable(why.into()));
             }
@@ -94,32 +89,18 @@ impl ProviderRegistry {
                 Dialect::OpenAi => Options::Compat(Box::new(cfg.compat_options(name, keys))),
             });
         }
-        let (options, from) = match name {
-            "anthropic" => (
-                Options::Anthropic(anthropic_options(keys)?),
-                SetBy::Var("ANTHROPIC_BASE_URL"),
-            ),
-            "openai" => (
-                Options::Responses(openai_options(keys)?),
-                SetBy::Var("OPENAI_BASE_URL"),
-            ),
-            "openrouter" => (
-                Options::Compat(Box::new(openrouter_options(keys, shared)?)),
-                SetBy::Var("OPENROUTER_BASE_URL"),
-            ),
-            "paperinstruments" => (
-                Options::Compat(Box::new(paper_instruments_options(keys)?)),
-                SetBy::Var("PAPERINSTRUMENTS_BASE_URL"),
-            ),
+        Ok(match name {
+            "anthropic" => Options::Anthropic(anthropic_options(keys)?),
+            "openai" => Options::Responses(openai_options(keys)?),
+            "openrouter" => Options::Compat(Box::new(openrouter_options(keys, shared)?)),
+            "paperinstruments" => Options::Compat(Box::new(paper_instruments_options(keys)?)),
             _ => {
                 return Err(ModelError::UnknownProvider {
                     provider: name.into(),
                     known: self.names(),
                 });
             }
-        };
-        check_url(options.base_url(), from)?;
-        Ok(options)
+        })
     }
 }
 
@@ -128,15 +109,4 @@ enum Options {
     Anthropic(AnthropicOptions),
     Compat(Box<CompatOptions>),
     Responses(ResponsesOptions),
-}
-
-impl Options {
-    /// Where its requests go, when not the dialect's own API.
-    fn base_url(&self) -> Option<&str> {
-        match self {
-            Self::Anthropic(o) => o.base_url(),
-            Self::Compat(o) => o.base_url(),
-            Self::Responses(o) => o.base_url(),
-        }
-    }
 }

@@ -1,9 +1,11 @@
 //! A base URL a URL parser misreads (a password with an unescaped `/`, no
 //! host), refused when the provider is resolved, and where it was set.
 
+use haest_core::KeySource;
 use serde_json::json;
 
 use super::{
+    error::Refused,
     tests::{AskedKeys, entries, keys, registry},
     *,
 };
@@ -117,4 +119,57 @@ fn a_custom_base_url_that_cannot_be_used_fails_before_the_key_is_asked_for() {
     // The recorder records: a usable entry asks for its key.
     assert!(reg.resolve("fine:m").is_ok());
     assert!(keys.take().contains(&"GW_KEY".to_owned()));
+}
+
+/// Every `*_BASE_URL` answered `url`, every other name as [`AskedKeys`]
+/// answers it, each name asked recorded there.
+#[derive(Clone)]
+struct BaseUrlKeys(&'static str, AskedKeys);
+
+impl KeySource for BaseUrlKeys {
+    fn key(&self, name: &str) -> Option<String> {
+        let key = self.1.key(name);
+        if name.ends_with("_BASE_URL") {
+            Some(self.0.into())
+        } else {
+            key
+        }
+    }
+
+    fn why_none(&self, name: &str) -> Option<String> {
+        self.1.why_none(name)
+    }
+}
+
+/// A built-in's base URL is read and checked before its key, as a custom
+/// entry's is: a variable that cannot be used (`ANTHROPIC_BASE_URL`) asks
+/// the host's key source for no key, so `ANTHROPIC_API_KEY_COMMAND` never
+/// runs for a provider that then fails.
+#[test]
+fn a_builtin_base_url_that_cannot_be_used_fails_before_the_key_is_asked_for() {
+    let keys = BaseUrlKeys(
+        "http://user:1234/s3cret@gw.example/v1",
+        AskedKeys::default(),
+    );
+    let reg = registry(keys.clone(), entries(json!({})));
+    for name in BUILTIN {
+        let e = reg.resolve(&format!("{name}:m")).expect_err(name);
+        let ModelError::Unavailable { source, .. } = &e else {
+            panic!("{name}: {e:?}");
+        };
+        assert!(
+            source.is::<Refused<haest_http::EndpointUrlError>>(),
+            "{name}: {e:?}"
+        );
+        let asked = keys.1.take();
+        assert!(
+            asked.iter().all(|n| n.ends_with("_BASE_URL")),
+            "{name}: {asked:?}"
+        );
+    }
+    // The recorder records: a usable base URL goes on to the key.
+    let keys = BaseUrlKeys("http://gw/v1", AskedKeys::default());
+    let reg = registry(keys.clone(), entries(json!({})));
+    assert!(reg.resolve("anthropic:m").is_ok());
+    assert!(keys.1.take().contains(&"ANTHROPIC_API_KEY".to_owned()));
 }

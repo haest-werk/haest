@@ -3,14 +3,15 @@
 
 use std::{fmt, path::PathBuf};
 
-use haest_core::words::UnknownWord;
+use haest_core::{ModelError, words::UnknownWord};
+use haest_http::check_endpoint_url;
 
 use super::custom::ENTRY_KEYS;
 
 /// What is wrong with one providers.json entry
 /// ([`CustomProviderConfig::from_json`](super::CustomProviderConfig::from_json)).
 /// Resolving a spec of that provider fails with
-/// [`ModelError::Unavailable`](haest_core::ModelError::Unavailable), this as
+/// [`ModelError::Unavailable`], this as
 /// its source; every other entry still resolves. Its message says it is
 /// about providers.json, where haest reads entries. A host that reads an
 /// entry from a file of its own (through `Deserialize` or `from_json`) names
@@ -165,6 +166,16 @@ pub(super) struct Refused<E> {
     pub(super) from: SetBy,
     /// What is wrong with it.
     pub(super) source: E,
+}
+
+/// `url`, `provider`'s base URL set `from`, if haest-http's
+/// `check_endpoint_url` takes it; else `provider` is unavailable, the
+/// error naming where it was set.
+pub(super) fn check_base_url(provider: &str, url: &str, from: SetBy) -> Result<(), ModelError> {
+    check_endpoint_url(url).map_err(|source| ModelError::Unavailable {
+        provider: provider.into(),
+        source: Refused { from, source }.into(),
+    })
 }
 
 /// Why `<config dir>/providers.json` could not be read

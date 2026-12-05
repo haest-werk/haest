@@ -60,8 +60,8 @@ use haest_core::{
 use built::{Built, Recording};
 pub(crate) use builtin::paper_instruments_options;
 pub use custom::{CustomProviderConfig, CustomProviders, Dialect, load_custom_providers};
+use error::SetBy;
 pub use error::{EntryProblem, ProvidersFileError, UnknownKey};
-use error::{Refused, SetBy};
 
 use haest_http::HttpClientRef;
 
@@ -201,8 +201,9 @@ impl ProviderRegistry {
     ///   built in Rust), and its source is haest-http's
     ///   [`EndpointUrlError`](haest_http::EndpointUrlError).
     ///
-    /// A custom entry's headers and base URL are checked before its key is
-    /// read, so the key source is asked nothing for one that cannot be used.
+    /// Every provider's base URL, and a custom entry's headers, are checked
+    /// before its key is read, so no key is asked of the key source for a
+    /// provider that cannot be used.
     pub fn resolve(&self, spec: &str) -> Result<ResolvedModel, ModelError> {
         let (name, model) = parse_model_spec(spec)?;
         if let Some(p) = self.setup.providers.get(name) {

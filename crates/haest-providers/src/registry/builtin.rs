@@ -1,5 +1,7 @@
 //! The built-in providers' options: each asks the host's [`KeySource`] for its
-//! key and its base URL, under the standard variable names.
+//! base URL, then for its key, under the standard variable names. A base URL
+//! that cannot be used fails before the key is asked for, so no key command
+//! runs for a provider that cannot be used.
 
 use haest_core::{
     __private::{openrouter_base_url, read_key},
@@ -7,7 +9,7 @@ use haest_core::{
     catalog::{OpenRouterEffort, Reasoning},
 };
 
-use super::Shared;
+use super::{SetBy, Shared, error::check_base_url};
 use crate::{
     anthropic::AnthropicOptions,
     catalog::Catalog,
@@ -24,33 +26,40 @@ fn unavailable(provider: &str, why: String) -> ModelError {
     }
 }
 
-/// The value `name` (a base URL): None when the host has none. One whose
-/// source is set but failed makes `provider` unavailable, so the vendor's
-/// own URL never stands in for it: a key meant for a gateway never goes to
-/// the vendor.
-fn optional(
+/// The base URL `var`: None when the host has none. One whose source is set
+/// but failed makes `provider` unavailable, so the vendor's own URL never
+/// stands in for it: a key meant for a gateway never goes to the vendor.
+/// So does one [`check_base_url`] refuses, the error naming `var`.
+fn base_url(
     keys: &dyn KeySource,
-    name: &str,
+    var: &'static str,
     provider: &str,
 ) -> Result<Option<String>, ModelError> {
-    read_key(keys, name).map_err(|why| unavailable(provider, why))
+    let url = read_key(keys, var).map_err(|why| unavailable(provider, why))?;
+    if let Some(url) = &url {
+        check_base_url(provider, url, SetBy::Var(var))?;
+    }
+    Ok(url)
 }
 
 /// The key `key`, or the error that names it.
 fn need(keys: &dyn KeySource, key: &str, provider: &str) -> Result<String, ModelError> {
-    optional(keys, key, provider)?.ok_or_else(|| ModelError::MissingKey {
-        provider: provider.into(),
-        key: key.into(),
-    })
+    read_key(keys, key)
+        .map_err(|why| unavailable(provider, why))?
+        .ok_or_else(|| ModelError::MissingKey {
+            provider: provider.into(),
+            key: key.into(),
+        })
 }
 
 /// `anthropic`: the Messages API at `ANTHROPIC_BASE_URL` (else Anthropic's),
 /// with the key `ANTHROPIC_API_KEY` and the catalog's prices (the API
 /// reports no cost).
 pub(super) fn anthropic_options(keys: &dyn KeySource) -> Result<AnthropicOptions, ModelError> {
+    let base_url = base_url(keys, "ANTHROPIC_BASE_URL", "anthropic")?;
     let mut opts =
         AnthropicOptions::new("anthropic", need(keys, "ANTHROPIC_API_KEY", "anthropic")?);
-    opts.base_url = optional(keys, "ANTHROPIC_BASE_URL", "anthropic")?;
+    opts.base_url = base_url;
     opts.pricing = Catalog::builtin().provider_pricing("anthropic");
     Ok(opts)
 }
@@ -60,8 +69,9 @@ pub(super) fn anthropic_options(keys: &dyn KeySource) -> Result<AnthropicOptions
 /// Responses, not Chat Completions: OpenAI refuses function tools +
 /// reasoning effort there.
 pub(super) fn openai_options(keys: &dyn KeySource) -> Result<ResponsesOptions, ModelError> {
+    let base_url = base_url(keys, "OPENAI_BASE_URL", "openai")?;
     let mut opts = ResponsesOptions::new("openai", need(keys, "OPENAI_API_KEY", "openai")?);
-    opts.base_url = optional(keys, "OPENAI_BASE_URL", "openai")?;
+    opts.base_url = base_url;
     opts.pricing = Catalog::builtin().provider_pricing("openai");
     Ok(opts)
 }
@@ -72,10 +82,12 @@ pub(super) fn openrouter_options(
     keys: &dyn KeySource,
     registry: &Shared,
 ) -> Result<CompatOptions, ModelError> {
+    let base_url = openrouter_base_url(keys).map_err(|why| unavailable("openrouter", why))?;
+    check_base_url("openrouter", &base_url, SetBy::Var("OPENROUTER_BASE_URL"))?;
     let key = need(keys, "OPENROUTER_API_KEY", "openrouter")?;
     let mut opts = CompatOptions::new("openrouter", key);
     opts.flavor = CompatFlavor::OpenRouter;
-    opts.base_url = Some(openrouter_base_url(keys).map_err(|why| unavailable("openrouter", why))?);
+    opts.base_url = Some(base_url);
     if let Some(url) = &registry.app_url {
         opts.headers.push(("HTTP-Referer".into(), url.clone()));
     }
@@ -93,12 +105,11 @@ pub(super) fn openrouter_options(
 /// docs.paperinstruments.com/docs/ultramarine/chat-completions (2026-10-17): top-level
 /// `reasoning_effort` low/high/max only, reasoning cannot be disabled, no cost in the reply.
 pub(crate) fn paper_instruments_options(keys: &dyn KeySource) -> Result<CompatOptions, ModelError> {
+    let base_url = base_url(keys, "PAPERINSTRUMENTS_BASE_URL", "paperinstruments")?
+        .unwrap_or_else(|| "https://api.paperinstruments.com/v1".into());
     let key = need(keys, "PAPERINSTRUMENTS_API_KEY", "paperinstruments")?;
     let mut opts = CompatOptions::new("paperinstruments", key);
-    opts.base_url = Some(
-        optional(keys, "PAPERINSTRUMENTS_BASE_URL", "paperinstruments")?
-            .unwrap_or_else(|| "https://api.paperinstruments.com/v1".into()),
-    );
+    opts.base_url = Some(base_url);
     opts.reasoning_effort = Some(
         Reasoning::new([
             OpenRouterEffort::Low,
