@@ -148,6 +148,7 @@ impl Forwarder {
                 name,
                 parent,
                 description,
+                ..
             }) => {
                 let parent = self.named.get(parent).cloned();
                 let parent = parent.unwrap_or_else(|| self.tell.session.clone());

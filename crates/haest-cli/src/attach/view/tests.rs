@@ -8,17 +8,15 @@ use super::*;
 use crate::render::tests::{loop_frame, status_of, wire_frame};
 
 fn approval_ask(ask: u64) -> Frame {
-    wire_frame(
+    let frame = Outbound::approval_ask(
         ask,
-        Outbound::ApprovalAsk {
-            ask,
-            tool_name: "Bash".into(),
-            tool_call_id: None,
-            description: "delete the build dir".into(),
-            preview: "rm -rf build".into(),
-            key: None,
-        },
-    )
+        "Bash",
+        None,
+        "delete the build dir",
+        "rm -rf build",
+        None,
+    );
+    wire_frame(ask, frame)
 }
 
 fn answered(seq: u64, ask: u64, answer: Answer) -> Frame {
@@ -134,19 +132,12 @@ fn an_answer_with_questions_says_they_are_not_asked_here() {
 #[test]
 fn an_answer_before_the_inventory_is_judged_when_it_comes() {
     let reply = |seq, id: &str, ok: bool, result| {
-        let error = (!ok).then(|| "no such session".to_owned());
-        let id = id.to_owned();
-        let code = None;
-        wire_frame(
-            seq,
-            Outbound::Reply {
-                id,
-                ok,
-                result,
-                error,
-                code,
-            },
-        )
+        let reply = if ok {
+            Outbound::done(id, result)
+        } else {
+            Outbound::refused(id, "no such session")
+        };
+        wire_frame(seq, reply)
     };
     let inventory = |kinds: &[&str]| {
         let offered = json!({"version": "x", "tools": [], "commands": [], "skills": [],

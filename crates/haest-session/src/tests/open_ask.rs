@@ -164,6 +164,7 @@ async fn an_always_answered_call_is_a_frame_of_its_own() {
         tool_call_id,
         description,
         key,
+        ..
     }) = &frames.last().unwrap().body
     else {
         unreachable!()

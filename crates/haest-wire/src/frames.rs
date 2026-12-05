@@ -114,7 +114,8 @@ pub enum Outbound {
     /// The conversation was compacted: history now opens with `summary`,
     /// then the last `kept` messages. Sent as it happens, so it sits in the
     /// stream where the compaction ran (before the model call it made room
-    /// for).
+    /// for). Made with [`Outbound::compacted`].
+    #[non_exhaustive]
     Compacted {
         /// Who asked for it.
         trigger: CompactTrigger,
@@ -155,7 +156,8 @@ pub enum Outbound {
     /// every whitespace character but a space and a newline, every bidi
     /// control and every character that draws as nothing or as blank cells
     /// as its escape, a tab as `⟨tab⟩` (in Rust, haest-mods'
-    /// `approval_text`).
+    /// `approval_text`). Made with [`Outbound::approval_ask`].
+    #[non_exhaustive]
     ApprovalAsk {
         /// The ask's number, for the answer.
         ask: u64,
@@ -193,7 +195,9 @@ pub enum Outbound {
     /// A call an earlier `always` answer covers goes on without an ask: no
     /// [`ApprovalAsk`](Self::ApprovalAsk) was opened, so there is no ask
     /// number and nothing to answer. A peer that records what was allowed
-    /// records this as allowed by that answer.
+    /// records this as allowed by that answer. Made with
+    /// [`Outbound::approval_auto`].
+    #[non_exhaustive]
     ApprovalAuto {
         /// The tool that would have asked.
         tool_name: String,
@@ -208,7 +212,9 @@ pub enum Outbound {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         key: Option<String>,
     },
-    /// A subagent's turn is about to run; its path holds its id.
+    /// A subagent's turn is about to run; its path holds its id. Made with
+    /// [`Outbound::subagent_started`].
+    #[non_exhaustive]
     SubagentStarted {
         /// Its address, as the agent tools name it (unique while it runs).
         name: String,
@@ -239,7 +245,9 @@ pub enum Outbound {
         /// The output, as it came (lines may be split across frames).
         text: String,
     },
-    /// A background job ended: nothing more comes from it.
+    /// A background job ended: nothing more comes from it. Made with
+    /// [`Outbound::job_ended`].
+    #[non_exhaustive]
     JobEnded {
         /// The job's id.
         job: String,
@@ -257,7 +265,9 @@ pub enum Outbound {
         /// Each task, in list order.
         tasks: Vec<TaskInfo>,
     },
-    /// The first frame on a connection: who this is, and what the peer may do.
+    /// The first frame on a connection: who this is, and what the peer may
+    /// do. Made with [`Outbound::hello`].
+    #[non_exhaustive]
     Hello {
         /// The session file's id.
         session: String,
@@ -281,7 +291,9 @@ pub enum Outbound {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         missed: Option<u64>,
     },
-    /// The answer to a request, with its `id`.
+    /// The answer to a request, with its `id`. Made with
+    /// [`Outbound::done`] or [`Outbound::refused`].
+    #[non_exhaustive]
     Reply {
         /// The request's id.
         id: String,

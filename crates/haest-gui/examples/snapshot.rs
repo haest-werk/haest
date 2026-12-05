@@ -432,48 +432,71 @@ fn fixture(rec: &Path, out: &Path) -> Result<()> {
     // asked at a terminal, a terminal's question, one on a watch socket.
     let store = played(&mut cam, &frames[..=ask_at], Access::Command);
     cam.change(&store, |s| {
-        s.sessions.push(extra_session("2b8e41d07c55", Access::Command, "openrouter:anthropic/claude-sonnet-5.5", t0 + 1_500, vec![
-            Outbound::ApprovalAsk {
-                ask: 1,
-                tool_name: "Bash".into(),
-                tool_call_id: Some("toolu_01".into()),
-                description: "Delete recursively".into(),
-                preview: "rm -rf target/debug/incremental".into(),
-                key: Some("rm -rf target/debug/incremental".into()),
-            },
-            // The same ask on its own terminal: one ask, either side answers.
-            Outbound::Ask(
-                Question::new("Allow Bash: rm -rf target/debug/incremental?", AskKind::Permission)
+        s.sessions.push(extra_session(
+            "2b8e41d07c55",
+            Access::Command,
+            "openrouter:anthropic/claude-sonnet-5.5",
+            t0 + 1_500,
+            vec![
+                Outbound::approval_ask(
+                    1,
+                    "Bash",
+                    Some("toolu_01".into()),
+                    "Delete recursively",
+                    "rm -rf target/debug/incremental",
+                    Some("rm -rf target/debug/incremental".into()),
+                ),
+                // The same ask on its own terminal: one ask, either side answers.
+                Outbound::Ask(
+                    Question::new(
+                        "Allow Bash: rm -rf target/debug/incremental?",
+                        AskKind::Permission,
+                    )
                     .with_approval(1),
-            ),
-            Outbound::ApprovalAsk {
-                ask: 2,
-                tool_name: "Bash".into(),
-                tool_call_id: Some("toolu_02".into()),
-                description: "Rewrite git history".into(),
-                preview: "git push --force-with-lease origin feat/acp\n# rewrites 3 commits on origin".into(),
-                key: None,
-            },
-        ]));
+                ),
+                Outbound::approval_ask(
+                    2,
+                    "Bash",
+                    Some("toolu_02".into()),
+                    "Rewrite git history",
+                    "git push --force-with-lease origin feat/acp\n# rewrites 3 commits on origin",
+                    None,
+                ),
+            ],
+        ));
         // A haest whose socket only watches asks at its terminal alone.
-        s.sessions.push(extra_session("91d4ee3a6f20", Access::Watch, "anthropic:claude-opus-5-5", t0 + 2_500, vec![
-            Outbound::Ask(Question::new(
+        s.sessions.push(extra_session(
+            "91d4ee3a6f20",
+            Access::Watch,
+            "anthropic:claude-opus-5-5",
+            t0 + 2_500,
+            vec![Outbound::Ask(Question::new(
                 "Allow Bash: sudo launchctl kickstart -k system/com.example.agent?",
                 AskKind::Permission,
-            )),
-        ]));
+            ))],
+        ));
         // An ANVIL block's question, answered at its terminal: no alarm.
-        s.sessions.push(extra_session("5e7a90c2d114", Access::Command, "anthropic:claude-haiku-5-5", t0 + 3_200, vec![anvil_question()]));
-        s.sessions.push(extra_session("c03f6b5e1a88", Access::Watch, "openai:gpt-6.1-sol", t0 + 4_000, vec![
-            Outbound::ApprovalAsk {
-                ask: 7,
-                tool_name: "Bash".into(),
-                tool_call_id: None,
-                description: "Kill processes by name".into(),
-                preview: "pkill -f vite".into(),
-                key: Some("pkill -f vite".into()),
-            },
-        ]));
+        s.sessions.push(extra_session(
+            "5e7a90c2d114",
+            Access::Command,
+            "anthropic:claude-haiku-5-5",
+            t0 + 3_200,
+            vec![anvil_question()],
+        ));
+        s.sessions.push(extra_session(
+            "c03f6b5e1a88",
+            Access::Watch,
+            "openai:gpt-6.1-sol",
+            t0 + 4_000,
+            vec![Outbound::approval_ask(
+                7,
+                "Bash",
+                None,
+                "Kill processes by name",
+                "pkill -f vite",
+                Some("pkill -f vite".into()),
+            )],
+        ));
     });
     cam.shoot_panel(&store, "32-approvals-queue")?;
     cam.change(&store, |s| {

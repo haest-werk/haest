@@ -118,6 +118,7 @@ impl<S: LineSource, K: LineSink> Peer<S, K> {
                     result,
                     error,
                     code,
+                    ..
                 }) if *of == id => {
                     let why = || error.clone().unwrap_or_default();
                     return match (ok, code.as_deref()) {

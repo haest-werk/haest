@@ -124,6 +124,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
                     name,
                     parent,
                     description,
+                    ..
                 },
                 Some(id),
             ) => {

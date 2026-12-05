@@ -53,7 +53,9 @@ async fn a_background_job_s_life_is_on_the_stream() {
                 Body::Wire(Outbound::JobOutput { job: id, text }) if *id == job.id => {
                     printed.push_str(text);
                 }
-                Body::Wire(Outbound::JobEnded { job: id, how, code }) if *id == job.id => {
+                Body::Wire(Outbound::JobEnded {
+                    job: id, how, code, ..
+                }) if *id == job.id => {
                     ended = Some((*how, *code));
                 }
                 _ => {}

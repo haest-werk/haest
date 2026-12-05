@@ -168,35 +168,12 @@ fn every_outbound_frame_is_the_line_it_was() {
             s
         }),
         Outbound::Status(Snapshot::default()),
-        Outbound::ApprovalAsk {
-            ask: 3,
-            tool_name: "Bash".into(),
-            tool_call_id: None,
-            description: "d".into(),
-            preview: "p".into(),
-            key: Some("k".into()),
-        },
+        Outbound::approval_ask(3, "Bash", None, "d", "p", Some("k".into())),
         Outbound::ApprovalWithdrawn { ask: 3 },
-        Outbound::SubagentStarted {
-            name: "reader".into(),
-            parent: "main".into(),
-            description: "d".into(),
-        },
+        Outbound::subagent_started("reader", "main", "d"),
         Outbound::SubagentStopped { ok: true },
-        Outbound::Hello {
-            session: "x".into(),
-            model_spec: "m".into(),
-            pid: 7,
-            access: Access::Command,
-            token: Some("t".into()),
-        },
-        Outbound::Hello {
-            session: "x".into(),
-            model_spec: "m".into(),
-            pid: 7,
-            access: Access::Watch,
-            token: None,
-        },
+        Outbound::hello("x", "m", 7, Access::Command, Some("t".into())),
+        Outbound::hello("x", "m", 7, Access::Watch, None),
         Outbound::Gap {
             after: 4,
             missed: Some(2),
@@ -289,14 +266,7 @@ fn a_frames_message_number_and_the_rewind_verb_are_the_lines_they_are() {
 #[test]
 fn the_approval_frames_added_since_are_the_lines_they_are() {
     let frames = [
-        Outbound::ApprovalAsk {
-            ask: 3,
-            tool_name: "Bash".into(),
-            tool_call_id: Some("call-1".into()),
-            description: "d".into(),
-            preview: "p".into(),
-            key: None,
-        },
+        Outbound::approval_ask(3, "Bash", Some("call-1".into()), "d", "p", None),
         Outbound::Ask(Question::new("a", AskKind::Permission).with_approval(3)),
         Outbound::ApprovalAnswered {
             ask: 3,
@@ -308,12 +278,7 @@ fn the_approval_frames_added_since_are_the_lines_they_are() {
             answer: Answer::Always,
             by: Answerer::Peer,
         },
-        Outbound::ApprovalAuto {
-            tool_name: "Bash".into(),
-            tool_call_id: Some("call-2".into()),
-            description: "d".into(),
-            key: Some("ls".into()),
-        },
+        Outbound::approval_auto("Bash", Some("call-2".into()), "d", Some("ls".into())),
     ];
     let lines = [
         r#"{"v":1,"sid":"s1","seq":1,"ts":1000,"path":["main"],"type":"approval_ask","ask":3,"toolName":"Bash","toolCallId":"call-1","description":"d","preview":"p"}"#,
@@ -441,12 +406,8 @@ fn an_estimated_spend_is_the_line_it_is() {
 #[test]
 fn the_compacted_frame_is_the_line_it_is() {
     let mut framer = Framer::new("s1").with_clock(|| 1000);
-    let frame = |context_before, context_after| Outbound::Compacted {
-        trigger: CompactTrigger::Manual,
-        kept: 4,
-        summary: "Earlier: x.".into(),
-        context_before,
-        context_after,
+    let frame = |before, after| {
+        Outbound::compacted(CompactTrigger::Manual, 4, "Earlier: x.", before, after)
     };
     pinned(
         &framer.stamp(Path::main(), frame(Some(90_000), Some(12_000))),
@@ -526,16 +487,8 @@ fn the_job_frames_are_the_lines_they_are() {
             job: "b1".into(),
             text: "ready\n".into(),
         },
-        Outbound::JobEnded {
-            job: "b1".into(),
-            how: JobEnd::Killed,
-            code: Some(137),
-        },
-        Outbound::JobEnded {
-            job: "b2".into(),
-            how: JobEnd::Lost,
-            code: None,
-        },
+        Outbound::job_ended("b1", JobEnd::Killed, Some(137)),
+        Outbound::job_ended("b2", JobEnd::Lost, None),
     ];
     let lines = [
         r#"{"v":1,"sid":"s1","seq":1,"ts":1000,"path":["main"],"type":"jobs","running":[{"id":"b1","command":"npm run dev","description":"dev server"}]}"#,

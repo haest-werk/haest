@@ -207,14 +207,7 @@ fn the_activity_row_counts_what_waits_and_what_runs_beside_the_turn() {
         running: vec![JobInfo::new("b1", "sleep 9", "wait")],
     };
     assert!(fed.on(&wire_frame(2, jobs), now));
-    let started = |seq, id: &str| {
-        let body = Outbound::SubagentStarted {
-            name: id.to_string(),
-            parent: "main".into(),
-            description: "look".into(),
-        };
-        subagent(seq, id, body)
-    };
+    let started = |seq, id: &str| subagent(seq, id, Outbound::subagent_started(id, "main", "look"));
     assert!(fed.on(&started(3, "a1"), now));
     assert!(fed.on(&started(4, "a2"), now));
     // 2 queued + 1 typed, 1 job, 2 subagents.

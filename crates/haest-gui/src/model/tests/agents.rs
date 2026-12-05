@@ -5,10 +5,8 @@ use super::*;
 #[test]
 fn subagents_build_a_tree_from_their_parents_names() {
     let mut s = session();
-    let started = |name: &str, parent: &str| Outbound::SubagentStarted {
-        name: name.into(),
-        parent: parent.into(),
-        description: format!("{name}'s job"),
+    let started = |name: &str, parent: &str| {
+        Outbound::subagent_started(name, parent, format!("{name}'s job"))
     };
     s.apply(&frame(
         1,

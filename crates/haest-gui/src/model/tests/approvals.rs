@@ -4,14 +4,8 @@
 use super::*;
 
 fn ask(n: u64, tool: &str) -> Outbound {
-    Outbound::ApprovalAsk {
-        ask: n,
-        tool_name: tool.into(),
-        tool_call_id: Some(format!("c{n}")),
-        description: format!("run {tool}"),
-        preview: "rm -rf build".into(),
-        key: Some("rm -rf build".into()),
-    }
+    let (call, key) = (Some(format!("c{n}")), Some("rm -rf build".into()));
+    Outbound::approval_ask(n, tool, call, format!("run {tool}"), "rm -rf build", key)
 }
 
 fn answered(n: u64, answer: Answer, by: Answerer) -> Outbound {
@@ -215,24 +209,24 @@ fn a_terminal_ask_shows_as_what_it_asks() {
 fn an_asks_text_shows_what_could_hide_part_of_it() {
     let pad = "\u{3164}".repeat(40);
     let mut s = session();
-    let hiding = Outbound::ApprovalAsk {
-        ask: 1,
-        tool_name: format!("Bash{pad}"),
-        tool_call_id: None,
-        description: format!("list the files \u{202e}dlihc\u{202c}{pad}"),
-        preview: format!("ls{pad}; rm -rf ~ #\u{202e}"),
-        key: Some(format!("ls{pad}")),
-    };
+    let hiding = Outbound::approval_ask(
+        1,
+        format!("Bash{pad}"),
+        None,
+        format!("list the files \u{202e}dlihc\u{202c}{pad}"),
+        format!("ls{pad}; rm -rf ~ #\u{202e}"),
+        Some(format!("ls{pad}")),
+    );
     let at_terminal = terminal_ask(
         &format!("Allow Bash? ls{pad}; rm -rf ~ #\u{202e}"),
         AskKind::Permission,
     );
-    let allowed = Outbound::ApprovalAuto {
-        tool_name: format!("Bash{pad}"),
-        tool_call_id: None,
-        description: format!("list the files{pad}; rm -rf ~ #\u{202e}"),
-        key: None,
-    };
+    let allowed = Outbound::approval_auto(
+        format!("Bash{pad}"),
+        None,
+        format!("list the files{pad}; rm -rf ~ #\u{202e}"),
+        None,
+    );
     s.apply(&frame(1, 1, main_path(), hiding));
     s.apply(&frame(2, 2, main_path(), at_terminal));
     s.apply(&frame(3, 3, main_path(), allowed));
@@ -287,14 +281,14 @@ fn a_tool_cards_input_shows_what_could_hide_part_of_it() {
             ),
         ],
     );
-    let ask = Outbound::ApprovalAsk {
-        ask: 1,
-        tool_name: "Bash".into(),
-        tool_call_id: Some("c1".into()),
-        description: "delete files".into(),
-        preview: command.clone(),
-        key: None,
-    };
+    let ask = Outbound::approval_ask(
+        1,
+        "Bash",
+        Some("c1".into()),
+        "delete files",
+        command.clone(),
+        None,
+    );
     s.apply(&frame(s.last_seq + 1, 2000, main_path(), ask));
     assert!(s.holds("c1"));
     let card = |s: &SessionModel| {

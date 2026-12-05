@@ -246,14 +246,14 @@ impl Hub {
             state.asks.waiting.insert(ask, tx);
             ask
         };
-        let frame = Outbound::ApprovalAsk {
+        let frame = Outbound::approval_ask(
             ask,
-            tool_name: info.tool_name,
-            tool_call_id: info.tool_call_id,
-            description: info.description,
-            preview: info.preview,
-            key: info.key,
-        };
+            info.tool_name,
+            info.tool_call_id,
+            info.description,
+            info.preview,
+            info.key,
+        );
         self.publish(Path::main(), frame);
         (ask, rx)
     }
@@ -263,12 +263,12 @@ impl Hub {
     /// complete. Returns its seq.
     #[cfg(feature = "approvals")]
     pub fn auto_approved(&self, req: &haest_mods::ApprovalRequest) -> u64 {
-        let frame = Outbound::ApprovalAuto {
-            tool_name: req.tool_name.clone(),
-            tool_call_id: req.tool_use_id.clone(),
-            description: req.description.clone(),
-            key: req.key.clone(),
-        };
+        let frame = Outbound::approval_auto(
+            req.tool_name.clone(),
+            req.tool_use_id.clone(),
+            req.description.clone(),
+            req.key.clone(),
+        );
         self.publish(Path::main(), frame)
     }
 

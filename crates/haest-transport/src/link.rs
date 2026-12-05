@@ -356,13 +356,13 @@ impl Link {
     async fn hello(&mut self, token: Option<Token>) -> Result<(), Ended> {
         let now = self.backend.snapshot().await;
         let now = now.map_err(|_ended| Ended::Closed)?;
-        let hello = Outbound::Hello {
-            session: now.session,
-            model_spec: now.model_spec,
-            pid: self.backend.meta().pid,
-            access: self.grant.access,
+        let hello = Outbound::hello(
+            now.session,
+            now.model_spec,
+            self.backend.meta().pid,
+            self.grant.access,
             token,
-        };
+        );
         let sent = self.tx.send(Out::Conn(hello)).await;
         sent.map_err(|_writer_gone| Ended::PeerLeft)
     }

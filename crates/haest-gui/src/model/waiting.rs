@@ -82,17 +82,8 @@ mod tests {
     fn a_question_waits_apart_from_the_approvals() {
         let mut s = SessionModel::new("s1", Access::Command);
         s.conn = Conn::Live;
-        s.apply(&frame(
-            1,
-            Outbound::ApprovalAsk {
-                ask: 1,
-                tool_name: "Bash".into(),
-                tool_call_id: None,
-                description: "run make".into(),
-                preview: "make".into(),
-                key: None,
-            },
-        ));
+        let approval = Outbound::approval_ask(1, "Bash", None, "run make", "make", None);
+        s.apply(&frame(1, approval));
         s.apply(&frame(2, asked("Deploy where? ", AskKind::Question)));
         s.apply(&frame(3, asked("Allow Bash: make?", AskKind::Permission)));
         let queue = approval_queue([&s]);

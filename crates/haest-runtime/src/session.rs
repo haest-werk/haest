@@ -301,13 +301,13 @@ impl Ui for HubUi {
         } else {
             CompactTrigger::Auto
         };
-        let frame = Outbound::Compacted {
+        let frame = Outbound::compacted(
             trigger,
-            kept: result.kept as u64,
-            summary: result.summary.clone(),
-            context_before: Some(result.context_before).filter(|n| *n > 0),
-            context_after: Some(result.context_after).filter(|n| *n > 0),
-        };
+            result.kept as u64,
+            result.summary.clone(),
+            Some(result.context_before).filter(|n| *n > 0),
+            Some(result.context_after).filter(|n| *n > 0),
+        );
         self.hub.publish(Path::main(), frame);
         self.info(&compacted_line(result));
     }
@@ -339,11 +339,7 @@ impl Ui for HubUi {
             JobStatus::Lost => JobEnd::Lost,
             _ => JobEnd::Exited,
         };
-        let frame = Outbound::JobEnded {
-            job: job.id.clone(),
-            how,
-            code: job.exit_code,
-        };
+        let frame = Outbound::job_ended(job.id.clone(), how, job.exit_code);
         self.hub.publish(Path::main(), frame);
     }
 
@@ -408,11 +404,7 @@ pub fn subagent_frame(hub: &Hub, id: &str, event: &SubagentEvent) -> Option<u64>
             parent,
             description,
         } => {
-            let frame = Outbound::SubagentStarted {
-                name: name.clone(),
-                parent: parent.clone(),
-                description: description.clone(),
-            };
+            let frame = Outbound::subagent_started(name, parent, description);
             hub.publish(path, frame)
         }
         SubagentEvent::Loop(ev) => hub.publish(path, ev.clone()),

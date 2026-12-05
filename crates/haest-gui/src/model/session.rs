@@ -278,6 +278,7 @@ impl SessionModel {
                 description,
                 preview,
                 key,
+                ..
             } => {
                 let (tool_name, description) = (shown(tool_name), shown(description));
                 let line = format!("{tool_name} asks for approval: {description}");
@@ -331,6 +332,7 @@ impl SessionModel {
                 name,
                 parent,
                 description,
+                ..
             } => {
                 self.tree
                     .started(agent, name, parent, description, frame.ts);

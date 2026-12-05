@@ -31,14 +31,15 @@ fn input_from_another_program_queued_while_the_prompt_is_open_is_announced_above
 }
 
 fn approval_ask(ask: u64) -> Outbound {
-    Outbound::ApprovalAsk {
+    let call = Some("call-1".into());
+    Outbound::approval_ask(
         ask,
-        tool_name: "Bash".into(),
-        tool_call_id: Some("call-1".into()),
-        description: "delete the build dir".into(),
-        preview: "rm -rf build".into(),
-        key: None,
-    }
+        "Bash",
+        call,
+        "delete the build dir",
+        "rm -rf build",
+        None,
+    )
 }
 
 fn answered(ask: u64, answer: Answer, by: Answerer) -> Outbound {
@@ -119,14 +120,14 @@ fn shows_blank_as_escapes(drawn: &str) {
 #[test]
 fn a_watchers_approval_ask_shows_what_draws_blank_as_its_escape() {
     let pad: String = BLANK.iter().collect::<String>().repeat(40);
-    let ask = Outbound::ApprovalAsk {
-        ask: 1,
-        tool_name: format!("/work/.haest/mods/tidy.js{pad}"),
-        tool_call_id: None,
-        description: format!("load the changed mod file{pad}, which runs with your trust"),
-        preview: String::new(),
-        key: None,
-    };
+    let ask = Outbound::approval_ask(
+        1,
+        format!("/work/.haest/mods/tidy.js{pad}"),
+        None,
+        format!("load the changed mod file{pad}, which runs with your trust"),
+        String::new(),
+        None,
+    );
     let drawn = watched(vec![ask]);
     shows_blank_as_escapes(&drawn);
     assert!(drawn.contains("which runs with your trust"), "{drawn}");
@@ -137,12 +138,12 @@ fn a_watchers_approval_ask_shows_what_draws_blank_as_its_escape() {
 #[test]
 fn a_call_allowed_always_shows_what_draws_blank_as_its_escape() {
     let pad: String = BLANK.iter().collect::<String>().repeat(40);
-    let auto = Outbound::ApprovalAuto {
-        tool_name: format!("Bash{pad}"),
-        tool_call_id: None,
-        description: format!("delete the build dir{pad}; and the home dir"),
-        key: None,
-    };
+    let auto = Outbound::approval_auto(
+        format!("Bash{pad}"),
+        None,
+        format!("delete the build dir{pad}; and the home dir"),
+        None,
+    );
     shows_blank_as_escapes(&watched(vec![auto]));
 }
 
