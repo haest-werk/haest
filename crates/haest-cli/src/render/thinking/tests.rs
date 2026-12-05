@@ -91,7 +91,7 @@ fn while_the_prompt_is_open_the_thinking_goes_above_it_in_whole_lines() {
     let (out, err) = tty.pipes();
     let (tx, rx) = std::sync::mpsc::channel();
     let mut r = Renderer::new(out, err, false, false);
-    r.set_above(Some(tx));
+    r.prompt_opens(Some(tx));
     for ev in [
         thought("one "),
         thought("line\ntwo"),

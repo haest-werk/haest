@@ -157,7 +157,7 @@ impl Prompt {
                     tokio::task::spawn_blocking(move || editor.lock().unwrap().readline(PROMPT))
                         .await;
                 let mut term = term.lock().unwrap();
-                term.set_above(None);
+                term.prompt_closes();
                 if let Ok(Ok(line)) = &line {
                     term.prompt_closed(line);
                 }

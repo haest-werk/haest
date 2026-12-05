@@ -191,11 +191,11 @@ mod tests {
         {
             let mut r = Renderer::new(&mut out, &mut err, false, false);
             r.frame(&wire_frame(1, idle(0)), Instant::now());
-            r.set_above(Some(tx));
+            r.prompt_opens(Some(tx));
             r.frame(&wire_frame(2, idle(1)), Instant::now());
             // Already said: the same count again says nothing.
             r.frame(&wire_frame(3, idle(1)), Instant::now());
-            r.set_above(None);
+            r.prompt_closes();
             // Not prompting: the turn about to run shows itself.
             r.frame(&wire_frame(4, idle(2)), Instant::now());
         }

@@ -4,16 +4,46 @@
 
 use std::{io::Write, sync::mpsc::Sender};
 
-use super::{Renderer, Tone};
+use super::{Renderer, Tone, blocks::Gap};
 
 impl<O: Write, E: Write> Renderer<O, E> {
-    /// Lines go to the open prompt's printer (Some), or to stderr again
-    /// once it closed (None); the line prompt opens with
-    /// [`Self::prompt_opens`]. The spinner leaves its row first: the
-    /// prompt's line is rustyline's.
-    pub(crate) fn set_above(&mut self, above: Option<Sender<String>>) {
+    /// The line prompt opens on the next row, and lines go to `above` (its
+    /// printer; None where the terminal has none) until it closes: the
+    /// answer's line still open ends first (the rest of the answer goes
+    /// above the prompt), and a block just before it gets its blank row, as
+    /// anything after a block does. One call: no frame is drawn between
+    /// that row and the switch. The spinner leaves its row: the prompt's
+    /// line is rustyline's.
+    pub(crate) fn prompt_opens(&mut self, above: Option<Sender<String>>) {
+        self.end_line();
+        self.under_the_prompt();
         self.unspin();
         self.above = above;
+    }
+
+    /// The line prompt closed: lines go to stderr again.
+    pub(crate) fn prompt_closes(&mut self) {
+        self.unspin();
+        self.above = None;
+    }
+
+    /// The line prompt is, or is about to be, the row after the screen's
+    /// last: a block there gets its blank row before it. `haest attach`
+    /// keeps the prompt open while turns run, and the REPL's has background
+    /// frames drawn above it: what a frame draws above the open prompt is
+    /// set off from it the same way ([`Self::frame`]).
+    pub(super) fn under_the_prompt(&mut self) {
+        if self.gap == Gap::Block {
+            // Never held for a question's answer: the question and the
+            // prompt both read the terminal (`TermUi::stdin`), one at a
+            // time. A held row would come once the question is answered,
+            // under whatever it held.
+            debug_assert!(
+                self.held.is_none(),
+                "a question's held output under the open prompt"
+            );
+            self.put_line(Tone::Plain, String::new());
+        }
     }
 
     /// The REPL prompt is open (at the line prompt, or the pane's): the
