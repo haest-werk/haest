@@ -343,6 +343,11 @@ below).
   cannot answer (asked at a terminal alone, or on a watch socket), and
   Enter or Delete then did nothing, with no word why. The keys, and a
   click, now select only an approval haest-gui can answer.
+- haest-mods: a `url` hook's header named with a character no HTTP header
+  name has (`(`, `/`, `"`, `,`, `;` and the like) passed the check a
+  `[[hooks."<event>"]]` entry gets, and every call of the hook then
+  failed, as the HTTP client refuses such a name. It is now refused when
+  the entry is read, as a name with a space or a `:` was.
 - haest-cli: under GNU screen started inside tmux, the terminal status
   report (`term_status = auto`) went through tmux's passthrough, as
   `TMUX` is set there, but the terminal haest writes to is screen, which

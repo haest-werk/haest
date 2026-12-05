@@ -341,6 +341,13 @@ fn entries_built_in_rust_are_the_files_and_held_to_its_rules() {
             HookEntry::http("https://a.example").with_header("bad name", TOKEN),
             "`bad name` is not a header name",
         ),
+        // A delimiter: no HTTP client sends it, so it is refused here, not
+        // on the hook's first call.
+        (
+            ModEvent::TurnEnd,
+            HookEntry::http("https://a.example").with_header("x(a)", TOKEN),
+            "`x(a)` is not a header name",
+        ),
     ];
     for (event, entry, says) in refused {
         let why = HookSettings::default()

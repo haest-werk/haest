@@ -13,7 +13,7 @@ use haest_core::{
     },
     words::UnknownWord,
 };
-use haest_http::redacted_url;
+use haest_http::{__private::is_header_name, redacted_url};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _, ser::SerializeMap};
 use serde_json::{Map, Value};
 
@@ -541,8 +541,7 @@ impl HookEntry {
             return Err("`headers` are for a `url` hook only".into());
         }
         for (name, _) in &self.headers {
-            let token = |c: char| c.is_ascii_graphic() && c != ':';
-            if name.is_empty() || !name.chars().all(token) {
+            if !is_header_name(name) {
                 return Err(format!("`{name}` is not a header name"));
             }
         }
