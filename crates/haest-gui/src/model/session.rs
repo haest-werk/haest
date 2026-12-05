@@ -297,6 +297,7 @@ impl SessionModel {
             Outbound::ApprovalAsk(a) => {
                 let (tool_name, description) = (shown(&a.tool_name), shown(&a.description));
                 let line = format!("{tool_name} asks for approval: {description}");
+                let on = self.lines_on(a.subagent.as_deref(), agent);
                 self.asks.push(Ask {
                     id: AskId::Approval(a.ask),
                     tool_name,
@@ -313,15 +314,18 @@ impl SessionModel {
                     kind: AskKind::Permission,
                     answering: None,
                 });
-                self.stream_mut(agent).notice(NoticeLevel::Warning, line);
+                self.stream_mut(&on).notice(NoticeLevel::Warning, line);
             }
             Outbound::ApprovalWithdrawn { ask } => {
-                self.asks.retain(|a| a.id != AskId::Approval(*ask));
+                let id = AskId::Approval(*ask);
+                let on = self.asked_on(id, agent);
+                self.asks.retain(|a| a.id != id);
                 let line = format!("Approval ask {ask} withdrawn");
-                self.stream_mut(agent).notice(NoticeLevel::Info, line);
+                self.stream_mut(&on).notice(NoticeLevel::Info, line);
             }
             Outbound::ApprovalAnswered { ask, answer, by } => {
                 let id = AskId::Approval(*ask);
+                let on = self.asked_on(id, agent);
                 let mine = self.asks.iter().find(|a| a.id == id);
                 let sent = mine.is_some_and(|a| a.answering.is_some());
                 let tool =
@@ -333,12 +337,13 @@ impl SessionModel {
                     _ => "by another program",
                 };
                 let line = format!("{tool}: {} {who}", answered_word(*answer));
-                self.stream_mut(agent).notice(NoticeLevel::Info, line);
+                self.stream_mut(&on).notice(NoticeLevel::Info, line);
             }
             Outbound::ApprovalAuto(a) => {
                 let (tool, what) = (shown(&a.tool_name), shown(&a.description));
                 let line = format!("{tool}: allowed by an earlier always ({what})");
-                self.stream_mut(agent).notice(NoticeLevel::Info, line);
+                let on = self.lines_on(a.subagent.as_deref(), agent);
+                self.stream_mut(&on).notice(NoticeLevel::Info, line);
             }
             Outbound::SubagentStarted(s) => {
                 let (name, description) = (&s.name, &s.description);
@@ -374,6 +379,21 @@ impl SessionModel {
             }
             _ => {}
         }
+    }
+
+    /// The stream a line about a call goes in: that of `subagent`, whose
+    /// call it is, when this window has its stream; else `agent`'s, the
+    /// frame's (main: asks are told on main's path).
+    fn lines_on(&self, subagent: Option<&str>, agent: &str) -> String {
+        let theirs = subagent.filter(|id| self.streams.contains_key(*id));
+        theirs.unwrap_or(agent).to_owned()
+    }
+
+    /// [`lines_on`](Self::lines_on) for the ask `id` still waiting: its
+    /// agent's stream, by what its own frame named.
+    fn asked_on(&self, id: AskId, agent: &str) -> String {
+        let ask = self.asks.iter().find(|a| a.id == id);
+        self.lines_on(ask.map(|a| a.agent.as_str()), agent)
     }
 
     /// `history`'s answer to a gap: main's stream starts over from its

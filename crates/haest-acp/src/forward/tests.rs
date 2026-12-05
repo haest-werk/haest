@@ -9,6 +9,7 @@ use haest_core::{
     ToolResultMessage, ToolSourceRef, Tools, Usage,
 };
 use haest_mods::ApprovalRequest;
+use haest_wire::ApprovalAuto;
 use serde_json::{Value, json};
 
 use super::*;
@@ -208,6 +209,48 @@ async fn a_started_calls_title_shows_what_could_hide_part_of_it() {
     assert!(title.ends_with("⟨200 spaces⟩x"), "{title}");
     let held = announced.ask(&main_session(), &ask).expect("told");
     assert_eq!(held.title, title);
+}
+
+/// A call an earlier ALWAYS let through is told on the session of the agent
+/// that made it: a subagent's on its child session, the main agent's (and
+/// one of a subagent the client was never told of) on the main session.
+#[tokio::test]
+async fn a_call_allowed_always_is_told_on_its_agents_session() {
+    let caps = ClientCaps {
+        subagents: true,
+        notices: true,
+    };
+    let told = telling(caps, async |tell| {
+        let (tools, cwd) = (ToolSourceRef::new(Tools::new()), PathBuf::from("/w"));
+        let (announced, shown) = (Announced::default(), (String::new(), None));
+        let plan = Plan::new(vec![]);
+        let mut forward = Forwarder::new(tell.clone(), tools, cwd, announced, shown, plan);
+        let started = SubagentStarted::new("reader", "main", "read the docs");
+        forward.subagent("a1", &Body::Wire(Outbound::SubagentStarted(started)));
+        for (agent, command) in [(Some("a1"), "sub"), (None, "main"), (Some("a9"), "lost")] {
+            let mut auto = ApprovalAuto::new("Bash", format!("run {command}"));
+            if let Some(agent) = agent {
+                auto = auto.with_subagent(agent);
+            }
+            forward.main(&Body::Wire(Outbound::ApprovalAuto(auto)));
+        }
+    })
+    .await;
+    let notice_on = |command: &str| -> String {
+        let told = told.iter().find(|(_, u)| {
+            u["sessionUpdate"] == "notice" && u.to_string().contains(&format!("run {command}"))
+        });
+        told.unwrap_or_else(|| panic!("no notice of {command}: {told:#?}"))
+            .0
+            .clone()
+    };
+    let main = main_session().0.to_string();
+    assert_eq!(
+        notice_on("sub"),
+        subagent_session(&main_session(), "a1").0.to_string()
+    );
+    assert_eq!(notice_on("main"), main);
+    assert_eq!(notice_on("lost"), main);
 }
 
 /// A write's result brings no content (its diff stays): when an ask put

@@ -124,9 +124,13 @@ impl Forwarder {
                 self.said.insert(String::new(), said);
             }
             Body::Wire(Outbound::Notice { level, text }) => self.tell.notice(*level, text),
+            // Told on the session of the agent whose call it let through: a
+            // subagent's child session, when the client was told of it.
             Body::Wire(Outbound::ApprovalAuto(auto)) => {
                 let text = allowed_always(&auto.tool_name, &auto.description);
-                self.tell.notice(Level::Info, &text);
+                let child = auto.subagent.as_ref().and_then(|id| self.children.get(id));
+                let session = child.map_or(&self.tell.session, |c| &c.session);
+                self.tell.notice_on(session, Level::Info, &text);
             }
             Body::Wire(Outbound::Status(now)) => self.status(now),
             Body::Wire(Outbound::Tasks { tasks }) => self.task_list(tasks),

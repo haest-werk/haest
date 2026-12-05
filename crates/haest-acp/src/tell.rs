@@ -44,6 +44,12 @@ impl Teller {
     /// error body or a mod wrote, so it is [`approval_preview`], as a call's
     /// title is.
     pub(crate) fn notice(&self, level: Level, text: &str) {
+        self.notice_on(&self.session, level, text);
+    }
+
+    /// [`notice`](Self::notice) about `session` (this one, or a subagent's
+    /// child session).
+    pub(crate) fn notice_on(&self, session: &SessionId, level: Level, text: &str) {
         let text = approval_preview(text);
         let text = text.as_str();
         let severity = match level {
@@ -53,7 +59,8 @@ impl Teller {
             _ => NoticeSeverity::Info,
         };
         if self.caps.notices {
-            return self.tell(SessionUpdate::Notice(Notice::new(severity, text)));
+            let notice = SessionUpdate::Notice(Notice::new(severity, text));
+            return self.send(session, notice);
         }
         let label = match severity {
             NoticeSeverity::Warning => "Warning",
@@ -61,10 +68,8 @@ impl Teller {
             _ => return,
         };
         let quoted: Vec<String> = text.lines().map(|l| format!("> {l}")).collect();
-        self.tell(agent_text(format!(
-            "\n\n> **{label}:**\n{}\n\n",
-            quoted.join("\n")
-        )));
+        let said = format!("\n\n> **{label}:**\n{}\n\n", quoted.join("\n"));
+        self.send(session, agent_text(said));
     }
 }
 

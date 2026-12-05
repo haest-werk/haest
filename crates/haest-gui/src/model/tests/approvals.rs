@@ -220,6 +220,57 @@ fn an_ask_holds_its_own_agents_call_of_a_shared_id() {
     assert!(!s.holds("a1", "call_0"), "the subagent's is answered");
 }
 
+/// What becomes of a subagent's call (asked, allowed by an earlier always,
+/// answered, withdrawn) is said in that subagent's stream, beside the call.
+/// Main's, and a subagent's this window has no stream of, in main's.
+#[test]
+fn an_asks_lines_go_to_its_agents_stream() {
+    let mut s = session();
+    let started = Outbound::SubagentStarted(SubagentStarted::new("reader", "main", "read"));
+    s.apply(&frame(1, 1, Path::subagent("a1"), started));
+    let auto = |what: &str, agent: Option<&str>| {
+        let auto = ApprovalAuto::new("Bash", what);
+        Outbound::ApprovalAuto(agent.map_or(auto.clone(), |a| auto.with_subagent(a)))
+    };
+    let sub_ask = |n| ApprovalAsk::new(n, "Write", "write it", "x").with_subagent("a1");
+    let frames = [
+        auto("run sub", Some("a1")),
+        auto("run main", None),
+        auto("run lost", Some("a9")),
+        Outbound::ApprovalAsk(sub_ask(5)),
+        answered(5, Answer::Deny, Answerer::Terminal),
+        Outbound::ApprovalAsk(sub_ask(6)),
+        Outbound::ApprovalWithdrawn { ask: 6 },
+    ];
+    for (n, body) in (2..).zip(frames) {
+        s.apply(&frame(n, n, main_path(), body));
+    }
+    let notices = |agent| -> String {
+        let kinds = kinds(s.stream(agent).unwrap()).into_iter();
+        let notices = kinds.filter_map(|k| match k {
+            ItemKind::Notice { text, .. } => Some(text.as_str()),
+            _ => None,
+        });
+        notices.collect::<Vec<_>>().join("\n")
+    };
+    let (sub, main) = (notices("a1"), notices(MAIN));
+    for said in ["run sub", "Write asks", "Write: denied", "ask 6 withdrawn"] {
+        assert!(sub.contains(said), "{said} in the subagent's: {sub}");
+    }
+    assert!(
+        main.contains("run main") && main.contains("run lost"),
+        "{main}"
+    );
+    assert!(
+        !main.contains("run sub") && !main.contains("Write"),
+        "{main}"
+    );
+    assert!(
+        s.stream("a9").is_none(),
+        "no stream for a subagent never seen"
+    );
+}
+
 #[test]
 fn a_terminal_ask_is_shown_not_answerable_and_leaves_when_a_tool_answers() {
     let mut s = session();

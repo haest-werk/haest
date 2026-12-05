@@ -1973,6 +1973,13 @@ below).
   (Added), and haest-gui marks that agent's call alone. A haest of 0.11.1
   or older names no subagent: its asks still mark the main agent's calls
   (docs/limitations.md).
+- haest-gui and haest-acp: what became of a subagent's call was said in
+  the main agent's place: haest-gui wrote its ask, its answer, its
+  withdrawal and a call an earlier ALWAYS let through in main's stream,
+  and an editor was told that last one on the main session. Each is now
+  said with the subagent's calls, from the subagent the frame names: in
+  its stream in haest-gui, on its child session in an editor that takes
+  subagents (main's, when the window or the editor never saw it start).
 - haest-acp: an approval ask on a command the client was told of showed
   the command only as the call's title, the model's command. A mod may
   rewrite a command before the gate judges it (a hook's `updatedInput`),
