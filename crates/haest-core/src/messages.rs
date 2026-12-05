@@ -36,8 +36,8 @@ pub(crate) mod usage;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-pub(crate) use known::known_media;
 use known::known_types;
+pub(crate) use known::{has_variant, known_media, left_out_calls};
 pub use tool_change::{ToolChange, ToolChangeMessage};
 pub use usage::Usage;
 pub(crate) use usage::{add_cost, dollars, is_false, real_cost};

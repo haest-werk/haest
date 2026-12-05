@@ -169,7 +169,11 @@ below).
   the one its later changes were made on. Now such a part or change is left
   out and the rest of its message kept; a result whose call was such a part
   is left out with it, so no provider is sent a result without its call.
-  An answer left with nothing to send (every part of it such a part) is
+  Left out on purpose, such a result is not counted in `corrupt_lines`
+  (`ReplayedSession`, `ReplayedRun`), and neither is a message of a role a
+  newer haest adds, which was left out before too: the terminal no longer
+  reports either as a torn line of the session file. An answer left with
+  nothing to send (every part of it such a part) is
   skipped by the providers, so the tool change recorded with it now goes
   right before the next answer that says something, or, with none, is sent
   again with the next request: it never sits right before a user message,

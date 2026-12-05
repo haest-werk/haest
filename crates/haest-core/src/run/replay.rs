@@ -3,7 +3,7 @@
 use super::{RunEnd, RunKey, ToolRecord, TurnState};
 use crate::{
     messages::{Message, ToolCall},
-    session::{Line, SessionRecord, compact, parse_line, split_pending},
+    session::{Line, NewerCalls, SessionRecord, compact, split_pending},
 };
 
 /// A durable run rebuilt from its records ([`replay_run`]): what
@@ -34,8 +34,15 @@ pub struct ReplayedRun {
     pub records: Vec<ToolRecord>,
     /// How the run ended; None for a run that never ended.
     pub end: Option<RunEnd>,
-    /// Lines that are not a record, known records that do not parse, and
-    /// the run's results dropped because the answer with their call was lost.
+    /// Lines that are not a record (a torn final line from a crash
+    /// mid-write), records of a kind haest knows that do not parse, and the
+    /// run's tool results dropped because the answer with their call was
+    /// lost, as [`ReplayedSession::corrupt_lines`] counts them. What a newer
+    /// haest wrote that this one leaves out on purpose is not counted: a
+    /// message of a role it added, a part of a type it added, the result of
+    /// such a part's call.
+    ///
+    /// [`ReplayedSession::corrupt_lines`]: crate::session::ReplayedSession::corrupt_lines
     pub corrupt_lines: usize,
 }
 
@@ -128,12 +135,12 @@ impl ReplayedRun {
 /// ```
 pub fn replay_run(text: &str) -> Option<ReplayedRun> {
     let mut run: Option<ReplayedRun> = None;
-    let mut corrupt = 0;
+    let (mut corrupt, mut newer) = (0, NewerCalls::default());
     for line in text.split('\n') {
         if line.trim().is_empty() {
             continue;
         }
-        match parse_line(line) {
+        match newer.line(line) {
             Line::Record(r) => match *r {
                 SessionRecord::Run {
                     key,

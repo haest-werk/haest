@@ -22,7 +22,7 @@ use std::{io, path::PathBuf};
 
 use serde_json::Value;
 
-use super::{Line, SessionRecord, line_of};
+use super::{Line, NewerCalls, SessionRecord, line_of};
 use crate::messages::Message;
 
 mod cut;
@@ -87,6 +87,10 @@ pub(crate) struct Live {
     /// The highest number of a message the file holds, the dropped ones
     /// too.
     pub(crate) numbered: u64,
+    /// The calls its answers hold that this haest leaves out: a replay
+    /// leaves their results out with them. Kept in `lines`, so a cut keeps
+    /// them with their answer ([`rewind_point`]).
+    pub(crate) newer: NewerCalls,
 }
 
 /// `text`'s lines with what each `rewind` record dropped taken out: the
@@ -96,9 +100,10 @@ pub(crate) struct Live {
 /// A rewind to a number the file never had drops nothing.
 pub(crate) fn live_lines(text: &str) -> Live {
     let mut lines: Vec<(u64, Line)> = Vec::new();
-    let mut numbered = 0;
+    let (mut numbered, mut newer) = (0, NewerCalls::default());
     for raw in text.split('\n').filter(|l| !l.trim().is_empty()) {
         let value: Option<Value> = serde_json::from_str(raw).ok();
+        newer.note(value.as_ref());
         // Counted before its body is read, so how well this haest reads
         // message bodies never moves a number.
         let at = match counted(value.as_ref(), raw) {
@@ -122,7 +127,11 @@ pub(crate) fn live_lines(text: &str) -> Live {
             lines.push((at, line));
         }
     }
-    Live { lines, numbered }
+    Live {
+        lines,
+        numbered,
+        newer,
+    }
 }
 
 /// What a line is to the count of a file's messages.

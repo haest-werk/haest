@@ -9,7 +9,7 @@ use super::{
 };
 use crate::{
     ledger::LedgerSnapshot,
-    messages::{Message, ToolCall, ToolResultMessage},
+    messages::{Message, ToolCall, ToolResultMessage, has_variant, left_out_calls},
     task_board::Task,
 };
 
@@ -37,8 +37,10 @@ pub struct ReplayedSession {
     pub tasks: Option<Vec<Task>>,
     /// Lines that are not a record (a torn final line from a crash mid-write),
     /// records of a kind haest knows that do not parse, and tool results
-    /// dropped because their call was lost: the answer with it, or the call,
-    /// a part of a kind this haest does not know ([`replay`]).
+    /// dropped because the answer with their call was lost ([`replay`]).
+    /// What a newer haest wrote that this one leaves out on purpose is not
+    /// counted: a message of a role it added, a part of a type it added, the
+    /// result of such a part's call.
     pub corrupt_lines: usize,
     /// The highest number a message of the file has, the ones a rewind
     /// dropped too: the next message appended takes this plus 1
@@ -49,32 +51,64 @@ pub struct ReplayedSession {
     pub numbers: MessageNumbers,
 }
 
-/// One line: a record, a line that is someone else's (skipped), or garbage (counted).
+/// One line: a record, a line that is someone else's or a newer haest's
+/// (skipped), or garbage (counted).
 pub(crate) enum Line {
     Record(Box<SessionRecord>),
     Foreign,
     Corrupt,
 }
 
-pub(crate) fn parse_line(line: &str) -> Line {
-    line_of(serde_json::from_str(line).ok())
-}
-
-/// A line read as JSON (None: it is not JSON), as a [`Line`].
+/// A line read as JSON (None: it is not JSON), as a [`Line`]. A `message`
+/// record of a role a newer haest added is foreign, as a record of a kind
+/// haest does not know is: left out on purpose, never counted as corrupt.
 pub(crate) fn line_of(value: Option<Value>) -> Line {
     let Some(Value::Object(obj)) = value else {
         return Line::Corrupt;
     };
-    let known = obj
-        .get("type")
-        .and_then(Value::as_str)
-        .is_some_and(|t| KINDS.contains(&t));
-    if !known {
+    let kind = obj.get("type").and_then(Value::as_str);
+    if !kind.is_some_and(|t| KINDS.contains(&t)) {
         return Line::Foreign;
     }
+    let role = (kind == Some("message"))
+        .then(|| obj.get("message")?.get("role")?.as_str().map(String::from))
+        .flatten();
     match serde_json::from_value(Value::Object(obj)) {
         Ok(r) => Line::Record(Box::new(r)),
+        Err(_) if role.is_some_and(|r| !has_variant::<Message>("role", &r)) => Line::Foreign,
         Err(_) => Line::Corrupt,
+    }
+}
+
+/// The calls among answers' parts that this haest leaves out (of a `type` a
+/// newer haest added), by id, as a file's lines name them: each one's
+/// result is left out with it on purpose, and never counted as corrupt
+/// ([`ReplayedSession::corrupt_lines`]).
+#[derive(Debug, Default)]
+pub(crate) struct NewerCalls(HashSet<String>);
+
+impl NewerCalls {
+    /// Note the left-out calls of `line`, a line read as JSON.
+    pub(crate) fn note(&mut self, line: Option<&Value>) {
+        self.0
+            .extend(line.into_iter().flat_map(left_out_calls).map(String::from));
+    }
+
+    /// Whether `record` is the result of a call left out.
+    pub(crate) fn answered_by(&self, record: &SessionRecord) -> bool {
+        matches!(record, SessionRecord::Message { message: Message::Tool(r), .. }
+            if self.0.contains(&r.tool_call_id))
+    }
+
+    /// `raw`, one line of a file, as a [`Line`], its left-out calls noted;
+    /// the result of one is foreign.
+    pub(crate) fn line(&mut self, raw: &str) -> Line {
+        let value = serde_json::from_str(raw).ok();
+        self.note(value.as_ref());
+        match line_of(value) {
+            Line::Record(r) if self.answered_by(&r) => Line::Foreign,
+            line => line,
+        }
     }
 }
 
@@ -267,16 +301,19 @@ pub(crate) fn summarized(messages: &mut Vec<Message>, cut: usize, summary: &str)
 ///
 /// Blank lines and records of a kind haest does not know are skipped; a line
 /// that is not JSON, or a known record that does not parse, is counted in
-/// [`ReplayedSession::corrupt_lines`]. A compaction keeps its `kept` latest
-/// messages behind the summary. Config, ledger and tasks: the last one wins.
+/// [`ReplayedSession::corrupt_lines`]. What a newer haest wrote that this one
+/// leaves out on purpose is skipped too, never counted: a message of a role
+/// it added, a part of an answer of a type it added (left out of its
+/// message), and the result of such a part's call. A compaction keeps its
+/// `kept` latest messages behind the summary. Config, ledger and tasks: the
+/// last one wins.
 ///
 /// A tool call left without a result (the process was killed mid-tool) comes
 /// back answered with an error saying it was interrupted and may or may not
 /// have run: every provider refuses a call with no result. A tool result
 /// whose call is not in the answer it follows (that answer's record was
-/// lost, as a full disk loses one, or the call was a part a newer haest
-/// added, left out) is dropped and counted in `corrupt_lines`: every
-/// provider refuses a result with no call. The repair
+/// lost, as a full disk loses one) is dropped and counted in
+/// `corrupt_lines`: every provider refuses a result with no call. The repair
 /// is never written, so every replay of the same file gives the same history.
 ///
 /// A `rewind` record drops the messages written before it whose number is
@@ -289,6 +326,8 @@ pub fn replay(text: &str) -> ReplayedSession {
     };
     for (at, line) in live.lines {
         match line {
+            // A newer haest's call's result: left out with its call.
+            Line::Record(r) if live.newer.answered_by(&r) => {}
             Line::Record(r) => {
                 if let SessionRecord::Message { message, .. } = &*r {
                     s.numbers.push(at, message);

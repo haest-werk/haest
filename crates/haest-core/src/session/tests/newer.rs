@@ -7,7 +7,7 @@ use super::*;
 use crate::{
     messages::{StopReason, ToolChange, ToolChangeMessage, ToolResultMessage, UserMessage},
     provider::ToolSpec,
-    run::replay_run,
+    run::{last_session_run, replay_run},
     task_board::TaskStatus,
     testing::{text_answer, tool_answer},
 };
@@ -69,11 +69,13 @@ fn an_answer_keeps_what_this_haest_knows_of_it() {
 
 /// A part a newer haest added that a result answers (a call of a kind this
 /// haest does not know) goes with its result: no provider is sent a result
-/// without its call, and the calls this haest knows keep theirs.
+/// without its call, and the calls this haest knows keep theirs. Left out
+/// on purpose, the result is no corrupt line: it was counted as one, and a
+/// host told the human of a torn line.
 #[test]
 fn a_result_whose_call_was_left_out_goes_with_it() {
     let answer = tool_answer(&[("c1", "Read", json!({"path": "a"}))]);
-    let file = [
+    let lines = [
         line(Message::user("read a")),
         message_line(
             Message::Assistant(answer.clone()),
@@ -81,18 +83,43 @@ fn a_result_whose_call_was_left_out_goes_with_it() {
         ),
         line(result("h1")),
         line(result("c1")),
-    ]
-    .join("\n");
-    let s = replay(&file);
+    ];
+    let s = replay(&lines.join("\n"));
+    let kept = [
+        Message::user("read a"),
+        Message::Assistant(answer),
+        result("c1"),
+    ];
+    assert_eq!((&s.messages[..], s.corrupt_lines), (&kept[..], 0));
+    // The same in a durable run, read alone and from a session file.
+    let run = r#"{"type":"run","t":1,"key":"job-1","inputHash":"0f","base":0}"#;
+    let log = [&[run.to_string()][..], &lines[..]].concat().join("\n");
+    let alone = replay_run(&log).unwrap();
+    assert_eq!((&alone.messages[..], alone.corrupt_lines), (&kept[..], 0));
+    let in_file = last_session_run(&log).unwrap();
     assert_eq!(
-        s.messages,
-        [
-            Message::user("read a"),
-            Message::Assistant(answer),
-            result("c1")
-        ]
+        (&in_file.messages[..], in_file.corrupt_lines),
+        (&kept[..], 0)
     );
-    assert_eq!(s.corrupt_lines, 1, "the result left without its call");
+}
+
+/// A message of a role a newer haest added is left out, as a record of a
+/// kind haest does not know is: it was counted as a corrupt line, and a
+/// host told the human of a torn line.
+#[test]
+fn a_message_of_a_role_this_haest_does_not_know_is_left_out() {
+    let verdict = json!({"role": "verdict", "content": "a newer haest's"});
+    let file = [
+        line(Message::user("hi")),
+        json!({"type": "message", "t": 1, "message": verdict}).to_string(),
+        line(Message::Assistant(text_answer("hello"))),
+    ];
+    let s = replay(&file.join("\n"));
+    let kept = [
+        Message::user("hi"),
+        Message::Assistant(text_answer("hello")),
+    ];
+    assert_eq!((&s.messages[..], s.corrupt_lines), (&kept[..], 0));
 }
 
 /// A tool change a newer haest added is left out, and the rest of its

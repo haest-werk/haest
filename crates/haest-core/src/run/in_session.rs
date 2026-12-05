@@ -93,8 +93,11 @@ impl Found {
     fn of(text: &str, wanted: impl Fn(&RunKey) -> bool) -> Option<ReplayedRun> {
         let mut found = Found::default();
         // What a rewind dropped is not the conversation's, as replay has it.
-        for (_, line) in live_lines(text).lines {
+        let live = live_lines(text);
+        for (_, line) in live.lines {
             match line {
+                // A newer haest's call's result: left out with its call.
+                Line::Record(r) if live.newer.answered_by(&r) => {}
                 Line::Record(r) => found.apply(*r, &wanted),
                 Line::Foreign => {}
                 Line::Corrupt => found.corrupt += 1,
