@@ -24,6 +24,8 @@ mod set;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_base_url;
+#[cfg(test)]
 mod tests_cache_facts;
 #[cfg(test)]
 mod tests_custom;
@@ -35,6 +37,8 @@ mod tests_headers;
 mod tests_pricing;
 #[cfg(test)]
 mod tests_renewed;
+#[cfg(test)]
+mod tests_shared;
 #[cfg(test)]
 mod tests_unreadable;
 
