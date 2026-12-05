@@ -4,8 +4,9 @@
 use std::borrow::Cow;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
+use haest::wire::AskKind;
 
-use super::{Asked, Kind, Status, Target};
+use super::{Asked, Status, Target};
 use crate::render::inert::{hides, shortened};
 
 /// The `app` every report repeats: a report replaces its record whole.
@@ -63,11 +64,12 @@ fn state(status: &Status) -> &'static str {
     }
 }
 
-/// The `kind` word.
-fn kind(kind: Kind) -> &'static str {
+/// The `kind` word: OSC 7501's, which the wire's `AskKind` takes its words
+/// from; a kind OSC 7501 has no word for reports the one that alarms.
+fn kind(kind: AskKind) -> &'static str {
     match kind {
-        Kind::Permission => "permission",
-        Kind::Question => "question",
+        AskKind::Question => "question",
+        _ => "permission",
     }
 }
 
@@ -77,17 +79,13 @@ fn msg(status: &Status) -> Option<Cow<'_, str>> {
     match status {
         Status::Working(text) | Status::Error(text) => Some(Cow::Borrowed(text)),
         Status::Blocked(Asked {
-            kind: Kind::Permission,
-            tool: Some(tool),
-        }) => Some(Cow::Owned(format!("Allow {tool}?"))),
-        Status::Blocked(Asked {
-            kind: Kind::Permission,
-            tool: None,
-        }) => Some(Cow::Borrowed("Waiting for your approval")),
-        Status::Blocked(Asked {
-            kind: Kind::Question,
+            kind: AskKind::Question,
             ..
         }) => Some(Cow::Borrowed("Waiting for your answer")),
+        Status::Blocked(Asked {
+            tool: Some(tool), ..
+        }) => Some(Cow::Owned(format!("Allow {tool}?"))),
+        Status::Blocked(_) => Some(Cow::Borrowed("Waiting for your approval")),
         Status::Idle | Status::Done => None,
     }
 }

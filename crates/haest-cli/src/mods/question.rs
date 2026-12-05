@@ -1,9 +1,12 @@
 //! An approval asked on the terminal: the command as it runs, with nothing in
 //! it that can hide part of it ([`approval_text`]), then what is asked, last.
 
-use haest::mods::{__private::text::squeezed, ApprovalRequest, approval_text};
+use haest::{
+    mods::{__private::text::squeezed, ApprovalRequest, approval_text},
+    wire::AskKind,
+};
 
-use crate::render::{Asked, Kind};
+use crate::render::Asked;
 
 /// A command longer than this many characters is counted where it is asked.
 const LONG: usize = 500;
@@ -20,7 +23,7 @@ pub(super) fn question(req: &ApprovalRequest) -> String {
 /// name when it holds up no call, which may be a file's path.
 pub(super) fn waits(req: &ApprovalRequest) -> Asked {
     Asked {
-        kind: Kind::Permission,
+        kind: AskKind::Permission,
         tool: req.tool_use_id.is_some().then(|| req.tool_name.clone()),
     }
 }

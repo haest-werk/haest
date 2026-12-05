@@ -4,9 +4,9 @@
 //! is, and each line must read back as the value that wrote it.
 
 use haest_wire::{
-    Access, Answer, Answerer, CompactTrigger, Control, Envelope, Framer, Inbound, Inventory,
-    JobEnd, JobInfo, Level, McpServerInfo, Origin, Outbound, Path, Request, Snapshot, State,
-    TaskInfo, TaskState, UnknownWord, decode,
+    Access, Answer, Answerer, AskKind, CompactTrigger, Control, Envelope, Framer, Inbound,
+    Inventory, JobEnd, JobInfo, Level, McpServerInfo, Origin, Outbound, Path, Question, Request,
+    Snapshot, State, TaskInfo, TaskState, UnknownWord, decode,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::json;
@@ -154,7 +154,7 @@ fn every_outbound_frame_is_the_line_it_was() {
             level: Level::Error,
             text: "e".into(),
         },
-        Outbound::ask("a", Level::Warning),
+        ask("a", AskKind::Permission),
         Outbound::Status({
             let mut s = Snapshot::default();
             s.state = State::Running;
@@ -254,13 +254,14 @@ fn every_outbound_frame_is_the_line_it_was() {
 #[test]
 fn a_frames_message_number_and_the_rewind_verb_are_the_lines_they_are() {
     let mut framer = Framer::new("s1").with_clock(|| 1000);
-    let ask = || Outbound::ask("?", Level::Warning);
     pinned(
-        &framer.stamp(Path::main(), ask()),
+        &framer.stamp(Path::main(), ask("?", AskKind::Permission)),
         r#"{"v":1,"sid":"s1","seq":1,"ts":1000,"path":["main"],"type":"ask","text":"?"}"#,
     );
     pinned(
-        &framer.stamp(Path::main(), ask()).with_msg(7),
+        &framer
+            .stamp(Path::main(), ask("?", AskKind::Permission))
+            .with_msg(7),
         r#"{"v":1,"sid":"s1","seq":2,"ts":1000,"path":["main"],"msg":7,"type":"ask","text":"?"}"#,
     );
     let rewind = r#"{"v":1,"id":"r1","type":"control","verb":"rewind","session":"s","to":4}"#;
@@ -296,7 +297,7 @@ fn the_approval_frames_added_since_are_the_lines_they_are() {
             preview: "p".into(),
             key: None,
         },
-        Outbound::ask("a", Level::Warning).with_approval(3),
+        Outbound::Ask(Question::new("a", AskKind::Permission).with_approval(3)),
         Outbound::ApprovalAnswered {
             ask: 3,
             answer: Answer::Deny,
@@ -328,26 +329,41 @@ fn the_approval_frames_added_since_are_the_lines_they_are() {
 }
 
 /// What a terminal's question gained so a peer draws it as the terminal
-/// does: its level, absent for an approval's (`warning`), so the ask lines
-/// above, an approval's, are the lines they were. A line with no level, which
-/// is also every question a haest of 0.11.1 or older wrote, reads as a warning.
+/// does: what it asks, absent for an approval's (`permission`), so the ask
+/// lines above, an approval's, are the lines they were. A line with no kind,
+/// which is also every question a haest of 0.11.1 or older wrote, reads as
+/// an approval.
 #[test]
-fn an_asks_level_is_the_line_it_is() {
+fn an_asks_kind_is_the_line_it_is() {
     let mut framer = Framer::new("s1").with_clock(|| 1000);
     pinned(
-        &framer.stamp(Path::main(), Outbound::ask("Pick one: ", Level::Info)),
-        r#"{"v":1,"sid":"s1","seq":1,"ts":1000,"path":["main"],"type":"ask","text":"Pick one: ","level":"info"}"#,
+        &framer.stamp(Path::main(), ask("Pick one: ", AskKind::Question)),
+        r#"{"v":1,"sid":"s1","seq":1,"ts":1000,"path":["main"],"type":"ask","text":"Pick one: ","kind":"question"}"#,
     );
+    let question = Question::new("a", AskKind::Question).with_approval(3);
     pinned(
-        &framer.stamp(
-            Path::main(),
-            Outbound::ask("a", Level::Info).with_approval(3),
-        ),
-        r#"{"v":1,"sid":"s1","seq":2,"ts":1000,"path":["main"],"type":"ask","text":"a","approval":3,"level":"info"}"#,
+        &framer.stamp(Path::main(), Outbound::Ask(question)),
+        r#"{"v":1,"sid":"s1","seq":2,"ts":1000,"path":["main"],"type":"ask","text":"a","approval":3,"kind":"question"}"#,
     );
     let older = r#"{"type":"ask","text":"Which color? 1-3: "}"#;
     let read: Outbound = serde_json::from_str(older).unwrap();
-    assert_eq!(read, Outbound::ask("Which color? 1-3: ", Level::Warning));
+    assert_eq!(read, ask("Which color? 1-3: ", AskKind::Permission));
+}
+
+/// An ask whose kind is a word a newer haest added is never lost: it reads,
+/// as the approval it may be (RS-INT-11), never as the harmless question.
+#[test]
+fn an_ask_of_a_kind_this_haest_does_not_know_reads_as_an_approval() {
+    let newer = r#"{"type":"ask","text":"a","kind":"something-new"}"#;
+    let read: Outbound = serde_json::from_str(newer).unwrap();
+    assert_eq!(read, ask("a", AskKind::Permission));
+    // The word on its own is still refused: only a frame's reader is lenient.
+    assert!("something-new".parse::<AskKind>().is_err());
+}
+
+/// The ask `text`, asking `kind`.
+fn ask(text: &str, kind: AskKind) -> Outbound {
+    Outbound::Ask(Question::new(text, kind))
 }
 
 /// What a status gained for a host's context meter: the context the last
@@ -461,6 +477,8 @@ fn every_word_is_the_word_it_was() {
     word(Answerer::Peer, "peer");
     word(CompactTrigger::Manual, "manual");
     word(CompactTrigger::Auto, "auto");
+    word(AskKind::Permission, "permission");
+    word(AskKind::Question, "question");
     word(TaskState::Pending, "pending");
     word(TaskState::InProgress, "in_progress");
     word(TaskState::Completed, "completed");

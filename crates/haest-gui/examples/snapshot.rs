@@ -50,7 +50,8 @@ use haest::core::{
 };
 use haest::session::{Body, Frame};
 use haest::wire::{
-    Access, Answer, Control, Envelope, Level, Outbound, Path as WirePath, Request, State, WIRE_V,
+    Access, Answer, AskKind, Control, Envelope, Outbound, Path as WirePath, Question, Request,
+    State, WIRE_V,
 };
 use haest_gui::{
     link::{Cmd, Event, Events, Found, Link, Tag},
@@ -408,8 +409,10 @@ fn fixture(rec: &Path, out: &Path) -> Result<()> {
                 key: Some("rm -rf target/debug/incremental".into()),
             },
             // The same ask on its own terminal: one ask, either side answers.
-            Outbound::ask("Allow Bash: rm -rf target/debug/incremental?", Level::Warning)
-                .with_approval(1),
+            Outbound::Ask(
+                Question::new("Allow Bash: rm -rf target/debug/incremental?", AskKind::Permission)
+                    .with_approval(1),
+            ),
             Outbound::ApprovalAsk {
                 ask: 2,
                 tool_name: "Bash".into(),
@@ -421,10 +424,10 @@ fn fixture(rec: &Path, out: &Path) -> Result<()> {
         ]));
         // A haest whose socket only watches asks at its terminal alone.
         s.sessions.push(extra_session("91d4ee3a6f20", Access::Watch, "anthropic:claude-opus-5-5", t0 + 2_500, vec![
-            Outbound::ask(
+            Outbound::Ask(Question::new(
                 "Allow Bash: sudo launchctl kickstart -k system/com.example.agent?",
-                Level::Warning,
-            ),
+                AskKind::Permission,
+            )),
         ]));
         s.sessions.push(extra_session("c03f6b5e1a88", Access::Watch, "openai:gpt-6.1-sol", t0 + 4_000, vec![
             Outbound::ApprovalAsk {

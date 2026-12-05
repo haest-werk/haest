@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 
-use haest::wire::{Level, Outbound};
+use haest::wire::{AskKind, Outbound};
 use serde_json::{Value, json};
 use support::{ControlDir, FakeModel, Home, LOCAL_KEY, Reply, bash, pty::Pty, reaped::Reaped, ty};
 
@@ -167,13 +167,7 @@ fn a_peer_answers_the_terminals_question() {
     assert_eq!(twin["approval"], asked["ask"], "{twin}");
     // An approval: a watcher draws it as the warning it is.
     let read: Outbound = serde_json::from_value(twin.clone()).unwrap();
-    let warns = matches!(
-        read,
-        Outbound::Ask {
-            level: Level::Warning,
-            ..
-        }
-    );
+    let warns = matches!(read, Outbound::Ask(q) if q.kind == AskKind::Permission);
     assert!(warns, "{twin}");
     let left = child.exits(EXIT_WAIT);
     let screen = pty.screen();

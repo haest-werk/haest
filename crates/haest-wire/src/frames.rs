@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    Answer, Snapshot, Token,
+    Answer, Question, Snapshot, Token,
     words::word_enum,
     work::{JobEnd, JobInfo, TaskInfo},
 };
@@ -40,35 +40,18 @@ word_enum! {
 }
 
 word_enum! {
-    /// How much a [`Outbound::Notice`] or an [`Outbound::Ask`] matters. More
-    /// levels may come: a `match` has a `_` arm.
+    /// How much a [`Outbound::Notice`] matters. More levels may come: a
+    /// `match` has a `_` arm.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     #[non_exhaustive]
     pub enum Level ("level") {
-        /// Nothing to beware of: a line to read, a question that risks
-        /// nothing (an ANVIL block's).
+        /// Needs nothing from the human.
         Info = "info",
-        /// Something to beware of: a step skipped or held while the run goes
-        /// on, or a tool call that waits for the human's approval.
+        /// Something was skipped or held, and the run goes on.
         Warning = "warning",
         /// Something failed.
         Error = "error",
     }
-}
-
-/// The level of an [`Outbound::Ask`] whose frame names none: one from a
-/// haest that wrote none (0.11.1 and older), which cannot say whether it
-/// asks an approval, so it is taken as one.
-fn warning() -> Level {
-    Level::Warning
-}
-
-#[expect(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "serde's skip_serializing_if passes a reference"
-)]
-fn is_warning(level: &Level) -> bool {
-    *level == Level::Warning
 }
 
 word_enum! {
@@ -120,28 +103,9 @@ pub enum Outbound {
         /// The line.
         text: String,
     },
-    /// A question a terminal asks the human, answered there. Made with
-    /// [`Outbound::ask`]; it may gain fields, so a pattern ends in `..`.
-    #[non_exhaustive]
-    Ask {
-        /// The question.
-        text: String,
-        /// The approval ask this question is the terminal's side of (a
-        /// conversation at a terminal also puts its approval asks to its
-        /// peers): that ask's `approval_answered` or `approval_withdrawn`
-        /// ends this question too. None: a question only the terminal asks,
-        /// an approval nobody else may answer among them.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        approval: Option<u64>,
-        /// How much it matters, so a peer draws it as the terminal does:
-        /// [`Level::Warning`] for an approval, [`Level::Info`] for a
-        /// question that warns of nothing (an ANVIL block's, a picker's).
-        /// Absent on the wire: `warning`, which a haest that wrote none
-        /// (0.11.1 and older) means too, since its frame cannot say which
-        /// it asks.
-        #[serde(default = "warning", skip_serializing_if = "is_warning")]
-        level: Level,
-    },
+    /// A question a terminal asks the human, answered there: its text, what
+    /// it asks, and the approval ask it is the other side of, if any.
+    Ask(Question),
     /// The conversation's state changed: a turn started or ended, the model,
     /// effort or session changed, a turn was queued.
     Status(Snapshot),

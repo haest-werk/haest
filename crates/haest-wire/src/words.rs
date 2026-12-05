@@ -93,3 +93,16 @@ macro_rules! word_enum {
 }
 
 pub(crate) use word_enum;
+
+/// A word field read the way a frame's reader must not lose it: a word this
+/// haest knows as itself, any other as `unknown`, the reading that cannot do
+/// harm (RS-INT-11: a newer haest's word never drops the frame, nor reads as
+/// the harmless one). Only a value that is not a string at all is refused.
+pub(crate) fn word_or<'de, D, T>(d: D, unknown: T) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: std::str::FromStr,
+{
+    let word = <String as serde::Deserialize>::deserialize(d)?;
+    Ok(word.parse().unwrap_or(unknown))
+}

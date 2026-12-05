@@ -68,13 +68,8 @@ impl<O: Write, E: Write> Renderer<O, E> {
             (Outbound::Notice { level, text }, _) => self.notice(*level, text),
             // A watcher read the approval ask's line: the terminal's
             // question on the same ask says it again.
-            (
-                Outbound::Ask {
-                    approval: Some(_), ..
-                },
-                _,
-            ) if self.watching => {}
-            (Outbound::Ask { text, level, .. }, _) => self.asked(seq, text, *level),
+            (Outbound::Ask(q), _) if self.watching && q.approval.is_some() => {}
+            (Outbound::Ask(q), _) => self.asked(seq, &q.text, q.kind),
             (Outbound::Status(now), None) => {
                 // Only another program queues input while the prompt is
                 // open (the human's own line waits for it to close).

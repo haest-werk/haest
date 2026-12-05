@@ -47,7 +47,7 @@ fn tmux_pane() -> Target {
 /// An approval waiting, for `Bash`.
 fn approval() -> Status {
     Status::Blocked(Asked {
-        kind: Kind::Permission,
+        kind: AskKind::Permission,
         tool: Some("Bash".into()),
     })
 }

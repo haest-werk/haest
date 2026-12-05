@@ -129,7 +129,7 @@ fn the_status_while_it_waits_holds_nothing_the_request_says() {
     let mod_file = "/Users/someone/.haest/mods/x.js";
     let req = ApprovalRequest::new(mod_file, private).with_input_preview(private);
     let unnamed = Asked {
-        kind: Kind::Permission,
+        kind: AskKind::Permission,
         tool: None,
     };
     assert_eq!(waits(&req), unnamed);
@@ -137,7 +137,7 @@ fn the_status_while_it_waits_holds_nothing_the_request_says() {
         .with_input_preview(private)
         .with_tool_use_id("toolu_1");
     let named = Asked {
-        kind: Kind::Permission,
+        kind: AskKind::Permission,
         tool: Some("Bash".into()),
     };
     assert_eq!(waits(&call), named);

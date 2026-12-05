@@ -3,15 +3,12 @@
 
 use haest::{
     session::Body,
-    wire::{Envelope, Level, Outbound, Path, WIRE_V, now_ms},
+    wire::{AskKind, Envelope, Outbound, Path, Question, WIRE_V, now_ms},
 };
 use tokio::sync::oneshot;
 
 use super::TermUi;
-use crate::{
-    ask,
-    render::{Asked, Kind},
-};
+use crate::{ask, render::Asked};
 
 impl TermUi {
     /// Asks this terminal's own question, answered on the next line (see
@@ -22,8 +19,8 @@ impl TermUi {
     /// approval ask peers were given for the same question. While it is on
     /// the screen, the terminal's status says `asked`. `hidden`: what is
     /// typed to it never shows (an ANVIL `secret`), from its first draw on.
-    /// What `asked` asks sets how it is drawn, here and by every watcher (its
-    /// frame's `level`): an approval as a warning, a question plain.
+    /// What `asked` asks goes on its frame (`kind`), so it is drawn as such
+    /// here and by every watcher: an approval as a warning, a question plain.
     pub(crate) fn ask(
         &self,
         question: &str,
@@ -32,15 +29,11 @@ impl TermUi {
         hidden: bool,
     ) -> Answering<'_> {
         let (tell, drawn) = oneshot::channel();
-        let level = match asked.kind {
-            Kind::Permission => Level::Warning,
-            Kind::Question => Level::Info,
-        };
-        let ask = Outbound::ask(question, level);
-        let ask = match approval {
+        let ask = Question::new(question, asked.kind);
+        let ask = Outbound::Ask(match approval {
             Some(n) => ask.with_approval(n),
             None => ask,
-        };
+        });
         // Under the terminal's lock: the renderer knows which frame is the
         // question before it can draw that frame.
         let mut term = self.term.lock().unwrap();
@@ -78,7 +71,7 @@ impl TermUi {
         let _terminal = self.stdin.lock().await;
         // The terminal's status says a question waits, never which.
         let asking = Asked {
-            kind: Kind::Question,
+            kind: AskKind::Question,
             tool: None,
         };
         let mut answering = self.ask(question, None, asking, hidden);

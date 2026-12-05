@@ -42,17 +42,22 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 
 ### Breaking changes
 
-- haest-wire: `Outbound::Ask` gains the field `level` (a `Level`):
-  `warning` for an approval, `info` for a question that warns of nothing
+- haest-wire: `Outbound::Ask { text, approval }` is now
+  `Outbound::Ask(Question)`, over the new `#[non_exhaustive]` struct
+  `Question`, as `Outbound::Status` holds a `Snapshot`. Make one with
+  `Question::new(text, kind)`, and name the approval ask it is the other
+  side of with `.with_approval(ask)`; match it as `Outbound::Ask(q)`.
+  `Question` adds the field `kind`, an `AskKind` (also new and
+  `#[non_exhaustive]`), in the words of the terminal status's `kind`:
+  `permission` for an approval, `question` for one that warns of nothing
   (an ANVIL block's, `/theme`'s), so a peer draws a terminal's question as
-  that terminal does. The variant is `#[non_exhaustive]` now: outside
-  haest-wire an ask is made with the new `Outbound::ask(text, level)`, and
-  `Outbound::with_approval(ask)` names the approval ask it is the other side
-  of; a pattern needs `..`. On the wire the field is additive (`WIRE_V`
-  stays 1) and written only when it is not `warning`, so an approval's
-  `ask` line is the line it was, and a line without it, which is every
-  question a haest of 0.11.1 or older sent, reads as `warning`.
-- haest-gui's `model::Ask` gains the field `level` (a `Level`): a struct
+  that terminal does. On the wire the field is additive (`WIRE_V` stays 1)
+  and written only when it is not `permission`, so an approval's `ask` line
+  is the line it was. A line without it, which is every question a haest
+  of 0.11.1 or older sent, reads as `permission`, and so does a kind this
+  haest does not know: such an ask is never dropped, nor shown as
+  harmless.
+- haest-gui: `model::Ask` gains the field `kind` (an `AskKind`): a struct
   literal names it.
 
 ### Fixes
@@ -60,9 +65,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 - haest-cli: `haest ctl events` and `haest attach` drew every question
   another terminal asked in the warning's color, an ANVIL block's
   included, since an `ask` frame could not say which kind it was. They now
-  draw it from its `level`, as that terminal does: an approval as a
-  warning, any other question plain. A haest of 0.11.1 or older sends no
-  level, so its questions still warn.
+  draw it by its `kind`, as that terminal does: an approval as a warning,
+  a question plain. A haest of 0.11.1 or older sends no kind, so its
+  questions still warn.
 - haest-gui: a terminal's question that warns of nothing (an ANVIL
   block's) is an info line in the stream, and its card's shield is not in
   the warning's color.

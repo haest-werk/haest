@@ -6,7 +6,7 @@ use std::io::Write;
 
 use haest::{
     session::{Body, Frame},
-    wire::{Level, Outbound},
+    wire::{AskKind, Outbound},
 };
 use tokio::sync::oneshot;
 
@@ -30,21 +30,20 @@ pub(in crate::render) struct Question {
 /// What `frame`, an `ask`, asks, and the tone it is drawn in.
 fn asks(frame: &Frame) -> (&str, Tone) {
     match &frame.body {
-        Body::Wire(Outbound::Ask { text, level, .. }) => (text, tone(*level)),
+        Body::Wire(Outbound::Ask(q)) => (&q.text, tone(q.kind)),
         // Only an ask is a question (`TermUi::ask` makes it).
         _ => ("", Tone::Plain),
     }
 }
 
-/// How a question at `level` is drawn, at its own terminal and by a watcher
-/// alike: an approval's warning as a warning, one that warns of nothing
-/// (an ANVIL block's, `/theme`'s) plain.
-fn tone(level: Level) -> Tone {
-    match level {
-        Level::Warning => Tone::Warning,
-        Level::Error => Tone::Error,
-        // Info, and a level a newer haest-wire adds.
-        _ => Tone::Plain,
+/// How a question of `kind` is drawn, at its own terminal and by a watcher
+/// alike: an approval as a warning, a question that warns of nothing (an
+/// ANVIL block's, `/theme`'s) plain.
+fn tone(kind: AskKind) -> Tone {
+    match kind {
+        AskKind::Question => Tone::Plain,
+        // Permission, and a kind a newer haest-wire adds: the alarming one.
+        _ => Tone::Warning,
     }
 }
 
@@ -55,7 +54,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// `drawn` is told once it is on the screen, and drops untold if it never
     /// will be (the stream has ended). While it is, the terminal's status
     /// says `asked`. `hidden`: what is typed to it never shows. It is drawn
-    /// in its frame's level.
+    /// as its frame's `kind` says.
     pub(crate) fn answering(
         &mut self,
         frame: Frame,
@@ -85,10 +84,11 @@ impl<O: Write, E: Write> Renderer<O, E> {
         }
     }
 
-    /// Frame `seq` asks `text` at `level`: the terminal's own question is
-    /// drawn with its line open for the answer; any other (a watcher's, or
-    /// one given up before it was drawn) is a line like the rest.
-    pub(in crate::render) fn asked(&mut self, seq: u64, text: &str, level: Level) {
+    /// Frame `seq` asks `text`, a `kind` of question: the terminal's own
+    /// question is drawn with its line open for the answer; any other (a
+    /// watcher's, or one given up before it was drawn) is a line like the
+    /// rest.
+    pub(in crate::render) fn asked(&mut self, seq: u64, text: &str, kind: AskKind) {
         if self
             .question
             .as_ref()
@@ -96,7 +96,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
         {
             self.draw_question();
         } else {
-            self.ask(text, level);
+            self.ask(text, kind);
         }
     }
 
@@ -175,11 +175,11 @@ impl<O: Write, E: Write> Renderer<O, E> {
     }
 
     /// A question nothing on this terminal reads the answer to (a watcher's
-    /// view, or one given up before it was drawn), asked at `level`: a line
-    /// of its own on stderr, so the next line does not join it, in the tone
-    /// its own terminal draws it in. Never in json mode, where every frame
-    /// is its line as it is (`frame`).
-    pub(in crate::render) fn ask(&mut self, question: &str, level: Level) {
-        self.note(tone(level), question);
+    /// view, or one given up before it was drawn), a `kind` of question: a
+    /// line of its own on stderr, so the next line does not join it, in the
+    /// tone its own terminal draws it in. Never in json mode, where every
+    /// frame is its line as it is (`frame`).
+    pub(in crate::render) fn ask(&mut self, question: &str, kind: AskKind) {
+        self.note(tone(kind), question);
     }
 }

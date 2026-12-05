@@ -138,6 +138,7 @@
 
 mod words;
 
+mod ask;
 mod codes;
 mod envelope;
 mod frames;
@@ -150,6 +151,7 @@ mod status;
 mod token;
 mod work;
 
+pub use ask::{AskKind, Question};
 pub use codes::{
     CLOSED, INVALID_REQUEST, MODEL_ERROR, NO_ANSWER, NO_MODEL, OTHER_SESSION, OVER_BUDGET,
     RETRY_LATER, TURN_OPEN, UNKNOWN_MESSAGE,

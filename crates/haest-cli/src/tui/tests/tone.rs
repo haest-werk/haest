@@ -3,6 +3,8 @@
 //! is plain; an approval warns, and is drawn so. Its frame says which, so a
 //! watcher draws it the same.
 
+use haest::wire::AskKind;
+
 use super::{approval::Asked, *};
 
 /// The tone of the next question the pane is handed.
@@ -18,10 +20,10 @@ async fn asked_in(handoffs: &mut UnboundedReceiver<Handoff>) -> render::Tone {
     }
 }
 
-/// The level of an ask frame, if `wire` is one.
-fn ask_level(wire: &Outbound) -> Option<Level> {
+/// What an ask frame asks, if `wire` is one.
+fn ask_kind(wire: &Outbound) -> Option<AskKind> {
     match wire {
-        Outbound::Ask { level, .. } => Some(*level),
+        Outbound::Ask(q) => Some(q.kind),
         _ => None,
     }
 }
@@ -40,15 +42,15 @@ async fn a_question_for_a_line_is_drawn_plain() {
     let asking = ui.clone();
     let line = tokio::spawn(async move { asking.line("Theme 1-3 or a name: ", false).await });
     assert_eq!(asked_in(&mut handoffs).await, render::Tone::Plain);
-    let level = loop {
+    let kind = loop {
         let frame = stream.recv().await.expect("the stream closed");
         if let Body::Wire(wire) = &frame.body
-            && let Some(level) = ask_level(wire)
+            && let Some(kind) = ask_kind(wire)
         {
-            break level;
+            break kind;
         }
     };
-    assert_eq!(level, Level::Info);
+    assert_eq!(kind, AskKind::Question);
     line.abort();
 }
 
@@ -59,6 +61,6 @@ async fn an_approval_is_drawn_as_a_warning() {
     let mut asked = Asked::new();
     let answer = asked.ask();
     assert_eq!(asked_in(&mut asked.handoffs).await, render::Tone::Warning);
-    assert_eq!(asked.next(ask_level).await, Level::Warning);
+    assert_eq!(asked.next(ask_kind).await, AskKind::Permission);
     answer.abort();
 }

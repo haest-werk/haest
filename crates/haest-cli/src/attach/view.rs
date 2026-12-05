@@ -180,9 +180,7 @@ impl View {
                 }
             }
             // A terminal's own question on an approval ask: asked above.
-            Outbound::Ask {
-                approval: Some(_), ..
-            } => Shown::Nothing,
+            Outbound::Ask(q) if q.approval.is_some() => Shown::Nothing,
             _ => Shown::Frame,
         }
     }

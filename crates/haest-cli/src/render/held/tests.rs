@@ -3,17 +3,21 @@ mod tone;
 
 use std::time::Instant;
 
-use haest::{LoopEvent, StopReason, wire::Outbound};
+use haest::{
+    LoopEvent, StopReason,
+    wire::{AskKind, Outbound, Question},
+};
 use tokio::sync::oneshot::{self, error::TryRecvError};
 
 use crate::render::{
-    Asked, Kind, Level, Renderer,
+    Asked, Level, Renderer,
     tests::{read_result, turn_end, wire_frame},
 };
 
 /// Frame `seq` of the stream: the approval `text`.
 pub(crate) fn ask_frame(seq: u64, text: &str) -> haest::session::Frame {
-    wire_frame(seq, Outbound::ask(text, Level::Warning))
+    let ask = Question::new(text, AskKind::Permission);
+    wire_frame(seq, Outbound::Ask(ask))
 }
 
 /// Frame `seq` of the stream: a line for the human.
@@ -31,7 +35,7 @@ pub(crate) fn asking<O: std::io::Write, E: std::io::Write>(
 ) -> oneshot::Receiver<()> {
     let (tell, drawn) = oneshot::channel();
     let asked = Asked {
-        kind: Kind::Permission,
+        kind: AskKind::Permission,
         tool: Some("Bash".into()),
     };
     r.answering(ask_frame(seq, text), tell, asked, false);

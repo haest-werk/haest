@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use haest::core::{LoopEvent, messages::Message};
 use haest::mods::approval_text;
 use haest::session::{Body, Frame};
-use haest::wire::{Access, Answer, Answerer, Level, Outbound, State};
+use haest::wire::{Access, Answer, Answerer, AskKind, Level, Outbound, State};
 
 use super::{
     agents::{AgentTree, MAIN},
@@ -54,9 +54,9 @@ pub struct Ask {
     pub arrived_ts: u64,
     /// The haest asks the same at its own terminal: the first answer counts.
     pub at_terminal: bool,
-    /// How much it matters: `Warning` for an approval, `Info` for a
-    /// terminal's question that warns of nothing (an ANVIL block's).
-    pub level: Level,
+    /// What it asks: an approval (`Permission`), or a terminal's question
+    /// that warns of nothing (`Question`, an ANVIL block's).
+    pub kind: AskKind,
     /// The answer haest-gui sent, while the haest has not confirmed it.
     pub answering: Option<Answer>,
 }
@@ -236,15 +236,14 @@ impl SessionModel {
             }
             // The terminal's side of an approval ask: the same ask, which
             // either side may answer.
-            Outbound::Ask {
-                approval: Some(n), ..
-            } => {
-                if let Some(a) = self.asks.iter_mut().find(|a| a.id == AskId::Approval(*n)) {
-                    a.at_terminal = true;
+            Outbound::Ask(q) => {
+                if let Some(n) = q.approval {
+                    if let Some(a) = self.asks.iter_mut().find(|a| a.id == AskId::Approval(n)) {
+                        a.at_terminal = true;
+                    }
+                    return;
                 }
-            }
-            Outbound::Ask { text, level, .. } => {
-                let text = shown(text);
+                let text = shown(&q.text);
                 let line = format!("Asked on its own terminal: {}", text.trim());
                 self.asks.push(Ask {
                     id: AskId::Terminal(frame.seq),
@@ -255,10 +254,10 @@ impl SessionModel {
                     key: None,
                     arrived_ts: frame.ts,
                     at_terminal: true,
-                    level: *level,
+                    kind: q.kind,
                     answering: None,
                 });
-                self.stream_mut(agent).notice(notice_level(*level), line);
+                self.stream_mut(agent).notice(ask_level(q.kind), line);
             }
             Outbound::Status(now) => {
                 self.state = now.state;
@@ -289,7 +288,7 @@ impl SessionModel {
                     key: key.as_deref().map(shown),
                     arrived_ts: frame.ts,
                     at_terminal: false,
-                    level: Level::Warning,
+                    kind: AskKind::Permission,
                     answering: None,
                 });
                 self.stream_mut(agent).notice(NoticeLevel::Warning, line);
@@ -408,12 +407,23 @@ fn shown(text: &str) -> String {
     approval_text(text).into_owned()
 }
 
-/// How a notice or a terminal's question at `level` shows in the stream.
+/// How a notice at `level` shows in the stream.
 fn notice_level(level: Level) -> NoticeLevel {
     match level {
         Level::Warning => NoticeLevel::Warning,
         Level::Error => NoticeLevel::Error,
         _ => NoticeLevel::Info,
+    }
+}
+
+/// How a terminal's question of `kind` shows in the stream: an approval as
+/// a warning, as its terminal draws it; a question that warns of nothing as
+/// plain information.
+fn ask_level(kind: AskKind) -> NoticeLevel {
+    match kind {
+        AskKind::Question => NoticeLevel::Info,
+        // Permission, and a kind a newer haest asks: the alarming one.
+        _ => NoticeLevel::Warning,
     }
 }
 

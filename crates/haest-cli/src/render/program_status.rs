@@ -32,7 +32,7 @@ mod target;
 
 use std::io::Write;
 
-use haest::StopReason;
+use haest::{StopReason, wire::AskKind};
 
 pub(crate) use self::target::{Target, under_screen};
 use super::Renderer;
@@ -76,19 +76,10 @@ impl Status {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Asked {
     /// The report's `kind`.
-    pub(crate) kind: Kind,
+    pub(crate) kind: AskKind,
     /// The tool whose call the question holds up (`Bash`), if it holds one
     /// up.
     pub(crate) tool: Option<String>,
-}
-
-/// OSC 7501's `kind`: what a `blocked` record waits for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Kind {
-    /// An approval to run a tool call.
-    Permission,
-    /// An answer the human types (an ANVIL block's, `anvil::terminal`).
-    Question,
 }
 
 /// How haest leaves the terminal: the last report it makes.

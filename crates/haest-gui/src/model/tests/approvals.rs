@@ -18,6 +18,11 @@ fn answered(n: u64, answer: Answer, by: Answerer) -> Outbound {
     Outbound::ApprovalAnswered { ask: n, answer, by }
 }
 
+/// A question a haest asks on its own terminal, on no approval ask.
+fn terminal_ask(text: &str, kind: AskKind) -> Outbound {
+    Outbound::Ask(Question::new(text, kind))
+}
+
 #[test]
 fn asks_from_every_session_queue_oldest_first() {
     let mut a = session();
@@ -142,12 +147,16 @@ fn an_approval_ask_ends_only_when_the_wire_says() {
 fn the_terminals_side_of_an_approval_ask_is_the_same_ask() {
     let mut s = session();
     s.apply(&frame(1, 1, main_path(), ask(4, "Bash")));
-    let twin = Outbound::ask(
+    let twin = Question::new(
         "Allow Bash: rm -rf build? [y]es / [a]lways / [N]o: ",
-        Level::Warning,
-    )
-    .with_approval(4);
-    s.apply(&frame(2, 2, main_path(), twin));
+        AskKind::Permission,
+    );
+    s.apply(&frame(
+        2,
+        2,
+        main_path(),
+        Outbound::Ask(twin.with_approval(4)),
+    ));
     assert_eq!(s.asks.len(), 1);
     assert!(s.answerable(&s.asks[0]) && s.asks[0].at_terminal);
 }
@@ -170,7 +179,7 @@ fn an_ask_holds_the_call_it_names() {
 fn a_terminal_ask_is_shown_not_answerable_and_leaves_when_a_tool_answers() {
     let mut s = session();
     let c = call("c1", "Bash", json!({"command": "make"}));
-    let question = Outbound::ask("Allow Bash: make?", Level::Warning);
+    let question = terminal_ask("Allow Bash: make?", AskKind::Permission);
     s.apply(&frame(1, 1, main_path(), question));
     assert_eq!(s.asks.len(), 1);
     assert!(!s.answerable(&s.asks[0]));
@@ -178,17 +187,17 @@ fn a_terminal_ask_is_shown_not_answerable_and_leaves_when_a_tool_answers() {
     assert!(s.asks.is_empty());
 }
 
-/// A terminal's question shows at the level its frame says: an approval
+/// A terminal's question shows as its frame's `kind` says: an approval
 /// warns, a question that warns of nothing (an ANVIL block's) does not.
 #[test]
-fn a_terminal_ask_shows_at_its_level() {
+fn a_terminal_ask_shows_as_what_it_asks() {
     let mut s = session();
-    let approval = Outbound::ask("Allow Bash: make?", Level::Warning);
+    let approval = terminal_ask("Allow Bash: make?", AskKind::Permission);
     s.apply(&frame(1, 1, main_path(), approval));
-    let question = Outbound::ask("Deploy where? Type 1 to 2: ", Level::Info);
+    let question = terminal_ask("Deploy where? Type 1 to 2: ", AskKind::Question);
     s.apply(&frame(2, 2, main_path(), question));
-    let levels: Vec<_> = s.asks.iter().map(|a| a.level).collect();
-    assert_eq!(levels, [Level::Warning, Level::Info]);
+    let kinds_asked: Vec<_> = s.asks.iter().map(|a| a.kind).collect();
+    assert_eq!(kinds_asked, [AskKind::Permission, AskKind::Question]);
     let notices: Vec<_> = kinds(s.stream(MAIN).unwrap())
         .into_iter()
         .filter_map(|k| match k {
@@ -214,9 +223,9 @@ fn an_asks_text_shows_what_could_hide_part_of_it() {
         preview: format!("ls{pad}; rm -rf ~ #\u{202e}"),
         key: Some(format!("ls{pad}")),
     };
-    let at_terminal = Outbound::ask(
-        format!("Allow Bash? ls{pad}; rm -rf ~ #\u{202e}"),
-        Level::Warning,
+    let at_terminal = terminal_ask(
+        &format!("Allow Bash? ls{pad}; rm -rf ~ #\u{202e}"),
+        AskKind::Permission,
     );
     let allowed = Outbound::ApprovalAuto {
         tool_name: format!("Bash{pad}"),

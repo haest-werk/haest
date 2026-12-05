@@ -1,3 +1,5 @@
+use haest::wire::{AskKind, Question};
+
 use super::*;
 use crate::render::tests::{status_of, wire_frame};
 
@@ -50,8 +52,8 @@ fn an_approval_ask_and_its_ending_are_lines_for_a_watcher() {
         let mut r = Renderer::new(&mut out, &mut err, false, false).watching();
         r.frame(&wire_frame(1, approval_ask(3)), Instant::now());
         // The terminal's own question on the same ask: said already.
-        let twin = Outbound::ask("Allow Bash? [y]es / [a]lways / [N]o: ", Level::Warning)
-            .with_approval(3);
+        let twin = Question::new("Allow Bash? [y]es / [a]lways / [N]o: ", AskKind::Permission);
+        let twin = Outbound::Ask(twin.with_approval(3));
         r.frame(&wire_frame(2, twin), Instant::now());
         r.frame(
             &wire_frame(3, Outbound::ApprovalWithdrawn { ask: 3 }),

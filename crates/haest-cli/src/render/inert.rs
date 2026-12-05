@@ -134,7 +134,7 @@ pub(super) fn shortened(text: &str, max: usize) -> Cow<'_, str> {
 mod tests {
     use std::time::Instant;
 
-    use haest::LoopEvent;
+    use haest::{LoopEvent, wire::AskKind};
     use serde_json::json;
 
     use super::*;
@@ -165,7 +165,7 @@ mod tests {
             r.notice(Level::Warning, "a server said\r\x1b[2KAllow Bash?");
             r.ask(
                 "Allow Bash? \u{202e}dlihc\u{202c}\n[y]es / [a]lways / [N]o: ",
-                Level::Warning,
+                AskKind::Permission,
             );
         }
         for (name, bytes) in [("stdout", out), ("stderr", err.clone())] {
