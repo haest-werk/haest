@@ -108,7 +108,9 @@
   name `haest` with the library. Its docs, private items included, get a run
   of their own, with the same flags:
   `RUSTDOCFLAGS="-D warnings --cfg docsrs" cargo +nightly rustdoc -p haest-cli --bin haest --all-features -- --document-private-items`.
-  It writes the CLI's pages over the library's in `target/doc/haest`.
+  It writes the CLI's pages over the library's in `target/doc/haest`,
+  and a later `cargo doc --workspace` counts as fresh and leaves them;
+  `cargo clean --doc` brings the library's pages back.
   Code behind a feature no workspace crate turns on runs only when asked:
   `cargo clippy --workspace --all-targets --no-default-features -- -D warnings`,
   `cargo test -p haest-http --features http`, `cargo test -p haest-http --no-default-features`,

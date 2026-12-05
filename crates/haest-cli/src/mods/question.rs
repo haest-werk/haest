@@ -78,8 +78,8 @@ fn visible(text: &str) -> String {
 }
 
 /// Not whitespace, yet drawn as blank cells or as nothing: the Hangul
-/// fillers, the blank braille pattern, and the default-ignorable code points
-/// [`inert`] leaves as they are.
+/// fillers, the blank braille pattern, the musical null notehead, and the
+/// default-ignorable code points [`inert`] leaves as they are.
 fn blank(c: char) -> bool {
     matches!(c,
         '\u{00ad}' | '\u{034f}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}'
