@@ -13,7 +13,7 @@ use agent_client_protocol::{
     },
 };
 use haest_core::{JsonMap, StopReason, ToolCall, TurnOutcome, remedy::Limit, task_board::Task};
-use haest_mods::{__private::text::squeezed, approval_text};
+use haest_mods::approval_preview;
 use haest_wire::{TaskInfo, TaskState};
 use serde_json::{Value, json};
 
@@ -48,16 +48,10 @@ fn arg<'a>(input: &'a JsonMap, key: &str) -> Option<&'a str> {
 /// What the call does, in a line: the command a shell runs, the file a file
 /// tool touches, the pattern a search looks for; else the tool's name. It
 /// is what the human reads of the call, in the permission dialog too (an
-/// ask is on the call the client was told), so it is [`shown`].
+/// ask is on the call the client was told), so it is [`approval_preview`]:
+/// no run of blank lines or spaces pushes the rest out of sight.
 pub(crate) fn title(name: &str, kind: &str, input: &JsonMap) -> String {
-    shown(&said(name, kind, input))
-}
-
-/// `text` (a call's title, a command, a file's content) as the human
-/// decides on it: its padding counted ([`squeezed`]), so no run of blank
-/// lines or spaces pushes the rest out of sight, then [`approval_text`].
-pub(crate) fn shown(text: &str) -> String {
-    approval_text(&squeezed(text)).into_owned()
+    approval_preview(&said(name, kind, input))
 }
 
 /// [`title`] as the input has it.
@@ -148,7 +142,8 @@ pub(crate) fn new_call(call: &ToolCall, kind: &str, cwd: &Path, status: ToolCall
 /// How a call ended. `text` is what the model read; it is the call's
 /// content, except for an edit that went through, whose diff stays.
 /// `output` is the tool's structured result, `title` the one it gave itself,
-/// which replaces the call's and so is [`shown`] as the call's was.
+/// which replaces the call's and so is [`approval_preview`] as the call's
+/// was.
 pub(crate) fn result_fields(
     kind: &str,
     is_error: bool,
@@ -170,7 +165,7 @@ pub(crate) fn result_fields(
         fields = fields.raw_output(output.clone());
     }
     if let Some(title) = title {
-        fields = fields.title(shown(title));
+        fields = fields.title(approval_preview(title));
     }
     fields
 }

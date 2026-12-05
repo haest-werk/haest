@@ -144,6 +144,7 @@ fn feed(s: &mut SessionModel, events: Vec<LoopEvent>) {
 mod agents;
 mod approvals;
 mod escapes;
+mod previews;
 mod session;
 mod stream;
 mod timeline;

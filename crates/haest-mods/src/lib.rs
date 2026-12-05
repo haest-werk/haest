@@ -246,7 +246,9 @@
 //! example](ApprovalGate#examples) builds such a host. Whatever draws an
 //! ask's text for the human (its tool name, description and preview, at a
 //! terminal, in a window, or read off the wire by a peer) draws it through
-//! [`approval_text`].
+//! [`approval_text`], and a preview where padding could push the rest out
+//! of sight (a box, a dialog, a line cut at its end) through
+//! [`approval_preview`].
 //!
 //! ```
 //! assert!(haest_mods::irreversible_reason("git push --force").is_some());
@@ -322,11 +324,9 @@ pub mod __private {
     /// keeps a terminal from acting on text: haest-cli draws every text
     /// through `inert`, and splits its status reports on what `hides`.
     /// And `allowed_always`, the line haest-cli and haest-acp tell the
-    /// human for a call an earlier ALWAYS let through, and `squeezed`, a
-    /// command's padding counted, which haest-cli's question and haest-acp's
-    /// dialog draw a command or a file's content through.
+    /// human for a call an earlier ALWAYS let through.
     pub mod text {
-        pub use crate::text::{allowed_always, hides, inert, squeezed};
+        pub use crate::text::{allowed_always, hides, inert};
     }
 }
 
@@ -356,4 +356,4 @@ pub use payload::{
 };
 pub use plan::{EXIT_PLAN_TOOL, PLAN_COMMAND, PLAN_PROMPT, PLANNING_TOOLS, PlanMod};
 pub use registry::{CommandOutcome, Mods};
-pub use text::approval_text;
+pub use text::{approval_preview, approval_text};

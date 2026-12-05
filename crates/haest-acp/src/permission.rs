@@ -14,14 +14,14 @@ use agent_client_protocol::v1::schema::{
 };
 use async_trait::async_trait;
 use haest_mods::{
-    ApprovalAnswer, ApprovalRequest, EXIT_PLAN_TOOL, Prompter, SHELL_TOOLS, approval_text,
+    ApprovalAnswer, ApprovalRequest, EXIT_PLAN_TOOL, Prompter, SHELL_TOOLS, approval_preview,
+    approval_text,
 };
 use haest_session::Hub;
 
 use crate::{
     state::{Announced, OnCall, Relay, subagent_session},
     tell::Teller,
-    translate::shown,
 };
 
 /// The option that allows the call.
@@ -181,7 +181,7 @@ fn shell(req: &ApprovalRequest) -> bool {
 
 /// The call `id` made for `req`, titled with its command whole when it is
 /// a shell's (it is what runs), else with its tool's name (a mod file's
-/// path), as [`shown`]. An ask whose tool's name is the absolute path of a
+/// path), as [`approval_preview`]. An ask whose tool's name is the absolute path of a
 /// file, a mod file's load, is located at that file, so the editor can
 /// open what the human lets run; the unload of a deleted one is not, as
 /// there is no file to open. A location is the real path, which the
@@ -198,7 +198,7 @@ fn made(id: String, req: &ApprovalRequest) -> AcpCall {
         command if shell && !command.is_empty() => command,
         _ => req.tool_name.as_str(),
     };
-    let call = AcpCall::new(id, shown(title))
+    let call = AcpCall::new(id, approval_preview(title))
         .kind(kind)
         .status(ToolCallStatus::Pending);
     let file = Path::new(&req.tool_name);
@@ -220,7 +220,7 @@ fn made(id: String, req: &ApprovalRequest) -> AcpCall {
 /// (docs/limitations.md). Why it asks is [`approval_text`]. A client
 /// renders a text block as Markdown (the schema: "Clients SHOULD render
 /// this text as Markdown"), so a preview other than a plan goes as a code
-/// block, written as [`shown`]: a code block keeps every space and does
+/// block, written as [`approval_preview`]: a code block keeps every space and does
 /// not wrap, so its padding is counted. A plan is Markdown,
 /// [`approval_text`], whose renderer folds runs of space.
 fn asked(call: OnCall, req: &ApprovalRequest) -> ToolCallUpdate {
@@ -234,7 +234,7 @@ fn asked(call: OnCall, req: &ApprovalRequest) -> ToolCallUpdate {
     if held.is_empty() && !preview.is_empty() {
         let preview = match req.tool_name.as_str() {
             EXIT_PLAN_TOOL => Some(approval_text(preview).into_owned()),
-            _ => Some(shown(preview))
+            _ => Some(approval_preview(preview))
                 .filter(|p| *p != title)
                 .map(|p| code_block(&p)),
         };

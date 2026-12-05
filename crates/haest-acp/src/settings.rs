@@ -14,7 +14,7 @@ use haest_core::{
     error::report,
     session::{iso_utc, sessions_dir},
 };
-use haest_mods::PLAN_COMMAND;
+use haest_mods::{PLAN_COMMAND, approval_preview};
 use haest_runtime::list_sessions;
 use haest_session::Control;
 
@@ -22,7 +22,6 @@ use crate::{
     Setup, config,
     prompt::session_failed,
     state::{Live, State},
-    translate::shown,
 };
 
 /// Switch plan mode as `mode` says: the `/plan` command, so plan mode's
@@ -101,13 +100,13 @@ pub(crate) async fn list(
 
 /// One saved session as the client list shows it: its preview, the first
 /// line of the human's first question, as its title, shown escaped and
-/// squeezed like a call's title ([`shown`]); a blank preview titles
-/// nothing.
+/// squeezed like a call's title ([`approval_preview`]); a blank preview
+/// titles nothing.
 pub(crate) fn listed(id: String, cwd: PathBuf, modified_ms: u64, preview: &str) -> SessionInfo {
     let info = SessionInfo::new(id, cwd).updated_at(iso_utc(modified_ms));
     match preview.trim() {
         "" => info,
-        preview => info.title(shown(preview)),
+        preview => info.title(approval_preview(preview)),
     }
 }
 

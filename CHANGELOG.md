@@ -404,6 +404,15 @@ below).
   haest-cli's approval question always drew its text with, now in one
   place that haest-cli, haest-gui and haest-acp all draw approval text
   through (Fixes, below).
+- haest-mods: `approval_preview`, an approval ask's preview (a command
+  whole, a file's content) as a front end draws it where padding could
+  push the rest out of sight (a box the human scrolls, a dialog that does
+  not wrap, a line cut at its end): its padding counted instead of drawn,
+  more than 2 blank lines in a row as one `⟨n blank lines⟩` line and more
+  than 8 spaces or tabs in a row as `⟨n spaces⟩`, then `approval_text`.
+  It is how haest-cli's question and haest-acp's dialog already drew a
+  command, now in one place that haest-gui draws through too (Fixes,
+  below).
 - A subagent's tool calls say whose they are: `AgentDeps::with_subagent`
   and `subagent` (haest-core), set by haest-tools for every subagent to
   the id its events go out under; `ToolContext::subagent` and
@@ -1872,6 +1881,14 @@ below).
   draws them. So is the one line of input on every tool card in the
   stream (a command, a path), the card of a call that waits for approval
   included, which showed the same command raw beside the escaped panel.
+- haest-gui: the approval panel showed an ask's preview in a short box
+  you scroll with its padding as it was: hundreds of blank lines, or
+  thousands of spaces, before the part of a command that runs pushed it
+  below the box's fold, the padding haest-cli's question and haest-acp's
+  dialog already counted. So did the one line of input on a call's card,
+  cut at its end: padding between a harmless start and the rest cut the
+  rest off. Both now draw through `haest_mods::approval_preview` (Added),
+  which counts it.
 - haest-acp: the permission dialog an editor shows for an approval ask
   held raw text a human decides on: the title of the call the ask is on
   (its command or path, told to the client before the ask), the

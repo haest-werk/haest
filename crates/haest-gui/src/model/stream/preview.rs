@@ -1,13 +1,15 @@
 //! One line for a tool call's card: what the call does.
 
-use haest::mods::approval_text;
+use haest::mods::approval_preview;
 use serde_json::{Map, Value};
 
 /// One line that says what a call does: a shell command whole, a path, or
-/// the input as compact JSON. It is [`approval_text`], escaped before it
-/// is made one line, so a carriage return or a tab shows as what it is
-/// rather than as a space: on a call that waits for approval this is the
-/// command the human allows, the same card before and after the answer.
+/// the input as compact JSON. It is [`approval_preview`], escaped and its
+/// padding counted before it is made one line and cut, so a carriage
+/// return or a tab shows as what it is rather than as a space, and no
+/// padding pushes the rest past the cut: on a call that waits for approval
+/// this is the command the human allows, the same card before and after
+/// the answer.
 pub fn input_preview(tool: &str, input: &Map<String, Value>) -> String {
     const KEYS: [&str; 8] = [
         "command",
@@ -31,7 +33,7 @@ pub fn input_preview(tool: &str, input: &Map<String, Value>) -> String {
         None if input.is_empty() => String::new(),
         None => Value::Object(input.clone()).to_string(),
     };
-    one_line(&approval_text(&line), 240)
+    one_line(&approval_preview(&line), 240)
 }
 
 /// `text` on one line, at most `max` chars, an ellipsis when cut.

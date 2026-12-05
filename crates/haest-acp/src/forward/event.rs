@@ -9,13 +9,14 @@ use agent_client_protocol::v1::schema::{
 use haest_core::{
     AssistantMessage, AssistantPart, LoopEvent, StopReason, ToolCall, ToolOutput, ToolResultMessage,
 };
+use haest_mods::approval_preview;
 use haest_wire::Level;
 
 use super::{Forwarder, Said};
 use crate::{
     state::Held,
     tell::{agent_text, agent_thought},
-    translate::{call_fields, new_call, result_fields, shown, tool_kind},
+    translate::{call_fields, new_call, result_fields, tool_kind},
 };
 
 impl Forwarder {
@@ -59,7 +60,7 @@ impl Forwarder {
             // model's, so shown as every title is.
             LoopEvent::ToolCallStart { id, name } => {
                 let kind = tool_kind(&self.kind(name));
-                let title = shown(name);
+                let title = approval_preview(name);
                 let call = AcpCall::new(id.clone(), title.clone())
                     .kind(kind)
                     .status(ToolCallStatus::Pending);

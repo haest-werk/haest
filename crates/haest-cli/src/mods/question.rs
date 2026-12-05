@@ -2,7 +2,7 @@
 //! it that can hide part of it ([`approval_text`]), then what is asked, last.
 
 use haest::{
-    mods::{__private::text::squeezed, ApprovalRequest, approval_text},
+    mods::{ApprovalRequest, approval_preview, approval_text},
     wire::AskKind,
 };
 
@@ -40,8 +40,7 @@ fn asked(req: &ApprovalRequest) -> String {
     if preview.is_empty() || preview == req.description.trim() {
         return asked;
     }
-    let counted = squeezed(preview);
-    let command = approval_text(&counted);
+    let command = approval_preview(preview);
     let (lines, chars) = (command.lines().count(), command.chars().count());
     let above = match (lines, chars > LONG) {
         (1, false) => String::new(),

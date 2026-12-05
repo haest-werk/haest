@@ -1,6 +1,6 @@
-//! An approval ask's text as a front end draws it ([`approval_text`]), and
-//! the part of its escape every text a terminal draws goes through
-//! ([`inert`]).
+//! An approval ask's text as a front end draws it ([`approval_text`], and
+//! [`approval_preview`] where padding could hide part of it), and the part
+//! of its escape every text a terminal draws goes through ([`inert`]).
 
 use std::borrow::Cow;
 
@@ -124,21 +124,40 @@ fn pads(c: char) -> bool {
     c == ' ' || c == '\t'
 }
 
-/// `text` with its padding counted instead of drawn, so no padding can push
-/// the rest of a command off the screen, or out of a dialog that does not
-/// wrap: more than 2 blank lines in a row as one `⟨n blank lines⟩` line,
-/// and more than 8 spaces or tabs in a row as `⟨n spaces⟩`. Bash does not
-/// care how much space separates its words, and inside quotes the count
-/// says exactly what is there. Draw the result through [`approval_text`].
+/// `text`, an approval ask's preview (a command whole, a file's content), as
+/// a front end draws it where padding could push the rest out of sight: a
+/// box the human scrolls, a dialog that does not wrap, a line cut at its
+/// end. Its padding is counted instead of drawn, then it is
+/// [`approval_text`].
+///
+/// More than 2 blank lines in a row show as one `⟨n blank lines⟩` line, and
+/// more than 8 spaces or tabs in a row as `⟨n spaces⟩` (`⟨n tabs⟩`,
+/// `⟨n spaces and tabs⟩`). An indentation up to 40 columns stays as it is,
+/// so a script's nesting reads as written. Bash does not care how much
+/// space separates its words, and inside quotes the count says exactly
+/// what is there.
+///
+/// # Examples
 ///
 /// ```
-/// use haest_mods::__private::text::squeezed;
+/// use haest_mods::approval_preview;
 ///
-/// let padded = format!("ls{}; rm -rf ~\n\n\n\nx", " ".repeat(300));
-/// assert_eq!(squeezed(&padded), "ls⟨300 spaces⟩; rm -rf ~\n⟨3 blank lines⟩\nx");
+/// // Blank lines before the command that runs would push it out of sight.
+/// let padded = format!("make{}rm -rf ~", "\n".repeat(300));
+/// assert_eq!(approval_preview(&padded), "make\n⟨299 blank lines⟩\nrm -rf ~");
+/// let padded = format!("ls{}; rm -rf ~", " ".repeat(300));
+/// assert_eq!(approval_preview(&padded), "ls⟨300 spaces⟩; rm -rf ~");
+/// // And what could hide or reorder part of it shows as its escape.
+/// assert_eq!(approval_preview("echo \u{202e}~ fr- mr"), r"echo \u{202e}~ fr- mr");
 /// ```
 #[must_use]
-pub fn squeezed(text: &str) -> String {
+pub fn approval_preview(text: &str) -> String {
+    approval_text(&squeezed(text)).into_owned()
+}
+
+/// `text` with its padding counted instead of drawn, as
+/// [`approval_preview`] says, before it escapes it.
+fn squeezed(text: &str) -> String {
     // A newline that ends the text ends its last line; it starts no blank one.
     let (lines, end) = match text.strip_suffix('\n') {
         Some(lines) => (lines, "\n"),

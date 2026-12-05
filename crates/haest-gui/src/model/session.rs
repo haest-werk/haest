@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use haest::core::{LoopEvent, messages::Message};
-use haest::mods::approval_text;
+use haest::mods::{approval_preview, approval_text};
 use haest::session::{Body, Frame};
 use haest::wire::{Access, Answer, Answerer, AskKind, Level, Outbound, State};
 
@@ -304,7 +304,9 @@ impl SessionModel {
                     // A haest of 0.11.1 or older names no subagent.
                     agent: a.subagent.clone().unwrap_or_else(|| MAIN.into()),
                     description,
-                    preview: shown(&a.preview),
+                    // The panel's box is short: padding is counted, so it
+                    // never pushes the part that runs below the fold.
+                    preview: approval_preview(&a.preview),
                     key: a.key.as_deref().map(shown),
                     arrived_ts: frame.ts,
                     at_terminal: false,
@@ -419,8 +421,9 @@ impl SessionModel {
     }
 }
 
-/// An ask's `text` (its tool, description, preview or key, or a terminal's
-/// question) as the views draw it ([`approval_text`]).
+/// An ask's `text` (its tool, description or key, or a terminal's
+/// question) as the views draw it ([`approval_text`]). Its preview is
+/// [`approval_preview`].
 fn shown(text: &str) -> String {
     approval_text(text).into_owned()
 }

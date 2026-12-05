@@ -11,7 +11,7 @@ use agent_client_protocol::v1::schema::{
     SessionId, SessionUpdate, StateUpdate, SubagentUpdate,
 };
 use haest_core::{Effort, ToolSourceRef};
-use haest_mods::__private::text::allowed_always;
+use haest_mods::{__private::text::allowed_always, approval_preview};
 use haest_session::{Body, Frame, Subscription};
 use haest_wire::{Level, Outbound, Snapshot, SubagentStarted, TaskInfo};
 use tokio::sync::{oneshot, watch};
@@ -20,7 +20,7 @@ use crate::{
     config,
     state::{Announced, subagent_session},
     tell::Teller,
-    translate::{shown, stream_plan},
+    translate::stream_plan,
 };
 
 mod event;
@@ -151,8 +151,8 @@ impl Forwarder {
                 let parent = parent.unwrap_or_else(|| self.tell.session.clone());
                 let session = subagent_session(&self.tell.session, id);
                 let started = SubagentUpdate::new(session.clone())
-                    .title(shown(name))
-                    .description(shown(description))
+                    .title(approval_preview(name))
+                    .description(approval_preview(description))
                     .state(StateUpdate::Running(RunningStateUpdate::new()));
                 self.tell
                     .send(&parent, SessionUpdate::SubagentUpdate(started));
