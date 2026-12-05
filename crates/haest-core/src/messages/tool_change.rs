@@ -76,7 +76,10 @@ use crate::provider::ToolSpec;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolChangeMessage {
     /// The changes, in the order the model reads them: the tools taken out,
-    /// then the tools put in.
+    /// then the tools put in. Read from a session file, a change of a `type`
+    /// a newer haest added is left out and the rest kept, the baseline with
+    /// them.
+    #[serde(deserialize_with = "super::known::known_types")]
     pub changes: Vec<ToolChange>,
     /// The `tools` array the conversation's requests sent until this change,
     /// on the first change since the conversation began or was compacted;

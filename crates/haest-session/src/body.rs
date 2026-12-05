@@ -80,10 +80,34 @@ impl Classify for Body {
 
 #[cfg(test)]
 mod tests {
-    use haest_core::{StopReason, Usage};
+    use haest_core::{StopReason, Usage, testing::text_answer};
     use haest_wire::{Framer, Path};
 
     use super::*;
+
+    /// An `assistant` frame with a part a newer haest added is kept, the
+    /// part left out: a peer that skipped it lost the whole answer.
+    #[test]
+    fn an_answer_with_a_part_this_haest_does_not_know_is_kept() {
+        let said = LoopEvent::Assistant {
+            message: text_answer("hello"),
+        };
+        let frame = Framer::new("s1").stamp(Path::main(), Body::Loop(said));
+        let mut line = serde_json::to_value(&frame).unwrap();
+        let hologram = serde_json::json!({"type": "hologram", "frames": 3});
+        line["message"]["content"]
+            .as_array_mut()
+            .unwrap()
+            .push(hologram);
+        let back = serde_json::from_value::<Frame>(line).map(|f| f.body);
+        assert!(
+            matches!(
+                &back,
+                Ok(Body::Loop(LoopEvent::Assistant { message })) if *message == text_answer("hello")
+            ),
+            "{back:?}"
+        );
+    }
 
     /// A `turn_end` whose stop reason a newer haest added is kept: a peer
     /// that skipped it would wait on that turn for good.

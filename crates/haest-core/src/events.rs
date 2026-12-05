@@ -6,7 +6,8 @@
 //! with `serde_json::from_str::<LoopEvent>`). A word a newer haest adds never
 //! loses the event: a stop reason this one does not know reads as `error`, a
 //! `turn_end`'s limit set by a setting it does not know as none, and a media
-//! part of a kind it does not know is left out. One turn emits:
+//! part or an answer's part of a kind it does not know is left out. One turn
+//! emits:
 //!
 //! 1. [`LoopEvent::User`] for the turn's input;
 //! 2. per model call: [`LoopEvent::ModelStart`], the stream's

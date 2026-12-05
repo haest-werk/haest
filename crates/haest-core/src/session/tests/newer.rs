@@ -1,18 +1,163 @@
-//! A session file a newer haest wrote, with words this haest does not know.
+//! A session file a newer haest wrote, with words and kinds of part this
+//! haest does not know.
+
+use serde_json::json;
 
 use super::*;
 use crate::{
-    messages::{StopReason, UserMessage},
+    messages::{StopReason, ToolChange, ToolChangeMessage, ToolResultMessage, UserMessage},
+    provider::ToolSpec,
     run::replay_run,
     task_board::TaskStatus,
-    testing::text_answer,
+    testing::{text_answer, tool_answer},
 };
 
 /// A `message` record holding `message`, with its message changed by `edit`.
 fn message_line(message: Message, edit: impl FnOnce(&mut Value)) -> String {
     let mut message = serde_json::to_value(message).unwrap();
     edit(&mut message);
-    serde_json::json!({"type": "message", "t": 1, "message": message}).to_string()
+    json!({"type": "message", "t": 1, "message": message}).to_string()
+}
+
+/// The `message` record of `message` as it is.
+fn line(message: Message) -> String {
+    message_line(message, |_| {})
+}
+
+/// The answer to call `id`.
+fn result(id: &str) -> Message {
+    Message::Tool(ToolResultMessage {
+        tool_call_id: id.into(),
+        tool_name: "Read".into(),
+        content: "text".into(),
+        is_error: false,
+        media: Vec::new(),
+    })
+}
+
+/// `part` put first in the `content` of an answer's JSON.
+fn with_part(part: Value) -> impl FnOnce(&mut Value) {
+    move |answer| answer["content"].as_array_mut().unwrap().insert(0, part)
+}
+
+/// A part of an answer that a newer haest added is left out and the answer
+/// kept, with its calls and their results: the whole answer was lost on
+/// resume, and the results of its calls with it.
+#[test]
+fn an_answer_keeps_what_this_haest_knows_of_it() {
+    let answer = tool_answer(&[("c1", "Read", json!({"path": "a"}))]);
+    let file = [
+        line(Message::user("read a")),
+        message_line(
+            Message::Assistant(answer.clone()),
+            with_part(json!({"type": "citation", "url": "https://example.com/"})),
+        ),
+        line(result("c1")),
+    ]
+    .join("\n");
+    let s = replay(&file);
+    assert_eq!(s.corrupt_lines, 0);
+    assert_eq!(
+        s.messages,
+        [
+            Message::user("read a"),
+            Message::Assistant(answer),
+            result("c1")
+        ]
+    );
+}
+
+/// A part a newer haest added that a result answers (a call of a kind this
+/// haest does not know) goes with its result: no provider is sent a result
+/// without its call, and the calls this haest knows keep theirs.
+#[test]
+fn a_result_whose_call_was_left_out_goes_with_it() {
+    let answer = tool_answer(&[("c1", "Read", json!({"path": "a"}))]);
+    let file = [
+        line(Message::user("read a")),
+        message_line(
+            Message::Assistant(answer.clone()),
+            with_part(json!({"type": "hosted_call", "id": "h1", "name": "Fetch"})),
+        ),
+        line(result("h1")),
+        line(result("c1")),
+    ]
+    .join("\n");
+    let s = replay(&file);
+    assert_eq!(
+        s.messages,
+        [
+            Message::user("read a"),
+            Message::Assistant(answer),
+            result("c1")
+        ]
+    );
+    assert_eq!(s.corrupt_lines, 1, "the result left without its call");
+}
+
+/// A tool change a newer haest added is left out, and the rest of its
+/// message kept: the whole message was lost, and with it the baseline, so a
+/// resumed conversation sent another `tools` array than the one its later
+/// changes were made on.
+#[test]
+fn a_tool_change_keeps_what_this_haest_knows_of_it() {
+    let tool = |name: &str| ToolSpec {
+        name: name.into(),
+        description: "d".into(),
+        parameters: json!({"type": "object"}),
+    };
+    let change = Message::ToolChange(ToolChangeMessage {
+        changes: vec![
+            ToolChange::Removed {
+                name: "Clock".into(),
+            },
+            ToolChange::Added {
+                tool: tool("Lookup"),
+            },
+        ],
+        baseline: Some(vec![tool("Clock")]),
+    });
+    let renamed = json!({"type": "renamed", "from": "Clock", "to": "Time"});
+    let file = [
+        line(Message::user("hi")),
+        message_line(change.clone(), |m| {
+            m["changes"].as_array_mut().unwrap().insert(1, renamed);
+        }),
+        line(Message::Assistant(text_answer("ok"))),
+    ]
+    .join("\n");
+    let s = replay(&file);
+    assert_eq!(s.corrupt_lines, 0);
+    assert_eq!(
+        s.messages,
+        [
+            Message::user("hi"),
+            change,
+            Message::Assistant(text_answer("ok"))
+        ]
+    );
+}
+
+/// A part or a change with no `type`, or one of a known type that does not
+/// read, still makes its record corrupt: only a type this haest does not
+/// know is a newer haest's.
+#[test]
+fn a_part_with_no_type_or_a_broken_one_is_still_refused() {
+    let answer = Message::Assistant(text_answer("hello"));
+    let file = [
+        message_line(answer.clone(), with_part(json!({"text": "no type"}))),
+        message_line(answer, with_part(json!({"type": "text"}))),
+        message_line(
+            Message::ToolChange(ToolChangeMessage {
+                changes: Vec::new(),
+                baseline: None,
+            }),
+            |m| m["changes"] = json!([{"type": "removed"}]),
+        ),
+    ]
+    .join("\n");
+    let s = replay(&file);
+    assert_eq!((s.messages.len(), s.corrupt_lines), (0, 3));
 }
 
 /// A word a newer haest adds never makes its record corrupt, so no message,

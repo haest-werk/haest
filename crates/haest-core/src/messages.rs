@@ -29,12 +29,15 @@
 //! [`Agent::history`]: crate::Agent::history
 //! [`Provider`]: crate::Provider
 
+mod known;
 mod tool_change;
 pub(crate) mod usage;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+pub(crate) use known::known_media;
+use known::known_types;
 pub use tool_change::{ToolChange, ToolChangeMessage};
 pub use usage::Usage;
 pub(crate) use usage::{add_cost, dollars, is_false, real_cost};
@@ -159,26 +162,6 @@ pub struct MediaPart {
     pub name: String,
 }
 
-/// A message's media, read so a part of a kind a newer haest added is left
-/// out and the message kept (RS-INT-11): no kind is safe to take it as, as a
-/// model sent it as another would refuse it or misread it. A part with no
-/// kind, or one that is not a word, is still refused.
-pub(crate) fn known_media<'de, D: serde::Deserializer<'de>>(
-    d: D,
-) -> Result<Vec<MediaPart>, D::Error> {
-    use serde::de::Error as _;
-    let known = |part: &Value| {
-        part.get("kind")
-            .and_then(Value::as_str)
-            .is_none_or(|kind| kind.parse::<MediaKind>().is_ok())
-    };
-    Vec::<Value>::deserialize(d)?
-        .into_iter()
-        .filter(known)
-        .map(|part| MediaPart::deserialize(part).map_err(D::Error::custom))
-        .collect()
-}
-
 /// Input to the model in the user's seat: what the human typed, and also what
 /// the loop sends on their behalf (steering, the turn guard's nudge, a
 /// compaction summary).
@@ -222,7 +205,9 @@ pub struct WebSource {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AssistantMessage {
-    /// The answer's blocks, in stream order.
+    /// The answer's blocks, in stream order. Read from a session file or an
+    /// event, a block of a `type` a newer haest added is left out.
+    #[serde(deserialize_with = "known_types")]
     pub content: Vec<AssistantPart>,
     /// The id of the provider that answered ([`Provider::id`](crate::Provider::id)).
     pub provider: String,

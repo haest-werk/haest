@@ -160,6 +160,18 @@ below).
   carries the same word, and an ACP client's plan shows it beside the
   task (a pending entry: the protocol has no status for it), never as a
   plain to-do. The words on their own stay strict.
+- haest-core: the same for a kind of part a newer haest adds. An answer's
+  part of a `type` haest does not know failed the whole `assistant` frame
+  (a peer lost the answer) and the session file's `message` record (the
+  answer lost on resume, and the results of its calls with it); a tool
+  change of such a `type` lost its whole `tool_change` message, and with it
+  the baseline, so a resumed conversation sent another `tools` array than
+  the one its later changes were made on. Now such a part or change is left
+  out and the rest of its message kept; a result whose call was such a part
+  is left out with it, so no provider is sent a result without its call.
+  The session file is never rewritten: what was left out stays in it for a
+  haest that knows it. A part or a change with no `type`, or one of a known
+  `type` that does not read, is still refused.
 - haest-core: a `turn_end` whose `limit` named a time past any clock
   (`{"setting":"max_turn_minutes","value":1e300}`, from another program
   or a hand-edited stream) panicked whoever read it: `haest ctl events`,

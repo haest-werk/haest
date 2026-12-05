@@ -37,7 +37,8 @@ pub struct ReplayedSession {
     pub tasks: Option<Vec<Task>>,
     /// Lines that are not a record (a torn final line from a crash mid-write),
     /// records of a kind haest knows that do not parse, and tool results
-    /// dropped because the answer with their call was lost ([`replay`]).
+    /// dropped because their call was lost: the answer with it, or the call,
+    /// a part of a kind this haest does not know ([`replay`]).
     pub corrupt_lines: usize,
     /// The highest number a message of the file has, the ones a rewind
     /// dropped too: the next message appended takes this plus 1
@@ -254,8 +255,9 @@ pub(crate) fn summarized(messages: &mut Vec<Message>, cut: usize, summary: &str)
 /// back answered with an error saying it was interrupted and may or may not
 /// have run: every provider refuses a call with no result. A tool result
 /// whose call is not in the answer it follows (that answer's record was
-/// lost, as a full disk loses one) is dropped and counted in
-/// `corrupt_lines`: every provider refuses a result with no call. The repair
+/// lost, as a full disk loses one, or the call was a part a newer haest
+/// added, left out) is dropped and counted in `corrupt_lines`: every
+/// provider refuses a result with no call. The repair
 /// is never written, so every replay of the same file gives the same history.
 ///
 /// A `rewind` record drops the messages written before it whose number is
