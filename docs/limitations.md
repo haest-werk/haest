@@ -502,10 +502,12 @@ Themes:
 Approval asks:
 
 - An ask's text (its tool name, description and command) shows every
-  control character but a newline, every bidi control and every
-  character that draws as nothing or as blank cells as its escape, at the
-  terminal, in haest-gui and in an editor's permission dialog alike, but
-  its letters as they are, right-to-left ones included. Where text is
+  control character and every whitespace character but a space and a
+  newline, every bidi control and every character that draws as nothing
+  or as blank cells as its escape (`\u{202e}`, `\u{3164}`), a tab as
+  `⟨tab⟩`, at the terminal, in haest-gui and in an editor's permission
+  dialog alike, but its letters as they are, right-to-left ones
+  included. Where text is
   laid out by the bidi algorithm (haest-gui, an editor, a terminal that
   does it), the neutral characters between two right-to-left letters
   (`/`, `.`, a space) are drawn right to left with them: `rm ./א/../ב`
@@ -515,10 +517,17 @@ Approval asks:
   read a command with right-to-left letters in it with that in mind.
   Escaping them would make every Hebrew or Arabic name unreadable.
 - In an editor's permission dialog, an edit's or a write's diff is the
-  file's own text, as the editor needs it to show the change truly: a
-  bidi control or a character that draws as nothing in it reaches the
-  editor as it is, and whether it shows is the editor's. The call's
-  title (its path) and why haest asks are escaped.
+  file's own text at the file's real path, as the editor needs them to
+  show the change truly, and a file tool's call is located at that path
+  so the editor can follow it: a bidi control or a character that draws
+  as nothing in the text or the path reaches the editor as it is, and
+  whether it shows is the editor's. The call's title (its path) and why
+  haest asks are escaped.
+- In an editor's permission dialog, the plan an ExitPlanMode ask shows
+  is Markdown, drawn as the editor draws the agent's text. A link
+  reference definition (`[x]: https://...`) or an HTML comment in the
+  plan draws as nothing there, but the model still reads it as part of
+  the plan.
 - A mod may rewrite a call's input before the gate asks on it (a hook's
   `updatedInput`). In an editor's permission dialog, an ask on a command
   then shows the command that runs below the call's title, which is the
@@ -527,7 +536,8 @@ Approval asks:
 - An ask to load a mod file is located at the file, so the editor can
   open it, unless the file's path holds a character `approval_text`
   escapes: a location is the real path, which the editor draws its own
-  way. Then only the call's title, escaped, names the file. The ask to
+  way, and this call has no diff that carries the path anyway. Then only
+  the call's title, escaped, names the file. The ask to
   unload a mod file that was deleted is located nowhere: there is no file
   to open.
 - A call made for an ask the editor was not told of (a mod file's load,

@@ -89,8 +89,8 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   cells could hide part of it. So could the line for a call an earlier
   ALWAYS let through. Every call's title, the ask's description and
   preview, and that line now go through `haest_mods::approval_text`;
-  `rawInput` and an edit's diff still carry the call's input as it is
-  (docs/limitations.md).
+  `rawInput`, an edit's diff and a file tool's location still carry the
+  call's input as it is (docs/limitations.md).
 - haest-acp: an approval ask on an edit or a write (today only a mod's
   own ask) replaced the call's diff in the editor's permission dialog
   with the ask's description: the protocol's tool call update replaces a

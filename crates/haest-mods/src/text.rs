@@ -5,9 +5,8 @@
 use std::borrow::Cow;
 
 /// `text`, an approval ask's tool name, description or preview, as a front
-/// end draws it for the human to decide on: every control character but a
-/// newline, every bidi control and every character that draws as nothing
-/// or as blank cells shows as its escape.
+/// end draws it for the human to decide on: what could hide or reorder
+/// part of it shows as an escape.
 ///
 /// Every control character but a newline, every bidi control, every
 /// character that draws as nothing or as blank cells (zero-width and
