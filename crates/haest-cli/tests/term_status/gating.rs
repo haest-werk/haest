@@ -17,15 +17,31 @@ type Case = (
 );
 
 /// A terminal that takes every report and the bar is told nothing when it
-/// is dumb, the Linux console or a VTE that prints an OSC it does not know,
-/// with --json, with `term_status = off` by flag or by variable, and when
-/// stderr goes into a file.
+/// is dumb, the Linux console, a VTE that prints an OSC it does not know or
+/// GNU screen (in tmux too), with --json, with `term_status = off` by flag
+/// or by variable, and when stderr goes into a file.
 #[test]
 fn nothing_is_reported_where_it_must_not_be() {
-    let cases: [Case; 7] = [
+    let cases: [Case; 9] = [
         ("dumb", &[], &[("TERM", "dumb")]),
         ("console", &[], &[("TERM", "linux")]),
         ("old-vte", &[], &[("VTE_VERSION", "5202")]),
+        (
+            "screen",
+            &[],
+            &[("STY", "4578.ttys025.host"), ("TERM", "screen")],
+        ),
+        (
+            "screen-in-tmux",
+            &[],
+            &[
+                ("STY", "4578.ttys025.host"),
+                ("TERM", "screen"),
+                ("TMUX", "/tmp/tmux-501/default,4242,0"),
+                ("TMUX_PANE", "%12"),
+                ("TERM_PROGRAM", "tmux"),
+            ],
+        ),
         ("json", &["--json"], &[]),
         ("flag-off", &["--term-status", "off"], &[]),
         ("var-off", &[], &[("HAEST_TERM_STATUS", "off")]),

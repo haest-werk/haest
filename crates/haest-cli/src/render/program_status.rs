@@ -34,7 +34,7 @@ use std::io::Write;
 
 use haest::StopReason;
 
-pub(crate) use self::target::Target;
+pub(crate) use self::target::{Target, under_screen};
 use super::Renderer;
 use crate::run::Ended;
 

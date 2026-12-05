@@ -42,7 +42,10 @@ use std::{
 
 use self::answer::{Answer, Scan};
 use super::rgb::Rgb;
-use crate::{modes, render::file_type};
+use crate::{
+    modes,
+    render::{file_type, under_screen},
+};
 
 mod answer;
 
@@ -110,14 +113,6 @@ fn drained(fd: RawFd) -> bool {
 fn drawn_on() -> bool {
     in_the_foreground(libc::STDERR_FILENO)
         && (!io::stdout().is_terminal() || in_the_foreground(libc::STDOUT_FILENO))
-}
-
-/// haest runs under GNU screen, where `var` reads the environment: `STY`
-/// is its own, and a `TERM` of `screen` outside tmux (`TMUX`) may be it,
-/// over SSH too.
-fn under_screen(var: impl Fn(&str) -> Option<String>) -> bool {
-    let screen_term = var("TERM").is_some_and(|t| t.starts_with("screen"));
-    var("STY").is_some() || (screen_term && var("TMUX").is_none())
 }
 
 /// The background `tty` answers, waiting up to `wait` for the answers;

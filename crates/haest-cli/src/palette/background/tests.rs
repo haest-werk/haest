@@ -10,25 +10,9 @@ use std::{
 };
 
 use super::*;
-use crate::{ask::tests::terminal, palette::tests::vars};
+use crate::ask::tests::terminal;
 
 const WHITE: Rgb = (255, 255, 255);
-
-/// Not queried under GNU screen: its own `STY`, or a `TERM` of `screen`
-/// outside tmux.
-#[test]
-fn gnu_screen_is_told_by_sty_or_by_term_outside_tmux() {
-    let screen = |env: &[(&str, &str)]| under_screen(vars(env));
-    let tmux = ("TMUX", "/tmp/tmux-501/default,1,0");
-    assert!(screen(&[("STY", "123.pts-0.host")]));
-    assert!(screen(&[("TERM", "screen")]));
-    assert!(screen(&[("TERM", "screen.xterm-256color")]));
-    assert!(screen(&[("STY", "1.x"), tmux]));
-    assert!(!screen(&[]));
-    assert!(!screen(&[("TERM", "xterm-256color")]));
-    assert!(!screen(&[("TERM", "screen-256color"), tmux]));
-    assert!(!screen(&[("TERM", "tmux-256color"), tmux]));
-}
 
 /// The keys that signal, typed while the keys were raw, are the signals
 /// the terminal would have sent; none where it sends none (no `ISIG`, a

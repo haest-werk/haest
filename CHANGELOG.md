@@ -36,6 +36,16 @@ changed, and they depend on 0.11.1's crates.
   the start after it (`nedo` for `done`). Now a line already on the
   screen ends before the prompt opens, and a start the prompt closed on
   goes on, whole, above the reopened prompt or after the human's line.
+- haest-cli: under GNU screen started inside tmux, the terminal status
+  report (`term_status = auto`) went through tmux's passthrough, as
+  `TMUX` is set there, but the terminal haest writes to is screen, which
+  hands such a sequence on raw: `tmux;` showed as text at each report (a
+  turn's phases and its end, a question, the exit), and what haest wrote
+  next could vanish. Under screen alone the report went raw, which screen
+  drops, but one longer than its buffer (255 bytes in screen 4.0, an
+  error's reason) showed its tail as text. haest now reports nothing
+  under screen (`STY`, or a `TERM` of `screen` outside tmux), in tmux or
+  not, as no report gets through it; under tmux alone nothing changes.
 
 ## 0.11.0 (2026-12-05)
 

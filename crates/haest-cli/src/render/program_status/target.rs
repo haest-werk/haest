@@ -1,8 +1,9 @@
 //! Which reports the terminal haest runs on takes, read from its
 //! environment. Under tmux, which drops OSC 7501, the report goes through
-//! its passthrough as the pane's own record. OSC 9;4 goes only where it is
-//! known to be drawn: a terminal that reads OSC 9 as a notification shows
-//! a bar's `4;3;` as one.
+//! its passthrough as the pane's own record. Under GNU screen, inside tmux
+//! or outside it, none goes ([`under_screen`]). OSC 9;4 goes only where it
+//! is known to be drawn: a terminal that reads OSC 9 as a notification
+//! shows a bar's `4;3;` as one.
 //!
 //! The terminals that draw it, after anstyle-progress 0.1.6 (what cargo
 //! uses), each from the first version that parses it where an older one
@@ -36,12 +37,13 @@ pub(crate) struct Target {
 impl Target {
     /// What the terminal whose environment `var` reads (a variable's value
     /// by its name) takes. None when it takes no report: a VTE before 0.54
-    /// and the Linux console print an OSC they do not know, and a tmux pane
-    /// haest cannot name would have its `clear` wipe every record on the
-    /// terminal outside.
+    /// and the Linux console print an OSC they do not know, GNU screen lets
+    /// none through, and a tmux pane haest cannot name would have its
+    /// `clear` wipe every record on the terminal outside.
     pub(crate) fn of(var: impl Fn(&str) -> Option<String>) -> Option<Self> {
         let old_vte = var("VTE_VERSION").is_some_and(|v| !at_least(&v, &[5400]));
-        if old_vte || var("TERM").is_some_and(|t| t.starts_with("linux")) {
+        let console = var("TERM").is_some_and(|t| t.starts_with("linux"));
+        if old_vte || console || under_screen(&var) {
             return None;
         }
         if var("TMUX").is_some_and(|t| !t.is_empty()) {
@@ -58,6 +60,23 @@ impl Target {
     }
 }
 
+/// haest runs under GNU screen, where `var` reads the environment: `STY`
+/// is its own, and a `TERM` of `screen` outside tmux (`TMUX`) may be it,
+/// over SSH too. `STY` says screen is there whichever of the two runs
+/// inside the other: a screen started in tmux has tmux's variables, and a
+/// tmux started in screen has `STY`.
+///
+/// Nothing haest tells the terminal gets through screen, so it tells it
+/// nothing there: screen drops an OSC it does not know (7501, 9;4) and
+/// prints as text the tail of one past its buffer (255 bytes in 4.0, 767
+/// in 5.0); it hands a DCS's text on raw, so tmux's passthrough shows
+/// `tmux;` on the terminal outside; and its answer to an OSC 11 query can
+/// come after the query is over (`palette/background.rs`).
+pub(crate) fn under_screen(var: impl Fn(&str) -> Option<String>) -> bool {
+    let screen_term = var("TERM").is_some_and(|t| t.starts_with("screen"));
+    var("STY").is_some() || (screen_term && var("TMUX").is_none())
+}
+
 /// The record of tmux pane `%12`: `tmux.12`. None for anything else: an id
 /// outside the protocol's grammar would be ignored.
 fn pane_id(pane: &str) -> Option<String> {
@@ -69,9 +88,9 @@ fn pane_id(pane: &str) -> Option<String> {
 /// The terminal outside any multiplexer draws OSC 9;4 (see the module's
 /// list).
 fn draws_bar(var: &impl Fn(&str) -> Option<String>) -> bool {
-    // screen and Zellij pass the terminal's own variables on, and may not
-    // pass the bar.
-    if var("STY").is_some() || var("ZELLIJ").is_some() {
+    // Zellij passes the terminal's own variables on, and may not pass the
+    // bar.
+    if var("ZELLIJ").is_some() {
         return false;
     }
     let since = |name: &str, min: &[u32]| var(name).is_some_and(|v| at_least(&v, min));
