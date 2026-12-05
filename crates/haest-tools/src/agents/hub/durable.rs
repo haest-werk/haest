@@ -63,7 +63,7 @@ pub(crate) enum AgentRecord {
     /// so an answer still owed is never lost without a word. A foreground
     /// member goes on with its call as ever: the call has no result yet,
     /// so the member's answer reaches the model once, as that result.
-    #[serde(other)]
+    #[serde(other, skip_serializing)]
     Newer,
 }
 
@@ -453,5 +453,17 @@ impl SubagentHub {
         {
             self.taken_in(&text);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AgentRecord;
+
+    /// A newer haest's kind of record is never written here: writing one
+    /// fails.
+    #[test]
+    fn a_newer_haests_record_is_never_written() {
+        assert!(serde_json::to_value(AgentRecord::Newer).is_err());
     }
 }

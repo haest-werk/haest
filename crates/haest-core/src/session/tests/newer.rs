@@ -167,13 +167,15 @@ fn a_tool_change_keeps_what_this_haest_knows_of_it() {
 
 /// A part or a change with no `type`, or one of a known type that does not
 /// read, still makes its record corrupt: only a type this haest does not
-/// know is a newer haest's.
+/// know is a newer haest's. A call's part, a variant that holds a struct of
+/// its own, is no exception.
 #[test]
 fn a_part_with_no_type_or_a_broken_one_is_still_refused() {
     let answer = Message::Assistant(text_answer("hello"));
     let file = [
         message_line(answer.clone(), with_part(json!({"text": "no type"}))),
-        message_line(answer, with_part(json!({"type": "text"}))),
+        message_line(answer.clone(), with_part(json!({"type": "text"}))),
+        message_line(answer, with_part(json!({"type": "tool_call"}))),
         message_line(
             Message::ToolChange(ToolChangeMessage {
                 changes: Vec::new(),
@@ -184,7 +186,7 @@ fn a_part_with_no_type_or_a_broken_one_is_still_refused() {
     ]
     .join("\n");
     let s = replay(&file);
-    assert_eq!((s.messages.len(), s.corrupt_lines), (0, 3));
+    assert_eq!((s.messages.len(), s.corrupt_lines), (0, 4));
 }
 
 /// A word a newer haest adds never makes its record corrupt, so no message,

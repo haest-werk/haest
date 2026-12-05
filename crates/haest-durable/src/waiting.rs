@@ -48,7 +48,7 @@ pub(crate) enum WaitState {
     /// the safe side: a Wait call has no side effects, and the calls after
     /// it have not run (they run when it goes on). At worst the model waits
     /// again.
-    #[serde(other)]
+    #[serde(other, skip_serializing)]
     Newer,
 }
 

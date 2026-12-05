@@ -82,7 +82,7 @@ pub(crate) enum Inner {
     /// here, and it may stand for a step with side effects, so a program
     /// with one is never run again, and its answer says that more of its
     /// calls may have run.
-    #[serde(other)]
+    #[serde(other, skip_serializing)]
     Newer,
 }
 

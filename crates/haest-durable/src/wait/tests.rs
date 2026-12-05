@@ -145,13 +145,20 @@ fn a_wait_a_newer_haest_ended_says_it_ended_and_how_to_wait_again() {
     let resumed = WaitTool.on_resume_call(&call, &records);
     let out = answer(resumed.expect("the records read"));
     over(&out);
+    // What a newer haest's end says, not a message's.
+    assert_eq!(out.content, ended_by_newer(None, Some("deploy")));
     let said = out.content;
     let again = said.contains(WAIT_TOOL_NAME);
     assert!(said.contains("\"deploy\"") && again, "{said}");
-    assert!(!said.contains("message"), "no message came in: {said}");
     // A record of a kind this haest knows that does not read still fails.
     let broken = ToolRecord::new(key, "w1", json!({"wait": "event"}));
     assert!(WaitTool.on_resume_call(&call, &[broken]).is_err());
+}
+
+/// A newer haest's kind of record is never written here: writing one fails.
+#[test]
+fn a_newer_haests_record_is_never_written() {
+    assert!(serde_json::to_value(WaitState::Newer).is_err());
 }
 
 /// A wake this haest reads wins over one a newer haest recorded, wherever

@@ -151,3 +151,9 @@ async fn a_program_in_the_background_with_such_a_record_is_cut_short() {
     let again = (count(&log, "work:a"), count(&log, "on:slow"));
     assert_eq!(again, (1, 0), "run again: {log:?}");
 }
+
+/// A newer haest's kind of record is never written here: writing one fails.
+#[test]
+fn a_newer_haests_record_is_never_written() {
+    assert!(serde_json::to_value(crate::code::resume::Inner::Newer).is_err());
+}
