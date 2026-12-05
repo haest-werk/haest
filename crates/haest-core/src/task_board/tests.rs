@@ -216,3 +216,20 @@ fn a_newer_haests_status_is_kept_as_written() {
     let saved = serde_json::to_value(&saved[0]).unwrap();
     assert_eq!(saved["status"], "cancelled");
 }
+
+/// Every status, each this haest knows and one a newer haest added, reads
+/// back as itself: from its word, and through the session file. An
+/// `Unknown` holding a known word, which would read back as that word's
+/// status, cannot be made (the `compile_fail` example on [`TaskStatus`]).
+#[test]
+fn every_status_reads_back_as_itself() {
+    let line = r#"{"id":"1","subject":"s","status":"pending","updatedAt":4}"#;
+    let newer = TaskStatus::from_word("cancelled");
+    for status in TaskStatus::ALL.iter().cloned().chain([newer]) {
+        assert_eq!(TaskStatus::from_word(status.as_str()), status, "its word");
+        let mut task: Task = serde_json::from_str(line).unwrap();
+        task.status = status.clone();
+        let back: Task = serde_json::from_str(&serde_json::to_string(&task).unwrap()).unwrap();
+        assert_eq!(back.status, status, "through the session file");
+    }
+}

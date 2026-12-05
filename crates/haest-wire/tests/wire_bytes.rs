@@ -388,11 +388,7 @@ fn a_frames_word_this_haest_does_not_know_reads_as_its_safe_word() {
         (
             r#"{"type":"tasks","tasks":[{"id":"1","subject":"ship","status":"blocked"}]}"#,
             Outbound::Tasks {
-                tasks: vec![TaskInfo::new(
-                    "1",
-                    "ship",
-                    TaskState::Unknown("blocked".into()),
-                )],
+                tasks: vec![TaskInfo::new("1", "ship", TaskState::from_word("blocked"))],
             },
         ),
     ];
@@ -643,6 +639,21 @@ fn a_newer_haests_task_state_is_kept_as_written() {
     let line = r#"{"type":"tasks","tasks":[{"id":"1","subject":"ship","status":"cancelled"}]}"#;
     let read: Outbound = serde_json::from_str(line).unwrap();
     assert_eq!(serde_json::to_string(&read).unwrap(), line);
+}
+
+/// Every task state, each this haest knows and one a newer haest added,
+/// reads back as itself: from its word, and through a tasks frame. An
+/// `Unknown` holding a known word, which would read back as that word's
+/// state, cannot be made (the `compile_fail` example on `TaskState`).
+#[test]
+fn every_task_state_reads_back_as_itself() {
+    let newer = TaskState::from_word("cancelled");
+    for state in TaskState::ALL.iter().cloned().chain([newer]) {
+        assert_eq!(TaskState::from_word(state.as_str()), state, "its word");
+        let line = serde_json::to_string(&TaskInfo::new("1", "s", state.clone())).unwrap();
+        let back: TaskInfo = serde_json::from_str(&line).unwrap();
+        assert_eq!(back.status, state, "through a tasks frame");
+    }
 }
 
 /// The inventory a reply carries: camelCase keys, an MCP server's state as

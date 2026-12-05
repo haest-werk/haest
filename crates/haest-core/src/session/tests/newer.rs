@@ -52,7 +52,8 @@ fn a_newer_haests_words_replay() {
     assert_eq!(s.model_spec.as_deref(), Some("openrouter:m2"));
     assert_eq!(s.effort, EffortChange::Unchanged);
     let tasks = s.tasks.unwrap();
-    assert_eq!(tasks[0].status, TaskStatus::Unknown("blocked".into()));
+    let blocked = &tasks[0].status;
+    assert!(matches!(blocked, TaskStatus::Unknown(w) if w.as_str() == "blocked"));
 }
 
 /// A durable run's `run_end` with a stop reason a newer haest added still

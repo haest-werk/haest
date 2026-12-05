@@ -172,4 +172,4 @@ pub use side::{SideAnswer, SideExchange};
 pub use status::{Snapshot, State};
 pub use token::Token;
 pub use words::UnknownWord;
-pub use work::{JobEnd, JobEnded, JobInfo, TaskInfo, TaskState};
+pub use work::{JobEnd, JobEnded, JobInfo, TaskInfo, TaskState, TaskStateWord};

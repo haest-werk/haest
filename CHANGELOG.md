@@ -47,8 +47,11 @@ below).
   human: every kind but `Question` does, an approval and any kind a newer
   haest-wire adds alike. `haest ctl events`, `haest attach`, the terminal
   status report and haest-gui all draw a question by it.
-- haest-wire: `TaskState::from_word`, the state a word names as a frame's
-  reader takes it: one this haest does not know kept as `Unknown`.
+- haest-core and haest-wire: `TaskStatus::from_word` and
+  `TaskState::from_word`, the status a word names as a session file's or a
+  frame's reader takes it: one this haest does not know kept as `Unknown`.
+  The two have one shape: `ALL`, `WORDS`, `from_word`, `as_str`, `Hash`
+  (new on `TaskStatus`), and a `Display` a width pads (`{:12}`).
 
 ### Breaking changes
 
@@ -95,16 +98,19 @@ below).
   `#[non_exhaustive]` now: haest-gui makes it from the frames, so outside
   haest-gui it is read, never built, and a later field breaks nobody.
 - haest-core: `task_board::TaskStatus` gains the variant
-  `Unknown(String)`, a status a newer haest added as its session file has
-  it, and is `#[non_exhaustive]`: a `match` needs a `_` arm. Holding a
-  word, it is no longer `Copy`, and `as_str` borrows it (`&self -> &str`);
-  `task_board::PatchStatus`, which holds one, is no longer `Copy` either.
-  `FromStr` and serde on their own still take only `WORDS`.
-- haest-wire: `TaskState` gains the variant `Unknown(String)`, a state a
-  newer haest added as its frame has it, the way `TaskStatus` keeps one.
-  Holding a word, it is no longer `Copy`, and `as_str` borrows it
-  (`&self -> &str`). `FromStr` and serde on their own still take only the
-  words this haest knows.
+  `Unknown(TaskStatusWord)`, a status a newer haest added as its session
+  file has it, and is `#[non_exhaustive]`: a `match` needs a `_` arm.
+  `TaskStatusWord` is that word, read with `as_str`; only `from_word` and
+  the session file's reader make one, so an `Unknown` never holds a word
+  this haest knows. Holding a word, `TaskStatus` is no longer `Copy`, and
+  `as_str` borrows it (`&self -> &str`); `task_board::PatchStatus`, which
+  holds one, is no longer `Copy` either. `FromStr` and serde on their own
+  still take only `WORDS`.
+- haest-wire: `TaskState` gains the variant `Unknown(TaskStateWord)`, a
+  state a newer haest added as its frame has it, the way `TaskStatus`
+  keeps one, with the same `TaskStateWord` rule. It is no longer `Copy`,
+  and `as_str` borrows it (`&self -> &str`). `FromStr` and serde on their
+  own still take only the words this haest knows.
 - haest-wire: `Outbound::ApprovalAnswered`'s `answer` is an
   `Option<Answer>` now: None is an answer this haest does not know (a
   newer haest's), which may let the call run, so a reader says only that

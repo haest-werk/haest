@@ -47,7 +47,7 @@ use std::{
     sync::{Arc, Mutex, MutexGuard},
 };
 
-pub use task::{NewTask, PatchStatus, Task, TaskError, TaskPatch, TaskStatus};
+pub use task::{NewTask, PatchStatus, Task, TaskError, TaskPatch, TaskStatus, TaskStatusWord};
 
 use crate::{
     deps::{ClockRef, WallClock},
