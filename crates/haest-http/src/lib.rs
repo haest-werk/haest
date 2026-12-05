@@ -123,6 +123,7 @@
 mod client_ref;
 mod endpoint;
 mod error;
+mod header;
 #[cfg(feature = "http")]
 mod http_crate;
 mod redact;
@@ -143,8 +144,8 @@ pub mod testing;
 #[doc(hidden)]
 pub mod __private {
     pub use crate::endpoint::{authority, join_path};
+    pub use crate::header::is_header_name;
     pub use crate::redact::{HeaderNames, REDACTED, UrlDebug, shown_url};
-    pub use crate::request::is_header_name;
     #[cfg(feature = "reqwest")]
     pub use crate::reqwest_client::without_credentials;
 }
