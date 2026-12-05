@@ -172,11 +172,11 @@ pub(crate) struct Announced(Arc<Mutex<HashMap<String, Held>>>);
 pub(crate) struct Held {
     /// The session it is on: the conversation's, or a subagent's child
     /// session for a client that takes subagents.
-    pub(crate) session: SessionId,
+    session: SessionId,
     /// Its content as the forwarder told it (an edit's diff).
-    pub(crate) content: Vec<ToolCallContent>,
+    content: Vec<ToolCallContent>,
     /// An ask on it replaced that content with the ask's own.
-    pub(crate) asked: bool,
+    asked: bool,
 }
 
 impl Held {

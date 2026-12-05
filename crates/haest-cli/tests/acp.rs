@@ -7,7 +7,11 @@ mod permission;
 mod sessions;
 mod support;
 
-use std::{path::PathBuf, process::Stdio, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    process::Stdio,
+    time::Duration,
+};
 
 use agent_client_protocol::{
     ByteStreams, Client, Error, on_receive_notification, on_receive_request,
@@ -154,4 +158,30 @@ where
     // The editor closes the pipes; haest ends its sessions and exits.
     let status = tokio::time::timeout(Duration::from_secs(20), child.wait()).await;
     assert!(status.unwrap().unwrap().success());
+}
+
+/// A client that takes nothing optional.
+fn v1() -> InitializeRequest {
+    InitializeRequest::new(ProtocolVersion::V1)
+}
+
+/// `init`, session/new and one prompt saying `ask`: what the client was
+/// told by the time the prompt answered.
+async fn one_prompt(
+    cx: &ConnectionTo<agent_client_protocol::Agent>,
+    told: &mut Told,
+    cwd: &Path,
+    init: InitializeRequest,
+    ask: &str,
+) -> Result<Vec<Seen>, Error> {
+    cx.send_request(init).block_task().await?;
+    let sid = cx
+        .send_request(NewSessionRequest::new(cwd))
+        .block_task()
+        .await?
+        .session_id;
+    cx.send_request(PromptRequest::new(sid, text(ask)))
+        .block_task()
+        .await?;
+    Ok(told.drain())
 }

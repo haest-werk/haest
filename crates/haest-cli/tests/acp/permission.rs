@@ -1,34 +1,10 @@
 //! The editor's permission dialog: what the human reads of the call an
 //! ask holds up.
 
-use std::path::Path;
-
 use agent_client_protocol::v1::schema::{ClientCapabilities, SubagentCapabilities};
 use serde_json::json;
 
 use super::{support::first_user, *};
-
-/// initialize, session/new and one prompt saying `ask`: what the client
-/// was told by the time the prompt answered.
-async fn one_prompt(
-    cx: &ConnectionTo<agent_client_protocol::Agent>,
-    told: &mut Told,
-    cwd: &Path,
-    ask: &str,
-) -> Result<Vec<Seen>, Error> {
-    cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
-        .block_task()
-        .await?;
-    let sid = cx
-        .send_request(NewSessionRequest::new(cwd))
-        .block_task()
-        .await?
-        .session_id;
-    cx.send_request(PromptRequest::new(sid, text(ask)))
-        .block_task()
-        .await?;
-    Ok(told.drain())
-}
 
 /// The permission requests in `seen`, each with where it is.
 fn asks(seen: &[Seen]) -> Vec<(usize, &Value)> {
@@ -52,7 +28,7 @@ async fn the_command_in_the_permission_dialog_hides_nothing() {
     home.serve(&model);
 
     with_haest(&home, BASH, async |cx, mut told, cwd| {
-        let seen = one_prompt(&cx, &mut told, &cwd, "clean up").await?;
+        let seen = one_prompt(&cx, &mut told, &cwd, v1(), "clean up").await?;
         let asked = asks(&seen).first().map(|(at, _)| *at);
         let asked = asked.unwrap_or_else(|| panic!("no permission asked: {seen:#?}"));
         // What the client holds of the call when the dialog opens.
@@ -97,7 +73,7 @@ async fn an_ask_on_a_write_keeps_the_diff_in_the_permission_dialog() {
 
     let flags = ["--tools", "write", "--mods"];
     with_haest(&home, &flags, async |cx, mut told, cwd| {
-        let seen = one_prompt(&cx, &mut told, &cwd, "write the notes").await?;
+        let seen = one_prompt(&cx, &mut told, &cwd, v1(), "write the notes").await?;
         let asked = asks(&seen);
         let [(_, ask)] = asked[..] else {
             panic!("not one permission asked: {seen:#?}");
@@ -126,26 +102,45 @@ async fn an_ask_on_a_write_keeps_the_diff_in_the_permission_dialog() {
     assert_eq!(notes, "the new notes", "the allowed write ran");
 }
 
-/// A model whose main agent hands `SUBTASK` to a subagent (call
-/// `call-main`), and whose subagent runs `rm -rf build` (call `call-sub`),
-/// which asks.
-fn a_subagent_that_deletes() -> FakeModel {
+/// A model whose main agent hands `SUBTASK` to a subagent (call `main`),
+/// and whose subagent runs `rm -rf build` (call `sub`), which asks.
+fn a_subagent_that_deletes(main: &'static str, sub: &'static str) -> FakeModel {
     let (mut main_calls, mut sub_calls) = (0, 0);
     FakeModel::routed(move |body| {
         let (n, first, last) = if first_user(body).contains("SUBTASK") {
             sub_calls += 1;
             let rm = json!({"command": "rm -rf build", "description": "clean"});
-            (sub_calls, ("call-sub", "Bash", rm), "sub done")
+            (sub_calls, (sub, "Bash", rm), "sub done")
         } else {
             main_calls += 1;
             let task = json!({"description": "sub", "prompt": "SUBTASK: clean up"});
-            (main_calls, ("call-main", "Agent", task), "all done")
+            (main_calls, (main, "Agent", task), "all done")
         };
         Some(match n {
             1 => Reply::ToolWithId(first.0.into(), first.1.into(), first.2),
             _ => Reply::Text(last.into()),
         })
     })
+}
+
+/// The sessions the client was told of call `id` on, each once, in order.
+fn told_on<'a>(seen: &'a [Seen], id: &str) -> Vec<&'a str> {
+    let mut sessions: Vec<&str> = Vec::new();
+    for s in seen {
+        if let Seen::Update(u, session) = s
+            && u["toolCallId"] == id
+            && !sessions.contains(&session.as_str())
+        {
+            sessions.push(session);
+        }
+    }
+    sessions
+}
+
+/// What a client that takes subagents says it takes.
+fn takes_subagents() -> InitializeRequest {
+    let caps = ClientCapabilities::new().subagents(SubagentCapabilities::new());
+    v1().client_capabilities(caps)
 }
 
 /// For a client that takes subagents, a subagent's calls go out on its own
@@ -155,35 +150,21 @@ fn a_subagent_that_deletes() -> FakeModel {
 async fn an_ask_on_a_subagents_call_goes_out_on_the_subagents_session() {
     let home = Home::new("acp-sub-ask");
     std::fs::create_dir_all(home.0.join("w/build")).unwrap();
-    let model = a_subagent_that_deletes();
+    let model = a_subagent_that_deletes("call-main", "call-sub");
     home.serve(&model);
 
     let flags = ["--tools", "bash", "--agents"];
     with_haest(&home, &flags, async |cx, mut told, cwd| {
-        let caps = ClientCapabilities::new().subagents(SubagentCapabilities::new());
-        let init = InitializeRequest::new(ProtocolVersion::V1).client_capabilities(caps);
-        cx.send_request(init).block_task().await?;
-        let new = NewSessionRequest::new(&cwd);
-        let sid = cx.send_request(new).block_task().await?.session_id;
-        let prompt = PromptRequest::new(sid.clone(), text("clean up"));
-        cx.send_request(prompt).block_task().await?;
-        let seen = told.drain();
+        let seen = one_prompt(&cx, &mut told, &cwd, takes_subagents(), "clean up").await?;
         let asked = asks(&seen);
         let ask = asked
             .iter()
             .find(|(_, a)| a["toolCall"]["toolCallId"] == "call-sub");
         let &(_, ask) = ask.unwrap_or_else(|| panic!("the call never asked: {seen:#?}"));
-        let owner = seen.iter().find_map(|s| match s {
-            Seen::Update(u, session) if u["toolCallId"] == "call-sub" => Some(session),
-            _ => None,
-        });
-        let owner = owner.unwrap_or_else(|| panic!("the call was never told: {seen:#?}"));
-        assert_ne!(
-            owner.as_str(),
-            &*sid.0,
-            "a subagent's call is on its session"
-        );
-        assert_eq!(ask["sessionId"], owner.as_str(), "{ask:#}");
+        let (main, sub) = (told_on(&seen, "call-main"), told_on(&seen, "call-sub"));
+        assert_eq!(sub.len(), 1, "{seen:#?}");
+        assert_ne!(sub, main, "a subagent's call is on its session");
+        assert_eq!(ask["sessionId"], sub[0], "{ask:#}");
         Ok(())
     })
     .await;
@@ -223,7 +204,7 @@ async fn an_ask_to_load_a_mod_file_names_the_file_in_the_permission_dialog() {
 
     let flags = ["--tools", "bash", "--mods", "--mod-reload", "ask"];
     with_haest(&home, &flags, async |cx, mut told, cwd| {
-        let seen = one_prompt(&cx, &mut told, &cwd, "make a mod").await?;
+        let seen = one_prompt(&cx, &mut told, &cwd, v1(), "make a mod").await?;
         // The model's own call is call-1; the load's ask is on another.
         let asked = asks(&seen);
         let load = asked

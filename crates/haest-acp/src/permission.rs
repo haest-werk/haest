@@ -2,6 +2,7 @@
 //! `session/request_permission`.
 
 use std::{
+    borrow::Cow,
     path::Path,
     sync::{
         Arc, OnceLock,
@@ -51,45 +52,42 @@ pub(crate) struct AcpPrompter {
 }
 
 /// The tool call an ask is shown on.
-struct On {
+struct On<'t> {
     /// The session the client holds the call in.
     session: SessionId,
     id: String,
     /// The call's content as the client holds it.
     held: Vec<ToolCallContent>,
-    /// It was made for the ask: nothing else tells it how it ends.
-    made: bool,
+    /// The call made for the ask, when it is one: nothing else tells it
+    /// how it ends.
+    made: Option<MadeCall<'t>>,
 }
 
-/// A call made for an ask, which `tell` tells how the ask ended once it is
-/// over: failed, unless the human allowed it. Dropped before an answer
-/// (the gate gave the ask up: a cancelled turn, a timeout), it is told
-/// failed too.
-struct MadeCall<F: FnMut(SessionUpdate)> {
+/// A call made for an ask, told how the ask ended when it drops
+/// ([`ended`]): after the human's `answer`, or with none when the gate
+/// gave the ask up.
+struct MadeCall<'t> {
+    tell: &'t Teller,
     id: String,
-    ended: ToolCallStatus,
-    tell: F,
+    answer: Option<ApprovalAnswer>,
 }
 
-impl<F: FnMut(SessionUpdate)> MadeCall<F> {
-    fn new(id: String, tell: F) -> Self {
-        let ended = ToolCallStatus::Failed;
-        Self { id, ended, tell }
-    }
-
-    /// The human answered the ask: allowed, the call completed.
-    fn answered(&mut self, answer: ApprovalAnswer) {
-        if matches!(answer, ApprovalAnswer::Allow | ApprovalAnswer::AllowAlways) {
-            self.ended = ToolCallStatus::Completed;
-        }
-    }
-}
-
-impl<F: FnMut(SessionUpdate)> Drop for MadeCall<F> {
+impl Drop for MadeCall<'_> {
     fn drop(&mut self) {
-        let fields = ToolCallUpdateFields::new().status(self.ended);
-        let ended = ToolCallUpdate::new(self.id.clone(), fields);
-        (self.tell)(SessionUpdate::ToolCallUpdate(ended));
+        let fields = ToolCallUpdateFields::new().status(ended(self.answer));
+        let update = ToolCallUpdate::new(self.id.clone(), fields);
+        self.tell.tell(SessionUpdate::ToolCallUpdate(update));
+    }
+}
+
+/// How a call made for an ask ends after the human's `answer`: completed
+/// when they allowed it, which says the human allowed it, not that what it
+/// held up ran well; failed when they denied it, or when no answer came
+/// (the gate gave the ask up: a cancelled turn, a timeout).
+fn ended(answer: Option<ApprovalAnswer>) -> ToolCallStatus {
+    match answer {
+        Some(ApprovalAnswer::Allow | ApprovalAnswer::AllowAlways) => ToolCallStatus::Completed,
+        _ => ToolCallStatus::Failed,
     }
 }
 
@@ -99,12 +97,11 @@ impl AcpPrompter {
     /// client that takes subagents), else one made for the ask on this
     /// session (a call of a subagent the client is not shown, a mod file's
     /// load).
-    fn call_for(&self, tell: &Teller, req: &ApprovalRequest) -> On {
+    fn call_for<'t>(&self, tell: &'t Teller, req: &ApprovalRequest) -> On<'t> {
         if let Some(id) = &req.tool_use_id
             && let Some((session, held)) = self.announced.ask(id)
         {
-            let id = id.clone();
-            let made = false;
+            let (id, made) = (id.clone(), None);
             return On {
                 session,
                 id,
@@ -115,13 +112,16 @@ impl AcpPrompter {
         let n = self.unnamed.fetch_add(1, Ordering::Relaxed) + 1;
         let id = format!("approval-{n}");
         tell.tell(SessionUpdate::ToolCall(made(id.clone(), req)));
-        let session = tell.session.clone();
-        let (held, made) = (Vec::new(), true);
+        let made = MadeCall {
+            tell,
+            id: id.clone(),
+            answer: None,
+        };
         On {
-            session,
+            session: tell.session.clone(),
             id,
-            held,
-            made,
+            held: Vec::new(),
+            made: Some(made),
         }
     }
 }
@@ -135,17 +135,19 @@ impl Prompter for AcpPrompter {
         // Everything the stream holds is told first, so the client has the
         // call this ask holds up.
         self.relay.reached(self.hub.last_seq()).await;
-        let on = self.call_for(tell, req);
-        let mut made = on
-            .made
-            .then(|| MadeCall::new(on.id.clone(), |update| tell.tell(update)));
-        let call = asked(on.id, on.held, req);
+        let On {
+            session,
+            id,
+            held,
+            mut made,
+        } = self.call_for(tell, req);
+        let call = asked(id, held, req);
         let options = vec![
             PermissionOption::new(ALLOW, "Allow", PermissionOptionKind::AllowOnce),
             PermissionOption::new(ALWAYS, "Allow always", PermissionOptionKind::AllowAlways),
             PermissionOption::new(DENY, "Deny", PermissionOptionKind::RejectOnce),
         ];
-        let ask = RequestPermissionRequest::new(on.session, call, options);
+        let ask = RequestPermissionRequest::new(session, call, options);
         // Dropped unanswered (the gate gave up), the request is withdrawn.
         let answer = tell.conn.send_request(ask).block_task().await;
         let answer = match answer.map(|a| a.outcome) {
@@ -159,7 +161,7 @@ impl Prompter for AcpPrompter {
             _ => ApprovalAnswer::Deny,
         };
         if let Some(made) = &mut made {
-            made.answered(answer);
+            made.answer = Some(answer);
         }
         answer
     }
@@ -195,8 +197,8 @@ fn made(id: String, req: &ApprovalRequest) -> AcpCall {
         .kind(kind)
         .status(ToolCallStatus::Pending);
     let file = Path::new(&req.tool_name);
-    let plain = approval_text(&req.tool_name) == req.tool_name.as_str();
-    if file.is_absolute() && plain && !shell {
+    let plain = matches!(approval_text(&req.tool_name), Cow::Borrowed(_));
+    if file.is_absolute() && plain {
         call.locations(vec![ToolCallLocation::new(file)])
     } else {
         call

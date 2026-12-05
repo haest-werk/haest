@@ -92,20 +92,8 @@ async fn an_editors_session_teaches_no_anvil_block() {
     let config = home.0.join(".config/haest/config.toml");
     std::fs::write(config, "anvil = [\"choice\"]").unwrap();
 
-    with_haest(&home, BASH, async |cx, _told, cwd| {
-        cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
-            .block_task()
-            .await?;
-        let sid = cx
-            .send_request(NewSessionRequest::new(&cwd))
-            .block_task()
-            .await?
-            .session_id;
-        let done = cx
-            .send_request(PromptRequest::new(sid, text("deploy")))
-            .block_task()
-            .await?;
-        assert_eq!(done.stop_reason, StopReason::EndTurn);
+    with_haest(&home, BASH, async |cx, mut told, cwd| {
+        one_prompt(&cx, &mut told, &cwd, v1(), "deploy").await?;
         Ok(())
     })
     .await;
