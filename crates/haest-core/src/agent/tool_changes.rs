@@ -73,7 +73,11 @@ pub(crate) fn tool_change(
 /// Anthropic refuses it. A change is recorded only with such an answer.
 /// Judged for the provider that just gave it: a later request to another
 /// may send it as nothing (thinking replays only to the one that signed
-/// it), and that provider's converter then places the change.
+/// it), and that provider's converter then places the change. Keep this
+/// gate though the Anthropic converter now places changes: a 0.11.x haest
+/// that resumes the file has no such placing, so a change recorded with an
+/// answer it never sends would go out as `[user, system, user]`, and every
+/// later request of the conversation would be refused.
 pub(crate) fn says_something(answer: &AssistantMessage) -> bool {
     answer.content.iter().any(|part| match part {
         AssistantPart::Text { text } => !text.is_empty(),

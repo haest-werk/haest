@@ -62,10 +62,15 @@ pub(crate) enum AgentRecord {
     /// (`JobRecord`), the reverse of Code's. What the record says is not
     /// known here; at worst it says the member's answer was handed back,
     /// and taking it on hands that answer back again, which says nothing
-    /// false. Failing closed would drop a member mid-task on any new kind
-    /// of record, and the model would start a fresh one to redo its work,
-    /// side effects included. A foreground member's call has no result
-    /// yet, so its answer reaches the model once either way.
+    /// false. Its work does not run again for that: a member taken on goes
+    /// on from its own durable run, which decides what runs, and one whose
+    /// run had ended returns the outcome stored there and runs nothing
+    /// (`agents/run.rs`,
+    /// [`Agent::run_durable`](haest_core::Agent::run_durable)). Failing
+    /// closed would drop a member mid-task on any new kind of record, and
+    /// the model would start a fresh one to redo its work, side effects
+    /// included. A foreground member's call has no result yet, so its
+    /// answer reaches the model once either way.
     #[serde(other, skip_serializing)]
     Newer,
 }
