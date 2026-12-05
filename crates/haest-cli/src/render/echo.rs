@@ -42,13 +42,20 @@ impl<O: Write, E: Write> Renderer<O, E> {
     }
 
     /// The line prompt is, or is about to be, the row after the screen's
-    /// last: a block there gets its blank row before it. The stream is
-    /// drawn on a task of its own, so the frames that end a turn may come
-    /// once the REPL's prompt is open, and `haest attach` keeps it open
-    /// while turns run: what a frame draws above the open prompt is set
-    /// off from it the same way ([`Self::frame`]).
+    /// last: a block there gets its blank row before it. `haest attach`
+    /// keeps the prompt open while turns run, and the REPL's has background
+    /// frames drawn above it: what a frame draws above the open prompt is
+    /// set off from it the same way ([`Self::frame`]).
     pub(super) fn under_the_prompt(&mut self) {
         if self.gap == Gap::Block {
+            // Never held for a question's answer: the question and the
+            // prompt both read the terminal (`TermUi::stdin`), one at a
+            // time. A held row would come once the question is answered,
+            // under whatever it held.
+            debug_assert!(
+                self.held.is_none(),
+                "a question's held output under the open prompt"
+            );
             self.put_line(super::Tone::Plain, String::new());
         }
     }
