@@ -3,7 +3,6 @@
 
 use std::{sync::Arc, time::Instant};
 
-use haest::session::Subscription;
 use tokio::{task::JoinHandle, time::MissedTickBehavior};
 
 use super::{Shown, TermUi};
@@ -19,10 +18,12 @@ impl Drop for ShownToTheEnd {
     }
 }
 
-/// `ui`'s terminal shows `sub`, frame by frame, until the stream closes,
-/// and tells `ui` how far it got after each. The spinner is drawn after
-/// each frame, and every [`SPIN_EVERY`] while it spins.
-pub(crate) fn show(ui: &Arc<TermUi>, mut sub: Subscription) -> JoinHandle<()> {
+/// `ui`'s terminal shows `ui`'s stream from its start, frame by frame,
+/// until the stream closes, and tells `ui` how far it got after each: the
+/// stream whose last frame [`TermUi::shown_so_far`] waits for. The spinner
+/// is drawn after each frame, and every [`SPIN_EVERY`] while it spins.
+pub(crate) fn show(ui: &Arc<TermUi>) -> JoinHandle<()> {
+    let mut sub = ui.lines.hub().subscribe(0);
     let done = ShownToTheEnd(ui.clone());
     tokio::spawn(async move {
         let term = &done.0.term;

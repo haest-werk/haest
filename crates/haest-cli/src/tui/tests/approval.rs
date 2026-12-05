@@ -29,7 +29,7 @@ impl Asked {
         let ui = Arc::new(TermUi::with_hub(renderer.inert_answer(), hub.clone()));
         let (tx, handoffs) = mpsc::unbounded_channel();
         ui.term.lock().unwrap().set_pane(Some(PaneHandle::new(tx)));
-        let shown = term::show(&ui, hub.subscribe(0));
+        let shown = term::show(&ui);
         let terminal = TermPrompter::new(ui, Ok(()));
         let prompter = CliPrompter::Shared(terminal, SessionPrompter::new(hub.clone()));
         Self {

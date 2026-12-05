@@ -26,7 +26,7 @@ async fn a_question_for_a_line_is_drawn_plain() {
     let ui = Arc::new(TermUi::with_hub(renderer.inert_answer(), hub.clone()));
     let (tx, mut handoffs) = mpsc::unbounded_channel();
     ui.term.lock().unwrap().set_pane(Some(PaneHandle::new(tx)));
-    let _shown = term::show(&ui, hub.subscribe(0));
+    let _shown = term::show(&ui);
     let asking = ui.clone();
     let line = tokio::spawn(async move { asking.line("Theme 1-3 or a name: ", false).await });
     assert_eq!(asked_in(&mut handoffs).await, render::Tone::Plain);

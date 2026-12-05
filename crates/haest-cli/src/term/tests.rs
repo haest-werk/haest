@@ -56,7 +56,7 @@ async fn the_prompt_opens_once_the_turn_is_drawn() {
         ui.term.lock().unwrap().prompt_opens(Some(printer));
     };
     let mut shown = None;
-    tokio::join!(opens, async { shown = Some(show(&ui, hub.subscribe(0))) });
+    tokio::join!(opens, async { shown = Some(show(&ui)) });
     hub.close();
     shown.unwrap().await.unwrap();
     let above: Vec<String> = above.try_iter().collect();
@@ -70,7 +70,7 @@ async fn the_prompt_opens_once_the_turn_is_drawn() {
 async fn once_the_stream_has_ended_the_prompt_opens_at_once() {
     let hub = Hub::new("s");
     let ui = terminal(&hub);
-    let shown = show(&ui, hub.subscribe(0));
+    let shown = show(&ui);
     hub.close();
     shown.await.unwrap();
     hub.notice(Level::Info, "after the end");
