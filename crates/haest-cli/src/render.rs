@@ -228,17 +228,16 @@ impl<O: Write, E: Write> Renderer<O, E> {
         tone.paint(text, self.color)
     }
 
+    /// The answer's open line ends: above the prompt while it is open, else
+    /// on stdout, with the start the prompt closed on (`answer_line`).
     fn end_line(&mut self) {
-        if !self.answer_line.is_empty() {
-            let line = std::mem::take(&mut self.answer_line);
+        let line = std::mem::take(&mut self.answer_line);
+        if self.prompting() && !line.is_empty() {
             self.put_line(Tone::Plain, line);
-            self.open_line = false;
-            return;
+        } else if self.open_line {
+            self.put_out(&(line + "\n"));
         }
-        if self.open_line {
-            self.put_out("\n");
-            self.open_line = false;
-        }
+        self.open_line = false;
     }
 
     fn note(&mut self, tone: Tone, text: &str) {

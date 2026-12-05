@@ -25,10 +25,13 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   turn), and a guard's `! ...` warning, `interrupted` or
   `turn stopped: ...` sat right under the answer. Each now has its blank
   row, as when the prompt is closed.
-- haest-cli: `haest attach` in the line mode with `markdown = off`:
-  attached in the middle of an answer, or after a line typed while one
-  streamed, the prompt opened on the answer's unfinished line (`done❯`).
-  The line now ends before the prompt opens.
+- haest-cli: `haest attach` in the line mode with `markdown = off` kept an
+  answer's line whole only while its prompt stayed open. Attached in the
+  middle of an answer, or after a line typed while one streamed, the
+  prompt opened on the answer's unfinished line (`done❯`); a line sent in
+  the middle of one cut it apart, the rest drawn first and the start
+  after it (`nedo` for `done`). The line now ends before the prompt opens,
+  and goes on after the human's line from where it was.
 
 ## 0.11.0 (2026-12-05)
 

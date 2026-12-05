@@ -77,6 +77,9 @@ impl<O: Write, E: Write> Renderer<O, E> {
         if self.prompting() {
             return self.answer_above(&text);
         }
+        // The prompt closed on the line's start, kept for its end: the line
+        // goes on from there.
+        let text = std::mem::take(&mut self.answer_line) + &text;
         self.put_out(&text);
         self.open_line = !text.ends_with('\n');
     }
