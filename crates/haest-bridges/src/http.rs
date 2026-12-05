@@ -26,7 +26,7 @@ const MAX_ERROR_BODY: usize = 64 * 1024;
 
 /// A hook behind a URL: each event is a POST of its JSON, and the 2xx
 /// response's body is the decision. Bind it as any
-/// [`Hook`](haest_mods::Hook), with the timeout, `on_error` and tool
+/// [`Hook`], with the timeout, `on_error` and tool
 /// matcher of its [`Binding`](haest_mods::Binding).
 ///
 /// It speaks a dialect, as [`ShellHook`](crate::ShellHook) does: [`Haest`]
@@ -39,7 +39,7 @@ const MAX_ERROR_BODY: usize = 64 * 1024;
 /// and is told the session each event's payload names:
 /// [`HookSet`](haest_mods::HookSet) sets it from the conversation's
 /// [`ModEnv`](haest_mods::ModEnv), and a host that calls
-/// [`Hook::run`](haest_mods::Hook::run) itself sets the payload's `session`
+/// [`Hook::run`] itself sets the payload's `session`
 /// first (from `haest.session()`).
 /// [docs/hooks.md](https://github.com/haest-werk/haest/blob/main/docs/hooks.md)
 /// shows every event's body and what each answer becomes, in both dialects.

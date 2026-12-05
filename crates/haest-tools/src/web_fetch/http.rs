@@ -1,7 +1,7 @@
 //! WebFetch's own HTTP client: haest's reqwest client
 //! ([`ReqwestClient::configured`]) that follows no redirect (WebFetch follows
 //! them by hand so the net guard sees every hop) and resolves names through
-//! the guard's [`Resolve`] when it connects, refusing a name with any blocked
+//! the guard's [`Resolve`](crate::Resolve) when it connects, refusing a name with any blocked
 //! address.
 //!
 //! For a name, what it connects to is what was checked, at the moment of

@@ -5,7 +5,7 @@
 //! Two ways to run a call:
 //! - [`run_call`]: what the loop uses. A cancelled turn answers the call as
 //!   interrupted without running it; a result over
-//!   [`MAX_TOOL_OUTPUT`](crate::tool::MAX_TOOL_OUTPUT) characters is spilled
+//!   [`MAX_TOOL_OUTPUT`] characters is spilled
 //!   to a file and the model gets a preview.
 //! - [`run_unspilled`]: runs it with every error and panic answered as a
 //!   result, and no spill. For a caller whose results never reach the model

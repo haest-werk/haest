@@ -13,7 +13,7 @@
 //! | `config` | model / effort changed |
 //! | `ledger` | the conversation's spend so far (absolute; the last one wins -- [`crate::ledger`]) |
 //! | `tasks` | the whole task list (absolute; the last one wins -- [`crate::task_board`]) |
-//! | `run`, `turn`, `run_end` | a durable run's start, turn state and result ([`crate::run`]); [`replay`] skips them |
+//! | `run`, `turn`, `run_end` | a durable run's start, turn state and result ([`crate::run`]); [`replay`](fn@replay) skips them |
 //! | `rewind` | the conversation was cut back to message `to`: what came after it is dropped ([`rewind_point`]) |
 //!
 //! A message's NUMBER names it in its file: the `n` its record was written
@@ -26,8 +26,8 @@
 //! The JSON shape stays the same across haest versions, so a newer haest resumes an
 //! older one's file; a change to it is a breaking change.
 //!
-//! PLUG POINT: [`replay`] is separate from writing. A host that writes the file
-//! itself (with record kinds of its own) replays it with [`replay`] alone:
+//! PLUG POINT: [`replay`](fn@replay) is separate from writing. A host that writes the file
+//! itself (with record kinds of its own) replays it with [`replay`](fn@replay) alone:
 //! a record of a kind haest does not know is skipped, not counted corrupt.
 //! [`SessionSink`] is where records go; [`JsonlSessionFile`] writes them through an [`crate::Fs`].
 //!
@@ -421,7 +421,7 @@ pub fn session_id_of(file_name: &str) -> Option<&str> {
 
 /// The user message that stands in for everything a compaction summarised:
 /// a line saying the earlier conversation was compacted, then `summary`.
-/// Live compaction and [`replay`] both use it, so a resumed history matches
+/// Live compaction and [`replay`](fn@replay) both use it, so a resumed history matches
 /// the one the agent had.
 pub fn compaction_summary_message(summary: &str) -> Message {
     Message::user(format!(

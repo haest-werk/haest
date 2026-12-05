@@ -7,7 +7,7 @@ use haest_core::{ModelError, session::InvalidSessionId};
 
 use crate::world::WorkspaceError;
 
-/// Why [`build`](crate::build) failed. It fails before any MCP server or mod
+/// Why [`build`](fn@crate::build) failed. It fails before any MCP server or mod
 /// starts and before a new session's file is written, so there is nothing to
 /// undo.
 ///

@@ -197,7 +197,7 @@ pub enum SessionError {
     #[error("held until a person writes: too many turns in a row started without one")]
     Held,
     /// EXPERIMENTAL: an event came while a turn runs
-    /// ([`Control::Wake`](crate::Control::Wake)): nothing waits for one until
+    /// ([`Control::Wake`]): nothing waits for one until
     /// the turn has ended, so it is refused at once, never kept and
     /// delivered after its sender heard nothing. Send it again once the turn
     /// waits ([`retry_later`](Self::retry_later)).
@@ -225,7 +225,7 @@ pub enum SessionError {
     /// its source.
     #[error("the side question has no answer")]
     SideQuestion(#[source] SideQuestionError),
-    /// The conversation was not cut back ([`Control::Rewind`](crate::Control::Rewind)):
+    /// The conversation was not cut back ([`Control::Rewind`]):
     /// why is its source. Nothing changed.
     #[error("the rewind was refused")]
     Rewind(#[source] RewindError),

@@ -1,7 +1,7 @@
 //! A built conversation ([`Runtime`]): its turns, what a host changes on it
 //! while it runs (the model, the effort, a fresh session, the skill list) and
 //! its end. Each change goes to the agent, the
-//! [`RuntimeHooks`](crate::RuntimeHooks) and the session file together; the
+//! [`RuntimeHooks`] and the session file together; the
 //! hooks' own setters are crate-private, so these are the only way to make
 //! one all three see.
 
@@ -43,7 +43,7 @@ const SUSPEND_GRACE: Duration = Duration::from_secs(3);
 
 /// A built conversation: the agent, and everything it runs on.
 ///
-/// [`build`](crate::build) returns one. The host runs the human's turns with
+/// [`build`](fn@crate::build) returns one. The host runs the human's turns with
 /// [`human_turn`](Self::human_turn), then every turn the inbox holds
 /// ([`next_agent_turn`](Self::next_agent_turn), run with [`run`](Self::run));
 /// changes the model, the effort, the session or the skills through the
@@ -118,7 +118,7 @@ impl<U> Runtime<U> {
         &self.hooks
     }
 
-    /// The host's own UI, as it handed it to [`build`](crate::build).
+    /// The host's own UI, as it handed it to [`build`](fn@crate::build).
     pub fn ui(&self) -> &U {
         &self.ui
     }
@@ -183,7 +183,7 @@ impl<U> Runtime<U> {
 
     /// Background shell jobs; None unless Bash runs in the real workspace.
     /// [`shut_down`](Self::shut_down) kills them, and so does
-    /// [`kill_jobs`](crate::kill_jobs).
+    /// [`kill_jobs`].
     pub fn jobs(&self) -> Option<&JobHub> {
         self.jobs.as_ref()
     }
@@ -312,7 +312,7 @@ impl<U> Runtime<U> {
     /// EXPERIMENTAL (feature `durable`): when the conversation's last durable
     /// turn is not over (it was suspended, failed, or waits: a resume goes
     /// on with it), its background jobs are let go instead
-    /// ([`release_jobs`](crate::release_jobs)): they run on, and the resumed
+    /// ([`release_jobs`]): they run on, and the resumed
     /// session takes them on again. Its subagents are suspended
     /// ([`SubagentHub::suspend_all`]): each goes on from its own run when
     /// the session is resumed (one outside a durable run is stopped, and

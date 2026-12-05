@@ -139,7 +139,7 @@ haest_core::plug_ref! {
 /// in the text the model reads (`label: image (image/png, 120 bytes),
 /// attached.`); its last path segment names the media part. The bytes, the
 /// type and the name come in the order
-/// [`media_from_bytes`](haest_core::media::media_from_bytes) takes them.
+/// [`media_from_bytes`] takes them.
 ///
 /// # Errors
 ///

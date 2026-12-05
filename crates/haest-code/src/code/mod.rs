@@ -156,7 +156,7 @@ impl CodeTool {
     ///
     /// `names` is what the program may call (from [`code_tool_names`]).
     /// `callable` is the tool list as the model sees it, wrappers included
-    /// (a [`Tools`](haest_core::Tools) list, or any
+    /// (a [`Tools`] list, or any
     /// [`ToolSource`](haest_core::tool::ToolSource)), read again on every
     /// run: a name in `names` that `callable` no longer offers is not
     /// callable that run. Give it the same wrapped tools the model gets, so

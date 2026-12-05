@@ -22,7 +22,7 @@ use crate::{RuntimeHooks, caps::sandbox_caps};
 
 /// Where the agent's files are and whether it may start real processes.
 ///
-/// [`build`](crate::build) makes what the agent works in from it: the
+/// [`build`](fn@crate::build) makes what the agent works in from it: the
 /// workspace (the sandbox by default, with `js` in its shell), background
 /// jobs (Bash in the real workspace only; [`kill_jobs`] ends them) and the
 /// MCP servers the host listed.

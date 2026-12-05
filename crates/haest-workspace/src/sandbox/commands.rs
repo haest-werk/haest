@@ -1,4 +1,4 @@
-//! A host's [`ShellCommand`]s as bashkit builtins: one adapter per command per
+//! A host's [`ShellCommand`](haest_core::shell_command::ShellCommand)s as bashkit builtins: one adapter per command per
 //! shell call, carrying that call's interrupt and deadline.
 
 use std::time::Instant;

@@ -165,7 +165,7 @@ pub(crate) fn not_here(name: &str) -> ExecResult {
 }
 
 /// `js <file> [args]` in the SANDBOX shell: runs a JavaScript or TypeScript file
-/// in haest's QuickJS engine ([`run_in_vm`](crate::run_in_vm), the one the Code tool uses), as an ES
+/// in haest's QuickJS engine ([`run_in_vm`], the one the Code tool uses), as an ES
 /// module, with Node-shaped fs / path / process over the sandbox's own file
 /// system. Output and exit codes behave like a CLI: console.log ->
 /// stdout, console.error -> stderr, an uncaught error -> `✗ Uncaught ...` and exit 1.

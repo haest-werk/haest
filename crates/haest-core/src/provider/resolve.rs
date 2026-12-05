@@ -41,7 +41,7 @@ impl ResolvedModel {
     /// `model` is set to [`model`](Self::model).
     ///
     /// It never fails: an API or network error is an answer with
-    /// [`StopReason::Error`](crate::StopReason::Error) and the reason in
+    /// [`StopReason::Error`] and the reason in
     /// `error_message`, as a provider sends it; so is a stream that ends
     /// without its answer.
     ///

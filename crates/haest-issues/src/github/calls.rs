@@ -1,4 +1,4 @@
-//! The [`Tracker`](crate::Tracker) calls on GitHub: REST requests, and the
+//! The [`Tracker`] calls on GitHub: REST requests, and the
 //! one GraphQL mutation (`deleteIssue`) REST has no endpoint for.
 
 use async_trait::async_trait;

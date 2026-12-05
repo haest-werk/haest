@@ -50,7 +50,7 @@ use crate::Ui;
 /// levels) from the settings and the built-in catalog, and keeps the model and
 /// effort the conversation is on now, which a subagent starts on.
 ///
-/// [`build`](crate::build) makes one, read on the runtime as
+/// [`build`](fn@crate::build) makes one, read on the runtime as
 /// [`Runtime::hooks`](crate::Runtime::hooks). A cheap `Clone`: every clone is
 /// the same hooks, so a host that hands the runtime to a session keeps one to
 /// tell the human through, or to flush the session file at exit.
@@ -102,7 +102,7 @@ impl RuntimeHooks {
     ///
     /// Create `store`'s file first ([`JsonlSessionFile::create`] writes its
     /// header): a record appended before that lands in a file with no header,
-    /// or nowhere. [`build`](crate::build) sees to that. Needs a tokio
+    /// or nowhere. [`build`](fn@crate::build) sees to that. Needs a tokio
     /// runtime, as the session file does.
     pub(crate) fn new(
         settings: Settings,

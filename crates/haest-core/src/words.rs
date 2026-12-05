@@ -79,12 +79,12 @@ pub trait WordSet: Sized + Default {
 }
 
 /// Declares a struct with one `pub bool` field per word, the constants `NONE`
-/// and `ALL`, and its [`WordSet`](crate::words::WordSet). Each `WordSet`
+/// and `ALL`, and its [`WordSet`]. Each `WordSet`
 /// method and `WORDS` is also on the struct itself, so a caller needs no
 /// trait import (`settings.tools.words()`).
 ///
 /// The field name is the word; `$what` (the literal in parentheses) is what
-/// one word names, for the [`UnknownWord`](crate::words::UnknownWord) error.
+/// one word names, for the [`UnknownWord`] error.
 /// The struct derives `Debug`, `Clone`, `Copy`, `Default` (all off),
 /// `PartialEq` and `Eq` itself, so derive none of them.
 /// Doc comments on the struct and on each field are kept.
@@ -195,7 +195,7 @@ macro_rules! word_set {
 /// and the session file write the same word.
 ///
 /// `$what` (the literal in parentheses) names the setting in `FromStr`'s
-/// error, an [`UnknownWord`](crate::words::UnknownWord):
+/// error, an [`UnknownWord`]:
 /// `unknown effort "huge" (off, low, ...)`. Serde reads and writes the bare
 /// word, and a wrong word fails with that same message.
 ///

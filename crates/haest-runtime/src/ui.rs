@@ -105,7 +105,7 @@ pub(crate) fn compacted_line(result: &CompactionResult) -> String {
 }
 
 /// A UI the host shares is one: a host that keeps its UI for itself as well
-/// hands [`build`](crate::build) an `Arc` of it. Every call goes to the UI
+/// hands [`build`](fn@crate::build) an `Arc` of it. Every call goes to the UI
 /// inside, its own defaults included.
 #[warn(clippy::missing_trait_methods)]
 impl<T: Ui + ?Sized> Ui for Arc<T> {

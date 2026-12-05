@@ -38,7 +38,7 @@ struct File {
 /// records and the conversation's land in one order, and a flush before a
 /// tool's side effects covers both. `load` flushes it, reads the file through
 /// `fs` and rebuilds the run with
-/// [`replay_session_run`](haest_core::run::replay_session_run).
+/// [`replay_session_run`].
 ///
 /// Cheap to clone: the clones are the one store, and
 /// [`set_file`](Self::set_file) moves every one of them to another session.
@@ -51,7 +51,7 @@ struct File {
 /// `<id>.d/runs/<rest>.jsonl` ([`dir`](Self::dir)), every record in it, its
 /// messages too: they are not the conversation's, and the turn's run in the
 /// session file goes on as if it were not there. `load` rebuilds it with
-/// [`replay_run`](haest_core::run::replay_run). A run of a session the
+/// [`replay_run`]. A run of a session the
 /// store kept before ([`set_file`](Self::set_file)) keeps one in that
 /// session's dir. Any other key's run is kept in the session file. Its
 /// writer is a task of its own, so the store is used inside a tokio

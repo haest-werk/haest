@@ -70,7 +70,7 @@ haest_core::plug_ref! {
 pub const ASK_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
 /// The human's Allow / Deny with a memory: the rules every host's
-/// [`ModUi::ask`](crate::ModUi::ask) must keep, over the host's own
+/// [`ModUi::ask`] must keep, over the host's own
 /// [`Prompter`].
 ///
 /// - ALWAYS is scoped to the ask it was pressed on: the same

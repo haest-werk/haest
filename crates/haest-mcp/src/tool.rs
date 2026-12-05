@@ -132,14 +132,12 @@ pub(crate) fn mcp_kind(server: &str, tool: &str) -> String {
 ///
 /// A call goes to the server for as long as it is connected, and fails once
 /// the hub has closed. It fails after the hub's call timeout
-/// ([`CALL_TIMEOUT`](crate::CALL_TIMEOUT) unless
+/// ([`CALL_TIMEOUT`] unless
 /// [`with_call_timeout`](crate::McpHub::with_call_timeout)), and at once when
 /// the call's cancel token fires; either way the server is
 /// told the call was cancelled. A result the server marks `isError` is an
 /// error output the model reads ([`mcp_result_to_output`]); a JSON-RPC error,
 /// or a server that asks for input or answers with a task, is a failed call.
-///
-/// [`mcp_result_to_output`]: crate::mcp_result_to_output
 pub(crate) struct McpTool {
     server: String,
     /// The tool's own name on its server: what a call asks for.

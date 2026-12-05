@@ -1,4 +1,4 @@
-//! The [`Tracker`](crate::Tracker) calls on a board of cards: each reads the
+//! The [`Tracker`] calls on a board of cards: each reads the
 //! cards it needs, and a write changes one card under the tracker's lock.
 
 use async_trait::async_trait;

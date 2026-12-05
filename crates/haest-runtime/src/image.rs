@@ -29,7 +29,7 @@ pub(crate) enum NoImage {
 /// # Errors
 ///
 /// [`NoImage`] with `image` on and no key, or a key or base URL the host
-/// could not read. [`build`](crate::build) warns and goes on without
+/// could not read. [`build`](fn@crate::build) warns and goes on without
 /// GenerateImage.
 pub(crate) fn image_options(
     s: &Settings,

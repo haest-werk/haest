@@ -24,7 +24,7 @@ const NO_DEADLINE: Duration = Duration::MAX;
 
 /// A hook that is a command: run once per event on the host, the event as
 /// JSON on its stdin, the decision read from its stdout. Bind it as any
-/// [`Hook`](haest_mods::Hook), with the timeout, `on_error` and tool
+/// [`Hook`], with the timeout, `on_error` and tool
 /// matcher of its [`Binding`](haest_mods::Binding).
 ///
 /// It speaks a dialect: [`Haest`] (the default: the payload's own JSON in,
@@ -127,7 +127,7 @@ const NO_DEADLINE: Duration = Duration::MAX;
 /// conversation's [`ModEnv`](haest_mods::ModEnv) names at each event: the
 /// host names the new one at the human's /clear, and the hooks stay bound.
 /// That is the [`HookSet`](haest_mods::HookSet)'s doing: a host that calls
-/// [`Hook::run`](haest_mods::Hook::run) itself, in its own `Mod`, sets the
+/// [`Hook::run`] itself, in its own `Mod`, sets the
 /// payload's `session` first (from `haest.session()`).
 ///
 /// ```

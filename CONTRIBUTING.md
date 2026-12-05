@@ -105,12 +105,14 @@
 - **Dependencies** a single crate uses go in THAT crate's `Cargo.toml`, not the
   workspace table (parallel work never collides there).
 - **Gates before every commit:** `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`
-  and `cargo test --workspace` all clean (the doctests are in it), and the docs
-  build the way docs.rs builds them, without a warning:
-  `RUSTDOCFLAGS="-D warnings --cfg docsrs" cargo +nightly doc --workspace --all-features --no-deps`.
+  and `cargo test --workspace` all clean (the doctests are in it), and the docs,
+  private items included, build the way docs.rs builds them, without a warning:
+  `RUSTDOCFLAGS="-D warnings --cfg docsrs" cargo +nightly doc --workspace --all-features --no-deps --document-private-items`.
+  Known exception until it is fixed: one redundant link in
+  `crates/haest-core/src/provider/request.rs` (line 31).
   That run skips the CLI: its binary is `doc = false`, since it shares the
-  name `haest` with the library. Its docs, private items included, get a run
-  of their own, with the same flags:
+  name `haest` with the library. The CLI's docs get a run of their own, with
+  the same flags:
   `RUSTDOCFLAGS="-D warnings --cfg docsrs" cargo +nightly rustdoc -p haest-cli --bin haest --all-features -- --document-private-items`.
   It writes the CLI's pages over the library's in `target/doc/haest`,
   and a later `cargo doc --workspace` counts as fresh and leaves them;

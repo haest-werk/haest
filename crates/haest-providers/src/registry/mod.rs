@@ -164,7 +164,7 @@ struct Setup {
 
 impl ProviderRegistry {
     /// The built-ins, their keys asked of `keys` (a closure, a `HashMap`, a
-    /// host's own [`KeySource`](haest_core::KeySource), or an `Arc` of one),
+    /// host's own [`KeySource`], or an `Arc` of one),
     /// and no providers.json entries. Every provider it builds sends over the
     /// default client ([`HttpClientRef::default`]: the process's shared
     /// `ReqwestClient`, or without the `reqwest` feature none), retries as the
@@ -340,7 +340,7 @@ impl ProviderRegistry {
     /// first resolve and kept.
     ///
     /// It may block while the key source fetches a key
-    /// ([`KeySource::key`](haest_core::KeySource::key) may: haest-config's
+    /// ([`KeySource::key`] may: haest-config's
     /// `Keys` runs a command, within a timeout); asked from async code, it
     /// holds that task's thread meanwhile.
     ///

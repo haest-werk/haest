@@ -17,7 +17,7 @@ const JS_NOTE: &str = "To run a script you wrote, use `js <file.js|file.ts> [arg
 #[cfg(not(feature = "typescript"))]
 const JS_NOTE: &str = "To run a script you wrote, use `js <file.js> [args]`: plain JavaScript as an ES module with async fs (fs.promises / 'fs/promises'), path and process over the sandbox's files -- no npm packages, no sync fs, no TypeScript.";
 
-/// `js` and, for every name in [`NOT_HERE`](crate::NOT_HERE), a command that
+/// `js` and, for every name in [`NOT_HERE`], a command that
 /// points to it, ready for `SandboxWorkspace::with_commands`. Only `js` has a
 /// note for the system prompt; the others stay unadvertised. A script runs
 /// with [`VmCaps::sandbox`]; [`sandbox_commands_with`] takes other caps.

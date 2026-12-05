@@ -113,7 +113,7 @@ impl BashOptions {
 /// at once with its id.
 ///
 /// The model gets stdout then stderr, kept to haest-core's
-/// [`TRUNCATE_CHARS`](haest_core::tool::TRUNCATE_CHARS) (the middle cut), with a note when the
+/// [`TRUNCATE_CHARS`] (the middle cut), with a note when the
 /// timeout killed it, when the call was interrupted, or when it exited
 /// non-zero; any of those makes the result an error. The transcript gets a
 /// `shell` envelope: stdout, stderr, exit code, duration. A caller that reads

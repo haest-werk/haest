@@ -1,4 +1,4 @@
-//! What a host hands [`build`](crate::build) for one conversation: the
+//! What a host hands [`build`](fn@crate::build) for one conversation: the
 //! inputs ([`RuntimeInputs`]) and what it decides per run ([`BuildOptions`],
 //! [`Resume`]).
 
@@ -60,7 +60,7 @@ impl RuntimeInputs {
     /// on the first request), no mods of the host's own, no hooks from a
     /// config, the built-in providers for the models.
     ///
-    /// With no keys, [`build`](crate::build) fails unless the model's provider needs none:
+    /// With no keys, [`build`](fn@crate::build) fails unless the model's provider needs none:
     /// hand in the [`keys`](Self::with_keys) the settings' providers use.
     pub fn new(settings: Settings, world: World) -> Self {
         let no_keys = |_: &str| None;

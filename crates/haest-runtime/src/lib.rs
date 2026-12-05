@@ -19,7 +19,7 @@
 //!
 //! # The way in
 //!
-//! [`build`] is the whole conversation behind one [`Ui`] and the host's
+//! [`build`](fn@build) is the whole conversation behind one [`Ui`] and the host's
 //! approval [`Prompter`](haest_mods::Prompter), returned as a [`Runtime`].
 //! How it is assembled is the runtime's own: a host reads the parts on the
 //! [`Runtime`] and changes them through its methods, but does not put them
@@ -36,7 +36,7 @@
 //!
 //! # A conversation's life
 //!
-//! 1. [`build`] it. Whatever can fail does so before anything starts: a build
+//! 1. [`build`](fn@build) it. Whatever can fail does so before anything starts: a build
 //!    that fails has started no MCP server or mod and left no session file.
 //! 2. Run the human's turn with [`Runtime::human_turn`] (the mods may rewrite
 //!    the text, and what the inbox's gate held rides in), then every turn the

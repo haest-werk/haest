@@ -1,4 +1,5 @@
-//! The issue tools: seven haest [`Tool`]s over one [`Tracker`].
+//! The issue tools: seven haest [`Tool`](haest_core::tool::Tool)s over one
+//! [`Tracker`](crate::Tracker).
 //!
 //! | Tool | Kind | Read only | Does |
 //! |---|---|---|---|

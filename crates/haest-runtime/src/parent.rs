@@ -25,7 +25,7 @@ use crate::{
 /// The runtime's [`SubagentParent`]: what a conversation's subagents are
 /// made from, behind its [`SubagentHub`].
 ///
-/// [`build`](crate::build) fills one in and [`hub`](Self::hub) turns it into
+/// [`build`](fn@crate::build) fills one in and [`hub`](Self::hub) turns it into
 /// the hub, which is [`Runtime::subagents`](crate::Runtime::subagents) (the
 /// parent itself is then the hub's).
 pub(crate) struct RuntimeParent {

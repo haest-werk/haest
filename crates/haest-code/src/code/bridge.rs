@@ -3,7 +3,7 @@
 //! against the cap, runs through haest-core's tool execution (error results and
 //! canonical envelopes exactly as in the loop, but NO spill: the program gets a
 //! big result whole and filters it, which is why Code exists), has its spend folded in, and
-//! is REPORTED as a start / end pair ([`ToolServices::on_inner_call`]) so the
+//! is REPORTED as a start / end pair ([`ToolServices::on_inner_call`](haest_core::tool::ToolServices::on_inner_call)) so the
 //! transcript shows it as a row of its own -- the "transparent wrapper" Claude
 //! Code's REPL tool used, adapted: the Code row stays, its calls appear beneath it.
 
