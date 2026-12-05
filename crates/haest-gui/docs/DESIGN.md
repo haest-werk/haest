@@ -96,7 +96,8 @@ A small always-on-top window (`WindowKind::PopUp`). Asks from every attached
 haest land in one queue, oldest first. A new approval opens it without taking
 focus; a terminal's question that warns of nothing waits in it unannounced.
 Its header counts approvals and questions apart, and gives the keys only while
-an approval waits.
+an approval haest-gui can answer waits: not a question, an ask a terminal
+asks alone, or one on a watch socket or a lost connection.
 
 | Element | Why |
 |---|---|

@@ -181,7 +181,7 @@ impl Render for ApprovalPanel {
         let queue = approval_queue(&store.sessions);
         let focused = self.focus.is_focused(window);
         let count = queue.len();
-        let waiting = Waiting::of(queue.iter().map(|(_, a)| *a));
+        let waiting = Waiting::of(queue.iter().copied());
 
         let rows: Vec<_> = queue
             .iter()
@@ -359,9 +359,10 @@ impl Render for ApprovalPanel {
                         div()
                             .text_xs()
                             .text_color(t.muted_foreground)
-                            // Keys answer approvals: a question is
-                            // answered at its terminal.
-                            .child(if waiting.approvals == 0 {
+                            // Keys answer only what haest-gui can: not a
+                            // question, an ask a terminal asks alone, or one
+                            // on a watch socket.
+                            .child(if waiting.answerable == 0 {
                                 ""
                             } else if focused {
                                 "Enter allow · Cmd+Enter always · Delete deny"

@@ -271,7 +271,7 @@ impl Render for MainWindow {
         let t = cx.theme().clone();
         let narrow = f32::from(window.viewport_size().width) < NARROW_PX;
         let queue = approval_queue(&self.store.read(cx).sessions);
-        let waiting = Waiting::of(queue.iter().map(|(_, a)| *a));
+        let waiting = Waiting::of(queue.iter().copied());
         let open_approvals = self.open_approvals.clone();
 
         let title_bar = TitleBar::new().child(

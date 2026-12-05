@@ -4,9 +4,9 @@
 
 use haest::wire::AskKind;
 
-use super::Ask;
+use super::{Ask, SessionModel};
 
-/// How many asks wait, by what they ask.
+/// How many asks wait, by what they ask, and how many haest-gui can answer.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Waiting {
@@ -15,17 +15,21 @@ pub struct Waiting {
     pub approvals: usize,
     /// A terminal's questions that warn of nothing.
     pub questions: usize,
+    /// The approvals haest-gui can answer here
+    /// ([`SessionModel::answerable`]): what the panel's keys answer.
+    pub answerable: usize,
 }
 
 impl Waiting {
-    /// What waits among `asks`.
-    pub fn of<'a>(asks: impl IntoIterator<Item = &'a Ask>) -> Self {
-        asks.into_iter().fold(Self::default(), |mut w, a| {
+    /// What waits in `queue` (an [`approval_queue`](super::approval_queue)).
+    pub fn of<'a>(queue: impl IntoIterator<Item = (&'a SessionModel, &'a Ask)>) -> Self {
+        queue.into_iter().fold(Self::default(), |mut w, (s, a)| {
             if a.alarms() {
                 w.approvals += 1;
             } else {
                 w.questions += 1;
             }
+            w.answerable += usize::from(s.answerable(a));
             w
         })
     }
@@ -87,7 +91,7 @@ mod tests {
         s.apply(&frame(2, asked("Deploy where? ", AskKind::Question)));
         s.apply(&frame(3, asked("Allow Bash: make?", AskKind::Permission)));
         let queue = approval_queue([&s]);
-        let waiting = Waiting::of(queue.iter().map(|(_, a)| *a));
+        let waiting = Waiting::of(queue.iter().copied());
         assert_eq!((waiting.approvals, waiting.questions), (2, 1));
         let alarms: Vec<_> = queue
             .iter()
@@ -95,5 +99,32 @@ mod tests {
             .map(|(_, a)| a.id)
             .collect();
         assert_eq!(alarms, [AskId::Approval(1), AskId::Terminal(3)]);
+    }
+
+    /// Only an approval haest-gui can answer counts as one the panel's keys
+    /// answer: not one on a watch socket, nor one a terminal asks alone, nor
+    /// one on a lost connection.
+    #[test]
+    fn only_an_approval_answerable_here_counts_as_answerable() {
+        let session = |sid: &str, access| {
+            let mut s = SessionModel::new(sid, access);
+            s.conn = Conn::Live;
+            s
+        };
+        let approval = || Outbound::approval_ask(1, "Bash", None, "run make", "make", None);
+        let mut watched = session("w", Access::Watch);
+        watched.apply(&frame(1, approval()));
+        let mut terminal = session("t", Access::Command);
+        terminal.apply(&frame(1, asked("Allow Bash: make?", AskKind::Permission)));
+        let mut lost = session("l", Access::Command);
+        lost.apply(&frame(1, approval()));
+        lost.conn = Conn::Lost("gone".into());
+        let none = Waiting::of(approval_queue([&watched, &terminal, &lost]));
+        assert_eq!((none.approvals, none.answerable), (3, 0));
+
+        let mut command = session("c", Access::Command);
+        command.apply(&frame(1, approval()));
+        let one = Waiting::of(approval_queue([&watched, &terminal, &command]));
+        assert_eq!((one.approvals, one.answerable), (3, 1));
     }
 }

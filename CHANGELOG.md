@@ -111,6 +111,10 @@ below).
   button and opens the panel. A question's card carries the question
   glyph instead of the shield, and the question is an info line in the
   stream.
+- haest-gui: the approval panel's header said "Click to answer with the
+  keyboard" while no approval waiting could be answered from haest-gui
+  (one on a watch socket, or one a terminal asks alone). It shows the keys
+  only while one can be.
 - haest-cli: under GNU screen started inside tmux, the terminal status
   report (`term_status = auto`) went through tmux's passthrough, as
   `TMUX` is set there, but the terminal haest writes to is screen, which
