@@ -295,7 +295,7 @@ impl CodeTool {
     /// ([`Self::on_resume_call`], [`Self::adopt`]), and at a suspend, to
     /// learn whether to leave the call open for one ([`Self::replays_now`]).
     fn replays(&self, id: &str, told: &[Inner], records: &[ToolRecord]) -> bool {
-        if resume::has_newer(told) {
+        if told.contains(&Inner::Newer) {
             return false;
         }
         let (tools, _) = self.callable_now();

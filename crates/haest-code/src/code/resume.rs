@@ -80,15 +80,10 @@ pub(crate) enum Inner {
     /// A kind of record a newer haest added, never written here (RS-INT-11):
     /// the rest of the call's records still read. What it says is not known
     /// here, and it may stand for a step with side effects, so a program
-    /// with one is never run again ([`has_newer`]), and its answer says that
-    /// more of its calls may have run.
+    /// with one is never run again, and its answer says that more of its
+    /// calls may have run.
     #[serde(other)]
     Newer,
-}
-
-/// Whether `records` hold one a newer haest wrote ([`Inner::Newer`]).
-pub(crate) fn has_newer(records: &[Inner]) -> bool {
-    records.iter().any(|r| matches!(r, Inner::Newer))
 }
 
 /// The hash a record keeps of an inner call's input: the same input, the
@@ -227,7 +222,7 @@ pub(crate) fn told_after(opening: &str, records: &[Inner]) -> String {
         .filter(|c| c.fared == Fared::MayHaveRun)
         .map(line)
         .collect();
-    let newer = has_newer(records);
+    let newer = records.contains(&Inner::Newer);
     if finished.is_empty() && started.is_empty() && !newer {
         text.push_str(NONE_STARTED);
         return text;
