@@ -4,7 +4,10 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{Origin, SideExchange, WIRE_V, words::word_enum};
+use crate::{
+    Origin, SideExchange, WIRE_V,
+    words::{lenient_opt, word_enum},
+};
 
 /// One request from a peer: the wire version, an id the reply echoes, and
 /// what it asks ([`Request`], flattened in).
@@ -62,7 +65,11 @@ pub enum Request {
         /// connection says so per turn. None: the connection's own origin.
         /// It never says more than the connection may: on a connection
         /// whose turns count as an agent's, `human` is read as `agent`.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "lenient_opt"
+        )]
         origin: Option<Origin>,
     },
     /// Change or stop the conversation: `verb`, and that verb's own field.
@@ -71,7 +78,8 @@ pub enum Request {
     ApprovalAnswer {
         /// The ask's number.
         ask: u64,
-        /// The answer.
+        /// The answer. One this haest does not know is refused, never
+        /// guessed: haest acts on it.
         answer: Answer,
     },
     /// The conversation now: the reply's result is a [`Snapshot`](crate::Snapshot).
@@ -274,7 +282,11 @@ pub enum Control {
         from: Option<String>,
         /// Whose it is, as a turn's `origin`: never more than the
         /// connection's grant. None: the grant's.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "lenient_opt"
+        )]
         origin: Option<Origin>,
     },
     /// Stop the background job `job` (a shell command run in the
@@ -288,10 +300,14 @@ pub enum Control {
 
 word_enum! {
     /// How a peer answers an approval ask. More answers may come (for this
-    /// session only, deny always): a `match` has a `_` arm, which denies.
+    /// session only, deny always): a `match` has a `_` arm, which denies. A
+    /// peer's `approval_answer` with an answer this haest does not know is
+    /// refused (haest acts on it, so never guesses); in an
+    /// [`approval_answered`](crate::Outbound::ApprovalAnswered) frame it
+    /// reads as `deny`, so the ask still ends.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     #[non_exhaustive]
-    pub enum Answer ("answer") {
+    pub enum Answer ("answer", unknown = Deny) {
         /// Allow this call.
         Allow = "allow",
         /// Allow, and every later ask with the same tool and key.

@@ -8,16 +8,17 @@ use serde_json::Value;
 
 use crate::{
     Answer, Question, Snapshot, Token,
-    words::{word_enum, word_or},
+    words::{lenient, word_enum},
     work::{JobEnd, JobInfo, TaskInfo},
 };
 
 word_enum! {
     /// What a peer may do: watch the stream, or also send turns, control verbs
     /// and approval answers. The host decides it per transport; a frame cannot
-    /// raise it.
+    /// raise it. In a [`Outbound::Hello`], a word this haest does not know
+    /// reads as `watch`: a peer never takes more than it was granted.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-    pub enum Access ("access") {
+    pub enum Access ("access", unknown = Watch) {
         /// Read only: `snapshot`, `history`, `events`.
         #[default]
         Watch = "watch",
@@ -29,8 +30,10 @@ word_enum! {
 word_enum! {
     /// Who a peer's turns count as, for the gate that holds turns nobody asked
     /// for (the `max_agent_turns` setting). The host decides it per transport.
+    /// In a request, a word this haest does not know reads as `agent`: the
+    /// turn runs, and counts against the gate rather than starting it over.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-    pub enum Origin ("origin") {
+    pub enum Origin ("origin", unknown = Agent) {
         /// A person: their turn starts the gate's count over.
         #[default]
         Human = "human",
@@ -41,10 +44,11 @@ word_enum! {
 
 word_enum! {
     /// How much a [`Outbound::Notice`] matters. More levels may come: a
-    /// `match` has a `_` arm.
+    /// `match` has a `_` arm. In a frame, a level this haest does not know
+    /// reads as `warning`: the line is still shown.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     #[non_exhaustive]
-    pub enum Level ("level") {
+    pub enum Level ("level", unknown = Warning) {
         /// Needs nothing from the human.
         Info = "info",
         /// Something was skipped or held, and the run goes on.
@@ -56,10 +60,11 @@ word_enum! {
 
 word_enum! {
     /// Who answered an approval ask ([`Outbound::ApprovalAnswered`]). More
-    /// may come: a `match` has a `_` arm.
+    /// may come: a `match` has a `_` arm. A word this haest does not know
+    /// reads as `peer`, another program: the answer still ends the ask.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     #[non_exhaustive]
-    pub enum Answerer ("answerer") {
+    pub enum Answerer ("answerer", unknown = Peer) {
         /// The human at the conversation's own terminal.
         Terminal = "terminal",
         /// A peer with `command` access (`approval_answer`).
@@ -69,10 +74,11 @@ word_enum! {
 
 word_enum! {
     /// Who asked for a compaction ([`Outbound::Compacted`]). More may come:
-    /// a `match` has a `_` arm.
+    /// a `match` has a `_` arm. A word this haest does not know reads as
+    /// `auto`, haest's own: never claimed to be the human's.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     #[non_exhaustive]
-    pub enum CompactTrigger ("compact trigger") {
+    pub enum CompactTrigger ("compact trigger", unknown = Auto) {
         /// The human's /compact.
         Manual = "manual",
         /// haest's own: the loop's check before a model call, idle
@@ -98,9 +104,8 @@ word_enum! {
 pub enum Outbound {
     /// A line for the human: haest's notices, warnings and errors.
     Notice {
-        /// How much it matters. A level this haest does not know reads as
-        /// [`Level::Warning`]: the line is still shown, never dropped.
-        #[serde(deserialize_with = "level_or_warning")]
+        /// How much it matters.
+        #[serde(deserialize_with = "lenient")]
         level: Level,
         /// The line.
         text: String,
@@ -118,6 +123,7 @@ pub enum Outbound {
     #[non_exhaustive]
     Compacted {
         /// Who asked for it.
+        #[serde(deserialize_with = "lenient")]
         trigger: CompactTrigger,
         /// Messages kept verbatim after the summary.
         kept: u64,
@@ -187,9 +193,13 @@ pub enum Outbound {
     ApprovalAnswered {
         /// The ask's number.
         ask: u64,
-        /// The answer that counts: the first one given.
+        /// The answer that counts: the first one given. One this haest does
+        /// not know reads as [`Answer::Deny`]: the ask is answered all the
+        /// same, and the reading never claims a call was allowed.
+        #[serde(deserialize_with = "lenient")]
         answer: Answer,
         /// Who gave it.
+        #[serde(deserialize_with = "lenient")]
         by: Answerer,
     },
     /// A call an earlier `always` answer covers goes on without an ask: no
@@ -252,6 +262,7 @@ pub enum Outbound {
         /// The job's id.
         job: String,
         /// How it ended.
+        #[serde(deserialize_with = "lenient")]
         how: JobEnd,
         /// Its exit code, when known (a killed job's: the code its kill
         /// left, e.g. 137).
@@ -277,6 +288,7 @@ pub enum Outbound {
         /// The process id of the conversation.
         pid: u32,
         /// What this connection may do.
+        #[serde(deserialize_with = "lenient")]
         access: Access,
         /// A credential the other end checks (a broker); None elsewhere.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -318,9 +330,4 @@ pub enum Outbound {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         code: Option<String>,
     },
-}
-
-/// A notice's `level`, [`Level::Warning`] for a word this haest does not know.
-fn level_or_warning<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Level, D::Error> {
-    word_or(d, Level::Warning)
 }

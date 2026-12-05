@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::words::word_enum;
+use crate::words::{lenient, word_enum};
 
 /// What a conversation has to offer a peer that shows it: the reply to an
 /// `inventory` request.
@@ -46,10 +46,11 @@ impl Inventory {
 
 word_enum! {
     /// Where an MCP server stands ([`McpServerInfo`]). More may come: a
-    /// `match` has a `_` arm.
+    /// `match` has a `_` arm. In a reply, a word this haest does not know
+    /// reads as `failed`: its tools are never taken as offered.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     #[non_exhaustive]
-    pub enum McpState ("MCP server state") {
+    pub enum McpState ("MCP server state", unknown = Failed) {
         /// Connected: its tools are offered.
         Connected = "connected",
         /// It did not connect; its tools are not offered.
@@ -65,6 +66,7 @@ pub struct McpServerInfo {
     /// Its name in the settings.
     pub name: String,
     /// Whether it connected.
+    #[serde(deserialize_with = "lenient")]
     pub status: McpState,
     /// Why it failed, when it did.
     #[serde(default, skip_serializing_if = "Option::is_none")]

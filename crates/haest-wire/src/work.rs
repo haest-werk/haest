@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::words::word_enum;
+use crate::words::{lenient, word_enum};
 
 /// A running background job, as [`Outbound::Jobs`](crate::Outbound::Jobs)
 /// lists it.
@@ -38,10 +38,11 @@ impl JobInfo {
 word_enum! {
     /// How a background job ended
     /// ([`Outbound::JobEnded`](crate::Outbound::JobEnded)). More may come: a
-    /// `match` has a `_` arm.
+    /// `match` has a `_` arm. A word this haest does not know reads as
+    /// `lost`: the job ended, how is not known here.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     #[non_exhaustive]
-    pub enum JobEnd ("job end") {
+    pub enum JobEnd ("job end", unknown = Lost) {
         /// It exited on its own.
         Exited = "exited",
         /// It was stopped (`stop_job`, KillShell, the conversation ending).
@@ -55,10 +56,11 @@ word_enum! {
 }
 
 word_enum! {
-    /// Where a task stands ([`TaskInfo`]).
+    /// Where a task stands ([`TaskInfo`]). In a frame, a word this haest
+    /// does not know reads as `pending`: never claimed started or done.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     #[non_exhaustive]
-    pub enum TaskState ("task state") {
+    pub enum TaskState ("task state", unknown = Pending) {
         /// Not started.
         Pending = "pending",
         /// Being worked on now.
@@ -79,6 +81,7 @@ pub struct TaskInfo {
     /// What to do, in a line.
     pub subject: String,
     /// Where it stands.
+    #[serde(deserialize_with = "lenient")]
     pub status: TaskState,
     /// What is being done while it is in progress ("Running tests").
     #[serde(default, skip_serializing_if = "Option::is_none")]

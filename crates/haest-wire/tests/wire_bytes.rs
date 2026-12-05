@@ -5,8 +5,8 @@
 
 use haest_wire::{
     Access, Answer, Answerer, AskKind, CompactTrigger, Control, Envelope, Framer, Inbound,
-    Inventory, JobEnd, JobInfo, Level, McpServerInfo, Origin, Outbound, Path, Question, Request,
-    Snapshot, State, TaskInfo, TaskState, UnknownWord, decode,
+    Inventory, JobEnd, JobInfo, Level, McpServerInfo, McpState, Origin, Outbound, Path, Question,
+    Request, Snapshot, State, TaskInfo, TaskState, UnknownWord, decode,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::json;
@@ -339,6 +339,91 @@ fn a_notice_at_a_level_this_haest_does_not_know_reads_as_a_warning() {
     };
     assert_eq!(read, warning);
     assert!("critical".parse::<Level>().is_err());
+}
+
+/// Every word a frame carries that a newer haest may add reads as its
+/// enum's safe word (RS-INT-11): the frame is never lost (an
+/// `approval_answered` dropped leaves a dead ask queued), and the reading
+/// never claims more than the newer haest said. A peer's own
+/// `approval_answer` with an answer haest does not know stays refused
+/// (`an_unknown_word_names_the_words_there_are`): haest never guesses an
+/// answer it acts on.
+#[test]
+fn a_frames_word_this_haest_does_not_know_reads_as_its_safe_word() {
+    let mut paused = Snapshot::default();
+    paused.state = State::Running;
+    let answered = |answer, by| Outbound::ApprovalAnswered { ask: 3, answer, by };
+    let frames = [
+        (
+            r#"{"type":"approval_answered","ask":3,"answer":"allow","by":"robot"}"#,
+            answered(Answer::Allow, Answerer::Peer),
+        ),
+        (
+            r#"{"type":"approval_answered","ask":3,"answer":"allow_session","by":"terminal"}"#,
+            answered(Answer::Deny, Answerer::Terminal),
+        ),
+        (
+            r#"{"type":"compacted","trigger":"scheduled","kept":4,"summary":"s"}"#,
+            Outbound::compacted(CompactTrigger::Auto, 4, "s", None, None),
+        ),
+        (
+            r#"{"type":"job_ended","job":"b1","how":"oom"}"#,
+            Outbound::job_ended("b1", JobEnd::Lost, None),
+        ),
+        (
+            r#"{"type":"hello","session":"x","model":"m","pid":7,"access":"admin"}"#,
+            Outbound::hello("x", "m", 7, Access::Watch, None),
+        ),
+        (
+            r#"{"type":"status","state":"paused","session":"","model":"","queued":0,"messages":0,"lastSeq":0}"#,
+            Outbound::Status(paused),
+        ),
+        (
+            r#"{"type":"tasks","tasks":[{"id":"1","subject":"ship","status":"blocked"}]}"#,
+            Outbound::Tasks {
+                tasks: vec![TaskInfo::new("1", "ship", TaskState::Pending)],
+            },
+        ),
+    ];
+    let mut misread: Vec<String> = frames
+        .into_iter()
+        .filter_map(|(line, want)| {
+            let read = serde_json::from_str::<Outbound>(line).map_err(|e| e.to_string());
+            (read.as_ref() != Ok(&want)).then(|| format!("{line}\n  read {read:?}"))
+        })
+        .collect();
+    let inventory = r#"{"version":"x","tools":[],"commands":[],"skills":[],"agents":[],"mcpServers":[{"name":"db","status":"starting"}]}"#;
+    let read = serde_json::from_str::<Inventory>(inventory).map(|i| i.mcp_servers[0].status);
+    if read.as_ref().ok() != Some(&McpState::Failed) {
+        misread.push(format!("{inventory}\n  read {read:?}"));
+    }
+    let turns = [
+        r#"{"v":1,"id":"r1","type":"turn","text":"hi","origin":"cron"}"#,
+        r#"{"v":1,"id":"r1","type":"control","verb":"message_agent","name":"h","text":"hi","origin":"cron"}"#,
+    ];
+    for line in turns {
+        let read = decode(line).map(|i| i.request);
+        let agent = matches!(
+            &read,
+            Ok(Request::Turn {
+                origin: Some(Origin::Agent),
+                ..
+            } | Request::Control(Control::MessageAgent {
+                origin: Some(Origin::Agent),
+                ..
+            }))
+        );
+        if !agent {
+            misread.push(format!("{line}\n  read {read:?}"));
+        }
+    }
+    // The words on their own are still refused: only a frame's reader is lenient.
+    assert!("robot".parse::<Answerer>().is_err() && "admin".parse::<Access>().is_err());
+    assert!(
+        misread.is_empty(),
+        "lost or misread:\n{}",
+        misread.join("\n")
+    );
 }
 
 /// The ask `text`, asking `kind`.

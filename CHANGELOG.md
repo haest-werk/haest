@@ -84,9 +84,19 @@ below).
 
 ### Fixes
 
-- haest-wire: a `notice` line at a level this haest does not know (one a
-  newer haest adds) failed to read, so a peer dropped the line whole. It
-  now reads as `warning`, and the line is shown.
+- haest-wire: a frame carrying a word this haest does not know (one a
+  newer haest adds) failed to read, and a peer dropped the frame whole: an
+  `approval_answered` with a new `by` or `answer` left its ask queued for
+  good, a `status` with a new `state` lost the whole status. Each such word
+  now reads as the one that claims least, and the frame is kept: a
+  notice's `level` as `warning`, an `approval_answered`'s `by` as `peer`
+  and its `answer` as `deny`, a `compacted` trigger as `auto`, a
+  `job_ended`'s `how` as `lost`, a `hello`'s `access` as `watch`, a
+  `status` (or `snapshot` reply) `state` as `running`, a task's `status` as
+  `pending`, an inventory's MCP server `status` as `failed`, and a request's
+  `origin` as `agent`. A peer's `approval_answer` with an answer haest does
+  not know is still refused: haest acts on it, so it never guesses. The
+  words on their own (`FromStr`, and serde outside a frame) stay strict.
 - haest-cli: `haest ctl events` and `haest attach` drew every question
   another terminal asked in the warning's color, an ANVIL block's
   included, since an `ask` frame could not say which kind it was. They now

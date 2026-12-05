@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::words::{word_enum, word_or};
+use crate::words::{lenient, word_enum};
 
 word_enum! {
     /// What a terminal's [`Question`] asks of the human: the words of the
@@ -13,7 +13,7 @@ word_enum! {
     /// know reads as [`Permission`](Self::Permission), the alarming one.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     #[non_exhaustive]
-    pub enum AskKind ("ask kind") {
+    pub enum AskKind ("ask kind", unknown = Permission) {
         /// Leave to run a tool call: an approval. What a frame with no
         /// `kind` asks, as does every question a haest of 0.11.1 or older
         /// sent, which cannot say which it asks.
@@ -63,7 +63,7 @@ pub struct Question {
     #[serde(
         default,
         skip_serializing_if = "is_permission",
-        deserialize_with = "kind_or_permission"
+        deserialize_with = "lenient"
     )]
     pub kind: AskKind,
 }
@@ -94,9 +94,4 @@ impl Question {
 )]
 fn is_permission(kind: &AskKind) -> bool {
     *kind == AskKind::Permission
-}
-
-/// A `kind` word, one a newer haest added read as an approval.
-fn kind_or_permission<'de, D: serde::Deserializer<'de>>(d: D) -> Result<AskKind, D::Error> {
-    word_or(d, AskKind::Permission)
 }

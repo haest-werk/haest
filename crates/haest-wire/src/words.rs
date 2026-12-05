@@ -1,6 +1,7 @@
 //! The wire's words ([`Access`](crate::Access), [`Level`](crate::Level) and
-//! the rest): each enum's words declared once, and [`UnknownWord`] for one
-//! it does not know.
+//! the rest): each enum's words declared once, [`UnknownWord`] for one it
+//! does not know, and [`lenient`], how a frame reads one without losing the
+//! frame.
 
 /// A word a wire word type does not know: what its `FromStr` and its serde
 /// refuse.
@@ -30,11 +31,13 @@ pub struct UnknownWord {
 /// Declares an enum whose values are words: the enum, `as_str`, `Display`,
 /// `FromStr` and serde (the bare word), all from one list, so the JSON, the
 /// text and the parser cannot drift apart. `$what` names the type in
-/// [`UnknownWord`]. The enum must derive `Clone` and `Copy`, and not serde.
+/// [`UnknownWord`]; `unknown` is the variant a frame's reader takes a word
+/// this haest does not know as ([`Unknown`]). The enum must derive `Clone`
+/// and `Copy`, and not serde.
 macro_rules! word_enum {
     (
         $(#[$meta:meta])*
-        $vis:vis enum $name:ident ($what:literal) {
+        $vis:vis enum $name:ident ($what:literal, unknown = $unknown:ident) {
             $($(#[$vmeta:meta])* $variant:ident = $word:literal),+ $(,)?
         }
     ) => {
@@ -89,20 +92,48 @@ macro_rules! word_enum {
                 word.parse().map_err(<D::Error as ::serde::de::Error>::custom)
             }
         }
+
+        impl $crate::words::Unknown for $name {
+            const UNKNOWN: Self = $name::$unknown;
+        }
     };
 }
 
 pub(crate) use word_enum;
 
-/// A word field read the way a frame's reader must not lose it: a word this
-/// haest knows as itself, any other as `unknown`, the reading that cannot do
-/// harm (RS-INT-11: a newer haest's word never drops the frame, nor reads as
-/// the harmless one). Only a value that is not a string at all is refused.
-pub(crate) fn word_or<'de, D, T>(d: D, unknown: T) -> Result<T, D::Error>
+/// What a frame's reader takes a word this haest does not know (a newer
+/// haest's) as, named where the type is declared (`word_enum!`'s
+/// `unknown`): the reading that claims no more than the newer haest said.
+pub(crate) trait Unknown {
+    /// That reading.
+    const UNKNOWN: Self;
+}
+
+/// A frame's word field, read so a newer haest's word never loses the frame
+/// (RS-INT-11): a word this haest knows as itself, any other as its type's
+/// [`Unknown::UNKNOWN`]. Only a value that is not a string is refused. The
+/// type's own `FromStr` and serde stay strict: a word in a settings file,
+/// or an answer haest acts on, is refused, never guessed.
+pub(crate) fn lenient<'de, D, T>(d: D) -> Result<T, D::Error>
 where
     D: serde::Deserializer<'de>,
-    T: std::str::FromStr,
+    T: std::str::FromStr + Unknown,
 {
     let word = <String as serde::Deserialize>::deserialize(d)?;
-    Ok(word.parse().unwrap_or(unknown))
+    Ok(read(&word))
+}
+
+/// [`lenient`], for a word a frame may leave out (absent or `null`: None).
+pub(crate) fn lenient_opt<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: std::str::FromStr + Unknown,
+{
+    let word = <Option<String> as serde::Deserialize>::deserialize(d)?;
+    Ok(word.as_deref().map(read))
+}
+
+/// `word` as its type knows it, else the type's [`Unknown::UNKNOWN`].
+fn read<T: std::str::FromStr + Unknown>(word: &str) -> T {
+    word.parse().unwrap_or(T::UNKNOWN)
 }

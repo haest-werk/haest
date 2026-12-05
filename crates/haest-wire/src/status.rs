@@ -3,14 +3,16 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::words::word_enum;
+use crate::words::{lenient, word_enum};
 
 word_enum! {
     /// Whether a turn is running. More states may come (paused, compacting):
-    /// a `match` has a `_` arm.
+    /// a `match` has a `_` arm. In a frame, a state this haest does not know
+    /// reads as `running`: not idle, so nothing takes the conversation as
+    /// free.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     #[non_exhaustive]
-    pub enum State ("state") {
+    pub enum State ("state", unknown = Running) {
         /// No turn runs: a turn sent now starts at once (unless the host holds it).
         #[default]
         Idle = "idle",
@@ -42,6 +44,7 @@ word_enum! {
 #[non_exhaustive]
 pub struct Snapshot {
     /// Whether a turn is running.
+    #[serde(deserialize_with = "lenient")]
     pub state: State,
     /// The session file's id now (a cleared conversation has a new one).
     pub session: String,

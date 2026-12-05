@@ -81,7 +81,10 @@
 //!
 //! A new frame type, or a new field, is additive: the version stays. A changed
 //! shape of an existing one bumps [`WIRE_V`]. A reader skips a `type` it does
-//! not know.
+//! not know. A new word in a known field ([`Level`], [`State`], ...) is
+//! additive too: a frame's reader takes a word it does not know as the one
+//! that claims least (each word type's docs name it) and keeps the frame.
+//! Only a peer's `approval_answer` refuses an answer haest does not know.
 //!
 //! # Examples
 //!
