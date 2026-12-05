@@ -59,12 +59,12 @@ pub enum Dialect ("provider type") {
 /// and the conversation to the dialect's own API. So is a `baseURL`,
 /// `apiKey` or `apiKeyEnv` that is not a string
 /// ([`EntryProblem::NotAString`](super::EntryProblem::NotAString)),
-/// `null` included: an entry leaves one unset by not having the key. A `sessionHeader`, or a name in `headers`,
-/// that HTTP cannot carry (empty, or with a space, a `:` or another
-/// character no header name has), or a value in `headers` with a control
-/// character other than tab (a line break), fails the provider's resolve,
-/// the error naming the key and the header (never its value), so no
-/// request goes out with it.
+/// `null` included: an entry leaves one unset by not having the key. A
+/// `sessionHeader`, or a name in `headers`, that HTTP cannot carry (empty,
+/// or with a space, a `:` or another character no header name has), or a
+/// value in `headers` with a control character other than tab (a line
+/// break), fails the provider's resolve, the error naming the key and the
+/// header (never its value), so no request goes out with it.
 ///
 /// `reasoningEffort` applies to `type: "openai"` only: send a top-level
 /// `reasoning_effort`, fitted to the listed levels
