@@ -114,6 +114,8 @@ impl<O: Write, E: Write> Renderer<O, E> {
             let line = if self.no_color { uncolored(line) } else { line };
             let text = markdown::ansi(&line, links) + &markdown::fill(&line, edge);
             if self.prompting() {
+                // On the screen as surely as by `put_out`: a block.
+                self.answered = true;
                 self.put_line(Tone::Plain, text);
             } else {
                 self.put_out(&format!("{text}\n"));

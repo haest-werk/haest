@@ -138,21 +138,44 @@ impl LinePrompt {
     }
 }
 
-/// A turn's frames: a tool call, the answer, the turn's end, then the
+/// A turn's frames: `events` of the conversation's own turn, then the
 /// session's idle status, which brings the line that ends the turn.
-fn a_turn() -> [Frame; 5] {
+fn turn(events: Vec<LoopEvent>) -> Vec<Frame> {
+    let mut frames: Vec<Frame> = (1..).zip(events).map(|(n, e)| loop_frame(n, e)).collect();
     let idle = Outbound::Status(status_of(State::Idle, "m"));
+    let seq = frames.last().map_or(0, |f| f.seq) + 1;
+    frames.push(wire_frame(seq, idle));
+    frames
+}
+
+/// Turns as their frames come, each after a tool call: one that ends on
+/// its answer; one a guard warns of after its answer; one interrupted in
+/// the middle of its answer.
+fn turns() -> [Vec<Frame>; 3] {
+    let text = |text: &str| LoopEvent::TextDelta { text: text.into() };
+    let guard = LoopEvent::Guard {
+        text: "the model repeats itself".into(),
+    };
+    let ended = || turn_end(StopReason::EndTurn, None);
     [
-        loop_frame(1, read_result(false)),
-        loop_frame(
-            2,
-            LoopEvent::TextDelta {
-                text: "done".into(),
-            },
-        ),
-        loop_frame(3, answer("done")),
-        loop_frame(4, turn_end(StopReason::EndTurn, None)),
-        wire_frame(5, idle),
+        turn(vec![
+            read_result(false),
+            text("done"),
+            answer("done"),
+            ended(),
+        ]),
+        turn(vec![
+            read_result(false),
+            text("done"),
+            answer("done"),
+            guard,
+            ended(),
+        ]),
+        turn(vec![
+            read_result(false),
+            text("half"),
+            turn_end(StopReason::Aborted, None),
+        ]),
     ]
 }
 
@@ -192,26 +215,28 @@ fn the_turn_then_the_prompt(frames: &[Frame], markdown: bool, at: usize) -> Vec<
 /// The prompt may open while a turn is drawn: `haest attach` keeps it open
 /// while turns run (and opens it again after each line, or on a session
 /// in the middle of an answer), and the REPL's has background frames drawn
-/// above it. In every order, the answer as markdown or as it is, the
-/// screen is the one where the turn was drawn first, the prompt a blank
-/// row under the turn's end, as under any block.
+/// above it. For every turn ([`turns`]), in every order, the answer as
+/// markdown or as it is, the screen is the one where the turn was drawn
+/// first: the answer set off as a block from the guard's warning or the
+/// interrupt under it, the prompt a blank row under the turn's end.
 #[test]
 fn the_prompt_sits_a_blank_row_under_the_turn_whenever_it_opens() {
-    let frames = a_turn();
-    for markdown in [true, false] {
-        let drawn_first = the_turn_then_the_prompt(&frames, markdown, frames.len());
-        let n = drawn_first.len();
-        assert!(n > 3, "{drawn_first:#?}");
-        assert_eq!(drawn_first[n - 2..], ["", "❯"], "{drawn_first:#?}");
-        assert!(!drawn_first[n - 3].is_empty(), "{drawn_first:#?}");
-        let other: Vec<(usize, Vec<String>)> = (0..frames.len())
-            .map(|at| (at, the_turn_then_the_prompt(&frames, markdown, at)))
-            .filter(|(_, rows)| *rows != drawn_first)
-            .collect();
-        assert!(
-            other.is_empty(),
-            "markdown {markdown}, drawn first: {drawn_first:?}\nthe prompt opened before frame n: {other:#?}"
-        );
+    for frames in turns() {
+        for markdown in [true, false] {
+            let drawn_first = the_turn_then_the_prompt(&frames, markdown, frames.len());
+            let n = drawn_first.len();
+            assert!(n > 3, "{drawn_first:#?}");
+            assert_eq!(drawn_first[n - 2..], ["", "❯"], "{drawn_first:#?}");
+            assert!(!drawn_first[n - 3].is_empty(), "{drawn_first:#?}");
+            let other: Vec<(usize, Vec<String>)> = (0..frames.len())
+                .map(|at| (at, the_turn_then_the_prompt(&frames, markdown, at)))
+                .filter(|(_, rows)| *rows != drawn_first)
+                .collect();
+            assert!(
+                other.is_empty(),
+                "markdown {markdown}, drawn first: {drawn_first:#?}\nthe prompt opened before frame n: {other:#?}"
+            );
+        }
     }
 }
 

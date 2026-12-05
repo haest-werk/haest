@@ -21,8 +21,10 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 - haest-cli: `haest attach` in the line mode (the TUI pane was never
   affected) keeps its prompt open while turns run, and what it drew above
   the prompt was not set off from it: the prompt sat right under every
-  block drawn above it (a tool call, the line that ends each turn). Each
-  now has its blank row, as when the prompt is closed.
+  block drawn above it (a tool call, the answer, the line that ends each
+  turn), and a guard's `! ...` warning, `interrupted` or
+  `turn stopped: ...` sat right under the answer. Each now has its blank
+  row, as when the prompt is closed.
 - haest-cli: `haest attach` in the line mode with `markdown = off`:
   attached in the middle of an answer, or after a line typed while one
   streamed, the prompt opened on the answer's unfinished line (`done❯`).

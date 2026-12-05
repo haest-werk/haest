@@ -24,7 +24,9 @@ impl<O: Write, E: Write> Renderer<O, E> {
 
     /// Answer text while the prompt is open: each whole line above it, the
     /// rest kept until its line ends ([`Self::end_line`] says the rest).
+    /// Its end sets it off as a block, as an answer on stdout.
     pub(super) fn answer_above(&mut self, text: &str) {
+        self.answered |= !text.is_empty();
         self.answer_line.push_str(text);
         while let Some(end) = self.answer_line.find('\n') {
             let line: String = self.answer_line.drain(..=end).collect();
