@@ -162,15 +162,17 @@
 //!     "type": "anthropic",
 //!     "baseURL": "https://llm-gateway.example.com",
 //!     "apiKeyEnv": "GATEWAY_API_KEY",
-//!     "headers": { "X-Team": "platform" }
+//!     "headers": { "X-Team": "platform" },
+//!     "sessionHeader": "x-session-id"
 //!   }
 //! }
 //! ```
 //!
 //! With that file, `local:qwen3-coder` and `gateway:claude-opus-5-5` resolve
-//! like the built-ins. An entry is checked when its provider is first
-//! resolved, so a bad entry fails only its own specs. An entry named like a
-//! built-in (`openrouter`) replaces it.
+//! like the built-ins; the gateway gets each conversation's session id in
+//! `x-session-id`, so it can keep a conversation on one upstream. An entry
+//! is checked when its provider is first resolved, so a bad entry fails only
+//! its own specs. An entry named like a built-in (`openrouter`) replaces it.
 //!
 //! # Failure, retries and cancellation
 //!
