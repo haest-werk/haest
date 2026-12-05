@@ -31,7 +31,7 @@ the rest.
 | Sidebar: "Sessions" heading | names the list |
 | Session row | one haest with a control socket on this machine. Shows its model (what it is), the short stream id (which one, mono), its access (`watch`/`command`: what haest-gui may do with it), a state dot (running/idle/ended: is it working) and, when attached, an attached mark. Click: attach and show it |
 | Row detach button (attached rows only) | stop following it; its asks leave the approval queue. The row's text truncates before it |
-| Title bar, trailing edge: approvals button | opens the approval panel (Cmd+Shift+A); says what waits across every attached haest, approvals and a terminal's questions counted apart ("2 approvals · 1 question"). Warning-coloured with the shield only while an approval waits; a question that warns of nothing (an ANVIL block's) is counted plain, with the question glyph, and raises no alarm. In the title bar because it belongs to the app, not to one session |
+| Title bar, trailing edge: waiting button | opens the Waiting panel (Cmd+Shift+A); says what waits across every attached haest, approvals and a terminal's questions counted apart ("2 approvals · 1 question"), or "Nothing waiting". Warning-coloured with the shield only while an approval waits; a question that warns of nothing (an ANVIL block's) is counted plain, with the question glyph, and raises no alarm. In the title bar because it belongs to the app, not to one session |
 | Header: session title | which haest this is: model, a state dot and word; under it the short id, access, cost (once there is any) and message count |
 | Header tabs: Stream, Timeline, Agents | the three ways to read one session |
 | Header: model select, effort select (command only) | change the model or effort from the next turn on (the tooltip says so) |
@@ -90,12 +90,14 @@ scroll, or drag. Hover a bar for its details. States: empty ("No turns yet"),
 history-only turns (from a gap: no timings, the track says so), running turn,
 long sessions (tracks scroll vertically), narrow (the label column shrinks).
 
-## Approval panel (I3)
+## Waiting panel (I3)
 
 A small always-on-top window (`WindowKind::PopUp`). Asks from every attached
 haest land in one queue, oldest first. A new approval opens it without taking
 focus; a terminal's question that warns of nothing waits in it unannounced.
-Its header counts approvals and questions apart, and gives the keys only while
+Its title is "Waiting", as it holds questions as well as approvals, and
+reads with the count beside it ("Waiting 2 approvals · 1 question"). Its
+header counts approvals and questions apart, and gives the keys only while
 an approval haest-gui can answer waits: not a question, an ask a terminal
 asks alone, or one on a watch socket or a lost connection.
 
@@ -114,7 +116,7 @@ terminal, or by another program) or `approval_withdrawn`. It does not leave at
 a turn end: a background subagent can still be waiting on it. A terminal's
 `ask` line that names an approval ask (`approval: N`) is that same ask, so it
 adds no second row. A lost connection takes its asks out of the queue (nothing
-can answer them); Reconnect brings back the ones still waiting. States: empty ("No approvals waiting"), several sessions,
+can answer them); Reconnect brings back the ones still waiting. States: empty ("Nothing waiting"), several sessions,
 long previews (wrap, capped, scroll), watch sockets (their asks show
 read-only: answering needs command access).
 

@@ -1,5 +1,6 @@
-//! The approval panel (I3): one queue of the approval asks of every attached
-//! haest, in a small always-on-top window, answered from the keyboard.
+//! The approval panel (I3), titled "Waiting": one queue of the approval asks
+//! and the terminals' questions of every attached haest, in a small
+//! always-on-top window, the approvals answered from the keyboard.
 //!
 //! Safety first: the panel never takes focus by itself (an Enter typed in
 //! another app must never approve anything), and an ask ignores keys for its
@@ -347,7 +348,8 @@ impl Render for ApprovalPanel {
                     .px_4()
                     .pt_3()
                     .pb_2()
-                    .child(div().text_sm().child("Approvals"))
+                    // What it holds: approvals and a terminal's questions.
+                    .child(div().text_sm().child("Waiting"))
                     .child(
                         div()
                             .text_xs()
@@ -382,12 +384,12 @@ impl Render for ApprovalPanel {
                             .small()
                             .text_color(t.muted_foreground),
                     )
-                    .child(div().text_sm().child("No approvals waiting"))
+                    .child(div().text_sm().child("Nothing waiting"))
                     .child(
                         div()
                             .text_xs()
                             .text_color(t.muted_foreground)
-                            .child("Asks from every attached haest land here."),
+                            .child("Approvals and questions from every attached haest land here."),
                     )
                     .into_any_element()
             } else {

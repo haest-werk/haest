@@ -15,11 +15,12 @@ on, and for the one you pick shows:
   zooms, drag or a sideways scroll pans, Fit shows it all.
 - **Agents**: the tree of subagents as they start and stop; click one to read
   its own stream.
-- **Approvals**: a small always-on-top panel with the approval asks of every
-  attached haest in one queue. Up/Down picks, Enter allows, Cmd+Enter allows
-  always, Delete denies. It opens by itself when an ask arrives, without taking
-  focus (so an Enter typed elsewhere never approves anything); Cmd+Shift+A or
-  the title bar button brings it forward.
+- **Waiting**: a small always-on-top panel with the approval asks and the
+  terminals' questions of every attached haest in one queue. Up/Down picks,
+  Enter allows, Cmd+Enter allows always, Delete denies. It opens by itself
+  when an approval arrives, without taking focus (so an Enter typed elsewhere
+  never approves anything); Cmd+Shift+A or the title bar button brings it
+  forward.
 
 ![The stream: three Bash calls of one batch, a subagent, and a call waiting for approval](https://raw.githubusercontent.com/haest-werk/haest/main/crates/haest-gui/docs/shots/stream.png)
 
@@ -27,7 +28,7 @@ on, and for the one you pick shows:
 
 ![The agents tab: the subagent tree and the picked subagent's own stream](https://raw.githubusercontent.com/haest-werk/haest/main/crates/haest-gui/docs/shots/agents.png)
 
-![The approval panel: asks from several sessions in one queue](https://raw.githubusercontent.com/haest-werk/haest/main/crates/haest-gui/docs/shots/approvals.png)
+![The Waiting panel: asks from several sessions in one queue](https://raw.githubusercontent.com/haest-werk/haest/main/crates/haest-gui/docs/shots/approvals.png)
 
 ## Where it runs
 

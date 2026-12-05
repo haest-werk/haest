@@ -299,11 +299,11 @@ impl Render for MainWindow {
                             IconName::ShieldAlert
                         })
                         .label(if waiting == Waiting::default() {
-                            "Approvals".to_string()
+                            "Nothing waiting".to_string()
                         } else {
                             waiting.label()
                         })
-                        .tooltip("Show the approval panel (Cmd+Shift+A)")
+                        .tooltip("Show what waits for an answer (Cmd+Shift+A)")
                         .on_click(move |_, _, cx| open_approvals(true, cx)),
                 ),
         );

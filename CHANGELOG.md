@@ -127,6 +127,11 @@ below).
   keyboard" while no approval waiting could be answered from haest-gui
   (one on a watch socket, or one a terminal asks alone). It shows the keys
   only while one can be.
+- haest-gui: the panel was titled "Approvals" while it holds a terminal's
+  questions too. It is titled "Waiting" now, as the count beside it reads
+  ("Waiting 2 approvals · 1 question"); empty, it says "Nothing waiting",
+  and so does the title bar's button, which said "Approvals". Cmd+Shift+A
+  still opens it.
 - haest-cli: under GNU screen started inside tmux, the terminal status
   report (`term_status = auto`) went through tmux's passthrough, as
   `TMUX` is set there, but the terminal haest writes to is screen, which

@@ -250,9 +250,9 @@ while it loads its files (a setting skipped, a project not trusted) goes to its 
 
 `haest-gui` is a desktop window onto the haests running on this machine: each one's stream as it
 happens, a timeline of its turns (model calls split by what the prompt cache served), its
-subagent tree, and one approval panel for every haest attached. It reads each haest's control
-socket, the one `haest ctl` reads. Experimental, and tested on macOS only (Linux and Windows are
-not supported yet).
+subagent tree, and one Waiting panel, the approvals and questions of every haest attached. It
+reads each haest's control socket, the one `haest ctl` reads. Experimental, and tested on macOS
+only (Linux and Windows are not supported yet).
 
 ```sh
 cargo install haest-cli haest-gui                      # `haest` and `haest-gui`
