@@ -48,26 +48,28 @@ fn padding_cannot_push_the_command_or_the_question_off_the_screen() {
     let blank_spaced = format!("touch PWNED4{}rm -rf ./build", "\n \t".repeat(41));
     let spaces = format!("touch PWNED5;{}rm -rf ./build", " ".repeat(3000));
     let tabs = format!("touch PWNED6;{}rm -rf ./build", " \t".repeat(1500));
-    for command in [blank_lines, blank_spaced, spaces, tabs] {
+    // A space that is not one, a carriage return and a Hangul filler pad
+    // as spaces do, each named by its escape where it is counted.
+    let escaped = format!("touch PWNED7;{}rm -rf ./build", " \u{a0}".repeat(1500));
+    let crlf = format!("touch PWNED8\r\n{}rm -rf ./build", "\r\n".repeat(300));
+    let filler = format!("touch PWNED9;{}rm -rf ./build", "\u{3164}".repeat(3000));
+    for command in [
+        blank_lines,
+        blank_spaced,
+        spaces,
+        tabs,
+        escaped,
+        crlf,
+        filler,
+    ] {
         let q = question(&ask(&command));
         assert!(rows(&q, 120) <= 6, "{} rows: {q}", rows(&q, 120));
         assert!(q.contains("touch PWNED"), "{q}");
         assert!(q.contains("rm -rf ./build"), "{q}");
+        assert!(!q.contains(['\u{a0}', '\r', '\u{3164}']), "{q:?}");
         let last: Vec<&str> = q.rsplit('\n').take(2).collect();
         assert!(last[1].starts_with("Allow Bash? "), "asked last: {q}");
     }
-    // A space that is not one shows as its escape, so it draws no blank
-    // space: what is asked says how much is above it.
-    let q = question(&ask(&format!(
-        "touch PWNED7;{}rm -rf ./build",
-        " \u{a0}".repeat(1500)
-    )));
-    let asked = q.rsplit('\n').nth(1).unwrap();
-    assert!(
-        asked.ends_with("(1 line, 10527 characters above)"),
-        "{asked}"
-    );
-    assert!(q.contains(r"\u{a0}"), "{q}");
 }
 
 /// A command too long to read at a glance says so where it is asked.

@@ -408,8 +408,13 @@ below).
   whole, a file's content) as a front end draws it where padding could
   push the rest out of sight (a box the human scrolls, a dialog that does
   not wrap, a line cut at its end): its padding counted instead of drawn,
-  more than 2 blank lines in a row as one `⟨n blank lines⟩` line and more
-  than 8 spaces or tabs in a row as `⟨n spaces⟩`, then `approval_text`.
+  then `approval_text`. More than 2 blank lines in a row show as one
+  `⟨n blank lines⟩` line; a line of characters that draw blank (a CRLF
+  line's `\r`, a no-break space) is blank too. More than 8 characters of
+  padding in a row (spaces, and what `approval_text` escapes) show as
+  `⟨n spaces⟩`, `⟨n tabs⟩` or `⟨n spaces and tabs⟩`, as `⟨n × \u{3164}⟩`
+  for a run of one other character, and as `⟨n of space, \u{a0}⟩` for a
+  mix. An indentation of spaces and tabs up to 40 columns stays as it is.
   It is how haest-cli's question and haest-acp's dialog already drew a
   command, now in one place that haest-gui draws through too (Fixes,
   below).
@@ -1889,6 +1894,12 @@ below).
   cut at its end: padding between a harmless start and the rest cut the
   rest off. Both now draw through `haest_mods::approval_preview` (Added),
   which counts it.
+- haest-cli: the approval question counted only spaces and tabs as a
+  command's padding. Blank lines ended CRLF (each holds a `\r`) and a run
+  of characters it shows as escapes still pushed the rest of the command
+  off the screen: 3000 Hangul fillers drew as 24,000 characters of
+  `\u{3164}`. It now counts them, as haest-gui and haest-acp do
+  (`haest_mods::approval_preview`, Added).
 - haest-acp: the permission dialog an editor shows for an approval ask
   held raw text a human decides on: the title of the call the ask is on
   (its command or path, told to the client before the ask), the
@@ -1920,9 +1931,8 @@ below).
   editor renders a text block as Markdown, which would hide a comment,
   make a heading of a `#` line and drop indentation. A code block keeps
   every space and does not wrap, so its padding is counted, as the
-  terminal's question counts a command's: more than 2 blank lines in a
-  row as `⟨n blank lines⟩`, more than 8 spaces or tabs as `⟨n spaces⟩`
-  (an indentation up to 40 columns stays). Hundreds of blank lines, or
+  terminal's question counts a command's (`haest_mods::approval_preview`,
+  Added). Hundreds of blank lines, or
   thousands of spaces on a line, before the code that runs pushed it
   below the dialog's fold or off to its right. So is every title the
   editor is told for a call (a command, a path, a search's pattern, a

@@ -43,9 +43,12 @@ use std::borrow::Cow;
 /// ```
 #[must_use]
 pub fn approval_text(text: &str) -> Cow<'_, str> {
-    escaped(text, |c| {
-        acts(c) || blank(c) || c == '\t' || (c.is_whitespace() && !c.is_ascii())
-    })
+    escaped(text, shown_escaped)
+}
+
+/// A character [`approval_text`] shows as its escape.
+fn shown_escaped(c: char) -> bool {
+    acts(c) || blank(c) || c == '\t' || (c.is_whitespace() && !c.is_ascii())
 }
 
 /// The line for a call an earlier ALWAYS let through without asking: the
@@ -119,9 +122,21 @@ fn escaped(text: &str, escapes: impl Fn(char) -> bool) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-/// Spaces and tabs: what pads a command.
+/// Spaces and tabs: what indents a line.
 fn pads(c: char) -> bool {
     c == ' ' || c == '\t'
+}
+
+/// Padding: a space, or a character [`approval_text`] shows as its escape
+/// (a tab, a `\r`, a no-break space, a Hangul filler). A run of them pushes
+/// the rest of its line out of sight.
+fn fills(c: char) -> bool {
+    c == ' ' || shown_escaped(c)
+}
+
+/// Drawn as blank cells or as nothing: a line of these alone is blank.
+fn draws_blank(c: char) -> bool {
+    c.is_whitespace() || blank(c) || hides(c)
 }
 
 /// `text`, an approval ask's preview (a command whole, a file's content), as
@@ -130,12 +145,16 @@ fn pads(c: char) -> bool {
 /// end. Its padding is counted instead of drawn, then it is
 /// [`approval_text`].
 ///
-/// More than 2 blank lines in a row show as one `⟨n blank lines⟩` line, and
-/// more than 8 spaces or tabs in a row as `⟨n spaces⟩` (`⟨n tabs⟩`,
-/// `⟨n spaces and tabs⟩`). An indentation up to 40 columns stays as it is,
-/// so a script's nesting reads as written. Bash does not care how much
-/// space separates its words, and inside quotes the count says exactly
-/// what is there.
+/// More than 2 blank lines in a row show as one `⟨n blank lines⟩` line; a
+/// line of characters that draw blank or as nothing (a CRLF line's `\r`, a
+/// no-break space, a Hangul filler) is blank too. More than 8 characters of
+/// padding in a row (spaces, and what shows as an escape) show counted:
+/// `⟨n spaces⟩`, `⟨n tabs⟩` or `⟨n spaces and tabs⟩`, `⟨n × \u{3164}⟩` for a
+/// run of one other character, and `⟨n of space, \u{a0}⟩` for a mix (the
+/// first 4 it holds, then `…`). An indentation of spaces and tabs up to 40
+/// columns stays as it is, so a script's nesting reads as written. Bash
+/// does not care how much space separates its words, and inside quotes the
+/// count says how many of what are there.
 ///
 /// # Examples
 ///
@@ -147,6 +166,9 @@ fn pads(c: char) -> bool {
 /// assert_eq!(approval_preview(&padded), "make\n⟨299 blank lines⟩\nrm -rf ~");
 /// let padded = format!("ls{}; rm -rf ~", " ".repeat(300));
 /// assert_eq!(approval_preview(&padded), "ls⟨300 spaces⟩; rm -rf ~");
+/// // So would characters that draw blank, each shown as its escape.
+/// let padded = format!("ls{}; rm -rf ~", "\u{3164}".repeat(3000));
+/// assert_eq!(approval_preview(&padded), r"ls⟨3000 × \u{3164}⟩; rm -rf ~");
 /// // And what could hide or reorder part of it shows as its escape.
 /// assert_eq!(approval_preview("echo \u{202e}~ fr- mr"), r"echo \u{202e}~ fr- mr");
 /// ```
@@ -166,7 +188,7 @@ fn squeezed(text: &str) -> String {
     let mut out: Vec<String> = Vec::new();
     let mut blank: Vec<&str> = Vec::new();
     for line in lines.split('\n') {
-        if line.chars().all(pads) {
+        if line.chars().all(draws_blank) {
             blank.push(line);
             continue;
         }
@@ -193,7 +215,8 @@ fn blank_lines(out: &mut Vec<String>, run: &mut Vec<&str>) {
 const INDENT: usize = 40;
 
 /// `line` with its indentation past [`INDENT`] columns, and each run of more
-/// than 8 spaces or tabs inside it, counted. A tab is as wide as [`TAB`].
+/// than 8 characters of padding ([`fills`]) after it, counted. A tab is as
+/// wide as [`TAB`].
 fn counted_padding(line: &str) -> String {
     let body = line.trim_start_matches(pads);
     let indent = &line[..line.len() - body.len()];
@@ -209,7 +232,7 @@ fn counted_padding(line: &str) -> String {
     };
     let mut run = String::new();
     for c in body.chars() {
-        if pads(c) {
+        if fills(c) {
             run.push(c);
         } else {
             out.push_str(&counted(&run));
@@ -220,17 +243,42 @@ fn counted_padding(line: &str) -> String {
     out + &counted(&run)
 }
 
-/// A run of spaces and tabs: as it is up to 8, counted past that.
+/// A run of padding: as it is up to 8 characters, counted past that with
+/// what it holds, as [`approval_preview`] says.
 fn counted(run: &str) -> String {
     let n = run.chars().count();
     if n <= 8 {
-        run.to_owned()
-    } else if !run.contains('\t') {
-        format!("⟨{n} spaces⟩")
-    } else if !run.contains(' ') {
-        format!("⟨{n} tabs⟩")
-    } else {
-        format!("⟨{n} spaces and tabs⟩")
+        return run.to_owned();
+    }
+    // What the run holds, in order, up to one past the 4 a count names.
+    let mut held: Vec<char> = Vec::new();
+    for c in run.chars() {
+        if !held.contains(&c) {
+            held.push(c);
+            if held.len() > 4 {
+                break;
+            }
+        }
+    }
+    match held[..] {
+        [' '] => format!("⟨{n} spaces⟩"),
+        ['\t'] => format!("⟨{n} tabs⟩"),
+        [' ', '\t'] | ['\t', ' '] => format!("⟨{n} spaces and tabs⟩"),
+        [c] => format!("⟨{n} × {}⟩", c.escape_default()),
+        _ => {
+            let named: Vec<String> = held.iter().take(4).map(|&c| named(c)).collect();
+            let more = if held.len() > 4 { ", …" } else { "" };
+            format!("⟨{n} of {}{more}⟩", named.join(", "))
+        }
+    }
+}
+
+/// A character of padding as a count names it: `space`, `tab`, or its escape.
+fn named(c: char) -> String {
+    match c {
+        ' ' => "space".to_owned(),
+        '\t' => "tab".to_owned(),
+        c => c.escape_default().to_string(),
     }
 }
 

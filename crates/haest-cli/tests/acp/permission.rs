@@ -17,7 +17,7 @@ pub(super) fn asks(seen: &[Seen]) -> Vec<(usize, &Value)> {
 /// The editor's permission dialog hides nothing of the command the human
 /// allows: the call the ask is on, titled with its command before it is
 /// asked, shows a bidi override and a character that draws blank as their
-/// escapes.
+/// escapes, a run of the blank one counted.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_command_in_the_permission_dialog_hides_nothing() {
     let home = Home::new("acp-hidden");
@@ -38,7 +38,7 @@ async fn the_command_in_the_permission_dialog_hides_nothing() {
         assert!(!titles.is_empty(), "never titled: {seen:#?}");
         for title in titles {
             assert!(!title.contains(['\u{202e}', '\u{3164}']), "{title:?}");
-            assert!(title.contains(r"\u{202e}dlihc\u{3164}"), "{title}");
+            assert!(title.contains(r"\u{202e}dlihc⟨40 × \u{3164}⟩"), "{title}");
         }
         Ok(())
     })
