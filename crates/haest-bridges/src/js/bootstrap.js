@@ -39,6 +39,13 @@
       throw new Error(`${what} must be plain JSON: ${errorText(e)}`)
     }
   }
+  // `req` as `haest.ask` sends it: plain JSON, on the subagent of `call`
+  // (the handler's ctx.signal) when it names none.
+  const askOn = (req, call) => {
+    const copy = plain(req, 'haest.ask(req)')
+    if (isObject(copy) && copy.subagent === undefined && typeof call.subagent === 'string') copy.subagent = call.subagent
+    return copy
+  }
   // prompt.submit and system.prompt answer at once, as they do in every haest.
   const now = (v, event) => {
     if (isObject(v) && typeof v.then === 'function')
@@ -95,14 +102,11 @@
       // and an ask that names no subagent is on that call's (a subagent's calls share ids with others).
       ask(req, signal) {
         return new P((resolve, reject) => {
-          const copy = plain(req, 'haest.ask(req)')
-          if (isObject(copy) && copy.subagent === undefined && isObject(signal) && typeof signal.subagent === 'string') {
-            copy.subagent = signal.subagent
-          }
+          const call = isObject(signal) ? signal : {}
+          const copy = askOn(req, call)
           const id = ++askSeq
           asks.set(id, { resolve, reject })
-          const sig = isObject(signal) && typeof signal.id === 'number' ? signal.id : null
-          outbox.push({ type: 'ask', id, req: copy, signal: sig })
+          outbox.push({ type: 'ask', id, req: copy, signal: typeof call.id === 'number' ? call.id : null })
         })
       },
       notice(text) {
