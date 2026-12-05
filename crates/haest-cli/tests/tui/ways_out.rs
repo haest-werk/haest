@@ -109,6 +109,57 @@ fn hangs_up_at(home: &Home, typed: &str, at: At) {
     );
 }
 
+/// The terminal hangs up the moment the test lets go of it, even while a
+/// child another test starts is between fork and exec (std forks for a
+/// `pre_exec`, and every haest here has one): that child holds no end of
+/// it. It held one, and under load such a child took seconds to exec, so a
+/// hang-up came past [`hangs_up_at`]'s 2 s.
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "a pre_exec that says it forked, then waits; poll(2)"
+)]
+fn the_terminal_hangs_up_while_another_child_starts() {
+    use std::{io::Read, os::unix::process::CommandExt};
+
+    let (pty, end) = sized(80, 24);
+    let (mut forked, tell) = std::io::pipe().unwrap();
+    let tell_fd = tell.as_raw_fd();
+    let mut slow = Command::new("/usr/bin/true");
+    let between = move || {
+        // SAFETY: write(2) of one byte from a static; async-signal-safe.
+        unsafe { libc::write(tell_fd, b"f".as_ptr().cast(), 1) };
+        let pause = libc::timespec {
+            tv_sec: 2,
+            tv_nsec: 0,
+        };
+        // SAFETY: nanosleep(2) with a valid timespec and no remainder;
+        // async-signal-safe.
+        unsafe { libc::nanosleep(&raw const pause, std::ptr::null_mut()) };
+        Ok(())
+    };
+    // SAFETY: `between` makes only async-signal-safe calls, between fork
+    // and exec, and touches no memory of the parent's.
+    unsafe { slow.pre_exec(between) };
+    let starting = std::thread::spawn(move || slow.status());
+    forked.read_exact(&mut [0]).unwrap();
+    drop(tell);
+    pty.hang_up();
+    let mut hung = libc::pollfd {
+        fd: end.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: one valid pollfd; no wait, as the hang-up came with the close.
+    let ready = unsafe { libc::poll(&raw mut hung, 1, 0) };
+    let hung_up = ready == 1 && hung.revents & libc::POLLHUP != 0;
+    assert!(starting.join().unwrap().unwrap().success());
+    assert!(
+        hung_up,
+        "no hang-up while a child was between fork and exec"
+    );
+}
+
 /// A terminal that goes away ends haest, whether it waited for a line or
 /// ran a turn. It never spins on a terminal that is gone.
 #[test]

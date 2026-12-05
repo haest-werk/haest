@@ -26,7 +26,8 @@ use std::{
 /// The terminal's keyboard and screen. Its other end, for a child's stdin,
 /// stdout or stderr, is what [`Pty::open`] returns with it.
 pub(crate) struct Pty {
-    keyboard: File,
+    /// The one descriptor of this end: the screen's reader holds it too.
+    keyboard: Arc<File>,
     shown: Arc<Mutex<Vec<u8>>>,
     /// How many times haest dropped what was typed ahead.
     flushed: Arc<AtomicUsize>,
@@ -35,16 +36,27 @@ pub(crate) struct Pty {
     reader: JoinHandle<()>,
 }
 
+/// `O_CLOFORK`, from macOS's `<sys/fcntl.h>` (the libc crate lacks it): no
+/// fork copies the descriptor, and no `posix_spawn`. Elsewhere there is none.
+#[cfg(target_os = "macos")]
+const O_CLOFORK: libc::c_int = 0x0800_0000;
+#[cfg(not(target_os = "macos"))]
+const O_CLOFORK: libc::c_int = 0;
+
 /// A new pseudo-terminal's two ends, each close-on-exec from the moment it
 /// is open: a child another test starts meanwhile inherits neither, and
 /// gets the terminal as its stdio only. openpty(3) cannot say so, and an
 /// `FD_CLOEXEC` set after it came too late: such a child held this
 /// terminal's keyboard open while it ran, and the terminal never hung up
-/// before it ended.
+/// before it ended. The keyboard's end is close-on-fork too: std forks to
+/// start a child with a `pre_exec` (every haest under test has one), and a
+/// child forked meanwhile held that end until its exec, seconds under load,
+/// and the terminal hung up only then.
 #[expect(unsafe_code, reason = "std cannot open a pseudo-terminal's first end")]
 fn ends() -> (OwnedFd, OwnedFd) {
+    let flags = libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC | O_CLOFORK;
     // SAFETY: no memory is passed.
-    let master = unsafe { libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC) };
+    let master = unsafe { libc::posix_openpt(flags) };
     assert!(master >= 0, "posix_openpt: {}", io::Error::last_os_error());
     // SAFETY: posix_openpt made it, and nothing else owns it.
     let master = unsafe { OwnedFd::from_raw_fd(master) };
@@ -100,7 +112,9 @@ impl Pty {
         // SAFETY: a valid descriptor and a pointer to an int, as TIOCPKT takes.
         let packet = unsafe { libc::ioctl(master.as_raw_fd(), libc::TIOCPKT, &raw mut on) };
         assert_eq!(packet, 0, "TIOCPKT: {}", io::Error::last_os_error());
-        let mut screen = File::from(master.try_clone().unwrap());
+        // Shared, never duplicated: std's duplicate is close-on-exec only.
+        let keyboard = Arc::new(File::from(master));
+        let screen = Arc::clone(&keyboard);
         let shown = Arc::new(Mutex::new(Vec::new()));
         let flushed = Arc::new(AtomicUsize::new(0));
         let closing = Arc::new(AtomicBool::new(false));
@@ -127,7 +141,7 @@ impl Pty {
                     flushes.fetch_add(std::mem::take(&mut unread), Ordering::SeqCst);
                     continue;
                 }
-                let Ok(n @ 1..) = screen.read(&mut buf) else {
+                let Ok(n @ 1..) = (&*screen).read(&mut buf) else {
                     break;
                 };
                 match libc::c_int::from(buf[0]) {
@@ -139,7 +153,7 @@ impl Pty {
                                 .windows(question.len())
                                 .any(|w| w == question.as_bytes())
                         {
-                            screen.write_all(answer.as_bytes()).unwrap();
+                            (&*screen).write_all(answer.as_bytes()).unwrap();
                             query = None;
                         }
                     }
@@ -149,7 +163,6 @@ impl Pty {
             }
             flushes.fetch_add(unread, Ordering::SeqCst);
         });
-        let keyboard = File::from(master);
         let pty = Self {
             keyboard,
             shown,
@@ -162,7 +175,7 @@ impl Pty {
 
     /// Keys typed at the terminal (`\n` is Enter).
     pub(crate) fn type_keys(&mut self, keys: &str) {
-        self.keyboard.write_all(keys.as_bytes()).unwrap();
+        (&*self.keyboard).write_all(keys.as_bytes()).unwrap();
     }
 
     /// Everything the terminal showed so far.
