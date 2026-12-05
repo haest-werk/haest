@@ -138,13 +138,13 @@ fn an_answer_this_haest_gui_does_not_know_is_never_said_as_a_denial() {
         let body: Outbound = serde_json::from_value(line).unwrap();
         s.apply(&frame(2, 2, main_path(), body));
         assert!(s.asks.is_empty(), "{answer}");
-        let notices = kinds(s.stream(MAIN).unwrap())
+        let mut notices = kinds(s.stream(MAIN).unwrap())
             .into_iter()
             .filter_map(|k| match k {
                 ItemKind::Notice { text, .. } => Some(text.clone()),
                 _ => None,
             });
-        notices.last().unwrap()
+        notices.next_back().unwrap()
     };
     assert_ne!(said("allow_session"), said("deny"));
 }
