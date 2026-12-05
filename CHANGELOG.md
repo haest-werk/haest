@@ -387,7 +387,8 @@ below).
   value set with an options type's `with_header`; a `url` hook's value
   filled in from `${NAME}`. Each now refuses such a request before
   anything is sent, with `HttpError::Request`, whose source names the
-  header up to its first `:` and never shows its value.
+  header up to its first character a name cannot hold and never shows
+  its value.
 - haest-mods: a `url` hook's header named with a character no HTTP header
   name has (`(`, `/`, `"`, `,`, `;` and the like) passed the check a
   `[[hooks."<event>"]]` entry gets, and every call of the hook then
@@ -395,11 +396,12 @@ below).
   the entry is read, as a name with a space or a `:` was.
 - haest-mcp, haest-mods: the error refusing a header's name showed the
   name whole, so a header line pasted in as a name
-  (`"Authorization: Bearer sk-..."`, in an MCP server's `headers` or a
-  `url` hook's) put its secret in the message. The name now shows only up
-  to its first `:`: `McpStartError::HeaderName` and `HeaderValue` hold it
-  so, and the hook's refusal says it so. A providers.json entry's refused
-  header shows the same way.
+  (`"Authorization: Bearer sk-..."`, or the same without its `:`, in an
+  MCP server's `headers` or a `url` hook's) put its secret in the
+  message. The name now shows only up to its first character a header
+  name cannot hold (a space, a `:`, a `(`): `McpStartError::HeaderName`
+  holds it so, and the hook's refusal says it so. A providers.json
+  entry's refused header shows the same way.
 - haest-cli: under GNU screen started inside tmux, the terminal status
   report (`term_status = auto`) went through tmux's passthrough, as
   `TMUX` is set there, but the terminal haest writes to is screen, which

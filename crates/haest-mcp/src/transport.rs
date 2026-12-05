@@ -59,7 +59,8 @@ pub(crate) fn stdio(
 }
 
 /// Header names and values as HTTP takes them, or the one that cannot be
-/// sent, named up to its first `:` ([`shown_header_name`]).
+/// sent, named up to its first character a name cannot hold
+/// ([`shown_header_name`]).
 pub(crate) fn header_map(
     headers: &BTreeMap<String, String>,
 ) -> Result<std::collections::HashMap<HeaderName, HeaderValue>, McpStartError> {
@@ -129,21 +130,29 @@ mod tests {
         assert!(matches!(e, McpStartError::HeaderValue { name, .. } if name == "X-Bad"));
         let bad = BTreeMap::from([("X Bad".to_string(), "v".to_string())]);
         let e = header_map(&bad).unwrap_err();
-        assert!(matches!(e, McpStartError::HeaderName { name, .. } if name == "X Bad"));
+        assert!(matches!(e, McpStartError::HeaderName { name, .. } if name == "X"));
     }
 
-    /// A whole pasted header line as a name: the error names the header,
-    /// never what follows its `:`, a secret.
+    /// A whole pasted header line as a name, with or without its `:`: the
+    /// error names the header, never what follows it, a secret.
     #[test]
     fn a_header_line_as_a_name_shows_no_value() {
-        let line = "Authorization: Bearer sk-SECRET".to_string();
-        let e = header_map(&BTreeMap::from([(line, "v".to_string())])).unwrap_err();
-        let shown = format!("{e:?}\n{e}");
-        assert!(
-            !shown.contains("sk-SECRET") && !shown.contains("Bearer"),
-            "{shown}"
-        );
-        assert!(matches!(e, McpStartError::HeaderName { name, .. } if name == "Authorization"));
+        for line in [
+            "Authorization: Bearer sk-SECRET",
+            "Authorization Bearer sk-SECRET",
+        ] {
+            let headers = BTreeMap::from([(line.to_string(), "v".to_string())]);
+            let e = header_map(&headers).unwrap_err();
+            let shown = format!("{e:?}\n{e}");
+            assert!(
+                !shown.contains("sk-SECRET") && !shown.contains("Bearer"),
+                "{shown}"
+            );
+            assert!(
+                matches!(&e, McpStartError::HeaderName { name, .. } if name == "Authorization"),
+                "{e:?}"
+            );
+        }
     }
 
     #[tokio::test]

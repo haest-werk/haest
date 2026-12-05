@@ -154,10 +154,11 @@ fn a_header_name_http_cannot_carry_fails_the_resolve() {
         CustomProviderConfig::anthropic("http://gw").with_header("x:a", "v"),
     );
     let reg = registry(keys(&[]), custom);
+    // Each named up to its first character a name cannot hold.
     for (name, from, header) in [
         ("empty", SetBy::File("sessionHeader"), ""),
-        ("spaced", SetBy::File("sessionHeader"), "x session"),
-        ("fixed", SetBy::File("headers"), "x(a)"),
+        ("spaced", SetBy::File("sessionHeader"), "x"),
+        ("fixed", SetBy::File("headers"), "x"),
         ("typed", SetBy::Host("session_header"), ""),
         ("typed_fixed", SetBy::Host("headers"), "x"),
     ] {
@@ -250,19 +251,25 @@ fn a_header_http_cannot_carry_fails_before_the_key_is_asked_for() {
 
 /// A refused name may be a whole pasted header line, whose value is a
 /// secret: the error, as shown and in Debug output, has the name only up
-/// to its first `:`.
+/// to its first character HTTP does not take in one (the `:`, or a space).
 #[test]
 fn a_refused_header_line_shows_its_name_and_never_its_value() {
     let line = "Authorization: Bearer sk-SECRET";
     let custom = entries(json!({
         "json": {"baseURL": "http://gw/v1", "headers": {"Authorization: Bearer sk-SECRET": "v"}},
+        "json_spaced": {"baseURL": "http://gw/v1", "headers": {"Authorization Bearer sk-SECRET": "v"}},
     }))
     .with_entry(
         "rust",
         CustomProviderConfig::openai("http://gw/v1").with_session_header(line),
+    )
+    .with_entry(
+        "rust_spaced",
+        CustomProviderConfig::anthropic("http://gw")
+            .with_session_header("Authorization Bearer sk-SECRET"),
     );
     let reg = registry(keys(&[]), custom);
-    for name in ["json", "rust"] {
+    for name in ["json", "json_spaced", "rust", "rust_spaced"] {
         let e = reg.resolve(&format!("{name}:m")).expect_err(name);
         let shown = format!("{e:?}\n{}", haest_core::error::report(&e));
         assert!(!shown.contains("sk-SECRET"), "{name}: {shown}");

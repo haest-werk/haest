@@ -224,7 +224,8 @@ impl ReqwestClient {
     ///
     /// [`HttpError::Request`] when a header's name or value is one HTTP
     /// cannot carry (checked before anything is sent; the error names the
-    /// header up to its first `:`, never its value), the client does not
+    /// header up to its first character a name cannot hold, never its
+    /// value), the client does not
     /// build, or reqwest refuses the request (a redirect off the origin
     /// among them), and [`HttpError::Connect`] when the server cannot be
     /// reached or does not answer.

@@ -29,7 +29,7 @@ impl From<Method> for http::Method {
 ///
 /// [`HttpError::Request`] when the URL is not a URI, or a header's name or
 /// value cannot go on the wire (the error names the header up to its first
-/// `:`, never its value).
+/// character a name cannot hold, never its value).
 impl TryFrom<Request> for http::Request<Bytes> {
     type Error = HttpError;
 

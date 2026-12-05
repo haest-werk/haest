@@ -339,14 +339,14 @@ fn entries_built_in_rust_are_the_files_and_held_to_its_rules() {
         (
             ModEvent::TurnEnd,
             HookEntry::http("https://a.example").with_header("bad name", TOKEN),
-            "header \"bad name\" has a name HTTP cannot carry",
+            "header \"bad\" has a name HTTP cannot carry",
         ),
         // A delimiter: no HTTP client sends it, so it is refused here, not
         // on the hook's first call.
         (
             ModEvent::TurnEnd,
             HookEntry::http("https://a.example").with_header("x(a)", TOKEN),
-            "header \"x(a)\" has a name HTTP cannot carry",
+            "header \"x\" has a name HTTP cannot carry",
         ),
         // A line break would end the header: refused here, not on the
         // hook's first call.
@@ -356,12 +356,18 @@ fn entries_built_in_rust_are_the_files_and_held_to_its_rules() {
                 .with_header("authorization", format!("Bearer {TOKEN}\r\nx-evil: 1")),
             "header \"authorization\" has a value HTTP cannot carry",
         ),
-        // A whole pasted header line: its name shows, never what follows
-        // the `:`, a secret.
+        // A whole pasted header line, with or without its `:`: its name
+        // shows, never what follows it, a secret.
         (
             ModEvent::TurnEnd,
             HookEntry::http("https://a.example")
                 .with_header(format!("authorization: Bearer {TOKEN}"), "v"),
+            "header \"authorization\" has a name HTTP cannot carry",
+        ),
+        (
+            ModEvent::TurnEnd,
+            HookEntry::http("https://a.example")
+                .with_header(format!("authorization Bearer {TOKEN}"), "v"),
             "header \"authorization\" has a name HTTP cannot carry",
         ),
     ];
