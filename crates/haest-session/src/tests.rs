@@ -1227,11 +1227,11 @@ mod approvals {
 
     async fn asked(sub: &mut crate::Subscription) -> u64 {
         let frames = until(sub, |f| {
-            matches!(f.body, Body::Wire(Outbound::ApprovalAsk { .. }))
+            matches!(f.body, Body::Wire(Outbound::ApprovalAsk(_)))
         })
         .await;
         match &frames.last().unwrap().body {
-            Body::Wire(Outbound::ApprovalAsk { ask, .. }) => *ask,
+            Body::Wire(Outbound::ApprovalAsk(a)) => a.ask,
             _ => unreachable!(),
         }
     }

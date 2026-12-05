@@ -50,8 +50,8 @@ use haest::core::{
 };
 use haest::session::{Body, Frame};
 use haest::wire::{
-    Access, Answer, AskKind, Control, Envelope, Outbound, Path as WirePath, Question, Request,
-    State, WIRE_V,
+    Access, Answer, ApprovalAsk, AskKind, Control, Envelope, Outbound, Path as WirePath, Question,
+    Request, State, WIRE_V,
 };
 use haest_gui::{
     link::{Cmd, Event, Events, Found, Link, Tag},
@@ -293,11 +293,11 @@ fn fixture(rec: &Path, out: &Path) -> Result<()> {
     // The moments that matter: the first approval ask, and a subagent running.
     let ask_at = frames
         .iter()
-        .position(|f| matches!(f.body, Body::Wire(Outbound::ApprovalAsk { .. })))
+        .position(|f| matches!(f.body, Body::Wire(Outbound::ApprovalAsk(_))))
         .unwrap_or(frames.len() / 2);
     let agent_at = frames
         .iter()
-        .position(|f| matches!(f.body, Body::Wire(Outbound::SubagentStarted { .. })))
+        .position(|f| matches!(f.body, Body::Wire(Outbound::SubagentStarted(_))))
         .map(|i| (i + 4).min(frames.len() - 1))
         .unwrap_or(ask_at);
 
@@ -438,13 +438,15 @@ fn fixture(rec: &Path, out: &Path) -> Result<()> {
             "openrouter:anthropic/claude-sonnet-5.5",
             t0 + 1_500,
             vec![
-                Outbound::approval_ask(
-                    1,
-                    "Bash",
-                    Some("toolu_01".into()),
-                    "Delete recursively",
-                    "rm -rf target/debug/incremental",
-                    Some("rm -rf target/debug/incremental".into()),
+                Outbound::ApprovalAsk(
+                    ApprovalAsk::new(
+                        1,
+                        "Bash",
+                        "Delete recursively",
+                        "rm -rf target/debug/incremental",
+                    )
+                    .with_tool_call_id("toolu_01")
+                    .with_key("rm -rf target/debug/incremental"),
                 ),
                 // The same ask on its own terminal: one ask, either side answers.
                 Outbound::Ask(
@@ -454,13 +456,14 @@ fn fixture(rec: &Path, out: &Path) -> Result<()> {
                     )
                     .with_approval(1),
                 ),
-                Outbound::approval_ask(
-                    2,
-                    "Bash",
-                    Some("toolu_02".into()),
-                    "Rewrite git history",
-                    "git push --force-with-lease origin feat/acp\n# rewrites 3 commits on origin",
-                    None,
+                Outbound::ApprovalAsk(
+                    ApprovalAsk::new(
+                        2,
+                        "Bash",
+                        "Rewrite git history",
+                        "git push --force-with-lease origin feat/acp\n# rewrites 3 commits on origin",
+                    )
+                    .with_tool_call_id("toolu_02"),
                 ),
             ],
         ));
@@ -488,13 +491,9 @@ fn fixture(rec: &Path, out: &Path) -> Result<()> {
             Access::Watch,
             "openai:gpt-6.1-sol",
             t0 + 4_000,
-            vec![Outbound::approval_ask(
-                7,
-                "Bash",
-                None,
-                "Kill processes by name",
-                "pkill -f vite",
-                Some("pkill -f vite".into()),
+            vec![Outbound::ApprovalAsk(
+                ApprovalAsk::new(7, "Bash", "Kill processes by name", "pkill -f vite")
+                    .with_key("pkill -f vite"),
             )],
         ));
     });

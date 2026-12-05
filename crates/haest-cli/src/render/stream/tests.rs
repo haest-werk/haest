@@ -1,4 +1,4 @@
-use haest::wire::{AskKind, Question};
+use haest::wire::{ApprovalAsk, ApprovalAuto, AskKind, Question};
 
 use super::*;
 use crate::render::tests::{status_of, wire_frame};
@@ -31,15 +31,8 @@ fn input_from_another_program_queued_while_the_prompt_is_open_is_announced_above
 }
 
 fn approval_ask(ask: u64) -> Outbound {
-    let call = Some("call-1".into());
-    Outbound::approval_ask(
-        ask,
-        "Bash",
-        call,
-        "delete the build dir",
-        "rm -rf build",
-        None,
-    )
+    let ask = ApprovalAsk::new(ask, "Bash", "delete the build dir", "rm -rf build");
+    Outbound::ApprovalAsk(ask.with_tool_call_id("call-1"))
 }
 
 fn answered(ask: u64, answer: Answer, by: Answerer) -> Outbound {
@@ -121,14 +114,12 @@ fn shows_blank_as_escapes(drawn: &str) {
 #[test]
 fn a_watchers_approval_ask_shows_what_draws_blank_as_its_escape() {
     let pad: String = BLANK.iter().collect::<String>().repeat(40);
-    let ask = Outbound::approval_ask(
+    let ask = Outbound::ApprovalAsk(ApprovalAsk::new(
         1,
         format!("/work/.haest/mods/tidy.js{pad}"),
-        None,
         format!("load the changed mod file{pad}, which runs with your trust"),
         String::new(),
-        None,
-    );
+    ));
     let drawn = watched(vec![ask]);
     shows_blank_as_escapes(&drawn);
     assert!(drawn.contains("which runs with your trust"), "{drawn}");
@@ -139,12 +130,10 @@ fn a_watchers_approval_ask_shows_what_draws_blank_as_its_escape() {
 #[test]
 fn a_call_allowed_always_shows_what_draws_blank_as_its_escape() {
     let pad: String = BLANK.iter().collect::<String>().repeat(40);
-    let auto = Outbound::approval_auto(
+    let auto = Outbound::ApprovalAuto(ApprovalAuto::new(
         format!("Bash{pad}"),
-        None,
         format!("delete the build dir{pad}; and the home dir"),
-        None,
-    );
+    ));
     shows_blank_as_escapes(&watched(vec![auto]));
 }
 

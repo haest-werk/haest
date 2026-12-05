@@ -40,8 +40,8 @@ use crate::{Hub, hub::AskInfo};
 ///
 /// // The peer sees the ask and answers it.
 /// while let Some(frame) = peer.recv().await {
-///     if let Body::Wire(Outbound::ApprovalAsk { ask: n, .. }) = frame.body {
-///         hub.answer(n, Answer::Always)?;
+///     if let Body::Wire(Outbound::ApprovalAsk(asked)) = &frame.body {
+///         hub.answer(asked.ask, Answer::Always)?;
 ///         break;
 ///     }
 /// }

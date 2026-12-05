@@ -123,7 +123,7 @@ async fn a_peers_answer_withdraws_the_panes_prompt() {
     let answer = asked.ask();
     let ask = asked
         .next(|w| match w {
-            Outbound::ApprovalAsk { ask, .. } => Some(*ask),
+            Outbound::ApprovalAsk(a) => Some(a.ask),
             _ => None,
         })
         .await;

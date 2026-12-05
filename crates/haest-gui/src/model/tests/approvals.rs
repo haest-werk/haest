@@ -4,8 +4,11 @@
 use super::*;
 
 fn ask(n: u64, tool: &str) -> Outbound {
-    let (call, key) = (Some(format!("c{n}")), Some("rm -rf build".into()));
-    Outbound::approval_ask(n, tool, call, format!("run {tool}"), "rm -rf build", key)
+    let ask = ApprovalAsk::new(n, tool, format!("run {tool}"), "rm -rf build");
+    Outbound::ApprovalAsk(
+        ask.with_tool_call_id(format!("c{n}"))
+            .with_key("rm -rf build"),
+    )
 }
 
 fn answered(n: u64, answer: Answer, by: Answerer) -> Outbound {
@@ -238,24 +241,21 @@ fn a_terminal_ask_shows_as_what_it_asks() {
 fn an_asks_text_shows_what_could_hide_part_of_it() {
     let pad = "\u{3164}".repeat(40);
     let mut s = session();
-    let hiding = Outbound::approval_ask(
+    let hiding = ApprovalAsk::new(
         1,
         format!("Bash{pad}"),
-        None,
         format!("list the files \u{202e}dlihc\u{202c}{pad}"),
         format!("ls{pad}; rm -rf ~ #\u{202e}"),
-        Some(format!("ls{pad}")),
     );
+    let hiding = Outbound::ApprovalAsk(hiding.with_key(format!("ls{pad}")));
     let at_terminal = terminal_ask(
         &format!("Allow Bash? ls{pad}; rm -rf ~ #\u{202e}"),
         AskKind::Permission,
     );
-    let allowed = Outbound::approval_auto(
+    let allowed = Outbound::ApprovalAuto(ApprovalAuto::new(
         format!("Bash{pad}"),
-        None,
         format!("list the files{pad}; rm -rf ~ #\u{202e}"),
-        None,
-    );
+    ));
     s.apply(&frame(1, 1, main_path(), hiding));
     s.apply(&frame(2, 2, main_path(), at_terminal));
     s.apply(&frame(3, 3, main_path(), allowed));
@@ -310,14 +310,8 @@ fn a_tool_cards_input_shows_what_could_hide_part_of_it() {
             ),
         ],
     );
-    let ask = Outbound::approval_ask(
-        1,
-        "Bash",
-        Some("c1".into()),
-        "delete files",
-        command.clone(),
-        None,
-    );
+    let ask = ApprovalAsk::new(1, "Bash", "delete files", command.clone());
+    let ask = Outbound::ApprovalAsk(ask.with_tool_call_id("c1"));
     s.apply(&frame(s.last_seq + 1, 2000, main_path(), ask));
     assert!(s.holds("c1"));
     let card = |s: &SessionModel| {

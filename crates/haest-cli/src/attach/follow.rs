@@ -81,8 +81,8 @@ impl Following {
     /// One frame, as [`View::frame`] says. A reply ends the wait for the
     /// line its request sent ([`Renderer::replied`](crate::render::Renderer::replied)).
     fn show(&self, frame: &Frame) {
-        if let Body::Wire(Outbound::Reply { id, .. }) = &frame.body {
-            self.term.lock().unwrap().replied(id);
+        if let Body::Wire(Outbound::Reply(reply)) = &frame.body {
+            self.term.lock().unwrap().replied(&reply.id);
         }
         let shown = self.view.lock().unwrap().frame(frame);
         match shown {

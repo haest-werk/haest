@@ -128,11 +128,7 @@ async fn attached(
 ) -> anyhow::Result<String> {
     let sid = short(&peer.hello().sid).to_string();
     let (session, model) = match &peer.hello().body {
-        Body::Wire(Outbound::Hello {
-            session,
-            model_spec,
-            ..
-        }) => (session.clone(), model_spec.clone()),
+        Body::Wire(Outbound::Hello(hello)) => (hello.session.clone(), hello.model_spec.clone()),
         _ => (String::new(), String::new()),
     };
     // No spinner: the prompt stays open while turns run, and holds the last

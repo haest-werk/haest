@@ -267,7 +267,7 @@ impl RunningSession {
     /// The model now, `provider:model`.
     pub fn model_spec(&self) -> &str {
         match &self.hello.body {
-            Body::Wire(Outbound::Hello { model_spec, .. }) => model_spec,
+            Body::Wire(Outbound::Hello(hello)) => &hello.model_spec,
             _ => "",
         }
     }
@@ -275,7 +275,7 @@ impl RunningSession {
     /// The session file's id now.
     pub fn session(&self) -> &str {
         match &self.hello.body {
-            Body::Wire(Outbound::Hello { session, .. }) => session,
+            Body::Wire(Outbound::Hello(hello)) => &hello.session,
             _ => "",
         }
     }

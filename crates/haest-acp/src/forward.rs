@@ -13,7 +13,7 @@ use agent_client_protocol::v1::schema::{
 use haest_core::{Effort, ToolSourceRef};
 use haest_mods::__private::text::allowed_always;
 use haest_session::{Body, Frame, Subscription};
-use haest_wire::{Level, Outbound, Snapshot, TaskInfo};
+use haest_wire::{Level, Outbound, Snapshot, SubagentStarted, TaskInfo};
 use tokio::sync::{oneshot, watch};
 
 use crate::{
@@ -124,12 +124,8 @@ impl Forwarder {
                 self.said.insert(String::new(), said);
             }
             Body::Wire(Outbound::Notice { level, text }) => self.tell.notice(*level, text),
-            Body::Wire(Outbound::ApprovalAuto {
-                tool_name,
-                description,
-                ..
-            }) => {
-                let text = allowed_always(tool_name, description);
+            Body::Wire(Outbound::ApprovalAuto(auto)) => {
+                let text = allowed_always(&auto.tool_name, &auto.description);
                 self.tell.notice(Level::Info, &text);
             }
             Body::Wire(Outbound::Status(now)) => self.status(now),
@@ -144,12 +140,13 @@ impl Forwarder {
     /// events on its own child session.
     fn subagent(&mut self, id: &str, body: &Body) {
         match body {
-            Body::Wire(Outbound::SubagentStarted {
-                name,
-                parent,
-                description,
-                ..
-            }) => {
+            Body::Wire(Outbound::SubagentStarted(frame)) => {
+                let SubagentStarted {
+                    name,
+                    parent,
+                    description,
+                    ..
+                } = frame;
                 let parent = self.named.get(parent).cloned();
                 let parent = parent.unwrap_or_else(|| self.tell.session.clone());
                 let session = subagent_session(&self.tell.session, id);

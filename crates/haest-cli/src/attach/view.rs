@@ -125,19 +125,16 @@ impl View {
             Body::Loop(_) => return Shown::Frame,
         };
         match wire {
-            Outbound::Hello { .. } => Shown::Nothing,
-            Outbound::Reply {
-                id,
-                ok,
-                result,
-                error,
-                ..
-            } => match self.anvil.replied(id, result.as_ref().filter(|_| *ok)) {
+            Outbound::Hello(_) => Shown::Nothing,
+            Outbound::Reply(reply) => match self
+                .anvil
+                .replied(&reply.id, reply.result.as_ref().filter(|_| reply.ok))
+            {
                 Some(true) => Shown::Line(Level::Info, NOT_ASKED_HERE.into()),
                 Some(false) => Shown::Nothing,
-                None if *ok => Shown::Nothing,
+                None if reply.ok => Shown::Nothing,
                 None => {
-                    let why = error.as_deref().unwrap_or("refused");
+                    let why = reply.error.as_deref().unwrap_or("refused");
                     Shown::Line(Level::Error, why.into())
                 }
             },
@@ -145,16 +142,10 @@ impl View {
                 self.running = now.state == State::Running;
                 Shown::Frame
             }
-            Outbound::ApprovalAsk {
-                ask,
-                tool_name,
-                description,
-                preview,
-                ..
-            } => {
-                self.asks.push_back(*ask);
-                let req = ApprovalRequest::new(tool_name.clone(), description.clone())
-                    .with_input_preview(preview.clone());
+            Outbound::ApprovalAsk(a) => {
+                self.asks.push_back(a.ask);
+                let req = ApprovalRequest::new(a.tool_name.clone(), a.description.clone())
+                    .with_input_preview(a.preview.clone());
                 Shown::Line(Level::Warning, format!("{}\n{ANSWER_HERE}", asked(&req)))
             }
             Outbound::ApprovalAnswered { ask, answer, .. } => {

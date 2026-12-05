@@ -50,19 +50,14 @@ impl std::fmt::Debug for Token {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Access, Outbound};
+    use crate::{Access, Hello, Outbound};
 
     /// A hello's token is a credential: Debug output never shows it, the
     /// line still carries it.
     #[test]
     fn a_hello_never_prints_its_token() {
-        let hello = Outbound::Hello {
-            session: "x".into(),
-            model_spec: "m".into(),
-            pid: 1,
-            access: Access::Watch,
-            token: Some("sekrit-token".into()),
-        };
+        let hello =
+            Outbound::Hello(Hello::new("x", "m", 1, Access::Watch).with_token("sekrit-token"));
         let shown = format!("{hello:?}");
         assert!(!shown.contains("sekrit-token"), "{shown}");
         assert!(shown.contains("<redacted>"), "{shown}");

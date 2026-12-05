@@ -160,7 +160,10 @@ pub use codes::{
     RETRY_LATER, TURN_OPEN, UNKNOWN_MESSAGE,
 };
 pub use envelope::{Envelope, Framer, Path, WIRE_V, now_ms};
-pub use frames::{Access, Answerer, CompactTrigger, Level, Origin, Outbound};
+pub use frames::{
+    Access, Answerer, ApprovalAsk, ApprovalAuto, CompactTrigger, Compacted, Hello, Level, Origin,
+    Outbound, Reply, SubagentStarted,
+};
 pub use inbound::{Answer, Control, DecodeError, Inbound, Request, decode, decode_value};
 pub use inventory::{Inventory, McpServerInfo, McpState};
 pub use lines::{LineDecoder, LineTooLong, encode_line};
@@ -169,4 +172,4 @@ pub use side::{SideAnswer, SideExchange};
 pub use status::{Snapshot, State};
 pub use token::Token;
 pub use words::UnknownWord;
-pub use work::{JobEnd, JobInfo, TaskInfo, TaskState};
+pub use work::{JobEnd, JobEnded, JobInfo, TaskInfo, TaskState};

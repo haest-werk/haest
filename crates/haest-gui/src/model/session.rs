@@ -181,7 +181,7 @@ impl SessionModel {
         }
         if matches!(
             frame.body,
-            Body::Wire(Outbound::Hello { .. } | Outbound::Reply { .. })
+            Body::Wire(Outbound::Hello(_) | Outbound::Reply(_))
         ) {
             return false;
         }
@@ -271,24 +271,16 @@ impl SessionModel {
                 self.queued = now.queued;
                 self.messages = now.messages;
             }
-            Outbound::ApprovalAsk {
-                ask,
-                tool_name,
-                tool_call_id,
-                description,
-                preview,
-                key,
-                ..
-            } => {
-                let (tool_name, description) = (shown(tool_name), shown(description));
+            Outbound::ApprovalAsk(a) => {
+                let (tool_name, description) = (shown(&a.tool_name), shown(&a.description));
                 let line = format!("{tool_name} asks for approval: {description}");
                 self.asks.push(Ask {
-                    id: AskId::Approval(*ask),
+                    id: AskId::Approval(a.ask),
                     tool_name,
-                    tool_call_id: tool_call_id.clone(),
+                    tool_call_id: a.tool_call_id.clone(),
                     description,
-                    preview: shown(preview),
-                    key: key.as_deref().map(shown),
+                    preview: shown(&a.preview),
+                    key: a.key.as_deref().map(shown),
                     arrived_ts: frame.ts,
                     at_terminal: false,
                     kind: AskKind::Permission,
@@ -316,26 +308,15 @@ impl SessionModel {
                 let line = format!("{tool}: {} {who}", answered_word(*answer));
                 self.stream_mut(agent).notice(NoticeLevel::Info, line);
             }
-            Outbound::ApprovalAuto {
-                tool_name,
-                description,
-                ..
-            } => {
-                let line = format!(
-                    "{}: allowed by an earlier always ({})",
-                    shown(tool_name),
-                    shown(description)
-                );
+            Outbound::ApprovalAuto(a) => {
+                let (tool, what) = (shown(&a.tool_name), shown(&a.description));
+                let line = format!("{tool}: allowed by an earlier always ({what})");
                 self.stream_mut(agent).notice(NoticeLevel::Info, line);
             }
-            Outbound::SubagentStarted {
-                name,
-                parent,
-                description,
-                ..
-            } => {
+            Outbound::SubagentStarted(s) => {
+                let (name, description) = (&s.name, &s.description);
                 self.tree
-                    .started(agent, name, parent, description, frame.ts);
+                    .started(agent, name, &s.parent, description, frame.ts);
                 let parent_id = self
                     .tree
                     .get(agent)

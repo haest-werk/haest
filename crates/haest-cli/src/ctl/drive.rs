@@ -47,7 +47,7 @@ const STOP_WAIT: Duration = Duration::from_secs(30);
 pub(super) async fn stop(dir: &Path, id: &str) -> Result<(), String> {
     let mut peer = connect(dir, id).await?;
     let session = match &peer.hello().body {
-        Body::Wire(Outbound::Hello { session, .. }) => session.clone(),
+        Body::Wire(Outbound::Hello(hello)) => hello.session.clone(),
         _ => String::new(),
     };
     let close = Request::Control(Control::Close);

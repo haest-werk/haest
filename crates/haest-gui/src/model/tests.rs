@@ -10,8 +10,8 @@ use haest::core::{
 };
 use haest::session::{Body, Frame};
 use haest::wire::{
-    Access, Answer, Answerer, AskKind, Envelope, Level, Outbound, Path, Question, Snapshot, State,
-    WIRE_V,
+    Access, Answer, Answerer, ApprovalAsk, ApprovalAuto, AskKind, Envelope, Level, Outbound, Path,
+    Question, Snapshot, State, SubagentStarted, WIRE_V,
 };
 use serde_json::json;
 

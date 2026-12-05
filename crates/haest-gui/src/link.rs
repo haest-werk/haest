@@ -322,10 +322,10 @@ async fn follow(dir: Arc<PathBuf>, sid: String, after: u64, events: async_channe
             Some(Ok(frame)) => frame,
         };
         match &frame.body {
-            Body::Wire(Outbound::Hello { .. }) => continue,
-            Body::Wire(Outbound::Reply { id, ok, error, .. }) => {
-                if *id == events_id && !ok {
-                    let why = error.clone().unwrap_or_else(|| "refused".into());
+            Body::Wire(Outbound::Hello(_)) => continue,
+            Body::Wire(Outbound::Reply(reply)) => {
+                if reply.id == events_id && !reply.ok {
+                    let why = reply.error.clone().unwrap_or_else(|| "refused".into());
                     let _ = events
                         .send(lost(format!("the stream was refused: {why}")))
                         .await;
@@ -422,18 +422,12 @@ async fn ask(
 
 fn from_hello(sid: &str, hello: &Frame) -> Option<Found> {
     match &hello.body {
-        Body::Wire(Outbound::Hello {
-            session,
-            model_spec,
-            pid,
-            access,
-            ..
-        }) => Some(Found {
+        Body::Wire(Outbound::Hello(hello)) => Some(Found {
             sid: sid.to_string(),
-            session: session.clone(),
-            model: model_spec.clone(),
-            pid: *pid,
-            access: *access,
+            session: hello.session.clone(),
+            model: hello.model_spec.clone(),
+            pid: hello.pid,
+            access: hello.access,
             started_ms: 0,
         }),
         _ => None,

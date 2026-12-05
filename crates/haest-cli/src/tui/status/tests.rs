@@ -4,7 +4,7 @@ mod stop;
 
 use haest::{
     AssistantMessage, AssistantPart, StopReason, ToolCall,
-    wire::{Envelope, JobInfo, State},
+    wire::{Envelope, JobInfo, State, SubagentStarted},
 };
 use serde_json::json;
 
@@ -207,7 +207,13 @@ fn the_activity_row_counts_what_waits_and_what_runs_beside_the_turn() {
         running: vec![JobInfo::new("b1", "sleep 9", "wait")],
     };
     assert!(fed.on(&wire_frame(2, jobs), now));
-    let started = |seq, id: &str| subagent(seq, id, Outbound::subagent_started(id, "main", "look"));
+    let started = |seq, id: &str| {
+        subagent(
+            seq,
+            id,
+            Outbound::SubagentStarted(SubagentStarted::new(id, "main", "look")),
+        )
+    };
     assert!(fed.on(&started(3, "a1"), now));
     assert!(fed.on(&started(4, "a2"), now));
     // 2 queued + 1 typed, 1 job, 2 subagents.

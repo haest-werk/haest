@@ -125,7 +125,7 @@ impl StatusRow {
             Body::Wire(Outbound::Jobs { running }) => {
                 std::mem::replace(&mut self.jobs, running.len()) != running.len()
             }
-            Body::Wire(Outbound::SubagentStarted { .. }) => self.agents.insert(frame.path.clone()),
+            Body::Wire(Outbound::SubagentStarted(_)) => self.agents.insert(frame.path.clone()),
             Body::Wire(Outbound::SubagentStopped { .. }) => self.agents.remove(&frame.path),
             _ => false,
         }

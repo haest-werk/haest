@@ -23,7 +23,8 @@ use haest_mods::Mods;
 use haest_session::{Driven, DrivenStatus, Hub, RewritePrompt, RewritePromptRef};
 use haest_tools::{Job, JobStatus, SubagentEvent};
 use haest_wire::{
-    CompactTrigger, Inventory, JobEnd, JobInfo, Level, Outbound, Path, TaskInfo, TaskState,
+    CompactTrigger, Compacted, Inventory, JobEnd, JobEnded, JobInfo, Level, Outbound, Path,
+    SubagentStarted, TaskInfo, TaskState,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -301,14 +302,10 @@ impl Ui for HubUi {
         } else {
             CompactTrigger::Auto
         };
-        let frame = Outbound::compacted(
-            trigger,
-            result.kept as u64,
-            result.summary.clone(),
-            Some(result.context_before).filter(|n| *n > 0),
-            Some(result.context_after).filter(|n| *n > 0),
-        );
-        self.hub.publish(Path::main(), frame);
+        let mut frame = Compacted::new(trigger, result.kept as u64, result.summary.clone());
+        frame.context_before = Some(result.context_before).filter(|n| *n > 0);
+        frame.context_after = Some(result.context_after).filter(|n| *n > 0);
+        self.hub.publish(Path::main(), Outbound::Compacted(frame));
         self.info(&compacted_line(result));
     }
 
@@ -339,8 +336,9 @@ impl Ui for HubUi {
             JobStatus::Lost => JobEnd::Lost,
             _ => JobEnd::Exited,
         };
-        let frame = Outbound::job_ended(job.id.clone(), how, job.exit_code);
-        self.hub.publish(Path::main(), frame);
+        let mut frame = JobEnded::new(job.id.clone(), how);
+        frame.code = job.exit_code;
+        self.hub.publish(Path::main(), Outbound::JobEnded(frame));
     }
 
     fn tasks(&self, tasks: &[Task]) {
@@ -392,7 +390,7 @@ fn task_info(t: &Task) -> TaskInfo {
 ///
 /// let first = sub.recv().await.ok_or("the stream ended")?;
 /// assert_eq!(first.path, Path::subagent("a1"));
-/// assert!(matches!(&first.body, Body::Wire(Outbound::SubagentStarted { name, .. }) if name == "reader"));
+/// assert!(matches!(&first.body, Body::Wire(Outbound::SubagentStarted(s)) if s.name == "reader"));
 /// let next = sub.recv().await.ok_or("the stream ended")?;
 /// assert!(matches!(next.body, Body::Loop(LoopEvent::TextDelta { .. })));
 /// # Ok(())
@@ -406,8 +404,8 @@ pub fn subagent_frame(hub: &Hub, id: &str, event: &SubagentEvent) -> Option<u64>
             parent,
             description,
         } => {
-            let frame = Outbound::subagent_started(name, parent, description);
-            hub.publish(path, frame)
+            let frame = SubagentStarted::new(name, parent, description);
+            hub.publish(path, Outbound::SubagentStarted(frame))
         }
         SubagentEvent::Loop(ev) => hub.publish(path, ev.clone()),
         SubagentEvent::Stopped { ok } => hub.publish(path, Outbound::SubagentStopped { ok: *ok }),

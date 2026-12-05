@@ -89,46 +89,25 @@ impl<O: Write, E: Write> Renderer<O, E> {
             // A watcher's view of an ask another peer answers, its text
             // as the conversation's own terminal shows it. There the ask
             // is its own question, drawn as one, and given up with it.
-            (
-                Outbound::ApprovalAsk {
-                    ask,
-                    tool_name,
-                    description,
-                    ..
-                },
-                _,
-            ) if self.watching => self.notice(
-                Level::Warning,
-                &format!(
-                    "{} asks for approval: {} (ask {ask})",
-                    approval_text(tool_name),
-                    approval_text(description)
-                ),
-            ),
+            (Outbound::ApprovalAsk(a), _) if self.watching => {
+                let (tool, what) = (approval_text(&a.tool_name), approval_text(&a.description));
+                let ask = a.ask;
+                self.notice(
+                    Level::Warning,
+                    &format!("{tool} asks for approval: {what} (ask {ask})"),
+                );
+            }
             (Outbound::ApprovalWithdrawn { ask }, _) if self.watching => {
                 self.note(Tone::Dim, &format!("(approval ask {ask} withdrawn)"));
             }
             (Outbound::ApprovalAnswered { ask, answer, by }, _) => {
                 self.approval_answered(*ask, *answer, *by);
             }
-            (
-                Outbound::ApprovalAuto {
-                    tool_name,
-                    description,
-                    ..
-                },
-                _,
-            ) => self.notice(Level::Info, &allowed_always(tool_name, description)),
-            (
-                Outbound::SubagentStarted {
-                    name,
-                    parent,
-                    description,
-                    ..
-                },
-                Some(id),
-            ) => {
-                let (level, text) = self.agents.started(id, name, parent, description);
+            (Outbound::ApprovalAuto(a), _) => {
+                self.notice(Level::Info, &allowed_always(&a.tool_name, &a.description));
+            }
+            (Outbound::SubagentStarted(s), Some(id)) => {
+                let (level, text) = self.agents.started(id, &s.name, &s.parent, &s.description);
                 self.notice(level, &text);
             }
             (Outbound::SubagentStopped { ok }, Some(id)) => {

@@ -1,22 +1,18 @@
 //! What an attached terminal shows of each frame, and what a typed line
 //! means there.
 
-use haest::{settings::AnvilKinds, wire::Answerer};
+use haest::{
+    settings::AnvilKinds,
+    wire::{Answerer, ApprovalAsk, Reply},
+};
 use serde_json::json;
 
 use super::*;
 use crate::render::tests::{loop_frame, status_of, wire_frame};
 
 fn approval_ask(ask: u64) -> Frame {
-    let frame = Outbound::approval_ask(
-        ask,
-        "Bash",
-        None,
-        "delete the build dir",
-        "rm -rf build",
-        None,
-    );
-    wire_frame(ask, frame)
+    let frame = ApprovalAsk::new(ask, "Bash", "delete the build dir", "rm -rf build");
+    wire_frame(ask, Outbound::ApprovalAsk(frame))
 }
 
 fn answered(seq: u64, ask: u64, answer: Answer) -> Frame {
@@ -152,12 +148,12 @@ fn an_answer_with_questions_says_they_are_not_asked_here() {
 #[test]
 fn an_answer_before_the_inventory_is_judged_when_it_comes() {
     let reply = |seq, id: &str, ok: bool, result| {
-        let reply = if ok {
-            Outbound::done(id, result)
-        } else {
-            Outbound::refused(id, "no such session")
+        let reply = match (ok, result) {
+            (true, Some(result)) => Reply::done(id).with_result(result),
+            (true, None) => Reply::done(id),
+            (false, _) => Reply::refused(id, "no such session"),
         };
-        wire_frame(seq, reply)
+        wire_frame(seq, Outbound::Reply(reply))
     };
     let inventory = |kinds: &[&str]| {
         let offered = json!({"version": "x", "tools": [], "commands": [], "skills": [],

@@ -19,7 +19,7 @@ use std::{
 use futures::StreamExt;
 use haest_core::{Effort, TurnOutcome, error::report, side_question::SideExchange};
 use haest_session::{BackendRef, Body, Control, Frame, Input, SessionError, Subscription};
-use haest_wire::{self as wire, Access, Envelope, Outbound, Request, Token, decode};
+use haest_wire::{self as wire, Access, Envelope, Hello, Outbound, Reply, Request, Token, decode};
 use serde_json::{Value, json};
 use tokio::{
     sync::{mpsc, oneshot, watch},
@@ -356,14 +356,14 @@ impl Link {
     async fn hello(&mut self, token: Option<Token>) -> Result<(), Ended> {
         let now = self.backend.snapshot().await;
         let now = now.map_err(|_ended| Ended::Closed)?;
-        let hello = Outbound::hello(
+        let mut hello = Hello::new(
             now.session,
             now.model_spec,
             self.backend.meta().pid,
             self.grant.access,
-            token,
         );
-        let sent = self.tx.send(Out::Conn(hello)).await;
+        hello.token = token;
+        let sent = self.tx.send(Out::Conn(Outbound::Hello(hello))).await;
         sent.map_err(|_writer_gone| Ended::PeerLeft)
     }
 
@@ -373,19 +373,19 @@ impl Link {
     fn request(&mut self, line: &str) {
         let inbound = match decode(line) {
             Ok(inbound) => inbound,
-            Err(e) => return self.reply(Outbound::refused(id_of(line), report(&e))),
+            Err(e) => return self.reply(Reply::refused(id_of(line), report(&e))),
         };
         let id = inbound.id;
         let req = inbound.request;
         if req.needs_command() && self.grant.access == Access::Watch {
             let why = "this connection may only watch: turns, controls, approval answers and side questions need command access";
-            return self.reply(Outbound::refused(id, why));
+            return self.reply(Reply::refused(id, why));
         }
         if self.held.load(Ordering::Relaxed) >= MAX_IN_FLIGHT && !answered_at_once(&req) {
             let why = format!(
                 "{MAX_IN_FLIGHT} requests already wait for their replies: send it again once one is answered"
             );
-            return self.reply(Outbound::refused(id, why));
+            return self.reply(Reply::refused(id, why));
         }
         match req {
             Request::Events { after, follow } => self.events(Some(id), after, follow),
@@ -460,8 +460,7 @@ impl Link {
                     // A verb a newer haest-wire reads and this transport does
                     // not serve: not invalid, so no code.
                     _ => {
-                        return self
-                            .reply(Outbound::refused(id, "this end does not serve that verb"));
+                        return self.reply(Reply::refused(id, "this end does not serve that verb"));
                     }
                 };
                 // What is left is a field this end cannot take as it is.
@@ -471,13 +470,13 @@ impl Link {
                         Ok(None)
                     }),
                     Err(why) => {
-                        self.reply(Outbound::refused(id, why).with_code(wire::INVALID_REQUEST));
+                        self.reply(Reply::refused(id, why).with_code(wire::INVALID_REQUEST));
                     }
                 }
             }
             _ => {
                 let why = "this end does not serve that request";
-                self.reply(Outbound::refused(id, why));
+                self.reply(Reply::refused(id, why));
             }
         }
     }
@@ -493,10 +492,10 @@ impl Link {
 
     /// An answer that is ready, sent from a task like every other reply: it
     /// counts toward the cap, and it never holds up the connection.
-    fn reply(&mut self, reply: Outbound) {
+    fn reply(&mut self, reply: Reply) {
         let tx = self.tx.clone();
         self.tasks.spawn(async move {
-            let _ = tx.send(Out::Conn(reply)).await;
+            let _ = tx.send(Out::Conn(Outbound::Reply(reply))).await;
         });
     }
 
@@ -527,16 +526,17 @@ impl Link {
         let held = self.held.clone();
         self.tasks.spawn(async move {
             let reply = match placed(run(backend.clone()), start, &held).await {
-                Ok(result) => Outbound::done(id, result),
+                Ok(Some(result)) => Reply::done(id).with_result(result),
+                Ok(None) => Reply::done(id),
                 Err(e) => match e.code() {
-                    Some(code) => Outbound::refused(id, report(&e)).with_code(code),
-                    None => Outbound::refused(id, report(&e)),
+                    Some(code) => Reply::refused(id, report(&e)).with_code(code),
+                    None => Reply::refused(id, report(&e)),
                 },
             };
             if after_frames && let Ok(now) = backend.snapshot().await {
                 let _ = written.wait_for(|w| w.seq >= now.last_seq).await;
             }
-            let _ = tx.send(Out::Conn(reply)).await;
+            let _ = tx.send(Out::Conn(Outbound::Reply(reply))).await;
         });
     }
 
@@ -558,7 +558,9 @@ impl Link {
             self.tasks.spawn(async move {
                 if out.await.is_err() {
                     let why = "its catch-up was not written: a later events request replaced it";
-                    let _ = tx.send(Out::Conn(Outbound::refused(owed, why))).await;
+                    let _ = tx
+                        .send(Out::Conn(Outbound::Reply(Reply::refused(owed, why))))
+                        .await;
                 }
             });
             (id, sent)
@@ -657,7 +659,11 @@ async fn pump(
         mark.set(sub.last_seq());
     }
     if let Some((id, sent)) = reply {
-        if tx.send(Out::Conn(Outbound::done(id, None))).await.is_err() {
+        if tx
+            .send(Out::Conn(Outbound::Reply(Reply::done(id))))
+            .await
+            .is_err()
+        {
             return;
         }
         let _ = sent.send(());

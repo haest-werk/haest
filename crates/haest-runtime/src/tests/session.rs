@@ -410,11 +410,11 @@ async fn hub_ui_lines_are_notices_in_the_stream() {
 /// The next approval ask in the stream: its number.
 async fn next_ask(sub: &mut Subscription) -> u64 {
     let frames = until(sub, |f| {
-        matches!(f.body, Body::Wire(Outbound::ApprovalAsk { .. }))
+        matches!(f.body, Body::Wire(Outbound::ApprovalAsk(_)))
     })
     .await;
     match &frames.last().unwrap().body {
-        Body::Wire(Outbound::ApprovalAsk { ask, .. }) => *ask,
+        Body::Wire(Outbound::ApprovalAsk(a)) => a.ask,
         _ => unreachable!(),
     }
 }

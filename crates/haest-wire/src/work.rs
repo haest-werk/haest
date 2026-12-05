@@ -55,6 +55,51 @@ word_enum! {
     }
 }
 
+/// A background job ended: what an
+/// [`Outbound::JobEnded`](crate::Outbound::JobEnded) frame carries. Made
+/// with [`JobEnded::new`]; it may gain fields, so a pattern ends in `..`.
+///
+/// ```
+/// use haest_wire::{JobEnd, JobEnded, Outbound};
+///
+/// let ended = JobEnded::new("b1", JobEnd::Killed).with_code(137);
+/// let line = serde_json::to_string(&Outbound::JobEnded(ended))?;
+/// assert_eq!(line, r#"{"type":"job_ended","job":"b1","how":"killed","code":137}"#);
+/// # Ok::<(), serde_json::Error>(())
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct JobEnded {
+    /// The job's id.
+    pub job: String,
+    /// How it ended.
+    #[serde(deserialize_with = "lenient")]
+    pub how: JobEnd,
+    /// Its exit code, when known (a killed job's: the code its kill left,
+    /// e.g. 137).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<i32>,
+}
+
+impl JobEnded {
+    /// Background job `job` ended as `how` says, its exit code unknown
+    /// until [`with_code`](Self::with_code) gives it.
+    pub fn new(job: impl Into<String>, how: JobEnd) -> Self {
+        Self {
+            job: job.into(),
+            how,
+            code: None,
+        }
+    }
+
+    /// The same, with exit code `code`.
+    #[must_use]
+    pub fn with_code(mut self, code: i32) -> Self {
+        self.code = Some(code);
+        self
+    }
+}
+
 word_enum! {
     /// Where a task stands ([`TaskInfo`]). In a frame, a word this haest
     /// does not know reads as `pending`: never claimed started or done.

@@ -1,15 +1,20 @@
 //! [`Outbound`]: the frames the wire adds beside the conversation's events,
 //! and the words they use.
 
-mod make;
+mod approval;
+mod connection;
+mod conversation;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+
+pub use approval::{ApprovalAsk, ApprovalAuto};
+pub use connection::{Hello, Reply};
+pub use conversation::{Compacted, SubagentStarted};
 
 use crate::{
-    Answer, Question, Snapshot, Token,
+    Answer, Question, Snapshot,
     words::{known, lenient, word_enum},
-    work::{JobEnd, JobInfo, TaskInfo},
+    work::{JobEnded, JobInfo, TaskInfo},
 };
 
 word_enum! {
@@ -93,7 +98,10 @@ word_enum! {
 /// All but three are stream frames; [`Hello`](Self::Hello),
 /// [`Gap`](Self::Gap) and [`Reply`](Self::Reply) belong to one connection
 /// (the [crate docs](crate) say what that means for their `seq`). A new frame
-/// type is additive on the wire, so a `match` has a `_` arm.
+/// type is additive on the wire, so a `match` has a `_` arm. A frame that
+/// may grow holds a `#[non_exhaustive]` struct, made with its `new` and
+/// `with_*` setters, so a field added later breaks no caller; the others
+/// are each one fact whole.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "type",
@@ -116,31 +124,11 @@ pub enum Outbound {
     /// The conversation's state changed: a turn started or ended, the model,
     /// effort or session changed, a turn was queued.
     Status(Snapshot),
-    /// The conversation was compacted: history now opens with `summary`,
-    /// then the last `kept` messages. Sent as it happens, so it sits in the
+    /// The conversation was compacted: history now opens with its summary,
+    /// then the last messages it kept. Sent as it happens, so it sits in the
     /// stream where the compaction ran (before the model call it made room
-    /// for). Made with [`Outbound::compacted`].
-    #[non_exhaustive]
-    Compacted {
-        /// Who asked for it.
-        #[serde(deserialize_with = "lenient")]
-        trigger: CompactTrigger,
-        /// Messages kept verbatim after the summary.
-        kept: u64,
-        /// The summary that now stands in for everything before them.
-        summary: String,
-        /// The last model call's context tokens before the cut; None when
-        /// no call had measured it.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        context_before: Option<u64>,
-        /// About how many tokens the next model call sends (system prompt,
-        /// tools, summary, kept messages), estimated and scaled by how the
-        /// last measured call compared with its own estimate: no call has
-        /// measured the new context yet. A context meter reads it until the
-        /// next `status` measures one. None when haest could not estimate it.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        context_after: Option<u64>,
-    },
+    /// for).
+    Compacted(Compacted),
     /// The conversation was cut back (a `rewind`): every message of
     /// `session` numbered past `to` is gone from what the model reads next
     /// and from every resume. A peer that shows the conversation drops the
@@ -155,33 +143,16 @@ pub enum Outbound {
     },
     /// A tool call waits for approval; a peer with `command` access answers
     /// it with `approval_answer`. A conversation at a terminal asks there
-    /// too ([`Ask`](Self::Ask) with this `approval`): the first answer wins,
-    /// and [`ApprovalAnswered`](Self::ApprovalAnswered) says whose it was.
+    /// too ([`Ask`](Self::Ask) with this ask's number as its `approval`):
+    /// the first answer wins, and
+    /// [`ApprovalAnswered`](Self::ApprovalAnswered) says whose it was.
     /// Its `tool_name`, `description` and `preview` come from a mod and the
     /// model's call: a peer draws them with every control character and
     /// every whitespace character but a space and a newline, every bidi
     /// control and every character that draws as nothing or as blank cells
     /// as its escape, a tab as `⟨tab⟩` (in Rust, haest-mods'
-    /// `approval_text`). Made with [`Outbound::approval_ask`].
-    #[non_exhaustive]
-    ApprovalAsk {
-        /// The ask's number, for the answer.
-        ask: u64,
-        /// The tool that asks.
-        tool_name: String,
-        /// The tool call the ask holds up (its `tool_call_start` id), when
-        /// the ask names one.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        tool_call_id: Option<String>,
-        /// What the call would do.
-        description: String,
-        /// Its input for display: a shell command whole (it is what runs).
-        preview: String,
-        /// What an `always` answer covers: the same tool with this key (a
-        /// shell command's exact text). None: the description.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        key: Option<String>,
-    },
+    /// `approval_text`).
+    ApprovalAsk(ApprovalAsk),
     /// The ask is withdrawn (the turn was interrupted, or it timed out): an
     /// answer now goes nowhere.
     ApprovalWithdrawn {
@@ -211,34 +182,10 @@ pub enum Outbound {
     /// A call an earlier `always` answer covers goes on without an ask: no
     /// [`ApprovalAsk`](Self::ApprovalAsk) was opened, so there is no ask
     /// number and nothing to answer. A peer that records what was allowed
-    /// records this as allowed by that answer. Made with
-    /// [`Outbound::approval_auto`].
-    #[non_exhaustive]
-    ApprovalAuto {
-        /// The tool that would have asked.
-        tool_name: String,
-        /// The tool call it lets through (its `tool_call_start` id), when
-        /// the ask names one.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        tool_call_id: Option<String>,
-        /// What the call does.
-        description: String,
-        /// What the `always` answer covered: the same tool with this key.
-        /// None: the description.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        key: Option<String>,
-    },
-    /// A subagent's turn is about to run; its path holds its id. Made with
-    /// [`Outbound::subagent_started`].
-    #[non_exhaustive]
-    SubagentStarted {
-        /// Its address, as the agent tools name it (unique while it runs).
-        name: String,
-        /// The agent that started it.
-        parent: String,
-        /// What it was asked to do, in short.
-        description: String,
-    },
+    /// records this as allowed by that answer.
+    ApprovalAuto(ApprovalAuto),
+    /// A subagent's turn is about to run; its path holds its id.
+    SubagentStarted(SubagentStarted),
     /// A subagent's turn ended; its path holds its id.
     SubagentStopped {
         /// It ended with an answer: not stopped, not out of budget, no error.
@@ -261,20 +208,8 @@ pub enum Outbound {
         /// The output, as it came (lines may be split across frames).
         text: String,
     },
-    /// A background job ended: nothing more comes from it. Made with
-    /// [`Outbound::job_ended`].
-    #[non_exhaustive]
-    JobEnded {
-        /// The job's id.
-        job: String,
-        /// How it ended.
-        #[serde(deserialize_with = "lenient")]
-        how: JobEnd,
-        /// Its exit code, when known (a killed job's: the code its kill
-        /// left, e.g. 137).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        code: Option<i32>,
-    },
+    /// A background job ended: nothing more comes from it.
+    JobEnded(JobEnded),
     /// The conversation's task list (TaskCreate / TaskUpdate), each time it
     /// changes, and once at the start when a resumed session had one: the
     /// whole list, in order, never a delta. An empty list: it was cleared.
@@ -283,23 +218,8 @@ pub enum Outbound {
         tasks: Vec<TaskInfo>,
     },
     /// The first frame on a connection: who this is, and what the peer may
-    /// do. Made with [`Outbound::hello`].
-    #[non_exhaustive]
-    Hello {
-        /// The session file's id.
-        session: String,
-        /// The model, `provider:model` (the key `model`).
-        #[serde(rename = "model")]
-        model_spec: String,
-        /// The process id of the conversation.
-        pid: u32,
-        /// What this connection may do.
-        #[serde(deserialize_with = "lenient")]
-        access: Access,
-        /// A credential the other end checks (a broker); None elsewhere.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        token: Option<Token>,
-    },
+    /// do.
+    Hello(Hello),
     /// Frames this connection should have had are lost: it was too slow, or
     /// the ring no longer holds them. Ask `history` to catch up.
     Gap {
@@ -309,31 +229,6 @@ pub enum Outbound {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         missed: Option<u64>,
     },
-    /// The answer to a request, with its `id`. Made with
-    /// [`Outbound::done`] or [`Outbound::refused`].
-    #[non_exhaustive]
-    Reply {
-        /// The request's id.
-        id: String,
-        /// Whether it was done.
-        ok: bool,
-        /// What it gave back, if anything.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        result: Option<Value>,
-        /// Why it was refused or failed.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        error: Option<String>,
-        /// What kind of refusal, for a program: [`RETRY_LATER`](crate::RETRY_LATER)
-        /// (the same request may be taken later),
-        /// [`INVALID_REQUEST`](crate::INVALID_REQUEST), [`CLOSED`](crate::CLOSED),
-        /// a side question's [`MODEL_ERROR`](crate::MODEL_ERROR),
-        /// [`NO_ANSWER`](crate::NO_ANSWER), [`NO_MODEL`](crate::NO_MODEL) or
-        /// [`OVER_BUDGET`](crate::OVER_BUDGET), or a rewind's
-        /// [`UNKNOWN_MESSAGE`](crate::UNKNOWN_MESSAGE),
-        /// [`OTHER_SESSION`](crate::OTHER_SESSION) or
-        /// [`TURN_OPEN`](crate::TURN_OPEN). None for any other refusal, and
-        /// for a reply that did it.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        code: Option<String>,
-    },
+    /// The answer to a request, with its `id`.
+    Reply(Reply),
 }

@@ -46,7 +46,7 @@ impl<S: LineSource, K: LineSink> Peer<S, K> {
     pub async fn start(mut source: S, sink: K) -> Result<Self, TransportError> {
         let line = source.next_line().await.ok_or(TransportError::Ended)??;
         let hello = frame(&line)?;
-        if !matches!(hello.body, Body::Wire(Outbound::Hello { .. })) {
+        if !matches!(hello.body, Body::Wire(Outbound::Hello(_))) {
             return Err(TransportError::NotHello);
         }
         Ok(Self {
@@ -66,7 +66,7 @@ impl<S: LineSource, K: LineSink> Peer<S, K> {
     /// What this connection may do, as the `hello` said.
     pub fn access(&self) -> Access {
         match &self.hello.body {
-            Body::Wire(Outbound::Hello { access, .. }) => *access,
+            Body::Wire(Outbound::Hello(hello)) => hello.access,
             _ => Access::Watch,
         }
     }
@@ -112,17 +112,10 @@ impl<S: LineSource, K: LineSink> Peer<S, K> {
                 Err(e) => return Err(e),
             };
             match &frame.body {
-                Body::Wire(Outbound::Reply {
-                    id: of,
-                    ok,
-                    result,
-                    error,
-                    code,
-                    ..
-                }) if *of == id => {
-                    let why = || error.clone().unwrap_or_default();
-                    return match (ok, code.as_deref()) {
-                        (true, _) => Ok(result.clone()),
+                Body::Wire(Outbound::Reply(reply)) if reply.id == id => {
+                    let why = || reply.error.clone().unwrap_or_default();
+                    return match (reply.ok, reply.code.as_deref()) {
+                        (true, _) => Ok(reply.result.clone()),
                         (false, Some(RETRY_LATER)) => Err(TransportError::RetryLater(why())),
                         (false, _) => Err(TransportError::Refused(why())),
                     };

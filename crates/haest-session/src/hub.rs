@@ -246,15 +246,10 @@ impl Hub {
             state.asks.waiting.insert(ask, tx);
             ask
         };
-        let frame = Outbound::approval_ask(
-            ask,
-            info.tool_name,
-            info.tool_call_id,
-            info.description,
-            info.preview,
-            info.key,
-        );
-        self.publish(Path::main(), frame);
+        let mut frame =
+            haest_wire::ApprovalAsk::new(ask, info.tool_name, info.description, info.preview);
+        (frame.tool_call_id, frame.key) = (info.tool_call_id, info.key);
+        self.publish(Path::main(), Outbound::ApprovalAsk(frame));
         (ask, rx)
     }
 
@@ -263,13 +258,10 @@ impl Hub {
     /// complete. Returns its seq.
     #[cfg(feature = "approvals")]
     pub fn auto_approved(&self, req: &haest_mods::ApprovalRequest) -> u64 {
-        let frame = Outbound::approval_auto(
-            req.tool_name.clone(),
-            req.tool_use_id.clone(),
-            req.description.clone(),
-            req.key.clone(),
-        );
-        self.publish(Path::main(), frame)
+        let mut frame =
+            haest_wire::ApprovalAuto::new(req.tool_name.clone(), req.description.clone());
+        (frame.tool_call_id, frame.key) = (req.tool_use_id.clone(), req.key.clone());
+        self.publish(Path::main(), Outbound::ApprovalAuto(frame))
     }
 
     /// The ask is given up on (an interrupt, the timeout): an answer now goes

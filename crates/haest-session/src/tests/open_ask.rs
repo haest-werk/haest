@@ -41,17 +41,14 @@ async fn an_ask_names_its_tool_call() {
     let mut sub = hub.subscribe(0);
     let open = SessionPrompter::new(hub.clone()).open(&request());
     let frames = until(&mut sub, |f| {
-        matches!(f.body, Body::Wire(Outbound::ApprovalAsk { .. }))
+        matches!(f.body, Body::Wire(Outbound::ApprovalAsk(_)))
     })
     .await;
-    let Body::Wire(Outbound::ApprovalAsk {
-        ask, tool_call_id, ..
-    }) = &frames.last().unwrap().body
-    else {
+    let Body::Wire(Outbound::ApprovalAsk(asked)) = &frames.last().unwrap().body else {
         unreachable!()
     };
     assert_eq!(
-        (*ask, tool_call_id.as_deref()),
+        (asked.ask, asked.tool_call_id.as_deref()),
         (open.ask(), Some("call-7"))
     );
 }
@@ -156,25 +153,18 @@ async fn an_always_answered_call_is_a_frame_of_its_own() {
     let req = request().with_key("rm -rf build");
     haest_mods::Prompter::auto_approved(&SessionPrompter::new(hub.clone()), &req);
     let frames = until(&mut sub, |f| {
-        matches!(f.body, Body::Wire(Outbound::ApprovalAuto { .. }))
+        matches!(f.body, Body::Wire(Outbound::ApprovalAuto(_)))
     })
     .await;
-    let Body::Wire(Outbound::ApprovalAuto {
-        tool_name,
-        tool_call_id,
-        description,
-        key,
-        ..
-    }) = &frames.last().unwrap().body
-    else {
+    let Body::Wire(Outbound::ApprovalAuto(auto)) = &frames.last().unwrap().body else {
         unreachable!()
     };
     assert_eq!(
         (
-            tool_name.as_str(),
-            tool_call_id.as_deref(),
-            description.as_str(),
-            key.as_deref()
+            auto.tool_name.as_str(),
+            auto.tool_call_id.as_deref(),
+            auto.description.as_str(),
+            auto.key.as_deref()
         ),
         (
             "Bash",
@@ -185,6 +175,6 @@ async fn an_always_answered_call_is_a_frame_of_its_own() {
     );
     let asked = frames
         .iter()
-        .any(|f| matches!(f.body, Body::Wire(Outbound::ApprovalAsk { .. })));
+        .any(|f| matches!(f.body, Body::Wire(Outbound::ApprovalAsk(_))));
     assert!(!asked, "nobody is asked");
 }

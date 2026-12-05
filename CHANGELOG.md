@@ -61,21 +61,25 @@ below).
   of 0.11.1 or older sent, reads as `permission`, and so does a kind this
   haest does not know: such an ask is never dropped, nor shown as
   harmless.
-- haest-wire: seven `Outbound` variants that may grow are
-  `#[non_exhaustive]` now, so a field added later breaks no caller.
-  Outside haest-wire each is made with its constructor, whose arguments
-  are its fields in wire order (an optional field an `Option`), and a
-  pattern needs `..`: `ApprovalAsk` with `Outbound::approval_ask(ask,
-  tool_name, tool_call_id, description, preview, key)`, `ApprovalAuto`
-  with `Outbound::approval_auto(tool_name, tool_call_id, description,
-  key)`, `Compacted` with `Outbound::compacted(trigger, kept, summary,
-  context_before, context_after)`, `SubagentStarted` with
-  `Outbound::subagent_started(name, parent, description)`, `JobEnded`
-  with `Outbound::job_ended(job, how, code)`, `Hello` with
-  `Outbound::hello(session, model_spec, pid, access, token)`, and `Reply`
-  with `Outbound::done(id, result)` or `Outbound::refused(id, error)`
-  (`.with_code(code)` as before). The others, each one fact whole
-  (`Notice`, `Rewound`, `ApprovalWithdrawn`, `ApprovalAnswered`,
+- haest-wire: the seven `Outbound` frames that may grow each hold a new
+  `#[non_exhaustive]` struct of the same name, as `Outbound::Ask` holds a
+  `Question`, so a field added later breaks no caller: `ApprovalAsk`,
+  `ApprovalAuto`, `Compacted`, `SubagentStarted`, `JobEnded`, `Hello` and
+  `Reply`. Each is made with its required fields and takes an optional
+  one through its setter: `ApprovalAsk::new(ask, tool_name, description,
+  preview)` with `.with_tool_call_id(id)` and `.with_key(key)`,
+  `ApprovalAuto::new(tool_name, description)` with the same two,
+  `Compacted::new(trigger, kept, summary)` with
+  `.with_context_before(tokens)` and `.with_context_after(tokens)`,
+  `SubagentStarted::new(name, parent, description)`,
+  `JobEnded::new(job, how)` with `.with_code(code)`,
+  `Hello::new(session, model_spec, pid, access)` with `.with_token(token)`,
+  and `Reply::done(id)` with `.with_result(value)` or
+  `Reply::refused(id, error)` with `.with_code(code)`. Wrap one in its
+  variant (`Outbound::Reply(reply)`), and match it as `Outbound::Reply(r)`,
+  reading `r.id`. `Outbound::done`, `Outbound::refused` and
+  `Outbound::with_code` are gone: use `Reply`'s. The others, each one fact
+  whole (`Notice`, `Rewound`, `ApprovalWithdrawn`, `ApprovalAnswered`,
   `SubagentStopped`, `Jobs`, `JobOutput`, `Tasks`, `Gap`), stay as they
   were. The lines on the wire do not change.
 - haest-gui: `model::Ask` gains the field `kind` (an `AskKind`), and is

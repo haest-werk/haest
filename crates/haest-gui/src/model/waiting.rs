@@ -72,7 +72,7 @@ impl Ask {
 #[cfg(test)]
 mod tests {
     use haest::session::Frame;
-    use haest::wire::{Access, Envelope, Outbound, Path, Question, WIRE_V};
+    use haest::wire::{Access, ApprovalAsk, Envelope, Outbound, Path, Question, WIRE_V};
 
     use super::*;
     use crate::model::{AskId, Conn, SessionModel, approval_queue};
@@ -100,7 +100,7 @@ mod tests {
     fn a_question_waits_apart_from_the_approvals() {
         let mut s = SessionModel::new("s1", Access::Command);
         s.conn = Conn::Live;
-        let approval = Outbound::approval_ask(1, "Bash", None, "run make", "make", None);
+        let approval = Outbound::ApprovalAsk(ApprovalAsk::new(1, "Bash", "run make", "make"));
         s.apply(&frame(1, approval));
         s.apply(&frame(2, asked("Deploy where? ", AskKind::Question)));
         s.apply(&frame(3, asked("Allow Bash: make?", AskKind::Permission)));
@@ -125,7 +125,7 @@ mod tests {
             s.conn = Conn::Live;
             s
         };
-        let approval = || Outbound::approval_ask(1, "Bash", None, "run make", "make", None);
+        let approval = || Outbound::ApprovalAsk(ApprovalAsk::new(1, "Bash", "run make", "make"));
         let mut watched = session("w", Access::Watch);
         watched.apply(&frame(1, approval()));
         let mut terminal = session("t", Access::Command);
@@ -152,7 +152,7 @@ mod tests {
             s.conn = Conn::Live;
             s
         };
-        let approval = |n| Outbound::approval_ask(n, "Bash", None, "run make", "make", None);
+        let approval = |n| Outbound::ApprovalAsk(ApprovalAsk::new(n, "Bash", "run make", "make"));
         let mut watched = session("w", Access::Watch);
         watched.apply(&frame(1, approval(1)));
         let mut terminal = session("t", Access::Command);

@@ -213,7 +213,7 @@ fn show(term: &mut Term, frame: &Frame) {
     // A connection's own frames are not the conversation's.
     if !matches!(
         frame.body,
-        Body::Wire(Outbound::Hello { .. } | Outbound::Reply { .. })
+        Body::Wire(Outbound::Hello(_) | Outbound::Reply(_))
     ) {
         term.frame(frame, Instant::now());
     }
