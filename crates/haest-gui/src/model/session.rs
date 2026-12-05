@@ -35,8 +35,8 @@ pub enum AskId {
 }
 
 /// One ask waiting for a human. Its text is as the views draw it, through
-/// [`approval_text`]: no control character, bidi control or character
-/// that draws as nothing is left in it.
+/// [`approval_text`]: every control character but a newline, every bidi
+/// control and every character that draws as nothing shows as its escape.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ask {
     /// Which ask.
@@ -403,9 +403,9 @@ impl SessionModel {
 }
 
 /// An ask's `text` (its tool, description, preview or key, or a terminal's
-/// question) as the views draw it ([`approval_text`]): no control
-/// character, bidi control or character that draws as nothing is left in
-/// it.
+/// question) as the views draw it ([`approval_text`]): every control
+/// character but a newline, every bidi control and every character that
+/// draws as nothing shows as its escape.
 fn shown(text: &str) -> String {
     approval_text(text).into_owned()
 }

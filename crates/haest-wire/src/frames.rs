@@ -201,9 +201,11 @@ pub enum Outbound {
     /// too ([`Ask`](Self::Ask) with this `approval`): the first answer wins,
     /// and [`ApprovalAnswered`](Self::ApprovalAnswered) says whose it was.
     /// Its `tool_name`, `description` and `preview` come from a mod and the
-    /// model's call: a peer draws them with every control character, bidi
-    /// control and character that draws as nothing or as blank cells as
-    /// its escape (in Rust, haest-mods' `approval_text`).
+    /// model's call: a peer draws them with every control character and
+    /// every whitespace character but a space and a newline, every bidi
+    /// control and every character that draws as nothing or as blank cells
+    /// as its escape, a tab as `⟨tab⟩` (in Rust, haest-mods'
+    /// `approval_text`).
     ApprovalAsk {
         /// The ask's number, for the answer.
         ask: u64,

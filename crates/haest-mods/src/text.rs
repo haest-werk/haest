@@ -5,9 +5,9 @@
 use std::borrow::Cow;
 
 /// `text`, an approval ask's tool name, description or preview, as a front
-/// end draws it for the human to decide on: no control character, bidi
-/// control or character that draws as nothing or as blank cells is left in
-/// it.
+/// end draws it for the human to decide on: every control character but a
+/// newline, every bidi control and every character that draws as nothing
+/// or as blank cells shows as its escape.
 ///
 /// Every control character but a newline, every bidi control, every
 /// character that draws as nothing or as blank cells (zero-width and
@@ -21,8 +21,9 @@ use std::borrow::Cow;
 /// Letters stay as they are, right-to-left ones included. Where text is
 /// laid out by the bidi algorithm (a window, an editor, a terminal that
 /// does it), the neutral characters between two right-to-left letters are
-/// drawn right to left with them: `rm ./א/../ב` shows as `rm ./ב/../א`
-/// (docs/limitations.md).
+/// drawn right to left with them: `rm ./א/../ב` shows as `rm ./ב/../א`.
+/// Digits there move with them too, a number keeping its own order:
+/// `rm ./א/12/ב` shows as `rm ./ב/12/א` (docs/limitations.md).
 ///
 /// A terminal, a window and a web page alike draw an ask's text through
 /// it, as do the peers that read it off the wire (haest-wire's
@@ -46,6 +47,18 @@ pub fn approval_text(text: &str) -> Cow<'_, str> {
     escaped(text, |c| {
         acts(c) || blank(c) || c == '\t' || (c.is_whitespace() && !c.is_ascii())
     })
+}
+
+/// The line for a call an earlier ALWAYS let through without asking: the
+/// ask's tool name and description as [`approval_text`], as the approval
+/// question showed them when the human pressed ALWAYS.
+#[must_use]
+pub fn allowed_always(tool_name: &str, description: &str) -> String {
+    format!(
+        "Allowed {} (always): {}",
+        approval_text(tool_name),
+        approval_text(description)
+    )
 }
 
 /// `text` with nothing in it a terminal acts on: every control character

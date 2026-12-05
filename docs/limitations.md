@@ -502,14 +502,16 @@ Themes:
 Approval asks:
 
 - An ask's text (its tool name, description and command) shows every
-  control character, bidi control and character that draws as nothing or
-  as blank cells as its escape, at the terminal, in haest-gui and in an
-  editor's permission dialog alike, but its letters as they are,
-  right-to-left ones included. Where text is laid out by the bidi
-  algorithm (haest-gui, an editor, a terminal that does it), the neutral
-  characters between two right-to-left letters (`/`, `.`, a space) are
-  drawn right to left with them: `rm ./א/../ב` shows as `rm ./ב/../א`.
-  Every character is there and shows as itself, only in another order:
+  control character but a newline, every bidi control and every
+  character that draws as nothing or as blank cells as its escape, at the
+  terminal, in haest-gui and in an editor's permission dialog alike, but
+  its letters as they are, right-to-left ones included. Where text is
+  laid out by the bidi algorithm (haest-gui, an editor, a terminal that
+  does it), the neutral characters between two right-to-left letters
+  (`/`, `.`, a space) are drawn right to left with them: `rm ./א/../ב`
+  shows as `rm ./ב/../א`. Digits there move with them too, a number
+  keeping its own order: `rm ./א/12/ב` shows as `rm ./ב/12/א`. Every
+  character is there and shows as itself, only in another order:
   read a command with right-to-left letters in it with that in mind.
   Escaping them would make every Hebrew or Arabic name unreadable.
 

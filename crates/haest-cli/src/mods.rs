@@ -16,7 +16,9 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use haest::{
-    mods::{ApprovalAnswer, ApprovalRequest, Prompter, approval_text},
+    mods::{
+        __private::text::allowed_always, ApprovalAnswer, ApprovalRequest, Prompter, approval_text,
+    },
     runtime::Ui,
     session::{OpenAsk, SessionPrompter},
 };
@@ -102,16 +104,6 @@ impl Prompter for TermPrompter {
         self.ui
             .info(&allowed_always(&req.tool_name, &req.description));
     }
-}
-
-/// The line for a call an earlier ALWAYS let through without asking, its
-/// text as the question shows it.
-pub(crate) fn allowed_always(tool_name: &str, description: &str) -> String {
-    format!(
-        "Allowed {} (always): {}",
-        approval_text(tool_name),
-        approval_text(description)
-    )
 }
 
 /// Who answers approval asks: the human at the terminal, the parent that

@@ -74,12 +74,13 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   (its command or path, told to the client before the ask), the
   description of why it asks, and the title of a call made for an ask
   the client was not told of (the ask's preview: a subagent's command, or
-  the whole new content of a changed mod file). A bidi override (U+202E)
-  could reorder the command, and a character that draws as nothing or as
-  blank cells could hide part of it. So could the line for a call an
-  earlier ALWAYS let through. Every call's title, the ask's description
-  and that line now go through `haest_mods::approval_text`; `rawInput`
-  still carries the call's input as it is.
+  the whole new content of a changed mod file; else its tool's name, a
+  deleted mod file's path). A bidi override (U+202E) could reorder the
+  command, and a character that draws as nothing or as blank cells could
+  hide part of it. So could the line for a call an earlier ALWAYS let
+  through. Every call's title, the ask's description and preview, and
+  that line now go through `haest_mods::approval_text`; `rawInput` still
+  carries the call's input as it is.
 - haest-acp: an approval ask on an edit or a write (today only a mod's
   own ask) replaced the call's diff in the editor's permission dialog
   with the ask's description: the protocol's tool call update replaces a

@@ -12,6 +12,7 @@ use agent_client_protocol::v1::schema::{
     ToolCallUpdate,
 };
 use haest_core::{AssistantPart, Effort, LoopEvent, StopReason, ToolSourceRef};
+use haest_mods::__private::text::allowed_always;
 use haest_session::{Body, Frame, Subscription};
 use haest_wire::{Level, Outbound, Snapshot, TaskInfo};
 use tokio::sync::{oneshot, watch};
@@ -20,7 +21,7 @@ use crate::{
     config,
     state::Announced,
     tell::{Teller, agent_text, agent_thought},
-    translate::{allowed_always, call_fields, new_call, result_fields, stream_plan, tool_kind},
+    translate::{call_fields, new_call, result_fields, stream_plan, tool_kind},
 };
 
 /// What one agent's stream (main's, or a subagent's) has said of the model

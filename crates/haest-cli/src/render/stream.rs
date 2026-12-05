@@ -5,7 +5,7 @@ use std::{io::Write, time::Instant};
 
 use haest::{
     LoopEvent,
-    mods::approval_text,
+    mods::{__private::text::allowed_always, approval_text},
     session::{Body, Frame},
     wire::{Answer, Answerer, Outbound, State, encode_line},
 };
@@ -123,10 +123,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
                     ..
                 },
                 _,
-            ) => self.notice(
-                Level::Info,
-                &crate::mods::allowed_always(tool_name, description),
-            ),
+            ) => self.notice(Level::Info, &allowed_always(tool_name, description)),
             (
                 Outbound::SubagentStarted {
                     name,

@@ -71,24 +71,6 @@ fn a_title_shows_what_could_hide_part_of_it() {
     }
 }
 
-/// The line for a call an earlier ALWAYS let through says what ran, the
-/// tool's name and the ask's description, with a bidi override and a
-/// character that draws blank in either as their escapes.
-#[test]
-fn a_call_allowed_always_shows_what_could_hide_part_of_it() {
-    let pad = "\u{3164}".repeat(40);
-    let line = allowed_always(
-        &format!("/work/.haest/mods/\u{202e}sj.ydit{pad}"),
-        &format!("haest wants to run rm -rf build #\u{202e}{pad}"),
-    );
-    assert!(!line.contains(['\u{202e}', '\u{3164}']), "{line:?}");
-    assert_eq!(line.matches(r"\u{202e}").count(), 2, "{line}");
-    assert!(
-        line.starts_with(r"Allowed /work/.haest/mods/\u{202e}sj.ydit"),
-        "{line}"
-    );
-}
-
 #[test]
 fn an_edit_carries_its_file_and_the_text_it_replaces() {
     let edit = call(

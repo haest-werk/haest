@@ -55,6 +55,24 @@ fn a_second_pass_changes_nothing() {
     assert!(matches!(approval_text("ls -la ~"), Cow::Borrowed(_)));
 }
 
+/// The line for a call an earlier ALWAYS let through says what ran, the
+/// tool's name and the ask's description, with a bidi override and a
+/// character that draws blank in either as their escapes.
+#[test]
+fn a_call_allowed_always_shows_what_could_hide_part_of_it() {
+    let pad = "\u{3164}".repeat(40);
+    let line = allowed_always(
+        &format!("/work/.haest/mods/\u{202e}sj.ydit{pad}"),
+        &format!("haest wants to run rm -rf build #\u{202e}{pad}"),
+    );
+    assert!(!line.contains(['\u{202e}', '\u{3164}']), "{line:?}");
+    assert_eq!(line.matches(r"\u{202e}").count(), 2, "{line}");
+    assert!(
+        line.contains(r"/work/.haest/mods/\u{202e}sj.ydit"),
+        "{line}"
+    );
+}
+
 /// `inert` escapes only what a terminal acts on or what hides text: a tab,
 /// a no-break space and an emoji's variation selector draw as they are.
 #[test]

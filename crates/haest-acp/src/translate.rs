@@ -46,8 +46,8 @@ fn arg<'a>(input: &'a JsonMap, key: &str) -> Option<&'a str> {
 /// tool touches, the pattern a search looks for; else the tool's name. It
 /// is what the human reads of the call, in the permission dialog too (an
 /// ask is on the call the client was told), so it is [`approval_text`]:
-/// no control character, bidi control or character that draws as nothing
-/// is left in it.
+/// every control character but a newline, every bidi control and every
+/// character that draws as nothing shows as its escape.
 pub(crate) fn title(name: &str, kind: &str, input: &JsonMap) -> String {
     approval_text(&said(name, kind, input)).into_owned()
 }
@@ -66,17 +66,6 @@ fn said(name: &str, kind: &str, input: &JsonMap) -> String {
         _ => None,
     };
     shown.unwrap_or_else(|| name.to_string())
-}
-
-/// The line for a call an earlier ALWAYS let through without asking: the
-/// ask's tool name and description as [`approval_text`], as the dialog
-/// showed them when the human pressed ALWAYS.
-pub(crate) fn allowed_always(tool_name: &str, description: &str) -> String {
-    format!(
-        "Allowed {} (always): {}",
-        approval_text(tool_name),
-        approval_text(description)
-    )
 }
 
 /// `path` against `cwd`: the protocol's paths are absolute.

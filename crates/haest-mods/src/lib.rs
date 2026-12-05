@@ -246,8 +246,8 @@
 //! example](ApprovalGate#examples) builds such a host. Whatever draws an
 //! ask's text for the human (its tool name, description and preview, at a
 //! terminal, in a window, or read off the wire by a peer) draws it through
-//! [`approval_text`], so no control character, bidi control or character
-//! that draws as nothing is left in it.
+//! [`approval_text`], so every control character but a newline, every bidi
+//! control and every character that draws as nothing shows as its escape.
 //!
 //! ```
 //! assert!(haest_mods::irreversible_reason("git push --force").is_some());
@@ -322,8 +322,10 @@ pub mod __private {
     /// The part of [`approval_text`](crate::approval_text)'s escape that
     /// keeps a terminal from acting on text: haest-cli draws every text
     /// through `inert`, and splits its status reports on what `hides`.
+    /// And `allowed_always`, the line haest-cli and haest-acp tell the
+    /// human for a call an earlier ALWAYS let through.
     pub mod text {
-        pub use crate::text::{hides, inert};
+        pub use crate::text::{allowed_always, hides, inert};
     }
 }
 
