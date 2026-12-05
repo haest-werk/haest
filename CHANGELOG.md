@@ -163,6 +163,11 @@ below).
   picker closed its question before it set the colors back, and the pane
   draws its prompt the moment a question is over. The colors are back
   first now.
+- haest-cli: Ctrl+C typed the moment one of the terminal's own questions
+  (`/theme`'s picker, an ANVIL block's field) took keys could be lost, and
+  the question waited on: its Ctrl+C listener was made only after the read
+  had started, and a listener never sees a signal sent before it. It is
+  made before the read now.
 - haest-wire: a frame carrying a word this haest does not know (one a
   newer haest adds) failed to read, and a peer dropped the frame whole: an
   `approval_answered` with a new `by` or `answer` left its ask queued for

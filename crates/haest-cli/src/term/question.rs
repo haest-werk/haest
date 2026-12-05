@@ -5,7 +5,10 @@ use haest::{
     session::Body,
     wire::{AskKind, Envelope, Outbound, Path, Question, WIRE_V, now_ms},
 };
-use tokio::sync::oneshot;
+use tokio::{
+    signal::unix::{SignalKind, signal},
+    sync::oneshot,
+};
 
 use super::TermUi;
 use crate::{ask, render::Asked};
@@ -85,11 +88,17 @@ impl TermUi {
         };
         let mut answering = self.ask(question, None, asking, hidden);
         let line = if answering.drawn().await {
-            // In the TUI's pane while it is up, as an approval is answered
-            // there.
-            tokio::select! {
-                line = answering.read() => line,
-                _ = tokio::signal::ctrl_c() => None,
+            // Listening before the read starts, which drops what was typed
+            // ahead: a Ctrl+C typed once the question takes keys is never
+            // lost, as a listener made after a signal never sees it.
+            match signal(SignalKind::interrupt()) {
+                // In the TUI's pane while it is up, as an approval is
+                // answered there.
+                Ok(mut interrupt) => tokio::select! {
+                    line = answering.read() => line,
+                    _ = interrupt.recv() => None,
+                },
+                Err(_) => None,
             }
         } else {
             None
