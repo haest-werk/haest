@@ -3,23 +3,19 @@
 
 use std::path::PathBuf;
 
-use agent_client_protocol::{Agent, ByteStreams, v1::schema::Plan};
+use agent_client_protocol::v1::schema::Plan;
 use haest_core::{
     AssistantMessage, AssistantPart, LoopEvent, StopReason, ToolCall, ToolOutput,
     ToolResultMessage, ToolSourceRef, Tools, Usage,
 };
 use haest_mods::ApprovalRequest;
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, BufReader};
-use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 
 use super::*;
-use crate::state::ClientCaps;
-
-/// The main agent's session.
-fn main_session() -> SessionId {
-    SessionId::from("s")
-}
+use crate::{
+    state::ClientCaps,
+    testing::{main_session, telling},
+};
 
 /// Call `c` of `tool`, with `input`.
 fn call(tool: &str, input: Value) -> ToolCall {
@@ -78,44 +74,18 @@ async fn forwarded(
     announced: &Announced,
     drive: impl AsyncFnOnce(&mut Forwarder),
 ) -> Vec<Value> {
-    let (ours, client) = tokio::io::duplex(1 << 20);
-    let (read, write) = tokio::io::split(ours);
-    let transport = ByteStreams::new(write.compat_write(), read.compat());
-    Agent
-        .v1()
-        .connect_with(transport, async |conn| {
-            let tell = Teller {
-                conn,
-                session: main_session(),
-                caps: ClientCaps::default(),
-            };
-            let (tools, cwd) = (ToolSourceRef::new(Tools::new()), PathBuf::from("/w"));
-            let shown = (String::new(), None);
-            let mut forward = Forwarder::new(
-                tell,
-                tools,
-                cwd,
-                announced.clone(),
-                shown,
-                Plan::new(vec![]),
-            );
-            for (tool, kind) in kinds {
-                forward.kinds.insert((*tool).into(), (*kind).into());
-            }
-            drive(&mut forward).await;
-            Ok(())
-        })
-        .await
-        .unwrap();
-    let mut lines = BufReader::new(client).lines();
-    let mut told = Vec::new();
-    while let Some(line) = lines.next_line().await.unwrap() {
-        let message: Value = serde_json::from_str(&line).unwrap();
-        if message["method"] == "session/update" {
-            told.push(message["params"]["update"].clone());
+    let told = telling(ClientCaps::default(), async |tell| {
+        let (tools, cwd) = (ToolSourceRef::new(Tools::new()), PathBuf::from("/w"));
+        let (shown, plan) = ((String::new(), None), Plan::new(vec![]));
+        let held = announced.clone();
+        let mut forward = Forwarder::new(tell.clone(), tools, cwd, held, shown, plan);
+        for (tool, kind) in kinds {
+            forward.kinds.insert((*tool).into(), (*kind).into());
         }
-    }
-    told
+        drive(&mut forward).await;
+    })
+    .await;
+    told.into_iter().map(|(_, update)| update).collect()
 }
 
 /// The main agent's `events`, one frame each.

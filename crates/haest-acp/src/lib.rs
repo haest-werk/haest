@@ -86,6 +86,8 @@ mod replay;
 mod settings;
 mod state;
 mod tell;
+#[cfg(test)]
+mod testing;
 mod translate;
 
 pub use agent::AcpAgent;

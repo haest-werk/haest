@@ -10,6 +10,8 @@ use serde_json::json;
 use super::*;
 use crate::translate::new_call;
 
+mod made;
+
 /// Call `call-1` of the tool `name` of haest's `kind`, as the client is
 /// told it before it runs.
 fn told(name: &str, kind: &str, input: serde_json::Value) -> AcpCall {
@@ -167,17 +169,6 @@ fn a_call_made_for_an_ask_ends_as_the_human_answered() {
     }
     assert_eq!(ended(Some(ApprovalAnswer::Deny)), ToolCallStatus::Failed);
     assert_eq!(ended(None), ToolCallStatus::Failed, "given up unanswered");
-}
-
-/// A call made for an ask has an id no other call of its session has had:
-/// session/load and session/resume open a session again under its id, and
-/// the client may still hold the calls made for asks in an earlier open.
-#[test]
-fn a_call_made_for_an_ask_has_an_id_no_open_of_its_session_gave() {
-    let ids = [made_id(), made_id(), made_id()];
-    let unique: std::collections::HashSet<&String> = ids.iter().collect();
-    assert_eq!(unique.len(), ids.len(), "{ids:?}");
-    assert!(ids.iter().all(|id| id.starts_with("approval-")), "{ids:?}");
 }
 
 /// A mod file's code reaches the human as written where the client

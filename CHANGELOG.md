@@ -130,7 +130,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   capability), an approval ask on a subagent's tool call went out on the
   conversation's session, while the call is on the subagent's own child
   session, so the editor looked for the call in the wrong session. The
-  ask now goes out on the session that holds the call.
+  ask now goes out on the session that holds the call, and a call made
+  for a subagent's ask (on a call the editor does not hold) is on that
+  subagent's session too.
 - haest-acp: an approval ask found the call it holds up by the call's
   id alone, but a provider that numbers its calls per answer gives a
   subagent's calls the ids of its parent's. A subagent's command asked

@@ -9,8 +9,8 @@ use std::{
 
 use agent_client_protocol::v1::schema::{
     PermissionOption, PermissionOptionKind, RequestPermissionOutcome, RequestPermissionRequest,
-    SessionUpdate, ToolCall as AcpCall, ToolCallContent, ToolCallLocation, ToolCallStatus,
-    ToolCallUpdate, ToolCallUpdateFields, ToolKind,
+    SessionId, SessionUpdate, ToolCall as AcpCall, ToolCallContent, ToolCallLocation,
+    ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
 };
 use async_trait::async_trait;
 use haest_mods::{
@@ -19,7 +19,7 @@ use haest_mods::{
 use haest_session::Hub;
 
 use crate::{
-    state::{Announced, OnCall, Relay},
+    state::{Announced, OnCall, Relay, subagent_session},
     tell::Teller,
     translate::shown,
 };
@@ -61,6 +61,8 @@ struct On<'t> {
 /// gave the ask up.
 struct MadeCall<'t> {
     tell: &'t Teller,
+    /// The session it is on.
+    session: SessionId,
     id: String,
     answer: Option<ApprovalAnswer>,
 }
@@ -69,7 +71,7 @@ impl Drop for MadeCall<'_> {
     fn drop(&mut self) {
         let fields = ToolCallUpdateFields::new().status(ended(self.answer));
         let update = ToolCallUpdate::new(self.id.clone(), fields);
-        self.tell.tell(SessionUpdate::ToolCallUpdate(update));
+        (self.tell).send(&self.session, SessionUpdate::ToolCallUpdate(update));
     }
 }
 
@@ -86,24 +88,30 @@ fn ended(answer: Option<ApprovalAnswer>) -> ToolCallStatus {
 
 impl AcpPrompter {
     /// The tool call the ask is shown on: the call it holds up when the
-    /// client knows it, in the session it is on (its agent's: a subagent's
-    /// own, for a client that takes subagents), else one made for the ask
-    /// on this session (a call of a subagent the client is not shown, a mod
-    /// file's load, an ask [`Announced::ask`] does not trust on a call).
+    /// client knows it, in the session it is on (its subagent's own, for a
+    /// client that takes subagents), else one made for the ask (a call of a
+    /// subagent the client is not shown, a mod file's load, an ask
+    /// [`Announced::ask`] does not trust on a call), on the session where
+    /// the client shows the asking agent's calls.
     fn call_for<'t>(&self, tell: &'t Teller, req: &ApprovalRequest) -> On<'t> {
         if let Some(call) = self.announced.ask(&tell.session, req) {
             return On { call, made: None };
         }
+        let session = match &req.subagent {
+            Some(agent) if tell.caps.subagents => subagent_session(&tell.session, agent),
+            _ => tell.session.clone(),
+        };
         let new = made(made_id(), req);
         let call = OnCall {
-            session: tell.session.clone(),
+            session: session.clone(),
             id: new.tool_call_id.to_string(),
             title: new.title.clone(),
             content: Vec::new(),
         };
-        tell.tell(SessionUpdate::ToolCall(new));
+        tell.send(&session, SessionUpdate::ToolCall(new));
         let made = MadeCall {
             tell,
+            session,
             id: call.id.clone(),
             answer: None,
         };
