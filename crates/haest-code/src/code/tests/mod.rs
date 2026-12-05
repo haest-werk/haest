@@ -15,6 +15,7 @@ mod program;
 mod spill;
 mod stop;
 mod structured;
+mod subagent;
 mod unlisted;
 mod wind_down;
 mod wrong;

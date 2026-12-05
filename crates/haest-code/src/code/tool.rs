@@ -546,8 +546,8 @@ fn unreadable(e: &RecordError) -> String {
 }
 
 /// A program's own context in the background: the call's cwd, workspace,
-/// services, spill directory and durable run, but not its turn's stop,
-/// time left or wind-down; its own `stop` instead.
+/// services, spill directory, durable run, id and subagent, but not its
+/// turn's stop, time left or wind-down; its own `stop` instead.
 fn own_context(ctx: &ToolContext, stop: &CancellationToken) -> ToolContext {
     let mut own = ToolContext::new(ctx.cwd(), ctx.workspace().clone())
         .with_cancel(stop.clone())
@@ -555,6 +555,9 @@ fn own_context(ctx: &ToolContext, stop: &CancellationToken) -> ToolContext {
         .with_durable_run_of(ctx);
     if let Some(call) = ctx.tool_call_id() {
         own = own.with_tool_call_id(call);
+    }
+    if let Some(subagent) = ctx.subagent() {
+        own = own.with_subagent(subagent);
     }
     if let Some(dir) = ctx.spill_dir() {
         own = own.with_spill_dir(dir);

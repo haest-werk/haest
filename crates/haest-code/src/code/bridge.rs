@@ -151,13 +151,17 @@ impl Bridge {
         // knows a program called it: its result is data the program
         // filters, so the caps that keep the model's context small are
         // lifted. Only a call that runs beside the others is in the
-        // durable run (its id is its number in the program).
+        // durable run (its id is its number in the program). It is a call
+        // of Code's caller, a subagent's when a subagent called Code.
         let mut inner = ToolContext::new(ctx.cwd(), ctx.workspace().clone())
             .with_cancel(opts.cancel)
             .with_wind_down(ctx.wind_down().clone())
             .with_program(true);
         if let Some(dir) = ctx.spill_dir() {
             inner = inner.with_spill_dir(dir);
+        }
+        if let Some(subagent) = ctx.subagent() {
+            inner = inner.with_subagent(subagent);
         }
         let durable = (inner.clone())
             .with_durable_run_of(ctx)
