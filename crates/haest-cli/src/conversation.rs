@@ -2,32 +2,32 @@
 //! terminal (a REPL, or print mode's one ask), over stdio, or as the
 //! background session's own process.
 
+mod shutdown;
+mod stream;
+
 use std::{io::IsTerminal, process::ExitCode, sync::Arc};
 
 use haest::{
-    config::{ControlSocket, Loaded, Spinner, TermStatus},
-    runtime::{Sandbox, Ui},
-    session::{Hold, Hub, HubOptions, SessionPrompter, start},
+    config::{ControlSocket, Loaded},
+    runtime::Sandbox,
+    session::{Hold, start},
 };
 use tokio::task::JoinHandle;
 
+use self::{shutdown::shutdown, stream::Stream};
 use crate::{
     args::Cli,
-    ask,
     broker::{self, BrokerLink},
     control::control_socket,
     fail,
     failed::build_failed,
     front::Front,
-    mods::{CliPrompter, TermPrompter},
-    palette,
-    place::Place,
     print::{print_input, print_mode},
-    render::{Exit, Renderer, TerminalOptions},
+    render::Exit,
     repl,
     run::{self, Brakes, Session},
     stdio::{stdio_lost, stdio_mode},
-    term::{self, Runtime, TermUi},
+    term::TermUi,
     waits,
 };
 
@@ -240,124 +240,8 @@ impl Drop for Exiting {
     }
 }
 
-/// The conversation's stream, opened first: what the build says is in it,
-/// and the terminal shows it (over stdio, the parent reads it from the
-/// start; in the background, the log has it).
-struct Stream {
-    hub: Hub,
-    ui: Arc<TermUi>,
-    /// The terminal showing it; None over stdio.
-    shown: Option<JoinHandle<()>>,
-}
-
-impl Stream {
-    /// The stream, with `loaded`'s notes said in it. A background session's
-    /// id is the one it was started under (`daemon`), whose socket the
-    /// starter waits for. Where haest draws in color, it draws in the
-    /// `theme` setting's palette from here on, and says when it cannot.
-    fn open(cli: &Cli, loaded: &Loaded, daemon: Option<String>, stdio: bool) -> Self {
-        let opts = HubOptions {
-            ring: loaded.config.event_ring,
-            ..HubOptions::default()
-        };
-        let sid = daemon.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-        let hub = Hub::new_with_options(sid, opts);
-        let config = &loaded.config;
-        let term = Renderer::terminal(TerminalOptions {
-            json: cli.args.json,
-            spinner: config.spinner == Spinner::Auto,
-            markdown: config.markdown,
-            program_status: !stdio && config.term_status == TermStatus::Auto,
-        })
-        .at_place(Place::of(
-            config.settings.cwd.clone(),
-            &config.settings.home,
-        ));
-        // The theme's colors, where haest draws in color; `install` queries
-        // the terminal only where stderr is the one drawn on.
-        let drawn = !cli.args.json && !stdio && term.draws_color();
-        let theme = drawn.then(|| palette::install(&config.theme, &config.settings));
-        let ui = TermUi::with_hub(term, hub.clone()).with_sources(loaded.resolved.clone());
-        let ui = Arc::new(if stdio { ui.over_stdio() } else { ui });
-        let shown = (!stdio).then(|| term::show(&ui));
-        let theme = theme.flatten();
-        loaded.notes.iter().chain(&theme).for_each(|n| ui.warn(n));
-        Self { hub, ui, shown }
-    }
-
-    /// Who answers approval asks: over stdio or in the background
-    /// (`alone`), the session's peers; at a terminal, the terminal, and the
-    /// peers as well when they may answer (`peers`).
-    fn prompter(&self, alone: bool, json: bool, peers: bool) -> CliPrompter {
-        if alone {
-            return CliPrompter::Session(SessionPrompter::new(self.hub.clone()));
-        }
-        let interactive = ask::interactive(json);
-        let term = TermPrompter::new(self.ui.clone(), interactive);
-        if interactive.is_ok() && peers {
-            CliPrompter::Shared(term, SessionPrompter::new(self.hub.clone()))
-        } else {
-            CliPrompter::Term(term)
-        }
-    }
-
-    /// A run that ends before its session starts: the stream closes, the
-    /// terminal shows what it holds, then [`fail`] says why.
-    async fn ended(self, code: u8, why: impl std::fmt::Display) -> ExitCode {
-        self.hub.close();
-        if let Some(shown) = self.shown {
-            let _ = shown.await;
-        }
-        fail(code, why)
-    }
-}
-
 /// A peer may answer approval asks: the control socket or the broker link
 /// gives `command` access. A run at a terminal then asks both.
 fn peers_answer(control: ControlSocket, broker: Option<&BrokerLink>) -> bool {
     matches!(control, ControlSocket::Command) || broker.is_some_and(BrokerLink::answers_asks)
-}
-
-/// haest is exiting: what it started stopped (the background jobs' process
-/// groups gone before the runtime shuts down) and the session on disk, each
-/// stop said.
-async fn shutdown(rt: &Runtime) {
-    let stopped = rt.shut_down().await;
-    let said: [(usize, StopLine); 6] = [
-        (stopped.programs, |n| {
-            let programs = count(n, "Code program");
-            format!("Stopped {programs} running in the background.")
-        }),
-        (stopped.subagents, |n| {
-            format!("Stopped {}.", count(n, "subagent"))
-        }),
-        (stopped.jobs, |n| {
-            format!("Killed {}.", count(n, "background job"))
-        }),
-        (stopped.released, |n| {
-            let jobs = count(n, "background job");
-            format!("Left {jobs} running for this turn's resume (--resume).")
-        }),
-        (stopped.suspended, |n| {
-            let agents = count(n, "subagent");
-            format!("Suspended {agents}: each goes on at this turn's resume (--resume).")
-        }),
-        (stopped.suspended_programs, |n| {
-            let programs = count(n, "Code program");
-            format!(
-                "Suspended {programs} running in the background: each runs again at this turn's resume (--resume)."
-            )
-        }),
-    ];
-    for (n, line) in said.into_iter().filter(|(n, _)| *n > 0) {
-        rt.hooks().info(&line(n));
-    }
-}
-
-/// The line [`shutdown`] says for one kind of stop, from how many stopped.
-type StopLine = fn(usize) -> String;
-
-/// `1 background job`, `2 background jobs`.
-fn count(n: usize, noun: &str) -> String {
-    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
 }
