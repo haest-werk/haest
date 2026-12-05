@@ -14,7 +14,7 @@ use super::{Forwarder, Said};
 use crate::{
     state::Held,
     tell::{agent_text, agent_thought},
-    translate::{call_fields, new_call, result_fields, tool_kind},
+    translate::{call_fields, new_call, result_fields, shown, tool_kind},
 };
 
 impl Forwarder {
@@ -44,14 +44,17 @@ impl Forwarder {
                 said.thinking = true;
                 self.tell.send(session, agent_thought(text.clone()));
             }
+            // Titled with the tool's name until its input is known: the
+            // model's, so shown as every title is.
             LoopEvent::ToolCallStart { id, name } => {
                 let kind = tool_kind(&self.kind(name));
-                let call = AcpCall::new(id.clone(), name.clone())
+                let title = shown(name);
+                let call = AcpCall::new(id.clone(), title.clone())
                     .kind(kind)
                     .status(ToolCallStatus::Pending);
                 said.started.insert(id.clone());
                 self.announced
-                    .told(session, id, name, Some(name), Some(&[]));
+                    .told(session, id, name, Some(&title), Some(&[]));
                 self.tell.send(session, SessionUpdate::ToolCall(call));
             }
             LoopEvent::Assistant { message } => self.answer(session, said, message),

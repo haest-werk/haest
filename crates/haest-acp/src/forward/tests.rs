@@ -138,6 +138,27 @@ async fn a_turns_end_lets_go_of_the_calls_it_never_answered() {
     assert_eq!(announced.ask(&main_session(), &ask), None, "never answered");
 }
 
+/// A call is titled with its tool's name as it starts, before its input
+/// is known. The name is the model's, so it is shown as every other title
+/// is, and the call is held under the title the client was told.
+#[tokio::test]
+async fn a_started_calls_title_shows_what_could_hide_part_of_it() {
+    let tool = call(&format!("Bash\u{202e}hsab{}x", " ".repeat(200)), json!({}));
+    let [started, _] = made(&tool);
+    let announced = Announced::default();
+    let ask = ApprovalRequest::new(&tool.name, "run it?").with_tool_use_id("c");
+    let told = forwarded(&[], &announced, async |forward| {
+        say(forward, [started]);
+    })
+    .await;
+    let title = about_c(&told, "tool_call")[0]["title"].as_str().unwrap();
+    assert!(!title.contains('\u{202e}'), "{title:?}");
+    assert!(title.contains(r"\u{202e}"), "{title}");
+    assert!(title.ends_with("⟨200 spaces⟩x"), "{title}");
+    let held = announced.ask(&main_session(), &ask).expect("told");
+    assert_eq!(held.title, title);
+}
+
 /// A write's result brings no content (its diff stays): when an ask put
 /// its own on the call, the call's diff is told again; when none did, the
 /// client still holds the diff, and nothing is told again.

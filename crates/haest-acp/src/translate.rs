@@ -143,7 +143,8 @@ pub(crate) fn new_call(call: &ToolCall, kind: &str, cwd: &Path, status: ToolCall
 
 /// How a call ended. `text` is what the model read; it is the call's
 /// content, except for an edit that went through, whose diff stays.
-/// `output` is the tool's structured result, `title` the one it gave itself.
+/// `output` is the tool's structured result, `title` the one it gave itself,
+/// which replaces the call's and so is [`shown`] as the call's was.
 pub(crate) fn result_fields(
     kind: &str,
     is_error: bool,
@@ -165,7 +166,7 @@ pub(crate) fn result_fields(
         fields = fields.raw_output(output.clone());
     }
     if let Some(title) = title {
-        fields = fields.title(title.to_string());
+        fields = fields.title(shown(title));
     }
     fields
 }

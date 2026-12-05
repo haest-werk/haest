@@ -71,6 +71,19 @@ fn a_title_shows_what_could_hide_part_of_it() {
     }
 }
 
+/// A tool may title its own result (`output.title`): that title replaces
+/// the call's, so it is shown as every other title is, what could hide
+/// part of it as its escape and its padding counted.
+#[test]
+fn a_tools_own_title_shows_what_could_hide_part_of_it() {
+    let own = format!("rm -rf build #\u{202e}dlihc{}x", " ".repeat(200));
+    let fields = result_fields("shell.exec", false, "ok", None, Some(&own));
+    let title = fields.title.expect("titled");
+    assert!(!title.contains('\u{202e}'), "{title:?}");
+    assert!(title.contains(r"\u{202e}"), "{title}");
+    assert!(title.ends_with("⟨200 spaces⟩x"), "{title}");
+}
+
 #[test]
 fn an_edit_carries_its_file_and_the_text_it_replaces() {
     let edit = call(
