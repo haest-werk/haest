@@ -144,7 +144,8 @@ impl Reply {
         })
     }
 
-    /// The same reply, giving back `result`.
+    /// The same reply, giving back `result`. Readers take a result only from
+    /// a reply that did it: a refused reply's is ignored.
     #[must_use]
     pub fn with_result(mut self, result: Value) -> Self {
         self.result = Some(result);

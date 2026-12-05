@@ -129,7 +129,7 @@ below).
   `hello`'s `access` as `watch`, a `status` (or `snapshot` reply) `state`
   as `running`, an inventory's MCP server `status` as `failed`, and a
   request's `origin` as `agent`. A task's `status` is kept as written
-  (`TaskState::Unknown`, below), as the session file keeps it: a reader
+  (`TaskState::Unknown`, above), as the session file keeps it: a reader
   shows a newer haest's word, never `pending`. No answer is
   safe to read a new one as (it may let the call run), so an
   `approval_answered`'s `answer` reads as none: the ask ends, and
@@ -153,7 +153,7 @@ below).
   effort reads as unchanged, a `turn_end`'s limit as none (its `error`
   still says it), and a media part of a kind haest does not know is left
   out with the message kept. A task's status is kept as written
-  (`TaskStatus::Unknown`, below): the model's task list shows that word,
+  (`TaskStatus::Unknown`, above): the model's task list shows that word,
   so a task a newer haest closed (`cancelled`) is never a to-do the model
   takes up, and the next save writes the word back. The `tasks` frame
   carries the same word, and an ACP client's plan shows it beside the
