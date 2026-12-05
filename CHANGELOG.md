@@ -196,7 +196,8 @@ below).
   answer that then failed, stayed pending for good: the failed answer
   drops its calls, so no result ever came. Such a call, and one whose
   result was lost in a gap in the stream, now ends failed when its turn
-  ends (docs/limitations.md).
+  ends, its card saying the turn ended before it had a result
+  (docs/limitations.md).
 - haest-providers: a tool call's start could stream under another id than
   its answer carried, so an editor over ACP kept a card for it pending. A
   Chat Completions server or OpenAI's Responses API (`openai`) that

@@ -159,6 +159,9 @@ async fn a_call_whose_answer_failed_ends_failed() {
         .last()
         .unwrap_or_else(|| panic!("never ended: {told:#?}"));
     assert_eq!(last["status"], "failed", "{told:#?}");
+    // The card says why it failed: the editor shows no other reason.
+    let why = last["content"].as_array().filter(|c| !c.is_empty());
+    assert!(why.is_some(), "{told:#?}");
 }
 
 /// A call is titled with its tool's name as it starts, before its input

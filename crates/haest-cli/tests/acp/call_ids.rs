@@ -1,6 +1,6 @@
-//! A durable run on a provider that numbers its calls per answer (`call_0`
-//! in every one), as an editor sees it: haest makes each id its own, and
-//! the editor is told each call once, under the id it ends under.
+//! A run on a provider that numbers its calls per answer (`call_0` in
+//! every one), as an editor sees it: haest makes each id its own, and the
+//! editor is told each call once, under the id it ends under.
 
 use std::collections::HashMap;
 
@@ -67,11 +67,9 @@ async fn two_calls_under_one_id(home: &str, flags: &[&str]) {
         let seen = one_prompt(&cx, &mut told, &cwd, v1(), "run both").await?;
         let calls = last_status(&seen);
         assert_eq!(calls.len(), 2, "{seen:#?}");
+        // The editor allows each ask once, so each call runs and completes.
         for (id, status) in &calls {
-            assert!(
-                status == "completed" || status == "failed",
-                "{id} ended {status}: {seen:#?}"
-            );
+            assert_eq!(status, "completed", "{id}: {seen:#?}");
         }
         for s in &seen {
             if let Seen::Asked(ask) = s {

@@ -3,7 +3,7 @@
 //! end.
 
 use agent_client_protocol::v1::schema::{
-    SessionId, SessionUpdate, ToolCall as AcpCall, ToolCallStatus, ToolCallUpdate,
+    SessionId, SessionUpdate, ToolCall as AcpCall, ToolCallContent, ToolCallStatus, ToolCallUpdate,
     ToolCallUpdateFields,
 };
 use haest_core::{
@@ -30,12 +30,16 @@ impl Forwarder {
     ) {
         // A turn that waits goes on in this process (its alarm, its event),
         // and the call it waits on gets its result then. One that ended
-        // leaves a call the client holds unrun for good: it ends failed.
+        // leaves a call the client holds with no result for good: it ends
+        // failed, and its card says why.
         if let LoopEvent::TurnEnd { stop_reason, .. } = ev
             && *stop_reason != StopReason::Waiting
         {
             for id in self.announced.ended(session) {
-                let failed = ToolCallUpdateFields::new().status(ToolCallStatus::Failed);
+                let why = ToolCallContent::from("The turn ended before this call had a result.");
+                let failed = (ToolCallUpdateFields::new())
+                    .status(ToolCallStatus::Failed)
+                    .content(vec![why]);
                 let update = ToolCallUpdate::new(id, failed);
                 self.tell
                     .send(session, SessionUpdate::ToolCallUpdate(update));
