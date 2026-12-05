@@ -654,10 +654,9 @@ fn a_terminal_ask_is_shown_not_answerable_and_leaves_when_a_tool_answers() {
     assert!(s.asks.is_empty());
 }
 
-/// Nothing in an ask's text can hide or reorder part of it: in the
-/// approval panel (its tool, description, preview and key, and a
-/// terminal's own question) and in the stream's lines about it, a bidi
-/// override and a character that draws blank show as their escapes.
+/// In the approval panel (an ask's tool, description, preview and key, and
+/// a terminal's own question) and in the stream's lines about an ask, a
+/// bidi override and a character that draws blank show as their escapes.
 #[test]
 fn an_asks_text_shows_what_could_hide_part_of_it() {
     let pad = "\u{3164}".repeat(40);
@@ -715,8 +714,9 @@ fn an_asks_text_shows_what_could_hide_part_of_it() {
 }
 
 /// The card of a call that waits for approval shows its input as the
-/// approval panel shows the ask: nothing in it can hide or reorder part of
-/// it. So does the same card once answered, and every other call's.
+/// approval panel shows the ask, a bidi override and a character that
+/// draws blank as their escapes. So does the same card once answered, and
+/// every other call's.
 #[test]
 fn a_tool_cards_input_shows_what_could_hide_part_of_it() {
     let command = format!("rm -rf build #\u{202e}dlihc{}", "\u{3164}".repeat(40));

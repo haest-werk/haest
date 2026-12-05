@@ -1,6 +1,8 @@
 //! An approval asked on the terminal: the command as it runs, with nothing in
 //! it that can hide part of it ([`approval_text`]), then what is asked, last.
 
+use std::sync::LazyLock;
+
 use haest::mods::{ApprovalRequest, approval_text};
 
 use crate::render::{Asked, Kind};
@@ -97,16 +99,17 @@ fn blank_lines(out: &mut Vec<String>, run: &mut Vec<&str>) {
 /// before a line.
 const INDENT: usize = 40;
 
+/// A tab's width as the question draws it ([`approval_text`]'s `⟨tab⟩`).
+static TAB: LazyLock<usize> = LazyLock::new(|| approval_text("\t").chars().count());
+
 /// `line` with its indentation past [`INDENT`] columns, and each run of more
 /// than 8 spaces or tabs inside it, counted.
 fn counted_padding(line: &str) -> String {
     let body = line.trim_start_matches(pads);
     let indent = &line[..line.len() - body.len()];
-    // A tab's width as the question draws it.
-    let tab = approval_text("\t").chars().count();
     let width: usize = indent
         .chars()
-        .map(|c| if c == '\t' { tab } else { 1 })
+        .map(|c| if c == '\t' { *TAB } else { 1 })
         .sum();
     let mut out = if width <= INDENT {
         indent.to_owned()

@@ -89,17 +89,24 @@ impl ApprovalRequest {
 }
 
 /// `text`, an approval ask's tool name, description or preview, as a front
-/// end draws it for the human to decide on: nothing in it can hide,
-/// reorder or redraw part of what they allow.
+/// end draws it for the human to decide on: no control character, bidi
+/// control or character that draws as nothing or as blank cells is left in
+/// it.
 ///
-/// Every control character but a newline, every character that reorders
-/// text or draws as nothing or as blank cells (bidi controls, zero-width
-/// and default-ignorable characters, the Hangul fillers, the blank braille
+/// Every control character but a newline, every bidi control, every
+/// character that draws as nothing or as blank cells (zero-width and
+/// default-ignorable characters, the Hangul fillers, the blank braille
 /// pattern), and every whitespace character but a space and a newline
 /// shows as its escape (`\r`, `\u{202e}`, `\u{3164}`). A tab shows as
 /// `⟨tab⟩`, the word break a shell makes of it: `\t` would read as the
 /// letter `t` in a command. An escape is printable, so a second pass
 /// changes nothing, and text with nothing to escape comes back borrowed.
+///
+/// Letters stay as they are, right-to-left ones included. Where text is
+/// laid out by the bidi algorithm (a window, an editor, a terminal that
+/// does it), the neutral characters between two right-to-left letters are
+/// drawn right to left with them: `rm ./א/../ב` shows as `rm ./ב/../א`
+/// (docs/limitations.md).
 ///
 /// A terminal, a window and a web page alike draw an ask's text through
 /// it, as do the peers that read it off the wire (haest-wire's
@@ -126,8 +133,8 @@ pub fn approval_text(text: &str) -> Cow<'_, str> {
 }
 
 /// `text` with nothing in it a terminal acts on: every control character
-/// but a newline and a tab, and every character that reorders or hides
-/// text ([`hides`]), as its escape (`\u{1b}`, `\r`, `\u{202e}`). For every
+/// but a newline and a tab, and every bidi control and zero-width
+/// character ([`hides`]), as its escape (`\u{1b}`, `\r`, `\u{202e}`). For every
 /// text a terminal draws, where [`approval_text`] would escape too much (a
 /// tab, a no-break space, an emoji's variation selector). Text with
 /// nothing to escape comes back borrowed.

@@ -20,7 +20,7 @@ use crate::{
     config,
     state::Announced,
     tell::{Teller, agent_text, agent_thought},
-    translate::{call_fields, new_call, result_fields, stream_plan, tool_kind},
+    translate::{allowed_always, call_fields, new_call, result_fields, stream_plan, tool_kind},
 };
 
 /// What one agent's stream (main's, or a subagent's) has said of the model
@@ -127,7 +127,7 @@ impl Forwarder {
                 description,
                 ..
             }) => {
-                let text = format!("Allowed {tool_name} (always): {description}");
+                let text = allowed_always(tool_name, description);
                 self.tell.notice(Level::Info, &text);
             }
             Body::Wire(Outbound::Status(now)) => self.status(now),

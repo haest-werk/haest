@@ -50,10 +50,13 @@ pub enum ApprovalAnswer {
 pub trait Prompter: Send + Sync {
     /// Ask and wait for the answer. The future is dropped when the ask is
     /// withdrawn (interrupt, timeout): a late answer must go nowhere, so take
-    /// the prompt down when it is dropped.
+    /// the prompt down when it is dropped. Draw the ask's tool name,
+    /// description and preview through [`approval_text`](crate::approval_text).
     async fn prompt(&self, req: &ApprovalRequest) -> ApprovalAnswer;
     /// An ask an earlier ALWAYS answered, without a prompt: show it, so the
-    /// human's record of what ran stays complete. Default: nothing.
+    /// human's record of what ran stays complete. Draw its text through
+    /// [`approval_text`](crate::approval_text), as the prompt did. Default:
+    /// nothing.
     fn auto_approved(&self, _req: &ApprovalRequest) {}
 }
 

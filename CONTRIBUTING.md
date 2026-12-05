@@ -74,7 +74,9 @@
   uses; what only the haest crates share goes in a `__private` module
   (haest-core's; haest-http's for what the crates that send share;
   haest-code's for the JavaScript engine haest-bridges' mod files run on;
-  haest-mods' for how a mod file's handlers are asked and folded). Only
+  haest-mods' for how a mod file's handlers are asked and folded, how a
+  host reads back AnvilMod's frame, and the part of `approval_text`'s
+  escape haest-cli draws every text through). Only
   a crate released in step with the one it reaches into may use its
   `__private`: haest-issues, versioned on its own, uses public items only
   (no `__private` path and no `#[doc(hidden)]` macro such as `plug_ref!`;

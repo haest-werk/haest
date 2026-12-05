@@ -19,12 +19,14 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   This adds a key to `providers.json`.
 - haest-mods: `approval_text`, an approval ask's text (its tool name,
   description or preview) as a front end draws it for the human to
-  decide on. Every control character but a newline, every character that
-  reorders text or draws as nothing or as blank cells, and every
+  decide on. Every control character but a newline, every bidi control,
+  every character that draws as nothing or as blank cells, and every
   whitespace character but a space and a newline shows as its escape
-  (`\u{202e}`, `\u{3164}`), a tab as `⟨tab⟩`. It is the escape haest-cli's
-  approval question always drew its text with, now in one place that
-  haest-cli and haest-gui both draw approval text through (Fixes, below).
+  (`\u{202e}`, `\u{3164}`), a tab as `⟨tab⟩`; letters stay as they are,
+  right-to-left ones included (docs/limitations.md). It is the escape
+  haest-cli's approval question always drew its text with, now in one
+  place that haest-cli, haest-gui and haest-acp all draw approval text
+  through (Fixes, below).
 
 ### Fixes
 
@@ -71,11 +73,13 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   held raw text a human decides on: the title of the call the ask is on
   (its command or path, told to the client before the ask), the
   description of why it asks, and the title of a call made for an ask
-  the client was not told of (a command, or a mod file's path). A bidi
-  override (U+202E) could reorder the command, and a character that draws
-  as nothing or as blank cells could hide part of it. Every call's title,
-  and the ask's description, now go through `haest_mods::approval_text`;
-  `rawInput` still carries the call's input as it is.
+  the client was not told of (the ask's preview: a subagent's command, or
+  the whole new content of a changed mod file). A bidi override (U+202E)
+  could reorder the command, and a character that draws as nothing or as
+  blank cells could hide part of it. So could the line for a call an
+  earlier ALWAYS let through. Every call's title, the ask's description
+  and that line now go through `haest_mods::approval_text`; `rawInput`
+  still carries the call's input as it is.
 
 ## 0.11.1 (2026-12-05)
 

@@ -54,7 +54,8 @@ fn a_title_says_what_the_call_does_and_falls_back_to_the_tools_name() {
 
 /// A call's title is what the human reads of it, in the permission dialog
 /// too: an ask is on the call the client was told, titled before it is
-/// asked. Nothing in it can hide or reorder part of the command or path.
+/// asked. A bidi override and a character that draws blank in its command
+/// or path show as their escapes.
 #[test]
 fn a_title_shows_what_could_hide_part_of_it() {
     let hidden = format!("rm -rf build #\u{202e}dlihc{}", "\u{3164}".repeat(40));
@@ -68,6 +69,24 @@ fn a_title_shows_what_could_hide_part_of_it() {
         assert!(!shown.contains(['\u{202e}', '\u{3164}']), "{shown:?}");
         assert!(shown.contains(r"\u{202e}"), "{shown}");
     }
+}
+
+/// The line for a call an earlier ALWAYS let through says what ran, the
+/// tool's name and the ask's description, with a bidi override and a
+/// character that draws blank in either as their escapes.
+#[test]
+fn a_call_allowed_always_shows_what_could_hide_part_of_it() {
+    let pad = "\u{3164}".repeat(40);
+    let line = allowed_always(
+        &format!("/work/.haest/mods/\u{202e}sj.ydit{pad}"),
+        &format!("haest wants to run rm -rf build #\u{202e}{pad}"),
+    );
+    assert!(!line.contains(['\u{202e}', '\u{3164}']), "{line:?}");
+    assert_eq!(line.matches(r"\u{202e}").count(), 2, "{line}");
+    assert!(
+        line.starts_with(r"Allowed /work/.haest/mods/\u{202e}sj.ydit"),
+        "{line}"
+    );
 }
 
 #[test]

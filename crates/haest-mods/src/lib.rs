@@ -246,7 +246,8 @@
 //! example](ApprovalGate#examples) builds such a host. Whatever draws an
 //! ask's text for the human (its tool name, description and preview, at a
 //! terminal, in a window, or read off the wire by a peer) draws it through
-//! [`approval_text`], so nothing in it can hide part of what they allow.
+//! [`approval_text`], so no control character, bidi control or character
+//! that draws as nothing is left in it.
 //!
 //! ```
 //! assert!(haest_mods::irreversible_reason("git push --force").is_some());
