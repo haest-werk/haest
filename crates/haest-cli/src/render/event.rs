@@ -5,7 +5,7 @@
 
 use std::{io::Write, time::Instant};
 
-use haest::{LoopEvent, StopReason};
+use haest::{AssistantMessage, LoopEvent, StopReason};
 
 use super::{PROMPT, Renderer, Tone, program_status::Status};
 use crate::anvil;
@@ -44,32 +44,41 @@ impl<O: Write, E: Write> Renderer<O, E> {
                 ..
             } => self.tool_result(call, output, *duration_ms),
             LoopEvent::Guard { text } => self.note(Tone::Warning, &format!("! {text}")),
-            LoopEvent::Assistant { message } => {
-                // Its pieces were not seen (a replay from the ring folds
-                // them into the answer): the answer whole.
-                if !std::mem::take(&mut self.streamed) {
-                    self.answer(&message.text());
-                }
-                // An answer is whole: the next one (a turn a hook kept going)
-                // starts on its own line.
-                self.end_answer();
-                if let Some(err) = &message.error_message {
-                    self.note(Tone::Error, &format!("model call failed: {err}"));
-                }
-                self.shown_error = message.error_message.clone();
-            }
-            LoopEvent::User { message } if self.watching => {
-                let text = anvil::as_sent(&message.content);
-                if !self.own_input(&message.content) && !self.echo(&text) {
-                    self.note(Tone::Dim, &format!("{PROMPT}{text}"));
-                }
-            }
+            LoopEvent::Assistant { message } => self.assistant(message),
+            LoopEvent::User { message } if self.watching => self.user(&message.content),
             LoopEvent::TurnEnd {
                 stop_reason, error, ..
             } => self.turn_end(*stop_reason, error.as_deref()),
             // A model call shows in the spinner, the human typed the input,
             // and a kind newer than this terminal is not shown yet.
             _ => {}
+        }
+    }
+
+    /// The model's answer, whole: written if its pieces were not seen, its
+    /// line ended, and a failed model call said.
+    fn assistant(&mut self, message: &AssistantMessage) {
+        // Its pieces were not seen (a replay from the ring folds
+        // them into the answer): the answer whole.
+        if !std::mem::take(&mut self.streamed) {
+            self.answer(&message.text());
+        }
+        // An answer is whole: the next one (a turn a hook kept going)
+        // starts on its own line.
+        self.end_answer();
+        if let Some(err) = &message.error_message {
+            self.note(Tone::Error, &format!("model call failed: {err}"));
+        }
+        self.shown_error = message.error_message.clone();
+    }
+
+    /// `input` entered the conversation a watcher watches: drawn as the
+    /// human's turn, or a dim line where that is not drawn, unless this
+    /// terminal typed it ([`Self::own_input`]).
+    fn user(&mut self, input: &str) {
+        let text = anvil::as_sent(input);
+        if !self.own_input(input) && !self.echo(&text) {
+            self.note(Tone::Dim, &format!("{PROMPT}{text}"));
         }
     }
 
