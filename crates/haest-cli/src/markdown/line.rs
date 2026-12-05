@@ -2,7 +2,7 @@
 //! a row of the screen per [`Line`]. Shaped like ratatui's `Line`, `Span`
 //! and `Style` (a foreground and added modifiers, the same names), so a
 //! TUI maps each onto its own one for one; the terminal writes them as ANSI
-//! ([`super::ansi`]).
+//! ([`super::ansi`](fn@super::ansi)).
 
 use std::ops::BitOr;
 

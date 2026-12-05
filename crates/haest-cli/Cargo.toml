@@ -18,7 +18,8 @@ workspace = true
 name = "haest"
 path = "src/main.rs"
 # The binary and the `haest` library share a name; documenting both makes
-# `cargo doc --workspace` write two haest/index.html over each other.
+# `cargo doc --workspace` write two haest/index.html over each other. Its
+# docs are checked by a `cargo rustdoc` run of their own (CONTRIBUTING.md).
 doc = false
 
 [features]

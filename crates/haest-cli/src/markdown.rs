@@ -1,9 +1,9 @@
 //! The model's answer drawn as markdown at a terminal (`markdown = auto`):
 //! pulldown-cmark's events drawn as styled lines at a width ([`Line`]: text
-//! and style spans), written for the terminal as ANSI ([`ansi`]). The lines
-//! are the seam a TUI draws through ratatui, so both show what one renderer
-//! drew. [`Feed`] decides, as the answer streams, what can be drawn yet,
-//! for both: the line mode writes what it lets out, the TUI's pane too,
+//! and style spans), written for the terminal as ANSI ([`ansi`](fn@ansi)).
+//! The lines are the seam a TUI draws through ratatui, so both show what one
+//! renderer drew. [`Feed`] decides, as the answer streams, what can be drawn
+//! yet, for both: the line mode writes what it lets out, the TUI's pane too,
 //! and shows what it still holds live.
 //!
 //! Everything the model wrote goes through [`inert`] before haest adds an

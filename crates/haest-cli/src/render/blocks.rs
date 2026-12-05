@@ -1,4 +1,4 @@
-//! A tool call's block on the screen ([`tool`](super::tool) draws it), and
+//! A tool call's block on the screen ([`tool`] draws it), and
 //! the whole of the last one whose output was cut: `/expand` writes it into
 //! the transcript, in the line mode and the TUI alike; the TUI's pane keeps
 //! it too, for Ctrl+O. One design for both (PLAN D84).

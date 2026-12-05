@@ -1,5 +1,6 @@
 //! `haest`: the command line agent, a terminal over `haest::runtime`.
 //!
+//! ```text
 //!   haest                     a conversation in this directory
 //!   haest "fix the test"      the same, starting with that
 //!   haest -p "..." / cmd | haest -p   answer once, print the answer, exit
@@ -12,6 +13,7 @@
 //!   haest settings            every setting, its value and where it came from
 //!   haest ctl list | events <id> --follow | send <id> "..."   another haest here, by its control socket
 //!   haest acp                 an editor's agent (Zed, JetBrains, any ACP client) over stdin and stdout
+//! ```
 //!
 //! Unix only (macOS, Linux): the terminal, the workspace's process groups
 //! and the control socket are Unix's.

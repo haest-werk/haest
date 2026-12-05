@@ -1,7 +1,8 @@
 //! The questions asked at this terminal once a turn has ended, before the
-//! REPL's prompt opens ([`ask`]): each block of the answer in turn, a line
-//! at a time, through the terminal's own question as an approval is asked
-//! (`ask.rs`: only what is typed once the question is drawn answers it).
+//! REPL's prompt opens ([`ask`](fn@ask)): each block of the answer in turn, a
+//! line at a time, through the terminal's own question as an approval is
+//! asked (`ask.rs`: only what is typed once the question is drawn answers
+//! it).
 //!
 //! Ctrl+D or Ctrl+C leaves the questions: none is answered, and the prompt
 //! opens for a reply in the human's own words, which goes as an ordinary
@@ -42,7 +43,7 @@ pub(crate) async fn questions(session: &Session) -> Result<Questions, SessionErr
 }
 
 /// What the REPL does once the questions at this terminal are done
-/// ([`ask`]).
+/// ([`ask`](fn@ask)).
 pub(crate) enum Then {
     /// Nothing was asked, or the human left the questions: the prompt
     /// opens.

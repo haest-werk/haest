@@ -1,8 +1,8 @@
 //! Text in rows no wider than a width, measured a row at a time as the
 //! terminal measures it (a variation selector widens the character before
 //! it: `⚠️` takes two columns). Inline text is folded ([`wrap`]); text
-//! kept as it is (code, tool output, what was typed) is cut ([`keep`]).
-//! One tab rule for both ([`tabs`]).
+//! kept as it is (code, tool output, what was typed) is cut
+//! ([`keep`](fn@keep)). One tab rule for both ([`tabs`]).
 //!
 //! One fold for every caller: prose breaks at its spaces ([`WORDS`]), the
 //! banner's rows between their parts, then at spaces, then after a path's

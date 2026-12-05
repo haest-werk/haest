@@ -8,9 +8,9 @@
 //! frame's own fields).
 //!
 //! Nothing it writes to a terminal can act on it: the model's text, a tool
-//! call's input, a server's error and a peer's words all go through [`inert`],
-//! so none of them can move the cursor, set a scroll region or recolor what
-//! follows (an approval question included).
+//! call's input, a server's error and a peer's words all go through
+//! [`inert`](fn@inert), so none of them can move the cursor, set a scroll
+//! region or recolor what follows (an approval question included).
 //!
 //! At a terminal the answer is drawn as markdown (`markdown = auto`,
 //! [`answer`]); into a file it is the model's text byte for byte.
@@ -135,9 +135,9 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     /// it, until it enters or its request is answered: the prompt shows
     /// them already, so their input is not written again ([`Self::sent`]).
     own: VecDeque<(String, String)>,
-    /// The answer is shown [`inert`] too: stdout is not a regular file, so it
-    /// may end on this terminal (a pipe into `tee`). Into a file it goes byte
-    /// for byte.
+    /// The answer is shown [`inert`](fn@inert) too: stdout is not a regular
+    /// file, so it may end on this terminal (a pipe into `tee`). Into a file
+    /// it goes byte for byte.
     inert_answer: bool,
     /// The terminal's own question, from when it goes into the stream until
     /// it is answered or given up (the prompter brackets the read).
@@ -216,8 +216,8 @@ impl<O: Write, E: Write> Renderer<O, E> {
         }
     }
 
-    /// stdout may end on a terminal: the answer is shown [`inert`], as stderr
-    /// is.
+    /// stdout may end on a terminal: the answer is shown [`inert`](fn@inert),
+    /// as stderr is.
     pub(crate) fn inert_answer(mut self) -> Self {
         self.inert_answer = true;
         self

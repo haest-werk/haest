@@ -104,6 +104,11 @@
   and `cargo test --workspace` all clean (the doctests are in it), and the docs
   build the way docs.rs builds them, without a warning:
   `RUSTDOCFLAGS="-D warnings --cfg docsrs" cargo +nightly doc --workspace --all-features --no-deps`.
+  That run skips the CLI: its binary is `doc = false`, since it shares the
+  name `haest` with the library. Its docs, private items included, get a run
+  of their own, with the same flags:
+  `RUSTDOCFLAGS="-D warnings --cfg docsrs" cargo +nightly rustdoc -p haest-cli --bin haest --all-features -- --document-private-items`.
+  It writes the CLI's pages over the library's in `target/doc/haest`.
   Code behind a feature no workspace crate turns on runs only when asked:
   `cargo clippy --workspace --all-targets --no-default-features -- -D warnings`,
   `cargo test -p haest-http --features http`, `cargo test -p haest-http --no-default-features`,
