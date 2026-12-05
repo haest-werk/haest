@@ -148,7 +148,10 @@
     (`--feature-powerset --depth 2`) takes over an hour: an occasional audit.
   - `cargo +<rust-version> check --workspace --all-targets`, with the
     `rust-version` from the root `Cargo.toml`, and the same in
-    `crates/haest-gui` with its own: each version really builds.
+    `crates/haest-gui` with its own: each version really builds. There,
+    too, `RUSTDOCFLAGS="-D warnings" cargo +<its rust-version> doc --no-deps`:
+    haest-gui is outside the workspace, so the docs gate above never
+    builds its docs.
   - A review of the release diff by someone who did not write it, with
     every finding fixed or written down as a follow-up.
   - `dist plan --tag=vX.Y.Z` lists the four archives, the shell installer

@@ -61,7 +61,7 @@ pub enum Tag {
 }
 
 /// Why a request to a haest got no reply. Show it with
-/// [`report`](haest::core::error::report): a cause is its source.
+/// [`report`]: a cause is its source.
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum LinkError {
