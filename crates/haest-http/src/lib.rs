@@ -188,6 +188,12 @@ pub use response::{Body, Response};
 /// - may be dropped mid-request: that is how a caller cancels (a model call
 ///   the human stopped, a fetch that timed out). Hold nothing that must
 ///   outlive the future.
+/// - may be handed a header HTTP cannot carry (a setter cannot fail, and a
+///   routing key or a hook's `${NAME}` is filled in late): refuse it with
+///   [`HttpError::Request`], and never show its value. [`ReqwestClient`]
+///   does both, and so does `http::Request::try_from` (the `http`
+///   feature), which an implementation over the `http` crate can start
+///   from.
 ///
 /// [`ReqwestClient`] is the default; the crate docs have a fake. A part
 /// that sends holds one as an [`HttpClientRef`].

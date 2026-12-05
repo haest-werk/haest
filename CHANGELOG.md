@@ -20,10 +20,15 @@ below).
   `x-opencode-session` without naming it. OpenCode's gateway refuses a
   request without one (`MissingSessionID`). A `sessionHeader` that HTTP
   cannot carry as a header name (`""`, `"x session"`, `"x:y"`) fails the
-  provider's resolve, the error naming the provider and `sessionHeader`;
-  no request goes out with it. `CompatOptions`,
-  `AnthropicOptions` and `ResponsesOptions` gain `with_session_header`,
-  and `CustomProviderConfig` gains the field `session_header` (Breaking
+  provider's resolve, the error naming the provider, `sessionHeader` and
+  the name only up to its first character a header name cannot hold, a
+  `…` marking the cut (a pasted header line shows as its name); no
+  request goes out with it. `CompatOptions`, `AnthropicOptions` and
+  `ResponsesOptions` gain `with_session_header`; a routing key HTTP
+  cannot carry (one with a line break) fails that request through
+  haest's own client, naming the header, never the key. Debug output
+  shows the name as it shows a header's (below).
+  `CustomProviderConfig` gains the field `session_header` (Breaking
   changes, below). This adds a key to `providers.json`.
 - haest-providers: `CustomProviderConfig` gains a setter for every key
   but `type` and `baseURL`, which its constructors set (`openai(url)`,
@@ -369,9 +374,11 @@ below).
   header HTTP cannot carry (`""`, `"x team"`, `"x(a)"`), and every request
   of that provider then failed with the HTTP client's own error, which
   named neither the entry nor the key. Such a name now fails the
-  provider's resolve, the error naming the provider and `headers`, as a
-  `baseURL` that cannot be used does. So does one in the `headers` of a
-  `CustomProviderConfig` a host builds in Rust.
+  provider's resolve, as a `baseURL` that cannot be used does, the error
+  naming the provider, `headers` and the header, the name only up to its
+  first character a header name cannot hold, a `…` marking the cut (a
+  pasted header line shows as its name). So does one in the `headers` of
+  a `CustomProviderConfig` a host builds in Rust.
 - haest-providers, haest-mods: a header value with a control character
   other than tab (a line break, a NUL, DEL), in a `providers.json`
   entry's `headers`, a `CustomProviderConfig`'s, or a `url` hook's, was
@@ -382,13 +389,11 @@ below).
   entry is read.
 - haest-http: `ReqwestClient` and the `http` feature's conversion into
   `http::Request` handed a header HTTP cannot carry on to reqwest or
-  `http`, whose error named no header: a routing key with a line break,
-  sent in the header a provider's `with_session_header` names; a name or
-  value set with an options type's `with_header`; a `url` hook's value
-  filled in from `${NAME}`. Each now refuses such a request before
-  anything is sent, with `HttpError::Request`, whose source names the
-  header up to its first character a name cannot hold and never shows
-  its value.
+  `http`, whose error named no header: a name or value set with an
+  options type's `with_header`, or a `url` hook's value filled in from
+  `${NAME}`. Each now refuses such a request before anything is sent,
+  with `HttpError::Request`, whose source names the header up to its
+  first character a name cannot hold and never shows its value.
 - haest-mods: a `url` hook's header named with a character no HTTP header
   name has (`(`, `/`, `"`, `,`, `;` and the like) passed the check a
   `[[hooks."<event>"]]` entry gets, and every call of the hook then
@@ -403,15 +408,14 @@ below).
   name cannot hold, a `…` marking the cut (`"x(a)"` as `"x…"`):
   `McpStartError::HeaderName` holds it so, and the hook's refusal says it
   so. haest-mcp's reads as the others do, `header "x…" has a name HTTP
-  cannot carry`, no longer `is not a valid name`. A providers.json
-  entry's refused header shows the same way.
+  cannot carry`, no longer `is not a valid name`.
 - haest-http, haest-providers, haest-mods, haest-bridges, haest-mcp: Debug
   output, which never shows a header's value, showed its name whole, so
   a header line pasted in as a name put its secret in a `{:?}` log line:
   a `Request`'s, an options type's (`CompatOptions`, `AnthropicOptions`,
-  `ResponsesOptions`, their `session_header` included), a
-  `CustomProviderConfig`'s, a `HookEntry`'s, an `HttpHook`'s and an MCP
-  `HttpTransport`'s. Each name now shows as a refused one does.
+  `ResponsesOptions`), a `CustomProviderConfig`'s, a `HookEntry`'s, an
+  `HttpHook`'s and an MCP `HttpTransport`'s. Each name now shows as a
+  refused one does.
 - haest-providers: a `providers.json` entry (or a `CustomProviderConfig`)
   whose `baseURL` cannot be used (an `@` past its host, or no host) was
   refused only after its key was read, so with `apiKeyEnv` the host's key

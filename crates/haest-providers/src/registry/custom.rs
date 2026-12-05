@@ -129,6 +129,7 @@ pub struct CustomProviderConfig {
     /// password holding an unescaped `/`, `?` or `#` ends the host a URL
     /// parser reads there, so it goes in percent-encoded (`/` as `%2F`). So
     /// does one with no host (`https:///v1`, what an empty `${HOST}` makes).
+    /// It is checked before the key is read.
     pub base_url: Option<String>,
     /// `apiKey`: the key itself, in the file.
     pub api_key: Option<String>,
@@ -143,8 +144,8 @@ pub struct CustomProviderConfig {
     /// a gateway that routes by it. None = no such header, except that a
     /// [`base_url`](Self::base_url) under `opencode.ai` gets
     /// `x-opencode-session`, which OpenCode's gateway requires. A name HTTP
-    /// cannot carry (empty, or with a space or a `:`) fails the provider's
-    /// resolve.
+    /// cannot carry (empty, or with a space, a `:` or another character no
+    /// header name has) fails the provider's resolve.
     pub session_header: Option<String>,
     /// `reasoningEffort`: the effort levels the server takes; None sends no effort.
     pub reasoning_effort: Option<Reasoning>,

@@ -179,18 +179,30 @@ impl ProviderRegistry {
     ///
     /// [`ModelError::BadSpec`] or [`ModelError::UnknownProvider`] for a spec
     /// it cannot place, [`ModelError::MissingKey`] when a built-in's key is
-    /// missing from the key source, and [`ModelError::Unavailable`] when the
-    /// providers.json entry cannot be used (the [`EntryProblem`] its source),
-    /// names a header HTTP cannot carry (its `sessionHeader` or a name in its
-    /// `headers`: empty, or with a space or a `:`; the error names the key),
-    /// or the provider's base URL (a built-in's `*_BASE_URL`, an entry's
-    /// `baseURL`) has an `@` past its host or no host: a password with an
-    /// unescaped `/`, `?` or `#` reads to a URL parser as another host, and
-    /// so does the first part of the path of a URL with no host. That
-    /// error's source names where the URL was set (`ANTHROPIC_BASE_URL`,
-    /// `providers.json baseURL`, or the `base_url` of an entry the host
-    /// built in Rust), and its source is haest-http's
-    /// [`EndpointUrlError`](haest_http::EndpointUrlError).
+    /// missing from the key source, and [`ModelError::Unavailable`] when:
+    ///
+    /// - the providers.json entry cannot be used (the [`EntryProblem`] its
+    ///   source);
+    /// - a custom entry, read from providers.json or built by the host in
+    ///   Rust, has a header HTTP cannot carry: its `sessionHeader`'s name
+    ///   or a name in its `headers` that is empty or holds a character no
+    ///   header name has (a space, a `:`, a delimiter such as `(`, `/` or
+    ///   `=`, a control character, a letter past ASCII), or a value in its
+    ///   `headers` with a control character other than tab (a line
+    ///   break). The error's source names where it was set
+    ///   (`providers.json headers`, or the `headers` the host gave it) and
+    ///   the header, never a value;
+    /// - or the provider's base URL (a built-in's `*_BASE_URL`, an entry's
+    ///   `baseURL`) has an `@` past its host or no host: a password with an
+    ///   unescaped `/`, `?` or `#` reads to a URL parser as another host,
+    ///   and so does the first part of the path of a URL with no host. That
+    ///   error's source names where the URL was set (`ANTHROPIC_BASE_URL`,
+    ///   `providers.json baseURL`, or the `base_url` of an entry the host
+    ///   built in Rust), and its source is haest-http's
+    ///   [`EndpointUrlError`](haest_http::EndpointUrlError).
+    ///
+    /// A custom entry's headers and base URL are checked before its key is
+    /// read, so the key source is asked nothing for one that cannot be used.
     pub fn resolve(&self, spec: &str) -> Result<ResolvedModel, ModelError> {
         let (name, model) = parse_model_spec(spec)?;
         if let Some(p) = self.setup.providers.get(name) {
