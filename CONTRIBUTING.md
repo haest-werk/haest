@@ -105,12 +105,17 @@
 - **Dependencies** a single crate uses go in THAT crate's `Cargo.toml`, not the
   workspace table (parallel work never collides there).
 - **Gates before every commit:** `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`
-  and `cargo test --workspace` all clean (the doctests are in it), and the docs,
-  private items included, build the way docs.rs builds them, without a warning:
-  `RUSTDOCFLAGS="-D warnings --cfg docsrs" cargo +nightly doc --workspace --all-features --no-deps --document-private-items`.
-  Known exception until it is fixed: one redundant link in
-  `crates/haest-core/src/provider/request.rs` (line 31).
-  That run skips the CLI: its binary is `doc = false`, since it shares the
+  and `cargo test --workspace` all clean (the doctests are in it), and the docs
+  build the way docs.rs builds them, without a warning:
+  `RUSTDOCFLAGS="-D warnings --cfg docsrs" cargo +nightly doc --workspace --all-features --no-deps`.
+  That run alone catches a public doc linking to a private item
+  (`rustdoc::private_intra_doc_links` fires only when private items are not
+  documented). The private items' docs get a run of their own, with the same
+  flags and `--document-private-items`; docs.rs never builds them, so only
+  this run checks their links. Known exception until it is fixed: the
+  redundant link in `ProviderRequest::tool_baseline`'s docs
+  (`crates/haest-core/src/provider/request.rs`).
+  Neither run documents the CLI: its binary is `doc = false`, since it shares the
   name `haest` with the library. The CLI's docs get a run of their own, with
   the same flags:
   `RUSTDOCFLAGS="-D warnings --cfg docsrs" cargo +nightly rustdoc -p haest-cli --bin haest --all-features -- --document-private-items`.
