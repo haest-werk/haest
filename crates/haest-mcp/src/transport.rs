@@ -68,7 +68,7 @@ pub(crate) fn header_map(
         .iter()
         .map(|(k, v)| {
             let name = HeaderName::try_from(k.as_str()).map_err(|e| McpStartError::HeaderName {
-                name: shown_header_name(k).into_owned(),
+                name: shown_header_name(k),
                 source: e.into(),
             })?;
             let value =

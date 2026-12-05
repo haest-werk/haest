@@ -1,8 +1,6 @@
 //! What HTTP takes as a header's name and value, and the error that refuses
 //! one: it names the header, never its value.
 
-use std::borrow::Cow;
-
 /// The longest header name the `http` crate takes, in bytes (its
 /// `MAX_HEADER_NAME_LEN`).
 const MAX_NAME_LEN: usize = 65_535;
@@ -37,12 +35,12 @@ fn is_header_value(value: &str) -> bool {
 /// be a whole pasted header line (`Authorization: Bearer sk-...`, or with
 /// a space, a tab or an `=` for the `:`), and what follows the name is
 /// then a secret. What shows holds no control character.
-pub fn shown_header_name(name: &str) -> Cow<'_, str> {
+pub fn shown_header_name(name: &str) -> String {
     match name.bytes().position(|b| !is_token(b)) {
         // Every byte before it is ASCII, so the cut falls on a
         // character's edge.
-        Some(end) => Cow::Owned(format!("{}…", &name[..end])),
-        None => Cow::Borrowed(name),
+        Some(end) => format!("{}…", &name[..end]),
+        None => name.to_owned(),
     }
 }
 
@@ -70,7 +68,7 @@ pub fn check_header_name(name: &str) -> Result<(), HeaderRefused> {
     if is_header_name(name) {
         Ok(())
     } else {
-        Err(HeaderRefused::Name(shown_header_name(name).into_owned()))
+        Err(HeaderRefused::Name(shown_header_name(name)))
     }
 }
 
