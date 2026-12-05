@@ -151,8 +151,7 @@ impl Prompt {
         let terminal = stdin.lock().await;
         let line = match self {
             Self::Line { editor, above } => {
-                term.lock().unwrap().prompt_opens();
-                term.lock().unwrap().set_above(above.clone());
+                term.lock().unwrap().prompt_opens(above.clone());
                 let editor = editor.clone();
                 let line =
                     tokio::task::spawn_blocking(move || editor.lock().unwrap().readline(PROMPT))

@@ -1,7 +1,18 @@
 //! The human's turn on the screen.
 
+use std::{sync::mpsc, time::Instant};
+
+use haest::{
+    LoopEvent, StopReason,
+    session::Frame,
+    wire::{Outbound, State},
+};
+
 use super::*;
-use crate::render::screen::Tty;
+use crate::render::{
+    screen::{Pipe, Tty},
+    tests::{answer, loop_frame, read_result, status_of, turn_end, wire_frame},
+};
 
 fn texts(rows: &[Line]) -> Vec<String> {
     rows.iter().map(Line::text).collect()
@@ -70,10 +81,10 @@ fn the_line_prompts_rows_are_drawn_again_as_the_turn() {
     let mut r = at_a_terminal(&tty, false);
     let (mut rustyline, _) = tty.pipes();
     r.note(super::super::Tone::Dim, "before");
-    r.prompt_opens();
+    r.prompt_opens(None);
     rustyline.write_all(b"\xe2\x9d\xaf first\n").unwrap();
     r.prompt_closed("first");
-    r.prompt_opens();
+    r.prompt_opens(None);
     rustyline.write_all(b"\xe2\x9d\xaf second\n").unwrap();
     r.prompt_closed("second");
     let rows: Vec<String> = tty.rows().iter().map(|r| r.trim_end().to_owned()).collect();
@@ -92,7 +103,7 @@ fn an_empty_line_leaves_nothing() {
     let mut r = at_a_terminal(&tty, false);
     let (mut rustyline, _) = tty.pipes();
     r.note(super::super::Tone::Dim, "before");
-    r.prompt_opens();
+    r.prompt_opens(None);
     rustyline.write_all("❯ \n".as_bytes()).unwrap();
     r.prompt_closed("  ");
     assert_eq!(tty.rows(), ["before"]);
@@ -107,6 +118,96 @@ fn with_no_color_the_turn_is_plain() {
     assert_eq!(tty.err(), "\n❯ hi there\n");
 }
 
+/// The line prompt as rustyline draws it on a [`Tty`]'s stderr: its `❯ `
+/// once it opens, then each line handed to its printer written over it,
+/// the prompt drawn again below.
+struct LinePrompt {
+    screen: Pipe,
+    printed: mpsc::Receiver<String>,
+}
+
+impl LinePrompt {
+    fn opens(&mut self) {
+        self.screen.write_all("❯ ".as_bytes()).unwrap();
+    }
+
+    fn prints(&mut self) {
+        for line in self.printed.try_iter() {
+            write!(self.screen, "\r\x1b[J{line}\n❯ ").unwrap();
+        }
+    }
+}
+
+/// A turn's frames: a tool call, the answer, the turn's end, then the
+/// session's idle status, which brings the line that ends the turn.
+fn a_turn() -> [Frame; 5] {
+    let idle = Outbound::Status(status_of(State::Idle, "m"));
+    [
+        loop_frame(1, read_result(false)),
+        loop_frame(
+            2,
+            LoopEvent::TextDelta {
+                text: "done".into(),
+            },
+        ),
+        loop_frame(3, answer("done")),
+        loop_frame(4, turn_end(StopReason::EndTurn, None)),
+        wire_frame(5, idle),
+    ]
+}
+
+/// The screen's rows once [`a_turn`] is drawn and the line prompt opens
+/// before its frame `at` (past the last: after all of them).
+fn the_turn_then_the_prompt(at: usize) -> Vec<String> {
+    let tty = Tty::default();
+    let (out, err) = tty.pipes();
+    let mut r = Renderer::new(out, err, false, false)
+        .inert_answer()
+        .markdown(|| 80, false);
+    let (tx, printed) = mpsc::channel();
+    let mut prompt = LinePrompt {
+        screen: tty.pipes().1,
+        printed,
+    };
+    let mut open = Some(tx);
+    for (i, frame) in a_turn().iter().enumerate() {
+        if i == at {
+            r.prompt_opens(open.take());
+            prompt.opens();
+        }
+        r.frame(frame, Instant::now());
+        prompt.prints();
+    }
+    if open.is_some() {
+        r.prompt_opens(open);
+        prompt.opens();
+    }
+    tty.rows().iter().map(|r| r.trim_end().to_owned()).collect()
+}
+
+/// The terminal draws the stream on a task of its own, so the REPL's
+/// prompt may open before the turn's last frames are drawn (they then go
+/// above it), and `haest attach` keeps it open while turns run: in every
+/// order the screen is the one where the turn was drawn first, the prompt
+/// a blank row under the turn's end, as under any block.
+#[test]
+fn the_prompt_sits_a_blank_row_under_the_turn_whenever_it_opens() {
+    let frames = a_turn().len();
+    let drawn_first = the_turn_then_the_prompt(frames);
+    let n = drawn_first.len();
+    assert!(n > 3, "{drawn_first:#?}");
+    assert_eq!(drawn_first[n - 2..], ["", "❯"], "{drawn_first:#?}");
+    assert!(!drawn_first[n - 3].is_empty(), "{drawn_first:#?}");
+    let other: Vec<(usize, Vec<String>)> = (0..frames)
+        .map(|at| (at, the_turn_then_the_prompt(at)))
+        .filter(|(_, rows)| *rows != drawn_first)
+        .collect();
+    assert!(
+        other.is_empty(),
+        "drawn first: {drawn_first:?}\nthe prompt opened before frame n: {other:#?}"
+    );
+}
+
 /// Where stderr is no terminal the human's turn is not drawn: the prompt's
 /// own line is what shows.
 #[test]
@@ -114,7 +215,7 @@ fn where_escapes_do_not_show_the_turn_is_not_drawn() {
     let tty = Tty::default();
     let (out, err) = tty.pipes();
     let mut r = Renderer::new(out, err, false, false);
-    r.prompt_opens();
+    r.prompt_opens(None);
     r.prompt_closed("hi");
     r.echo("hi");
     assert_eq!(tty.err(), "");

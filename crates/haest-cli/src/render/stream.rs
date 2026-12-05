@@ -40,6 +40,10 @@ impl<O: Write, E: Write> Renderer<O, E> {
             }
             (Body::Wire(wire), subagent) => self.wire(frame.seq, wire, subagent),
         }
+        // The open line prompt stays the row under what the frame drew.
+        if self.above.is_some() {
+            self.under_the_prompt();
+        }
         // The pane's status rows follow the frame, with the turn as this
         // renderer sees it now (one `TurnStatus` for both); kept while no
         // pane is up, so one that comes up has them.

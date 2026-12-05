@@ -220,7 +220,7 @@ fn main_frame(seq: u64, body: Body) -> Frame {
     }
 }
 
-fn answer(text: &str) -> LoopEvent {
+pub(super) fn answer(text: &str) -> LoopEvent {
     let mut message = AssistantMessage::start("p", "m");
     message
         .content

@@ -6,6 +6,19 @@ versioned on its own, is not in the workspace. Wire formats change only where an
 entry says so: the session file, `--json` NDJSON, `providers.json`,
 `.mcp.json`, the settings keys and the `HAEST_*` variables.
 
+## Unreleased
+
+### Fixes
+
+- haest-cli: in the line mode the prompt sometimes opened right under the
+  line that ends a turn (`✻ Worked for ...`), with no blank row between
+  them, and under `haest attach` it always did. The terminal draws the
+  stream on a task of its own, so a turn's last lines may come once the
+  prompt is open, and attach keeps it open while turns run; what they
+  drew above it was not set off from it. A block drawn above the open
+  prompt now has its blank row before the prompt, as one drawn before it
+  opened does.
+
 ## 0.11.0 (2026-12-05)
 
 haest-issues 0.10.0 goes with it: nothing in it changed, and its haest-core

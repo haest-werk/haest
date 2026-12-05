@@ -8,7 +8,7 @@
 //! TUI it goes into the transcript as the composer gives the line. A
 //! watcher (`haest ctl events`) draws each input that enters the same way.
 
-use std::io::Write;
+use std::{io::Write, sync::mpsc::Sender};
 
 use unicode_width::UnicodeWidthChar;
 
@@ -29,9 +29,22 @@ const INDENT: &str = "  ";
 const TAB_STOP: usize = 8;
 
 impl<O: Write, E: Write> Renderer<O, E> {
-    /// The line prompt opens on the next row: a block just before it gets
-    /// its blank row first, as anything after a block does.
-    pub(crate) fn prompt_opens(&mut self) {
+    /// The line prompt opens on the next row, and lines go to `above` (its
+    /// printer; None where the terminal has none) until it closes: a block
+    /// just before it gets its blank row first, as anything after a block
+    /// does. One call: no frame is drawn between that row and the switch.
+    pub(crate) fn prompt_opens(&mut self, above: Option<Sender<String>>) {
+        self.under_the_prompt();
+        self.set_above(above);
+    }
+
+    /// The line prompt is, or is about to be, the row after the screen's
+    /// last: a block there gets its blank row before it. The stream is
+    /// drawn on a task of its own, so the frames that end a turn may come
+    /// once the REPL's prompt is open, and `haest attach` keeps it open
+    /// while turns run: what a frame draws above the open prompt is set
+    /// off from it the same way ([`Self::frame`]).
+    pub(super) fn under_the_prompt(&mut self) {
         if self.gap == Gap::Block {
             self.put_line(super::Tone::Plain, String::new());
         }
