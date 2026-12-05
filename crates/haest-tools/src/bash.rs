@@ -205,7 +205,8 @@ fn resumed_start(records: &[ToolRecord]) -> Result<ResumeCall, RecordError> {
     let mut start = None;
     let mut running = false;
     for r in records {
-        // A record of another shape is no job's: the call recorded none.
+        // One that does not read as a job's is skipped: another tool's, or
+        // a kind a newer haest adds, which `JobRecord`'s doc says is safe.
         match r.read::<JobRecord>() {
             Ok(JobRecord::Starting(s)) => start = Some(s.id),
             Ok(JobRecord::Started { .. }) => running = true,

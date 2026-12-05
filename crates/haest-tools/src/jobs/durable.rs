@@ -664,6 +664,8 @@ struct Found {
 fn found_jobs(records: &[ToolRecord]) -> Vec<Found> {
     let mut found: Vec<Found> = Vec::new();
     for r in records {
+        // Another tool's record, or a kind a newer haest adds: skipped,
+        // which `JobRecord`'s doc says is safe.
         let Ok(record) = r.read::<JobRecord>() else {
             continue;
         };
