@@ -431,12 +431,15 @@ fn ask_level(kind: AskKind) -> NoticeLevel {
     }
 }
 
-/// `answer` as a past tense: "allowed", "allowed always", "denied".
-fn answered_word(answer: Answer) -> &'static str {
+/// `answer` as a past tense: "allowed", "allowed always", "denied"; an
+/// answer a newer haest added (None), which may let the call run, as no
+/// more than "answered".
+fn answered_word(answer: Option<Answer>) -> &'static str {
     match answer {
-        Answer::Allow => "allowed",
-        Answer::Always => "allowed always",
-        _ => "denied",
+        Some(Answer::Allow) => "allowed",
+        Some(Answer::Always) => "allowed always",
+        Some(Answer::Deny) => "denied",
+        _ => "answered",
     }
 }
 

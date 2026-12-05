@@ -71,7 +71,7 @@ async fn a_peers_answer_wins_and_says_so() {
 
     let said = Outbound::ApprovalAnswered {
         ask,
-        answer: Answer::Allow,
+        answer: Some(Answer::Allow),
         by: Answerer::Peer,
     };
     assert_eq!(endings(&hub, &mut sub, ask).await, [said]);
@@ -97,7 +97,7 @@ async fn a_terminal_answer_wins_and_a_peers_is_refused() {
 
     let said = Outbound::ApprovalAnswered {
         ask,
-        answer: Answer::Deny,
+        answer: Some(Answer::Deny),
         by: Answerer::Terminal,
     };
     assert_eq!(endings(&hub, &mut sub, ask).await, [said]);
@@ -120,7 +120,7 @@ async fn a_peers_answer_that_came_first_beats_the_terminals() {
 
     let said = Outbound::ApprovalAnswered {
         ask,
-        answer: Answer::Deny,
+        answer: Some(Answer::Deny),
         by: Answerer::Peer,
     };
     assert_eq!(endings(&hub, &mut sub, ask).await, [said]);

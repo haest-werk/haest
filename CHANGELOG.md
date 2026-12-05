@@ -87,6 +87,11 @@ below).
   word, it is no longer `Copy`, and `as_str` borrows it (`&self -> &str`);
   `task_board::PatchStatus`, which holds one, is no longer `Copy` either.
   `FromStr` and serde on their own still take only `WORDS`.
+- haest-wire: `Outbound::ApprovalAnswered`'s `answer` is an
+  `Option<Answer>` now: None is an answer this haest does not know (a
+  newer haest's), which may let the call run, so a reader says only that
+  the ask was answered (Fixes, below). Build one with `answer:
+  Some(answer)`. None is written as no `answer` key.
 
 ### Fixes
 
@@ -95,14 +100,18 @@ below).
   `approval_answered` with a new `by` or `answer` left its ask queued for
   good, a `status` with a new `state` lost the whole status. Each such word
   now reads as the one that claims least, and the frame is kept: a
-  notice's `level` as `warning`, an `approval_answered`'s `by` as `peer`
-  and its `answer` as `deny`, a `compacted` trigger as `auto`, a
-  `job_ended`'s `how` as `lost`, a `hello`'s `access` as `watch`, a
-  `status` (or `snapshot` reply) `state` as `running`, a task's `status` as
-  `pending`, an inventory's MCP server `status` as `failed`, and a request's
-  `origin` as `agent`. A peer's `approval_answer` with an answer haest does
-  not know is still refused: haest acts on it, so it never guesses. The
-  words on their own (`FromStr`, and serde outside a frame) stay strict.
+  notice's `level` as `warning`, an `approval_answered`'s `by` as `peer`, a
+  `compacted` trigger as `auto`, a `job_ended`'s `how` as `lost`, a
+  `hello`'s `access` as `watch`, a `status` (or `snapshot` reply) `state`
+  as `running`, a task's `status` as `pending`, an inventory's MCP server
+  `status` as `failed`, and a request's `origin` as `agent`. No answer is
+  safe to read a new one as (it may let the call run), so an
+  `approval_answered`'s `answer` reads as none: the ask ends, and
+  `haest attach`, `haest ctl events` and haest-gui say it was answered
+  elsewhere, never that it was denied. A peer's `approval_answer` with an
+  answer haest does not know is still refused: haest acts on it, so it
+  never guesses. The words on their own (`FromStr`, and serde outside a
+  frame) stay strict.
 - haest-core: the same for the conversation's events and the session file.
   A stop reason a newer haest adds failed the whole `turn_end` or
   `assistant` frame (a peer waited on that turn for good), and the session

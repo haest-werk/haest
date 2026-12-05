@@ -304,10 +304,11 @@ word_enum! {
     /// peer's `approval_answer` with an answer this haest does not know is
     /// refused (haest acts on it, so never guesses); in an
     /// [`approval_answered`](crate::Outbound::ApprovalAnswered) frame it
-    /// reads as `deny`, so the ask still ends.
+    /// reads as None, so the ask still ends, and nobody is told it was
+    /// denied when it may have been allowed.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     #[non_exhaustive]
-    pub enum Answer ("answer", unknown = Deny) {
+    pub enum Answer ("answer") {
         /// Allow this call.
         Allow = "allow",
         /// Allow, and every later ask with the same tool and key.

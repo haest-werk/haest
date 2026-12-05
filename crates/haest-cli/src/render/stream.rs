@@ -146,26 +146,29 @@ impl<O: Write, E: Write> Renderer<O, E> {
         }
     }
 
-    /// Approval ask `ask` was answered `answer` by `by`. A watcher reads
-    /// who answered; at the conversation's own terminal only a peer's
-    /// answer is news (the human typed their own): it is why the question
-    /// above ended.
-    fn approval_answered(&mut self, ask: u64, answer: Answer, by: Answerer) {
+    /// Approval ask `ask` was answered `answer` by `by` (None: an answer a
+    /// newer haest added, which may let the call run, so said as no more
+    /// than an answer). A watcher reads who answered; at the conversation's
+    /// own terminal only a peer's answer is news (the human typed their
+    /// own): it is why the question above ended.
+    fn approval_answered(&mut self, ask: u64, answer: Option<Answer>, by: Answerer) {
         if self.watching {
             let who = match by {
                 Answerer::Terminal => "at its terminal",
                 _ => "by another program",
             };
-            let line = format!("(approval ask {ask} answered {who}: {answer})");
+            let answer = answer.map(|a| format!(": {a}")).unwrap_or_default();
+            let line = format!("(approval ask {ask} answered {who}{answer})");
             return self.note(Tone::Dim, &line);
         }
         if by == Answerer::Terminal {
             return;
         }
         let text = match answer {
-            Answer::Allow => "Another program allowed it.",
-            Answer::Always => "Another program allowed it, and the same from now on.",
-            _ => "Another program denied it.",
+            Some(Answer::Allow) => "Another program allowed it.",
+            Some(Answer::Always) => "Another program allowed it, and the same from now on.",
+            Some(Answer::Deny) => "Another program denied it.",
+            _ => "Another program answered it.",
         };
         self.notice(Level::Info, text);
     }

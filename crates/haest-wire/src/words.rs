@@ -31,13 +31,30 @@ pub struct UnknownWord {
 /// Declares an enum whose values are words: the enum, `as_str`, `Display`,
 /// `FromStr` and serde (the bare word), all from one list, so the JSON, the
 /// text and the parser cannot drift apart. `$what` names the type in
-/// [`UnknownWord`]; `unknown` is the variant a frame's reader takes a word
-/// this haest does not know as ([`Unknown`]). The enum must derive `Clone`
-/// and `Copy`, and not serde.
+/// [`UnknownWord`]; `unknown`, where given, is the variant a frame's reader
+/// takes a word this haest does not know as ([`Unknown`]). The enum must
+/// derive `Clone` and `Copy`, and not serde.
 macro_rules! word_enum {
     (
         $(#[$meta:meta])*
         $vis:vis enum $name:ident ($what:literal, unknown = $unknown:ident) {
+            $($(#[$vmeta:meta])* $variant:ident = $word:literal),+ $(,)?
+        }
+    ) => {
+        $crate::words::word_enum! {
+            $(#[$meta])*
+            $vis enum $name ($what) {
+                $($(#[$vmeta])* $variant = $word),+
+            }
+        }
+
+        impl $crate::words::Unknown for $name {
+            const UNKNOWN: Self = $name::$unknown;
+        }
+    };
+    (
+        $(#[$meta:meta])*
+        $vis:vis enum $name:ident ($what:literal) {
             $($(#[$vmeta:meta])* $variant:ident = $word:literal),+ $(,)?
         }
     ) => {
@@ -92,10 +109,6 @@ macro_rules! word_enum {
                 word.parse().map_err(<D::Error as ::serde::de::Error>::custom)
             }
         }
-
-        impl $crate::words::Unknown for $name {
-            const UNKNOWN: Self = $name::$unknown;
-        }
     };
 }
 
@@ -131,6 +144,19 @@ where
 {
     let word = <Option<String> as serde::Deserialize>::deserialize(d)?;
     Ok(word.as_deref().map(read))
+}
+
+/// A frame's word field where no word is safe to read an unknown one as:
+/// None for a word this haest does not know (a newer haest's), so the frame
+/// is kept and its reader says it does not know. Only a value that is not a
+/// string is refused.
+pub(crate) fn known<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: std::str::FromStr,
+{
+    let word = <String as serde::Deserialize>::deserialize(d)?;
+    Ok(word.parse().ok())
 }
 
 /// `word` as its type knows it, else the type's [`Unknown::UNKNOWN`].

@@ -163,9 +163,11 @@ impl View {
                     return Shown::Nothing;
                 }
                 let text = match answer {
-                    Answer::Allow => "Allowed elsewhere.",
-                    Answer::Always => "Allowed elsewhere, and the same from now on.",
-                    _ => "Denied elsewhere.",
+                    Some(Answer::Allow) => "Allowed elsewhere.",
+                    Some(Answer::Always) => "Allowed elsewhere, and the same from now on.",
+                    Some(Answer::Deny) => "Denied elsewhere.",
+                    // A newer haest's answer, which may let the call run.
+                    _ => "Answered elsewhere.",
                 };
                 Shown::Line(Level::Info, text.into())
             }

@@ -43,6 +43,7 @@ fn approval_ask(ask: u64) -> Outbound {
 }
 
 fn answered(ask: u64, answer: Answer, by: Answerer) -> Outbound {
+    let answer = Some(answer);
     Outbound::ApprovalAnswered { ask, answer, by }
 }
 
@@ -178,4 +179,29 @@ fn at_its_own_terminal_only_a_peers_answer_is_a_line() {
     let err = String::from_utf8(err).unwrap();
     assert!(err.contains("Another program denied it."), "{err}");
     assert!(out.is_empty());
+}
+
+/// An answer a newer haest adds (`allow_session`) is no word this haest
+/// knows: never said as a denial, by a watcher or at the terminal a peer
+/// answered for, as the call may well run.
+#[test]
+fn an_answer_this_haest_does_not_know_is_never_said_as_a_denial() {
+    let said = |answer: &str, watching: bool| {
+        let line = serde_json::json!(
+            {"type": "approval_answered", "ask": 4, "answer": answer, "by": "peer"}
+        );
+        let body: Outbound = serde_json::from_value(line).unwrap();
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        {
+            let r = Renderer::new(&mut out, &mut err, false, false);
+            let mut r = if watching { r.watching() } else { r };
+            r.frame(&wire_frame(1, body), Instant::now());
+        }
+        String::from_utf8(err).unwrap()
+    };
+    for watching in [false, true] {
+        let unknown = said("allow_session", watching);
+        assert!(!unknown.is_empty(), "watching: {watching}");
+        assert_ne!(unknown, said("deny", watching), "watching: {watching}");
+    }
 }

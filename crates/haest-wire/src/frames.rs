@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::{
     Answer, Question, Snapshot, Token,
-    words::{lenient, word_enum},
+    words::{known, lenient, word_enum},
     work::{JobEnd, JobInfo, TaskInfo},
 };
 
@@ -193,11 +193,17 @@ pub enum Outbound {
     ApprovalAnswered {
         /// The ask's number.
         ask: u64,
-        /// The answer that counts: the first one given. One this haest does
-        /// not know reads as [`Answer::Deny`]: the ask is answered all the
-        /// same, and the reading never claims a call was allowed.
-        #[serde(deserialize_with = "lenient")]
-        answer: Answer,
+        /// The answer that counts: the first one given. None: one this
+        /// haest does not know (a newer haest's), which may let the call
+        /// run or not, so a reader says the ask was answered and no more.
+        /// The ask is answered all the same. None is written as no
+        /// `answer` at all.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "known"
+        )]
+        answer: Option<Answer>,
         /// Who gave it.
         #[serde(deserialize_with = "lenient")]
         by: Answerer,

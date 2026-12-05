@@ -9,7 +9,11 @@ fn ask(n: u64, tool: &str) -> Outbound {
 }
 
 fn answered(n: u64, answer: Answer, by: Answerer) -> Outbound {
-    Outbound::ApprovalAnswered { ask: n, answer, by }
+    Outbound::ApprovalAnswered {
+        ask: n,
+        answer: Some(answer),
+        by,
+    }
 }
 
 /// A question a haest asks on its own terminal, on no approval ask.
@@ -115,6 +119,31 @@ fn its_own_answer_is_said_as_answered_here() {
         .into_iter()
         .any(|k| matches!(k, ItemKind::Notice { text, .. } if text == "Bash: allowed always here"));
     assert!(said);
+}
+
+/// An answer a newer haest adds (`allow_session`) is no word this haest-gui
+/// knows: the ask leaves, and its line never says the call was denied, as
+/// it may well run.
+#[test]
+fn an_answer_this_haest_gui_does_not_know_is_never_said_as_a_denial() {
+    let said = |answer: &str| {
+        let mut s = session();
+        s.apply(&frame(1, 1, main_path(), ask(1, "Bash")));
+        let line = serde_json::json!(
+            {"type": "approval_answered", "ask": 1, "answer": answer, "by": "peer"}
+        );
+        let body: Outbound = serde_json::from_value(line).unwrap();
+        s.apply(&frame(2, 2, main_path(), body));
+        assert!(s.asks.is_empty(), "{answer}");
+        let notices = kinds(s.stream(MAIN).unwrap())
+            .into_iter()
+            .filter_map(|k| match k {
+                ItemKind::Notice { text, .. } => Some(text.clone()),
+                _ => None,
+            });
+        notices.last().unwrap()
+    };
+    assert_ne!(said("allow_session"), said("deny"));
 }
 
 /// An approval ask stays past main's turn end (a subagent's may outlive

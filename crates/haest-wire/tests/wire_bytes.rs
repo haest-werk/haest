@@ -270,12 +270,12 @@ fn the_approval_frames_added_since_are_the_lines_they_are() {
         Outbound::Ask(Question::new("a", AskKind::Permission).with_approval(3)),
         Outbound::ApprovalAnswered {
             ask: 3,
-            answer: Answer::Deny,
+            answer: Some(Answer::Deny),
             by: Answerer::Terminal,
         },
         Outbound::ApprovalAnswered {
             ask: 4,
-            answer: Answer::Always,
+            answer: Some(Answer::Always),
             by: Answerer::Peer,
         },
         Outbound::approval_auto("Bash", Some("call-2".into()), "d", Some("ls".into())),
@@ -342,7 +342,8 @@ fn a_notice_at_a_level_this_haest_does_not_know_reads_as_a_warning() {
 }
 
 /// Every word a frame carries that a newer haest may add reads as its
-/// enum's safe word (RS-INT-11): the frame is never lost (an
+/// enum's safe word (RS-INT-11), or as None where no word is safe (an
+/// `approval_answered`'s `answer`): the frame is never lost (an
 /// `approval_answered` dropped leaves a dead ask queued), and the reading
 /// never claims more than the newer haest said. A peer's own
 /// `approval_answer` with an answer haest does not know stays refused
@@ -356,11 +357,11 @@ fn a_frames_word_this_haest_does_not_know_reads_as_its_safe_word() {
     let frames = [
         (
             r#"{"type":"approval_answered","ask":3,"answer":"allow","by":"robot"}"#,
-            answered(Answer::Allow, Answerer::Peer),
+            answered(Some(Answer::Allow), Answerer::Peer),
         ),
         (
             r#"{"type":"approval_answered","ask":3,"answer":"allow_session","by":"terminal"}"#,
-            answered(Answer::Deny, Answerer::Terminal),
+            answered(None, Answerer::Terminal),
         ),
         (
             r#"{"type":"compacted","trigger":"scheduled","kept":4,"summary":"s"}"#,
@@ -417,8 +418,17 @@ fn a_frames_word_this_haest_does_not_know_reads_as_its_safe_word() {
             misread.push(format!("{line}\n  read {read:?}"));
         }
     }
+    // An answer read as None is written as none, and reads back as None.
+    let unknown = serde_json::to_string(&answered(None, Answerer::Peer)).unwrap();
+    assert_eq!(
+        unknown,
+        r#"{"type":"approval_answered","ask":3,"by":"peer"}"#
+    );
+    let back = serde_json::from_str::<Outbound>(&unknown).unwrap();
+    assert_eq!(back, answered(None, Answerer::Peer));
     // The words on their own are still refused: only a frame's reader is lenient.
     assert!("robot".parse::<Answerer>().is_err() && "admin".parse::<Access>().is_err());
+    assert!("allow_session".parse::<Answer>().is_err());
     assert!(
         misread.is_empty(),
         "lost or misread:\n{}",

@@ -21,6 +21,7 @@ fn approval_ask(ask: u64) -> Frame {
 
 fn answered(seq: u64, ask: u64, answer: Answer) -> Frame {
     let by = Answerer::Peer;
+    let answer = Some(answer);
     wire_frame(seq, Outbound::ApprovalAnswered { ask, answer, by })
 }
 
@@ -74,6 +75,25 @@ fn an_ask_answered_elsewhere_or_withdrawn_says_so_and_closes() {
     assert_eq!(view.line("y"), Line::Send("y".into()));
     // One that was never open here is no news.
     assert_eq!(view.frame(&withdrawn), Shown::Nothing);
+}
+
+/// An answer a newer haest adds (`allow_session`) is no word this haest
+/// knows: the ask closes, and the line never says it was denied, as the
+/// call may well run.
+#[test]
+fn an_answer_this_haest_does_not_know_is_never_said_as_a_denial() {
+    let said = |answer: &str| {
+        let mut view = View::default();
+        view.frame(&approval_ask(3));
+        let line = json!({"type": "approval_answered", "ask": 3, "answer": answer, "by": "peer"});
+        let body: Outbound = serde_json::from_value(line).unwrap();
+        let shown = view.frame(&wire_frame(4, body));
+        assert_eq!(view.line("n"), Line::Send("n".into()), "{answer}: closed");
+        shown
+    };
+    let unknown = said("allow_session");
+    assert!(matches!(unknown, Shown::Line(..)), "{unknown:?}");
+    assert_ne!(unknown, said("deny"));
 }
 
 #[test]

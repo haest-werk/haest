@@ -290,6 +290,7 @@ impl Hub {
     pub(crate) fn answered(&self, ask: u64, answer: Answer, by: Answerer) -> bool {
         let waiting = self.lock().asks.waiting.remove(&ask);
         if waiting.is_some() {
+            let answer = Some(answer);
             self.publish(Path::main(), Outbound::ApprovalAnswered { ask, answer, by });
         }
         waiting.is_some()
@@ -314,7 +315,7 @@ impl Hub {
             self.publish(Path::main(), Outbound::ApprovalWithdrawn { ask });
             return Err(SessionError::NoSuchAsk { ask });
         }
-        let by = Answerer::Peer;
+        let (answer, by) = (Some(answer), Answerer::Peer);
         self.publish(Path::main(), Outbound::ApprovalAnswered { ask, answer, by });
         Ok(())
     }
