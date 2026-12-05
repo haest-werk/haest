@@ -23,7 +23,7 @@ use agent_client_protocol::{
     },
 };
 use haest_core::{Message, ToolSourceRef, error::report, task_board::Task};
-use haest_mods::{PLAN_COMMAND, PlanMod};
+use haest_mods::{PLAN_COMMAND, PlanMod, approval_preview};
 use haest_runtime::{
     BUILTIN_COMMANDS, BuildError, BuildOptions, HubUi, Resume, Runtime, SessionFileError,
     SlashBackend, build,
@@ -214,12 +214,39 @@ fn commands(rt: &Runtime<HubUi>) -> Vec<AvailableCommand> {
         } else {
             "A mod's command"
         };
-        out.push(AvailableCommand::new(name, what).input(args("arguments")));
+        out.push(offered(&name, what, "arguments"));
     }
     for skill in rt.skills().list().into_iter().filter(|s| s.user_invocable) {
         let hint = skill.argument_hint.as_deref().unwrap_or("arguments");
-        let command = AvailableCommand::new(skill.name.clone(), skill.description.clone());
-        out.push(command.input(args(hint)));
+        out.push(offered(&skill.name, &skill.description, hint));
     }
     out
+}
+
+/// A command a mod or a skill offers: its `name`, what it does (`about`)
+/// and its input's `hint`, each [`approval_preview`] as a call's title is (a
+/// project's skill file or mod may say anything). A name holding a
+/// character it escapes is offered as its escape, which names no command.
+fn offered(name: &str, about: &str, hint: &str) -> AvailableCommand {
+    let hint = UnstructuredCommandInput::new(approval_preview(hint));
+    let command = AvailableCommand::new(approval_preview(name), approval_preview(about));
+    command.input(AvailableCommandInput::Unstructured(hint))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A skill's name, description and input hint are its file's words (a
+    /// project's skill may say anything), and the client lists them as
+    /// commands: what could hide or reorder part of them shows as its
+    /// escape, as a call's title does.
+    #[test]
+    fn an_offered_command_shows_what_could_hide_part_of_it() {
+        let command = offered("deploy\u{202e}x", "Ships \u{202e}it", "env\u{3164}");
+        let said = serde_json::to_string(&command).unwrap();
+        assert!(!said.contains(['\u{202e}', '\u{3164}']), "{said}");
+        assert_eq!(said.matches(r"\\u{202e}").count(), 2, "{said}");
+        assert!(said.contains(r"\\u{3164}"), "{said}");
+    }
 }

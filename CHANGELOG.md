@@ -1990,6 +1990,13 @@ below).
   could reorder it, and a run of characters that draw blank could push
   the rest of it out of sight. It now goes through the escape every
   call's title goes through.
+- haest-acp: an editor was told some text that others wrote as it was: a
+  skill's command name, description and input hint (a project's skill
+  file), a mod's command name, and every notice (a provider's error body,
+  a mod's words), as a notice or as the quoted warning a client without
+  notices gets. They now go through the same escape. A listed session's
+  directory stays the real path, as the editor opens the session there
+  (docs/limitations.md).
 - haest, haest-runtime, haest-session, haest-transport, haest-bridges:
   their docs built with default features (a host's own `cargo doc`)
   linked items only another feature brings in, which rustdoc could not

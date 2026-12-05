@@ -740,6 +740,14 @@ Elsewhere:
   reader. A well-formed range on a PDF is refused with a correction
   (read the whole PDF); on any other file it is an input error. The range
   syntax is validated either way.
+- In an editor, a skill's or a mod's command whose name holds a
+  character `approval_text` escapes is listed by its escape, which names
+  no command: picking it runs nothing. Its description is escaped too.
+- In an editor's list of saved sessions, each session's directory
+  (`cwd`) is the real path a session file names, as the editor needs it
+  to open the session there: a bidi control or a character that draws as
+  nothing in it reaches the editor as it is, and whether it shows is the
+  editor's. The session's title is escaped.
 - The `haest` facade's docs link its modules (`http`, `mods`, `tools`,
   ...) and items in them. Built with its default features, or with every
   feature (docs.rs), each link resolves; a link to an off feature's item
