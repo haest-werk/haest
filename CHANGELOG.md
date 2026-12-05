@@ -46,6 +46,12 @@ changed, and they depend on 0.11.1's crates.
   error's reason) showed its tail as text. haest now reports nothing
   under screen (`STY`, or a `TERM` of `screen` outside tmux), in tmux or
   not, as no report gets through it; under tmux alone nothing changes.
+- haest-cli: under GNU screen with a `term` of its own (`term
+  xterm-256color` in `.screenrc`), started from a terminal that opens
+  links, the answer's links went out as OSC 8, which screen drops, and a
+  URL longer than its buffer showed its tail as text before the link's
+  words. Links are now off under screen, as they were for a `TERM` of
+  `screen`.
 
 ## 0.11.0 (2026-12-05)
 

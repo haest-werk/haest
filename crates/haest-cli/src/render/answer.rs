@@ -6,7 +6,7 @@
 
 use std::{borrow::Cow, io::Write};
 
-use super::{Renderer, Tone, blocks::Gap, inert, lead::Lead, tone::uncolored};
+use super::{Renderer, Tone, blocks::Gap, inert, lead::Lead, tone::uncolored, under_screen};
 use crate::markdown::{self, Feed, Line};
 
 /// The answer drawn as markdown.
@@ -150,7 +150,8 @@ fn columns_of(fd: libc::c_int) -> usize {
 /// to (iTerm2, WezTerm, kitty, Ghostty, VS Code, Windows Terminal, VTE 0.50
 /// and later, Konsole 20.12 and later, foot, Alacritty), or any that
 /// `FORCE_HYPERLINK=1` says does (`0` says none does). tmux passes them on
-/// only when set up to, so under it they are off.
+/// only when set up to, and GNU screen never ([`under_screen`]), so under
+/// either they are off.
 pub(super) fn opens_links(var: impl Fn(&str) -> Option<String>) -> bool {
     if let Some(force) = var("FORCE_HYPERLINK") {
         return force != "0";
@@ -162,7 +163,8 @@ pub(super) fn opens_links(var: impl Fn(&str) -> Option<String>) -> bool {
     };
     let program = var("TERM_PROGRAM").unwrap_or_default();
     let term = var("TERM").unwrap_or_default();
-    if program == "tmux" || term.starts_with("tmux") || term.starts_with("screen") {
+    let multiplexer = program == "tmux" || term.starts_with("tmux") || term.starts_with("screen");
+    if multiplexer || under_screen(&var) {
         return false;
     }
     matches!(

@@ -198,6 +198,14 @@ fn links_open_only_where_the_terminal_is_known_to_open_them() {
     assert!(!at(&[("VTE_VERSION", "4600")]));
     assert!(!at(&[("TERM_PROGRAM", "tmux"), ("KITTY_WINDOW_ID", "1")]));
     assert!(!at(&[("TERM", "xterm-256color")]));
+    // screen drops OSC 8, and prints a URL past its buffer as text; its
+    // `term` set in .screenrc, `TERM` does not say screen.
+    let screen = [
+        ("STY", "4578.ttys025.host"),
+        ("TERM", "xterm-256color"),
+        ("TERM_PROGRAM", "ghostty"),
+    ];
+    assert!(!at(&screen), "under GNU screen");
     assert!(!at(&[
         ("TERM_PROGRAM", "iTerm.app"),
         ("FORCE_HYPERLINK", "0")
