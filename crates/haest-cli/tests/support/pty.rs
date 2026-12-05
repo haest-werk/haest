@@ -8,12 +8,15 @@
 //! that draws a question to end ([`Pty::drawn`]), instead of sleeping.
 
 use std::{
-    fs::File,
-    io::{Read, Write},
-    os::fd::{AsRawFd, FromRawFd, OwnedFd},
-    ptr::null_mut,
+    ffi::{CStr, OsStr},
+    fs::{File, OpenOptions},
+    io::{self, Read, Write},
+    os::{
+        fd::{AsRawFd, FromRawFd, OwnedFd},
+        unix::{ffi::OsStrExt, fs::OpenOptionsExt},
+    },
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread::JoinHandle,
@@ -32,6 +35,44 @@ pub(crate) struct Pty {
     reader: JoinHandle<()>,
 }
 
+/// A new pseudo-terminal's two ends, each close-on-exec from the moment it
+/// is open: a child another test starts meanwhile inherits neither, and
+/// gets the terminal as its stdio only. openpty(3) cannot say so, and an
+/// `FD_CLOEXEC` set after it came too late: such a child held this
+/// terminal's keyboard open while it ran, and the terminal never hung up
+/// before it ended.
+#[expect(unsafe_code, reason = "std cannot open a pseudo-terminal's first end")]
+fn ends() -> (OwnedFd, OwnedFd) {
+    // SAFETY: no memory is passed.
+    let master = unsafe { libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC) };
+    assert!(master >= 0, "posix_openpt: {}", io::Error::last_os_error());
+    // SAFETY: posix_openpt made it, and nothing else owns it.
+    let master = unsafe { OwnedFd::from_raw_fd(master) };
+    let fd = master.as_raw_fd();
+    // SAFETY: a valid descriptor; no memory is passed.
+    let unlocked = unsafe { libc::grantpt(fd) == 0 && libc::unlockpt(fd) == 0 };
+    assert!(unlocked, "grantpt: {}", io::Error::last_os_error());
+    let name = {
+        // ptsname(3) names it in a buffer of its own: one test at a time.
+        static NAMING: Mutex<()> = Mutex::new(());
+        let _one = NAMING.lock().unwrap_or_else(PoisonError::into_inner);
+        // SAFETY: a valid descriptor; no memory is passed.
+        let name = unsafe { libc::ptsname(fd) };
+        assert!(!name.is_null(), "ptsname: {}", io::Error::last_os_error());
+        // SAFETY: a NUL-terminated string, copied before the lock is let go.
+        OsStr::from_bytes(unsafe { CStr::from_ptr(name) }.to_bytes()).to_owned()
+    };
+    // std opens it close-on-exec; O_NOCTTY: it never becomes the tests'
+    // controlling terminal.
+    let slave = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NOCTTY)
+        .open(&name)
+        .unwrap_or_else(|e| panic!("{name:?}: {e}"));
+    (master, slave.into())
+}
+
 impl Pty {
     /// A new terminal (canonical mode, echo on, as a shell leaves it), and
     /// the end a child runs on. Drop that end once the child has it.
@@ -48,35 +89,14 @@ impl Pty {
 
     #[expect(
         unsafe_code,
-        reason = "std cannot open a pseudo-terminal or put it in packet mode"
+        reason = "std cannot put a pseudo-terminal in packet mode"
     )]
     fn answering_with(mut query: Option<(&'static str, &'static str)>) -> (Self, OwnedFd) {
-        let (mut master, mut slave) = (-1, -1);
-        // SAFETY: two valid out-pointers; the name, termios and size may be
-        // null (termios and size are `*const` on Linux, `*mut` on macOS).
-        let opened = unsafe {
-            libc::openpty(
-                &raw mut master,
-                &raw mut slave,
-                null_mut(),
-                null_mut(),
-                null_mut(),
-            )
-        };
-        assert_eq!(opened, 0, "openpty: {}", std::io::Error::last_os_error());
-        // SAFETY: openpty made it, and nothing else owns it.
-        let master = unsafe { OwnedFd::from_raw_fd(master) };
-        // SAFETY: as above.
-        let slave = unsafe { OwnedFd::from_raw_fd(slave) };
-        for fd in [&master, &slave] {
-            // A child gets the terminal as its stdio only, not these.
-            // SAFETY: a valid descriptor; no memory is passed.
-            unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) };
-        }
+        let (master, slave) = ends();
         let mut on: libc::c_int = 1;
         // SAFETY: a valid descriptor and a pointer to an int, as TIOCPKT takes.
         let packet = unsafe { libc::ioctl(master.as_raw_fd(), libc::TIOCPKT, &raw mut on) };
-        assert_eq!(packet, 0, "TIOCPKT: {}", std::io::Error::last_os_error());
+        assert_eq!(packet, 0, "TIOCPKT: {}", io::Error::last_os_error());
         let mut screen = File::from(master.try_clone().unwrap());
         let shown = Arc::new(Mutex::new(Vec::new()));
         let flushed = Arc::new(AtomicUsize::new(0));
@@ -263,7 +283,7 @@ pub(crate) fn keys_cooked(end: &OwnedFd) -> bool {
     #[expect(unsafe_code, reason = "tcgetattr(3): how the terminal reads keys now")]
     // SAFETY: a valid descriptor and room for one termios.
     let read = unsafe { libc::tcgetattr(end.as_raw_fd(), termios.as_mut_ptr()) };
-    assert_eq!(read, 0, "{}", std::io::Error::last_os_error());
+    assert_eq!(read, 0, "{}", io::Error::last_os_error());
     #[expect(unsafe_code, reason = "tcgetattr filled it")]
     // SAFETY: tcgetattr succeeded, so every field is set.
     let termios = unsafe { termios.assume_init() };
