@@ -185,15 +185,23 @@ fn a_word_a_newer_haest_adds_keeps_the_event() {
         "{result:?}"
     );
 
-    // A part with no kind at all is no newer haest's: still refused.
-    let user = LoopEvent::User {
+    // A part with no kind at all, or a kind that is no word, is no newer
+    // haest's: still refused.
+    let user = || LoopEvent::User {
         message: UserMessage {
             content: "look".into(),
             media: vec![image.clone()],
         },
     };
-    let broken = read_edited(user, |v| v["message"]["media"][0]["kind"] = 7.into());
-    assert!(broken.is_err(), "{broken:?}");
+    let missing = read_edited(user(), |v| {
+        v["message"]["media"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("kind");
+    });
+    assert!(missing.is_err(), "{missing:?}");
+    let number = read_edited(user(), |v| v["message"]["media"][0]["kind"] = 7.into());
+    assert!(number.is_err(), "{number:?}");
 
     assert!(serde_json::from_str::<StopReason>(r#""paused""#).is_err());
     assert!(serde_json::from_str::<MediaKind>(r#""hologram""#).is_err());
