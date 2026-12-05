@@ -162,6 +162,14 @@
     variable, Linux caps one at 128 KB (`Argument list too long`), and the
     plan holds the release's CHANGELOG section twice: a long section is
     what makes it grow.
+  - `cargo publish --workspace --dry-run --locked` packages every crate
+    and builds each one against the others' packages. Run it with a
+    `CARGO_TARGET_DIR` of its own under `.claude/temp/`, removed after,
+    and delete the `~/.cargo/registry/src/-*` dir it unpacked them to:
+    cargo takes a registry crate as immutable, so a second run at the same
+    version builds against the first run's copy of each crate, and fails
+    on code that changed in between (2026-12-05: a function moved into
+    haest-mods "was not there").
 - **Releasing** is pushing `main` and its `vX.Y.Z` tag together. The tag
   runs `.github/workflows/release.yml`: it builds the binaries, makes the
   GitHub release, then pushes `Formula/haest.rb` to `haest-werk/homebrew-tap`.
