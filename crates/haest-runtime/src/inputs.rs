@@ -47,6 +47,7 @@ pub struct RuntimeInputs {
     pub(crate) hook_settings: HookSettings,
     pub(crate) models: Option<ModelResolverRef>,
     pub(crate) plan: Option<PlanMod>,
+    pub(crate) summary_warning: bool,
     #[cfg(feature = "prompt")]
     pub(crate) prompt_template: Option<haest_prompt::PromptTemplate>,
     #[cfg(feature = "durable")]
@@ -77,6 +78,7 @@ impl RuntimeInputs {
             hook_settings: HookSettings::default(),
             models: None,
             plan: None,
+            summary_warning: true,
             #[cfg(feature = "prompt")]
             prompt_template: None,
             #[cfg(feature = "durable")]
@@ -235,6 +237,18 @@ impl RuntimeInputs {
         self
     }
 
+    /// Whether the conversation warns as it starts that the settings'
+    /// `thinking_display = summarized` shows nothing on its model for want
+    /// of an `effort` (on by default). Off where the human did not ask for
+    /// the summary by name: haest's built-in `full` profile asks for it,
+    /// and on a model where it needs an effort the warning would come at
+    /// every start.
+    #[must_use]
+    pub fn with_summary_warning(mut self, on: bool) -> Self {
+        self.summary_warning = on;
+        self
+    }
+
     /// The system prompt from `template`, rendered before every model call
     /// (main's and each subagent's) in place of haest's built-in prompt.
     /// The template sees the built-in prompt section by section, the model's
@@ -331,6 +345,12 @@ impl RuntimeInputs {
     /// None = haest's default.
     pub fn plan(&self) -> Option<&PlanMod> {
         self.plan.as_ref()
+    }
+
+    /// Whether a summary that shows nothing is warned about
+    /// ([`with_summary_warning`](Self::with_summary_warning)).
+    pub fn summary_warning(&self) -> bool {
+        self.summary_warning
     }
 }
 

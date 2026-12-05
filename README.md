@@ -348,8 +348,9 @@ That context costs tokens on every call. One "reply ok" turn on this machine
 
 ### The `full` profile
 
-`--profile full` is for you at a terminal. It sets everything `claude` sets,
-plus two things `claude` leaves off. The model may ask you questions as ANVIL
+`--profile full` is for you at a terminal. It sets the built-in `claude`'s
+entries (your `[profiles.claude]` does not apply), plus two things `claude`
+leaves off. The model may ask you questions as ANVIL
 blocks (`anvil`, all four kinds): once its turn ends, haest asks you each
 one and sends your answers as your next turn. And haest asks the
 provider for the model's thinking text (`thinking_display = "summarized"`),

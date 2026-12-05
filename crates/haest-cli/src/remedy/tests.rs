@@ -83,6 +83,16 @@ fn a_refused_thinking_summary_names_what_wins_over_where_it_was_set() {
             vec![],
         ),
         (
+            Source::BuiltinProfile("full".into()),
+            vec![
+                line.clone(),
+                "[profiles.full]".into(),
+                var.clone(),
+                flag.clone(),
+            ],
+            vec![],
+        ),
+        (
             Source::Default,
             vec![line.clone(), var, flag],
             vec!["[profiles.".into()],
@@ -146,6 +156,16 @@ async fn the_refused_summarys_file_line_asks_for_none() {
         let atop = format!("{line}\n{sets}");
         assert_eq!(shown_with(&user, &atop).await, asked, "{atop}");
     }
+}
+
+/// The built-in `full` asks for `summarized` with no file's table of it:
+/// the remedy's line under `[profiles.full]` in the user's own file asks
+/// for none.
+#[tokio::test]
+async fn the_refused_summarys_line_holds_for_a_built_in_profile() {
+    let line = file_line(Limit::ThinkingSummary.setting(), "omitted");
+    let user = format!("profile = \"full\"\n{}\n{line}\n", profile_table("full"));
+    assert_eq!(shown_with(&user, "").await, ThinkingDisplay::Omitted);
 }
 
 /// A profile's name may hold what a TOML string must escape: a quote,

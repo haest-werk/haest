@@ -344,7 +344,12 @@ pub use haest_workspace as workspace;
 /// settings, the child environment and the variables passed on purpose, the
 /// provider keys (the loader's environment), providers.json, the trusted
 /// `.mcp.json` servers, the OpenRouter routing and the `hooks` setting's
-/// commands and URLs, sent over the default reqwest client.
+/// commands and URLs, sent over the default reqwest client. A
+/// `thinking_display` only a built-in profile set
+/// ([`Source::BuiltinProfile`](config::Source::BuiltinProfile)) was not
+/// asked for by name, so the start-up warning that it shows nothing
+/// without an effort is off
+/// ([`with_summary_warning`](runtime::RuntimeInputs::with_summary_warning)).
 ///
 /// Show [`Loaded::notes`](config::Loaded::notes) to the human first: they are
 /// not part of the inputs. A host in another world sets its own
@@ -353,15 +358,23 @@ pub use haest_workspace as workspace;
 #[cfg(all(feature = "config", feature = "runtime"))]
 #[cfg_attr(docsrs, doc(cfg(all(feature = "config", feature = "runtime"))))]
 pub fn runtime_inputs(loaded: config::Loaded) -> runtime::RuntimeInputs {
+    let by_name = !matches!(
+        loaded.resolved.source("thinking_display"),
+        config::Source::BuiltinProfile(_)
+    );
     let world = runtime::World::disk(loaded.child_env);
     let inputs = runtime::RuntimeInputs::new(loaded.config.settings, world)
         .with_passed_env(loaded.passed_env)
         .with_keys(loaded.keys)
         .with_providers(loaded.providers)
         .with_mcp_servers(loaded.mcp_servers)
-        .with_hook_settings(loaded.hooks);
+        .with_hook_settings(loaded.hooks)
+        .with_summary_warning(by_name);
     match loaded.routing {
         Some(routing) => inputs.with_routing(routing),
         None => inputs,
     }
 }
+
+#[cfg(all(test, feature = "config", feature = "runtime"))]
+mod tests;

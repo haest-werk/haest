@@ -6,8 +6,8 @@ use std::{collections::BTreeMap, fmt, path::PathBuf};
 /// The layer a setting's value came from.
 ///
 /// Its [`Display`](fmt::Display) is what `haest settings` shows: `default`, a
-/// file's path, `profile claude`, `HAEST_MODEL`, `--model`. More layers may
-/// come in a minor release.
+/// file's path, `profile claude (built in)`, `profile review`,
+/// `HAEST_MODEL`, `--model`. More layers may come in a minor release.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Source {
@@ -15,8 +15,12 @@ pub enum Source {
     Default,
     /// A config file: yours, one the host named, or the project's.
     File(PathBuf),
-    /// The profile of this name.
+    /// A config file's `[profiles.<name>]` table, of the profile of this name.
     Profile(String),
+    /// The profile of this name that haest ships (`claude`, `full`), where
+    /// no file's table of it set the value: nobody asked for it by name
+    /// but through the profile.
+    BuiltinProfile(String),
     /// The variable of this name (`HAEST_MODEL`, or `XDG_CONFIG_HOME` for a
     /// dir [`Loader::xdg_dirs`](crate::Loader::xdg_dirs) set).
     Env(String),
@@ -30,6 +34,7 @@ impl fmt::Display for Source {
             Source::Default => f.write_str("default"),
             Source::File(p) => write!(f, "{}", p.display()),
             Source::Profile(n) => write!(f, "profile {n}"),
+            Source::BuiltinProfile(n) => write!(f, "profile {n} (built in)"),
             Source::Env(v) => f.write_str(v),
             Source::Flag(name) => write!(f, "--{name}"),
         }

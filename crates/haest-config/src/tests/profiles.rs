@@ -7,12 +7,13 @@ use haest_core::{ThinkingDisplay, WorkspaceMode};
 use haest_settings::{AnvilKinds, BuiltinTools};
 
 use super::*;
-use crate::profiles::{BUILTIN, builtin};
+use crate::profiles::BUILTIN;
 
 #[test]
 fn a_built_in_profile_sets_only_what_a_profile_may() {
-    for (name, _) in BUILTIN {
-        for (key, raw) in builtin(name).into_iter().flatten() {
+    for profile in BUILTIN {
+        let name = profile.name;
+        for (key, raw) in profile.entries() {
             let def = registry::find(key).unwrap_or_else(|| panic!("{name}: {key}"));
             assert!(def.profile_may_set(), "{name}: {key}");
             value::check(def, raw).unwrap_or_else(|e| panic!("{name}: {key}: {e}"));
@@ -45,43 +46,45 @@ async fn the_claude_profile_draws_the_pane_and_shows_nothing_more() {
     assert_eq!(c.ui, UiMode::Line);
 }
 
-/// The keys `loaded` took from the profile `name`.
-fn from_profile(loaded: &Loaded, name: &str) -> BTreeSet<String> {
-    let from = Source::Profile(name.into());
+/// The keys `loaded` took from the built-in profile `name`.
+fn from_builtin(loaded: &Loaded, name: &str) -> BTreeSet<String> {
+    let from = Source::BuiltinProfile(name.into());
     let sources = &loaded.resolved.sources;
     let keys = sources.iter().filter(|(_, s)| **s == from);
     keys.map(|(key, _)| key.clone()).collect()
 }
 
-/// `full` is everything `claude` sets, plus ANVIL's four kinds (each one
-/// haest's own terminal asks) and the model's thinking text (PLAN.md D89),
-/// and nothing more. What a run costs and how it looks stay the user's:
-/// the model, the effort and the theme are untouched, and so are the
-/// terminal's switches that are on by default, which a profile would win
-/// over the user's own file.
+/// `full` is everything `claude` sets, plus every ANVIL kind (each one
+/// haest's own terminal asks: a kind haest learns later is a decision
+/// here) and the model's thinking text (PLAN.md D89), and nothing more.
+/// What a run costs and how it looks stay the user's: the model, the
+/// effort and the theme are untouched, and so are the terminal's switches
+/// that are on by default, which a profile would win over the user's own
+/// file.
 #[tokio::test]
 async fn the_full_profile_is_claude_with_anvil_and_the_thinking_text() {
     let full = run("/w", &[], &[], &[("profile", "full")]).await.unwrap();
+    let every_kind = AnvilKinds::ALL.words().join(",");
     let mut claude = run(
         "/w",
         &[],
         &[],
         &[
             ("profile", "claude"),
-            ("anvil", "choice,gallery,input,scale"),
+            ("anvil", &every_kind),
             ("thinking_display", "summarized"),
         ],
     )
     .await
     .unwrap();
-    let mut claude_keys = from_profile(&claude, "claude");
+    let mut claude_keys = from_builtin(&claude, "claude");
     claude_keys.extend(["anvil".into(), "thinking_display".into()]);
-    assert_eq!(from_profile(&full, "full"), claude_keys);
+    assert_eq!(from_builtin(&full, "full"), claude_keys);
     claude.config.profile.clone_from(&full.config.profile);
     assert_eq!(full.config, claude.config);
 
     let s = &full.config.settings;
-    assert_eq!(s.anvil.words(), ["choice", "gallery", "input", "scale"]);
+    assert_eq!(s.anvil, AnvilKinds::ALL);
     assert_eq!(s.thinking_display, ThinkingDisplay::Summarized);
     assert_eq!(full.config.ui, UiMode::Tui);
     for key in [
@@ -98,22 +101,26 @@ async fn the_full_profile_is_claude_with_anvil_and_the_thinking_text() {
 
 /// A config file's `[profiles.full]` adds to the built-in one, as any
 /// file's table of a built-in profile does: its keys win, and the
-/// built-in's other keys hold. So the line the refused thinking summary's
-/// remedy names (PLAN.md D81) turns the thinking text off under it, and a
-/// `full` of the user's own that a file defined before haest had one now
-/// gets every built-in key it does not set.
+/// built-in's other keys hold, each value saying which set it. So the line
+/// the refused thinking summary's remedy names (PLAN.md D81) turns the
+/// thinking text off under it, and a `full` of the user's own that a file
+/// defined before haest had one now gets every built-in key it does not
+/// set. Its `[profiles.claude]` is another profile's table: under `full`
+/// only the built-in `claude`'s entries apply.
 #[tokio::test]
 async fn a_files_full_table_wins_key_by_key_over_the_built_in() {
-    let file = "profile = \"full\"\n[profiles.full]\nthinking_display = \"omitted\"\nworkspace = \"sandbox\"";
+    let file = "profile = \"full\"\n[profiles.full]\nthinking_display = \"omitted\"\nworkspace = \"sandbox\"\n[profiles.claude]\ntools = [\"read\"]";
     let r = run("/w", &[(USER_FILE, file)], &[], &[]).await.unwrap();
     let s = &r.config.settings;
     assert_eq!(s.thinking_display, ThinkingDisplay::Omitted);
     assert_eq!(s.workspace, WorkspaceMode::Sandbox);
     assert_eq!(s.tools, BuiltinTools::ALL);
-    let kinds = AnvilKinds::from_words(["choice", "gallery", "input", "scale"]).unwrap();
-    assert_eq!(s.anvil, kinds);
-    assert_eq!(
-        r.resolved.source("workspace"),
-        Source::Profile("full".into())
+    assert_eq!(s.anvil, AnvilKinds::ALL);
+    let (table, built_in) = (
+        Source::Profile("full".into()),
+        Source::BuiltinProfile("full".into()),
     );
+    assert_eq!(r.resolved.source("workspace"), table);
+    assert_eq!(r.resolved.source("thinking_display"), table);
+    assert_eq!(r.resolved.source("tools"), built_in);
 }

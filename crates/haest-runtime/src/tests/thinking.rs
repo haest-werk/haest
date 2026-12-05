@@ -17,8 +17,9 @@ use super::hardcoded;
 use crate::{BuildOptions, RuntimeInputs, World, build, testkit::Deny, testkit::Recorded};
 
 /// How many warnings a conversation on `model` at `effort` starts with,
-/// `thinking_display` summarized, every provider's key at hand.
-async fn warnings(model: &str, effort: Option<Effort>) -> usize {
+/// `thinking_display` summarized, every provider's key at hand, the
+/// summary warning as the host says (`asked`).
+async fn warnings_if(asked: bool, model: &str, effort: Option<Effort>) -> usize {
     let settings = Settings {
         model_spec: model.into(),
         effort,
@@ -27,11 +28,18 @@ async fn warnings(model: &str, effort: Option<Effort>) -> usize {
     };
     let every_key = KeySourceRef::new(|_: &str| Some("k".to_string()));
     let world = World::files(Arc::new(MemFs::new()));
-    let inputs = RuntimeInputs::new(settings, world).with_keys(every_key);
+    let inputs = RuntimeInputs::new(settings, world)
+        .with_keys(every_key)
+        .with_summary_warning(asked);
     let rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
         .await
         .unwrap();
     rt.ui().warnings().len()
+}
+
+/// [`warnings_if`] with the warning on, as a host that says nothing has it.
+async fn warnings(model: &str, effort: Option<Effort>) -> usize {
+    warnings_if(true, model, effort).await
 }
 
 #[tokio::test]
@@ -40,6 +48,15 @@ async fn a_summary_that_needs_an_effort_and_has_none_is_said_at_the_start() {
     // gives a summary only with an effort.
     assert_eq!(warnings("anthropic:claude-opus-4-6", None).await, 1);
     assert_eq!(warnings("openai:gpt-5.5", None).await, 1);
+}
+
+/// A host whose human did not ask for the summary by name (it came with a
+/// built-in profile, D89) turns the warning off: no start says it.
+#[tokio::test]
+async fn a_summary_nobody_asked_for_by_name_is_not_warned_about() {
+    for model in ["anthropic:claude-opus-4-6", "openai:gpt-5.5"] {
+        assert_eq!(warnings_if(false, model, None).await, 0, "{model}");
+    }
 }
 
 #[tokio::test]

@@ -7,8 +7,9 @@ use crate::{
     stack::{Given, Layer, Stack},
 };
 
-/// Settings a profile sets, by key, each as a config file's value is written.
-type Entries = &'static [(&'static str, &'static str)];
+/// A profile's settings before they are checked (stack's `Entries` are
+/// a file's table after): each key and its value as a config file writes it.
+type RawEntries = &'static [(&'static str, &'static str)];
 
 /// `claude`: everything Claude Code has that haest reads, and Claude Code's
 /// way of drawing a turn at a terminal: the pane at the bottom (PLAN.md D11,
@@ -19,7 +20,7 @@ type Entries = &'static [(&'static str, &'static str)];
 /// on. NOT parity: haest does not read Claude Code's agents, commands,
 /// hooks, permissions, user or plugin MCP servers, `@` imports, rules,
 /// memory or output styles.
-const CLAUDE: Entries = &[
+const CLAUDE: RawEntries = &[
     ("context", "agents,claude"),
     ("skills", "all"),
     ("skill_catalog", "true"),
@@ -45,32 +46,47 @@ const CLAUDE: Entries = &[
 /// theme: what a run costs and how it looks stay the user's. Not the
 /// spinner, markdown or the terminal status either: they are on by
 /// default, and a profile wins over the user's own file.
-const FULL: Entries = &[
+const FULL: RawEntries = &[
     ("anvil", "choice,gallery,input,scale"),
     ("thinking_display", "summarized"),
 ];
 
-/// Each profile haest ships, by name: the entries it sets, in order.
-pub(crate) const BUILTIN: &[(&str, &[Entries])] =
-    &[("claude", &[CLAUDE]), ("full", &[CLAUDE, FULL])];
-
-/// Every setting the built-in profile `name` sets, in order; None when
-/// haest ships none of that name. It borrows nothing from `name`.
-pub(crate) fn builtin(
-    name: &str,
-) -> Option<impl Iterator<Item = (&'static str, &'static str)> + use<>> {
-    let (_, entries) = BUILTIN.iter().find(|(n, _)| *n == name)?;
-    Some(entries.iter().copied().flatten().copied())
+/// A profile haest ships.
+pub(crate) struct Builtin {
+    pub(crate) name: &'static str,
+    /// Its entries, list after list: `full`'s are `claude`'s, then its own.
+    parts: &'static [RawEntries],
 }
 
-/// The profile `name`: the built-in one, then each layer's table of it on top.
+impl Builtin {
+    /// Every setting it sets, in order.
+    pub(crate) fn entries(&self) -> impl Iterator<Item = (&'static str, &'static str)> + use<> {
+        self.parts.iter().copied().flatten().copied()
+    }
+}
+
+/// Each profile haest ships.
+pub(crate) const BUILTIN: &[Builtin] = &[
+    Builtin {
+        name: "claude",
+        parts: &[CLAUDE],
+    },
+    Builtin {
+        name: "full",
+        parts: &[CLAUDE, FULL],
+    },
+];
+
+/// The profile `name`: the built-in one, then each layer's table of it on
+/// top. Each value says which it came from ([`Source::BuiltinProfile`],
+/// [`Source::Profile`]).
 pub(crate) fn layer(name: &str, stack: &Stack) -> Result<Layer, ConfigError> {
-    let builtin = builtin(name);
+    let builtin = BUILTIN.iter().find(|b| b.name == name);
     let tables = stack.profile_tables(name);
     if builtin.is_none() && tables.is_empty() {
         // Each once: a file's table may add to a built-in one, or to another file's.
         let mut known: Vec<String> = Vec::new();
-        for n in BUILTIN.iter().map(|(n, _)| *n).chain(stack.profile_names()) {
+        for n in BUILTIN.iter().map(|b| b.name).chain(stack.profile_names()) {
             if !known.iter().any(|k| k == n) {
                 known.push(n.into());
             }
@@ -80,13 +96,14 @@ pub(crate) fn layer(name: &str, stack: &Stack) -> Result<Layer, ConfigError> {
             known,
         });
     }
-    let source = Source::Profile(name.to_string());
+    let built_in = Source::BuiltinProfile(name.to_string());
     let given = builtin
         .into_iter()
-        .flatten()
-        .map(|(key, raw)| Given::new(key, raw, source.clone()))
+        .flat_map(Builtin::entries)
+        .map(|(key, raw)| Given::new(key, raw, built_in.clone()))
         .collect();
     let mut layer = Layer::checked(given)?;
+    let source = Source::Profile(name.to_string());
     let tables = tables.into_iter().flatten();
     layer
         .values

@@ -152,6 +152,7 @@ where
         hook_settings,
         models,
         plan,
+        summary_warning,
         #[cfg(feature = "prompt")]
         prompt_template,
         #[cfg(feature = "durable")]
@@ -180,8 +181,10 @@ where
     });
     let resolved = models.resolve(&model)?;
     // A summary asked for where the model shows none without an effort
-    // (D81): said once, as the conversation starts.
-    let summary_shows_nothing = settings.thinking_display == ThinkingDisplay::Summarized
+    // (D81): said once, as the conversation starts, unless the host says
+    // nobody asked for it by name (D89).
+    let summary_shows_nothing = summary_warning
+        && settings.thinking_display == ThinkingDisplay::Summarized
         && effort.is_none()
         && resolved.provider().summary_needs_effort(resolved.model());
     let spill = settings.spill_dir(session.store.session_id());

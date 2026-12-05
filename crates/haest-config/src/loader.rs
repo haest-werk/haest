@@ -216,8 +216,9 @@ impl Loader {
         self.add(Pending::Project)
     }
 
-    /// Adds the layer of the profile `profile` names, in any layer: the
-    /// built-in one (`claude`), each file's `[profiles.<name>]` table over it.
+    /// Adds the layer of the profile `profile` names, in any layer: a
+    /// built-in one (`claude`, `full`), each file's `[profiles.<name>]`
+    /// table over it.
     /// Without this layer a `profile` that is set is not applied, and a note
     /// says so.
     pub fn profile(self) -> Self {

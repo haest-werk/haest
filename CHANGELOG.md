@@ -54,7 +54,8 @@ below).
   and a `Display` a width pads (`{:12}`). New on `TaskState`: `ALL` and
   `WORDS`; new on `TaskStatus`: `Hash`.
 - haest-config: a second built-in profile, `full` (`--profile full`), for
-  a human at a terminal: everything `claude` sets, plus every ANVIL kind
+  a human at a terminal: the built-in `claude`'s entries (your
+  `[profiles.claude]` does not apply), plus every ANVIL kind
   (`anvil = choice,gallery,input,scale`) and the model's thinking text
   (`thinking_display = summarized`). It sets no model, effort or theme.
   claudewerk must never use it, nor any program that drives haest and
@@ -62,9 +63,19 @@ below).
   would get two ANVIL guides and each answer would be framed twice. Under
   it an `openai:` model with an effort fails with a 400 for an
   organization OpenAI has not verified; the error says how to turn the
-  thinking text off. haest-cli: when only a built-in profile asked for
-  the thinking text, the refused summary's advice names any config
-  file's `[profiles.<name>]`, not a file whose table set it.
+  thinking text off.
+- haest-config: `Source::BuiltinProfile(name)`, where a value came from a
+  profile haest ships and no file's table of it set the value;
+  `haest settings` shows it as `profile full (built in)`.
+- haest-runtime: `RuntimeInputs::with_summary_warning(bool)` and
+  `summary_warning()`: whether the conversation warns as it starts that
+  `thinking_display = summarized` shows nothing without an `effort` (on
+  by default). haest's `runtime_inputs` turns it off when only a built-in
+  profile set `thinking_display`, so `full` on an `openai:` model (or a
+  Claude 4.8 or older) with no effort no longer says so at every start.
+- haest-cli: when only a built-in profile set the thinking text, the
+  refused summary's advice names `[profiles.<name>]` in any config file
+  (a file's own table still: the file whose table sets it).
 
 ### Breaking changes
 
@@ -138,6 +149,11 @@ below).
   what haest starts), `ui` (`tui`), `anvil` and `thinking_display`. To
   keep a table that stands alone, rename it (`[profiles.mine]`) and pick
   it by that name (`profile = "mine"`).
+- haest-config: a value a built-in profile set (`claude`'s included) now
+  comes from `Source::BuiltinProfile(name)`, no longer
+  `Source::Profile(name)`, which a config file's `[profiles.<name>]`
+  table's values keep. A host that matched `Source::Profile` to find any
+  profile's value matches both.
 
 ### Fixes
 
