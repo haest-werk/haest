@@ -266,6 +266,26 @@ impl AssistantMessage {
             .collect::<Vec<_>>()
             .join("")
     }
+
+    /// Whether it holds anything a provider sends back: a provider leaves
+    /// an empty answer out of later requests, and a tool change with no
+    /// answer after it would then sit right before the next user message,
+    /// where Anthropic refuses it. The loop records a change only with such
+    /// an answer, and replay's repair moves one recorded with an answer
+    /// that says nothing (its parts all of kinds a newer haest added).
+    pub(crate) fn says_something(&self) -> bool {
+        self.content.iter().any(|part| match part {
+            AssistantPart::Text { text } => !text.is_empty(),
+            AssistantPart::Thinking {
+                signature,
+                redacted,
+                ..
+            } => [signature, redacted]
+                .iter()
+                .any(|s| s.as_ref().is_some_and(|s| !s.is_empty())),
+            AssistantPart::ToolCall(_) => true,
+        })
+    }
 }
 
 /// The answer to one [`ToolCall`], as history keeps it and the model reads it.

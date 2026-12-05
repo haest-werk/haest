@@ -11,7 +11,7 @@
 
 use super::request::Basis;
 use crate::{
-    messages::{AssistantMessage, AssistantPart, Message, ToolChange, ToolChangeMessage},
+    messages::{Message, ToolChange, ToolChangeMessage},
     provider::ToolSpec,
 };
 
@@ -64,24 +64,6 @@ pub(crate) fn tool_change(
     (!changes.is_empty()).then(|| ToolChangeMessage {
         changes,
         baseline: first.then(|| baseline.to_vec()),
-    })
-}
-
-/// Whether `answer` holds anything a provider sends back: a provider leaves
-/// an empty answer out of later requests, and a tool change with no answer
-/// after it would then sit right before the next user message, where
-/// Anthropic refuses it. A change is recorded only with such an answer.
-pub(crate) fn says_something(answer: &AssistantMessage) -> bool {
-    answer.content.iter().any(|part| match part {
-        AssistantPart::Text { text } => !text.is_empty(),
-        AssistantPart::Thinking {
-            signature,
-            redacted,
-            ..
-        } => [signature, redacted]
-            .iter()
-            .any(|s| s.as_ref().is_some_and(|s| !s.is_empty())),
-        AssistantPart::ToolCall(_) => true,
     })
 }
 

@@ -6,10 +6,7 @@ use std::time::Instant;
 
 use tokio_util::sync::CancellationToken;
 
-use super::{
-    PrefixSize, call_ids::CallIds, delivery::suspended, request::LoopRequest,
-    tool_changes::says_something,
-};
+use super::{PrefixSize, call_ids::CallIds, delivery::suspended, request::LoopRequest};
 use crate::{
     agent::Agent,
     caps::estimate_request_parts,
@@ -313,7 +310,7 @@ impl Agent {
             self.cache.tool_baseline = baseline.map(|tools| (self.model_spec.clone(), tools));
             // Recorded with its answer, right before it: a call that failed
             // records nothing, and the next one sends the change again.
-            if let Some(change) = change.filter(|_| says_something(&msg)) {
+            if let Some(change) = change.filter(|_| msg.says_something()) {
                 append(
                     &mut self.history,
                     self.deps.shared().hooks().as_ref(),

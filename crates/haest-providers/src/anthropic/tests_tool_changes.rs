@@ -325,3 +325,46 @@ async fn the_beta_header_rides_only_on_a_request_that_carries_a_change() {
         ]
     );
 }
+
+/// What a session a newer haest wrote replays as, `later` after it: the
+/// user's message, a tool change, and the answer it was recorded with,
+/// whose only part is of a kind this haest does not know.
+fn replayed_after_a_newer_answer(later: &[Message]) -> Vec<Message> {
+    let mut answer = json!(Message::Assistant(text_answer("x")));
+    answer["content"] = json!([{"type": "verdict", "text": "a newer haest's"}]);
+    let added = vec![ToolChange::Added { tool: db_query() }];
+    let record = |m: Value| json!({"type": "message", "t": 1, "message": m}).to_string();
+    let mut lines = vec![
+        record(json!(Message::user("first"))),
+        record(json!(change(added, Some(vec![get_weather()])))),
+        record(answer),
+    ];
+    lines.extend(later.iter().map(|m| record(json!(m))));
+    haest_core::session::replay(&lines.join("\n")).messages
+}
+
+/// The roles of the turns Anthropic is sent for `messages`.
+fn roles(messages: &[Message]) -> Vec<String> {
+    let sent = to_anthropic_messages(messages, "anthropic", CacheTtl::FiveMinutes, true);
+    let role = |m: &Value| m["role"].as_str().unwrap().to_string();
+    sent.iter().map(role).collect()
+}
+
+/// An answer left with nothing to send (its parts all of a kind a newer
+/// haest added) is not sent, and the tool change recorded with it sat
+/// right before the next user message on every request. The change now
+/// goes right before the next answer that says something, and with none
+/// in the file it is left to the next request, as a change made after a
+/// turn ends is.
+#[test]
+fn a_tool_change_whose_answer_says_nothing_never_sits_before_a_user_message() {
+    let mut resumed = replayed_after_a_newer_answer(&[]);
+    resumed.push(Message::user("second"));
+    assert_eq!(roles(&resumed), ["user"]);
+    let answered = [
+        Message::user("second"),
+        Message::Assistant(text_answer("ok")),
+    ];
+    let later = replayed_after_a_newer_answer(&answered);
+    assert_eq!(roles(&later), ["user", "system", "assistant"]);
+}
