@@ -32,6 +32,12 @@ pub struct ApprovalAsk {
     /// ask names one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
+    /// The subagent whose call that is, by its id (the last segment of its
+    /// frames' `path`); None for the conversation's own agent. Two agents'
+    /// calls may share an id (a provider that numbers its calls per answer
+    /// gives every answer `call_0`), so a peer finds the call by both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagent: Option<String>,
     /// What the call would do.
     pub description: String,
     /// Its input for display: a shell command whole (it is what runs).
@@ -44,9 +50,10 @@ pub struct ApprovalAsk {
 
 impl ApprovalAsk {
     /// Approval ask `ask`: `tool_name` waits to do what `description` says,
-    /// its input shown as `preview`. It names no call, and an `always`
-    /// answer covers the description, until
-    /// [`with_tool_call_id`](Self::with_tool_call_id) and
+    /// its input shown as `preview`. It names no call, that of no subagent,
+    /// and an `always` answer covers the description, until
+    /// [`with_tool_call_id`](Self::with_tool_call_id),
+    /// [`with_subagent`](Self::with_subagent) and
     /// [`with_key`](Self::with_key) say otherwise.
     pub fn new(
         ask: u64,
@@ -58,6 +65,7 @@ impl ApprovalAsk {
             ask,
             tool_name: tool_name.into(),
             tool_call_id: None,
+            subagent: None,
             description: description.into(),
             preview: preview.into(),
             key: None,
@@ -68,6 +76,13 @@ impl ApprovalAsk {
     #[must_use]
     pub fn with_tool_call_id(mut self, id: impl Into<String>) -> Self {
         self.tool_call_id = Some(id.into());
+        self
+    }
+
+    /// The same ask, on a call of the subagent `id`.
+    #[must_use]
+    pub fn with_subagent(mut self, id: impl Into<String>) -> Self {
+        self.subagent = Some(id.into());
         self
     }
 
@@ -105,6 +120,11 @@ pub struct ApprovalAuto {
     /// ask names one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
+    /// The subagent whose call that is, by its id; None for the
+    /// conversation's own agent. As [`ApprovalAsk::subagent`]: a peer finds
+    /// the call by both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagent: Option<String>,
     /// What the call does.
     pub description: String,
     /// What the `always` answer covered: the same tool with this key.
@@ -115,13 +135,16 @@ pub struct ApprovalAuto {
 
 impl ApprovalAuto {
     /// `tool_name`'s call, which does what `description` says, goes on
-    /// without an ask. It names no call, and the `always` answer covered the
-    /// description, until [`with_tool_call_id`](Self::with_tool_call_id)
-    /// and [`with_key`](Self::with_key) say otherwise.
+    /// without an ask. It names no call, that of no subagent, and the
+    /// `always` answer covered the description, until
+    /// [`with_tool_call_id`](Self::with_tool_call_id),
+    /// [`with_subagent`](Self::with_subagent) and
+    /// [`with_key`](Self::with_key) say otherwise.
     pub fn new(tool_name: impl Into<String>, description: impl Into<String>) -> Self {
         Self {
             tool_name: tool_name.into(),
             tool_call_id: None,
+            subagent: None,
             description: description.into(),
             key: None,
         }
@@ -134,10 +157,56 @@ impl ApprovalAuto {
         self
     }
 
+    /// The same, on a call of the subagent `id`.
+    #[must_use]
+    pub fn with_subagent(mut self, id: impl Into<String>) -> Self {
+        self.subagent = Some(id.into());
+        self
+    }
+
     /// The same, the `always` answer having covered `key`.
     #[must_use]
     pub fn with_key(mut self, key: impl Into<String>) -> Self {
         self.key = Some(key.into());
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+
+    use super::*;
+    use crate::Outbound;
+
+    /// Two agents' calls may share an id (a provider that numbers its calls
+    /// per answer gives every answer `call_0`): each frame about a call
+    /// names its agent beside the id, and reads back as the agent's. The
+    /// conversation's own agent's names none, so its line is the line it was.
+    #[test]
+    fn a_frame_about_a_call_names_its_agent_through_the_wire() {
+        let asks = [
+            ApprovalAsk::new(1, "Bash", "d", "p").with_tool_call_id("call_0"),
+            ApprovalAsk::new(2, "Bash", "d", "p")
+                .with_tool_call_id("call_0")
+                .with_subagent("a1"),
+        ];
+        let autos = [
+            ApprovalAuto::new("Bash", "d").with_tool_call_id("call_0"),
+            ApprovalAuto::new("Bash", "d")
+                .with_tool_call_id("call_0")
+                .with_subagent("a1"),
+        ];
+        let frames = asks
+            .map(Outbound::ApprovalAsk)
+            .into_iter()
+            .chain(autos.map(Outbound::ApprovalAuto));
+        for (frame, agent) in frames.zip([None, Some("a1"), None, Some("a1")]) {
+            let line = serde_json::to_string(&frame).unwrap();
+            assert_eq!(serde_json::from_str::<Outbound>(&line).unwrap(), frame);
+            let keys: Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(keys["toolCallId"], "call_0");
+            assert_eq!(keys.get("subagent").and_then(Value::as_str), agent);
+        }
     }
 }

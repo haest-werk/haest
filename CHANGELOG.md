@@ -416,6 +416,13 @@ below).
   `req` names none. Two agents' calls may share an id: a provider that
   numbers its calls per answer gives every answer `call_0` (Fixes,
   below).
+- haest-wire: `ApprovalAsk` and `ApprovalAuto` name the subagent whose
+  call they are about, `subagent` (set with `with_subagent`), by the id
+  its frames' `path` ends in; None for the conversation's own agent.
+  haest-session sets it from `ApprovalRequest::subagent`. On the wire it
+  is a `subagent` key, written only for a subagent's call, so the
+  conversation's own lines are the lines they were and `WIRE_V` stays 1
+  (Fixes, below).
 - haest-wire: `AskKind::warns`, whether a question of that kind warns the
   human: every kind but `Question` does, an approval and any kind a newer
   haest-wire adds alike. `haest ctl events`, `haest attach`, the terminal
@@ -1015,6 +1022,10 @@ below).
   haest-gui it is read, never built, and a later field breaks nobody.
 - haest-gui: `model::stream::TurnSummary` gains the fields `error_kind` and
   `wound_down`, and is `#[non_exhaustive]` now, as `model::Ask` is.
+- haest-gui: `SessionModel::holds` takes the agent beside the call's id,
+  `holds(agent, call_id)`, and `model::Ask` gains `agent`, the agent whose
+  call the ask holds up (`MAIN` or a subagent's id, as the model's
+  streams are keyed): two agents' calls may share an id (Fixes, below).
 - haest-core: `task_board::TaskStatus` gains the variant
   `Unknown(TaskStatusWord)`, a status a newer haest added as its session
   file has it, and is `#[non_exhaustive]`: a `match` needs a `_` arm.
@@ -1926,6 +1937,15 @@ below).
   another tool, nor, when it names no subagent, on a call whose id
   another session's call of the same tool has too; it gets a call made
   for it (docs/limitations.md).
+- haest-gui: an approval ask found the call it holds up by the call's id
+  alone, and so did a peer reading the `approval_ask` frame, which named
+  no agent. A provider that numbers its calls per answer gives a
+  subagent's calls the ids of its parent's, so a subagent's ask marked
+  the main agent's card of the same id as waiting for approval, and left
+  the subagent's own card unmarked. The frame now names the subagent
+  (Added), and haest-gui marks that agent's call alone. A haest of 0.11.1
+  or older names no subagent: its asks still mark the main agent's calls
+  (docs/limitations.md).
 - haest-acp: an approval ask on a command the client was told of showed
   the command only as the call's title, the model's command. A mod may
   rewrite a command before the gate judges it (a hook's `updatedInput`),

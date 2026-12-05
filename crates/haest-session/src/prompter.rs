@@ -5,7 +5,7 @@ use haest_mods::{ApprovalAnswer, ApprovalRequest, Prompter};
 use haest_wire::{Answer, Answerer};
 use tokio::sync::oneshot;
 
-use crate::{Hub, hub::AskInfo};
+use crate::Hub;
 
 /// Approval asks over the session: each is an `approval_ask` frame, and the
 /// first `approval_answer` from a peer with `command` access answers it.
@@ -64,14 +64,7 @@ impl SessionPrompter {
     /// back the ask, open: for a host that also asks the human on its own
     /// side and takes the first answer ([`OpenAsk`] shows how).
     pub fn open(&self, req: &ApprovalRequest) -> OpenAsk {
-        let info = AskInfo {
-            tool_name: req.tool_name.clone(),
-            tool_call_id: req.tool_use_id.clone(),
-            description: req.description.clone(),
-            preview: req.input_preview.clone(),
-            key: req.key.clone(),
-        };
-        let (ask, answer) = self.hub.ask(info);
+        let (ask, answer) = self.hub.ask(req);
         OpenAsk {
             hub: self.hub.clone(),
             ask,

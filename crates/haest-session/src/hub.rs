@@ -112,16 +112,6 @@ struct Asks {
     waiting: HashMap<u64, oneshot::Sender<Answer>>,
 }
 
-/// An approval ask as the hub publishes it.
-#[cfg(feature = "approvals")]
-pub(crate) struct AskInfo {
-    pub tool_name: String,
-    pub tool_call_id: Option<String>,
-    pub description: String,
-    pub preview: String,
-    pub key: Option<String>,
-}
-
 impl Hub {
     /// A hub for the stream `sid` (one per running conversation), with
     /// nothing published yet and the default [`HubOptions`]. A transport
@@ -251,7 +241,10 @@ impl Hub {
     /// [`close`](Self::close) nobody can answer: the receiver is closed at
     /// once and nothing is published.
     #[cfg(feature = "approvals")]
-    pub(crate) fn ask(&self, info: AskInfo) -> (u64, oneshot::Receiver<Answer>) {
+    pub(crate) fn ask(
+        &self,
+        req: &haest_mods::ApprovalRequest,
+    ) -> (u64, oneshot::Receiver<Answer>) {
         let (tx, rx) = oneshot::channel();
         let ask = {
             let mut state = self.lock();
@@ -264,9 +257,11 @@ impl Hub {
             state.asks.waiting.insert(ask, tx);
             ask
         };
-        let mut frame =
-            haest_wire::ApprovalAsk::new(ask, info.tool_name, info.description, info.preview);
-        (frame.tool_call_id, frame.key) = (info.tool_call_id, info.key);
+        let (what, preview) = (&req.description, &req.input_preview);
+        let mut frame = haest_wire::ApprovalAsk::new(ask, &req.tool_name, what, preview);
+        frame.tool_call_id.clone_from(&req.tool_use_id);
+        frame.subagent.clone_from(&req.subagent);
+        frame.key.clone_from(&req.key);
         self.publish(Path::main(), Outbound::ApprovalAsk(frame));
         (ask, rx)
     }
@@ -276,9 +271,10 @@ impl Hub {
     /// complete. Returns its seq.
     #[cfg(feature = "approvals")]
     pub fn auto_approved(&self, req: &haest_mods::ApprovalRequest) -> u64 {
-        let mut frame =
-            haest_wire::ApprovalAuto::new(req.tool_name.clone(), req.description.clone());
-        (frame.tool_call_id, frame.key) = (req.tool_use_id.clone(), req.key.clone());
+        let mut frame = haest_wire::ApprovalAuto::new(&req.tool_name, &req.description);
+        frame.tool_call_id.clone_from(&req.tool_use_id);
+        frame.subagent.clone_from(&req.subagent);
+        frame.key.clone_from(&req.key);
         self.publish(Path::main(), Outbound::ApprovalAuto(frame))
     }
 

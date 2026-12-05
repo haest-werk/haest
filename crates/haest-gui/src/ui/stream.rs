@@ -451,12 +451,12 @@ fn render_item(
         }
         ItemKind::Tool(card) => {
             let open = folds.read(cx).is_open(sid, uid, false);
-            // The approval ask names the call it holds up.
+            // The approval ask names the call it holds up, and its agent.
             let held = card.status == ToolStatus::Running
                 && store
                     .read(cx)
                     .session(sid)
-                    .is_some_and(|s| s.holds(&card.call_id));
+                    .is_some_and(|s| s.holds(agent, &card.call_id));
             tool_card(card, uid, open, held, toggle(false), &t).into_any_element()
         }
         ItemKind::Notice { level, text } => {

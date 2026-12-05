@@ -2,8 +2,10 @@
 //! ([`OpenAsk`]): the first answer wins, the stream says whose it was, and
 //! every ask ends in exactly one `approval_answered` or `approval_withdrawn`.
 
+use haest_core::{ShutWorkspace, ToolContext};
 use haest_mods::{ApprovalAnswer, ApprovalRequest};
 use haest_wire::{Answer, Answerer, Level, Outbound};
+use serde_json::json;
 
 use super::support::until;
 use crate::{Body, Frame, Hub, SessionError, SessionPrompter, Subscription};
@@ -180,4 +182,53 @@ async fn an_always_answered_call_is_a_frame_of_its_own() {
         .iter()
         .any(|f| matches!(f.body, Body::Wire(Outbound::ApprovalAsk(_))));
     assert!(!asked, "nobody is asked");
+}
+
+/// Two agents' calls may share an id: a provider that numbers its calls per
+/// answer gives every answer `call_0`. So an ask, and a call an earlier
+/// ALWAYS lets through, name the subagent whose call it is beside the id
+/// (none for the conversation's own agent): a peer ties each to its own
+/// agent's call.
+#[tokio::test]
+async fn the_frames_about_a_call_name_its_agent() {
+    let hub = Hub::new("s1");
+    let mut sub = hub.subscribe(0);
+    let prompter = SessionPrompter::new(hub.clone());
+    let ctx = ToolContext::new("/", ShutWorkspace).with_tool_call_id("call_0");
+    let main = ApprovalRequest::new("Bash", "d").with_call(&ctx);
+    let theirs = ApprovalRequest::new("Bash", "d").with_call(&ctx.with_subagent("a1"));
+    let _open = [prompter.open(&main), prompter.open(&theirs)];
+    haest_mods::Prompter::auto_approved(&prompter, &main);
+    haest_mods::Prompter::auto_approved(&prompter, &theirs);
+    hub.notice(Level::Info, "after");
+    let frames = until(&mut sub, |f| {
+        matches!(f.body, Body::Wire(Outbound::Notice { .. }))
+    })
+    .await;
+    let named: Vec<_> = frames
+        .iter()
+        .filter_map(|f| match &f.body {
+            Body::Wire(w @ (Outbound::ApprovalAsk(_) | Outbound::ApprovalAuto(_))) => {
+                let line = serde_json::to_value(w).unwrap();
+                let agent = line.get("subagent").cloned();
+                Some((line["type"].clone(), line["toolCallId"].clone(), agent))
+            }
+            _ => None,
+        })
+        .collect();
+    let (ask, auto, call) = (
+        json!("approval_ask"),
+        json!("approval_auto"),
+        json!("call_0"),
+    );
+    let a1 = Some(json!("a1"));
+    assert_eq!(
+        named,
+        [
+            (ask.clone(), call.clone(), None),
+            (ask, call.clone(), a1.clone()),
+            (auto.clone(), call.clone(), None),
+            (auto, call, a1),
+        ]
+    );
 }

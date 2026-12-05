@@ -583,6 +583,11 @@ Approval asks:
   provider that numbers its calls per answer), the main agent's ask goes
   on a call made for it, titled with its command or its tool, its preview
   in the dialog: never on a call that could be the other agent's.
+- haest-gui marks the card of the call an ask holds up by the ask's
+  subagent and the call's id. An ask that names no subagent (one a mod
+  made without naming it, or any ask of a haest of 0.11.1 or older)
+  marks the main agent's call of that id, even when the call it holds up
+  is a subagent's.
 
 What the human typed and the stop gives back (Esc, Ctrl+C, `interrupt`),
 and the places it does not reach:

@@ -46,6 +46,11 @@ pub struct Ask {
     pub tool_name: String,
     /// The tool call it holds up, when the haest names it.
     pub tool_call_id: Option<String>,
+    /// The agent whose call that is: [`MAIN`], or a subagent's id (as
+    /// [`SessionModel::streams`] are keyed). Two agents' calls may share an
+    /// id (a provider that numbers its calls per answer gives every answer
+    /// `call_0`), so the ask holds the call of this agent alone.
+    pub agent: String,
     /// Why it asks, in haest's words (a terminal's own question whole).
     pub description: String,
     /// The call's input, as the human should see it (a command whole).
@@ -267,6 +272,7 @@ impl SessionModel {
                     id: AskId::Terminal(frame.seq),
                     tool_name: String::new(),
                     tool_call_id: None,
+                    agent: MAIN.into(),
                     description: text,
                     preview: String::new(),
                     key: None,
@@ -295,6 +301,8 @@ impl SessionModel {
                     id: AskId::Approval(a.ask),
                     tool_name,
                     tool_call_id: a.tool_call_id.clone(),
+                    // A haest of 0.11.1 or older names no subagent.
+                    agent: a.subagent.clone().unwrap_or_else(|| MAIN.into()),
                     description,
                     preview: shown(&a.preview),
                     key: a.key.as_deref().map(shown),
@@ -401,12 +409,13 @@ impl SessionModel {
         matches!(ask.id, AskId::Approval(_)) && self.can_command()
     }
 
-    /// An approval ask waits on the tool call `call_id` (and haest-gui has not
-    /// answered it yet): its card says so.
-    pub fn holds(&self, call_id: &str) -> bool {
-        self.asks
-            .iter()
-            .any(|a| a.tool_call_id.as_deref() == Some(call_id) && a.answering.is_none())
+    /// An approval ask waits on `agent`'s tool call `call_id` (and haest-gui
+    /// has not answered it yet): its card says so. By the agent too, since
+    /// two agents' calls may share an id ([`Ask::agent`]).
+    pub fn holds(&self, agent: &str, call_id: &str) -> bool {
+        self.asks.iter().any(|a| {
+            a.agent == agent && a.tool_call_id.as_deref() == Some(call_id) && a.answering.is_none()
+        })
     }
 }
 
