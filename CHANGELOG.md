@@ -206,6 +206,12 @@ below).
   the Responses provider also took the `call_id` of the call's final item
   over the one its start named. The id is now fixed as the call starts,
   made up there when the server names none, and the answer carries it.
+- haest-cli: Ctrl+C while a turn's answer streamed could be lost, the turn
+  running on and the next Ctrl+C counting as the first: the watch made a
+  new Ctrl+C listener each time a frame came in, and one that came while
+  a frame was handled reached no listener. The watch keeps one listener
+  now, and so do print mode's wait for background work and a slash
+  command Ctrl+C gives up.
 - haest-wire: a frame carrying a word this haest does not know (one a
   newer haest adds) failed to read, and a peer dropped the frame whole: an
   `approval_answered` with a new `by` or `answer` left its ask queued for

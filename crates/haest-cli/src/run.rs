@@ -16,6 +16,7 @@ use haest::{
     session::{Input, SessionHandle},
     tools::{JobHub, SubagentHub},
 };
+use tokio::signal::unix::{SignalKind, signal};
 use tokio_util::sync::CancellationToken;
 
 pub(crate) use self::interrupts::watch_interrupts;
@@ -116,7 +117,14 @@ pub(crate) async fn unless_interrupted<T>(
     cancel: &CancellationToken,
     work: impl Future<Output = T>,
 ) -> Option<T> {
-    stop_on(tokio::signal::ctrl_c(), cancel, STOP_GRACE, work).await
+    // Listening before the work starts: a Ctrl+C sent while it takes its
+    // first steps is heard too.
+    let interrupts = signal(SignalKind::interrupt());
+    let interrupted = async move {
+        interrupts?.recv().await;
+        Ok(())
+    };
+    stop_on(interrupted, cancel, STOP_GRACE, work).await
 }
 
 /// [`unless_interrupted`] with its interrupt and grace given.
@@ -156,11 +164,16 @@ pub(crate) async fn human(session: &Session, text: String) -> Option<TurnOutcome
 pub(crate) async fn settle(session: &Session, brakes: &Brakes) {
     let settled = session.settled();
     tokio::pin!(settled);
+    // One listener for the whole wait: a Ctrl+C sent while the turn's own
+    // was handled is heard in the next round.
+    let Ok(mut interrupts) = signal(SignalKind::interrupt()) else {
+        return settled.await;
+    };
     loop {
         tokio::select! {
             _ = &mut settled => return,
-            signal = tokio::signal::ctrl_c() => {
-                if signal.is_err() {
+            signal = interrupts.recv() => {
+                if signal.is_none() {
                     return settled.await;
                 }
                 if brakes.control.running() {

@@ -2,3 +2,12 @@
 
 # A test may print: its output is only shown when it fails.
 allow-print-in-tests = true
+
+# A Ctrl+C listener made by `ctrl_c()` listens only once it is polled, and
+# one made anew each time round a `select!` never hears a SIGINT sent before
+# it: Ctrl+C is lost. Make one `signal(SignalKind::interrupt())` before the
+# wait (before a read that drops typed-ahead keys, before a loop) and
+# `select!` on its `recv()`, which is cancel safe.
+disallowed-methods = [
+    { path = "tokio::signal::ctrl_c", reason = "listens only once polled: make `tokio::signal::unix::signal(SignalKind::interrupt())` before the wait and select! on its recv()" },
+]

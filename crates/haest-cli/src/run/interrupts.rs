@@ -13,7 +13,10 @@ use haest::{
     tools::{JobHub, SubagentHub},
     wire::{Outbound, State},
 };
-use tokio::task::JoinHandle;
+use tokio::{
+    signal::unix::{SignalKind, signal},
+    task::JoinHandle,
+};
 
 use super::Brakes;
 use crate::{
@@ -106,7 +109,14 @@ pub(crate) fn watch_interrupts(
     mut stream: Subscription,
     term: Arc<Mutex<Term>>,
 ) -> JoinHandle<()> {
+    // Made before the watch runs, and kept: a Ctrl+C that comes while a
+    // frame is handled waits in it (`recv` is cancel safe). A listener made
+    // anew each time round never hears one sent before it.
+    let interrupts = signal(SignalKind::interrupt());
     tokio::spawn(async move {
+        let Ok(mut interrupts) = interrupts else {
+            return;
+        };
         let mut asked = false;
         let stopping = |asked| {
             let mut term = term.lock().unwrap_or_else(PoisonError::into_inner);
@@ -122,8 +132,8 @@ pub(crate) fn watch_interrupts(
                     Some(_) => {}
                     None => return,
                 },
-                signal = tokio::signal::ctrl_c() => {
-                    if signal.is_err() {
+                signal = interrupts.recv() => {
+                    if signal.is_none() {
                         return;
                     }
                     if !brakes.control.running() {
