@@ -62,7 +62,9 @@ impl Limit {
     fn of_setting(setting: &str, value: f64) -> Option<Self> {
         let count = value as u64;
         let small = u32::try_from(count).unwrap_or(u32::MAX);
-        let minutes = || Duration::from_secs_f64((value * 60.0).max(0.0));
+        // Another program's number (RS-INT-13): past any clock is "never".
+        let minutes =
+            || Duration::try_from_secs_f64((value * 60.0).max(0.0)).unwrap_or(Duration::MAX);
         Some(match setting {
             "max_turn_steps" => Limit::TurnSteps(small),
             "max_turn_minutes" => Limit::TurnTime(minutes()),
@@ -152,5 +154,29 @@ mod tests {
         );
         let unknown = serde_json::from_str::<Limit>(r#"{"setting":"max_moon","value":1}"#);
         assert!(unknown.is_err());
+    }
+
+    /// A time another program wrote past any clock (`1e300` minutes) reads
+    /// as "never" instead of panicking every watcher that reads the
+    /// `turn_end`; below zero, and a NaN (which JSON cannot carry), as none.
+    #[test]
+    fn a_time_past_any_clock_reads_as_never() {
+        for setting in ["max_turn_minutes", "subagent_minutes"] {
+            let line = format!(r#"{{"setting":"{setting}","value":1e300}}"#);
+            let read = serde_json::from_str::<Limit>(&line).unwrap();
+            let time = |limit| match limit {
+                Some(Limit::TurnTime(d) | Limit::SubagentTime(d)) => d,
+                other => panic!("{setting}: {other:?}"),
+            };
+            assert_eq!(time(Some(read)), Duration::MAX);
+            for (value, want) in [
+                (f64::INFINITY, Duration::MAX),
+                (f64::MAX, Duration::MAX),
+                (-5.0, Duration::ZERO),
+                (f64::NAN, Duration::ZERO),
+            ] {
+                assert_eq!(time(Limit::of_setting(setting, value)), want, "{value}");
+            }
+        }
     }
 }

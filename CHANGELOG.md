@@ -113,6 +113,11 @@ below).
   limit as none (its `error` still says it), and a media part of a kind
   haest does not know is left out with the message kept. The words on
   their own stay strict.
+- haest-core: a `turn_end` whose `limit` named a time past any clock
+  (`{"setting":"max_turn_minutes","value":1e300}`, from another program
+  or a hand-edited stream) panicked whoever read it: `haest ctl events`,
+  `haest attach` and haest-gui. `max_turn_minutes` and `subagent_minutes`
+  past what a `Duration` holds now read as never.
 - haest-cli: `haest ctl events` and `haest attach` drew every question
   another terminal asked in the warning's color, an ANVIL block's
   included, since an `ask` frame could not say which kind it was. They now
