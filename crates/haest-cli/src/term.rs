@@ -1,6 +1,6 @@
 //! The terminal as haest's [`Ui`]: every line it is told goes into the
 //! session's stream (a `notice`, an `ask`, a subagent's frames), and the
-//! terminal shows that stream ([`show`]): lines on stderr, or every frame as
+//! terminal shows that stream ([`show()`]): lines on stderr, or every frame as
 //! a JSON line with --json. It is also the one reader of stdin at a time (the
 //! REPL prompt, or one approval ask).
 
@@ -52,11 +52,11 @@ pub(crate) struct TermUi {
     /// Where each setting got its value, for a remedy that says how to
     /// change one; None: every one at its default.
     sources: Option<Resolved>,
-    /// How far the terminal has shown the stream ([`show`]).
+    /// How far the terminal has shown the stream ([`show()`]).
     shown: watch::Sender<ShownUpTo>,
 }
 
-/// How far the terminal has shown the stream ([`show`]). Declared in this
+/// How far the terminal has shown the stream ([`show()`]). Declared in this
 /// order: the end comes after every frame.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum ShownUpTo {
@@ -161,7 +161,7 @@ impl TermUi {
     /// far ([`ShownUpTo::Through`]), or shown it to its end: the REPL opens
     /// its prompt then. A session's frames are in the stream before it says
     /// it is idle, but the terminal draws them on a task of its own
-    /// ([`show`]), and a prompt that opened before it drew the turn's last
+    /// ([`show()`]), and a prompt that opened before it drew the turn's last
     /// ones (its end comes with the idle status) had them drawn as though
     /// it were open.
     pub(crate) async fn shown_so_far(&self) {
