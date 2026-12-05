@@ -95,9 +95,7 @@ impl<'de> Deserialize<'de> for TaskStatus {
 /// is refused.
 fn status_as_written<'de, D: Deserializer<'de>>(d: D) -> Result<TaskStatus, D::Error> {
     let word = String::deserialize(d)?;
-    Ok(word
-        .parse()
-        .unwrap_or_else(|_unknown| TaskStatus::Unknown(word)))
+    Ok(word.parse().unwrap_or(TaskStatus::Unknown(word)))
 }
 
 /// One task on the list, in Claude Code's shape (camelCase on the wire).
