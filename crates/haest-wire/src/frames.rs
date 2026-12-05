@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::{
     Answer, Question, Snapshot, Token,
-    words::word_enum,
+    words::{word_enum, word_or},
     work::{JobEnd, JobInfo, TaskInfo},
 };
 
@@ -98,7 +98,9 @@ word_enum! {
 pub enum Outbound {
     /// A line for the human: haest's notices, warnings and errors.
     Notice {
-        /// How much it matters.
+        /// How much it matters. A level this haest does not know reads as
+        /// [`Level::Warning`]: the line is still shown, never dropped.
+        #[serde(deserialize_with = "level_or_warning")]
         level: Level,
         /// The line.
         text: String,
@@ -304,4 +306,9 @@ pub enum Outbound {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         code: Option<String>,
     },
+}
+
+/// A notice's `level`, [`Level::Warning`] for a word this haest does not know.
+fn level_or_warning<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Level, D::Error> {
+    word_or(d, Level::Warning)
 }

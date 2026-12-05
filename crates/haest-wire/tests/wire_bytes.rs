@@ -361,6 +361,21 @@ fn an_ask_of_a_kind_this_haest_does_not_know_reads_as_an_approval() {
     assert!("something-new".parse::<AskKind>().is_err());
 }
 
+/// A notice at a level a newer haest added is never lost: it reads as a
+/// warning, the line it is still shown, never dropped as a frame this
+/// haest cannot read (RS-INT-11).
+#[test]
+fn a_notice_at_a_level_this_haest_does_not_know_reads_as_a_warning() {
+    let newer = r#"{"type":"notice","level":"critical","text":"disk full"}"#;
+    let read: Outbound = serde_json::from_str(newer).unwrap();
+    let warning = Outbound::Notice {
+        level: Level::Warning,
+        text: "disk full".into(),
+    };
+    assert_eq!(read, warning);
+    assert!("critical".parse::<Level>().is_err());
+}
+
 /// The ask `text`, asking `kind`.
 fn ask(text: &str, kind: AskKind) -> Outbound {
     Outbound::Ask(Question::new(text, kind))

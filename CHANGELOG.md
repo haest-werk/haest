@@ -62,6 +62,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 
 ### Fixes
 
+- haest-wire: a `notice` line at a level this haest does not know (one a
+  newer haest adds) failed to read, so a peer dropped the line whole. It
+  now reads as `warning`, and the line is shown.
 - haest-cli: `haest ctl events` and `haest attach` drew every question
   another terminal asked in the warning's color, an ANVIL block's
   included, since an `ask` frame could not say which kind it was. They now
