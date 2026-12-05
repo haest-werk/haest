@@ -53,13 +53,13 @@ pub enum Dialect ("provider type") {
 /// | `cache` | [`cache`](Self::cache) | `{ "<model id>": { "minCacheableTokens"?, "ttl1h"?, "prewarmMaxTokens"?, "toolChanges"? } }` |
 ///
 /// A key this table does not list is refused
-/// ([`EntryProblem::UnknownKeys`](super::EntryProblem::UnknownKeys), naming each, and the key meant when one
-/// is close):
+/// ([`EntryProblem::UnknownKeys`](super::EntryProblem::UnknownKeys),
+/// naming each, and the key meant when one is close):
 /// read past, a misspelt `baseURL` (`baseUrl`) would send the entry's key
 /// and the conversation to the dialect's own API. So is a `baseURL`,
 /// `apiKey` or `apiKeyEnv` that is not a string
-/// ([`EntryProblem::NotAString`](super::EntryProblem::NotAString)), `null` included: an entry leaves one
-/// unset by not having the key. A `sessionHeader`, or a name in `headers`,
+/// ([`EntryProblem::NotAString`](super::EntryProblem::NotAString)),
+/// `null` included: an entry leaves one unset by not having the key. A `sessionHeader`, or a name in `headers`,
 /// that HTTP cannot carry (empty, or with a space, a `:` or another
 /// character no header name has), or a value in `headers` with a control
 /// character other than tab (a line break), fails the provider's resolve,
@@ -68,7 +68,8 @@ pub enum Dialect ("provider type") {
 ///
 /// `reasoningEffort` applies to `type: "openai"` only: send a top-level
 /// `reasoning_effort`, fitted to the listed levels
-/// ([`CompatOptions::with_reasoning_effort`](crate::CompatOptions::with_reasoning_effort)). Absent = no effort is sent.
+/// ([`CompatOptions::with_reasoning_effort`](crate::CompatOptions::with_reasoning_effort)).
+/// Absent = no effort is sent.
 /// `sessionHeader` names the header the conversation's session id goes in
 /// (the `session_header` field); a server under `opencode.ai` gets
 /// `x-opencode-session` without it.

@@ -156,8 +156,8 @@ impl fmt::Display for SetBy {
 /// A provider's setting refused when the provider is resolved, so no
 /// request goes out with it: a base URL haest-http's `check_endpoint_url`
 /// refuses, or a header HTTP cannot carry (named up to its first
-/// character a name cannot hold, never its value). Its text is where it was set; what is wrong is its
-/// source.
+/// character a name cannot hold, never its value). Its text is where it
+/// was set; what is wrong is its source.
 #[derive(Debug, thiserror::Error)]
 #[error("{from}")]
 pub(super) struct Refused<E> {
