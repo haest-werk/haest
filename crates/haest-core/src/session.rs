@@ -81,7 +81,7 @@ use serde_json::Value;
 pub use file::{JsonlSessionFile, SessionSink, SessionSinkRef};
 pub use numbers::MessageNumbers;
 pub(crate) use replay::{
-    INTERRUPTED, Line, NewerCalls, answer_interrupted, compact, interrupted, line_of,
+    INTERRUPTED, Line, answer_interrupted, compact, interrupted, line_of, parse_line,
     split_pending, summarized,
 };
 pub use replay::{ReplayedSession, replay};

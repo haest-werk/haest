@@ -3,7 +3,7 @@
 use super::{RunEnd, RunKey, ToolRecord, TurnState};
 use crate::{
     messages::{Message, ToolCall},
-    session::{Line, NewerCalls, SessionRecord, compact, split_pending},
+    session::{Line, SessionRecord, compact, parse_line, split_pending},
 };
 
 /// A durable run rebuilt from its records ([`replay_run`]): what
@@ -36,11 +36,9 @@ pub struct ReplayedRun {
     pub end: Option<RunEnd>,
     /// Lines that are not a record (a torn final line from a crash
     /// mid-write), records of a kind haest knows that do not parse, and the
-    /// run's tool results dropped because the answer with their call was
-    /// lost, as [`ReplayedSession::corrupt_lines`] counts them. What a newer
-    /// haest wrote that this one leaves out on purpose is not counted: a
-    /// message of a role it added, a part of a type it added, the result of
-    /// such a part's call.
+    /// run's tool results dropped because their call was lost, as
+    /// [`ReplayedSession::corrupt_lines`] counts them: a count above 0 may
+    /// stand for a newer haest's lines, not a torn file.
     ///
     /// [`ReplayedSession::corrupt_lines`]: crate::session::ReplayedSession::corrupt_lines
     pub corrupt_lines: usize,
@@ -135,12 +133,12 @@ impl ReplayedRun {
 /// ```
 pub fn replay_run(text: &str) -> Option<ReplayedRun> {
     let mut run: Option<ReplayedRun> = None;
-    let (mut corrupt, mut newer) = (0, NewerCalls::default());
+    let mut corrupt = 0;
     for line in text.split('\n') {
         if line.trim().is_empty() {
             continue;
         }
-        match newer.line(line) {
+        match parse_line(line) {
             Line::Record(r) => match *r {
                 SessionRecord::Run {
                     key,

@@ -43,23 +43,6 @@ where
     })
 }
 
-/// The ids of the calls a `message` record's answer holds that this haest
-/// leaves out (parts of a `type` [`AssistantPart`] has no variant for),
-/// read from the record's JSON: their results go with them.
-///
-/// [`AssistantPart`]: super::AssistantPart
-pub(crate) fn left_out_calls(record: &Value) -> impl Iterator<Item = &str> {
-    let answer = (record.get("message")).filter(|m| m.get("role") == Some(&"assistant".into()));
-    let parts = answer
-        .and_then(|m| m.get("content"))
-        .and_then(Value::as_array);
-    let left_out = |part: &&Value| {
-        (part.get("type").and_then(Value::as_str))
-            .is_some_and(|tag| !has_variant::<super::AssistantPart>("type", tag))
-    };
-    (parts.into_iter().flatten().filter(left_out)).filter_map(|part| part.get("id")?.as_str())
-}
-
 /// The entries of a list that `known` keeps, each read as a `T`.
 fn kept<'de, D, T>(d: D, known: impl Fn(&Value) -> bool) -> Result<Vec<T>, D::Error>
 where

@@ -69,9 +69,9 @@ fn an_answer_keeps_what_this_haest_knows_of_it() {
 
 /// A part a newer haest added that a result answers (a call of a kind this
 /// haest does not know) goes with its result: no provider is sent a result
-/// without its call, and the calls this haest knows keep theirs. Left out
-/// on purpose, the result is no corrupt line: it was counted as one, and a
-/// host told the human of a torn line.
+/// without its call, and the calls this haest knows keep theirs. The
+/// result is dropped as one whose call was lost is, by where it stands, and
+/// counted with them.
 #[test]
 fn a_result_whose_call_was_left_out_goes_with_it() {
     let answer = tool_answer(&[("c1", "Read", json!({"path": "a"}))]);
@@ -90,17 +90,77 @@ fn a_result_whose_call_was_left_out_goes_with_it() {
         Message::Assistant(answer),
         result("c1"),
     ];
-    assert_eq!((&s.messages[..], s.corrupt_lines), (&kept[..], 0));
-    // The same in a durable run, read alone and from a session file.
+    assert_eq!((&s.messages[..], s.corrupt_lines), (&kept[..], 1));
+    for messages in replayed_everywhere(&lines) {
+        assert_eq!(messages, kept);
+    }
+}
+
+/// What `lines` replay as: a session's messages, a durable run's read
+/// alone, and the same run's read from a session file.
+fn replayed_everywhere(lines: &[String]) -> [Vec<Message>; 3] {
     let run = r#"{"type":"run","t":1,"key":"job-1","inputHash":"0f","base":0}"#;
-    let log = [&[run.to_string()][..], &lines[..]].concat().join("\n");
-    let alone = replay_run(&log).unwrap();
-    assert_eq!((&alone.messages[..], alone.corrupt_lines), (&kept[..], 0));
-    let in_file = last_session_run(&log).unwrap();
-    assert_eq!(
-        (&in_file.messages[..], in_file.corrupt_lines),
-        (&kept[..], 0)
+    let log = [&[run.to_string()][..], lines].concat().join("\n");
+    [
+        replay(&lines.join("\n")).messages,
+        replay_run(&log).unwrap().messages,
+        last_session_run(&log).unwrap().messages,
+    ]
+}
+
+/// A newer haest's call and a later call of this haest's may share an id:
+/// providers number calls per answer (`call_0`). The later call's result is
+/// kept: it was left out as the newer call's, and the call that ran was
+/// answered as interrupted.
+#[test]
+fn a_call_that_shares_an_id_with_a_newer_haests_keeps_its_result() {
+    let fetched = message_line(
+        Message::Assistant(text_answer("fetching")),
+        with_part(json!({"type": "hosted_call", "id": "call_0", "name": "Fetch"})),
     );
+    let read = tool_answer(&[("call_0", "Read", json!({"path": "a"}))]);
+    let lines = [
+        line(Message::user("fetch it")),
+        fetched,
+        line(result("call_0")),
+        line(Message::user("read a")),
+        line(Message::Assistant(read.clone())),
+        line(result("call_0")),
+    ];
+    let kept = [
+        Message::user("fetch it"),
+        Message::Assistant(text_answer("fetching")),
+        Message::user("read a"),
+        Message::Assistant(read),
+        result("call_0"),
+    ];
+    for messages in replayed_everywhere(&lines) {
+        assert_eq!(messages, kept);
+    }
+}
+
+/// A part a newer haest added that names a call of the same answer by its
+/// id leaves that call's result in place: it was left out as the part's,
+/// and the call that ran was answered as interrupted.
+#[test]
+fn a_newer_part_that_names_a_known_call_leaves_its_result() {
+    let answer = tool_answer(&[("toolu_1", "Read", json!({"path": "a"}))]);
+    let lines = [
+        line(Message::user("read a")),
+        message_line(
+            Message::Assistant(answer.clone()),
+            with_part(json!({"type": "call_note", "id": "toolu_1"})),
+        ),
+        line(result("toolu_1")),
+    ];
+    let kept = [
+        Message::user("read a"),
+        Message::Assistant(answer),
+        result("toolu_1"),
+    ];
+    for messages in replayed_everywhere(&lines) {
+        assert_eq!(messages, kept);
+    }
 }
 
 /// A message of a role a newer haest added is left out, as a record of a

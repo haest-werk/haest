@@ -168,11 +168,12 @@ below).
   the baseline, so a resumed conversation sent another `tools` array than
   the one its later changes were made on. Now such a part or change is left
   out and the rest of its message kept; a result whose call was such a part
-  is left out with it, so no provider is sent a result without its call.
-  Left out on purpose, such a result is not counted in `corrupt_lines`
-  (`ReplayedSession`, `ReplayedRun`), and neither is a message of a role a
-  newer haest adds, which was left out before too: the terminal no longer
-  reports either as a torn line of the session file. An answer left with
+  is dropped with it, as one whose answer was lost is (by the answer it
+  follows, never by its id: ids repeat across answers), so no provider is
+  sent a result without its call, and it counts in `corrupt_lines`. A
+  message of a role a newer haest adds is left out, as before, and no
+  longer counted there. The terminal's warning for those lines no longer
+  calls them torn: they may be a newer haest's. An answer left with
   nothing to send (every part of it such a part) is
   skipped by the providers, so the tool change recorded with it now goes
   right before the next answer that says something, or, with none, is sent
