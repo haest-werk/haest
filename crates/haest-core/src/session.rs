@@ -26,8 +26,9 @@
 //! The JSON shape stays the same across haest versions, so a newer haest resumes an
 //! older one's file; a change to it is a breaking change. An older haest reads a
 //! newer one's words without losing the record: a stop reason it does not know
-//! as `error`, an effort as unchanged, a task's status as `pending`, and a
-//! media part of a kind it does not know is left out.
+//! as `error`, an effort as unchanged, a task's status kept as written
+//! ([`TaskStatus::Unknown`](crate::task_board::TaskStatus::Unknown)), and a media part of a
+//! kind it does not know is left out.
 //!
 //! PLUG POINT: [`replay`](fn@replay) is separate from writing. A host that writes the file
 //! itself (with record kinds of its own) replays it with [`replay`](fn@replay) alone:
