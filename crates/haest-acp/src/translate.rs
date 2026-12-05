@@ -2,6 +2,7 @@
 //! protocol's words. Pure: the live stream ([`crate::forward`]) and a loaded
 //! session's replay ([`crate::replay`]) both say a call this way.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use agent_client_protocol::{
@@ -190,16 +191,20 @@ pub(crate) fn stream_plan(tasks: &[TaskInfo]) -> Plan {
 /// One plan entry per task, in order. A state the protocol has no status for
 /// (a newer haest's `cancelled`) claims no work done (pending), and the
 /// entry's text says its word, so the client never shows the task as a
-/// plain to-do.
+/// plain to-do. The text is the model's words (a session file's, loaded),
+/// so it is [`approval_preview`], as a call's title is.
 fn plan_of<'t>(tasks: impl Iterator<Item = (&'t str, TaskState)>) -> Plan {
     let entry = |(subject, state): (&str, TaskState)| {
-        let (text, status) = match state {
-            TaskState::Pending => (subject.to_owned(), PlanEntryStatus::Pending),
-            TaskState::InProgress => (subject.to_owned(), PlanEntryStatus::InProgress),
-            TaskState::Completed => (subject.to_owned(), PlanEntryStatus::Completed),
-            newer => (format!("{subject} ({newer})"), PlanEntryStatus::Pending),
+        let (text, status): (Cow<'_, str>, _) = match state {
+            TaskState::Pending => (subject.into(), PlanEntryStatus::Pending),
+            TaskState::InProgress => (subject.into(), PlanEntryStatus::InProgress),
+            TaskState::Completed => (subject.into(), PlanEntryStatus::Completed),
+            newer => (
+                format!("{subject} ({newer})").into(),
+                PlanEntryStatus::Pending,
+            ),
         };
-        PlanEntry::new(text, PlanEntryPriority::Medium, status)
+        PlanEntry::new(approval_preview(&text), PlanEntryPriority::Medium, status)
     };
     Plan::new(tasks.map(entry).collect())
 }

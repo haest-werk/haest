@@ -212,6 +212,32 @@ fn a_task_status_this_haest_does_not_know_is_said_in_the_plan() {
     }
 }
 
+/// A task's subject is the model's words, and the plan an editor shows
+/// draws them: a bidi override and padding that draws blank show as their
+/// escapes, counted, in the live plan and a loaded session's alike.
+#[test]
+fn a_tasks_subject_shows_what_could_hide_part_of_it() {
+    let subject = format!("Tidy up \u{202e}~ fr- mr{}done", "\u{3164}".repeat(3000));
+    let task: Task = serde_json::from_value(json!({
+        "id": "1", "subject": subject, "status": "pending", "updatedAt": 0
+    }))
+    .unwrap();
+    let streamed = TaskInfo::new("1", subject.clone(), TaskState::Pending);
+    let plans = [
+        ("the board's", plan(&[task])),
+        ("the stream's", stream_plan(&[streamed])),
+    ];
+    for (whose, plan) in plans {
+        let said = &plan.entries[0].content;
+        assert!(
+            !said.contains(['\u{202e}', '\u{3164}']),
+            "{whose}: {said:?}"
+        );
+        assert!(said.contains(r"\u{202e}"), "{whose}: {said}");
+        assert!(said.chars().count() < 80, "{whose}: {said}");
+    }
+}
+
 #[test]
 fn an_interrupted_turn_is_cancelled_the_steps_cap_is_max_turn_requests_and_an_error_is_none() {
     assert_eq!(

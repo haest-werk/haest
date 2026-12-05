@@ -1985,6 +1985,11 @@ below).
   the editor may still hold the calls made before: a new ask's call took
   an old one's id, and the editor showed it on that card. Each such call
   now has an id of its own (`approval-` and a random UUID).
+- haest-acp: the plan an editor shows held each task's subject as the
+  model wrote it, live and in a loaded session's plan: a bidi override
+  could reorder it, and a run of characters that draw blank could push
+  the rest of it out of sight. It now goes through the escape every
+  call's title goes through.
 - haest, haest-runtime, haest-session, haest-transport, haest-bridges:
   their docs built with default features (a host's own `cargo doc`)
   linked items only another feature brings in, which rustdoc could not
