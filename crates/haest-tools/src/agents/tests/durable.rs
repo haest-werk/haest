@@ -223,17 +223,13 @@ async fn a_member_whose_run_ended_answers_from_it_without_a_model_call() {
     );
 }
 
-/// A background member cut off by a stop is taken on by the next process
-/// ([`SubagentHub::adopt`]) under its own name: it goes on from its run,
-/// SendMessage and StopAgent reach it, and its answer goes to main once,
-/// recorded so a later resume does not take it on again.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_background_member_cut_off_is_taken_on_again_and_answers_once() {
-    let store = MemoryRunStore::new();
-    let at = RunStoreRef::new(store.clone());
+/// Main's durable run `s1/1` in `store` starts the background member
+/// `scout-1`, which globs and is suspended on its next model call (a host
+/// that closes): nothing handed back.
+async fn background_member_suspended(store: &MemoryRunStore) {
     let reached = Arc::new(Notify::new());
     let bg = json!({"description": "scout", "prompt": "find txt", "run_in_background": true});
-    let mut r = durable(spawns(bg, "carry on"), globs_then_hangs(&reached), &store);
+    let mut r = durable(spawns(bg, "carry on"), globs_then_hangs(&reached), store);
     let end = r
         .main
         .run_durable(&key(), "go", &mut r.events)
@@ -247,6 +243,17 @@ async fn a_background_member_cut_off_is_taken_on_again_and_answers_once() {
         r.for_main().is_empty(),
         "a suspended member hands nothing back"
     );
+}
+
+/// A background member cut off by a stop is taken on by the next process
+/// ([`SubagentHub::adopt`]) under its own name: it goes on from its run,
+/// SendMessage and StopAgent reach it, and its answer goes to main once,
+/// recorded so a later resume does not take it on again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_background_member_cut_off_is_taken_on_again_and_answers_once() {
+    let store = MemoryRunStore::new();
+    let at = RunStoreRef::new(store.clone());
+    background_member_suspended(&store).await;
     assert_eq!(lines_with(&store, &key(), "\"agent\":\"handed\""), 0);
     assert!(load(&store, "s1/1/scout-1").await.unwrap().end.is_none());
 

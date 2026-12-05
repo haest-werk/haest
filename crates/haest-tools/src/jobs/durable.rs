@@ -116,6 +116,17 @@ pub(crate) struct JobStart {
 }
 
 /// What a Bash call that started a durable run's job records, in order.
+///
+/// A record of a kind a newer haest adds does not read as one, and is
+/// skipped as another tool's record is ([`found_jobs`]): the job is taken
+/// on from its other records and its process, as ever. That is the safe
+/// side here, the reverse of Code's and of a background Agent member's:
+/// failing closed would leave a job that still runs with nothing holding
+/// it, so its lease would end it, and its end would never be told. A
+/// skipped record cannot make a job look ended (an `ended` record with an
+/// end a newer haest adds reads as [`JobEnd::Lost`]), nor hide its end.
+/// The one cost: were the new kind to say the model took the end's notice
+/// in, the model is told of that end again, which says nothing false.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "job", rename_all = "snake_case")]
 pub(crate) enum JobRecord {

@@ -43,3 +43,25 @@ async fn a_job_that_ended_in_a_way_this_haest_does_not_know_is_still_ended() {
     );
     assert_eq!(again.get("b1").map(|j| j.status), Some(JobStatus::Lost));
 }
+
+/// A record of a kind a newer haest added is skipped, as another tool's
+/// record is, and the job is taken on from its other records and its
+/// process ([`JobRecord`] says why that is the safe side): here it ended
+/// and the model never took the notice in, so it is told, once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_record_of_a_kind_this_haest_does_not_know_is_skipped() {
+    let mut rig = Rig::new(LEASE);
+    rig.launch("echo result-42; exit 3", "call-1").await;
+    Rig::notice(&mut rig.notices).await;
+    let ended = |r: &JobRecord| matches!(r, JobRecord::Ended { .. });
+    until(3000, || rig.job_records().iter().any(ended)).await;
+    let mut records = rig.records();
+    let first = records[0].clone();
+    let moved = json!({"job": "moved", "to": "host-2"});
+    records.push(ToolRecord::new(first.key, first.call_id, moved));
+    let (again, mut notices) = hub(&rig.jobs_dir, LEASE);
+    let adopted = rig.adopt(&again, &records).await;
+    assert_eq!(adopted.told_again.len(), 1, "{adopted:?}");
+    Rig::notice(&mut notices).await;
+    assert!(notices.try_recv().is_err(), "told once");
+}

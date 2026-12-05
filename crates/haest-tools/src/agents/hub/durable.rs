@@ -54,8 +54,15 @@ pub(crate) enum AgentRecord {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         unread: Option<String>,
     },
-    /// A kind of record a newer haest added: skipped, so the call's other
-    /// records still read (RS-INT-11). Never written.
+    /// A kind of record a newer haest added, never written here: the call's
+    /// other records still read (RS-INT-11). What it says is not known
+    /// here; it may say the member is done with, its answer handed back.
+    /// So a background member with one is not taken on again
+    /// ([`SubagentHub::adopt`]), as that could hand its answer back twice;
+    /// its starter is told so instead, owed till taken in as an answer is,
+    /// so an answer still owed is never lost without a word. A foreground
+    /// member goes on with its call as ever: the call has no result yet,
+    /// so the member's answer reaches the model once, as that result.
     #[serde(other)]
     Newer,
 }
@@ -213,6 +220,25 @@ struct Found {
     handed: bool,
     /// What it had not read when it was last suspended.
     unread: Option<String>,
+    /// Its call holds a record a newer haest wrote ([`AgentRecord::Newer`]).
+    newer: bool,
+}
+
+impl Found {
+    /// A background member whose answer is owed and that is not taken on
+    /// again: a newer haest's record is among its call's
+    /// ([`AgentRecord::Newer`]).
+    fn left(&self) -> bool {
+        self.member.background && !self.handed && self.newer
+    }
+}
+
+/// What a background member's starter is told when it is not taken on
+/// again ([`Found::left`]).
+fn not_taken_on(name: &str) -> String {
+    format!(
+        "[Agent \"{name}\" is not taken on again]\n\nIts records hold one that a newer haest wrote and this one cannot read, so it does not go on: its answer may have been handed back already. If it has not reached you and you still need it, start the agent again."
+    )
 }
 
 /// Every member `records` started, with whether its answer was handed back.
@@ -226,6 +252,7 @@ fn found(records: &[ToolRecord]) -> Vec<Found> {
                 member,
                 handed: false,
                 unread: None,
+                newer: false,
             }),
             Ok(AgentRecord::Handed) => {
                 if let Some(f) = found.iter_mut().rev().find(of) {
@@ -237,8 +264,13 @@ fn found(records: &[ToolRecord]) -> Vec<Found> {
                     f.unread = unread;
                 }
             }
-            // A newer haest's kind of record, or another tool's record.
-            Ok(AgentRecord::Newer) | Err(_) => {}
+            Ok(AgentRecord::Newer) => {
+                if let Some(f) = found.iter_mut().rev().find(of) {
+                    f.newer = true;
+                }
+            }
+            // Another tool's record.
+            Err(_) => {}
         }
     }
     found
@@ -257,9 +289,12 @@ impl SubagentHub {
     /// it had not read: SendMessage and StopAgent reach it, and
     /// its answer goes to its starter, or to main, as any background
     /// answer's does. One whose run had ended hands back the answer it
-    /// ended with. A foreground member goes on when its Agent call does, in
-    /// its resumed turn: an answer for it (from a member it started) waits
-    /// for it till then, or till the host says it will not come back
+    /// ended with. One whose call holds a record a newer haest wrote is not
+    /// taken on, as that record may say its answer was handed back already:
+    /// its starter is told so, once. A foreground member goes on when its
+    /// Agent call does, in its resumed turn: an answer for it (from a member
+    /// it started) waits for it till then, or till the host says it will not
+    /// come back
     /// ([`stop_awaiting`](Self::stop_awaiting): then main gets it). Returns
     /// the names of those taken on.
     ///
@@ -268,18 +303,25 @@ impl SubagentHub {
     /// Outside a tokio runtime: each member runs on a task of its own.
     pub fn adopt(&self, records: &[ToolRecord], store: &RunStoreRef) -> Vec<String> {
         let found = found(records);
-        let adopting = |f: &Found| f.member.background && !f.handed;
+        let adopting = |f: &Found| f.member.background && !f.handed && !f.newer;
         {
             let mut members = self.lock_members();
             for f in &found {
                 members.remember(&f.member.name);
                 // A foreground one comes back when its call goes on: an
                 // answer for it waits for it till then (stop_awaiting).
-                // One whose call has its answer does not come back.
-                if !f.handed {
+                // One whose call has its answer, or one left, does not
+                // come back.
+                if !f.handed && !f.left() {
                     members.await_back(&f.member.name);
                 }
             }
+        }
+        for f in found.iter().filter(|f| f.left()) {
+            let name = &f.member.name;
+            let recorder = Recorder::for_call(store, &f.member.run, &f.call_id);
+            self.lock_members().owe(name, recorder);
+            self.hand_back(name, &f.member.parent, not_taken_on(name));
         }
         let mut adopted = Vec::new();
         for f in found.into_iter().filter(adopting) {
