@@ -63,6 +63,35 @@ fn two_agents_calls_under_one_id_hold_their_own() {
     assert_eq!(either, None, "an unnamed ask could be either's");
 }
 
+/// Another session's call under the same id makes an ask that names no
+/// subagent ambiguous only when that call is of the ask's tool: main's
+/// Bash `call_0` beside a subagent's Read `call_0` is the Bash ask's.
+#[test]
+fn an_unnamed_ask_is_on_the_one_call_of_its_tool_under_its_id() {
+    let (main, sub) = sessions();
+    let calls = Announced::default();
+    calls.told(&main, "call_0", "Bash", Some("make"), Some(&[]));
+    calls.told(&sub, "call_0", "Read", None, Some(&[]));
+    let on = calls.ask(&main, &ask("Bash", "call_0", None));
+    assert_eq!(
+        on.map(|c| (c.session, c.title)),
+        Some((main, "make".into()))
+    );
+}
+
+/// A call's tool is the one its updates name last: a stream may start a
+/// call before it has its name (an OpenAI-compatible server that sends
+/// the name in a later fragment), and an ask on it is still on it.
+#[test]
+fn a_call_holds_the_tool_it_was_named_last() {
+    let (main, _) = sessions();
+    let calls = Announced::default();
+    calls.told(&main, "c", "", None, Some(&[]));
+    calls.told(&main, "c", "Bash", Some("make"), None);
+    let on = calls.ask(&main, &ask("Bash", "c", None));
+    assert_eq!(on.map(|c| c.title).as_deref(), Some("make"));
+}
+
 /// GUARD: an ask is never shown on a call of another tool, whatever its
 /// id: it is not about that call.
 #[test]
@@ -74,13 +103,13 @@ fn an_ask_is_never_on_a_call_of_another_tool() {
     assert!(calls.ask(&main, &ask("Agent", "call_0", None)).is_some());
 }
 
-/// A call's title is its tool's name until an update names another, as
-/// the client holds it.
+/// A call's title is the one its updates named last, as the client holds
+/// it: its tool's name as it starts, then its command.
 #[test]
 fn a_call_holds_the_title_it_was_told_last() {
     let (main, _) = sessions();
     let calls = Announced::default();
-    calls.told(&main, "c", "Bash", None, Some(&[]));
+    calls.told(&main, "c", "Bash", Some("Bash"), Some(&[]));
     let title = |calls: &Announced| calls.ask(&main, &ask("Bash", "c", None)).map(|c| c.title);
     assert_eq!(title(&calls).as_deref(), Some("Bash"));
     calls.told(&main, "c", "Bash", Some("make"), None);

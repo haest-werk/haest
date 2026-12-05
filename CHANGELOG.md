@@ -144,9 +144,9 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   and its id, and an ask names its subagent (`ApprovalRequest::subagent`,
   Added): it goes on its own call, or on a call made for it when the
   editor does not show that agent's calls. A guard besides: an ask is
-  never shown on a call of another tool, nor, when it names no agent, on
-  a call whose id another session's call has too; it gets a call made for
-  it (docs/limitations.md).
+  never shown on a call of another tool, nor, when it names no subagent,
+  on a call whose id another session's call of the same tool has too; it
+  gets a call made for it (docs/limitations.md).
 - haest-acp: an approval ask on a command the client was told of showed
   the command only as the call's title, the model's command. A mod may
   rewrite a command before the gate judges it (a hook's `updatedInput`),

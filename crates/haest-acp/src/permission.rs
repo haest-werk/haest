@@ -49,7 +49,6 @@ pub(crate) struct AcpPrompter {
 
 /// The tool call an ask is shown on.
 struct On<'t> {
-    id: String,
     /// The call as the client holds it.
     call: OnCall,
     /// The call made for the ask, when it is one: nothing else tells it
@@ -92,27 +91,23 @@ impl AcpPrompter {
     /// on this session (a call of a subagent the client is not shown, a mod
     /// file's load, an ask [`Announced::ask`] does not trust on a call).
     fn call_for<'t>(&self, tell: &'t Teller, req: &ApprovalRequest) -> On<'t> {
-        if let Some(id) = &req.tool_use_id
-            && let Some(call) = self.announced.ask(&tell.session, req)
-        {
-            let (id, made) = (id.clone(), None);
-            return On { id, call, made };
+        if let Some(call) = self.announced.ask(&tell.session, req) {
+            return On { call, made: None };
         }
-        let id = made_id();
-        let new = made(id.clone(), req);
+        let new = made(made_id(), req);
         let call = OnCall {
             session: tell.session.clone(),
+            id: new.tool_call_id.to_string(),
             title: new.title.clone(),
             content: Vec::new(),
         };
         tell.tell(SessionUpdate::ToolCall(new));
         let made = MadeCall {
             tell,
-            id: id.clone(),
+            id: call.id.clone(),
             answer: None,
         };
         On {
-            id,
             call,
             made: Some(made),
         }
@@ -136,9 +131,9 @@ impl Prompter for AcpPrompter {
         // Everything the stream holds is told first, so the client has the
         // call this ask holds up.
         self.relay.reached(self.hub.last_seq()).await;
-        let On { id, call, mut made } = self.call_for(tell, req);
+        let On { call, mut made } = self.call_for(tell, req);
         let session = call.session.clone();
-        let call = asked(id, call, req);
+        let call = asked(call, req);
         let options = vec![
             PermissionOption::new(ALLOW, "Allow", PermissionOptionKind::AllowOnce),
             PermissionOption::new(ALWAYS, "Allow always", PermissionOptionKind::AllowAlways),
@@ -186,10 +181,14 @@ fn shell(req: &ApprovalRequest) -> bool {
 /// not located: its title names it.
 fn made(id: String, req: &ApprovalRequest) -> AcpCall {
     let shell = shell(req);
-    let (kind, title) = match req.input_preview.as_str() {
-        command if shell && !command.is_empty() => (ToolKind::Execute, command),
-        _ if shell => (ToolKind::Execute, req.tool_name.as_str()),
-        _ => (ToolKind::Other, req.tool_name.as_str()),
+    let kind = if shell {
+        ToolKind::Execute
+    } else {
+        ToolKind::Other
+    };
+    let title = match req.input_preview.as_str() {
+        command if shell && !command.is_empty() => command,
+        _ => req.tool_name.as_str(),
     };
     let call = AcpCall::new(id, shown(title))
         .kind(kind)
@@ -203,8 +202,8 @@ fn made(id: String, req: &ApprovalRequest) -> AcpCall {
     }
 }
 
-/// The ask on call `id` as the dialog shows it: what the client holds of
-/// the `call` (an edit's diff), else `req`'s preview where the call's title
+/// The ask on `call` as the dialog shows it: what the client holds of the
+/// call (an edit's diff), else `req`'s preview where the call's title
 /// is not it (a mod file's content, a plan, a command a mod rewrote after
 /// the model wrote it: the gate judges the command that runs); then why
 /// `req` asks. The protocol's update replaces a call's whole content, so
@@ -216,8 +215,9 @@ fn made(id: String, req: &ApprovalRequest) -> AcpCall {
 /// block, written as [`shown`]: a code block keeps every space and does
 /// not wrap, so its padding is counted. A plan is Markdown,
 /// [`approval_text`], whose renderer folds runs of space.
-fn asked(id: String, call: OnCall, req: &ApprovalRequest) -> ToolCallUpdate {
+fn asked(call: OnCall, req: &ApprovalRequest) -> ToolCallUpdate {
     let OnCall {
+        id,
         title,
         content: mut held,
         ..

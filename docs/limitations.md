@@ -546,12 +546,12 @@ Approval asks:
   Completed says the human allowed it, not that what the ask held up then
   ran well.
 - An ask names the subagent whose call it holds up, never the
-  conversation's own agent, so an editor cannot tell an ask of the main
-  agent's from one a mod made without naming its agent. When a subagent
-  still holds a call with the same id (a provider that numbers its calls
-  per answer), the main agent's ask goes on a call made for it, titled
-  with its command or its tool, its preview in the dialog: never on a
-  call that could be the other agent's.
+  conversation's own agent, so haest cannot tell an ask of the main
+  agent's from one a mod made without naming its subagent. When a
+  subagent still holds a call of the same tool with the same id (a
+  provider that numbers its calls per answer), the main agent's ask goes
+  on a call made for it, titled with its command or its tool, its preview
+  in the dialog: never on a call that could be the other agent's.
 
 Elsewhere:
 

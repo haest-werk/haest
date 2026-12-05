@@ -177,7 +177,7 @@ pub(crate) fn subagent_session(main: &SessionId, agent: &str) -> SessionId {
 pub(crate) struct Announced(Arc<Mutex<HashMap<(SessionId, String), Held>>>);
 
 /// What the client holds of a call that has not run.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(crate) struct Held {
     /// Its tool, as the model called it.
     tool: String,
@@ -195,6 +195,7 @@ pub(crate) struct Held {
 pub(crate) struct OnCall {
     /// The session it is on.
     pub(crate) session: SessionId,
+    pub(crate) id: String,
     pub(crate) title: String,
     pub(crate) content: Vec<ToolCallContent>,
 }
@@ -212,9 +213,10 @@ impl Announced {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The client was told of call `id` of `tool` on `session`, and that
-    /// its title is `title` and its content `content`, each when the update
-    /// says it: an update's replaces the call's.
+    /// The client was told of call `id` on `session`: that it is of
+    /// `tool`, titled `title`, holding `content`, each when the update says
+    /// it (a tool's name is not empty), as an update's replaces the call's.
+    /// A stream may start a call before it has its tool's name.
     pub(crate) fn told(
         &self,
         session: &SessionId,
@@ -224,13 +226,10 @@ impl Announced {
         content: Option<&[ToolCallContent]>,
     ) {
         let mut calls = self.calls();
-        let key = (session.clone(), id.to_string());
-        let held = calls.entry(key).or_insert_with(|| Held {
-            tool: tool.to_string(),
-            title: tool.to_string(),
-            content: Vec::new(),
-            asked: false,
-        });
+        let held = calls.entry((session.clone(), id.to_string())).or_default();
+        if !tool.is_empty() {
+            tool.clone_into(&mut held.tool);
+        }
         if let Some(title) = title {
             title.clone_into(&mut held.title);
         }
@@ -248,9 +247,10 @@ impl Announced {
     ///
     /// GUARD, past the fix that the ask names its subagent: None too when
     /// the call is held under another tool than the ask's (the ask is not
-    /// about it), or when the ask names no subagent and a call with that id
-    /// is held on another session as well (it may be either's). A made call
-    /// shows the ask's own preview, never another call's.
+    /// about it), or when the ask names no subagent and a call of its tool
+    /// with that id is held on another session as well (it may be
+    /// either's). A made call shows the ask's own preview, never another
+    /// call's.
     pub(crate) fn ask(&self, main: &SessionId, req: &ApprovalRequest) -> Option<OnCall> {
         let id = req.tool_use_id.as_ref()?;
         let session = match &req.subagent {
@@ -258,18 +258,20 @@ impl Announced {
             None => main.clone(),
         };
         let mut calls = self.calls();
-        let elsewhere = |(on, other): &(SessionId, String)| other == id && *on != session;
-        if req.subagent.is_none() && calls.keys().any(elsewhere) {
-            return None;
-        }
-        let held = calls.get_mut(&(session.clone(), id.clone()))?;
-        if held.tool != req.tool_name {
-            return None;
-        }
+        let ambiguous = req.subagent.is_none()
+            && calls.iter().any(|((on, other), held)| {
+                other == id && *on != session && held.tool == req.tool_name
+            });
+        let key = (session, id.clone());
+        let held = calls
+            .get_mut(&key)
+            .filter(|h| !ambiguous && h.tool == req.tool_name)?;
         held.asked = true;
+        let (session, id) = key;
         let (title, content) = (held.title.clone(), held.content.clone());
         Some(OnCall {
             session,
+            id,
             title,
             content,
         })

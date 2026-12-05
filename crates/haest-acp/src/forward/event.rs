@@ -50,7 +50,8 @@ impl Forwarder {
                     .kind(kind)
                     .status(ToolCallStatus::Pending);
                 said.started.insert(id.clone());
-                self.announced.told(session, id, name, None, Some(&[]));
+                self.announced
+                    .told(session, id, name, Some(name), Some(&[]));
                 self.tell.send(session, SessionUpdate::ToolCall(call));
             }
             LoopEvent::Assistant { message } => self.answer(session, said, message),

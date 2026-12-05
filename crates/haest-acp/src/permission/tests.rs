@@ -55,10 +55,11 @@ fn rendered(markdown: &str) -> String {
 fn shown(mut call: AcpCall, req: &ApprovalRequest) -> AcpCall {
     let held = OnCall {
         session: SessionId::from("s"),
+        id: call.tool_call_id.to_string(),
         title: call.title.clone(),
         content: call.content.clone(),
     };
-    let ask = asked(call.tool_call_id.to_string(), held, req);
+    let ask = asked(held, req);
     call.update(ask.fields);
     call
 }
