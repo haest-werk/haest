@@ -1,6 +1,7 @@
 //! The headers a custom provider sends: its own, the session header, and
 //! the names and values an entry may set.
 
+use haest_core::KeySource;
 use haest_http::__private::HeaderRefused;
 use serde_json::json;
 
