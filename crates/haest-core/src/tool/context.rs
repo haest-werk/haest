@@ -45,6 +45,7 @@ pub struct ToolContext {
     pub(crate) services: ToolServicesRef,
     pub(crate) context_room_tokens: Option<u64>,
     pub(crate) tool_call_id: Option<String>,
+    pub(crate) agent: Option<String>,
     pub(crate) spill_dir: Option<PathBuf>,
     pub(crate) run_key: Option<RunKey>,
     /// The durable run's journal, where [`Self::recorder`] writes.
@@ -71,6 +72,7 @@ impl ToolContext {
             services: NoServices.into(),
             context_room_tokens: None,
             tool_call_id: None,
+            agent: None,
             spill_dir: None,
             run_key: None,
             journal: None,
@@ -113,6 +115,14 @@ impl ToolContext {
     /// This call's id; None when a tool is run outside the loop.
     pub fn tool_call_id(&self) -> Option<&str> {
         self.tool_call_id.as_deref()
+    }
+
+    /// The subagent this call is one of, by its id
+    /// ([`AgentDeps::agent`](crate::AgentDeps::agent)); None for the
+    /// conversation's own agent's calls, and outside the loop. Two
+    /// agents' calls may share an id: the two tell a call apart.
+    pub fn agent(&self) -> Option<&str> {
+        self.agent.as_deref()
     }
 
     /// Where results too big for the context are written.
@@ -252,6 +262,13 @@ impl ToolContext {
     #[must_use]
     pub fn with_tool_call_id(mut self, id: impl Into<String>) -> Self {
         self.tool_call_id = Some(id.into());
+        self
+    }
+
+    /// This context for a call of the subagent `id` ([`Self::agent`]).
+    #[must_use]
+    pub fn with_agent(mut self, id: impl Into<String>) -> Self {
+        self.agent = Some(id.into());
         self
     }
 

@@ -46,7 +46,7 @@ impl Forwarder {
                     .kind(kind)
                     .status(ToolCallStatus::Pending);
                 said.started.insert(id.clone());
-                self.announced.told(session, id, Some(&[]));
+                self.announced.told(session, id, name, Some(&[]));
                 self.tell.send(session, SessionUpdate::ToolCall(call));
             }
             LoopEvent::Assistant { message } => self.answer(session, said, message),
@@ -98,11 +98,12 @@ impl Forwarder {
             let update = if said.started.contains(&call.id) {
                 let fields = call_fields(call, &kind, &self.cwd).status(running);
                 let content = fields.content.as_deref();
-                self.announced.told(session, &call.id, content);
+                self.announced.told(session, &call.id, &call.name, content);
                 SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(call.id.clone(), fields))
             } else {
                 let entry = new_call(call, &kind, &self.cwd, running);
-                self.announced.told(session, &call.id, Some(&entry.content));
+                let content = Some(&entry.content[..]);
+                self.announced.told(session, &call.id, &call.name, content);
                 SessionUpdate::ToolCall(entry)
             };
             self.tell.send(session, update);
@@ -119,7 +120,7 @@ impl Forwarder {
         output: &ToolOutput,
     ) {
         let kind = self.kind(&call.name);
-        let held = self.announced.ran(&call.id);
+        let held = self.announced.ran(session, &call.id);
         if held.is_none() {
             let entry = new_call(call, &kind, &self.cwd, ToolCallStatus::InProgress);
             self.tell.send(session, SessionUpdate::ToolCall(entry));

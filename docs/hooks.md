@@ -180,6 +180,7 @@ Fires before every tool call, a subagent's too. Rewrites chain: each hook sees t
     "readOnly": false
   },
   "ctx": {
+    "agent": "haest-reviewer-19af0c2d7e01",
     "cwd": "/home/me/project",
     "toolCallId": "toolu_01"
   },
@@ -199,6 +200,7 @@ Fires before every tool call, a subagent's too. Rewrites chain: each hook sees t
 | `call.readOnly` | the tool declares it changes nothing |
 | `ctx.cwd` | the conversation's working directory |
 | `ctx.toolCallId` | the call's id; `null` when the loop gave it none |
+| `ctx.agent` | the subagent the call is one of, by its id; left out for the conversation's own agent. A subagent's call may have the id of another agent's |
 | `session.id` | the session's id, as the host names it. `session` is left out when the host names none |
 | `session.transcriptPath` | the host's transcript of the session; left out when it keeps none |
 
@@ -268,6 +270,7 @@ An output carries more fields when the tool set them: `title`, `result`, `struct
     "readOnly": false
   },
   "ctx": {
+    "agent": "haest-reviewer-19af0c2d7e01",
     "cwd": "/home/me/project",
     "toolCallId": "toolu_01"
   },
@@ -292,6 +295,7 @@ An output carries more fields when the tool set them: `title`, `result`, `struct
 | `call.readOnly` | the tool declares it changes nothing |
 | `ctx.cwd` | the conversation's working directory |
 | `ctx.toolCallId` | the call's id; `null` when the loop gave it none |
+| `ctx.agent` | the subagent the call is one of, by its id; left out for the conversation's own agent. A subagent's call may have the id of another agent's |
 | `output.content` | what the model reads |
 | `output.isError` | the call failed; `content` says why |
 | `output.sized` | the tool fit `content` to its own budget, so haest does not spill it to a file |

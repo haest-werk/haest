@@ -93,13 +93,13 @@ fn ended(answer: Option<ApprovalAnswer>) -> ToolCallStatus {
 
 impl AcpPrompter {
     /// The tool call the ask is shown on: the call it holds up when the
-    /// client knows it, in the session it is on (a subagent's own, for a
-    /// client that takes subagents), else one made for the ask on this
-    /// session (a call of a subagent the client is not shown, a mod file's
-    /// load).
+    /// client knows it, in the session it is on (its agent's: a subagent's
+    /// own, for a client that takes subagents), else one made for the ask
+    /// on this session (a call of a subagent the client is not shown, a mod
+    /// file's load, an ask [`Announced::ask`] does not trust on a call).
     fn call_for<'t>(&self, tell: &'t Teller, req: &ApprovalRequest) -> On<'t> {
         if let Some(id) = &req.tool_use_id
-            && let Some((session, held)) = self.announced.ask(id)
+            && let Some((session, held)) = self.announced.ask(&tell.session, req)
         {
             let (id, made) = (id.clone(), None);
             return On {

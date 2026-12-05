@@ -15,6 +15,7 @@ use agent_client_protocol::{
     Error,
     v1::schema::{ClientCapabilities, SessionId, ToolCallContent},
 };
+use haest_mods::ApprovalRequest;
 use haest_runtime::{HubUi, Runtime};
 use haest_session::SessionHandle;
 use tokio::{sync::watch, task::JoinHandle};
@@ -159,20 +160,27 @@ impl Relay {
     }
 }
 
+/// The child session the subagent `agent` of the conversation on `main` is
+/// told on, for a client that takes subagents.
+pub(crate) fn subagent_session(main: &SessionId, agent: &str) -> SessionId {
+    SessionId::from(format!("{}:{agent}", main.0))
+}
+
 /// The tool calls the client has been told of that have not run yet, by
-/// id, each with what it holds of it: an approval ask on one of them is
-/// shown on it, in its session, and says its content again, since the
-/// ask's content replaces the call's. A call's id is its provider's, which
-/// is unique across a conversation's agents.
+/// the session each is on and its id, with what the client holds of it:
+/// an approval ask on one of them is shown on it, in its session, and says
+/// its content again, since the ask's content replaces the call's. A
+/// call's id is its provider's, unique among one agent's calls only: a
+/// provider that numbers its calls per answer gives a subagent's calls
+/// the ids of its parent's, and the session tells the two apart.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Announced(Arc<Mutex<HashMap<String, Held>>>);
+pub(crate) struct Announced(Arc<Mutex<HashMap<(SessionId, String), Held>>>);
 
 /// What the client holds of a call that has not run.
 #[derive(Debug)]
 pub(crate) struct Held {
-    /// The session it is on: the conversation's, or a subagent's child
-    /// session for a client that takes subagents.
-    session: SessionId,
+    /// Its tool, as the model called it.
+    tool: String,
     /// Its content as the forwarder told it (an edit's diff).
     content: Vec<ToolCallContent>,
     /// An ask on it replaced that content with the ask's own.
@@ -188,17 +196,24 @@ impl Held {
 }
 
 impl Announced {
-    fn calls(&self) -> MutexGuard<'_, HashMap<String, Held>> {
+    fn calls(&self) -> MutexGuard<'_, HashMap<(SessionId, String), Held>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The client was told of call `id` on `session`, and that its content
-    /// is `content` when there is one: an update's content replaces the
-    /// call's.
-    pub(crate) fn told(&self, session: &SessionId, id: &str, content: Option<&[ToolCallContent]>) {
+    /// The client was told of call `id` of `tool` on `session`, and that
+    /// its content is `content` when there is one: an update's content
+    /// replaces the call's.
+    pub(crate) fn told(
+        &self,
+        session: &SessionId,
+        id: &str,
+        tool: &str,
+        content: Option<&[ToolCallContent]>,
+    ) {
         let mut calls = self.calls();
-        let held = calls.entry(id.to_string()).or_insert_with(|| Held {
-            session: session.clone(),
+        let key = (session.clone(), id.to_string());
+        let held = calls.entry(key).or_insert_with(|| Held {
+            tool: tool.to_string(),
             content: Vec::new(),
             asked: false,
         });
@@ -207,20 +222,45 @@ impl Announced {
         }
     }
 
-    /// An ask goes out on call `id`: the session the call is on, and the
-    /// content the client holds of it, which the ask's own replaces; None
-    /// when it was not told of the call, or the call has run.
-    pub(crate) fn ask(&self, id: &str) -> Option<(SessionId, Vec<ToolCallContent>)> {
+    /// An ask goes out on the call `req` holds up, of the conversation on
+    /// `main`: the session that call is on (its agent's, `req.agent`), and
+    /// the content the client holds of it, which the ask's own replaces.
+    /// None when the client was not told of that call, or it has run: the
+    /// ask goes on a call made for it.
+    ///
+    /// GUARD, past the fix that the ask names its agent: None too when the
+    /// call is held under another tool than the ask's (the ask is not about
+    /// it), or when the ask names no agent and a call with that id is held
+    /// on another session as well (it may be either's). A made call shows
+    /// the ask's own preview, never another call's.
+    pub(crate) fn ask(
+        &self,
+        main: &SessionId,
+        req: &ApprovalRequest,
+    ) -> Option<(SessionId, Vec<ToolCallContent>)> {
+        let id = req.tool_use_id.as_ref()?;
+        let session = match &req.agent {
+            Some(agent) => subagent_session(main, agent),
+            None => main.clone(),
+        };
         let mut calls = self.calls();
-        let held = calls.get_mut(id)?;
+        let elsewhere = |(on, other): &(SessionId, String)| other == id && *on != session;
+        if req.agent.is_none() && calls.keys().any(elsewhere) {
+            return None;
+        }
+        let held = calls.get_mut(&(session.clone(), id.clone()))?;
+        if held.tool != req.tool_name {
+            return None;
+        }
         held.asked = true;
-        Some((held.session.clone(), held.content.clone()))
+        Some((session, held.content.clone()))
     }
 
-    /// Call `id` has run: no ask comes on it any more, so what it held is
-    /// let go, and handed back; None when the client was not told of it.
-    pub(crate) fn ran(&self, id: &str) -> Option<Held> {
-        self.calls().remove(id)
+    /// Call `id` on `session` has run: no ask comes on it any more, so what
+    /// it held is let go, and handed back; None when the client was not
+    /// told of it.
+    pub(crate) fn ran(&self, session: &SessionId, id: &str) -> Option<Held> {
+        self.calls().remove(&(session.clone(), id.to_string()))
     }
 
     /// The turn of the agent whose calls are on `session` has ended: a call
@@ -229,44 +269,9 @@ impl Announced {
     /// so it is let go. Another agent's calls (a subagent's that runs on)
     /// stay.
     pub(crate) fn ended(&self, session: &SessionId) {
-        self.calls().retain(|_, held| held.session != *session);
+        self.calls().retain(|(on, _), _| on != session);
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A turn's end lets go of what its agent's calls held, the ones that
-    /// will never get a result too (a failed answer's, a durable run's
-    /// renamed ids): an agent still running keeps its own.
-    #[test]
-    fn a_turns_end_lets_go_of_its_agents_calls() {
-        let (main, sub) = (SessionId::from("s"), SessionId::from("s:sub"));
-        let calls = Announced::default();
-        calls.told(&main, "stripped", Some(&[]));
-        calls.told(&sub, "running", Some(&[]));
-        calls.ended(&main);
-        assert!(calls.ask("stripped").is_none(), "it will never run");
-        let (session, _) = calls.ask("running").expect("the subagent runs on");
-        assert_eq!(session, sub);
-    }
-
-    /// An ask on a call marks it, and its result hands back what it held
-    /// before the ask, once.
-    #[test]
-    fn a_call_that_ran_hands_back_what_it_held_once() {
-        let main = SessionId::from("s");
-        let calls = Announced::default();
-        calls.told(&main, "c", Some(&[ToolCallContent::from("the diff")]));
-        calls.told(&main, "c", None);
-        let (_, held) = calls.ask("c").expect("told");
-        assert_eq!(held, [ToolCallContent::from("the diff")]);
-        let ran = calls.ran("c").expect("told");
-        assert_eq!(ran.before_ask(), Some(held));
-        assert!(calls.ran("c").is_none());
-        calls.told(&main, "d", Some(&[]));
-        let ran = calls.ran("d").expect("told");
-        assert_eq!(ran.before_ask(), None, "no ask: nothing to put back");
-    }
-}
+mod tests;

@@ -58,7 +58,7 @@ the build's gates.
 `compact` is `true` or `{ instructions }`: the instructions are added to haest's own summary
 prompt ("keep every file path"). Each payload's JSON shape is on its type in
 [payload.rs](../crates/haest-mods/src/payload.rs): `tool.before` gets
-`{ call: { name, input, readOnly }, ctx: { cwd, toolCallId } }`, the loop events get
+`{ call: { name, input, readOnly }, ctx: { cwd, toolCallId, agent? } }`, the loop events get
 `{ modelSpec, effort, historyLength, contextTokens, contextWindow }` (`contextTokens` is what
 the last answer's request held, the number to compact on; `contextWindow` is the model's
 window from the host's turn caps (the CLI's: the `context_window` setting, else the catalog's),

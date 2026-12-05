@@ -161,3 +161,40 @@ fn the_context_window_is_the_turn_caps_else_the_catalogs() {
     agent.map_deps(|d| d.with_turn_caps(caps(0)));
     assert_eq!(agent.context_window(), Some(200_000), "0 is unknown");
 }
+
+/// A subagent's deps name it (`AgentDeps::with_agent`): every one of its
+/// calls carries its id, so an ask on one names whose it is. Another
+/// agent's call may have the same id.
+#[tokio::test]
+async fn a_subagents_calls_carry_its_id() {
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let tool = {
+        let seen = seen.clone();
+        FnTool::arc("Echo", false, move |_, ctx| {
+            let seen = seen.clone();
+            async move {
+                seen.lock().unwrap().push(ctx.agent().map(str::to_string));
+                Ok(crate::ToolOutput::text("ok"))
+            }
+        })
+    };
+    let p = ScriptedProvider::new([
+        echo("call_0", json!({})),
+        text_answer("done"),
+        echo("call_0", json!({})),
+        text_answer("done"),
+    ]);
+    let tools = Some(vec![tool]);
+    let (mut agent, _) = agent_with(
+        &p,
+        Opts {
+            tools,
+            ..Default::default()
+        },
+    );
+    collect(&mut agent, "go").await;
+    agent.map_deps(|d| d.with_agent("sub-1"));
+    assert_eq!(agent.deps().agent(), Some("sub-1"));
+    collect(&mut agent, "go").await;
+    assert_eq!(*seen.lock().unwrap(), [None, Some("sub-1".to_string())]);
+}

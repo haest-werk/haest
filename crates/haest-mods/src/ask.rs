@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 /// [`ModUi::ask`](crate::ModUi::ask).
 ///
 /// A mod file builds one as the `req` of `haest.ask(req, signal)`, in
-/// camelCase: `{ toolName, description, inputPreview, toolUseId?, key? }`.
+/// camelCase: `{ toolName, description, inputPreview, toolUseId?, agent?, key? }`.
 /// More may come: a native mod builds one with [`new`](Self::new) and a
 /// `with_*` setter per further part, the preview included, so the command
 /// and the question can never be swapped.
@@ -44,6 +44,15 @@ pub struct ApprovalRequest {
     /// The tool call this ask holds up, when the mod knows it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_use_id: Option<String>,
+    /// The subagent whose call this ask holds up, by its id
+    /// ([`ToolContext::agent`](haest_core::ToolContext::agent)); None for
+    /// the conversation's own agent. Two agents' calls may share an id
+    /// (a provider that numbers its calls per answer), so a front end
+    /// that shows the ask on its call finds that call by both. A mod
+    /// file's ask under a call's `ctx.signal` names the call's agent
+    /// when it names none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
     /// What the human's ALWAYS on this ask covers (asks with the same tool and key
     /// answer themselves); None = the description. A Bash ask uses the exact command.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -60,6 +69,7 @@ impl ApprovalRequest {
             description: description.into(),
             input_preview: String::new(),
             tool_use_id: None,
+            agent: None,
             key: None,
         }
     }
@@ -76,6 +86,15 @@ impl ApprovalRequest {
     #[must_use]
     pub fn with_tool_use_id(mut self, id: impl Into<String>) -> Self {
         self.tool_use_id = Some(id.into());
+        self
+    }
+
+    /// The tool call this ask holds up, `ctx`'s: its id and, for a
+    /// subagent's call, its agent. Nothing for a context outside the loop.
+    #[must_use]
+    pub fn on_call(mut self, ctx: &haest_core::ToolContext) -> Self {
+        self.tool_use_id = ctx.tool_call_id().map(str::to_string);
+        self.agent = ctx.agent().map(str::to_string);
         self
     }
 

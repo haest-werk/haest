@@ -16,7 +16,12 @@ use haest_session::{Body, Frame, Subscription};
 use haest_wire::{Level, Outbound, Snapshot, TaskInfo};
 use tokio::sync::{oneshot, watch};
 
-use crate::{config, state::Announced, tell::Teller, translate::stream_plan};
+use crate::{
+    config,
+    state::{Announced, subagent_session},
+    tell::Teller,
+    translate::stream_plan,
+};
 
 mod event;
 
@@ -146,7 +151,7 @@ impl Forwarder {
             }) => {
                 let parent = self.named.get(parent).cloned();
                 let parent = parent.unwrap_or_else(|| self.tell.session.clone());
-                let session = SessionId::from(format!("{}:{id}", self.tell.session.0));
+                let session = subagent_session(&self.tell.session, id);
                 let started = SubagentUpdate::new(session.clone())
                     .title(name.clone())
                     .description(description.clone())

@@ -121,22 +121,27 @@ async fn the_ask_shows_the_whole_command_however_long() {
 }
 
 /// The ask names the tool call it holds up, so a prompter shows it on that
-/// call; a call run outside the loop has no id, and the ask names none.
+/// call: its id, and a subagent's call's agent, since two agents' calls may
+/// share an id. A call run outside the loop has neither, and the ask names
+/// none.
 #[tokio::test]
 async fn the_ask_names_the_call_it_holds_up() {
-    let ui = TestUi::answering([ApprovalDecision::Deny, ApprovalDecision::Deny]);
+    let deny = ApprovalDecision::Deny;
+    let ui = TestUi::answering([deny, deny, deny]);
     let mods = Mods::new(env(ui.clone(), WorkspaceMode::Real), [ApprovalMod::new()]);
     let tools = wrapped(mods, Tools::from_iter([Probe::new("Bash")]));
 
     let in_the_loop = ctx().with_tool_call_id("call-7");
-    let _ = tools[0]
-        .execute(bash_call("rm -rf build"), &in_the_loop)
-        .await;
-    let _ = tools[0].execute(bash_call("rm -rf build"), &ctx()).await;
+    let in_a_subagent = ctx().with_tool_call_id("call-7").with_agent("sub-1");
+    for at in [in_the_loop, in_a_subagent, ctx()] {
+        let _ = tools[0].execute(bash_call("rm -rf build"), &at).await;
+    }
 
     let asks = ui.asks();
-    assert_eq!(asks[0].tool_use_id.as_deref(), Some("call-7"));
-    assert_eq!(asks[1].tool_use_id, None);
+    let named = |a: &ApprovalRequest| (a.tool_use_id.clone(), a.agent.clone());
+    let named: Vec<_> = asks.iter().map(named).collect();
+    let (call, sub) = (Some("call-7".to_string()), Some("sub-1".to_string()));
+    assert_eq!(named, [(call.clone(), None), (call, sub), (None, None)]);
 }
 
 #[tokio::test]

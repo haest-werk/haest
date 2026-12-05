@@ -523,6 +523,13 @@ Approval asks:
   open it, unless the file's path holds a character `approval_text`
   escapes: a location is the real path, which the editor draws its own
   way. Then only the call's title, escaped, names the file.
+- An ask names the subagent whose call it holds up, never the
+  conversation's own agent, so an editor cannot tell an ask of the main
+  agent's from one a mod made without naming its agent. When a subagent
+  still holds a call with the same id (a provider that numbers its calls
+  per answer), the main agent's ask goes on a call made for it, titled
+  with its command or its tool, its preview in the dialog: never on a
+  call that could be the other agent's.
 
 Elsewhere:
 

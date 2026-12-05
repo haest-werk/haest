@@ -173,7 +173,10 @@ impl SubagentHub {
             tools: source.clone(),
             note,
         };
-        let deps = AgentDeps::new(base.with_turn_caps(child_caps), source, prompt);
+        // Its calls carry its id: a provider that numbers its calls per
+        // answer gives them the ids its parent's have.
+        let deps =
+            AgentDeps::new(base.with_turn_caps(child_caps), source, prompt).with_agent(&run.id);
         let mut opts = AgentOptions::new(model_spec);
         if let Some(effort) = effort {
             opts = opts.with_effort(effort);

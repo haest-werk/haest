@@ -38,6 +38,7 @@ impl Agent {
             services: self.deps.shared().services().clone(),
             context_room_tokens: None,
             tool_call_id: None,
+            agent: self.deps.agent().map(str::to_string),
             spill_dir: self.deps.shared().spill_dir().map(Path::to_path_buf),
             run_key: t.journal.as_ref().map(|j| j.key().clone()),
             journal: t.journal.clone(),

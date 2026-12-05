@@ -27,6 +27,16 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   haest-cli's approval question always drew its text with, now in one
   place that haest-cli, haest-gui and haest-acp all draw approval text
   through (Fixes, below).
+- A subagent's tool calls say whose they are: `AgentDeps::with_agent`
+  and `agent` (haest-core), set by haest-tools for every subagent to the
+  id its events go out under; `ToolContext::agent` and `with_agent`;
+  `ApprovalRequest::agent` and `ApprovalRequest::on_call(ctx)`, which
+  names the call's id and agent at once (haest-mods' approval and plan
+  asks use it); `ToolCallContext::agent`, a mod file's and a hook's
+  `ctx.agent` (left out for the conversation's own agent). A mod file's
+  `haest.ask(req, ctx.signal)` names the call's agent when `req` names
+  none. Two agents' calls may share an id: a provider that numbers its
+  calls per answer gives every answer `call_0` (Fixes, below).
 
 ### Fixes
 
@@ -109,6 +119,22 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
   conversation's session, while the call is on the subagent's own child
   session, so the editor looked for the call in the wrong session. The
   ask now goes out on the session that holds the call.
+- haest-acp: an approval ask found the call it holds up by the call's
+  id alone, but a provider that numbers its calls per answer gives a
+  subagent's calls the ids of its parent's. A subagent's command asked
+  under the id of the main agent's Agent call that runs it went out on
+  that Agent call, and the dialog showed no command at all; 0.11.1 did
+  this already, for every editor. Its result then let go of the main
+  agent's call, whose own result told the editor of it a second time.
+  And with two agents' edits or writes under one id, the later one's diff
+  replaced the earlier one's, so the human could allow one write while
+  reading the other's diff. A call is now held by the session it is on
+  and its id, and an ask names its agent (`ApprovalRequest::agent`,
+  Added): it goes on its own call, or on a call made for it when the
+  editor does not show that agent's calls. A guard besides: an ask is
+  never shown on a call of another tool, nor, when it names no agent, on
+  a call whose id another session's call has too; it gets a call made for
+  it (docs/limitations.md).
 
 ## 0.11.1 (2026-12-05)
 

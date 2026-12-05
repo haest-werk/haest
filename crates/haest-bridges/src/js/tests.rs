@@ -219,6 +219,42 @@ async fn a_mod_asks_the_human_and_their_answer_decides() {
     );
 }
 
+/// An ask under a subagent's call's `ctx.signal` names that subagent
+/// (`ctx.agent`), since another agent's call may have the call's id; one
+/// that names an agent keeps it, and the conversation's own call names
+/// none.
+#[tokio::test]
+async fn an_ask_under_ctx_signal_names_the_calls_agent() {
+    let source = r#"export default function (haest) {
+      haest.on('tool.before', async (call, ctx) => {
+        const req = { toolName: 'Bash', description: 'd', inputPreview: ctx.agent ?? 'main', toolUseId: ctx.toolCallId }
+        if (call.input.own) req.agent = 'own'
+        await haest.ask(req, ctx.signal)
+      })
+    }"#;
+    let ui = TestUi::answering([ApprovalDecision::Allow; 3]);
+    let mods = with_mod(ui.clone(), "agent.js", source).await;
+    let tools = wrapped(mods, Tools::from_iter([Probe::new("Bash")]));
+    let sub = ctx().with_tool_call_id("call_0").with_agent("sub-1");
+    let main = ctx().with_tool_call_id("call_0");
+    let runs = [
+        (json!({}), &sub),
+        (json!({"own": true}), &sub),
+        (json!({}), &main),
+    ];
+    for (args, at) in runs {
+        tools[0].execute(input(args).unwrap(), at).await.unwrap();
+    }
+    let named: Vec<_> = ui
+        .asks()
+        .into_iter()
+        .map(|a| (a.input_preview, a.agent))
+        .collect();
+    let sub = (String::from("sub-1"), Some(String::from("sub-1")));
+    let own = (String::from("sub-1"), Some(String::from("own")));
+    assert_eq!(named, [sub, own, (String::from("main"), None)]);
+}
+
 #[tokio::test]
 async fn an_ask_under_ctx_signal_ends_when_the_call_is_interrupted() {
     let source = r#"export default function (haest) {

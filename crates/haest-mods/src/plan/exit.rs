@@ -131,15 +131,13 @@ pub(super) async fn approve(
     }
     let plan = call.input.get("plan").and_then(Value::as_str);
     let plan = plan.unwrap_or_default().to_string();
-    let mut req = ApprovalRequest::new(
+    let req = ApprovalRequest::new(
         EXIT_PLAN_TOOL,
         "haest has a plan and wants to leave plan mode to carry it out",
     )
     .with_input_preview(plan.clone())
-    .with_key(format!("plan mode round {}\n{plan}", switch.round()));
-    if let Some(id) = ctx.tool_call_id() {
-        req = req.with_tool_use_id(id);
-    }
+    .with_key(format!("plan mode round {}\n{plan}", switch.round()))
+    .on_call(ctx);
     match haest.ask(req, ctx.cancel()).await {
         ApprovalDecision::Allow => Before::Pass,
         _ => Before::Deny(

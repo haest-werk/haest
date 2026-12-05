@@ -5,6 +5,8 @@
 mod permission;
 #[path = "acp/sessions.rs"]
 mod sessions;
+#[path = "acp/subagents.rs"]
+mod subagents;
 mod support;
 
 use std::{
