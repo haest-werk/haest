@@ -120,7 +120,7 @@ pub(crate) struct JobStart {
 /// A record of a kind a newer haest adds does not read as one, and is
 /// skipped as another tool's record is ([`found_jobs`]): the job is taken
 /// on from its other records and its process, as ever. That is the safe
-/// side here, the reverse of Code's and of a background Agent member's:
+/// side here, as it is for an Agent member's record, the reverse of Code's:
 /// failing closed would leave a job that still runs with nothing holding
 /// it, so its lease would end it, and its end would never be told. A
 /// skipped record cannot make a job look ended (an `ended` record with an

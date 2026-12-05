@@ -194,11 +194,9 @@ below).
 - haest-tools: a kind of record a newer haest adds to a durable run's Agent
   call made all of the call's records fail to read: on resume the call was
   answered as interrupted, and the member it started was not gone on with.
-  Now the rest of the records read: a foreground member goes on with its
-  call. A background member with such a record is not taken on again, as
-  the record may say its answer was handed back already; its starter is
-  told so instead, once. One of a known kind that does not read still
-  fails the call.
+  Such a record is now skipped: a foreground member goes on with its call,
+  and a background one is taken on again. One of a known kind that does
+  not read still fails the call.
 - haest-code: the same for a Code call's records. One kind a newer haest
   adds made all of them fail to read: on resume the call was answered only
   with "its saved state could not be read", and a program in the
