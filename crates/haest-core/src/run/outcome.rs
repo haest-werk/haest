@@ -17,6 +17,7 @@ use crate::{
 #[serde(rename_all = "camelCase")]
 pub struct RunEnd {
     /// Why the turn ended.
+    #[serde(deserialize_with = "crate::words::lenient")]
     pub stop_reason: StopReason,
     /// Which cap stopped it, or what went wrong; absent for a turn that ended normally.
     #[serde(default, skip_serializing_if = "Option::is_none")]

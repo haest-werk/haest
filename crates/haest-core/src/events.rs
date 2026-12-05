@@ -3,7 +3,10 @@
 //!
 //! A host renders them, a CLI prints them, `--json` writes each as one NDJSON
 //! line (the serde shape is stable, and a Rust program reads such a line back
-//! with `serde_json::from_str::<LoopEvent>`). One turn emits:
+//! with `serde_json::from_str::<LoopEvent>`). A word a newer haest adds never
+//! loses the event: a stop reason this one does not know reads as `error`, a
+//! `turn_end`'s limit set by a setting it does not know as none, and a media
+//! part of a kind it does not know is left out. One turn emits:
 //!
 //! 1. [`LoopEvent::User`] for the turn's input;
 //! 2. per model call: [`LoopEvent::ModelStart`], the stream's
@@ -110,6 +113,7 @@ pub enum LoopEvent {
     /// The turn is over. Always the last event of a turn, exactly once.
     TurnEnd {
         /// How the turn ended.
+        #[serde(deserialize_with = "crate::words::lenient")]
         stop_reason: StopReason,
         /// What the whole turn cost: every model call, a summary a hook paid
         /// for, and every tool's own spend.
@@ -122,7 +126,11 @@ pub enum LoopEvent {
         /// The cap that stopped it, when one did ([`TurnOutcome::limit`]):
         /// the setting that sets it and its value,
         /// `{"setting": "max_turn_steps", "value": 40}`.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "crate::remedy::limit_or_none"
+        )]
         limit: Option<Limit>,
     },
 }

@@ -15,6 +15,12 @@ crate::word_enum! {
     }
 }
 
+/// A status a newer haest added, in a session file's task list, reads as
+/// [`TaskStatus::Pending`]: the task is kept, never claimed started or done.
+impl crate::words::Unknown for TaskStatus {
+    const UNKNOWN: Self = TaskStatus::Pending;
+}
+
 /// One task on the list, in Claude Code's shape (camelCase on the wire).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -30,6 +36,7 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_form: Option<String>,
     /// Where it stands.
+    #[serde(deserialize_with = "crate::words::lenient")]
     pub status: TaskStatus,
     /// The ids that must finish before this one.
     #[serde(default)]

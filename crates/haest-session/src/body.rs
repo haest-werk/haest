@@ -77,3 +77,38 @@ impl Classify for Body {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use haest_core::{StopReason, Usage};
+    use haest_wire::{Framer, Path};
+
+    use super::*;
+
+    /// A `turn_end` whose stop reason a newer haest added is kept: a peer
+    /// that skipped it would wait on that turn for good.
+    #[test]
+    fn a_turn_end_with_a_stop_reason_this_haest_does_not_know_is_kept() {
+        let end = LoopEvent::TurnEnd {
+            stop_reason: StopReason::EndTurn,
+            usage: Usage::default(),
+            duration_ms: 9,
+            error: None,
+            limit: None,
+        };
+        let frame = Framer::new("s1").stamp(Path::main(), Body::Loop(end));
+        let mut line = serde_json::to_value(&frame).unwrap();
+        line["stopReason"] = "paused".into();
+        let back = serde_json::from_value::<Frame>(line).map(|f| f.body);
+        assert!(
+            matches!(
+                back,
+                Ok(Body::Loop(LoopEvent::TurnEnd {
+                    stop_reason: StopReason::Error,
+                    ..
+                }))
+            ),
+            "{back:?}"
+        );
+    }
+}

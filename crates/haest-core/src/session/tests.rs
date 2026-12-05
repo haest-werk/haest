@@ -113,6 +113,7 @@ impl Fs for ModeFs {
 mod full_disk;
 mod interrupted;
 mod lock;
+mod newer;
 
 const DATA: &str = "/data";
 

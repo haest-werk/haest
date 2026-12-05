@@ -24,7 +24,10 @@
 //! ([`ReplayedSession::numbered`]).
 //!
 //! The JSON shape stays the same across haest versions, so a newer haest resumes an
-//! older one's file; a change to it is a breaking change.
+//! older one's file; a change to it is a breaking change. An older haest reads a
+//! newer one's words without losing the record: a stop reason it does not know
+//! as `error`, an effort as unchanged, a task's status as `pending`, and a
+//! media part of a kind it does not know is left out.
 //!
 //! PLUG POINT: [`replay`](fn@replay) is separate from writing. A host that writes the file
 //! itself (with record kinds of its own) replays it with [`replay`](fn@replay) alone:
@@ -365,9 +368,16 @@ impl From<Effort> for EffortChange {
 }
 
 /// A present `effort` key: `null` is back to the model's default. An absent
-/// one never gets here (`default`: unchanged).
+/// one never gets here (`default`: unchanged). A level a newer haest added
+/// is unchanged too (RS-INT-11): the record is kept, a model change in it
+/// with it, and no level this haest knows is claimed for it.
 fn effort_in<'de, D: Deserializer<'de>>(d: D) -> Result<EffortChange, D::Error> {
-    Option::<Effort>::deserialize(d).map(EffortChange::from)
+    let level = Option::<String>::deserialize(d)?;
+    Ok(level.map_or(EffortChange::ModelDefault, |level| {
+        level
+            .parse()
+            .map_or(EffortChange::Unchanged, EffortChange::To)
+    }))
 }
 
 /// The `effort` key's value; an unchanged effort writes no key

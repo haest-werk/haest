@@ -49,7 +49,11 @@ pub struct ToolOutput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structured: Option<Value>,
     /// Images / PDFs the model should SEE, not read about.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "crate::messages::known_media"
+    )]
     pub media: Vec<MediaPart>,
     /// What the tool itself spent (an image model's bill): added to the turn's cost AND charged to the ledger.
     #[serde(default, skip_serializing_if = "Option::is_none")]

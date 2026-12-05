@@ -1,5 +1,10 @@
+use serde_json::Value;
+
 use super::*;
-use crate::testing::{text_answer, tool_answer};
+use crate::{
+    messages::{MediaKind, MediaPart},
+    testing::{text_answer, tool_answer},
+};
 
 /// A sink that keeps the numbers it was told.
 #[derive(Default)]
@@ -86,4 +91,111 @@ fn every_event_reads_back_from_its_json_line() {
         let back: LoopEvent = serde_json::from_str(&line).unwrap();
         assert_eq!(serde_json::to_string(&back).unwrap(), line);
     }
+}
+
+/// `ev`'s JSON line, changed by `edit` as a newer haest might write it, read back.
+fn read_edited(ev: LoopEvent, edit: impl FnOnce(&mut Value)) -> serde_json::Result<LoopEvent> {
+    let mut line = serde_json::to_value(&ev).unwrap();
+    edit(&mut line);
+    serde_json::from_value(line)
+}
+
+/// A word a newer haest adds never loses an event: a stop reason this haest
+/// does not know reads as `error` (never a clean finish), a limit set by a
+/// setting it does not know as none (the turn's `error` still says it), and a
+/// media part of a kind it does not know is left out, the message kept. The
+/// words on their own stay strict.
+#[test]
+fn a_word_a_newer_haest_adds_keeps_the_event() {
+    let end = LoopEvent::TurnEnd {
+        stop_reason: StopReason::MaxTokens,
+        usage: Usage::default(),
+        duration_ms: 9,
+        error: Some("past the moon".into()),
+        limit: Some(Limit::TurnSteps(40)),
+    };
+    let end = read_edited(end, |v| {
+        v["stopReason"] = "paused".into();
+        v["limit"] = serde_json::json!({"setting": "max_moons", "value": 1});
+    });
+    assert!(
+        matches!(
+            &end,
+            Ok(LoopEvent::TurnEnd { stop_reason: StopReason::Error, limit: None, error: Some(e), .. })
+                if e == "past the moon"
+        ),
+        "{end:?}"
+    );
+
+    let answer = LoopEvent::Assistant {
+        message: text_answer("done"),
+    };
+    let answer = read_edited(answer, |v| v["message"]["stopReason"] = "paused".into());
+    assert!(
+        matches!(&answer, Ok(LoopEvent::Assistant { message })
+            if message.stop_reason == StopReason::Error && message.text() == "done"),
+        "{answer:?}"
+    );
+
+    let image = MediaPart {
+        kind: MediaKind::Image,
+        media_type: "image/png".into(),
+        data: "AA==".into(),
+        name: "a.png".into(),
+    };
+    let user = LoopEvent::User {
+        message: UserMessage {
+            content: "look".into(),
+            media: vec![image.clone(), image.clone()],
+        },
+    };
+    let user = read_edited(user, |v| {
+        v["message"]["media"][1]["kind"] = "hologram".into()
+    });
+    assert!(
+        matches!(&user, Ok(LoopEvent::User { message })
+            if message.content == "look" && message.media == [image.clone()]),
+        "{user:?}"
+    );
+
+    let call = tool_answer(&[("c1", "Look", serde_json::json!({}))]);
+    let call = call.tool_calls().next().unwrap().clone();
+    let result = LoopEvent::ToolResult {
+        call: call.clone(),
+        message: ToolResultMessage {
+            tool_call_id: call.id.clone(),
+            tool_name: call.name.clone(),
+            content: "seen".into(),
+            is_error: false,
+            media: vec![image.clone(), image.clone()],
+        },
+        output: ToolOutput {
+            media: vec![image.clone(), image.clone()],
+            ..ToolOutput::text("seen")
+        },
+        duration_ms: 3,
+    };
+    let result = read_edited(result, |v| {
+        v["message"]["media"][0]["kind"] = "hologram".into();
+        v["output"]["media"][1]["kind"] = "hologram".into();
+    });
+    assert!(
+        matches!(&result, Ok(LoopEvent::ToolResult { message, output, .. })
+            if message.media == [image.clone()] && output.media == [image.clone()]),
+        "{result:?}"
+    );
+
+    // A part with no kind at all is no newer haest's: still refused.
+    let user = LoopEvent::User {
+        message: UserMessage {
+            content: "look".into(),
+            media: vec![image.clone()],
+        },
+    };
+    let broken = read_edited(user, |v| v["message"]["media"][0]["kind"] = 7.into());
+    assert!(broken.is_err(), "{broken:?}");
+
+    assert!(serde_json::from_str::<StopReason>(r#""paused""#).is_err());
+    assert!(serde_json::from_str::<MediaKind>(r#""hologram""#).is_err());
+    assert!(serde_json::from_str::<Limit>(r#"{"setting":"max_moons","value":1}"#).is_err());
 }

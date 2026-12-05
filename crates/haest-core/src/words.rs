@@ -28,6 +28,33 @@ pub struct UnknownWord {
     pub expected: &'static [&'static str],
 }
 
+/// What a session record's or an event's reader takes a word this haest does
+/// not know (a newer haest's) as: the reading that claims no more than the
+/// newer haest said. Implemented beside each word type a record or an event
+/// carries ([`StopReason`](crate::StopReason),
+/// [`TaskStatus`](crate::task_board::TaskStatus)).
+pub(crate) trait Unknown {
+    /// That reading.
+    const UNKNOWN: Self;
+}
+
+/// A record's or an event's word field, read so a newer haest's word never
+/// loses the record or the event (RS-INT-11): a word this haest knows as
+/// itself, any other as its type's [`Unknown::UNKNOWN`]. Only a value that is
+/// not a string is refused. The type's own `FromStr` and serde stay strict: a
+/// word in a config file or a tool's input is refused, never guessed.
+///
+/// haest-wire has the same helper for its frames: neither crate depends on
+/// the other, so they cannot share one.
+pub(crate) fn lenient<'de, D, T>(d: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: std::str::FromStr + Unknown,
+{
+    let word = <String as serde::Deserialize>::deserialize(d)?;
+    Ok(word.parse().unwrap_or(T::UNKNOWN))
+}
+
 /// A set of switches named by words, in one fixed order.
 ///
 /// [`word_set!`](crate::word_set) implements it; read a list setting with

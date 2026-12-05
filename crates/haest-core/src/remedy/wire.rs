@@ -103,6 +103,14 @@ impl<'de> Deserialize<'de> for Limit {
     }
 }
 
+/// A `turn_end`'s `limit`, read so a setting a newer haest added never loses
+/// the event (RS-INT-11): that limit reads as None, and the turn's `error`
+/// still says it in words. One that is not a limit's shape is refused.
+pub(crate) fn limit_or_none<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Limit>, D::Error> {
+    let wire = Option::<Wire>::deserialize(d)?;
+    Ok(wire.and_then(|w| Limit::of_setting(&w.setting, w.value.unwrap_or(0.0))))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

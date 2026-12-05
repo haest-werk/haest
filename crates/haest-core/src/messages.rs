@@ -113,6 +113,14 @@ crate::word_enum! {
     }
 }
 
+/// A stop reason a newer haest added, in a session file or an event, reads as
+/// [`StopReason::Error`]: never claimed a clean finish, nor
+/// [`Aborted`](StopReason::Aborted) or [`Waiting`](StopReason::Waiting), which
+/// a durable run resumes from.
+impl crate::words::Unknown for StopReason {
+    const UNKNOWN: Self = StopReason::Error;
+}
+
 crate::word_enum! {
     /// What sort of media a [`MediaPart`] is. The words are OpenRouter's
     /// modality names (`file` = a PDF), one for one with a catalog row's
@@ -149,6 +157,26 @@ pub struct MediaPart {
     pub name: String,
 }
 
+/// A message's media, read so a part of a kind a newer haest added is left
+/// out and the message kept (RS-INT-11): no kind is safe to take it as, as a
+/// model sent it as another would refuse it or misread it. A part with no
+/// kind, or one that is not a word, is still refused.
+pub(crate) fn known_media<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Vec<MediaPart>, D::Error> {
+    use serde::de::Error as _;
+    let known = |part: &Value| {
+        part.get("kind")
+            .and_then(Value::as_str)
+            .is_none_or(|kind| kind.parse::<MediaKind>().is_ok())
+    };
+    Vec::<Value>::deserialize(d)?
+        .into_iter()
+        .filter(known)
+        .map(|part| MediaPart::deserialize(part).map_err(D::Error::custom))
+        .collect()
+}
+
 /// Input to the model in the user's seat: what the human typed, and also what
 /// the loop sends on their behalf (steering, the turn guard's nudge, a
 /// compaction summary).
@@ -157,7 +185,11 @@ pub struct UserMessage {
     /// The text, always: media is additive, so every text-only reader stays right.
     pub content: String,
     /// Media attached to the turn ([`AgentHooks::attach_media`](crate::AgentHooks::attach_media)).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "known_media"
+    )]
     pub media: Vec<MediaPart>,
 }
 
@@ -197,6 +229,7 @@ pub struct AssistantMessage {
     /// What the call cost.
     pub usage: Usage,
     /// Why the call ended.
+    #[serde(deserialize_with = "crate::words::lenient")]
     pub stop_reason: StopReason,
     /// Why the call failed, when `stop_reason` is [`StopReason::Error`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -264,7 +297,11 @@ pub struct ToolResultMessage {
     /// The call failed; `content` says why.
     pub is_error: bool,
     /// Images or documents the model should see, not read about.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "known_media"
+    )]
     pub media: Vec<MediaPart>,
 }
 

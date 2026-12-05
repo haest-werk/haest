@@ -97,6 +97,18 @@ below).
   `origin` as `agent`. A peer's `approval_answer` with an answer haest does
   not know is still refused: haest acts on it, so it never guesses. The
   words on their own (`FromStr`, and serde outside a frame) stay strict.
+- haest-core: the same for the conversation's events and the session file.
+  A stop reason a newer haest adds failed the whole `turn_end` or
+  `assistant` frame (a peer waited on that turn for good), and the session
+  file's `message` or `run_end` record (the message lost on resume, or a
+  durable run not seen as ended); a new effort lost the `config` record and
+  the model change in it, a new task status the whole task list, a new
+  media kind the whole message, and a new limit setting the `turn_end`.
+  Now a stop reason reads as `error` (never a clean finish, nor one a
+  durable run resumes from), an effort as unchanged, a task's status as
+  `pending`, a `turn_end`'s limit as none (its `error` still says it), and
+  a media part of a kind haest does not know is left out with the message
+  kept. The words on their own stay strict.
 - haest-cli: `haest ctl events` and `haest attach` drew every question
   another terminal asked in the warning's color, an ANVIL block's
   included, since an `ask` frame could not say which kind it was. They now

@@ -34,6 +34,8 @@
 
 mod wire;
 
+pub(crate) use wire::limit_or_none;
+
 use std::{fmt, sync::Arc, time::Duration};
 
 use crate::caps::ConversationCap;
