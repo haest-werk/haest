@@ -190,6 +190,11 @@ below).
   run) and that more may have run. Such a program is never run again, a
   read-only one or one in the background included: the record may stand
   for a step with side effects.
+- haest-gui: a kind of message a newer haest adds failed the whole
+  `history` reply that catches the window up after lost frames: the window
+  said it could not catch up, and what the lost frames held stayed
+  missing. Such a message is now left out alone, as a frame that does not
+  read is.
 - haest-core: a `turn_end` whose `limit` named a time past any clock
   (`{"setting":"max_turn_minutes","value":1e300}`, from another program
   or a hand-edited stream) panicked whoever read it: `haest ctl events`,

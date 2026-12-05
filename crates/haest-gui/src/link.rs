@@ -87,7 +87,7 @@ pub enum LinkError {
     /// `history`'s answer has no `seq`.
     #[error("history has no seq")]
     HistoryWithoutSeq,
-    /// `history`'s messages are not haest's messages.
+    /// `history`'s messages are not a list.
     #[error("history's messages do not read")]
     HistoryMessages {
         /// Why they do not read.
@@ -379,11 +379,16 @@ async fn history(dir: &std::path::Path, sid: &str) -> Result<(u64, Vec<Message>)
     parse_history(&reply)
 }
 
-/// `{"seq": n, "messages": [...]}`.
+/// `{"seq": n, "messages": [...]}`. Each message is read on its own: one
+/// this haest cannot read (a kind a newer haest added) is left out, as a
+/// frame that does not read is, and the rest still catch the window up.
 fn parse_history(reply: &Value) -> Result<(u64, Vec<Message>), LinkError> {
     let seq = reply["seq"].as_u64().ok_or(LinkError::HistoryWithoutSeq)?;
-    let messages = serde_json::from_value(reply["messages"].clone())
+    let each: Vec<Value> = serde_json::from_value(reply["messages"].clone())
         .map_err(|source| LinkError::HistoryMessages { source })?;
+    let messages = (each.into_iter())
+        .filter_map(|m| serde_json::from_value(m).ok())
+        .collect();
     Ok((seq, messages))
 }
 
@@ -508,6 +513,31 @@ mod tests {
         let mut rel: PathBuf = std::iter::repeat_n("..", ups).collect();
         rel.push(abs.strip_prefix("/").unwrap());
         rel
+    }
+
+    /// A newer haest's history can hold a kind of message this haest does
+    /// not know: that one is left out, and the rest still catch the window
+    /// up. Each message failed the whole history before.
+    #[test]
+    fn a_history_message_this_haest_cannot_read_is_left_out_alone() {
+        let said = |text: &str| serde_json::to_value(Message::user(text)).unwrap();
+        let newer = serde_json::json!({"role": "verdict", "content": "a newer haest's"});
+        let reply = serde_json::json!({"seq": 7, "messages": [said("one"), newer, said("two")]});
+        let (seq, messages) = parse_history(&reply).expect("the history reads");
+        assert_eq!(
+            (seq, messages),
+            (7, vec![Message::user("one"), Message::user("two")])
+        );
+    }
+
+    /// Messages that are not a list at all are still refused.
+    #[test]
+    fn a_history_whose_messages_are_not_a_list_is_refused() {
+        let reply = serde_json::json!({"seq": 7, "messages": {"role": "user"}});
+        assert!(matches!(
+            parse_history(&reply),
+            Err(LinkError::HistoryMessages { .. })
+        ));
     }
 
     // Found by the live test: a relative `--control-dir` found no
