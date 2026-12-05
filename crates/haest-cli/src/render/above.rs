@@ -8,14 +8,19 @@ use super::{Renderer, Tone, blocks::Gap};
 
 impl<O: Write, E: Write> Renderer<O, E> {
     /// The line prompt opens on the next row, and lines go to `above` (its
-    /// printer; None where the terminal has none) until it closes: the
-    /// answer's line still open ends first (the rest of the answer goes
-    /// above the prompt), and a block just before it gets its blank row, as
-    /// anything after a block does. One call: no frame is drawn between
-    /// that row and the switch. The spinner leaves its row: the prompt's
-    /// line is rustyline's.
+    /// printer; None where the terminal has none) until it closes. An
+    /// answer's line open on the screen ends first (the rest of the answer
+    /// goes above the prompt); a start the last prompt closed on, not on
+    /// the screen yet, goes on above this one, whole. A block just before
+    /// the prompt gets its blank row, as anything after a block does. One
+    /// call: no frame is drawn between that row and the switch. The spinner
+    /// leaves its row: the prompt's line is rustyline's.
     pub(crate) fn prompt_opens(&mut self, above: Option<Sender<String>>) {
-        self.end_line();
+        // `answer` empties `answer_line` whenever it writes to stdout: only
+        // one of the two is ever open.
+        if self.answer_line.is_empty() {
+            self.end_line();
+        }
         self.under_the_prompt();
         self.unspin();
         self.above = above;

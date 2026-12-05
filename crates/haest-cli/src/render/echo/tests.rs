@@ -242,10 +242,11 @@ fn the_prompt_sits_a_blank_row_under_the_turn_whenever_it_opens() {
 
 /// The answer, markdown off, while `haest attach` has its prompt open: the
 /// start of a line waits above the prompt for the line's end. The human
-/// sends a line meanwhile (the prompt closes, their turn is drawn), then
-/// the answer goes on with `rest` and ends: the screen's rows, and what
-/// went to stdout.
-fn a_line_cut_by_the_humans_turn(rest: &str) -> (Vec<String>, String) {
+/// sends a line meanwhile (the prompt closes, their turn is drawn; with
+/// `reopen` the prompt opens again at once, as attach's does), then the
+/// answer goes on with `rest` and ends: the screen's rows, and what went
+/// to stdout.
+fn a_line_cut_by_the_humans_turn(rest: &str, reopen: bool) -> (Vec<String>, String) {
     let tty = Tty::default();
     let mut r = at_a_terminal(&tty, false).inert_answer();
     let (tx, printed) = mpsc::channel();
@@ -254,7 +255,7 @@ fn a_line_cut_by_the_humans_turn(rest: &str) -> (Vec<String>, String) {
         printed,
     };
     let text = |text: &str| LoopEvent::TextDelta { text: text.into() };
-    r.prompt_opens(Some(tx));
+    r.prompt_opens(Some(tx.clone()));
     prompt.opens();
     r.event(&text("do"), Instant::now());
     prompt.prints();
@@ -262,23 +263,31 @@ fn a_line_cut_by_the_humans_turn(rest: &str) -> (Vec<String>, String) {
     prompt.screen.write_all(b"steer\n").unwrap();
     r.prompt_closes();
     r.prompt_closed("steer");
+    if reopen {
+        r.prompt_opens(Some(tx));
+        prompt.opens();
+    }
     r.event(&text(rest), Instant::now());
+    prompt.prints();
     r.event(&answer(&format!("do{rest}")), Instant::now());
+    prompt.prints();
     let rows = tty.rows().iter().map(|r| r.trim_end().to_owned()).collect();
     (rows, tty.out())
 }
 
 /// A line the human sends while the answer streams cuts the answer's line:
-/// it goes on after their turn from where it was, whole and in order, on
-/// stdout with the rest of the answer.
+/// it goes on after their turn from where it was, whole and in order: on
+/// stdout with the rest of the answer, or above the prompt opened again.
 #[test]
 fn an_answers_line_cut_by_the_humans_turn_goes_on_after_it() {
-    let (rows, out) = a_line_cut_by_the_humans_turn("ne");
+    let (rows, out) = a_line_cut_by_the_humans_turn("ne", false);
     assert_eq!(rows, ["", "❯ steer", "", "done"]);
     assert_eq!(out, "done\n");
-    let (rows, out) = a_line_cut_by_the_humans_turn("");
+    let (rows, out) = a_line_cut_by_the_humans_turn("", false);
     assert_eq!(rows, ["", "❯ steer", "", "do"]);
     assert_eq!(out, "do\n");
+    let (rows, _) = a_line_cut_by_the_humans_turn("ne", true);
+    assert_eq!(rows, ["", "❯ steer", "", "done", "❯"]);
 }
 
 /// Where stderr is no terminal the human's turn is not drawn: the prompt's

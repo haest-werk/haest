@@ -28,10 +28,11 @@ entry says so: the session file, `--json` NDJSON, `providers.json`,
 - haest-cli: `haest attach` in the line mode with `markdown = off` kept an
   answer's line whole only while its prompt stayed open. Attached in the
   middle of an answer, or after a line typed while one streamed, the
-  prompt opened on the answer's unfinished line (`done❯`); a line sent in
-  the middle of one cut it apart, the rest drawn first and the start
-  after it (`nedo` for `done`). The line now ends before the prompt opens,
-  and goes on after the human's line from where it was.
+  prompt could open on the answer's unfinished line (`done❯`), and a line
+  sent in the middle of one could cut it apart, the rest drawn first and
+  the start after it (`nedo` for `done`). Now a line already on the
+  screen ends before the prompt opens, and a start the prompt closed on
+  goes on, whole, above the reopened prompt or after the human's line.
 
 ## 0.11.0 (2026-12-05)
 
