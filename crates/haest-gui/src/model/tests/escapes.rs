@@ -93,7 +93,10 @@ fn a_tool_cards_input_shows_what_could_hide_part_of_it() {
     };
     let shows_escapes = |preview: &str| {
         assert!(!preview.contains(['\u{202e}', '\u{3164}']), "{preview:?}");
-        assert!(preview.contains(r"\u{202e}dlihc\u{3164}"), "{preview}");
+        assert!(
+            preview.contains(r"\u{202e}dlihc⟨40 × \u{3164}⟩"),
+            "{preview}"
+        );
     };
     shows_escapes(&card(&s));
     feed(&mut s, vec![result(&held, "", false, 5)]);
