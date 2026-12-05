@@ -101,9 +101,11 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     pane: Option<crate::tui::PaneHandle>,
     /// The pane's prompt waits for a line, as the open line prompt does.
     reading: bool,
-    /// The answer's line not yet ended, while the prompt is open (`haest
-    /// attach` keeps it open while turns run): it goes above the prompt
-    /// once whole, or when the answer ends.
+    /// The start of the answer's line, kept while the prompt is open (`haest
+    /// attach` keeps it open while turns run): it goes above the prompt once
+    /// its line ends, or the answer does. A start the prompt closed on stays
+    /// kept until its line goes on or ends: on stdout, or above the prompt
+    /// opened again.
     answer_line: String,
     /// Numbers the json lines written here directly (not from a stream).
     framer: Framer,
