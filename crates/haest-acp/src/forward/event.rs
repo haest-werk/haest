@@ -4,6 +4,7 @@
 
 use agent_client_protocol::v1::schema::{
     SessionId, SessionUpdate, ToolCall as AcpCall, ToolCallStatus, ToolCallUpdate,
+    ToolCallUpdateFields,
 };
 use haest_core::{
     AssistantMessage, AssistantPart, LoopEvent, StopReason, ToolCall, ToolOutput, ToolResultMessage,
@@ -28,11 +29,17 @@ impl Forwarder {
         main: bool,
     ) {
         // A turn that waits goes on in this process (its alarm, its event),
-        // and the call it waits on gets its result then.
+        // and the call it waits on gets its result then. One that ended
+        // leaves a call the client holds unrun for good: it ends failed.
         if let LoopEvent::TurnEnd { stop_reason, .. } = ev
             && *stop_reason != StopReason::Waiting
         {
-            self.announced.ended(session);
+            for id in self.announced.ended(session) {
+                let failed = ToolCallUpdateFields::new().status(ToolCallStatus::Failed);
+                let update = ToolCallUpdate::new(id, failed);
+                self.tell
+                    .send(session, SessionUpdate::ToolCallUpdate(update));
+            }
         }
         match ev {
             LoopEvent::ModelStart { .. } => *said = Said::default(),

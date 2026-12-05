@@ -138,6 +138,29 @@ async fn a_turns_end_lets_go_of_the_calls_it_never_answered() {
     assert_eq!(announced.ask(&main_session(), &ask), None, "never answered");
 }
 
+/// A call the stream started in an answer that then failed never runs:
+/// the answer drops it, and no result comes. The client's card for it ends
+/// failed at the turn's end, never pending for good.
+#[tokio::test]
+async fn a_call_whose_answer_failed_ends_failed() {
+    let bash = call("Bash", json!({"command": "make"}));
+    let [started, _] = made(&bash);
+    let mut failed = AssistantMessage::start("p", "m");
+    failed.stop_reason = StopReason::Error;
+    let answer = LoopEvent::Assistant { message: failed };
+    let announced = Announced::default();
+    let told = forwarded(&[], &announced, async |forward| {
+        say(forward, [started, answer, turn_end(StopReason::Error)]);
+    })
+    .await;
+    assert_eq!(about_c(&told, "tool_call").len(), 1, "{told:#?}");
+    let ended = about_c(&told, "tool_call_update");
+    let last = ended
+        .last()
+        .unwrap_or_else(|| panic!("never ended: {told:#?}"));
+    assert_eq!(last["status"], "failed", "{told:#?}");
+}
+
 /// A call is titled with its tool's name as it starts, before its input
 /// is known. The name is the model's, so it is shown as every other title
 /// is, and the call is held under the title the client was told.

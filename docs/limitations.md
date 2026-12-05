@@ -340,6 +340,9 @@ Sessions:
   after the resume can get such an id; the session file then holds two
   calls under it, which a resume reads apart by place, and an editor that
   loads the session is told only the kept history.
+- Over ACP, a call the editor was told of that never ran ends failed when
+  its turn ends: one whose answer failed, and one whose result was lost
+  in a gap in the stream, which may have run.
 
 Code a host plugs in is trusted to keep its contract; haest does not
 guard against it:

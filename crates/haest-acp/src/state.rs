@@ -170,9 +170,10 @@ pub(crate) fn subagent_session(main: &SessionId, agent: &str) -> SessionId {
 /// the session each is on and its id, with what the client holds of it:
 /// an approval ask on one of them is shown on it, in its session, and says
 /// its content again, since the ask's content replaces the call's. A
-/// call's id is its provider's, unique among one agent's calls only: a
-/// provider that numbers its calls per answer gives a subagent's calls
-/// the ids of its parent's, and the session tells the two apart.
+/// call's id is unique among one agent's calls only (haest-core renames a
+/// repeated one): a provider that numbers its calls per answer gives a
+/// subagent's calls the ids of its parent's, and the session tells the
+/// two apart.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Announced(Arc<Mutex<HashMap<(SessionId, String), Held>>>);
 
@@ -286,12 +287,14 @@ impl Announced {
 
     /// The turn of the agent whose calls are on `session` has ended, not to
     /// wait: a call of it still held never gets a result (a failed answer's
-    /// calls are dropped, a result was lost in a gap), so it is let go.
-    /// Another agent's calls (a subagent's that runs on) stay. A turn that
-    /// waits is not ended: the call it waits on gets its result when it
-    /// goes on.
-    pub(crate) fn ended(&self, session: &SessionId) {
-        self.calls().retain(|(on, _), _| on != session);
+    /// calls are dropped, a result was lost in a gap), so it is let go, and
+    /// its id handed back for the client to be told it ended. Another
+    /// agent's calls (a subagent's that runs on) stay. A turn that waits is
+    /// not ended: the call it waits on gets its result when it goes on.
+    pub(crate) fn ended(&self, session: &SessionId) -> Vec<String> {
+        let mut calls = self.calls();
+        let ended = calls.extract_if(|(on, _), _| on == session);
+        ended.map(|((_, id), _)| id).collect()
     }
 }
 

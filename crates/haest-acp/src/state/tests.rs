@@ -25,15 +25,15 @@ fn on(call: Option<OnCall>) -> Option<(SessionId, Vec<ToolCallContent>)> {
 }
 
 /// A turn's end lets go of what its agent's calls held, the ones that
-/// will never get a result too (a failed answer's, a durable run's
-/// renamed ids): an agent still running keeps its own.
+/// will never get a result too (a failed answer's), and hands them back
+/// to be told ended: an agent still running keeps its own.
 #[test]
 fn a_turns_end_lets_go_of_its_agents_calls() {
     let (main, sub) = sessions();
     let calls = Announced::default();
     calls.told(&main, "stripped", "Bash", None, Some(&[]));
     calls.told(&sub, "running", "Bash", None, Some(&[]));
-    calls.ended(&main);
+    assert_eq!(calls.ended(&main), ["stripped"]);
     let stripped = calls.ask(&main, &ask("Bash", "stripped", None));
     assert!(stripped.is_none(), "it will never run");
     let running = calls.ask(&main, &ask("Bash", "running", Some("sub")));

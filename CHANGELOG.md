@@ -189,6 +189,11 @@ below).
   sees no change. An id stays taken after a compaction or a rewind drops
   its call, and after `Agent::replace_history`: a durable run's turns
   could reuse one once a compaction had summarised it away.
+- haest-acp: a call the editor was told of as its start streamed, in an
+  answer that then failed, stayed pending for good: the failed answer
+  drops its calls, so no result ever came. Such a call, and one whose
+  result was lost in a gap in the stream, now ends failed when its turn
+  ends (docs/limitations.md).
 - haest-providers: a Chat Completions server that streams a tool call
   without an id had the call's start go out with no id, and the answer
   under the one haest makes up for it (`call_` and 8 hex digits), so an
