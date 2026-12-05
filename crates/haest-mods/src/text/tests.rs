@@ -73,6 +73,24 @@ fn a_call_allowed_always_shows_what_could_hide_part_of_it() {
     );
 }
 
+/// A newline that ends the text ends its last line and starts no blank
+/// one: `cmd` and 2 blank lines stay as they are, a third is counted, and
+/// the text still ends with its newline. Blank lines before the first line
+/// and between two lines are counted as they stand.
+#[test]
+fn the_newline_that_ends_the_text_is_no_blank_line() {
+    assert_eq!(squeezed("cmd\n\n\n"), "cmd\n\n\n");
+    assert_eq!(squeezed("cmd\n\n\n\n"), "cmd\n⟨3 blank lines⟩\n");
+    assert_eq!(squeezed("\n\n\n"), "⟨3 blank lines⟩\n");
+    assert_eq!(
+        squeezed("\n\n\nx\n\n\n\ny"),
+        "⟨3 blank lines⟩\nx\n⟨3 blank lines⟩\ny"
+    );
+    assert_eq!(squeezed("cmd\n\n\n  "), "cmd\n⟨3 blank lines⟩");
+    assert_eq!(squeezed("cmd\n"), "cmd\n");
+    assert_eq!(squeezed(""), "");
+}
+
 /// `inert` escapes only what a terminal acts on or what hides text: a tab,
 /// a no-break space and an emoji's variation selector draw as they are.
 #[test]

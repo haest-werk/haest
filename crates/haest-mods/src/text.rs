@@ -139,9 +139,14 @@ fn pads(c: char) -> bool {
 /// ```
 #[must_use]
 pub fn squeezed(text: &str) -> String {
+    // A newline that ends the text ends its last line; it starts no blank one.
+    let (lines, end) = match text.strip_suffix('\n') {
+        Some(lines) => (lines, "\n"),
+        None => (text, ""),
+    };
     let mut out: Vec<String> = Vec::new();
     let mut blank: Vec<&str> = Vec::new();
-    for line in text.split('\n') {
+    for line in lines.split('\n') {
         if line.chars().all(pads) {
             blank.push(line);
             continue;
@@ -150,7 +155,7 @@ pub fn squeezed(text: &str) -> String {
         out.push(counted_padding(line));
     }
     blank_lines(&mut out, &mut blank);
-    out.join("\n")
+    out.join("\n") + end
 }
 
 /// A run of blank lines into `out`, as it is or counted.
