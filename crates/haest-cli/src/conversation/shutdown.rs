@@ -2,7 +2,7 @@
 //! stop: the background jobs and Code programs it killed or left for a
 //! resume, the subagents it stopped or suspended.
 
-use crate::term::Runtime;
+use crate::{render::count, term::Runtime};
 
 /// haest is exiting: what it started stopped (the background jobs' process
 /// groups gone before the runtime shuts down) and the session on disk, each
@@ -42,8 +42,3 @@ pub(super) async fn shutdown(rt: &Runtime) {
 
 /// The line [`shutdown`] says for one kind of stop, from how many stopped.
 type StopLine = fn(usize) -> String;
-
-/// `1 background job`, `2 background jobs`.
-fn count(n: usize, noun: &str) -> String {
-    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
-}

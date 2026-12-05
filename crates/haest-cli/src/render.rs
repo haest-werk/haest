@@ -33,6 +33,7 @@ mod held;
 mod inert;
 mod lead;
 mod pane;
+mod plural;
 mod program_status;
 #[cfg(test)]
 mod screen;
@@ -60,6 +61,7 @@ pub(crate) use haest::wire::Level;
 pub(crate) use inert::hides;
 pub(crate) use inert::{TerminalOptions, file_type, inert, is_a_file};
 pub(crate) use lead::Lead;
+pub(crate) use plural::count;
 pub(crate) use program_status::{Asked, Exit, Kind};
 #[cfg(test)]
 pub(crate) use spinner::STOP;

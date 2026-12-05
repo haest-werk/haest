@@ -25,7 +25,8 @@ use super::transcript::ratatui_style;
 use crate::{
     place::Place,
     render::{
-        SessionSpend, Tone, TurnStatus, cost_line, effort, inert, phase_line, stop_key, tokens,
+        SessionSpend, Tone, TurnStatus, cost_line, count, effort, inert, phase_line, stop_key,
+        tokens,
     },
 };
 
@@ -285,11 +286,6 @@ fn share(used: u64, window: u64) -> String {
         format!("{pct:.0}%")
     };
     format!("{pct} of {}", tokens(window))
-}
-
-/// `1 job`, `2 jobs`.
-fn count(n: usize, noun: &str) -> String {
-    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
 }
 
 #[cfg(test)]
