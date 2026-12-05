@@ -55,12 +55,13 @@ fn ctrl_c_mid_turn_stops_the_turn_and_the_pane_goes_on() {
     answer_the_panes_questions(&mut pty);
     pty.type_keys("wait a while\r");
     let _sleep = tool_running(&child, "sleep 20");
-    // The pane shows it running. Its row's words, not its bytes: the pane
-    // draws only the cells of a row that changed, so the row may never be
-    // one run of bytes.
-    let row = ["Bash", "sleep", "20"];
+    // The pane shows it running: its status row holds the tool's command.
+    // That row may get the tool's name in one frame and its command in a
+    // later one, and a frame writes only the cells that changed, so only
+    // the command's own words are sure to be drawn together.
+    let command = ["sleep", "20"];
     let shown = pty.drawn(0, Duration::from_secs(30), |s| {
-        words(s).windows(row.len()).any(|w| w == row)
+        words(s).windows(command.len()).any(|w| w == command)
     });
     assert!(shown, "the pane never showed the tool:\n{:?}", pty.screen());
     pty.type_keys("\x03");
