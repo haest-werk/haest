@@ -7,6 +7,8 @@ mod lines;
 #[path = "tui/size.rs"]
 mod size;
 mod support;
+#[path = "tui/wake.rs"]
+mod wake;
 #[path = "tui/ways_out.rs"]
 mod ways_out;
 

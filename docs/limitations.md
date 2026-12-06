@@ -578,6 +578,12 @@ Approval asks:
 
 Elsewhere:
 
+- At the line prompt (`ui = line`), a turn haest did not start for you (a
+  background subagent's or job's end, another program's message) waits for
+  Enter whatever `wake_on_arrival` says: the line editor owns the terminal
+  until Enter and cannot give up a read, so an approval in that turn could
+  not be asked and Ctrl+C could not stop it. The TUI's pane runs it at once.
+  Nothing is lost meanwhile: it waits in the inbox.
 - Unix only (macOS, Linux).
 - `ui = "tui"`: resizing the terminal redraws the pane at the bottom, but
   lines already written above it into the scrollback stay wrapped at the

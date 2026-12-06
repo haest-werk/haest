@@ -55,8 +55,10 @@ impl Inbox for InboxSender {
 ///     next message;
 ///   - nothing is dropped: an item waits here until a turn takes it.
 ///
-/// A host with an input line never runs one under an open prompt: the
-/// [`Ui`](crate::Ui) announces it and the host runs it when the prompt returns.
+/// A host decides whether one runs while its prompt is open: haest-cli's
+/// line prompt never does (the [`Ui`](crate::Ui) announces it and the host
+/// runs it when the prompt returns), its TUI pane does by default, the
+/// composer kept open above it (the `wake_on_arrival` setting).
 ///
 /// [`Runtime`](crate::Runtime)'s turn methods read it for the host. A host
 /// that runs its own loop reads it two ways: while a turn runs,

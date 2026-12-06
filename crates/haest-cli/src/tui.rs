@@ -207,12 +207,22 @@ impl Tui {
         }
     }
 
-    /// The next line typed (one typed while a turn ran first).
-    pub(crate) async fn read(&self) -> Typed {
-        let (tx, rx) = oneshot::channel();
+    /// The next line typed (one typed while a turn ran first), or None once
+    /// `stop` ends first: the read is withdrawn, and what is typed from
+    /// then on (a line given as it was withdrawn included) waits for the
+    /// next read, as during a turn.
+    pub(crate) async fn read_until(&self, stop: impl Future<Output = ()>) -> Option<Typed> {
+        let (tx, mut rx) = oneshot::channel();
         self.send(Request::Read(tx));
-        // The pane is gone: as if the terminal closed.
-        rx.await.unwrap_or(Typed::Eof)
+        tokio::select! {
+            // A turn that started takes the line's place: it waits.
+            biased;
+            () = stop => {}
+            // The pane is gone: as if the terminal closed.
+            typed = &mut rx => return Some(typed.unwrap_or(Typed::Eof)),
+        }
+        self.send(Request::Withdraw(rx));
+        None
     }
 
     /// The slash commands Tab completes, without their `/`.

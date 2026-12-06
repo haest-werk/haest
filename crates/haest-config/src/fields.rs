@@ -16,6 +16,7 @@ use haest_settings::Settings;
 pub(crate) use self::raw::Raw;
 pub use self::words::{
     BrokerAccess, ControlSocket, EnvPassthrough, Markdown, Spinner, TermStatus, UiMode,
+    WakeOnArrival,
 };
 use crate::{
     SetError,
@@ -111,6 +112,10 @@ pub struct Config {
     /// `-p`, `--json`, `--stdio` and a stdin, stdout or stderr that is not
     /// a terminal always draw lines.
     pub ui: UiMode,
+    /// When a turn haest did not start for you starts while the
+    /// interactive prompt waits ([`WakeOnArrival`]). Default auto: at once
+    /// in the TUI's pane.
+    pub wake_on_arrival: WakeOnArrival,
     /// The colors haest-cli draws in, by the theme's name, as written:
     /// haest-cli looks it up and says when it has none by that name.
     /// Default [`Config::DEFAULT_THEME`].
@@ -220,6 +225,7 @@ impl From<Settings> for Config {
             spinner: Spinner::Auto,
             term_status: TermStatus::Auto,
             ui: UiMode::Line,
+            wake_on_arrival: WakeOnArrival::Auto,
             theme: Self::DEFAULT_THEME.into(),
         }
     }
@@ -253,6 +259,7 @@ impl fmt::Debug for Config {
             spinner,
             term_status,
             ui,
+            wake_on_arrival,
             theme,
         } = self;
         f.debug_struct("Config")
@@ -276,6 +283,7 @@ impl fmt::Debug for Config {
             .field("spinner", spinner)
             .field("term_status", term_status)
             .field("ui", ui)
+            .field("wake_on_arrival", wake_on_arrival)
             .field("theme", theme)
             .finish()
     }

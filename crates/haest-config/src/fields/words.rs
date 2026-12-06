@@ -126,3 +126,21 @@ haest_core::word_enum! {
         Tui = "tui",
     }
 }
+
+haest_core::word_enum! {
+    /// When a turn haest did not start for you (a background subagent's or
+    /// job's end, another program's message) starts while the interactive
+    /// prompt waits for you: the `wake_on_arrival` setting. It changes only
+    /// when that turn starts at a terminal, never what it does. haest may add
+    /// a mode in a minor release.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+    #[non_exhaustive]
+    pub enum WakeOnArrival ("wake_on_arrival") {
+        /// At once, by itself, where the prompt can stay open meanwhile (the
+        /// TUI's pane); at the line prompt, once you press Enter.
+        #[default]
+        Auto = "auto",
+        /// Once you press Enter, at every prompt.
+        Off = "off",
+    }
+}

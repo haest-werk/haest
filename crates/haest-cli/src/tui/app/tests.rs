@@ -286,3 +286,4 @@ mod blocks;
 mod compact;
 mod resize;
 mod stop;
+mod wake;

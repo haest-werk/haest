@@ -156,6 +156,22 @@ impl Prompt {
         term: &Mutex<Term>,
         stdin: &tokio::sync::Mutex<()>,
     ) -> anyhow::Result<rustyline::Result<String>> {
+        let line = self.read_until(term, stdin, std::future::pending()).await?;
+        // A stop that never ends never withdraws the read.
+        Ok(line.unwrap_or(Err(ReadlineError::Interrupted)))
+    }
+
+    /// [`Self::read`], or None once `stop` ends first: in the pane, the
+    /// read is withdrawn then, and the composer keeps what was typed (a
+    /// line given as it was withdrawn waits for the next read). The line
+    /// editor cannot give up a read (rustyline owns the terminal until
+    /// Enter), so it never stops for `stop`.
+    pub(crate) async fn read_until(
+        &self,
+        term: &Mutex<Term>,
+        stdin: &tokio::sync::Mutex<()>,
+        stop: impl Future<Output = ()>,
+    ) -> anyhow::Result<Option<rustyline::Result<String>>> {
         let terminal = stdin.lock().await;
         let line = match self {
             Self::Line {
@@ -179,23 +195,24 @@ impl Prompt {
             }
             Self::Pane(tui) => {
                 term.lock().unwrap().set_reading(true);
-                let typed = tui.read().await;
+                let typed = tui.read_until(stop).await;
                 let mut term = term.lock().unwrap();
                 term.set_reading(false);
                 match typed {
-                    Typed::Line(line) => {
+                    Some(Typed::Line(line)) => {
                         if !line.trim().is_empty() {
                             term.echo(&line);
                         }
                         Ok(line)
                     }
-                    Typed::Interrupted => Err(ReadlineError::Interrupted),
-                    Typed::Eof => Err(ReadlineError::Eof),
+                    Some(Typed::Interrupted) => Err(ReadlineError::Interrupted),
+                    Some(Typed::Eof) => Err(ReadlineError::Eof),
+                    None => return Ok(None),
                 }
             }
         };
         drop(terminal);
-        Ok(line)
+        Ok(Some(line))
     }
 
     /// The slash commands Tab completes in the pane, without their `/`.

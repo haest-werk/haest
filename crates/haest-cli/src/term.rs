@@ -87,7 +87,7 @@ impl TermUi {
     }
 
     /// The REPL prompt is open (a line printed now lands above it): an
-    /// arrival waits for Enter, an approval asks above the prompt.
+    /// approval waits for Enter.
     pub(crate) fn prompting(&self) -> bool {
         self.term.lock().unwrap().prompting()
     }
@@ -188,7 +188,8 @@ impl Ui for TermUi {
     }
 
     fn arrival(&self, headline: &str) {
-        if self.prompting() {
+        let waits = self.term.lock().unwrap().arrival_waits();
+        if waits {
             self.info(&format!("{headline}\nhaest takes it when you press Enter."));
         } else {
             self.info(headline);

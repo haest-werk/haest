@@ -420,6 +420,18 @@ below).
   `Runtime::set_tool_refused`), and at a `/clear` while one is refused. A
   haest older than this one skips it and resumes such a session with every
   tool callable.
+- haest-cli: in the TUI's pane (`ui = tui`, the `claude` and `full`
+  profiles' default), a turn haest did not start for you (a background
+  subagent's or job's end, another program's message) now starts by itself
+  while the composer waits, instead of waiting for Enter. The composer stays
+  open and keeps what you typed; Enter during that turn queues your line,
+  Ctrl+C stops the turn. Such a turn spends as any turn, and
+  `max_agent_turns` still bounds how many run in a row. The new setting
+  `wake_on_arrival = auto | off` (haest-config `Config::wake_on_arrival`, a
+  `WakeOnArrival`; `HAEST_WAKE_ON_ARRIVAL`, `--wake-on-arrival`), default
+  `auto`, turns it back off. The line prompt (`ui = line`) still waits for
+  Enter (docs/limitations.md); `-p`, `--json`, `--stdio`, `haest attach` and
+  a background session are not changed.
 - haest-core: `AssistantMessage` has a new public field, `error_kind`. A host
   that builds one with a struct literal adds `error_kind: None`; every other
   host builds it with `AssistantMessage::start`.

@@ -76,7 +76,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             (Outbound::Status(status), None) => {
                 // Only another program queues input while the prompt is
                 // open (the human's own line waits for it to close).
-                if status.queued > self.queued && self.prompting() {
+                if status.queued > self.queued && self.arrival_waits() {
                     self.notice(
                         Level::Info,
                         "Input from another program waits: haest runs it when you press Enter.",

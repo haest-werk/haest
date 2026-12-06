@@ -1,7 +1,8 @@
 //! The conversation at the prompt, line after line, until the human quits
 //! or it ends under the prompt: the turns that wait run and the answer's
 //! ANVIL questions are asked before the prompt opens, the session is held
-//! while it is open, and a quit is guarded by what it would drop.
+//! while it is open (unless what arrives wakes it, `wake_on_arrival`), and
+//! a quit is guarded by what it would drop.
 
 use haest::{
     runtime::Ui,
@@ -12,7 +13,7 @@ use rustyline::error::ReadlineError;
 use super::{
     handle,
     quit::{QuitGuard, before_quitting},
-    read, send,
+    read_or_wake, send,
 };
 use crate::{
     anvil::{self, Then},
@@ -42,10 +43,11 @@ pub(super) async fn converse(
     ui: &TermUi,
     prompt: &Prompt,
     first: Option<String>,
+    wakes: bool,
 ) -> anyhow::Result<Stopped> {
     // The human's last line until the conversation has taken it.
     let mut untaken = None;
-    match prompting(session, ui, prompt, first, &mut untaken).await {
+    match prompting(session, ui, (prompt, wakes), first, &mut untaken).await {
         Err(e) if ended(&e) => Ok(Stopped::Ended(untaken)),
         quit => quit.map(Stopped::Quit),
     }
@@ -53,11 +55,13 @@ pub(super) async fn converse(
 
 /// [`converse`] until the human quits: the session is still held then. The
 /// conversation's end is [`SessionError::Closed`], with the line the human
-/// typed as it came in `untaken` ([`Stopped::Ended`]).
+/// typed as it came in `untaken` ([`Stopped::Ended`]). `wakes`: nothing is
+/// held while the pane's prompt reads, so what arrives starts its turn by
+/// itself, and the read is withdrawn as it starts.
 async fn prompting(
     session: &Session,
     ui: &TermUi,
-    prompt: &Prompt,
+    (prompt, wakes): (&Prompt, bool),
     first: Option<String>,
     untaken: &mut Option<String>,
 ) -> anyhow::Result<Hold> {
@@ -76,9 +80,10 @@ async fn prompting(
             // Every turn that waits runs before the prompt opens.
             session.idle().await;
         }
-        // No turn starts while the prompt is open, or while a quit is
-        // decided; the terminal is the prompt's (an approval ask waits for
-        // it to return).
+        // No turn starts while the answer's questions are asked or a quit
+        // is decided, nor while the prompt is open unless it `wakes`; the
+        // terminal is the prompt's (an approval ask waits for it to
+        // return).
         let hold = match held.take() {
             Some(hold) => hold,
             None => session.hold().await?,
@@ -109,16 +114,27 @@ async fn prompting(
                 None => return Ok(hold),
             }
         }
-        let line = read(prompt, ui).await?;
+        // Waking, the hold goes before the read: a turn that starts by
+        // itself withdraws it, and the prompt opens again after the turn.
+        // The human's own line is still queued under a hold (`handle`),
+        // never steered into a turn that started meanwhile.
+        let hold = (!wakes).then_some(hold);
+        let Some(line) = read_or_wake(prompt, ui, wakes.then_some(session)).await? else {
+            go_on = true;
+            continue;
+        };
         *untaken = match &line {
             Ok(line) => Some(line.clone()),
             Err(ReadlineError::Eof) => Some(String::new()),
             Err(_) => None,
         };
-        // Ctrl+D asks to quit: still held, so whether it may is decided
-        // before anything that waits can start.
+        // Ctrl+D asks to quit: held, so whether it may is decided before
+        // anything that waits can start.
         if matches!(line, Err(ReadlineError::Eof)) {
-            held = Some(hold);
+            held = Some(match hold {
+                Some(hold) => hold,
+                None => session.hold().await?,
+            });
         } else {
             drop(hold);
         }

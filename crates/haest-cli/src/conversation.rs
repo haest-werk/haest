@@ -8,7 +8,7 @@ mod stream;
 use std::{io::IsTerminal, process::ExitCode, sync::Arc};
 
 use haest::{
-    config::{ControlSocket, Loaded},
+    config::{ControlSocket, Loaded, WakeOnArrival},
     runtime::Sandbox,
     session::{Hold, start},
 };
@@ -41,6 +41,9 @@ struct How {
     input: Option<String>,
     /// The REPL draws the TUI's pane.
     pane: bool,
+    /// What arrives while the pane's prompt reads starts its turn by
+    /// itself (`wake_on_arrival = auto`, PLAN D93).
+    wake_on_arrival: bool,
 }
 
 /// The conversation's run: what the flags ask is checked, then it is built,
@@ -101,6 +104,7 @@ pub(crate) async fn run(cli: &Cli, mut loaded: Loaded) -> ExitCode {
         daemon,
         input,
         pane,
+        wake_on_arrival: loaded.config.wake_on_arrival == WakeOnArrival::Auto,
     };
     serve(cli, loaded, stream, how).await
 }
@@ -190,7 +194,15 @@ async fn serve(cli: &Cli, loaded: Loaded, stream: Stream, how: How) -> ExitCode 
             let code = print_mode(&session, on, input, ui, sandbox.as_ref(), watch).await;
             (code, None)
         }
-        None => match repl::repl(&session, ui, args.prompt_text(), sandbox.clone(), how.pane).await
+        None => match repl::repl(
+            &session,
+            ui,
+            args.prompt_text(),
+            sandbox.clone(),
+            how.pane,
+            how.wake_on_arrival,
+        )
+        .await
         {
             Ok(hold) => (ExitCode::SUCCESS, Some(hold)),
             Err(e) => (fail(1, e), None),

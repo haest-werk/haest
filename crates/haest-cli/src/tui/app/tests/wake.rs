@@ -1,0 +1,56 @@
+//! A turn that starts by itself while the composer is open
+//! (`wake_on_arrival`): the prompt withdraws its read, and from then on the
+//! pane is as it is during any turn.
+
+use super::*;
+
+/// The prompt withdraws the read `line` waited on.
+fn withdraw(app: &mut App<TestBackend>, line: oneshot::Receiver<Typed>) {
+    app.request(Request::Withdraw(line)).unwrap();
+    app.draw(Instant::now()).unwrap();
+}
+
+/// The half-typed text stays in the composer while the arrival's turn
+/// draws above the pane. Ctrl+C then stops the turn and leaves the text;
+/// Enter queues the line for after the turn, as during any turn.
+#[test]
+fn a_turn_under_the_open_composer_keeps_what_was_typed() {
+    let mut app = app(40, 12);
+    let line = read(&mut app);
+    typed(&mut app, "half typed");
+    withdraw(&mut app, line);
+    app.receive(Handoff::Line(Tone::Plain, "Job b1 exited.".into()))
+        .unwrap();
+    app.receive(Handoff::Answer("The job is done.\n".into()))
+        .unwrap();
+    app.draw(Instant::now()).unwrap();
+    let said = transcript(&app).join("\n");
+    assert!(said.contains("The job is done."), "{said}");
+    assert!(pane(&app).contains("half typed"), "{}", pane(&app));
+
+    let act = key(&mut app, KeyCode::Char('c'), KeyModifiers::CONTROL);
+    assert_eq!(act, Act::Interrupt, "Ctrl+C stops the turn");
+    assert!(pane(&app).contains("half typed"), "{}", pane(&app));
+
+    enter(&mut app);
+    assert!(pane(&app).contains("1 waiting"), "{}", pane(&app));
+    let mut next = read(&mut app);
+    assert_eq!(next.try_recv().unwrap(), Typed::Line("half typed".into()));
+}
+
+/// A line the human gave the read just before it was withdrawn is never
+/// lost or passed: it is the next read's, before one typed after it.
+#[test]
+fn a_line_given_as_the_read_is_withdrawn_is_the_next_reads() {
+    let mut app = app(40, 10);
+    let line = read(&mut app);
+    typed(&mut app, "first");
+    enter(&mut app);
+    withdraw(&mut app, line);
+    typed(&mut app, "second");
+    enter(&mut app);
+    let mut next = read(&mut app);
+    assert_eq!(next.try_recv().unwrap(), Typed::Line("first".into()));
+    let mut next = read(&mut app);
+    assert_eq!(next.try_recv().unwrap(), Typed::Line("second".into()));
+}

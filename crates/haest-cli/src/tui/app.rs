@@ -39,6 +39,10 @@ pub(crate) enum Typed {
 pub(super) enum Request {
     /// The next line typed.
     Read(oneshot::Sender<Typed>),
+    /// The read waiting on this receiver is withdrawn (a turn started by
+    /// itself, `wake_on_arrival`): keys go on as during any turn, and a
+    /// line it was given that the prompt never took is the next read's.
+    Withdraw(oneshot::Receiver<Typed>),
     /// The slash commands Tab completes.
     Commands(Vec<String>),
     /// A line for the history.
@@ -170,6 +174,12 @@ impl<S: Screen> App<S> {
                 Some(typed) => return self.give(tx, typed),
                 None => self.reading = Some(tx),
             },
+            Request::Withdraw(mut rx) => {
+                self.reading = None;
+                if let Ok(typed) = rx.try_recv() {
+                    self.typed.push_front(typed);
+                }
+            }
             Request::Commands(commands) => self.composer.set_commands(commands),
             Request::Remember(line) => self.composer.remember(&line),
             Request::Save(file) => self.composer.save(&file),
