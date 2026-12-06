@@ -19,7 +19,7 @@ use rustyline::{
 
 use crate::{
     markdown::{self, Line, Span, Style},
-    palette,
+    modes, palette,
     render::PROMPT,
     term::Term,
     tui::{Tui, Typed},
@@ -100,8 +100,8 @@ pub(crate) enum Prompt {
     Line {
         editor: Arc<Mutex<LineEditor>>,
         above: Option<Sender<String>>,
-        /// Turns bracketed paste off again when the prompt is dropped.
-        _pastes: BracketedPastes,
+        /// Bracketed paste, kept on between prompts.
+        pastes: modes::KeptPastes,
     },
     Pane(Tui),
 }
@@ -119,7 +119,7 @@ impl Prompt {
         Ok(Self::Line {
             editor: Arc::new(Mutex::new(editor)),
             above,
-            _pastes: BracketedPastes,
+            pastes: modes::KeptPastes::new(),
         })
     }
 
@@ -153,7 +153,11 @@ impl Prompt {
     ) -> anyhow::Result<rustyline::Result<String>> {
         let terminal = stdin.lock().await;
         let line = match self {
-            Self::Line { editor, above, .. } => {
+            Self::Line {
+                editor,
+                above,
+                pastes,
+            } => {
                 term.lock().unwrap().prompt_opens(above.clone());
                 let editor = editor.clone();
                 let line =
@@ -164,7 +168,7 @@ impl Prompt {
                     _ => None,
                 };
                 term.lock().unwrap().prompt_closes(typed);
-                keep_pastes_bracketed();
+                pastes.restore();
                 line?
             }
             Self::Pane(tui) => {
@@ -225,34 +229,6 @@ impl Prompt {
         if let Self::Pane(tui) = self {
             tui.finish().await;
         }
-    }
-}
-
-/// Bracketed paste, as the line editor leaves it: it turns it on while a
-/// prompt reads and off when the prompt closes, so a paste made while the
-/// turn runs would arrive as bare lines, each newline an Enter and each line
-/// a turn of its own. [`keep_pastes_bracketed`] turns it back on at that
-/// close, so the terminal brackets that paste and the next prompt takes it as
-/// one entry; dropping this turns it off for good, as the shell finds it.
-pub(crate) struct BracketedPastes;
-
-impl Drop for BracketedPastes {
-    fn drop(&mut self) {
-        bracketed_pastes(false);
-    }
-}
-
-fn keep_pastes_bracketed() {
-    bracketed_pastes(true);
-}
-
-/// `ESC [?2004h` / `l` on stdout, when it is a terminal.
-fn bracketed_pastes(on: bool) {
-    use std::io::{IsTerminal, Write};
-    let mut out = std::io::stdout();
-    if out.is_terminal() {
-        let set: &[u8] = if on { b"\x1b[?2004h" } else { b"\x1b[?2004l" };
-        let _ = out.write_all(set).and_then(|()| out.flush());
     }
 }
 

@@ -77,6 +77,7 @@ impl Drop for Withdraw {
 /// when stdin closed (at a terminal, Ctrl+D, after keys or not) or the read
 /// was withdrawn.
 pub(crate) async fn read_answer() -> Option<String> {
+    let _plain = modes::Unbracketed::new();
     drop_typed_ahead();
     let stop = Arc::new(AtomicBool::new(false));
     let _withdraw = Withdraw(stop.clone());

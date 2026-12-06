@@ -192,11 +192,14 @@ impl Pty {
 
     /// Waits up to `timeout` for the line editor's prompt to open past
     /// byte `since` of the screen (it has the terminal once it turns
-    /// bracketed paste on, `ESC [?2004h`), then types `keys`. False when no
-    /// prompt opened in time.
+    /// bracketed paste on and starts drawing, `ESC [?2004h ESC [?2026h`:
+    /// haest itself keeps bracketed paste on between prompts, so the first
+    /// alone says nothing), then types `keys`. False when no prompt opened
+    /// in time.
     pub(crate) fn at_prompt(&mut self, since: usize, timeout: Duration, keys: &str) -> bool {
         let open = self.wait_for(timeout, |s| {
-            s.get(since..).is_some_and(|s| s.contains("\x1b[?2004h"))
+            s.get(since..)
+                .is_some_and(|s| s.contains("\x1b[?2004h\x1b[?2026h"))
         });
         if open {
             self.type_keys(keys);

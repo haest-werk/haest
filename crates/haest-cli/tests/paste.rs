@@ -16,7 +16,9 @@ use support::{
 /// How long a test waits for anything haest shows.
 const WAIT: Duration = Duration::from_secs(30);
 
-/// A bracketed paste of three lines, then Enter: one turn, all three lines.
+/// A bracketed paste of three lines at an open prompt, then Enter: one
+/// turn, all three lines. Coverage, not a regression test: the line editor
+/// has always taken a bracketed paste at its own prompt as one entry.
 #[test]
 fn a_pasted_block_is_one_entry_not_a_turn_per_line() {
     pasted_then_enter("paste-line", "\x1b[200~one\ntwo\nthree\x1b[201~");
@@ -123,4 +125,51 @@ fn a_paste_made_while_a_turn_runs_is_one_entry_at_the_next_prompt() {
         user.is_some_and(|u| u.contains(r"one\ntwo\nthree")),
         "{screen:?}"
     );
+}
+
+/// An approval is asked at the terminal a line at a time, so a `y` pasted
+/// to it is yes, whether or not the terminal brackets a paste: haest keeps
+/// bracketed paste on between prompts, and not while a question reads.
+#[test]
+fn a_pasted_yes_answers_an_approval() {
+    let home = Home::new("paste-yes");
+    let victim = home.0.join("victim");
+    std::fs::create_dir_all(&victim).unwrap();
+    let rm = json!({"command": "rm -rf ../victim", "description": "clean up"});
+    let model = FakeModel::new([Reply::Tool("Bash".into(), rm), Reply::Text("done".into())]);
+    home.serve(&model);
+    let (mut pty, end) = Pty::open();
+    let tty = || Stdio::from(end.try_clone().unwrap());
+    let mut cmd = home.command(&[
+        "-m",
+        "local:m",
+        "--ui",
+        "line",
+        "--workspace",
+        "real",
+        "--tools",
+        "bash",
+    ]);
+    cmd.env(LOCAL_KEY.0, LOCAL_KEY.1)
+        .stdin(tty())
+        .stdout(tty())
+        .stderr(tty());
+    in_the_foreground(&mut cmd);
+    let haest = Reaped(cmd.spawn().unwrap());
+    drop(end);
+
+    assert!(pty.at_prompt(0, WAIT, "go\r"), "{}", pty.screen());
+    let asked = "[y]es / [a]lways / [N]o: ";
+    assert!(
+        pty.wait_for(WAIT, |s| s.contains(asked)),
+        "{}",
+        pty.screen()
+    );
+    // Typed ahead of the question's draw is dropped: let it settle.
+    std::thread::sleep(Duration::from_millis(300));
+    pty.paste("y\n");
+    let gone = pty.wait_for(WAIT, |_| !victim.exists());
+    let screen = pty.screen();
+    drop(haest);
+    assert!(gone, "a pasted y did not answer yes: {screen:?}");
 }

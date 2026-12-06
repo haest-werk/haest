@@ -149,6 +149,7 @@ pub(crate) fn watch_interrupts(
                         // off into the transcript and leaves the terminal
                         // as haest found it.
                         crate::tui::leave_now(term.pane_leave());
+                        crate::modes::pastes_off();
                         std::process::exit(130);
                     }
                     asked = true;

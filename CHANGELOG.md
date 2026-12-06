@@ -195,11 +195,14 @@ below).
 - haest-cli: lines pasted while a turn runs (line mode) no longer start a
   turn each. The line editor turns bracketed paste off when a prompt
   closes, so the terminal sent such a paste bare, and each newline was an
-  Enter; haest now turns it back on at that close and off again when the
-  prompt is dropped, and the next prompt takes the paste as one entry. A
-  terminal that never brackets a paste, and a paste made during the turn
-  that starts from the command line (the prompt has not opened yet), still
-  send bare lines.
+  Enter; haest now turns it back on at that close, so the next prompt takes
+  the paste as one entry. It is off while a question reads a line at the
+  terminal (an approval, an ANVIL question, a hidden answer: a pasted `y`
+  is yes, a pasted secret holds no escapes), and off again as the shell
+  finds it when the prompt is dropped, on SIGTERM, SIGHUP, SIGQUIT and on
+  the second Ctrl+C. A terminal that never brackets a paste, a paste made
+  during the turn that starts from the command line (the prompt has not
+  opened yet), and Ctrl+Z during a turn still behave as before.
 - haest-cli: Ctrl+D or Ctrl+C at `/theme`'s picker in the TUI's pane could
   draw the prompt once in the theme just left before going back: the
   picker closed its question before it set the colors back, and the pane

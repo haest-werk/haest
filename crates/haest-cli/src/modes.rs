@@ -11,9 +11,93 @@ use std::{
     io,
     os::fd::RawFd,
     ptr::null_mut,
-    sync::{Mutex, MutexGuard, Once, PoisonError},
+    sync::{
+        Mutex, MutexGuard, Once, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
+
+/// Bracketed paste (`ESC [?2004h`) is on between prompts: the line editor
+/// has it on only while a prompt reads, so a paste made while a turn runs
+/// would arrive as bare lines, each newline an Enter and each line a turn of
+/// its own. With it kept on, the terminal brackets that paste and the next
+/// prompt takes it as one entry. Whether a [`KeptPastes`] is alive.
+static KEPT: AtomicBool = AtomicBool::new(false);
+
+/// Bracketed paste kept on between the line prompt's reads, off as the
+/// shell finds it once this drops, and when a signal ends haest
+/// (`signals::on_end`) or it exits ([`pastes_off`]). Nothing is written
+/// unless stdin and stdout are terminals.
+#[must_use = "dropped, bracketed paste goes off at once"]
+pub(crate) struct KeptPastes;
+
+impl KeptPastes {
+    /// # Panics
+    ///
+    /// The first call, outside the tokio runtime (`signals::on_end`).
+    pub(crate) fn new() -> Self {
+        static ONCE: Once = Once::new();
+        ONCE.call_once(|| crate::signals::on_end(pastes_off));
+        KEPT.store(true, Ordering::Relaxed);
+        Self
+    }
+
+    /// The prompt closed, and the line editor turned bracketed paste off:
+    /// on again.
+    pub(crate) fn restore(&self) {
+        bracketed(true);
+    }
+}
+
+impl Drop for KeptPastes {
+    fn drop(&mut self) {
+        KEPT.store(false, Ordering::Relaxed);
+        bracketed(false);
+    }
+}
+
+/// Bracketed paste off while this lives, for a question read from the
+/// terminal a line at a time (cooked, so a paste's brackets would be in the
+/// answer: a pasted `y` is not yes, a pasted secret holds the escapes); on
+/// again after it when a [`KeptPastes`] keeps it on.
+#[must_use = "dropped, bracketed paste is back at once"]
+pub(crate) struct Unbracketed(bool);
+
+impl Unbracketed {
+    pub(crate) fn new() -> Self {
+        let kept = KEPT.load(Ordering::Relaxed);
+        if kept {
+            bracketed(false);
+        }
+        Self(kept)
+    }
+}
+
+impl Drop for Unbracketed {
+    fn drop(&mut self) {
+        if self.0 {
+            bracketed(true);
+        }
+    }
+}
+
+/// Bracketed paste off now, for a way out that runs no drop (`exit`).
+pub(crate) fn pastes_off() {
+    if KEPT.load(Ordering::Relaxed) {
+        bracketed(false);
+    }
+}
+
+/// `ESC [?2004h` (or `l`) on stdout, when stdin and stdout are terminals.
+fn bracketed(on: bool) {
+    use std::io::{IsTerminal, Write};
+    let (stdin, mut out) = (io::stdin(), io::stdout());
+    if stdin.is_terminal() && out.is_terminal() {
+        let set: &[u8] = if on { b"\x1b[?2004h" } else { b"\x1b[?2004l" };
+        let _ = out.write_all(set).and_then(|()| out.flush());
+    }
+}
 
 /// Every terminal whose modes a [`Changed`] holds changed.
 static HELD: Held = Held(Mutex::new(Some(Vec::new())));
