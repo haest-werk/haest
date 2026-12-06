@@ -6,6 +6,7 @@
 //! Only the request is retried. Once the stream has started, a failure ends the
 //! message with `StopReason::Error`: a retry would replay text already shown.
 
+mod clamp;
 mod refusal;
 mod shell;
 
@@ -16,7 +17,7 @@ use std::{
 };
 
 use futures::StreamExt;
-use haest_core::error::report;
+use haest_core::{error::report, provider::ProviderEvent};
 use haest_http::{
     __private::{authority, join_path},
     Body, HttpClientRef, HttpError, Request, Response, check_endpoint_url,
@@ -37,8 +38,10 @@ pub const HEADERS_TIMEOUT: Duration = Duration::from_secs(600);
 
 /// How a provider sends its requests: the HTTP client, the retry policy, how
 /// long one try waits for its status and headers, and how long an answer's
-/// stream may go silent. Every provider holds one; `with_retry`,
-/// `with_headers_timeout` and `with_stall_timeout` set it.
+/// stream may go silent, and whether a 402 that names what the key affords
+/// is sent again at that output cap. Every provider holds one; `with_retry`,
+/// `with_headers_timeout`, `with_stall_timeout` and `with_max_tokens_clamp`
+/// set it.
 #[derive(Debug, Clone)]
 pub(crate) struct Sender {
     pub(crate) http: HttpClientRef,
@@ -46,22 +49,34 @@ pub(crate) struct Sender {
     pub(crate) headers_timeout: Duration,
     /// None: an answer's stream may go silent for as long as the turn runs.
     pub(crate) stall_timeout: Option<Duration>,
+    /// Off: a 402 that says the key can only afford N output tokens is final.
+    pub(crate) clamp_max_tokens: bool,
+    /// The request body's output cap field in this dialect.
+    pub(crate) max_tokens_field: &'static str,
 }
 
 impl Sender {
     /// Over `http`, with the default [`RetryPolicy`] and [`HEADERS_TIMEOUT`],
-    /// and no stall timeout.
-    pub(crate) fn new(http: HttpClientRef) -> Self {
+    /// no stall timeout and no clamp; a request's output cap is its body's
+    /// `max_tokens_field`.
+    pub(crate) fn new(http: HttpClientRef, max_tokens_field: &'static str) -> Self {
         Self {
             http,
             retry: RetryPolicy::default(),
             headers_timeout: HEADERS_TIMEOUT,
             stall_timeout: None,
+            clamp_max_tokens: false,
+            max_tokens_field,
         }
     }
 
     /// POST until the server answers 2xx, a refusal is final, or the retries
     /// run out.
+    ///
+    /// With `clamp_max_tokens`, a 402 that says the key can only afford
+    /// fewer output tokens than the request's cap is sent once more at that
+    /// cap, and `notices` gets the [`ProviderEvent::MaxTokensClamped`] that
+    /// says so (also when the second try fails too: it was sent).
     ///
     /// A URL with an `@` past its host, or with no host, is never sent to
     /// ([`check_endpoint_url`]): a base URL whose password holds an
@@ -71,11 +86,15 @@ impl Sender {
         &self,
         req: &Request,
         cancel: &CancellationToken,
+        notices: &mut Vec<ProviderEvent>,
     ) -> Result<Response, SendError> {
         check_endpoint_url(&req.url).map_err(|refused| refused.to_string())?;
         let retry = &self.retry;
         let mut attempt = 0;
+        // The request lowered to what the key affords, once it was.
+        let mut lowered: Option<Request> = None;
         loop {
+            let req = lowered.as_ref().unwrap_or(req);
             if cancel.is_cancelled() {
                 return Err(SendError::Failed(ABORTED.into()));
             }
@@ -98,7 +117,17 @@ impl Sender {
                     drop(resp);
                     sleep(delay, cancel).await?;
                 }
-                Ok(resp) => return Err(SendError::Refused(refusal(resp, cancel).await)),
+                Ok(resp) => {
+                    let refusal = refusal(resp, cancel).await;
+                    let again = lowered.is_none().then(|| self.lowered(req, &refusal));
+                    let Some(Some((again, notice))) = again else {
+                        return Err(SendError::Refused(refusal));
+                    };
+                    notices.push(notice);
+                    lowered = Some(again);
+                    // Not a retry: the retries left stay for the lowered request.
+                    continue;
+                }
                 Err(e) if retries_left && e.is_retryable() => {
                     sleep(retry.backoff(attempt), cancel).await?
                 }
@@ -106,6 +135,17 @@ impl Sender {
             }
             attempt += 1;
         }
+    }
+
+    /// `req` lowered to the output cap `refusal` says the key affords, and
+    /// the notice that says so; None with the clamp off, or nothing to lower.
+    fn lowered(&self, req: &Request, refusal: &Refusal) -> Option<(Request, ProviderEvent)> {
+        if !self.clamp_max_tokens {
+            return None;
+        }
+        let to = refusal.affordable()?;
+        let (again, from) = clamp::clamped(req, self.max_tokens_field, to)?;
+        Some((again, ProviderEvent::MaxTokensClamped { from, to }))
     }
 
     /// One try: the answer's status and headers, or no answer within
@@ -280,57 +320,4 @@ pub(crate) fn with_session_header(
 pub(crate) use haest_http::__private::{HeaderNames, REDACTED, UrlDebug, shown_header_name};
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_openai_hosts_count_as_openais_api() {
-        for ours in [
-            None,
-            Some("https://api.openai.com/v1"),
-            Some("https://eu.api.openai.com/v1/"),
-            Some("https://API.OpenAI.com:443/v1?x=1"),
-        ] {
-            assert!(is_openai_api(ours), "{ours:?}");
-        }
-        for theirs in [
-            "https://openrouter.ai/api/v1",
-            "http://localhost:1234/v1",
-            "https://api.openai.com.evil.example/v1",
-            "https://evil.example/api.openai.com/v1",
-            "https://api.openai.com@evil.example/v1",
-        ] {
-            assert!(!is_openai_api(Some(theirs)), "{theirs}");
-        }
-    }
-
-    #[test]
-    fn a_host_is_its_domain_or_under_it() {
-        for ours in [
-            "https://opencode.ai",
-            "https://opencode.ai/inference/go/openai/v1",
-            "https://api.opencode.ai/v1",
-            "https://OPENCODE.AI:443/v1?x=1",
-            "https://opencode.ai./v1",
-            "https://user:pass@opencode.ai/v1",
-        ] {
-            assert!(host_is(ours, "opencode.ai"), "{ours}");
-        }
-        for theirs in [
-            "https://notopencode.ai/v1",
-            "https://opencode.ai.evil.example/v1",
-            "https://evil.example/opencode.ai/v1",
-            "https://opencode.ai@evil.example/v1",
-            "http://localhost:1234/v1",
-        ] {
-            assert!(!host_is(theirs, "opencode.ai"), "{theirs}");
-        }
-    }
-
-    #[test]
-    fn random_hex_has_the_asked_length_and_alphabet() {
-        let id = random_hex(8);
-        assert_eq!(id.len(), 8);
-        assert!(id.chars().all(|c| c.is_ascii_hexdigit()));
-    }
-}
+mod tests;

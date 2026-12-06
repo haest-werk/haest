@@ -314,7 +314,10 @@ pub trait AgentHooks: Send + Sync {
     /// boundary it fired at, once per firing, with the host's remedy at the
     /// end; and when haest changed a cache plan the model or the provider
     /// could not take ([`PlanFix::is_warning`](crate::cache::PlanFix::is_warning)),
-    /// once per agent for each such change.
+    /// once per agent for each such change; and when the provider sent a
+    /// model call again at a lower output cap
+    /// ([`ProviderEvent::MaxTokensClamped`](crate::provider::ProviderEvent::MaxTokensClamped)),
+    /// once per such call.
     fn on_warning(&self, _text: &str) {}
 }
 

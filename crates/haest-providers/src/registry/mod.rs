@@ -76,7 +76,8 @@ const BUILTIN: [&str; 5] = [
 ];
 
 /// What every provider a [`ProviderRegistry`] builds shares: the HTTP client,
-/// the retry policy, the headers and stall timeouts, the host's remedies and
+/// the retry policy, the headers and stall timeouts, the output cap clamp,
+/// the host's remedies and
 /// OpenRouter's extras. Set and read on the registry.
 #[derive(Debug, Clone)]
 pub(crate) struct Shared {
@@ -84,6 +85,7 @@ pub(crate) struct Shared {
     retry: RetryPolicy,
     headers_timeout: Duration,
     stall_timeout: Option<Duration>,
+    clamp_max_tokens: bool,
     remedies: Remedies,
     pub(crate) routing: Option<RoutingScopes>,
     pub(crate) app_title: Option<String>,
@@ -97,6 +99,7 @@ impl Default for Shared {
             retry: RetryPolicy::default(),
             headers_timeout: HEADERS_TIMEOUT,
             stall_timeout: None,
+            clamp_max_tokens: false,
             remedies: Remedies::default(),
             routing: None,
             app_title: Some("haest".into()),

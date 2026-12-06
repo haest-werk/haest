@@ -135,6 +135,9 @@ pub struct CompatProvider {
 sender_provider!(CompatProvider, CompatOptions);
 
 impl CompatProvider {
+    /// The request body's output cap field ([`Sender`](crate::send::Sender)).
+    const MAX_TOKENS_FIELD: &str = "max_tokens";
+
     /// Sends `req` and streams the answer (the
     /// [`Provider`](haest_core::Provider) method, callable without importing
     /// the trait).

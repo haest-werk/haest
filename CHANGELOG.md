@@ -21,6 +21,23 @@ below).
   sets no workflow. Your approvals, hooks and `mcp_config` servers still
   apply. Not the paper's history the model edits, nor its meter of tokens,
   cost and time. `evals/code` compares it with `--arm freehand`.
+- haest-providers: an opt-in clamp for a call the key's credit cannot pay
+  for. OpenRouter refuses one whose output cap costs more than the key has
+  left with a 402 that says "can only afford N". With
+  `with_max_tokens_clamp(true)` (new on `ProviderRegistry`,
+  `CompatProvider`, `AnthropicProvider` and `ResponsesProvider`) the call is
+  sent once more with its output cap (`max_tokens`, or the Responses API's
+  `max_output_tokens`) lowered to N, rounded down; a request that named no
+  cap gets N. Only "can only afford" followed by a plain number is read: any
+  other message, an amount of 0 or not below the cap asked for, or a second
+  such 402, is the refusal as before. Off by default.
+- haest-core: `ProviderEvent::MaxTokensClamped { from, to }`, which such a
+  provider streams before the answer. The loop (and a compaction summary)
+  tells the human through `AgentHooks::on_warning`, naming both caps; a
+  side question, which tells the conversation's hooks nothing, does not.
+- haest-config: the setting `clamp_max_tokens` (`HAEST_CLAMP_MAX_TOKENS`,
+  `--clamp-max-tokens`), which turns that clamp on for every provider. Off
+  by default and in every built-in profile, `claude` and `full` included.
 - haest-core: `AssistantMessage::error_kind`, an `ErrorKind` (`payment_required`,
   `rate_limited`, `overloaded`, `context_length`, `unauthorized`, `forbidden`,
   `content_policy`, `timeout`, `invalid_request`, `other`) beside
@@ -130,6 +147,8 @@ below).
 
 ### Breaking changes
 
+- haest-settings' `Settings` gains the field `clamp_max_tokens` (`false`
+  in `Settings::bare`): a struct literal without `..` names it.
 - haest-core: `AssistantMessage` has a new public field, `error_kind`. A host
   that builds one with a struct literal adds `error_kind: None`; every other
   host builds it with `AssistantMessage::start`.

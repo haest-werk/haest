@@ -139,9 +139,29 @@ pub enum ProviderEvent {
         /// The tool's name.
         name: String,
     },
+    /// The provider sent the call again with a lower output cap: the first
+    /// try was refused because the key's credit pays for no more than `to`
+    /// output tokens (OpenRouter's 402 "can only afford"). Only a provider
+    /// told to clamp does this (haest-providers' `with_max_tokens_clamp`);
+    /// the human must hear it, since the answer may now be cut off sooner.
+    MaxTokensClamped {
+        /// The cap the first try asked for; None when it named none (the
+        /// model's own default).
+        from: Option<u32>,
+        /// The cap the call was sent again with.
+        to: u32,
+    },
     /// Always last, exactly once: the whole assistant message, its usage and
     /// its stop reason, also when the call failed.
     Done(AssistantMessage),
+}
+
+/// What the human is told of [`ProviderEvent::MaxTokensClamped`].
+pub(crate) fn clamped_warning(from: Option<u32>, to: u32) -> String {
+    let from = from.map_or_else(|| "the model's default".to_string(), |n| n.to_string());
+    format!(
+        "The provider's key could not pay for this call's output cap; it was sent again with max_tokens lowered from {from} to {to}, so the answer may be cut off sooner."
+    )
 }
 
 /// What [`Provider::stream`] returns: a boxed, `'static`, `Send` stream of

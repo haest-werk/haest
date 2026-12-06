@@ -70,7 +70,12 @@ pub(crate) fn drive<F: StreamFold>(
     Box::pin(async_stream::stream! {
         let mut failure: Option<String> = None;
         let mut kind: Option<ErrorKind> = None;
-        match sender.send(&request, &cancel).await {
+        let mut notices = Vec::new();
+        let sent = sender.send(&request, &cancel, &mut notices).await;
+        for notice in notices {
+            yield notice;
+        }
+        match sent {
             Err(e) => {
                 kind = kind_of(&e);
                 failure = Some(why_failed(&fold, e));
@@ -154,8 +159,13 @@ pub(crate) fn drive_json<F: JsonFold>(
     mut fold: F,
 ) -> ProviderStream {
     let sender = sender.clone();
-    Box::pin(futures::stream::once(async move {
-        let failure = match sender.send(&request, &cancel).await {
+    Box::pin(async_stream::stream! {
+        let mut notices = Vec::new();
+        let sent = sender.send(&request, &cancel, &mut notices).await;
+        for notice in notices {
+            yield notice;
+        }
+        let failure = match sent {
             Err(e) => Some(why_failed(&fold, e)),
             Ok(resp) => match send::read_body(resp, JSON_BODY_CAP, &cancel).await {
                 (_, Some(short)) => Some(short),
@@ -165,8 +175,8 @@ pub(crate) fn drive_json<F: JsonFold>(
                     .err(),
             },
         };
-        ProviderEvent::Done(fold.finish(failure.as_deref(), &cancel))
-    }))
+        yield ProviderEvent::Done(fold.finish(failure.as_deref(), &cancel));
+    })
 }
 
 /// A call that is not sent: its stream is one `Done`, failed for `why`

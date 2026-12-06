@@ -170,6 +170,7 @@ where
             .with_custom(providers)
             .with_http(http.clone())
             .with_headers_timeout(settings.timeouts.model_headers)
+            .with_max_tokens_clamp(settings.clamp_max_tokens)
             .with_remedies(remedies_of(ui.clone()));
         if let Some(stall) = settings.timeouts.model_stall {
             registry = registry.with_stall_timeout(stall);

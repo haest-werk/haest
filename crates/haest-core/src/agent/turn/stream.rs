@@ -3,20 +3,24 @@
 use super::Turn;
 use crate::{
     agent::call_ids::CallIds,
+    deps::AgentHooks,
     events::LoopEvent,
     messages::{AssistantMessage, AssistantPart, StopReason},
-    provider::{ProviderEvent, ProviderRequest, ResolvedModel},
+    provider::{ProviderEvent, ProviderRequest, ResolvedModel, clamped_warning},
 };
 
 impl Turn<'_> {
     /// `resolved`'s answer to `req`, each piece of its stream an event as it
     /// arrives. Each call gets its id from `ids` as its start streams, so the
-    /// host hears of a call under the id its answer and its result carry.
+    /// host hears of a call under the id its answer and its result carry. A
+    /// call the provider sent again at a lower output cap is a warning to
+    /// the human, through `hooks`.
     pub(in crate::agent) async fn stream(
         &mut self,
         resolved: &ResolvedModel,
         req: ProviderRequest,
         ids: &mut CallIds,
+        hooks: &dyn AgentHooks,
     ) -> AssistantMessage {
         let mut ids = ids.answer();
         let mut msg = resolved
@@ -28,6 +32,9 @@ impl Turn<'_> {
                 ProviderEvent::ToolCallStart { id, name } => {
                     let id = ids.start(id, &name);
                     self.sink.emit(LoopEvent::ToolCallStart { id, name });
+                }
+                ProviderEvent::MaxTokensClamped { from, to } => {
+                    hooks.on_warning(&clamped_warning(from, to));
                 }
                 // The answer itself; complete_streaming keeps it.
                 ProviderEvent::Done(_) => {}

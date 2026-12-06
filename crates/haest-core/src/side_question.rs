@@ -229,7 +229,13 @@ impl AgentView {
         let mut req = built.await.req;
         // What the check fixes, the turn's own calls tell.
         basis.plan(&mut req);
-        let reply = ask_text(&resolved, req, ToolCalls::KeepText).await;
+        let reply = ask_text(
+            &resolved,
+            req,
+            ToolCalls::KeepText,
+            deps.shared().hooks().as_ref(),
+        )
+        .await;
         let usage = reply.usage;
         // The ledger every model call of the conversation is charged to,
         // the turn's own calls' included: so its caps count this one too.

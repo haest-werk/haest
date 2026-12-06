@@ -151,7 +151,7 @@ macro_rules! sender_provider {
             pub fn new(opts: $opts, http: impl Into<::haest_http::HttpClientRef>) -> Self {
                 Self {
                     opts,
-                    sender: $crate::send::Sender::new(http.into()),
+                    sender: $crate::send::Sender::new(http.into(), Self::MAX_TOKENS_FIELD),
                     $($field: $init,)*
                 }
             }
@@ -182,6 +182,20 @@ macro_rules! sender_provider {
             #[must_use]
             pub fn with_stall_timeout(mut self, stall: ::std::time::Duration) -> Self {
                 self.sender.stall_timeout = Some(stall);
+                self
+            }
+
+            /// The same provider sending a call once more, its output cap
+            /// lowered, when the server refuses it with a 402 that says the
+            /// key can only afford fewer output tokens than it asked for
+            /// (OpenRouter's "can only afford N"). The stream then says so
+            /// first ([`ProviderEvent::MaxTokensClamped`](::haest_core::provider::ProviderEvent::MaxTokensClamped)).
+            /// Off by default: such a 402 is final. A message it cannot read,
+            /// an amount of 0, or one not below the cap asked for, is final
+            /// too, as is a second such 402.
+            #[must_use]
+            pub fn with_max_tokens_clamp(mut self, clamp: bool) -> Self {
+                self.sender.clamp_max_tokens = clamp;
                 self
             }
 

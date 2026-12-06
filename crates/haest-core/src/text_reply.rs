@@ -6,8 +6,9 @@ use std::fmt;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
+    deps::AgentHooks,
     messages::{AssistantMessage, StopReason, Usage},
-    provider::{ProviderRequest, ResolvedModel},
+    provider::{ProviderEvent, ProviderRequest, ResolvedModel, clamped_warning},
 };
 
 /// Why a reply is not a whole text answer.
@@ -96,14 +97,22 @@ fn whole_text(
 }
 
 /// `req` to `model`, and its reply as whole text or why not, a tool it
-/// called being what `calls` says.
+/// called being what `calls` says. A call the provider sent again at a
+/// lower output cap is a warning to the human, through `hooks`.
 pub(crate) async fn ask_text(
     model: &ResolvedModel,
     req: ProviderRequest,
     calls: ToolCalls,
+    hooks: &dyn AgentHooks,
 ) -> TextReply {
     let cancel = req.cancel.clone();
-    let msg = model.complete(req).await;
+    let msg = model
+        .complete_streaming(req, |ev| {
+            if let ProviderEvent::MaxTokensClamped { from, to } = ev {
+                hooks.on_warning(&clamped_warning(from, to));
+            }
+        })
+        .await;
     TextReply {
         text: whole_text(&msg, calls, &cancel),
         usage: msg.usage,

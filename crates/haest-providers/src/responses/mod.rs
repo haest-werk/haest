@@ -109,6 +109,9 @@ pub struct ResponsesProvider {
 sender_provider!(ResponsesProvider, ResponsesOptions, remedies: Remedies::default());
 
 impl ResponsesProvider {
+    /// The request body's output cap field ([`Sender`](crate::send::Sender)).
+    const MAX_TOKENS_FIELD: &str = "max_output_tokens";
+
     /// Sends `req` and streams the answer (the
     /// [`Provider`](haest_core::Provider) method, callable without importing
     /// the trait).

@@ -26,7 +26,7 @@ whole config files.
 | Group | Settings |
 |---|---|
 | Profile | [`profile`](#profile) |
-| Model and prompt | [`model`](#model), [`effort`](#effort), [`thinking_display`](#thinking_display), [`cache`](#cache), [`system_prompt`](#system_prompt), [`append_system_prompt`](#append_system_prompt), [`provider_routing`](#provider_routing) |
+| Model and prompt | [`model`](#model), [`effort`](#effort), [`thinking_display`](#thinking_display), [`cache`](#cache), [`system_prompt`](#system_prompt), [`append_system_prompt`](#append_system_prompt), [`provider_routing`](#provider_routing), [`clamp_max_tokens`](#clamp_max_tokens) |
 | Context | [`context`](#context), [`skills`](#skills), [`skill_catalog`](#skill_catalog) |
 | Tools | [`tools`](#tools), [`code`](#code), [`code_tools`](#code_tools), [`code_background`](#code_background), [`code_catalog`](#code_catalog), [`code_catalog_tokens`](#code_catalog_tokens), [`agents`](#agents), [`web_search`](#web_search), [`image`](#image), [`image_model`](#image_model), [`image_models`](#image_models), [`mcp`](#mcp), [`mcp_config`](#mcp_config), [`deferred_tools`](#deferred_tools) |
 | Workspace, mods and trust | [`workspace`](#workspace), [`env_passthrough`](#env_passthrough), [`env`](#env), [`mods`](#mods), [`project_mods`](#project_mods), [`mod_reload`](#mod_reload), [`hooks`](#hooks), [`approvals`](#approvals), [`anvil`](#anvil), [`trusted_dirs`](#trusted_dirs) |
@@ -155,6 +155,21 @@ OpenRouter's provider routing, as JSON: {"global": {"banned": [...], "favorites"
 config.toml   provider_routing = '{"global": {"banned": ["novita"]}}'
 variable      HAEST_PROVIDER_ROUTING='{"global": {"banned": ["novita"]}}'
 flag          --provider-routing '{"global": {"banned": ["novita"]}}'
+```
+
+### `clamp_max_tokens`
+
+When the provider refuses a call because the key's credit cannot pay for its output cap (OpenRouter's 402 "can only afford N"), send it once more with max_tokens lowered to N, and say so.
+Off by default: such a 402 ends the call with its error. On, the call is sent once more with its output cap lowered to the number the message names (rounded down), and haest warns that it was lowered and from what; the answer may then be cut off sooner. Only the words "can only afford" followed by a plain number are read: anything else, an amount of 0, one not below the cap asked for, or a second such refusal, ends the call as before. A request that named no cap gets the amount as its cap.
+
+- Takes: `true` or `false` (also `1`/`0`, `on`/`off`, `yes`/`no`); a flag alone is `true`
+- Default: `false`
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   clamp_max_tokens = true
+variable      HAEST_CLAMP_MAX_TOKENS=true
+flag          --clamp-max-tokens
 ```
 
 ## Context

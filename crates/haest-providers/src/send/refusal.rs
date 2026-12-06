@@ -77,6 +77,15 @@ impl Refusal {
         )
     }
 
+    /// The output tokens a 402 says the key can only afford
+    /// ([`affordable`](super::clamp::affordable)); None for any other refusal.
+    pub(crate) fn affordable(&self) -> Option<u32> {
+        if self.status != 402 {
+            return None;
+        }
+        super::clamp::affordable(self.detail.as_deref()?)
+    }
+
     /// Whether it is a `status` refusing the field `param` for `code`.
     pub(crate) fn is(&self, status: u16, param: &str, code: &str) -> bool {
         self.status == status

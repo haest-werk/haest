@@ -25,8 +25,13 @@ impl ProviderRegistry {
         keys: &dyn KeySource,
     ) -> Result<ProviderRef, ModelError> {
         let o = &self.setup.shared;
-        let (http, retry, wait, stall) =
-            (o.http.clone(), o.retry, o.headers_timeout, o.stall_timeout);
+        let (http, retry, wait, stall, clamp) = (
+            o.http.clone(),
+            o.retry,
+            o.headers_timeout,
+            o.stall_timeout,
+            o.clamp_max_tokens,
+        );
         let options = self.provider_options(name, keys)?;
         // `with` applied when `stall` is set: each dialect is its own type.
         fn stalled<P>(p: P, stall: Option<Duration>, with: fn(P, Duration) -> P) -> P {
@@ -39,6 +44,7 @@ impl ProviderRegistry {
             Options::Anthropic(o) => ProviderRef::new(stalled(
                 AnthropicProvider::new(o, http)
                     .with_retry(retry)
+                    .with_max_tokens_clamp(clamp)
                     .with_headers_timeout(wait),
                 stall,
                 AnthropicProvider::with_stall_timeout,
@@ -46,6 +52,7 @@ impl ProviderRegistry {
             Options::Compat(o) => ProviderRef::new(stalled(
                 CompatProvider::new(*o, http)
                     .with_retry(retry)
+                    .with_max_tokens_clamp(clamp)
                     .with_headers_timeout(wait),
                 stall,
                 CompatProvider::with_stall_timeout,
@@ -53,6 +60,7 @@ impl ProviderRegistry {
             Options::Responses(o) => ProviderRef::new(stalled(
                 ResponsesProvider::new(o, http)
                     .with_retry(retry)
+                    .with_max_tokens_clamp(clamp)
                     .with_headers_timeout(wait)
                     .with_remedies(self.setup.shared.remedies.clone()),
                 stall,

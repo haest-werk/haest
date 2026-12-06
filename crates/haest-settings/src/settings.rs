@@ -87,6 +87,11 @@ pub struct Settings {
     pub append_system_prompt: Option<String>,
     /// Which instruction files (AGENTS.md, CLAUDE.md) go in the system prompt.
     pub context: ContextSources,
+    /// A model call the provider refuses with a 402 that says the key can
+    /// only afford N output tokens (OpenRouter's "can only afford") is sent
+    /// once more with its output cap lowered to N, and the human is told.
+    /// Off by default: such a 402 ends the call.
+    pub clamp_max_tokens: bool,
     /// Where skills are found (`~/.agents/skills`, `.claude/skills`, plugins).
     pub skills: SkillSources,
     /// List the skills in the system prompt, so the model picks them on its own.
@@ -215,6 +220,7 @@ impl Settings {
             append_system_prompt: None,
             context: ContextSources::NONE,
             skills: SkillSources::default(),
+            clamp_max_tokens: false,
             skill_catalog: false,
             tools: BuiltinTools::NONE,
             code: false,

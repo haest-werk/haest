@@ -135,6 +135,17 @@ impl ProviderRegistry {
         self
     }
 
+    /// This registry's providers sending a call once more at a lower output
+    /// cap when the server refuses it with a 402 that says the key can only
+    /// afford that many output tokens
+    /// ([`CompatProvider::with_max_tokens_clamp`](crate::CompatProvider::with_max_tokens_clamp)).
+    /// Off by default: such a 402 is final.
+    #[must_use]
+    pub fn with_max_tokens_clamp(mut self, clamp: bool) -> Self {
+        self.shared_mut().clamp_max_tokens = clamp;
+        self
+    }
+
     /// This registry's providers adding the host's `remedies` after a refusal
     /// a setting caused ([`ResponsesProvider::with_remedies`]: OpenAI refusing
     /// the reasoning summary `thinking_display` asks for). None by default.

@@ -278,7 +278,10 @@ impl Agent {
         self.plan_cache(&mut req);
         self.cache.last_plan = Some(req.cache.clone());
         let sent_at = self.deps.shared().clock().now_ms();
-        let msg = t.stream(&resolved, req, &mut self.call_ids).await;
+        let hooks = self.deps.shared().hooks();
+        let msg = t
+            .stream(&resolved, req, &mut self.call_ids, hooks.as_ref())
+            .await;
         if !matches!(msg.stop_reason, StopReason::Error | StopReason::Aborted) {
             // Measured with its own request: a failed call leaves the last
             // answered call's pair.

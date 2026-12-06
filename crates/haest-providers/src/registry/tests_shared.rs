@@ -170,3 +170,38 @@ async fn without_reqwest_a_registry_with_no_client_says_to_hand_one_in() {
     let said = msg.error_message.unwrap_or_default();
     assert!(said.contains("hand one in"), "{said}");
 }
+
+/// The registry hands its output cap clamp to every dialect it builds, and
+/// none has it unless asked.
+#[tokio::test]
+async fn every_dialect_the_registry_builds_clamps_only_when_told() {
+    let afford =
+        r#"{"error":{"message":"You requested up to 4096 tokens, but can only afford 100."}}"#;
+    for spec in ["anthropic:m", "openai:m", "openrouter:m"] {
+        for clamp in [false, true] {
+            let t = FakeHttp::new([
+                FakeReply::status(402, afford),
+                FakeReply::status(402, afford),
+            ]);
+            let keys = keys(&[
+                ("ANTHROPIC_API_KEY", "k"),
+                ("OPENAI_API_KEY", "k"),
+                ("OPENROUTER_API_KEY", "k"),
+            ]);
+            let mut reg = ProviderRegistry::new(keys)
+                .with_http(t.clone())
+                .with_retry(RetryPolicy::none());
+            if clamp {
+                reg = reg.with_max_tokens_clamp(true);
+            }
+            let r = reg.resolve(spec).unwrap();
+            let req = request(r.model()).with_max_tokens(4096);
+            let _ = collect(r.provider().stream(req)).await;
+            assert_eq!(
+                t.requests().len(),
+                if clamp { 2 } else { 1 },
+                "{spec} {clamp}"
+            );
+        }
+    }
+}

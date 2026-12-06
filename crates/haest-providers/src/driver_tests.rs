@@ -18,6 +18,7 @@ use crate::{
 };
 
 mod base_urls;
+mod clamp;
 
 #[test]
 fn tool_arguments_parse_blanks_are_empty_and_garbage_is_surfaced() {

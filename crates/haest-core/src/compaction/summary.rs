@@ -6,6 +6,7 @@ use tokio_util::sync::CancellationToken;
 use super::{CompactionError, SummaryPath};
 use crate::{
     agent::Agent,
+    deps::AgentHooks,
     messages::{Message, Usage},
     provider::{ProviderRequest, ResolvedModel},
     text_reply::{ToolCalls, ask_text},
@@ -38,8 +39,8 @@ pub(super) struct Summary {
 
 /// The reply as a summary: a whole text answer ([`ask_text`]), since a
 /// fragment committed would replace the head of history with it.
-async fn ask(model: &ResolvedModel, req: ProviderRequest) -> Summary {
-    let reply = ask_text(model, req, ToolCalls::Fragment).await;
+async fn ask(model: &ResolvedModel, req: ProviderRequest, hooks: &dyn AgentHooks) -> Summary {
+    let reply = ask_text(model, req, ToolCalls::Fragment, hooks).await;
     Summary {
         text: reply.text.map_err(|why| why.to_string()),
         usage: reply.usage,
@@ -70,7 +71,7 @@ pub(super) async fn summarize(
     messages.push(Message::user(warm_instruction(kept, asked)));
     let mut req = prefix.request(model.clone(), messages, cancel.clone());
     agent.plan_cache(&mut req);
-    let warm = ask(&resolved, req).await;
+    let warm = ask(&resolved, req, agent.deps().shared().hooks().as_ref()).await;
     agent.spent_outside_the_loop(&warm.usage);
     if warm.text.is_ok() || cancel.is_cancelled() {
         return Ok((warm, SummaryPath::Warm));
@@ -80,7 +81,7 @@ pub(super) async fn summarize(
     let req = ProviderRequest::new(model, messages)
         .with_system(COLD_SYSTEM)
         .with_cancel(cancel.clone());
-    let mut cold = ask(&resolved, req).await;
+    let mut cold = ask(&resolved, req, agent.deps().shared().hooks().as_ref()).await;
     agent.spent_outside_the_loop(&cold.usage);
     if let (Err(cold_why), Err(warm_why)) = (&mut cold.text, &warm.text) {
         *cold_why = format!("{cold_why} (the warm request: {warm_why})");
