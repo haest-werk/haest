@@ -98,6 +98,10 @@ tiers); only cost separates the arms, freehand about 23% under claude on
 12 runs. A real test of the claim needs harder tasks, where Haiku fails some,
 and a frontier model beside it.
 
+With the history file and the meter on (T10, `e92ef1c1`), freehand on the
+same six tasks: 12/12, $0.0017/run, 3.3 steps, 10s. No change: the turns are
+too short for the model to edit its history.
+
 ## What the eval caught along the way
 
 Earlier rounds (2026-11-30, the harness before its review) measured each step
