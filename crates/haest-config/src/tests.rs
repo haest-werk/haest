@@ -187,7 +187,11 @@ workspace = "sandbox""#;
     assert_eq!(s.tools.words(), ["bash"]);
     assert!(!s.code && !s.agents && !s.image && !s.mods && !s.project_mods);
     assert!(!r.config.mcp);
-    for (key, words) in [("context", s.context.words()), ("skills", s.skills.words()), ("anvil", s.anvil.words())] {
+    for (key, words) in [
+        ("context", s.context.words()),
+        ("skills", s.skills.words()),
+        ("anvil", s.anvil.words()),
+    ] {
         assert!(words.is_empty(), "{key}: {words:?}");
     }
     assert_eq!(s.web_search, None);
