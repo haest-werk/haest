@@ -1,0 +1,54 @@
+# HAEST-TASKS
+
+The shared task list, so work can be divided without two agents building the same thing.
+Decisions live in `PLAN.md`; the rules in `CONTRIBUTING.md`. This file only says who does what.
+
+## How to claim
+
+1. Edit THIS file in the main checkout (`/Users/jonas/projects/haest/HAEST-TASKS.md`), never a
+   worktree's copy: a claim in a worktree is invisible to everyone else until it merges.
+2. Pick an `open` row. Set `Status` to `claimed`, put a fresh random token in `Owner`
+   (`openssl rand -hex 3`), and name your branch or worktree.
+3. Create `/Users/jonas/projects/haest/.claude/work/<token>.md` (absolute path in the main
+   checkout, also from a worktree) and keep it current: what you are doing now, what is done,
+   what is next, files you hold, what you are waiting on. Local to this machine, not tracked.
+4. Commit the claim on its own (`tasks: claim T3`), so `main` shows it. Update the row when it
+   changes: `claimed` -> `review` -> `done` (merged, with the commit), or back to `open` if you
+   drop it. Drop it loudly: say why in `Notes`.
+5. One token per agent, reused for every task it holds. A row with a token and no recent
+   update in its work file is stale: ask the owner before taking it.
+
+Status: `open`, `claimed`, `review`, `blocked` (needs Jonas or another task), `done`.
+
+## Tasks
+
+| ID | Task | Status | Owner | Branch / worktree | Notes |
+| --- | --- | --- | --- | --- | --- |
+| T1 | B2 remainder: a soft-cap wind-down ends as `EndTurn`, so a parent reads it as success. Add `error_kind` and `limit` to `TurnOutcome` and `LoopEvent::TurnEnd` (about 22 construction sites; session file and `--json` gain fields), carry the kind into the sub-agent marker, count a wind-down as stopped early. RED test first. | claimed | 62a1ba | wt/b2-winddown | follows B2 (`9a282f6a`) and F2 (`2da7b9c6`) |
+| T2 | F2 remainder: opt-in clamp-and-retry for OpenRouter's "can only afford N" (N parsed from the message text only, floored, say it was clamped). Off by default (D22). | open | | | publish gates (semver-checks, public-api diff) before any release |
+| T3 | F1: queued messages shown as queued, with their text (line mode, TUI, later fullscreen). Today `tui/status.rs` shows only "N waiting". Typed-ahead texts are in `App.typed` (`tui/app.rs`); messages already queued in the session arrive as a count, so `Handoff::Status` changes. Needs a screenshot beside a mockup and `impeccable` on the result. | open | | | |
+| T4 | A real progress line for `/compact` in line mode and TUI (spinner or elapsed seconds). B3 only prints "Compacting the conversation..." first (`30ea2aff`). The wire `status` doc names "compacting" as a future state. | open | | | |
+| T5 | Fullscreen UI mode `ui = "fullscreen"` (D91, G15). Order: A1 retained transcript, A2 viewport, A3 alt-screen lifecycle, A4 dump on exit, A5 scrolling, A6 setting and docs, A7 gates and review. Then the sidebar (TASKS, AGENTS) and the question modal with tabs. About 1 day for the mode, +0.5 day sections, +1 day in-app selection, 3 to 4 hours docs and gates (±50%). | blocked | | | Jonas: "go", and Q1 (move inline into fullscreen, or add beside it; I recommend keeping both for a week) |
+| T6 | `/disable-tool <name>` and `/enable-tool` (D92, G16). Refuse (default; tool stays listed, cache kept) or hide (one cache miss). Builds on `Mods::disabled_tools` in `haest-runtime/src/tools.rs`. | blocked | | | Jonas: refuse or hide. P1: haest has no ask tool (asking is ANVIL), so `/disable-tool ask` has nothing to disable; `/anvil off` does that |
+| T7 | Paste follow-ups (B1 limits): the first turn started from a command-line argument is not covered by `KeptPastes`; Ctrl+Z during a turn leaves the mode on in dash and bash 3.2; `--ui tui` has no pty paste test; `tests/paste.rs` had no independent review. | open | | | O1 (typing-speed heuristic for terminals with no brackets) was judged not worth it |
+
+## In flight, not mine
+
+| Worktree | Branch | Last commit |
+| --- | --- | --- |
+| `.claude/worktrees/ask-agent` | `wt/ask-agent` | `6c7f5fbe` refactor(gui)!: `holds` takes one typed `CallKey` |
+| `.claude/worktrees/pty-flaky` | `wt/pty-flaky` | `05968292` test(cli): the MCP ending tests stop asking a server that could not run |
+| `.claude/worktrees/review-ask2` | detached `6c7f5fbe` | a review checkout of `ask-agent` |
+
+## Done
+
+| ID | Task | Merged |
+| --- | --- | --- |
+| B1 | Pasting several lines while a turn runs submitted each line as its own turn (bracketed paste was off between prompts) | `b8c41db4` |
+| F2 | OpenRouter and provider errors typed (`ErrorKind`), a remedy line, 402 with `Retry-After` retried | `2da7b9c6` |
+| B2 | A sub-agent that was capped, failed or crashed is an error result to its parent | `9a282f6a` |
+| B3 | `/compact` said nothing while the summary was written | `30ea2aff` |
+
+## Jonas's side
+
+- Raise the OpenRouter key's weekly limit (its key page), or keep `anthropic:` models for sub-agents.
