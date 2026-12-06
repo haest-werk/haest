@@ -36,20 +36,25 @@ below).
   and the model and the human are told it was loaded. An edit that is not
   that JSON, names media haest does not hold, leaves a tool call without
   its result or a result without its call, or is over 8 MiB, is not taken:
-  the history stays and both are told why, once. haest never reads or
-  writes the file through a link: a symbolic link or a second hard link in
-  its place is refused, and the next write (a new file renamed over the
-  path) replaces it. When the API rejects a call with an edit as malformed
-  (a 400), the history from before the edit comes back at the next model
-  call, with what was added since, as Freehand reverts it. A /clear or a
-  rewind makes what the file held no edit of the new history. The
-  compaction check waits a step after an edit, since the last answer
-  measured the history before it. `meter` (`Settings::meter`): after each
-  step that ran tools, a user message with the step, the context size (and
-  window), the tokens and cost so far (to four decimals under $1) and the
-  time elapsed, which also carries what haest says of an edit. On a resume
-  the steps and tokens count the session's earlier calls too, as the cost
-  does. A subagent gets neither.
+  the history stays and both are told why, once. A media part must stay a
+  placeholder of media haest holds: bytes the model writes in are refused.
+  haest never reads or writes the file through a link: a symbolic link or a
+  second hard link in its place is refused, and the next write (a new file
+  renamed over the path) replaces it; the first write removes the new files
+  a process killed mid-write left beside it. When the API rejects a call
+  with an edit as malformed (a 400), the turn ends, and the history from
+  before the edit comes back as it ends, with what was added since and a
+  note telling the model why, recorded in the session file before a `-p`
+  run exits, as Freehand reverts it (Freehand retries within the turn;
+  haest's loop ends the turn on a failed call). A /clear or a rewind makes
+  what the file held no edit of the new history. The compaction check waits
+  a step after an edit, since the last answer measured the history before
+  it. `meter` (`Settings::meter`): after each step that ran tools, a user
+  message with the step, the context size (and window), the tokens and
+  cost so far (to four decimals under $1) and the time elapsed since the
+  session's first record, which also carries what haest says of an edit.
+  On a resume the steps, tokens and time are the session's, as the cost
+  is. A subagent gets neither.
 - haest-core: `Fs::read_plain(path, max)`, a read of a file only when the
   path names it itself (no symbolic link followed) and no other name links
   to it, for a file a host reads where a program it runs may write. The
@@ -58,13 +63,20 @@ below).
 - haest-core: `Agent::push_message`, one message added at the end of
   history by a host, without `on_message` and without letting go of calls
   held open, as `replace_history` does.
-- haest-core: `ReplayedSession::answers` and `answered`, how many answers a
-  session file holds and the tokens they used, the ones a compaction, a
-  history edit or a rewind dropped too (Breaking changes, below).
+- haest-core: `ReplayedSession::answer_count` and `answer_usage`, how many
+  answers a session file holds and the tokens they used, the ones a
+  compaction, a history edit or a rewind dropped too, and
+  `ReplayedSession::started_ms`, the `t` of the file's first record that
+  has one (Breaking changes, below).
 - haest-core: `SessionRecord::History { t, messages }`, the session file's
   `history` record: the history was replaced whole, and replay starts over
-  from its messages. A rewind to a message before it drops it, as it drops a
-  compaction (Breaking changes, below).
+  from its messages. Each media part's data in it is a placeholder (`<media
+  <16 hex digits: the 64-bit FNV-1a of the base64>, <decoded size> bytes,
+  kept by haest>`) naming the media of a `message` record before it, so the
+  bytes are in the file once; replay puts them back, and counts a record
+  that names media none holds in `corrupt_lines` and leaves it out. A
+  rewind to a message before it drops it, as it drops a compaction
+  (Breaking changes, below).
 - haest-core: `AssistantMessage::error_kind`, an `ErrorKind` (`payment_required`,
   `rate_limited`, `overloaded`, `context_length`, `unauthorized`, `forbidden`,
   `content_policy`, `timeout`, `invalid_request`, `other`) beside
@@ -176,8 +188,11 @@ below).
 
 - haest-settings' `Settings` gains the fields `history_file` and `meter`
   (`false` in `Settings::bare`): a struct literal without `..` names them.
-- haest-core's `ReplayedSession` gains the fields `answers` and `answered`:
-  a struct literal without `..` names them.
+- haest-core's `ReplayedSession` is `#[non_exhaustive]`, so haest may read
+  more of a session in a minor release: a host outside haest-core builds one
+  from `ReplayedSession::default()` and sets its fields, never with a struct
+  literal. It gains the fields `answer_count`, `answer_usage` and
+  `started_ms`.
 - The session file has a new record kind, `history` (haest-core's
   `SessionRecord::History`), written when the model edited its history
   file. A haest older than this one skips it and resumes such a session

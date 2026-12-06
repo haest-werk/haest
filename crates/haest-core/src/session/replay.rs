@@ -20,7 +20,11 @@ use crate::{
 /// [`Ledger`](crate::ledger::Ledger), `tasks` into its
 /// [`TaskBoard`](crate::task_board::TaskBoard) (`restore` on both), and the
 /// model and effort as the conversation's settings.
+///
+/// haest may read more of a session in a minor release, so a host reads its
+/// fields and builds one only from [`Default`].
 #[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
 pub struct ReplayedSession {
     /// The history, compactions and history edits applied, every unanswered
     /// tool call answered as interrupted, and every tool result without its
@@ -51,10 +55,13 @@ pub struct ReplayedSession {
     pub numbers: MessageNumbers,
     /// How many answers (model calls) the file holds: the ones a
     /// compaction, a history edit or a rewind dropped too.
-    pub answers: u64,
+    pub answer_count: u64,
     /// The tokens those answers used, summed: what the conversation spent
     /// in tokens, as [`ledger`](Self::ledger) is what it spent in dollars.
-    pub answered: Usage,
+    pub answer_usage: Usage,
+    /// When the session began, in ms since the epoch: the `t` of its first
+    /// record that has one (the header has none). None when no record has.
+    pub started_ms: Option<u64>,
 }
 
 /// One line: a record, a line that is someone else's or a newer haest's
@@ -172,7 +179,10 @@ pub(crate) fn summarized(messages: &mut Vec<Message>, cut: usize, summary: &str)
 /// added is skipped too, never counted, and a part of an answer of a type it
 /// added is left out of its message. A compaction keeps its `kept` latest
 /// messages behind the summary; a history edit replaces every message before
-/// it with its own. Config, ledger and tasks: the last one wins.
+/// it with its own, each media placeholder in it given the data of the
+/// `message` record before it that holds that media (an edit that names
+/// media none holds is counted in `corrupt_lines` and left out). Config,
+/// ledger and tasks: the last one wins.
 ///
 /// A tool call left without a result (the process was killed mid-tool) comes
 /// back answered with an error saying it was interrupted and may or may not
@@ -192,8 +202,9 @@ pub fn replay(text: &str) -> ReplayedSession {
     let live = live_lines(text);
     let mut s = ReplayedSession {
         numbered: live.numbered,
-        answers: live.answers,
-        answered: live.answered,
+        answer_count: live.answer_count,
+        answer_usage: live.answer_usage,
+        started_ms: live.started_ms,
         ..ReplayedSession::default()
     };
     for (at, line) in live.lines {

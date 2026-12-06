@@ -4,59 +4,67 @@
 //! [`RuntimeHooks::step_note`] adds, and what main's system prompt says of
 //! it ([`PROMPT_NOTE`]).
 
-use std::{
-    fmt,
-    sync::Mutex,
-    time::{Duration, Instant},
-};
+use std::{fmt, sync::Mutex, time::Duration};
 
-use haest_core::{Agent, Message, Usage, now_ms, session::SessionRecord};
+use haest_core::{
+    Agent, Message, Usage,
+    session::{ReplayedSession, SessionRecord},
+};
 
 use super::{RuntimeHooks, held};
 
 /// What main's system prompt says of the meter.
 pub(super) const PROMPT_NOTE: &str = "After each step that ran tools, a line follows with the step number, the context size, the tokens and cost so far, and the time elapsed.";
 
-/// What the meter counts of main's answers: kept as they land
-/// ([`RuntimeHooks::on_message`](haest_core::AgentHooks::on_message)), so an
-/// edit of the history never takes back what was spent, and from a resumed
-/// session's file before them ([`RuntimeHooks::count_resumed`]), so the
-/// counts are the conversation's, as the ledger's cost is.
+/// What the meter counts of the conversation: main's answers, kept as they
+/// land ([`RuntimeHooks::on_message`](haest_core::AgentHooks::on_message)),
+/// so an edit of the history never takes back what was spent, and when it
+/// began. A resume starts from the session file's ([`RuntimeHooks::resumed`]),
+/// so the counts and the time are the conversation's, as the ledger's cost is.
 pub(super) struct Meter {
-    /// When the runtime started: the time elapsed counts from here.
-    started: Instant,
-    /// Main's model calls so far, and the tokens they used.
-    counts: Mutex<(u64, Usage)>,
+    /// When the conversation began, in ms since the epoch, and main's model
+    /// calls since, and the tokens they used.
+    counts: Mutex<Counts>,
+}
+
+#[derive(Clone)]
+struct Counts {
+    started_ms: u64,
+    answers: u64,
+    usage: Usage,
 }
 
 impl Meter {
-    /// A meter that counts from `started`, with nothing spent.
-    pub(super) fn new(started: Instant) -> Self {
+    /// A meter that counts from `started_ms`, with nothing spent.
+    pub(super) fn new(started_ms: u64) -> Self {
         Self {
-            started,
-            counts: Mutex::default(),
+            counts: Mutex::new(Counts {
+                started_ms,
+                answers: 0,
+                usage: Usage::default(),
+            }),
         }
     }
 
     /// `answers` more of main's answers, which used `usage`.
     fn add(&self, answers: u64, usage: &Usage) {
         let mut counts = held(&self.counts);
-        counts.0 = counts.0.saturating_add(answers);
-        counts.1 += usage;
+        counts.answers = counts.answers.saturating_add(answers);
+        counts.usage += usage;
     }
 
-    /// The meter for `agent` at `now`: its context and window, the
+    /// The meter for `agent` at `now_ms`: its context and window, the
     /// conversation's spend, and the counts.
-    fn reading(&self, agent: &Agent, now: Instant) -> MeterReading {
-        let (step, usage) = held(&self.counts).clone();
+    fn reading(&self, agent: &Agent, now_ms: u64) -> MeterReading {
+        let counts = held(&self.counts).clone();
         let ledger = agent.deps().shared().ledger();
         MeterReading {
-            step,
+            step: counts.answers,
             context: agent.context_tokens(),
             window: agent.context_window(),
-            usage,
+            usage: counts.usage,
             usd: ledger.map(|l| l.snapshot().usd).filter(|usd| *usd > 0.0),
-            elapsed: now.saturating_duration_since(self.started),
+            elapsed: Duration::from_millis(now_ms.saturating_sub(counts.started_ms)),
         }
     }
 }
@@ -75,7 +83,7 @@ struct MeterReading {
     usage: Usage,
     /// The conversation's spend in USD; None (left out) when nothing was priced.
     usd: Option<f64>,
-    /// Since the runtime started.
+    /// Since the conversation began.
     elapsed: Duration,
 }
 
@@ -118,25 +126,28 @@ impl RuntimeHooks {
         }
     }
 
-    /// A resumed conversation's `answers`, which used `usage`, on the meter
-    /// before this run's.
-    pub(crate) fn count_resumed(&self, answers: u64, usage: &Usage) {
+    /// A resumed conversation on the meter before this run: its answers,
+    /// the tokens they used, and when it began (when `saved` knows).
+    pub(crate) fn resumed(&self, saved: &ReplayedSession) {
         if let Some(meter) = &self.0.meter {
-            meter.add(answers, usage);
+            meter.add(saved.answer_count, &saved.answer_usage);
+            if let Some(started_ms) = saved.started_ms {
+                held(&meter.counts).started_ms = started_ms;
+            }
         }
     }
 
-    /// The step note: one user message for main's model, at `now`, with
+    /// The step note: one user message for main's model, at `now_ms`, with
     /// what haest says of an edit of the history file whenever it has
     /// something to say, and after a step that ran tools (the last message
     /// is a tool result) the meter line, with `meter` on. Neither: nothing.
     /// The session file records it as it records main's own messages, so a
     /// resume has it.
-    pub(super) fn step_note(&self, agent: &mut Agent, now: Instant) {
+    pub(super) fn step_note(&self, agent: &mut Agent, now_ms: u64) {
         let mut lines = self.take_history_lines();
         let stepped = matches!(agent.history().last(), Some(Message::Tool(_)));
         if let Some(meter) = self.0.meter.as_ref().filter(|_| stepped) {
-            lines.push(meter.reading(agent, now).to_string());
+            lines.push(meter.reading(agent, now_ms).to_string());
         }
         if lines.is_empty() {
             return;
@@ -144,7 +155,7 @@ impl RuntimeHooks {
         let message = Message::user(lines.join("\n"));
         agent.push_message(message.clone());
         self.append(&SessionRecord::Message {
-            t: now_ms(),
+            t: now_ms,
             n: None,
             message,
         });
@@ -205,11 +216,11 @@ mod tests {
 
     #[test]
     fn each_answer_counts_a_step_and_adds_its_tokens() {
-        let meter = Meter::new(Instant::now());
+        let meter = Meter::new(0);
         meter.add(1, &Usage::default().with_input(10).with_output(5));
         meter.add(1, &Usage::default().with_cache_read(7).with_output(1));
-        let (step, usage) = held(&meter.counts).clone();
-        assert_eq!(step, 2);
+        let Counts { answers, usage, .. } = held(&meter.counts).clone();
+        assert_eq!(answers, 2);
         assert_eq!((usage.input, usage.cache_read, usage.output), (10, 7, 6));
     }
 }

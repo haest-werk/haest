@@ -1,17 +1,14 @@
 //! What runs before each of main's model calls, in Freehand's order: the
-//! history from before an edit the API rejected put back, or else the
 //! model's edit of its history file taken (history.rs); a full window
 //! summarised (compact.rs); the step note (meter.rs); and last, once the
 //! mods' `model.before` ran too, main's history written to the file
 //! ([`MainHooks`]), so the file holds what the call sends. And what main's
 //! system prompt says of the two ([`RuntimeHooks::prompt_note`]).
 
-use std::time::Instant;
-
 use async_trait::async_trait;
 use haest_core::{
     Agent, AgentHooks, AssistantMessage, Effort, TurnOutcome, compaction::CompactionResult,
-    compaction::needs_compaction, error::BoxError, messages::MediaPart, messages::Message,
+    compaction::needs_compaction, error::BoxError, messages::MediaPart, messages::Message, now_ms,
 };
 use haest_mods::{ModLoopHooks, Mods};
 use tokio_util::sync::CancellationToken;
@@ -37,16 +34,15 @@ impl RuntimeHooks {
         agent: &mut Agent,
         cancel: &CancellationToken,
     ) -> Result<(), BoxError> {
-        let replaced = self.restore_rejected(agent) || self.adopt_edit(agent).await;
-        // The last answer measured the history before it was replaced: the
+        let edited = self.adopt_edit(agent).await;
+        // The last answer measured the history before the model's edit: the
         // check waits for the next answer, or it would summarise what the
         // model just cut down itself.
-        if !replaced && needs_compaction(agent.history(), &self.compaction_for(agent.model_spec()))
-        {
+        if !edited && needs_compaction(agent.history(), &self.compaction_for(agent.model_spec())) {
             let done = self.compact_now(agent, cancel, Compact::Auto).await;
             done.map_err(|e| compaction_failed(&e))?;
         }
-        self.step_note(agent, Instant::now());
+        self.step_note(agent, now_ms());
         Ok(())
     }
 }

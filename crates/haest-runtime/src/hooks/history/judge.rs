@@ -1,10 +1,13 @@
 //! What the history file holds, judged against main's history: the edit
 //! the model made, taken, or why it was refused.
 
-use haest_core::{__private::check_pairs, Message};
+use haest_core::{
+    __private::{check_pairs, put_back},
+    Message,
+};
 use serde_json::Value;
 
-use super::{FileState, Written, file_bytes, hash_of, media};
+use super::{FileState, Written, file_bytes, hash_of};
 
 /// An edit taken: the history it makes, and how many messages the file
 /// held before it (`from`) and after (`to`).
@@ -55,8 +58,9 @@ impl FileState {
 /// the file's messages (their media put back), then the ones added to
 /// `history` since haest wrote it (the step's answer and its tool results).
 /// Why not, when it is not `{"messages": [...]}`, the history was replaced
-/// since (a compaction), it names media haest does not hold, or a provider
-/// would refuse it.
+/// since (a compaction), a media part is no placeholder of media haest
+/// holds (the session file holds media only where a message brought it),
+/// or a provider would refuse it.
 fn edited(
     bytes: &[u8],
     written: Written,
@@ -73,7 +77,7 @@ fn edited(
     let tail = (history.get(written.len..))
         .filter(|_| unchanged(&history[..written.len]))
         .ok_or_else(|| "the conversation changed since the file was written".to_string())?;
-    media::put_back(&mut next, history)?;
+    put_back(&mut next, history).map_err(|e| e.to_string())?;
     next.extend_from_slice(tail);
     let next = check_pairs(next).map_err(|e| e.to_string())?;
     Ok((next, len))

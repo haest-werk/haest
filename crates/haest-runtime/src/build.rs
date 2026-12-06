@@ -353,7 +353,7 @@ where
     }
     let resumed = session.saved.is_some();
     if let Some(saved) = session.saved {
-        hooks.count_resumed(saved.answers, &saved.answered);
+        hooks.resumed(&saved);
         agent_opts = restore(&hooks, saved, &ledger, &board, agent_opts);
         let tasks = board.list();
         if !tasks.is_empty() {

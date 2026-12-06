@@ -226,6 +226,10 @@ pub mod __private {
     /// How a refusal says the USD asked and what is left: haest-tools'
     /// subagent budgets say it as the ledger does.
     pub use crate::ledger::hold::{budget_left, usd_asked};
+    /// The one form of media held by name, as the session file's `history`
+    /// record holds it: haest-runtime writes the model's history file so,
+    /// and puts the data back into the model's edit of it.
+    pub use crate::media::placeholder::{UnheldMedia, placeheld, put_back};
     /// The one rule for what a cost is: a tool that sums its inner calls'
     /// costs (haest-code's Code) adds only these, with `add_cost`.
     pub use crate::messages::usage::{add_cost, real_cost};

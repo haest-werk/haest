@@ -298,6 +298,10 @@ impl<U> Runtime<U> {
         {
             subagents.stop_awaiting();
         }
+        // A call the API refused for main's edit of its history file ended
+        // the turn: the history from before the edit comes back now, so the
+        // flush writes it before a `-p` run exits.
+        hooks.restore_rejected(agent);
         hooks.flush().await;
         end
     }

@@ -170,7 +170,11 @@ pub enum SessionRecord {
         /// When it was written, in ms since the epoch.
         #[serde(deserialize_with = "millis")]
         t: u64,
-        /// The whole history from here on, oldest first.
+        /// The whole history from here on, oldest first. Each media part's
+        /// data is a placeholder (`<media 0123456789abcdef, 1234 bytes, kept
+        /// by haest>`: the 64-bit FNV-1a of the base64, and the decoded
+        /// size) naming the media of a `message` record before it, which
+        /// replay puts back; one that names none makes the record corrupt.
         messages: Vec<Message>,
     },
     /// The model or the effort changed.

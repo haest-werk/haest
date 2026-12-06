@@ -23,7 +23,10 @@ use std::{io, path::PathBuf};
 use serde_json::Value;
 
 use super::{Line, SessionRecord, line_of};
-use crate::messages::{Message, Usage};
+use crate::{
+    media::placeholder::put_back,
+    messages::{Message, Usage},
+};
 
 mod cut;
 pub use cut::Cut;
@@ -89,8 +92,10 @@ pub(crate) struct Live {
     pub(crate) numbered: u64,
     /// How many answers the file holds, and what they used: the dropped
     /// ones too, since what they spent stays spent.
-    pub(crate) answers: u64,
-    pub(crate) answered: Usage,
+    pub(crate) answer_count: u64,
+    pub(crate) answer_usage: Usage,
+    /// The `t` of the file's first record that has one.
+    pub(crate) started_ms: Option<u64>,
 }
 
 /// `text`'s lines with what each `rewind` record dropped taken out: the
@@ -98,10 +103,15 @@ pub(crate) struct Live {
 /// the compactions and history edits written after that message (what they
 /// summarised or replaced is gone with it). Everything else stays, the `rewind` records among it.
 /// A rewind to a number the file never had drops nothing.
+///
+/// A history edit's media are placeholders: each gets its data back from
+/// the `message` lines before it ([`put_back`]). One that names data none
+/// holds makes the edit's line [`Line::Corrupt`].
 pub(crate) fn live_lines(text: &str) -> Live {
     let mut lines: Vec<(u64, Line)> = Vec::new();
     let mut numbered = 0;
-    let (mut answers, mut answered) = (0, Usage::default());
+    let (mut answer_count, mut answer_usage) = (0, Usage::default());
+    let mut started_ms = None;
     for raw in text.split('\n').filter(|l| !l.trim().is_empty()) {
         let value: Option<Value> = serde_json::from_str(raw).ok();
         // Counted before its body is read, so how well this haest reads
@@ -117,21 +127,31 @@ pub(crate) fn live_lines(text: &str) -> Live {
             }
             Counted::Other => numbered,
         };
-        let line = line_of(value);
-        if let Line::Record(record) = &line {
-            match &**record {
+        let t = (value.as_ref()).and_then(|v| v.get("t")?.as_u64());
+        let mut line = line_of(value);
+        let mut unheld = false;
+        if let Line::Record(record) = &mut line {
+            started_ms = started_ms.or(t);
+            match &mut **record {
                 SessionRecord::Rewind { to, .. } => {
-                    lines.retain(|(at, l)| !dropped(l, *at, *to));
+                    let to = *to;
+                    lines.retain(|(at, l)| !dropped(l, *at, to));
                 }
                 SessionRecord::Message {
                     message: Message::Assistant(answer),
                     ..
                 } => {
-                    answers += 1;
-                    answered += &answer.usage;
+                    answer_count += 1;
+                    answer_usage += &answer.usage;
+                }
+                SessionRecord::History { messages, .. } => {
+                    unheld = put_back(messages, lines.iter().filter_map(message_of)).is_err();
                 }
                 _ => {}
             }
+        }
+        if unheld {
+            line = Line::Corrupt;
         }
         if !matches!(line, Line::Foreign) {
             lines.push((at, line));
@@ -140,8 +160,20 @@ pub(crate) fn live_lines(text: &str) -> Live {
     Live {
         lines,
         numbered,
-        answers,
-        answered,
+        answer_count,
+        answer_usage,
+        started_ms,
+    }
+}
+
+/// The message a `message` line holds.
+fn message_of((_, line): &(u64, Line)) -> Option<&Message> {
+    match line {
+        Line::Record(record) => match &**record {
+            SessionRecord::Message { message, .. } => Some(message),
+            _ => None,
+        },
+        _ => None,
     }
 }
 

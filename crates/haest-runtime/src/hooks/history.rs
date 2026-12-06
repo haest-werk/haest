@@ -2,9 +2,11 @@
 //! arXiv 2612.02442): main's history, written before each of its model
 //! calls ([`RuntimeHooks::write_history`]); an edit the model made of it
 //! taken before the next ([`RuntimeHooks::adopt_edit`], judged in
-//! judge.rs), and given back when the API rejects it (rejected.rs); its
-//! media kept out of it (media.rs); and what main's system prompt says of
-//! it ([`prompt_note`]).
+//! judge.rs), and given back when the API rejects it (rejected.rs); and what
+//! main's system prompt says of it ([`prompt_note`]). Its media are
+//! placeholders, as in the session file's `history` record
+//! ([`placeheld`]): base64 is no use to the model in a file it edits, and
+//! is written once, in the message that brought it.
 //!
 //! haest reads and writes the file outside any sandbox, in a dir the
 //! model's shell may write. It reads a plain file only
@@ -14,7 +16,6 @@
 //! nothing the shell put there is read or written through.
 
 mod judge;
-mod media;
 mod rejected;
 
 use std::{
@@ -23,10 +24,15 @@ use std::{
     hash::{DefaultHasher, Hasher},
     io,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
-use haest_core::{Agent, Message, error::report, fs::FsRef, now_ms, session::SessionRecord};
+use haest_core::{
+    __private::placeheld, Agent, Message, error::report, fs::FsRef, now_ms, session::SessionRecord,
+};
 
 use self::{judge::Taken, rejected::Pending};
 use super::{RuntimeHooks, held};
@@ -50,6 +56,8 @@ pub(super) struct HistoryFile {
     /// Held only while this file's own code runs, never across a read or a
     /// write.
     state: Mutex<FileState>,
+    /// Set at the first write, which sweeps what earlier ones left.
+    swept: AtomicBool,
 }
 
 /// What haest last wrote to the file: its bytes' hash and size, and how
@@ -84,6 +92,7 @@ impl HistoryFile {
             path: spill_dir.join(FILE_NAME),
             fs,
             state: Mutex::default(),
+            swept: AtomicBool::new(false),
         }
     }
 
@@ -98,7 +107,11 @@ impl HistoryFile {
                 .await
                 .map_err(|e| report(&e))?;
         }
-        let new = dir.join(format!(".{FILE_NAME}.{}", uuid::Uuid::new_v4().simple()));
+        let new_ones = format!(".{FILE_NAME}.");
+        if !self.swept.swap(true, Ordering::Relaxed) {
+            self.sweep(dir, &new_ones).await;
+        }
+        let new = dir.join(format!("{new_ones}{}", uuid::Uuid::new_v4().simple()));
         let wrote = match self.fs.write(&new, bytes).await {
             Ok(()) => self.fs.rename(&new, &self.path).await,
             Err(e) => Err(e),
@@ -107,6 +120,18 @@ impl HistoryFile {
             let _ = self.fs.remove(&new).await;
         }
         wrote.map_err(|e| report(&e))
+    }
+
+    /// The new files named `new_ones…` in `dir` removed: a process killed
+    /// between a write and its rename left them, and every one there before
+    /// this process's first write is such a one. Best effort.
+    async fn sweep(&self, dir: &Path, new_ones: &str) {
+        let Ok(entries) = self.fs.read_dir(dir).await else {
+            return;
+        };
+        for entry in entries.iter().filter(|e| e.name.starts_with(new_ones)) {
+            let _ = self.fs.remove(&dir.join(&entry.name)).await;
+        }
     }
 
     /// The file's bytes, at most `cap`; None when it is not there (the
@@ -126,7 +151,7 @@ impl HistoryFile {
 /// line-oriented tool reads and edits it, each message in the session
 /// file's form, its media as placeholders.
 fn file_bytes(history: &[Message]) -> Vec<u8> {
-    let messages: Vec<Cow<'_, Message>> = history.iter().map(media::placeheld).collect();
+    let messages: Vec<Cow<'_, Message>> = history.iter().map(placeheld).collect();
     let file = BTreeMap::from([("messages", messages)]);
     let mut bytes = serde_json::to_vec_pretty(&file).expect("a message always serializes");
     bytes.push(b'\n');
@@ -216,12 +241,21 @@ impl RuntimeHooks {
         self.info(&format!(
             "The model edited its history file: {from} -> {to} messages."
         ));
-        self.append(&SessionRecord::History {
-            t: now_ms(),
-            messages: history.clone(),
-        });
+        self.record_history(&history);
         agent.replace_history(history);
         true
+    }
+
+    /// `history` in the session file in place of main's history before
+    /// ([`SessionRecord::History`]), its media as placeholders: their bytes
+    /// are in the file already, in the messages that brought them, and
+    /// replay puts them back.
+    fn record_history(&self, history: &[Message]) {
+        let messages = history.iter().map(|m| placeheld(m).into_owned()).collect();
+        self.append(&SessionRecord::History {
+            t: now_ms(),
+            messages,
+        });
     }
 
     /// Main's history into the file, whole or not at all. A write that

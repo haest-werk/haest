@@ -10,7 +10,7 @@ use haest_core::{
 use haest_settings::{BuiltinTools, Settings};
 use serde_json::json;
 
-use super::{haest_notes, on_disk, users, write_command};
+use super::{haest_notes, on_disk, on_disk_with, users, write_command};
 use crate::{
     BuildOptions, RuntimeInputs, World, build,
     testkit::{Deny, Recorded},
@@ -65,6 +65,61 @@ async fn a_bash_edit_of_the_history_file_is_what_the_next_model_call_sends() {
     );
     assert_eq!(rt.ui().warnings(), Vec::<String>::new());
     assert_eq!(rt.ui().infos().len(), 1, "the human is told of the edit");
+}
+
+/// An image's bytes are in the session file once, in the result that read
+/// it: an edit that keeps the image is recorded with its placeholder, and a
+/// resume of the file has the image back.
+#[tokio::test]
+async fn an_edit_that_keeps_an_image_records_its_placeholder_and_replays_its_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let shot = dir.path().join("shot.png");
+    std::fs::write(&shot, vec![7u8; 3000]).unwrap();
+    let read_too = |mut inputs: RuntimeInputs| {
+        inputs.settings.tools.read = true;
+        inputs
+    };
+    let (mut rt, model, file) = on_disk_with(dir.path(), read_too, BuildOptions::default()).await;
+    model.push(tool_answer(&[(
+        "call-1",
+        "Read",
+        json!({ "file_path": shot }),
+    )]));
+    let shorten = format!(
+        r#"sed -i.bak 's/"the task"/"the task, shortened"/' '{}'"#,
+        file.display()
+    );
+    model.push(tool_answer(&[(
+        "call-2",
+        "Bash",
+        json!({ "command": shorten }),
+    )]));
+    model.push(text_answer("done"));
+
+    let outcome = rt.human_turn("the task", &mut |_: LoopEvent| {}).await;
+    assert_eq!(outcome.error, None, "{outcome:?}");
+    assert_eq!(
+        model.requests()[2].messages[0],
+        Message::user("the task, shortened")
+    );
+    let history = rt.agent().history();
+    let Some(Message::Tool(read)) = history.get(2) else {
+        panic!("the Read's result: {history:?}")
+    };
+    let data = &read.media.first().expect("the image").data;
+    assert_eq!(data.len(), 4000, "the edit kept the image's bytes");
+
+    rt.hooks().flush().await;
+    let session = (dir.path().join("data/sessions")).join(format!("{}.jsonl", rt.session_id()));
+    let text = std::fs::read_to_string(session).unwrap();
+    assert_eq!(text.matches(data.as_str()).count(), 1, "the bytes once");
+    let edit = (text.lines())
+        .find(|l| l.contains(r#""type":"history""#))
+        .expect("the edit's record");
+    assert!(edit.contains("<media "), "{edit}");
+    let back = replay(&text);
+    assert_eq!(back.corrupt_lines, 0);
+    assert_eq!(back.messages, rt.agent().history());
 }
 
 /// The first whole number in `text`.

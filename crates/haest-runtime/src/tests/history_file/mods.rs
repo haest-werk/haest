@@ -1,6 +1,6 @@
 //! What else changes the history the file must hold: a mod's `model.before`
 //! (the file is written after it), and a resume (the meter counts the
-//! session's earlier calls).
+//! session's earlier calls and its time).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use haest_core::{
     Agent, LoopEvent, Message,
     error::BoxError,
-    testing::{text_answer, tool_answer},
+    testing::{FakeWallClock, text_answer, tool_answer},
 };
 use haest_mods::{Mod, ModEnv, Step};
 use serde_json::json;
@@ -109,4 +109,38 @@ async fn after_a_resume_the_meter_counts_the_sessions_earlier_calls() {
     assert_eq!(numbers.first(), Some(&3.0), "the third call: {meter}");
     // Three answers, ten tokens in each.
     assert!(numbers.contains(&30.0), "{meter}");
+}
+
+/// Regression: the time elapsed counted from the process's start while the
+/// steps and tokens were the conversation's.
+#[tokio::test]
+async fn after_a_resume_the_meters_time_counts_from_the_sessions_start() {
+    const START: u64 = 1_800_000_000_000;
+    let wall = FakeWallClock::install(START);
+    let dir = tempfile::tempdir().unwrap();
+    let (mut rt, model, _) = on_disk(dir.path()).await;
+    model.push(text_answer("done"));
+    let first = rt.human_turn("one", &mut |_: LoopEvent| {}).await;
+    assert_eq!(first.error, None, "{first:?}");
+    let id = rt.session_id();
+    drop(rt);
+
+    wall.set(START + 10 * 60_000);
+    let resume = BuildOptions {
+        resume: Resume::Id(id),
+        ..BuildOptions::default()
+    };
+    let (mut rt, model, _) = on_disk_with(dir.path(), |i| i, resume).await;
+    model.push(tool_answer(&[(
+        "call-1",
+        "Bash",
+        json!({"command": "true"}),
+    )]));
+    model.push(text_answer("done"));
+    let second = rt.human_turn("two", &mut |_: LoopEvent| {}).await;
+    assert_eq!(second.error, None, "{second:?}");
+
+    let sent = &model.requests()[1].messages;
+    let meter = *haest_notes(sent).last().expect("the meter's line");
+    assert!(meter.ends_with("| 10.0 min elapsed"), "{meter}");
 }

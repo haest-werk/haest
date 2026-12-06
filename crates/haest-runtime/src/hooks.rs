@@ -19,7 +19,6 @@ use std::{
     collections::HashSet,
     fmt,
     sync::{Arc, Mutex, MutexGuard, atomic::AtomicBool},
-    time::Instant,
 };
 
 use async_trait::async_trait;
@@ -128,7 +127,7 @@ impl RuntimeHooks {
         let (model_spec, effort) = (settings.model_spec.clone(), settings.effort);
         let spill = settings.spill_dir(store.session_id());
         let history = (settings.history_file).then(|| HistoryFile::new(&spill, fs));
-        let meter = settings.meter.then(|| Meter::new(Instant::now()));
+        let meter = settings.meter.then(|| Meter::new(now_ms()));
         Self(Arc::new(Shared {
             settings,
             ui,

@@ -1,13 +1,15 @@
 //! The model's history file in whole conversations (`history_file` and
 //! `meter` on), on the disk: an edit taken (edits.rs), a file swapped for a
 //! link (links.rs), an edit the API rejects (rejected.rs), a /clear and a
-//! rewind (replaced.rs), a mod's change and a resume (mods.rs).
+//! rewind (replaced.rs), a mod's change and a resume (mods.rs), and a
+//! subagent, which never touches it (subagents.rs).
 
 mod edits;
 mod links;
 mod mods;
 mod rejected;
 mod replaced;
+mod subagents;
 
 use std::path::{Path, PathBuf};
 

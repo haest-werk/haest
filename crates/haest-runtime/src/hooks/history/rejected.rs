@@ -1,16 +1,17 @@
 //! An edit the API rejects (Freehand's revert): the history from before an
 //! edit is kept until a model call with the edit is answered. When the API
-//! refuses that call as malformed (a 400), the history before it comes back
-//! at the next call, with what came since: sent again unchanged, every call
-//! after would fail the same way.
+//! refuses that call as malformed (a 400), the history before it comes back,
+//! with what came since: sent again unchanged, every call after would fail
+//! the same way.
 //!
-//! The failed call ends the turn (no hook sees it but
-//! [`on_message`](haest_core::AgentHooks::on_message)), so the history comes
-//! back at the next model call: the human's next message.
+//! The failed call ends the turn, and no hook but
+//! [`on_message`](haest_core::AgentHooks::on_message) sees it, so Freehand's
+//! retry within the turn is not haest's: the history comes back when the
+//! turn ends ([`RuntimeHooks::restore_rejected`], from
+//! [`Runtime::run`](crate::Runtime::run)), written to the session file
+//! before the process may exit.
 
-use haest_core::{
-    Agent, AssistantMessage, ErrorKind, Message, StopReason, now_ms, session::SessionRecord,
-};
+use haest_core::{Agent, AssistantMessage, ErrorKind, Message, StopReason};
 
 use super::{FileState, RuntimeHooks, file_bytes, hash_of, held};
 
@@ -94,40 +95,30 @@ impl RuntimeHooks {
         };
         if held(&file.state).answered(answer) {
             self.info(
-                "The API rejected the model's edit of its history file: the history from before it comes back at the next model call.",
+                "The API rejected the model's edit of its history file: the history from before it comes back when the turn ends.",
             );
         }
     }
 
-    /// After the API rejected an edit: main's history from before it, then
-    /// what came since, the session file recording it and the model told
-    /// why. Whether it came back.
-    pub(in crate::hooks) fn restore_rejected(&self, agent: &mut Agent) -> bool {
+    /// At the end of main's turn, after the API rejected an edit: main's
+    /// history from before it, then what came since, then a note telling
+    /// the model why, recorded in the session file before the turn's flush,
+    /// so a resume in another process (`-p` ends with the turn) has it too.
+    pub(crate) fn restore_rejected(&self, agent: &mut Agent) {
         let Some(file) = &self.0.history else {
-            return false;
+            return;
         };
-        let history = {
-            let mut state = held(&file.state);
-            if !(state.pending.as_ref()).is_some_and(|p| p.rejected.is_some()) {
-                return false;
-            }
-            let Some(pending) = state.pending.take() else {
-                return false;
-            };
-            let Some(history) = pending.undone(agent.history()) else {
-                return false;
-            };
-            let why = pending.rejected.unwrap_or_default();
-            state.lines.push(format!(
-                "[haest] the API rejected your edited history file ({why}); the last accepted history was restored."
-            ));
-            history
+        let Some(pending) = held(&file.state).pending.take_if(|p| p.rejected.is_some()) else {
+            return;
         };
-        self.append(&SessionRecord::History {
-            t: now_ms(),
-            messages: history.clone(),
-        });
+        let Some(mut history) = pending.undone(agent.history()) else {
+            return;
+        };
+        let why = pending.rejected.unwrap_or_default();
+        history.push(Message::user(format!(
+            "[haest] the API rejected your edited history file ({why}); the last accepted history was restored."
+        )));
+        self.record_history(&history);
         agent.replace_history(history);
-        true
     }
 }

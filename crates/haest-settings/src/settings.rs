@@ -99,11 +99,12 @@ pub struct Settings {
     /// messages added since the file was written after it; an edit that
     /// does not parse, or that leaves a tool call without its result, is
     /// not taken, and the model is told why; one the API rejects is undone
-    /// at the next call. Bare: off.
+    /// when the turn it ended ends. Bare: off.
     pub history_file: bool,
     /// After each step of the conversation's own agent that ran tools, a
     /// line for the model: the step, the context size, the tokens and cost
-    /// so far, and the time elapsed (Freehand's meter). Bare: off.
+    /// so far, and the time since the session began (Freehand's meter).
+    /// Bare: off.
     pub meter: bool,
     /// The built-in tools the model gets.
     pub tools: BuiltinTools,

@@ -34,6 +34,7 @@
 //! ```
 
 mod fit;
+pub(crate) mod placeholder;
 #[cfg(test)]
 mod tests;
 mod wire;
@@ -193,6 +194,15 @@ fn media_of(m: &Message) -> &[MediaPart] {
         Message::User(u) => &u.media,
         Message::Tool(t) => &t.media,
         Message::Assistant(_) | Message::ToolChange(_) => &[],
+    }
+}
+
+/// [`media_of`], to change.
+fn media_of_mut(m: &mut Message) -> &mut [MediaPart] {
+    match m {
+        Message::User(u) => &mut u.media,
+        Message::Tool(t) => &mut t.media,
+        Message::Assistant(_) | Message::ToolChange(_) => &mut [],
     }
 }
 

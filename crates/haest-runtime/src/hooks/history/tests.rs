@@ -229,10 +229,18 @@ fn media_is_a_placeholder_in_the_file_and_comes_back_when_kept() {
         "dropped with its part"
     );
 
-    kept[0]["media"][0]["data"] = json!("<media 0000000000000000, 9 bytes, kept by haest>");
-    let mut state = written_from(&history, 2);
-    let bytes = serde_json::to_vec(&json!({ "messages": kept })).unwrap();
-    assert!(matches!(judged(&mut state, &bytes, &history), Some(Err(_))));
+    // A placeholder of nothing held, and bytes the model wrote in itself:
+    // a session file holds only media a message brought.
+    for data in ["<media 0000000000000000, 9 bytes, kept by haest>", "BBBB"] {
+        kept[0]["media"][0]["data"] = json!(data);
+        let mut state = written_from(&history, 2);
+        let bytes = serde_json::to_vec(&json!({ "messages": kept })).unwrap();
+        let judged = judged(&mut state, &bytes, &history);
+        assert!(
+            matches!(&judged, Some(Err(why)) if why.contains("shot.png")),
+            "{data}: {judged:?}"
+        );
+    }
 }
 
 /// A file over the cap is refused, saying so; one gone is no edit.
@@ -244,6 +252,24 @@ async fn a_file_over_the_cap_is_refused_and_one_gone_is_nothing() {
     assert!(matches!(file.read(9).await, Some(Err(why)) if why.contains('9')));
     let gone = HistoryFile::new(Path::new("/elsewhere"), haest_core::fs::MemFs::new().into());
     assert_eq!(gone.read(10).await, None);
+}
+
+/// Regression: a kill between a write and its rename left its new file
+/// behind for good. The first write sweeps them; nothing else goes.
+#[tokio::test]
+async fn the_first_write_sweeps_what_a_killed_one_left() {
+    use haest_core::fs::Fs as _;
+    let fs = haest_core::fs::MemFs::from_files([
+        ("/s/.history.json.0123abcd", "half"),
+        ("/s/notes.txt", "kept"),
+    ]);
+    let file = HistoryFile::new(Path::new("/s"), fs.clone().into());
+    file.write(b"one").await.unwrap();
+    let entries = fs.read_dir(Path::new("/s")).await.unwrap();
+    let mut names: Vec<String> = entries.into_iter().map(|e| e.name).collect();
+    names.sort();
+    assert_eq!(names, ["history.json", "notes.txt"]);
+    assert_eq!(fs.read(Path::new("/s/history.json")).await.unwrap(), b"one");
 }
 
 #[test]

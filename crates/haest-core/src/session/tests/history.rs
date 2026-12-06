@@ -78,8 +78,76 @@ fn a_replay_counts_every_answer_the_dropped_ones_too() {
     .join("\n");
     let back = replay(&file);
     assert_eq!(shape(&back.messages), ["u:edited", "a:"]);
-    assert_eq!(back.answers, 3);
-    assert_eq!((back.answered.input, back.answered.output), (30, 15));
+    assert_eq!(back.answer_count, 3);
+    let usage = &back.answer_usage;
+    assert_eq!((usage.input, usage.output), (30, 15));
+}
+
+/// The session began at its first record's time, whatever came after.
+#[test]
+fn a_replay_starts_the_session_at_its_first_records_time() {
+    let at = |t: u64, text: &str| {
+        let message = Message::user(text);
+        serde_json::to_string(&SessionRecord::Message {
+            t,
+            n: None,
+            message,
+        })
+        .unwrap()
+    };
+    let header = serde_json::to_string(&SessionRecord::from(SessionHeader {
+        session_id: "s".into(),
+        conversation_id: "c".into(),
+        cwd: "/".into(),
+        created_ms: 1_000,
+    }))
+    .unwrap();
+    let file = [header.clone(), at(5_000, "one"), at(9_000, "two")].join("\n");
+    assert_eq!(replay(&file).started_ms, Some(5_000));
+    assert_eq!(replay(&header).started_ms, None, "the header has no t");
+}
+
+/// A user message with an image.
+fn with_image(data: &str) -> Message {
+    Message::User(crate::messages::UserMessage {
+        content: "look".into(),
+        media: vec![crate::messages::MediaPart {
+            kind: crate::messages::MediaKind::Image,
+            media_type: "image/png".into(),
+            data: data.into(),
+            name: "shot.png".into(),
+        }],
+    })
+}
+
+/// A history record holds media as placeholders, the bytes once in the
+/// file: replay gives each the data of the message that brought it.
+#[test]
+fn a_history_records_media_come_back_from_the_message_that_brought_them() {
+    let image = with_image(&"AAAA".repeat(1000));
+    let placed = crate::media::placeholder::placeheld(&image).into_owned();
+    let record = edit(vec![placed, Message::user("edited")]);
+    assert!(!record.contains("AAAA"), "{record}");
+    let file = [line(image.clone()), line(Message::user("aside")), record].join("\n");
+    let back = replay(&file);
+    assert_eq!(back.messages, [image, Message::user("edited")]);
+    assert_eq!(back.corrupt_lines, 0);
+}
+
+/// Media no message before it holds: the record is corrupt, counted, and
+/// the history before it stands.
+#[test]
+fn a_history_record_naming_media_no_message_holds_is_corrupt() {
+    let elsewhere = crate::media::placeholder::placeheld(&with_image("BBBB")).into_owned();
+    let file = [
+        line(with_image("AAAA")),
+        edit(vec![elsewhere]),
+        line(Message::user("next")),
+    ]
+    .join("\n");
+    let back = replay(&file);
+    assert_eq!(back.corrupt_lines, 1);
+    assert_eq!(back.messages, [with_image("AAAA"), Message::user("next")]);
 }
 
 #[test]
