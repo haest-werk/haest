@@ -174,6 +174,22 @@ impl Pty {
         true
     }
 
+    /// `text` pasted as a terminal pastes it: between `ESC [200~` and
+    /// `ESC [201~` while the program has bracketed paste on (its last
+    /// `ESC [?2004` was an `h`), bare otherwise.
+    pub(crate) fn paste(&mut self, text: &str) {
+        let screen = self.screen();
+        let on = screen
+            .rfind("\x1b[?2004")
+            .is_some_and(|at| screen[at..].starts_with("\x1b[?2004h"));
+        let text = if on {
+            format!("\x1b[200~{text}\x1b[201~")
+        } else {
+            text.to_owned()
+        };
+        self.type_keys(&text);
+    }
+
     /// Waits up to `timeout` for the line editor's prompt to open past
     /// byte `since` of the screen (it has the terminal once it turns
     /// bracketed paste on, `ESC [?2004h`), then types `keys`. False when no
