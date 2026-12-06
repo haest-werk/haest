@@ -232,6 +232,8 @@ below).
   `SpawnOutcome` gains `ending` (`SpawnOutcome::with_ending`, an
   `Ending::Answered` by default); a host's own `AgentDirectory` sets it the
   same way. A foreground call with a `schema` was an error result already.
+  A Code program that calls Agent gets the error where it got text: the
+  call throws, as it did for a subagent that never answered a `schema`.
 - haest-providers: a 402 that carries a `Retry-After` is retried, as a 429
   is. OpenRouter answers 402 that way while its in-flight spending budget is
   full, which settles by itself; no SDK retries it. A 402 without a

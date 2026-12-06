@@ -175,6 +175,8 @@ impl SubagentHub {
                 // when the member ran on the caller's task.
                 Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
                 // The runtime is shutting down.
+                // Not a stop the parent asked for: nothing answered, so it reads
+                // as a failure (an error result), not as a result like any other.
                 Err(_) => Ok(SpawnOutcome::new(
                     "(no answer)\n\n[the agent stopped early: its runtime shut down]",
                     0.0,
@@ -201,7 +203,7 @@ impl SubagentHub {
             // Noted handed once its starter takes it in (`taken_in`).
             // What it did first, so a parent reads that it did not finish
             // before it reads why.
-            let verb = if out.ending != Ending::Answered {
+            let verb = if !matches!(out.ending, Ending::Answered) {
                 "stopped early"
             } else {
                 "finished"

@@ -63,7 +63,7 @@ async fn stop_ends_a_running_agent_and_the_post_office_refuses_who_is_not_runnin
     assert!(matches!(refused("ghost"), AgentError::UnknownAgent { name, .. } if name == "ghost"));
 }
 
-/// A subagent that stopped early (a cap, a failed model call, a stop) comes
+/// A subagent that stopped early (a cap, a failed model call, a crash) comes
 /// back to its parent as an ERROR result, not a normal one: the parent's
 /// loop, its hooks and a host reading `is_error` see that it did not finish.
 #[tokio::test(flavor = "multi_thread")]
