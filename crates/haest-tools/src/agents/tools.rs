@@ -13,8 +13,8 @@ use haest_core::{
 use serde_json::{Value, json};
 
 use super::{
-    AgentDirectoryRef, AgentError, AgentMessage, AgentRef, AgentToolOptions, Ending, Sender,
-    SpawnInput, SubagentBudget, budget, schema::NOT_IN_BACKGROUND,
+    AgentDirectoryRef, AgentError, AgentMessage, AgentRef, AgentToolOptions, Sender, SpawnInput,
+    SubagentBudget, budget, schema::NOT_IN_BACKGROUND,
 };
 use haest_core::Tools;
 
@@ -204,10 +204,7 @@ impl Tool for AgentTool {
         Ok(match (typed, out.value) {
             (false, _) => ToolOutput {
                 content: out.text,
-                is_error: matches!(
-                    out.ending,
-                    Ending::Capped(_) | Ending::Failed(_) | Ending::Crashed(_)
-                ),
+                is_error: out.ending.stopped_early(),
                 ..base
             },
             (true, Some(value)) => ToolOutput {

@@ -3,6 +3,7 @@
 
 use super::{ReplayedRun, RunEnd, RunKey};
 use crate::{
+    TurnOutcome,
     messages::{Message, StopReason},
     session::{Line, SessionRecord, answer_interrupted, compact, live_lines, split_pending},
 };
@@ -176,17 +177,9 @@ impl Found {
                     _ => None,
                 })
                 .unwrap_or_default();
-            run.end = Some(RunEnd {
-                stop_reason: StopReason::Aborted,
-                error: None,
-                text,
-                usage: run
-                    .turn
-                    .as_ref()
-                    .map(|t| t.usage.clone())
-                    .unwrap_or_default(),
-                limit: None,
-            });
+            let usage = (run.turn.as_ref()).map(|t| t.usage.clone());
+            let aborted = TurnOutcome::new(StopReason::Aborted);
+            run.end = Some(RunEnd::new(aborted, text, usage.unwrap_or_default()));
         }
     }
 

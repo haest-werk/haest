@@ -437,7 +437,7 @@ pub struct SpawnOutcome {
     pub value: Option<serde_json::Value>,
     /// How the agent's turn ended. The Agent call comes back to its parent
     /// as an error result when it was cut off or failed
-    /// ([`Ending::Capped`], [`Ending::Failed`], [`Ending::Crashed`]), so the
+    /// ([`Ending::stopped_early`]: a cap, a wind-down, a failure, a crash), so the
     /// parent's loop and a host see that it did not finish; a stop the
     /// parent asked for is a result like any other. [`Ending::Answered`] by
     /// default.

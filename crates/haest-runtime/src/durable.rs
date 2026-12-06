@@ -444,12 +444,7 @@ pub(crate) async fn main_turn(
 /// to the human and ends as an error.
 fn outcome(run: Result<RunOutcome, RunError>, hooks: &RuntimeHooks) -> TurnOutcome {
     match run {
-        Ok(run) => {
-            let mut end = TurnOutcome::new(run.stop_reason);
-            end.error = run.error;
-            end.limit = run.limit;
-            end
-        }
+        Ok(run) => run.turn_outcome(),
         Err(e) => {
             let why = report(&e);
             hooks.error(&format!("The turn did not run: {why}"));

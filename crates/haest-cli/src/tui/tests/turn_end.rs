@@ -14,13 +14,11 @@ fn in_the_tui_the_turn_end_keeps_what_it_spent() {
     let mut renderer = Renderer::new(std::io::sink(), std::io::sink(), false, true);
     renderer.set_pane(Some(PaneHandle::new(tx)));
     let usage = Usage::default().with_input(1_200).with_output(34);
-    let end = LoopEvent::TurnEnd {
-        stop_reason: StopReason::EndTurn,
-        usage: usage.clone(),
-        duration_ms: 4_200,
-        error: None,
-        limit: None,
-    };
+    let end = LoopEvent::turn_end(
+        &haest::TurnOutcome::new(StopReason::EndTurn),
+        usage.clone(),
+        4_200,
+    );
     let now = std::time::Instant::now();
     renderer.frame(&loop_frame(1, end), now);
     let idle = status_of(State::Idle, "acme:big-model");

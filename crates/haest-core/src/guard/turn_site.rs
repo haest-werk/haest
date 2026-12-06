@@ -64,8 +64,8 @@ pub(super) struct TurnThresholds {
     watch: SharedWatch,
     /// What the last model call sent: the context's size.
     pub(super) context: u64,
-    /// The turn has said it is winding down: once a turn.
-    winding: bool,
+    /// The turn has said it is winding down (once a turn), on this meter.
+    winding: Option<Meter>,
     /// The turn's spend as its tools see it: the loop's when the tools of the
     /// last answer started, plus what each of them spent since.
     spent: Arc<Mutex<Usage>>,
@@ -91,20 +91,20 @@ impl TurnThresholds {
     /// (the host changed it) is skipped.
     pub(super) fn restore_fired(&mut self, keys: &[String]) {
         let winding = self.watch.update(|watch| {
-            let named: Vec<(usize, Action)> = watch
+            let named: Vec<(usize, Parts)> = watch
                 .fired()
                 .enumerate()
                 .filter(|(i, (t, _))| keys.contains(&record_key(*i, t)))
-                .map(|(i, (t, _))| (i, t.action))
+                .map(|(i, (t, _))| (i, *t))
                 .collect();
-            let mut winding = false;
-            for (i, action) in named {
+            let mut winding = None;
+            for (i, t) in named {
                 watch.set_fired(i);
-                winding |= action == Action::WindDown;
+                winding = winding.or((t.action == Action::WindDown).then_some(t.meter));
             }
             winding
         });
-        self.winding |= winding;
+        self.winding = self.winding.or(winding);
     }
 
     /// A tool answered: its own spend, and a subagent's, count from now on.
@@ -261,10 +261,18 @@ impl TurnGuard {
     ) -> Option<String> {
         let due = self.crossed(usage, caps, Action::WindDown);
         let first = due.first()?;
-        if std::mem::replace(&mut self.turn.winding, true) {
+        if self.turn.winding.is_some() {
             return None;
         }
+        self.turn.winding = Some(first.reading().meter);
         Some(WindingDown::of(first, &self.remedies).notice())
+    }
+
+    /// The cap this turn wound down on, once it said so; None before, and
+    /// for a wind-down on a meter with no cap.
+    pub(crate) fn wound_down(&self, usage: &Usage, caps: Option<&TurnCaps>) -> Option<Limit> {
+        let meter = self.turn.winding?;
+        self.readings(usage, caps).read(meter)?.limit
     }
 
     /// What the tools of one model answer ask: `usage` is the turn's spend as

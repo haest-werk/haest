@@ -220,35 +220,48 @@ impl AgentHooks for ChildHooks {
 }
 
 /// How the turn ended, from its `TurnEnd` (None: it sent none) and what
-/// aborted it from outside (`aborted`).
-fn ending(end: Option<&(StopReason, Option<String>)>, aborted: Option<Ending>) -> Ending {
-    let Some((stop, error)) = end else {
-        return aborted.unwrap_or_else(|| Ending::Failed(StopReason::Error.as_str().into()));
+/// aborted it from outside (`aborted`). A turn that answered after its
+/// wind-down notice (`EndTurn` naming a cap) concluded because it was told
+/// to: it is capped, its work maybe unfinished.
+pub(super) fn ending(end: Option<&TurnOutcome>, aborted: Option<Ending>) -> Ending {
+    let Some(end) = end else {
+        return aborted.unwrap_or_else(|| Ending::failed(StopReason::Error.as_str(), None));
     };
-    if *stop == StopReason::EndTurn && error.is_none() {
-        return Ending::Answered;
+    let answered = end.stop_reason == StopReason::EndTurn && end.error.is_none();
+    match (answered, end.limit) {
+        (true, None) => return Ending::Answered,
+        (true, Some(limit)) => {
+            let why = format!("it wound down near its cap (`{}`)", limit.setting());
+            return Ending::capped(why, Some(limit));
+        }
+        (false, _) => {}
     }
     if let Some(aborted) = aborted {
         return aborted;
     }
-    let why = error.clone().unwrap_or_else(|| stop.as_str().into());
-    match stop {
-        StopReason::MaxTokens => Ending::Capped(why),
-        _ => Ending::Failed(why),
+    let why = (end.error.clone()).unwrap_or_else(|| end.stop_reason.as_str().into());
+    match end.stop_reason {
+        StopReason::MaxTokens => Ending::capped(why, end.limit),
+        _ => Ending::failed(why, end.error_kind),
     }
 }
 
 /// The answer as the caller reads it: the last text, and why the turn
-/// stopped early when it did.
-fn answer(text: &str, end: Option<&(StopReason, Option<String>)>, ok: bool) -> String {
+/// stopped early when it did (with the failure's sort, when one is named).
+pub(super) fn answer(text: &str, end: Option<&TurnOutcome>, ending: &Ending) -> String {
     let text = if text.is_empty() { "(no answer)" } else { text };
-    if ok {
-        return text.to_string();
-    }
-    let why = match end {
-        Some((_, Some(error))) => error.as_str(),
-        Some((stop, None)) => stop.as_str(),
-        None => StopReason::Error.as_str(),
+    let why = match (ending, end) {
+        (Ending::Answered, _) => return text.to_string(),
+        (Ending::Capped { why, .. }, _) => why.clone(),
+        (
+            Ending::Failed {
+                why,
+                kind: Some(kind),
+            },
+            _,
+        ) => format!("{why} ({kind})"),
+        (_, Some(end)) => (end.error.clone()).unwrap_or_else(|| end.stop_reason.as_str().into()),
+        (_, None) => StopReason::Error.as_str().into(),
     };
     format!("{text}\n\n[the agent stopped early: {why}]")
 }
@@ -309,9 +322,9 @@ pub(super) async fn drive(
     let key = run.key.as_ref();
     let durable = key.is_some();
     if let Some(ending) = aborted(run, caller, durable) {
-        let never = (StopReason::Aborted, None);
+        let never = TurnOutcome::new(StopReason::Aborted);
         return RunOutcome {
-            text: answer("", Some(&never), false),
+            text: answer("", Some(&never), &ending),
             ending,
             spend: Spend::default(),
         };
@@ -338,13 +351,8 @@ pub(super) async fn drive(
                         text = said;
                     }
                 }
-                LoopEvent::TurnEnd {
-                    stop_reason,
-                    usage,
-                    error,
-                    ..
-                } => {
-                    end = Some((*stop_reason, error.clone()));
+                LoopEvent::TurnEnd { usage, .. } => {
+                    end = ev.turn_outcome();
                     spend.usage = usage.clone();
                 }
                 _ => {}
@@ -390,18 +398,18 @@ pub(super) async fn drive(
         // A stored result emits nothing, and a resumed run's end counts what
         // it spent before the stop: the run's own outcome says how it went.
         Some(Ok(out)) => {
-            end = Some((out.stop_reason, out.error.clone()));
+            end = Some(out.turn_outcome());
             spend.usage = out.usage.clone();
             if text.is_empty() {
                 text = out.text.trim().to_string();
             }
         }
-        Some(Err(e)) => end = Some((StopReason::Error, Some(e.to_string()))),
+        Some(Err(e)) => end = Some(TurnOutcome::error(StopReason::Error, e.to_string())),
         None => {}
     }
     let ending = ending(end.as_ref(), aborted);
     RunOutcome {
-        text: answer(&text, end.as_ref(), ending == Ending::Answered),
+        text: answer(&text, end.as_ref(), &ending),
         ending,
         spend,
     }

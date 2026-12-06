@@ -213,13 +213,11 @@ fn the_status_row_follows_the_stream() {
     assert!(rows[1].contains("Bash"), "{running}");
     assert!(rows[2].starts_with('─'), "{running}");
 
-    let end = LoopEvent::TurnEnd {
-        stop_reason: StopReason::EndTurn,
-        usage: Usage::default().with_input(4321).with_output(98),
-        duration_ms: 1,
-        error: None,
-        limit: None,
-    };
+    let end = LoopEvent::turn_end(
+        &haest::TurnOutcome::new(StopReason::EndTurn),
+        Usage::default().with_input(4321).with_output(98),
+        1,
+    );
     show(&mut app, loop_frame(3, end));
     let after = pane(&app);
     assert!(!after.contains("Bash"), "{after}");

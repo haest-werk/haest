@@ -6,7 +6,12 @@
 use std::{fmt, time::Duration};
 
 use async_trait::async_trait;
-use haest_core::{SharedDeps, caps::SubagentCaps, messages::Usage};
+use haest_core::{
+    SharedDeps,
+    caps::SubagentCaps,
+    messages::{ErrorKind, Usage},
+    remedy::Limit,
+};
 
 use super::SpawnInput;
 
@@ -77,16 +82,25 @@ pub enum Ending {
     Stopped,
     /// The turn that started it, a foreground member's caller, was cancelled.
     CallerCancelled,
-    /// A cap stopped its turn.
-    Capped(
+    /// A cap stopped its turn, or it wound down near one
+    /// ([`wind_down`](haest_core::wind_down)) and concluded with what it had.
+    /// Made with [`Ending::capped`].
+    #[non_exhaustive]
+    Capped {
         /// Which cap, as the loop said it.
-        String,
-    ),
+        why: String,
+        /// The cap, when the loop named one.
+        limit: Option<Limit>,
+    },
     /// Its turn failed (a model error, a refusal) or ended with no answer.
-    Failed(
+    /// Made with [`Ending::failed`].
+    #[non_exhaustive]
+    Failed {
         /// Why, as the loop said it.
-        String,
-    ),
+        why: String,
+        /// What sort of failure, when a failed model call named it.
+        kind: Option<ErrorKind>,
+    },
     /// Its loop panicked.
     Crashed(
         /// The panic's message.
@@ -98,6 +112,42 @@ pub enum Ending {
     /// unfinished, and a background one's answer is not handed back: the
     /// member goes on when the conversation is resumed.
     Suspended,
+}
+
+impl Ending {
+    /// [`Ending::Capped`]: `why`, the cap `limit` when one is named.
+    ///
+    /// ```
+    /// use haest_core::remedy::Limit;
+    /// use haest_tools::Ending;
+    ///
+    /// let capped = Ending::capped("40 model calls", Some(Limit::SubagentSteps(40)));
+    /// assert!(matches!(capped, Ending::Capped { limit: Some(_), .. }));
+    /// ```
+    pub fn capped(why: impl Into<String>, limit: Option<Limit>) -> Self {
+        Self::Capped {
+            why: why.into(),
+            limit,
+        }
+    }
+
+    /// [`Ending::Failed`]: `why`, of sort `kind` when one is named.
+    pub fn failed(why: impl Into<String>, kind: Option<ErrorKind>) -> Self {
+        Self::Failed {
+            why: why.into(),
+            kind,
+        }
+    }
+
+    /// Whether the agent stopped before it finished its work: a cap, a
+    /// wind-down, a failure, a crash. A stop its parent asked for, a
+    /// cancelled caller and a suspend are not: the parent knows why.
+    pub fn stopped_early(&self) -> bool {
+        matches!(
+            self,
+            Self::Capped { .. } | Self::Failed { .. } | Self::Crashed(_)
+        )
+    }
 }
 
 /// What a member's turn spent, already charged to the ledger by its own loop.

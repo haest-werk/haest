@@ -119,7 +119,7 @@ impl SubagentHub {
                     haest_core::error::report(&e)
                 );
                 let end = MemberEnd {
-                    ending: Ending::Failed(why.clone()),
+                    ending: Ending::failed(why.clone(), None),
                     answer: String::new(),
                     spend: Spend::default(),
                 };
@@ -181,7 +181,7 @@ impl SubagentHub {
                     "(no answer)\n\n[the agent stopped early: its runtime shut down]",
                     0.0,
                 )
-                .with_ending(Ending::Failed("its runtime shut down".into()))),
+                .with_ending(Ending::failed("its runtime shut down", None))),
             };
         }
         let text = started_text(&name, agent.model_spec());

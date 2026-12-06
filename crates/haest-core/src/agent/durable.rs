@@ -242,13 +242,7 @@ impl Agent {
         let end = turn.finish(end, started);
         // A run that waits holds its open calls open until it goes on.
         self.holds_open = end.stop_reason == StopReason::Waiting;
-        let end = RunEnd {
-            stop_reason: end.stop_reason,
-            error: end.error,
-            text: self.run_text(base),
-            usage: turn.usage().clone(),
-            limit: end.limit,
-        };
+        let end = RunEnd::new(end, self.run_text(base), turn.usage().clone());
         // The human's interrupt ends the run too; a run suspended, like
         // one killed, a resume goes on with.
         let interrupted = end.stop_reason == StopReason::Aborted && self.control.interrupted();

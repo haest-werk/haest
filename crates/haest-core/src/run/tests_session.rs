@@ -42,13 +42,11 @@ fn ended(key: &str, text: &str) -> String {
     line(&SessionRecord::RunEnd {
         t: 1,
         key: RunKey::new(key),
-        end: RunEnd {
-            stop_reason: StopReason::EndTurn,
-            error: None,
-            text: text.into(),
-            usage: crate::messages::Usage::default(),
-            limit: None,
-        },
+        end: RunEnd::new(
+            crate::TurnOutcome::new(StopReason::EndTurn),
+            text.into(),
+            crate::messages::Usage::default(),
+        ),
     })
 }
 

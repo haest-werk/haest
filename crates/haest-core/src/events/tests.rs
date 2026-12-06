@@ -71,20 +71,18 @@ fn every_event_reads_back_from_its_json_line() {
             duration_ms: 3,
         },
         LoopEvent::Guard { text: "g".into() },
-        LoopEvent::TurnEnd {
-            stop_reason: StopReason::EndTurn,
-            usage: Usage::default(),
-            duration_ms: 9,
-            error: None,
-            limit: None,
-        },
-        LoopEvent::TurnEnd {
-            stop_reason: StopReason::MaxTokens,
-            usage: Usage::default(),
-            duration_ms: 9,
-            error: Some("40 model calls".into()),
-            limit: Some(Limit::TurnSteps(40)),
-        },
+        LoopEvent::turn_end(&TurnOutcome::new(StopReason::EndTurn), Usage::default(), 9),
+        LoopEvent::turn_end(
+            &TurnOutcome::error(StopReason::MaxTokens, "40 model calls")
+                .with_limit(Limit::TurnSteps(40)),
+            Usage::default(),
+            9,
+        ),
+        LoopEvent::turn_end(
+            &TurnOutcome::error(StopReason::Error, "429").with_error_kind(ErrorKind::RateLimited),
+            Usage::default(),
+            9,
+        ),
     ];
     for ev in events {
         let line = serde_json::to_string(&ev).unwrap();
@@ -107,21 +105,19 @@ fn read_edited(ev: LoopEvent, edit: impl FnOnce(&mut Value)) -> serde_json::Resu
 /// words on their own stay strict.
 #[test]
 fn a_word_a_newer_haest_adds_keeps_the_event() {
-    let end = LoopEvent::TurnEnd {
-        stop_reason: StopReason::MaxTokens,
-        usage: Usage::default(),
-        duration_ms: 9,
-        error: Some("past the moon".into()),
-        limit: Some(Limit::TurnSteps(40)),
-    };
-    let end = read_edited(end, |v| {
+    let end = TurnOutcome::error(StopReason::MaxTokens, "past the moon")
+        .with_limit(Limit::TurnSteps(40))
+        .with_error_kind(ErrorKind::RateLimited);
+    let end = read_edited(LoopEvent::turn_end(&end, Usage::default(), 9), |v| {
         v["stopReason"] = "paused".into();
         v["limit"] = serde_json::json!({"setting": "max_moons", "value": 1});
+        v["errorKind"] = "moon_dust".into();
     });
+    let end = end.as_ref().map(LoopEvent::turn_outcome);
     assert!(
         matches!(
             &end,
-            Ok(LoopEvent::TurnEnd { stop_reason: StopReason::Error, limit: None, error: Some(e), .. })
+            Ok(Some(TurnOutcome { stop_reason: StopReason::Error, limit: None, error: Some(e), error_kind: Some(ErrorKind::Other) }))
                 if e == "past the moon"
         ),
         "{end:?}"

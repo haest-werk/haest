@@ -115,6 +115,24 @@ below).
   `context_length`), also for an error chunk in the middle of a stream.
   haest-cli says what to do about a failed call of a known kind, in a dim
   line under it: a spent key limit (402) says there is no credit to spend.
+- haest-core: `TurnOutcome::error_kind` and `LoopEvent::TurnEnd`'s
+  `error_kind`, the `ErrorKind` of the failed model call that ended a turn,
+  with `TurnOutcome::with_error_kind`. `RunEnd` and `RunOutcome` carry it
+  too, and `RunEnd` now keeps `limit` in its `run_end` record, so a stored
+  durable result says which cap stopped it. New `LoopEvent::turn_end(&end,
+  usage, duration_ms)` makes a `TurnEnd`, `LoopEvent::turn_outcome()` reads
+  its ending back, and `RunOutcome::turn_outcome()` gives a durable run's
+  ending as `Agent::run` would. On the wire `errorKind` (and a `run_end`
+  record's `limit`) is optional and left out when there is none; a line an
+  older haest wrote still reads, and a kind a newer one wrote reads as
+  `other`.
+- haest-core: a turn that answers after its wind-down notice
+  (`haest_core::wind_down`) ends `EndTurn` with no error, and its `TurnOutcome::limit`
+  (and the `TurnEnd` event's `limit`) now names the cap it wound down on. A
+  wind-down on a meter with no cap leaves it None.
+- haest-tools: `Ending::stopped_early()`, whether a subagent stopped before
+  it finished (a cap, a wind-down, a failure, a crash), and the
+  `Ending::capped(why, limit)` and `Ending::failed(why, kind)` constructors.
 - haest-providers: a built-in `mistral` provider: Mistral's own Chat
   Completions API, key `MISTRAL_API_KEY`, endpoint `MISTRAL_BASE_URL` (else
   `https://api.mistral.ai/v1`), used as `mistral:<model id>`. A `mistral`
@@ -255,6 +273,18 @@ below).
 - haest-core: `AssistantMessage` has a new public field, `error_kind`. A host
   that builds one with a struct literal adds `error_kind: None`; every other
   host builds it with `AssistantMessage::start`.
+- haest-core: the `LoopEvent::TurnEnd` variant is now `#[non_exhaustive]`
+  and has a new field, `error_kind`. Build one with `LoopEvent::turn_end`
+  instead of a struct expression; a match on it needs `..`. `RunEnd` is now
+  `#[non_exhaustive]` and has a new field, `error_kind`; a host reads it
+  and no longer builds one. `TurnOutcome` has a new field, `error_kind`
+  (it was already `#[non_exhaustive]`).
+- haest-tools: `Ending::Capped(String)` is now `Ending::Capped { why, limit }`
+  (`limit` the `Limit` it stopped on, when the loop named one) and
+  `Ending::Failed(String)` is now `Ending::Failed { why, kind }` (`kind` the
+  failed call's `ErrorKind`, when there was one). Both variants are
+  `#[non_exhaustive]`: match them as `Ending::Capped { why, .. }`, build
+  them with `Ending::capped` and `Ending::failed`.
 - haest-wire: `Outbound::Ask { text, approval }` is now
   `Outbound::Ask(Question)`, over the new `#[non_exhaustive]` struct
   `Question`, as `Outbound::Status` holds a `Snapshot`. Make one with
@@ -389,6 +419,16 @@ below).
   row's end could be split across two rows (a flag's halves, an emoji and its
   skin tone). All of them now go by grapheme cluster, as the line prompt
   does, and Up and Down keep the column as drawn.
+- haest-tools: a subagent that wound down near its cap and then answered came
+  back to its parent as a normal result, so the parent read a capped member
+  as one that finished. It is now `Ending::Capped`, an error result whose
+  text ends "[the agent stopped early: it wound down near its cap
+  (`subagent_usd`)]" naming the setting. The consequence: a member that
+  wrote a good summary after the notice still reaches its parent as an
+  error result, because its work may be unfinished; the summary is in the
+  result's text. A failed member's note also names the failure's kind
+  (`rate_limited`, `payment_required`, ...), so the parent can tell a spent
+  key from a retryable error.
 - haest-runtime: `/compact` said nothing until the summary was written, which
   takes tens of seconds on a long conversation, and no turn runs meanwhile, so
   the terminal looked hung. It says "Compacting the conversation..." first

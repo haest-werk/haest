@@ -78,9 +78,8 @@ pub(crate) struct Stop {
 impl From<Stop> for TurnOutcome {
     fn from(over: Stop) -> Self {
         TurnOutcome {
-            stop_reason: StopReason::MaxTokens,
-            error: Some(over.text),
             limit: over.limit,
+            ..TurnOutcome::error(StopReason::MaxTokens, over.text)
         }
     }
 }

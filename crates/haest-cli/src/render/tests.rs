@@ -70,13 +70,11 @@ fn the_answer_goes_to_stdout_and_the_work_to_stderr() {
 }
 
 pub(crate) fn turn_end(stop_reason: StopReason, error: Option<&str>) -> LoopEvent {
-    LoopEvent::TurnEnd {
-        stop_reason,
-        usage: Usage::default(),
-        duration_ms: 1,
-        error: error.map(Into::into),
-        limit: None,
-    }
+    let end = match error {
+        Some(error) => haest::TurnOutcome::error(stop_reason, error),
+        None => haest::TurnOutcome::new(stop_reason),
+    };
+    LoopEvent::turn_end(&end, Usage::default(), 1)
 }
 
 /// A failed turn says why, once: a failed model call through its message,

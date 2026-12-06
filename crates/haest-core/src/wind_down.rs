@@ -12,6 +12,13 @@
 //!    turn guard's nudge does, and the human sees it as a
 //!    [`LoopEvent::Guard`](crate::LoopEvent::Guard).
 //!
+//! A turn that then ends with an answer ends
+//! [`StopReason::EndTurn`](crate::StopReason::EndTurn) with no error, and its
+//! [`TurnOutcome::limit`](crate::TurnOutcome::limit) names the cap it wound
+//! down on: the answer may be unfinished work (haest-tools hands a subagent's
+//! back to its parent as stopped early). A wind-down on a meter with no cap
+//! leaves it None.
+//!
 //! The caps [`WindDown`] watches: the conversation's [`Ledger`](crate::ledger::Ledger)
 //! (USD, unpriced tokens) and the turn's USD, tokens and wall time
 //! ([`TurnCaps`](crate::caps::TurnCaps)). A subagent's one turn has its own
@@ -50,7 +57,8 @@ pub use watch::WindDownWatch;
 /// use haest_core::{
 ///     Agent, AgentDeps, AgentOptions, JsonMap, LoopEvent, SharedDeps, ShutWorkspace, Tool,
 ///     ToolContext, ToolError, ToolOutput, Tools, Usage,
-///     caps::ConversationCaps,
+///     caps::{ConversationCap, ConversationCaps},
+///     remedy::Limit,
 ///     ledger::{Ledger, NoLedgerHooks},
 ///     testing::{ScriptedProvider, text_answer, tool_answer},
 ///     threshold::Thresholds,
@@ -89,6 +97,8 @@ pub use watch::WindDownWatch;
 /// let mut events = Vec::new();
 /// let end = agent.run("fan out", &mut events).await;
 /// assert!(end.error.is_none(), "the model concluded: {end:?}");
+/// // ... because it was told to: the ending names the cap it wound down on.
+/// assert_eq!(end.limit, Some(Limit::Conversation(ConversationCap::Usd(1.0))));
 ///
 /// let refused = events.iter().any(|e| matches!(e, LoopEvent::ToolResult { output, .. } if output.is_error));
 /// let notices = events.iter().filter(|e| matches!(e, LoopEvent::Guard { .. })).count();

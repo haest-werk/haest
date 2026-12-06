@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use super::RunKey;
 use crate::{
-    messages::{StopReason, Usage},
+    TurnOutcome,
+    messages::{ErrorKind, StopReason, Usage},
     remedy::Limit,
 };
 
@@ -15,6 +16,7 @@ use crate::{
 /// start under the same key returns.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct RunEnd {
     /// Why the turn ended.
     #[serde(deserialize_with = "crate::words::lenient")]
@@ -28,10 +30,36 @@ pub struct RunEnd {
     /// What the whole run cost, a resumed run's spend before the stop included.
     #[serde(default)]
     pub usage: Usage,
-    /// The cap that stopped it ([`TurnOutcome::limit`](crate::TurnOutcome::limit)).
-    /// Not kept in the `run_end` record: a stored result has None.
-    #[serde(skip)]
+    /// The cap that stopped it, or that it wound down on
+    /// ([`TurnOutcome::limit`]). A record an older haest wrote has none.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::remedy::limit_or_none"
+    )]
     pub limit: Option<Limit>,
+    /// What sort of failure ended it ([`TurnOutcome::error_kind`]).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::words::lenient_opt"
+    )]
+    pub error_kind: Option<ErrorKind>,
+}
+
+impl RunEnd {
+    /// A run that ended as `end`, its last answer's text `text`, having
+    /// spent `usage`.
+    pub(crate) fn new(end: TurnOutcome, text: String, usage: Usage) -> Self {
+        Self {
+            stop_reason: end.stop_reason,
+            error: end.error,
+            text,
+            usage,
+            limit: end.limit,
+            error_kind: end.error_kind,
+        }
+    }
 }
 
 /// Where a durable run's result came from.
@@ -63,9 +91,11 @@ pub struct RunOutcome {
     /// What the whole run cost, a resumed run's spend before the stop included.
     /// A stored result's usage is what the run cost then: nothing was spent now.
     pub usage: Usage,
-    /// The cap that stopped it, for a turn that ran now; None for a stored
-    /// result ([`RunEnd::limit`]).
+    /// The cap that stopped it, or that it wound down on
+    /// ([`RunEnd::limit`]); None for a stored result an older haest wrote.
     pub limit: Option<Limit>,
+    /// What sort of failure ended it ([`RunEnd::error_kind`]).
+    pub error_kind: Option<ErrorKind>,
     /// Whether the turn ran, went on, or came from the store.
     pub served: Served,
 }
@@ -78,7 +108,19 @@ impl RunOutcome {
             text: end.text,
             usage: end.usage,
             limit: end.limit,
+            error_kind: end.error_kind,
             served,
+        }
+    }
+
+    /// How the run's turn ended, as [`Agent::run`](crate::Agent::run)
+    /// would have said it.
+    pub fn turn_outcome(&self) -> TurnOutcome {
+        TurnOutcome {
+            stop_reason: self.stop_reason,
+            error: self.error.clone(),
+            limit: self.limit,
+            error_kind: self.error_kind,
         }
     }
 }

@@ -80,7 +80,7 @@ impl Classify for Body {
 
 #[cfg(test)]
 mod tests {
-    use haest_core::{StopReason, Usage, testing::text_answer};
+    use haest_core::{StopReason, TurnOutcome, Usage, testing::text_answer};
     use haest_wire::{Framer, Path};
 
     use super::*;
@@ -113,13 +113,8 @@ mod tests {
     /// that skipped it would wait on that turn for good.
     #[test]
     fn a_turn_end_with_a_stop_reason_this_haest_does_not_know_is_kept() {
-        let end = LoopEvent::TurnEnd {
-            stop_reason: StopReason::EndTurn,
-            usage: Usage::default(),
-            duration_ms: 9,
-            error: None,
-            limit: None,
-        };
+        let end = TurnOutcome::new(StopReason::EndTurn);
+        let end = LoopEvent::turn_end(&end, Usage::default(), 9);
         let frame = Framer::new("s1").stamp(Path::main(), Body::Loop(end));
         let mut line = serde_json::to_value(&frame).unwrap();
         line["stopReason"] = "paused".into();

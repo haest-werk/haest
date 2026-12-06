@@ -365,7 +365,7 @@ async fn the_run_a_start_returns_names_the_members_model_caps_and_deps() {
     assert!(system.contains("- Model: fake:node-model"), "{system}");
     // Its caps: one model call, then the run's step cap stopped it.
     assert_eq!(r.provider_sub_tools().len(), 1);
-    assert!(matches!(l.ends()[0].ending, Ending::Capped(_)));
+    assert!(matches!(l.ends()[0].ending, Ending::Capped { .. }));
     // Its deps: their hooks kept its messages, their ledger took its spend.
     assert!(!l.kept.messages.lock().unwrap().is_empty());
     let own = l.kept.ledger.lock().unwrap().clone().unwrap();

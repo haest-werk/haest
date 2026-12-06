@@ -98,13 +98,7 @@ fn result(c: &ToolCall, content: &str, error: bool, ms: u64) -> LoopEvent {
 }
 
 fn turn_end() -> LoopEvent {
-    LoopEvent::TurnEnd {
-        stop_reason: StopReason::EndTurn,
-        usage: Usage::default(),
-        duration_ms: 0,
-        error: None,
-        limit: None,
-    }
+    LoopEvent::turn_end(&haest::core::TurnOutcome::new(StopReason::EndTurn), Usage::default(), 0)
 }
 
 fn usage(input: u64, read: u64, write: u64) -> Usage {
