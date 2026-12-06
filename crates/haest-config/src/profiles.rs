@@ -54,28 +54,41 @@ const FULL: RawEntries = &[
 /// `freehand`: one shell and a short prompt that sets no workflow, after
 /// Freehand (arXiv 2612.02442), where frontier models scored higher at lower
 /// cost with only a shell than inside their own vendors' harnesses (and
-/// lower-tier models scored lower). Every tool but Bash off, whatever the
-/// user's file says (a profile wins over it), no instruction files, skills,
-/// MCP servers or ANVIL. Not the paper's history the model edits, nor its
-/// meter of tokens, cost and time: haest has neither. Approvals and the
-/// workspace stay the user's: the profile changes what the model is handed,
-/// never what it may do.
+/// lower-tier models scored lower). Every way to another tool shut, whatever
+/// the user's file says (a profile wins over it): built-in tools, Code,
+/// agents, web search, image generation, the project's MCP servers, mods;
+/// and no instruction files, skills or ANVIL. The real disk and shell, as
+/// under `claude`. Not the paper's history the model edits, nor its meter of
+/// tokens, cost and time: haest has neither. The user's own choices still
+/// apply, since no profile sets them or they say what the model may do:
+/// `mcp_config`'s servers, approvals, hooks, `append_system_prompt`.
 const FREEHAND: RawEntries = &[
     ("tools", "bash"),
     ("code", "false"),
     ("agents", "false"),
     ("web_search", "off"),
+    ("image", "false"),
     ("mcp", "false"),
+    ("mods", "false"),
+    ("project_mods", "false"),
     ("context", "none"),
     ("skills", "none"),
-    ("skill_catalog", "false"),
     ("anvil", "none"),
+    ("workspace", "real"),
     ("system_prompt", FREEHAND_IDENTITY),
 ];
 
 /// The `freehand` profile's identity: the task is the model's, and so is the
 /// way to it.
-const FREEHAND_IDENTITY: &str = "You work on the user's task in a computer you reach through one tool, Bash: it runs a shell command and returns what it printed. There is no required workflow. You decide how to explore, what to read, when to write code, when to test and when the task is done. Use any program the machine has, write scripts when they save you steps, and run several commands in one call when that is quicker. Every call costs tokens and time, so spend them where they help. When the task is done, end your turn with the answer the user asked for.";
+const FREEHAND_IDENTITY: &str = concat!(
+    "You work on the user's task in a computer you reach through one tool, Bash: ",
+    "it runs a shell command and returns what it printed. There is no required workflow. ",
+    "You decide how to explore, what to read, when to write code, when to test and when ",
+    "the task is done. Use any program the machine has, write scripts when they save you ",
+    "steps, and run several commands in one call when that is quicker. Every call costs ",
+    "tokens and time, so spend them where they help. When the task is done, end your turn ",
+    "with the answer the user asked for.",
+);
 
 /// A profile haest ships.
 pub(crate) struct Builtin {

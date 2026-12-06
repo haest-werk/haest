@@ -40,7 +40,8 @@ const PASSED = ["PATH", "LANG", "OPENROUTER_API_KEY"];
 /** What an arm hands haest before the shared caps: the eval's own tool set, or a built-in profile as a user runs it. */
 const ARMS: Record<string, string[]> = {
 	code: ["--tools", "read,grep,glob,bash", "--code", "--code-tools", "Bash"],
-	claude: ["--profile", "claude"],
+	// claude hands bash every variable, and a run has OPENROUTER_API_KEY: core keeps the key from the model.
+	claude: ["--profile", "claude", "--env-passthrough", "core"],
 	freehand: ["--profile", "freehand"],
 };
 

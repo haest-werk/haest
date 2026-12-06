@@ -169,21 +169,33 @@ tools = ["read", "grep"]"#;
 #[tokio::test]
 async fn freehand_hands_the_model_bash_and_a_short_prompt_whatever_the_users_file_says() {
     let file = r#"tools = ["read", "write", "bash"]
+code = true
 agents = true
+image = true
 mcp = true
-skill_catalog = true"#;
+mods = true
+project_mods = true
+context = ["agents", "claude"]
+skills = ["claude"]
+anvil = ["choice"]
+web_search = "native"
+workspace = "sandbox""#;
     let r = run("/w", &[(USER_FILE, file)], &[], &[("profile", "freehand")])
         .await
         .unwrap();
     let s = &r.config.settings;
     assert_eq!(s.tools.words(), ["bash"]);
-    assert!(!s.code && !s.agents && !s.skill_catalog && !r.config.mcp);
-    for key in ["context", "skills", "anvil", "web_search"] {
-        assert_eq!(r.resolved.source(key).to_string(), "profile freehand (built in)", "{key}");
+    assert!(!s.code && !s.agents && !s.image && !s.mods && !s.project_mods);
+    assert!(!r.config.mcp);
+    for (key, words) in [("context", s.context.words()), ("skills", s.skills.words()), ("anvil", s.anvil.words())] {
+        assert!(words.is_empty(), "{key}: {words:?}");
     }
+    assert_eq!(s.web_search, None);
+    assert_eq!(s.workspace, haest_core::workspace::WorkspaceMode::Real);
+    // Its own identity, short: the paper's prompt was about 200 words.
     let identity = s.system_prompt.as_deref().unwrap_or_default();
     let words = identity.split_whitespace().count();
-    assert!((50..250).contains(&words), "{words} words: {identity}");
+    assert!(words > 0 && words <= 200, "{words} words: {identity}");
 }
 
 type Pairs = &'static [(&'static str, &'static str)];
