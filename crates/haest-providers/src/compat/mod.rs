@@ -135,7 +135,7 @@ pub struct CompatProvider {
 sender_provider!(CompatProvider, CompatOptions);
 
 impl CompatProvider {
-    /// The request body's output cap field ([`Sender`](crate::send::Sender)).
+    /// The request body's output cap field ([`Sender`]).
     const MAX_TOKENS_FIELD: &str = "max_tokens";
 
     /// Sends `req` and streams the answer (the
