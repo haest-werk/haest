@@ -3,7 +3,10 @@
 
 use std::{sync::Arc, time::Duration};
 
-use haest_core::{messages::StopReason, provider::ProviderEvent};
+use haest_core::{
+    messages::{ErrorKind, StopReason},
+    provider::ProviderEvent,
+};
 use haest_http::{HttpClient, HttpError, Request, Response, async_trait};
 use serde_json::json;
 
@@ -73,6 +76,64 @@ async fn a_bad_request_is_not_retried_and_ends_as_an_error_naming_status_and_rea
     let err = msg.error_message.unwrap();
     assert!(err.contains("400") && err.contains("bad model id"), "{err}");
     assert_eq!(t.requests().len(), 1);
+}
+
+/// A refusal says what sort of failure it was, so a host branches on a kind
+/// where a person reads the words: OpenRouter's spent key limit (the message
+/// seen on 2026-12-06) is `payment_required`, with the words kept whole.
+#[tokio::test]
+async fn a_refusal_names_its_kind_beside_its_words() {
+    let spent = "This request requires more credits, or fewer max_tokens. You requested up to \
+                 65536 tokens, but can only afford 39904.";
+    for (status, body, kind) in [
+        (
+            402,
+            json!({"error": {"message": spent, "code": 402}}),
+            Some(ErrorKind::PaymentRequired),
+        ),
+        (
+            402,
+            json!({"error": {"message": "x", "metadata": {"error_type": "payment_required"}}}),
+            Some(ErrorKind::PaymentRequired),
+        ),
+        (
+            429,
+            json!({"error": {"message": "x", "code": "insufficient_quota"}}),
+            Some(ErrorKind::PaymentRequired),
+        ),
+        (
+            401,
+            json!({"error": {"message": "x"}}),
+            Some(ErrorKind::Unauthorized),
+        ),
+        (
+            400,
+            json!({"error": {"message": "x", "code": "context_length_exceeded"}}),
+            Some(ErrorKind::ContextLength),
+        ),
+        (
+            400,
+            json!({"type": "error", "error": {"type": "overloaded_error", "message": "x"}}),
+            Some(ErrorKind::Overloaded),
+        ),
+        (
+            400,
+            json!({"error": {"message": "bad model id"}}),
+            Some(ErrorKind::InvalidRequest),
+        ),
+        (418, json!({"error": {"message": "teapot"}}), None),
+    ] {
+        let t = FakeHttp::new([FakeReply::status(status, body.to_string())]);
+        let (_, msg) = collect(
+            provider(&t)
+                .with_retry(RetryPolicy::none())
+                .stream(request("m")),
+        )
+        .await;
+        assert_eq!(msg.stop_reason, StopReason::Error, "{status} {body}");
+        assert_eq!(msg.error_kind, kind, "{status} {body}");
+        assert!(msg.error_message.is_some(), "{status} {body}");
+    }
 }
 
 #[tokio::test]

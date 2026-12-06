@@ -6,10 +6,42 @@
 use std::fmt::Write as _;
 
 use haest::{
-    ThinkingDisplay,
+    ErrorKind, ThinkingDisplay,
     config::{DEFS, Source},
     core::{caps::ConversationCap, remedy::Limit},
 };
+
+/// What the human can do about a model call that failed this way, said
+/// without a slash command (the words are the same where none is typed);
+/// None for a kind with nothing to add. The call's own message goes before
+/// it, and may name more (OpenRouter's names the key's page).
+pub(crate) fn fault(kind: ErrorKind) -> Option<&'static str> {
+    Some(match kind {
+        ErrorKind::PaymentRequired => {
+            "Retrying will not help: the account or key has no credit left. Add credit or raise the key's limit, or use another model."
+        }
+        ErrorKind::RateLimited => {
+            "Rate limited: haest already waited and tried again. Try again in a minute."
+        }
+        ErrorKind::Overloaded => {
+            "The provider is overloaded or down. Try again, or use another model."
+        }
+        ErrorKind::ContextLength => {
+            "The conversation does not fit the model's context window: compact it or start a new one."
+        }
+        ErrorKind::Unauthorized => {
+            "The API key is missing, wrong or revoked: check the key for this provider."
+        }
+        ErrorKind::Forbidden => {
+            "This key may not do that: check its permissions and any guardrail on it."
+        }
+        ErrorKind::ContentPolicy => {
+            "A content filter or the model's policy declined it: rephrase it."
+        }
+        ErrorKind::Timeout => "The provider did not answer in time. Try again.",
+        _ => return None,
+    })
+}
 
 /// What the human can do about `limit` here; None for a limit with no way
 /// past it. With `slash` false, no slash command is named. `from` is where

@@ -3,7 +3,8 @@ mod above;
 use std::time::Instant;
 
 use haest::{
-    AssistantMessage, LoopEvent, StopReason, ToolCall, ToolOutput, ToolResultMessage, Usage,
+    AssistantMessage, ErrorKind, LoopEvent, StopReason, ToolCall, ToolOutput, ToolResultMessage,
+    Usage,
     session::{Body, Frame},
     wire::Outbound,
 };
@@ -93,6 +94,29 @@ fn a_failed_turn_shows_its_error_once() {
     ];
     let (_, err) = render(false, &evs);
     assert_eq!(err.matches("503 from the provider").count(), 1, "{err}");
+}
+
+/// A failed model call says what to do about it when its kind says: a spent
+/// key limit is not retried and is not a rate limit.
+#[test]
+fn a_failed_call_of_a_known_kind_says_what_to_do() {
+    let failed = |kind| {
+        let mut m = AssistantMessage::start("p", "m");
+        m.stop_reason = StopReason::Error;
+        m.error_message = Some("402 spent".into());
+        m.error_kind = kind;
+        let (_, err) = render(false, &[LoopEvent::Assistant { message: m }]);
+        err
+    };
+    let spent = failed(Some(ErrorKind::PaymentRequired));
+    assert!(spent.contains("402 spent"), "{spent}");
+    assert!(spent.contains("Retrying will not help"), "{spent}");
+    assert!(spent.contains("credit"), "{spent}");
+    let unknown = failed(None);
+    assert!(
+        unknown.contains("402 spent") && !unknown.contains("Retrying"),
+        "{unknown}"
+    );
 }
 
 /// Every `--json` line is in the wire's envelope, one stream numbered from 1,

@@ -8,7 +8,7 @@
 use futures::StreamExt;
 use haest_core::{
     error::report,
-    messages::{AssistantMessage, AssistantPart},
+    messages::{AssistantMessage, AssistantPart, ErrorKind},
     provider::{ProviderEvent, ProviderStream},
 };
 use haest_http::Request;
@@ -43,6 +43,14 @@ pub(crate) trait StreamFold: Send + 'static {
     }
 }
 
+/// What sort of failure a refusal was, when the API said ([`Refusal::kind`]).
+fn kind_of(e: &SendError) -> Option<ErrorKind> {
+    match e {
+        SendError::Refused(refusal) => refusal.kind(),
+        SendError::Failed(_) => None,
+    }
+}
+
 /// Why the call got no answer, as `fold` says it.
 fn why_failed<F: StreamFold>(fold: &F, e: SendError) -> String {
     match e {
@@ -61,8 +69,12 @@ pub(crate) fn drive<F: StreamFold>(
     let sender = sender.clone();
     Box::pin(async_stream::stream! {
         let mut failure: Option<String> = None;
+        let mut kind: Option<ErrorKind> = None;
         match sender.send(&request, &cancel).await {
-            Err(e) => failure = Some(why_failed(&fold, e)),
+            Err(e) => {
+                kind = kind_of(&e);
+                failure = Some(why_failed(&fold, e));
+            }
             Ok(resp) => {
                 let mut body = resp.body;
                 let mut parser = SseParser::default();
@@ -113,7 +125,11 @@ pub(crate) fn drive<F: StreamFold>(
                 }
             }
         }
-        yield ProviderEvent::Done(fold.finish(failure.as_deref(), &cancel));
+        let mut done = fold.finish(failure.as_deref(), &cancel);
+        if done.error_message.is_some() {
+            done.error_kind = kind;
+        }
+        yield ProviderEvent::Done(done);
     })
 }
 

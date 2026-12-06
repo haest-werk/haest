@@ -68,6 +68,9 @@ impl<O: Write, E: Write> Renderer<O, E> {
         self.end_answer();
         if let Some(err) = &message.error_message {
             self.note(Tone::Error, &format!("model call failed: {err}"));
+            if let Some(remedy) = message.error_kind.and_then(crate::remedy::fault) {
+                self.note(Tone::Dim, remedy);
+            }
         }
         self.shown_error = message.error_message.clone();
     }

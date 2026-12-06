@@ -14,6 +14,16 @@ below).
 
 ### Added
 
+- haest-core: `AssistantMessage::error_kind`, an `ErrorKind` (`payment_required`,
+  `rate_limited`, `overloaded`, `context_length`, `unauthorized`, `forbidden`,
+  `content_policy`, `timeout`, `invalid_request`, `other`) beside
+  `error_message` for a call that failed, so a host branches on a kind where a
+  person reads the words. The session file and `--json` carry it as
+  `errorKind`, left out when there is none; a kind a newer haest wrote reads
+  as `other`. haest-providers sets it from what the API said (OpenRouter's
+  `error.metadata.error_type`, else `error.type` or `error.code`, else the
+  status). haest-cli says what to do about a failed call of a known kind, in a
+  dim line under it: a spent key limit (402) says retrying will not help.
 - haest-providers: a `providers.json` entry may name `sessionHeader`, the
   header the conversation's session id goes in, for a gateway that routes
   by it; an entry whose `baseURL` is under `opencode.ai` gets
@@ -96,6 +106,9 @@ below).
 
 ### Breaking changes
 
+- haest-core: `AssistantMessage` has a new public field, `error_kind`. A host
+  that builds one with a struct literal adds `error_kind: None`; every other
+  host builds it with `AssistantMessage::start`.
 - haest-wire: `Outbound::Ask { text, approval }` is now
   `Outbound::Ask(Question)`, over the new `#[non_exhaustive]` struct
   `Question`, as `Outbound::Status` holds a `Snapshot`. Make one with

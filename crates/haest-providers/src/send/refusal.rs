@@ -6,6 +6,7 @@
 
 use std::fmt;
 
+use haest_core::messages::ErrorKind;
 use serde_json::Value;
 
 /// Why [`Sender::send`](super::Sender::send) has no answer: the server
@@ -34,6 +35,10 @@ pub(crate) struct Refusal {
     param: Option<String>,
     /// `error.code`: why.
     code: Option<String>,
+    /// The API's own name for the failure: OpenRouter's
+    /// `error.metadata.error_type`, else the `error.type` OpenAI and
+    /// Anthropic send.
+    error_type: Option<String>,
 }
 
 impl Refusal {
@@ -53,7 +58,27 @@ impl Refusal {
             detail,
             param: field("/error/param"),
             code: field("/error/code"),
+            error_type: field("/error/metadata/error_type").or_else(|| field("/error/type")),
         }
+    }
+
+    /// What sort of failure it was: by the API's own words (`error_type`,
+    /// then `code`), else by the status; None when neither says.
+    pub(crate) fn kind(&self) -> Option<ErrorKind> {
+        let by_word = [self.error_type.as_deref(), self.code.as_deref()]
+            .into_iter()
+            .flatten()
+            .find_map(kind_of_word);
+        by_word.or(match self.status {
+            400 | 422 => Some(ErrorKind::InvalidRequest),
+            401 => Some(ErrorKind::Unauthorized),
+            402 => Some(ErrorKind::PaymentRequired),
+            403 => Some(ErrorKind::Forbidden),
+            408 | 504 => Some(ErrorKind::Timeout),
+            429 => Some(ErrorKind::RateLimited),
+            503 | 529 => Some(ErrorKind::Overloaded),
+            _ => None,
+        })
     }
 
     /// Whether it is a `status` refusing the field `param` for `code`.
@@ -62,6 +87,25 @@ impl Refusal {
             && self.param.as_deref() == Some(param)
             && self.code.as_deref() == Some(code)
     }
+}
+
+/// The kind an API's own word names: OpenRouter's `error_type` vocabulary,
+/// OpenAI's `code`s and Anthropic's `error.type`s.
+fn kind_of_word(word: &str) -> Option<ErrorKind> {
+    Some(match word {
+        "payment_required" | "insufficient_quota" | "billing_error" => ErrorKind::PaymentRequired,
+        "rate_limit_exceeded" | "rate_limit_error" => ErrorKind::RateLimited,
+        "provider_overloaded" | "provider_unavailable" | "overloaded_error" => {
+            ErrorKind::Overloaded
+        }
+        "context_length_exceeded" | "token_limit_exceeded" => ErrorKind::ContextLength,
+        "authentication" | "authentication_error" | "invalid_api_key" => ErrorKind::Unauthorized,
+        "permission_denied" | "permission_error" => ErrorKind::Forbidden,
+        "content_policy_violation" | "refusal" => ErrorKind::ContentPolicy,
+        "timeout" => ErrorKind::Timeout,
+        "invalid_request" | "invalid_prompt" | "invalid_request_error" => ErrorKind::InvalidRequest,
+        _ => return None,
+    })
 }
 
 impl fmt::Display for Refusal {

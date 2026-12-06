@@ -140,3 +140,21 @@ fn an_estimated_usage_says_so_and_a_counted_one_is_unchanged() {
     let sum: Usage = [usage, cut].iter().sum();
     assert!(sum.estimated);
 }
+
+/// A failed call's kind is stored with its message, left out when there is
+/// none, and a kind a newer haest wrote reads as `Other` (a session file
+/// never fails to load for it).
+#[test]
+fn an_error_kind_round_trips_and_an_unknown_one_reads_as_other() {
+    let mut m = AssistantMessage::start("p", "m");
+    assert!(!serde_json::to_string(&m).unwrap().contains("errorKind"));
+    m.stop_reason = StopReason::Error;
+    m.error_message = Some("402 spent".into());
+    m.error_kind = Some(ErrorKind::PaymentRequired);
+    let text = serde_json::to_string(&m).unwrap();
+    assert!(text.contains(r#""errorKind":"payment_required""#), "{text}");
+    assert_eq!(serde_json::from_str::<AssistantMessage>(&text).unwrap(), m);
+    let newer = text.replace("payment_required", "a_kind_from_the_future");
+    let read = serde_json::from_str::<AssistantMessage>(&newer).unwrap();
+    assert_eq!(read.error_kind, Some(ErrorKind::Other));
+}
