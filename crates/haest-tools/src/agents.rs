@@ -435,6 +435,13 @@ pub struct SpawnOutcome {
     /// answer was checked and did not match, and is how the member ended
     /// (stopped, failed) when it never answered.
     pub value: Option<serde_json::Value>,
+    /// How the agent's turn ended. The Agent call comes back to its parent
+    /// as an error result when it was cut off or failed
+    /// ([`Ending::Capped`], [`Ending::Failed`], [`Ending::Crashed`]), so the
+    /// parent's loop and a host see that it did not finish; a stop the
+    /// parent asked for is a result like any other. [`Ending::Answered`] by
+    /// default.
+    pub ending: Ending,
 }
 
 impl SpawnOutcome {
@@ -445,7 +452,15 @@ impl SpawnOutcome {
             cost_usd,
             resumable: false,
             value: None,
+            ending: Ending::Answered,
         }
+    }
+
+    /// The same, the agent's turn having ended as `ending`.
+    #[must_use]
+    pub fn with_ending(mut self, ending: Ending) -> Self {
+        self.ending = ending;
+        self
     }
 
     /// The same, the answer being `value` (the call's schema matched).

@@ -285,7 +285,7 @@ async fn a_background_member_cut_off_is_taken_on_again_and_answers_once() {
         panic!("{:?}", r.for_main());
     };
     assert!(
-        answer.starts_with("[Agent \"scout-1\" finished]"),
+        answer.starts_with("[Agent \"scout-1\" stopped early]"),
         "{answer}"
     );
     // Handed back, not taken in yet: a resume would hand it back again.

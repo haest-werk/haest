@@ -222,6 +222,16 @@ below).
 
 ### Fixes
 
+- haest-tools: an Agent call whose subagent was cut off by a cap, failed on a
+  model call or crashed came back to its parent as a normal result, with the
+  note "[the agent stopped early: ...]" in its text. It is an error result
+  now (`is_error`), so the parent's loop, hooks and a host see that the
+  subagent did not finish; a stop the parent asked for (StopAgent) stays a
+  normal result. A background subagent's answer opens with `[Agent "x"
+  stopped early]` where it opened with `finished` (any ending but an answer).
+  `SpawnOutcome` gains `ending` (`SpawnOutcome::with_ending`, an
+  `Ending::Answered` by default); a host's own `AgentDirectory` sets it the
+  same way. A foreground call with a `schema` was an error result already.
 - haest-providers: a 402 that carries a `Retry-After` is retried, as a 429
   is. OpenRouter answers 402 that way while its in-flight spending budget is
   full, which settles by itself; no SDK retries it. A 402 without a

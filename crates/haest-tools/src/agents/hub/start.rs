@@ -178,7 +178,8 @@ impl SubagentHub {
                 Err(_) => Ok(SpawnOutcome::new(
                     "(no answer)\n\n[the agent stopped early: its runtime shut down]",
                     0.0,
-                )),
+                )
+                .with_ending(Ending::Failed("its runtime shut down".into()))),
             };
         }
         let text = started_text(&name, agent.model_spec());
@@ -198,7 +199,14 @@ impl SubagentHub {
                 return;
             }
             // Noted handed once its starter takes it in (`taken_in`).
-            let text = format!("[Agent \"{name}\" finished]\n\n{}", out.text);
+            // What it did first, so a parent reads that it did not finish
+            // before it reads why.
+            let verb = if out.ending != Ending::Answered {
+                "stopped early"
+            } else {
+                "finished"
+            };
+            let text = format!("[Agent \"{name}\" {verb}]\n\n{}", out.text);
             hub.hand_back(&name, &parent, text);
         });
         Ok(SpawnOutcome::new(text, 0.0))

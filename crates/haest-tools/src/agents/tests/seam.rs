@@ -138,7 +138,7 @@ async fn stop_agent_reaches_the_end_and_a_background_answer_goes_back_only_after
     );
     r.turn("go").await;
     assert!(r.hub.stop("slow"));
-    let finished = |t: &String| t.starts_with("[Agent \"slow\" finished]");
+    let finished = |t: &String| t.starts_with("[Agent \"slow\" stopped early]");
     r.settle(|r| r.texts().iter().any(finished)).await;
     let answer = r.texts().into_iter().find(finished).unwrap();
     let ends = l.ends();

@@ -257,6 +257,7 @@ impl SubagentHub {
             None => answer.clone(),
         };
         let cost_usd = out.spend.usd();
+        let ending = out.ending.clone();
         let end = MemberEnd {
             ending: out.ending,
             answer,
@@ -277,6 +278,7 @@ impl SubagentHub {
             cost_usd,
             resumable,
             value,
+            ending,
         };
         (out, kept.then_some(late))
     }

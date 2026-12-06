@@ -2,11 +2,12 @@
 //! child's cost reaches the parent's turn, the ledger is charged once), and
 //! StopAgent plus the post office's refusals.
 
-use haest_core::LoopEvent;
+use haest_core::{LoopEvent, caps::SubagentCaps};
 use serde_json::json;
 
 use super::{
     caps,
+    script::call,
     support::{CALL_USD, Rig, agent, now, say, spawns},
 };
 use crate::agents::{AgentDirectory, AgentError, AgentRef};
@@ -49,7 +50,7 @@ async fn stop_ends_a_running_agent_and_the_post_office_refuses_who_is_not_runnin
     assert!(r.deliver(agent(&main.name), "slow", "hurry").is_ok());
     assert!(r.hub.stop("slow"));
     assert!(!r.hub.stop("slow"), "stopped once");
-    let finished = |t: &String| t.starts_with("[Agent \"slow\" finished]");
+    let finished = |t: &String| t.starts_with("[Agent \"slow\" stopped early]");
     r.settle(|r| r.texts().iter().any(finished)).await;
     let answer = r.texts().into_iter().find(finished).unwrap();
     assert!(answer.contains("stopped early"));
@@ -60,4 +61,39 @@ async fn stop_ends_a_running_agent_and_the_post_office_refuses_who_is_not_runnin
     let refused = |to: &str| r.deliver(agent(&main.name), to, "x").unwrap_err();
     assert!(matches!(refused("slow"), AgentError::Finished { running, .. } if running == ["main"]));
     assert!(matches!(refused("ghost"), AgentError::UnknownAgent { name, .. } if name == "ghost"));
+}
+
+/// A subagent that stopped early (a cap, a failed model call, a stop) comes
+/// back to its parent as an ERROR result, not a normal one: the parent's
+/// loop, its hooks and a host reading `is_error` see that it did not finish.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagent_that_stopped_early_comes_back_as_an_error_result() {
+    let mut r = Rig::new(
+        spawns(json!({"description": "looper", "prompt": "p"}), "ok"),
+        now(|_, n| {
+            vec![call(
+                &format!("l{n}"),
+                "Glob",
+                json!({"pattern": format!("*.{n}")}),
+            )]
+        }),
+        SubagentCaps { steps: 3, ..caps() },
+    );
+    r.turn("go").await;
+    let (answer, is_error) = r.tool_results().remove(0);
+    assert!(answer.contains("stopped early"), "{answer}");
+    assert!(is_error, "{answer}");
+}
+
+/// ... and one that finished is not.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagent_that_finished_comes_back_as_a_normal_result() {
+    let mut r = Rig::new(
+        spawns(json!({"description": "quick", "prompt": "p"}), "ok"),
+        now(|_, _| say("done")),
+        caps(),
+    );
+    r.turn("go").await;
+    let (_, is_error) = r.tool_results().remove(0);
+    assert!(!is_error);
 }
