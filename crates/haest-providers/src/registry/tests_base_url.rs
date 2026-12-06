@@ -27,6 +27,8 @@ fn a_base_url_a_parser_misreads_is_refused_at_resolve() {
             ("OPENAI_BASE_URL", url),
             ("OPENROUTER_API_KEY", "k"),
             ("OPENROUTER_BASE_URL", url),
+            ("MISTRAL_API_KEY", "k"),
+            ("MISTRAL_BASE_URL", url),
             ("PAPERINSTRUMENTS_API_KEY", "k"),
             ("PAPERINSTRUMENTS_BASE_URL", url),
         ]);
@@ -63,6 +65,8 @@ fn a_refused_base_url_names_where_it_was_set() {
         ("OPENAI_BASE_URL", misread),
         ("OPENROUTER_API_KEY", "k"),
         ("OPENROUTER_BASE_URL", misread),
+        ("MISTRAL_API_KEY", "k"),
+        ("MISTRAL_BASE_URL", misread),
         ("PAPERINSTRUMENTS_API_KEY", "k"),
         ("PAPERINSTRUMENTS_BASE_URL", "https:///v1"),
     ]);
@@ -73,6 +77,7 @@ fn a_refused_base_url_names_where_it_was_set() {
         ("anthropic", SetBy::Var("ANTHROPIC_BASE_URL")),
         ("openai", SetBy::File("baseURL")),
         ("openrouter", SetBy::Var("OPENROUTER_BASE_URL")),
+        ("mistral", SetBy::Var("MISTRAL_BASE_URL")),
         ("paperinstruments", SetBy::Var("PAPERINSTRUMENTS_BASE_URL")),
         ("json", SetBy::File("baseURL")),
         ("rust", SetBy::Host("base_url")),

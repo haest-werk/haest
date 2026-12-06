@@ -26,6 +26,13 @@ pub(crate) const CHAT: Parts = Parts {
     media: chat_part,
 };
 
+/// Mistral's Chat Completions: images as `image_url`; its `file`, `input_audio`
+/// and video chunks do not take the OpenAI shapes, so those become a note.
+pub(crate) const MISTRAL: Parts = Parts {
+    text: "text",
+    media: mistral_part,
+};
+
 /// The Responses API.
 pub(crate) const RESPONSES: Parts = Parts {
     text: "input_text",
@@ -52,6 +59,13 @@ fn chat_part(p: &MediaPart) -> Value {
         }),
         MediaKind::Video => json!({"type": "video_url", "video_url": {"url": data_url(p)}}),
         _ => json!({"type": "text", "text": dropped_note(p, "the chat completions API")}),
+    }
+}
+
+fn mistral_part(p: &MediaPart) -> Value {
+    match p.kind {
+        MediaKind::Image => chat_part(p),
+        _ => json!({"type": "text", "text": dropped_note(p, "the Mistral API")}),
     }
 }
 

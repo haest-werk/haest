@@ -5,7 +5,7 @@
 //! the fold that runs each SSE event through `stream` into the answer.
 //!
 //! [`CompatProvider`] is the provider, configured by [`CompatOptions`]; its
-//! [`CompatFlavor`] picks OpenRouter's extras or the plain body.
+//! [`CompatFlavor`] picks OpenRouter's extras, Mistral's narrower body or the plain body.
 
 mod convert;
 mod options;
@@ -18,6 +18,8 @@ mod tests_cache;
 mod tests_configured;
 #[cfg(test)]
 mod tests_direct;
+#[cfg(test)]
+mod tests_mistral;
 #[cfg(test)]
 mod tests_routing;
 #[cfg(test)]
@@ -73,6 +75,11 @@ pub enum CompatFlavor {
     /// `reasoning` object, provider routing and the web search server tool,
     /// and puts cache breakpoints in for Anthropic and Google models.
     OpenRouter,
+    /// Mistral's own API: the plain body without `stream_options`, which its
+    /// request schema (no extra fields allowed) does not list. Mistral sends
+    /// the usage on the stream's last chunk unasked, and takes images only: a
+    /// PDF, audio or video goes as a note.
+    Mistral,
     /// Any other server: the plain body. Effort goes out only as a top-level
     /// `reasoning_effort`, when [`CompatOptions::with_reasoning_effort`] lists
     /// the levels the server takes.
@@ -244,9 +251,11 @@ pub(crate) fn build_compat_body(opts: &CompatOptions, req: &ProviderRequest) -> 
         "model": req.model,
         "messages": messages,
         "stream": true,
-        "stream_options": {"include_usage": true},
     });
     let map = body.as_object_mut().expect("body is an object");
+    if opts.flavor != CompatFlavor::Mistral {
+        map.insert("stream_options".into(), json!({"include_usage": true}));
+    }
     if !tools.is_empty() {
         map.insert("tools".into(), Value::Array(tools));
     }
@@ -290,6 +299,14 @@ impl StreamFold for CompatFold {
             return Ok(Step::Continue);
         };
         let chunk = openai_error(chunk)?;
+        // Mistral ends an answer it failed to finish with this reason.
+        if chunk
+            .pointer("/choices/0/finish_reason")
+            .and_then(Value::as_str)
+            == Some("error")
+        {
+            return Err("the server ended the answer with finish_reason \"error\"".into());
+        }
         apply_chunk(&chunk, &mut self.msg, &mut self.st, out);
         Ok(Step::Continue)
     }

@@ -1,6 +1,6 @@
 //! Resolve a `provider:model` spec to a live provider.
 //!
-//! Built in: `anthropic`, `openai`, `openrouter`, `paperinstruments` (keys
+//! Built in: `anthropic`, `openai`, `openrouter`, `mistral`, `paperinstruments` (keys
 //! under the standard variable names, asked of the host's [`KeySource`]). Any
 //! other name comes from `providers.json` in the haest config dir
 //! ([`CustomProviderConfig`]), or is a provider the host built itself
@@ -58,7 +58,7 @@ use haest_core::{
 };
 
 use built::{Built, Recording};
-pub(crate) use builtin::paper_instruments_options;
+pub(crate) use builtin::{mistral_options, paper_instruments_options};
 pub use custom::{CustomProviderConfig, CustomProviders, Dialect, load_custom_providers};
 use error::SetBy;
 pub use error::{EntryProblem, ProvidersFileError, UnknownKey};
@@ -67,7 +67,13 @@ use haest_http::HttpClientRef;
 
 use crate::{retry::RetryPolicy, routing::RoutingScopes, send::HEADERS_TIMEOUT};
 
-const BUILTIN: [&str; 4] = ["anthropic", "openai", "openrouter", "paperinstruments"];
+const BUILTIN: [&str; 5] = [
+    "anthropic",
+    "openai",
+    "openrouter",
+    "mistral",
+    "paperinstruments",
+];
 
 /// What every provider a [`ProviderRegistry`] builds shares: the HTTP client,
 /// the retry policy, the headers and stall timeouts, the host's remedies and

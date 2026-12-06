@@ -121,3 +121,22 @@ pub(crate) fn paper_instruments_options(keys: &dyn KeySource) -> Result<CompatOp
     opts.pricing = Catalog::builtin().provider_pricing("paperinstruments");
     Ok(opts)
 }
+
+/// `mistral`: Chat Completions at `MISTRAL_BASE_URL` (else
+/// `https://api.mistral.ai/v1`), with the key `MISTRAL_API_KEY`.
+///
+/// docs.mistral.ai/openapi.yaml (2026-12-06): the chat request allows no
+/// field it does not list and `stream_options` is not listed, hence
+/// [`CompatFlavor::Mistral`]. No effort levels are set: the API takes a
+/// top-level `reasoning_effort`, but which models accept one is not
+/// something the spec says. No model is bundled in the catalog, so none is
+/// priced and a run books no cost.
+pub(crate) fn mistral_options(keys: &dyn KeySource) -> Result<CompatOptions, ModelError> {
+    let base_url = base_url(keys, "MISTRAL_BASE_URL", "mistral")?
+        .unwrap_or_else(|| "https://api.mistral.ai/v1".into());
+    let key = need(keys, "MISTRAL_API_KEY", "mistral")?;
+    let mut opts = CompatOptions::new("mistral", key);
+    opts.flavor = CompatFlavor::Mistral;
+    opts.base_url = Some(base_url);
+    Ok(opts)
+}

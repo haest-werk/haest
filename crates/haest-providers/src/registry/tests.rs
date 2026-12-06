@@ -293,6 +293,7 @@ fn a_host_hands_in_its_own_provider_and_typed_entries() {
             "anthropic",
             "openai",
             "openrouter",
+            "mistral",
             "paperinstruments",
             "gateway",
             "local",
