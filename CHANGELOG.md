@@ -192,6 +192,10 @@ below).
 
 ### Fixes
 
+- haest-providers: a 402 that carries a `Retry-After` is retried, as a 429
+  is. OpenRouter answers 402 that way while its in-flight spending budget is
+  full, which settles by itself; no SDK retries it. A 402 without a
+  `Retry-After` (the balance or the key's limit is spent) is still final.
 - haest-cli: lines pasted while a turn runs (line mode) no longer start a
   turn each. The line editor turns bracketed paste off when a prompt
   closes, so the terminal sent such a paste bare, and each newline was an

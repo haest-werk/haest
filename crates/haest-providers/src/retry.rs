@@ -14,7 +14,8 @@ use haest_http::Response;
 ///
 /// A try is repeated after no answer (a connection failure, or no status and
 /// headers within the provider's `with_headers_timeout`, ten minutes by
-/// default: [`HttpError::is_retryable`]), or a 408, 409, 429 or 5xx answer. The server has the last word: an
+/// default: [`HttpError::is_retryable`]), or a 408, 409, 429 or 5xx answer, or
+/// a 402 with a `Retry-After` (OpenRouter's in-flight budget). The server has the last word: an
 /// `x-should-retry: false` header stops the retries, `true` retries any
 /// status. The wait is the server's `retry-after-ms` or `retry-after` when it
 /// names one under a minute, else `initial_delay` doubled per retry up to
@@ -76,12 +77,19 @@ impl RetryPolicy {
 }
 
 /// Whether a refusal is worth another try: the server's `x-should-retry`,
-/// else 408, 409, 429 or 5xx.
+/// else 408, 409, 429 or 5xx, or a 402 that names a wait. OpenRouter answers
+/// 402 with a `Retry-After` only while its in-flight spending budget is
+/// full, which settles by itself; any other 402 (the balance or the key's
+/// limit is spent) is final.
 pub(crate) fn should_retry(resp: &Response) -> bool {
     match resp.header("x-should-retry") {
         Some("true") => true,
         Some("false") => false,
-        _ => matches!(resp.status, 408 | 409 | 429) || resp.status >= 500,
+        _ => {
+            matches!(resp.status, 408 | 409 | 429)
+                || resp.status >= 500
+                || (resp.status == 402 && retry_after(resp).is_some())
+        }
     }
 }
 
@@ -110,6 +118,22 @@ fn random_unit() -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn answer(status: u16) -> Response {
+        Response::new(status, "")
+    }
+
+    /// OpenRouter's in-flight spending budget answers 402 with a
+    /// `Retry-After`: the budget settles, so it is worth a wait. A 402
+    /// without one (the balance or the key's limit is spent) never is.
+    #[test]
+    fn a_402_is_retried_only_when_the_server_names_a_wait() {
+        assert!(should_retry(&answer(402).with_header("retry-after", "3")));
+        assert!(!should_retry(&answer(402)));
+        assert!(!should_retry(
+            &answer(402).with_header("x-should-retry", "false")
+        ));
+    }
 
     #[test]
     fn backoff_doubles_to_the_cap_with_at_most_a_quarter_off() {
