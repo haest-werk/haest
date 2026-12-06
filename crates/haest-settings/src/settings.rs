@@ -91,6 +91,19 @@ pub struct Settings {
     pub skills: SkillSources,
     /// List the skills in the system prompt, so the model picks them on its own.
     pub skill_catalog: bool,
+    /// The conversation's history is a file the model may edit (Freehand,
+    /// arXiv 2612.02442): haest-runtime writes it as `{"messages": [...]}`
+    /// before every model call of the conversation's own agent, in the
+    /// session file's form of a message, and tells the model where it is.
+    /// When the model changed it, the next call sends its version, with the
+    /// messages added since the file was written after it; an edit that
+    /// does not parse, or that leaves a tool call without its result, is
+    /// not taken, and the model is told why. Bare: off.
+    pub history_file: bool,
+    /// After each step of the conversation's own agent that ran tools, a
+    /// line for the model: the step, the context size, the tokens and cost
+    /// so far, and the time elapsed (Freehand's meter). Bare: off.
+    pub meter: bool,
     /// The built-in tools the model gets.
     pub tools: BuiltinTools,
     /// The Code tool: a JavaScript run that calls the other tools.
@@ -189,7 +202,8 @@ impl Settings {
     /// for, every brake on.
     ///
     /// No tools, no instruction files, no skills, no Code, no agents, no web
-    /// search, no image tool, no mods, no ANVIL, no wind-down; approvals on, the sandbox workspace,
+    /// search, no image tool, no mods, no ANVIL, no history file or meter, no
+    /// wind-down; approvals on, the sandbox workspace,
     /// [`DEFAULT_MODEL`], MCP tools behind ToolSearch, and the caps in
     /// [`CapSettings`] at their bare values (2 USD and 100 model calls a turn, 20
     /// USD a conversation, ...). `data_dir` is `<home>/.local/share/haest` and
@@ -216,6 +230,8 @@ impl Settings {
             context: ContextSources::NONE,
             skills: SkillSources::default(),
             skill_catalog: false,
+            history_file: false,
+            meter: false,
             tools: BuiltinTools::NONE,
             code: false,
             code_tools: Vec::new(),

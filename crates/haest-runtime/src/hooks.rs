@@ -2,9 +2,13 @@
 //! ledger and the task board report to. It persists every record to the
 //! session file, tells the human through the [`Ui`], answers the per-model
 //! questions from the catalog, and compacts the conversation before a model
-//! call that would overflow (compact.rs).
+//! call that would overflow (compact.rs). Before each of main's model calls
+//! it also keeps the model's history file (history.rs) and, after a step
+//! that ran tools, tells the model the meter (meter.rs).
 
 mod compact;
+mod history;
+mod meter;
 mod numbering;
 mod overrides;
 
@@ -12,6 +16,7 @@ use std::{
     collections::HashSet,
     fmt,
     sync::{Arc, Mutex, MutexGuard, atomic::AtomicBool},
+    time::Instant,
 };
 
 use async_trait::async_trait;
@@ -21,6 +26,7 @@ use haest_core::{
     catalog::{CacheFacts, InputModality, ModelFacts, ModelInfo, ModelPricing, Reasoning},
     compaction::{CompactionResult, needs_compaction},
     error::BoxError,
+    fs::FsRef,
     ledger::{LedgerHooks, LedgerSnapshot},
     messages::{MediaPart, Message},
     now_ms,
@@ -34,7 +40,7 @@ use tokio_util::sync::CancellationToken;
 
 pub(crate) use self::compact::Compact;
 pub(crate) use self::overrides::{CompactOverrides, OverriddenCache};
-use self::{compact::compaction_failed, numbering::Numbering};
+use self::{compact::compaction_failed, history::HistoryFile, meter::Meter, numbering::Numbering};
 use crate::Ui;
 
 /// The runtime's hooks: what the agent loop, the ledger, the task list and
@@ -81,6 +87,10 @@ struct Shared {
     compact_overrides: Arc<CompactOverrides>,
     /// The numbers of the session file's messages.
     numbering: Mutex<Numbering>,
+    /// Main's history file, with `history_file` on.
+    history: Option<HistoryFile>,
+    /// What the meter counts, with `meter` on.
+    meter: Option<Meter>,
 }
 
 /// Every lock here is held only while this file's own code runs (never the
@@ -98,7 +108,9 @@ pub(crate) fn remedies_of(ui: Arc<dyn Ui>) -> Remedies {
 impl RuntimeHooks {
     /// Hooks on `settings` that tell the human through `ui` and write to the
     /// session file `store`, starting on the settings' model and effort, and
-    /// answering what a model is from `facts`.
+    /// answering what a model is from `facts`. With `history_file` on, main's
+    /// history file is in `store`'s spill dir, read and written through `fs`;
+    /// with `meter` on, the meter's time counts from now.
     ///
     /// Create `store`'s file first ([`JsonlSessionFile::create`] writes its
     /// header): a record appended before that lands in a file with no header,
@@ -109,8 +121,12 @@ impl RuntimeHooks {
         ui: Arc<dyn Ui>,
         store: JsonlSessionFile,
         facts: CatalogFacts,
+        fs: FsRef,
     ) -> Self {
         let (model_spec, effort) = (settings.model_spec.clone(), settings.effort);
+        let spill = settings.spill_dir(store.session_id());
+        let history = (settings.history_file).then(|| HistoryFile::new(&spill, fs));
+        let meter = settings.meter.then(|| Meter::new(Instant::now()));
         Self(Arc::new(Shared {
             settings,
             ui,
@@ -122,6 +138,8 @@ impl RuntimeHooks {
             manual_compaction: AtomicBool::new(false),
             compact_overrides: Arc::default(),
             numbering: Mutex::default(),
+            history,
+            meter,
         }))
     }
 
@@ -248,7 +266,11 @@ impl AgentHooks for RuntimeHooks {
     /// Main's message goes to the session file, numbered there; the number
     /// waits for the message's event, which names it by that number
     /// ([`EventSink::emit_numbered`](haest_core::EventSink::emit_numbered)).
+    /// An answer counts on the meter.
     fn on_message(&self, msg: &Message) {
+        if let (Some(meter), Message::Assistant(answer)) = (&self.0.meter, msg) {
+            meter.answered(&answer.usage);
+        }
         self.write_message(now_ms(), msg.clone(), true);
     }
 
@@ -257,16 +279,30 @@ impl AgentHooks for RuntimeHooks {
         self.saved(result);
     }
 
-    /// A full window is summarised first. A summary that fails ends the turn:
-    /// tried again before every call it would cost two summary calls a step.
+    /// In this order, as Freehand has it: main takes the model's edit of
+    /// its history file (`history_file`); a full window is summarised; after
+    /// a step that ran tools main's model is told what became of an edit
+    /// and the meter (`meter`); main's history goes into the file, so it
+    /// holds what this call sends. A summary that fails ends the turn: tried
+    /// again before every call it would cost two summary calls a step.
     async fn before_model_call(
         &self,
         agent: &mut Agent,
         cancel: &CancellationToken,
     ) -> Result<(), BoxError> {
-        if needs_compaction(agent.history(), &self.compaction_for(agent.model_spec())) {
+        // A subagent has no history file and no meter.
+        let main = agent.deps().subagent().is_none();
+        let edited = main && self.adopt_edit(agent).await;
+        // The last answer measured the history before the edit: the check
+        // waits for the next answer, or it would summarise what the model
+        // just cut down itself.
+        if !edited && needs_compaction(agent.history(), &self.compaction_for(agent.model_spec())) {
             let done = self.compact_now(agent, cancel, Compact::Auto).await;
             done.map_err(|e| compaction_failed(&e))?;
+        }
+        if main {
+            self.step_note(agent, Instant::now());
+            self.write_history(agent).await;
         }
         Ok(())
     }

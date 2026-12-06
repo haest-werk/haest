@@ -329,6 +329,7 @@ mod deferral;
 mod descriptions;
 #[cfg(feature = "durable")]
 mod durable;
+mod history_file;
 mod hooks;
 #[cfg(feature = "session")]
 mod idle;

@@ -82,6 +82,7 @@ impl SubagentParent for RuntimeParent {
             prompt: self.prompt.clone(),
             model_spec: Some(model_spec.to_string()),
             tools: Tools::from(tools.to_vec()).into(),
+            note: None,
         };
         ModSystemPrompt::new(prompt, self.mods.clone())
             .system_prompt()

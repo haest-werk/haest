@@ -59,7 +59,8 @@ impl Ui for Recorded {
 pub(crate) fn hooks(settings: Settings) -> (RuntimeHooks, Arc<Recorded>) {
     let ui = Arc::new(Recorded::default());
     let store = JsonlSessionFile::new(MemFs::new(), Path::new("/d"), "t").unwrap();
-    let hooks = RuntimeHooks::new(settings, ui.clone(), store, CatalogFacts::default());
+    let fs = haest_core::fs::FsRef::new(MemFs::new());
+    let hooks = RuntimeHooks::new(settings, ui.clone(), store, CatalogFacts::default(), fs);
     (hooks, ui)
 }
 

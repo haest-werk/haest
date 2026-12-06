@@ -5,7 +5,7 @@
 use super::*;
 use crate::messages::{AssistantMessage, AssistantPart, StopReason, ToolCall, ToolResultMessage};
 
-fn calls(ids: &[&str]) -> Message {
+pub(super) fn calls(ids: &[&str]) -> Message {
     let mut m = AssistantMessage::start("fake", "m");
     m.content = ids
         .iter()
@@ -21,7 +21,7 @@ fn calls(ids: &[&str]) -> Message {
     Message::Assistant(m)
 }
 
-fn result(id: &str) -> Message {
+pub(super) fn result(id: &str) -> Message {
     Message::Tool(ToolResultMessage {
         tool_call_id: id.into(),
         tool_name: "Bash".into(),
@@ -33,7 +33,7 @@ fn result(id: &str) -> Message {
 
 /// Each message as a short tag: u:<text>, a:<call ids>, t:<id>[!] (! = error),
 /// c (a tool change).
-fn shape(messages: &[Message]) -> Vec<String> {
+pub(super) fn shape(messages: &[Message]) -> Vec<String> {
     messages
         .iter()
         .map(|m| match m {
@@ -61,7 +61,7 @@ fn appended(s: &JsonlSessionFile, messages: impl IntoIterator<Item = Message>) {
 }
 
 /// `message`'s record, as the file holds it.
-fn line(message: Message) -> String {
+pub(super) fn line(message: Message) -> String {
     serde_json::to_string(&SessionRecord::Message {
         t: 0,
         n: None,

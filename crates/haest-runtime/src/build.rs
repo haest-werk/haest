@@ -188,7 +188,7 @@ where
         && effort.is_none()
         && resolved.provider().summary_needs_effort(resolved.model());
     let spill = settings.spill_dir(session.store.session_id());
-    let hooks = RuntimeHooks::new(settings, ui.clone(), session.store, facts);
+    let hooks = RuntimeHooks::new(settings, ui.clone(), session.store, facts, fs.clone());
     let s = hooks.settings();
     if summary_shows_nothing {
         hooks.warn(&format!(
@@ -333,6 +333,7 @@ where
         prompt,
         model_spec: None,
         tools: tools.clone(),
+        note: hooks.loop_note(),
     };
     let system_prompt = ModSystemPrompt::new(main_prompt, mods.clone());
     let deps = AgentDeps::new(shared, tools, system_prompt);

@@ -91,8 +91,8 @@ pub(crate) struct Live {
 
 /// `text`'s lines with what each `rewind` record dropped taken out: the
 /// messages written before it whose number is past the one it names, and
-/// the compactions written after that message (what they summarised is
-/// gone with it). Everything else stays, the `rewind` records among it.
+/// the compactions and history edits written after that message (what they
+/// summarised or replaced is gone with it). Everything else stays, the `rewind` records among it.
 /// A rewind to a number the file never had drops nothing.
 pub(crate) fn live_lines(text: &str) -> Live {
     let mut lines: Vec<(u64, Line)> = Vec::new();
@@ -173,7 +173,9 @@ fn dropped(line: &Line, at: u64, to: u64) -> bool {
     };
     matches!(
         **record,
-        SessionRecord::Message { .. } | SessionRecord::Compaction { .. }
+        SessionRecord::Message { .. }
+            | SessionRecord::Compaction { .. }
+            | SessionRecord::History { .. }
     ) && at > to
 }
 

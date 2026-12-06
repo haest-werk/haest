@@ -179,15 +179,25 @@ context = ["agents", "claude"]
 skills = ["claude"]
 anvil = ["choice"]
 web_search = "native"
-workspace = "sandbox""#;
+workspace = "sandbox"
+history_file = false
+meter = false"#;
     let r = run("/w", &[(USER_FILE, file)], &[], &[("profile", "freehand")])
         .await
         .unwrap();
     let s = &r.config.settings;
+    assert!(
+        s.history_file && s.meter,
+        "the paper's editable history and meter"
+    );
     assert_eq!(s.tools.words(), ["bash"]);
     assert!(!s.code && !s.agents && !s.image && !s.mods && !s.project_mods);
     assert!(!r.config.mcp);
-    for (key, words) in [("context", s.context.words()), ("skills", s.skills.words()), ("anvil", s.anvil.words())] {
+    for (key, words) in [
+        ("context", s.context.words()),
+        ("skills", s.skills.words()),
+        ("anvil", s.anvil.words()),
+    ] {
         assert!(words.is_empty(), "{key}: {words:?}");
     }
     assert_eq!(s.web_search, None);

@@ -58,10 +58,11 @@ const FULL: RawEntries = &[
 /// the user's file says (a profile wins over it): built-in tools, Code,
 /// agents, web search, image generation, the project's MCP servers, mods;
 /// and no instruction files, skills or ANVIL. The real disk and shell, as
-/// under `claude`. Not the paper's history the model edits, nor its meter of
-/// tokens, cost and time: haest has neither. The user's own choices still
-/// apply, since no profile sets them or they say what the model may do:
-/// `mcp_config`'s servers, approvals, hooks, `append_system_prompt`.
+/// under `claude`. The paper's history the model edits (`history_file`) and
+/// its meter of tokens, cost and time after each step (`meter`). The user's
+/// own choices still apply, since no profile sets them or they say what the
+/// model may do: `mcp_config`'s servers, approvals, hooks,
+/// `append_system_prompt`.
 const FREEHAND: RawEntries = &[
     ("tools", "bash"),
     ("code", "false"),
@@ -75,6 +76,8 @@ const FREEHAND: RawEntries = &[
     ("skills", "none"),
     ("anvil", "none"),
     ("workspace", "real"),
+    ("history_file", "true"),
+    ("meter", "true"),
     ("system_prompt", FREEHAND_IDENTITY),
 ];
 

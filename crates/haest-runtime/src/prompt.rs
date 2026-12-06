@@ -159,12 +159,23 @@ impl RuntimePrompt {
 
     /// The system prompt for an agent on `model` offered `tools`: the fixed
     /// parts, the tools' own guide lines, the workspace's note when a tool
-    /// can touch it, the instruction files read again now, and the skill list
-    /// with `skill_catalog` on. With a template, the template's rendering of
+    /// can touch it, the instruction files read again now, the skill list
+    /// with `skill_catalog` on, and the agent's own `note` before the
+    /// host's appended text. With a template, the template's rendering of
     /// them.
-    pub(crate) async fn build(&self, model: String, tools: &[ToolRef]) -> String {
+    pub(crate) async fn build(
+        &self,
+        model: String,
+        tools: &[ToolRef],
+        note: Option<&str>,
+    ) -> String {
         let s = self.hooks.settings();
         let mut p = self.base.clone();
+        if let Some(note) = note {
+            let host = p.append_system_prompt.take();
+            let both = [Some(note), host.as_deref()].into_iter().flatten();
+            p.append_system_prompt = Some(both.collect::<Vec<_>>().join("\n\n"));
+        }
         p.model_spec = model;
         p.tool_guide = tool_guide(tools);
         p.tool_names = tools.iter().map(|t| t.name().to_string()).collect();
@@ -195,6 +206,9 @@ pub(crate) struct AgentPrompt {
     pub(crate) model_spec: Option<String>,
     /// The agent's tools: the prompt names the ones its next call offers.
     pub(crate) tools: ToolSourceRef,
+    /// What this agent's prompt says that no other's does: main's history
+    /// file and meter ([`RuntimeHooks::loop_note`]).
+    pub(crate) note: Option<String>,
 }
 
 #[async_trait]
@@ -204,7 +218,8 @@ impl SystemPrompt for AgentPrompt {
             .model_spec
             .clone()
             .unwrap_or_else(|| self.prompt.hooks.model_spec());
-        self.prompt.build(model, &self.tools.tools()).await
+        let tools = self.tools.tools();
+        self.prompt.build(model, &tools, self.note.as_deref()).await
     }
 }
 
@@ -246,9 +261,9 @@ mod tests {
         };
         let read = only("Read");
         let guide = tool_guide(&read).unwrap();
-        let with_files = prompt.build("m".into(), &read).await;
+        let with_files = prompt.build("m".into(), &read, None).await;
         assert!(with_files.contains(&guide) && with_files.contains(NOTE));
-        let web = prompt.build("m".into(), &only("WebFetch")).await;
+        let web = prompt.build("m".into(), &only("WebFetch"), None).await;
         assert!(!web.contains("Tool discipline") && !web.contains(NOTE));
     }
 
@@ -269,15 +284,15 @@ mod tests {
         let template = PromptTemplate::new(source).unwrap();
         let prompt = new().await.with_template(Some(template));
         assert_eq!(
-            prompt.build(opus.into(), &[]).await,
+            prompt.build(opus.into(), &[], None).await,
             "anthropic opus 5.5 in /w"
         );
 
         let broken = PromptTemplate::new("{{ nobody_set_this }}").unwrap();
         let prompt = new().await.with_template(Some(broken));
-        let built = new().await.build(opus.into(), &[]).await;
-        assert_eq!(prompt.build(opus.into(), &[]).await, built);
-        assert_eq!(prompt.build(opus.into(), &[]).await, built);
+        let built = new().await.build(opus.into(), &[], None).await;
+        assert_eq!(prompt.build(opus.into(), &[], None).await, built);
+        assert_eq!(prompt.build(opus.into(), &[], None).await, built);
         let warned = ui.warnings();
         assert_eq!(warned.len(), 1, "{warned:?}");
         assert!(warned[0].contains("system prompt template failed"));

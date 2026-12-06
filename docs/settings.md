@@ -27,7 +27,7 @@ whole config files.
 |---|---|
 | Profile | [`profile`](#profile) |
 | Model and prompt | [`model`](#model), [`effort`](#effort), [`thinking_display`](#thinking_display), [`cache`](#cache), [`system_prompt`](#system_prompt), [`append_system_prompt`](#append_system_prompt), [`provider_routing`](#provider_routing) |
-| Context | [`context`](#context), [`skills`](#skills), [`skill_catalog`](#skill_catalog) |
+| Context | [`context`](#context), [`skills`](#skills), [`skill_catalog`](#skill_catalog), [`history_file`](#history_file), [`meter`](#meter) |
 | Tools | [`tools`](#tools), [`code`](#code), [`code_tools`](#code_tools), [`code_background`](#code_background), [`code_catalog`](#code_catalog), [`code_catalog_tokens`](#code_catalog_tokens), [`agents`](#agents), [`web_search`](#web_search), [`image`](#image), [`image_model`](#image_model), [`image_models`](#image_models), [`mcp`](#mcp), [`mcp_config`](#mcp_config), [`deferred_tools`](#deferred_tools) |
 | Workspace, mods and trust | [`workspace`](#workspace), [`env_passthrough`](#env_passthrough), [`env`](#env), [`mods`](#mods), [`project_mods`](#project_mods), [`mod_reload`](#mod_reload), [`hooks`](#hooks), [`approvals`](#approvals), [`anvil`](#anvil), [`trusted_dirs`](#trusted_dirs) |
 | Caps | [`max_turn_usd`](#max_turn_usd), [`max_turn_tokens`](#max_turn_tokens), [`max_request_tokens`](#max_request_tokens), [`max_turn_steps`](#max_turn_steps), [`max_turn_minutes`](#max_turn_minutes), [`max_repeats`](#max_repeats), [`max_conversation_usd`](#max_conversation_usd), [`max_conversation_tokens`](#max_conversation_tokens), [`wind_down_at`](#wind_down_at), [`context_window`](#context_window), [`compact_at`](#compact_at), [`timeouts`](#timeouts), [`limits`](#limits) |
@@ -41,7 +41,7 @@ whole config files.
 
 ### `profile`
 
-A named set of settings: claude, full or freehand (built in), or a [profiles.&lt;name>] table in a config file. freehand hands the model Bash alone on the real disk and a short prompt that sets no workflow (after the Freehand paper, arXiv 2612.02442); your approvals, hooks and mcp_config servers still apply. claude is everything Claude Code has that haest reads, and the pane at the bottom of an interactive terminal, as Claude Code draws a turn. full is the built-in claude's entries (your [profiles.claude] does not apply), plus ANVIL questions and the model's thinking text, for a human at a terminal. claudewerk must never use full, nor any program that drives haest and teaches ANVIL itself: the model would get two ANVIL guides, and each answer would be framed twice. Under full, an openai: model with an effort fails every call with a 400 unless OpenAI has verified your organization; the error says how to turn the thinking text off.
+A named set of settings: claude, full or freehand (built in), or a [profiles.&lt;name>] table in a config file. freehand hands the model Bash alone on the real disk, a short prompt that sets no workflow, its history as a file it may edit and a meter after each step (after the Freehand paper, arXiv 2612.02442); your approvals, hooks and mcp_config servers still apply. claude is everything Claude Code has that haest reads, and the pane at the bottom of an interactive terminal, as Claude Code draws a turn. full is the built-in claude's entries (your [profiles.claude] does not apply), plus ANVIL questions and the model's thinking text, for a human at a terminal. claudewerk must never use full, nor any program that drives haest and teaches ANVIL itself: the model would get two ANVIL guides, and each answer would be framed twice. Under full, an openai: model with an effort fails every call with a 400 unless OpenAI has verified your organization; the error says how to turn the thinking text off.
 
 - Takes: text
 - Default: unset
@@ -199,6 +199,36 @@ List the skills in the system prompt, so the model picks them on its own.
 config.toml   skill_catalog = true
 variable      HAEST_SKILL_CATALOG=true
 flag          --skill-catalog
+```
+
+### `history_file`
+
+The conversation's history as a JSON file the model may edit with its shell to drop, shorten or reorder anything in it (after the Freehand paper, arXiv 2612.02442): an edit is what the next model call sends.
+haest writes the file before every model call of the conversation's own agent (never a subagent's) to `<data_dir>/spill/<session id>/history.json`, as `{"messages": [...]}` with each message in the session file's form, and the system prompt names it. When the model changed it, the next call sends the model's version followed by the messages added since haest wrote it (the answer that ran the edit and its tool results), the session file records the new history so a resume and a rewind see it, and the model is told it was loaded. An edit that is not JSON of that shape, or that leaves a tool call without its result or a result without its call, is not taken: the history stays as it was and the model is told why, once. What haest tells the model goes in a user message after the next step that ran tools (with the `meter` line, when that is on). haest's own compaction waits a step after an edit, since the last answer measured the history before it. The file stays where it is across /clear and a resume. The model's shell must reach it: the real workspace does, and so does the sandbox on the disk (it mounts that dir writable); a sandbox over a host's own files keeps the model's edit in its overlay, unread.
+
+- Takes: `true` or `false` (also `1`/`0`, `on`/`off`, `yes`/`no`); a flag alone is `true`
+- Default: `false`
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   history_file = true
+variable      HAEST_HISTORY_FILE=true
+flag          --history-file
+```
+
+### `meter`
+
+After each step that ran tools, a line for the model with the step, the context size, the tokens and cost so far and the time elapsed (after the Freehand paper's meter).
+The line is a user message after the step's tool results, for the conversation's own agent only: `[haest] step 12 | context 48210 / 200000 tokens | total in 512300 (cached 401200) out 9100 | $0.84 | 6.5 min elapsed`. The step counts the model calls since haest started, and the tokens are the ones they used (the input counts cached and cache-written tokens too); the cost is the conversation's whole spend, and the context what the last call filled. The window and the cost are left out when haest does not know them. The system prompt says the line comes. With `history_file` on, the same message carries what haest says of an edit of the file.
+
+- Takes: `true` or `false` (also `1`/`0`, `on`/`off`, `yes`/`no`); a flag alone is `true`
+- Default: `false`
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   meter = true
+variable      HAEST_METER=true
+flag          --meter
 ```
 
 ## Tools
@@ -1150,4 +1180,6 @@ tools = ["read", "grep", "glob"]
 | [`skills`](#skills) | `none` |
 | [`anvil`](#anvil) | `none` |
 | [`workspace`](#workspace) | `real` |
+| [`history_file`](#history_file) | `true` |
+| [`meter`](#meter) | `true` |
 | [`system_prompt`](#system_prompt) | `You work on the user's task in a computer you reach through one tool, Bash: it runs a shell command and returns what it printed. There is no required workflow. You decide how to explore, what to read, when to write code, when to test and when the task is done. Use any program the machine has, write scripts when they save you steps, and run several commands in one call when that is quicker. Every call costs tokens and time, so spend them where they help. When the task is done, end your turn with the answer the user asked for.` |

@@ -249,6 +249,10 @@ pub mod __private {
     pub use crate::schema_fit::{
         TYPE_NAMES, UnknownType, VALUE_DEPTH, VALUE_VISITS, fit_input, fit_value, unknown_type,
     };
+    /// The one check that a history pairs every tool call with its result,
+    /// as replay's repair has it: haest-runtime refuses a history file the
+    /// model edited into one no provider takes.
+    pub use crate::session::repair::{Unpaired, check_pairs};
     /// The one way a duration setting is spelled as a number of a unit:
     /// haest-settings' minutes (`keep_warm_minutes`), haest-config's
     /// (`max_turn_minutes`, `subagent_minutes`), the `hooks` setting's

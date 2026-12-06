@@ -18,9 +18,31 @@ below).
   the Freehand paper (arXiv 2612.02442): Bash on the real disk is the only
   tool, with no Code, agents, web search, image generation, project MCP
   servers, mods, skills, instruction files or ANVIL, and a short identity that
-  sets no workflow. Your approvals, hooks and `mcp_config` servers still
-  apply. Not the paper's history the model edits, nor its meter of tokens,
-  cost and time. `evals/code` compares it with `--arm freehand`.
+  sets no workflow, with the paper's history the model edits and its meter
+  of tokens, cost and time (`history_file` and `meter`, below). Your
+  approvals, hooks and `mcp_config` servers still apply. `evals/code`
+  compares it with `--arm freehand`.
+- haest-settings, haest-config and haest-runtime: two settings after the
+  Freehand paper, both off by default and on in the `freehand` profile.
+  `history_file` (`Settings::history_file`): before every model call of the
+  conversation's own agent, haest writes its history to
+  `<data_dir>/spill/<session id>/history.json` as `{"messages": [...]}`,
+  each message in the session file's form, and the system prompt names the
+  file. When the model changed it (with its shell), the next call sends the
+  model's version, then the messages added since haest wrote it (the answer
+  that ran the edit and its tool results); the session file records the new
+  history, and the model is told it was loaded. An edit that is not that
+  JSON, or that leaves a tool call without its result or a result without
+  its call, is not taken: the history stays and the model is told why,
+  once. The compaction check waits a step after an edit, since the last
+  answer measured the history before it. `meter` (`Settings::meter`): after
+  each step that ran tools, a user message with the step, the context size
+  (and window), the tokens and cost so far and the time elapsed, which also
+  carries what haest says of an edit. A subagent gets neither.
+- haest-core: `SessionRecord::History { t, messages }`, the session file's
+  `history` record: the history was replaced whole, and replay starts over
+  from its messages. A rewind to a message before it drops it, as it drops a
+  compaction (Breaking changes, below).
 - haest-core: `AssistantMessage::error_kind`, an `ErrorKind` (`payment_required`,
   `rate_limited`, `overloaded`, `context_length`, `unauthorized`, `forbidden`,
   `content_policy`, `timeout`, `invalid_request`, `other`) beside
@@ -130,6 +152,13 @@ below).
 
 ### Breaking changes
 
+- haest-settings' `Settings` gains the fields `history_file` and `meter`
+  (`false` in `Settings::bare`): a struct literal without `..` names them.
+- The session file has a new record kind, `history` (haest-core's
+  `SessionRecord::History`), written when the model edited its history
+  file. A haest older than this one skips it and resumes such a session
+  without the edit: the messages as they were before it, the later ones
+  after them.
 - haest-core: `AssistantMessage` has a new public field, `error_kind`. A host
   that builds one with a struct literal adds `error_kind: None`; every other
   host builds it with `AssistantMessage::start`.
