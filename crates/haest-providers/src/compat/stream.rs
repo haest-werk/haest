@@ -124,18 +124,51 @@ fn apply_reasoning(d: &Value, st: &mut StreamState, out: &mut Vec<ProviderEvent>
     if let Some(rc) = text_of(d.get("reasoning_content")) {
         st.reasoning_content.push_str(rc);
     }
-    let Some(text) = text_of(d.get("reasoning")).or_else(|| text_of(d.get("reasoning_content")))
-    else {
-        return;
-    };
+    if let Some(text) = text_of(d.get("reasoning")).or_else(|| text_of(d.get("reasoning_content")))
+    {
+        push_thinking(text, st, out);
+    }
+}
+
+fn push_thinking(text: &str, st: &mut StreamState, out: &mut Vec<ProviderEvent>) {
     st.thinking.push_str(text);
     out.push(ProviderEvent::ThinkingDelta(text.to_string()));
 }
 
+fn push_text(text: &str, st: &mut StreamState, out: &mut Vec<ProviderEvent>) {
+    st.text.push_str(text);
+    out.push(ProviderEvent::TextDelta(text.to_string()));
+}
+
+/// The streamed `content`: a string, or (Mistral's reasoning models) an array
+/// of chunks, where a `text` chunk is the answer and a `thinking` chunk holds
+/// the reasoning as its own array of text chunks. Any other chunk is skipped.
 fn apply_content(d: &Value, st: &mut StreamState, out: &mut Vec<ProviderEvent>) {
-    if let Some(text) = text_of(d.get("content")) {
-        st.text.push_str(text);
-        out.push(ProviderEvent::TextDelta(text.to_string()));
+    let Some(Value::Array(chunks)) = d.get("content") else {
+        if let Some(text) = text_of(d.get("content")) {
+            push_text(text, st, out);
+        }
+        return;
+    };
+    for chunk in chunks {
+        match chunk.get("type").and_then(Value::as_str) {
+            Some("text") => {
+                if let Some(text) = text_of(chunk.get("text")) {
+                    push_text(text, st, out);
+                }
+            }
+            Some("thinking") => {
+                let parts = chunk.get("thinking").and_then(Value::as_array);
+                for text in parts
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|p| text_of(p.get("text")))
+                {
+                    push_thinking(text, st, out);
+                }
+            }
+            _ => {}
+        }
     }
 }
 

@@ -14,6 +14,17 @@ below).
 
 ### Added
 
+- haest-providers: a built-in `mistral` provider: Mistral's own Chat
+  Completions API, key `MISTRAL_API_KEY`, endpoint `MISTRAL_BASE_URL` (else
+  `https://api.mistral.ai/v1`), used as `mistral:<model id>`. A `mistral`
+  entry in providers.json still wins. No model is in the catalog yet, so a
+  run books no cost and sends no reasoning effort. New `CompatFlavor::Mistral`
+  leaves out `stream_options`, which Mistral's request schema does not list
+  (it allows no field it does not list; not yet run against the live API).
+  Every Chat Completions provider now reads a streamed `content` that is an
+  array of chunks, as Mistral's reasoning models send: `text` chunks are the
+  answer, `thinking` chunks the reasoning (before, the answer of such a
+  stream was dropped).
 - haest-providers: a `providers.json` entry may name `sessionHeader`, the
   header the conversation's session id goes in, for a gateway that routes
   by it; an entry whose `baseURL` is under `opencode.ai` gets

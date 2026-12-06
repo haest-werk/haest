@@ -19,6 +19,8 @@ mod tests_configured;
 #[cfg(test)]
 mod tests_direct;
 #[cfg(test)]
+mod tests_mistral;
+#[cfg(test)]
 mod tests_routing;
 #[cfg(test)]
 mod tests_search;
@@ -73,6 +75,10 @@ pub enum CompatFlavor {
     /// `reasoning` object, provider routing and the web search server tool,
     /// and puts cache breakpoints in for Anthropic and Google models.
     OpenRouter,
+    /// Mistral's own API: the plain body without `stream_options`, which its
+    /// request schema (no extra fields allowed) does not list. Usage is read
+    /// from the stream's last chunk when it has one, else estimated.
+    Mistral,
     /// Any other server: the plain body. Effort goes out only as a top-level
     /// `reasoning_effort`, when [`CompatOptions::with_reasoning_effort`] lists
     /// the levels the server takes.
@@ -244,9 +250,11 @@ pub(crate) fn build_compat_body(opts: &CompatOptions, req: &ProviderRequest) -> 
         "model": req.model,
         "messages": messages,
         "stream": true,
-        "stream_options": {"include_usage": true},
     });
     let map = body.as_object_mut().expect("body is an object");
+    if opts.flavor != CompatFlavor::Mistral {
+        map.insert("stream_options".into(), json!({"include_usage": true}));
+    }
     if !tools.is_empty() {
         map.insert("tools".into(), Value::Array(tools));
     }

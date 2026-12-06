@@ -9,7 +9,7 @@ use super::{
     Dialect, ProviderRegistry, SetBy, Setup,
     builtin::{anthropic_options, openai_options, openrouter_options},
     error::check_base_url,
-    paper_instruments_options,
+    mistral_options, paper_instruments_options,
 };
 use crate::{
     anthropic::{AnthropicOptions, AnthropicProvider},
@@ -93,6 +93,7 @@ impl ProviderRegistry {
             "anthropic" => Options::Anthropic(anthropic_options(keys)?),
             "openai" => Options::Responses(openai_options(keys)?),
             "openrouter" => Options::Compat(Box::new(openrouter_options(keys, shared)?)),
+            "mistral" => Options::Compat(Box::new(mistral_options(keys)?)),
             "paperinstruments" => Options::Compat(Box::new(paper_instruments_options(keys)?)),
             _ => {
                 return Err(ModelError::UnknownProvider {

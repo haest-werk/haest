@@ -48,6 +48,7 @@ under `env_passthrough = all`, or when you pass it with `env`.
 | `openrouter` (the default model's) | `OPENROUTER_API_KEY` | `OPENROUTER_BASE_URL` |
 | `anthropic` | `ANTHROPIC_API_KEY` | `ANTHROPIC_BASE_URL` |
 | `openai` | `OPENAI_API_KEY` | `OPENAI_BASE_URL` |
+| `mistral` | `MISTRAL_API_KEY` | `MISTRAL_BASE_URL` |
 | `paperinstruments` | `PAPERINSTRUMENTS_API_KEY` | `PAPERINSTRUMENTS_BASE_URL` |
 | a `providers.json` entry | its `apiKey`, else the variable its `apiKeyEnv` names | its `baseURL` |
 
