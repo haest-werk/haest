@@ -501,6 +501,36 @@
       ]
     },
     {
+      "label": "Amazon",
+      "models": [
+        {
+          "spec": "openrouter:amazon/ergo-1.0",
+          "label": "Ergo 1.0",
+          "family": "amazon",
+          "generation": 1,
+          "input": [
+            "text"
+          ],
+          "contextWindow": 1048576,
+          "reasoning": {
+            "mandatory": true,
+            "efforts": [
+              "max",
+              "xhigh",
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "pricing": {
+            "input": 1,
+            "cachedInput": 0.03,
+            "output": 3
+          }
+        }
+      ]
+    },
+    {
       "label": "Meta",
       "models": [
         {
