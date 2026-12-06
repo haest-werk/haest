@@ -21,10 +21,11 @@ below).
   person reads the words. The session file and `--json` carry it as
   `errorKind`, left out when there is none; a kind a newer haest wrote reads
   as `other`. haest-providers sets it from what the API said (OpenRouter's
-  `error.metadata.error_type`, else `error.type` or `error.code`, else the
-  status). haest-cli says what to do about a failed call of a known kind, in a
-  dim line under it: a spent key limit (402) says retrying will not help.
-||||||| b8c41db4
+  `error.metadata.error_type`, else `error.code`, else the generic
+  `error.type`, else the status; Anthropic's "prompt is too long" is
+  `context_length`), also for an error chunk in the middle of a stream.
+  haest-cli says what to do about a failed call of a known kind, in a dim
+  line under it: a spent key limit (402) says there is no credit to spend.
 - haest-providers: a built-in `mistral` provider: Mistral's own Chat
   Completions API, key `MISTRAL_API_KEY`, endpoint `MISTRAL_BASE_URL` (else
   `https://api.mistral.ai/v1`), used as `mistral:<model id>`. A `mistral`
@@ -225,7 +226,6 @@ below).
   is. OpenRouter answers 402 that way while its in-flight spending budget is
   full, which settles by itself; no SDK retries it. A 402 without a
   `Retry-After` (the balance or the key's limit is spent) is still final.
-||||||| b8c41db4
 - haest-providers: Chat Completions providers leave an assistant message of
   thinking alone (a turn cut off mid-thought) out of the request instead of
   sending it with no content and no tool calls, which servers refuse, and a
