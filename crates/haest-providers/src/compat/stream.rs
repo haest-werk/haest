@@ -2,8 +2,9 @@
 //! object so it can be tested with synthetic chunks and no network.
 //!
 //! Providers disagree on where reasoning lives (`reasoning` on OpenRouter,
-//! `reasoning_content` on DeepSeek-style servers) and stream tool calls as
-//! index-keyed fragments; this file absorbs both.
+//! `reasoning_content` on DeepSeek-style servers, thinking chunks inside an
+//! array `content` on Mistral) and stream tool calls as index-keyed
+//! fragments; this file absorbs all of it.
 
 use std::collections::BTreeMap;
 
@@ -144,8 +145,9 @@ fn push_text(text: &str, st: &mut StreamState, out: &mut Vec<ProviderEvent>) {
 /// of chunks, where a `text` chunk is the answer and a `thinking` chunk holds
 /// the reasoning as its own array of text chunks. Any other chunk is skipped.
 fn apply_content(d: &Value, st: &mut StreamState, out: &mut Vec<ProviderEvent>) {
-    let Some(Value::Array(chunks)) = d.get("content") else {
-        if let Some(text) = text_of(d.get("content")) {
+    let content = d.get("content");
+    let Some(Value::Array(chunks)) = content else {
+        if let Some(text) = text_of(content) {
             push_text(text, st, out);
         }
         return;

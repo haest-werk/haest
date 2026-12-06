@@ -8,7 +8,7 @@ use super::CustomProviderConfig;
 use crate::{
     anthropic::AnthropicOptions,
     catalog::Catalog,
-    compat::CompatOptions,
+    compat::{CompatFlavor, CompatOptions},
     registry::error::{Refused, SetBy},
     send::host_is,
 };
@@ -86,7 +86,13 @@ impl CustomProviderConfig {
     /// header and effort levels. Its prices are the built-in catalog's for
     /// `name:` models, then the entry's own over them.
     pub(crate) fn compat_options(&self, name: &str, keys: &dyn KeySource) -> CompatOptions {
+        let mistral = (self.base_url.as_deref()).is_some_and(|base| host_is(base, "mistral.ai"));
         let opts = CompatOptions {
+            flavor: if mistral {
+                CompatFlavor::Mistral
+            } else {
+                CompatFlavor::Generic
+            },
             base_url: self.base_url.clone(),
             headers: self.headers.clone(),
             session_header: self.resolved_session_header(),

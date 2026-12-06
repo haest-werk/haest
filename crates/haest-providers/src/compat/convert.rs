@@ -17,7 +17,7 @@ use super::{CompatFlavor, CompatOptions};
 use crate::{
     anthropic::uses_budget_thinking,
     cache::cache_control,
-    openai_media::{CHAT, with_tool_media},
+    openai_media::{CHAT, MISTRAL, Parts, with_tool_media},
     result_text,
     routing::RoutingScopes,
     send::is_openai_api,
@@ -96,6 +96,15 @@ pub(super) fn key_extras(opts: &CompatOptions, req: &ProviderRequest) -> Map<Str
         _ => {}
     }
     extras
+}
+
+/// The media parts of `flavor`'s Chat Completions.
+fn media_parts(flavor: CompatFlavor) -> &'static Parts {
+    if flavor == CompatFlavor::Mistral {
+        &MISTRAL
+    } else {
+        &CHAT
+    }
 }
 
 fn assistant_msg(msg: &AssistantMessage, provider_id: &str) -> Value {
@@ -193,18 +202,21 @@ pub(crate) fn to_chat_messages(
     out.push(json!({"role": "system", "content": system_content}));
     // Where each message landed in `out`, for the plan's chosen ones.
     let mut landed = Vec::with_capacity(messages.len());
-    with_tool_media(messages, &CHAT, &mut out, |m, out| {
+    let parts = media_parts(flavor);
+    with_tool_media(messages, parts, &mut out, |m, out| {
         let before = out.len();
         match m {
             Message::User(u) => out
-                .push(json!({"role": "user", "content": CHAT.user_content(&u.content, &u.media)})),
+                .push(json!({"role": "user", "content": parts.user_content(&u.content, &u.media)})),
             Message::Tool(t) => out.push(
                 json!({"role": "tool", "tool_call_id": t.tool_call_id, "content": result_text(t)}),
             ),
-            Message::Assistant(a) if !a.content.is_empty() => {
+            Message::Assistant(a) if a.tool_calls().next().is_some() || !a.text().is_empty() => {
                 out.push(assistant_msg(a, provider_id))
             }
-            // A tool change is left out: these get the current tools.
+            // A tool change is left out: these get the current tools. So is a
+            // message of thinking alone (a turn cut off mid-thought): servers
+            // refuse an assistant message with neither content nor tool calls.
             Message::Assistant(_) | Message::ToolChange(_) => {}
         }
         landed.push((out.len() > before).then(|| out.len() - 1));
@@ -270,7 +282,7 @@ pub(crate) fn to_chat_tools(tools: &[ToolSpec]) -> Vec<Value> {
         .collect()
 }
 
-/// Extra body fields per flavor; empty for [`CompatFlavor::Generic`].
+/// Extra body fields per flavor; empty for every flavor but OpenRouter.
 ///
 /// For OpenRouter: `usage: {include: true}` (the cost comes back), `reasoning`
 /// for `effort` (`{enabled: false}` for off, `{effort}` otherwise, nothing for

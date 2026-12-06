@@ -17,14 +17,18 @@ below).
 - haest-providers: a built-in `mistral` provider: Mistral's own Chat
   Completions API, key `MISTRAL_API_KEY`, endpoint `MISTRAL_BASE_URL` (else
   `https://api.mistral.ai/v1`), used as `mistral:<model id>`. A `mistral`
-  entry in providers.json still wins. No model is in the catalog yet, so a
+  entry in providers.json still wins, and one whose `baseURL` is under
+  `mistral.ai` gets the same request. No model is in the catalog yet, so a
   run books no cost and sends no reasoning effort. New `CompatFlavor::Mistral`
   leaves out `stream_options`, which Mistral's request schema does not list
-  (it allows no field it does not list; not yet run against the live API).
-  Every Chat Completions provider now reads a streamed `content` that is an
-  array of chunks, as Mistral's reasoning models send: `text` chunks are the
-  answer, `thinking` chunks the reasoning (before, the answer of such a
-  stream was dropped).
+  (it allows no field it does not list), and sends an image as an image and
+  a PDF, audio or video as a note, as Mistral's `file`, `input_audio` and
+  video chunks are not the OpenAI shapes. Written from Mistral's OpenAPI
+  spec; not yet run against the live API.
+- haest-providers: every Chat Completions provider reads a streamed `content`
+  that is an array of chunks, as Mistral's reasoning models send: `text`
+  chunks are the answer, `thinking` chunks the reasoning (before, the answer
+  of such a stream was dropped).
 - haest-providers: a `providers.json` entry may name `sessionHeader`, the
   header the conversation's session id goes in, for a gateway that routes
   by it; an entry whose `baseURL` is under `opencode.ai` gets
@@ -203,6 +207,11 @@ below).
 
 ### Fixes
 
+- haest-providers: Chat Completions providers leave an assistant message of
+  thinking alone (a turn cut off mid-thought) out of the request instead of
+  sending it with no content and no tool calls, which servers refuse, and a
+  stream whose finish reason is `error` (Mistral's) ends the turn as an error
+  instead of a finished answer.
 - haest-cli: lines pasted while a turn runs (line mode) no longer start a
   turn each. The line editor turns bracketed paste off when a prompt
   closes, so the terminal sent such a paste bare, and each newline was an

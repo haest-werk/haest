@@ -5,7 +5,7 @@
 //! the fold that runs each SSE event through `stream` into the answer.
 //!
 //! [`CompatProvider`] is the provider, configured by [`CompatOptions`]; its
-//! [`CompatFlavor`] picks OpenRouter's extras or the plain body.
+//! [`CompatFlavor`] picks OpenRouter's extras, Mistral's narrower body or the plain body.
 
 mod convert;
 mod options;
@@ -76,8 +76,9 @@ pub enum CompatFlavor {
     /// and puts cache breakpoints in for Anthropic and Google models.
     OpenRouter,
     /// Mistral's own API: the plain body without `stream_options`, which its
-    /// request schema (no extra fields allowed) does not list. Usage is read
-    /// from the stream's last chunk when it has one, else estimated.
+    /// request schema (no extra fields allowed) does not list. Mistral sends
+    /// the usage on the stream's last chunk unasked, and takes images only: a
+    /// PDF, audio or video goes as a note.
     Mistral,
     /// Any other server: the plain body. Effort goes out only as a top-level
     /// `reasoning_effort`, when [`CompatOptions::with_reasoning_effort`] lists
@@ -298,6 +299,14 @@ impl StreamFold for CompatFold {
             return Ok(Step::Continue);
         };
         let chunk = openai_error(chunk)?;
+        // Mistral ends an answer it failed to finish with this reason.
+        if chunk
+            .pointer("/choices/0/finish_reason")
+            .and_then(Value::as_str)
+            == Some("error")
+        {
+            return Err("the server ended the answer with finish_reason \"error\"".into());
+        }
         apply_chunk(&chunk, &mut self.msg, &mut self.st, out);
         Ok(Step::Continue)
     }

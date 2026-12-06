@@ -71,7 +71,7 @@ impl CompatOptions {
         self.base_url.as_deref()
     }
 
-    /// These options with OpenRouter's extras, or the plain body.
+    /// These options with OpenRouter's extras, Mistral's narrower body, or the plain body.
     #[must_use]
     pub fn with_flavor(mut self, flavor: CompatFlavor) -> Self {
         self.flavor = flavor;
