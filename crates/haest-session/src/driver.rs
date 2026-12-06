@@ -418,14 +418,20 @@ fn snapshot(status: &DrivenStatus, state: State, queued: usize, last_seq: u64) -
 
 /// What the stream last said, for a snapshot asked while the conversation is
 /// busy between turns (a host's job, an idle tick): what that changes is
-/// published once it ends.
+/// published once it ends. Its state is the stream's too: `compacting`
+/// while a host's /compact runs ([`Hub::set_compacting`]).
 fn last_said<D>(
     status: &DrivenStatus,
     queue: &VecDeque<(Input, Vec<Waiter>)>,
     deferred: &VecDeque<Command<D>>,
     hub: &Hub,
 ) -> Snapshot {
-    snapshot(status, State::Idle, queued(queue, deferred), hub.last_seq())
+    snapshot(
+        status,
+        hub.last_state(),
+        queued(queue, deferred),
+        hub.last_seq(),
+    )
 }
 
 /// Inputs that wait for a turn of their own: those queued, and those sent

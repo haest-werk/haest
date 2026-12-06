@@ -130,4 +130,18 @@ mod tests {
             "{back:?}"
         );
     }
+
+    /// Only a `running` status starts the turn the ring keeps whole: a
+    /// compaction between turns is no turn, and must not push the last
+    /// one out of the ring.
+    #[test]
+    fn a_compacting_status_starts_no_turn() {
+        let status = |state| {
+            let mut s = haest_wire::Snapshot::default();
+            s.state = state;
+            Body::Wire(Outbound::Status(s)).kind()
+        };
+        assert_eq!(status(State::Running), FrameKind::TurnStart);
+        assert_eq!(status(State::Compacting), FrameKind::Other);
+    }
 }

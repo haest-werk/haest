@@ -65,6 +65,11 @@ pub trait Ui: Send + Sync {
         self.info(&compacted_line(result));
     }
 
+    /// The human's /compact started (`on`) or ended, however it ended: no
+    /// turn runs meanwhile, and its summary call can take a minute, so a
+    /// host shows it runs (a spinner). Ignored by default.
+    fn compacting(&self, _on: bool) {}
+
     /// A subagent's life, keyed by its id: started, a tool it ran, a guard
     /// notice, stopped. Ignored by default.
     fn subagent(&self, _id: &str, _event: &SubagentEvent) {}
@@ -126,6 +131,9 @@ impl<T: Ui + ?Sized> Ui for Arc<T> {
     }
     fn compacted(&self, result: &CompactionResult, manual: bool) {
         (**self).compacted(result, manual);
+    }
+    fn compacting(&self, on: bool) {
+        (**self).compacting(on);
     }
     fn subagent(&self, id: &str, event: &SubagentEvent) {
         (**self).subagent(id, event);

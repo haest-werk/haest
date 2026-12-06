@@ -547,6 +547,7 @@ fn every_word_is_the_word_it_was() {
     word(Answer::Deny, "deny");
     word(State::Idle, "idle");
     word(State::Running, "running");
+    word(State::Compacting, "compacting");
     word(Access::Watch, "watch");
     word(Access::Command, "command");
     word(Level::Info, "info");

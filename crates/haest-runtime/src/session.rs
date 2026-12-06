@@ -306,6 +306,12 @@ impl Ui for HubUi {
         self.info(&compacted_line(result));
     }
 
+    /// The stream's status says the conversation compacts
+    /// ([`Hub::set_compacting`]).
+    fn compacting(&self, on: bool) {
+        self.hub.set_compacting(on);
+    }
+
     fn subagent(&self, id: &str, event: &SubagentEvent) {
         subagent_frame(&self.hub, id, event);
     }

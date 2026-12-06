@@ -6,10 +6,10 @@ use serde::{Deserialize, Serialize};
 use crate::words::{lenient, word_enum};
 
 word_enum! {
-    /// Whether a turn is running. More states may come (paused, compacting):
-    /// a `match` has a `_` arm. In a frame, a state this haest does not know
-    /// reads as `running`: not idle, so nothing takes the conversation as
-    /// free.
+    /// Whether a turn is running, or the conversation is busy otherwise.
+    /// More states may come (paused): a `match` has a `_` arm. In a frame, a
+    /// state this haest does not know reads as `running`: not idle, so
+    /// nothing takes the conversation as free.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     #[non_exhaustive]
     pub enum State ("state", unknown = Running) {
@@ -18,6 +18,9 @@ word_enum! {
         Idle = "idle",
         /// A turn runs: a turn sent now joins it at its next step.
         Running = "running",
+        /// The human's /compact runs: the older messages become a summary,
+        /// a model call that can take a minute. A turn sent now waits for it.
+        Compacting = "compacting",
     }
 }
 

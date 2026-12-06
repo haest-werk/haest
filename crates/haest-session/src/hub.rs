@@ -7,10 +7,12 @@ use std::{
 };
 
 use haest_core::LoopEvent;
-use haest_wire::{Answer, Answerer, Framer, Level, Outbound, Path, Ring};
+use haest_wire::{Answer, Answerer, Framer, Level, Outbound, Path, Ring, Snapshot};
 use tokio::sync::{broadcast, oneshot};
 
 use crate::{Body, Frame, SessionError, Subscription};
+
+mod status;
 
 /// How a [`Hub`] keeps frames ([`Hub::new_with_options`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +78,32 @@ struct State {
     /// None once closed: subscriptions end after what they hold.
     tx: Option<broadcast::Sender<Arc<Frame>>>,
     asks: Asks,
+    /// The conversation's last `status` frame ([`Hub::set_compacting`]
+    /// says it again), and what it said before a compaction began.
+    status: Option<Snapshot>,
+    before_compacting: Option<haest_wire::State>,
+}
+
+impl State {
+    /// `body`, about `path`, numbered, kept and sent ([`Hub::publish`]); a
+    /// status of the conversation's own is kept as its last.
+    fn push(&mut self, path: Path, body: Body, msg: Option<u64>) -> u64 {
+        if let Body::Wire(Outbound::Status(now)) = &body
+            && path.is_main()
+        {
+            self.status = Some(now.clone());
+        }
+        let mut frame = self.framer.stamp(path, body);
+        frame.msg = msg;
+        let frame = Arc::new(frame);
+        let seq = frame.seq;
+        self.ring.push(Arc::clone(&frame));
+        if let Some(tx) = &self.tx {
+            // No subscriber is not an error: the ring has it.
+            let _ = tx.send(frame);
+        }
+        seq
+    }
 }
 
 #[derive(Default)]
@@ -132,6 +160,8 @@ impl Hub {
             ring: Ring::new(opts.ring),
             tx: Some(tx),
             asks: Asks::default(),
+            status: None,
+            before_compacting: None,
         };
         Self {
             inner: Arc::new(Inner {
@@ -166,17 +196,7 @@ impl Hub {
     /// [`publish`](Self::publish), the frame naming `msg` as the message
     /// it put in history.
     fn publish_frame(&self, path: Path, body: Body, msg: Option<u64>) -> u64 {
-        let mut state = self.lock();
-        let mut frame = state.framer.stamp(path, body);
-        frame.msg = msg;
-        let frame = Arc::new(frame);
-        let seq = frame.seq;
-        state.ring.push(Arc::clone(&frame));
-        if let Some(tx) = &state.tx {
-            // No subscriber is not an error: the ring has it.
-            let _ = tx.send(frame);
-        }
-        seq
+        self.lock().push(path, body, msg)
     }
 
     /// One of the conversation's own events, about `["main"]`.

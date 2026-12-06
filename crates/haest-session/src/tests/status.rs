@@ -71,3 +71,46 @@ async fn the_status_says_when_the_conversations_spend_holds_an_estimate() {
     assert_eq!(session.snapshot().await.unwrap().usd, Some(1.25));
     session.close().await;
 }
+
+/// The human's /compact runs as a host's job, and its UI says so on the
+/// hub: the stream carries a status of its own while it runs (the last one
+/// again, its state `compacting`), a peer that asks meanwhile reads the
+/// same, and the status after it says what the conversation was before.
+#[tokio::test]
+async fn a_compaction_has_a_status_of_its_own_until_it_ends() {
+    use haest_wire::{Outbound, State};
+
+    use crate::Body;
+
+    let model = ScriptedProvider::new([]);
+    let hub = hub();
+    let mut stream = hub.subscribe(0);
+    let session = start(agent(&model, Tools::new()), hub.clone());
+    let (ui, peer) = (hub.clone(), session.clone());
+    let asked = session
+        .with(move |_| {
+            Box::pin(async move {
+                ui.set_compacting(true);
+                let asked = peer.snapshot().await.map(|s| s.state);
+                ui.set_compacting(false);
+                asked
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        asked.ok(),
+        Some(State::Compacting),
+        "a peer asking meanwhile"
+    );
+    let mut states = Vec::new();
+    while states.len() < 3 {
+        let frame = stream.recv().await.unwrap();
+        if let Body::Wire(Outbound::Status(s)) = &frame.body {
+            assert_eq!(s.last_seq + 1, frame.seq, "each says the seq before it");
+            states.push(s.state);
+        }
+    }
+    assert_eq!(states, [State::Idle, State::Compacting, State::Idle]);
+    session.close().await;
+}

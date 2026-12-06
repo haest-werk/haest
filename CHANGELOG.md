@@ -263,6 +263,22 @@ below).
   Either way the turns the ring no longer holds are said not to be
   shown, with why, and `haest attach` again once the session is free
   shows them.
+- haest-wire: `State::Compacting` (`"compacting"` on the wire): the
+  human's /compact runs its summary call. An older haest reads the word as
+  `running` (busy), as `State`'s doc promised.
+- haest-runtime: `Ui::compacting(on)`, said when a manual /compact starts
+  and when it ends, however it ends (also when the host drops it where it
+  waits). Ignored by default; the loop's own compaction does not say it.
+- haest-session: `Hub::set_compacting(on)`: the conversation's last status
+  frame goes out again with the state `compacting`, then with the state it
+  had before. A snapshot asked meanwhile says `compacting` too.
+- haest-cli: `/compact` shows a progress line while its summary call runs:
+  the spinner's `compacting` phase with the elapsed time and the stop key
+  in the line mode, the same on the TUI's activity row. The
+  "Compacting the conversation..." line stays, so a pipe, `--stdio` and a
+  dumb terminal print what they printed before. Ctrl+C during it stops it
+  as before (the terminal that typed /compact); an attached terminal's
+  Ctrl+C does not, as no turn runs.
 
 ### Breaking changes
 
