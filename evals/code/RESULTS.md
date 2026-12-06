@@ -81,6 +81,23 @@ labels sharing `/tmp`, and before a fix to how `all` fits its list) showed
 `all`; `auto` (lists while the catalog fits, defers servers past it) is there
 for hosts that want the shorter description.
 
+## Freehand arm (2026-12-06)
+
+`--arm freehand` against `claude` and `code`, `anthropic/claude-haiku-5.5`,
+six tasks (no `mcp`), 2 reps each, one binary (`wt/freehand`, `1c29322d`):
+
+| arm | pass | cost/run | steps | wall |
+|---|---|---|---|---|
+| claude | 12/12 | $0.0022 | 3.3 | 11s |
+| code | 12/12 | $0.0020 | 3.3 | 10s |
+| freehand | 12/12 | $0.0017 | 3.5 | 12s |
+
+Every arm passes everything, so these tasks cannot show the paper's score
+gap (arXiv 2612.02442: freehand ahead on frontier models, behind on lower
+tiers); only cost separates the arms, freehand about 23% under claude on
+12 runs. A real test of the claim needs harder tasks, where Haiku fails some,
+and a frontier model beside it.
+
 ## What the eval caught along the way
 
 Earlier rounds (2026-11-30, the harness before its review) measured each step
