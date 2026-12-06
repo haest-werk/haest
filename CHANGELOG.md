@@ -222,6 +222,12 @@ below).
 
 ### Fixes
 
+- haest-runtime: `/compact` said nothing until the summary was written, which
+  takes tens of seconds on a long conversation, and no turn runs meanwhile, so
+  the terminal looked hung. It says "Compacting the conversation..." first
+  (the human's `/compact` only; the loop's own compaction before a call stays
+  quiet). A conversation with nothing to cut hears that line, then "Nothing to
+  compact yet."
 - haest-tools: an Agent call whose subagent was cut off by a cap, failed on a
   model call or crashed came back to its parent as a normal result, with the
   note "[the agent stopped early: ...]" in its text. It is an error result

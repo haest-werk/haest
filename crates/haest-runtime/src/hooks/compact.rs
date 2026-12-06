@@ -16,11 +16,13 @@ use tokio_util::sync::CancellationToken;
 use super::RuntimeHooks;
 
 /// Who asks for a compaction ([`RuntimeHooks::compact_now`]): it decides
-/// whether a conversation with nothing to cut yet is told so.
+/// whether the human is told it started, and whether a conversation with
+/// nothing to cut yet is told so.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Compact {
     /// The human's /compact ([`Runtime::compact`](crate::Runtime::compact)):
-    /// the human hears "Nothing to compact yet."
+    /// the human hears "Compacting the conversation..." as it starts, and
+    /// "Nothing to compact yet." when there is nothing to cut.
     Manual,
     /// The loop's own check before a model call: nothing to cut stays silent.
     Auto,
@@ -59,8 +61,9 @@ impl RuntimeHooks {
     /// call's cost goes on the conversation's spend as it comes back (core's
     /// `compact` books it), summary or not.
     ///
-    /// `by` says who asked: nothing to cut is said only to the human's
-    /// [`Compact::Manual`]. `cancel` stops the summary call.
+    /// `by` says who asked: only the human's [`Compact::Manual`] hears that it
+    /// started, and that there was nothing to cut. `cancel` stops the summary
+    /// call.
     ///
     /// # Errors
     ///
@@ -76,6 +79,11 @@ impl RuntimeHooks {
         let cfg = self.compaction_for(agent.model_spec());
         let manual = by == Compact::Manual;
         self.0.manual_compaction.store(manual, Ordering::Relaxed);
+        if manual {
+            // The summary call can take a minute. No turn runs meanwhile, so
+            // nothing else would show the human that /compact took.
+            self.info("Compacting the conversation...");
+        }
         let done = compact(agent, cancel, &cfg).await;
         self.0.manual_compaction.store(false, Ordering::Relaxed);
         match done {

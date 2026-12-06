@@ -121,6 +121,49 @@ async fn a_compaction_given_up_part_way_has_booked_the_calls_that_came_back() {
     assert_eq!(ledger.usd(), 0.25, "the warm call is booked");
 }
 
+/// A summary call takes a while (tens of seconds on a long conversation) and
+/// /compact has no turn spinner, so the human is told it started before the
+/// call is made; the loop's own compaction is a part of a turn and stays quiet.
+#[tokio::test]
+async fn a_manual_compaction_says_it_started_while_the_summary_is_still_written() {
+    let stuck = Arc::new(FirstThenStuck {
+        first: priced_nothing(0.25),
+        calls: AtomicUsize::new(0),
+    });
+    let (hooks, ui) = hooks(settings());
+    let (mut agent, _) = full(&hooks, stuck.clone());
+    let cancel = CancellationToken::new();
+    let compacting = hooks.compact_now(&mut agent, &cancel, Compact::Manual);
+    let call_is_out = async {
+        while stuck.calls.load(Ordering::SeqCst) < 1 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    };
+    tokio::select! {
+        done = compacting => panic!("the summary never finishes: {done:?}"),
+        () = call_is_out => {}
+    }
+    let said = ui.infos();
+    assert!(
+        matches!(said.as_slice(), [one] if one.contains("Compacting")),
+        "{said:?}"
+    );
+}
+
+/// The loop's own compaction is a part of a turn, which shows its own activity.
+#[tokio::test]
+async fn the_loops_own_compaction_says_nothing_of_starting() {
+    let cancel = CancellationToken::new();
+    let (hooks, ui) = hooks(settings());
+    let replies = ScriptedProvider::new([text_answer("SUMMARY")]);
+    let (mut agent, _) = full(&hooks, replies);
+    hooks
+        .compact_now(&mut agent, &cancel, Compact::Auto)
+        .await
+        .unwrap();
+    assert_eq!(ui.infos(), Vec::<String>::new(), "the loop's own is quiet");
+}
+
 /// The human presses Esc as each request goes out, once `control` is set.
 struct EscOnEveryCall {
     replies: ScriptedProvider,
