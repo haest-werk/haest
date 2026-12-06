@@ -57,10 +57,23 @@ impl Ui for Recorded {
 
 /// A host on these settings; its session file is in memory. Needs a tokio runtime.
 pub(crate) fn hooks(settings: Settings) -> (RuntimeHooks, Arc<Recorded>) {
+    hooks_on(settings, MemFs::new())
+}
+
+/// [`hooks`] whose world's files (the history file's) are `fs`.
+pub(crate) fn hooks_on(
+    settings: Settings,
+    fs: impl Into<haest_core::fs::FsRef>,
+) -> (RuntimeHooks, Arc<Recorded>) {
     let ui = Arc::new(Recorded::default());
     let store = JsonlSessionFile::new(MemFs::new(), Path::new("/d"), "t").unwrap();
-    let fs = haest_core::fs::FsRef::new(MemFs::new());
-    let hooks = RuntimeHooks::new(settings, ui.clone(), store, CatalogFacts::default(), fs);
+    let hooks = RuntimeHooks::new(
+        settings,
+        ui.clone(),
+        store,
+        CatalogFacts::default(),
+        fs.into(),
+    );
     (hooks, ui)
 }
 

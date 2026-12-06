@@ -1,24 +1,41 @@
-//! The model's history file in a whole conversation (`history_file` and
-//! `meter` on): a Bash call that rewrites it mid-turn is what the next
-//! model call sends, the step's answer and result after it and the meter
-//! after them, and the session file rebuilds that history.
+//! The model's history file in whole conversations (`history_file` and
+//! `meter` on), on the disk: an edit taken (edits.rs), a file swapped for a
+//! link (links.rs), an edit the API rejects (rejected.rs), a /clear and a
+//! rewind (replaced.rs), a mod's change and a resume (mods.rs).
+
+mod edits;
+mod links;
+mod mods;
+mod rejected;
+mod replaced;
+
+use std::path::{Path, PathBuf};
 
 use haest_core::{
-    ChildEnv, LoopEvent, Message, WorkspaceMode,
-    session::replay,
-    testing::{ScriptedProvider, text_answer, tool_answer},
+    AssistantMessage, ChildEnv, ErrorKind, Message, StopReason, WorkspaceMode,
+    testing::ScriptedProvider,
 };
 use haest_settings::{BuiltinTools, Settings};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::{
-    BuildOptions, RuntimeInputs, World, build,
+    BuildOptions, Runtime, RuntimeInputs, World, build,
     testkit::{Deny, Recorded},
 };
 
-#[tokio::test]
-async fn a_bash_edit_of_the_history_file_is_what_the_next_model_call_sends() {
-    let dir = tempfile::tempdir().unwrap();
+/// A runtime on the disk under `dir` (Bash, no approvals, the history
+/// file and the meter on) whose model answers from the script it returns,
+/// and its history file.
+async fn on_disk(dir: &Path) -> (Runtime<Recorded>, ScriptedProvider, PathBuf) {
+    on_disk_with(dir, |inputs| inputs, BuildOptions::default()).await
+}
+
+/// [`on_disk`] with `more` made of its inputs, built with `opts`.
+async fn on_disk_with(
+    dir: &Path,
+    more: impl FnOnce(RuntimeInputs) -> RuntimeInputs,
+    opts: BuildOptions,
+) -> (Runtime<Recorded>, ScriptedProvider, PathBuf) {
     let settings = Settings {
         workspace: WorkspaceMode::Real,
         tools: BuiltinTools {
@@ -28,89 +45,54 @@ async fn a_bash_edit_of_the_history_file_is_what_the_next_model_call_sends() {
         approvals: false,
         history_file: true,
         meter: true,
-        data_dir: dir.path().join("data"),
-        ..Settings::bare(dir.path(), dir.path())
+        data_dir: dir.join("data"),
+        ..Settings::bare(dir, dir)
     };
     let path = std::env::var("PATH").unwrap_or_default();
     let world = World::disk(ChildEnv::new([("PATH", path)]));
     let model = ScriptedProvider::new([]);
-    let inputs = RuntimeInputs::new(settings, world).with_models(model.resolver());
-    let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
+    let inputs = more(RuntimeInputs::new(settings, world).with_models(model.resolver()));
+    let rt = build(inputs, Recorded::default(), Deny, opts)
         .await
         .unwrap();
     let file = rt.hooks().history_path().unwrap().to_path_buf();
-    let shortened = json!({"messages": [{"role": "user", "content": "the task, shortened"}]});
-    let command = format!("printf '%s' '{shortened}' > '{}'", file.display());
-    model.push(tool_answer(&[(
-        "call-1",
-        "Bash",
-        json!({ "command": command }),
-    )]));
-    model.push(text_answer("done"));
-
-    let outcome = rt.human_turn("the task", &mut |_: LoopEvent| {}).await;
-    assert_eq!(outcome.error, None, "{outcome:?}");
-    let asked = model.requests();
-    assert_eq!(asked.len(), 2);
-    let named = file.display().to_string();
-    assert!(
-        asked[0].system.contains(&named),
-        "the prompt names the file"
-    );
-    let sent = &asked[1].messages;
-    assert_eq!(sent.len(), 4, "{sent:?}");
-    assert_eq!(sent[0], Message::user("the task, shortened"));
-    assert!(matches!(&sent[1], Message::Assistant(a) if a.tool_calls().count() == 1));
-    assert!(matches!(&sent[2], Message::Tool(r) if r.tool_call_id == "call-1"));
-    let Message::User(after) = &sent[3] else {
-        panic!("the step's note last: {sent:?}")
-    };
-    assert!(
-        after.content.contains("[haest] step 1"),
-        "{}",
-        after.content
-    );
-
-    // The file holds what the second call sent, and the session file
-    // rebuilds the history the conversation has.
-    let held: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-    let held: Vec<Message> = serde_json::from_value(held["messages"].clone()).unwrap();
-    assert_eq!(held, *sent);
-    rt.hooks().flush().await;
-    let session = (dir.path().join("data/sessions")).join(format!("{}.jsonl", rt.session_id()));
-    let back = replay(&std::fs::read_to_string(session).unwrap());
-    assert_eq!(back.messages, rt.agent().history());
-    assert_eq!(
-        back.messages.len(),
-        5,
-        "the edit, the step, its note, the answer"
-    );
-    assert_eq!(rt.ui().warnings(), Vec::<String>::new());
+    (rt, model, file)
 }
 
-/// Off (the default), no file is written and the model reads no note.
-#[tokio::test]
-async fn without_the_settings_there_is_no_file_and_no_note() {
-    let model = ScriptedProvider::new([
-        tool_answer(&[("call-1", "Read", json!({ "path": "/w/a.txt" }))]),
-        text_answer("done"),
-    ]);
-    let settings = Settings {
-        tools: BuiltinTools {
-            read: true,
-            ..BuiltinTools::NONE
-        },
-        data_dir: "/data".into(),
-        ..Settings::bare("/w", "/h")
-    };
-    let fs = haest_core::fs::MemFs::from_files([("/w/a.txt", "hi")]);
-    let inputs = RuntimeInputs::new(settings, World::files(fs)).with_models(model.resolver());
-    let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
-        .await
-        .unwrap();
-    assert_eq!(rt.hooks().history_path(), None);
-    let outcome = rt.human_turn("read it", &mut |_: LoopEvent| {}).await;
-    assert_eq!(outcome.error, None, "{outcome:?}");
-    let sent = &model.requests()[1].messages;
-    assert!(matches!(sent.last(), Some(Message::Tool(_))), "{sent:?}");
+/// A Bash command that makes `file` hold `json`.
+fn write_command(file: &Path, json: &Value) -> String {
+    format!("printf '%s' '{json}' > '{}'", file.display())
+}
+
+/// `{"messages": [...]}` of user messages with these texts.
+fn users(texts: &[&str]) -> Value {
+    let messages: Vec<Value> = (texts.iter())
+        .map(|t| json!({"role": "user", "content": t}))
+        .collect();
+    json!({ "messages": messages })
+}
+
+/// The messages the history file holds now.
+fn held(file: &Path) -> Vec<Message> {
+    let held: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    serde_json::from_value(held["messages"].clone()).unwrap()
+}
+
+/// A call the API refused as malformed (a 400), saying `why`.
+fn rejected(why: &str) -> AssistantMessage {
+    let mut m = AssistantMessage::start("scripted", "m");
+    m.stop_reason = StopReason::Error;
+    m.error_kind = Some(ErrorKind::InvalidRequest);
+    m.error_message = Some(why.into());
+    m
+}
+
+/// The text of each user message in `messages` that haest wrote.
+fn haest_notes(messages: &[Message]) -> Vec<&str> {
+    (messages.iter())
+        .filter_map(|m| match m {
+            Message::User(u) if u.content.starts_with("[haest]") => Some(u.content.as_str()),
+            _ => None,
+        })
+        .collect()
 }

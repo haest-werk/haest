@@ -1,7 +1,8 @@
 //! The meter (the `meter` setting, after Freehand's): what main's model
-//! calls used so far ([`Meter`]), and the line the model reads after a step
-//! that ran tools ([`MeterReading`]), in the message
-//! [`RuntimeHooks::step_note`] adds.
+//! calls used so far ([`Meter`]), the line the model reads after a step
+//! that ran tools ([`MeterReading`]), in the step note
+//! [`RuntimeHooks::step_note`] adds, and what main's system prompt says of
+//! it ([`PROMPT_NOTE`]).
 
 use std::{
     fmt,
@@ -13,9 +14,14 @@ use haest_core::{Agent, Message, Usage, now_ms, session::SessionRecord};
 
 use super::{RuntimeHooks, held};
 
-/// What the meter counts of main's answers since the runtime started: kept
-/// as they land ([`RuntimeHooks::on_message`](haest_core::AgentHooks::on_message)),
-/// so an edit of the history never takes back what was spent.
+/// What main's system prompt says of the meter.
+pub(super) const PROMPT_NOTE: &str = "After each step that ran tools, a line follows with the step number, the context size, the tokens and cost so far, and the time elapsed.";
+
+/// What the meter counts of main's answers: kept as they land
+/// ([`RuntimeHooks::on_message`](haest_core::AgentHooks::on_message)), so an
+/// edit of the history never takes back what was spent, and from a resumed
+/// session's file before them ([`RuntimeHooks::count_resumed`]), so the
+/// counts are the conversation's, as the ledger's cost is.
 pub(super) struct Meter {
     /// When the runtime started: the time elapsed counts from here.
     started: Instant,
@@ -32,10 +38,10 @@ impl Meter {
         }
     }
 
-    /// One more of main's answers, which used `usage`.
-    pub(super) fn answered(&self, usage: &Usage) {
+    /// `answers` more of main's answers, which used `usage`.
+    fn add(&self, answers: u64, usage: &Usage) {
         let mut counts = held(&self.counts);
-        counts.0 = counts.0.saturating_add(1);
+        counts.0 = counts.0.saturating_add(answers);
         counts.1 += usage;
     }
 
@@ -56,7 +62,7 @@ impl Meter {
 }
 
 /// One meter line's values; its `Display` is the line:
-/// `[haest] step 3 | context 1200 / 200000 tokens | total in 1050 (cached 900) out 40 | $0.84 | 1.5 min elapsed`.
+/// `[haest] step 3 | context 1200 / 200000 tokens | total in 1050 (cached 900) out 40 | $0.0084 | 1.5 min elapsed`.
 #[derive(Debug, Clone, PartialEq)]
 struct MeterReading {
     /// Main's model calls so far.
@@ -87,34 +93,56 @@ impl fmt::Display for MeterReading {
         let (cached, out) = (u.cache_read, u.output);
         write!(f, " tokens | total in {input} (cached {cached}) out {out}")?;
         if let Some(usd) = self.usd {
-            write!(f, " | ${usd:.2}")?;
+            write!(f, " | {}", dollars(usd))?;
         }
         let minutes = self.elapsed.as_secs_f64() / 60.0;
         write!(f, " | {minutes:.1} min elapsed")
     }
 }
 
+/// `usd` in dollars: to the hundredth from $1 on, to the ten-thousandth
+/// below, where a cheap model's steps would all read $0.00.
+fn dollars(usd: f64) -> String {
+    if usd < 1.0 {
+        format!("${usd:.4}")
+    } else {
+        format!("${usd:.2}")
+    }
+}
+
 impl RuntimeHooks {
-    /// After a step that ran tools (the last message is a tool result), one
-    /// user message for main's model: what haest says of an edit of the
-    /// history file, then the meter line with `meter` on, `now` its time.
-    /// Neither: nothing. The session file records it as it records main's
-    /// own messages, so a resume has it.
-    pub(super) fn step_note(&self, agent: &mut Agent, now: Instant) {
-        if !matches!(agent.history().last(), Some(Message::Tool(_))) {
-            return;
-        }
-        let mut lines = self.take_history_notes();
+    /// One more of main's answers, which used `usage`, on the meter.
+    pub(super) fn count_answer(&self, usage: &Usage) {
         if let Some(meter) = &self.0.meter {
+            meter.add(1, usage);
+        }
+    }
+
+    /// A resumed conversation's `answers`, which used `usage`, on the meter
+    /// before this run's.
+    pub(crate) fn count_resumed(&self, answers: u64, usage: &Usage) {
+        if let Some(meter) = &self.0.meter {
+            meter.add(answers, usage);
+        }
+    }
+
+    /// The step note: one user message for main's model, at `now`, with
+    /// what haest says of an edit of the history file whenever it has
+    /// something to say, and after a step that ran tools (the last message
+    /// is a tool result) the meter line, with `meter` on. Neither: nothing.
+    /// The session file records it as it records main's own messages, so a
+    /// resume has it.
+    pub(super) fn step_note(&self, agent: &mut Agent, now: Instant) {
+        let mut lines = self.take_history_lines();
+        let stepped = matches!(agent.history().last(), Some(Message::Tool(_)));
+        if let Some(meter) = self.0.meter.as_ref().filter(|_| stepped) {
             lines.push(meter.reading(agent, now).to_string());
         }
         if lines.is_empty() {
             return;
         }
         let message = Message::user(lines.join("\n"));
-        let mut history = agent.history().to_vec();
-        history.push(message.clone());
-        agent.replace_history(history);
+        agent.push_message(message.clone());
         self.append(&SessionRecord::Message {
             t: now_ms(),
             n: None,
@@ -127,42 +155,59 @@ impl RuntimeHooks {
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_line_names_the_window_and_the_cost_only_when_they_are_known() {
+    fn reading(window: Option<u64>, usd: Option<f64>) -> MeterReading {
         let usage = Usage::default()
             .with_input(100)
             .with_cache_read(900)
             .with_cache_write(50)
             .with_output(40);
-        let known = MeterReading {
+        MeterReading {
             step: 3,
             context: 1200,
-            window: Some(200_000),
+            window,
             usage,
-            usd: Some(0.84),
+            usd,
             elapsed: Duration::from_secs(90),
-        };
-        assert_eq!(
-            known.to_string(),
-            "[haest] step 3 | context 1200 / 200000 tokens | total in 1050 (cached 900) out 40 | $0.84 | 1.5 min elapsed"
-        );
-        let unknown = MeterReading {
-            window: None,
-            usd: None,
-            ..known
-        };
-        assert_eq!(
-            unknown.to_string(),
-            "[haest] step 3 | context 1200 tokens | total in 1050 (cached 900) out 40 | 1.5 min elapsed"
-        );
+        }
+    }
+
+    /// The numbers in `line`, in order.
+    fn numbers(line: &str) -> Vec<f64> {
+        (line.split(|c: char| !c.is_ascii_digit() && c != '.'))
+            .filter_map(|w| w.trim_matches('.').parse().ok())
+            .collect()
+    }
+
+    #[test]
+    fn the_line_names_the_window_and_the_cost_only_when_they_are_known() {
+        // The step, the context, the window, the input (uncached, cached
+        // and written to the cache), the cached, the output, the cost, the
+        // minutes.
+        let known = reading(Some(200_000), Some(0.84)).to_string();
+        let all = [3.0, 1200.0, 200_000.0, 1050.0, 900.0, 40.0, 0.84, 1.5];
+        assert_eq!(numbers(&known), all, "{known}");
+        let unknown = reading(None, None).to_string();
+        let some = [3.0, 1200.0, 1050.0, 900.0, 40.0, 1.5];
+        assert_eq!(numbers(&unknown), some, "{unknown}");
+        assert!(!unknown.contains('$'), "{unknown}");
+    }
+
+    /// Regression: Haiku's $0.0022 read as $0.00.
+    #[test]
+    fn a_cost_under_a_dollar_keeps_four_decimals() {
+        assert_eq!(dollars(0.0022), "$0.0022");
+        assert_eq!(dollars(0.84), "$0.8400");
+        assert_eq!(dollars(1.5), "$1.50");
+        assert_eq!(dollars(12.345), "$12.35");
+        let line = reading(None, Some(0.0022)).to_string();
+        assert!(line.contains(&dollars(0.0022)), "{line}");
     }
 
     #[test]
     fn each_answer_counts_a_step_and_adds_its_tokens() {
-        let started = Instant::now();
-        let meter = Meter::new(started);
-        meter.answered(&Usage::default().with_input(10).with_output(5));
-        meter.answered(&Usage::default().with_cache_read(7).with_output(1));
+        let meter = Meter::new(Instant::now());
+        meter.add(1, &Usage::default().with_input(10).with_output(5));
+        meter.add(1, &Usage::default().with_cache_read(7).with_output(1));
         let (step, usage) = held(&meter.counts).clone();
         assert_eq!(step, 2);
         assert_eq!((usage.input, usage.cache_read, usage.output), (10, 7, 6));

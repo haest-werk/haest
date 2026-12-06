@@ -25,20 +25,42 @@ below).
 - haest-settings, haest-config and haest-runtime: two settings after the
   Freehand paper, both off by default and on in the `freehand` profile.
   `history_file` (`Settings::history_file`): before every model call of the
-  conversation's own agent, haest writes its history to
-  `<data_dir>/spill/<session id>/history.json` as `{"messages": [...]}`,
-  each message in the session file's form, and the system prompt names the
-  file. When the model changed it (with its shell), the next call sends the
-  model's version, then the messages added since haest wrote it (the answer
-  that ran the edit and its tool results); the session file records the new
-  history, and the model is told it was loaded. An edit that is not that
-  JSON, or that leaves a tool call without its result or a result without
-  its call, is not taken: the history stays and the model is told why,
-  once. The compaction check waits a step after an edit, since the last
-  answer measured the history before it. `meter` (`Settings::meter`): after
-  each step that ran tools, a user message with the step, the context size
-  (and window), the tokens and cost so far and the time elapsed, which also
-  carries what haest says of an edit. A subagent gets neither.
+  conversation's own agent, once the mods' `model.before` ran, haest writes
+  its history to `<data_dir>/spill/<session id>/history.json` as
+  `{"messages": [...]}`, each message in the session file's form and each
+  image or document as a short placeholder that names it, and the system
+  prompt names the file. When the model changed it (with its shell), the
+  next call sends the model's version, the placeholders it kept filled back
+  in, then the messages added since haest wrote it (the answer that ran the
+  edit and its tool results); the session file records the new history,
+  and the model and the human are told it was loaded. An edit that is not
+  that JSON, names media haest does not hold, leaves a tool call without
+  its result or a result without its call, or is over 8 MiB, is not taken:
+  the history stays and both are told why, once. haest never reads or
+  writes the file through a link: a symbolic link or a second hard link in
+  its place is refused, and the next write (a new file renamed over the
+  path) replaces it. When the API rejects a call with an edit as malformed
+  (a 400), the history from before the edit comes back at the next model
+  call, with what was added since, as Freehand reverts it. A /clear or a
+  rewind makes what the file held no edit of the new history. The
+  compaction check waits a step after an edit, since the last answer
+  measured the history before it. `meter` (`Settings::meter`): after each
+  step that ran tools, a user message with the step, the context size (and
+  window), the tokens and cost so far (to four decimals under $1) and the
+  time elapsed, which also carries what haest says of an edit. On a resume
+  the steps and tokens count the session's earlier calls too, as the cost
+  does. A subagent gets neither.
+- haest-core: `Fs::read_plain(path, max)`, a read of a file only when the
+  path names it itself (no symbolic link followed) and no other name links
+  to it, for a file a host reads where a program it runs may write. The
+  default refuses what `read_link` reads as a link; haest-workspace's
+  `RealFs` opens with `O_NOFOLLOW` and checks the file it opened.
+- haest-core: `Agent::push_message`, one message added at the end of
+  history by a host, without `on_message` and without letting go of calls
+  held open, as `replace_history` does.
+- haest-core: `ReplayedSession::answers` and `answered`, how many answers a
+  session file holds and the tokens they used, the ones a compaction, a
+  history edit or a rewind dropped too (Breaking changes, below).
 - haest-core: `SessionRecord::History { t, messages }`, the session file's
   `history` record: the history was replaced whole, and replay starts over
   from its messages. A rewind to a message before it drops it, as it drops a
@@ -154,6 +176,8 @@ below).
 
 - haest-settings' `Settings` gains the fields `history_file` and `meter`
   (`false` in `Settings::bare`): a struct literal without `..` names them.
+- haest-core's `ReplayedSession` gains the fields `answers` and `answered`:
+  a struct literal without `..` names them.
 - The session file has a new record kind, `history` (haest-core's
   `SessionRecord::History`), written when the model edited its history
   file. A haest older than this one skips it and resumes such a session

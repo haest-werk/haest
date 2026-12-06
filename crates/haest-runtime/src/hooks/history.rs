@@ -1,27 +1,43 @@
 //! The model's history file (the `history_file` setting, after Freehand,
 //! arXiv 2612.02442): main's history, written before each of its model
 //! calls ([`RuntimeHooks::write_history`]); an edit the model made of it
-//! taken before the next ([`RuntimeHooks::adopt_edit`]); and what main's
-//! system prompt says of it and of the meter ([`prompt_note`]).
+//! taken before the next ([`RuntimeHooks::adopt_edit`], judged in
+//! judge.rs), and given back when the API rejects it (rejected.rs); its
+//! media kept out of it (media.rs); and what main's system prompt says of
+//! it ([`prompt_note`]).
+//!
+//! haest reads and writes the file outside any sandbox, in a dir the
+//! model's shell may write. It reads a plain file only
+//! ([`Fs::read_plain`](haest_core::fs::Fs::read_plain): no link followed,
+//! no file another name links to, no more than [`MAX_EDIT`]), and writes a
+//! new file under a name nothing has and renames it over the path, so
+//! nothing the shell put there is read or written through.
+
+mod judge;
+mod media;
+mod rejected;
 
 use std::{
+    borrow::Cow,
     collections::BTreeMap,
     hash::{DefaultHasher, Hasher},
+    io,
     path::{Path, PathBuf},
     sync::Mutex,
 };
 
-use haest_core::{
-    __private::check_pairs, Agent, Message, error::report, fs::FsRef, now_ms,
-    session::SessionRecord,
-};
-use serde_json::Value;
+use haest_core::{Agent, Message, error::report, fs::FsRef, now_ms, session::SessionRecord};
 
+use self::{judge::Taken, rejected::Pending};
 use super::{RuntimeHooks, held};
 use crate::world::private_spill_dir;
 
 /// The file's name in the conversation's spill dir.
 const FILE_NAME: &str = "history.json";
+
+/// The most of an edit read; a bigger one is refused. A file haest wrote
+/// bigger than this is read up to its own size.
+const MAX_EDIT: usize = 8 << 20;
 
 /// The model's history file: where it is, and what haest knows of it.
 pub(super) struct HistoryFile {
@@ -31,25 +47,32 @@ pub(super) struct HistoryFile {
     path: PathBuf,
     /// The world's files, the session file's own.
     fs: FsRef,
-    /// Held only while this file's own code runs, never across a write.
+    /// Held only while this file's own code runs, never across a read or a
+    /// write.
     state: Mutex<FileState>,
 }
 
-/// What haest last wrote to the file: its bytes' hash, and how many of the
-/// history's first messages they hold.
+/// What haest last wrote to the file: its bytes' hash and size, and how
+/// many of the history's first messages they hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Written {
     hash: u64,
     len: usize,
+    size: usize,
 }
 
 #[derive(Default)]
 struct FileState {
-    /// None until the first write: a file an earlier run left is not
-    /// taken as an edit.
+    /// None until the first write, and again once the host replaced the
+    /// history (a /clear, a rewind): a file from before is no edit.
     written: Option<Written>,
-    /// What the model is told of its edits, at the next step that ran tools.
-    notes: Vec<String>,
+    /// What was judged since the last write, so the same is never judged
+    /// twice: the hash of the bytes read, or of why they could not be.
+    seen: Option<u64>,
+    /// What the model is told of its edits, at its next step note.
+    lines: Vec<String>,
+    /// An edit taken, until a model call with it is answered.
+    pending: Option<Pending>,
     /// A write failed and the human was told: told again once one works.
     failing: bool,
 }
@@ -64,82 +87,47 @@ impl HistoryFile {
         }
     }
 
-    /// `bytes` as the file's whole content, its dir made (private) first
-    /// when it is not there.
+    /// `bytes` as the file's whole content: put in a new file beside it,
+    /// under a name nothing has, then renamed over it, so a link the model
+    /// put in its place is replaced, never written through. Its dir is made
+    /// (private) first when it is not there.
     async fn write(&self, bytes: &[u8]) -> Result<(), String> {
-        if let Some(dir) = self.path.parent()
-            && !self.fs.exists(dir).await
-        {
+        let dir = self.path.parent().unwrap_or(Path::new("/"));
+        if !self.fs.exists(dir).await {
             private_spill_dir(self.fs.as_ref(), dir)
                 .await
                 .map_err(|e| report(&e))?;
         }
-        (self.fs.write_whole(&self.path, bytes).await).map_err(|e| report(&e))
-    }
-}
-
-impl FileState {
-    /// The file read as `bytes`, against main's `history` now: the new
-    /// history when it holds an edit that can be taken. An edit taken or
-    /// refused leaves a note for the model, and its bytes are remembered,
-    /// so the same bytes are never noted twice.
-    fn adopt(&mut self, bytes: &[u8], history: &[Message]) -> Option<Vec<Message>> {
-        let written = self.written?;
-        let hash = hash_of(bytes);
-        if hash == written.hash {
-            return None;
+        let new = dir.join(format!(".{FILE_NAME}.{}", uuid::Uuid::new_v4().simple()));
+        let wrote = match self.fs.write(&new, bytes).await {
+            Ok(()) => self.fs.rename(&new, &self.path).await,
+            Err(e) => Err(e),
+        };
+        if wrote.is_err() {
+            let _ = self.fs.remove(&new).await;
         }
-        match edited(bytes, written, history) {
-            Ok((next, len)) => {
-                let before = written.len;
-                self.notes.push(format!(
-                    "[haest] loaded your edited history file ({before} -> {len} messages)"
-                ));
-                self.written = Some(Written { hash, len });
-                Some(next)
-            }
-            Err(why) => {
-                self.notes.push(format!(
-                    "[haest] your edited history file was not loaded: {why}. The history is as it was."
-                ));
-                self.written = Some(Written { hash, ..written });
-                None
-            }
+        wrote.map_err(|e| report(&e))
+    }
+
+    /// The file's bytes, at most `cap`; None when it is not there (the
+    /// next write puts it back). A link, a file another name links to, or
+    /// one over `cap` is refused, saying why.
+    async fn read(&self, cap: usize) -> Option<Result<Vec<u8>, String>> {
+        match self.fs.read_plain(&self.path, cap.saturating_add(1)).await {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => Some(Err(report(&e))),
+            Ok(bytes) if bytes.len() > cap => Some(Err(format!("it is over {cap} bytes"))),
+            Ok(bytes) => Some(Ok(bytes)),
         }
     }
-}
-
-/// The history the edit `bytes` makes, and how many messages the file held:
-/// the file's messages, then the ones added to `history` since haest wrote
-/// it (the step's answer and its tool results). Why not, when it is not
-/// `{"messages": [...]}`, the history was replaced since (a /clear, a
-/// rewind, a compaction), or a provider would refuse it.
-fn edited(
-    bytes: &[u8],
-    written: Written,
-    history: &[Message],
-) -> Result<(Vec<Message>, usize), String> {
-    let mut file: Value =
-        serde_json::from_slice(bytes).map_err(|e| format!("it is not JSON ({e})"))?;
-    let messages = (file.get_mut("messages").map(Value::take))
-        .ok_or_else(|| "it has no \"messages\" list".to_string())?;
-    let mut next: Vec<Message> = serde_json::from_value(messages)
-        .map_err(|e| format!("its messages are not haest's ({e})"))?;
-    let len = next.len();
-    let unchanged = |head: &[Message]| hash_of(&file_bytes(head)) == written.hash;
-    let tail = (history.get(written.len..))
-        .filter(|_| unchanged(&history[..written.len]))
-        .ok_or_else(|| "the conversation changed since the file was written".to_string())?;
-    next.extend_from_slice(tail);
-    let next = check_pairs(next).map_err(|e| e.to_string())?;
-    Ok((next, len))
 }
 
 /// The file's bytes for `history`: `{"messages": [...]}`, pretty, so a
 /// line-oriented tool reads and edits it, each message in the session
-/// file's form.
+/// file's form, its media as placeholders.
 fn file_bytes(history: &[Message]) -> Vec<u8> {
-    let file = BTreeMap::from([("messages", history)]);
+    let messages: Vec<Cow<'_, Message>> = history.iter().map(media::placeheld).collect();
+    let file = BTreeMap::from([("messages", messages)]);
     let mut bytes = serde_json::to_vec_pretty(&file).expect("a message always serializes");
     bytes.push(b'\n');
     bytes
@@ -152,20 +140,12 @@ fn hash_of(bytes: &[u8]) -> u64 {
     hasher.finish()
 }
 
-/// What main's system prompt says of the history file at `history` and of
-/// the meter; None with neither on.
-fn prompt_note(history: Option<&Path>, meter: bool) -> Option<String> {
-    let mut parts = Vec::new();
-    if let Some(path) = history {
-        parts.push(format!(
-            "Your conversation history is kept in the file {}, as JSON: {{\"messages\": [...]}}, one entry per message. haest rewrites it before every model call. You may edit it to remove, shorten or reorganize anything in it: if the file changed, your version is what the next model call sends, and the messages added since haest wrote it (your latest answer and its tool results) are kept after yours. Keep it valid JSON in the same shape. An edit that does not parse, or that leaves a tool call without its result or a result without its call, is not loaded, and you are told why.",
-            path.display()
-        ));
-    }
-    if meter {
-        parts.push("After each step that ran tools, a line follows with the step number, the context size, the tokens and cost so far, and the time elapsed.".into());
-    }
-    (!parts.is_empty()).then(|| parts.join(" "))
+/// What main's system prompt says of the history file at `path`.
+pub(super) fn prompt_note(path: &Path) -> String {
+    format!(
+        "Your conversation history is kept in the file {}, as JSON: {{\"messages\": [...]}}, one entry per message. haest rewrites it before every model call. You may edit it to remove, shorten or reorganize anything in it: if the file changed, your version is what the next model call sends, and the messages added since haest wrote it (your latest answer and its tool results) are kept after yours. Keep it valid JSON in the same shape. An image or a document in it shows as a placeholder that haest fills back in: keep the placeholder to keep it, remove its part to drop it. An edit that does not parse, or that leaves a tool call without its result or a result without its call, is not loaded, and you are told why.",
+        path.display()
+    )
 }
 
 impl RuntimeHooks {
@@ -174,34 +154,68 @@ impl RuntimeHooks {
         self.0.history.as_ref().map(|f| f.path.as_path())
     }
 
-    /// What main's system prompt says of the history file and the meter;
-    /// None with neither on.
-    pub(crate) fn loop_note(&self) -> Option<String> {
-        prompt_note(self.history_path(), self.0.meter.is_some())
+    /// The lines for main's model about its edits, taken.
+    pub(super) fn take_history_lines(&self) -> Vec<String> {
+        (self.0.history.as_ref())
+            .map(|f| std::mem::take(&mut held(&f.state).lines))
+            .unwrap_or_default()
     }
 
-    /// The notes for the model about its edits, taken.
-    pub(super) fn take_history_notes(&self) -> Vec<String> {
-        (self.0.history.as_ref())
-            .map(|f| std::mem::take(&mut held(&f.state).notes))
-            .unwrap_or_default()
+    /// The host replaced main's history (a /clear, a rewind): the file
+    /// holds the history that is gone, so it is no edit of the new one,
+    /// and nothing said of it or waiting on it still stands.
+    pub(crate) fn history_replaced(&self) {
+        if let Some(file) = &self.0.history {
+            let mut state = held(&file.state);
+            *state = FileState {
+                failing: state.failing,
+                ..FileState::default()
+            };
+        }
     }
 
     /// The model's edit of its history file, when it made one that can be
     /// taken: main's history becomes the file's messages and the ones added
-    /// since it was written, and the session file records it
-    /// ([`SessionRecord::History`]). Whether it was taken.
+    /// since it was written, the session file records it
+    /// ([`SessionRecord::History`]), and the history before it is kept
+    /// until a call with it is answered. The model and the human are told
+    /// of an edit taken or refused. Whether one was taken.
     pub(super) async fn adopt_edit(&self, agent: &mut Agent) -> bool {
         let Some(file) = &self.0.history else {
             return false;
         };
-        // Gone or unreadable: nothing to take, and the next write puts it back.
-        let Ok(bytes) = file.fs.read(&file.path).await else {
+        let Some(written) = held(&file.state).written else {
             return false;
         };
-        let Some(history) = held(&file.state).adopt(&bytes, agent.history()) else {
+        let Some(read) = file.read(written.size.max(MAX_EDIT)).await else {
             return false;
         };
+        let read = read.as_deref().map_err(String::as_str);
+        let judged = held(&file.state).judge(read, agent.history());
+        let taken = match judged {
+            None => return false,
+            Some(Err(why)) => {
+                held(&file.state).lines.push(format!(
+                    "[haest] your edited history file was not loaded: {why}. The history is as it was."
+                ));
+                self.info(&format!(
+                    "The model's edit of its history file was not loaded: {why}."
+                ));
+                return false;
+            }
+            Some(Ok(taken)) => taken,
+        };
+        let Taken { history, from, to } = taken;
+        {
+            let mut state = held(&file.state);
+            state.taken(agent.history(), &history);
+            state.lines.push(format!(
+                "[haest] loaded your edited history file ({from} -> {to} messages)"
+            ));
+        }
+        self.info(&format!(
+            "The model edited its history file: {from} -> {to} messages."
+        ));
         self.append(&SessionRecord::History {
             t: now_ms(),
             messages: history.clone(),
@@ -224,8 +238,12 @@ impl RuntimeHooks {
             let mut state = held(&file.state);
             match wrote {
                 Ok(()) => {
-                    let (hash, len) = (hash_of(&bytes), history.len());
-                    state.written = Some(Written { hash, len });
+                    state.written = Some(Written {
+                        hash: hash_of(&bytes),
+                        len: history.len(),
+                        size: bytes.len(),
+                    });
+                    state.seen = None;
                     state.failing = false;
                     return;
                 }

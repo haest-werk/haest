@@ -25,6 +25,9 @@ use tokio::io::AsyncReadExt;
 ///   only. A FIFO, a socket or a device is refused at once with
 ///   [`InvalidInput`](io::ErrorKind::InvalidInput), never waited on: a FIFO
 ///   would block until a writer came, `/dev/zero` never ends.
+/// - [`read_plain`](Fs::read_plain) opens with `O_NOFOLLOW` and checks the
+///   file it opened (a regular file, one name), so a link swapped in
+///   after any look is refused too.
 /// - [`write`](Fs::write) and [`append`](Fs::append) report a write the
 ///   file system refused, also one an NFS client reports only as the file
 ///   closes (no room on the server, a quota).
@@ -134,6 +137,40 @@ impl Fs for RealFs {
     async fn read_head(&self, path: &Path, max: usize) -> io::Result<Vec<u8>> {
         let mut buf = Vec::new();
         let file = open_file(path, false).await?;
+        file.take(max as u64).read_to_end(&mut buf).await?;
+        Ok(buf)
+    }
+
+    /// Opened with `O_NOFOLLOW`, so a symbolic link is refused as it is
+    /// opened, and non-blocking, as every read here is; then the open file
+    /// must be a regular one no other name links to.
+    async fn read_plain(&self, path: &Path, max: usize) -> io::Result<Vec<u8>> {
+        use std::os::unix::fs::MetadataExt;
+        let refused = |what: &str| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{} is {what}", path.display()),
+            )
+        };
+        let mut options = tokio::fs::OpenOptions::new();
+        options
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+        let file = options
+            .open(path)
+            .await
+            .map_err(|e| match e.raw_os_error() {
+                Some(libc::ELOOP) => refused("a symbolic link"),
+                _ => e,
+            })?;
+        let m = file.metadata().await?;
+        if !m.file_type().is_file() {
+            return Err(refused("not a regular file"));
+        }
+        if m.nlink() > 1 {
+            return Err(refused("a file another name links to"));
+        }
+        let mut buf = Vec::new();
         file.take(max as u64).read_to_end(&mut buf).await?;
         Ok(buf)
     }
@@ -283,5 +320,46 @@ mod tests {
         // A link to a device is the device.
         std::os::unix::fs::symlink("/dev/null", dir.path().join("null")).unwrap();
         assert!(RealFs.read(&dir.path().join("null")).await.is_err());
+    }
+
+    /// Only a file that is its path's alone: a symbolic link, a second
+    /// hard link, a FIFO and a directory are refused, never waited on.
+    #[tokio::test]
+    async fn a_plain_read_takes_only_a_file_with_one_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.txt");
+        std::fs::write(&file, "hello").unwrap();
+        assert_eq!(RealFs.read_plain(&file, 2).await.unwrap(), b"he");
+
+        let refused = |e: io::Error| e.kind() == io::ErrorKind::InvalidInput;
+        let symlink = dir.path().join("symlink");
+        std::os::unix::fs::symlink(&file, &symlink).unwrap();
+        let read = RealFs.read_plain(&symlink, 10).await;
+        assert!(read.is_err_and(refused), "a symbolic link");
+        let hard = dir.path().join("hard");
+        std::fs::hard_link(&file, &hard).unwrap();
+        assert!(
+            RealFs.read_plain(&hard, 10).await.is_err_and(refused),
+            "a hard link"
+        );
+        assert!(
+            RealFs.read_plain(&file, 10).await.is_err_and(refused),
+            "either name"
+        );
+
+        let fifo = dir.path().join("pipe");
+        mkfifo(&fifo);
+        let wait = Duration::from_secs(2);
+        let read = tokio::time::timeout(wait, RealFs.read_plain(&fifo, 10)).await;
+        release(&fifo);
+        let kind = read.as_ref().map(|r| r.as_ref().map_err(io::Error::kind));
+        assert!(
+            matches!(kind, Ok(Err(io::ErrorKind::InvalidInput))),
+            "a FIFO: {read:?}"
+        );
+        assert!(
+            RealFs.read_plain(dir.path(), 10).await.is_err(),
+            "a directory"
+        );
     }
 }

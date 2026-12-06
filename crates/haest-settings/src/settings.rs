@@ -98,7 +98,8 @@ pub struct Settings {
     /// When the model changed it, the next call sends its version, with the
     /// messages added since the file was written after it; an edit that
     /// does not parse, or that leaves a tool call without its result, is
-    /// not taken, and the model is told why. Bare: off.
+    /// not taken, and the model is told why; one the API rejects is undone
+    /// at the next call. Bare: off.
     pub history_file: bool,
     /// After each step of the conversation's own agent that ran tools, a
     /// line for the model: the step, the context size, the tokens and cost

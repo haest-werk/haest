@@ -1,16 +1,19 @@
 //! The runtime's hooks ([`RuntimeHooks`]): the one object the loop, the
 //! ledger and the task board report to. It persists every record to the
 //! session file, tells the human through the [`Ui`], answers the per-model
-//! questions from the catalog, and compacts the conversation before a model
-//! call that would overflow (compact.rs). Before each of main's model calls
-//! it also keeps the model's history file (history.rs) and, after a step
-//! that ran tools, tells the model the meter (meter.rs).
+//! questions from the catalog (services.rs), and compacts the conversation
+//! before a model call that would overflow (compact.rs). Before each of
+//! main's model calls it also keeps the model's history file (history.rs)
+//! and tells the model the meter (meter.rs), in the order before_call.rs
+//! gives.
 
+mod before_call;
 mod compact;
 mod history;
 mod meter;
 mod numbering;
 mod overrides;
+mod services;
 
 use std::{
     collections::HashSet,
@@ -22,25 +25,22 @@ use std::{
 use async_trait::async_trait;
 use haest_core::{
     Agent, AgentHooks, Effort,
-    caps::{TurnCaps, TurnCapsSource},
-    catalog::{CacheFacts, InputModality, ModelFacts, ModelInfo, ModelPricing, Reasoning},
-    compaction::{CompactionResult, needs_compaction},
+    compaction::CompactionResult,
     error::BoxError,
     fs::FsRef,
-    ledger::{LedgerHooks, LedgerSnapshot},
     messages::{MediaPart, Message},
     now_ms,
     remedy::Remedies,
     session::{JsonlSessionFile, SessionRecord, SessionSink},
-    tool::ToolServices,
 };
-use haest_providers::{Catalog, CatalogFacts};
+use haest_providers::CatalogFacts;
 use haest_settings::Settings;
 use tokio_util::sync::CancellationToken;
 
+pub(crate) use self::before_call::MainHooks;
 pub(crate) use self::compact::Compact;
 pub(crate) use self::overrides::{CompactOverrides, OverriddenCache};
-use self::{compact::compaction_failed, history::HistoryFile, meter::Meter, numbering::Numbering};
+use self::{history::HistoryFile, meter::Meter, numbering::Numbering};
 use crate::Ui;
 
 /// The runtime's hooks: what the agent loop, the ledger, the task list and
@@ -50,8 +50,10 @@ use crate::Ui;
 /// a tool with side effects runs only once the answer that called it is
 /// written there, and a model call that would overflow the window is
 /// compacted first. It is
-/// the ledger's [`LedgerHooks`] (the spend goes to the session file) and the
-/// tools' [`ToolServices`] (their log lines reach [`Ui::debug`] with `debug` on).
+/// the ledger's [`LedgerHooks`](haest_core::ledger::LedgerHooks) (the spend
+/// goes to the session file) and the tools'
+/// [`ToolServices`](haest_core::tool::ToolServices) (their log lines reach
+/// [`Ui::debug`] with `debug` on).
 /// It answers the per-model questions (window, caps, input kinds, effort
 /// levels) from the settings and the built-in catalog, and keeps the model and
 /// effort the conversation is on now, which a subagent starts on.
@@ -173,7 +175,8 @@ impl RuntimeHooks {
     }
 
     /// A fresh session file (/clear); records go there from now on, its
-    /// messages numbered from 1.
+    /// messages numbered from 1. Its caller replaces the history too
+    /// ([`history_replaced`](Self::history_replaced)).
     pub(crate) fn swap_store(&self, store: JsonlSessionFile) {
         *held(&self.0.store) = Arc::new(store);
         *held(&self.0.numbering) = Numbering::default();
@@ -233,13 +236,6 @@ impl RuntimeHooks {
     pub fn error(&self, text: &str) {
         self.0.ui.error(text);
     }
-
-    /// The window of the model `spec`, in tokens: the `context_window`
-    /// setting, else the built-in catalog's, else 200K.
-    pub(crate) fn window(&self, spec: &str) -> u64 {
-        let catalog = Catalog::builtin().model(spec);
-        self.0.settings.window(catalog.map(|m| m.context_window))
-    }
 }
 
 /// The session file, the model and effort the conversation is on now.
@@ -253,23 +249,18 @@ impl fmt::Debug for RuntimeHooks {
     }
 }
 
-impl ToolServices for RuntimeHooks {
-    fn debug(&self, message: &str) {
-        if self.0.settings.debug {
-            self.0.ui.debug(message);
-        }
-    }
-}
-
 #[async_trait]
 impl AgentHooks for RuntimeHooks {
     /// Main's message goes to the session file, numbered there; the number
     /// waits for the message's event, which names it by that number
     /// ([`EventSink::emit_numbered`](haest_core::EventSink::emit_numbered)).
-    /// An answer counts on the meter.
+    /// An answer counts on the meter, and ends the wait on an edit of the
+    /// history file (history/rejected.rs). Only main's reach here: a
+    /// subagent's loop never asks the conversation's hooks.
     fn on_message(&self, msg: &Message) {
-        if let (Some(meter), Message::Assistant(answer)) = (&self.0.meter, msg) {
-            meter.answered(&answer.usage);
+        if let Message::Assistant(answer) = msg {
+            self.count_answer(&answer.usage);
+            self.history_answered(answer);
         }
         self.write_message(now_ms(), msg.clone(), true);
     }
@@ -279,32 +270,15 @@ impl AgentHooks for RuntimeHooks {
         self.saved(result);
     }
 
-    /// In this order, as Freehand has it: main takes the model's edit of
-    /// its history file (`history_file`); a full window is summarised; after
-    /// a step that ran tools main's model is told what became of an edit
-    /// and the meter (`meter`); main's history goes into the file, so it
-    /// holds what this call sends. A summary that fails ends the turn: tried
-    /// again before every call it would cost two summary calls a step.
+    /// The history file and the meter's steps, then a full window
+    /// summarised (before_call.rs); the agent's hooks write the file after
+    /// the mods.
     async fn before_model_call(
         &self,
         agent: &mut Agent,
         cancel: &CancellationToken,
     ) -> Result<(), BoxError> {
-        // A subagent has no history file and no meter.
-        let main = agent.deps().subagent().is_none();
-        let edited = main && self.adopt_edit(agent).await;
-        // The last answer measured the history before the edit: the check
-        // waits for the next answer, or it would summarise what the model
-        // just cut down itself.
-        if !edited && needs_compaction(agent.history(), &self.compaction_for(agent.model_spec())) {
-            let done = self.compact_now(agent, cancel, Compact::Auto).await;
-            done.map_err(|e| compaction_failed(&e))?;
-        }
-        if main {
-            self.step_note(agent, Instant::now());
-            self.write_history(agent).await;
-        }
-        Ok(())
+        self.before_call(agent, cancel).await
     }
 
     /// The answer that asked for the calls is written before any of them
@@ -332,52 +306,6 @@ impl AgentHooks for RuntimeHooks {
 
     /// A turn's warning threshold: the human hears it as the ledger's.
     fn on_warning(&self, text: &str) {
-        RuntimeHooks::warn(self, text);
-    }
-}
-
-/// The token caps follow the model's window.
-impl TurnCapsSource for RuntimeHooks {
-    fn turn_caps(&self, spec: &str) -> Option<TurnCaps> {
-        Some(self.0.settings.turn_caps_for(self.window(spec)))
-    }
-}
-
-/// The facts are the built-in catalog's rows.
-/// The catalog's answers, with providers.json's prices and cache facts over
-/// them ([`CatalogFacts`]).
-#[warn(clippy::missing_trait_methods)]
-impl ModelFacts for RuntimeHooks {
-    fn model_info(&self, spec: &str) -> Option<ModelInfo> {
-        self.0.facts.model_info(spec)
-    }
-
-    fn input_modalities(&self, spec: &str) -> Option<HashSet<InputModality>> {
-        self.0.facts.input_modalities(spec)
-    }
-
-    fn reasoning(&self, spec: &str) -> Option<Reasoning> {
-        self.0.facts.reasoning(spec)
-    }
-
-    fn pricing(&self, spec: &str) -> Option<ModelPricing> {
-        self.0.facts.pricing(spec)
-    }
-
-    fn cache_facts(&self, spec: &str) -> Option<CacheFacts> {
-        self.0.facts.cache_facts(spec)
-    }
-}
-
-impl LedgerHooks for RuntimeHooks {
-    fn persist(&self, snapshot: &LedgerSnapshot) {
-        self.append(&SessionRecord::Ledger {
-            t: now_ms(),
-            ledger: snapshot.clone(),
-        });
-    }
-
-    fn warn(&self, text: &str) {
         RuntimeHooks::warn(self, text);
     }
 }

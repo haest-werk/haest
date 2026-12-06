@@ -160,18 +160,18 @@ impl RuntimePrompt {
     /// The system prompt for an agent on `model` offered `tools`: the fixed
     /// parts, the tools' own guide lines, the workspace's note when a tool
     /// can touch it, the instruction files read again now, the skill list
-    /// with `skill_catalog` on, and the agent's own `note` before the
+    /// with `skill_catalog` on, and the agent's own `prompt_note` before the
     /// host's appended text. With a template, the template's rendering of
     /// them.
     pub(crate) async fn build(
         &self,
         model: String,
         tools: &[ToolRef],
-        note: Option<&str>,
+        prompt_note: Option<&str>,
     ) -> String {
         let s = self.hooks.settings();
         let mut p = self.base.clone();
-        if let Some(note) = note {
+        if let Some(note) = prompt_note {
             let host = p.append_system_prompt.take();
             let both = [Some(note), host.as_deref()].into_iter().flatten();
             p.append_system_prompt = Some(both.collect::<Vec<_>>().join("\n\n"));
@@ -207,8 +207,8 @@ pub(crate) struct AgentPrompt {
     /// The agent's tools: the prompt names the ones its next call offers.
     pub(crate) tools: ToolSourceRef,
     /// What this agent's prompt says that no other's does: main's history
-    /// file and meter ([`RuntimeHooks::loop_note`]).
-    pub(crate) note: Option<String>,
+    /// file and meter ([`RuntimeHooks::prompt_note`]).
+    pub(crate) prompt_note: Option<String>,
 }
 
 #[async_trait]
@@ -219,7 +219,9 @@ impl SystemPrompt for AgentPrompt {
             .clone()
             .unwrap_or_else(|| self.prompt.hooks.model_spec());
         let tools = self.tools.tools();
-        self.prompt.build(model, &tools, self.note.as_deref()).await
+        (self.prompt)
+            .build(model, &tools, self.prompt_note.as_deref())
+            .await
     }
 }
 

@@ -484,6 +484,7 @@ impl<U> Runtime<U> {
         }
         mods::name_session(&self.mods, &self.hooks);
         self.agent.replace_history(Vec::new());
+        self.hooks.history_replaced();
         self.board.restore(Vec::new());
         self.hooks.ui().tasks(&[]);
         record_start(&self.hooks, &self.agent);

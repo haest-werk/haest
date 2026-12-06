@@ -23,7 +23,7 @@ use std::{io, path::PathBuf};
 use serde_json::Value;
 
 use super::{Line, SessionRecord, line_of};
-use crate::messages::Message;
+use crate::messages::{Message, Usage};
 
 mod cut;
 pub use cut::Cut;
@@ -87,6 +87,10 @@ pub(crate) struct Live {
     /// The highest number of a message the file holds, the dropped ones
     /// too.
     pub(crate) numbered: u64,
+    /// How many answers the file holds, and what they used: the dropped
+    /// ones too, since what they spent stays spent.
+    pub(crate) answers: u64,
+    pub(crate) answered: Usage,
 }
 
 /// `text`'s lines with what each `rewind` record dropped taken out: the
@@ -97,6 +101,7 @@ pub(crate) struct Live {
 pub(crate) fn live_lines(text: &str) -> Live {
     let mut lines: Vec<(u64, Line)> = Vec::new();
     let mut numbered = 0;
+    let (mut answers, mut answered) = (0, Usage::default());
     for raw in text.split('\n').filter(|l| !l.trim().is_empty()) {
         let value: Option<Value> = serde_json::from_str(raw).ok();
         // Counted before its body is read, so how well this haest reads
@@ -113,16 +118,31 @@ pub(crate) fn live_lines(text: &str) -> Live {
             Counted::Other => numbered,
         };
         let line = line_of(value);
-        if let Line::Record(record) = &line
-            && let SessionRecord::Rewind { to, .. } = **record
-        {
-            lines.retain(|(at, l)| !dropped(l, *at, to));
+        if let Line::Record(record) = &line {
+            match &**record {
+                SessionRecord::Rewind { to, .. } => {
+                    lines.retain(|(at, l)| !dropped(l, *at, *to));
+                }
+                SessionRecord::Message {
+                    message: Message::Assistant(answer),
+                    ..
+                } => {
+                    answers += 1;
+                    answered += &answer.usage;
+                }
+                _ => {}
+            }
         }
         if !matches!(line, Line::Foreign) {
             lines.push((at, line));
         }
     }
-    Live { lines, numbered }
+    Live {
+        lines,
+        numbered,
+        answers,
+        answered,
+    }
 }
 
 /// What a line is to the count of a file's messages.

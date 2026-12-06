@@ -355,6 +355,17 @@ impl Agent {
         self.publish();
     }
 
+    /// One message added at the end of history by the host (a note for the
+    /// model before a call): unlike [`replace_history`](Self::replace_history),
+    /// it leaves the rest as it is, calls held open included. Does not fire
+    /// [`on_message`](crate::AgentHooks::on_message): the host records it
+    /// as it records its other changes. A call in it keeps its id taken.
+    pub fn push_message(&mut self, message: Message) {
+        self.call_ids.saw(std::slice::from_ref(&message));
+        self.history.push(message);
+        self.publish();
+    }
+
     /// History to edit in place: compaction swaps a prefix for its summary.
     pub(crate) fn history_mut(&mut self) -> &mut Vec<Message> {
         &mut self.history

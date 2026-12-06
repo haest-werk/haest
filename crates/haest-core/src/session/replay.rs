@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     ledger::LedgerSnapshot,
-    messages::{Message, has_variant},
+    messages::{Message, Usage, has_variant},
     task_board::Task,
 };
 
@@ -49,6 +49,12 @@ pub struct ReplayedSession {
     /// The file's messages still in force, by number: which of
     /// [`messages`](Self::messages) has which ([`MessageNumbers::of`]).
     pub numbers: MessageNumbers,
+    /// How many answers (model calls) the file holds: the ones a
+    /// compaction, a history edit or a rewind dropped too.
+    pub answers: u64,
+    /// The tokens those answers used, summed: what the conversation spent
+    /// in tokens, as [`ledger`](Self::ledger) is what it spent in dollars.
+    pub answered: Usage,
 }
 
 /// One line: a record, a line that is someone else's or a newer haest's
@@ -186,6 +192,8 @@ pub fn replay(text: &str) -> ReplayedSession {
     let live = live_lines(text);
     let mut s = ReplayedSession {
         numbered: live.numbered,
+        answers: live.answers,
+        answered: live.answered,
         ..ReplayedSession::default()
     };
     for (at, line) in live.lines {

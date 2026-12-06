@@ -61,6 +61,27 @@ fn a_rewind_before_a_history_record_drops_it_and_one_after_keeps_it() {
     assert_eq!(rewound(3), ["u:edited", "u:three"]);
 }
 
+/// What the answers used stays spent: the ones an edit and a rewind
+/// dropped count with the one still there.
+#[test]
+fn a_replay_counts_every_answer_the_dropped_ones_too() {
+    let answer = |text: &str| Message::Assistant(crate::testing::text_answer(text));
+    let file = [
+        line(Message::user("one")),
+        line(answer("cut by the edit")),
+        edit(vec![Message::user("edited")]),
+        line(answer("kept")),
+        line(Message::user("two")),
+        line(answer("cut by the rewind")),
+        serde_json::to_string(&SessionRecord::Rewind { t: 0, to: 3 }).unwrap(),
+    ]
+    .join("\n");
+    let back = replay(&file);
+    assert_eq!(shape(&back.messages), ["u:edited", "a:"]);
+    assert_eq!(back.answers, 3);
+    assert_eq!((back.answered.input, back.answered.output), (30, 15));
+}
+
 #[test]
 fn a_history_record_is_written_under_its_own_type() {
     let record: serde_json::Value = serde_json::from_str(&edit(vec![Message::user("x")])).unwrap();
