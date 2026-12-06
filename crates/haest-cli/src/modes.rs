@@ -35,7 +35,7 @@ pub(crate) struct KeptPastes;
 impl KeptPastes {
     /// # Panics
     ///
-    /// The first call, outside the tokio runtime (`signals::on_end`).
+    /// When first called outside the tokio runtime (`signals::on_end`).
     pub(crate) fn new() -> Self {
         static ONCE: Once = Once::new();
         ONCE.call_once(|| crate::signals::on_end(pastes_off));
@@ -114,7 +114,7 @@ impl Changed {
     ///
     /// # Panics
     ///
-    /// The first call, outside the tokio runtime (`signals::on_end`).
+    /// When first called outside the tokio runtime (`signals::on_end`).
     pub(crate) fn on(fd: RawFd, change: impl FnOnce(&mut libc::termios)) -> Self {
         static ONCE: Once = Once::new();
         ONCE.call_once(|| crate::signals::on_end(|| HELD.put_back_all()));
