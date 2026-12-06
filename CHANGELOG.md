@@ -96,9 +96,9 @@ below).
   set, the last one wins), and `ReplayedSession::refused_tools`. An older
   haest skips the line; a file without it refuses nothing.
 - haest-providers: the catalog lists Amazon's Ergo 1.0 over OpenRouter
-  (`openrouter:amazon/ergo-1.0`): text in, a 1,048,576-token window, $1 in /
-  $3 out / $0.03 cached per million tokens, reasoning always on (Amazon
-  Bedrock answers a request that turns it off with a 400) at `low` to `max`.
+  (`openrouter:amazon/ergo-1.0`): text in, a 1,048,576-token window, reasoning
+  always on (Amazon Bedrock answers a request that turns it off with a 400)
+  at `low` to `max`. No price: OpenRouter reports each call's cost.
   To prefer Bedrock for it, set `provider_routing` in your own config, e.g.
   `{"overrides": [{"match": "amazon/ergo-*", "favorites": ["amazon-bedrock"]}]}`;
   that is a preference, since a favorite is tried first and the others stay

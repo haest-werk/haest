@@ -262,21 +262,28 @@ mod tests {
 
     /// Amazon's Ergo over OpenRouter takes text only, and Bedrock answers a request
     /// that turns its reasoning off with a 400 (measured 2026-12-06), so haest
-    /// never sends one. It is priced, so the USD caps count its calls.
+    /// never sends one. It takes `low` to `max`, not `minimal`.
     #[test]
-    fn the_amazon_ergo_row_is_text_only_cannot_stop_thinking_and_is_priced() {
+    fn the_amazon_ergo_row_is_text_only_and_cannot_stop_thinking() {
         let c = Catalog::builtin();
         let spec = "openrouter:amazon/ergo-1.0";
         assert_eq!(
             c.input_modalities(spec),
             Some(HashSet::from([InputModality::Text]))
         );
+        assert_eq!(c.model(spec).unwrap().context_window, 1_048_576);
         let r = c.reasoning(spec).unwrap();
         assert!(r.mandatory);
-        assert!(r.efforts.contains(&OpenRouterEffort::Max));
-        assert!(!r.efforts.contains(&OpenRouterEffort::Minimal));
-        let price = c.pricing(spec).unwrap();
-        assert_eq!((price.input, price.output), (1.0, 3.0));
+        assert_eq!(
+            r.efforts.iter().copied().collect::<HashSet<_>>(),
+            HashSet::from([
+                OpenRouterEffort::Low,
+                OpenRouterEffort::Medium,
+                OpenRouterEffort::High,
+                OpenRouterEffort::Xhigh,
+                OpenRouterEffort::Max,
+            ])
+        );
     }
 
     /// The direct Anthropic and OpenAI rows are priced (their APIs report no

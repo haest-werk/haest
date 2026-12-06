@@ -521,11 +521,6 @@
               "medium",
               "low"
             ]
-          },
-          "pricing": {
-            "input": 1,
-            "cachedInput": 0.03,
-            "output": 3
           }
         }
       ]
