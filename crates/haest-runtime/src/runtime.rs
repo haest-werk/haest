@@ -75,6 +75,8 @@ pub struct Runtime<U> {
     /// Plan mode (one of `mods`): a clone shares its switch.
     pub(crate) plan: PlanMod,
     pub(crate) gate: ApprovalGate,
+    /// The tools the human refused for the session (`/disable-tool`).
+    pub(crate) refused: crate::refused::RefusedTools,
     pub(crate) inbox: InboxQueue,
     pub(crate) subagents: SubagentHub,
     pub(crate) jobs: Option<JobHub>,
@@ -464,7 +466,8 @@ impl<U> Runtime<U> {
     }
 
     /// A fresh session (the human's /clear): new id, new file, empty history
-    /// and task list, on the same model and effort; the ledger (the spend so
+    /// and task list, on the same model, effort and refused tools
+    /// ([`disable_tool`](Self::disable_tool)); the ledger (the spend so
     /// far) carries over. The old session stays on disk and still resumes:
     /// this run holds the new one from now on, and lets the old one go.
     ///
@@ -492,6 +495,10 @@ impl<U> Runtime<U> {
         self.board.restore(Vec::new());
         self.hooks.ui().tasks(&[]);
         record_start(&self.hooks, &self.agent);
+        // The refused tools are the conversation's: the new session keeps them.
+        if !self.refused.names().is_empty() {
+            self.refused.record(&self.hooks);
+        }
         Ok(())
     }
 

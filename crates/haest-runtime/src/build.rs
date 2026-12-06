@@ -31,6 +31,7 @@ use crate::{
     inbox, mods,
     parent::RuntimeParent,
     prompt::{AgentPrompt, RuntimePrompt, skill_options},
+    refused::RefusedTools,
     store::{create, open_session, record_given, record_start, restore, start_on},
     tools::{MainTools, WrappedTools, own_tools},
     world::{WorkspaceError, World, connect_mcp, jobs_for, starts, workspace_for},
@@ -266,7 +267,14 @@ where
         image,
     );
     let background_code = code_background(s, code.is_some(), &sender);
-    let wrapped = Arc::new(WrappedTools::new(own, mcp.clone(), mods.clone(), code));
+    let refused = RefusedTools::default();
+    let wrapped = Arc::new(WrappedTools::new(
+        own,
+        mcp.clone(),
+        mods.clone(),
+        code,
+        refused.clone(),
+    ));
     let ledger = Ledger::new(s.conversation_caps(), hooks.clone());
     ledger.set_remedies(hooks.remedies());
     // A program's own tool spend goes on the conversation's, as a turn's does.
@@ -353,6 +361,7 @@ where
     }
     let resumed = session.saved.is_some();
     if let Some(saved) = session.saved {
+        refused.restore(saved.refused_tools.iter().flatten().cloned());
         hooks.resumed(&saved);
         agent_opts = restore(&hooks, saved, &ledger, &board, agent_opts);
         let tasks = board.list();
@@ -439,6 +448,7 @@ where
         mods,
         plan,
         gate,
+        refused,
         inbox,
         subagents,
         jobs,

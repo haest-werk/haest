@@ -77,6 +77,20 @@ below).
   that names media none holds in `corrupt_lines` and leaves it out. A
   rewind to a message before it drops it, as it drops a compaction
   (Breaking changes, below).
+- haest-runtime: `/disable-tool <name>` and `/enable-tool <name>` (D92), and
+  `Runtime::disable_tool`, `Runtime::enable_tool` and
+  `Runtime::disabled_tools` under them. A disabled tool stays in the list the
+  model is offered (so the provider's prompt cache holds) and every call of
+  it, main's, a subagent's or a Code program's, is answered as refused
+  before any mod or approval is asked. `/disable-tool` alone lists them. The
+  set is the conversation's: a `/clear` keeps it and the session file saves
+  it, so a resume does too. A name the conversation has no tool of is the
+  new `UnknownTool` error, which lists the real ones. `ask` is no tool here:
+  asking is ANVIL, turned off with the `anvil` setting.
+- haest-core: `SessionRecord::RefusedTools`, a `refused_tools` line in the
+  session file (`{"type":"refused_tools","t":...,"tools":[...]}`, the whole
+  set, the last one wins), and `ReplayedSession::refused_tools`. An older
+  haest skips the line; a file without it refuses nothing.
 - haest-core: `AssistantMessage::error_kind`, an `ErrorKind` (`payment_required`,
   `rate_limited`, `overloaded`, `context_length`, `unauthorized`, `forbidden`,
   `content_policy`, `timeout`, `invalid_request`, `other`) beside
@@ -213,8 +227,8 @@ below).
 - haest-core's `ReplayedSession` is `#[non_exhaustive]`, so haest may read
   more of a session in a minor release: a host outside haest-core builds one
   from `ReplayedSession::default()` and sets its fields, never with a struct
-  literal. It gains the fields `answer_count`, `answer_usage` and
-  `started_ms`.
+  literal. It gains the fields `answer_count`, `answer_usage`,
+  `started_ms` and `refused_tools`.
 - The session file has a new record kind, `history` (haest-core's
   `SessionRecord::History`), written when the model edited its history
   file. A haest older than this one skips it and resumes such a session

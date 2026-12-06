@@ -95,7 +95,8 @@ impl SubagentParent for RuntimeParent {
 
     /// The agent's fixed list behind its own deferral (ToolSearch loads per
     /// agent). Its Code tool calls its own agent tools `code_tools` allows,
-    /// and runs nothing in the background (main's alone does).
+    /// and runs nothing in the background (main's alone does). A call of a
+    /// tool the session refused is answered as refused, as main's is.
     fn tool_source(&self, mut tools: Tools) -> ToolSourceRef {
         let agents: Tools = (tools.iter())
             .filter(|t| AGENT_TOOLS.contains(&t.name()))
@@ -107,7 +108,7 @@ impl SubagentParent for RuntimeParent {
             tools.push(code);
         }
         let deferral = ToolDeferral::new(self.hooks.settings().deferred_tools);
-        DeferredTools::new(tools, deferral).into()
+        DeferredTools::new(self.tools.refused.guard(tools), deferral).into()
     }
 
     fn on_activity(&self, ids: &[String]) {

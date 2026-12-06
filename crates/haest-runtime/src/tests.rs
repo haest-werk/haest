@@ -340,6 +340,7 @@ mod jobs_wire;
 mod lifecycle;
 mod lock;
 mod mods;
+mod refused;
 mod rewind;
 mod send;
 #[cfg(feature = "session")]

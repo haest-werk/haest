@@ -8,7 +8,7 @@ use haest_core::{Effort, caps::ConversationCap, error::report};
 use haest_mods::CommandOutcome;
 use tokio_util::sync::CancellationToken;
 
-use crate::{Runtime, Ui, sandbox};
+use crate::{Runtime, Ui, refused, sandbox};
 
 /// What a line came to ([`Runtime::slash`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,11 +80,17 @@ pub const BUILTIN_COMMANDS: &[BuiltinCommand] = &[
         None,
     ),
     builtin("apply", "Write the sandbox's changes to the project", None),
+    builtin(
+        "disable-tool",
+        "Refuse every call of a tool for this session, or list the refused ones",
+        Some("name"),
+    ),
+    builtin("enable-tool", "Take back a /disable-tool", Some("name")),
     builtin("help", "List the commands", None),
     builtin("exit", "End the conversation", None),
 ];
 
-const HELP: &str = "Commands: /model [provider:model], /effort [level|default], /budget [usd | tokens <n>], /compact, /btw <question>, /clear, /skills, /changes and /apply (sandbox edits to disk), /<skill> [args], /exit";
+const HELP: &str = "Commands: /model [provider:model], /effort [level|default], /budget [usd | tokens <n>], /compact, /btw <question>, /clear, /skills, /changes and /apply (sandbox edits to disk), /disable-tool [name] and /enable-tool <name> (refuse a tool for this session), /<skill> [args], /exit";
 
 /// What `/btw` with no question says.
 pub(crate) const BTW_USAGE: &str =
@@ -129,6 +135,8 @@ impl<U: Ui + 'static> Runtime<U> {
             "skills" => skills(self).await,
             "changes" => sandbox::show(self).await,
             "apply" => sandbox::apply(self).await,
+            "disable-tool" => refused::disable(self, args),
+            "enable-tool" => refused::enable(self, args),
             "help" => help(self),
             "exit" | "quit" => return Slash::Exit,
             _ => match self.command(name, args).await {

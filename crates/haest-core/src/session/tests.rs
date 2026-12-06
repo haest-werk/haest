@@ -115,6 +115,7 @@ mod history;
 mod interrupted;
 mod lock;
 mod newer;
+mod refused;
 
 const DATA: &str = "/data";
 

@@ -18,8 +18,9 @@ use crate::{
 /// A host restores each part where it lives: the messages as the new agent's
 /// history ([`AgentOptions`](crate::AgentOptions)), `ledger` into its
 /// [`Ledger`](crate::ledger::Ledger), `tasks` into its
-/// [`TaskBoard`](crate::task_board::TaskBoard) (`restore` on both), and the
-/// model and effort as the conversation's settings.
+/// [`TaskBoard`](crate::task_board::TaskBoard) (`restore` on both), the
+/// refused tools where its tools are answered, and the model and effort as
+/// the conversation's settings.
 ///
 /// haest may read more of a session in a minor release, so a host reads its
 /// fields and builds one only from [`Default`].
@@ -39,6 +40,9 @@ pub struct ReplayedSession {
     pub ledger: Option<LedgerSnapshot>,
     /// The last task list; None when there was none.
     pub tasks: Option<Vec<Task>>,
+    /// The tools the human refused for the session, as the last record
+    /// named them; None when there was none (a file older than the record).
+    pub refused_tools: Option<Vec<String>>,
     /// Lines that are not a record (a torn final line from a crash mid-write),
     /// records of a kind haest knows that do not parse, and tool results
     /// dropped because their call was lost: the answer with it, or the call,
@@ -124,6 +128,7 @@ fn apply(s: &mut ReplayedSession, r: SessionRecord) {
         }
         SessionRecord::Ledger { ledger, .. } => s.ledger = Some(ledger),
         SessionRecord::Tasks { tasks, .. } => s.tasks = Some(tasks),
+        SessionRecord::RefusedTools { tools, .. } => s.refused_tools = Some(tools),
         // What a rewind dropped is gone from the lines already (live_lines).
         SessionRecord::Rewind { .. } => {}
         // A durable run's own records (crate::run): the conversation is in its messages.

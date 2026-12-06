@@ -173,6 +173,7 @@ mod job_events;
 mod mods;
 mod parent;
 mod prompt;
+mod refused;
 mod runtime;
 mod sandbox;
 #[cfg(feature = "session")]
@@ -193,7 +194,7 @@ mod world;
 pub use build::build;
 #[cfg(feature = "durable")]
 pub use error::WakeError;
-pub use error::{BuildError, SessionFileError};
+pub use error::{BuildError, SessionFileError, UnknownTool};
 pub use hooks::RuntimeHooks;
 pub use inbox::InboxQueue;
 pub use inputs::{BuildOptions, OnResume, Prefer, Resume, RuntimeInputs};

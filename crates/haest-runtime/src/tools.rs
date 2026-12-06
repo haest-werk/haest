@@ -14,7 +14,7 @@ use haest_tools::{
     SubagentHub, builtin_tools_where,
 };
 
-use crate::code::CodeSetup;
+use crate::{code::CodeSetup, refused::RefusedTools};
 
 /// Everything but MCP: the built-ins, task tools, Skill (over the host's Fs:
 /// a user skill lives outside any sandbox mount) and GenerateImage.
@@ -85,17 +85,29 @@ pub(crate) struct WrappedTools {
     mods: Mods,
     /// The Code tool's setup; None = no Code tool.
     code: Option<CodeSetup>,
+    /// The tools refused for the session: every agent's list and every
+    /// Code program answers a call of one as refused.
+    pub(crate) refused: RefusedTools,
 }
 
 impl WrappedTools {
     /// `own` and `mcp`'s tools inside `mods`' hooks. `code`: None = no Code
     /// tool; Some = a Code tool as its setup says, which may call the
-    /// read-only MCP tools and what its `allowed` names.
-    pub(crate) fn new(own: Tools, mcp: McpHub, mods: Mods, code: Option<CodeSetup>) -> Self {
+    /// read-only MCP tools and what its `allowed` names. A call of a tool
+    /// in `refused` is answered as refused ([`RefusedTools::guard`]) by
+    /// whoever hands an agent its list, and by Code here.
+    pub(crate) fn new(
+        own: Tools,
+        mcp: McpHub,
+        mods: Mods,
+        code: Option<CodeSetup>,
+        refused: RefusedTools,
+    ) -> Self {
         Self {
             base: Arc::new(BaseTools { own, mcp }),
             mods,
             code,
+            refused,
         }
     }
 
@@ -130,15 +142,11 @@ impl WrappedTools {
         let mut names = code_tool_names(tools, &code.allowed);
         names.extend(code_tool_names(agents, &code.allowed));
         names.retain(|name| !hidden.contains(name));
-        let wrapped = ModTools::new(self.base.clone(), self.mods.clone());
-        let callable = if agents.is_empty() {
-            ToolSourceRef::new(wrapped)
-        } else {
-            ToolSourceRef::new(WithAgents {
-                wrapped,
-                agents: agents.clone(),
-            })
-        };
+        let callable = ToolSourceRef::new(CodeReach {
+            wrapped: ModTools::new(self.base.clone(), self.mods.clone()),
+            agents: agents.clone(),
+            refused: self.refused.clone(),
+        });
         let tool = code.tool(names, callable);
         Some(match background {
             Some(background) => tool.with_background(background.clone()),
@@ -184,22 +192,23 @@ impl ToolSource for WrappedTools {
     }
 }
 
-/// What a Code tool that may call an agent's agent tools reaches: the
-/// wrapped tools as they are at each run, then those agent tools.
-struct WithAgents {
+/// What a Code tool reaches: the wrapped tools as they are at each run,
+/// then the agent tools it may call, a refused one answered as refused.
+struct CodeReach {
     wrapped: ModTools,
     agents: Tools,
+    refused: RefusedTools,
 }
 
 #[warn(clippy::missing_trait_methods)]
-impl ToolSource for WithAgents {
+impl ToolSource for CodeReach {
     fn tools(&self) -> Tools {
-        self.wrapped.tools().with_all(self.agents.iter().cloned())
+        let all = self.wrapped.tools().with_all(self.agents.iter().cloned());
+        self.refused.guard(all)
     }
     fn callable(&self) -> Tools {
-        self.wrapped
-            .callable()
-            .with_all(self.agents.iter().cloned())
+        let all = (self.wrapped.callable()).with_all(self.agents.iter().cloned());
+        self.refused.guard(all)
     }
 }
 
@@ -239,7 +248,8 @@ impl MainTools {
     /// ([`ModTools::wrap_main`]) and its agent tools, less those a
     /// mod hides (the agent tools are not inside the mods' hooks, but a mod
     /// hides any tool). Code calls main's agent tools `code_tools` allows,
-    /// and runs its programs in the background when main's may.
+    /// and runs its programs in the background when main's may. A call of
+    /// a refused tool is answered as refused.
     fn with_agents(&self, callable: bool) -> Tools {
         let mut wrapped = if callable {
             self.wrapped.callable()
@@ -257,7 +267,7 @@ impl MainTools {
             wrapped.push(code);
         }
         wrapped.extend(agents);
-        wrapped
+        self.wrapped.refused.guard(wrapped)
     }
 
     /// Main's agent tools, less those a mod hides.

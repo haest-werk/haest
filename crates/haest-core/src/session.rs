@@ -211,6 +211,16 @@ pub enum SessionRecord {
         /// Every task, in list order.
         tasks: Vec<Task>,
     },
+    /// The tools the human refused for the session (`/disable-tool`): still
+    /// offered, every call answered as refused. The whole set; the last one
+    /// wins. A haest older than this record skips it.
+    RefusedTools {
+        /// When it was written, in ms since the epoch.
+        #[serde(deserialize_with = "millis")]
+        t: u64,
+        /// The refused tools' names.
+        tools: Vec<String>,
+    },
     /// A durable run started ([`crate::run`]). A later `run` record in the
     /// same log starts the run over.
     Run {
@@ -275,7 +285,7 @@ pub enum SessionRecord {
 }
 
 /// The record kinds haest knows; any other `type` belongs to whoever wrote it.
-const KINDS: [&str; 12] = [
+const KINDS: [&str; 13] = [
     "header",
     "message",
     "compaction",
@@ -283,6 +293,7 @@ const KINDS: [&str; 12] = [
     "config",
     "ledger",
     "tasks",
+    "refused_tools",
     "run",
     "turn",
     "run_end",

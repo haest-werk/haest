@@ -137,3 +137,16 @@ pub enum WakeError {
     #[error("the session file cannot be read")]
     Read(#[source] io::Error),
 }
+
+/// A tool name [`Runtime::disable_tool`](crate::Runtime::disable_tool) or
+/// [`Runtime::enable_tool`](crate::Runtime::enable_tool) was handed that the
+/// conversation has no tool of.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("no tool \"{name}\" here; the tools are: {}", known.join(", "))]
+#[non_exhaustive]
+pub struct UnknownTool {
+    /// The name, as given.
+    pub name: String,
+    /// Every tool the conversation has, by name, in the order it offers them.
+    pub known: Vec<String>,
+}

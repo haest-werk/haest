@@ -140,6 +140,8 @@ show up in the panel. `-p`, `--json` and `--stdio` always print plain lines.
 | `/clear` | Start a fresh session |
 | `/skills` | Look for skills again and list them |
 | `/changes`, `/apply` | List the sandbox's edits, write them to your real files |
+| `/disable-tool [name]` | Refuse every call of a tool for the rest of the session, subagents included; the model still sees the tool, so the prompt cache holds. No name: list the refused ones. Kept when you resume |
+| `/enable-tool <name>` | Take back a `/disable-tool` |
 | `/plan [topic]` | Plan without changing anything: tools that are not read-only are refused until `/plan off` |
 | `/<skill> [args]` | Run a skill |
 | `/expand` | Show the full output of the last tool call that was cut short |
