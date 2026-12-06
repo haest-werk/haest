@@ -1,3 +1,4 @@
+mod compact;
 mod estimated;
 mod sandbox;
 mod stop;
@@ -24,10 +25,12 @@ struct Fed {
 
 impl Fed {
     fn on(&mut self, frame: &Frame, now: Instant) -> bool {
-        if let Body::Loop(ev) = &frame.body
-            && frame.path.is_main()
-        {
-            self.turn.on(ev, now);
+        match &frame.body {
+            Body::Loop(ev) if frame.path.is_main() => self.turn.on(ev, now),
+            Body::Wire(Outbound::Status(s)) if frame.path.is_main() => {
+                self.turn.on_state(s.state, now);
+            }
+            _ => {}
         }
         self.row.on(frame, &self.turn)
     }

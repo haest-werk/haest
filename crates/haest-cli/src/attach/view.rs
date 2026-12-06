@@ -64,7 +64,10 @@ pub(super) struct View {
     asks: VecDeque<u64>,
     /// The asks answered here, until their answer is in the stream.
     mine: HashSet<u64>,
-    /// A turn of the conversation's own runs.
+    /// A turn of the conversation's own runs: what Ctrl+C here stops. A
+    /// compaction is not one: it runs as the /compact of the terminal that
+    /// typed it, and only that terminal's Ctrl+C stops it (an interrupt
+    /// sent from here would wait for its end, then find nothing to stop).
     running: bool,
 }
 

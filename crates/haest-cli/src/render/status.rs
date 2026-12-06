@@ -5,7 +5,7 @@
 
 use std::time::Instant;
 
-use haest::{LoopEvent, ToolCall};
+use haest::{LoopEvent, ToolCall, wire::State};
 
 use super::call::call_summary;
 use crate::place::Place;
@@ -37,6 +37,9 @@ pub(crate) enum Doing {
     /// it does (`Bash cargo test`). The first of its batch without a result
     /// is the one shown.
     Tool { name: String, summary: String },
+    /// The human's /compact runs: its summary call, which can take a
+    /// minute, and nothing else would show it (no turn runs).
+    Compacting,
 }
 
 impl Doing {
@@ -56,6 +59,7 @@ impl Doing {
             Self::Working => "working",
             Self::Thinking => "thinking",
             Self::Answering => "answering",
+            Self::Compacting => "compacting",
             Self::Tool { name, .. } => name,
         }
     }
@@ -130,6 +134,18 @@ impl TurnStatus {
             // The guard's nudges change nothing the turn does; a kind newer
             // than this terminal neither.
             _ => {}
+        }
+    }
+
+    /// A status frame that came at `now` says the conversation is in
+    /// `state`: `compacting` is a phase from then on (a repeat keeps its
+    /// start), and any other state ends that phase. A turn's own phases
+    /// follow its events alone.
+    pub(crate) fn on_state(&mut self, state: State, now: Instant) {
+        if state == State::Compacting {
+            self.keep(Doing::Compacting, now);
+        } else {
+            self.phase.take_if(|p| p.doing == Doing::Compacting);
         }
     }
 

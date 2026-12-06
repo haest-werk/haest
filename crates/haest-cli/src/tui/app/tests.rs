@@ -283,5 +283,6 @@ fn the_answer_streams_through_the_pane_into_the_transcript() {
 
 mod asking;
 mod blocks;
+mod compact;
 mod resize;
 mod stop;

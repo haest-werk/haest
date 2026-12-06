@@ -81,7 +81,9 @@ async fn turn_ended(control: &AgentControl) {
     }
 }
 
-/// Whether `frame` says a turn of the conversation's own has started.
+/// Whether `frame` says a turn of the conversation's own has started. A
+/// `compacting` status is not one: /compact is a slash command, and its
+/// Ctrl+C is [`unless_interrupted`](super::unless_interrupted)'s.
 fn turn_started(frame: &Frame) -> bool {
     frame.path.is_main()
         && matches!(&frame.body, Body::Wire(Outbound::Status(s)) if s.state == State::Running)

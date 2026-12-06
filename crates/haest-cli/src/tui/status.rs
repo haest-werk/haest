@@ -120,7 +120,10 @@ impl StatusRow {
                 );
                 let changed = was != next;
                 (self.queued, self.usd, self.model, self.effort, self.context) = next;
-                changed
+                // A compaction is a phase the status starts and ends.
+                let phase = self.turn.phase().cloned();
+                self.turn.clone_from(turn);
+                changed || phase.as_ref() != self.turn.phase()
             }
             Body::Wire(Outbound::Jobs { running }) => {
                 std::mem::replace(&mut self.jobs, running.len()) != running.len()

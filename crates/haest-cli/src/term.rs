@@ -229,6 +229,10 @@ impl Ui for TermUi {
         self.lines.compacted(result, manual);
     }
 
+    fn compacting(&self, on: bool) {
+        self.lines.compacting(on);
+    }
+
     fn subagent(&self, id: &str, event: &SubagentEvent) {
         self.lines.subagent(id, event);
     }

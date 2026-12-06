@@ -196,4 +196,6 @@ fn a_status_says_whether_a_turn_runs() {
     assert!(view.running());
     view.frame(&status(2, State::Idle));
     assert!(!view.running());
+    view.frame(&status(3, State::Compacting));
+    assert!(!view.running(), "a compaction is no turn to interrupt");
 }

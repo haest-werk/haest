@@ -39,7 +39,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
                     self.notice(level, &text);
                 }
             }
-            (Body::Wire(wire), subagent) => self.wire(frame.seq, wire, subagent),
+            (Body::Wire(wire), subagent) => self.wire(frame.seq, wire, subagent, now),
         }
         // The open line prompt stays the row under what the frame drew.
         if self.above.is_some() {
@@ -63,27 +63,29 @@ impl<O: Write, E: Write> Renderer<O, E> {
     }
 
     /// One of the wire's own frames, frame `seq` of the stream, in text mode.
-    fn wire(&mut self, seq: u64, frame: &Outbound, subagent: Option<&str>) {
+    /// `now`: when it came.
+    fn wire(&mut self, seq: u64, frame: &Outbound, subagent: Option<&str>, now: Instant) {
         match (frame, subagent) {
             (Outbound::Notice { level, text }, _) => self.notice(*level, text),
             // A watcher read the approval ask's line: the terminal's
             // question on the same ask says it again.
             (Outbound::Ask(q), _) if self.watching && q.approval.is_some() => {}
             (Outbound::Ask(q), _) => self.asked(seq, &q.text, q.kind),
-            (Outbound::Status(now), None) => {
+            (Outbound::Status(status), None) => {
                 // Only another program queues input while the prompt is
                 // open (the human's own line waits for it to close).
-                if now.queued > self.queued && self.prompting() {
+                if status.queued > self.queued && self.prompting() {
                     self.notice(
                         Level::Info,
                         "Input from another program waits: haest runs it when you press Enter.",
                     );
                 }
-                self.queued = now.queued;
-                if now.state == State::Idle
+                self.queued = status.queued;
+                self.compacting(status.state, now);
+                if status.state == State::Idle
                     && let Some(ended) = self.last_turn.take()
                 {
-                    self.turn_ended(&ended, super::SessionSpend::of(now));
+                    self.turn_ended(&ended, super::SessionSpend::of(status));
                 }
             }
             // A watcher's view of an ask another peer answers, its text
@@ -121,6 +123,19 @@ impl<O: Write, E: Write> Renderer<O, E> {
                     &format!("({n} events not shown: the terminal fell behind)"),
                 );
             }
+            _ => {}
+        }
+    }
+
+    /// The conversation is in `state` as of `now`: a compaction is the
+    /// spinner's phase while it runs, and the terminal is told it works,
+    /// then that it is idle again once it ended.
+    fn compacting(&mut self, state: State, now: Instant) {
+        let was = self.status.phase().is_some();
+        self.status.on_state(state, now);
+        match (was, self.status.phase().is_some()) {
+            (false, true) => self.report_phase(),
+            (true, false) => self.report(super::program_status::Status::Idle),
             _ => {}
         }
     }
