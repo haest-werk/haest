@@ -162,8 +162,28 @@ tools = ["read", "grep"]"#;
     let known: Vec<&str> = known.iter().map(String::as_str).collect();
     assert_eq!(
         (name.as_str(), known),
-        ("nope", vec!["claude", "full", "review"])
+        ("nope", vec!["claude", "full", "freehand", "review"])
     );
+}
+
+#[tokio::test]
+async fn freehand_hands_the_model_bash_and_a_short_prompt_whatever_the_users_file_says() {
+    let file = r#"tools = ["read", "write", "bash"]
+agents = true
+mcp = true
+skill_catalog = true"#;
+    let r = run("/w", &[(USER_FILE, file)], &[], &[("profile", "freehand")])
+        .await
+        .unwrap();
+    let s = &r.config.settings;
+    assert_eq!(s.tools.words(), ["bash"]);
+    assert!(!s.code && !s.agents && !s.skill_catalog && !r.config.mcp);
+    for key in ["context", "skills", "anvil", "web_search"] {
+        assert_eq!(r.resolved.source(key).to_string(), "profile freehand (built in)", "{key}");
+    }
+    let identity = s.system_prompt.as_deref().unwrap_or_default();
+    let words = identity.split_whitespace().count();
+    assert!((50..250).contains(&words), "{words} words: {identity}");
 }
 
 type Pairs = &'static [(&'static str, &'static str)];

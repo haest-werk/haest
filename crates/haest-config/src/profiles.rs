@@ -51,6 +51,32 @@ const FULL: RawEntries = &[
     ("thinking_display", "summarized"),
 ];
 
+/// `freehand`: one shell and a short prompt that sets no workflow, after
+/// Freehand (arXiv 2612.02442), where frontier models scored higher at lower
+/// cost with only a shell than inside their own vendors' harnesses (and
+/// lower-tier models scored lower). Every tool but Bash off, whatever the
+/// user's file says (a profile wins over it), no instruction files, skills,
+/// MCP servers or ANVIL. Not the paper's history the model edits, nor its
+/// meter of tokens, cost and time: haest has neither. Approvals and the
+/// workspace stay the user's: the profile changes what the model is handed,
+/// never what it may do.
+const FREEHAND: RawEntries = &[
+    ("tools", "bash"),
+    ("code", "false"),
+    ("agents", "false"),
+    ("web_search", "off"),
+    ("mcp", "false"),
+    ("context", "none"),
+    ("skills", "none"),
+    ("skill_catalog", "false"),
+    ("anvil", "none"),
+    ("system_prompt", FREEHAND_IDENTITY),
+];
+
+/// The `freehand` profile's identity: the task is the model's, and so is the
+/// way to it.
+const FREEHAND_IDENTITY: &str = "You work on the user's task in a computer you reach through one tool, Bash: it runs a shell command and returns what it printed. There is no required workflow. You decide how to explore, what to read, when to write code, when to test and when the task is done. Use any program the machine has, write scripts when they save you steps, and run several commands in one call when that is quicker. Every call costs tokens and time, so spend them where they help. When the task is done, end your turn with the answer the user asked for.";
+
 /// A profile haest ships.
 pub(crate) struct Builtin {
     pub(crate) name: &'static str,
@@ -74,6 +100,10 @@ pub(crate) const BUILTIN: &[Builtin] = &[
     Builtin {
         name: "full",
         parts: &[CLAUDE, FULL],
+    },
+    Builtin {
+        name: "freehand",
+        parts: &[FREEHAND],
     },
 ];
 

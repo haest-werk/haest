@@ -19,7 +19,7 @@ import { parseArgs } from "node:util";
 import { generateRepo } from "./fixture";
 import { lock } from "./lock";
 import { metrics, outcome, type Row } from "./metrics";
-import { parseAnswer, TASKS, type Task } from "./tasks";
+import { parseAnswer, promptFor, TASKS, type Task } from "./tasks";
 
 export const MODELS = [
 	"anthropic/claude-haiku-5.5",
@@ -37,6 +37,12 @@ const RUN_MS = 6 * 60_000;
 const GRACE_MS = 10_000;
 /** What a run takes from the caller's environment: what haest and bun need, and nothing that changes what a run sees. */
 const PASSED = ["PATH", "LANG", "OPENROUTER_API_KEY"];
+/** What an arm hands haest before the shared caps: the eval's own tool set, or a built-in profile as a user runs it. */
+const ARMS: Record<string, string[]> = {
+	code: ["--tools", "read,grep,glob,bash", "--code", "--code-tools", "Bash"],
+	claude: ["--profile", "claude"],
+	freehand: ["--profile", "freehand"],
+};
 
 const { values: opt } = parseArgs({
 	options: {
@@ -55,6 +61,8 @@ const { values: opt } = parseArgs({
 		"mcp-deferral": { type: "string", default: "off" },
 		/** How many tools the mcp task's server offers (36 by default; up to 324), to test a catalog too big to list. */
 		"mcp-tools": { type: "string", default: "36" },
+		/** What haest hands the model: `code` (file tools, Bash, Code; the eval's own), `claude` or `freehand` (that built-in profile). */
+		arm: { type: "string", default: "code" },
 	},
 });
 if (!opt.bin || !opt.label) throw new Error("--bin and --label are required");
@@ -76,7 +84,11 @@ const models = opt.models ? opt.models.split(",") : MODELS;
 const taskIds = opt.tasks?.split(",");
 const unknown = taskIds?.filter((id) => !TASKS.some((t) => t.id === id));
 if (unknown?.length) throw new Error(`unknown task ${unknown.join(", ")}; the tasks are ${TASKS.map((t) => t.id).join(", ")}`);
-const tasks = taskIds ? TASKS.filter((t) => taskIds.includes(t.id)) : TASKS;
+const arm = opt.arm!;
+if (!(arm in ARMS)) throw new Error(`--arm ${arm}: one of ${Object.keys(ARMS).join(", ")}`);
+// freehand starts no MCP server (its profile turns mcp off, and a flag would turn it back on).
+if (arm === "freehand" && taskIds?.includes("mcp")) throw new Error("--arm freehand has no MCP tools: leave out the mcp task");
+const tasks = (taskIds ? TASKS.filter((t) => taskIds.includes(t.id)) : TASKS).filter((t) => !(arm === "freehand" && t.mcp));
 const out = join(RESULTS, `${label}.jsonl`);
 const kept = join(RESULTS, label);
 const binSha256 = new Bun.CryptoHasher("sha256").update(await Bun.file(bin).arrayBuffer()).digest("hex");
@@ -156,11 +168,11 @@ if (!opt.append && (existsSync(out) || existsSync(kept)))
 	throw new Error(`label ${label} has results in ${RESULTS}; pass --append to add runs, or pick another label`);
 
 function args(task: Task, model: string, tmp: string, repo: string): string[] {
-	const a = ["-p", "--json", "-m", `openrouter:${model}`, "--tools", "read,grep,glob,bash", "--code", "--code-tools", "Bash"];
+	const a = ["-p", "--json", "-m", `openrouter:${model}`, ...ARMS[arm]];
 	a.push("-w", "real", "-C", repo, "--max-turn-minutes", "5", "--max-turn-usd", "1", "--max-turn-steps", "40");
 	a.push("--config-dir", join(tmp, "config"), "--data-dir", join(tmp, "data"));
 	if (task.mcp) a.push("--mcp", "--trusted-dirs", repo, "--deferred-tools", opt["mcp-deferral"]!);
-	return [...a, ...(opt.arg ?? []), task.prompt];
+	return [...a, ...(opt.arg ?? []), promptFor(task, arm === "code")];
 }
 
 async function runOne(run: Live): Promise<Row> {

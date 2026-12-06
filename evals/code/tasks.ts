@@ -11,8 +11,12 @@ export interface Task {
 	check: (answer: unknown, truth: Truth) => boolean;
 }
 
-const FORMAT =
-	"Use the Code tool to do the work, and keep any scratch files in the working directory. When you are done, end your reply with one line `ANSWER: <json>` holding only the JSON value asked for.";
+/** The words that ask for Code; an arm with no Code tool (run.ts `--arm`) asks without them. */
+export const CODE_ASK = "Use the Code tool to do the work, and keep";
+const FORMAT = `${CODE_ASK} any scratch files in the working directory. When you are done, end your reply with one line \`ANSWER: <json>\` holding only the JSON value asked for.`;
+
+/** `task`'s prompt for an arm with Code (as written) or without it (the ask for Code taken out). */
+export const promptFor = (task: Task, code: boolean) => (code ? task.prompt : task.prompt.replace(CODE_ASK, "Keep"));
 
 const isInt = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x);
 

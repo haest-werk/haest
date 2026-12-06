@@ -41,7 +41,7 @@ whole config files.
 
 ### `profile`
 
-A named set of settings: claude or full (built in), or a [profiles.&lt;name>] table in a config file. claude is everything Claude Code has that haest reads, and the pane at the bottom of an interactive terminal, as Claude Code draws a turn. full is the built-in claude's entries (your [profiles.claude] does not apply), plus ANVIL questions and the model's thinking text, for a human at a terminal. claudewerk must never use full, nor any program that drives haest and teaches ANVIL itself: the model would get two ANVIL guides, and each answer would be framed twice. Under full, an openai: model with an effort fails every call with a 400 unless OpenAI has verified your organization; the error says how to turn the thinking text off.
+A named set of settings: claude, full or freehand (built in), or a [profiles.&lt;name>] table in a config file. freehand hands the model Bash alone and a short prompt that sets no workflow (after the Freehand paper, arXiv 2612.02442); approvals and the workspace stay yours. claude is everything Claude Code has that haest reads, and the pane at the bottom of an interactive terminal, as Claude Code draws a turn. full is the built-in claude's entries (your [profiles.claude] does not apply), plus ANVIL questions and the model's thinking text, for a human at a terminal. claudewerk must never use full, nor any program that drives haest and teaches ANVIL itself: the model would get two ANVIL guides, and each answer would be framed twice. Under full, an openai: model with an effort fails every call with a 400 unless OpenAI has verified your organization; the error says how to turn the thinking text off.
 
 - Takes: text
 - Default: unset
@@ -1133,3 +1133,18 @@ tools = ["read", "grep", "glob"]
 | [`ui`](#ui) | `tui` |
 | [`anvil`](#anvil) | `choice,gallery,input,scale` |
 | [`thinking_display`](#thinking_display) | `summarized` |
+
+### `freehand` (built in)
+
+| Setting | Value |
+|---|---|
+| [`tools`](#tools) | `bash` |
+| [`code`](#code) | `false` |
+| [`agents`](#agents) | `false` |
+| [`web_search`](#web_search) | `off` |
+| [`mcp`](#mcp) | `false` |
+| [`context`](#context) | `none` |
+| [`skills`](#skills) | `none` |
+| [`skill_catalog`](#skill_catalog) | `false` |
+| [`anvil`](#anvil) | `none` |
+| [`system_prompt`](#system_prompt) | `You work on the user's task in a computer you reach through one tool, Bash: it runs a shell command and returns what it printed. There is no required workflow. You decide how to explore, what to read, when to write code, when to test and when the task is done. Use any program the machine has, write scripts when they save you steps, and run several commands in one call when that is quicker. Every call costs tokens and time, so spend them where they help. When the task is done, end your turn with the answer the user asked for.` |

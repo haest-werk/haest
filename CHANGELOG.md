@@ -14,6 +14,12 @@ below).
 
 ### Added
 
+- haest-config: a built-in `freehand` profile (`--profile freehand`), after
+  the Freehand paper (arXiv 2612.02442): Bash is the only tool, with no Code,
+  agents, web search, MCP servers, skills, instruction files or ANVIL, and a
+  short identity that sets no workflow. Approvals and the workspace stay the
+  user's. Not the paper's history the model edits, nor its meter of tokens,
+  cost and time. `evals/code` compares it with `--arm freehand`.
 - haest-core: `AssistantMessage::error_kind`, an `ErrorKind` (`payment_required`,
   `rate_limited`, `overloaded`, `context_length`, `unauthorized`, `forbidden`,
   `content_policy`, `timeout`, `invalid_request`, `other`) beside
