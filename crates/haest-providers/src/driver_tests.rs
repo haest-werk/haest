@@ -111,6 +111,28 @@ async fn a_refusal_names_its_kind_beside_its_words() {
             json!({"error": {"message": "x", "code": "context_length_exceeded"}}),
             Some(ErrorKind::ContextLength),
         ),
+        // OpenAI sends the generic type beside the specific code.
+        (
+            400,
+            json!({"error": {"message": "x", "type": "invalid_request_error", "code": "context_length_exceeded"}}),
+            Some(ErrorKind::ContextLength),
+        ),
+        // Anthropic: a generic type, and the phrase.
+        (
+            400,
+            json!({"type": "error", "error": {"type": "invalid_request_error", "message": "prompt is too long: 250000 tokens > 200000 maximum"}}),
+            Some(ErrorKind::ContextLength),
+        ),
+        (
+            529,
+            json!({"type": "error", "error": {"type": "overloaded_error", "message": "x"}}),
+            Some(ErrorKind::Overloaded),
+        ),
+        (
+            502,
+            json!({"error": {"message": "x"}}),
+            Some(ErrorKind::Overloaded),
+        ),
         (
             400,
             json!({"type": "error", "error": {"type": "overloaded_error", "message": "x"}}),
@@ -134,6 +156,21 @@ async fn a_refusal_names_its_kind_beside_its_words() {
         assert_eq!(msg.error_kind, kind, "{status} {body}");
         assert!(msg.error_message.is_some(), "{status} {body}");
     }
+}
+
+/// An error chunk in the middle of a stream (OpenRouter sends one after its
+/// 200) names its kind too.
+#[tokio::test]
+async fn a_mid_stream_error_names_its_kind() {
+    let t = FakeHttp::new([FakeReply::sse(chat_sse(&[
+        json!({"choices": [{"index": 0, "delta": {"content": "hi"}}]}),
+        json!({"error": {"code": 429, "message": "Rate limit exceeded",
+               "metadata": {"error_type": "rate_limit_exceeded"}},
+               "choices": [{"index": 0, "delta": {"content": ""}, "finish_reason": "error"}]}),
+    ]))]);
+    let (_, msg) = collect(provider(&t).stream(request("m"))).await;
+    assert_eq!(msg.stop_reason, StopReason::Error);
+    assert_eq!(msg.error_kind, Some(ErrorKind::RateLimited));
 }
 
 #[tokio::test]

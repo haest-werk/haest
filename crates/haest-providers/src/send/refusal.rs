@@ -35,10 +35,11 @@ pub(crate) struct Refusal {
     param: Option<String>,
     /// `error.code`: why.
     code: Option<String>,
-    /// The API's own name for the failure: OpenRouter's
-    /// `error.metadata.error_type`, else the `error.type` OpenAI and
-    /// Anthropic send.
+    /// OpenRouter's own name for the failure, `error.metadata.error_type`.
     error_type: Option<String>,
+    /// `error.type`: OpenAI's and Anthropic's name, often a generic one
+    /// (`invalid_request_error`) beside a specific `code`.
+    kind_word: Option<String>,
 }
 
 impl Refusal {
@@ -58,27 +59,22 @@ impl Refusal {
             detail,
             param: field("/error/param"),
             code: field("/error/code"),
-            error_type: field("/error/metadata/error_type").or_else(|| field("/error/type")),
+            error_type: field("/error/metadata/error_type"),
+            kind_word: field("/error/type"),
         }
     }
 
-    /// What sort of failure it was: by the API's own words (`error_type`,
-    /// then `code`), else by the status; None when neither says.
+    /// What sort of failure it was ([`classify`]).
     pub(crate) fn kind(&self) -> Option<ErrorKind> {
-        let by_word = [self.error_type.as_deref(), self.code.as_deref()]
-            .into_iter()
-            .flatten()
-            .find_map(kind_of_word);
-        by_word.or(match self.status {
-            400 | 422 => Some(ErrorKind::InvalidRequest),
-            401 => Some(ErrorKind::Unauthorized),
-            402 => Some(ErrorKind::PaymentRequired),
-            403 => Some(ErrorKind::Forbidden),
-            408 | 504 => Some(ErrorKind::Timeout),
-            429 => Some(ErrorKind::RateLimited),
-            503 | 529 => Some(ErrorKind::Overloaded),
-            _ => None,
-        })
+        classify(
+            [
+                self.error_type.as_deref(),
+                self.code.as_deref(),
+                self.kind_word.as_deref(),
+            ],
+            Some(self.status),
+            self.detail.as_deref().unwrap_or_default(),
+        )
     }
 
     /// Whether it is a `status` refusing the field `param` for `code`.
@@ -86,6 +82,59 @@ impl Refusal {
         self.status == status
             && self.param.as_deref() == Some(param)
             && self.code.as_deref() == Some(code)
+    }
+}
+
+/// What sort of failure an API reported: by its own words, most specific
+/// first (OpenRouter's `error_type`, a `code`, then the generic `type` OpenAI
+/// and Anthropic send), else by the phrase Anthropic gives a context overflow
+/// (a 400 `invalid_request_error`), else by the status.
+pub(crate) fn classify(
+    words: [Option<&str>; 3],
+    status: Option<u16>,
+    message: &str,
+) -> Option<ErrorKind> {
+    let by_word = words.into_iter().flatten().find_map(kind_of_word);
+    let kind = by_word.or_else(|| status.and_then(kind_of_status));
+    match kind {
+        Some(ErrorKind::InvalidRequest) if message.contains("prompt is too long") => {
+            Some(ErrorKind::ContextLength)
+        }
+        kind => kind,
+    }
+}
+
+/// What sort of failure an error event in a stream reported (`data`, the
+/// event's JSON): the `error` object it carries, or the event itself, whose
+/// numeric `code` is the HTTP status OpenRouter reports mid-stream.
+pub(crate) fn kind_of_event(data: &str) -> Option<ErrorKind> {
+    let event: Value = serde_json::from_str(data).ok()?;
+    let error = event
+        .get("error")
+        .filter(|e| e.is_object())
+        .unwrap_or(&event);
+    let word = |path: &str| error.pointer(path).and_then(Value::as_str);
+    let status = error
+        .get("code")
+        .and_then(Value::as_u64)
+        .and_then(|c| u16::try_from(c).ok());
+    classify(
+        [word("/metadata/error_type"), word("/code"), word("/type")],
+        status,
+        word("/message").unwrap_or_default(),
+    )
+}
+
+fn kind_of_status(status: u16) -> Option<ErrorKind> {
+    match status {
+        400 | 422 => Some(ErrorKind::InvalidRequest),
+        401 => Some(ErrorKind::Unauthorized),
+        402 => Some(ErrorKind::PaymentRequired),
+        403 => Some(ErrorKind::Forbidden),
+        408 | 504 => Some(ErrorKind::Timeout),
+        429 => Some(ErrorKind::RateLimited),
+        502 | 503 | 529 => Some(ErrorKind::Overloaded),
+        _ => None,
     }
 }
 

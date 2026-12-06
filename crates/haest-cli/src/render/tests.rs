@@ -97,7 +97,7 @@ fn a_failed_turn_shows_its_error_once() {
 }
 
 /// A failed model call says what to do about it when its kind says: a spent
-/// key limit is not retried and is not a rate limit.
+/// key limit is said to be one, not a rate limit.
 #[test]
 fn a_failed_call_of_a_known_kind_says_what_to_do() {
     let failed = |kind| {
@@ -110,11 +110,11 @@ fn a_failed_call_of_a_known_kind_says_what_to_do() {
     };
     let spent = failed(Some(ErrorKind::PaymentRequired));
     assert!(spent.contains("402 spent"), "{spent}");
-    assert!(spent.contains("Retrying will not help"), "{spent}");
+    assert!(spent.contains("No credit to spend"), "{spent}");
     assert!(spent.contains("credit"), "{spent}");
     let unknown = failed(None);
     assert!(
-        unknown.contains("402 spent") && !unknown.contains("Retrying"),
+        unknown.contains("402 spent") && !unknown.contains("credit"),
         "{unknown}"
     );
 }

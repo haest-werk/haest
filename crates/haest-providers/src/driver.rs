@@ -114,6 +114,7 @@ pub(crate) fn drive<F: StreamFold>(
                                 }
                             }
                             Err(e) => {
+                                kind = send::kind_of_event(&ev.data);
                                 failure = Some(e);
                                 break 'read;
                             }

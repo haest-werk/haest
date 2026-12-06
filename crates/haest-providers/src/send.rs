@@ -26,7 +26,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::retry::{RetryPolicy, retry_after, should_retry};
 
-pub(crate) use refusal::{Refusal, SendError};
+pub(crate) use refusal::{Refusal, SendError, kind_of_event};
 pub(crate) use shell::{endpoint_options, sender_provider};
 
 /// How long one try of a model call waits for its status and headers unless

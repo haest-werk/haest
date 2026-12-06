@@ -135,7 +135,7 @@ crate::word_enum! {
     /// What sort of failure a model call had ([`AssistantMessage::error_kind`]),
     /// as a program branches on it where `error_message` is for a person. A
     /// provider sets it from what the API said (its own error type, else the
-    /// status); a call whose failure fits none leaves it None.
+    /// status); a failure it cannot name leaves it None.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     #[non_exhaustive]
     pub enum ErrorKind ("error kind") {
@@ -158,7 +158,7 @@ crate::word_enum! {
         Timeout = "timeout",
         /// The request is malformed (400): sent again unchanged, it fails again.
         InvalidRequest = "invalid_request",
-        /// A failure that fits none of these, or a kind a newer haest added.
+        /// A kind this haest does not know: one a newer haest wrote.
         Other = "other",
     }
 }

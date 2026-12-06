@@ -18,11 +18,9 @@ use haest::{
 pub(crate) fn fault(kind: ErrorKind) -> Option<&'static str> {
     Some(match kind {
         ErrorKind::PaymentRequired => {
-            "Retrying will not help: the account or key has no credit left. Add credit or raise the key's limit, or use another model."
+            "No credit to spend: add credit or raise the key's limit, or use another model."
         }
-        ErrorKind::RateLimited => {
-            "Rate limited: haest already waited and tried again. Try again in a minute."
-        }
+        ErrorKind::RateLimited => "Rate limited. Try again in a minute.",
         ErrorKind::Overloaded => {
             "The provider is overloaded or down. Try again, or use another model."
         }
