@@ -38,7 +38,9 @@ impl Entry {
 pub(super) struct Pane<'a> {
     /// The answer's line still being written, in rows.
     pub open: Vec<Line<'static>>,
-    /// What runs and waits, above the composer's rule.
+    /// The inputs that wait for a turn, one row each, above the activity.
+    pub queued: Vec<Line<'static>>,
+    /// What runs, above the composer's rule.
     pub activity: Line<'static>,
     pub entry: Entry,
     pub completions: Vec<&'a str>,
@@ -54,6 +56,7 @@ struct Heights {
     open: u16,
     /// The blank row above the activity row while it says something.
     gap: u16,
+    queued: u16,
     entry: u16,
     completions: u16,
     footer: u16,
@@ -61,7 +64,7 @@ struct Heights {
 
 impl Heights {
     fn total(&self) -> u16 {
-        FRAME + self.open + self.gap + self.entry + self.completions + self.footer
+        FRAME + self.open + self.gap + self.queued + self.entry + self.completions + self.footer
     }
 }
 
@@ -70,7 +73,8 @@ impl Pane<'_> {
     fn heights(&self, max: u16) -> Heights {
         let mut r = Heights {
             open: count(self.open.len()),
-            gap: u16::from(self.activity.width() > 0),
+            gap: u16::from(self.activity.width() > 0 || !self.queued.is_empty()),
+            queued: count(self.queued.len()),
             entry: self.entry.height(),
             completions: u16::from(!self.completions.is_empty()),
             footer: count(self.footer.len()),
@@ -80,6 +84,9 @@ impl Pane<'_> {
         }
         if r.total() > max {
             r.open = r.open.saturating_sub(r.total() - max);
+        }
+        if r.total() > max {
+            r.queued = r.queued.saturating_sub(r.total() - max);
         }
         if r.total() > max {
             r.completions = 0;
@@ -109,6 +116,10 @@ impl Pane<'_> {
             y += 1;
         }
         y += r.gap;
+        for line in self.queued.iter().take(usize::from(r.queued)) {
+            buf.set_line(area.x, y, line, area.width);
+            y += 1;
+        }
         buf.set_line(area.x, y, &self.activity, area.width);
         y += 1;
         rule(buf, y);

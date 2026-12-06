@@ -75,7 +75,7 @@ pub struct Snapshot {
     /// Of `queued`, the inputs sent for a turn of their own that has not
     /// started (a person's, or another program's). The rest is what
     /// arrived for a turn nobody asked for, and input that is no longer
-    /// queued for its own turn: steered into a turn that ended before
+    /// queued for a turn of its own: steered into a turn that ended before
     /// reading it (it runs next, at once unless the conversation is held),
     /// or held by a gate for a person's next message. A prompt that holds
     /// the conversation tells input sent to it from an arrival by this.
@@ -89,6 +89,13 @@ pub struct Snapshot {
     /// arrivals: a count of texts, not of arrivals. Absent while 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub held: usize,
+    /// The texts of the first of the `queued` inputs sent for a turn and
+    /// of what was steered into the running turn and has not landed yet,
+    /// oldest first, each cut short: what a host lists as not read by the
+    /// model yet. At most a few; `queued` counts them all, arrivals with
+    /// no text here included. Absent while none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waiting: Vec<String>,
     /// Messages in the history.
     pub messages: usize,
     /// What the last model call put in the context window, in tokens; None

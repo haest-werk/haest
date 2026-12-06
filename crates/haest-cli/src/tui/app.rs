@@ -311,7 +311,14 @@ impl<S: Screen> App<S> {
         let open = self.answer.open(width).unwrap_or_default();
         let pane = Pane {
             open: transcript::rows(&open, width),
-            activity: self.status.activity(now, self.typed.len(), width),
+            queued: self.status.queued(
+                self.typed.iter().filter_map(|t| match t {
+                    Typed::Line(line) => Some(line.as_str()),
+                    Typed::Interrupted | Typed::Eof => None,
+                }),
+                width,
+            ),
+            activity: self.status.activity(now, width),
             footer: self.status.footer(pane::edge(width)),
             entry: match &self.asking {
                 Some(asking) => Entry::Ask(transcript::rows(&[asking.row()], width)),

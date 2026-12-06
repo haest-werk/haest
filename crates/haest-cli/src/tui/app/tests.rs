@@ -163,7 +163,11 @@ fn a_line_typed_while_a_turn_runs_is_sent_at_once() {
     typed(&mut app, "/compact");
     enter(&mut app);
     assert!(sent.try_recv().is_err(), "a command is not sent");
-    assert!(pane(&app).contains("1 waiting"), "counted:\n{}", pane(&app));
+    assert!(
+        pane(&app).contains("queued  /compact"),
+        "listed:\n{}",
+        pane(&app)
+    );
     let mut line = read(&mut app);
     assert_eq!(line.try_recv().unwrap(), Typed::Line("/compact".into()));
     // Up shows the line sent, as one the prompt read.

@@ -394,6 +394,7 @@ fn snapshot(status: &DrivenStatus, state: State, waits: Waits, last_seq: u64) ->
     now.queued = waits.inputs + waits.inside.waiting;
     now.inputs = waits.inputs;
     now.held = waits.inside.held;
+    now.waiting = waits.texts;
     now.messages = *messages;
     now.context = *context;
     now.window = *window;
@@ -419,35 +420,48 @@ fn running(status: &DrivenStatus, waits: Waits, hub: &Hub) -> Snapshot {
     snapshot(status, State::Running, waits, hub.last_seq())
 }
 
+/// How many texts of what waits a snapshot carries.
+const SHOWN: usize = 5;
+
+/// How many chars of each a snapshot carries: a host shows one row of it.
+const SHOWN_CHARS: usize = 200;
+
 /// What waits for a turn, read at once: together everything a snapshot
 /// counts (`Snapshot::queued`), what the conversation would drop if it
-/// closed now.
-#[derive(Debug, Clone, Copy)]
+/// closed now, and the first of its texts (`Snapshot::waiting`).
+#[derive(Debug, Clone)]
 struct Waits {
     /// The inputs sent for a turn (`Snapshot::inputs`): those queued, and
     /// those sent while a host's job ran (they wait for its end).
     inputs: usize,
     /// What waits inside the conversation.
     inside: Inside,
+    /// The first [`SHOWN`] texts of what waits, oldest first (the queue's,
+    /// then the deferred, then the steered), each cut to [`SHOWN_CHARS`].
+    texts: Vec<String>,
 }
 
 /// What waits inside the conversation, read at once: everything
 /// ([`Driven::waiting`]), of it what a gate holds for a person's next turn
 /// ([`Driven::held`], `Snapshot::held`), and the steering its control holds
-/// ([`AgentControl::queued`], counted in `waiting`).
-#[derive(Debug, Clone, Copy)]
+/// ([`AgentControl::queued`], counted in `waiting`, its texts in `texts`).
+#[derive(Debug, Clone)]
 struct Inside {
     waiting: usize,
     held: usize,
     steered: usize,
+    /// The steering its control holds, oldest first.
+    texts: Vec<String>,
 }
 
 impl Inside {
     fn of(driven: &impl Driven) -> Self {
+        let control = driven.control();
         Self {
             waiting: driven.waiting(),
             held: driven.held(),
-            steered: driven.control().queued(),
+            steered: control.queued(),
+            texts: control.queued_texts(),
         }
     }
 
@@ -462,6 +476,7 @@ impl Inside {
             waiting: self.waiting.saturating_sub(self.steered) + steered + rewriting,
             held: self.held,
             steered,
+            texts: control.queued_texts(),
         }
     }
 }
@@ -472,9 +487,34 @@ fn waits<D>(
     deferred: &VecDeque<Command<D>>,
     inside: Inside,
 ) -> Waits {
-    let sent = (deferred.iter()).filter(|cmd| matches!(cmd, Command::Submit { .. }));
-    let inputs = queue.len() + sent.count();
-    Waits { inputs, inside }
+    let sent: Vec<&Input> = deferred
+        .iter()
+        .filter_map(|cmd| match cmd {
+            Command::Submit { input, .. } => Some(input),
+            _ => None,
+        })
+        .collect();
+    let inputs = queue.len() + sent.len();
+    let mut texts: Vec<String> = Vec::new();
+    let mut push = |text: &str| {
+        if texts.len() < SHOWN {
+            texts.push(text.chars().take(SHOWN_CHARS).collect());
+        }
+    };
+    for (input, _) in queue {
+        push(&input.text);
+    }
+    for input in &sent {
+        push(&input.text);
+    }
+    for text in &inside.texts {
+        push(text);
+    }
+    Waits {
+        inputs,
+        inside,
+        texts,
+    }
 }
 
 /// Everyone waiting here is told.

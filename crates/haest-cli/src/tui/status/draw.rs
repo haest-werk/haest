@@ -31,24 +31,20 @@ const NEWLINE: &str = "Ctrl+J new line";
 pub(super) const SANDBOX: &str = "sandbox";
 
 impl StatusRow {
-    /// The activity row as of `now`, at most `width` columns, with `typed`
-    /// more lines waiting that the human typed while a turn ran: empty
-    /// while nothing runs or waits. While a turn runs it ends with the key
-    /// that stops it, or once a stop was asked, the key that quits
-    /// ([`stop_key`]): the first part to go on a narrow row. The human's
-    /// /compact has no key: attached, Ctrl+C stops a turn alone (PLAN
-    /// G17), and the row is one for the TUI in one process and attached.
-    pub(crate) fn activity(&self, now: Instant, typed: usize, width: u16) -> Line<'static> {
-        let waiting = self.queued + typed;
+    /// The activity row as of `now`, at most `width` columns: empty while
+    /// nothing runs. What waits has its own rows ([`Self::queued`]). While
+    /// a turn runs it ends with the key that stops it, or once a stop was
+    /// asked, the key that quits ([`stop_key`]): the first part to go on a
+    /// narrow row. The human's /compact has no key: attached, Ctrl+C stops
+    /// a turn alone (PLAN G17), and the row is one for the TUI in one
+    /// process and attached.
+    pub(crate) fn activity(&self, now: Instant, width: u16) -> Line<'static> {
         let agents = self.agents.len();
         // (what it says, how much it is needed: the least needed goes first)
         let mut parts: Vec<(String, u8)> = Vec::new();
         let phase = self.turn.phase();
         if let Some(phase) = phase {
             parts.push((phase_line(phase, now), 5));
-        }
-        if waiting > 0 {
-            parts.push((format!("{waiting} waiting"), 4));
         }
         if self.jobs > 0 {
             parts.push((count(self.jobs, "job"), 3));
@@ -72,6 +68,18 @@ impl StatusRow {
         let text: Vec<&str> = parts.iter().map(|(p, _)| p.as_str()).collect();
         let text = cut_end(&text.join(BETWEEN), usize::from(width));
         Line::from(Span::styled(text, dim()))
+    }
+
+    /// The rows of the inputs that wait for a turn, `width` columns each:
+    /// those the conversation queued first (they run first), then `typed`,
+    /// the lines the human typed here that were not sent at once.
+    pub(crate) fn queued<'a>(
+        &'a self,
+        typed: impl Iterator<Item = &'a str>,
+        width: u16,
+    ) -> Vec<Line<'static>> {
+        let unseen = self.queued.saturating_sub(self.waiting.len());
+        super::queued::rows(self.waiting.iter().map(String::as_str), unseen, typed, width)
     }
 
     /// The two rows under the composer, `width` columns each: where, with
