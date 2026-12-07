@@ -52,6 +52,8 @@ use std::{collections::VecDeque, io::Write};
 use haest::wire::{Framer, Outbound, Path, encode_line};
 use serde::Serialize;
 
+#[cfg(test)]
+pub(crate) use above::{AFTER_THE_QUESTION, ONCE_FREE};
 pub(crate) use above::{AT_ENTER, Above};
 pub(crate) use banner::{Mascot, Welcome, effort};
 pub(crate) use blocks::NOTHING_CUT;

@@ -197,7 +197,7 @@ mod tests {
 
     use super::*;
     use crate::mods::too_long;
-    use crate::render::{AT_ENTER, Renderer};
+    use crate::render::{AFTER_THE_QUESTION, AT_ENTER, ONCE_FREE, Renderer};
 
     #[test]
     fn only_yes_or_always_allow_and_silence_is_no() {
@@ -425,11 +425,7 @@ mod tests {
     /// When an ask that waits is asked, as the terminal's renderer says it
     /// (`Renderer::ask_waits`): at an open prompt's Enter, after the
     /// question on the screen, or once the terminal is free.
-    const WHENS: [&str; 3] = [
-        AT_ENTER,
-        "it is asked after the question before it",
-        "it is asked once the terminal is free (Enter at an open prompt)",
-    ];
+    const WHENS: [&str; 3] = [AT_ENTER, AFTER_THE_QUESTION, ONCE_FREE];
 
     /// The lines about `req` at a terminal `cols` wide, as the prompter
     /// draws them for it: the one that denies it, the one for a call an

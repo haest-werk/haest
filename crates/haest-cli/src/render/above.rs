@@ -20,6 +20,15 @@ use crate::prompt::GiveUp;
 /// that does not give way to it.
 pub(crate) const AT_ENTER: &str = "press Enter at the prompt to answer it";
 
+/// What an approval that waits for the terminal is told while the question
+/// before it is on the screen.
+pub(crate) const AFTER_THE_QUESTION: &str = "it is asked after the question before it";
+
+/// What an approval that waits for the terminal is told when this terminal
+/// knows of no prompt or question that holds it.
+pub(crate) const ONCE_FREE: &str =
+    "it is asked once the terminal is free (Enter at an open prompt)";
+
 /// The open line prompt: its printer, its read's give-way, and the lines
 /// held from the give-way on.
 pub(crate) struct Above {
@@ -226,13 +235,13 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// going, or taken by one that asks first).
     pub(crate) fn ask_waits(&self) -> Option<&'static str> {
         if self.asking() {
-            Some("it is asked after the question before it")
+            Some(AFTER_THE_QUESTION)
         } else if self.wakes {
             None
         } else if self.prompting() {
             Some(AT_ENTER)
         } else {
-            Some("it is asked once the terminal is free (Enter at an open prompt)")
+            Some(ONCE_FREE)
         }
     }
 
