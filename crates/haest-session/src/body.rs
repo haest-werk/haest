@@ -114,7 +114,7 @@ mod tests {
     #[test]
     fn a_turn_end_with_a_stop_reason_this_haest_does_not_know_is_kept() {
         let end = TurnOutcome::new(StopReason::EndTurn);
-        let end = LoopEvent::turn_end(&end, Usage::default(), 9);
+        let end = LoopEvent::turn_end(end, Usage::default(), 9);
         let frame = Framer::new("s1").stamp(Path::main(), Body::Loop(end));
         let mut line = serde_json::to_value(&frame).unwrap();
         line["stopReason"] = "paused".into();

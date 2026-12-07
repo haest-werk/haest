@@ -24,7 +24,7 @@ fn start(seq: u64) -> Frame {
 
 /// A turn that spent `usage` ends.
 fn end(seq: u64, usage: Usage) -> Frame {
-    let end = LoopEvent::turn_end(&haest::TurnOutcome::new(StopReason::EndTurn), usage, 1);
+    let end = LoopEvent::turn_end(haest::TurnOutcome::new(StopReason::EndTurn), usage, 1);
     loop_frame(seq, end)
 }
 

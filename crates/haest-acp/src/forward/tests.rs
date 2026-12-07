@@ -58,7 +58,7 @@ fn result(call: &ToolCall, text: &str) -> LoopEvent {
 /// The turn's end, for `stop_reason`.
 fn turn_end(stop_reason: StopReason) -> LoopEvent {
     LoopEvent::turn_end(
-        &haest_core::TurnOutcome::new(stop_reason),
+        haest_core::TurnOutcome::new(stop_reason),
         Usage::default(),
         1,
     )

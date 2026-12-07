@@ -656,7 +656,7 @@ fn long_turn(sid: &str, (seq, ts): (u64, u64)) -> Vec<Frame> {
         (
             47_850,
             LoopEvent::turn_end(
-                &haest::core::TurnOutcome::new(StopReason::EndTurn),
+                haest::core::TurnOutcome::new(StopReason::EndTurn),
                 Usage::default()
                     .with_input(630)
                     .with_output(324)

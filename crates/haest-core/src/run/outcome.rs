@@ -10,6 +10,7 @@ use crate::{
     TurnOutcome,
     messages::{ErrorKind, StopReason, Usage},
     remedy::Limit,
+    threshold::Meter,
 };
 
 /// How a durable run ended, as its `run_end` record keeps it: what a second
@@ -30,8 +31,8 @@ pub struct RunEnd {
     /// What the whole run cost, a resumed run's spend before the stop included.
     #[serde(default)]
     pub usage: Usage,
-    /// The cap that stopped it, or that it wound down on
-    /// ([`TurnOutcome::limit`]). A record an older haest wrote has none.
+    /// The cap that stopped it ([`TurnOutcome::limit`]). A record an older
+    /// haest wrote has none.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -45,6 +46,15 @@ pub struct RunEnd {
         deserialize_with = "crate::words::lenient_opt"
     )]
     pub error_kind: Option<ErrorKind>,
+    /// The meter it wound down on ([`TurnOutcome::wound_down`]). A record
+    /// an older haest wrote has none.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "crate::threshold::meter_word",
+        deserialize_with = "crate::threshold::meter_or_none"
+    )]
+    pub wound_down: Option<Meter>,
 }
 
 impl RunEnd {
@@ -58,6 +68,7 @@ impl RunEnd {
             usage,
             limit: end.limit,
             error_kind: end.error_kind,
+            wound_down: end.wound_down,
         }
     }
 }
@@ -81,8 +92,8 @@ pub enum Served {
 pub struct RunOutcome {
     /// Why the turn ended, as [`TurnOutcome::stop_reason`](crate::TurnOutcome::stop_reason)
     /// says: [`StopReason::MaxTokens`] is the model's own output limit, or a
-    /// turn cap or the conversation budget, which `limit` names for a turn
-    /// that ran now and `error` for a stored result.
+    /// turn cap or the conversation budget, which `limit` names (`error`
+    /// alone, for a stored result an older haest wrote).
     pub stop_reason: StopReason,
     /// Which cap stopped it, or what went wrong; None for a turn that ended normally.
     pub error: Option<String>,
@@ -91,11 +102,14 @@ pub struct RunOutcome {
     /// What the whole run cost, a resumed run's spend before the stop included.
     /// A stored result's usage is what the run cost then: nothing was spent now.
     pub usage: Usage,
-    /// The cap that stopped it, or that it wound down on
-    /// ([`RunEnd::limit`]); None for a stored result an older haest wrote.
+    /// The cap that stopped it ([`RunEnd::limit`]); None for a stored
+    /// result an older haest wrote.
     pub limit: Option<Limit>,
     /// What sort of failure ended it ([`RunEnd::error_kind`]).
     pub error_kind: Option<ErrorKind>,
+    /// The meter it wound down on ([`RunEnd::wound_down`]); None for a
+    /// stored result an older haest wrote.
+    pub wound_down: Option<Meter>,
     /// Whether the turn ran, went on, or came from the store.
     pub served: Served,
 }
@@ -109,18 +123,20 @@ impl RunOutcome {
             usage: end.usage,
             limit: end.limit,
             error_kind: end.error_kind,
+            wound_down: end.wound_down,
             served,
         }
     }
 
     /// How the run's turn ended, as [`Agent::run`](crate::Agent::run)
     /// would have said it.
-    pub fn turn_outcome(&self) -> TurnOutcome {
+    pub fn to_turn_outcome(&self) -> TurnOutcome {
         TurnOutcome {
-            stop_reason: self.stop_reason,
             error: self.error.clone(),
             limit: self.limit,
             error_kind: self.error_kind,
+            wound_down: self.wound_down,
+            ..TurnOutcome::new(self.stop_reason)
         }
     }
 }
@@ -184,4 +200,56 @@ pub(crate) fn finished(stop: StopReason) -> bool {
         stop,
         StopReason::Error | StopReason::Aborted | StopReason::Waiting
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{session::SessionRecord, threshold::Scope};
+
+    /// `"usage"` of a run that spent nothing, as a `run_end` line has it.
+    const USAGE: &str =
+        r#""usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"reasoning":0}"#;
+
+    fn record(end: TurnOutcome) -> SessionRecord {
+        let end = RunEnd::new(end, "hi".into(), Usage::default());
+        SessionRecord::RunEnd {
+            t: 3,
+            key: RunKey::new("job"),
+            end,
+        }
+    }
+
+    /// A `run_end` keeps how its turn ended beyond its stop reason: the cap
+    /// that stopped it, the failure's sort, the meter it wound down on. Each
+    /// is left out when there is none, so a run that had none writes the
+    /// line an older haest wrote, byte for byte, and that line reads back as
+    /// having none (D3).
+    #[test]
+    fn a_run_end_keeps_how_its_turn_ended_and_an_older_line_reads_unchanged() {
+        let older = format!(
+            r#"{{"type":"run_end","t":3,"key":"job","stopReason":"end_turn","text":"hi",{USAGE}}}"#
+        );
+        let plain = record(TurnOutcome::new(StopReason::EndTurn));
+        assert_eq!(serde_json::to_string(&plain).unwrap(), older);
+        assert_eq!(
+            serde_json::from_str::<SessionRecord>(&older).unwrap(),
+            plain
+        );
+
+        let mut end = TurnOutcome::error(StopReason::MaxTokens, "capped")
+            .with_limit(Limit::SubagentSteps(3))
+            .with_error_kind(ErrorKind::RateLimited);
+        end.wound_down = Some(Meter::Usd(Scope::Turn));
+        let full = record(end);
+        let line = serde_json::to_string(&full).unwrap();
+        let fields = r#""limit":{"setting":"subagent_steps","value":3.0},"errorKind":"rate_limited","woundDown":"turn_usd""#;
+        assert_eq!(
+            line,
+            format!(
+                r#"{{"type":"run_end","t":3,"key":"job","stopReason":"max_tokens","error":"capped","text":"hi",{USAGE},{fields}}}"#
+            )
+        );
+        assert_eq!(serde_json::from_str::<SessionRecord>(&line).unwrap(), full);
+    }
 }

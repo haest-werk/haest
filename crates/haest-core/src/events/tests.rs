@@ -71,24 +71,43 @@ fn every_event_reads_back_from_its_json_line() {
             duration_ms: 3,
         },
         LoopEvent::Guard { text: "g".into() },
-        LoopEvent::turn_end(&TurnOutcome::new(StopReason::EndTurn), Usage::default(), 9),
+        LoopEvent::turn_end(TurnOutcome::new(StopReason::EndTurn), Usage::default(), 9),
         LoopEvent::turn_end(
-            &TurnOutcome::error(StopReason::MaxTokens, "40 model calls")
+            TurnOutcome::error(StopReason::MaxTokens, "40 model calls")
                 .with_limit(Limit::TurnSteps(40)),
             Usage::default(),
             9,
         ),
         LoopEvent::turn_end(
-            &TurnOutcome::error(StopReason::Error, "429").with_error_kind(ErrorKind::RateLimited),
+            TurnOutcome::error(StopReason::Error, "429").with_error_kind(ErrorKind::RateLimited),
             Usage::default(),
             9,
         ),
+        LoopEvent::turn_end(wound_down(Meter::ContextTokens), Usage::default(), 9),
     ];
     for ev in events {
         let line = serde_json::to_string(&ev).unwrap();
         let back: LoopEvent = serde_json::from_str(&line).unwrap();
         assert_eq!(serde_json::to_string(&back).unwrap(), line);
     }
+}
+
+/// A turn that answered after it was told to wind down on `meter`.
+fn wound_down(meter: Meter) -> TurnOutcome {
+    let mut end = TurnOutcome::new(StopReason::EndTurn);
+    end.wound_down = Some(meter);
+    end
+}
+
+/// A `turn_end` says which meter its turn wound down on, and reads it back.
+#[test]
+fn a_turn_end_says_which_meter_its_turn_wound_down_on() {
+    let end = wound_down(Meter::Usd(crate::threshold::Scope::Turn));
+    let ev = LoopEvent::turn_end(end.clone(), Usage::default(), 9);
+    let line = serde_json::to_value(&ev).unwrap();
+    assert_eq!(line["woundDown"], "turn_usd");
+    let back: LoopEvent = serde_json::from_value(line).unwrap();
+    assert_eq!(back.to_turn_outcome(), Some(end));
 }
 
 /// `ev`'s JSON line, changed by `edit` as a newer haest might write it, read back.
@@ -100,7 +119,8 @@ fn read_edited(ev: LoopEvent, edit: impl FnOnce(&mut Value)) -> serde_json::Resu
 
 /// A word a newer haest adds never loses an event: a stop reason this haest
 /// does not know reads as `error` (never a clean finish), a limit set by a
-/// setting it does not know as none (the turn's `error` still says it), and a
+/// setting it does not know as none (the turn's `error` still says it), a
+/// meter it does not know as no wind-down, and a
 /// media part of a kind it does not know is left out, the message kept. The
 /// words on their own stay strict.
 #[test]
@@ -108,16 +128,17 @@ fn a_word_a_newer_haest_adds_keeps_the_event() {
     let end = TurnOutcome::error(StopReason::MaxTokens, "past the moon")
         .with_limit(Limit::TurnSteps(40))
         .with_error_kind(ErrorKind::RateLimited);
-    let end = read_edited(LoopEvent::turn_end(&end, Usage::default(), 9), |v| {
+    let end = read_edited(LoopEvent::turn_end(end, Usage::default(), 9), |v| {
         v["stopReason"] = "paused".into();
         v["limit"] = serde_json::json!({"setting": "max_moons", "value": 1});
         v["errorKind"] = "moon_dust".into();
+        v["woundDown"] = "moon_phase".into();
     });
-    let end = end.as_ref().map(LoopEvent::turn_outcome);
+    let end = end.as_ref().map(LoopEvent::to_turn_outcome);
     assert!(
         matches!(
             &end,
-            Ok(Some(TurnOutcome { stop_reason: StopReason::Error, limit: None, error: Some(e), error_kind: Some(ErrorKind::Other) }))
+            Ok(Some(TurnOutcome { stop_reason: StopReason::Error, limit: None, error: Some(e), error_kind: Some(ErrorKind::Other), wound_down: None }))
                 if e == "past the moon"
         ),
         "{end:?}"

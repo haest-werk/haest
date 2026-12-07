@@ -74,7 +74,7 @@ pub(crate) fn turn_end(stop_reason: StopReason, error: Option<&str>) -> LoopEven
         Some(error) => haest::TurnOutcome::error(stop_reason, error),
         None => haest::TurnOutcome::new(stop_reason),
     };
-    LoopEvent::turn_end(&end, Usage::default(), 1)
+    LoopEvent::turn_end(end, Usage::default(), 1)
 }
 
 /// A failed turn says why, once: a failed model call through its message,

@@ -119,17 +119,22 @@ below).
   `error_kind`, the `ErrorKind` of the failed model call that ended a turn,
   with `TurnOutcome::with_error_kind`. `RunEnd` and `RunOutcome` carry it
   too, and `RunEnd` now keeps `limit` in its `run_end` record, so a stored
-  durable result says which cap stopped it. New `LoopEvent::turn_end(&end,
-  usage, duration_ms)` makes a `TurnEnd`, `LoopEvent::turn_outcome()` reads
-  its ending back, and `RunOutcome::turn_outcome()` gives a durable run's
-  ending as `Agent::run` would. On the wire `errorKind` (and a `run_end`
-  record's `limit`) is optional and left out when there is none; a line an
-  older haest wrote still reads, and a kind a newer one wrote reads as
-  `other`.
-- haest-core: a turn that answers after its wind-down notice
-  (`haest_core::wind_down`) ends `EndTurn` with no error, and its `TurnOutcome::limit`
-  (and the `TurnEnd` event's `limit`) now names the cap it wound down on. A
-  wind-down on a meter with no cap leaves it None.
+  durable result says which cap stopped it. New `LoopEvent::turn_end(end,
+  usage, duration_ms)` makes a `TurnEnd`, `LoopEvent::to_turn_outcome()`
+  reads its ending back, and `RunOutcome::to_turn_outcome()` gives a durable
+  run's ending as `Agent::run` would. On the wire `errorKind` (and a
+  `run_end` record's `limit`) is optional and left out when there is none; a
+  line an older haest wrote still reads, and a kind a newer one wrote reads
+  as `other`.
+- haest-core: `TurnOutcome::wound_down`, the `Meter` a turn was told to wind
+  down on (`haest_core::wind_down`), on every meter, whether or not a
+  setting caps it (a host's own threshold on the context's size, say). A
+  turn that answers after its wind-down notice ends `EndTurn` with no error
+  and no `limit` (no cap stopped it), and `wound_down` says it concluded
+  because it was told to. `LoopEvent::TurnEnd`, `RunEnd` and `RunOutcome`
+  carry it too; on the wire it is `"woundDown": "turn_usd"` (one word per
+  meter), left out when there is none, and a meter a newer haest added reads
+  as none.
 - haest-tools: `Ending::stopped_early()`, whether a subagent stopped before
   it finished (a cap, a wind-down, a failure, a crash), and the
   `Ending::capped(why, limit)` and `Ending::failed(why, kind)` constructors.
@@ -274,11 +279,17 @@ below).
   that builds one with a struct literal adds `error_kind: None`; every other
   host builds it with `AssistantMessage::start`.
 - haest-core: the `LoopEvent::TurnEnd` variant is now `#[non_exhaustive]`
-  and has a new field, `error_kind`. Build one with `LoopEvent::turn_end`
-  instead of a struct expression; a match on it needs `..`. `RunEnd` is now
-  `#[non_exhaustive]` and has a new field, `error_kind`; a host reads it
-  and no longer builds one. `TurnOutcome` has a new field, `error_kind`
-  (it was already `#[non_exhaustive]`).
+  and has new fields, `error_kind` and `wound_down`. Build one with
+  `LoopEvent::turn_end` instead of a struct expression; a match on it needs
+  `..`. `RunEnd` is now `#[non_exhaustive]` and has the same new fields; a
+  host reads it and no longer builds one. `TurnOutcome` has them too (it
+  was already `#[non_exhaustive]`).
+- The session file's `run_end` record gains `limit` (the cap that stopped
+  the run, which it used to drop), `errorKind` and `woundDown`, and the
+  `turn_end` event gains `errorKind` and `woundDown`. Each is left out when
+  there is none, so a run or a turn that had none writes the line it always
+  did. An older haest ignores them: it reads a stored subagent run that
+  wound down as one that answered.
 - haest-tools: `Ending::Capped(String)` is now `Ending::Capped { why, limit }`
   (`limit` the `Limit` it stopped on, when the loop named one) and
   `Ending::Failed(String)` is now `Ending::Failed { why, kind }` (`kind` the
@@ -419,16 +430,21 @@ below).
   row's end could be split across two rows (a flag's halves, an emoji and its
   skin tone). All of them now go by grapheme cluster, as the line prompt
   does, and Up and Down keep the column as drawn.
-- haest-tools: a subagent that wound down near its cap and then answered came
-  back to its parent as a normal result, so the parent read a capped member
-  as one that finished. It is now `Ending::Capped`, an error result whose
-  text ends "[the agent stopped early: it wound down near its cap
-  (`subagent_usd`)]" naming the setting. The consequence: a member that
-  wrote a good summary after the notice still reaches its parent as an
-  error result, because its work may be unfinished; the summary is in the
-  result's text. A failed member's note also names the failure's kind
-  (`rate_limited`, `payment_required`, ...), so the parent can tell a spent
-  key from a retryable error.
+- haest-tools: a subagent that wound down and then answered came back to its
+  parent as a normal result, so the parent read a capped member as one that
+  finished. It is now `Ending::Capped`, an error result whose text ends
+  "[the agent stopped early: it wound down (the turn's USD)]", naming the
+  meter, on every meter (a host's own wind-down on the context's size
+  too), also when its call is answered again from a durable run's record.
+  A member that wrote a good summary after the notice still reaches its
+  parent as an error result, because its work may be unfinished; the
+  summary is in the result's text. This is deliberate, and it changes two
+  more things: in a Code program, `tools.Agent` for such a member now
+  rejects (with that text) instead of resolving, and a typed member (a
+  `schema`) that wound down gives no value even when its answer matches the
+  schema, only the text. A failed member's note also names the failure's
+  kind (`rate_limited`, `payment_required`, ...), so the parent can tell a
+  spent key from a retryable error.
 - haest-runtime: `/compact` said nothing until the summary was written, which
   takes tens of seconds on a long conversation, and no turn runs meanwhile, so
   the terminal looked hung. It says "Compacting the conversation..." first

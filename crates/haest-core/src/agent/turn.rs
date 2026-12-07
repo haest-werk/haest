@@ -67,10 +67,12 @@ impl<'s> Turn<'s> {
         &self.usage
     }
 
-    /// The `TurnEnd` event, then the same ending for the caller.
-    pub(super) fn finish(&mut self, end: TurnOutcome, started: Instant) -> TurnOutcome {
+    /// The `TurnEnd` event, then the same ending for the caller, with the
+    /// meter the turn wound down on, when it did.
+    pub(super) fn finish(&mut self, mut end: TurnOutcome, started: Instant) -> TurnOutcome {
+        end.wound_down = self.guard.winding();
         let took = started.elapsed().as_millis() as u64;
-        (self.sink).emit(LoopEvent::turn_end(&end, self.usage.clone(), took));
+        (self.sink).emit(LoopEvent::turn_end(end.clone(), self.usage.clone(), took));
         end
     }
 }
@@ -189,10 +191,10 @@ impl Agent {
         t.record_turn();
         if matches!(msg.stop_reason, StopReason::Error | StopReason::Aborted) {
             return Some(TurnOutcome {
-                stop_reason: msg.stop_reason,
                 error: msg.error_message,
                 limit: t.refused_by.take(),
                 error_kind: msg.error_kind,
+                ..TurnOutcome::new(msg.stop_reason)
             });
         }
         self.answered(&msg, t).await
@@ -222,13 +224,9 @@ impl Agent {
             return Some(end);
         }
         if calls.is_empty() {
-            let mut end = TurnOutcome::new(answer.stop_reason);
-            // An answer after the wind-down notice: the model concluded
-            // because it was told to, and the ending names the cap.
-            if end.stop_reason == StopReason::EndTurn {
-                end.limit = t.guard.wound_down(&t.usage, self.turn_caps().as_ref());
-            }
-            return self.at_turn_end(end, t).await;
+            return self
+                .at_turn_end(TurnOutcome::new(answer.stop_reason), t)
+                .await;
         }
         self.run_tools(&[], &calls, t).await;
         if t.waiting {

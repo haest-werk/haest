@@ -268,11 +268,9 @@ impl TurnGuard {
         Some(WindingDown::of(first, &self.remedies).notice())
     }
 
-    /// The cap this turn wound down on, once it said so; None before, and
-    /// for a wind-down on a meter with no cap.
-    pub(crate) fn wound_down(&self, usage: &Usage, caps: Option<&TurnCaps>) -> Option<Limit> {
-        let meter = self.turn.winding?;
-        self.readings(usage, caps).read(meter)?.limit
+    /// The meter this turn said it is winding down on; None before it did.
+    pub(crate) fn winding(&self) -> Option<Meter> {
+        self.turn.winding
     }
 
     /// What the tools of one model answer ask: `usage` is the turn's spend as

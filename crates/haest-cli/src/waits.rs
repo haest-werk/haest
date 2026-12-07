@@ -205,7 +205,7 @@ async fn last_main_end(hub: &Hub, since: u64) -> Option<TurnOutcome> {
         };
         if frame.path.is_main()
             && let Body::Loop(ev) = &frame.body
-            && let Some(end) = ev.turn_outcome()
+            && let Some(end) = ev.to_turn_outcome()
         {
             last = Some(end);
         }

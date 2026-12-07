@@ -110,7 +110,7 @@ fn the_rows_follow_the_turn_from_its_tool_call_to_its_spend() {
     assert!(spent.contains("1.2k in / 34 out"), "spent so far: {spent}");
 
     let usage = Usage::default().with_input(5000).with_output(60);
-    let end = LoopEvent::turn_end(&haest::TurnOutcome::new(StopReason::EndTurn), usage, 1);
+    let end = LoopEvent::turn_end(haest::TurnOutcome::new(StopReason::EndTurn), usage, 1);
     assert!(fed.on(&loop_frame(4, end), now));
     assert!(!fed.row.ticking());
     assert_eq!(text(&fed.row.activity(now, 0, 200)), "", "nothing runs");
@@ -139,7 +139,7 @@ fn under_the_composer_the_rows_say_where_which_model_what_it_spent() {
     snapshot.window = Some(200_000);
     fed.on(&wire_frame(1, Outbound::Status(snapshot)), now);
     let usage = Usage::default().with_input(11_300).with_output(654);
-    let end = LoopEvent::turn_end(&haest::TurnOutcome::new(StopReason::EndTurn), usage, 1);
+    let end = LoopEvent::turn_end(haest::TurnOutcome::new(StopReason::EndTurn), usage, 1);
     fed.on(&loop_frame(2, end), now);
     let [place, spent] = fed.row.footer(80).map(|l| text(&l));
     assert!(place.starts_with("~/p/work (main)"), "{place}");
@@ -260,7 +260,7 @@ fn the_sessions_spend_includes_the_running_turns() {
     assert_eq!(shown(&fed), "$0.0005 $0.0105", "counted once");
 
     let usage = Usage::default().with_input(1200).with_cost_usd(0.0005);
-    let end = LoopEvent::turn_end(&haest::TurnOutcome::new(StopReason::EndTurn), usage, 1);
+    let end = LoopEvent::turn_end(haest::TurnOutcome::new(StopReason::EndTurn), usage, 1);
     fed.on(&loop_frame(5, end), now);
     assert_eq!(shown(&fed), "$0.0005 $0.0105", "at the end");
 }

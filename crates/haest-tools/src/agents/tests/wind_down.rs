@@ -166,34 +166,6 @@ async fn a_subagent_winds_down_on_its_own_caps_while_main_goes_on() {
     assert!(r.texts().iter().any(|t| t.contains("mid done")));
 }
 
-/// A subagent told to wind down that concludes after the notice still did
-/// not finish its work: it comes back to its parent as stopped early, an
-/// error result, naming the cap it wound down on.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_subagent_that_wound_down_comes_back_as_stopped_early() {
-    let mut r = Rig::new(
-        spawns(json!({"description": "mid", "prompt": "p"}), "ok"),
-        // Its first call takes it past 40% of its own cap and asks for a
-        // tool, so a boundary tells it to wind down; then it concludes.
-        now(|_, n| match n {
-            0 => vec![call("g", "Glob", json!({"pattern": "*"}))],
-            _ => say("what I have"),
-        }),
-        SubagentCaps {
-            usd: CALL_USD * 2.2,
-            ..caps()
-        },
-    );
-    r.adjust(wind_down_at(0.4));
-    r.turn("go").await;
-    assert_eq!(r.ids("guard").len(), 1, "it was told to wind down");
-    let (answer, is_error) = r.tool_results().remove(0);
-    assert!(answer.contains("what I have"), "{answer}");
-    assert!(answer.contains("stopped early"), "{answer}");
-    assert!(answer.contains("subagent_usd"), "{answer}");
-    assert!(is_error, "{answer}");
-}
-
 /// Warns the human at a turn's second model call.
 struct SecondCall;
 
@@ -282,3 +254,5 @@ async fn a_subagent_stopped_at_its_own_cap_carries_the_hosts_remedy_for_that_cap
     assert!(answer.contains("REMEDY-SUBAGENT"), "{answer}");
     assert!(!answer.contains("REMEDY-TURN"), "{answer}");
 }
+
+mod stopped;

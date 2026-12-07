@@ -214,7 +214,7 @@ fn the_status_row_follows_the_stream() {
     assert!(rows[2].starts_with('─'), "{running}");
 
     let end = LoopEvent::turn_end(
-        &haest::TurnOutcome::new(StopReason::EndTurn),
+        haest::TurnOutcome::new(StopReason::EndTurn),
         Usage::default().with_input(4321).with_output(98),
         1,
     );

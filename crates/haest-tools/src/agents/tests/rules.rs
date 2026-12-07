@@ -2,9 +2,7 @@
 //! child's cost reaches the parent's turn, the ledger is charged once), and
 //! StopAgent plus the post office's refusals.
 
-use haest_core::{
-    LoopEvent, StopReason, TurnOutcome, caps::SubagentCaps, messages::ErrorKind, remedy::Limit,
-};
+use haest_core::{LoopEvent, caps::SubagentCaps};
 use serde_json::json;
 
 use super::{
@@ -12,7 +10,7 @@ use super::{
     script::call,
     support::{CALL_USD, Rig, agent, now, say, spawns},
 };
-use crate::agents::{AgentDirectory, AgentError, AgentRef, Ending, run};
+use crate::agents::{AgentDirectory, AgentError, AgentRef};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_childs_spend_counts_in_the_parents_turn_and_is_charged_to_the_ledger_once() {
@@ -85,34 +83,6 @@ async fn a_subagent_that_stopped_early_comes_back_as_an_error_result() {
     let (answer, is_error) = r.tool_results().remove(0);
     assert!(answer.contains("stopped early"), "{answer}");
     assert!(is_error, "{answer}");
-}
-
-/// A subagent whose model call failed tells its parent what sort of failure
-/// it was (a spent key is not worth a retry), and the host reads the sort
-/// on its ending; one that wound down names the cap it wound down on.
-#[test]
-fn a_stopped_early_subagent_names_its_failures_sort_and_its_wind_downs_cap() {
-    let failed = TurnOutcome::error(StopReason::Error, "no credit")
-        .with_error_kind(ErrorKind::PaymentRequired);
-    let ending = run::ending(Some(&failed), None);
-    let kind = Some(ErrorKind::PaymentRequired);
-    assert!(
-        matches!(&ending, Ending::Failed { kind: k, .. } if *k == kind),
-        "{ending:?}"
-    );
-    let text = run::answer("partial", Some(&failed), &ending);
-    assert!(text.contains(ErrorKind::PaymentRequired.as_str()), "{text}");
-
-    let limit = Limit::SubagentUsd(0.5);
-    let wound = TurnOutcome::new(StopReason::EndTurn).with_limit(limit);
-    let ending = run::ending(Some(&wound), None);
-    assert!(ending.stopped_early());
-    assert!(matches!(&ending, Ending::Capped { limit: l, .. } if *l == Some(limit)));
-    let text = run::answer("summary", Some(&wound), &ending);
-    assert!(text.contains(limit.setting()), "{text}");
-
-    let answered = TurnOutcome::new(StopReason::EndTurn);
-    assert_eq!(run::ending(Some(&answered), None), Ending::Answered);
 }
 
 /// ... and one that finished is not.

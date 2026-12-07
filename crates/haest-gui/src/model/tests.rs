@@ -99,7 +99,7 @@ fn result(c: &ToolCall, content: &str, error: bool, ms: u64) -> LoopEvent {
 
 fn turn_end() -> LoopEvent {
     LoopEvent::turn_end(
-        &haest::core::TurnOutcome::new(StopReason::EndTurn),
+        haest::core::TurnOutcome::new(StopReason::EndTurn),
         Usage::default(),
         0,
     )

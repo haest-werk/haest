@@ -326,3 +326,5 @@ fn a_share_outside_zero_to_one_is_refused() {
     assert!(WindDown::at(1.0).unwrap().is_on());
     assert!(!WindDown::default().is_on());
 }
+
+mod ending;

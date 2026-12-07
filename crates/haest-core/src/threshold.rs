@@ -86,6 +86,7 @@ mod sites;
 #[cfg(test)]
 mod tests;
 mod watch;
+mod wire;
 
 use std::fmt;
 
@@ -93,6 +94,7 @@ pub use sites::{LedgerSite, NUDGE_SHARE, TurnSite, WARN_SHARE};
 pub(crate) use sites::{WAY_OUT, minutes};
 pub(crate) use watch::Parts;
 pub use watch::{NotServed, Site, Thresholds, Watch};
+pub(crate) use wire::{meter_or_none, meter_word};
 
 use crate::remedy::{Limit, Remedies};
 

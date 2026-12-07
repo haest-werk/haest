@@ -82,14 +82,15 @@ pub enum Ending {
     Stopped,
     /// The turn that started it, a foreground member's caller, was cancelled.
     CallerCancelled,
-    /// A cap stopped its turn, or it wound down near one
+    /// A cap stopped its turn, or it was told to wind down
     /// ([`wind_down`](haest_core::wind_down)) and concluded with what it had.
     /// Made with [`Ending::capped`].
     #[non_exhaustive]
     Capped {
-        /// Which cap, as the loop said it.
+        /// Which cap, as the loop said it, or the meter it wound down on.
         why: String,
-        /// The cap, when the loop named one.
+        /// The cap that stopped it, when the loop named one; None for a
+        /// wind-down, which no cap stopped.
         limit: Option<Limit>,
     },
     /// Its turn failed (a model error, a refusal) or ended with no answer.
