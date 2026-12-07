@@ -6,7 +6,7 @@ use std::borrow::Cow;
 
 use haest::{
     mods::{
-        __private::shown::{Part, heading},
+        __private::shown::{INDENT, Part, heading},
         ApprovalRequest,
     },
     wire::AskKind,
@@ -74,9 +74,10 @@ fn drawn(parts: &Parts) -> String {
     drawn.join("\n")
 }
 
-/// `text` with each line after its first indented under it.
+/// `text` with each line after its first indented under it, by the
+/// [`INDENT`] an ask's rows are measured after.
 fn indented(text: &str) -> String {
-    text.replace('\n', "\n  ")
+    text.replace('\n', &format!("\n{}", " ".repeat(INDENT)))
 }
 
 #[cfg(test)]

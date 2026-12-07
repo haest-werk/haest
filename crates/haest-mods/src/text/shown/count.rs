@@ -16,7 +16,7 @@ pub struct Left {
 impl Left {
     /// What leaving out `hidden` leaves out.
     #[must_use]
-    pub fn of(hidden: &str) -> Self {
+    pub(super) fn of(hidden: &str) -> Self {
         let ends = hidden.matches('\n').count();
         Self {
             chars: hidden.chars().count() - ends,
@@ -130,7 +130,7 @@ fn more(n: usize, what: &str) -> String {
 
 /// `n` of `what`: `1 character`, `0 line ends`.
 #[must_use]
-pub fn of(n: usize, what: &str) -> String {
+pub(super) fn of(n: usize, what: &str) -> String {
     format!("{n} {what}{}", plural(n))
 }
 

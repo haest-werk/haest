@@ -12,11 +12,14 @@ pub const INDENT: usize = 2;
 /// one is wide (a CJK terminal draws it in 2), and at least 1 (a mark it
 /// measures as none draws in one where it has nothing to draw on).
 #[must_use]
-pub fn cells(c: char) -> usize {
+fn cells(c: char) -> usize {
     c.width_cjk().map_or(1, |w| w.clamp(1, 2))
 }
 
-/// The columns `text`, one row of it, takes: its characters' [`cells`].
+/// The columns `text`, one row of it, takes: each character's as
+/// `unicode-width` gives it where an ambiguous one is wide (a CJK
+/// terminal draws it in 2), and at least 1 (a mark it measures as none
+/// draws in one where it has nothing to draw on).
 #[must_use]
 pub fn columns(text: &str) -> usize {
     text.chars().map(cells).sum()
@@ -35,7 +38,7 @@ pub fn columns(text: &str) -> usize {
 /// the row. A prefix of the rows is how the text up to their end is
 /// drawn: [`super::shown`] cuts only where a row starts.
 #[must_use]
-pub fn row_starts(line: &str, cols: usize, first: usize) -> Vec<usize> {
+pub(super) fn row_starts(line: &str, cols: usize, first: usize) -> Vec<usize> {
     let mut starts = vec![0];
     // Columns used, and where the row may break: right after its last
     // space (the columns before the line's, if any, to start with), with
@@ -80,7 +83,7 @@ pub(super) fn first_row_empty(text: &str, cols: usize, first: usize) -> bool {
 /// columns and every other after `rest` (the [`INDENT`] in a question,
 /// none after a numbered row's gutter).
 #[must_use]
-pub fn drawn_rows(text: &str, cols: usize, first: usize, rest: usize) -> usize {
+pub(super) fn drawn_rows(text: &str, cols: usize, first: usize, rest: usize) -> usize {
     let at = |n: usize| if n == 0 { first } else { rest };
     let rows = text.split('\n').enumerate();
     rows.map(|(n, line)| row_starts(line, cols, at(n)).len())

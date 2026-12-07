@@ -14,7 +14,7 @@ use crate::text::approval_preview;
 
 /// What ends a numbered row's gutter, between its line's number and its
 /// text: `  12 │ rm -rf ./build`.
-pub const BAR: &str = " │ ";
+pub(super) const BAR: &str = " │ ";
 
 /// The gutter before each row haest wraps: the indent, then, for a
 /// numbered text, a line's number right-aligned (blank on a row that goes
@@ -83,7 +83,7 @@ impl Gutter {
 
 /// `text`, a tool's name, a description or a command an ask holds, as
 /// the question numbers it: [`approval_preview`], in rows after a gutter
-/// (the indent, the line's number on its first row, then [`BAR`]), at
+/// (the indent, the line's number on its first row, then ` │ `), at
 /// most `rows` of them on a screen `cols` wide. A longer one keeps what
 /// fits of its start in the larger half of the rows its count leaves, and
 /// of its end in the rest, each row numbered as it is in the whole text,

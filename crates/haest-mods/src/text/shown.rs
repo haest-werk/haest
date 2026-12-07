@@ -16,13 +16,13 @@ mod rows;
 use std::borrow::Cow;
 
 pub use about::{ALLOWED, About};
-pub use count::{Above, Left, of};
-pub use numbered::{BAR, block, numbered};
-pub use rows::{INDENT, cells, columns, drawn_rows, row_starts};
+pub use count::{Above, Left};
+pub use numbered::{block, numbered};
+pub use rows::{INDENT, columns};
 
 use self::{
-    count::count,
-    rows::{first_row_empty, head_end, tail_start},
+    count::{count, of},
+    rows::{drawn_rows, first_row_empty, head_end, tail_start},
 };
 use super::approval_preview;
 
@@ -109,7 +109,8 @@ impl Part {
 /// `text`, a tool's name, a description or a command an ask holds, as a
 /// terminal shows it: [`approval_preview`], cut to at most `rows` rows
 /// `cols` wide, its first line after `first` columns and the rest after
-/// the [`INDENT`] ([`row_starts`]). A longer one keeps what fits of its
+/// the [`INDENT`], each row breaking after the last space that fits, as
+/// the TUI's pane breaks text. A longer one keeps what fits of its
 /// start in the larger half of the rows its count leaves, and of its end
 /// in the rest, and says on a line of its own between them what it leaves
 /// out (`⟨412 more lines, 9120 characters⟩`), `above` saying where else
@@ -197,3 +198,6 @@ pub fn command(text: &str, rows: usize, cols: usize, above: Above) -> Part {
 pub fn whole_command(text: &str) -> Part {
     command(text, usize::MAX, ABOUT_COLS, Above::Nothing)
 }
+
+#[cfg(test)]
+mod tests;

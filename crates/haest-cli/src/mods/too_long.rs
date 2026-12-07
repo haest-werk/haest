@@ -1,7 +1,6 @@
 //! Asks too long for a screen, for the tests of every terminal surface
 //! that draws one, and how many rows of a screen a text takes.
 
-use haest::mods::__private::shown::BAR;
 use unicode_width::UnicodeWidthChar;
 
 use super::Screen;
@@ -117,6 +116,10 @@ pub(crate) fn terminal_rows(text: &str, cols: usize) -> Vec<String> {
     }
     rows
 }
+
+/// What ends a numbered row's gutter, as the human reads it on the
+/// screen: `  12 │ rm -rf ./build`.
+const BAR: &str = " │ ";
 
 /// The numbered rows in `text` ([`BAR`]), in order: each line's number
 /// and its text, the rows that go on a line ([`BAR`] after no number)

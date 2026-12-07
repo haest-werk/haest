@@ -258,7 +258,7 @@ fn a_line_about_an_ask_keeps_what_fits_among_its_words() {
 
 /// The rows a terminal `cols` wide draws `text` in, breaking a row
 /// anywhere, an ambiguous character as wide as a CJK terminal draws it.
-fn terminal_rows(text: &str, cols: usize) -> Vec<String> {
+pub(crate) fn terminal_rows(text: &str, cols: usize) -> Vec<String> {
     use unicode_width::UnicodeWidthChar as _;
     let mut rows = Vec::new();
     for line in text.split('\n') {
