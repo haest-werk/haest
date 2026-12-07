@@ -117,8 +117,9 @@ pub(super) struct Members {
     /// Members reopened as many times as one may be, capped again.
     used_up: HashSet<String>,
     /// Members running when the kept ones were let go (`clear_kept`): never
-    /// kept after. A name is one member while it stays taken; one whose
-    /// start was refused frees its name and leaves this set (`forget`).
+    /// kept after. A name is one member while it stays taken; a spawn whose
+    /// start was refused (it never ran) frees its name and leaves this set
+    /// (`forget`).
     let_go: HashSet<String>,
 }
 

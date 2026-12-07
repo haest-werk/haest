@@ -54,9 +54,9 @@ impl Members {
     }
 
     /// Every kept member leaves (a fresh conversation), and none running
-    /// now (a reopen too) is kept when it stops at a cap later; one whose
-    /// start is refused instead frees its name for a fresh member, which is
-    /// kept as any is ([`forget`](Members::forget)).
+    /// now (a reopen too) is kept when it stops at a cap later; a spawn
+    /// whose start is refused (it never ran) instead frees its name for a
+    /// fresh member, which is kept as any is ([`forget`](Members::forget)).
     pub(in crate::agents) fn clear_kept(&mut self) {
         self.kept.clear();
         let running = self.live.iter().map(|m| m.me.name.clone());
