@@ -104,7 +104,7 @@ impl RefusedTools {
 /// What the model reads for a call of a refused tool.
 fn refusal(name: &str) -> ToolError {
     ToolError::Input(format!(
-        "Refused: {name} is disabled for this session by the user. Do not call it again; find another way or ask the user."
+        "Refused: {name} is disabled for this conversation by the user. Do not call it again; find another way or ask the user."
     ))
 }
 
@@ -196,15 +196,15 @@ pub(crate) fn disable<U: Ui>(rt: &Runtime<U>, name: &str) {
     if name.is_empty() {
         let off = rt.refused_tools();
         let text = if off.is_empty() {
-            "No tool is disabled for this session.".to_string()
+            "No tool is disabled in this conversation.".to_string()
         } else {
-            format!("Disabled for this session: {}", off.join(", "))
+            format!("Disabled in this conversation: {}", off.join(", "))
         };
         return rt.hooks().info(&text);
     }
     match rt.set_tool_refused(name, true) {
         Ok(true) => rt.hooks().info(&format!(
-            "{name} is disabled for this session: every call of it is refused. /enable-tool {name} takes it back."
+            "{name} is disabled: every call of it is refused, also after /clear and on resume. /enable-tool {name} takes it back."
         )),
         Ok(false) => rt.hooks().info(&format!("{name} was disabled already.")),
         Err(e) => not_a_tool(rt, &e),
@@ -215,7 +215,7 @@ pub(crate) fn disable<U: Ui>(rt: &Runtime<U>, name: &str) {
 pub(crate) fn enable<U: Ui>(rt: &Runtime<U>, name: &str) {
     if name.is_empty() {
         return rt.hooks().error(
-            "Usage: /enable-tool <name>. /disable-tool lists the tools disabled for this session.",
+            "Usage: /enable-tool <name>. /disable-tool lists the tools disabled in this conversation.",
         );
     }
     match rt.set_tool_refused(name, false) {

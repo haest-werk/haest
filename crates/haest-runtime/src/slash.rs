@@ -82,7 +82,7 @@ pub const BUILTIN_COMMANDS: &[BuiltinCommand] = &[
     builtin("apply", "Write the sandbox's changes to the project", None),
     builtin(
         "disable-tool",
-        "Refuse every call of a tool for this session, or list the refused ones",
+        "Refuse every call of a tool, kept across /clear and resume, or list the refused ones",
         Some("name"),
     ),
     builtin("enable-tool", "Take back a /disable-tool", Some("name")),
@@ -90,7 +90,7 @@ pub const BUILTIN_COMMANDS: &[BuiltinCommand] = &[
     builtin("exit", "End the conversation", None),
 ];
 
-const HELP: &str = "Commands: /model [provider:model], /effort [level|default], /budget [usd | tokens <n>], /compact, /btw <question>, /clear, /skills, /changes and /apply (sandbox edits to disk), /disable-tool [name] and /enable-tool <name> (refuse a tool for this session), /<skill> [args], /exit";
+const HELP: &str = "Commands: /model [provider:model], /effort [level|default], /budget [usd | tokens <n>], /compact, /btw <question>, /clear, /skills, /changes and /apply (sandbox edits to disk), /disable-tool [name] and /enable-tool <name> (refuse a tool, kept across /clear and resume), /<skill> [args], /exit";
 
 /// What `/btw` with no question says.
 pub(crate) const BTW_USAGE: &str =

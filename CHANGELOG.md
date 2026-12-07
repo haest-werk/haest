@@ -82,10 +82,12 @@ below).
   refused tool stays in the list the model is offered (so the provider's
   prompt cache holds) and every call of it, main's, a subagent's or a Code
   program's, is answered as refused before any mod or approval is asked.
-  This is not haest-mods' `Mod::disabled_tools`, which hides a tool from the
-  list. `/disable-tool` alone lists the refused ones. The
-  set is the conversation's: a `/clear` keeps it and the session file saves
-  it, so a resume does too. A name the conversation has no tool of is the
+  Any tool the conversation has may be refused, a deferred one and
+  ToolSearch and CallTool included. This is not haest-mods'
+  `Mod::disabled_tools`, which hides a tool from the list. `/disable-tool`
+  alone lists the refused ones. The set is the conversation's: a `/clear`
+  keeps it and the session file saves it, so a resume does too. A name the
+  conversation has no tool of is the
   new `UnknownTool` error, which lists the real ones. `ask` is no tool here:
   asking is ANVIL, turned off with the `anvil` setting.
 - haest-core: `SessionRecord::RefusedTools`, a `refused_tools` line in the
@@ -235,6 +237,12 @@ below).
   file. A haest older than this one skips it and resumes such a session
   without the edit: the messages as they were before it, the later ones
   after them.
+- The session file has a new record kind, `refused_tools` (haest-core's
+  `SessionRecord::RefusedTools`), written when the set of refused tools
+  changes (`/disable-tool`, `/enable-tool`, haest-runtime's
+  `Runtime::set_tool_refused`), and at a `/clear` while one is refused. A
+  haest older than this one skips it and resumes such a session with every
+  tool callable.
 - haest-core: `AssistantMessage` has a new public field, `error_kind`. A host
   that builds one with a struct literal adds `error_kind: None`; every other
   host builds it with `AssistantMessage::start`.
