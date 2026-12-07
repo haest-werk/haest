@@ -78,9 +78,10 @@ pub struct TurnSummary {
     /// The meter it was told to wind down on (`the turn's USD`), when it
     /// was: it concluded with what it had, its work maybe unfinished.
     pub wound_down: Option<String>,
-    /// How the person goes on, when a turn cap stopped it: the next message
-    /// starts a new turn under fresh caps (haest-core's
-    /// `Limit::next_turn_hint`, as haest-cli says it).
+    /// How the person goes on, when a turn cap stopped main's turn: the
+    /// next message starts a new turn under fresh caps (haest-core's
+    /// `Limit::next_turn_hint`, as haest-cli says it). Never on a
+    /// subagent's: the person's message goes to main.
     pub hint: Option<&'static str>,
 }
 
@@ -212,6 +213,18 @@ impl Stream {
         });
     }
 
+    /// `hint` under the turn end just pushed: how the person goes on, for
+    /// main's turn only, which the session knows.
+    pub(super) fn hint(&mut self, hint: &'static str) {
+        let Some(ix) = self.items.len().checked_sub(1) else {
+            return;
+        };
+        if let ItemKind::TurnEnd(end) = &mut self.items[ix].kind {
+            end.hint = Some(hint);
+            self.touch(ix);
+        }
+    }
+
     fn touch(&mut self, ix: usize) {
         self.next_rev += 1;
         self.items[ix].rev = self.next_rev;
@@ -327,7 +340,6 @@ impl Stream {
                 error,
                 error_kind,
                 wound_down,
-                limit,
                 ..
             } => {
                 self.close_live();
@@ -340,7 +352,7 @@ impl Stream {
                     error: error.clone(),
                     error_kind: error_kind.map(|k| k.as_str().to_string()),
                     wound_down: wound_down.map(|m| m.to_string()),
-                    hint: limit.and_then(|l| l.next_turn_hint()),
+                    hint: None,
                 }));
             }
             // A newer event this build does not know: nothing to show.

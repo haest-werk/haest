@@ -120,6 +120,33 @@ async fn a_call_a_turn_waits_on_ends_on_the_call_the_client_holds() {
     assert_eq!(ended.last().unwrap()["status"], "completed", "{told:#?}");
 }
 
+/// A turn a turn cap stopped tells the human why and how to go on (haest's
+/// stop text says only why: an agent reads it too); a turn the request cap
+/// stopped says why alone.
+#[tokio::test]
+async fn a_turn_a_turn_cap_stopped_says_a_message_goes_on() {
+    use haest_core::remedy::Limit;
+    let stopped = |limit| {
+        let mut end =
+            haest_core::TurnOutcome::error(StopReason::MaxTokens, "Turn stopped: capped.");
+        end.limit = Some(limit);
+        LoopEvent::turn_end(end, Usage::default(), 1)
+    };
+    let hint = "Post a message to continue; the turn caps reset each turn.";
+    for (limit, hinted) in [
+        (Limit::TurnSteps(3), true),
+        (Limit::RequestTokens(9), false),
+    ] {
+        let told = forwarded(&[], &Announced::default(), async |forward| {
+            say(forward, [stopped(limit)]);
+        })
+        .await;
+        let text = serde_json::to_string(&told).unwrap();
+        assert!(text.contains("Turn stopped: capped."), "{told:#?}");
+        assert_eq!(text.contains(hint), hinted, "{limit:?}: {told:#?}");
+    }
+}
+
 /// A turn's end lets go of the calls of it that never got a result (a
 /// failed answer's): an ask under the id of one is never shown on it.
 #[tokio::test]

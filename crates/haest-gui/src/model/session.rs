@@ -224,6 +224,17 @@ impl SessionModel {
             self.asks.retain(|a| matches!(a.id, AskId::Approval(_)));
         }
         self.stream_mut(agent).event(ev);
+        // How the person goes on, under main's turn only: the composer
+        // writes to main, and a subagent's turn stops at a turn cap too
+        // (`max_repeats`, `max_turn_tokens`).
+        if agent == MAIN
+            && let LoopEvent::TurnEnd {
+                limit: Some(limit), ..
+            } = ev
+            && let Some(hint) = limit.next_turn_hint()
+        {
+            self.stream_mut(MAIN).hint(hint);
+        }
         self.timeline_mut(agent).event(ev, ts);
     }
 

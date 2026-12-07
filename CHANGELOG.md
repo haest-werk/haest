@@ -503,9 +503,11 @@ below).
   result, so a capped subagent invited its parent to message it, which
   nothing let it do. The stop text now says only what stopped the turn
   (and the host's remedy). The words are `Limit::next_turn_hint` now (new):
-  the `haest` command's renderer and haest-gui's turn end show them under a
-  turn a turn cap stopped, read off the `TurnEnd` event's `limit`, as a host
-  with its own UI can.
+  the `haest` command's renderer, haest-acp's notice and haest-gui's turn
+  end show them under a turn of main's a turn cap stopped, read off the
+  `TurnEnd` event's `limit`, as a host with its own UI can. Main's only: a
+  subagent's turn can stop at `max_repeats` or `max_turn_tokens` too, and
+  the person's next message goes to main.
 - haest-tools: a spawn whose host callbacks panicked while its agent was
   built (after `SubagentParent::start_member` started the host's run) never
   gave that run its `MemberRun::end`: the panic went to the caller as

@@ -1,5 +1,7 @@
 //! The stream: a live answer, its tool cards and their input previews.
 
+use haest::core::{TurnOutcome, remedy::Limit};
+
 use super::*;
 
 #[test]
@@ -112,17 +114,28 @@ fn a_turn_end_says_a_wind_down_and_a_failures_sort() {
     assert!(!how[2].contains("stopped early"), "{how:?}");
 }
 
+/// A turn end `limit` stopped (None: no limit did).
+fn stopped(limit: Option<Limit>) -> LoopEvent {
+    let mut end = TurnOutcome::error(StopReason::MaxTokens, "Turn stopped: capped.");
+    end.limit = limit;
+    LoopEvent::turn_end(end, Usage::default(), 0)
+}
+
+/// The hint under each turn end in `agent`'s stream.
+fn hints(s: &SessionModel, agent: &str) -> Vec<Option<&'static str>> {
+    (s.stream(agent).unwrap().items.iter())
+        .filter_map(|i| match &i.kind {
+            ItemKind::TurnEnd(end) => Some(end.hint),
+            _ => None,
+        })
+        .collect()
+}
+
 /// A turn a turn cap stopped tells the person how to go on, in haest-cli's
 /// words (haest's own stop text does not: an agent reads it too); a turn
 /// another limit stopped, or none, does not.
 #[test]
 fn a_turn_a_turn_cap_stopped_says_a_message_goes_on() {
-    use haest::core::{TurnOutcome, remedy::Limit};
-    let stopped = |limit| {
-        let mut end = TurnOutcome::error(StopReason::MaxTokens, "Turn stopped: capped.");
-        end.limit = limit;
-        LoopEvent::turn_end(end, Usage::default(), 0)
-    };
     let mut s = session();
     let limits = [
         Some(Limit::TurnSteps(3)),
@@ -130,14 +143,21 @@ fn a_turn_a_turn_cap_stopped_says_a_message_goes_on() {
         None,
     ];
     feed(&mut s, limits.map(stopped).to_vec());
-    let hints: Vec<Option<&str>> = (s.stream(MAIN).unwrap().items.iter())
-        .filter_map(|i| match &i.kind {
-            ItemKind::TurnEnd(end) => Some(end.hint),
-            _ => None,
-        })
-        .collect();
     let hint = "Post a message to continue; the turn caps reset each turn.";
-    assert_eq!(hints, [Some(hint), None, None]);
+    assert_eq!(hints(&s, MAIN), [Some(hint), None, None]);
+}
+
+/// A subagent's turn stopped by a turn cap (`max_repeats` and
+/// `max_turn_tokens` stop a subagent too) gets no hint: the person's next
+/// message goes to main, not to it.
+#[test]
+fn a_subagents_turn_a_turn_cap_stopped_gets_no_hint() {
+    let mut s = session();
+    let ends = [Limit::Repeats(3), Limit::TurnTokens(9)].map(|l| stopped(Some(l)));
+    for (seq, ev) in (1..).zip(ends) {
+        s.apply(&frame(seq, 1000, Path::subagent("a1"), ev));
+    }
+    assert_eq!(hints(&s, "a1"), [None, None]);
 }
 
 #[test]

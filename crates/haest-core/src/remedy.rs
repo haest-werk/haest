@@ -114,12 +114,16 @@ impl Limit {
         }
     }
 
-    /// What a front end shows a person under a turn this limit stopped,
-    /// when it is a turn cap: the next message starts a new turn, under
-    /// fresh caps. None for every other limit. haest's own stop text never
-    /// says it, since an agent reads that too (a subagent's stop is its
-    /// parent's result); a front end reads the limit off
-    /// [`LoopEvent::TurnEnd`](crate::LoopEvent::TurnEnd).
+    /// What a front end shows a person under a turn of main's (the
+    /// conversation's own agent) this limit stopped, when it is a turn cap:
+    /// the next message starts a new turn, under fresh caps. None for every
+    /// other limit. haest's own stop text never says it, since an agent
+    /// reads that too (a subagent's stop is its parent's result); a front
+    /// end reads the limit off [`LoopEvent::TurnEnd`](crate::LoopEvent::TurnEnd).
+    ///
+    /// For main's turn only: a subagent's `TurnEnd` can carry
+    /// [`Repeats`](Self::Repeats) and [`TurnTokens`](Self::TurnTokens) too,
+    /// and the person's next message goes to main, not to it.
     ///
     /// ```
     /// use haest_core::remedy::Limit;
