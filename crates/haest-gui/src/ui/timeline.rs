@@ -26,7 +26,7 @@ use gpui_kit_assets::IconName;
 
 use super::{fmt_ms, fmt_spend, fmt_tokens};
 use crate::{
-    model::{CacheSplit, Conn, MAIN, ModelCall, SessionModel, ToolBar, Turn},
+    model::{CacheSplit, Conn, MAIN, ModelCall, SessionModel, ToolBar, Turn, timeline::brief},
     store::Store,
 };
 
@@ -467,11 +467,7 @@ fn track(
         meta.push(fmt_spend(usd, u.estimated));
     }
     // Line one says how it ended when that was not the model finishing.
-    let ending = if turn.end_ts.is_none() {
-        Some("running".to_string())
-    } else {
-        turn.ending()
-    };
+    let ending = turn.ending();
     // Two lanes at least: the label's two lines fit its own track.
     let lanes = turn.lanes().max(2);
     let frac = |ts: u64| ((ts.saturating_sub(turn.start_ts) as f64 - start) / span) as f32;
@@ -526,7 +522,8 @@ fn track(
                         .text_xs()
                         .child(div().flex_none().child(format!("Turn {}", turn.number)))
                         .when_some(ending, |el, e| {
-                            // The column cuts a long ending (a cap's name): whole on hover.
+                            // The column fits the head (`capped`); the whole (the cap's setting) on hover.
+                            let head = brief(&e).to_string();
                             let tip: SharedString = e.into();
                             el.child(
                                 div()
@@ -534,7 +531,7 @@ fn track(
                                     .min_w_0()
                                     .truncate()
                                     .text_color(t.muted_foreground)
-                                    .child(tip.clone())
+                                    .child(head)
                                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)),
                             )
                         })

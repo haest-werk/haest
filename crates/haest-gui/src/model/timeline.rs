@@ -84,13 +84,24 @@ impl Turn {
     }
 
     /// How it ended, when that was not the model finishing: the cap that
-    /// stopped it or the stop reason, as the stream's turn end says it.
-    /// None while it runs.
+    /// stopped it or the stop reason, as the stream's turn end says it;
+    /// `running` while it runs. None for a turn the model finished.
     pub fn ending(&self) -> Option<String> {
+        if self.end_ts.is_none() {
+            return Some("running".into());
+        }
         let reason = self.stop_reason.as_deref();
         let reason = reason.filter(|r| *r != StopReason::EndTurn.as_str())?;
         Some(stop_words(reason, self.limit))
     }
+}
+
+/// The head of a turn's [`ending`](Turn::ending) that fits its track's
+/// label: the ending without its detail in parentheses, so a cap's label
+/// (`capped (max_turn_steps)`, haest-core's `Limit::stop_label`) reads
+/// `capped`. The whole ending is the label's tooltip.
+pub fn brief(ending: &str) -> &str {
+    ending.split_once(" (").map_or(ending, |(head, _)| head)
 }
 
 /// Of a call's input, the shares the prompt cache served, wrote, and the

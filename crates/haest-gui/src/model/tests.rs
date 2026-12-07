@@ -102,11 +102,11 @@ fn turn_end() -> LoopEvent {
     LoopEvent::turn_end(TurnOutcome::new(StopReason::EndTurn), Usage::default(), 0)
 }
 
-/// A turn end `limit` stopped (None: no limit did). A cap stop ends
-/// `max_tokens`, as the model's own output limit does.
-fn stopped(limit: Option<Limit>) -> LoopEvent {
-    let mut end = TurnOutcome::error(StopReason::MaxTokens, "Turn stopped: capped.");
-    end.limit = limit;
+/// A turn end the cap `limit` stopped, with its stop text: `max_tokens`,
+/// as a turn cap's or the budget's is, and as the model's own output limit
+/// ends one ([`cut_off`]).
+fn stopped(limit: Limit) -> LoopEvent {
+    let end = TurnOutcome::error(StopReason::MaxTokens, "Turn stopped: capped.").with_limit(limit);
     LoopEvent::turn_end(end, Usage::default(), 0)
 }
 

@@ -557,10 +557,14 @@ below).
   its timeline track, while the stop text under it named the cap: it ends
   with the `max_tokens` stop reason, as a turn the model's own output
   limit cut does. One a request too big stopped read "Turn ended: error".
-  Both now name the cap in haest-core's words (`Limit::stop_label`, new),
-  "capped (max_turn_steps)"; a turn the model's output limit cut still
-  says max tokens. `model::stream::TurnSummary` and `model::Turn` gain
-  the field `limit`, and `model::Turn` the method `ending`.
+  Both now name the cap in haest-core's words (`Limit::stop_label`, new):
+  the stream's line says "capped (max_turn_steps)", and the track, whose
+  label column fits less, says "capped" and the whole on hover. A turn
+  the model's output limit cut still says max tokens.
+  `model::stream::TurnSummary` and `model::Turn` gain the field `limit`,
+  `model::Turn` the method `ending` (its track's ending, `running` while
+  it runs), and `model::timeline::brief` cuts an ending to what the track
+  shows.
 - haest-cli: a turn a cap stopped said "turn stopped: Turn stopped: it made
   40 model calls, the cap is 40.": the renderer put its own "turn stopped:"
   before haest's stop text, which says that already. The stop text of a

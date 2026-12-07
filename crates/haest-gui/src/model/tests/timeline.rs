@@ -83,7 +83,7 @@ fn the_calls_of_one_batch_stack_one_lane_each_and_end_at_their_answers() {
 
 /// A turn a cap stopped names the cap on its track, though it ends
 /// `max_tokens` like a turn the model's own output limit cut; one the
-/// model finished says nothing, and a running one has no ending yet.
+/// model finished says nothing, and a running one says it runs.
 #[test]
 fn a_track_a_cap_stopped_names_the_cap_not_max_tokens() {
     let mut s = session();
@@ -92,7 +92,7 @@ fn a_track_a_cap_stopped_names_the_cap_not_max_tokens() {
         &mut s,
         vec![
             user("a"),
-            stopped(Some(steps)),
+            stopped(steps),
             user("b"),
             cut_off(),
             user("c"),
@@ -105,7 +105,21 @@ fn a_track_a_cap_stopped_names_the_cap_not_max_tokens() {
     assert_ne!(capped, cut);
     assert!(capped.contains(steps.setting()), "{endings:?}");
     assert!(cut.contains("max tokens"), "{endings:?}");
-    assert_eq!(endings[2..], [None, None]);
+    assert_eq!(endings[2], None);
+    assert!(endings[3].is_some(), "a running turn says so: {endings:?}");
+}
+
+/// The track shows an ending's head: a cap's label leaves the cap's
+/// setting for the tooltip, in the label column it would not fit; an
+/// ending without detail shows whole.
+#[test]
+fn a_track_shows_an_endings_head_and_keeps_the_cap_for_its_tooltip() {
+    use crate::model::timeline::brief;
+    let capped = Limit::TurnSteps(3).stop_label().unwrap();
+    let head = brief(&capped);
+    assert!(!head.is_empty() && capped.starts_with(head), "{head:?}");
+    assert!(!head.contains(Limit::TurnSteps(3).setting()), "{head:?}");
+    assert_eq!(brief("max tokens"), "max tokens");
 }
 
 #[test]

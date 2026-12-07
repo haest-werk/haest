@@ -113,7 +113,7 @@ fn a_turn_end_says_a_wind_down_and_a_failures_sort() {
 fn a_turn_a_cap_stopped_names_the_cap_not_max_tokens() {
     let mut s = session();
     let steps = Limit::TurnSteps(3);
-    feed(&mut s, vec![stopped(Some(steps)), cut_off()]);
+    feed(&mut s, vec![stopped(steps), cut_off()]);
     let how = hows(&s);
     assert_ne!(how[0], how[1]);
     assert!(how[0].contains(steps.setting()), "{how:?}");
@@ -146,12 +146,12 @@ fn hints(s: &SessionModel, agent: &str) -> Vec<Option<&'static str>> {
 #[test]
 fn a_turn_a_turn_cap_stopped_says_a_message_goes_on() {
     let mut s = session();
-    let limits = [
-        Some(Limit::TurnSteps(3)),
-        Some(Limit::RequestTokens(9)),
-        None,
+    let ends = vec![
+        stopped(Limit::TurnSteps(3)),
+        stopped(Limit::RequestTokens(9)),
+        cut_off(),
     ];
-    feed(&mut s, limits.map(stopped).to_vec());
+    feed(&mut s, ends);
     let hint = "Post a message to continue; the turn caps reset each turn.";
     assert_eq!(hints(&s, MAIN), [Some(hint), None, None]);
 }
@@ -162,7 +162,7 @@ fn a_turn_a_turn_cap_stopped_says_a_message_goes_on() {
 #[test]
 fn a_subagents_turn_a_turn_cap_stopped_gets_no_hint() {
     let mut s = session();
-    let ends = [Limit::Repeats(3), Limit::TurnTokens(9)].map(|l| stopped(Some(l)));
+    let ends = [Limit::Repeats(3), Limit::TurnTokens(9)].map(stopped);
     for (seq, ev) in (1..).zip(ends) {
         s.apply(&frame(seq, 1000, Path::subagent("a1"), ev));
     }
