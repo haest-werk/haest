@@ -108,7 +108,8 @@ impl View {
     }
 
     /// `frame` taken in, and what to show of it: an approval ask is a
-    /// question answered here, its end a line unless it was answered here;
+    /// question answered here, its end a line while it was open here and
+    /// not answered here;
     /// main's answer with ANVIL questions of the kinds the session asks
     /// says they are not asked here; a request refused says why; a
     /// connection's other own frames are nothing.
@@ -143,8 +144,10 @@ impl View {
                 Shown::Line(Level::Warning, format!("{}\n{ANSWER_HERE}", asked(&req)))
             }
             Outbound::ApprovalAnswered { ask, answer, .. } => {
+                let open = self.asks.contains(ask);
                 self.asks.retain(|a| a != ask);
-                if self.mine.remove(ask) {
+                // Answered here, or never asked here: no news.
+                if self.mine.remove(ask) || !open {
                     return Shown::Nothing;
                 }
                 let text = match answer {

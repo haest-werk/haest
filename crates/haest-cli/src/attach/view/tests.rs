@@ -73,6 +73,20 @@ fn an_ask_answered_elsewhere_or_withdrawn_says_so_and_closes() {
     assert_eq!(view.frame(&withdrawn), Shown::Nothing);
 }
 
+/// The answer to an ask this terminal never saw (it fell in the ring's
+/// gap), or saw end already, is no news, as its withdrawal is.
+#[test]
+fn an_answer_to_an_ask_not_open_here_is_no_news() {
+    let mut view = View::default();
+    assert_eq!(view.frame(&answered(4, 3, Answer::Allow)), Shown::Nothing);
+    view.frame(&approval_ask(5));
+    assert!(matches!(
+        view.frame(&answered(6, 5, Answer::Deny)),
+        Shown::Line(..)
+    ));
+    assert_eq!(view.frame(&answered(7, 5, Answer::Deny)), Shown::Nothing);
+}
+
 /// An answer a newer haest adds (`allow_session`) is no word this haest
 /// knows: the ask closes, and the line never says it was denied, as the
 /// call may well run.
