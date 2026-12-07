@@ -671,6 +671,10 @@ below).
   from the reply's new `limit` (Added, above); against an older haest it
   names the stop reason as before. An interrupted turn's text is no longer
   shown, as the renderer shows none.
+- haest-core: a cap's stop text counted one in the plural: "it made 1
+  model calls, the cap is 1." with `max_turn_steps = 1`, in every front
+  end. It now reads "1 model call", and the repeat and token caps' texts
+  likewise say "1 time", "1 repeat" and "1 token".
 - haest-gui: a failed model call's message read twice, in the call's
   notice and again in red under the turn end it caused. The notice says
   it, where the call failed, as the `haest` command does; the turn end

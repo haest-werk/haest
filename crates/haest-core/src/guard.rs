@@ -229,7 +229,8 @@ impl TurnGuard {
                 used: steps as f64,
                 cap: f64::from(l.max_turn_steps),
                 stop: format!(
-                    "it made {steps} model calls, the cap is {}.",
+                    "it made {}, the cap is {}.",
+                    counted(steps, "model call"),
                     l.max_turn_steps
                 ),
                 limit: l.steps_limit(),
@@ -249,7 +250,8 @@ impl TurnGuard {
                 used: tokens as f64,
                 cap: l.max_turn_tokens as f64,
                 stop: format!(
-                    "it billed {tokens} tokens, the cap is {}.",
+                    "it billed {}, the cap is {}.",
+                    counted(tokens, "token"),
                     l.max_turn_tokens
                 ),
                 limit: Limit::TurnTokens(l.max_turn_tokens),
@@ -257,4 +259,10 @@ impl TurnGuard {
         ]);
         out
     }
+}
+
+/// `1 model call`, `2 model calls`: `n`, then `noun`, with an `s` for any
+/// number but one, as a cap's stop text counts.
+fn counted(n: u64, noun: &str) -> String {
+    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
 }

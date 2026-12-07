@@ -2,7 +2,7 @@
 //! model learning nothing (an A,B,A,B cycle counts too). One count per
 //! distinct call, nudged at half the cap and stopped at it; no threshold.
 
-use super::{Gauge, TurnGuard, signature::signature};
+use super::{Gauge, TurnGuard, counted, signature::signature};
 use crate::{
     caps::TurnCaps, messages::ToolCall, remedy::Limit, threshold::NUDGE_SHARE, tool::ToolOutput,
 };
@@ -34,7 +34,11 @@ impl TurnGuard {
             .map(|Repeat { name, count, .. }| Gauge {
                 used: *count as f64,
                 cap: f64::from(cap),
-                stop: format!("{name} was called {count} times with identical input and returned the identical result each time -- haest was stuck in a loop (the cap is {cap} repeats)."),
+                stop: format!(
+                    "{name} was called {} with identical input and returned the identical result each time -- haest was stuck in a loop (the cap is {}).",
+                    counted(*count, "time"),
+                    counted(cap.into(), "repeat"),
+                ),
                 limit: Limit::Repeats(cap),
             })
             .collect()

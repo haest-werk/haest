@@ -325,3 +325,5 @@ fn counts_restored_at_u64_max_saturate() {
         (u64::MAX, u64::MAX, u64::MAX)
     );
 }
+
+mod counts;
