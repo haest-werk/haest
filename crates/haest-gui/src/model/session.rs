@@ -440,7 +440,11 @@ impl SessionModel {
     /// An approval ask waits on `call` (and haest-gui has not answered it
     /// yet): its card says so.
     pub fn holds(&self, call: CallKey<'_>) -> bool {
-        (self.asks.iter()).any(|a| a.call() == Some(call) && a.answering.is_none())
+        self.asks.iter().any(|a| {
+            a.answering.is_none()
+                && a.agent == call.agent
+                && a.tool_call_id.as_deref() == Some(call.call_id)
+        })
     }
 }
 
@@ -455,17 +459,6 @@ pub struct CallKey<'a> {
     pub agent: &'a str,
     /// The call's id, as the model and haest's frames name it.
     pub call_id: &'a str,
-}
-
-impl Ask {
-    /// The call it holds up, when the haest names it.
-    pub fn call(&self) -> Option<CallKey<'_>> {
-        let call_id = self.tool_call_id.as_deref()?;
-        Some(CallKey {
-            agent: &self.agent,
-            call_id,
-        })
-    }
 }
 
 /// How a notice at `level` shows in the stream.

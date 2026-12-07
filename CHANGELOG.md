@@ -1050,8 +1050,8 @@ terminal's question apart from an approval (Fixes, below).
 - haest-gui: `SessionModel::holds` takes a `CallKey { agent, call_id }`,
   the agent whose call it is beside the call's id, as named fields that
   cannot change places; `model::Ask` gains `agent` (`MAIN` or a
-  subagent's id, as the model's streams are keyed) and `Ask::call`, its
-  `CallKey`. Two agents' calls may share an id (Fixes, below).
+  subagent's id, as the model's streams are keyed). Two agents' calls may
+  share an id (Fixes, below).
 - haest-core: `task_board::TaskStatus` gains the variant
   `Unknown(TaskStatusWord)`, a status a newer haest added as its session
   file has it, and is `#[non_exhaustive]`: a `match` needs a `_` arm.
