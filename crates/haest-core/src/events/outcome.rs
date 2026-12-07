@@ -74,13 +74,17 @@ pub struct TurnOutcome {
     /// conversation budget stopped the turn (`limit` says which).
     pub stop_reason: StopReason,
     /// What went wrong, or which cap was hit; None for a turn that ended
-    /// normally. For [`StopReason::Error`] it is what failed; for any stop
-    /// but `Error`, a sentence that says the turn stopped and why (`Turn
+    /// normally. For [`StopReason::Error`] it is the cause alone: what
+    /// failed, or why the host stopped the turn (an `Err` from
+    /// [`before_model_call`](crate::AgentHooks::before_model_call), a mod's
+    /// stop, a threshold that stops on a reading with no `limit`). For any
+    /// stop but `Error`, a sentence that says the turn stopped and why (`Turn
     /// stopped: ...`), shown as it is. An interrupted turn
     /// ([`StopReason::Aborted`]) needs none, and a front end shows none.
     pub error: Option<String>,
     /// The cap that stopped it, when one did: a turn cap, the conversation's
-    /// budget, a request too big to send, a threshold that stops. A host
+    /// budget, a request too big to send, a threshold that stops when its
+    /// reading has one ([`Action::Stop`](crate::threshold::Action::Stop)). A host
     /// matches it (`Some(Limit::Conversation(_))`) instead of reading `error`.
     pub limit: Option<Limit>,
     /// What sort of failure ended it, when a failed model call did: the

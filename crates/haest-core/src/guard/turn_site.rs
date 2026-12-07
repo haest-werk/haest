@@ -245,9 +245,8 @@ impl TurnGuard {
     pub(super) fn threshold_stop(&self, usage: &Usage, caps: Option<&TurnCaps>) -> Option<Stop> {
         let due = self.crossed(usage, caps, Action::Stop);
         let first = due.first()?;
-        let text = format!("Turn stopped: {}", first.text());
         Some(Stop {
-            text: first.reading().remedied(text, &self.remedies),
+            text: first.remedied_text(&self.remedies),
             limit: first.reading().limit,
         })
     }

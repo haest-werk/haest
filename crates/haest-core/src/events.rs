@@ -134,9 +134,10 @@ pub enum LoopEvent {
         /// Wall-clock time of the turn.
         duration_ms: u64,
         /// Why the turn stopped, for an error or a cap
-        /// ([`TurnOutcome::error`]): for [`StopReason::Error`] what failed;
-        /// for any stop but `Error`, a sentence that says the turn stopped
-        /// and why (`Turn stopped: ...`), shown as it is.
+        /// ([`TurnOutcome::error`]): for [`StopReason::Error`] the cause
+        /// alone, what failed or why the host stopped the turn; for any stop
+        /// but `Error`, a sentence that says the turn stopped and why (`Turn
+        /// stopped: ...`), shown as it is.
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<String>,
         /// The cap that stopped it, when one did ([`TurnOutcome::limit`]):

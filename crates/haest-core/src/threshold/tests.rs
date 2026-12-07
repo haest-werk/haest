@@ -2,6 +2,8 @@
 //! and a host's own threshold in a whole turn (remind, warn, stop, the
 //! context's size).
 
+mod stops;
+
 use std::sync::Arc;
 
 use super::*;
@@ -324,23 +326,6 @@ async fn a_hosts_warning_reaches_the_human_through_the_hook_and_never_the_model(
     assert_eq!(*hooks.warnings.lock().unwrap(), ["HOST at 0.6"]);
     assert!(guard_texts(&events).is_empty());
     assert!(!sent_to_model(&p).iter().any(|m| m.contains("HOST")));
-}
-
-#[tokio::test]
-async fn a_hosts_stop_ends_the_turn_before_the_next_model_call_with_the_hosts_remedy() {
-    let p = ScriptedProvider::new(echoes(5));
-    let mine = host(Meter::Steps, Mark::at(2.0), Action::Stop, Rearm::Never);
-    let (mut agent, _) = agent(&p, capped(|c| c.max_turn_steps = 10), vec![mine]);
-    agent.map_deps(|d| {
-        d.with_remedies(Remedies::new(|limit| {
-            matches!(limit, Limit::TurnSteps(10)).then(|| "RAISE IT".into())
-        }))
-    });
-    let events = collect(&mut agent, "go").await;
-    assert_eq!(p.requests().len(), 2);
-    let (stop, _, error) = end(&events);
-    assert_eq!(stop, StopReason::MaxTokens);
-    assert_eq!(error.as_deref(), Some("Turn stopped: HOST at 2 RAISE IT"));
 }
 
 #[tokio::test]

@@ -553,6 +553,20 @@ below).
   cut. The cut now writes the line over the file's start, then cuts the
   file down to it: output printed during the cut lands after the line or
   goes with the rest.
+- haest-core: a host's threshold that stops (`Action::Stop`) on a reading
+  with no limit (`Meter::ContextTokens`, or any meter of a turn with no
+  `TurnCaps`) ended the turn `StopReason::MaxTokens` with `limit` None,
+  which `TurnOutcome` says is the model's own output limit cutting its last
+  answer, so a front end said "max tokens" above the stop's text. Such a
+  stop is the host's, and now ends as the host's other stops do (an `Err`
+  from `AgentHooks::before_model_call`, a mod's stop): `StopReason::Error`,
+  with the threshold's text alone as the error (no "Turn stopped:" before
+  it, so the `haest` command says "turn failed: <its text>"). A stop with a
+  limit still ends `MaxTokens` with it and "Turn stopped: ...". `turn_end`
+  and `run_end` say `"error"` for it, a durable run it stops stays open to
+  resume as after any error, haest-acp answers the prompt with the error,
+  and a subagent it stops ends failed, not capped. No setting or mod file
+  makes such a threshold: only a host's own Rust code.
 - haest-core: a turn a turn cap stopped (`max_turn_steps`,
   `max_turn_minutes`, `max_turn_usd`, `max_turn_tokens`, `max_repeats`)
   ended its stop text with "Post a message to continue; the turn caps reset

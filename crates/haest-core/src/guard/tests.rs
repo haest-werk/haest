@@ -197,8 +197,8 @@ fn a_cap_stop_says_what_stopped_the_turn_and_nothing_to_a_person() {
     guard.steps = 2;
     let stop = guard.stop(&Usage::default(), l.as_ref()).unwrap();
     assert_eq!(
-        stop.text,
-        "Turn stopped: it made 2 model calls, the cap is 2."
+        TurnOutcome::from(stop).error.as_deref(),
+        Some("Turn stopped: it made 2 model calls, the cap is 2.")
     );
 }
 

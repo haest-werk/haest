@@ -392,7 +392,9 @@ impl Agent {
     /// keeps it going (its stop reason, [`StopReason::MaxTokens`] when the
     /// model's output limit cut it), a cap or the conversation budget stops it
     /// ([`StopReason::MaxTokens`], with [`TurnOutcome::limit`] saying which),
-    /// a hook or the provider fails ([`StopReason::Error`]), or it is aborted.
+    /// a hook or the provider fails or the host stops it (an `Err` from a
+    /// hook, a mod's stop, a threshold that stops on a reading with no limit:
+    /// [`StopReason::Error`]), or it is aborted.
     ///
     /// A provider error, an unknown model spec and a tool that fails or
     /// panics are values, not panics: the turn goes on, or ends with a

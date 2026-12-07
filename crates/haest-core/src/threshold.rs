@@ -240,7 +240,12 @@ crate::word_enum! {
         WindDown = "wind down",
         /// Compact the conversation (the host's, before a model call).
         Compact = "compact",
-        /// End the turn before its next model call.
+        /// End the turn before its next model call:
+        /// [`StopReason::MaxTokens`](crate::StopReason::MaxTokens) with the
+        /// reading's [`limit`](Reading::limit), or
+        /// [`StopReason::Error`](crate::StopReason::Error) when it has none
+        /// (the context's tokens, any meter of a turn with no
+        /// [`TurnCaps`](crate::caps::TurnCaps)).
         Stop = "stop",
     }
 }

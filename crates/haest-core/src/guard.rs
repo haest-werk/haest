@@ -62,21 +62,30 @@ struct Gauge {
     limit: Limit,
 }
 
-/// Why a turn may not go on: what the human and the model read, and the cap
-/// behind it when one is.
+/// Why a turn may not go on: the cause in words, the host's remedy after it
+/// (what the human and the model read), and the cap behind it when one is.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Stop {
     pub text: String,
     pub limit: Option<Limit>,
 }
 
-/// How a turn a cap stopped ends: [`StopReason::MaxTokens`], the cap in
-/// words and the cap.
+/// How a turn a stop ended. With a cap behind it: [`StopReason::MaxTokens`]
+/// and that cap, the error saying the turn stopped (`Turn stopped: ...`).
+/// With none (a host's threshold on the context's tokens, or on any meter of
+/// a turn with no [`TurnCaps`]), it is the host's stop, and ends as the
+/// host's other stops do: [`StopReason::Error`] with the cause alone, as an
+/// `Err` from [`before_model_call`](crate::AgentHooks::before_model_call) and
+/// a mod's stop end it. `MaxTokens` without a limit is the model's own
+/// output limit ([`TurnOutcome::stop_reason`]).
 impl From<Stop> for TurnOutcome {
     fn from(over: Stop) -> Self {
-        TurnOutcome {
-            limit: over.limit,
-            ..TurnOutcome::error(StopReason::MaxTokens, over.text)
+        match over.limit {
+            Some(limit) => {
+                let text = format!("Turn stopped: {}", over.text);
+                TurnOutcome::error(StopReason::MaxTokens, text).with_limit(limit)
+            }
+            None => TurnOutcome::error(StopReason::Error, over.text),
         }
     }
 }
@@ -153,11 +162,8 @@ impl TurnGuard {
     /// ledger, a cap, then a threshold that stops it.
     pub(crate) fn stop(&self, usage: &Usage, caps: Option<&TurnCaps>) -> Option<Stop> {
         let ledger = self.ledger.as_ref();
-        if let Some((why, limit)) = ledger.and_then(Ledger::exhausted_at) {
-            return Some(Stop {
-                text: format!("Turn stopped: {why}"),
-                limit,
-            });
+        if let Some((text, limit)) = ledger.and_then(Ledger::exhausted_at) {
+            return Some(Stop { text, limit });
         }
         let at_cap = (self.gauges(usage, caps).iter())
             .find(|g| g.cap > 0.0 && g.used >= g.cap)
@@ -171,9 +177,8 @@ impl TurnGuard {
     /// the person's UI's to say (the `haest` command's renderer says a
     /// message goes on under fresh turn caps).
     fn stop_at(&self, g: &Gauge) -> Stop {
-        let text = format!("Turn stopped: {}", g.stop);
         Stop {
-            text: self.remedies.add_to(text, g.limit),
+            text: self.remedies.add_to(&g.stop, g.limit),
             limit: Some(g.limit),
         }
     }
