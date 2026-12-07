@@ -208,7 +208,7 @@ impl<D: Driven> Driver<D> {
                         let _ = reply.send(Err(SessionError::TurnRuns));
                     }
                     Some(Command::Snapshot(tx)) => {
-                        let queued = queued(&self.queue, &self.deferred);
+                        let queued = queued(&self.queue, &self.deferred, self.inside);
                         let now = snapshot(&self.status, State::Running, queued, self.hub.last_seq());
                         let _ = tx.send(now);
                     }

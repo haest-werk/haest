@@ -40,7 +40,6 @@ pub(crate) enum Command<D> {
     Snapshot(oneshot::Sender<Snapshot>),
     History(oneshot::Sender<History>),
     Inventory(oneshot::Sender<haest_wire::Inventory>),
-    Waiting(oneshot::Sender<usize>),
     With(Job<D>),
     Hold(oneshot::Sender<()>),
     Release,
@@ -76,6 +75,10 @@ pub(crate) struct Driver<D> {
     leftover: Option<Leftover>,
     /// Holds taken: no turn starts while any is.
     holds: usize,
+    /// What waits inside the conversation ([`Driven::waiting`]) when it was
+    /// last asked: what a snapshot counts while a turn, a host's job or an
+    /// idle tick has the conversation.
+    inside: usize,
     /// What the conversation said about itself after the last change.
     status: DrivenStatus,
     idle: Vec<oneshot::Sender<()>>,
@@ -108,6 +111,7 @@ impl<D: Driven> Driver<D> {
         ending: CancellationToken,
     ) -> Self {
         let status = driven.status();
+        let inside = driven.waiting();
         Self {
             driven,
             hub,
@@ -119,6 +123,7 @@ impl<D: Driven> Driver<D> {
             deferred: VecDeque::new(),
             leftover: None,
             holds: 0,
+            inside,
             status,
             idle: Vec::new(),
             settled: Vec::new(),
@@ -275,11 +280,6 @@ impl<D: Driven> Driver<D> {
             Command::Inventory(tx) => {
                 let _ = tx.send(self.driven.inventory());
             }
-            // The leftover's text is the conversation's unread steering, in
-            // `Driven::waiting`.
-            Command::Waiting(tx) => {
-                let _ = tx.send(queued(&self.queue, &self.deferred) + self.driven.waiting());
-            }
             // After a close was asked it is dropped unstarted, and its
             // caller reads Closed: the close comes first.
             Command::With(job) if !self.closing => {
@@ -306,6 +306,7 @@ impl<D: Driven> Driver<D> {
     /// whose caller gave up stops itself:
     /// [`SessionHandle::with`](crate::SessionHandle::with).)
     async fn job(&mut self, job: Job<D>) {
+        self.inside = self.driven.waiting();
         let mut run = job(&mut self.driven);
         loop {
             tokio::select! {
@@ -313,7 +314,8 @@ impl<D: Driven> Driver<D> {
                 () = &mut run => return,
                 cmd = self.rx.recv(), if !self.orphaned => match cmd {
                     Some(Command::Snapshot(tx)) => {
-                        let _ = tx.send(last_said(&self.status, &self.queue, &self.deferred, &self.hub));
+                        let queued = queued(&self.queue, &self.deferred, self.inside);
+                        let _ = tx.send(last_said(&self.status, queued, &self.hub));
                     }
                     Some(cmd) => {
                         let close = matches!(cmd, Command::Close(_));
@@ -340,8 +342,11 @@ impl<D: Driven> Driver<D> {
         }
     }
 
-    fn snapshot(&self, state: State) -> Snapshot {
-        let queued = queued(&self.queue, &self.deferred);
+    /// The conversation now, as a peer reads it, with what waits inside it
+    /// asked anew.
+    fn snapshot(&mut self, state: State) -> Snapshot {
+        self.inside = self.driven.waiting();
+        let queued = queued(&self.queue, &self.deferred, self.inside);
         snapshot(&self.status, state, queued, self.hub.last_seq())
     }
 
@@ -426,27 +431,21 @@ fn snapshot(status: &DrivenStatus, state: State, queued: usize, last_seq: u64) -
 /// busy between turns (a host's job, an idle tick): what that changes is
 /// published once it ends. Its state is the stream's too: `compacting`
 /// while a host's /compact runs ([`Hub::set_compacting`]).
-fn last_said<D>(
-    status: &DrivenStatus,
-    queue: &VecDeque<(Input, Vec<Waiter>)>,
-    deferred: &VecDeque<Command<D>>,
-    hub: &Hub,
-) -> Snapshot {
-    snapshot(
-        status,
-        hub.last_state(),
-        queued(queue, deferred),
-        hub.last_seq(),
-    )
+fn last_said(status: &DrivenStatus, queued: usize, hub: &Hub) -> Snapshot {
+    snapshot(status, hub.last_state(), queued, hub.last_seq())
 }
 
-/// Inputs that wait for a turn of their own: those queued, and those sent
-/// while a job ran, which wait for its end.
-fn queued<D>(queue: &VecDeque<(Input, Vec<Waiter>)>, deferred: &VecDeque<Command<D>>) -> usize {
-    let sent = deferred
-        .iter()
-        .filter(|cmd| matches!(cmd, Command::Submit { .. }));
-    queue.len() + sent.count()
+/// Everything that waits for a turn (`Snapshot::queued`): the inputs
+/// queued, those sent while a host's job ran (they wait for its end), and
+/// what waits `inside` the conversation ([`Driven::waiting`]): what it would
+/// drop if it closed now.
+fn queued<D>(
+    queue: &VecDeque<(Input, Vec<Waiter>)>,
+    deferred: &VecDeque<Command<D>>,
+    inside: usize,
+) -> usize {
+    let sent = (deferred.iter()).filter(|cmd| matches!(cmd, Command::Submit { .. }));
+    queue.len() + sent.count() + inside
 }
 
 /// Everyone waiting here is told.

@@ -191,8 +191,10 @@ pub trait Driven: Send + 'static {
 
     /// How many arrivals wait for a turn nobody asked for, not yet taken:
     /// what [`next_agent_turn`](Self::next_agent_turn) would take, as one
-    /// turn. Default: the control's unread steering
-    /// ([`AgentControl::queued`]).
+    /// turn. Every snapshot counts them in its `queued`, beside the inputs
+    /// the driver queues itself (asked between turns; while a turn, a
+    /// host's job or an idle tick runs, as they were when it began).
+    /// Default: the control's unread steering ([`AgentControl::queued`]).
     fn waiting(&self) -> usize {
         self.control().queued()
     }

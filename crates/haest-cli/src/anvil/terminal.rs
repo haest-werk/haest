@@ -48,10 +48,10 @@ pub(crate) enum Then {
     /// Nothing was asked, or the human left the questions: the prompt
     /// opens.
     Prompt,
-    /// Another program's input waits for a turn: the questions stay
-    /// unanswered, and it runs next, unless the gate on turns the human did
-    /// not start holds it for the human's next message (the
-    /// `max_agent_turns` cap).
+    /// Input for a turn came in while they were asked (another program's):
+    /// the questions stay unanswered, and it runs next, unless the gate on
+    /// turns the human did not start holds it for the human's next message
+    /// (the `max_agent_turns` cap).
     MovedOn,
     /// The stamps of the blocks answered, one per line in the order
     /// asked: the human's next turn.
@@ -59,7 +59,7 @@ pub(crate) enum Then {
 }
 
 /// Asks the blocks `questions` says are due in the conversation's last
-/// answer, unless another program's input waits or arrives meanwhile.
+/// answer, unless input for a turn comes in meanwhile.
 ///
 /// # Errors
 ///
@@ -77,6 +77,9 @@ pub(crate) async fn ask(
     // two is seen in the stream.
     let stream = session.subscribe(u64::MAX);
     let now = session.snapshot().await?;
+    // What waits already (an arrival the gate holds for the human's next
+    // message, which the answers then are) moves nothing on: only more.
+    let waited = now.queued;
     let due = questions.due(&now.session, &history);
     if !due.answered.is_empty() {
         let ids = due.answered.join(", ");
@@ -88,24 +91,21 @@ pub(crate) async fn ask(
     if blocks.is_empty() {
         return Ok(Then::Prompt);
     }
-    // Input waiting already moved the conversation on.
-    if now.queued == 0 {
-        tokio::select! {
-            stamps = answers(ui, &blocks) => {
-                let Some(stamps) = stamps else {
-                    return Ok(Then::Prompt);
-                };
-                stamps.iter().for_each(|s| questions.answered(s.block()));
-                let xml: Vec<String> = stamps.iter().map(Stamp::to_xml).collect();
-                return Ok(Then::Stamps(xml.join("\n")));
-            }
-            sent = moved_on(stream) => if !sent {
+    tokio::select! {
+        stamps = answers(ui, &blocks) => {
+            let Some(stamps) = stamps else {
                 return Ok(Then::Prompt);
-            },
+            };
+            stamps.iter().for_each(|s| questions.answered(s.block()));
+            let xml: Vec<String> = stamps.iter().map(Stamp::to_xml).collect();
+            return Ok(Then::Stamps(xml.join("\n")));
         }
+        sent = moved_on(stream, waited) => if !sent {
+            return Ok(Then::Prompt);
+        },
     }
     ui.info(
-        "Another program sent input, so the questions stay unanswered: it runs next, or goes with your next message if haest holds it.",
+        "Input for haest came in, so the questions stay unanswered: it runs next, or goes with your next message if haest holds it.",
     );
     Ok(Then::MovedOn)
 }
@@ -143,15 +143,54 @@ async fn answers(ui: &TermUi, blocks: &[DueBlock]) -> Option<Vec<Stamp>> {
     Some(stamps)
 }
 
-/// Resolves once another program's input waits for a turn (true), or the
-/// conversation's stream ends (false).
-async fn moved_on(mut stream: Subscription) -> bool {
+/// Resolves once more input waits for a turn than the `waited` there was as
+/// the questions began (true), or the conversation's stream ends (false).
+/// The stream is followed from before that count was taken: input that came
+/// in between is in the count, and counts as waiting already.
+async fn moved_on(mut stream: Subscription, waited: usize) -> bool {
     while let Some(frame) = stream.recv().await {
         if let Body::Wire(Outbound::Status(now)) = &frame.body
-            && now.queued > 0
+            && now.queued > waited
         {
             return true;
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use haest::{
+        session::Hub,
+        wire::{Path, State},
+    };
+
+    use super::*;
+    use crate::render::tests::status_of;
+
+    /// A status that says `queued` wait.
+    fn waits(queued: usize) -> Outbound {
+        let mut status = status_of(State::Idle, "m");
+        status.queued = queued;
+        Outbound::Status(status)
+    }
+
+    /// What waited as the questions began (an arrival the gate holds for
+    /// the human's next message) moves nothing on, however often a status
+    /// says it again; one more input does.
+    #[tokio::test]
+    async fn only_input_beyond_what_waited_moves_the_questions_on() {
+        let hub = Hub::new("s");
+        let stream = hub.subscribe(u64::MAX);
+        hub.publish(Path::main(), waits(1));
+        hub.publish(Path::main(), waits(1));
+        hub.close();
+        assert!(!moved_on(stream, 1).await, "what waited already");
+
+        let hub = Hub::new("s");
+        let stream = hub.subscribe(u64::MAX);
+        hub.publish(Path::main(), waits(1));
+        hub.publish(Path::main(), waits(2));
+        assert!(moved_on(stream, 1).await, "one more");
+    }
 }

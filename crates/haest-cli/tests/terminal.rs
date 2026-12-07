@@ -303,7 +303,7 @@ fn ctrl_d_at_the_prompt_is_warned_of_a_peers_input_that_waits() {
         flag.as_str(),
     ];
     let mut peer = Reaped(home.command(&send).spawn().unwrap());
-    let waits = |s: &str| s.contains("Input from another program waits");
+    let waits = |s: &str| s.contains("Input for haest waits");
     let queued = pty.wait_for(Duration::from_secs(30), waits);
     assert!(queued, "the peer's input never waited:\n{}", pty.screen());
     pty.type_keys("\x04");

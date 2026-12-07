@@ -160,7 +160,7 @@ fn what_arrives_while_a_quit_is_decided_waits() {
         flag.as_str(),
     ];
     let _peer = Reaped(home.command(&send).spawn().unwrap());
-    let waits = |s: &str| s.contains("Input from another program waits");
+    let waits = |s: &str| s.contains("Input for haest waits");
     let settled = pty.wait_for(SHOWS, |s| waits(s) || model.requests().len() > 2);
     assert!(settled && waits(&pty.screen()), "{}", pty.screen());
     // The prompt reads (the line went above it): Ctrl+D is warned of the

@@ -66,7 +66,10 @@ pub struct Snapshot {
     /// Absent while false.
     #[serde(default, skip_serializing_if = "is_false")]
     pub usd_estimated: bool,
-    /// Turns waiting to run.
+    /// Inputs waiting for a turn: what was sent and has not run, and what
+    /// arrived for a turn nobody asked for (a background job's or
+    /// subagent's end, steering a turn left unread). What a host that
+    /// closed the conversation now would drop.
     pub queued: usize,
     /// Messages in the history.
     pub messages: usize,

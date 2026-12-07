@@ -49,7 +49,7 @@ pub(super) async fn converse(
 ) -> anyhow::Result<Stopped> {
     // The human's last line until the conversation has taken it.
     let mut untaken = None;
-    match prompting((session, sandbox), ui, (prompt, wakes), first, &mut untaken).await {
+    match prompting(session, sandbox, ui, prompt, wakes, first, &mut untaken).await {
         Err(e) if ended(&e) => Ok(Stopped::Ended(untaken)),
         quit => quit.map(Stopped::Quit),
     }
@@ -62,9 +62,11 @@ pub(super) async fn converse(
 /// and the read gives way as it starts, or as an approval ask wants the
 /// terminal.
 async fn prompting(
-    (session, sandbox): (&Session, Option<&Sandbox>),
+    session: &Session,
+    sandbox: Option<&Sandbox>,
     ui: &TermUi,
-    (prompt, wakes): (&Prompt, bool),
+    prompt: &Prompt,
+    wakes: bool,
     first: Option<String>,
     untaken: &mut Option<String>,
 ) -> anyhow::Result<Hold> {

@@ -11,9 +11,9 @@ pub(super) fn drops(changes: &str) -> String {
 }
 
 /// What quitting now would lose ([`QuitGuard`] says when it is said): the
-/// edits only in `sandbox`, and every turn's input that waits in the
-/// session ([`waiting`](haest::session::SessionHandle::waiting): a job's or
-/// a subagent's end, another program's input).
+/// edits only in `sandbox`, and every input that waits for a turn in the
+/// session, as its snapshot counts them for any front end (`queued`: a
+/// job's or a subagent's end, another program's input).
 pub(super) async fn before_quitting(
     session: &Session,
     sandbox: Option<&Sandbox>,
@@ -24,7 +24,7 @@ pub(super) async fn before_quitting(
     {
         lost.push(drops(&changes));
     }
-    let waiting = session.waiting().await?;
+    let waiting = session.snapshot().await?.queued;
     if waiting > 0 {
         lost.push(format!(
             "{waiting} message(s) for haest have not run yet: press Enter to run them, or quit again to drop them."
