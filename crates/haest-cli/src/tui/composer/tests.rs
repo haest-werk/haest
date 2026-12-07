@@ -105,9 +105,7 @@ fn up_and_down_walk_the_history_and_back_to_the_draft() {
 fn the_history_file_is_the_line_prompts() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("history");
-    let mut line = DefaultEditor::new().unwrap();
-    line.add_history_entry("from the line prompt").unwrap();
-    crate::history::save(line.history(), &file).unwrap();
+    crate::history::save(&mut vec!["from the line prompt".to_owned()], &file).unwrap();
 
     let mut c = Composer::new(Some(&file));
     c.edit(plain(KeyCode::Up));
@@ -119,6 +117,49 @@ fn the_history_file_is_the_line_prompts() {
     again.load_history(&file).unwrap();
     let kept: Vec<String> = again.history().iter().cloned().collect();
     assert_eq!(kept, ["from the line prompt", "from the pane"]);
+}
+
+/// The lines in the history file at `file`, as a prompt loads them.
+fn saved(file: &Path) -> Vec<String> {
+    let mut lines = FileHistory::new();
+    lines.load(file).unwrap();
+    lines.iter().cloned().collect()
+}
+
+/// A history file with `h` in it, and two haests started on it.
+fn two_haests(file: &Path) -> (Composer, Composer) {
+    let mut first = Composer::new(None);
+    first.remember("h");
+    first.save(file);
+    (Composer::new(Some(file)), Composer::new(Some(file)))
+}
+
+/// Every haest saves to the one history file: a haest that quits with
+/// nothing new leaves the lines another saved since they both started.
+#[test]
+fn quitting_with_nothing_new_keeps_another_haests_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("history");
+    let (mut a, mut b) = two_haests(&file);
+    b.remember("x");
+    b.save(&file);
+    a.save(&file);
+    assert_eq!(saved(&file), ["h", "x"]);
+}
+
+/// Two haests that both add lines: the file holds what was there, then the
+/// lines of the one that saved first, then the other's.
+#[test]
+fn two_haests_lines_are_merged_in_the_order_they_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("history");
+    let (mut a, mut b) = two_haests(&file);
+    a.remember("a1");
+    b.remember("b1");
+    b.remember("b2");
+    b.save(&file);
+    a.save(&file);
+    assert_eq!(saved(&file), ["h", "b1", "b2", "a1"]);
 }
 
 /// Tab completes a slash command: the one it names, with a space after it;

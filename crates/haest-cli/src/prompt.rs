@@ -103,6 +103,9 @@ pub(crate) enum Prompt {
         above: Option<Sender<String>>,
         /// Bracketed paste, kept on between prompts.
         pastes: modes::KeptPastes,
+        /// The lines the history took since it was saved, for `save` to
+        /// merge into the file. A `Mutex`: `remember` and `save` take `&self`.
+        added: Mutex<Vec<String>>,
     },
     Pane(Tui),
 }
@@ -121,6 +124,7 @@ impl Prompt {
             editor: Arc::new(Mutex::new(editor)),
             above,
             pastes: modes::KeptPastes::new(),
+            added: Mutex::default(),
         })
     }
 
@@ -158,6 +162,7 @@ impl Prompt {
                 editor,
                 above,
                 pastes,
+                ..
             } => {
                 term.lock().unwrap().prompt_opens(above.clone());
                 let editor = editor.clone();
@@ -200,22 +205,30 @@ impl Prompt {
         }
     }
 
-    /// `line` in the history, for the arrow keys.
+    /// `line` in the history, for the arrow keys, unless its rules skip it
+    /// (the line before it again).
     pub(crate) fn remember(&self, line: &str) {
         match self {
-            Self::Line { editor, .. } => {
-                let _ = editor.lock().unwrap().add_history_entry(line);
+            Self::Line { editor, added, .. } => {
+                if editor
+                    .lock()
+                    .unwrap()
+                    .add_history_entry(line)
+                    .unwrap_or(false)
+                {
+                    added.lock().unwrap().push(line.to_owned());
+                }
             }
             Self::Pane(tui) => tui.remember(line),
         }
     }
 
-    /// The history into `file` (its dir made if need be), for the next
-    /// prompt.
+    /// The lines added since the last save merged into the history `file`
+    /// (its dir made if need be), for the next prompt of any haest.
     pub(crate) fn save(&self, file: &Path) {
         match self {
-            Self::Line { editor, .. } => {
-                let _ = history::save(editor.lock().unwrap().history(), file);
+            Self::Line { added, .. } => {
+                let _ = history::save(&mut added.lock().unwrap(), file);
             }
             Self::Pane(tui) => tui.save(file),
         }

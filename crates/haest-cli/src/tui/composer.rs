@@ -20,6 +20,9 @@ pub(super) struct Composer {
     /// flag): the next code point typed completes it, as at the line prompt.
     caret: usize,
     history: FileHistory,
+    /// The lines `history` took since it was saved: what `save` merges
+    /// into the file.
+    added: Vec<String>,
     /// The history entry Up and Down are on; None: the text being written.
     browsing: Option<usize>,
     /// The text being written, kept while Up shows older lines.
@@ -39,6 +42,7 @@ impl Composer {
             text: String::new(),
             caret: 0,
             history: lines,
+            added: Vec::new(),
             browsing: None,
             draft: String::new(),
             commands: Vec::new(),
@@ -66,15 +70,18 @@ impl Composer {
         std::mem::take(&mut self.text)
     }
 
-    /// `line` in the history, for Up.
+    /// `line` in the history, for Up, unless its rules skip it (the line
+    /// before it again).
     pub(super) fn remember(&mut self, line: &str) {
-        let _ = self.history.add(line);
+        if self.history.add(line).unwrap_or(false) {
+            self.added.push(line.to_owned());
+        }
     }
 
-    /// The history into `file` (its dir made if need be), as the line
-    /// prompt saves it.
-    pub(super) fn save(&self, file: &Path) {
-        let _ = crate::history::save(&self.history, file);
+    /// The lines added since the last save merged into the history `file`
+    /// (its dir made if need be), as the line prompt saves them.
+    pub(super) fn save(&mut self, file: &Path) {
+        let _ = crate::history::save(&mut self.added, file);
     }
 
     /// `text` at the caret, as typed: a paste's line ends are newlines.

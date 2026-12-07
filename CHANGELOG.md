@@ -301,8 +301,13 @@ below).
   composer's) no longer changes the process's umask. rustyline's
   `FileHistory::save` set it to 0177 for a moment, so a directory another
   thread made in that moment came out 0600 and nothing could be written in
-  it. haest now writes the file itself, in rustyline's format, as 0600, and
-  locked while it is written.
+  it. haest now writes the file itself, in rustyline's format, as 0600. The
+  file is one for every haest, and several haests at once now merge their
+  lines into it instead of writing over each other: each save reads the
+  file under its lock, adds the lines this haest added since it last saved,
+  keeps the newest 100, and a haest that added nothing leaves the file as
+  it is. Before, a haest that quit wrote back the history it had loaded at
+  its start, and the lines another haest had saved meanwhile were lost.
 - haest-cli: in the TUI's composer, Ctrl+W after a space of more than one
   byte (a no-break space, which Option+Space types on a Mac, or an
   ideographic space) crashed haest, and Alt+B, Ctrl+Left and Alt+Left left
