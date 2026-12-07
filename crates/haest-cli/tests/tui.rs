@@ -22,7 +22,7 @@ use serde_json::Value;
 use support::{
     FakeModel, Home, LOCAL_KEY, Parent, Reply, bash,
     osc::states,
-    pty::{Pty, keys_cooked, words},
+    pty::{Pty, keys_cooked, sized, words},
     reaped::{Reaped, tool_running},
     stderr,
 };
@@ -50,22 +50,6 @@ fn on_the_pane(mut command: Command, end: &OwnedFd) -> Command {
 /// [`pane_command`] started; killed and reaped when dropped.
 fn haest_in_the_pane(home: &Home, args: &[&str], end: &OwnedFd) -> Reaped {
     Reaped(pane_command(home, args, end).spawn().unwrap())
-}
-
-/// A terminal of `cols` by `rows`, as a window's is (a bare one has no size).
-fn sized(cols: u16, rows: u16) -> (Pty, OwnedFd) {
-    let (pty, end) = Pty::open();
-    let size = libc::winsize {
-        ws_row: rows,
-        ws_col: cols,
-        ws_xpixel: 0,
-        ws_ypixel: 0,
-    };
-    #[expect(unsafe_code, reason = "ioctl(2) TIOCSWINSZ: the terminal's size")]
-    // SAFETY: a valid descriptor, and a winsize that outlives the call.
-    let set = unsafe { libc::ioctl(end.as_raw_fd(), libc::TIOCSWINSZ, &raw const size) };
-    assert_eq!(set, 0, "{}", std::io::Error::last_os_error());
-    (pty, end)
 }
 
 /// The terminal answers what the pane asks as it starts: it tells no

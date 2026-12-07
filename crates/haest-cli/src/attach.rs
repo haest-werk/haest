@@ -165,17 +165,20 @@ async fn attached(
         follow: true,
     })
     .await?;
+    if let Drawing::Lines(Some(note)) = &drawing {
+        term.lock().unwrap().notice(Level::Warning, note);
+    }
+    // The prompt opens before the stream is followed: the pane's start
+    // holds the terminal raw while it asks the terminal about itself, and
+    // a line drawn meanwhile loses its carriage returns.
+    let prompt = Prompt::open(&term, Some(history), drawing == Drawing::Pane)?;
+    prompt.commands(OWN_WORDS.iter().map(|w| (*w).to_owned()).collect());
     let following = Following {
         term: term.clone(),
         view: view.clone(),
         left: left.clone(),
     };
     let follow = tokio::spawn(following.run(peer, rx, ended_tx));
-    if let Drawing::Lines(Some(note)) = &drawing {
-        term.lock().unwrap().notice(Level::Warning, note);
-    }
-    let prompt = Prompt::open(&term, Some(history), drawing == Drawing::Pane)?;
-    prompt.commands(OWN_WORDS.iter().map(|w| (*w).to_owned()).collect());
     let stdin = tokio::sync::Mutex::new(());
     let detached = format!(
         "Detached from {sid}: it goes on. haest attach {sid} comes back to it, haest ctl stop {sid} ends it."

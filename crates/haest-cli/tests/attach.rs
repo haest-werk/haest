@@ -5,32 +5,39 @@
 
 mod support;
 
-use std::{os::fd::OwnedFd, process::Stdio, time::Duration};
+use std::{
+    os::fd::OwnedFd,
+    process::{Command, Stdio},
+    time::Duration,
+};
 
 use serde_json::json;
 use support::{
     ControlDir, FakeModel, Home, LOCAL_KEY, Reply,
     background::{Background, Peer},
     bash,
-    pty::Pty,
+    pty::{Pty, sized},
     reaped::Reaped,
     ty,
 };
 
 /// `haest <args>` on the terminal whose other end is `end`, its control
-/// sockets in `dir`; killed and reaped when dropped.
-fn on_the_terminal(home: &Home, dir: &ControlDir, args: &[&str], end: &OwnedFd) -> Reaped {
+/// sockets in `dir`.
+fn terminal_command(home: &Home, dir: &ControlDir, args: &[&str], end: &OwnedFd) -> Command {
     let flag = dir.flag();
     let tty = || Stdio::from(end.try_clone().unwrap());
-    Reaped(
-        home.command(&[args, &[flag.as_str()]].concat())
-            .env(LOCAL_KEY.0, LOCAL_KEY.1)
-            .stdin(tty())
-            .stdout(tty())
-            .stderr(tty())
-            .spawn()
-            .unwrap(),
-    )
+    let mut command = home.command(&[args, &[flag.as_str()]].concat());
+    command
+        .env(LOCAL_KEY.0, LOCAL_KEY.1)
+        .stdin(tty())
+        .stdout(tty())
+        .stderr(tty());
+    command
+}
+
+/// [`terminal_command`] started; killed and reaped when dropped.
+fn on_the_terminal(home: &Home, dir: &ControlDir, args: &[&str], end: &OwnedFd) -> Reaped {
+    Reaped(terminal_command(home, dir, args, end).spawn().unwrap())
 }
 
 /// How long a haest at the terminal has to exit once it is told to.
@@ -216,6 +223,57 @@ fn an_approval_is_answered_at_the_attached_prompt() {
         "the allowed command did not run"
     );
     pty.type_keys("/detach\n");
+    assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
+}
+
+/// In the pane, the turns that ran before attaching are drawn each row
+/// from its start. The pane's start holds the terminal raw while it asks
+/// the terminal about itself; a row drawn then ends in a bare line feed,
+/// and the next starts where it stopped (a staircase).
+#[test]
+fn the_pane_draws_what_ran_before_each_row_from_its_start() {
+    let home = Home::new("attach-pane");
+    let dir = ControlDir::new("atpane");
+    let model = FakeModel::new([
+        Reply::Text("the first answer".into()),
+        Reply::Text("the second answer".into()),
+    ]);
+    home.serve(&model);
+    let (bg, _) = Background::start(&home, &dir, &["question one"]);
+    let mut peer = Peer::connect(&dir, &bg.sid);
+    let id = peer.send(json!({"type": "turn", "text": "question two"}));
+    peer.reply(&id);
+    idle_with(&dir, &bg.sid, 4);
+
+    let (mut pty, end) = sized(80, 24);
+    let mut command = terminal_command(&home, &dir, &["attach", bg.id()], &end);
+    let mut child = Reaped(command.env("HAEST_UI", "tui").spawn().unwrap());
+    let asked = |q: &'static str| move |s: &str| s.contains(q);
+    assert!(
+        pty.wait_for(Duration::from_secs(30), asked("\x1b[c")),
+        "the pane never asked about the keyboard:\n{:?}",
+        pty.screen()
+    );
+    // A terminal slow to answer: a haest that draws while it waits has
+    // drawn the turns by now (it waits 2 s for the answer).
+    let _ = pty.wait_for(Duration::from_secs(1), asked("the second answer"));
+    pty.type_keys("\x1b[?62c");
+    assert!(
+        pty.wait_for(Duration::from_secs(10), asked("\x1b[6n")),
+        "the pane never asked where the cursor is:\n{:?}",
+        pty.screen()
+    );
+    pty.type_keys("\x1b[3;1R");
+    prompt_after(&pty, "the second answer");
+    let screen = pty.screen();
+    let bare = screen
+        .match_indices('\n')
+        .find(|(at, _)| !screen[..*at].ends_with('\r'));
+    assert!(
+        bare.is_none(),
+        "a row ends in a bare line feed:\n{screen:?}"
+    );
+    pty.type_keys("/detach\r");
     assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
 }
 

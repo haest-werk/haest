@@ -297,6 +297,12 @@ below).
 
 ### Fixes
 
+- haest-cli: `haest attach` with `ui = "tui"` drew the turns that ran before
+  it attached in a staircase, each row starting where the one above ended.
+  It drew them while the pane started, and the pane's start holds the
+  terminal raw while it asks the terminal about its keyboard, so a line feed
+  did not return the carriage. The pane now opens before anything of the
+  session is drawn.
 - haest-cli: saving the line history (the line prompt's and the TUI
   composer's) no longer changes the process's umask. rustyline's
   `FileHistory::save` set it to 0177 for a moment, so a directory another
