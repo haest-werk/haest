@@ -10,22 +10,21 @@ impl Hub {
     /// The conversation compacts now (`on`: the human's /compact, whose
     /// summary call can take a minute), or no longer does: its last
     /// `status` frame goes out again, numbered as of now, its state
-    /// `compacting`, then the state it had before. A peer reads that the
-    /// conversation is busy, and a terminal shows it. Nothing goes out
-    /// before the session published its first status, or when the state
-    /// would not change.
+    /// `compacting`, then `idle` once it ends. A peer reads that the
+    /// conversation is busy, and a terminal shows it. A compaction runs
+    /// between turns, so only an `idle` status becomes `compacting`: during
+    /// a turn nothing goes out (saying `running` again would move where the
+    /// stream's ring keeps the turn from). Nothing goes out either before
+    /// the session published its first status, or when the state would not
+    /// change.
     pub fn set_compacting(&self, on: bool) {
         let mut state = self.lock();
         let Some(mut now) = state.status.clone() else {
             return;
         };
-        let compacting = now.state == State::Compacting;
-        now.state = match (on, compacting) {
-            (true, false) => {
-                state.before_compacting = Some(now.state);
-                State::Compacting
-            }
-            (false, true) => (state.before_compacting.take()).unwrap_or_default(),
+        now.state = match (on, now.state) {
+            (true, State::Idle) => State::Compacting,
+            (false, State::Compacting) => State::Idle,
             _ => return,
         };
         now.last_seq = state.framer.seq();

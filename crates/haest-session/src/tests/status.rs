@@ -114,3 +114,20 @@ async fn a_compaction_has_a_status_of_its_own_until_it_ends() {
     assert_eq!(states, [State::Idle, State::Compacting, State::Idle]);
     session.close().await;
 }
+
+/// A compaction is said only between turns: a turn's status stays its own,
+/// since saying `running` again would move where the ring keeps the turn
+/// from, and nothing a turn runs says it compacts.
+#[test]
+fn a_compaction_is_said_only_from_idle() {
+    use haest_wire::{Outbound, Path, Snapshot, State};
+
+    let hub = hub();
+    let mut running = Snapshot::default();
+    running.state = State::Running;
+    hub.publish(Path::main(), Outbound::Status(running));
+    let seq = hub.last_seq();
+    hub.set_compacting(true);
+    hub.set_compacting(false);
+    assert_eq!(hub.last_seq(), seq, "nothing said during a turn");
+}

@@ -270,8 +270,9 @@ below).
   and when it ends, however it ends (also when the host drops it where it
   waits). Ignored by default; the loop's own compaction does not say it.
 - haest-session: `Hub::set_compacting(on)`: the conversation's last status
-  frame goes out again with the state `compacting`, then with the state it
-  had before. A snapshot asked meanwhile says `compacting` too.
+  frame goes out again with the state `compacting`, then `idle` once it
+  ends. Only an idle conversation compacts: during a turn it says nothing.
+  A snapshot asked meanwhile says `compacting` too.
 - haest-cli: `/compact` shows a progress line while its summary call runs:
   the spinner's `compacting` phase with the elapsed time and the stop key
   in the line mode, the same on the TUI's activity row. The

@@ -79,9 +79,8 @@ struct State {
     tx: Option<broadcast::Sender<Arc<Frame>>>,
     asks: Asks,
     /// The conversation's last `status` frame ([`Hub::set_compacting`]
-    /// says it again), and what it said before a compaction began.
+    /// says it again).
     status: Option<Snapshot>,
-    before_compacting: Option<haest_wire::State>,
 }
 
 impl State {
@@ -161,7 +160,6 @@ impl Hub {
             tx: Some(tx),
             asks: Asks::default(),
             status: None,
-            before_compacting: None,
         };
         Self {
             inner: Arc::new(Inner {
