@@ -56,7 +56,7 @@ impl Following {
                 frame = peer.recv() => match frame {
                     None => break true,
                     Some(Ok(frame)) => {
-                        let taken = self.first.take(frame);
+                        let taken = self.first.take(frame, tokio::time::Instant::now());
                         self.show_taken(taken);
                     }
                     Some(Err(TransportError::NotAFrame(_))) => {}

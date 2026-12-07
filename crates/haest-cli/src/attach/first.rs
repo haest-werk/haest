@@ -138,8 +138,8 @@ impl Catching {
         }
     }
 
-    /// `frame` came: what to show now.
-    pub(super) fn take(&mut self, frame: Frame) -> Taken {
+    /// `frame` came, `at` that instant: what to show now.
+    pub(super) fn take(&mut self, frame: Frame, at: Instant) -> Taken {
         let reply = match &frame.body {
             Body::Wire(Outbound::Reply(reply)) => Some(reply),
             _ => None,
@@ -171,7 +171,7 @@ impl Catching {
                         return self.first_if_ready();
                     }
                     if reply.id == self.events {
-                        *caught_up = Some(Instant::now());
+                        *caught_up = Some(at);
                         return self.first_if_ready();
                     }
                 }

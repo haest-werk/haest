@@ -16,9 +16,9 @@ fn while_a_turn_runs_the_ring_alone_is_drawn_at_once() {
     let running = Earlier::Missing(Alone::Running);
     let mut catching = Catching::new(SID.into(), now(State::Running, 9), running, "e".into());
     for frame in ring {
-        assert!(matches!(catching.take(frame), Taken::Nothing));
+        assert!(matches!(take(&mut catching, frame), Taken::Nothing));
     }
-    let Taken::First(first) = catching.take(reply(9, "e", None)) else {
+    let Taken::First(first) = take(&mut catching, reply(9, "e", None)) else {
         panic!("drawn once the ring is in");
     };
     let all = [
@@ -31,7 +31,7 @@ fn while_a_turn_runs_the_ring_alone_is_drawn_at_once() {
     assert_eq!(drawn(&first), all);
     assert_eq!(first_notice(&first), Alone::Running.said());
     let next = status(10, State::Idle);
-    assert!(matches!(catching.take(next), Taken::Frame(_)));
+    assert!(matches!(take(&mut catching, next), Taken::Frame(_)));
 }
 
 /// A turn that starts after the snapshot holds the history back until it
@@ -40,13 +40,16 @@ fn while_a_turn_runs_the_ring_alone_is_drawn_at_once() {
 #[test]
 fn a_turn_started_after_the_snapshot_draws_the_ring_without_the_history() {
     let mut catching = asked(now(State::Idle, 4));
-    assert!(matches!(catching.take(reply(4, "e", None)), Taken::Nothing));
-    let Taken::First(first) = catching.take(status(5, State::Running)) else {
+    assert!(matches!(
+        take(&mut catching, reply(4, "e", None)),
+        Taken::Nothing
+    ));
+    let Taken::First(first) = take(&mut catching, status(5, State::Running)) else {
         panic!("drawn without the history");
     };
     assert_eq!(drawn(&first), ["status idle", "status running", "notice"]);
     let late = reply(20, "h", Some(history(20, &two_turns(), Some(&numbered(4)))));
-    assert!(matches!(catching.take(late), Taken::Nothing));
+    assert!(matches!(take(&mut catching, late), Taken::Nothing));
 }
 
 /// Between turns, something else holds the session (a host's job, an
@@ -58,14 +61,20 @@ fn a_turn_started_after_the_snapshot_draws_the_ring_without_the_history() {
 fn a_history_that_does_not_come_is_given_up_once_the_ring_is_in() {
     let mut catching = asked(now(State::Idle, 9));
     for frame in [gap(7), went_by(8, 5, said("three")), status(9, State::Idle)] {
-        assert!(matches!(catching.take(frame), Taken::Nothing));
+        assert!(matches!(take(&mut catching, frame), Taken::Nothing));
     }
     assert_eq!(catching.deadline(), None, "no wait before the ring is in");
-    let before = Instant::now();
-    assert!(matches!(catching.take(reply(9, "e", None)), Taken::Nothing));
-    let deadline = catching.deadline().expect("a wait, once the ring is in");
-    assert!(deadline >= before + HISTORY_WAIT, "{deadline:?}");
-    assert!(deadline <= Instant::now() + HISTORY_WAIT, "{deadline:?}");
+    let at = Instant::now();
+    assert!(matches!(
+        catching.take(reply(9, "e", None), at),
+        Taken::Nothing
+    ));
+    assert_eq!(catching.deadline(), Some(at + HISTORY_WAIT));
+    // A frame that comes later moves no deadline.
+    let later = at + Duration::from_secs(2);
+    let frame = went_by(10, 6, said("four"));
+    assert!(matches!(catching.take(frame, later), Taken::Nothing));
+    assert_eq!(catching.deadline(), Some(at + HISTORY_WAIT));
 
     let Taken::First(first) = catching.give_up() else {
         panic!("drawn without the history");
@@ -75,13 +84,14 @@ fn a_history_that_does_not_come_is_given_up_once_the_ring_is_in() {
         "user three",
         "status idle",
         "status idle",
+        "user four",
         "notice",
     ];
     assert_eq!(drawn(&first), all);
     assert_eq!(first_notice(&first), Alone::Busy.said());
     assert_eq!(catching.deadline(), None);
     let late = reply(30, "h", Some(history(30, &two_turns(), Some(&numbered(4)))));
-    assert!(matches!(catching.take(late), Taken::Nothing));
+    assert!(matches!(take(&mut catching, late), Taken::Nothing));
     assert!(matches!(catching.give_up(), Taken::Nothing));
 }
 
@@ -91,7 +101,7 @@ fn a_history_that_does_not_come_is_given_up_once_the_ring_is_in() {
 fn a_stream_that_ends_draws_what_came() {
     let mut catching = asked(now(State::Idle, 3));
     for frame in [gap(2), went_by(3, 4, said("last words"))] {
-        assert!(matches!(catching.take(frame), Taken::Nothing));
+        assert!(matches!(take(&mut catching, frame), Taken::Nothing));
     }
     let Taken::First(first) = catching.flush() else {
         panic!("drawn as the stream ended");

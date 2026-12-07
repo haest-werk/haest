@@ -147,10 +147,16 @@ fn first_notice(first: &First) -> String {
         .unwrap_or_default()
 }
 
+/// What `catching` shows of `frame`, which came now: only a test of the
+/// wait reads when, and it says its own instant.
+fn take(catching: &mut Catching, frame: Frame) -> Taken {
+    catching.take(frame, Instant::now())
+}
+
 /// Every frame in turn, until the first frame is whole.
 fn first_of(catching: &mut Catching, frames: Vec<Frame>) -> First {
     for frame in frames {
-        if let Taken::First(first) = catching.take(frame) {
+        if let Taken::First(first) = take(catching, frame) {
             return first;
         }
     }
