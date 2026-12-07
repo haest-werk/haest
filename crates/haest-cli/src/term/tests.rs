@@ -54,7 +54,7 @@ async fn the_prompt_opens_once_the_turn_is_drawn() {
     // stream only once it waits.
     let opens = async {
         ui.shown_so_far().await;
-        ui.term.lock().unwrap().prompt_opens(Some(printer));
+        ui.term.lock().unwrap().prompt_opens(Some(printer.into()));
     };
     // Not `async { show(&ui) }`: an async block yielding the task's handle
     // is denied (clippy::async_yields_async).

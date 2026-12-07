@@ -12,7 +12,7 @@ use support::{
     pty::{Pty, sized},
     reaped::Reaped,
     session::{Seat, on_terminal},
-    wake::{Arrival, Front, since, wakes},
+    wake::{Arrival, Front, since, wakes, wakes_once_a_search_ends},
 };
 
 /// How long the prompt or a question may take to show.
@@ -36,6 +36,11 @@ fn asked(pty: &Pty, at: usize, flushed: usize) -> bool {
 /// The line prompt asks the terminal nothing as it starts.
 fn start(_: &mut Pty) {}
 
+/// rustyline's read ended: it turned bracketed paste off.
+fn gave_way(shown: &str) -> bool {
+    shown.contains("\x1b[?2004l")
+}
+
 /// The line prompt.
 const LINE: Front = Front {
     flags: &["--ui", "line"],
@@ -43,6 +48,14 @@ const LINE: Front = Front {
     start,
     reads,
     asked,
+    gave_way,
+    vars: &[],
+};
+
+/// The line prompt with `NO_COLOR`: rustyline draws no color then.
+const LINE_NO_COLOR: Front = Front {
+    vars: &[("NO_COLOR", "1")],
+    ..LINE
 };
 
 #[test]
@@ -78,6 +91,26 @@ fn a_peers_input_wakes_the_line_prompt() {
 #[test]
 fn a_background_subagents_approval_is_asked_at_the_line_prompt_with_no_key() {
     wakes(&LINE, Arrival::Approval, "line-wake-approval");
+}
+
+#[test]
+fn with_no_color_a_background_jobs_end_still_wakes_the_line_prompt() {
+    wakes(&LINE_NO_COLOR, Arrival::Job, "line-wake-no-color-job");
+}
+
+#[test]
+fn with_no_color_an_approval_is_still_asked_at_the_line_prompt_with_no_key() {
+    wakes(&LINE_NO_COLOR, Arrival::Approval, "line-wake-no-color");
+}
+
+#[test]
+fn a_turn_that_wakes_during_a_history_search_shows_where_the_prompt_was() {
+    wakes_once_a_search_ends(&LINE, Arrival::Job, "line-wake-search");
+}
+
+#[test]
+fn an_approval_during_a_history_search_says_it_waits_for_enter() {
+    wakes_once_a_search_ends(&LINE, Arrival::Approval, "line-wake-search-ask");
 }
 
 /// A quit asked for (Ctrl+D, warned of an edit only in the sandbox) is

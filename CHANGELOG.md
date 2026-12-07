@@ -443,9 +443,12 @@ below).
   off` (haest-config `Config::wake_on_arrival`, a `WakeOnArrival`;
   `HAEST_WAKE_ON_ARRIVAL`, `--wake-on-arrival`), default `auto`, turns it
   back off. Where the line prompt cannot print above itself (stdin or
-  stdout not a terminal, `TERM=dumb`) it still waits for Enter
-  (docs/limitations.md). `-p`, `--json`, `--stdio`, `haest attach` and a
-  background session are not changed.
+  stdout not a terminal, `TERM` `dumb`, `cons25` or `emacs`; `NO_COLOR`
+  makes no difference) it still waits for Enter. During a history search
+  (Ctrl+R) it gives way once the search ends; an approval that has waited
+  half a second for that says so, and is asked once Enter ends the line
+  instead (docs/limitations.md). `-p`, `--json`, `--stdio`, `haest attach`
+  and a background session are not changed.
 - haest-core: `AssistantMessage` has a new public field, `error_kind`. A host
   that builds one with a struct literal adds `error_kind: None`; every other
   host builds it with `AssistantMessage::start`.
@@ -663,6 +666,11 @@ below).
   gave that run its `MemberRun::end`: the panic went to the caller as
   before, but the host's run stayed open for good. It now hears its end as
   `Ending::Crashed` first.
+- haest-cli: a question at the terminal (an approval, an ANVIL question,
+  `/theme`'s pick) took the keys typed the instant it showed, so a `y` and
+  Enter on their way to the prompt it came up over could answer it. It now
+  takes keys only from 0.4 s after it shows, at the line prompt and in the
+  TUI's pane alike; what came sooner answers nothing (PLAN D79).
 - haest-runtime: a /compact the host gave up on where it waited (the
   terminal's Ctrl+C after its grace) left the next compaction marked the
   human's, so a mod's compaction after it reached `Ui::compacted` with

@@ -144,12 +144,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             return;
         };
         let line = self.paint(tone, &line);
-        match &self.above {
-            Some(above) if above.send(line.clone()).is_ok() => {}
-            _ => {
-                let _ = writeln!(self.err, "{line}");
-            }
-        }
+        self.put_stderr(line);
     }
 
     /// The question was answered (`enter`: the human ended its line) or given

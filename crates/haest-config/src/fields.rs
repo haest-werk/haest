@@ -113,8 +113,8 @@ pub struct Config {
     /// a terminal always draw lines.
     pub ui: UiMode,
     /// When a turn haest did not start for you starts while the
-    /// interactive prompt waits ([`WakeOnArrival`]). Default auto: at once
-    /// in the TUI's pane.
+    /// interactive prompt waits ([`WakeOnArrival`]). Default auto: at once,
+    /// at the line prompt and in the TUI's pane alike.
     pub wake_on_arrival: WakeOnArrival,
     /// The colors haest-cli draws in, by the theme's name, as written:
     /// haest-cli looks it up and says when it has none by that name.

@@ -130,13 +130,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
         }
         let edge = (self.columns)().saturating_sub(1);
         let text: Vec<String> = block.rows.iter().map(|row| self.row(row, edge)).collect();
-        let text = text.join("\n");
-        match &self.above {
-            Some(above) if above.send(text.clone()).is_ok() => {}
-            _ => {
-                let _ = writeln!(self.err, "{text}");
-            }
-        }
+        self.put_stderr(text.join("\n"));
     }
 
     /// `row` as stderr shows it: styled where color shows, its modifiers

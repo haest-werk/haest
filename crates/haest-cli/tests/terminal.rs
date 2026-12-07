@@ -99,6 +99,29 @@ fn a_key_typed_before_the_question_does_not_answer_it() {
     typed_ahead_is_not_the_answer("typed-key", "y");
 }
 
+/// A line typed the moment the question shows, before anyone could have
+/// read it (keys on their way to the prompt it came up over), does not
+/// answer it: what was typed is dropped a moment after it is drawn
+/// (`ask::GRACE`), and Enter once that is done is No.
+#[test]
+fn a_line_typed_as_the_question_shows_does_not_answer_it() {
+    let (home, _model, victim) = victim_run("typed-as-shown");
+    let (mut pty, end) = Pty::open();
+    let mut child = Reaped(haest_on(&home, &PRINT, &end).spawn().unwrap());
+    let flushed = pty.flushes();
+    let asked = pty.wait_for(Duration::from_secs(30), |s| s.contains(ASKED));
+    assert!(asked, "never asked:\n{}", pty.screen());
+    pty.type_keys("y\n");
+    let dropped = pty.wait_for_flushes(Duration::from_secs(30), flushed + 1);
+    assert!(dropped, "nothing typed was dropped:\n{}", pty.screen());
+    enter_until_exit(&mut child, &mut pty);
+    assert!(
+        victim.exists(),
+        "a y typed as the question showed answered it: ../victim is gone\n{}",
+        pty.screen()
+    );
+}
+
 /// With stderr in a file (`2>log`, `2>/dev/null`) a question there would be
 /// asked where nobody sees it: haest refuses the command at once, and the
 /// file says why.

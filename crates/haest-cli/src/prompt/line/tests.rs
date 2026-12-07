@@ -50,15 +50,24 @@ fn the_prompts_mark_is_in_the_accent_unless_no_color() {
     assert_eq!(no_color.highlight_prompt(PROMPT, true), PROMPT);
 }
 
-/// What asks rustyline to draw again moves nothing once its row ends:
-/// up a row, and the row's end back down.
+/// What asks rustyline to draw again, as its printer gets it, moves
+/// nothing: rustyline writes it where its prompt's first row starts (the
+/// rows it took cleared), and the cursor is back there after, the screen
+/// as it was, on any row but the screen's first.
 #[test]
 fn drawing_again_moves_the_prompt_nowhere() {
     let (printed, seen) = mpsc::channel();
     let above = printing(Recording(printed));
     GiveUp::default().ask(&above);
     let got = seen.recv_timeout(Duration::from_secs(5)).unwrap();
-    assert_eq!(got, "\x1b[A\n");
+    let state = |s: &vt100::Screen| (s.contents(), s.cursor_position());
+    for rows in [b"one\r\ntwo\r\n".as_slice(), &b"\r\n".repeat(23)] {
+        let mut screen = vt100::Parser::default();
+        screen.process(rows);
+        let before = state(screen.screen());
+        screen.process(got.as_bytes());
+        assert_eq!(state(screen.screen()), before, "{got:?} after {before:?}");
+    }
 }
 
 /// The line a read would give way on is the one rustyline saw last, with
@@ -71,6 +80,22 @@ fn the_line_given_way_on_is_the_last_one_seen() {
     give_up.keep("half", 4);
     give_up.drawn("half typed", 10);
     give_up.keep("half typed", 5);
-    assert!(!give_up.raised.load(Ordering::SeqCst));
+    assert!(!give_up.gave_way());
     assert_eq!(give_up.typed(), ("half typed".to_owned(), 5));
+}
+
+/// A read asked to give way that keeps reading raises nothing as it
+/// draws (were it raised, SIGINT would end this test); one never asked
+/// has nothing to keep.
+#[test]
+fn a_read_kept_reading_raises_nothing() {
+    let (printed, _seen) = mpsc::channel();
+    let above = printing(Recording(printed));
+    let give_up = GiveUp::default();
+    give_up.arm();
+    assert!(!give_up.keep_reading(), "never asked");
+    give_up.ask(&above);
+    assert!(give_up.keep_reading());
+    give_up.drawn("typed", 5);
+    assert!(!give_up.gave_way());
 }

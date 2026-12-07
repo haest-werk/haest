@@ -12,22 +12,24 @@
 //! stops the turn that just started (`run/interrupts.rs`). So it is raised
 //! from inside the read: asked to give up, the prompt has rustyline draw
 //! again (a print above it that moves nothing), and the highlighter, which
-//! rustyline calls on its own thread as it draws, raises it there. The
-//! highlighter and the hinter, which see every key, keep the line as it
-//! stands: rustyline drops it with the read.
+//! rustyline calls on its own thread as it draws, raises it there
+//! ([`GiveUp`]). rustyline calls the highlighter only with its colors on,
+//! which `NO_COLOR` turns off, so they are forced on and [`Accent`] draws
+//! no color itself where none shows. The highlighter and the hinter, which
+//! see every key, keep the line as it stands: rustyline drops it with the
+//! read.
+
+mod give_up;
 
 use std::{
     borrow::Cow,
+    io::IsTerminal,
     path::Path,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-        mpsc::Sender,
-    },
+    sync::{Arc, Mutex, mpsc::Sender},
 };
 
 use rustyline::{
-    Context, Editor, ExternalPrinter, Helper,
+    ColorMode, Config, Context, Editor, ExternalPrinter, Helper,
     completion::Completer,
     error::ReadlineError,
     highlight::{CmdKind, Highlighter},
@@ -37,11 +39,12 @@ use rustyline::{
 };
 use tokio::task::JoinError;
 
+pub(crate) use self::give_up::GiveUp;
 use crate::{
     history,
     markdown::{self, Line, Span, Style},
     modes, palette,
-    render::PROMPT,
+    render::{Above, PROMPT},
     term::Term,
 };
 
@@ -49,10 +52,10 @@ use crate::{
 type LineEditor = Editor<Accent, DefaultHistory>;
 
 /// The line prompt's `❯` in the accent, as the human's turn and the
-/// composer draw it; as it is with `NO_COLOR` (`color` false). rustyline
-/// asks for it only at a terminal that shows color, and measures the
-/// prompt as it is. It also sees the line as it is drawn, for a read that
-/// gives way ([`GiveUp`]).
+/// composer draw it; as it is where no color shows (`color` false:
+/// `NO_COLOR`, or stdout is no terminal). rustyline measures the prompt as
+/// it is. It also sees the line as it is drawn, for a read that gives way
+/// ([`GiveUp`]).
 struct Accent {
     color: bool,
     give_up: Arc<GiveUp>,
@@ -97,77 +100,6 @@ impl Hinter for Accent {
 impl Validator for Accent {}
 
 impl Helper for Accent {}
-
-/// What makes rustyline draw the prompt again without moving it: up a row
-/// from the prompt's first, and [`row`] ends that row, back on it.
-const DRAW_AGAIN: &str = "\x1b[A";
-
-/// A read asked to give way, from the outside in ([`LinePrompt::read`]):
-/// shared by the prompt, which asks, and the highlighter on rustyline's
-/// thread, which raises SIGINT for it.
-#[derive(Default)]
-struct GiveUp {
-    /// The read is to give way.
-    asked: AtomicBool,
-    /// SIGINT was raised for it: an `Interrupted` read gave way.
-    raised: AtomicBool,
-    /// The line as rustyline last saw it, and the cursor's byte in it.
-    typed: Mutex<(String, usize)>,
-}
-
-impl GiveUp {
-    /// A read starts: nothing asked, nothing typed.
-    fn arm(&self) {
-        self.asked.store(false, Ordering::SeqCst);
-        self.raised.store(false, Ordering::SeqCst);
-        *self.typed.lock().unwrap() = Default::default();
-    }
-
-    /// The read is to give way: rustyline is made to draw (`above`, its
-    /// printer), and its highlighter raises SIGINT as it does. A read not
-    /// drawn yet raises it at its first draw.
-    fn ask(&self, above: &Sender<String>) {
-        self.asked.store(true, Ordering::SeqCst);
-        let _ = above.send(DRAW_AGAIN.to_owned());
-    }
-
-    /// rustyline's line is `line`, its cursor at byte `at`.
-    fn keep(&self, line: &str, at: usize) {
-        let mut typed = self.typed.lock().unwrap();
-        if typed.0 != line {
-            line.clone_into(&mut typed.0);
-        }
-        typed.1 = at;
-    }
-
-    /// rustyline draws `line`, its cursor at byte `at`: on its own thread,
-    /// in the read, so its own handler has SIGINT (rustyline installs it
-    /// before the first draw and drops it after the last; it draws through
-    /// the highlighter only where stdout is a terminal, the one place it
-    /// installs it). Raised once a read: the read gives way.
-    fn drawn(&self, line: &str, at: usize) {
-        self.keep(line, at);
-        if self.asked.load(Ordering::SeqCst) && !self.raised.swap(true, Ordering::SeqCst) {
-            raise_sigint();
-        }
-    }
-
-    /// The line as rustyline last saw it, and the cursor's byte in it.
-    fn typed(&self) -> (String, usize) {
-        std::mem::take(&mut *self.typed.lock().unwrap())
-    }
-}
-
-/// SIGINT to this thread ([`GiveUp::drawn`]).
-fn raise_sigint() {
-    #[expect(unsafe_code, reason = "raise(3): rustyline ends a read only on SIGINT")]
-    // SAFETY: no memory is passed. Called only while rustyline draws its
-    // read, when SIGINT's handler is rustyline's, which writes a byte to
-    // its own pipe and returns.
-    unsafe {
-        libc::raise(libc::SIGINT);
-    }
-}
 
 /// Where a line goes while the prompt waits: rustyline prints it above the
 /// prompt and redraws the half-typed line below. A thread of its own, since a
@@ -228,12 +160,16 @@ pub(crate) struct LinePrompt {
 
 impl LinePrompt {
     /// A line editor with the lines in `history` (if any) under the arrow
-    /// keys, its prompt in the accent where `color`.
+    /// keys, its prompt in the accent where `color` and stdout is a
+    /// terminal. rustyline's colors are forced on whatever `NO_COLOR` says:
+    /// it calls the highlighter, which a read that gives way needs, only
+    /// with them on ([`GiveUp`]); [`Accent`] draws none where none shows.
     pub(super) fn new(history: Option<&Path>, color: bool) -> rustyline::Result<Self> {
         let give_up = Arc::new(GiveUp::default());
-        let mut editor = LineEditor::new()?;
+        let config = Config::builder().color_mode(ColorMode::Forced).build();
+        let mut editor = LineEditor::with_config(config)?;
         editor.set_helper(Some(Accent {
-            color,
+            color: color && std::io::stdout().is_terminal(),
             give_up: give_up.clone(),
         }));
         if let Some(history) = history {
@@ -251,7 +187,8 @@ impl LinePrompt {
     }
 
     /// A read gives way when asked: rustyline prints above its prompt here
-    /// (in and out are terminals), the one place it can be made to draw.
+    /// (stdin and stdout are terminals, and `TERM` is not one it leaves
+    /// alone: dumb, cons25, emacs), the one place it can be made to draw.
     pub(super) fn gives_way(&self) -> bool {
         self.above.is_some()
     }
@@ -259,14 +196,16 @@ impl LinePrompt {
     /// The next line the human types, or None once `stop` ends first where
     /// the read gives way ([`Self::gives_way`]): the rows the prompt took
     /// are erased, and the next read opens on the line as it stood. `term`
-    /// prints above the prompt while it is open.
+    /// prints above the prompt while it is open, and asks the read to give
+    /// way (`Renderer::give_way`).
     pub(super) async fn read_until(
         &self,
         term: &Mutex<Term>,
         stop: impl Future<Output = ()>,
     ) -> anyhow::Result<Option<rustyline::Result<String>>> {
-        term.lock().unwrap().prompt_opens(self.above.clone());
-        let read = self.read(stop).await;
+        let above = (self.above.clone()).map(|printer| Above::new(printer, self.give_up.clone()));
+        term.lock().unwrap().prompt_opens(above);
+        let read = self.read(term, stop).await;
         let mut term = term.lock().unwrap();
         let line = match read {
             Ok(Read::Line(line)) => {
@@ -288,8 +227,13 @@ impl LinePrompt {
     }
 
     /// rustyline's read, on a thread of its own, opened on the line the
-    /// last one gave way on; once `stop` ends first, asked to give way.
-    async fn read(&self, stop: impl Future<Output = ()>) -> Result<Read, JoinError> {
+    /// last one gave way on; once `stop` ends first, `term` asks it to give
+    /// way.
+    async fn read(
+        &self,
+        term: &Mutex<Term>,
+        stop: impl Future<Output = ()>,
+    ) -> Result<Read, JoinError> {
         let initial = self.kept.lock().unwrap().take();
         self.give_up.arm();
         let editor = self.editor.clone();
@@ -304,10 +248,10 @@ impl LinePrompt {
             }
         });
         let line = match &self.above {
-            Some(above) => tokio::select! {
+            Some(_) => tokio::select! {
                 line = &mut reading => line?,
                 () = stop => {
-                    self.give_up.ask(above);
+                    term.lock().unwrap().give_way();
                     reading.await?
                 }
             },
@@ -316,7 +260,7 @@ impl LinePrompt {
         Ok(match line {
             // Interrupted by the SIGINT it was asked for (Ctrl+C at the
             // prompt is a key, never the signal: the terminal is raw).
-            Err(ReadlineError::Interrupted) if self.give_up.raised.load(Ordering::SeqCst) => {
+            Err(ReadlineError::Interrupted) if self.give_up.gave_way() => {
                 let typed = self.give_up.typed();
                 let line = typed.0.clone();
                 *self.kept.lock().unwrap() = Some(typed);

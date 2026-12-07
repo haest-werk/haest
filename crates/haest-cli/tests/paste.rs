@@ -145,6 +145,7 @@ fn a_pasted_yes_answers_an_approval() {
     let haest = Reaped(cmd.spawn().unwrap());
     drop(end);
 
+    let flushed = pty.flushes();
     assert!(pty.at_prompt(0, WAIT, "go\r"), "{}", pty.screen());
     let asked = "[y]es / [a]lways / [N]o: ";
     assert!(
@@ -152,8 +153,10 @@ fn a_pasted_yes_answers_an_approval() {
         "{}",
         pty.screen()
     );
-    // Typed ahead of the question's draw is dropped: let it settle.
-    std::thread::sleep(Duration::from_millis(300));
+    // What was typed before the question could be read is dropped: the
+    // paste goes once it has been.
+    let dropped = pty.wait_for_flushes(WAIT, flushed + 1);
+    assert!(dropped, "{}", pty.screen());
     pty.paste("y\n");
     let gone = pty.wait_for(WAIT, |_| !victim.exists());
     let screen = pty.screen();

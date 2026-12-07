@@ -5,7 +5,10 @@
 //! typed ahead (`tcflush`): a question at the terminal takes only what is
 //! typed after that ([`Pty::flushes`]). A test waits for that, for the
 //! prompt to open ([`Pty::at_prompt`]) or, in the TUI's pane, for the frame
-//! that draws a question to end ([`Pty::drawn`]), instead of sleeping.
+//! that draws a question to end ([`Pty::drawn`]), instead of sleeping. The
+//! one wait by the clock: the pane gives no sign when a question it drew
+//! starts taking keys, a fixed time after it showed
+//! ([`Pty::answer_in_the_pane`]).
 
 use std::{
     fs::File,
@@ -36,6 +39,12 @@ pub(crate) const FRAME_END: &str = "\x1b[?2026l";
 /// started drawing. haest itself keeps bracketed paste on between
 /// prompts, so that alone says nothing.
 pub(crate) const PROMPT_OPEN: &str = "\x1b[?2004h\x1b[?2026h";
+
+/// How long a question the TUI's pane drew takes no keys: haest-cli's
+/// `ask::GRACE` (a key read sooner was on its way to what was there
+/// before), and a margin for the pane to time its draw just after the
+/// frame the test saw.
+pub(crate) const PANE_GRACE: Duration = Duration::from_millis(400 + 200);
 
 /// The terminal's keyboard and screen. Its other end, for a child's stdin,
 /// stdout or stderr, is what [`Pty::open`] returns with it.
@@ -237,6 +246,14 @@ impl Pty {
                 .and_then(|s| s.rfind(FRAME_END).map(|end| &s[..end]))
                 .is_some_and(&done)
         })
+    }
+
+    /// `keys` typed to the question the pane just drew ([`Pty::drawn`]),
+    /// once it takes them: [`PANE_GRACE`] on. A line question says when
+    /// by dropping what was typed ([`Pty::flushes`]); the pane says nothing.
+    pub(crate) fn answer_in_the_pane(&mut self, keys: &str) {
+        std::thread::sleep(PANE_GRACE);
+        self.type_keys(keys);
     }
 
     /// Waits up to `timeout` for the screen to satisfy `done`.

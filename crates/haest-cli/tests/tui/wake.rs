@@ -6,19 +6,31 @@
 use serde_json::json;
 
 use super::*;
-use crate::support::wake::{Arrival, Front, wakes};
+use crate::support::{
+    pty::PANE_GRACE,
+    wake::{Arrival, Front, wakes},
+};
 
 /// Waits until the pane has finished a frame past byte `since`.
 fn reads(pty: &Pty, since: usize) -> bool {
     pty.drawn(since, Duration::from_secs(30), |_| true)
 }
 
-/// Waits until the pane has drawn the approval asked past byte `since`:
-/// from then on it takes the keys.
+/// Waits until the pane has drawn the approval asked past byte `since`,
+/// then until it takes keys ([`PANE_GRACE`] on).
 fn asked(pty: &Pty, since: usize, _flushed: usize) -> bool {
-    pty.drawn(since, Duration::from_secs(30), |s| {
+    let drawn = pty.drawn(since, Duration::from_secs(30), |s| {
         words(s).contains(&"[N]o:")
-    })
+    });
+    std::thread::sleep(PANE_GRACE);
+    drawn
+}
+
+/// The pane's status row said a turn runs (the composer stays open).
+fn gave_way(shown: &str) -> bool {
+    words(shown)
+        .windows(3)
+        .any(|w| w == ["Ctrl+C", "to", "stop"])
 }
 
 /// The pane.
@@ -28,6 +40,8 @@ const PANE_FRONT: Front = Front {
     start: answer_the_panes_questions,
     reads,
     asked,
+    gave_way,
+    vars: &[],
 };
 
 #[test]

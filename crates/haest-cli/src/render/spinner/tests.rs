@@ -218,7 +218,7 @@ fn no_spinner_while_the_prompt_is_open() {
     let mut s = Shown::new(false, true, true);
     s.show(0, model_start());
     let (tx, rx) = std::sync::mpsc::channel();
-    s.r.prompt_opens(Some(tx));
+    s.r.prompt_opens(Some(tx.into()));
     assert!(s.tty.rows().is_empty(), "{:?}", s.tty.rows());
     let written = s.tty.err().len();
     s.tick(1000);

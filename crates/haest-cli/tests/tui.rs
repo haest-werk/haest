@@ -131,7 +131,7 @@ fn the_pane_reports_its_status_to_the_terminal_as_line_mode_does() {
     // read before that answers nothing.
     let drawn = pty.drawn(0, Duration::from_secs(30), |s| words(s).contains(&"[N]o:"));
     assert!(drawn, "the approval was not drawn:\n{:?}", pty.screen());
-    pty.type_keys("y\r");
+    pty.answer_in_the_pane("y\r");
     let done = |s: &str| states(s).last().is_some_and(|l| l == "done");
     let answered = pty.wait_for(Duration::from_secs(30), done);
     assert!(answered, "never done:\n{:?}", states(&pty.screen()));
@@ -176,7 +176,7 @@ fn an_anvil_question_is_answered_in_the_pane() {
         words(s).windows(question.len()).any(|w| w == question)
     });
     assert!(asked, "never asked:\n{:?}", pty.screen());
-    pty.type_keys("2\r");
+    pty.answer_in_the_pane("2\r");
     let next = pty.wait_for(Duration::from_secs(30), |s| s.contains("Staging it is."));
     assert!(next, "no turn after the answer:\n{:?}", pty.screen());
     let sent = model.requests();
@@ -231,7 +231,7 @@ fn theme_in_the_pane_switches_and_ctrl_d_goes_back() {
         pty.screen()
     );
     let since = pty.screen().len();
-    pty.type_keys("\x04");
+    pty.answer_in_the_pane("\x04");
     let back = pty.wait_for(Duration::from_secs(30), |s| s[since..].contains(ANSI_MARK));
     let after = pty.screen()[since..].to_owned();
     assert!(back, "not back in ansi:\n{after:?}");

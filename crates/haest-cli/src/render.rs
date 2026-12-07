@@ -46,11 +46,12 @@ mod tone;
 mod tool;
 mod watch;
 
-use std::{collections::VecDeque, io::Write, sync::mpsc::Sender};
+use std::{collections::VecDeque, io::Write};
 
 use haest::wire::{Framer, Outbound, Path, encode_line};
 use serde::Serialize;
 
+pub(crate) use above::{AT_ENTER, Above};
 pub(crate) use banner::{Mascot, Welcome, effort};
 pub(crate) use blocks::NOTHING_CUT;
 pub(crate) use call::result_line;
@@ -98,7 +99,7 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     shown_error: Option<String>,
     /// While the REPL prompt is open: where a line goes so it lands ABOVE the
     /// prompt, never inside what the human is typing.
-    above: Option<Sender<String>>,
+    above: Option<Above>,
     /// While the TUI's pane is up: it draws every line (`pane.rs`).
     pane: Option<crate::tui::PaneHandle>,
     /// The pane's prompt waits for a line, as the open line prompt does.

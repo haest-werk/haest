@@ -16,7 +16,7 @@ fn input_from_another_program_queued_while_the_prompt_is_open_is_announced_above
     {
         let mut r = Renderer::new(&mut out, &mut err, false, false);
         r.frame(&wire_frame(1, idle(0)), Instant::now());
-        r.prompt_opens(Some(tx));
+        r.prompt_opens(Some(tx.into()));
         r.frame(&wire_frame(2, idle(1)), Instant::now());
         // Already said: the same count again says nothing.
         r.frame(&wire_frame(3, idle(1)), Instant::now());
@@ -37,7 +37,7 @@ fn said_of_input_queued_under_the_prompt(
 ) -> Vec<String> {
     let (tx, rx) = std::sync::mpsc::channel();
     r.frame(&wire_frame(1, idle(0)), Instant::now());
-    r.prompt_opens(Some(tx));
+    r.prompt_opens(Some(tx.into()));
     r.frame(&wire_frame(2, idle(1)), Instant::now());
     r.prompt_closes(None);
     rx.try_iter().collect()

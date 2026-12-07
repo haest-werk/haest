@@ -583,15 +583,20 @@ Elsewhere:
   background subagent's or job's end, another program's message) starts by
   itself (`wake_on_arrival = auto`) only where the line editor can print
   above its prompt: stdin and stdout are terminals, and `TERM` is not
-  `dumb`. Elsewhere it waits for Enter, and so does an approval a
-  background subagent asks meanwhile. Nothing is lost: it waits in the
-  inbox.
+  `dumb`, `cons25` or `emacs` (the line editor's own list); `NO_COLOR`
+  makes no difference. Elsewhere it waits for Enter, and so does an
+  approval a background subagent asks meanwhile. Nothing is lost: it
+  waits in the inbox.
 - The line editor (rustyline 19) has no call that ends a read, so haest
   ends one the way rustyline itself does on SIGINT, raised from inside
   the read (`prompt/line.rs`). While a history search (Ctrl+R) is open,
-  rustyline reads keys alone, and the prompt gives way only once the
-  search ends. Where stderr does not take escapes, the row the prompt gave
-  way on stays on the screen above the turn.
+  rustyline reads keys alone and prints nothing above its prompt: a turn
+  that starts by itself runs meanwhile, and shows where the prompt was
+  once the search ends and the prompt gives way. An approval waits half a
+  second for that, then says it waits for Enter (shown once the search
+  ends), and is asked once Enter ends the line. Where stderr does not take
+  escapes, the row the prompt gave way on stays on the screen above the
+  turn.
 - Unix only (macOS, Linux).
 - `ui = "tui"`: resizing the terminal redraws the pane at the bottom, but
   lines already written above it into the scrollback stay wrapped at the

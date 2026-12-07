@@ -9,10 +9,13 @@ use std::{os::fd::OwnedFd, path::PathBuf, process::Command, time::Duration};
 use serde_json::{Value, json};
 
 use super::{
-    ControlDir, FakeModel, Home, Reply, first_user,
+    ControlDir, FakeModel, Home, Reply,
+    background::{Peer, answered},
+    first_user,
     pty::{Pty, sized, words},
     reaped::Reaped,
     session::{Seat, on_terminal},
+    ty,
 };
 
 /// What arrives while the prompt waits.
@@ -48,6 +51,12 @@ pub(crate) struct Front {
     /// Waits until the approval asked past byte `since` takes keys; the
     /// terminal had dropped what was typed ahead `flushed` times before.
     pub(crate) asked: fn(&Pty, usize, usize) -> bool,
+    /// Whether what the terminal showed from the set-off up to the woken
+    /// turn's answer says the read gave way to that turn: a turn drawn
+    /// above a prompt that still reads would pass every other check.
+    pub(crate) gave_way: fn(&str) -> bool,
+    /// Its environment, beside the run's own.
+    pub(crate) vars: &'static [(&'static str, &'static str)],
 }
 
 /// The model's first answer, before anything arrives.
@@ -230,6 +239,7 @@ impl Woken {
         ]
         .concat();
         let mut command = self.home.command(&args);
+        command.envs(front.vars.iter().copied());
         on_terminal(&mut command, end, Seat::Detached);
         command
     }
@@ -247,10 +257,27 @@ impl Woken {
         self.home.0.join("w/go")
     }
 
+    /// The run has a command socket too (in a control dir of its own,
+    /// named `name`), for a watcher on its stream ([`Self::watch`]).
+    fn with_socket(mut self, name: &str) -> Self {
+        self.control.get_or_insert_with(|| ControlDir::new(name));
+        self
+    }
+
+    /// A program that follows the run's stream from its start: the run
+    /// has a socket ([`Self::with_socket`]).
+    fn watch(&self) -> Peer {
+        let control = self.control.as_ref().expect("a run with a socket");
+        let mut peer = Peer::connect(control, &control.sid());
+        peer.send(json!({"type": "events", "after": 0, "follow": true}));
+        peer
+    }
+
     /// What arrives is set off; a peer's `haest ctl send` runs until its
     /// turn ends.
     fn set_off(&self) -> Option<Reaped> {
-        let Some(control) = &self.control else {
+        let control = self.control.as_ref();
+        let Some(control) = control.filter(|_| self.arrival == Arrival::Peer) else {
             std::fs::write(self.go(), "").unwrap();
             return None;
         };
@@ -304,6 +331,11 @@ pub(crate) fn wakes(front: &Front, arrival: Arrival, name: &str) {
     }
     let woke = pty.wait_for(WAIT, |s| s.contains(WOKE));
     assert!(woke, "{}", why(&pty, "its turn waited for a key"));
+    let screen = pty.screen();
+    let then = since(&screen, at_set_off);
+    let then = &then[..then.find(WOKE).unwrap_or(then.len())];
+    let gave_way = (front.gave_way)(then);
+    assert!(gave_way, "{}", why(&pty, "the read never gave way"));
     if let Some(peer) = &mut peer {
         let sent = peer.exits(WAIT);
         assert!(
@@ -332,6 +364,94 @@ pub(crate) fn wakes(front: &Front, arrival: Arrival, name: &str) {
         let removed = !woken.home.0.join("w/build").exists();
         assert!(removed, "{}", why(&pty, "the yes did not reach the ask"));
     }
+    pty.type_keys("\x04");
+    let quit = child.exits(Duration::from_secs(20));
+    assert!(quit, "Ctrl+D did not quit:\n{}", pty.screen());
+}
+
+/// A line in the history, for Ctrl+R to search: rustyline searches none
+/// in an empty one.
+const OLD: &str = "an old line";
+/// rustyline's prompt while the human searches the history.
+const SEARCHING: &str = "(reverse-i-search)";
+/// rustyline's prompt opens: bracketed paste on, then its first draw.
+const PROMPT_OPENS: &str = "\x1b[?2004h\x1b[?2026h";
+/// What an approval says once the prompt has not given way to it.
+const AT_ENTER: &str = "press Enter at the prompt to answer it";
+
+/// `arrival` lands while the human searches the line prompt's history
+/// (Ctrl+R) with half a line typed: rustyline prints nothing above its
+/// prompt then, nor draws what the read could give way at.
+/// - A turn that starts by itself runs meanwhile. Once the search ends
+///   (Ctrl+G), the read gives way, and the whole turn shows where the
+///   prompt was before the prompt opens again: none of it waits in
+///   rustyline's printer for the next read.
+/// - An approval waits a moment for the give-way (`GIVES_WAY_WITHIN`, in
+///   `term.rs`), then says it waits for Enter, which shows once the search
+///   ends; the prompt reads on, and the approval is asked once Enter ends
+///   the line.
+pub(crate) fn wakes_once_a_search_ends(front: &Front, arrival: Arrival, name: &str) {
+    let woken = Woken::new(arrival, name).with_socket(name);
+    let history = woken.home.0.join(".local/share/haest/history");
+    std::fs::create_dir_all(history.parent().unwrap()).unwrap();
+    std::fs::write(&history, format!("#V2\n{OLD}\n")).unwrap();
+    let (mut pty, end) = sized(80, 24);
+    let mut child = Reaped(woken.command(front, &end).spawn().unwrap());
+    let why = |pty: &Pty, what: &str| {
+        format!("{arrival:?}: {what}\n{}\n{:#?}", pty.screen(), woken.sent())
+    };
+    (front.start)(&mut pty);
+    let started = pty.wait_for(WAIT, |s| s.contains(STARTED));
+    assert!(started, "{}", why(&pty, "no first answer"));
+    let at_start = at(&pty.screen(), STARTED);
+    assert!((front.reads)(&pty, at_start), "{}", why(&pty, "no prompt"));
+    let mut watcher = woken.watch();
+    pty.type_keys(HALF);
+    pty.type_keys("\x12");
+    let searching = pty.wait_for(WAIT, |s| s.contains(SEARCHING));
+    assert!(searching, "{}", why(&pty, "Ctrl+R searched nothing"));
+    let at_set_off = pty.screen().len();
+    woken.set_off();
+    // Seen on the stream, never on the screen: the search holds the prompt.
+    let notice = |f: &Value| f["text"].as_str().is_some_and(|t| t.contains(AT_ENTER));
+    let seen = if arrival == Arrival::Approval {
+        watcher.until(|f| ty(f) == "notice" && notice(f))
+    } else {
+        watcher.until(|f| answered(std::slice::from_ref(f), WOKE))
+    };
+    assert!(!seen.is_empty(), "{}", why(&pty, "nothing seen"));
+    let at_search_end = pty.screen().len();
+    pty.type_keys("\x07");
+    if arrival == Arrival::Approval {
+        let told = pty.wait_for(WAIT, |s| since(s, at_search_end).contains(AT_ENTER));
+        assert!(told, "{}", why(&pty, "not told to press Enter"));
+        let screen = pty.screen();
+        let asked_early = since(&screen, at_set_off).contains("[y]es / [a]lways");
+        assert!(!asked_early, "{}", why(&pty, "asked over the open prompt"));
+        let (at_enter, flushed) = (pty.screen().len(), pty.flushes());
+        pty.type_keys(front.enter);
+        let asked = (front.asked)(&pty, at_enter, flushed);
+        assert!(asked, "{}", why(&pty, "Enter did not let it ask"));
+        pty.type_keys(&format!("y{}", front.enter));
+        let removed = pty.wait_for(WAIT, |_| !woken.home.0.join("w/build").exists());
+        assert!(removed, "{}", why(&pty, "the yes did not reach the ask"));
+        let mine = pty.wait_for(WAIT, |s| s.contains(MINE));
+        assert!(mine, "{}", why(&pty, "the human's line never ran"));
+        return;
+    }
+    let kept = |s: &str| {
+        s.rfind(WOKE)
+            .is_some_and(|at| words(&s[at..]).windows(2).any(|w| w == ["half", "typed"]))
+    };
+    let kept = pty.wait_for(WAIT, kept);
+    assert!(kept, "{}", why(&pty, "the half-typed line is gone"));
+    let screen = pty.screen();
+    let after = since(&screen, at_search_end);
+    let in_place = at(after, WOKE) < at(after, PROMPT_OPENS);
+    assert!(in_place, "{}", why(&pty, "drawn after the prompt opened"));
+    pty.type_keys(front.enter);
+    let mine = pty.wait_for(WAIT, |s| s.contains(MINE));
+    assert!(mine, "{}", why(&pty, "the human's line never ran"));
     pty.type_keys("\x04");
     let quit = child.exits(Duration::from_secs(20));
     assert!(quit, "Ctrl+D did not quit:\n{}", pty.screen());

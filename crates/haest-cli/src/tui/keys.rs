@@ -100,8 +100,9 @@ impl<S: Screen> App<S> {
     /// the answer typed, then Enter; Esc and Ctrl+D give no answer (as
     /// Ctrl+D at the line prompt: a y typed before it is no yes,
     /// RS-INT-11), so an approval is denied and ANVIL's questions are left.
-    /// One read before the question showed answers nothing (PLAN D79): a
-    /// line typed ahead while the turn ran, its Enter too, is not a yes.
+    /// One read before the question could be read answers nothing (PLAN
+    /// D79, [`crate::ask::heard`]): a line typed ahead while the turn ran, its
+    /// Enter too, or keys on their way as it came up, are not a yes.
     fn ask_key(&mut self, key: KeyEvent, at: Instant) {
         if self.replied() {
             return;

@@ -18,6 +18,7 @@ use std::{
 use haest::wire::Level;
 use rustyline::error::ReadlineError;
 
+pub(crate) use self::line::GiveUp;
 use self::line::LinePrompt;
 use crate::{
     term::Term,

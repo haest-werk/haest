@@ -10,7 +10,7 @@ mod show;
 use std::{
     io::{Stderr, Stdout},
     sync::{Arc, Mutex, PoisonError},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use haest::{
@@ -25,7 +25,7 @@ use tokio::sync::watch;
 pub(crate) use self::show::show;
 use crate::{
     agents::AgentLog,
-    render::{Exit, Renderer},
+    render::{AT_ENTER, Exit, Renderer},
 };
 
 #[cfg(test)]
@@ -51,6 +51,11 @@ pub(crate) struct TermUi {
     /// an open prompt that wakes gives way to them ([`Self::wanted`]).
     wanted: watch::Sender<usize>,
 }
+
+/// How long an open prompt that wakes has to give way to an approval ask
+/// before the ask is said to wait for Enter there ([`TermUi::terminal_for`]).
+/// A give-way takes one draw; a Ctrl+R search holds it until the search ends.
+const GIVES_WAY_WITHIN: Duration = Duration::from_millis(500);
 
 /// An approval ask that waits for the terminal, until it has it or gives up.
 struct Wanting<'a>(&'a watch::Sender<usize>);
@@ -110,7 +115,9 @@ impl TermUi {
     /// once when nobody reads it, else once its reader lets go, the ask
     /// said to wait where this terminal knows why ([`Renderer::ask_waits`]).
     /// Meanwhile it is wanted: an open prompt that wakes gives way to it
-    /// ([`Self::wanted`]), so it is asked with no key pressed.
+    /// ([`Self::wanted`]), so it is asked with no key pressed. One that has
+    /// not within [`GIVES_WAY_WITHIN`] (a Ctrl+R search holds it) keeps
+    /// reading, and the ask is said to wait for Enter there.
     pub(crate) async fn terminal_for(&self, what: &str) -> tokio::sync::MutexGuard<'_, ()> {
         if let Ok(free) = self.stdin.try_lock() {
             return free;
@@ -121,6 +128,14 @@ impl TermUi {
         let waits = self.term.lock().unwrap().ask_waits();
         if let Some(when) = waits {
             self.info(&format!("{what} -- {when}."));
+            return self.stdin.lock().await;
+        }
+        tokio::select! {
+            free = self.stdin.lock() => return free,
+            () = tokio::time::sleep(GIVES_WAY_WITHIN) => {}
+        }
+        if self.term.lock().unwrap().keep_reading() {
+            self.info(&format!("{what} -- {AT_ENTER}."));
         }
         self.stdin.lock().await
     }

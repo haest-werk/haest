@@ -1,10 +1,13 @@
 //! One line from the human while a turn runs: the answer to an approval
 //! ask, or (between turns) to an ANVIL question (`anvil.rs`).
 //!
-//! Only what is typed once the question is on the screen answers it. The
-//! prompter reads only after the terminal has drawn the question, and
-//! [`read_answer`] first drops what was typed and not read yet: a line typed
-//! at a question the model's own text drew, or a key left at an ask given up.
+//! Only what is typed once the question could be read answers it: from
+//! [`GRACE`] after it is on the screen ([`heard`], the one rule for the
+//! line mode, the TUI's pane and `haest attach`). The prompter reads only
+//! after the terminal has drawn the question, and [`read_answer`] waits
+//! the grace out, then drops what was typed and not read yet: a line typed
+//! at a question the model's own text drew, a key left at an ask given up,
+//! or keys that were on their way as the question came up under them.
 //! The line is then read from the terminal a byte at a time, so nothing past
 //! the line is taken, and no buffer between the terminal and haest (std's
 //! `Stdin` keeps one) can hold a byte typed before. Nothing but a terminal is
@@ -21,10 +24,22 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use crate::modes;
+
+/// How long a question is on the screen before a key answers it: too short
+/// for a human to read it and decide, long enough to let a key typed for
+/// what was there before land first (the prompt that just gave way, a
+/// line half typed when it came up).
+pub(crate) const GRACE: Duration = Duration::from_millis(400);
+
+/// A key typed `at` answers the question drawn at `shown`: it came at
+/// least [`GRACE`] after.
+pub(crate) fn heard(shown: Instant, at: Instant) -> bool {
+    at >= shown + GRACE
+}
 
 /// Why a human cannot answer an approval here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,11 +88,12 @@ impl Drop for Withdraw {
     }
 }
 
-/// The answer to the question just drawn: a line typed from now on. None
-/// when stdin closed (at a terminal, Ctrl+D, after keys or not) or the read
-/// was withdrawn.
+/// The answer to the question just drawn: a line typed from [`GRACE`] on
+/// ([`heard`]). None when stdin closed (at a terminal, Ctrl+D, after keys or
+/// not) or the read was withdrawn.
 pub(crate) async fn read_answer() -> Option<String> {
     let _plain = modes::Unbracketed::new();
+    tokio::time::sleep(GRACE).await;
     drop_typed_ahead();
     let stop = Arc::new(AtomicBool::new(false));
     let _withdraw = Withdraw(stop.clone());

@@ -55,6 +55,21 @@ pub(in crate::tui) fn typed(app: &mut App<TestBackend>, text: &str) {
     }
 }
 
+/// A key read once the question drawn could be read: [`crate::ask::GRACE`]
+/// after now, so after its first draw.
+pub(in crate::tui) fn key_to_it(app: &mut App<TestBackend>, code: KeyCode, mods: KeyModifiers) {
+    let at = Instant::now() + crate::ask::GRACE;
+    app.key(KeyEvent::new(code, mods), at).unwrap();
+    app.draw(Instant::now()).unwrap();
+}
+
+/// `text` typed to the question drawn, once it could be read ([`key_to_it`]).
+pub(in crate::tui) fn typed_to_it(app: &mut App<TestBackend>, text: &str) {
+    for c in text.chars() {
+        key_to_it(app, KeyCode::Char(c), KeyModifiers::NONE);
+    }
+}
+
 fn enter(app: &mut App<TestBackend>) {
     key(app, KeyCode::Enter, KeyModifiers::NONE);
 }
