@@ -1,11 +1,16 @@
-//! What the running turn is doing, read from its events alone: working
-//! between steps, the model thinking, its answer streaming, or a tool call
-//! being written and then run. The spinner draws it; a full-screen view
-//! could draw the same, so it knows nothing of how it is drawn.
+//! What the conversation is doing, read from its stream: a turn from its
+//! events (working between steps, the model thinking, its answer
+//! streaming, a tool call being written and then run), and the human's
+//! /compact from the status frames. The spinner draws it; a full-screen
+//! view could draw the same, so it knows nothing of how it is drawn.
 
 use std::time::Instant;
 
-use haest::{LoopEvent, ToolCall, wire::State};
+use haest::{
+    LoopEvent, ToolCall,
+    session::{Body, Frame},
+    wire::{Outbound, State},
+};
 
 use super::call::call_summary;
 use crate::place::Place;
@@ -80,8 +85,9 @@ impl Doing {
     }
 }
 
-/// The running turn's [`Phase`], kept from its events
-/// ([`TurnStatus::on`]). None outside a turn.
+/// What runs now, as a [`Phase`], kept from the stream
+/// ([`TurnStatus::on_frame`]): a turn, or the human's /compact. None while
+/// neither runs.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct TurnStatus {
     phase: Option<Phase>,
@@ -98,13 +104,28 @@ impl TurnStatus {
         self.place = Some(place);
     }
 
-    /// What the turn is doing now.
+    /// What runs now: the turn's step, or the human's /compact.
     pub(crate) fn phase(&self) -> Option<&Phase> {
         self.phase.as_ref()
     }
 
-    /// `ev` arrived at `now`.
-    pub(crate) fn on(&mut self, ev: &LoopEvent, now: Instant) {
+    /// `frame` of the stream came at `now`: the conversation's own events
+    /// move its turn ([`on`](Self::on)), its own status a compaction
+    /// ([`on_state`](Self::on_state)); a subagent's frames and the rest
+    /// change nothing here.
+    pub(crate) fn on_frame(&mut self, frame: &Frame, now: Instant) {
+        if !frame.path.is_main() {
+            return;
+        }
+        match &frame.body {
+            Body::Loop(ev) => self.on(ev, now),
+            Body::Wire(Outbound::Status(s)) => self.on_state(s.state, now),
+            _ => {}
+        }
+    }
+
+    /// Main's `ev` arrived at `now`.
+    pub(super) fn on(&mut self, ev: &LoopEvent, now: Instant) {
         match ev {
             // The turn's input, or steering between its steps.
             LoopEvent::User { .. } => self.keep(Doing::Working, now),
@@ -148,7 +169,7 @@ impl TurnStatus {
     /// `state`: `compacting` is a phase from then on (a repeat keeps its
     /// start), and any other state ends that phase. A turn's own phases
     /// follow its events alone.
-    pub(crate) fn on_state(&mut self, state: State, now: Instant) {
+    fn on_state(&mut self, state: State, now: Instant) {
         if state == State::Compacting {
             self.keep(Doing::Compacting, now);
         } else {

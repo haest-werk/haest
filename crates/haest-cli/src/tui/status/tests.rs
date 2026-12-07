@@ -15,7 +15,7 @@ use crate::{
     render::tests::{loop_frame, status_of, wire_frame},
 };
 
-/// The row as the renderer feeds it: each frame, then the turn as the
+/// The row as the renderer feeds it: each frame, then what runs as the
 /// renderer's own `TurnStatus` has it after the frame.
 #[derive(Default)]
 struct Fed {
@@ -25,13 +25,7 @@ struct Fed {
 
 impl Fed {
     fn on(&mut self, frame: &Frame, now: Instant) -> bool {
-        match &frame.body {
-            Body::Loop(ev) if frame.path.is_main() => self.turn.on(ev, now),
-            Body::Wire(Outbound::Status(s)) if frame.path.is_main() => {
-                self.turn.on_state(s.state, now);
-            }
-            _ => {}
-        }
+        self.turn.on_frame(frame, now);
         self.row.on(frame, &self.turn)
     }
 }

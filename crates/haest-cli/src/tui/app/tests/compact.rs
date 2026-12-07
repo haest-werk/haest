@@ -35,7 +35,7 @@ fn drawn(width: u16, asking: bool) -> (String, String) {
     }
     app.draw(at + RAN).unwrap();
     let mut turn = TurnStatus::default();
-    turn.on_state(State::Compacting, at);
+    turn.on_frame(&status, at);
     let said = phase_line(turn.phase().unwrap(), at + RAN);
     (pane(&app), said)
 }

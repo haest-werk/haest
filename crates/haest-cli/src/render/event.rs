@@ -3,7 +3,7 @@
 //! a guard's warning or the turn's failure, and the spinner and the
 //! terminal's status told what the turn does.
 
-use std::{io::Write, time::Instant};
+use std::io::Write;
 
 use haest::{AssistantMessage, LoopEvent, StopReason};
 
@@ -11,12 +11,20 @@ use super::{PROMPT, Renderer, Tone, program_status::Status};
 use crate::anvil;
 
 impl<O: Write, E: Write> Renderer<O, E> {
-    /// `ev` of the conversation's own turn, come at `now`.
-    pub(crate) fn event(&mut self, ev: &LoopEvent, now: Instant) {
+    /// `ev` of the conversation's own turn, come at `now`, as though a
+    /// frame of the stream had brought it ([`Self::frame`]).
+    #[cfg(test)]
+    pub(crate) fn event(&mut self, ev: &LoopEvent, now: std::time::Instant) {
         if self.json {
             return self.json_line(ev);
         }
         self.status.on(ev, now);
+        self.turn_event(ev);
+    }
+
+    /// `ev` of the conversation's own turn, the turn's status already moved
+    /// by it ([`TurnStatus::on_frame`](super::TurnStatus::on_frame)).
+    pub(super) fn turn_event(&mut self, ev: &LoopEvent) {
         match ev {
             LoopEvent::TurnEnd {
                 stop_reason, error, ..

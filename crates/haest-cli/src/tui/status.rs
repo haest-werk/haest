@@ -116,12 +116,24 @@ impl StatusRow {
         self.compaction_elsewhere = true;
     }
 
-    /// `frame` came, and the renderer, having seen it, says the turn is
-    /// `turn`: true when the rows say something else now.
+    /// `frame` came, and the renderer, having seen it, says what runs is
+    /// `turn` (a turn, or the human's /compact): true when the rows say
+    /// something else now.
     pub(crate) fn on(&mut self, frame: &Frame, turn: &TurnStatus) -> bool {
-        match &frame.body {
-            Body::Loop(ev) if frame.path.is_main() => self.event(ev, turn),
-            Body::Wire(Outbound::Status(s)) if frame.path.is_main() => {
+        let main = frame.path.is_main();
+        // What runs moves only on the conversation's own frames
+        // (`TurnStatus::on_frame`).
+        let (starts, moved) = if main {
+            let was = self.turn.phase().cloned();
+            self.turn.clone_from(turn);
+            let now = self.turn.phase();
+            (was.is_none() && now.is_some(), was.as_ref() != now)
+        } else {
+            (false, false)
+        };
+        let changed = match &frame.body {
+            Body::Loop(ev) if main => self.event(ev, starts),
+            Body::Wire(Outbound::Status(s)) if main => {
                 let model = inert(&s.model_spec).into_owned();
                 let effort = s.effort.as_deref().map(|e| inert(e).into_owned());
                 let context = s.context.zip(s.window).filter(|(_, w)| *w > 0);
@@ -135,10 +147,7 @@ impl StatusRow {
                 );
                 let changed = was != next;
                 (self.queued, self.usd, self.model, self.effort, self.context) = next;
-                // A compaction is a phase the status starts and ends.
-                let phase = self.turn.phase().cloned();
-                self.turn.clone_from(turn);
-                changed || phase.as_ref() != self.turn.phase()
+                changed
             }
             Body::Wire(Outbound::Jobs { running }) => {
                 std::mem::replace(&mut self.jobs, running.len()) != running.len()
@@ -146,13 +155,14 @@ impl StatusRow {
             Body::Wire(Outbound::SubagentStarted(_)) => self.agents.insert(frame.path.clone()),
             Body::Wire(Outbound::SubagentStopped { .. }) => self.agents.remove(&frame.path),
             _ => false,
-        }
+        };
+        changed || moved
     }
 
-    /// An event of the conversation's own turn, after which it is `turn`.
-    fn event(&mut self, ev: &LoopEvent, turn: &TurnStatus) -> bool {
-        let was = self.turn.phase().cloned();
-        self.turn.clone_from(turn);
+    /// An event of the conversation's own turn; `starts`, a turn started
+    /// with it: true when the rows say something else now, beyond what
+    /// runs.
+    fn event(&mut self, ev: &LoopEvent, starts: bool) -> bool {
         match ev {
             LoopEvent::Assistant { message } => {
                 let u = &message.usage;
@@ -173,12 +183,12 @@ impl StatusRow {
             _ => {
                 // A turn starts: the last one's spend is no longer what
                 // the row is about.
-                if was.is_none() && self.turn.phase().is_some() {
+                if starts {
                     self.spent = None;
                     self.before = self.usd;
                     self.priced_estimate = false;
                 }
-                was.as_ref() != self.turn.phase()
+                false
             }
         }
     }

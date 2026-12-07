@@ -22,6 +22,8 @@ impl<O: Write, E: Write> Renderer<O, E> {
         if self.json {
             return self.json_frame(frame);
         }
+        let ran = self.status.phase().is_some();
+        self.status.on_frame(frame, now);
         let subagent = frame.path.segments().nth(1);
         match (&frame.body, subagent) {
             (Body::Loop(ev), None) => {
@@ -32,14 +34,14 @@ impl<O: Write, E: Write> Renderer<O, E> {
                     let (usage, duration_ms) = (usage.clone(), *duration_ms);
                     self.last_turn = Some(super::cost::Ended { usage, duration_ms });
                 }
-                self.event(ev, now);
+                self.turn_event(ev);
             }
             (Body::Loop(ev), Some(id)) => {
                 if let Some((level, text)) = self.agents.loop_event(id, ev) {
                     self.notice(level, &text);
                 }
             }
-            (Body::Wire(wire), subagent) => self.wire(frame.seq, wire, subagent, now),
+            (Body::Wire(wire), subagent) => self.wire(frame.seq, wire, subagent, ran),
         }
         // The open line prompt stays the row under what the frame drew.
         if self.above.is_some() {
@@ -63,8 +65,8 @@ impl<O: Write, E: Write> Renderer<O, E> {
     }
 
     /// One of the wire's own frames, frame `seq` of the stream, in text mode.
-    /// `now`: when it came.
-    fn wire(&mut self, seq: u64, frame: &Outbound, subagent: Option<&str>, now: Instant) {
+    /// `ran`: something ran before it (a turn, the human's /compact).
+    fn wire(&mut self, seq: u64, frame: &Outbound, subagent: Option<&str>, ran: bool) {
         match (frame, subagent) {
             (Outbound::Notice { level, text }, _) => self.notice(*level, text),
             // A watcher read the approval ask's line: the terminal's
@@ -81,7 +83,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
                     );
                 }
                 self.queued = status.queued;
-                self.compacting(status.state, now);
+                self.on_state(ran);
                 if status.state == State::Idle
                     && let Some(ended) = self.last_turn.take()
                 {
@@ -127,13 +129,13 @@ impl<O: Write, E: Write> Renderer<O, E> {
         }
     }
 
-    /// The conversation is in `state` as of `now`: a compaction is the
-    /// spinner's phase while it runs, and the terminal is told it works,
-    /// then that it is idle again once it ended.
-    fn compacting(&mut self, state: State, now: Instant) {
-        let was = self.status.phase().is_some();
-        self.status.on_state(state, now);
-        match (was, self.status.phase().is_some()) {
+    /// The conversation's own status came, and what runs follows it (the
+    /// human's /compact is the spinner's phase while it runs,
+    /// [`TurnStatus::on_frame`](super::TurnStatus::on_frame)); `ran`:
+    /// something ran before it. The terminal is told it works once a
+    /// compaction starts, and that it is idle again once it ended.
+    fn on_state(&mut self, ran: bool) {
+        match (ran, self.status.phase().is_some()) {
             (false, true) => self.report_phase(),
             (true, false) => self.report(super::program_status::Status::Idle),
             _ => {}

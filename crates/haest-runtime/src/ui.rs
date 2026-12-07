@@ -67,7 +67,9 @@ pub trait Ui: Send + Sync {
 
     /// The human's /compact started (`on`) or ended, however it ended: no
     /// turn runs meanwhile, and its summary call can take a minute, so a
-    /// host shows it runs (a spinner). Ignored by default.
+    /// host shows it runs (a spinner). Ignored by default. One method that
+    /// gets the state now, as [`subagents_running`](Self::subagents_running)
+    /// does: a host cannot handle the start and miss the end.
     fn compacting(&self, _on: bool) {}
 
     /// A subagent's life, keyed by its id: started, a tool it ran, a guard
