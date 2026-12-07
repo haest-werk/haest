@@ -304,7 +304,8 @@ impl AgentDirectory for SubagentHub {
     /// a restart is never resumed, and at most eight are kept at once (the
     /// oldest leaves first).
     ///
-    /// Every delivery tells the parent ([`SubagentEvent::Message`]); a
+    /// Every delivery tells the parent
+    /// ([`SubagentEvent::Message`](super::SubagentEvent::Message)); a
     /// subagent that has finished, or never ran here, refuses the message and
     /// nothing is told.
     ///
