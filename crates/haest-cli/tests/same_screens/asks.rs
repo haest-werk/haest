@@ -21,7 +21,7 @@ fn an_approval_answered_with_y(ui: Ui) {
     same_screens("approve", ui, &setup, |run| {
         run.keys("clean up\r");
         run.shows("Allow Bash?");
-        run.keys("y\r");
+        run.answer("y\r");
         run.idle_after(1);
         assert!(
             !run.home.0.join("w/build").exists(),
@@ -53,7 +53,7 @@ fn an_anvil_question(ui: Ui) {
         run.keys("deploy\r");
         run.shows("Deploy where?");
         run.shows(FOOTER);
-        run.keys("2\r");
+        run.answer("2\r");
         run.idle_after(2);
     });
 }

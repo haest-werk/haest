@@ -118,14 +118,17 @@ impl Following {
         }
     }
 
-    /// One frame, as [`View::frame`] says. A reply ends the wait for the
-    /// line its request sent ([`Renderer::replied`](crate::render::Renderer::replied)).
+    /// One frame, as [`View::frame`] says, shown now (an ask's grace counts
+    /// from here: what draws it next takes a frame's time, not a human's).
+    /// A reply ends the wait for the line its request sent
+    /// ([`Renderer::replied`](crate::render::Renderer::replied)).
     fn show(&self, frame: &Frame) {
         if let Body::Wire(Outbound::Reply(reply)) = &frame.body {
             self.term.lock().unwrap().replied(&reply.id);
         }
-        let shown = self.view.lock().unwrap().frame(frame);
-        self.draw(shown, |term| term.frame(frame, Instant::now()));
+        let now = Instant::now();
+        let shown = self.view.lock().unwrap().frame(frame, now);
+        self.draw(shown, |term| term.frame(frame, now));
     }
 
     /// One message from before what the stream's ring holds, as

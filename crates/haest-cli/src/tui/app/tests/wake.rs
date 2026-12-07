@@ -35,7 +35,7 @@ fn a_turn_under_the_open_composer_keeps_what_was_typed() {
     enter(&mut app);
     assert!(pane(&app).contains("1 waiting"), "{}", pane(&app));
     let mut next = read(&mut app);
-    assert_eq!(next.try_recv().unwrap(), Typed::Line("half typed".into()));
+    assert_eq!(line_given(&mut next), "half typed");
 }
 
 /// A line the human gave the read just before it was withdrawn is never
@@ -50,7 +50,7 @@ fn a_line_given_as_the_read_is_withdrawn_is_the_next_reads() {
     typed(&mut app, "second");
     enter(&mut app);
     let mut next = read(&mut app);
-    assert_eq!(next.try_recv().unwrap(), Typed::Line("first".into()));
+    assert_eq!(line_given(&mut next), "first");
     let mut next = read(&mut app);
-    assert_eq!(next.try_recv().unwrap(), Typed::Line("second".into()));
+    assert_eq!(line_given(&mut next), "second");
 }

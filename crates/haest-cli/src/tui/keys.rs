@@ -12,6 +12,7 @@ use super::{
     app::{App, Typed},
     screen::Screen,
 };
+use crate::prompt::Given;
 
 /// What the terminal does about a key, beyond the pane.
 #[derive(Debug, PartialEq, Eq)]
@@ -41,6 +42,7 @@ impl<S: Screen> App<S> {
             }
             // At the prompt: the line is dropped, as rustyline drops it.
             self.composer.take();
+            self.begun = None;
             self.typed(Typed::Interrupted)?;
             return Ok(Act::Nothing);
         }
@@ -65,15 +67,27 @@ impl<S: Screen> App<S> {
                 }
             }
             KeyCode::Enter if !newline => {
-                let line = self.composer.take();
+                let text = self.composer.take();
+                let begun = self.begun.take();
                 // An empty line is news only to a prompt that waits.
-                if !line.is_empty() || self.reading() {
-                    self.typed(Typed::Line(line))?;
+                if !text.is_empty() || self.reading() {
+                    self.typed(Typed::Line(Given { text, begun }))?;
                 }
             }
             _ => self.composer.edit(key),
         }
+        self.begin(at);
         Ok(Act::Nothing)
+    }
+
+    /// What the composer holds was begun `at`, if a key or a paste read
+    /// then took it from empty to typed; nothing is begun while it is empty.
+    fn begin(&mut self, at: Instant) {
+        if self.composer.is_empty() {
+            self.begun = None;
+        } else {
+            self.begun.get_or_insert(at);
+        }
     }
 
     /// Something runs that Ctrl+C stops: a turn or a command (nothing
@@ -147,7 +161,10 @@ impl<S: Screen> App<S> {
                 asking.typed.push_str(line);
             }
             Some(_) => {}
-            None => self.composer.insert(text),
+            None => {
+                self.composer.insert(text);
+                self.begin(at);
+            }
         }
     }
 }

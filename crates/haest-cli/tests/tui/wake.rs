@@ -7,7 +7,7 @@ use serde_json::json;
 
 use super::*;
 use crate::support::{
-    pty::PANE_GRACE,
+    pty::SILENT_GRACE,
     wake::{Arrival, Front, wakes},
 };
 
@@ -17,12 +17,12 @@ fn reads(pty: &Pty, since: usize) -> bool {
 }
 
 /// Waits until the pane has drawn the approval asked past byte `since`,
-/// then until it takes keys ([`PANE_GRACE`] on).
+/// then until it takes keys ([`SILENT_GRACE`] on).
 fn asked(pty: &Pty, since: usize, _flushed: usize) -> bool {
     let drawn = pty.drawn(since, Duration::from_secs(30), |s| {
         words(s).contains(&"[N]o:")
     });
-    std::thread::sleep(PANE_GRACE);
+    std::thread::sleep(SILENT_GRACE);
     drawn
 }
 

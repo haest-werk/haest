@@ -110,7 +110,7 @@ fn attached_while_an_approval_waits_the_ask_is_answered_here() {
     let mut child = on_the_terminal(&home, &dir, &["attach", bg.id()], &end);
     prompt_after(&pty, "y (yes)");
     assert_eq!(shown(&pty, "clean up"), 1, "{}", pty.screen());
-    pty.type_keys("y\n");
+    pty.answer_once_read("y\n");
     prompt_after(&pty, "cleaned");
     assert!(
         !home.0.join("w/build").exists(),
@@ -228,7 +228,7 @@ fn a_subagents_ask_between_turns_is_answered_here() {
     let mut child = on_the_terminal(&home, &dir, &["attach", bg.id()], &end);
     prompt_after(&pty, "y (yes)");
     assert!(pty.screen().contains("rm -rf build"), "{}", pty.screen());
-    pty.type_keys("y\n");
+    pty.answer_once_read("y\n");
     let started = Instant::now();
     while home.0.join("w/build").exists() {
         let waited = started.elapsed() < EXIT_WAIT;

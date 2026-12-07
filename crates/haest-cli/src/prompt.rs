@@ -13,6 +13,7 @@ use std::{
     pin::pin,
     sync::{Arc, Mutex},
     task::Poll,
+    time::Instant,
 };
 
 use haest::wire::Level;
@@ -24,6 +25,15 @@ use crate::{
     term::Term,
     tui::{Tui, Typed},
 };
+
+/// A line the human gave, and when it was begun: when it last went from
+/// empty to typed (None: nobody knows). Only a line begun once a question
+/// could be read answers it (`ask::heard`, `haest attach`'s approvals).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Given {
+    pub(crate) text: String,
+    pub(crate) begun: Option<Instant>,
+}
 
 /// The prompt's line editor, and where a line goes while it waits for one.
 pub(crate) enum Prompt {
@@ -72,7 +82,17 @@ impl Prompt {
         term: &Mutex<Term>,
         stdin: &tokio::sync::Mutex<()>,
     ) -> anyhow::Result<rustyline::Result<String>> {
-        let line = self.read_until(term, stdin, std::future::pending()).await?;
+        Ok(self.read_given(term, stdin).await?.map(|given| given.text))
+    }
+
+    /// [`Self::read`], with when the line was begun.
+    pub(crate) async fn read_given(
+        &self,
+        term: &Mutex<Term>,
+        stdin: &tokio::sync::Mutex<()>,
+    ) -> anyhow::Result<rustyline::Result<Given>> {
+        let never = std::future::pending();
+        let line = self.given_until(term, stdin, never).await?;
         // A stop that never ends never withdraws the read.
         Ok(line.unwrap_or(Err(ReadlineError::Interrupted)))
     }
@@ -87,6 +107,17 @@ impl Prompt {
         stdin: &tokio::sync::Mutex<()>,
         stop: impl Future<Output = ()>,
     ) -> anyhow::Result<Option<rustyline::Result<String>>> {
+        let line = self.given_until(term, stdin, stop).await?;
+        Ok(line.map(|line| line.map(|given| given.text)))
+    }
+
+    /// [`Self::read_until`], with when the line was begun.
+    async fn given_until(
+        &self,
+        term: &Mutex<Term>,
+        stdin: &tokio::sync::Mutex<()>,
+        stop: impl Future<Output = ()>,
+    ) -> anyhow::Result<Option<rustyline::Result<Given>>> {
         let terminal = stdin.lock().await;
         let mut stop = pin!(stop);
         let stopped = std::future::poll_fn(|cx| Poll::Ready(stop.as_mut().poll(cx).is_ready()));
@@ -101,11 +132,11 @@ impl Prompt {
                 let mut term = term.lock().unwrap();
                 term.set_reading(false);
                 match typed {
-                    Some(Typed::Line(line)) => {
-                        if !line.trim().is_empty() {
-                            term.echo(&line);
+                    Some(Typed::Line(given)) => {
+                        if !given.text.trim().is_empty() {
+                            term.echo(&given.text);
                         }
-                        Some(Ok(line))
+                        Some(Ok(given))
                     }
                     Some(Typed::Interrupted) => Some(Err(ReadlineError::Interrupted)),
                     Some(Typed::Eof) => Some(Err(ReadlineError::Eof)),

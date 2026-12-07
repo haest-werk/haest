@@ -76,12 +76,37 @@ fn drawing_again_moves_the_prompt_nowhere() {
 #[test]
 fn the_line_given_way_on_is_the_last_one_seen() {
     let give_up = GiveUp::default();
-    give_up.arm();
+    give_up.arm(None);
     give_up.keep("half", 4);
     give_up.drawn("half typed", 10);
     give_up.keep("half typed", 5);
     assert!(!give_up.gave_way());
     assert_eq!(give_up.typed(), ("half typed".to_owned(), 5));
+}
+
+/// A line is begun when rustyline first sees it typed, and stays so as
+/// it grows; emptied, the next key begins it again. A read that opens on
+/// a line given way on keeps when that one was begun (T47).
+#[test]
+fn a_line_is_begun_when_it_is_first_seen_typed() {
+    let give_up = GiveUp::default();
+    give_up.arm(None);
+    give_up.keep("", 0);
+    assert_eq!(give_up.begun(), None, "nothing typed");
+    let before = Instant::now();
+    give_up.keep("y", 1);
+    let begun = give_up.begun().expect("begun by its first key");
+    assert!(begun >= before);
+    give_up.drawn("ye", 2);
+    give_up.keep("yes", 3);
+    assert_eq!(give_up.begun(), Some(begun), "it grew");
+    give_up.keep("", 0);
+    assert_eq!(give_up.begun(), None, "emptied");
+
+    let kept = Instant::now() - Duration::from_secs(1);
+    give_up.arm(Some(kept));
+    give_up.drawn("half typed", 10);
+    assert_eq!(give_up.begun(), Some(kept), "opened on a kept line");
 }
 
 /// A read asked to give way that keeps reading raises nothing as it
@@ -92,7 +117,7 @@ fn a_read_kept_reading_raises_nothing() {
     let (printed, _seen) = mpsc::channel();
     let above = printing(Recording(printed));
     let give_up = GiveUp::default();
-    give_up.arm();
+    give_up.arm(None);
     assert!(!give_up.keep_reading(), "never asked");
     give_up.ask(&above);
     assert!(give_up.keep_reading());

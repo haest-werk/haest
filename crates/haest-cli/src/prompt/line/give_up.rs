@@ -3,10 +3,13 @@
 //! approval wants the terminal (`Renderer::give_way`), and the highlighter
 //! on rustyline's thread, which raises SIGINT for it as rustyline draws.
 
-use std::sync::{
-    Mutex,
-    atomic::{AtomicU8, Ordering},
-    mpsc::Sender,
+use std::{
+    sync::{
+        Mutex,
+        atomic::{AtomicU8, Ordering},
+        mpsc::Sender,
+    },
+    time::Instant,
 };
 
 /// What makes rustyline draw the prompt again without moving it: up a row
@@ -26,20 +29,26 @@ mod state {
     pub(super) const KEPT: u8 = 3;
 }
 
-/// A read asked to give way, and the line it would give way on.
+/// A read asked to give way, the line it would give way on, and when that
+/// line was begun.
 #[derive(Default)]
 pub(crate) struct GiveUp {
     /// Where the read stands ([`state`]).
     state: AtomicU8,
     /// The line as rustyline last saw it, and the cursor's byte in it.
     typed: Mutex<(String, usize)>,
+    /// When the line last went from empty to typed (a key, a paste, a line
+    /// from the history); None while it is empty.
+    begun: Mutex<Option<Instant>>,
 }
 
 impl GiveUp {
-    /// A read starts: nothing asked, nothing typed.
-    pub(super) fn arm(&self) {
+    /// A read starts: nothing asked, nothing typed yet; the line it opens
+    /// on (one a read gave way on) was `begun` then.
+    pub(super) fn arm(&self, begun: Option<Instant>) {
         self.state.store(state::READING, Ordering::SeqCst);
         *self.typed.lock().unwrap() = Default::default();
+        *self.begun.lock().unwrap() = begun;
     }
 
     /// The read is to give way: rustyline is made to draw (`printer`), and
@@ -68,6 +77,18 @@ impl GiveUp {
         let mut typed = self.typed.lock().unwrap();
         line.clone_into(&mut typed.0);
         typed.1 = at;
+        let mut begun = self.begun.lock().unwrap();
+        if line.is_empty() {
+            *begun = None;
+        } else if begun.is_none() {
+            *begun = Some(Instant::now());
+        }
+    }
+
+    /// When the line as it stands was begun: the one the last read ended
+    /// on, until the next read starts.
+    pub(super) fn begun(&self) -> Option<Instant> {
+        *self.begun.lock().unwrap()
     }
 
     /// rustyline draws `line`, its cursor at byte `at`: on its own thread,

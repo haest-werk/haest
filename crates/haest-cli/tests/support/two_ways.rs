@@ -15,7 +15,7 @@ use self::screen::{Screen, drawn, masks::steady};
 use super::{
     ControlDir, FakeModel, Home, Reply,
     background::Background,
-    pty::{FRAME_END, PROMPT_OPEN, Pty, find},
+    pty::{FRAME_END, PROMPT_OPEN, Pty, SILENT_GRACE, find},
     reaped::{Reaped, Watched, tool_running_under},
 };
 
@@ -210,6 +210,14 @@ impl Run {
             std::thread::sleep(Duration::from_millis(20));
         }
         self.keys_now(keys);
+    }
+
+    /// `keys` typed to the question just shown, once it takes them: as
+    /// [`Run::keys`], after [`SILENT_GRACE`] (the pane and `haest attach`
+    /// give no sign; a line question still drops what was typed ahead).
+    pub(crate) fn answer(&mut self, keys: &str) {
+        std::thread::sleep(SILENT_GRACE);
+        self.keys(keys);
     }
 
     /// `keys` typed now, whoever reads them: Ctrl+C mid-turn, where one

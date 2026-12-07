@@ -26,6 +26,7 @@ use std::{
     io::IsTerminal,
     path::Path,
     sync::{Arc, Mutex, mpsc::Sender},
+    time::Instant,
 };
 
 use rustyline::{
@@ -40,6 +41,7 @@ use rustyline::{
 use tokio::task::JoinError;
 
 pub(crate) use self::give_up::GiveUp;
+use super::Given;
 use crate::{
     history,
     markdown::{self, Line, Span, Style},
@@ -135,6 +137,15 @@ fn row(mut line: String) -> String {
     line
 }
 
+/// The line a read gave way on, for the next read to open on.
+struct Kept {
+    line: String,
+    /// The cursor's byte in it.
+    at: usize,
+    /// When it was begun ([`Given::begun`]).
+    begun: Option<Instant>,
+}
+
 /// How a read ended.
 enum Read {
     /// The human gave a line, or none (Ctrl+C, Ctrl+D, the input ended).
@@ -153,9 +164,8 @@ pub(crate) struct LinePrompt {
     /// into the file. A `Mutex`: `remember` and `save` take `&self`.
     added: Mutex<Vec<String>>,
     give_up: Arc<GiveUp>,
-    /// The line a read gave way on, and the cursor's byte in it: the next
-    /// read opens on it.
-    kept: Mutex<Option<(String, usize)>>,
+    /// The line a read gave way on: the next read opens on it.
+    kept: Mutex<Option<Kept>>,
 }
 
 impl LinePrompt {
@@ -202,7 +212,7 @@ impl LinePrompt {
         &self,
         term: &Mutex<Term>,
         stop: impl Future<Output = ()>,
-    ) -> anyhow::Result<Option<rustyline::Result<String>>> {
+    ) -> anyhow::Result<Option<rustyline::Result<Given>>> {
         let above = (self.above.clone()).map(|printer| Above::new(printer, self.give_up.clone()));
         term.lock().unwrap().prompt_opens(above);
         let read = self.read(term, stop).await;
@@ -210,7 +220,8 @@ impl LinePrompt {
         let line = match read {
             Ok(Read::Line(line)) => {
                 term.prompt_closes(line.as_deref().ok());
-                Ok(Some(line))
+                let begun = self.give_up.begun();
+                Ok(Some(line.map(|text| Given { text, begun })))
             }
             Ok(Read::GaveWay(line)) => {
                 term.prompt_gives_way(&line);
@@ -235,12 +246,13 @@ impl LinePrompt {
         stop: impl Future<Output = ()>,
     ) -> Result<Read, JoinError> {
         let initial = self.kept.lock().unwrap().take();
-        self.give_up.arm();
+        let begun = initial.as_ref().and_then(|kept| kept.begun);
+        self.give_up.arm(begun);
         let editor = self.editor.clone();
         let mut reading = tokio::task::spawn_blocking(move || {
             let mut editor = editor.lock().unwrap();
             match &initial {
-                Some((line, at)) => {
+                Some(Kept { line, at, .. }) => {
                     let (left, right) = line.split_at_checked(*at).unwrap_or((line, ""));
                     editor.readline_with_initial(PROMPT, (left, right))
                 }
@@ -261,10 +273,11 @@ impl LinePrompt {
             // Interrupted by the SIGINT it was asked for (Ctrl+C at the
             // prompt is a key, never the signal: the terminal is raw).
             Err(ReadlineError::Interrupted) if self.give_up.gave_way() => {
-                let typed = self.give_up.typed();
-                let line = typed.0.clone();
-                *self.kept.lock().unwrap() = Some(typed);
-                Read::GaveWay(line)
+                let (line, at) = self.give_up.typed();
+                let begun = self.give_up.begun();
+                let gave_way = Read::GaveWay(line.clone());
+                *self.kept.lock().unwrap() = Some(Kept { line, at, begun });
+                gave_way
             }
             line => Read::Line(line),
         })

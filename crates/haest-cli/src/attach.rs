@@ -4,10 +4,11 @@
 //! a turn that runs from its start), then its stream shows as it goes by;
 //! a line typed goes to it as a person's input, slash commands included
 //! (the session resolves them, `daemon/slash.rs`); an approval it asks is
-//! answered on the prompt's next line. Ctrl+C stops the turn that runs,
-//! never a /compact (shown as it runs; whether an interrupt stops one
-//! depends on the session's host, which the wire does not say: PLAN G17).
-//! Ctrl+D or /detach leaves it running, /stop ends it. Several terminals
+//! answered by the next line begun once it could be read ([`View::line`]).
+//! Ctrl+C stops the turn that runs, never a /compact (shown as it runs;
+//! whether an interrupt stops one depends on the session's host, which the
+//! wire does not say: PLAN G17). Ctrl+D or /detach leaves it running,
+//! /stop ends it. Several terminals
 //! may attach to one session, each seeing the others' input. An answer's
 //! ANVIL blocks are drawn and never asked here: it says so, and a reply
 //! goes in the human's words.
@@ -186,16 +187,16 @@ async fn attached(
         if *ended.borrow() {
             break ended_text;
         }
-        let line = prompt.read(&term, &stdin).await?;
+        let line = prompt.read_given(&term, &stdin).await?;
         if *ended.borrow() {
             break ended_text;
         }
         // With the line typed, for input this terminal does not write again.
         let request = match line {
-            Ok(typed) if typed.trim().is_empty() => continue,
-            Ok(typed) => {
-                prompt.remember(&typed);
-                let line = view.lock().unwrap().line(&typed);
+            Ok(given) if given.text.trim().is_empty() => continue,
+            Ok(given) => {
+                prompt.remember(&given.text);
+                let line = view.lock().unwrap().line(&given.text, given.begun);
                 match line {
                     Line::Detach => break detached,
                     Line::Stop => {

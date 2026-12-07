@@ -212,11 +212,69 @@ fn an_approval_is_answered_at_the_attached_prompt() {
     let mut child = on_the_terminal(&home, &dir, &["attach", bg.id()], &end);
     prompt_after(&pty, "y (yes)");
     assert!(pty.screen().contains("rm -rf build"), "{}", pty.screen());
-    pty.type_keys("y\n");
+    pty.answer_once_read("y\n");
     prompt_after(&pty, "cleaned");
     assert!(
         !home.0.join("w/build").exists(),
         "the allowed command did not run"
+    );
+    pty.type_keys("/detach\n");
+    assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
+}
+
+/// A yes typed at the attached prompt before an approval came up, its
+/// Enter pressed once the approval shows, answers nothing: the line goes
+/// to the conversation as input, and the approval stays open for a line
+/// begun once it could be read, as at one process's prompt (T47).
+#[test]
+fn a_line_typed_before_an_approval_appears_does_not_answer_it() {
+    let home = Home::new("attach-early");
+    let dir = ControlDir::new("atearly");
+    // The line steered into the turn rides in with its next step, or runs
+    // a turn of its own if that step came first.
+    let model = FakeModel::new([
+        bash("rm -rf build"),
+        Reply::Text("left it alone".into()),
+        Reply::Text("got your line".into()),
+    ]);
+    home.serve(&model);
+    std::fs::create_dir_all(home.0.join("w/build")).unwrap();
+    let (bg, _) = Background::start(&home, &dir, &["--tools", "bash", "--approvals"]);
+
+    let (mut pty, end) = Pty::open();
+    let mut child = on_the_terminal(&home, &dir, &["attach", bg.id()], &end);
+    prompt_after(&pty, "Attached to");
+    pty.type_keys("yes");
+    let typed = pty.wait_for(Duration::from_secs(30), |s| {
+        s.rfind('❯').is_some_and(|at| s[at..].contains("yes"))
+    });
+    assert!(typed, "the line typed does not show:\n{}", pty.screen());
+    // The approval comes up under the line typed (the turn's reply waits
+    // for it: the peer stays connected, unread).
+    let mut peer = Peer::connect(&dir, &bg.sid);
+    peer.send(json!({"type": "turn", "text": "clean up"}));
+    let asked = pty.wait_for(Duration::from_secs(30), |s| s.contains("y (yes)"));
+    assert!(asked, "no approval asked:\n{}", pty.screen());
+    pty.type_keys("\n");
+    pty.answer_once_read("n\n");
+    prompt_after(&pty, "left it alone");
+    assert!(
+        home.0.join("w/build").exists(),
+        "a yes typed before the approval allowed it:\n{}",
+        pty.screen()
+    );
+    let said = || -> Vec<String> {
+        (model.requests().iter())
+            .flat_map(|body| body["messages"].as_array().cloned().unwrap_or_default())
+            .filter(|m| m["role"] == "user")
+            .map(|m| m["content"].to_string())
+            .collect()
+    };
+    let sent = |_: &str| said().iter().any(|m| m.contains("\"yes\""));
+    assert!(
+        pty.wait_for(Duration::from_secs(30), sent),
+        "the line typed never went in as input: {:#?}",
+        said()
     );
     pty.type_keys("/detach\n");
     assert!(child.exits(EXIT_WAIT), "{}", pty.screen());

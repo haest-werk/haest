@@ -674,6 +674,12 @@ below).
   Enter on their way to the prompt it came up over could answer it. It now
   takes keys only from 0.4 s after it shows, at the line prompt and in the
   TUI's pane alike; what came sooner answers nothing (PLAN D79).
+- haest-cli, security: at `haest attach`, a `yes` typed at the prompt
+  before an approval came up, with Enter pressed once it showed, allowed the
+  call: the next line answered the ask whenever it was typed. Now only a
+  line whose first key came at least 0.4 s after the ask showed answers it,
+  as at one process's prompt; an earlier one goes to the conversation as
+  input and the approval stays open (T47, PLAN D93).
 - haest-runtime: a /compact the host gave up on where it waited (the
   terminal's Ctrl+C after its grace) left the next compaction marked the
   human's, so a mod's compaction after it reached `Ui::compacted` with
