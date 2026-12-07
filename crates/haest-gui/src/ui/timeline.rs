@@ -26,7 +26,7 @@ use gpui_kit_assets::IconName;
 
 use super::{fmt_ms, fmt_spend, fmt_tokens};
 use crate::{
-    model::{CacheSplit, Conn, MAIN, ModelCall, SessionModel, ToolBar, Turn, timeline::brief},
+    model::{CacheSplit, Conn, MAIN, ModelCall, SessionModel, ToolBar, Turn},
     store::Store,
 };
 
@@ -522,16 +522,17 @@ fn track(
                         .text_xs()
                         .child(div().flex_none().child(format!("Turn {}", turn.number)))
                         .when_some(ending, |el, e| {
-                            // The column fits the head (`capped`); the whole (the cap's setting) on hover.
-                            let head = brief(&e).to_string();
-                            let tip: SharedString = e.into();
+                            // Cut to the column (the ellipsis says there is
+                            // more); the whole on hover.
+                            let e: SharedString = e.into();
+                            let tip = e.clone();
                             el.child(
                                 div()
                                     .id(("ending", turn.number))
                                     .min_w_0()
                                     .truncate()
                                     .text_color(t.muted_foreground)
-                                    .child(head)
+                                    .child(e)
                                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)),
                             )
                         })

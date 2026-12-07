@@ -96,14 +96,6 @@ impl Turn {
     }
 }
 
-/// The head of a turn's [`ending`](Turn::ending) that fits its track's
-/// label: the ending without its detail in parentheses, so a cap's label
-/// (`capped (max_turn_steps)`, haest-core's `Limit::stop_label`) reads
-/// `capped`. The whole ending is the label's tooltip.
-pub fn brief(ending: &str) -> &str {
-    ending.split_once(" (").map_or(ending, |(head, _)| head)
-}
-
 /// Of a call's input, the shares the prompt cache served, wrote, and the
 /// share sent uncached; None when the call reported no input.
 #[derive(Debug, Clone, Copy, PartialEq)]

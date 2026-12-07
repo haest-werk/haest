@@ -559,19 +559,19 @@ below).
   subagent's turn can stop at `max_repeats` or `max_turn_tokens` too, and
   the person's next message goes to main.
 - haest-gui: a turn a cap stopped did not name the cap. One a turn cap,
-  the conversation's budget, a threshold that stops or a subagent's cap
-  stopped read "Turn ended: max tokens" in a stream and "max tokens" on
-  its timeline track, while the stop text under it named the cap: it ends
-  with the `max_tokens` stop reason, as a turn the model's own output
-  limit cut does. One a request too big stopped read "Turn ended: error".
-  Both now name the cap in haest-core's words (`Limit::stop_label`, new):
-  the stream's line says "capped (max_turn_steps)", and the track, whose
-  label column fits less, says "capped" and the whole on hover. A turn
-  the model's output limit cut still says max tokens.
+  the conversation's budget or a subagent's cap stopped read "Turn ended:
+  max tokens" in a stream and "max tokens" on its timeline track, while
+  the stop text under it named the cap: it ends with the `max_tokens` stop
+  reason, as a turn the model's own output limit cut does. One a request
+  too big stopped read "Turn ended: error". Both now name the cap in
+  haest-core's words (`Limit::stop_label`, new), "capped
+  (max_turn_steps)"; the track cuts it to its label column, the whole on
+  hover. A threshold that stops names its meter's cap where the meter has
+  one; a stop with no cap behind it carries no limit and still reads max
+  tokens, as a turn the model's output limit cut does.
   `model::stream::TurnSummary` and `model::Turn` gain the field `limit`,
-  `model::Turn` the method `ending` (its track's ending, `running` while
-  it runs), and `model::timeline::brief` cuts an ending to what the track
-  shows.
+  and `model::Turn` the method `ending` (its track's ending, `running`
+  while it runs).
 - haest-cli: a turn a cap stopped said "turn stopped: Turn stopped: it made
   40 model calls, the cap is 40.": the renderer put its own "turn stopped:"
   before haest's stop text, which says that already. The stop text of a

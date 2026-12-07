@@ -109,19 +109,6 @@ fn a_track_a_cap_stopped_names_the_cap_not_max_tokens() {
     assert!(endings[3].is_some(), "a running turn says so: {endings:?}");
 }
 
-/// The track shows an ending's head: a cap's label leaves the cap's
-/// setting for the tooltip, in the label column it would not fit; an
-/// ending without detail shows whole.
-#[test]
-fn a_track_shows_an_endings_head_and_keeps_the_cap_for_its_tooltip() {
-    use crate::model::timeline::brief;
-    let capped = Limit::TurnSteps(3).stop_label().unwrap();
-    let head = brief(&capped);
-    assert!(!head.is_empty() && capped.starts_with(head), "{head:?}");
-    assert!(!head.contains(Limit::TurnSteps(3).setting()), "{head:?}");
-    assert_eq!(brief("max tokens"), "max tokens");
-}
-
 #[test]
 fn steering_input_does_not_open_a_second_turn() {
     let mut s = session();
