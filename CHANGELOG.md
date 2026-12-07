@@ -405,6 +405,14 @@ below).
   cap), from one nobody stopped.
 - haest-core: `testing::error_answer`, a model call that failed with the
   provider's words, for a host's tests.
+- haest-core: `AgentControl::withdraw(text)` takes back the oldest input
+  steered in whose text is `text` and that no turn read yet, and says
+  whether it did: false once a turn read it. Steering a step took to land
+  and dropped before it landed (the time cap) goes back as the inputs it
+  was, so each can still be taken back on its own. `AgentControl::abort()`
+  between turns now marks the stop until the next turn begins
+  (`interrupted()` says so), where it did nothing: a host that runs
+  several turns as one starts none after the human's stop.
 
 ### Breaking changes
 

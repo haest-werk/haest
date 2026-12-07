@@ -23,7 +23,7 @@ impl Agent {
         let Some(unread) = self.control.take_unread() else {
             return false;
         };
-        let text = unread.text.clone();
+        let text = unread.text();
         self.land_user(&text, Some(unread), t).await;
         true
     }
