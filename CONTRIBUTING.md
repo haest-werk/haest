@@ -3,6 +3,14 @@
 - **Keep the behaviour, don't reinvent it.** What haest does is defined by
   its tests and doc comments: read the code's tests and docs first, and keep
   their intent.
+- **Use the extension points and paradigms haest already has; never invent a
+  new one where one fits** (Jonas, 2026-12-07, a standing rule). Before a
+  design adds a hook, a setting shape, a config table, an alias mechanism, a
+  verdict type or a wire field, find what does that job today (a mod's
+  `tool.before`/`tool.after`, `[[hooks.<event>]]`, a registry key and its
+  generated flag, a mod command, a `Snapshot` field) and extend it. Name
+  in the design what it reuses; a new mechanism needs a written reason why
+  nothing that exists fits.
 - **The contract is in `haest-core`** (`messages`, `provider`, `tool`, `fs`,
   `workspace`, `events`, `deps`, `agent`). Change it only when a change truly
   needs it, and say so in the commit message.
