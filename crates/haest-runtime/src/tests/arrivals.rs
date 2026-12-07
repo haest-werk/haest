@@ -90,17 +90,23 @@ struct Frees {
 }
 
 impl Frees {
-    async fn free_until_queued(&self, agent: &Agent) {
+    /// An error when the answer is not queued within 10 s, so the test
+    /// fails on what main got instead of hanging.
+    async fn free_until_queued(&self, agent: &Agent) -> Result<(), BoxError> {
         self.free.notify_one();
         let control = agent.control();
-        loop {
-            // Nothing peeks at the queue: taken, then put back as it was.
-            if let Some(queued) = control.take_queued() {
-                control.steer(queued);
-                return;
+        let queued = async {
+            loop {
+                // Nothing peeks at the queue: taken, then put back as it was.
+                if let Some(queued) = control.take_queued() {
+                    control.steer(queued);
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(1)).await;
             }
-            tokio::time::sleep(Duration::from_millis(1)).await;
-        }
+        };
+        let queued = tokio::time::timeout(Duration::from_secs(10), queued).await;
+        queued.map_err(|elapsed| format!("the scout's answer was never queued: {elapsed}").into())
     }
 }
 
@@ -121,7 +127,7 @@ impl Mod for Frees {
         _: &ModEnv,
     ) -> Result<Step, BoxError> {
         if self.path == Path::Steered && says_last(agent) {
-            self.free_until_queued(agent).await;
+            self.free_until_queued(agent).await?;
         }
         Ok(Step::Pass)
     }
@@ -133,7 +139,7 @@ impl Mod for Frees {
         _: &ModEnv,
     ) -> Result<TurnEnd, BoxError> {
         if self.path == Path::Unread && says_last(agent) {
-            self.free_until_queued(agent).await;
+            self.free_until_queued(agent).await?;
         }
         Ok(TurnEnd::Pass)
     }
