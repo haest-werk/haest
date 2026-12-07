@@ -116,8 +116,9 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// ends its line; a failure is said unless the model call's failure
     /// already said it, an `error` with any other stop but an interrupt is
     /// a warning, and so is an interrupt, which says only that. That
-    /// `error` is haest's stop text for a cap, a budget or a threshold that
-    /// stopped the turn, which says so itself (`Turn stopped: ...`), so it
+    /// `error` is haest's stop text for a cap, a budget or a threshold with
+    /// a limit that stopped the turn, which says so itself (`Turn stopped:
+    /// ...`; a threshold with none ends `Error`, `turn failed:`), so it
     /// is shown as it is, as haest-acp and haest-gui show it
     /// ([`TurnOutcome::error`](haest::TurnOutcome::error)). A turn a turn
     /// cap (`limit`) stopped says a message goes on.

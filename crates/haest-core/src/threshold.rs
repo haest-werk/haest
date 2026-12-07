@@ -245,7 +245,11 @@ crate::word_enum! {
         /// reading's [`limit`](Reading::limit), or
         /// [`StopReason::Error`](crate::StopReason::Error) when it has none
         /// (the context's tokens, any meter of a turn with no
-        /// [`TurnCaps`](crate::caps::TurnCaps)).
+        /// [`TurnCaps`](crate::caps::TurnCaps)). A durable run that ends `Error`
+        /// stays open: resumed in a fresh agent, the stop fires again before
+        /// any call; resumed in the agent it stopped, a stop that does not
+        /// re-arm ([`Rearm::Never`], or [`Rearm::BelowMark`] still past its
+        /// mark) has fired already, so the run goes on to its own end.
         Stop = "stop",
     }
 }
