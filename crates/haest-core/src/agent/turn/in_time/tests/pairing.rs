@@ -118,6 +118,37 @@ async fn the_human_s_stop_after_a_suspend_answers_the_calls_the_suspend_left() {
     assert_eq!((c2.content.as_str(), c2.is_error), (INTERRUPTED, true));
 }
 
+/// The turn `t` of `agent` ended on `Error`, with c2 open.
+fn ended_on_an_error(agent: &mut Agent, t: &mut Turn<'_>) -> (TurnOutcome, bool) {
+    let failed = TurnOutcome::error(StopReason::Error, "the hook failed");
+    agent.end_turn(failed, t, std::time::Instant::now())
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_human_s_stop_over_an_error_ends_the_run_and_answers_its_calls() {
+    let (mut agent, cancel) = holding(c2_left_open());
+    let mut events: Vec<LoopEvent> = Vec::new();
+    let mut t = journaled(&agent, cancel, &mut events);
+    agent.control().suspend();
+    agent.control().abort();
+    let (end, over) = ended_on_an_error(&mut agent, &mut t);
+    assert_eq!((end.stop_reason, over), (StopReason::Error, true));
+    check_pairs(agent.history().to_vec()).unwrap();
+    let c2 = result(&agent, "c2");
+    assert_eq!((c2.content.as_str(), c2.is_error), (INTERRUPTED, true));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_error_with_no_human_stop_leaves_its_calls_to_the_resume() {
+    let (mut agent, cancel) = holding(c2_left_open());
+    let mut events: Vec<LoopEvent> = Vec::new();
+    let mut t = journaled(&agent, cancel, &mut events);
+    agent.control().suspend();
+    let (end, over) = ended_on_an_error(&mut agent, &mut t);
+    assert_eq!((end.stop_reason, over), (StopReason::Error, false));
+    assert_eq!(agent.history(), &c2_left_open()[..], "c2 stays open");
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_suspended_batch_whose_calls_all_answered_lands_its_steering() {
     let (mut agent, cancel) = holding(all_answered());

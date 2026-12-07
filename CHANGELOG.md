@@ -484,6 +484,14 @@ below).
   landed after the first read (a sink's `abort()` on `TurnEnd` after a
   suspend) recorded the run as ended with a call never run, so a second
   start returned the stored result.
+- haest-core: the human's stop (`AgentControl::abort`) ended a durable run
+  only when its turn ended aborted. One that landed as the turn ended on an
+  error left the run to a second start, which ran its open calls again,
+  and one that landed as a call said it waits left the run waiting. The
+  human's stop now ends the run whatever its turn ended on, as
+  `run_durable` says: on an error the run ends with the error, a run that
+  would wait ends `Aborted`, and each call left open is answered as
+  interrupted.
 - haest-core: steering a turn had landed was queued again when the host's
   event sink panicked on its `User` event, so it landed twice. It counts as
   landed once it is in history.

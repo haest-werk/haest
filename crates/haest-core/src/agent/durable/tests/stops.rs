@@ -1,0 +1,125 @@
+//! How a stop ends a run: the human's ends it, whatever its turn ended on
+//! (an error, a call that waits), and a resume returns its result; a
+//! host's suspend leaves it to its resume. The stop is read once, as the
+//! turn ends.
+
+use std::sync::OnceLock;
+
+use serde_json::json;
+
+use super::*;
+use crate::{
+    AgentControl,
+    messages::StopReason,
+    run::Served,
+    session::{INTERRUPTED, repair::check_pairs},
+    testing::{text_answer, tool_answer},
+};
+
+/// A host suspends mid-batch, and the sink stops the run on its `TurnEnd`:
+/// after the turn read its stop. The run ends as that read said, suspended,
+/// so the call the suspend kept from starting is the resume's to run.
+#[tokio::test]
+async fn a_stop_the_sink_makes_on_turn_end_after_a_suspend_leaves_the_run_to_its_resume() {
+    let (store, key, log) = (MemoryRunStore::new(), RunKey::new("job"), Log::default());
+    let started = Arc::new(Notify::new());
+    let signal = started.clone();
+    let slow = FnTool::arc("Slow", false, move |_, ctx| {
+        let signal = signal.clone();
+        async move {
+            signal.notify_one();
+            ctx.cancel().cancelled().await;
+            Ok(ToolOutput::text("stopped"))
+        }
+    });
+    let look = || Probe::new("Look", true, &log).arc();
+    let p = ScriptedProvider::new([tool_answer(&[
+        ("c1", "Slow", json!({})),
+        ("c2", "Look", json!({})),
+    ])]);
+    let (mut agent, _) = durable(&p, &store, &[slow, look()], None);
+    let control = agent.control();
+    let stops = control.clone();
+    let mut sink = move |ev: LoopEvent| {
+        if matches!(ev, LoopEvent::TurnEnd { .. }) {
+            stops.abort();
+        }
+    };
+    let going = agent.run_durable(&key, "go", &mut sink);
+    let stopper = async {
+        started.notified().await;
+        control.suspend();
+    };
+    let (end, ()) = tokio::join!(going, stopper);
+    assert_eq!(end.unwrap().stop_reason, StopReason::Aborted);
+
+    let p2 = ScriptedProvider::new([text_answer("went on")]);
+    let (mut again, _) = durable(&p2, &store, &[look()], None);
+    let resumed = again.resume_durable(&key, &mut no_events()).await.unwrap();
+    assert_eq!(resumed.served, Served::Resumed, "the run never ended");
+    assert_eq!(runs(&log), [run("Look", "c2", true)]);
+}
+
+/// The human stops the turn as its model call fails: the run ends on the
+/// error, and a second start returns it.
+#[tokio::test]
+async fn the_human_s_stop_ends_a_run_whose_turn_ended_on_an_error() {
+    let store = MemoryRunStore::new();
+    let key = RunKey::new("job");
+    let mut failed = text_answer("");
+    failed.stop_reason = StopReason::Error;
+    failed.error_message = Some("the stream broke".into());
+    let p = ScriptedProvider::new([failed]);
+    let (mut agent, _) = durable(&p, &store, &[], None);
+    let control = agent.control();
+    let mut sink = move |ev: LoopEvent| {
+        if matches!(ev, LoopEvent::ModelStart { .. }) {
+            control.abort();
+        }
+    };
+    let end = agent.run_durable(&key, "go", &mut sink).await.unwrap();
+    assert_eq!(end.stop_reason, StopReason::Error);
+
+    let p2 = ScriptedProvider::new([text_answer("went on")]);
+    let (mut again, _) = durable(&p2, &store, &[], None);
+    let second = again.run_durable(&key, "go", &mut no_events()).await;
+    assert_eq!(second.unwrap().served, Served::Stored, "the run ended");
+    assert!(p2.requests().is_empty());
+}
+
+/// The human stops the turn as a call says it waits: the run does not
+/// wait, since nothing would wake it the human did not want; it ends
+/// aborted, and the call is answered interrupted.
+#[tokio::test]
+async fn the_human_s_stop_ends_a_run_whose_call_waits() {
+    let (store, key) = (MemoryRunStore::new(), RunKey::new("job"));
+    let control = Arc::new(OnceLock::<AgentControl>::new());
+    let stops = control.clone();
+    let wait = FnTool::arc("Wait", false, move |_, _| {
+        let stops = stops.clone();
+        async move {
+            stops.get().expect("set before the turn ran").abort();
+            Ok(ToolOutput::waiting("waiting for go"))
+        }
+    });
+    let p = ScriptedProvider::new([tool_answer(&[("c1", "Wait", json!({}))])]);
+    let (mut agent, _) = durable(&p, &store, &[wait], None);
+    control.set(agent.control()).unwrap();
+    let end = agent
+        .run_durable(&key, "go", &mut no_events())
+        .await
+        .unwrap();
+    assert_eq!(end.stop_reason, StopReason::Aborted);
+    assert!(!agent.holds_open_calls());
+    let history = check_pairs(agent.history().to_vec()).unwrap();
+    let c1 = history.iter().find_map(|m| match m {
+        Message::Tool(r) if r.tool_call_id == "c1" => Some(r),
+        _ => None,
+    });
+    assert_eq!(c1.map(|r| r.content.as_str()), Some(INTERRUPTED));
+
+    let p2 = ScriptedProvider::new([]);
+    let (mut again, _) = durable(&p2, &store, &[], None);
+    let second = again.run_durable(&key, "go", &mut no_events()).await;
+    assert_eq!(second.unwrap().served, Served::Stored, "the run ended");
+}
