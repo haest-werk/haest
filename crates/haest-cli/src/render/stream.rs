@@ -19,6 +19,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// session's total from that status. `now`: when it came.
     pub(crate) fn frame(&mut self, frame: &Frame, now: Instant) {
         self.after_lost_question(frame.seq);
+        self.turn_frame(frame);
         if self.json {
             return self.json_frame(frame);
         }

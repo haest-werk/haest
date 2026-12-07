@@ -95,6 +95,116 @@ fn input_queued_under_a_watchers_prompt_waits_for_no_key() {
     assert!(err.is_empty() && out.is_empty());
 }
 
+/// The draw that asks the open line prompt to give way (`GiveUp::ask`).
+const ASKS_TO_GIVE_WAY: &str = "\x1b[A";
+
+fn status(state: State) -> Outbound {
+    Outbound::Status(status_of(state, "m"))
+}
+
+fn notice(text: &str) -> Outbound {
+    let text = text.to_owned();
+    Outbound::Notice {
+        level: Level::Info,
+        text,
+    }
+}
+
+/// A turn that starts under a line prompt that wakes gives the prompt way
+/// as its status is drawn, before any frame after it: everything the turn
+/// draws is held until the prompt has given way, then goes where it was,
+/// however late the REPL hears of the turn (review N7: the REPL's own
+/// subscription raced the renderer, and a short turn was drawn whole above
+/// the prompt).
+#[test]
+fn a_turn_drawn_running_gives_a_waking_prompt_way_before_its_first_line() {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let (tx, rx) = std::sync::mpsc::channel();
+    {
+        let mut r = Renderer::new(&mut out, &mut err, false, false);
+        let runs = r.turn_runs();
+        r.frame(&wire_frame(1, status(State::Idle)), Instant::now());
+        r.set_wakes(true);
+        r.prompt_opens(Some(tx.into()));
+        assert!(!*runs.borrow(), "idle");
+        r.frame(&wire_frame(2, status(State::Running)), Instant::now());
+        assert!(*runs.borrow(), "the turn runs, as drawn");
+        r.frame(&wire_frame(3, notice("Woke on its own.")), Instant::now());
+        let above: Vec<String> = rx.try_iter().collect();
+        assert_eq!(above, [ASKS_TO_GIVE_WAY], "drawn above the prompt");
+        r.prompt_gives_way("half typed");
+        r.frame(&wire_frame(4, status(State::Idle)), Instant::now());
+        assert!(!*runs.borrow(), "the turn ended");
+    }
+    let err = String::from_utf8(err).unwrap();
+    assert!(err.contains("Woke on its own."), "{err}");
+    assert!(out.is_empty());
+}
+
+/// A turn drawn as running before the prompt that wakes opens (it started
+/// between the REPL's last look and the prompt's open): the prompt gives
+/// way as it opens.
+#[test]
+fn a_waking_prompt_that_opens_on_a_running_turn_gives_way_at_once() {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let (tx, rx) = std::sync::mpsc::channel();
+    {
+        let mut r = Renderer::new(&mut out, &mut err, false, false);
+        r.frame(&wire_frame(1, status(State::Running)), Instant::now());
+        r.set_wakes(true);
+        r.prompt_opens(Some(tx.into()));
+        r.frame(&wire_frame(2, notice("Woke on its own.")), Instant::now());
+    }
+    let above: Vec<String> = rx.try_iter().collect();
+    assert_eq!(above, [ASKS_TO_GIVE_WAY]);
+}
+
+/// Only a prompt that wakes gives way to a turn: not one that holds the
+/// session (`wake_on_arrival = off`), nor a watcher's (`haest attach`
+/// keeps its prompt open while turns run, the turn drawn above it).
+#[test]
+fn a_prompt_that_does_not_wake_for_turns_keeps_them_above_it() {
+    for watching in [false, true] {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let (tx, rx) = std::sync::mpsc::channel();
+        {
+            let r = Renderer::new(&mut out, &mut err, false, false);
+            let mut r = if watching { r.watching() } else { r };
+            r.set_wakes(watching);
+            r.prompt_opens(Some(tx.into()));
+            r.frame(&wire_frame(1, status(State::Running)), Instant::now());
+            r.frame(&wire_frame(2, notice("Woke on its own.")), Instant::now());
+        }
+        let above: Vec<String> = rx.try_iter().collect();
+        assert_eq!(above.len(), 1, "watching {watching}: {above:?}");
+        assert!(above[0].contains("Woke on its own."), "{above:?}");
+    }
+}
+
+/// A gap may have dropped the status that ended a turn: no turn is taken
+/// to run after one, so a prompt that wakes is not given way for good by a
+/// turn long over; and none runs once the stream has ended.
+#[test]
+fn after_a_gap_or_the_streams_end_no_turn_is_taken_to_run() {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let mut r = Renderer::new(&mut out, &mut err, false, false);
+    let runs = r.turn_runs();
+    r.frame(&wire_frame(1, status(State::Running)), Instant::now());
+    let gap = Outbound::Gap {
+        after: 1,
+        missed: Some(3),
+    };
+    r.frame(&wire_frame(5, gap), Instant::now());
+    assert!(!*runs.borrow(), "after the gap");
+    r.frame(&wire_frame(6, status(State::Compacting)), Instant::now());
+    assert!(
+        *runs.borrow(),
+        "a /compact holds the conversation as a turn does"
+    );
+    r.ended();
+    assert!(!*runs.borrow(), "the stream ended");
+}
+
 fn approval_ask(ask: u64) -> Outbound {
     let ask = ApprovalAsk::new(ask, "Bash", "delete the build dir", "rm -rf build");
     Outbound::ApprovalAsk(ask.with_tool_call_id("call-1"))

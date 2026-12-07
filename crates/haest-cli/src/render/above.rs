@@ -7,6 +7,12 @@ use std::{
     sync::{Arc, mpsc::Sender},
 };
 
+use haest::{
+    session::{Body, Frame},
+    wire::{Outbound, State},
+};
+use tokio::sync::watch;
+
 use super::{Renderer, Tone, blocks::Gap};
 use crate::prompt::GiveUp;
 
@@ -55,7 +61,9 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// the screen yet, goes on above this one, whole. A block just before
     /// the prompt gets its blank row, as anything after a block does. One
     /// call: no frame is drawn between that row and the switch. The spinner
-    /// leaves its row: the prompt's line is rustyline's.
+    /// leaves its row: the prompt's line is rustyline's. A prompt that
+    /// wakes opens on a turn drawn as running only to give way to it at
+    /// once ([`Self::turn_frame`]).
     pub(crate) fn prompt_opens(&mut self, above: Option<Above>) {
         // `answer` empties `answer_line` whenever it writes to stdout: only
         // one of the two is ever open.
@@ -65,6 +73,40 @@ impl<O: Write, E: Write> Renderer<O, E> {
         self.under_the_prompt();
         self.unspin();
         self.above = above;
+        self.give_way_to_a_turn();
+    }
+
+    /// Whether a turn of the conversation runs, as the frames drawn here
+    /// say, now and as they go on ([`Self::turn_frame`]).
+    pub(crate) fn turn_runs(&self) -> watch::Receiver<bool> {
+        self.turn.subscribe()
+    }
+
+    /// Before anything of `frame` is drawn: whether a turn of the
+    /// conversation runs, if it says. Its own status does (any state but
+    /// idle runs); so does a gap, which may have dropped the status that
+    /// ended a turn, taken as none (the next turn's status says so again).
+    /// A turn that runs makes the open line prompt give way first, so what
+    /// it draws is held until the prompt has: in the stream's order, never
+    /// after a turn short enough to be drawn whole above it (PLAN D93,
+    /// review N7).
+    pub(super) fn turn_frame(&mut self, frame: &Frame) {
+        let runs = match &frame.body {
+            Body::Wire(Outbound::Status(s)) if frame.path.is_main() => s.state != State::Idle,
+            Body::Wire(Outbound::Gap { .. }) => false,
+            _ => return,
+        };
+        self.turn.send_replace(runs);
+        self.give_way_to_a_turn();
+    }
+
+    /// A turn runs, as drawn here, and the open line prompt wakes for one:
+    /// it gives way now ([`Self::give_way`]). Not a watcher's prompt:
+    /// `haest attach` keeps its prompt open while turns run.
+    fn give_way_to_a_turn(&mut self) {
+        if self.wakes && !self.watching && *self.turn.borrow() {
+            self.give_way();
+        }
     }
 
     /// The open line prompt is to give way ([`GiveUp::ask`]): every line

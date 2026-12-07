@@ -44,10 +44,9 @@ use std::sync::Arc;
 
 use haest::{
     runtime::{Sandbox, Slash, Ui},
-    session::{Body, Hold, Input, SessionError},
-    wire::{Outbound, Path, State},
+    session::{Hold, Input, SessionError},
 };
-use tokio::task::JoinHandle;
+use tokio::{sync::watch, task::JoinHandle};
 use tokio_util::sync::CancellationToken;
 
 use self::{
@@ -131,21 +130,22 @@ async fn read(prompt: &Prompt, ui: &TermUi) -> anyhow::Result<rustyline::Result<
     prompt.read(&ui.term, ui.reader.stdin()).await
 }
 
-/// [`read`], or None once the prompt gives way, when `wakes` names the
-/// session: a turn of it starts by itself, or an approval ask wants the
-/// terminal ([`Prompt::read_until`]).
+/// [`read`], or None once the prompt gives way, when it `wakes`: a turn of
+/// the conversation runs, or an approval ask wants the terminal
+/// ([`Prompt::read_until`]).
 async fn read_or_wake(
     prompt: &Prompt,
     ui: &TermUi,
-    wakes: Option<&Session>,
+    wakes: bool,
 ) -> anyhow::Result<Option<rustyline::Result<String>>> {
-    let Some(session) = wakes else {
+    if !wakes {
         return read(prompt, ui).await.map(Some);
-    };
+    }
     ui.shown_so_far().await;
+    let mut runs = ui.term.lock().unwrap().turn_runs();
     let gives_way = async {
         tokio::select! {
-            () = a_turn_starts(session) => {}
+            () = a_turn_runs(&mut runs) => {}
             () = ui.reader.wanted() => {}
         }
     };
@@ -154,27 +154,17 @@ async fn read_or_wake(
         .await
 }
 
-/// Resolves once a turn of the conversation runs: one running already, or
-/// the next to start (an arrival's, another program's input). Never once
-/// the conversation has ended: the prompt is told that on its own.
-async fn a_turn_starts(session: &Session) {
-    if let Ok(now) = session.snapshot().await {
-        if now.state != State::Idle {
-            return;
-        }
-        // Every frame after the snapshot's: a turn that starts after it
-        // says so there.
-        let mut stream = session.subscribe(now.last_seq);
-        while let Some(frame) = stream.recv().await {
-            if let Body::Wire(Outbound::Status(s)) = &frame.body
-                && frame.path == Path::main()
-                && s.state != State::Idle
-            {
-                return;
-            }
-        }
+/// Resolves once a turn of the conversation runs, as the terminal draws
+/// the stream (`Renderer::turn_runs`): one drawn running already, or the
+/// next to start (an arrival's, another program's input). The terminal
+/// gives the open line prompt way itself as it draws that turn's status,
+/// before the turn's first line, so the turn never lands above the prompt
+/// however late this is polled (PLAN D93, review N7). Never once the
+/// conversation has ended: the prompt is told that on its own.
+async fn a_turn_runs(runs: &mut watch::Receiver<bool>) {
+    if runs.wait_for(|runs| *runs).await.is_err() {
+        std::future::pending::<()>().await;
     }
-    std::future::pending().await
 }
 
 /// What the banner says of the conversation, and where the line history

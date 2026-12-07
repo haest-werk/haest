@@ -126,7 +126,7 @@ async fn prompting(
         let waking = wakes && go_on;
         ui.term.lock().unwrap().set_wakes(waking);
         let hold = (!waking).then_some(hold);
-        let Some(line) = read_or_wake(prompt, ui, waking.then_some(session)).await? else {
+        let Some(line) = read_or_wake(prompt, ui, waking).await? else {
             go_on = true;
             continue;
         };

@@ -93,6 +93,8 @@ impl<O: Write, E: Write> Renderer<O, E> {
         self.unspin();
         self.draw_the_rest();
         self.ended = true;
+        // No turn runs any more, whatever the last status said.
+        self.turn.send_replace(false);
         if self.question.as_ref().is_some_and(|q| q.drawn.is_some()) {
             self.question = None;
         }

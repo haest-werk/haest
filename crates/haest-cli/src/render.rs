@@ -108,6 +108,10 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     /// an approval ask (`wake_on_arrival`), so nothing waits for Enter
     /// there.
     wakes: bool,
+    /// A turn of the conversation runs, as the last of its own status
+    /// frames drawn here says ([`Self::turn_runs`]): the REPL's read that
+    /// wakes gives way on it, in the stream's order.
+    turn: tokio::sync::watch::Sender<bool>,
     /// The start of the answer's line, kept while the prompt is open (`haest
     /// attach` keeps it open while turns run): it goes above the prompt once
     /// its line ends, or the answer does. A start the prompt closed on stays
@@ -194,6 +198,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             pane: None,
             reading: false,
             wakes: false,
+            turn: tokio::sync::watch::Sender::new(false),
             answer_line: String::new(),
             framer: Framer::new(uuid::Uuid::new_v4().to_string()),
             agents: AgentLog::default(),

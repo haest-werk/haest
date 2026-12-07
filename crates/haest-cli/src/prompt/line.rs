@@ -226,6 +226,9 @@ impl LinePrompt {
         stop: impl Future<Output = ()>,
     ) -> anyhow::Result<Option<rustyline::Result<String>>> {
         let above = (self.above.clone()).map(|printer| Above::new(printer, self.give_up.clone()));
+        // Armed before the prompt opens: `term` may ask it to give way as
+        // it opens, on a turn drawn as running (`Renderer::prompt_opens`).
+        self.give_up.arm();
         term.lock().unwrap().prompt_opens(above);
         let read = self.read(term, stop).await;
         let mut term = term.lock().unwrap();
@@ -257,7 +260,6 @@ impl LinePrompt {
         stop: impl Future<Output = ()>,
     ) -> Result<Read, JoinError> {
         let initial = self.kept.lock().unwrap().take();
-        self.give_up.arm();
         let editor = self.editor.clone();
         let mut reading = tokio::task::spawn_blocking(move || {
             let mut editor = editor.lock().unwrap();
