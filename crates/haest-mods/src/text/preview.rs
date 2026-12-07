@@ -5,7 +5,7 @@ use std::mem;
 
 use unicode_width::UnicodeWidthChar;
 
-use super::{TAB, approval_text, blank, shown_escaped};
+use super::{TAB, approval_text, blank, piled, shown_escaped};
 
 /// `text`, an approval ask's preview (a command whole, a file's content), as
 /// a front end draws it where padding could push the rest out of sight: a
@@ -109,7 +109,8 @@ const INDENT: usize = 40;
 
 /// `line` with its indentation past [`INDENT`] columns, and each run of more
 /// than 8 characters of padding ([`fills`]) after it, counted. A tab is as
-/// wide as [`TAB`].
+/// wide as [`TAB`]. The marks piled on one character past the 4th
+/// ([`piled`]) are padding: [`approval_text`] shows each as its escape.
 fn counted_padding(line: &str) -> String {
     let body = line.trim_start_matches(pads);
     let indent = &line[..line.len() - body.len()];
@@ -126,8 +127,9 @@ fn counted_padding(line: &str) -> String {
     // `quiet`: what draws in no column of its own right after the run.
     // Padding after it puts it inside the run; anything else, after it.
     let (mut run, mut quiet) = (String::new(), String::new());
+    let mut marks = 0;
     for c in body.chars() {
-        if fills(c) {
+        if piled(c, shown_escaped(c), &mut marks) || fills(c) {
             run.push_str(&mem::take(&mut quiet));
             run.push(c);
         } else if !run.is_empty() && draws_no_column(c) {

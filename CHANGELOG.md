@@ -404,7 +404,8 @@ terminal's question apart from an approval (Fixes, below).
   none (U+302E, U+302F, U+16FF0, U+16FF1), and
   every whitespace character but a space and a newline shows as its
   escape (`\u{202e}`, `\u{3164}`), a tab as `⟨tab⟩`; letters stay as
-  they are, right-to-left ones included, and so do combining marks
+  they are, right-to-left ones included, and so do combining marks, up
+  to 4 on one character (past that each shows as its escape)
   (docs/limitations.md). It is the escape
   haest-cli's approval question always drew its text with, now in one
   place that haest-cli, haest-gui and haest-acp all draw approval text
@@ -1932,6 +1933,12 @@ terminal's question apart from an approval (Fixes, below).
   at the line prompt and in the pane alike. Both are now counted
   (`haest_mods::approval_preview`), and the line above the answer says
   how many lines are above it, with a command or without one.
+- haest-mods: combining marks piled on one character reached every
+  approval surface as they were: `echo hi` with 300 of U+0316 under it
+  drew over the `rm -rf ~` on the next line in haest-gui and in an
+  editor's permission dialog. Up to 4 on one character stay as they are;
+  the rest show as their escapes, a run of them counted
+  (`approval_text`, `approval_preview`).
 - haest-cli: an approval ask too long for the screen still pushed what
   is asked off it, as only its padding was counted. A mod's ask with no
   preview whose description was `rm -rf ~ #`, 1000 runs of 8 spaces and

@@ -87,6 +87,42 @@ fn a_mark_drawn_in_two_columns_shows_as_its_escape() {
     }
 }
 
+/// The most characters that draw in no column of their own, as they are,
+/// in a row in `text`: the marks piled on one character.
+fn piled_highest(text: &str) -> usize {
+    use unicode_width::UnicodeWidthChar;
+    let mut n = 0;
+    let mut most = 0;
+    for c in text.chars() {
+        n = if c.width() == Some(0) && !c.is_control() {
+            n + 1
+        } else {
+            0
+        };
+        most = most.max(n);
+    }
+    most
+}
+
+/// Combining marks piled on one character draw over the lines around it
+/// (in a window, in an editor): `echo hi` with 300 of U+0316 under it hides
+/// the `rm -rf ~` on the next line. Up to 4 on one character stay as they
+/// are (an accent, a script's vowel signs); the rest show as their
+/// escapes, a run of them counted.
+#[test]
+fn marks_piled_past_the_fourth_on_one_character_show_as_escapes() {
+    let piled = format!("echo hi{}\nrm -rf ~", "\u{316}".repeat(300));
+    let shown = approval_preview(&piled);
+    assert_eq!(piled_highest(&shown), 4, "{shown:?}");
+    assert!(shown.contains(r"\u{316}"), "{shown}");
+    assert!(shown.ends_with("\nrm -rf ~"), "{shown}");
+    assert!(shown.chars().count() < 60, "{shown}");
+    let few = approval_text("e\u{301}\u{302}\u{303}\u{304}\u{305}\u{306} x");
+    assert_eq!(few, "e\u{301}\u{302}\u{303}\u{304}\\u{305}\\u{306} x");
+    let accent = "re\u{301}sume\u{301}";
+    assert_eq!(approval_preview(accent), accent);
+}
+
 /// What an escape is made of is never escaped again, and text with nothing
 /// to escape is handed back as it is.
 #[test]

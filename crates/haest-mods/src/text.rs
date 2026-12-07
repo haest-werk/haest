@@ -7,6 +7,8 @@ mod preview;
 pub use preview::approval_preview;
 use std::borrow::Cow;
 
+use unicode_width::UnicodeWidthChar;
+
 /// `text`, an approval ask's tool name, description or preview, as a front
 /// end draws it for the human to decide on: what could hide or reorder
 /// part of it shows as an escape.
@@ -23,8 +25,10 @@ use std::borrow::Cow;
 /// text with nothing to escape comes back borrowed.
 ///
 /// Any other character that draws in no column of its own stays as it is
-/// (a combining mark draws on the character before it, as an accent);
-/// [`approval_preview`] counts one with the padding it sits in.
+/// (a combining mark draws on the character before it, as an accent), up
+/// to 4 on one character ([`MARKS`]): past that each shows as its escape,
+/// as a pile of them draws over the lines around it. [`approval_preview`]
+/// counts one with the padding it sits in, and a run of those past the 4th.
 ///
 /// Letters stay as they are, right-to-left ones included. Where text is
 /// laid out by the bidi algorithm (a window, an editor, a terminal that
@@ -52,12 +56,35 @@ use std::borrow::Cow;
 /// ```
 #[must_use]
 pub fn approval_text(text: &str) -> Cow<'_, str> {
-    escaped(text, shown_escaped)
+    let mut marks = 0;
+    escaped(text, |c| {
+        let escape = shown_escaped(c);
+        piled(c, escape, &mut marks) || escape
+    })
 }
 
-/// A character [`approval_text`] shows as its escape.
+/// A character [`approval_text`] shows as its escape, wherever it is.
 fn shown_escaped(c: char) -> bool {
     acts(c) || blank(c) || c == '\t' || (c.is_whitespace() && !c.is_ascii())
+}
+
+/// The marks one character carries as they are: an accent, or a script's
+/// vowel signs and tone marks. Unicode's stream-safe text allows 30; a
+/// pile that tall draws over the lines around it (Zalgo text).
+const MARKS: usize = 4;
+
+/// `c` is past the [`MARKS`]th mark piled on one character, `marks`
+/// counting those before it. A character that draws in no column of its
+/// own and is not `escaped` piles on the one before it; any other (an
+/// escape too, which draws as text) starts a new pile.
+fn piled(c: char, escaped: bool, marks: &mut usize) -> bool {
+    if !escaped && !c.is_control() && c.width() == Some(0) {
+        *marks += 1;
+        *marks > MARKS
+    } else {
+        *marks = 0;
+        false
+    }
 }
 
 /// The line for a call an earlier ALWAYS let through without asking: the
@@ -130,20 +157,24 @@ fn blank(c: char) -> bool {
 const TAB: &str = "⟨tab⟩";
 
 /// `text` with every character `escapes` holds for as its escape (a tab
-/// as [`TAB`]), borrowed when it holds for none.
-fn escaped(text: &str, escapes: impl Fn(char) -> bool) -> Cow<'_, str> {
-    if !text.chars().any(&escapes) {
-        return Cow::Borrowed(text);
-    }
-    let mut out = String::with_capacity(text.len() + 16);
-    for c in text.chars() {
+/// as [`TAB`]), borrowed when it holds for none. `escapes` sees each
+/// character once, in order, so it may count what came before.
+fn escaped(text: &str, mut escapes: impl FnMut(char) -> bool) -> Cow<'_, str> {
+    let mut out: Option<String> = None;
+    for (i, c) in text.char_indices() {
+        let escape = escapes(c);
+        let out = match &mut out {
+            Some(out) => out,
+            None if !escape => continue,
+            None => out.insert(String::with_capacity(text.len() + 16) + &text[..i]),
+        };
         match c {
-            c if !escapes(c) => out.push(c),
+            c if !escape => out.push(c),
             '\t' => out.push_str(TAB),
             c => out.extend(c.escape_default()),
         }
     }
-    Cow::Owned(out)
+    out.map_or(Cow::Borrowed(text), Cow::Owned)
 }
 
 #[cfg(test)]

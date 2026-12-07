@@ -541,9 +541,10 @@ Approval asks:
   U+16FF0, U+16FF1) as its escape (`\u{202e}`, `\u{3164}`), a tab
   as `⟨tab⟩`, at the terminal, in haest-gui and in an editor's permission
   dialog alike, but its letters as they are, right-to-left ones
-  included. A combining mark stays as it is too, and draws on the
-  character before it, so one over a letter can make it read as another
-  (`e` and U+0301 read as `é`). Where text is
+  included. A combining mark stays as it is too, up to 4 on one
+  character (past that each shows as its escape, a run of them
+  counted), and draws on the character before it, so one over a letter
+  can make it read as another (`e` and U+0301 read as `é`). Where text is
   laid out by the bidi algorithm (haest-gui, an editor, a terminal that
   does it), the neutral characters between two right-to-left letters
   (`/`, `.`, a space) are drawn right to left with them: `rm ./א/../ב`
