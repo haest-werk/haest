@@ -50,8 +50,7 @@ impl Teller {
     /// [`notice`](Self::notice) about `session` (this one, or a subagent's
     /// child session).
     pub(crate) fn notice_on(&self, session: &SessionId, level: Level, text: &str) {
-        let text = approval_preview(text);
-        let text = text.as_str();
+        let text = &approval_preview(text);
         let severity = match level {
             Level::Warning => NoticeSeverity::Warning,
             Level::Error => NoticeSeverity::Error,
