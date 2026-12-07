@@ -4,29 +4,23 @@
 
 use std::time::Duration;
 
-use async_trait::async_trait;
 use haest_core::{
-    AssistantPart, SharedDeps, ToolRef, Tools,
-    caps::SubagentCaps,
-    provider::ProviderRef,
-    threshold::Thresholds,
-    tool::{JsonMap, Tool, ToolContext, ToolError, ToolOutput},
-    wind_down::WindDown,
-    workspace::WorkspaceMode,
-};
-use haest_mods::{
-    ApprovalAnswer, ApprovalGate, ApprovalMod, ApprovalRequest, ModEnv, ModTools, Mods, Prompter,
+    AssistantPart, SharedDeps, Tools, caps::SubagentCaps, provider::ProviderRef,
+    threshold::Thresholds, wind_down::WindDown,
 };
 use haest_providers::{
     CompatOptions, CompatProvider,
     testing::{FakeEnd, FakeHttp, FakeReply},
 };
-use serde_json::{Value, json};
+use serde_json::json;
 
-use super::super::{
-    caps,
-    fake::Host,
-    support::{CALL_USD, Script, call, now, say},
+use super::{
+    super::{
+        caps,
+        fake::Host,
+        support::{CALL_USD, Script, call, now, say},
+    },
+    odd::{Does, gated_shell, odd},
 };
 
 /// The member's address: every case names it so.
@@ -250,61 +244,4 @@ pub(super) fn ask_unanswered() -> Member {
 /// The same, under a cap shorter than the ask's timeout.
 pub(super) fn ask_past_the_cap() -> Member {
     ask_unanswered().timed(300)
-}
-
-/// What a test tool does.
-#[derive(Clone, Copy)]
-enum Does {
-    Panic,
-    /// Never returns, and ignores its cancel: the worst a tool can do.
-    Hang,
-    Run,
-}
-
-/// A tool named `name` that does `does`.
-struct Odd(&'static str, Does);
-
-fn odd(name: &'static str, does: Does) -> Tools {
-    Tools::from_iter([ToolRef::new(Odd(name, does))])
-}
-
-#[async_trait]
-impl Tool for Odd {
-    fn name(&self) -> &str {
-        self.0
-    }
-    fn description(&self) -> String {
-        "a test tool".into()
-    }
-    fn parameters(&self) -> Value {
-        json!({"type": "object"})
-    }
-    fn kind(&self) -> &str {
-        "test"
-    }
-    async fn execute(&self, _: JsonMap, _: &ToolContext) -> Result<ToolOutput, ToolError> {
-        match self.1 {
-            Does::Panic => panic!("a tool bug"),
-            Does::Hang => std::future::pending().await,
-            Does::Run => Ok(ToolOutput::text("ran")),
-        }
-    }
-}
-
-/// Nobody at the prompt: an ask is never answered.
-struct Nobody;
-
-#[async_trait]
-impl Prompter for Nobody {
-    async fn prompt(&self, _: &ApprovalRequest) -> ApprovalAnswer {
-        std::future::pending().await
-    }
-}
-
-/// A shell tool behind the real approval mod and gate (its default timeout).
-fn gated_shell() -> Tools {
-    let gate = ApprovalGate::new(Nobody);
-    let env = ModEnv::new("/p", WorkspaceMode::Real, gate.mod_ui(|_| {}));
-    let mods = Mods::new(env, [ApprovalMod::new().with_shell_tools(["Shell"])]);
-    ModTools::wrap(&mods, odd("Shell", Does::Run))
 }

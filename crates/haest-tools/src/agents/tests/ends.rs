@@ -5,6 +5,7 @@
 
 mod boundary;
 mod members;
+mod odd;
 
 use std::time::Duration;
 
@@ -165,7 +166,7 @@ async fn run(case: &Case, background: bool) -> Result<(), String> {
     let arrived = if background {
         arrival(&r, by).await
     } else {
-        turn.ok().map(|()| Instant::now())
+        turn.is_ok().then(Instant::now)
     };
     let Some(at) = arrived else {
         let call = r.tool_results().into_iter().next();
@@ -174,15 +175,17 @@ async fn run(case: &Case, background: bool) -> Result<(), String> {
             due + SLACK.as_secs()
         ));
     };
+    // In the background too: main's turn ends, whatever the member does.
+    if turn.is_err() {
+        return Err(format!("main's turn ran past {}s", due + SLACK.as_secs()));
+    }
     let took = (at - start).as_secs_f64();
     let first = result(&r, background).ok_or("no result")?;
     sleep(Duration::from_secs(3600)).await;
+    // The Agent call is answered once in both modes (in the background, that
+    // it started); the background answer comes once, the foreground none.
     let (results, answers) = (calls_answered(&r), member_answers(&r).len());
-    let once = if background {
-        answers == 1
-    } else {
-        results == 1 && answers == 0
-    };
+    let once = results == 1 && answers == usize::from(background);
     if !once {
         return Err(format!(
             "not exactly one result: {results} call results, {answers} answers"
