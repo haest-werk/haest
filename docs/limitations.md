@@ -595,6 +595,13 @@ Elsewhere:
   watcher when it attaches (its `hello`) carries no workspace mode.
 - The `claude` profile reads part of Claude Code's setup, not all of it
   (see [The `claude` profile](../README.md#the-claude-profile)).
+- On OpenRouter, a model's reasoning can arrive in one piece just before
+  its answer instead of streaming, whenever haest sends OpenRouter's own web
+  search tool (`openrouter:web_search`, sent for any engine
+  [`web_search`](settings.md#web_search) names; seen with `native`, which
+  the `claude` profile sets). OpenRouter holds the reasoning back while that
+  tool is in the request; with `web_search = "off"` the same model streams
+  it (DeepSeek v4.1 flash, 2026-12-07: 1 piece with the tool, 58 without).
 - A shell or HTTP hook in Claude Code's dialect runs Claude Code's hook
   scripts as they are, but haest's events take less than Claude Code's: an
   `ask` refuses the call, a prompt cannot be refused, `continue: false` is
