@@ -49,11 +49,26 @@ fn each_kind_of_tool_is_drawn_as_its_protocol_kind() {
     }
 }
 
+/// The Markdown Zed renders, v1.31.0's `PARSE_OPTIONS`
+/// (`crates/markdown/src/parser.rs`): smart punctuation (`--` as a dash,
+/// quotes curled), superscript (`^2^`) and subscript (`~2~`) among them.
+const ZED: Options = Options::ENABLE_TABLES
+    .union(Options::ENABLE_FOOTNOTES)
+    .union(Options::ENABLE_STRIKETHROUGH)
+    .union(Options::ENABLE_TASKLISTS)
+    .union(Options::ENABLE_SMART_PUNCTUATION)
+    .union(Options::ENABLE_HEADING_ATTRIBUTES)
+    .union(Options::ENABLE_PLUSES_DELIMITED_METADATA_BLOCKS)
+    .union(Options::ENABLE_OLD_FOOTNOTES)
+    .union(Options::ENABLE_GFM)
+    .union(Options::ENABLE_SUPERSCRIPT)
+    .union(Options::ENABLE_SUBSCRIPT);
+
 /// What a client shows of a text block when it renders it as Markdown, as
-/// the schema asks it to: the text, each line break as a newline. With
-/// smart punctuation, as Zed renders it: `--` as a dash, quotes curled.
+/// the schema asks it to: the text, each line break as a newline, with
+/// what Zed renders ([`ZED`]).
 pub(crate) fn rendered(markdown: &str) -> String {
-    let parsed = Parser::new_ext(markdown, Options::ENABLE_SMART_PUNCTUATION);
+    let parsed = Parser::new_ext(markdown, ZED);
     let shown = parsed.filter_map(|e| match e {
         Event::Text(t) | Event::Code(t) => Some(t.into_string()),
         Event::SoftBreak | Event::HardBreak => Some("\n".to_string()),
@@ -93,6 +108,8 @@ fn a_title_other_than_a_shells_shows_as_written_in_markdown() {
         "# not a heading\n> not a quote\n- no list\n1. no list\n===",
         // Smart punctuation would make a dash, curled quotes, an ellipsis.
         "/w/--force 'q' \"x\" a---b c...d",
+        // Zed would raise and lower these.
+        "/w/x ^2^ y ~3~ z",
     ];
     for path in paths {
         let read = input(json!({ "file_path": path }));

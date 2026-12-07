@@ -71,7 +71,8 @@ pub(crate) fn titled(text: &str, kind: ToolKind) -> String {
 
 /// `text` as Markdown that draws as written: a backslash before each
 /// character that starts Markdown inside a line (a backslash, code,
-/// emphasis, strikethrough, a link, HTML, an entity, a table's cell),
+/// emphasis, strikethrough or subscript, superscript, a link, HTML, an
+/// entity, a table's cell),
 /// before one that starts a block at a line's start, after its spaces (a
 /// heading, a quote, a list, a rule, an ordered list's `.` or `)`), and
 /// before what smart punctuation would change (a quote, a run of 2 `-` or
@@ -100,7 +101,7 @@ fn as_written(text: &str) -> String {
                 let numbered = digits > 0 && i == digits && matches!(c, '.' | ')');
                 let inline = matches!(
                     c,
-                    '\\' | '`' | '*' | '_' | '~' | '[' | ']' | '<' | '&' | '|'
+                    '\\' | '`' | '*' | '_' | '~' | '^' | '[' | ']' | '<' | '&' | '|'
                 );
                 if starts || numbered || inline || smart {
                     out.push('\\');

@@ -2050,10 +2050,12 @@ terminal's question apart from an approval (Fixes, below).
   plain text: a mod file named `[fmt](x).js` showed as `…/mods/fmt.js`
   in the permission dialog, and so did a Read of such a file, a search's
   pattern, a fetch's URL and a tool's own title; `--force` showed as
-  `–force` and `'q'` as `‘q’`. Those titles now escape what starts
-  Markdown (a link, emphasis, code, HTML, an entity, and a heading, quote
-  or list at a line's start) and what smart punctuation changes (a
-  quote, a run of `-`, `...`), so they show as written. A shell's title,
+  `–force` and `'q'` as `‘q’`, and Zed's superscript drew `x ^2^ y` as
+  `x 2 y`. Those titles now escape what starts Markdown (a link,
+  emphasis, code, HTML, an entity, superscript and subscript, and a
+  heading, quote or list at a line's start) and what smart punctuation
+  changes (a quote, a run of `-`, `...`), so they show as written. The
+  test renders them with every option Zed v1.31.0 parses with. A shell's title,
   which Zed draws as plain text, and an edit's or a write's, which Zed
   escapes itself, stay as they are.
 - haest-gui: it drew some text others wrote as it was: a subagent's name
