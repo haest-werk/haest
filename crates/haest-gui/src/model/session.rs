@@ -89,6 +89,10 @@ pub struct SessionModel {
     pub usd_estimated: bool,
     /// Inputs waiting for the next turn.
     pub queued: usize,
+    /// Of `queued`, the inputs sent for a turn of their own (a person's, a
+    /// peer's); the rest arrived for a turn nobody asked for, or the turn
+    /// gate holds it for a person's next message.
+    pub inputs: usize,
     /// The conversation's message count.
     pub messages: usize,
     /// The connection to it.
@@ -131,6 +135,7 @@ impl SessionModel {
             usd: None,
             usd_estimated: false,
             queued: 0,
+            inputs: 0,
             messages: 0,
             conn: Conn::Connecting,
             tree: AgentTree::new(),
@@ -280,6 +285,7 @@ impl SessionModel {
                 self.usd = now.usd;
                 self.usd_estimated = now.usd_estimated;
                 self.queued = now.queued;
+                self.inputs = now.inputs;
                 self.messages = now.messages;
             }
             Outbound::ApprovalAsk(a) => {

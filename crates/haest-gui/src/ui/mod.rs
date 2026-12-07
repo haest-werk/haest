@@ -73,6 +73,28 @@ impl Activity {
     }
 }
 
+/// What the line under the composer says of the shown session, and whether
+/// it warns: input sent for a turn of its own (`inputs`) waits at the
+/// session's own prompt while it is not `busy`, for a person there to press
+/// Enter. The rest of what `queued` counts (a job's end that waits under a
+/// hold, what the turn gate holds for a person's next message) waits for
+/// no Enter, so the line says nothing of it.
+pub fn composer_note(busy: bool, inputs: usize) -> (&'static str, bool) {
+    if inputs > 0 && !busy {
+        (
+            "Its input waits: a haest at its own prompt runs it when someone presses Enter there.",
+            true,
+        )
+    } else if busy {
+        ("Enter sends · Shift+Enter new line", false)
+    } else {
+        (
+            "Enter sends · Shift+Enter new line · model and effort apply from the next turn",
+            false,
+        )
+    }
+}
+
 /// What a session is doing, as one word and the color that means it.
 pub fn state_of(s: &SessionModel, cx: &App) -> (SharedString, Hsla) {
     let t = cx.theme();
@@ -194,6 +216,23 @@ mod tests {
     /// A session that compacts is busy, as one that runs a turn is: what is
     /// sent waits for it, and it says so in its own word, its queued input
     /// included. Only an idle one has input waiting at its prompt.
+    /// A session whose turn gate holds an arrival for a person's message
+    /// (`queued` 1, `inputs` 0, idle) has no input waiting at a prompt: the
+    /// line under the composer says nothing of pressing Enter there. Input
+    /// a peer sent, waiting at an idle session's prompt, does (review N2).
+    #[test]
+    fn only_input_sent_is_said_to_wait_at_the_prompt() {
+        let mut s = SessionModel::new("s1", Access::Command);
+        (s.state, s.queued, s.inputs) = (State::Idle, 1, 0);
+        let busy = Activity::of(s.state, s.queued).busy();
+        let (note, warns) = composer_note(busy, s.inputs);
+        assert!(!warns && !note.contains("Enter there"), "{note}");
+        s.inputs = 1;
+        let (note, warns) = composer_note(busy, s.inputs);
+        assert!(warns && note.contains("Enter there"), "{note}");
+        assert!(!composer_note(true, 1).1, "a busy session runs it itself");
+    }
+
     #[test]
     fn a_compacting_session_is_busy_and_says_so() {
         let compacting = Activity::of(State::Compacting, 0);

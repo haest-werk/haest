@@ -72,14 +72,16 @@ fn status_frames_keep_the_header_current() {
     now.effort = Some("low".into());
     now.usd = Some(0.0123);
     now.usd_estimated = true;
-    now.queued = 1;
+    now.queued = 2;
+    now.inputs = 1;
     now.messages = 4;
     now.last_seq = 9;
     s.apply(&frame(1, 1, main_path(), Outbound::Status(now)));
     assert_eq!(s.state, State::Running);
     assert_eq!(s.model, "anthropic:claude-haiku-5-5");
     assert_eq!(s.effort.as_deref(), Some("low"));
-    assert_eq!((s.queued, s.messages, s.usd), (1, 4, Some(0.0123)));
+    assert_eq!((s.queued, s.inputs), (2, 1), "of what waits, the input");
+    assert_eq!((s.messages, s.usd), (4, Some(0.0123)));
     assert!(s.usd_estimated, "the spend holds haest's estimate");
 }
 

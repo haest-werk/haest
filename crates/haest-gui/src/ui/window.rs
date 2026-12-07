@@ -23,7 +23,7 @@ use super::{
     Activity, access_word,
     agents::AgentsView,
     approvals::ApprovalPanel,
-    dot, fmt_spend, model_short,
+    composer_note, dot, fmt_spend, model_short,
     sessions::SessionList,
     state_of,
     stream::{Follow, StreamPanel},
@@ -397,7 +397,7 @@ impl MainWindow {
         let busy = live && doing.busy();
         let tab = store.tab;
         let agents_running = s.tree.running();
-        let queued_idle = s.queued > 0 && !busy;
+        let (note, warns) = composer_note(busy, s.inputs);
         let title = if s.model.is_empty() {
             "haest".to_string()
         } else {
@@ -517,7 +517,12 @@ impl MainWindow {
                     h_flex()
                         .gap_2()
                         .items_end()
-                        .child(div().flex_1().min_w_0().child(Textarea::new(&self.composer)))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(Textarea::new(&self.composer)),
+                        )
                         .child(
                             Button::new("send")
                                 .primary()
@@ -536,14 +541,8 @@ impl MainWindow {
                 .child(
                     div()
                         .text_xs()
-                        .text_color(if queued_idle { t.warning } else { t.muted_foreground })
-                        .child(if queued_idle {
-                            "Its input waits: a haest at its own prompt runs it when someone presses Enter there."
-                        } else if busy {
-                            "Enter sends · Shift+Enter new line"
-                        } else {
-                            "Enter sends · Shift+Enter new line · model and effort apply from the next turn"
-                        }),
+                        .text_color(if warns { t.warning } else { t.muted_foreground })
+                        .child(note),
                 )
         });
 

@@ -697,6 +697,12 @@ below).
   showed answers it (what was typed sooner is dropped). Every line the
   prompt takes is input, a `y` too; Ctrl+C at the question stops the turn
   (T47, PLAN D93).
+- haest-gui: a session with only arrivals waiting (a background job's end
+  under a hold, what the `max_agent_turns` gate holds for a person's next
+  message) said under the composer "Its input waits: a haest at its own
+  prompt runs it when someone presses Enter there.", which no Enter does.
+  That line now goes by the input sent for a turn alone (the status's
+  `inputs`).
 - haest-runtime: a /compact the host gave up on where it waited (the
   terminal's Ctrl+C after its grace) left the next compaction marked the
   human's, so a mod's compaction after it reached `Ui::compacted` with
