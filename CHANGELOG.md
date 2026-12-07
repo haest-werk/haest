@@ -318,6 +318,9 @@ below).
 
 ### Fixes
 
+- haest-cli: a Read whose offset was past the end of the file said `Read
+  lines 4-3 of 3` in its block. It now says `Read 0 lines, past the end of
+  3`.
 - haest-cli: `haest attach` with `ui = "tui"` drew the turns that ran before
   it attached in a staircase, each row starting where the one above ended.
   It drew them while the pane started, and the pane's start holds the

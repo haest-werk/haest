@@ -2,6 +2,7 @@
 
 mod edit;
 mod header;
+mod read;
 
 use std::{
     path::{Path, PathBuf},
@@ -162,8 +163,7 @@ fn a_read_says_how_much_it_read() {
 }
 
 /// A read drawn from a history, which keeps no data of it, says how many
-/// lines it read too, never what they say; one that read no line (a note
-/// alone) shows the note.
+/// lines it read too, never what they say.
 #[test]
 fn a_read_without_its_data_counts_the_lines_it_read() {
     let read = call("Read", json!({"file_path": "g.py"}));
@@ -176,9 +176,6 @@ fn a_read_without_its_data_counts_the_lines_it_read() {
         rows[2].contains('2') && !rows[2].contains("def"),
         "{rows:?}"
     );
-    let note = "(empty: file has 3 lines, offset 10)";
-    let b = block(&read, &ToolOutput::text(note), 3, look());
-    assert!(b.rows[2].text().contains("empty"), "{:?}", texts(&b.rows));
 }
 
 /// A search says how many it found, then the first of them.

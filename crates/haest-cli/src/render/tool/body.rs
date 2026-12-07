@@ -168,27 +168,43 @@ fn edit(diff: &Diff, path: &str, width: usize, palette: &Palette) -> Body {
     }
 }
 
-/// `Read 8 lines`, or `Read lines 10-20 of 300` for a part, from Read's
-/// data.
+/// What Read read, from its data: lines `startLine` to `endLine` of the
+/// file's `totalLines` ([`read_summary`]).
 fn read(data: &Value) -> Option<Vec<Span>> {
     let n = |key: &str| data.get(key).and_then(Value::as_u64);
     let (start, end, total) = (n("startLine")?, n("endLine")?, n("totalLines")?);
+    Some(read_summary(start, end, total))
+}
+
+/// `Read 8 lines`, `Read lines 10-20 of 300` for a part, or `Read 0 lines,
+/// past the end of 3` for a read that began past the file's end (Read's
+/// data then has its last line before its first): lines `start` to `end`
+/// of the file's `total`.
+fn read_summary(start: u64, end: u64, total: u64) -> Vec<Span> {
+    if end < start {
+        let mut spans = counted("Read ", 0, "line");
+        spans.push(Span::plain(format!(", past the end of {total}")));
+        return spans;
+    }
     if start <= 1 && end >= total {
-        return Some(counted("Read ", total, "line"));
+        return counted("Read ", total, "line");
     }
     let lines = format!("{start}-{end}");
-    Some(vec![
+    vec![
         Span::plain("Read lines "),
         Span::styled(lines, Style::of(Modifier::BOLD)),
         Span::plain(format!(" of {total}")),
-    ])
+    ]
 }
 
-/// `Read 8 lines`, from the text the model read: Read gives each line it
+/// What Read read, from the text the model read: Read gives each line it
 /// read as its number, a tab and the line, with at most a header above
-/// and a note on what is left below. None when it gave no line (a note
-/// alone): that note is no file's text.
+/// and a note on what is left below; a read that began past the end, a
+/// note alone. None for a text that is neither.
 fn read_lines(content: &str) -> Option<Vec<Span>> {
+    if let Some(total) = past_the_end(content) {
+        return Some(read_summary(total + 1, total, total));
+    }
     let numbered = |l: &&str| {
         l.trim_start()
             .split_once('\t')
@@ -196,6 +212,13 @@ fn read_lines(content: &str) -> Option<Vec<Span>> {
     };
     let n = content.lines().filter(numbered).count();
     (n > 0).then(|| counted("Read ", n as u64, "line"))
+}
+
+/// The file's lines, from the note Read gives for an offset past its end:
+/// `(empty: file has 3 lines, offset 10)`.
+fn past_the_end(content: &str) -> Option<u64> {
+    let note = content.lines().last()?.strip_prefix("(empty: file has ")?;
+    note.split_once(" lines")?.0.parse().ok()
 }
 
 /// `Found 3 files`, from Glob's or Grep's data: the files, the matching
