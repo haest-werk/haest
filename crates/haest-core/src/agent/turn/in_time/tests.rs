@@ -1,9 +1,10 @@
 //! A step that runs across the turn's time cap is cut there: on paused
 //! time, with the host's clock following it. A hook across the cap
 //! (hooks.rs), a turn stopped inside the grace (stops.rs), a durable resume
-//! (resume.rs).
+//! (resume.rs), a stop between the reads of a step's end (pairing.rs).
 
 mod hooks;
+mod pairing;
 mod resume;
 mod stops;
 

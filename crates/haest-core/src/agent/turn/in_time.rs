@@ -101,31 +101,37 @@ impl Agent {
     /// Cut with the turn out of time, each call of its last answer still
     /// without a result is answered [`CUT`], so the history can be sent
     /// again, and the turn stops on the cap. Cut and stopped inside the
-    /// grace, it ends as stopped: on the step's own end (every call
-    /// answered, delivery.rs), or, the step dropped, with each call left
-    /// open answered [`INTERRUPTED`], unless a suspended durable run leaves
-    /// them to its resume.
+    /// grace, it ends as stopped: on the step's own end, or Aborted when
+    /// the step was dropped.
+    ///
+    /// Whichever way the step ended, each call the history still has open
+    /// is answered [`INTERRUPTED`] then, unless the turn waits on it, or a
+    /// suspended durable run leaves it to its resume. A stop can land
+    /// between the reads of the turn's stops that a step makes, so the
+    /// history says which calls are open, not those reads.
     pub(in crate::agent) fn after_race(
         &mut self,
         raced: Raced<Option<TurnOutcome>>,
         t: &mut Turn<'_>,
     ) -> Option<TurnOutcome> {
-        let (end, caps) = match raced {
-            Raced::Ended(end) => return end,
-            Raced::Cut { end, caps } => (end, caps),
+        let end = match raced {
+            Raced::Ended(end) => end,
+            Raced::Cut { caps, .. } if t.out_of_time() => {
+                let open = pending_calls(&self.history);
+                self.answer_unrun(&open, CUT, t);
+                return Some(t.guard.time_stop(&caps).into());
+            }
+            Raced::Cut { end, .. } => Some(
+                end.flatten()
+                    .unwrap_or_else(|| TurnOutcome::new(StopReason::Aborted)),
+            ),
         };
         let open = pending_calls(&self.history);
-        if t.out_of_time() {
-            self.answer_unrun(&open, CUT, t);
-            return Some(t.guard.time_stop(&caps).into());
-        }
-        if end.is_none() {
+        let waits = matches!(&end, Some(e) if e.stop_reason == StopReason::Waiting);
+        if !open.is_empty() && !waits {
             self.answer_unrun_unless_left(&open, INTERRUPTED, t);
         }
-        Some(
-            end.flatten()
-                .unwrap_or_else(|| TurnOutcome::new(StopReason::Aborted)),
-        )
+        end
     }
 }
 

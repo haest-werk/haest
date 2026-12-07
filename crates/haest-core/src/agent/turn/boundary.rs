@@ -1,6 +1,6 @@
 //! What lands after a step's tool calls: the step boundary, where the
-//! guard's nudge and steering input ride in, or nothing when the turn leaves
-//! calls unanswered (a suspend, the time cap).
+//! guard's nudge and steering input ride in, or nothing when the step left
+//! calls with no result (a suspend, the time cap) or the turn is out of time.
 
 use super::{Turn, append};
 use crate::{
@@ -8,6 +8,7 @@ use crate::{
     events::{LoopEvent, TurnOutcome},
     media::user_message,
     messages::{Message, StopReason, ToolCall},
+    session::pending_calls,
     tool_batch::Redo,
 };
 
@@ -76,10 +77,10 @@ impl Agent {
         }
     }
 
-    /// Whether a call the turn stopped with no result stays so, and nothing
-    /// lands after it: a suspended durable run's resume runs it, as after a
-    /// kill (a message after it would make that answer it as interrupted),
-    /// and a turn out of time answers it as cut ([`after_race`](Self::after_race)).
+    /// Whether a call the turn stopped with no result stays so: a suspended
+    /// durable run's resume runs it, as after a kill, and a turn out of time
+    /// answers it as cut ([`after_race`](Self::after_race)). Read as late as
+    /// it can be: a stop may still land after.
     fn leaves_unanswered(&self, t: &Turn<'_>) -> bool {
         suspended(t.journal.is_some(), &t.cancel, &self.control) || t.out_of_time()
     }
@@ -105,11 +106,12 @@ impl Agent {
     /// thresholds ([`at_boundary`](Self::at_boundary)), then queued steering.
     /// A resumed durable run (durable.rs) ends its replayed step here too.
     ///
-    /// Skipped when a suspend or the time cap stopped the batch: it may have
-    /// left calls with no result ([`leaves_unanswered`](Self::leaves_unanswered)).
-    /// Steering waits in the queue.
+    /// Skipped when the batch left a call with no result (a suspend, the
+    /// time cap), as the history says: a stop that lands after the batch
+    /// broke cannot change that. Skipped too when the turn is out of time:
+    /// it ends on the cap. Steering waits in the queue.
     async fn after_tools(&mut self, t: &mut Turn<'_>) {
-        if self.leaves_unanswered(t) {
+        if !pending_calls(&self.history).is_empty() || t.out_of_time() {
             return;
         }
         let before = t.journal.is_some().then(|| t.counts());

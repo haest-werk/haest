@@ -465,11 +465,20 @@ below).
 - haest-core: a durable run that a host suspended mid-batch with steering
   queued answered the calls the suspend kept from starting as interrupted
   when it resumed: the steering landed after them, and a resume redoes only
-  calls that nothing follows. Nothing lands after a suspended batch now, so
-  the resume runs them as it does after a kill, and the steering waits in
-  the queue. A resume suspended inside the `after_model_call` it asks again
-  likewise leaves the answer's calls to the next resume, where it answered
-  them as interrupted.
+  calls that nothing follows. Nothing lands after a batch that left calls
+  with no result now, so the resume runs them as it does after a kill, and
+  the steering waits in the queue. A resume suspended inside the
+  `after_model_call` it asks again likewise leaves the answer's calls to the
+  next resume, where it answered them as interrupted.
+- haest-core: a turn stopped while its time cap cut the step, or stopped by
+  the human after a host suspended it, could land steering or the guard's
+  nudge after a tool call with no result, or end with that call still open,
+  so a /compact before the next turn was refused. Which calls stay open was
+  read from the turn's stops at several moments, and a stop from another
+  thread could land between two of those reads. The history now says which
+  calls a step left open: nothing lands after one, and the turn answers each
+  as interrupted before it ends, unless a suspended durable run leaves it to
+  its resume or the turn waits on it.
 - haest-cli: a Read whose offset was past the end of the file said `Read
   lines 4-3 of 3` in its block. It now says `Read 0 lines, past the end of
   3`.
