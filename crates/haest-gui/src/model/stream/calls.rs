@@ -56,8 +56,9 @@ impl Stream {
                 .error_message
                 .clone()
                 .unwrap_or_else(|| "the model call failed".into());
-            self.failed = Some(why.clone());
-            self.notice(NoticeLevel::Error, why);
+            // A provider's error body: drawn as a notice from the wire is.
+            self.notice(NoticeLevel::Error, approval_preview(&why));
+            self.failed = Some(why);
         }
     }
 

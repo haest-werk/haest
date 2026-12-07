@@ -229,9 +229,11 @@ pub(crate) fn stop_reason(reason: StopReason, limit: Option<&Limit>) -> Option<A
 /// A turn that failed ([`StopReason::Error`]) as the prompt's error: what
 /// went wrong, and the sort of failure in its data when the loop named one
 /// (`{"errorKind": "payment_required"}`), so a client can tell a spent key
-/// from an error worth a retry.
+/// from an error worth a retry. What went wrong is often a provider's error
+/// body, so it is [`approval_preview`], as every notice the editor is told
+/// is.
 pub(crate) fn turn_failed(end: TurnOutcome) -> Error {
-    let why = end.error.unwrap_or_else(|| "the turn failed".to_string());
+    let why = (end.error.as_deref()).map_or_else(|| "the turn failed".to_owned(), approval_preview);
     let kind = (end.error_kind).map(|kind| json!({"errorKind": kind.as_str()}));
     Error::new(ErrorCode::INTERNAL_ERROR, why).data(kind)
 }

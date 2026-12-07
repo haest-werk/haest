@@ -21,7 +21,8 @@ pub struct TurnSummary {
     pub usage: Usage,
     /// Why it stopped, when its end says more than its stop reason: what
     /// failed, unless the notice of the failed model call that ended it
-    /// said so above, or a cap's stop text.
+    /// said so above, or a cap's stop text. As the views draw it
+    /// (`approval_preview`): it may be a provider's error body.
     pub error: Option<String>,
     /// The sort of failure (`rate_limited`), when a failed model call named it.
     pub error_kind: Option<String>,

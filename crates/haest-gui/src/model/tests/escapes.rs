@@ -163,3 +163,41 @@ fn what_others_wrote_shows_what_could_hide_part_of_it() {
         assert!(text.contains(r"\u{202e}"), "{text}");
     }
 }
+
+/// A provider's error body, as a failed model call's line and as why its
+/// turn ended: a bidi override and padding that draws blank show as their
+/// escapes, the padding counted.
+#[test]
+fn a_providers_error_body_shows_what_could_hide_part_of_it() {
+    let body = format!("quota \u{202e}{}", "\u{3164}".repeat(40));
+    let LoopEvent::Assistant { mut message } = answer(vec![], Usage::default()) else {
+        unreachable!("an answer is an Assistant event")
+    };
+    message.stop_reason = StopReason::Error;
+    message.error_message = Some(body.clone());
+    let ended = LoopEvent::TurnEnd {
+        stop_reason: StopReason::Error,
+        usage: Usage::default(),
+        duration_ms: 0,
+        error: Some(body),
+        limit: None,
+    };
+    let mut s = session();
+    let failed = LoopEvent::Assistant { message };
+    feed(&mut s, vec![user("go"), model_start(), failed, ended]);
+
+    let drawn: Vec<&str> = kinds(s.stream(MAIN).unwrap())
+        .into_iter()
+        .filter_map(|k| match k {
+            ItemKind::Notice { text, .. } => Some(text.as_str()),
+            ItemKind::TurnEnd(end) => end.error.as_deref(),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(drawn.len(), 2, "{drawn:?}");
+    for text in drawn {
+        assert!(!text.contains(['\u{202e}', '\u{3164}']), "{text:?}");
+        assert!(text.contains(r"\u{202e}"), "{text}");
+        assert!(text.chars().count() < 60, "{text}");
+    }
+}

@@ -1916,8 +1916,10 @@ terminal's question apart from an approval (Fixes, below).
 - haest-gui: it drew some text others wrote as it was: a subagent's name
   and task (its row in the stream, the Agents tab), a tool's name as the
   model called it and the title its result gave itself (its card, its
-  bar in the timeline), and every notice (a provider's error body, a
-  mod's words). A bidi override could reorder them, and a run of
+  bar in the timeline), every notice (a provider's error body, a mod's
+  words), and a provider's error body where haest-gui draws it itself
+  (the line under a failed model call, why a turn ended). A bidi
+  override could reorder them, and a run of
   characters that draw blank push the rest out of sight. They now go
   through `haest_mods::approval_preview`, as an ask's text does.
 - haest-acp: the permission dialog an editor shows for an approval ask
@@ -2021,7 +2023,9 @@ terminal's question apart from an approval (Fixes, below).
   skill's command name, description and input hint (a project's skill
   file), a mod's command name, and every notice (a provider's error body,
   a mod's words), as a notice or as the quoted warning a client without
-  notices gets. They now go through the same escape. A listed session's
+  notices gets, and why a turn failed (often a provider's error body),
+  the message of the prompt's error answer. They now go through the same
+  escape. A listed session's
   directory stays the real path, as the editor opens the session there
   (docs/limitations.md).
 - haest, haest-runtime, haest-session, haest-transport, haest-bridges,

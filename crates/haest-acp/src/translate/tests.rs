@@ -275,3 +275,15 @@ fn a_failed_turn_says_the_sort_of_its_failure() {
     let unnamed = turn_failed(TurnOutcome::error(StopReason::Error, "boom"));
     assert_eq!(unnamed.data, None);
 }
+
+/// Why a turn failed, often a provider's error body, reaches the editor
+/// with a bidi override and padding that draws blank as their escapes,
+/// the padding counted.
+#[test]
+fn a_failed_turns_error_shows_what_could_hide_part_of_it() {
+    let body = format!("quota \u{202e}{}", "\u{3164}".repeat(40));
+    let why = turn_failed(TurnOutcome::error(StopReason::Error, body)).message;
+    assert!(!why.contains(['\u{202e}', '\u{3164}']), "{why:?}");
+    assert!(why.contains(r"\u{202e}"), "{why}");
+    assert!(why.chars().count() < 60, "{why}");
+}

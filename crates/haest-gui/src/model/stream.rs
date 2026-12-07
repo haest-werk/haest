@@ -194,7 +194,8 @@ impl Stream {
                 self.streaming = false;
                 // A failed call's notice said it where the call failed.
                 let said = self.failed.take();
-                let error = error.clone().filter(|e| said.as_ref() != Some(e));
+                let error = error.as_deref().filter(|e| said.as_deref() != Some(*e));
+                let error = error.map(approval_preview);
                 self.push(ItemKind::TurnEnd(TurnSummary {
                     stop_reason: stop_reason.as_str().to_string(),
                     limit: *limit,
