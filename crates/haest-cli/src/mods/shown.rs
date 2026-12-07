@@ -11,8 +11,9 @@
 //! of such a part the same way, and its count says what it leaves out is
 //! shown above. A line about an ask (the one that denies it, the one that
 //! says it waits, a watcher's, the one for a call an ALWAYS let through),
-//! its command under it, fits the smallest common screen, 80 by 24
-//! ([`about`]), as it goes to terminals of every size.
+//! its command under it, is laid out for the terminal it is drawn on, as
+//! wide as stderr's ([`Screen::of_stderr`]) and 80 columns at most, in the
+//! rows the smallest common screen, 80 by 24, gives it ([`about`]).
 //!
 //! Only haest's own words start a row. A command, which the model writes,
 //! is numbered wherever a line of it would wrap ([`drawn::command`]). A
@@ -62,6 +63,11 @@ impl Screen {
     pub(crate) fn of_stderr() -> Self {
         let (cols, rows) = crate::modes::size(libc::STDERR_FILENO).unwrap_or_default();
         Self::new(cols.into(), rows.into())
+    }
+
+    /// Its width in columns.
+    pub(crate) const fn cols(self) -> usize {
+        self.cols
     }
 
     /// The rows an ask's parts take at most in the question on it: all but
@@ -163,20 +169,23 @@ impl Parts {
 
 /// `line`, about `req` (the one that denies it, the one that says it
 /// waits, a watcher's, the one for a call an ALWAYS let through), its
-/// command under it, in [`ABOUT`] rows of [`Screen::SMALLEST`], none of
-/// what its parts leave out drawn anywhere. Its tool's name and its
-/// description each stand among its words where it fits its first row
-/// ([`About::name`], [`About::what`]); else under it, on lines of its own,
-/// under a heading ([`About::drawn`]).
-pub(crate) fn about(req: &ApprovalRequest, line: &About<'_>) -> String {
-    let parts = layout(req, Screen::SMALLEST.cols, ABOUT, FIT, How::About(line));
+/// command under it, for a terminal `cols` wide: in [`ABOUT`] rows of
+/// `cols` columns, [`ABOUT_COLS`] at most, none of what its parts leave
+/// out drawn anywhere. Its tool's name and its description each stand
+/// among its words where it fits its first row ([`About::name`],
+/// [`About::what`]); else under it, on lines of its own, under a heading
+/// ([`About::drawn`]). Laid out for a wider terminal than it is drawn on,
+/// it would wrap there, and text the ask holds would start a row.
+pub(crate) fn about(req: &ApprovalRequest, line: &About<'_>, cols: usize) -> String {
+    let cols = cols.min(ABOUT_COLS);
+    let parts = layout(req, cols, ABOUT, FIT, How::About(line));
     line.drawn(&parts.name, &parts.what, parts.command.as_ref())
 }
 
 /// The line for a call an earlier ALWAYS let through ([`ALLOWED`]), as
-/// [`about`] draws it.
-pub(crate) fn allowed(req: &ApprovalRequest) -> String {
-    about(req, &ALLOWED)
+/// [`about`] draws it for a terminal `cols` wide.
+pub(crate) fn allowed(req: &ApprovalRequest, cols: usize) -> String {
+    about(req, &ALLOWED, cols)
 }
 
 /// How [`layout`] draws an ask's parts.

@@ -1986,9 +1986,11 @@ terminal's question apart from an approval (Fixes, below).
   measured, and on a screen too short for a start, a count and an end a
   part keeps its start and its count, then its count alone. The
   `(N lines above)` after what is asked is gone: the count says how long
-  the command is. The lines about an ask fit 80 by 24, and what they
-  leave out shows nowhere. U+302E, U+302F, U+16FF0 and U+16FF1 now show
-  as their escapes, so a run of them is counted (docs/limitations.md).
+  the command is. The lines about an ask are laid out for the width of
+  the terminal that draws them, 80 columns at most, in the rows 80 by
+  24 gives them, and what they leave out shows nowhere. U+302E, U+302F,
+  U+16FF0 and U+16FF1 now show as their escapes, so a run of them is
+  counted (docs/limitations.md).
 - haest-cli: a command short enough for the screen, with a line too long
   for a row, was drawn as written, and the terminal wrapped that line so
   its own text started a row: a line of 78 `#` then `Allow Bash? …`, and
@@ -2018,7 +2020,14 @@ terminal's question apart from an approval (Fixes, below).
   (`Denied /work/.haest/mods/tidy.js -- …`). The line that says an ask
   waits now reads `Waiting to ask you about Bash: …`, and a watcher's
   line `Approval asked for Bash: … (ask 3)`, so haest's words start
-  them, not the tool's name (docs/limitations.md).
+  them, not the tool's name. At the terminal each line is laid out for
+  the width of the terminal that draws it, 80 columns at most, as the
+  question is, `haest attach`'s too: it asks as one process does, and
+  it and `haest ctl events` lay out a watcher's line and the line for a
+  call an ALWAYS let through from the ask's frame. The lines the asking
+  process draws itself, that deny an ask and that say it waits there,
+  reach them as text laid out for the asking terminal
+  (docs/limitations.md).
 - haest-cli, haest-acp and haest-gui: the lines about an ask showed its
   tool's name and description, never the command it held beside them:
   a watcher's line (`haest ctl events`, `haest attach`), the line that
@@ -2027,14 +2036,15 @@ terminal's question apart from an approval (Fixes, below).
   editor and in haest-gui. A Bash call described as `tidy up the home
   dir` that ran `rm -rf ~/.ssh` showed only `Allowed Bash (always): tidy
   up the home dir`. Each now draws the command under the line,
-  indented as the question indents it, cut at the terminal to fit 80 by
-  24 as the question cuts it. A command with a line that would wrap on
-  80 columns, or one cut, goes in numbered rows haest wraps itself, at
-  the terminal, in the editor and in haest-gui alike, so none of it
-  starts a row: under each of these lines, a line of 78 `#` then
-  `[y]es / [a]lways / [N]o: y` drew an answer of its own. The stream's
-  `approval_auto` frame now carries the command (`ApprovalAuto::preview`,
-  Added).
+  indented as the question indents it, cut at the terminal to fit its
+  width (80 columns at most) and 24 rows as the question cuts it. A
+  command with a line that would wrap there (on 80 columns in the editor
+  and in haest-gui), or one cut, goes in numbered rows haest wraps
+  itself, at the terminal, in the editor and in haest-gui alike, so
+  none of it starts a row: under each of these lines, a line of 78 `#`
+  then `[y]es / [a]lways / [N]o: y` drew an answer of its own. The
+  stream's `approval_auto` frame now carries the command
+  (`ApprovalAuto::preview`, Added).
 - haest-cli: text kept as written in the pane (a command, code, tool
   output) left a blank row after a word that filled a row when a space
   came right after it: `xxxx yyyy zzzz` in rows of 4 drew `xxxx`, an

@@ -181,7 +181,9 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     thought: Thought,
     /// What the terminal was told haest is doing.
     program: ProgramStatus,
-    /// The columns a tool call's block takes, asked as each is drawn.
+    /// The columns of the terminal it draws on, asked as each thing is
+    /// drawn: a tool call's block takes them, and a line about an ask 80
+    /// of them at most ([`crate::mods::about`]).
     columns: fn() -> usize,
     /// Where haest works: paths inside it are shown relative to it.
     place: Option<crate::place::Place>,

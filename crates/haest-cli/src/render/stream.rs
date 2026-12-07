@@ -114,6 +114,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             // A watcher's view of an ask another peer answers, its text
             // as the conversation's own terminal shows it. There the ask
             // is its own question, drawn as one, and given up with it.
+            // Each line about an ask fits this terminal as it is now.
             (Outbound::ApprovalAsk(a), _) if self.watching => {
                 let req = asked(&a.tool_name, &a.description, &a.preview);
                 let tail = format!(" (ask {})", a.ask);
@@ -122,7 +123,8 @@ impl<O: Write, E: Write> Renderer<O, E> {
                     mid: ": ",
                     tail: &tail,
                 };
-                self.notice(Level::Warning, &about(&req, &line));
+                let line = about(&req, &line, (self.columns)());
+                self.notice(Level::Warning, &line);
             }
             (Outbound::ApprovalWithdrawn { ask }, _) if self.watching => {
                 self.note(Tone::Dim, &format!("(approval ask {ask} withdrawn)"));
@@ -132,7 +134,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             }
             (Outbound::ApprovalAuto(a), _) => {
                 let req = asked(&a.tool_name, &a.description, &a.preview);
-                self.notice(Level::Info, &allowed(&req));
+                self.notice(Level::Info, &allowed(&req, (self.columns)()));
             }
             (Outbound::SubagentStarted(s), Some(id)) => {
                 let (level, text) = self.agents.started(id, &s.name, &s.parent, &s.description);

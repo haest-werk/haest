@@ -585,10 +585,13 @@ Approval asks:
   than were drawn above loses their start. The question takes its rows
   from the size of the terminal it is asked on, when it is asked. The
   lines that deny an ask, say it waits, show it to a watcher, or tell of
-  a call an ALWAYS let through, its command under them, fit 80 by 24,
-  and what they leave out shows nowhere. A question a watcher draws (`haest ctl events`) is cut
-  to the asking terminal's size, not the watcher's.
-- At the terminal only haest's own words start a row of an ask. A
+  a call an ALWAYS let through, its command under them, are laid out for
+  the width of the terminal that draws them, 80 columns at most, in the
+  rows 80 by 24 gives them, and what they leave out shows nowhere. A
+  question a watcher draws (`haest ctl events`) is cut to the asking
+  terminal's size, not the watcher's.
+- At the terminal only haest's own words start a row of an ask, on a
+  terminal as wide as the one it was laid out for, or wider. A
   command an ask holds (the model's) is drawn in numbered rows haest
   wraps itself wherever a line of it would wrap, in the question and
   under every line about the ask. A tool's name and a description stay
@@ -602,6 +605,17 @@ Approval asks:
   `AutoJudge` asks (`BashVerdict::Ask`), which a judge that is itself a
   model can shape. What is left: a row of a part on lines of its own can
   read `  Allow Bash? …` after the indent, as any row of it can.
+  `haest attach` asks an approval as one process does, so its question,
+  and its line that says the ask waits there, are laid out as one
+  process lays out its own, for the terminal attach draws on; it and
+  `haest ctl events` lay out a watcher's line about an ask, and the line
+  for a call an ALWAYS let through, from the ask's own frame, for their
+  own terminal's width, 80 columns at most. The lines the asking process
+  draws itself, the one that denies an ask and the one that says it
+  waits for that terminal, reach them as a notice, text laid out for the
+  asking terminal: on a narrower terminal there it wraps, and text the
+  ask holds can start a row. A notice holds its text alone, not the
+  ask, so a peer cannot lay it out again.
   haest-gui and an editor number a command, and haest-acp lays out its
   line for a call an ALWAYS let through, for 80 columns, the width of a
   line about an ask, not for their window's width. haest-gui's own lines

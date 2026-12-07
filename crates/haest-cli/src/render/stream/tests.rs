@@ -321,9 +321,17 @@ fn an_approval_ask_and_its_ending_are_lines_for_a_watcher() {
 
 /// What a watcher draws of `frames`, on stderr.
 fn watched(frames: Vec<Outbound>) -> String {
+    watched_on(frames, || 80)
+}
+
+/// What a watcher draws of `frames`, on stderr, a terminal `columns()`
+/// wide.
+fn watched_on(frames: Vec<Outbound>, columns: fn() -> usize) -> String {
     let (mut out, mut err) = (Vec::new(), Vec::new());
     {
-        let mut r = Renderer::new(&mut out, &mut err, false, false).watching();
+        let mut r = Renderer::new(&mut out, &mut err, false, false)
+            .err_columns(columns)
+            .watching();
         for (seq, frame) in (1..).zip(frames) {
             r.frame(&wire_frame(seq, frame), Instant::now());
         }
@@ -417,40 +425,60 @@ fn a_call_allowed_always_shows_its_command() {
 
 /// A watcher's line for an approval ask, and the line for a call an earlier
 /// ALWAYS let through, never let the command under them fake a question:
-/// one that would wrap is drawn in numbered rows haest wraps itself. The
-/// two lines of [`too_long::faking`] start no row as a question or its
-/// answer does on a terminal 80 wide.
+/// one that would wrap is drawn in numbered rows haest wraps itself. On a
+/// terminal of each of [`too_long::WIDTHS`], the two lines of
+/// [`too_long::faking`] for that width start no row there as a question
+/// or its answer does.
 #[test]
 fn no_line_a_watcher_draws_lets_a_command_fake_a_question() {
-    for command in too_long::faking_lines() {
-        fakes_nothing_watched("Bash", too_long::TIDY, &command);
+    for (cols, columns) in too_long::WIDTHS.into_iter().zip(COLUMNS) {
+        for command in too_long::faking_lines(cols) {
+            fakes_nothing_watched("Bash", too_long::TIDY, &command, columns);
+        }
     }
 }
 
 /// Nor its tool's name, which the model picks for a mod's reload ask, or
 /// its description: with each of [`too_long::faking_names`] as the name,
 /// or each of [`too_long::faking_descriptions`] as the description, no
-/// line a watcher draws starts a row as a question or its answer does.
+/// line a watcher draws starts a row as a question or its answer does, on
+/// a terminal of each of [`too_long::WIDTHS`].
 #[test]
 fn no_line_a_watcher_draws_lets_a_tool_name_or_description_fake_a_question() {
-    for name in too_long::faking_names() {
-        fakes_nothing_watched(&name, too_long::TIDY, "");
+    for columns in COLUMNS {
+        for name in too_long::faking_names() {
+            fakes_nothing_watched(&name, too_long::TIDY, "", columns);
+        }
+        for description in too_long::faking_descriptions() {
+            fakes_nothing_watched("Bash", &description, "", columns);
+        }
     }
-    for description in too_long::faking_descriptions() {
-        fakes_nothing_watched("Bash", &description, "");
-    }
+}
+
+/// [`too_long::WIDTHS`], each as a renderer asks its terminal's width.
+const COLUMNS: [fn() -> usize; 5] = [|| 40, || 60, || 70, || 79, || 80];
+
+/// The sweeps above check the widths they name: [`COLUMNS`] are
+/// [`too_long::WIDTHS`].
+#[test]
+fn the_columns_checked_are_the_widths() {
+    assert_eq!(COLUMNS.map(|columns| columns()), too_long::WIDTHS);
 }
 
 /// No line a watcher draws of an ask with `tool`, `description` and
 /// `preview` (the ask's, and the one for a call an ALWAYS let through)
-/// starts a row as a question or its answer does on a terminal 80 wide.
-fn fakes_nothing_watched(tool: &str, description: &str, preview: &str) {
+/// starts a row as a question or its answer does on its terminal,
+/// `columns()` wide.
+fn fakes_nothing_watched(tool: &str, description: &str, preview: &str, columns: fn() -> usize) {
+    let cols = columns();
     let asked = ApprovalAsk::new(1, tool, description, preview);
     let auto = ApprovalAuto::new(tool, description).with_preview(preview);
     let frames = [Outbound::ApprovalAsk(asked), Outbound::ApprovalAuto(auto)];
-    let drawn = frames.map(|frame| watched(vec![frame]));
-    let faked = drawn.each_ref().map(|d| too_long::asked_and_answered(d));
-    assert_eq!(faked, [(0, 0); 2], "{}", drawn.join("\n\n"));
+    let drawn = frames.map(|frame| watched_on(vec![frame], columns));
+    let faked = drawn
+        .each_ref()
+        .map(|d| too_long::asked_and_answered_on(d, cols));
+    assert_eq!(faked, [(0, 0); 2], "{cols} wide:\n{}", drawn.join("\n\n"));
 }
 
 /// The line for a call an earlier ALWAYS let through hides nothing of it

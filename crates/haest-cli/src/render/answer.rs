@@ -129,18 +129,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
 
 /// stdout's terminal's width in columns; 80 when it has none.
 pub(super) fn columns() -> usize {
-    columns_of(libc::STDOUT_FILENO)
-}
-
-/// stderr's terminal's width in columns, where tool blocks go; 80 when it
-/// has none.
-pub(super) fn stderr_columns() -> usize {
-    columns_of(libc::STDERR_FILENO)
-}
-
-/// The width in columns of the terminal at `fd`; 80 when it is none.
-fn columns_of(fd: libc::c_int) -> usize {
-    match crate::modes::size(fd) {
+    match crate::modes::size(libc::STDOUT_FILENO) {
         Ok((cols, _)) if cols > 0 => usize::from(cols),
         _ => 80,
     }

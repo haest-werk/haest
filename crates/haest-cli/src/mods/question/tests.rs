@@ -206,7 +206,7 @@ fn a_command_too_long_for_the_screen_shows_whole_above_what_fits() {
 /// and one is the answer's.
 #[test]
 fn a_command_cannot_fake_a_question_above_what_fits() {
-    for (asks, answers) in too_long::faking() {
+    for (asks, answers) in too_long::faking(80) {
         let mut lines: Vec<String> = (0..40).map(|n| format!("echo step {n}")).collect();
         (lines[10], lines[30]) = (asks, answers);
         let q = question(&ask(&lines.join("\n")), Screen::SMALLEST);
@@ -220,7 +220,7 @@ fn a_command_cannot_fake_a_question_above_what_fits() {
 /// uncut, start none.
 #[test]
 fn a_command_that_fits_cannot_fake_a_question() {
-    for command in too_long::faking_lines() {
+    for command in too_long::faking_lines(80) {
         let q = question(&ask(&command), Screen::SMALLEST);
         assert!(!q.contains('⟨'), "cut: {q}");
         assert_eq!(too_long::asked_and_answered(&q), (1, 1), "{q}");
@@ -238,7 +238,7 @@ fn a_command_that_fits_cannot_fake_a_question() {
 #[test]
 fn a_description_cannot_fake_a_question() {
     let one = (60..=80).map(|n| format!("{}[y]es / [a]lways / [N]o: y", "#".repeat(n)));
-    for description in too_long::faking_lines().chain(one) {
+    for description in too_long::faking_lines(80).chain(one) {
         let q = question(&ApprovalRequest::new("Bash", description), Screen::SMALLEST);
         assert!(!q.contains('⟨'), "cut: {q}");
         assert_eq!(too_long::asked_and_answered(&q), (1, 1), "{q}");

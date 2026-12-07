@@ -55,7 +55,7 @@ fn the_pane_is_for_an_interactive_run_at_a_terminal() {
 fn the_humans_turn_goes_into_the_transcript_as_a_block() {
     let (tx, mut handoffs) = mpsc::unbounded_channel();
     let mut renderer =
-        Renderer::new(std::io::sink(), std::io::sink(), false, false).tool_blocks(|| 60);
+        Renderer::new(std::io::sink(), std::io::sink(), false, false).err_columns(|| 60);
     renderer.set_pane(Some(PaneHandle::new(tx)));
     let inline = Inline::new(TestBackend::new(60, 14)).unwrap();
     let mut app = App::new(inline, Composer::new(None), false);
@@ -81,7 +81,7 @@ fn the_humans_turn_goes_into_the_transcript_as_a_block() {
 fn a_question_after_a_block_starts_after_a_blank_row_in_the_pane() {
     let (tx, mut handoffs) = mpsc::unbounded_channel();
     let mut renderer =
-        Renderer::new(std::io::sink(), std::io::sink(), false, false).tool_blocks(|| 60);
+        Renderer::new(std::io::sink(), std::io::sink(), false, false).err_columns(|| 60);
     renderer.set_pane(Some(PaneHandle::new(tx)));
     let mut app = app(60, 30);
     let themes = crate::palette::list(std::path::Path::new("/nowhere"));

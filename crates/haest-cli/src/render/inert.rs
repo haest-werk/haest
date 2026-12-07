@@ -15,9 +15,10 @@ pub(crate) use haest::mods::__private::text::{hides, inert};
 
 use super::{
     Renderer,
-    answer::{columns, opens_links, stderr_columns},
+    answer::{columns, opens_links},
     program_status::Target,
 };
+use crate::mods::Screen;
 
 /// What a renderer on this process's terminal is asked for
 /// ([`Renderer::terminal`]). The default: lines, no spinner, the `markdown`
@@ -69,7 +70,8 @@ impl Renderer<std::io::Stdout, std::io::Stderr> {
             .with_program_status(to)
             .with_wall_clock(super::cost::local_time)
             .with_echo(color)
-            .tool_blocks(stderr_columns);
+            // As wide as the question takes stderr to be.
+            .err_columns(|| Screen::of_stderr().cols());
         // Byte for byte only into a file: a pipe can end on this terminal
         // (`| tee out.md`), right where a question is asked.
         if file {

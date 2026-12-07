@@ -26,9 +26,10 @@ use self::{
 };
 use super::approval_preview;
 
-/// The columns of the smallest common screen, 80. A line about an ask fits
-/// it, as it goes to terminals of every size, and to windows, which a
-/// command under such a line is numbered for ([`whole_command`]).
+/// The columns of the smallest common screen, 80: the most a line about an
+/// ask takes. haest-cli lays one out for its terminal, this wide at most;
+/// a host that draws in a window lays it out this wide, and numbers a
+/// command under it for this ([`whole_command`]).
 pub const ABOUT_COLS: usize = 80;
 
 /// One part of an ask (its tool's name, its description, its command) as

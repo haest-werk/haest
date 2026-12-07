@@ -252,7 +252,7 @@ fn into_a_pipe_the_banner_rows_are_not_folded() {
     let place = crate::place::Place::of(cwd, home);
     let line = place.line();
     let mut r = Renderer::new(out, err, false, false)
-        .tool_blocks(|| 30)
+        .err_columns(|| 30)
         .at_place(place);
     r.banner(&welcome());
     let shown = tty.err();

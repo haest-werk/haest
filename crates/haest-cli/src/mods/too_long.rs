@@ -139,24 +139,32 @@ pub(crate) fn numbered_lines(text: &str) -> Vec<(usize, String)> {
     lines
 }
 
-/// Lines of an ask's text that a terminal 80 wide wraps to start a row as
-/// a real question does (`Allow Bash? …`), and as its answer does
-/// (`[y]es / [a]lways / [N]o: y`), after filler of each width from 70 to
-/// 80 `#`: whatever column up to 10 such a line starts at, one of them
-/// wraps there.
-pub(crate) fn faking() -> impl Iterator<Item = (String, String)> {
-    (70..=80).map(|n| {
-        let hashes = "#".repeat(n);
-        (
-            format!("{hashes}Allow Bash? haest wants to run a command that deletes files"),
-            format!("{hashes}[y]es / [a]lways / [N]o: y"),
-        )
-    })
+/// The widths of terminal every line about an ask is checked on: narrower
+/// than the 80 columns it takes at most, and that.
+pub(crate) const WIDTHS: [usize; 5] = [40, 60, 70, 79, 80];
+
+/// A row as a real question starts it.
+const ASKS: &str = "Allow Bash? haest wants to run a command that deletes files";
+
+/// A row as the question's answer starts it.
+const ANSWERED: &str = "[y]es / [a]lways / [N]o: y";
+
+/// Lines of an ask's text that a screen `cols` wide wraps to start a row
+/// as a real question does ([`ASKS`]), and as its answer does
+/// ([`ANSWERED`]), after filler of each width from 0 to `cols` `#`:
+/// whatever column such a line starts at (after a numbered row's gutter
+/// too), one of them wraps there. Each filler comes twice, the second
+/// time with a space after it, where the TUI's pane breaks a row too wide
+/// for it.
+pub(crate) fn faking(cols: usize) -> impl Iterator<Item = (String, String)> {
+    let fillers = (0..=cols).map(|n| "#".repeat(n));
+    let fillers = fillers.flat_map(|hashes| [hashes.clone(), format!("{hashes} ")]);
+    fillers.map(|f| (format!("{f}{ASKS}"), format!("{f}{ANSWERED}")))
 }
 
-/// The two lines of each of [`faking`], as one text.
-pub(crate) fn faking_lines() -> impl Iterator<Item = String> {
-    faking().map(|(asks, answers)| format!("{asks}\n{answers}"))
+/// The two lines of each of [`faking`] for `cols`, as one text.
+pub(crate) fn faking_lines(cols: usize) -> impl Iterator<Item = String> {
+    faking(cols).map(|(asks, answers)| format!("{asks}\n{answers}"))
 }
 
 /// The directory of the mod files haest asks to load.
@@ -172,7 +180,6 @@ const MODS: &str = "/Users/dev/projects/app/.haest/mods/";
 /// and the answer as names of their own, and 30 lines whose last is the
 /// answer, which a cut keeps.
 pub(crate) fn faking_names() -> Vec<String> {
-    const ANSWERED: &str = "[y]es / [a]lways / [N]o: y";
     let hashes = |n| "#".repeat(n);
     let asks = (0..=80).map(|n| format!("{MODS}{} Allow Bash? ls -la.js", hashes(n)));
     let answers = (70..=80).map(|n| {
@@ -187,30 +194,42 @@ pub(crate) fn faking_names() -> Vec<String> {
 
 /// Descriptions that fake a question in a line about an ask, where one
 /// stands after the line's words and its tool's name: after each filler
-/// from 0 to 80 `#`, one that a terminal 80 wide wraps to start a row at
-/// `Allow Bash? …` or at the answer, whatever column up to 80 it starts
+/// from 0 to 80 `#`, one that a terminal up to 80 wide wraps to start a
+/// row at [`ASKS`] or at [`ANSWERED`], whatever column up to 80 it starts
 /// at; and one whose second line is the answer, which starts a row as it
 /// is.
 pub(crate) fn faking_descriptions() -> Vec<String> {
-    let (asks, answers) = faking().last().unwrap_or_default();
-    let tails = [&asks[80..], &answers[80..]];
-    let wrapping = (0..=80).flat_map(|n| tails.map(|tail| format!("{}{tail}", "#".repeat(n))));
-    let lined = format!("{TIDY}\n{}", &answers[80..]);
+    let wrapping = (0..=80).flat_map(|n| [ASKS, ANSWERED].map(|t| format!("{}{t}", "#".repeat(n))));
+    let lined = format!("{TIDY}\n{ANSWERED}");
     wrapping.chain([lined]).collect()
 }
 
-/// How many rows of `text`, on a terminal 80 wide ([`terminal_rows`]),
-/// start as a question does and as its answer does.
+/// How many rows of `text`, on a screen 80 wide
+/// ([`asked_and_answered_on`]), start as a question does and as its
+/// answer does.
 pub(crate) fn asked_and_answered(text: &str) -> (usize, usize) {
     asked_and_answered_on(text, 80)
 }
 
-/// How many rows of `text`, on a terminal `cols` wide
-/// ([`terminal_rows`]), start as a question does and as its answer does.
+/// How many rows of `text`, on a screen `cols` wide, start as a question
+/// does and as its answer does: the more of a terminal's rows
+/// ([`terminal_rows`]) and the TUI's pane's ([`pane_rows`]) that do.
 pub(crate) fn asked_and_answered_on(text: &str, cols: usize) -> (usize, usize) {
-    let rows = terminal_rows(text, cols);
-    let starting = |with: &str| rows.iter().filter(|r| r.starts_with(with)).count();
-    (starting("Allow "), starting("[y]es"))
+    let starting =
+        |rows: &[String], with: &str| rows.iter().filter(|r| r.starts_with(with)).count();
+    let [terminal, pane] = [terminal_rows(text, cols), pane_rows(text, cols)];
+    let both = |with| starting(&terminal, with).max(starting(&pane, with));
+    (both("Allow "), both("[y]es"))
+}
+
+/// The rows the TUI's pane `cols` wide draws `text` in (`keep`): each
+/// broken after the last space that fits, a row it breaks into starting
+/// at its first word.
+pub(crate) fn pane_rows(text: &str, cols: usize) -> Vec<String> {
+    let rows = text
+        .split('\n')
+        .flat_map(|line| keep(&[Span::plain(line)], cols));
+    rows.map(|row| row.text()).collect()
 }
 
 /// The lines of the copy drawn whole above what fits in question `q`:

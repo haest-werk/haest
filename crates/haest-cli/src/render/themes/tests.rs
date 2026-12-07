@@ -134,7 +134,7 @@ fn the_list_marks_the_theme_drawn_in_now() {
 #[test]
 fn the_list_names_the_humans_own_themes_and_where_they_go() {
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let mut r = Renderer::new(&mut out, &mut err, false, false).tool_blocks(|| 60);
+    let mut r = Renderer::new(&mut out, &mut err, false, false).err_columns(|| 60);
     r.themes(&listed(), "ansi", "/c/themes");
     let theirs = palette::list(Path::new("/nowhere"));
     r.themes(&[(Ground::Dark, theirs)], "ansi", "/c/themes");
@@ -159,7 +159,7 @@ fn the_sample_is_one_turn_in_the_palette() {
         let (mut out, mut err) = (Vec::new(), Vec::new());
         Renderer::new(&mut out, &mut err, false, color)
             .with_no_color(no_color)
-            .tool_blocks(|| 60)
+            .err_columns(|| 60)
             .sample();
         assert!(out.is_empty());
         String::from_utf8(err).unwrap()
@@ -223,7 +223,7 @@ fn the_answer_on_stdout_draws_color_where_stderr_shows_none() {
 fn the_samples_code_block_is_erased_in_its_tint() {
     let (mut out, mut err) = (Vec::new(), Vec::new());
     Renderer::new(&mut out, &mut err, false, true)
-        .tool_blocks(|| 60)
+        .err_columns(|| 60)
         .sample();
     let err = String::from_utf8(err).unwrap();
     let row = err.lines().find(|l| l.contains("assert_eq!")).unwrap();

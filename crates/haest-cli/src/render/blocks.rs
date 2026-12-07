@@ -56,8 +56,9 @@ impl<O: Write, E: Write> Renderer<O, E> {
         }
     }
 
-    /// Tool blocks are `columns()` wide.
-    pub(crate) fn tool_blocks(mut self, columns: fn() -> usize) -> Self {
+    /// The terminal on `err` is `columns()` wide: tool blocks take that,
+    /// and lines about an ask 80 columns of it at most.
+    pub(crate) fn err_columns(mut self, columns: fn() -> usize) -> Self {
         self.columns = columns;
         self
     }

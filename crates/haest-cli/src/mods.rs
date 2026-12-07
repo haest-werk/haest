@@ -61,14 +61,9 @@ impl TermPrompter {
     /// frame names it, so a peer knows the two are one ask).
     async fn ask(&self, req: &ApprovalRequest, approval: Option<u64>) -> ApprovalAnswer {
         if let Err(why) = self.interactive {
-            let tail =
-                format!(" -- approval needed and {why} (--approvals=false turns approvals off).");
-            let line = About {
-                lead: "Denied ",
-                mid: ": ",
-                tail: &tail,
-            };
-            self.ui.refused(&about(req, &line));
+            // As the question, it fits the terminal as it is when drawn.
+            let line = denied(req, why, Screen::of_stderr().cols());
+            self.ui.refused(&line);
             return ApprovalAnswer::Deny;
         }
         let ui = &self.ui;
@@ -90,19 +85,12 @@ pub(crate) async fn at_the_terminal<'a>(
     say: impl Fn(&str),
     ask: impl FnOnce(&str, Asked) -> Answering<'a>,
 ) -> ApprovalAnswer {
-    let waiting = |when: &str| {
-        let tail = format!(" -- {when}.");
-        let line = About {
-            lead: "Waiting to ask you about ",
-            mid: ": ",
-            tail: &tail,
-        };
-        say(&about(req, &line));
-    };
-    let _terminal = reader.for_ask(term, waiting).await;
+    // The line that says it waits, as the question, fits the terminal this
+    // process draws on (at haest attach, attach's own), as it is when drawn.
+    let said = |when: &str| say(&waiting(req, when, Screen::of_stderr().cols()));
+    let _terminal = reader.for_ask(term, said).await;
     // Nothing else reaches the screen until it is answered, or given up
-    // (the read dropped: the guard lets go then too). The question fits the
-    // terminal it is asked on, as it is when it is asked.
+    // (the read dropped: the guard lets go then too).
     let mut answering = ask(&question(req, Screen::of_stderr()), waits(req));
     // Only what is typed once the question is on the screen answers it.
     if !answering.drawn().await {
@@ -120,8 +108,33 @@ impl Prompter for TermPrompter {
     }
 
     fn auto_approved(&self, req: &ApprovalRequest) {
-        self.ui.info(&allowed(req));
+        self.ui.info(&allowed(req, Screen::of_stderr().cols()));
     }
+}
+
+/// The line that denies `req`, with no terminal to ask on (`why`), as
+/// [`about`] draws it for a terminal `cols` wide.
+fn denied(req: &ApprovalRequest, why: NoTerminal, cols: usize) -> String {
+    let tail = format!(" -- approval needed and {why} (--approvals=false turns approvals off).");
+    let line = About {
+        lead: "Denied ",
+        mid: ": ",
+        tail: &tail,
+    };
+    about(req, &line, cols)
+}
+
+/// The line that says `req` waits for the terminal, asked `when` its
+/// reader says ([`Reader::for_ask`]), as [`about`] draws it for a terminal
+/// `cols` wide.
+fn waiting(req: &ApprovalRequest, when: &str, cols: usize) -> String {
+    let tail = format!(" -- {when}.");
+    let line = About {
+        lead: "Waiting to ask you about ",
+        mid: ": ",
+        tail: &tail,
+    };
+    about(req, &line, cols)
 }
 
 /// Who answers approval asks: the human at the terminal, the parent that
@@ -184,7 +197,7 @@ mod tests {
 
     use super::*;
     use crate::mods::too_long;
-    use crate::render::Renderer;
+    use crate::render::{AT_ENTER, Renderer};
 
     #[test]
     fn only_yes_or_always_allow_and_silence_is_no() {
@@ -357,13 +370,16 @@ mod tests {
     /// command that would wrap is drawn in numbered rows haest wraps
     /// itself, so none of it starts a row. Under the line that denies an
     /// ask, the one that says it waits and the one for a call an ALWAYS let
-    /// through, the two lines of each of [`too_long::faking`] start no row
-    /// as a question or its answer does on a terminal 80 wide.
-    #[tokio::test]
-    async fn no_line_about_an_ask_lets_its_command_fake_a_question() {
-        for command in too_long::faking_lines() {
-            let req = ApprovalRequest::new("Bash", too_long::TIDY).with_input_preview(command);
-            fakes_nothing(&req).await;
+    /// through, each drawn for a terminal of each of [`too_long::WIDTHS`],
+    /// the two lines of each of [`too_long::faking`] for that width start
+    /// no row there as a question or its answer does.
+    #[test]
+    fn no_line_about_an_ask_lets_its_command_fake_a_question() {
+        for cols in too_long::WIDTHS {
+            for command in too_long::faking_lines(cols) {
+                let req = ApprovalRequest::new("Bash", too_long::TIDY).with_input_preview(command);
+                fakes_nothing(&req, cols);
+            }
         }
     }
 
@@ -374,44 +390,51 @@ mod tests {
     /// line, under a heading of haest's, in rows haest wraps itself. With
     /// each of [`too_long::faking_names`] as the name, or each of
     /// [`too_long::faking_descriptions`] as the description, no line
-    /// about the ask starts a row as a question or its answer does.
-    #[tokio::test]
-    async fn no_line_about_an_ask_lets_its_tool_name_or_description_fake_a_question() {
-        for name in too_long::faking_names() {
-            fakes_nothing(&ApprovalRequest::new(name, too_long::TIDY)).await;
-        }
-        for description in too_long::faking_descriptions() {
-            fakes_nothing(&ApprovalRequest::new("Bash", description)).await;
+    /// about the ask starts a row as a question or its answer does, on a
+    /// terminal of each of [`too_long::WIDTHS`] it is drawn for.
+    #[test]
+    fn no_line_about_an_ask_lets_its_tool_name_or_description_fake_a_question() {
+        for cols in too_long::WIDTHS {
+            for name in too_long::faking_names() {
+                fakes_nothing(&ApprovalRequest::new(name, too_long::TIDY), cols);
+            }
+            for description in too_long::faking_descriptions() {
+                fakes_nothing(&ApprovalRequest::new("Bash", description), cols);
+            }
         }
     }
 
-    /// The lines about `req` at the terminal: the one that denies it, the
-    /// one for a call an ALWAYS let through, and the one that says it
-    /// waits.
-    async fn lines_about(req: &ApprovalRequest) -> [String; 3] {
-        let (_ui, refusing, mut stream) = terminal(Err(NoTerminal::Stdin));
-        assert_eq!(refusing.prompt(req).await, ApprovalAnswer::Deny);
-        let denied = notice(&mut stream).await;
+    /// When an ask that waits is asked, as the terminal's renderer says it
+    /// (`Renderer::ask_waits`): at an open prompt's Enter, after the
+    /// question on the screen, or once the terminal is free.
+    const WHENS: [&str; 3] = [
+        AT_ENTER,
+        "it is asked after the question before it",
+        "it is asked once the terminal is free (Enter at an open prompt)",
+    ];
 
-        let (_ui, allowing, mut stream) = terminal(Ok(()));
-        allowing.auto_approved(req);
-        let allowed = notice(&mut stream).await;
-
-        let (ui, waiting, mut stream) = terminal(Ok(()));
-        let _reading = ui.reader.stdin().lock().await;
-        let req = req.clone();
-        let asking = tokio::spawn(async move { waiting.prompt(&req).await });
-        let waits = notice(&mut stream).await;
-        asking.abort();
-
-        [denied, allowed, waits]
+    /// The lines about `req` at a terminal `cols` wide, as the prompter
+    /// draws them for it: the one that denies it, the one for a call an
+    /// ALWAYS let through, and the one that says it waits, for each of
+    /// [`WHENS`].
+    fn lines_about(req: &ApprovalRequest, cols: usize) -> [String; 5] {
+        let [enter, after, free] = WHENS.map(|when| waiting(req, when, cols));
+        [
+            denied(req, NoTerminal::Stdin, cols),
+            allowed(req, cols),
+            enter,
+            after,
+            free,
+        ]
     }
 
-    /// No line about `req` ([`lines_about`]) starts a row as a question or
-    /// its answer does on a terminal 80 wide.
-    async fn fakes_nothing(req: &ApprovalRequest) {
-        let lines = lines_about(req).await;
-        let faked = lines.each_ref().map(|l| too_long::asked_and_answered(l));
-        assert_eq!(faked, [(0, 0); 3], "{}", lines.join("\n\n"));
+    /// No line about `req` ([`lines_about`]) drawn for a terminal `cols`
+    /// wide starts a row there as a question or its answer does.
+    fn fakes_nothing(req: &ApprovalRequest, cols: usize) {
+        let lines = lines_about(req, cols);
+        let faked = lines
+            .each_ref()
+            .map(|l| too_long::asked_and_answered_on(l, cols));
+        assert_eq!(faked, [(0, 0); 5], "{cols} wide:\n{}", lines.join("\n\n"));
     }
 }
