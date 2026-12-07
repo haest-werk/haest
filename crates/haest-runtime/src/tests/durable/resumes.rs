@@ -16,7 +16,7 @@ use async_trait::async_trait;
 use haest_core::{
     LoopEvent, ResolvedModel, StopReason,
     error::BoxError,
-    fs::{Fs, MemFs},
+    fs::{Fs, FsRef, MemFs},
     provider::ModelError,
     testing::{ScriptedProvider, text_answer, tool_answer},
     tool::ToolContext,
@@ -95,8 +95,19 @@ pub(super) async fn built(
     hang: &HangWrites,
     resume: Resume,
 ) -> (Runtime<Arc<Recorded>>, Arc<Recorded>) {
+    built_over(fs.clone(), durable, models, hang, resume).await
+}
+
+/// [`built`] over any disk.
+pub(super) async fn built_over(
+    fs: impl Into<FsRef>,
+    durable: bool,
+    models: impl Fn(&str) -> Result<ResolvedModel, ModelError> + Send + Sync + 'static,
+    hang: &HangWrites,
+    resume: Resume,
+) -> (Runtime<Arc<Recorded>>, Arc<Recorded>) {
     let ui = Arc::new(Recorded::default());
-    let inputs = RuntimeInputs::new(settings(durable), World::files(fs.clone()))
+    let inputs = RuntimeInputs::new(settings(durable), World::files(fs))
         .with_models(models)
         .with_mod(hang.clone());
     let opts = BuildOptions {

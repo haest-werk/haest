@@ -79,10 +79,12 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
 
     /// [`Runtime::human_turn`] after its rewrite (the driver ran the
     /// [`rewriter`](Driven::rewriter)): what the gate held riding in ahead of
-    /// the text, then [`Runtime::run`].
+    /// the text, then [`Runtime::run`]. A durable turn the person stopped
+    /// before `text` ran leaves it on the control on its own, apart from
+    /// what the gate held, for the driver to give back.
     async fn human_turn(&mut self, text: &str, sink: &mut dyn EventSink) -> TurnOutcome {
-        let text = self.inbox.human(text);
-        Runtime::run(self, &text, sink).await
+        let input = self.inbox.human_parts(text);
+        self.run_parts(&input, sink).await
     }
 
     /// [`Runtime::next_agent_turn`].

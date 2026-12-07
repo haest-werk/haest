@@ -458,3 +458,51 @@ async fn a_persons_input_left_for_the_next_turn_is_given_back_at_a_stop_between_
         r.session.close().await;
     }
 }
+
+/// How the person stops the turn the conversation goes on with first.
+#[derive(Debug, Clone, Copy)]
+enum StopsIt {
+    /// Through the session ([`Control::Interrupt`]).
+    Session,
+    /// On the control itself, as a host's own Ctrl+C does.
+    Control,
+    /// Not at all: the Wait call is let go.
+    No,
+}
+
+/// The person's input starts a turn the conversation goes on with first
+/// (a durable resume); the person stops that one, so the conversation puts
+/// their input back on the control unread: it is given back, stopped
+/// through the session or on the control. Without the stop it runs next.
+#[tokio::test]
+async fn the_turns_own_input_the_conversation_put_back_unread_is_given_back() {
+    for stops in [StopsIt::Session, StopsIt::Control, StopsIt::No] {
+        let go = Arc::new(Notify::new());
+        let model = waits_then(&["went on", "typed answered"]);
+        let wait = Tools::from_iter([ToolRef::new(Wait(go.clone()))]);
+        let mut driven = Recorded::new(agent(&model, wait), 5);
+        driven.resumes = true;
+        let control = driven.agent.control();
+        let session = start(driven, hub());
+        let typed = session.send_input(Input::human("typed")).unwrap();
+        eventually(|| model.requests().len() == 1).await;
+        match stops {
+            StopsIt::Session => within(session.control(Control::Interrupt)).await.unwrap(),
+            StopsIt::Control => control.abort(),
+            StopsIt::No => go.notify_one(),
+        }
+        let typed = within(typed).await;
+        let esc = match stops {
+            StopsIt::No => Esc::Not,
+            StopsIt::Session | StopsIt::Control => Esc::Pressed,
+        };
+        assert!(given_back(esc, &typed), "{stops:?}: {typed:?}");
+        assert_eq!(read(&model, "typed"), esc == Esc::Not, "{stops:?}");
+        assert_eq!(
+            control.queued(),
+            0,
+            "{stops:?}: nothing left on the control"
+        );
+        session.close().await;
+    }
+}

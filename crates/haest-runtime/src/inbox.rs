@@ -120,13 +120,27 @@ impl InboxQueue {
     /// model that is what they entered: what was held follows the frame,
     /// under its own label (the spec's section 8.1).
     pub fn human(&mut self, text: &str) -> String {
+        self.human_parts(text).join("\n\n")
+    }
+
+    /// [`human`](Self::human) as the inputs it joins by blank lines, in
+    /// order: `text`, and what the gate held under its label, each on its
+    /// own. A turn that does not run puts them back as they were
+    /// ([`AgentControl::steer`], one each), so the human's text can be taken
+    /// back alone ([`AgentControl::withdraw`]).
+    pub(crate) fn human_parts(&mut self, text: &str) -> Vec<String> {
         if unframed(text).is_none() {
-            return self.gate.human(text);
+            let joined = self.gate.human(text);
+            // The gate puts what it held ahead of the text, under a label.
+            let held = (joined.strip_suffix(text)).and_then(|held| held.strip_suffix("\n\n"));
+            return match held {
+                Some(held) => vec![held.to_owned(), text.to_owned()],
+                None => vec![joined],
+            };
         }
-        match self.gate.take_held() {
-            Some(held) => format!("{text}\n\n{held}"),
-            None => text.to_owned(),
-        }
+        let mut parts = vec![text.to_owned()];
+        parts.extend(self.gate.take_held());
+        parts
     }
 
     /// A turn the human did not start: the text to run it with, or None

@@ -18,7 +18,7 @@ use crate::{
 };
 
 mod cases;
-mod faulty;
+pub(in crate::tests) mod faulty;
 mod gaps;
 mod landing;
 

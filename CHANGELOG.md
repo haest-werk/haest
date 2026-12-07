@@ -435,6 +435,13 @@ below).
   steered into the stopping turn. Another program's input and arrivals
   steered in keep their path: they run next. A peer that does not know
   `unread` shows a refusal and runs nothing.
+- haest-runtime, for a host that drives the runtime itself: with durable
+  turns on, an input a stop kept from running (`Runtime::run`,
+  `Runtime::human_turn`) now stays on the control unread
+  (`AgentControl::queued` counts it), where it was dropped. Take the
+  human's back with `AgentControl::withdraw(text)` to hand it back;
+  left there, it runs as the next turn nobody asked for
+  (`Runtime::next_agent_turn`). haest-session does this for its hosts.
 
 - haest-runtime: `web_search = "exa"` with an `EXA_API_KEY` in haest's
   environment (or answered by a host's `KeySource`) now searches through
@@ -867,6 +874,15 @@ below).
   a second time. The stop was read from the turn's ending, which says so
   only when it is `Aborted`; it is now read from
   `AgentControl::interrupted()`, and the input does not run.
+- haest-runtime: with durable turns on, a stop that came after that turn
+  returned, while its end was read from the session file, stopped nothing:
+  the input ran after it. `abort()` between turns now marks the stop
+  (Added, above), so the input does not run.
+- haest-runtime: with durable turns on, the input a stop kept from running
+  was dropped, and with it what the gate had held for it. Both go back on
+  the control unread, each on its own, so the human's text can be taken
+  back alone (`AgentControl::withdraw`): a session gives it back to its
+  sender (`unread`, Breaking changes), and what the gate held runs next.
 - haest-core: steering a turn had landed was queued again when the host's
   event sink panicked on its `User` event, so it landed twice. It counts as
   landed once it is in history.

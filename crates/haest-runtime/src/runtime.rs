@@ -203,8 +203,8 @@ impl<U> Runtime<U> {
     /// it ([`InboxQueue::human`]), then [`run`](Self::run).
     pub async fn human_turn(&mut self, text: &str, sink: &mut dyn EventSink) -> TurnOutcome {
         let text = self.mods.rewrite_prompt(text).await;
-        let text = self.inbox.human(&text);
-        self.run(&text, sink).await
+        let input = self.inbox.human_parts(&text);
+        self.run_parts(&input, sink).await
     }
 
     /// The input of the next turn the human did not start (a background job
@@ -253,8 +253,21 @@ impl<U> Runtime<U> {
     /// its own: none when it is empty, when that turn ended aborted or waits
     /// again, or when the human stopped it
     /// ([`AgentControl::interrupted`](haest_core::AgentControl::interrupted)),
-    /// whatever it ended on. The ending returned is then that turn's.
+    /// whatever it ended on. The ending returned is then that turn's, and
+    /// a stop leaves `input` on the control unread
+    /// ([`AgentControl::withdraw`](haest_core::AgentControl::withdraw) takes
+    /// it back; left there, it runs as the next turn).
     pub async fn run(&mut self, input: &str, sink: &mut dyn EventSink) -> TurnOutcome {
+        self.run_parts(&[input.to_owned()], sink).await
+    }
+
+    /// [`run`](Self::run) on the inputs `input` holds, joined by blank
+    /// lines: a stop leaves each on the control on its own.
+    pub(crate) async fn run_parts(
+        &mut self,
+        input: &[String],
+        sink: &mut dyn EventSink,
+    ) -> TurnOutcome {
         let control = self.agent.control();
         let Self {
             agent,
@@ -285,7 +298,9 @@ impl<U> Runtime<U> {
             #[cfg(feature = "durable")]
             let run = crate::durable::main_turn(agent, durable.as_mut(), input, sink);
             #[cfg(not(feature = "durable"))]
-            let run = agent.run(input, sink);
+            let input = input.join("\n\n");
+            #[cfg(not(feature = "durable"))]
+            let run = agent.run(&input, sink);
             tokio::pin!(run);
             loop {
                 tokio::select! {

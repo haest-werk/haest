@@ -209,6 +209,11 @@ pub(super) struct Recorded {
     pub rewriter: Option<RewritePromptRef>,
     /// Its `close` panics, after it is recorded.
     pub close_panics: bool,
+    /// A person's turn first goes on with a turn of its own (on "go on"),
+    /// as a durable conversation goes on with a resumed turn, and puts the
+    /// person's text back on the control unread when the person stopped
+    /// that one.
+    pub resumes: bool,
 }
 
 impl Recorded {
@@ -219,6 +224,7 @@ impl Recorded {
             gate_passes,
             rewriter: None,
             close_panics: false,
+            resumes: false,
         }
     }
 
@@ -241,6 +247,13 @@ impl Driven for Recorded {
     }
     async fn human_turn(&mut self, text: &str, sink: &mut dyn EventSink) -> TurnOutcome {
         self.note(Asked::Human(text.to_string()));
+        if self.resumes {
+            let resumed = self.agent.run("go on", sink).await;
+            if self.agent.control().interrupted() {
+                self.agent.control().steer(text);
+                return resumed;
+            }
+        }
         self.run(text, sink).await
     }
     fn next_agent_turn(&mut self) -> Option<String> {
