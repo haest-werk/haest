@@ -301,6 +301,14 @@ below).
   `ResponsesProvider` and `ProviderRegistry` takes an `Option<Duration>`,
   `None` turning it off. haest-settings: `[timeouts] model_stall` defaults
   to `"2m"` (`TimeoutSettings::default`), and `"off"` turns it off.
+- haest-core: a turn's time cap (`TurnCaps::max_turn_time`, haest's
+  `max_turn_minutes` and `subagent_minutes`) now cuts the model call or the
+  tools running when it is reached, where it waited for the next step. The
+  cut call's spend is booked, a tool sees its `ToolContext::cancel` (and
+  `final_stop`, now set on every call the loop makes) and has five seconds
+  to give its own result; a call still without one is answered as cut off.
+  A turn with a time cap needs tokio's timer (`enable_time`, which
+  `#[tokio::main]` turns on).
 - haest-settings' `Settings` gains the fields `history_file` and `meter`
   (`false` in `Settings::bare`): a struct literal without `..` names them.
 - haest-core's `ReplayedSession` is `#[non_exhaustive]`, so haest may read
@@ -443,6 +451,12 @@ below).
   human's, so a mod's compaction after it reached `Ui::compacted` with
   `manual` true. A /compact marks only the compaction it makes, however it
   ends.
+- haest-core and haest-tools: a subagent whose model went silent mid-answer,
+  whose tool never returned, or whose approval nobody answered held its
+  parent past its `subagent_minutes`: the cap was read only between steps,
+  so a stalled step ran on (a silent stream and a hung tool for good, an
+  unanswered ask for its ten minutes). Its time cap now cuts the step, and
+  the parent gets its result, capped on time, within seconds of the cap.
 - haest-cli: a Read whose offset was past the end of the file said `Read
   lines 4-3 of 3` in its block. It now says `Read 0 lines, past the end of
   3`.

@@ -3,7 +3,9 @@
 //!
 //! - NUDGE at half the cap -- one message to the model, once per cap per turn,
 //!   injected after the tool results: what it is burning and the way out.
-//! - STOP at the cap -- the turn ends before the next model call.
+//! - STOP at the cap -- the turn ends before the next model call. The time
+//!   cap does not wait for one: it cuts the model call or tools running
+//!   across it (`guard/deadline.rs`).
 //!
 //! The nudge lets a stuck model find the exit on its own; the stop is what makes
 //! a stuck model cost a KNOWN amount. Caps: model calls, wall time (the
@@ -24,6 +26,7 @@
 //! The loop makes a fresh [`TurnGuard`] for every turn; a host sets the caps
 //! through a [`TurnCapsSource`](crate::caps::TurnCapsSource) and never drives the guard itself.
 
+mod deadline;
 mod signature;
 mod state;
 #[cfg(test)]
@@ -32,6 +35,7 @@ mod turn_site;
 
 use std::{collections::HashSet, time::Duration};
 
+pub(crate) use deadline::Deadline;
 pub(crate) use signature::canonical_object;
 use signature::signature;
 pub(crate) use turn_site::SharedWatch;
@@ -170,18 +174,19 @@ impl TurnGuard {
                 limit,
             });
         }
-        let at_cap = self
-            .gauges(usage, caps)
-            .into_iter()
+        let at_cap = (self.gauges(usage, caps).iter())
             .find(|g| g.cap > 0.0 && g.used >= g.cap)
-            .map(|g| {
-                let text = format!("Turn stopped: {} {CONTINUE}", g.stop);
-                Stop {
-                    text: self.remedies.add_to(text, g.limit),
-                    limit: Some(g.limit),
-                }
-            });
+            .map(|g| self.stop_at(g));
         at_cap.or_else(|| self.threshold_stop(usage, caps))
+    }
+
+    /// The stop for the cap `g` reached, the host's remedy for it added.
+    fn stop_at(&self, g: &Gauge) -> Stop {
+        let text = format!("Turn stopped: {} {CONTINUE}", g.stop);
+        Stop {
+            text: self.remedies.add_to(text, g.limit),
+            limit: Some(g.limit),
+        }
     }
 
     /// The nudge due now, or None: every repeat at half its cap and every
@@ -228,11 +233,9 @@ impl TurnGuard {
 
     fn gauges(&self, usage: &Usage, caps: Option<&TurnCaps>) -> Vec<Gauge> {
         let Some(l) = caps else { return Vec::new() };
-        let elapsed = self.clock.now_ms().saturating_sub(self.started) as f64;
         let usd = usage.cost_usd.unwrap_or(0.0);
         let tokens = usage.context_tokens();
         let steps = self.steps;
-        let time_cap = l.max_turn_time.as_millis() as f64;
         let mut out = self.repeat_gauges(l.max_repeats);
         out.extend([
             Gauge {
@@ -244,16 +247,7 @@ impl TurnGuard {
                 ),
                 limit: l.steps_limit(),
             },
-            Gauge {
-                used: elapsed,
-                cap: time_cap,
-                stop: format!(
-                    "it ran for {}, the cap is {}.",
-                    minutes(elapsed / 1000.0),
-                    minutes(time_cap / 1000.0)
-                ),
-                limit: l.time_limit(),
-            },
+            self.time_gauge(l),
             Gauge {
                 used: usd,
                 cap: l.max_turn_usd,
@@ -275,6 +269,22 @@ impl TurnGuard {
             },
         ]);
         out
+    }
+
+    /// The wall-clock cap, on the host's clock.
+    fn time_gauge(&self, l: &TurnCaps) -> Gauge {
+        let elapsed = self.clock.now_ms().saturating_sub(self.started) as f64;
+        let cap = l.max_turn_time.as_millis() as f64;
+        Gauge {
+            used: elapsed,
+            cap,
+            stop: format!(
+                "it ran for {}, the cap is {}.",
+                minutes(elapsed / 1000.0),
+                minutes(cap / 1000.0)
+            ),
+            limit: l.time_limit(),
+        }
     }
 
     fn repeat_gauges(&self, cap: u32) -> Vec<Gauge> {

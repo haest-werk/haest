@@ -31,7 +31,11 @@ pub(crate) use estimate::{
 ///
 /// A turn that reaches a cap stops before its next model call with
 /// [`StopReason::MaxTokens`](crate::StopReason::MaxTokens) and says which cap
-/// in its error; at half a cap the model is nudged first.
+/// in its error; at half a cap the model is nudged first. `max_turn_time`
+/// does not wait for the next call: the model call or the tools running
+/// when it is reached are cancelled there (a tool has five seconds to give
+/// its own result, else it is answered as cut off), and a turn with it needs
+/// tokio's timer.
 /// `max_request_tokens` works per call instead: a call over it is never sent,
 /// and the turn ends with [`StopReason::Error`](crate::StopReason::Error).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -45,7 +49,7 @@ pub struct TurnCaps {
     /// Stop the turn after this many model calls.
     pub max_turn_steps: u32,
     /// Stop the turn once it has run this long (wall clock, on the host's
-    /// [`SharedDeps::clock`](crate::SharedDeps::clock)).
+    /// [`SharedDeps::clock`](crate::SharedDeps::clock)), mid-step too.
     pub max_turn_time: Duration,
     /// Stop the turn once one tool call (same input, same result) has repeated this often.
     pub max_repeats: u32,

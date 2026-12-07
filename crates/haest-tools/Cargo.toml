@@ -37,7 +37,13 @@ similar = "3"
 
 [dev-dependencies]
 # process: the Grep test runs the real rg (when installed) to prove it takes our argv.
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "process"] }
+# test-util: the matrix of how a subagent ends runs on paused time.
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "process", "test-util"] }
+# testing: the matrix's members on a real provider over a fake HTTP (a refusal,
+# a stream that goes silent, the stall timeout).
+haest-providers = { workspace = true, features = ["testing"] }
+# The matrix's member whose approval nobody answers: the real gate and mod.
+haest-mods = { workspace = true }
 # testing: the scripted provider, for tests that run a whole agent turn.
 haest-core = { workspace = true, features = ["testing"] }
 # testing: the HTTP clients' tests send to `testing::Server` on 127.0.0.1.

@@ -83,7 +83,9 @@ fn has_effects(tools: &ToolIndex, call: &ToolCall) -> bool {
 /// call that starts after `ctx.cancel()` fired is answered as interrupted
 /// without running, unless the run was suspended ([`Delivery::suspended`]):
 /// the calls of the batches after are then left with no result, and so is a
-/// call whose answer asks it ([`ToolOutput::open_if_suspended`]). Before a batch that holds a call with side effects,
+/// call whose answer asks it ([`ToolOutput::open_if_suspended`]). Cut at the
+/// time cap ([`Delivery::out_of_time`]), no later batch starts either: the
+/// turn answers its calls. Before a batch that holds a call with side effects,
 /// [`Delivery::before_effects`] is awaited; when the run's records did not
 /// land, the batch is answered as not run.
 pub(crate) async fn run_tool_batches(
@@ -95,8 +97,9 @@ pub(crate) async fn run_tool_batches(
 ) {
     for batch in tool_batches(calls, tools) {
         // A call answered that the turn waits: the rest run when it goes on.
-        // A suspended run leaves the rest to its resume.
-        if to.waiting() || to.suspended(ctx.cancel()) {
+        // A suspended run leaves the rest to its resume; a turn out of time
+        // answers them itself.
+        if to.waiting() || to.suspended() || to.out_of_time() {
             break;
         }
         if batch.iter().any(|c| has_effects(tools, c))
@@ -128,7 +131,7 @@ pub(crate) async fn run_tool_batches(
             })
             .collect();
         while let Some((call, output, duration_ms)) = running.next().await {
-            if to.leaves_open(&output, ctx.cancel()) {
+            if to.leaves_open(&output) {
                 continue;
             }
             fold_spend(usage, &output);
@@ -168,7 +171,7 @@ pub(crate) async fn redo_calls(
     to: &mut Delivery<'_>,
 ) {
     for Redo { call, how, records } in redo {
-        if to.waiting() || to.suspended(ctx.cancel()) {
+        if to.waiting() || to.suspended() || to.out_of_time() {
             break;
         }
         let started = Instant::now();
@@ -195,7 +198,7 @@ pub(crate) async fn redo_calls(
                 }
             }
         };
-        if to.leaves_open(&output, ctx.cancel()) {
+        if to.leaves_open(&output) {
             continue;
         }
         fold_spend(usage, &output);

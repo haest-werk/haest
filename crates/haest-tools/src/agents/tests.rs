@@ -3,6 +3,7 @@
 
 mod budgets;
 mod durable;
+mod ends;
 mod fake;
 mod lifecycle;
 mod loop_hooks;

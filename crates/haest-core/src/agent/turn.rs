@@ -22,6 +22,7 @@ use crate::{
     tool_exec::{CANCELLED, error_assistant},
 };
 
+mod in_time;
 mod journaled;
 mod stream;
 
@@ -31,7 +32,14 @@ const NOT_RUN: &str = "Not run: the turn ended before this tool call ran.";
 
 /// One running turn's state.
 pub(super) struct Turn<'s> {
+    /// The turn's own stop: an abort, or a host's suspend.
     pub(super) cancel: CancellationToken,
+    /// What the step's work (its model call, hooks and tools) is cancelled
+    /// with: `cancel`, or the time cap reached mid-step ([`in_time`]).
+    pub(super) cut: CancellationToken,
+    /// Cancelled when the time cap cut the step: the turn ends capped on
+    /// time, and a tool's stop is final ([`ToolContext::final_stop`](crate::ToolContext::final_stop)).
+    pub(super) out_of_time: CancellationToken,
     pub(super) usage: Usage,
     pub(super) guard: TurnGuard,
     pub(super) sink: &'s mut dyn EventSink,
@@ -52,6 +60,8 @@ impl<'s> Turn<'s> {
         sink: &'s mut dyn EventSink,
     ) -> Self {
         Self {
+            cut: cancel.child_token(),
+            out_of_time: CancellationToken::new(),
             cancel,
             usage: Usage::default(),
             guard,
@@ -118,7 +128,7 @@ impl Agent {
     }
 
     pub(super) async fn add_user(&mut self, text: &str, t: &mut Turn<'_>) {
-        let user = user_message(text, self.deps.shared().hooks().as_ref(), &t.cancel).await;
+        let user = user_message(text, self.deps.shared().hooks().as_ref(), &t.cut).await;
         append(
             &mut self.history,
             self.deps.shared().hooks().as_ref(),
@@ -165,16 +175,23 @@ impl Agent {
         self.inject_nudge(notice, t);
     }
 
-    /// A turn stops on its own only before a model call: every tool call already has its result.
+    /// A turn stops on its own before a model call, every tool call already
+    /// answered, or when its time cap cuts a step ([`in_time`]).
     pub(super) async fn steps(&mut self, t: &mut Turn<'_>) -> TurnOutcome {
         loop {
             if t.cancel.is_cancelled() {
                 return TurnOutcome::new(StopReason::Aborted);
             }
-            if let Some(over) = t.guard.stop(&t.usage, self.turn_caps().as_ref()) {
+            let caps = self.turn_caps();
+            if let Some(over) = t.guard.stop(&t.usage, caps.as_ref()) {
                 return over.into();
             }
-            if let Some(end) = self.step(t).await {
+            let end = t.in_time(caps.as_ref()).race(self.step(t)).await;
+            if let Some(over) = self.end_if_timed_out(caps, t) {
+                return over;
+            }
+            // None: dropped in its grace, the turn cancelled meanwhile.
+            if let Some(end) = end.unwrap_or_else(|| Some(TurnOutcome::new(StopReason::Aborted))) {
                 return end;
             }
         }
@@ -211,8 +228,9 @@ impl Agent {
     ) -> Option<TurnOutcome> {
         let calls: Vec<ToolCall> = answer.tool_calls().cloned().collect();
         if let Some(end) = self.ask_after_model_call(answer, t).await {
-            // A suspended durable run leaves them to its resume, as a kill does.
-            if suspended(t.journal.is_some(), &t.cancel, &self.control) {
+            // A suspended durable run leaves them to its resume, as a kill
+            // does; a turn out of time answers them as cut (steps).
+            if suspended(t.journal.is_some(), &t.cancel, &self.control) || t.out_of_time() {
                 return Some(end);
             }
             let why = if t.cancel.is_cancelled() {
@@ -231,6 +249,10 @@ impl Agent {
         self.run_tools(&[], &calls, t).await;
         if t.waiting {
             return Some(TurnOutcome::new(StopReason::Waiting));
+        }
+        // Cut at the time cap: no boundary, the turn ends (steps).
+        if t.out_of_time() {
+            return None;
         }
         self.after_tools(t).await;
         None
@@ -259,7 +281,7 @@ impl Agent {
             Err(e) => return refuse(&self.model_spec, &report(&e), t),
         };
         let LoopRequest { mut req, change } = (self.basis())
-            .request(&resolved, &self.history, t.cancel.clone())
+            .request(&resolved, &self.history, t.cut.clone())
             .await;
         // Sized before it is announced: a request too big to send never
         // went out, so no ModelStart says it did.

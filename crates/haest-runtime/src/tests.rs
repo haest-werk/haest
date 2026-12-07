@@ -317,6 +317,7 @@ async fn model_calls_and_generate_image_go_through_the_hosts_client() {
 
 mod anvil;
 mod approvals;
+mod arrivals;
 #[cfg(feature = "session")]
 mod aside;
 mod code_agents;

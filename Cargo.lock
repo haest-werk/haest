@@ -1522,6 +1522,8 @@ dependencies = [
  "globset",
  "haest-core",
  "haest-http",
+ "haest-mods",
+ "haest-providers",
  "haest-workspace",
  "htmd",
  "libc",

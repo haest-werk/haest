@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use futures::future::BoxFuture;
 use haest_core::{
     AssistantMessage, AssistantPart, StopReason, ToolCall, Usage,
-    provider::{Provider, ProviderEvent, ProviderRequest, ProviderStream},
+    provider::{Provider, ProviderEvent, ProviderRef, ProviderRequest, ProviderStream},
 };
 use serde_json::Value;
 
@@ -50,6 +50,9 @@ pub(super) const CALL_USD: f64 = 0.01;
 pub(super) struct Roles {
     pub(super) main: Script,
     pub(super) sub: Script,
+    /// A real provider every subagent call goes to, after it is recorded,
+    /// in place of `sub`.
+    pub(super) sub_model: Option<ProviderRef>,
     pub(super) calls: Mutex<(usize, usize)>,
     pub sub_tools: Mutex<Vec<Vec<String>>>,
     pub sub_systems: Mutex<Vec<String>>,
@@ -71,6 +74,9 @@ impl Provider for Roles {
             let names = req.tools.iter().map(|t| t.name.clone()).collect();
             self.sub_tools.lock().unwrap().push(names);
             self.sub_systems.lock().unwrap().push(req.system.clone());
+            if let Some(model) = &self.sub_model {
+                return model.stream(req);
+            }
         }
         let (model, cancel) = (req.model.clone(), req.cancel.clone());
         let parts = (if is_sub { &self.sub } else { &self.main })(req, n);

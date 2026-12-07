@@ -294,7 +294,12 @@ impl Agent {
                 return end;
             }
             let (redo, rest) = self.redo_plan(&run);
-            self.run_tools(&redo, &rest, t).await;
+            let caps = self.turn_caps();
+            let in_time = t.in_time(caps.as_ref());
+            in_time.race(self.run_tools(&redo, &rest, t)).await;
+            if let Some(over) = self.end_if_timed_out(caps, t) {
+                return over;
+            }
             // A call that waits again (a wait whose time has not come).
             if t.waiting {
                 return TurnOutcome::new(StopReason::Waiting);

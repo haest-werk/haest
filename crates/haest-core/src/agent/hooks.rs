@@ -2,7 +2,8 @@
 //! step: before its model call, once its answer landed, and before the turn
 //! ends on its own. Each answer works the same way: what the hook spent
 //! counts toward the turn, a turn cancelled by then is aborted, and an `Err`
-//! ends the turn as an error.
+//! ends the turn as an error. A hook is cancelled with the step's work
+//! ([`Turn::cut`]): at the time cap too.
 
 use crate::{
     agent::{Agent, turn::Turn},
@@ -15,7 +16,7 @@ impl Agent {
     /// [`before_model_call`](crate::AgentHooks::before_model_call): how the
     /// turn ends before its model call, or None to make it.
     pub(super) async fn ask_before_model_call(&mut self, t: &mut Turn<'_>) -> Option<TurnOutcome> {
-        let cancel = t.cancel.clone();
+        let cancel = t.cut.clone();
         let hooks = self.deps.shared().hooks().clone();
         let ran = hooks.before_model_call(self, &cancel).await;
         let spent = self.take_side_spend();
@@ -41,10 +42,10 @@ impl Agent {
         answer: &AssistantMessage,
         t: &mut Turn<'_>,
     ) -> Option<TurnOutcome> {
-        if t.cancel.is_cancelled() {
+        if t.cut.is_cancelled() {
             return Some(TurnOutcome::new(StopReason::Aborted));
         }
-        let cancel = t.cancel.clone();
+        let cancel = t.cut.clone();
         let hooks = self.deps.shared().hooks().clone();
         let ran = hooks.after_model_call(self, answer, &cancel).await;
         let spent = self.take_side_spend();
@@ -67,7 +68,7 @@ impl Agent {
             return None;
         }
         outcome.wound_down = t.guard.winding();
-        let cancel = t.cancel.clone();
+        let cancel = t.cut.clone();
         let hooks = self.deps.shared().hooks().clone();
         let ran = hooks.before_turn_end(self, &outcome, &cancel).await;
         let spent = self.take_side_spend();
@@ -83,11 +84,12 @@ impl Agent {
 }
 
 /// What a hook's answer means for the turn. `spent` (a summary it paid for)
-/// counts toward the turn; a turn cancelled while it ran was aborted, whatever
-/// it said; an `Err` ends the turn as an error, its causes said.
+/// counts toward the turn; a step cut while it ran (the turn cancelled, or
+/// out of time: the loop then ends it on the cap) was aborted, whatever it
+/// said; an `Err` ends the turn as an error, its causes said.
 fn settle<T>(ran: Result<T, BoxError>, spent: &Usage, t: &mut Turn<'_>) -> Result<T, TurnOutcome> {
     t.usage += spent;
-    if t.cancel.is_cancelled() {
+    if t.cut.is_cancelled() {
         return Err(TurnOutcome::new(StopReason::Aborted));
     }
     ran.map_err(|why| TurnOutcome::error(StopReason::Error, report(&*why)))

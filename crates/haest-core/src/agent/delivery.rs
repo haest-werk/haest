@@ -33,7 +33,7 @@ impl Agent {
         let caps = self.turn_caps();
         let ctx = ToolContext {
             cwd: self.deps.shared().cwd().to_path_buf(),
-            cancel: t.cancel.clone(),
+            cancel: t.cut.clone(),
             workspace: self.deps.shared().workspace().clone(),
             services: self.deps.shared().services().clone(),
             context_room_tokens: None,
@@ -47,7 +47,8 @@ impl Agent {
             turn_time_left: t.guard.time_left(caps.as_ref()),
             wind_down: t.guard.wind_down_watch(&t.usage, caps.clone()),
             program: false,
-            final_stop: None,
+            // Cut at the time cap, nothing goes on with a call: its stop is final.
+            final_stop: Some(t.out_of_time.clone()),
         };
         let tools = ToolIndex::new(self.deps.tools().callable());
         let (mut delivery, usage) = self.delivery(caps, t);
@@ -78,6 +79,8 @@ impl Agent {
         t: &'a mut Turn<'_>,
     ) -> (Delivery<'a>, &'a mut Usage) {
         let Turn {
+            cancel,
+            out_of_time,
             usage,
             guard,
             sink,
@@ -87,6 +90,8 @@ impl Agent {
         } = t;
         let delivery = Delivery {
             caps,
+            cancel,
+            out_of_time,
             control: &self.control,
             guard,
             messages: &mut self.history,
@@ -103,6 +108,10 @@ impl Agent {
 /// durable run's journal.
 pub(crate) struct Delivery<'a> {
     caps: Option<TurnCaps>,
+    /// The turn's own stop ([`Turn::cancel`]).
+    cancel: &'a CancellationToken,
+    /// Fired when the time cap cut the step ([`Turn::out_of_time`]).
+    out_of_time: &'a CancellationToken,
     control: &'a AgentControl,
     guard: &'a mut TurnGuard,
     messages: &'a mut Vec<Message>,
@@ -122,19 +131,25 @@ impl Delivery<'_> {
         *self.waiting
     }
 
-    /// Whether a host suspended this durable run (`cancel` fired, and not
-    /// the human's interrupt): a call not started yet is left with no
+    /// Whether a host suspended this durable run (the turn cancelled, and
+    /// not by the human's interrupt): a call not started yet is left with no
     /// result, as a kill leaves it, and the resume's redo plan answers it.
-    pub(crate) fn suspended(&self, cancel: &CancellationToken) -> bool {
-        suspended(self.journal.is_some(), cancel, self.control)
+    pub(crate) fn suspended(&self) -> bool {
+        suspended(self.journal.is_some(), self.cancel, self.control)
+    }
+
+    /// Whether the time cap cut the step: no call starts, and the turn
+    /// answers those that did not run.
+    pub(crate) fn out_of_time(&self) -> bool {
+        self.out_of_time.is_cancelled()
     }
 
     /// Whether `output` lands nothing: it asks to stay open
     /// ([`ToolOutput::open_if_suspended`]) and the run was suspended. The
     /// call is left with no result, as a kill leaves it, and its spend with
     /// it: the resume's answer carries it.
-    pub(crate) fn leaves_open(&self, output: &ToolOutput, cancel: &CancellationToken) -> bool {
-        output.open_if_suspended && self.suspended(cancel)
+    pub(crate) fn leaves_open(&self, output: &ToolOutput) -> bool {
+        output.open_if_suspended && self.suspended()
     }
 
     /// Tokens the next batch may add to the context; read once per batch, after

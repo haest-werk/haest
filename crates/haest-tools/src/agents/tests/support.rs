@@ -73,6 +73,7 @@ impl Rig {
         let provider = Arc::new(Roles {
             main,
             sub,
+            sub_model: host.sub_model.clone(),
             calls: Mutex::default(),
             sub_tools: Mutex::default(),
             sub_systems: Mutex::default(),
