@@ -390,6 +390,11 @@ below).
   40}`), and leaves it out otherwise. A peer that reads only the reply can
   now tell a cap from the model's own output limit, which end a turn with
   the same stop reason. A reader of the older reply is unaffected.
+- haest-core: `Detach::cuts`, how many times a workspace has cut a
+  detached job's output file back past its cap; None while a cut is under
+  way. The default is `Some(0)`, for a workspace that never cuts the file.
+  haest-workspace: `RealWorkspace`'s watchdog counts its cuts in a `cuts`
+  file in the job's dir.
 
 ### Breaking changes
 

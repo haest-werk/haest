@@ -157,13 +157,34 @@ pub trait Detach: Send + Sync {
 
     /// How many bytes its output file holds: 0 before the file is there. A
     /// workspace may cut the file back once it grows past a cap (the real
-    /// one does, and starts it with a line that says so), so it can shrink:
-    /// a reader past its end reads from its start again.
+    /// one does, and starts it with a line that says so), and its offsets
+    /// start over: [`cuts`](Self::cuts) says when.
     ///
     /// # Errors
     ///
     /// The OS's, looking at the file.
     async fn size(&self, files: &JobFiles) -> io::Result<u64>;
+
+    /// How many times the workspace has cut the output file back past its
+    /// cap ([`size`](Self::size)). A reader keeps it beside its offset: the
+    /// file is cut in place, and may grow past that offset again before the
+    /// reader looks, so a count that moved is how it knows the offset no
+    /// longer points into the same bytes, and reads from the start again.
+    ///
+    /// None while a cut is under way: its bytes are still moving, so
+    /// nothing read meanwhile is the file as it will stand; look again in a
+    /// moment. Once the job's end is written ([`JobFiles::exit`]) none is
+    /// under way: a cut its end broke off counts as not done. Only the
+    /// workspace's own cuts count, never [`cut`](Self::cut)'s. The default,
+    /// for a workspace that never cuts the file, is `Some(0)`.
+    ///
+    /// # Errors
+    ///
+    /// The OS's, looking at the count.
+    async fn cuts(&self, files: &JobFiles) -> io::Result<Option<u64>> {
+        let _ = files;
+        Ok(Some(0))
+    }
 
     /// Renew its lease: a process holds it.
     ///

@@ -21,6 +21,13 @@
 //! appends the line after it can take one of them in between, and the model
 //! would read that output as printed after the cut.
 //!
+//! The cut stays on the file's inode, and the job may print past a reader's
+//! offset again before the reader looks, so neither the inode nor the size
+//! tells a reader the file was cut. Nor does the line: every cut writes the
+//! same one, and a job may print it itself. So the watchdog adds a byte to
+//! the cut count file as each cut begins and another once it is done
+//! ([`Detach::cuts`]): odd while one is under way.
+//!
 //! The wrapper, the watchdog and the `cat` outlive a TERM, HUP, INT, QUIT,
 //! USR1, USR2, PIPE or ALRM sent to the group (the command's `kill 0`, a
 //! supervisor's TERM): such a signal is the command's to answer, and the
@@ -36,7 +43,7 @@
 use std::{
     io::{self, SeekFrom, Write},
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
-    path::Path,
+    path::{Path, PathBuf},
     process::Stdio,
     time::Duration,
 };
@@ -54,14 +61,14 @@ use super::{exec, process};
 /// The wrapper: `$1` the exit file, `$2` the lease file, `$3` the lease in
 /// seconds, `$4` the command, `$5` the output file, `$6` its cap in bytes,
 /// `$7` where the pipe's name goes while it opens, `$8` where its own tools
-/// are looked for first. Its stdout is the output file (appended), its
-/// stderr nothing: its own notices (bash's `Terminated` for a command a
-/// signal ended) are not the command's output. The watchdog looks every
-/// second; its tools, the writer's and the wrapper's come from the system's
-/// own dirs, then the job's PATH (a system that keeps them elsewhere, NixOS
-/// or Guix); the command keeps the job's PATH. Where no pipe can be made,
-/// the command writes to the file itself.
-const WRAPPER: &str = r#"exit_file=$1 lease=$2 ttl=$3 out=$5 cap=$6 fifo=$7 tools=$8${PATH:+:$PATH}
+/// are looked for first, `$9` the cut count file. Its stdout is the output
+/// file (appended), its stderr nothing: its own notices (bash's
+/// `Terminated` for a command a signal ended) are not the command's output.
+/// The watchdog looks every second; its tools, the writer's and the
+/// wrapper's come from the system's own dirs, then the job's PATH (a system
+/// that keeps them elsewhere, NixOS or Guix); the command keeps the job's
+/// PATH. Where no pipe can be made, the command writes to the file itself.
+const WRAPPER: &str = r#"exit_file=$1 lease=$2 ttl=$3 out=$5 cap=$6 fifo=$7 tools=$8${PATH:+:$PATH} cuts=$9
 trap ':' TERM HUP INT QUIT USR1 USR2 PIPE ALRM
 (
   trap '' TERM HUP INT QUIT USR1 USR2 PIPE ALRM
@@ -78,8 +85,10 @@ trap ':' TERM HUP INT QUIT USR1 USR2 PIPE ALRM
     size=$(wc -c < "$out")
     if [ "${size:-0}" -gt "$cap" ]; then
       printf -v note '[haest: this job printed more than %s bytes, so what came before this line was cut]\n' "$cap"
+      printf x >> "$cuts"
       printf '%s' "$note" 1<> "$out"
       dd if=/dev/null of="$out" bs=1 seek=${#note}
+      printf x >> "$cuts"
     fi
   done
 ) </dev/null >/dev/null 2>&1 &
@@ -138,6 +147,11 @@ async fn ended(files: &JobFiles) -> Option<DetachedState> {
     }
 }
 
+/// The watchdog's cut count: a byte as each cut begins, one once it is done.
+fn cut_count(files: &JobFiles) -> PathBuf {
+    files.dir().join("cuts")
+}
+
 /// `dir`, made if missing, for its owner alone.
 fn private_dir(dir: &Path) -> io::Result<()> {
     std::fs::create_dir_all(dir)?;
@@ -156,9 +170,9 @@ impl Detach for RealDetach {
         // The wrapper runs in the job's cwd: every path it gets is whole.
         let files = &JobFiles::new(std::path::absolute(files.dir())?);
         private_dir(files.dir())?;
-        // A job that ran here before is over: its end and its output are
-        // not this one's.
-        for old in [files.exit(), files.output()] {
+        // A job that ran here before is over: its end, its output and its
+        // cuts are not this one's.
+        for old in [files.exit(), files.output(), cut_count(files)] {
             match std::fs::remove_file(old) {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
                 _ => {}
@@ -184,6 +198,7 @@ impl Detach for RealDetach {
             .arg(self.cap.to_string())
             .arg(files.dir().join("pipe"))
             .arg(&self.tool_dirs)
+            .arg(cut_count(files))
             .current_dir(cwd)
             .stdin(Stdio::null())
             .stdout(out)
@@ -270,6 +285,18 @@ impl Detach for RealDetach {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(0),
             Err(e) => Err(e),
         }
+    }
+
+    async fn cuts(&self, files: &JobFiles) -> io::Result<Option<u64>> {
+        let marks = match tokio::fs::metadata(cut_count(files)).await {
+            Ok(m) => m.len(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => 0,
+            Err(e) => return Err(e),
+        };
+        // A cut the job's end broke off (the wrapper's kill of its group,
+        // or a kill's) never ends: it counts as not done.
+        let under_way = marks % 2 == 1 && ended(files).await.is_none();
+        Ok((!under_way).then_some(marks / 2))
     }
 
     async fn hold(&self, files: &JobFiles) -> io::Result<()> {
