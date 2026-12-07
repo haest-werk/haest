@@ -30,6 +30,7 @@ use crate::{
 };
 
 mod cut;
+mod during;
 mod newer;
 mod scripted;
 
@@ -169,11 +170,19 @@ impl Drop for Rig {
                 _ => {}
             }
         }
-        tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current().block_on(async {
-                for (process, files) in &started {
-                    detach.kill(process, files).await;
-                }
+        // On a runtime of its own, so a test on any runtime (one whose
+        // clock is paused too) can drop it.
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap();
+                rt.block_on(async {
+                    for (process, files) in &started {
+                        detach.kill(process, files).await;
+                    }
+                });
             });
         });
     }

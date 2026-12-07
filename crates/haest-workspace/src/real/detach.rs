@@ -28,6 +28,21 @@
 //! the cut count file as each cut begins and another once it is done
 //! ([`Detach::cuts`]): odd while one is under way.
 //!
+//! A cut runs while the watchdog holds the lock dir beside the count
+//! (`cuts.lock`: one `mkdir` of it wins). Before the wrapper writes the
+//! exit file it takes the lock (two seconds at most) and kills the
+//! watchdog, so once the end is written no cut is under way and none
+//! begins; then it gives the lock back.
+//!
+//! A count byte the disk has no room for: without the first, no cut
+//! begins; without the last, the watchdog keeps the lock and adds it at its
+//! next look, so the count reads under way meanwhile (a watch reads nothing
+//! new, a resume waits once) and no later cut begins before it. One still
+//! not added once the job ends counts as not done, though the file was
+//! cut: a reader whose offset the cut file is shorter than starts over by
+//! its size, but one whose offset is inside the file's line (or that the
+//! job printed past again) reads on from it.
+//!
 //! The wrapper, the watchdog and the `cat` outlive a TERM, HUP, INT, QUIT,
 //! USR1, USR2, PIPE or ALRM sent to the group (the command's `kill 0`, a
 //! supervisor's TERM): such a signal is the command's to answer, and the
@@ -52,7 +67,7 @@ use async_trait::async_trait;
 use haest_core::{
     __private::signal_group,
     ChildEnv, now_ms,
-    workspace::{Detach, DetachedProcess, DetachedState, JobFiles},
+    workspace::{Cuts, Detach, DetachedProcess, DetachedState, JobFiles},
 };
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
@@ -61,9 +76,10 @@ use super::{exec, process};
 /// The wrapper: `$1` the exit file, `$2` the lease file, `$3` the lease in
 /// seconds, `$4` the command, `$5` the output file, `$6` its cap in bytes,
 /// `$7` where the pipe's name goes while it opens, `$8` where its own tools
-/// are looked for first, `$9` the cut count file. Its stdout is the output
-/// file (appended), its stderr nothing: its own notices (bash's
-/// `Terminated` for a command a signal ended) are not the command's output.
+/// are looked for first, `$9` the cut count file (its lock dir beside it,
+/// `$9.lock`). Its stdout is the output file (appended), its stderr
+/// nothing: its own notices (bash's `Terminated` for a command a signal
+/// ended) are not the command's output.
 /// The watchdog looks every second; its tools, the writer's and the
 /// wrapper's come from the system's own dirs, then the job's PATH (a system
 /// that keeps them elsewhere, NixOS or Guix); the command keeps the job's
@@ -73,7 +89,8 @@ trap ':' TERM HUP INT QUIT USR1 USR2 PIPE ALRM
 (
   trap '' TERM HUP INT QUIT USR1 USR2 PIPE ALRM
   PATH=$tools
-  last= idle=0
+  last= idle=0 open=
+  printf -v note '[haest: this job printed more than %s bytes, so what came before this line was cut]\n' "$cap"
   while sleep 1; do
     now=
     read -r now < "$lease"
@@ -82,16 +99,22 @@ trap ':' TERM HUP INT QUIT USR1 USR2 PIPE ALRM
       (set -C; printf 'expired\n' > "$exit_file") 2>/dev/null
       kill -KILL 0
     fi
+    if [ -n "$open" ]; then
+      printf x >> "$cuts" && open= && rmdir "$cuts.lock"
+      continue
+    fi
     size=$(wc -c < "$out")
-    if [ "${size:-0}" -gt "$cap" ]; then
-      printf -v note '[haest: this job printed more than %s bytes, so what came before this line was cut]\n' "$cap"
-      printf x >> "$cuts"
-      printf '%s' "$note" 1<> "$out"
-      dd if=/dev/null of="$out" bs=1 seek=${#note}
-      printf x >> "$cuts"
+    if [ "${size:-0}" -gt "$cap" ] && mkdir "$cuts.lock"; then
+      if printf x >> "$cuts"; then
+        printf '%s' "$note" 1<> "$out"
+        dd if=/dev/null of="$out" bs=1 seek=${#note}
+        printf x >> "$cuts" || open=1
+      fi
+      [ -n "$open" ] || rmdir "$cuts.lock"
     fi
   done
 ) </dev/null >/dev/null 2>&1 &
+watchdog=$!
 writer=
 PATH=$tools rm -f "$fifo"
 if PATH=$tools mkfifo -m 600 "$fifo" 2>/dev/null; then
@@ -112,7 +135,14 @@ while [ -n "$writer" ] && [ "$n" -lt 20 ] && kill -0 "$writer" 2>/dev/null; do
   PATH=$tools sleep 0.05
   n=$((n + 1))
 done
+n=0
+until PATH=$tools mkdir "$cuts.lock" 2>/dev/null || [ "$n" -ge 40 ]; do
+  PATH=$tools sleep 0.05
+  n=$((n + 1))
+done
+kill -KILL "$watchdog" 2>/dev/null
 (set -C; printf '%s\n' "$code" > "$exit_file") 2>/dev/null
+PATH=$tools rmdir "$cuts.lock" 2>/dev/null
 kill -KILL 0
 "#;
 
@@ -170,10 +200,16 @@ impl Detach for RealDetach {
         // The wrapper runs in the job's cwd: every path it gets is whole.
         let files = &JobFiles::new(std::path::absolute(files.dir())?);
         private_dir(files.dir())?;
-        // A job that ran here before is over: its end, its output and its
-        // cuts are not this one's.
-        for old in [files.exit(), files.output(), cut_count(files)] {
-            match std::fs::remove_file(old) {
+        // A job that ran here before is over: its end, its output, its
+        // cuts and the lock it ended holding are not this one's.
+        let lock = cut_count(files).with_extension("lock");
+        for old in [files.exit(), files.output(), cut_count(files), lock] {
+            let removed = if old.is_dir() {
+                std::fs::remove_dir(old)
+            } else {
+                std::fs::remove_file(old)
+            };
+            match removed {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
                 _ => {}
             }
@@ -287,16 +323,19 @@ impl Detach for RealDetach {
         }
     }
 
-    async fn cuts(&self, files: &JobFiles) -> io::Result<Option<u64>> {
+    async fn cuts(&self, files: &JobFiles) -> io::Result<Cuts> {
         let marks = match tokio::fs::metadata(cut_count(files)).await {
             Ok(m) => m.len(),
             Err(e) if e.kind() == io::ErrorKind::NotFound => 0,
             Err(e) => return Err(e),
         };
-        // A cut the job's end broke off (the wrapper's kill of its group,
-        // or a kill's) never ends: it counts as not done.
-        let under_way = marks % 2 == 1 && ended(files).await.is_none();
-        Ok((!under_way).then_some(marks / 2))
+        // A cut a kill broke off never ends: once the end is written, it
+        // counts as not done.
+        Ok(if marks % 2 == 1 && ended(files).await.is_none() {
+            Cuts::UnderWay
+        } else {
+            Cuts::Settled(marks / 2)
+        })
     }
 
     async fn hold(&self, files: &JobFiles) -> io::Result<()> {

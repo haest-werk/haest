@@ -13,7 +13,7 @@ use crate::jobs::{MAX_BUFFER, durable::KEPT, tests::wait_for};
 
 /// The model reads what the hub holds of b1, `upto` bytes into its file,
 /// and that read is in the records.
-async fn read_recorded(rig: &Rig, upto: u64) {
+pub(super) async fn read_recorded(rig: &Rig, upto: u64) {
     rig.hub.take("b1");
     let read = |r: &JobRecord| matches!(r, JobRecord::Read { upto: u, .. } if *u == upto);
     wait_for("the model's read in the records", || {
@@ -135,8 +135,9 @@ async fn a_watch_never_reads_a_file_while_its_cut_is_under_way() {
         file.print(&[b'y'; 200]);
         file.begin_cut();
     }
+    // Asked twice: the watch's first look is over, and it read nothing.
     wait_for("the watch's looks at the file mid-cut", || {
-        s.job.file().looks_mid_cut >= 2
+        s.job.file().asks_mid_cut >= 2
     })
     .await;
     {
@@ -220,6 +221,45 @@ async fn a_resume_counts_what_the_model_missed_from_the_cut_files_start() {
     assert_eq!(said_gone(&kept), Some(size - KEPT as usize));
 }
 
+/// The workspace cut the file, and the model read the cut file (95 bytes);
+/// the job printed past what a kept file holds and ended, and keeping its
+/// file failed. The read that stands is of the cut file, so the resume
+/// hands the model what followed its read, none of what it read.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resume_after_a_failed_keep_reads_on_from_the_models_read() {
+    let s = Script::launch().await;
+    {
+        let mut file = s.job.file();
+        file.cut();
+        file.print(b"read\n");
+    }
+    s.heard(95).await;
+    read_recorded(&s.rig, 95).await;
+    // 10 bytes past what the hub's buffer holds: from its end, the buffer
+    // reaches back into what the model read.
+    let rest = "c".repeat(MAX_BUFFER + 10 - 95);
+    {
+        let mut file = s.job.file();
+        file.print(rest.as_bytes());
+        file.cut_fails = true;
+        file.end = Some(DetachedState::Exited(0));
+    }
+    wait_for("the job's end in the hub", || {
+        s.rig.hub.get("b1").is_some_and(|j| j.exit_code.is_some())
+    })
+    .await;
+    let (again, _notices, adopted) = s.resume().await;
+    assert_eq!(adopted.told_again.len(), 1, "{adopted:?}");
+    let taken = again.take("b1").unwrap();
+    assert!(
+        taken.fresh == rest && taken.missed == 0,
+        "the model was handed {} bytes, {} missed, from {:?}",
+        taken.fresh.len(),
+        taken.missed,
+        &taken.fresh[..20]
+    );
+}
+
 /// A resume never reads the file while a cut is under way: it waits the
 /// cut out, then reads the cut file from its start.
 #[tokio::test(flavor = "multi_thread")]
@@ -240,7 +280,7 @@ async fn a_resume_waits_out_a_cut_under_way() {
         (s, resumed)
     });
     wait_for("the resume's look at the file mid-cut", || {
-        job.file().looks_mid_cut >= 1
+        job.file().asks_mid_cut >= 1
     })
     .await;
     {

@@ -390,11 +390,14 @@ below).
   40}`), and leaves it out otherwise. A peer that reads only the reply can
   now tell a cap from the model's own output limit, which end a turn with
   the same stop reason. A reader of the older reply is unaffected.
-- haest-core: `Detach::cuts`, how many times a workspace has cut a
-  detached job's output file back past its cap; None while a cut is under
-  way. The default is `Some(0)`, for a workspace that never cuts the file.
-  haest-workspace: `RealWorkspace`'s watchdog counts its cuts in a `cuts`
-  file in the job's dir.
+- haest-core: `Detach::cuts` and its answer `Cuts` (`#[non_exhaustive]`):
+  `Cuts::Settled(n)`, how many times a workspace has cut a detached job's
+  output file back past its cap, or `Cuts::UnderWay` while a cut moves the
+  file's bytes. The default is `Settled(0)`, for a workspace that never
+  cuts the file. haest-workspace: `RealWorkspace`'s watchdog counts its
+  cuts in a `cuts` file in the job's dir, and cuts only while it holds a
+  `cuts.lock` dir there; a job's end takes that lock before its exit file
+  is written, so no cut is under way once the end is.
 
 ### Breaking changes
 
@@ -653,6 +656,10 @@ below).
   the file while a cut is under way. The session file's job `read` record
   gains `cuts`: an older haest ignores it, and a record without it reads
   as 0.
+- haest-tools: a durable run's background job that printed its last
+  output and ended while a resume read its file lost that output: the
+  resume took the job as ended with what it had read, and the model never
+  got the rest. The resume now asks how the job stands before it reads.
 - haest-core: a turn a turn cap stopped (`max_turn_steps`,
   `max_turn_minutes`, `max_turn_usd`, `max_turn_tokens`, `max_repeats`)
   ended its stop text with "Post a message to continue; the turn caps reset

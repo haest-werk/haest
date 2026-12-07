@@ -85,6 +85,8 @@ pub struct Taken {
     /// Output new since the last take.
     pub fresh: String,
     /// Bytes that fell off the front of the buffer before they were taken.
+    /// Bytes a cut of a durable run's job file dropped are not counted: the
+    /// line the cut writes at the file's start tells of them.
     pub missed: usize,
 }
 

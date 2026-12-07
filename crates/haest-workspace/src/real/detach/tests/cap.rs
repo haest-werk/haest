@@ -40,12 +40,20 @@ async fn a_job_that_prints_past_the_cap_is_cut_back_and_told_so() {
 /// beside the FIFO gates it waits at, its watchdog held part way through
 /// each cut: the watchdog's `dd`, found first on its tools' PATH, is a
 /// stand-in that waits at gate `dd-before` before the real one runs and at
-/// `dd-after` after it. The test, not the clock, moves each cut on.
+/// `dd-after` after it. The test, not the clock, moves each cut on. Its
+/// `mkdir` and `sleep` stand-ins log each call ([`log`](Self::log)).
 struct HeldCut {
     detach: RealDetach,
     job: Started,
     gates: PathBuf,
     _tools: tempfile::TempDir,
+}
+
+/// The tool `name` in `dir`, a shell script of `body`.
+fn stand_in(dir: &Path, name: &str, body: &str) {
+    let path = dir.join(name);
+    std::fs::write(&path, format!("#!/bin/sh\n{body}")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 impl HeldCut {
@@ -56,19 +64,23 @@ impl HeldCut {
         for name in ["dd-before", "dd-after"].iter().chain(gates) {
             mkfifo(&gate(name));
         }
-        let dd = exec::which("dd", dir.path(), &env()).expect("dd");
-        let stand_in = tools.path().join("dd");
-        std::fs::write(
-            &stand_in,
-            format!(
-                "#!/bin/sh\nread -r _ < '{}'\n'{}' \"$@\"\nread -r _ < '{}'\n",
-                gate("dd-before").display(),
-                dd.display(),
-                gate("dd-after").display(),
-            ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&stand_in, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let real = |name: &str| exec::which(name, dir.path(), &env()).expect(name);
+        let dd = format!(
+            "read -r _ < '{}'\n'{}' \"$@\"\nread -r _ < '{}'\n",
+            gate("dd-before").display(),
+            real("dd").display(),
+            gate("dd-after").display(),
+        );
+        stand_in(tools.path(), "dd", &dd);
+        for name in ["mkdir", "sleep"] {
+            let log = gate(&format!("{name}.log"));
+            let body = format!(
+                "echo \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
+                log.display(),
+                real(name).display()
+            );
+            stand_in(tools.path(), name, &body);
+        }
         let detach = RealDetach {
             cap: 1000,
             tool_dirs: tools.path().display().to_string(),
@@ -95,8 +107,13 @@ impl HeldCut {
         self.gates.join(name)
     }
 
-    async fn cuts(&self) -> Option<u64> {
+    async fn cuts(&self) -> Cuts {
         self.detach.cuts(&self.job.files).await.unwrap()
+    }
+
+    /// Each call of the wrapper's stand-in tool `name` so far, a line each.
+    fn log(&self, name: &str) -> String {
+        std::fs::read_to_string(self.gate(&format!("{name}.log"))).unwrap_or_default()
     }
 }
 
@@ -143,24 +160,24 @@ async fn what_a_job_prints_during_its_cut_never_lands_before_the_line() {
 /// The watchdog counts each cut once it is done, so a reader that sees the
 /// count move knows its offset points into another file, however far that
 /// file has grown since. Held before the real `dd` and after it, the cut is
-/// under way (None): the file's bytes are still moving.
+/// under way: the file's bytes are still moving.
 #[tokio::test]
 async fn the_watchdog_counts_each_cut_once_it_is_done() {
     let command = "read -r _ < go; head -c 2000 /dev/zero | tr '\\0' x; read -r _ < hold";
     let held = HeldCut::start(command, &["go", "hold"]).await;
-    assert_eq!(held.cuts().await, Some(0), "no cut yet");
+    assert_eq!(held.cuts().await, Cuts::Settled(0), "no cut yet");
     drop(waiting_at(&held.gate("go")).await);
     for at in ["dd-before", "dd-after"] {
         let gate = waiting_at(&held.gate(at)).await;
         assert_eq!(
             held.cuts().await,
-            None,
+            Cuts::UnderWay,
             "held at {at}, the count does not say a cut is under way"
         );
         drop(gate);
     }
     let deadline = Instant::now() + Duration::from_secs(10);
-    while held.cuts().await != Some(1) {
+    while held.cuts().await != Cuts::Settled(1) {
         assert!(
             Instant::now() < deadline,
             "the cut was never counted done: {:?}",
@@ -170,16 +187,67 @@ async fn the_watchdog_counts_each_cut_once_it_is_done() {
     }
 }
 
-/// A cut the job's end broke off never ends: once the end is written it
-/// counts as not done, so no reader waits on it.
+/// A cut a kill broke off never ends: once the end is written it counts as
+/// not done, so no reader waits on it.
 #[tokio::test]
-async fn a_cut_the_jobs_end_broke_off_counts_as_not_done() {
+async fn a_cut_a_kill_broke_off_counts_as_not_done() {
     let command = "head -c 2000 /dev/zero | tr '\\0' x; read -r _ < hold";
     let held = HeldCut::start(command, &["hold"]).await;
     let _gate = waiting_at(&held.gate("dd-before")).await;
-    assert_eq!(held.cuts().await, None, "the cut is under way");
+    assert_eq!(held.cuts().await, Cuts::UnderWay);
     assert!(held.detach.kill(&held.job.process, &held.job.files).await);
-    assert_eq!(held.cuts().await, Some(0));
+    assert_eq!(held.cuts().await, Cuts::Settled(0));
+}
+
+/// The job's end waits for its cut under way: once the end is written, the
+/// count no longer moves, so a cut the end overtook would be counted as not
+/// done though it cut the file. The wrapper's try at the cut's lock, a
+/// second `mkdir` of it, says the job's command is over.
+#[tokio::test]
+async fn the_jobs_end_waits_for_its_cut_under_way() {
+    let command = "head -c 2000 /dev/zero | tr '\\0' x; read -r _ < go || true";
+    let held = HeldCut::start(command, &["go"]).await;
+    let before = waiting_at(&held.gate("dd-before")).await;
+    drop(waiting_at(&held.gate("go")).await);
+    let tries = |log: &str| log.lines().filter(|l| l.ends_with("cuts.lock")).count();
+    until(|| held.log("mkdir"), |log| tries(log) >= 2).await;
+    assert!(
+        !held.job.files.exit().exists(),
+        "the end was written while the cut was under way"
+    );
+    drop(before);
+    drop(waiting_at(&held.gate("dd-after")).await);
+    let end = end_of(&held.job, Duration::from_secs(10)).await;
+    assert_eq!(
+        (end, held.cuts().await),
+        (DetachedState::Exited(0), Cuts::Settled(1))
+    );
+}
+
+/// The cut's last count byte found no room (a full disk; here the count is
+/// a dir for a moment): the watchdog adds it at its next look, so the count
+/// reads under way until then, never for good.
+#[tokio::test]
+async fn a_cut_whose_end_found_no_room_is_counted_at_the_next_look() {
+    let command = "head -c 2000 /dev/zero | tr '\\0' x; read -r _ < hold";
+    let held = HeldCut::start(command, &["hold"]).await;
+    drop(waiting_at(&held.gate("dd-before")).await);
+    let after = waiting_at(&held.gate("dd-after")).await;
+    let count = held.job.files.dir().join("cuts");
+    let aside = count.with_extension("aside");
+    std::fs::rename(&count, &aside).unwrap();
+    std::fs::create_dir(&count).unwrap();
+    // Held in the cut, the watchdog sleeps no more till it is over.
+    let sleeps = held.log("sleep").lines().count();
+    drop(after);
+    until(|| held.log("sleep"), |log| log.lines().count() > sleeps).await;
+    std::fs::remove_dir(&count).unwrap();
+    std::fs::rename(&aside, &count).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while held.cuts().await != Cuts::Settled(1) {
+        assert!(Instant::now() < deadline, "the cut's end was never counted");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
 
 /// Once a reader waits at the FIFO `path` (`read -r _ < path`), its write

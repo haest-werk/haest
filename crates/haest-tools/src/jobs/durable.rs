@@ -26,7 +26,7 @@ use haest_core::{
     now_ms,
     run::{EffectKey, Recorder, RunKey, RunStoreRef, ToolRecord},
     tool::{ToolContext, ToolError},
-    workspace::{DetachRef, DetachedProcess, DetachedState, JobFiles, WorkspaceRef},
+    workspace::{Cuts, DetachRef, DetachedProcess, DetachedState, JobFiles, WorkspaceRef},
 };
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
@@ -397,7 +397,16 @@ impl JobHub {
             };
             shared.lock_jobs().see_id(&start.id);
             let recorder = Recorder::for_call(store, &start.run, &found.call_id);
-            let mut unread = Unread::load(&detach, &start.files, found.upto, found.cuts).await;
+            // How it stands, before its file is read: what a job that is
+            // over printed is all there, and a running one's watch reads on
+            // from where this read stops.
+            let state = match (&found.ended, &found.process) {
+                (None, Some(process)) => detach.state(process, &start.files).await,
+                _ => DetachedState::Unknown,
+            };
+            let running = state == DetachedState::Running;
+            let mut unread =
+                Unread::load(&detach, &start.files, found.upto, found.cuts, running).await;
             let mut job = Job {
                 id: start.id.clone(),
                 command: start.command.clone(),
@@ -441,12 +450,8 @@ impl JobHub {
                 }
                 continue;
             }
-            let state = match &found.process {
-                Some(process) => detach.state(process, &start.files).await,
-                None => DetachedState::Unknown,
-            };
             let cut_off = found.process.is_none();
-            if let (DetachedState::Running, Some(process)) = (state, found.process) {
+            if let (true, Some(process)) = (running, found.process) {
                 let stop = CancellationToken::new();
                 let release = CancellationToken::new();
                 let detached = Detached {
@@ -736,16 +741,31 @@ struct Unread {
 impl Unread {
     /// What follows `upto` in the job's file, read at the workspace's
     /// `cuts`th cut of it. A file cut back past its cap since (its count
-    /// moved) is all unread, however far it has grown again.
-    async fn load(detach: &DetachRef, files: &JobFiles, upto: u64, cuts: u64) -> Self {
-        let now = settled_cuts(detach, files, cuts).await;
+    /// moved) is all unread, however far it has grown again. Only a job
+    /// that is `running` still cuts its file: its cut under way is waited
+    /// out, and one that came during the read is looked for after it. Any
+    /// other's file stands: a cut it left under way (its process gone
+    /// mid-cut, with no word of its end) never ends, so it is not waited on.
+    async fn load(
+        detach: &DetachRef,
+        files: &JobFiles,
+        upto: u64,
+        cuts: u64,
+        running: bool,
+    ) -> Self {
+        let settled = settled_cuts(detach, files, cuts, running).await;
+        let now = settled.unwrap_or(cuts);
         let upto = if now == cuts { upto } else { 0 };
         let unread = Self::read(detach, files, upto, now).await;
+        // A cut still under way after the wait is not waited on again.
+        if !running || settled.is_none() {
+            return unread;
+        }
         // A cut that came during the read moved the bytes under it: the
         // cut file is read from its start.
-        match settled_cuts(detach, files, now).await {
-            after if after == now => unread,
-            after => Self::read(detach, files, 0, after).await,
+        match settled_cuts(detach, files, now, true).await {
+            Some(after) if after != now => Self::read(detach, files, 0, after).await,
+            _ => unread,
         }
     }
 
@@ -794,19 +814,22 @@ impl Unread {
     }
 }
 
-/// How many times the workspace has cut `files`' output, once no cut is
-/// under way: a cut takes a moment, so a resume waits it out, looking every
-/// [`POLL`], for [`CUT_WAIT`] at most. `held` (the count the reader's offset
-/// is of) when the count cannot be read, or a cut is still under way by
-/// then (its job gone with no word of its end, or its workspace stalled):
-/// the size still shows a cut that left the file shorter than the offset.
-async fn settled_cuts(detach: &DetachRef, files: &JobFiles, held: u64) -> u64 {
-    let deadline = Instant::now() + CUT_WAIT;
+/// How many times the workspace has cut `files`' output; None while a cut
+/// is under way. A cut takes a moment: `wait` waits one out, looking every
+/// [`POLL`], for [`CUT_WAIT`] at most (a resume, which has no next look),
+/// and None still means it never ended (its workspace stalled). `held` (the
+/// count the reader's offset is of) when the count cannot be read: the size
+/// still shows a cut that left the file shorter than the offset.
+async fn settled_cuts(detach: &DetachRef, files: &JobFiles, held: u64, wait: bool) -> Option<u64> {
+    let deadline = tokio::time::Instant::now() + CUT_WAIT;
     loop {
         match detach.cuts(files).await {
-            Ok(Some(cuts)) => return cuts,
-            Ok(None) if Instant::now() < deadline => tokio::time::sleep(POLL).await,
-            Ok(None) | Err(_) => return held,
+            Ok(Cuts::Settled(cuts)) => return Some(cuts),
+            Ok(Cuts::UnderWay) if wait && tokio::time::Instant::now() < deadline => {
+                tokio::time::sleep(POLL).await;
+            }
+            Ok(Cuts::UnderWay) => return None,
+            _ => return Some(held),
         }
     }
 }
@@ -1113,17 +1136,14 @@ impl Watch {
         }
     }
 
-    /// How many times the workspace has cut the file; None while a cut is
-    /// under way, so nothing is read: the next look sees it done. A job
-    /// that is over (`last`) moves no more bytes, and a count that cannot
-    /// be read is taken as it was (the size still shows a cut that left the
-    /// file shorter than `offset`): neither keeps the watch from reading.
+    /// How many times the workspace has cut the file ([`settled_cuts`],
+    /// never waited on: the next look sees a cut done); None while a cut is
+    /// under way, so nothing is read. A job that is over (`last`) moves no
+    /// more bytes: a cut it left under way never ends, and does not keep
+    /// the watch from reading.
     async fn cuts(&self, last: bool) -> Option<u64> {
-        match self.detach.cuts(&self.files).await {
-            Ok(None) if !last => None,
-            Ok(Some(cuts)) => Some(cuts),
-            Ok(None) | Err(_) => Some(self.cuts),
-        }
+        let cuts = settled_cuts(&self.detach, &self.files, self.cuts, false).await;
+        cuts.or(last.then_some(self.cuts))
     }
 
     /// `n` bytes went by unread; the hub's buffer now reaches `file_end`.

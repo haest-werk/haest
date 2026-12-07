@@ -108,6 +108,27 @@ pub enum DetachedState {
     Unknown,
 }
 
+/// EXPERIMENTAL: how far a workspace has got cutting a detached job's
+/// output file back past its cap ([`Detach::cuts`]).
+///
+/// ```
+/// use haest_core::workspace::Cuts;
+///
+/// // What a workspace that never cuts its jobs' files says.
+/// let never = Cuts::Settled(0);
+/// assert_ne!(never, Cuts::UnderWay);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Cuts {
+    /// None is under way, and this many are done. An offset a reader took
+    /// at another count is into another file.
+    Settled(u64),
+    /// One is under way: its bytes are still moving, so nothing read now
+    /// is the file as it will stand. Look again in a moment.
+    UnderWay,
+}
+
 /// EXPERIMENTAL PLUG POINT: start a background job that outlives this
 /// process, and find it again from another one. A workspace with real
 /// processes offers one ([`Workspace::detach`](super::Workspace::detach));
@@ -166,24 +187,24 @@ pub trait Detach: Send + Sync {
     async fn size(&self, files: &JobFiles) -> io::Result<u64>;
 
     /// How many times the workspace has cut the output file back past its
-    /// cap ([`size`](Self::size)). A reader keeps it beside its offset: the
-    /// file is cut in place, and may grow past that offset again before the
-    /// reader looks, so a count that moved is how it knows the offset no
-    /// longer points into the same bytes, and reads from the start again.
+    /// cap ([`size`](Self::size)). A reader keeps the count beside its
+    /// offset: the file is cut in place, and may grow past that offset again
+    /// before the reader looks, so a count that moved is how it knows the
+    /// offset no longer points into the same bytes, and reads from the start
+    /// again.
     ///
-    /// None while a cut is under way: its bytes are still moving, so
-    /// nothing read meanwhile is the file as it will stand; look again in a
-    /// moment. Once the job's end is written ([`JobFiles::exit`]) none is
-    /// under way: a cut its end broke off counts as not done. Only the
+    /// [`Cuts::UnderWay`] while a cut moves the file's bytes. Once the job's
+    /// end is written ([`JobFiles::exit`]) the answer is settled and no
+    /// longer moves: a cut a kill broke off counts as not done. Only the
     /// workspace's own cuts count, never [`cut`](Self::cut)'s. The default,
-    /// for a workspace that never cuts the file, is `Some(0)`.
+    /// for a workspace that never cuts the file, is `Settled(0)`.
     ///
     /// # Errors
     ///
     /// The OS's, looking at the count.
-    async fn cuts(&self, files: &JobFiles) -> io::Result<Option<u64>> {
+    async fn cuts(&self, files: &JobFiles) -> io::Result<Cuts> {
         let _ = files;
-        Ok(Some(0))
+        Ok(Cuts::Settled(0))
     }
 
     /// Renew its lease: a process holds it.
