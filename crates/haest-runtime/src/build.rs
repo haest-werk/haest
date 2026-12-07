@@ -19,7 +19,6 @@ use haest_core::{
 };
 use haest_mods::{ApprovalGate, ModSystemPrompt, ModTools, Prompter};
 use haest_providers::{CatalogFacts, ProviderRegistry};
-use haest_tools::DeferredTools;
 
 use crate::{
     BuildError, BuildOptions, Runtime, RuntimeHooks, RuntimeInputs, Ui,
@@ -334,9 +333,8 @@ where
     // Main's Code, for the programs in the background a resume takes on.
     #[cfg(feature = "durable")]
     let code_behind = main_tools.code_behind();
-    let deferred = DeferredTools::new(main_tools, ToolDeferral::new(s.deferred_tools));
-    let deferral = deferred.deferral().clone();
-    let tools = refused.source(deferred);
+    let deferral = ToolDeferral::new(s.deferred_tools);
+    let tools = refused.deferred(main_tools, deferral.clone());
     let main_prompt = AgentPrompt {
         prompt,
         model_spec: None,

@@ -100,6 +100,37 @@ async fn a_refused_deferred_tool_is_refused_by_name_and_through_calltool() {
     assert_eq!(counts.asked(), 0, "no mod was asked");
 }
 
+/// A subagent's CallTool is not refused here, only the deferred tool: the
+/// guard inside the subagent's deferral is all that stops CallTool running
+/// it (CallTool calls its by-name table's tool directly).
+#[tokio::test]
+async fn a_subagents_refused_deferred_tool_is_refused_by_name_and_through_calltool() {
+    let model = ScriptedProvider::new([
+        tool_answer(&[(
+            "a1",
+            "Agent",
+            json!({"description": "count", "prompt": "count it"}),
+        )]),
+        tool_answer(&[("c1", "CallTool", json!({"name": COUNT, "input": {}}))]),
+        tool_answer(&[("d1", COUNT, json!({}))]),
+        text_answer("sub done"),
+        text_answer("main done"),
+    ]);
+    let counts = Counts::default();
+    let fs = Arc::new(MemFs::new());
+    let settings = Settings {
+        agents: true,
+        ..hardcoded()
+    };
+    let mut rt = conversation(&fs, settings, &model, &counts, Resume::New).await;
+    let served = connect_stock(&rt).await;
+    assert_eq!(rt.set_tool_refused(COUNT, true), Ok(true));
+    turn(&mut rt).await;
+    assert_eq!(model.requests().len(), 5, "the subagent made both calls");
+    assert_eq!(served.load(Ordering::SeqCst), 0, "the MCP tool never ran");
+    assert_eq!(counts.asked(), 0, "no mod was asked");
+}
+
 /// In `grow` mode a deferred tool called by name joins the list from the
 /// next call; a refused one must not, or refusing it cuts the cache.
 #[tokio::test]

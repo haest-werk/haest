@@ -243,8 +243,8 @@ impl MainTools {
     /// ([`ModTools::wrap_main`]) and its agent tools, less those a
     /// mod hides (the agent tools are not inside the mods' hooks, but a mod
     /// hides any tool). Code calls main's agent tools `code_tools` allows,
-    /// and runs its programs in the background when main's may. A call of
-    /// a refused tool is answered as refused.
+    /// and runs its programs in the background when main's may. The list is
+    /// not guarded here: the build guards it ([`RefusedTools::deferred`]).
     fn with_agents(&self, callable: bool) -> Tools {
         let mut wrapped = if callable {
             self.wrapped.callable()
@@ -262,7 +262,7 @@ impl MainTools {
             wrapped.push(code);
         }
         wrapped.extend(agents);
-        self.wrapped.refused.guard(wrapped)
+        wrapped
     }
 
     /// Main's agent tools, less those a mod hides.

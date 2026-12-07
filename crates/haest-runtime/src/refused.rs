@@ -19,11 +19,13 @@ use std::{
 use async_trait::async_trait;
 use haest_core::{
     ToolRef, ToolSourceRef, Tools,
+    deferred_tools::ToolDeferral,
     error::report,
     now_ms,
     session::SessionRecord,
     tool::{JsonMap, ToolContext, ToolError, ToolOutput, ToolSource, ToolWrapper},
 };
+use haest_tools::DeferredTools;
 
 use crate::{Runtime, RuntimeHooks, Ui, UnknownTool};
 
@@ -64,13 +66,21 @@ impl RefusedTools {
         }
     }
 
-    /// `source`'s tools as [`guard`](Self::guard) leaves them, at each call.
-    ///
-    /// An agent's list behind a deferral is guarded twice: inside, so a
+    /// An agent's `source` behind `deferral`, guarded twice: inside, so a
     /// deferred tool CallTool runs (its by-name table holds the inner list)
-    /// is refused; and here, outside, so are ToolSearch and CallTool, which
-    /// the deferral adds, and a deferred tool called by name is refused
-    /// before the deferral loads it into the list.
+    /// is refused; and outside, so are ToolSearch and CallTool, which the
+    /// deferral adds, and a deferred tool called by name is refused before
+    /// the deferral loads it into the list. The one place that rule lives:
+    /// main's and every subagent's list is built here.
+    pub(crate) fn deferred(
+        &self,
+        source: impl Into<ToolSourceRef>,
+        deferral: ToolDeferral,
+    ) -> ToolSourceRef {
+        self.source(DeferredTools::new(self.source(source), deferral))
+    }
+
+    /// `source`'s tools as [`guard`](Self::guard) leaves them, at each call.
     pub(crate) fn source(&self, source: impl Into<ToolSourceRef>) -> ToolSourceRef {
         ToolSourceRef::new(Refusing {
             source: source.into(),

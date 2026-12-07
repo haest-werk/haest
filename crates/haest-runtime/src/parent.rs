@@ -13,7 +13,7 @@ use haest_core::{
     tool::ToolSource,
 };
 use haest_mods::{ModSystemPrompt, Mods};
-use haest_tools::{AGENT_TOOLS, DeferredTools, Inbox, SubagentEvent, SubagentHub, SubagentParent};
+use haest_tools::{AGENT_TOOLS, Inbox, SubagentEvent, SubagentHub, SubagentParent};
 
 use crate::{
     RuntimeHooks,
@@ -109,7 +109,7 @@ impl SubagentParent for RuntimeParent {
         }
         let deferral = ToolDeferral::new(self.hooks.settings().deferred_tools);
         let refused = &self.tools.refused;
-        refused.source(DeferredTools::new(refused.guard(tools), deferral))
+        refused.deferred(tools, deferral)
     }
 
     fn on_activity(&self, ids: &[String]) {

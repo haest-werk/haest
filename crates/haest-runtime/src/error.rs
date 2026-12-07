@@ -1,5 +1,6 @@
-//! Why a conversation could not be built ([`BuildError`]), and why its
-//! session file could not be opened or created ([`SessionFileError`]).
+//! Why a conversation could not be built ([`BuildError`]), why its session
+//! file could not be opened or created ([`SessionFileError`]), and why a tool
+//! could not be refused ([`UnknownTool`]).
 
 use std::{fmt, io, path::PathBuf};
 
@@ -163,6 +164,9 @@ fn unknown_tool<'a>(name: &'a str, known: &'a [String]) -> impl fmt::Display + '
         if let Some(near) = known.iter().find(|k| k.eq_ignore_ascii_case(name)) {
             write!(f, " (did you mean \"{near}\"?)")?;
         }
+        if known.is_empty() {
+            return write!(f, "; the conversation has no tools");
+        }
         let listed: Vec<&str> = known.iter().take(LISTED).map(String::as_str).collect();
         write!(f, "; the tools are: {}", listed.join(", "))?;
         match known.len().saturating_sub(LISTED) {
@@ -170,4 +174,20 @@ fn unknown_tool<'a>(name: &'a str, known: &'a [String]) -> impl fmt::Display + '
             more => write!(f, " and {more} more"),
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::UnknownTool;
+
+    #[test]
+    fn a_conversation_with_no_tools_says_so_and_ends_there() {
+        let none = UnknownTool {
+            name: "Bash".into(),
+            known: Vec::new(),
+        };
+        let text = none.to_string();
+        assert!(text.contains("no tools"), "{text}");
+        assert!(!text.trim_end().ends_with(':'), "{text}");
+    }
 }
