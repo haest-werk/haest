@@ -88,13 +88,17 @@ async fn what_a_job_prints_during_its_cut_never_lands_before_the_line() {
     ];
     for (at, go, line) in steps {
         let held = waiting_at(&gate(at)).await;
+        // The line is written before the file is cut back: a reader that
+        // sees the file shrink and starts over never reads old output first.
+        assert!(
+            text().starts_with("[haest:"),
+            "held at {at}, the file does not start with the cut's line: {:?}",
+            text()
+        );
         drop(waiting_at(&gate(go)).await);
         until(&text, |t| t.ends_with(line)).await;
         drop(held);
     }
-    // The cut is over once its line is there: its last step, whichever
-    // order it takes them in.
-    until(&text, |t| t.contains("[haest:")).await;
 
     let all = small.read(&job.files, 0, 10_000).await.unwrap();
     let all = String::from_utf8(all).unwrap();
