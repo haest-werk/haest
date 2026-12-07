@@ -73,6 +73,15 @@ impl<O: Write, E: Write> Renderer<O, E> {
         }
     }
 
+    /// [`Self::answering`], the question drawn now (a plain one: what is
+    /// typed to it shows): its frame is in no stream this terminal draws
+    /// (`haest attach` asks an approval the session asked).
+    #[cfg(feature = "daemon")]
+    pub(crate) fn answering_now(&mut self, frame: Frame, drawn: oneshot::Sender<()>, asked: Asked) {
+        self.answering(frame, drawn, asked, false);
+        self.draw_question();
+    }
+
     /// The terminal's own question is asked, and not answered yet.
     pub(in crate::render) fn asking(&self) -> bool {
         self.question.is_some()

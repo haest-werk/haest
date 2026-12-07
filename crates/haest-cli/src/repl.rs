@@ -128,7 +128,7 @@ async fn handle(session: &Session, ui: &TermUi, line: &str) -> anyhow::Result<bo
 /// printed now lands above it.
 async fn read(prompt: &Prompt, ui: &TermUi) -> anyhow::Result<rustyline::Result<String>> {
     ui.shown_so_far().await;
-    prompt.read(&ui.term, &ui.stdin).await
+    prompt.read(&ui.term, ui.reader.stdin()).await
 }
 
 /// [`read`], or None once the prompt gives way, when `wakes` names the
@@ -146,10 +146,12 @@ async fn read_or_wake(
     let gives_way = async {
         tokio::select! {
             () = a_turn_starts(session) => {}
-            () = ui.wanted() => {}
+            () = ui.reader.wanted() => {}
         }
     };
-    prompt.read_until(&ui.term, &ui.stdin, gives_way).await
+    prompt
+        .read_until(&ui.term, ui.reader.stdin(), gives_way)
+        .await
 }
 
 /// Resolves once a turn of the conversation runs: one running already, or

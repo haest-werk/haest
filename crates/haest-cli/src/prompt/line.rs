@@ -26,7 +26,6 @@ use std::{
     io::IsTerminal,
     path::Path,
     sync::{Arc, Mutex, mpsc::Sender},
-    time::Instant,
 };
 
 use rustyline::{
@@ -40,8 +39,8 @@ use rustyline::{
 };
 use tokio::task::JoinError;
 
+use self::give_up::DRAW_AGAIN;
 pub(crate) use self::give_up::GiveUp;
-use super::Given;
 use crate::{
     history,
     markdown::{self, Line, Span, Style},
@@ -56,15 +55,24 @@ type LineEditor = Editor<Accent, DefaultHistory>;
 /// The line prompt's `❯` in the accent, as the human's turn and the
 /// composer draw it; as it is where no color shows (`color` false:
 /// `NO_COLOR`, or stdout is no terminal). rustyline measures the prompt as
-/// it is. It also sees the line as it is drawn, for a read that gives way
-/// ([`GiveUp`]).
+/// it is. It also sees the line as it is drawn, and whether rustyline
+/// draws the line prompt or a prompt of its own (a history search's), for a
+/// read that gives way ([`GiveUp`]).
 struct Accent {
     color: bool,
     give_up: Arc<GiveUp>,
 }
 
 impl Highlighter for Accent {
-    fn highlight_prompt<'b, 's: 'b, 'p: 'b>(&'s self, prompt: &'p str, _: bool) -> Cow<'b, str> {
+    /// `default` is false for a prompt rustyline draws of its own: a history
+    /// search's (Ctrl+R), or a count's (Alt+digit), drawn before the line at
+    /// every draw. It prints nothing above either until it ends.
+    fn highlight_prompt<'b, 's: 'b, 'p: 'b>(
+        &'s self,
+        prompt: &'p str,
+        default: bool,
+    ) -> Cow<'b, str> {
+        self.give_up.searching(!default);
         if !self.color {
             return Cow::Borrowed(prompt);
         }
@@ -107,17 +115,29 @@ impl Helper for Accent {}
 /// prompt and redraws the half-typed line below. A thread of its own, since a
 /// print may wait on the editor. None when the terminal cannot (lines then go
 /// to stderr as ever).
-fn above_prompt(editor: &mut LineEditor) -> Option<Sender<String>> {
-    editor.create_external_printer().ok().map(printing)
+fn above_prompt(editor: &mut LineEditor, give_up: Arc<GiveUp>) -> Option<Sender<String>> {
+    let printer = editor.create_external_printer().ok()?;
+    Some(printing(printer, give_up))
 }
 
 /// Where a line goes to reach `printer`, each ending its row, on a thread
-/// of its own until the channel closes or a print fails.
-fn printing(mut printer: impl ExternalPrinter + Send + 'static) -> Sender<String> {
+/// of its own until the channel closes or a print fails. A read asked to
+/// give way ([`GiveUp::ask`]) does so only once the lines sent before are
+/// drawn, at the draw one more print makes: none is left in rustyline for
+/// its next read, under what comes next (review M2).
+fn printing(
+    mut printer: impl ExternalPrinter + Send + 'static,
+    give_up: Arc<GiveUp>,
+) -> Sender<String> {
     let (tx, rx) = std::sync::mpsc::channel::<String>();
     std::thread::spawn(move || {
         for line in rx {
+            let asks = line == DRAW_AGAIN;
             if printer.print(row(line)).is_err() {
+                break;
+            }
+            let again = asks && give_up.lines_before_drawn();
+            if again && printer.print(row(DRAW_AGAIN.to_owned())).is_err() {
                 break;
             }
         }
@@ -135,15 +155,6 @@ fn row(mut line: String) -> String {
         line.push('\n');
     }
     line
-}
-
-/// The line a read gave way on, for the next read to open on.
-struct Kept {
-    line: String,
-    /// The cursor's byte in it.
-    at: usize,
-    /// When it was begun ([`Given::begun`]).
-    begun: Option<Instant>,
 }
 
 /// How a read ended.
@@ -164,8 +175,9 @@ pub(crate) struct LinePrompt {
     /// into the file. A `Mutex`: `remember` and `save` take `&self`.
     added: Mutex<Vec<String>>,
     give_up: Arc<GiveUp>,
-    /// The line a read gave way on: the next read opens on it.
-    kept: Mutex<Option<Kept>>,
+    /// The line a read gave way on, and the cursor's byte in it: the next
+    /// read opens on it.
+    kept: Mutex<Option<(String, usize)>>,
 }
 
 impl LinePrompt {
@@ -185,7 +197,7 @@ impl LinePrompt {
         if let Some(history) = history {
             let _ = editor.load_history(history);
         }
-        let above = above_prompt(&mut editor);
+        let above = above_prompt(&mut editor, give_up.clone());
         Ok(Self {
             editor: Arc::new(Mutex::new(editor)),
             above,
@@ -212,7 +224,7 @@ impl LinePrompt {
         &self,
         term: &Mutex<Term>,
         stop: impl Future<Output = ()>,
-    ) -> anyhow::Result<Option<rustyline::Result<Given>>> {
+    ) -> anyhow::Result<Option<rustyline::Result<String>>> {
         let above = (self.above.clone()).map(|printer| Above::new(printer, self.give_up.clone()));
         term.lock().unwrap().prompt_opens(above);
         let read = self.read(term, stop).await;
@@ -220,8 +232,7 @@ impl LinePrompt {
         let line = match read {
             Ok(Read::Line(line)) => {
                 term.prompt_closes(line.as_deref().ok());
-                let begun = self.give_up.begun();
-                Ok(Some(line.map(|text| Given { text, begun })))
+                Ok(Some(line))
             }
             Ok(Read::GaveWay(line)) => {
                 term.prompt_gives_way(&line);
@@ -246,13 +257,12 @@ impl LinePrompt {
         stop: impl Future<Output = ()>,
     ) -> Result<Read, JoinError> {
         let initial = self.kept.lock().unwrap().take();
-        let begun = initial.as_ref().and_then(|kept| kept.begun);
-        self.give_up.arm(begun);
+        self.give_up.arm();
         let editor = self.editor.clone();
         let mut reading = tokio::task::spawn_blocking(move || {
             let mut editor = editor.lock().unwrap();
             match &initial {
-                Some(Kept { line, at, .. }) => {
+                Some((line, at)) => {
                     let (left, right) = line.split_at_checked(*at).unwrap_or((line, ""));
                     editor.readline_with_initial(PROMPT, (left, right))
                 }
@@ -273,11 +283,10 @@ impl LinePrompt {
             // Interrupted by the SIGINT it was asked for (Ctrl+C at the
             // prompt is a key, never the signal: the terminal is raw).
             Err(ReadlineError::Interrupted) if self.give_up.gave_way() => {
-                let (line, at) = self.give_up.typed();
-                let begun = self.give_up.begun();
-                let gave_way = Read::GaveWay(line.clone());
-                *self.kept.lock().unwrap() = Some(Kept { line, at, begun });
-                gave_way
+                let typed = self.give_up.typed();
+                let line = typed.0.clone();
+                *self.kept.lock().unwrap() = Some(typed);
+                Read::GaveWay(line)
             }
             line => Read::Line(line),
         })

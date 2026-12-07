@@ -108,7 +108,7 @@ fn attached_while_an_approval_waits_the_ask_is_answered_here() {
 
     let (mut pty, end) = Pty::open();
     let mut child = on_the_terminal(&home, &dir, &["attach", bg.id()], &end);
-    prompt_after(&pty, "y (yes)");
+    question_after(&pty, 0);
     assert_eq!(shown(&pty, "clean up"), 1, "{}", pty.screen());
     pty.answer_once_read("y\n");
     prompt_after(&pty, "cleaned");
@@ -226,7 +226,7 @@ fn a_subagents_ask_between_turns_is_answered_here() {
 
     let (mut pty, end) = Pty::open();
     let mut child = on_the_terminal(&home, &dir, &["attach", bg.id()], &end);
-    prompt_after(&pty, "y (yes)");
+    question_after(&pty, 0);
     assert!(pty.screen().contains("rm -rf build"), "{}", pty.screen());
     pty.answer_once_read("y\n");
     let started = Instant::now();
@@ -249,7 +249,9 @@ fn a_subagents_ask_between_turns_is_answered_here() {
 }
 
 /// Attached while a turn runs, Ctrl+C stops it: the terminal knows from
-/// its first frame that one runs.
+/// its first frame that one runs. The turn waits on an approval, whose
+/// question reads the terminal with its keys cooked, so Ctrl+C there is the
+/// signal (attach in the terminal's foreground, as from a shell).
 #[test]
 fn attached_while_a_turn_runs_ctrl_c_stops_it() {
     let home = Home::new("attach-stop");
@@ -262,12 +264,16 @@ fn attached_while_a_turn_runs_ctrl_c_stops_it() {
     let mut waiting = asked(&dir, &bg.sid);
 
     let (mut pty, end) = Pty::open();
-    let mut child = on_the_terminal(&home, &dir, &["attach", bg.id()], &end);
-    prompt_after(&pty, "y (yes)");
-    pty.type_keys("\x03");
+    let attach = ["attach", bg.id()];
+    let mut command = seated_command(&home, &dir, &attach, &end, Seat::Foreground);
+    let mut child = Reaped(command.spawn().unwrap());
+    question_after(&pty, 0);
+    pty.answer_once_read("\x03");
     let ended = waiting.until(|f| ty(f) == "turn_end").pop().unwrap();
     assert_eq!(ended["stopReason"], "aborted", "{ended}");
     assert!(home.0.join("w/build").exists(), "the call ran");
+    // The question is withdrawn with the turn: the prompt is back.
+    prompt_after(&pty, "interrupted");
     pty.type_keys("/detach\n");
     assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
 }

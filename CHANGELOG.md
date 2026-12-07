@@ -455,9 +455,10 @@ below).
   back off. Where the line prompt cannot print above itself (stdin or
   stdout not a terminal, `TERM` `dumb`, `cons25` or `emacs`; `NO_COLOR`
   makes no difference) it still waits for Enter. During a history search
-  (Ctrl+R) it gives way once the search ends; an approval that has waited
-  half a second for that says so, and is asked once Enter ends the line
-  instead (docs/limitations.md). `-p`, `--json`, `--stdio`, `haest attach`
+  (Ctrl+R) it gives way once the search ends; an approval that finds the
+  prompt in one (it looks every half second) says so, and is asked once
+  Enter ends the line instead. A prompt that is only slow to give way (a
+  loaded machine) is waited for (docs/limitations.md). `-p`, `--json`, `--stdio`, `haest attach`
   and a background session are not changed.
 - haest-core: `AssistantMessage` has a new public field, `error_kind`. A host
   that builds one with a struct literal adds `error_kind: None`; every other
@@ -681,12 +682,17 @@ below).
   Enter on their way to the prompt it came up over could answer it. It now
   takes keys only from 0.4 s after it shows, at the line prompt and in the
   TUI's pane alike; what came sooner answers nothing (PLAN D79).
-- haest-cli, security: at `haest attach`, a `yes` typed at the prompt
-  before an approval came up, with Enter pressed once it showed, allowed the
-  call: the next line answered the ask whenever it was typed. Now only a
-  line whose first key came at least 0.4 s after the ask showed answers it,
-  as at one process's prompt; an earlier one goes to the conversation as
-  input and the approval stays open (T47, PLAN D93).
+- haest-cli, security: at `haest attach`, the next `y`, `a` or `n` line
+  typed at the prompt answered an approval the session asked, whenever it
+  was typed: a `yes` typed before the approval came up, Enter pressed once
+  it showed, allowed the call, and so did a `y` a history search (Ctrl+R)
+  found while the approval was never drawn (rustyline prints nothing above
+  a search). An approval at `haest attach` is now asked as one process
+  asks it: the prompt gives way to it, keeping what was typed there, its
+  question is drawn, and only a line typed to it from 0.4 s after it
+  showed answers it (what was typed sooner is dropped). Every line the
+  prompt takes is input, a `y` too; Ctrl+C at the question stops the turn
+  (T47, PLAN D93).
 - haest-runtime: a /compact the host gave up on where it waited (the
   terminal's Ctrl+C after its grace) left the next compaction marked the
   human's, so a mod's compaction after it reached `Ui::compacted` with

@@ -2,15 +2,16 @@
 //! session's stream (a `notice`, an `ask`, a subagent's frames), and the
 //! terminal shows that stream ([`show()`]): lines on stderr, or every frame as
 //! a JSON line with --json. It is also the one reader of stdin at a time (the
-//! REPL prompt, or one approval ask).
+//! REPL prompt, or one approval ask: [`Reader`]).
 
 mod question;
+mod reader;
 mod show;
 
 use std::{
     io::{Stderr, Stdout},
     sync::{Arc, Mutex, PoisonError},
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 use haest::{
@@ -22,10 +23,10 @@ use haest::{
 };
 use tokio::sync::watch;
 
-pub(crate) use self::show::show;
+pub(crate) use self::{question::Answering, reader::Reader, show::show};
 use crate::{
     agents::AgentLog,
-    render::{AT_ENTER, Exit, Renderer},
+    render::{Exit, Renderer},
 };
 
 #[cfg(test)]
@@ -39,38 +40,15 @@ pub(crate) type Runtime = haest::runtime::Runtime<Arc<TermUi>>;
 
 pub(crate) struct TermUi {
     pub term: Arc<Mutex<Term>>,
-    /// Who reads the terminal: the REPL prompt, or one approval ask at a time.
-    pub stdin: tokio::sync::Mutex<()>,
+    /// Who reads the terminal: the REPL prompt, or one approval ask at a
+    /// time; an open prompt that wakes gives way to an ask.
+    pub reader: Reader,
     /// The runtime's lines into the stream the terminal shows: notices and
     /// subagent frames, as any session's.
     lines: HubUi,
     log: Mutex<AgentLog>,
     /// How far the terminal has shown the stream ([`show()`]).
     shown: watch::Sender<ShownUpTo>,
-    /// How many approval asks wait for the terminal ([`Self::terminal_for`]):
-    /// an open prompt that wakes gives way to them ([`Self::wanted`]).
-    wanted: watch::Sender<usize>,
-}
-
-/// How long an open prompt that wakes has to give way to an approval ask
-/// before the ask is said to wait for Enter there ([`TermUi::terminal_for`]).
-/// A give-way takes one draw; a Ctrl+R search holds it until the search ends.
-const GIVES_WAY_WITHIN: Duration = Duration::from_millis(500);
-
-/// An approval ask that waits for the terminal, until it has it or gives up.
-struct Wanting<'a>(&'a watch::Sender<usize>);
-
-impl<'a> Wanting<'a> {
-    fn new(wanted: &'a watch::Sender<usize>) -> Self {
-        wanted.send_modify(|n| *n += 1);
-        Self(wanted)
-    }
-}
-
-impl Drop for Wanting<'_> {
-    fn drop(&mut self) {
-        self.0.send_modify(|n| *n -= 1);
-    }
 }
 
 /// How far the terminal has shown the stream ([`show()`]). Declared in this
@@ -103,47 +81,11 @@ impl TermUi {
     pub(crate) fn with_hub(term: Term, hub: Hub) -> Self {
         Self {
             term: Arc::new(Mutex::new(term)),
-            stdin: tokio::sync::Mutex::new(()),
+            reader: Reader::default(),
             lines: HubUi::new(hub),
             log: Mutex::default(),
             shown: watch::Sender::new(ShownUpTo::Through(0)),
-            wanted: watch::Sender::new(0),
         }
-    }
-
-    /// The terminal, for the approval ask `what` (its text, as said): at
-    /// once when nobody reads it, else once its reader lets go, the ask
-    /// said to wait where this terminal knows why ([`Renderer::ask_waits`]).
-    /// Meanwhile it is wanted: an open prompt that wakes gives way to it
-    /// ([`Self::wanted`]), so it is asked with no key pressed. One that has
-    /// not within [`GIVES_WAY_WITHIN`] (a Ctrl+R search holds it) keeps
-    /// reading, and the ask is said to wait for Enter there.
-    pub(crate) async fn terminal_for(&self, what: &str) -> tokio::sync::MutexGuard<'_, ()> {
-        if let Ok(free) = self.stdin.try_lock() {
-            return free;
-        }
-        // Wanted before the reader is looked at: a prompt that opens after
-        // the look sees it wanted.
-        let _wanting = Wanting::new(&self.wanted);
-        let waits = self.term.lock().unwrap().ask_waits();
-        if let Some(when) = waits {
-            self.info(&format!("{what} -- {when}."));
-            return self.stdin.lock().await;
-        }
-        tokio::select! {
-            free = self.stdin.lock() => return free,
-            () = tokio::time::sleep(GIVES_WAY_WITHIN) => {}
-        }
-        if self.term.lock().unwrap().keep_reading() {
-            self.info(&format!("{what} -- {AT_ENTER}."));
-        }
-        self.stdin.lock().await
-    }
-
-    /// Resolves once an approval ask waits for the terminal
-    /// ([`Self::terminal_for`]): an open prompt that wakes gives way.
-    pub(crate) async fn wanted(&self) {
-        let _ = self.wanted.subscribe().wait_for(|n| *n > 0).await;
     }
 
     /// An approval refused, since nobody could answer it here: a warning in

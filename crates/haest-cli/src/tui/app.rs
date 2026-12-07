@@ -22,16 +22,13 @@ use super::{
 };
 use crate::{
     markdown::Line,
-    prompt::Given,
     render::{self, Tone},
 };
 
 /// What the human gave the prompt, as rustyline says it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Typed {
-    /// A line, and when it was begun (the read time of the key that made
-    /// the composer go from empty to typed).
-    Line(Given),
+    Line(String),
     /// Ctrl+C at the prompt.
     Interrupted,
     /// Ctrl+D on an empty line.
@@ -57,9 +54,6 @@ pub(super) enum Request {
 pub(super) struct App<S: Screen> {
     pub(super) inline: Inline<S>,
     pub(super) composer: Composer,
-    /// When what the composer holds was begun: the read time of the key or
-    /// paste that took it from empty to typed. None while it is empty.
-    pub(super) begun: Option<Instant>,
     status: StatusRow,
     answer: Answer,
     pub(super) asking: Option<Asking>,
@@ -80,7 +74,6 @@ impl<S: Screen> App<S> {
         Self {
             inline,
             composer,
-            begun: None,
             status: StatusRow::default(),
             answer: Answer::new(markdown),
             asking: None,

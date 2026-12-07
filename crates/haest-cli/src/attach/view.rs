@@ -1,28 +1,20 @@
 //! What an attached terminal knows of the session as its stream goes by:
-//! the approval asks open (each answered by the next line begun once it
-//! could be read, oldest first), whether a turn runs (Ctrl+C stops it),
-//! which answers were typed here, and the ANVIL kinds the session asks
+//! the approval asks open (each asked here as one process asks it, by the
+//! follower: `follow.rs`), whether a turn runs (Ctrl+C stops it), which
+//! answers were typed here, and the ANVIL kinds the session asks
 //! ([`kinds`]). Also what a typed line means.
 
 mod kinds;
 
-use std::{
-    collections::{HashSet, VecDeque},
-    time::Instant,
-};
+use std::collections::HashSet;
 
 use haest::{
     LoopEvent,
-    mods::ApprovalRequest,
     session::{Body, Frame},
     wire::{Answer, Level, Outbound, State},
 };
 
 use self::kinds::Kinds;
-use crate::{ask, mods::asked};
-
-/// How an approval ask is answered here.
-const ANSWER_HERE: &str = "Answer at the prompt: y (yes), a (always) or n (no).";
 
 /// One line typed at the attached prompt.
 #[derive(Debug, PartialEq)]
@@ -36,8 +28,6 @@ pub(super) enum Line {
     Help,
     /// The last tool output this terminal cut short, whole: `/expand`.
     Expand,
-    /// The answer to the oldest approval ask open.
-    Answer { ask: u64, answer: Answer },
     /// Input for the conversation, a slash command too (the session
     /// resolves it).
     Send(String),
@@ -63,8 +53,8 @@ pub(super) enum Shown {
 pub(super) struct View {
     /// The ANVIL kinds the session asks its human.
     anvil: Kinds,
-    /// The approval asks open, oldest first, each with when it was shown.
-    asks: VecDeque<(u64, Instant)>,
+    /// The approval asks open.
+    asks: HashSet<u64>,
     /// The asks answered here, until their answer is in the stream.
     mine: HashSet<u64>,
     /// A turn of the conversation's own runs.
@@ -93,38 +83,31 @@ impl View {
         self.running
     }
 
-    /// What `typed` means here, a line `begun` then (None: nobody knows
-    /// when). y / yes, a / always, n / no answer the oldest approval ask
-    /// open, while one is, when the line was begun once that ask could be
-    /// read ([`ask::heard`], the one rule of the line prompt and the pane):
-    /// a yes typed ahead, before the ask came up or as it did, is input as
-    /// any other line, and the ask stays open (T47).
-    pub(super) fn line(&mut self, typed: &str, begun: Option<Instant>) -> Line {
-        let line = typed.trim();
-        match line {
-            "/detach" | "/exit" | "/quit" => return Line::Detach,
-            "/stop" => return Line::Stop,
-            "/help" => return Line::Help,
-            "/expand" => return Line::Expand,
-            _ => {}
+    /// What `typed` means here. Every line the prompt takes is the human's:
+    /// a `y` is input as any other, an approval asked here takes its answer
+    /// as a question of its own, as in one process (PLAN D94).
+    pub(super) fn line(typed: &str) -> Line {
+        match typed.trim() {
+            "/detach" | "/exit" | "/quit" => Line::Detach,
+            "/stop" => Line::Stop,
+            "/help" => Line::Help,
+            "/expand" => Line::Expand,
+            _ => Line::Send(typed.to_string()),
         }
-        if let Some(&(ask, shown)) = self.asks.front()
-            && begun.is_some_and(|begun| ask::heard(shown, begun))
-            && let Some(answer) = answer_of(line)
-        {
-            self.mine.insert(ask);
-            return Line::Answer { ask, answer };
-        }
-        Line::Send(typed.to_string())
     }
 
-    /// `frame` taken in, and what to show of it, `at` once shown: an
-    /// approval ask is a question answered here, its end a line while it
-    /// was open here and not answered here;
-    /// main's answer with ANVIL questions of the kinds the session asks
-    /// says they are not asked here; a request refused says why; a
-    /// connection's other own frames are nothing.
-    pub(super) fn frame(&mut self, frame: &Frame, at: Instant) -> Shown {
+    /// Approval ask `ask` was answered here: its answer in the stream is
+    /// no news.
+    pub(super) fn answered_here(&mut self, ask: u64) {
+        self.mine.insert(ask);
+    }
+
+    /// `frame` taken in, and what to show of it: an approval ask is open
+    /// (the follower asks it), its end a line while it was open here and
+    /// not answered here; main's answer with ANVIL questions of the kinds
+    /// the session asks says they are not asked here; a request refused
+    /// says why; a connection's other own frames are nothing.
+    pub(super) fn frame(&mut self, frame: &Frame) -> Shown {
         let wire = match &frame.body {
             Body::Wire(wire) => wire,
             Body::Loop(ev) if frame.path.is_main() => return self.event(ev),
@@ -149,10 +132,8 @@ impl View {
                 Shown::Frame
             }
             Outbound::ApprovalAsk(a) => {
-                self.asks.push_back((a.ask, at));
-                let req = ApprovalRequest::new(a.tool_name.clone(), a.description.clone())
-                    .with_input_preview(a.preview.clone());
-                Shown::Line(Level::Warning, format!("{}\n{ANSWER_HERE}", asked(&req)))
+                self.asks.insert(a.ask);
+                Shown::Nothing
             }
             Outbound::ApprovalAnswered { ask, answer, .. } => {
                 let open = self.close(*ask);
@@ -186,9 +167,7 @@ impl View {
 
     /// `ask` is no longer open: true if it was.
     fn close(&mut self, ask: u64) -> bool {
-        let open = self.asks.len();
-        self.asks.retain(|&(a, _)| a != ask);
-        self.asks.len() < open
+        self.asks.remove(&ask)
     }
 
     /// Main's `ev` taken in, as it went by or from the history, and what
@@ -201,16 +180,6 @@ impl View {
             }
             _ => Shown::Frame,
         }
-    }
-}
-
-/// An answer to an approval ask, if `line` is one.
-fn answer_of(line: &str) -> Option<Answer> {
-    match line.to_ascii_lowercase().as_str() {
-        "y" | "yes" => Some(Answer::Allow),
-        "a" | "always" => Some(Answer::Always),
-        "n" | "no" => Some(Answer::Deny),
-        _ => None,
     }
 }
 

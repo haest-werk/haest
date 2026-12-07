@@ -386,10 +386,10 @@ const AT_ENTER: &str = "press Enter at the prompt to answer it";
 ///   (Ctrl+G), the read gives way, and the whole turn shows where the
 ///   prompt was before the prompt opens again: none of it waits in
 ///   rustyline's printer for the next read.
-/// - An approval waits a moment for the give-way (`GIVES_WAY_WITHIN`, in
-///   `term.rs`), then says it waits for Enter, which shows once the search
-///   ends; the prompt reads on, and the approval is asked once Enter ends
-///   the line.
+/// - An approval sees the read held in the search (`Reader::for_ask`, in
+///   `term/reader.rs`), then says it waits for Enter, which shows once the
+///   search ends; the prompt reads on, and the approval is asked once Enter
+///   ends the line.
 pub(crate) fn wakes_once_a_search_ends(front: &Front, arrival: Arrival, name: &str) {
     let woken = Woken::new(arrival, name).with_socket(name);
     let history = woken.home.0.join(".local/share/haest/history");

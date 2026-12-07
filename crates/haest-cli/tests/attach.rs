@@ -25,9 +25,20 @@ use support::{
 /// `haest <args>` on the terminal whose other end is `end`, its control
 /// sockets in `dir`.
 fn terminal_command(home: &Home, dir: &ControlDir, args: &[&str], end: &OwnedFd) -> Command {
+    seated_command(home, dir, args, end, Seat::Detached)
+}
+
+/// [`terminal_command`], seated as `seat` says.
+fn seated_command(
+    home: &Home,
+    dir: &ControlDir,
+    args: &[&str],
+    end: &OwnedFd,
+    seat: Seat,
+) -> Command {
     let flag = dir.flag();
     let mut command = home.command(&[args, &[flag.as_str()]].concat());
-    on_terminal(&mut command, end, Seat::Detached);
+    on_terminal(&mut command, end, seat);
     command
 }
 
@@ -38,6 +49,18 @@ fn on_the_terminal(home: &Home, dir: &ControlDir, args: &[&str], end: &OwnedFd) 
 
 /// How long a haest at the terminal has to exit once it is told to.
 const EXIT_WAIT: Duration = Duration::from_secs(20);
+
+/// How an approval's question ends, asked here as one process asks it.
+const ASKED: &str = "[y]es / [a]lways / [N]o: ";
+
+/// Waits until `pty` shows an approval's question past byte `at` of what
+/// it showed.
+fn question_after(pty: &Pty, at: usize) {
+    let shown = pty.wait_for(Duration::from_secs(30), |s| {
+        s.get(at..).is_some_and(|after| after.contains(ASKED))
+    });
+    assert!(shown, "no approval asked:\n{}", pty.screen());
+}
 
 /// Waits until `pty` shows `text` with the prompt after it; then a margin
 /// for the line editor to finish opening it (raw mode, bracketed paste on)
@@ -196,8 +219,8 @@ fn a_line_that_comes_back_changed_leaves_the_next_one_shown_once() {
     assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
 }
 
-/// An approval the session asks is asked at the attached prompt, and the
-/// next line answers it.
+/// An approval the session asks is asked at the attached terminal as its
+/// own question, and the line typed to it answers it.
 #[test]
 fn an_approval_is_answered_at_the_attached_prompt() {
     let home = Home::new("attach-approve");
@@ -210,7 +233,7 @@ fn an_approval_is_answered_at_the_attached_prompt() {
 
     let (mut pty, end) = Pty::open();
     let mut child = on_the_terminal(&home, &dir, &["attach", bg.id()], &end);
-    prompt_after(&pty, "y (yes)");
+    question_after(&pty, 0);
     assert!(pty.screen().contains("rm -rf build"), "{}", pty.screen());
     pty.answer_once_read("y\n");
     prompt_after(&pty, "cleaned");
@@ -223,9 +246,11 @@ fn an_approval_is_answered_at_the_attached_prompt() {
 }
 
 /// A yes typed at the attached prompt before an approval came up, its
-/// Enter pressed once the approval shows, answers nothing: the line goes
-/// to the conversation as input, and the approval stays open for a line
-/// begun once it could be read, as at one process's prompt (T47).
+/// Enter pressed as the approval shows, answers nothing, as at one
+/// process's prompt: the prompt gives way to the approval with the yes
+/// kept on it, the Enter is dropped with what was typed before the
+/// question could be read, and the yes is still on the prompt after the
+/// approval, sent as input by the next Enter.
 #[test]
 fn a_line_typed_before_an_approval_appears_does_not_answer_it() {
     let home = Home::new("attach-early");
@@ -253,16 +278,22 @@ fn a_line_typed_before_an_approval_appears_does_not_answer_it() {
     // for it: the peer stays connected, unread).
     let mut peer = Peer::connect(&dir, &bg.sid);
     peer.send(json!({"type": "turn", "text": "clean up"}));
-    let asked = pty.wait_for(Duration::from_secs(30), |s| s.contains("y (yes)"));
-    assert!(asked, "no approval asked:\n{}", pty.screen());
+    question_after(&pty, 0);
     pty.type_keys("\n");
     pty.answer_once_read("n\n");
-    prompt_after(&pty, "left it alone");
+    let kept = |s: &str| {
+        let s = without_styles(s);
+        s.rfind("left it alone")
+            .is_some_and(|at| s[at..].contains("❯ yes"))
+    };
+    let back = pty.wait_for(Duration::from_secs(30), kept);
+    assert!(back, "the yes is not back on the prompt:\n{}", pty.screen());
     assert!(
         home.0.join("w/build").exists(),
         "a yes typed before the approval allowed it:\n{}",
         pty.screen()
     );
+    pty.type_keys("\n");
     let said = || -> Vec<String> {
         (model.requests().iter())
             .flat_map(|body| body["messages"].as_array().cloned().unwrap_or_default())
@@ -276,6 +307,64 @@ fn a_line_typed_before_an_approval_appears_does_not_answer_it() {
         "the line typed never went in as input: {:#?}",
         said()
     );
+    pty.type_keys("/detach\n");
+    assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
+}
+
+/// An approval that comes while the human searches the history (Ctrl+R) is
+/// never drawn meanwhile (rustyline prints nothing above a search), so a
+/// `y` the search finds, Enter pressed on it, answers nothing: it is input,
+/// and the approval is asked once the read is over, its answer read as in
+/// one process (grace, typed-ahead dropped).
+#[test]
+fn a_yes_found_by_a_history_search_answers_no_approval() {
+    let home = Home::new("attach-search");
+    let dir = ControlDir::new("atsearch");
+    let model = FakeModel::new([
+        bash("rm -rf build"),
+        Reply::Text("left it alone".into()),
+        Reply::Text("got your line".into()),
+    ]);
+    home.serve(&model);
+    std::fs::create_dir_all(home.0.join("w/build")).unwrap();
+    let history = home.0.join(".local/share/haest/history");
+    std::fs::create_dir_all(history.parent().unwrap()).unwrap();
+    std::fs::write(&history, "#V2\ny\n").unwrap();
+    let (bg, _) = Background::start(&home, &dir, &["--tools", "bash", "--approvals"]);
+
+    let (mut pty, end) = Pty::open();
+    let mut child = on_the_terminal(&home, &dir, &["attach", bg.id()], &end);
+    prompt_after(&pty, "Attached to");
+    pty.type_keys("\x12");
+    let searching = pty.wait_for(Duration::from_secs(30), |s| s.contains("reverse-i-search"));
+    assert!(searching, "Ctrl+R searched nothing:\n{}", pty.screen());
+    // The approval comes up under the search (the turn's reply waits for
+    // it: the peer stays connected, unread); a watcher sees it asked.
+    let mut watcher = Peer::connect(&dir, &bg.sid);
+    watcher.send(json!({"type": "events", "after": 0, "follow": true}));
+    let mut peer = Peer::connect(&dir, &bg.sid);
+    peer.send(json!({"type": "turn", "text": "clean up"}));
+    watcher.until(|f| ty(f) == "approval_ask");
+    // Well past any grace: only an answer read as one process reads it
+    // keeps this `y` from being a yes.
+    std::thread::sleep(Duration::from_secs(1));
+    let before = pty.screen().len();
+    pty.type_keys("y");
+    pty.type_keys("\n");
+    let asked_or_ran = |s: &str| {
+        s.get(before..).is_some_and(|after| after.contains(ASKED))
+            || !home.0.join("w/build").exists()
+    };
+    pty.wait_for(Duration::from_secs(30), asked_or_ran);
+    assert!(
+        home.0.join("w/build").exists(),
+        "a y the search found answered an approval never drawn:\n{}",
+        pty.screen()
+    );
+    question_after(&pty, before);
+    pty.answer_once_read("n\n");
+    prompt_after(&pty, "left it alone");
+    assert!(home.0.join("w/build").exists(), "{}", pty.screen());
     pty.type_keys("/detach\n");
     assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
 }

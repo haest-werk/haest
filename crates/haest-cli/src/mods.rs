@@ -9,11 +9,12 @@
 //! pane, which reads the terminal. Driven over stdio, the parent answers
 //! them instead ([`CliPrompter::Session`]); at a terminal with peers that
 //! may answer (a `command` control socket or broker link), both are asked
-//! and the first answer wins ([`CliPrompter::Shared`]).
+//! and the first answer wins ([`CliPrompter::Shared`]). `haest attach`
+//! asks the session's approvals the same way ([`at_the_terminal`]).
 
 mod question;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use haest::{
@@ -24,10 +25,12 @@ use haest::{
     session::{OpenAsk, SessionPrompter},
 };
 
-#[cfg(feature = "daemon")]
-pub(crate) use self::question::asked;
 use self::question::{question, waits};
-use crate::{ask::NoTerminal, term::TermUi};
+use crate::{
+    ask::NoTerminal,
+    render::Asked,
+    term::{Answering, Reader, Term, TermUi},
+};
 
 pub(crate) struct TermPrompter {
     ui: Arc<TermUi>,
@@ -55,30 +58,51 @@ impl TermPrompter {
     /// on the session's stream, when peers are asked too (the question's
     /// frame names it, so a peer knows the two are one ask).
     async fn ask(&self, req: &ApprovalRequest, approval: Option<u64>) -> ApprovalAnswer {
-        let (tool, what) = (
-            approval_text(&req.tool_name),
-            approval_text(&req.description),
-        );
         if let Err(why) = self.interactive {
+            let (tool, what) = (
+                approval_text(&req.tool_name),
+                approval_text(&req.description),
+            );
             self.ui.refused(&format!(
                 "Denied {tool}: {what} -- approval needed and {why} (--approvals=false turns approvals off)."
             ));
             return ApprovalAnswer::Deny;
         }
-        let waiting = format!("{tool} waits for your approval: {what}");
-        let _terminal = self.ui.terminal_for(&waiting).await;
-        // Nothing else reaches the screen until it is answered, or given up
-        // (the read dropped: the guard lets go then too).
+        let ui = &self.ui;
         let hidden = false;
-        let mut answering = self.ui.ask(&question(req), approval, waits(req), hidden);
-        // Only what is typed once the question is on the screen answers it.
-        if !answering.drawn().await {
-            return ApprovalAnswer::Deny;
-        }
-        let line = answering.read().await;
-        answering.answered(line.as_deref());
-        answer(line.as_deref())
+        let ask = |question: &str, asked| ui.ask(question, approval, asked, hidden);
+        at_the_terminal(&ui.reader, &ui.term, req, |text| ui.info(text), ask).await
     }
+}
+
+/// `req` asked on `term`, once the terminal is free for it (`reader`; where
+/// it waits, `say` says so): `ask` draws the question, and the line typed
+/// to it once it is on the screen answers it (`ask.rs`). Denied when it
+/// never shows. The one way an approval is asked at a terminal, in one
+/// process and at `haest attach`.
+pub(crate) async fn at_the_terminal<'a>(
+    reader: &Reader,
+    term: &'a Mutex<Term>,
+    req: &ApprovalRequest,
+    say: impl Fn(&str),
+    ask: impl FnOnce(&str, Asked) -> Answering<'a>,
+) -> ApprovalAnswer {
+    let (tool, what) = (
+        approval_text(&req.tool_name),
+        approval_text(&req.description),
+    );
+    let waiting = format!("{tool} waits for your approval: {what}");
+    let _terminal = reader.for_ask(term, &waiting, say).await;
+    // Nothing else reaches the screen until it is answered, or given up
+    // (the read dropped: the guard lets go then too).
+    let mut answering = ask(&question(req), waits(req));
+    // Only what is typed once the question is on the screen answers it.
+    if !answering.drawn().await {
+        return ApprovalAnswer::Deny;
+    }
+    let line = answering.read().await;
+    answering.answered(line.as_deref());
+    answer(line.as_deref())
 }
 
 #[async_trait]
@@ -226,7 +250,7 @@ mod tests {
     #[tokio::test]
     async fn an_ask_that_waits_shows_what_draws_blank_as_its_escape() {
         let (ui, terminal, mut stream) = terminal(Ok(()));
-        let _reading = ui.stdin.lock().await;
+        let _reading = ui.reader.stdin().lock().await;
         let asking = tokio::spawn(async move { terminal.prompt(&padded()).await });
         shows_blank_as_escapes(&notice(&mut stream).await);
         asking.abort();

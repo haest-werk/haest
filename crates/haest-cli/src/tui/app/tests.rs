@@ -93,14 +93,6 @@ fn read(app: &mut App<TestBackend>) -> oneshot::Receiver<Typed> {
     rx
 }
 
-/// The line the read waiting on `rx` was given, without when it was begun.
-fn line_given(rx: &mut oneshot::Receiver<Typed>) -> String {
-    match rx.try_recv().unwrap() {
-        Typed::Line(given) => given.text,
-        other => panic!("no line: {other:?}"),
-    }
-}
-
 /// What the human writes shows in the pane as they edit it, several lines
 /// too; Enter gives it to the prompt waiting, and leaves it in the
 /// transcript as the line prompt does.
@@ -122,7 +114,10 @@ fn the_composer_edits_in_the_pane_and_enter_gives_the_line_to_the_prompt() {
 
     let mut line = read(&mut app);
     enter(&mut app);
-    assert_eq!(line_given(&mut line), "helXlo\nworld");
+    assert_eq!(
+        line.try_recv().unwrap(),
+        Typed::Line("helXlo\nworld".into())
+    );
     // The human's turn is the renderer's to draw, once the prompt has it.
     let said = transcript(&app).join("\n");
     assert!(!said.contains("helXlo"), "{said}");
@@ -143,7 +138,7 @@ fn a_line_typed_while_a_turn_runs_waits_for_the_prompt() {
     app.receive(Handoff::Line(Tone::Dim, "the turn's last line".into()))
         .unwrap();
     let mut line = read(&mut app);
-    assert_eq!(line_given(&mut line), "next");
+    assert_eq!(line.try_recv().unwrap(), Typed::Line("next".into()));
     assert!(!pane(&app).contains("waiting"), "{}", pane(&app));
 }
 
@@ -168,45 +163,10 @@ fn ctrl_c_and_ctrl_d_mean_what_they_mean_at_the_line_prompt() {
     key(&mut app, KeyCode::Char('d'), KeyModifiers::CONTROL);
     let mut line = read(&mut app);
     enter(&mut app);
-    assert_eq!(line_given(&mut line), "a");
+    assert_eq!(line.try_recv().unwrap(), Typed::Line("a".into()));
     let mut line = read(&mut app);
     key(&mut app, KeyCode::Char('d'), KeyModifiers::CONTROL);
     assert_eq!(line.try_recv().unwrap(), Typed::Eof);
-}
-
-/// A line is begun when the key or paste that took the composer from
-/// empty to typed was read; emptied, it is begun again by the next one,
-/// and a line dropped with Ctrl+C takes its start along (T47).
-#[test]
-fn a_line_is_begun_by_what_took_the_composer_from_empty() {
-    let mut app = app(40, 10);
-    let at = |s: u64| Instant::now() + std::time::Duration::from_secs(s);
-    let press = |app: &mut App<TestBackend>, code: KeyCode, mods, when| {
-        app.key(KeyEvent::new(code, mods), when).unwrap();
-    };
-    let none = KeyModifiers::NONE;
-    let start = at(0);
-    press(&mut app, KeyCode::Char('a'), none, start);
-    press(&mut app, KeyCode::Char('b'), none, at(1));
-    assert_eq!(app.begun, Some(start), "the first key begins it");
-    press(&mut app, KeyCode::Backspace, none, at(2));
-    press(&mut app, KeyCode::Backspace, none, at(3));
-    assert_eq!(app.begun, None, "emptied, nothing is begun");
-
-    let pasted = at(4);
-    app.paste("yes", pasted);
-    let mut line = read(&mut app);
-    press(&mut app, KeyCode::Enter, none, at(5));
-    let given = Given {
-        text: "yes".into(),
-        begun: Some(pasted),
-    };
-    assert_eq!(line.try_recv().unwrap(), Typed::Line(given));
-
-    press(&mut app, KeyCode::Char('n'), none, at(6));
-    let _line = read(&mut app);
-    press(&mut app, KeyCode::Char('c'), KeyModifiers::CONTROL, at(7));
-    assert_eq!(app.begun, None, "Ctrl+C drops the line and its start");
 }
 
 /// Ctrl+Z stops haest wherever the pane is (at the prompt, while an

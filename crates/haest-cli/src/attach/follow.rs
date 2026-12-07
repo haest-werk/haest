@@ -1,9 +1,12 @@
 //! The background session's stream, followed while the prompt is open: the
 //! first frame drawn once it is whole, or once it waited long enough
 //! ([`Catching`]), then each frame shown as it comes (as [`View::frame`]
-//! says), the prompt's requests sent, and the session's end said.
+//! says), the prompt's requests sent, and the session's end said. Each
+//! approval ask is asked here as one process asks it ([`Asker`]) until it
+//! closes.
 
 use std::{
+    collections::HashMap,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -14,17 +17,22 @@ use std::{
 use haest::{
     LoopEvent,
     core::error::report,
+    mods::{ApprovalAnswer, ApprovalRequest},
     session::{Body, Frame},
     transport::{TransportError, UnixPeer},
-    wire::{Level, Outbound, Request},
+    wire::{Answer, ApprovalAsk, Level, Outbound, Request},
 };
 use tokio::sync::{mpsc, watch};
+use tokio_util::sync::{CancellationToken, DropGuard};
 
 use super::{
     first::{Catching, Taken},
     view::{Shown, View},
 };
-use crate::term::Term;
+use crate::{
+    mods,
+    term::{Answering, Reader, Term},
+};
 
 /// The stream, shown as it goes by.
 pub(super) struct Following {
@@ -35,17 +43,25 @@ pub(super) struct Following {
     /// The first frame, until it is drawn; then the answers it no longer
     /// waits for.
     pub(super) first: Catching,
+    /// Who reads the terminal: the prompt, or one approval ask.
+    pub(super) reader: Arc<Reader>,
+    /// Where an approval's answer typed here goes, for the session.
+    pub(super) answers: mpsc::UnboundedSender<Request>,
+    /// The approval asks asked here, each until it closes (answered,
+    /// withdrawn, or the stream ends): dropped, its asker stops.
+    pub(super) asking: HashMap<u64, DropGuard>,
 }
 
 impl Following {
     /// Show what `peer` sends and send it what the prompt asks (`requests`,
-    /// each with the line typed for it, if it is input), until the session
-    /// ends or the prompt is done (`requests` closed); `ended` says the
-    /// session ended.
+    /// each with the line typed for it, if it is input) and the approvals'
+    /// answers typed here (`answered`), until the session ends or the
+    /// prompt is done (`requests` closed); `ended` says the session ended.
     pub(super) async fn run(
         mut self,
         mut peer: UnixPeer,
         mut requests: mpsc::Receiver<(Request, Option<String>)>,
+        mut answered: mpsc::UnboundedReceiver<Request>,
         ended: watch::Sender<bool>,
     ) {
         // Whether the session ended (else the human left).
@@ -82,8 +98,15 @@ impl Following {
                     }
                     None => break false,
                 },
+                Some(answer) = answered.recv() => {
+                    if peer.send(answer).await.is_err() {
+                        break true;
+                    }
+                }
             }
         };
+        // Nothing is asked any more: the asks still open stop here.
+        self.asking.clear();
         if session_ended {
             // What the first frame had when the stream stopped.
             let first = self.first.flush();
@@ -103,7 +126,7 @@ impl Following {
     }
 
     /// What the first frame says to show of a frame that came.
-    fn show_taken(&self, taken: Taken) {
+    fn show_taken(&mut self, taken: Taken) {
         match taken {
             Taken::Nothing => {}
             Taken::Frame(frame) => self.show(&frame),
@@ -118,17 +141,38 @@ impl Following {
         }
     }
 
-    /// One frame, as [`View::frame`] says, shown now (an ask's grace counts
-    /// from here: what draws it next takes a frame's time, not a human's).
-    /// A reply ends the wait for the line its request sent
-    /// ([`Renderer::replied`](crate::render::Renderer::replied)).
-    fn show(&self, frame: &Frame) {
-        if let Body::Wire(Outbound::Reply(reply)) = &frame.body {
-            self.term.lock().unwrap().replied(&reply.id);
+    /// One frame, as [`View::frame`] says, shown now. A reply ends the wait
+    /// for the line its request sent
+    /// ([`Renderer::replied`](crate::render::Renderer::replied)); an
+    /// approval ask is asked here until it closes.
+    fn show(&mut self, frame: &Frame) {
+        match &frame.body {
+            Body::Wire(Outbound::Reply(reply)) => self.term.lock().unwrap().replied(&reply.id),
+            Body::Wire(Outbound::ApprovalAsk(a)) => self.ask(frame, a),
+            Body::Wire(
+                Outbound::ApprovalAnswered { ask, .. } | Outbound::ApprovalWithdrawn { ask },
+            ) => {
+                self.asking.remove(ask);
+            }
+            _ => {}
         }
         let now = Instant::now();
-        let shown = self.view.lock().unwrap().frame(frame, now);
+        let shown = self.view.lock().unwrap().frame(frame);
         self.draw(shown, |term| term.frame(frame, now));
+    }
+
+    /// Approval ask `a`, frame `frame` of the stream, asked here until it
+    /// closes ([`Asker`]).
+    fn ask(&mut self, frame: &Frame, a: &ApprovalAsk) {
+        let closed = CancellationToken::new();
+        self.asking.insert(a.ask, closed.clone().drop_guard());
+        let asker = Asker {
+            term: self.term.clone(),
+            reader: self.reader.clone(),
+            view: self.view.clone(),
+            answers: self.answers.clone(),
+        };
+        tokio::spawn(asker.ask(frame.clone(), a.clone(), closed));
     }
 
     /// One message from before what the stream's ring holds, as
@@ -154,5 +198,52 @@ impl Following {
 
     fn say(&self, level: Level, text: &str) {
         self.term.lock().unwrap().notice(level, text);
+    }
+}
+
+/// One approval ask the session asked, asked at this terminal as one
+/// process asks it (`mods::at_the_terminal`, PLAN D94): the open prompt
+/// gives way to it, its question is drawn, and only a line typed once
+/// that could be read answers it (`ask.rs`). A line the prompt took is
+/// input, a `y` too.
+struct Asker {
+    term: Arc<Mutex<Term>>,
+    reader: Arc<Reader>,
+    view: Arc<Mutex<View>>,
+    answers: mpsc::UnboundedSender<Request>,
+}
+
+impl Asker {
+    /// Asks `a`, frame `frame` of the stream, until it is answered here
+    /// (the answer goes to `answers`) or `closed` (answered elsewhere,
+    /// withdrawn, or the stream ended).
+    async fn ask(self, frame: Frame, a: ApprovalAsk, closed: CancellationToken) {
+        let mut req =
+            ApprovalRequest::new(a.tool_name, a.description).with_input_preview(a.preview);
+        if let Some(id) = a.tool_call_id {
+            req = req.with_tool_use_id(id);
+        }
+        let term = &*self.term;
+        let say = |text: &str| term.lock().unwrap().notice(Level::Info, text);
+        let question = |text: &str, asked| Answering::at_once(term, &frame, text, asked);
+        let asked = mods::at_the_terminal(&self.reader, term, &req, say, question);
+        let Some(answer) = closed.run_until_cancelled(asked).await else {
+            return;
+        };
+        self.view.lock().unwrap().answered_here(a.ask);
+        let answer = wire(answer);
+        let _ = self
+            .answers
+            .send(Request::ApprovalAnswer { ask: a.ask, answer });
+    }
+}
+
+/// An approval's answer as the wire says it: a deny, or one the wire has
+/// no word for yet, is a deny.
+fn wire(answer: ApprovalAnswer) -> Answer {
+    match answer {
+        ApprovalAnswer::Allow => Answer::Allow,
+        ApprovalAnswer::AllowAlways => Answer::Always,
+        _ => Answer::Deny,
     }
 }

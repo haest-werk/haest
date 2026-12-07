@@ -21,7 +21,7 @@ impl ExternalPrinter for Recording {
 #[test]
 fn a_line_above_the_prompt_ends_its_own_row() {
     let (printed, seen) = mpsc::channel();
-    let above = printing(Recording(printed));
+    let above = printing(Recording(printed), Arc::default());
     for (line, row) in [
         (
             "Left the questions unanswered.",
@@ -57,7 +57,7 @@ fn the_prompts_mark_is_in_the_accent_unless_no_color() {
 #[test]
 fn drawing_again_moves_the_prompt_nowhere() {
     let (printed, seen) = mpsc::channel();
-    let above = printing(Recording(printed));
+    let above = printing(Recording(printed), Arc::default());
     GiveUp::default().ask(&above);
     let got = seen.recv_timeout(Duration::from_secs(5)).unwrap();
     let state = |s: &vt100::Screen| (s.contents(), s.cursor_position());
@@ -76,7 +76,7 @@ fn drawing_again_moves_the_prompt_nowhere() {
 #[test]
 fn the_line_given_way_on_is_the_last_one_seen() {
     let give_up = GiveUp::default();
-    give_up.arm(None);
+    give_up.arm();
     give_up.keep("half", 4);
     give_up.drawn("half typed", 10);
     give_up.keep("half typed", 5);
@@ -84,43 +84,98 @@ fn the_line_given_way_on_is_the_last_one_seen() {
     assert_eq!(give_up.typed(), ("half typed".to_owned(), 5));
 }
 
-/// A line is begun when rustyline first sees it typed, and stays so as
-/// it grows; emptied, the next key begins it again. A read that opens on
-/// a line given way on keeps when that one was begun (T47).
-#[test]
-fn a_line_is_begun_when_it_is_first_seen_typed() {
-    let give_up = GiveUp::default();
-    give_up.arm(None);
-    give_up.keep("", 0);
-    assert_eq!(give_up.begun(), None, "nothing typed");
-    let before = Instant::now();
-    give_up.keep("y", 1);
-    let begun = give_up.begun().expect("begun by its first key");
-    assert!(begun >= before);
-    give_up.drawn("ye", 2);
-    give_up.keep("yes", 3);
-    assert_eq!(give_up.begun(), Some(begun), "it grew");
-    give_up.keep("", 0);
-    assert_eq!(give_up.begun(), None, "emptied");
+/// A printer that prints nothing until the test lets it (`go`, once a
+/// line), then hands on each line with whether the read gives way at
+/// rustyline's next draw by then.
+struct Gated {
+    go: mpsc::Receiver<()>,
+    seen: mpsc::Sender<(String, bool)>,
+    give_up: Arc<GiveUp>,
+}
 
-    let kept = Instant::now() - Duration::from_secs(1);
-    give_up.arm(Some(kept));
-    give_up.drawn("half typed", 10);
-    assert_eq!(give_up.begun(), Some(kept), "opened on a kept line");
+impl ExternalPrinter for Gated {
+    fn print(&mut self, msg: String) -> rustyline::Result<()> {
+        let _ = self.go.recv();
+        let _ = self.seen.send((msg, self.give_up.asked()));
+        Ok(())
+    }
+}
+
+/// Lines already on their way above the prompt when its read is asked to
+/// give way are all handed to rustyline, and what makes it draw after
+/// them too, before the read gives way, at the draw one more print makes:
+/// rustyline takes one print at a time, so none of them is left to be
+/// written after it gave way, under or into what comes next (review M2).
+#[test]
+fn a_read_gives_way_only_after_the_lines_sent_before_the_ask() {
+    let give_up = Arc::new(GiveUp::default());
+    give_up.arm();
+    let (go_on, go) = mpsc::channel();
+    let (shown, seen) = mpsc::channel();
+    let gated = Gated {
+        go,
+        seen: shown,
+        give_up: give_up.clone(),
+    };
+    let above = printing(gated, give_up.clone());
+    above.send("one".to_owned()).unwrap();
+    above.send("two".to_owned()).unwrap();
+    give_up.ask(&above);
+    let mut got = Vec::new();
+    for _ in 0..4 {
+        go_on.send(()).unwrap();
+        got.push(seen.recv_timeout(Duration::from_secs(5)).unwrap());
+    }
+    let marker = format!("{DRAW_AGAIN}\n");
+    let want = [
+        ("one\n".to_owned(), false),
+        ("two\n".to_owned(), false),
+        (marker.clone(), false),
+        (marker, true),
+    ];
+    assert_eq!(got, want);
+}
+
+/// A read asked to give way keeps reading only while it is in a history
+/// search (Ctrl+R), which holds it until the search ends; a give-way that
+/// is only slow to come (a loaded machine) is waited for. While it
+/// searches, a draw raises nothing (were it raised, SIGINT would end this
+/// test): the search ends first (review M3).
+#[test]
+fn only_a_history_search_keeps_a_read_asked_to_give_way() {
+    let (printed, _seen) = mpsc::channel();
+    let give_up = Arc::new(GiveUp::default());
+    let above = printing(Recording(printed), give_up.clone());
+    let accent = Accent {
+        color: false,
+        give_up: give_up.clone(),
+    };
+    give_up.arm();
+    give_up.ask(&above);
+    accent.highlight_prompt(PROMPT, true);
+    assert!(
+        !give_up.keep_reading(),
+        "no search: the give-way is waited for"
+    );
+    accent.highlight_prompt("(reverse-i-search)`y': ", false);
+    accent.highlight("y", 1);
+    assert!(give_up.keep_reading(), "a search keeps it");
 }
 
 /// A read asked to give way that keeps reading raises nothing as it
-/// draws (were it raised, SIGINT would end this test); one never asked
-/// has nothing to keep.
+/// draws, after its search ended too (were it raised, SIGINT would end
+/// this test); one never asked has nothing to keep.
 #[test]
 fn a_read_kept_reading_raises_nothing() {
     let (printed, _seen) = mpsc::channel();
-    let above = printing(Recording(printed));
-    let give_up = GiveUp::default();
-    give_up.arm(None);
+    let give_up = Arc::new(GiveUp::default());
+    let above = printing(Recording(printed), give_up.clone());
+    give_up.arm();
+    give_up.searching(true);
     assert!(!give_up.keep_reading(), "never asked");
     give_up.ask(&above);
     assert!(give_up.keep_reading());
+    give_up.searching(false);
     give_up.drawn("typed", 5);
     assert!(!give_up.gave_way());
 }

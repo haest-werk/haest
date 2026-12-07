@@ -592,9 +592,10 @@ Elsewhere:
   the read (`prompt/line.rs`). While a history search (Ctrl+R) is open,
   rustyline reads keys alone and prints nothing above its prompt: a turn
   that starts by itself runs meanwhile, and shows where the prompt was
-  once the search ends and the prompt gives way. An approval waits half a
-  second for that, then says it waits for Enter (shown once the search
-  ends), and is asked once Enter ends the line. Where stderr does not take
+  once the search ends and the prompt gives way. An approval that finds
+  the prompt in a search (it looks every half second) says it waits for
+  Enter (shown once the search ends), and is asked once Enter ends the
+  line. The same holds for rustyline's count prompt (Alt+digit). Where stderr does not take
   escapes, the row the prompt gave way on stays on the screen above the
   turn.
 - Unix only (macOS, Linux).

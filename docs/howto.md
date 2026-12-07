@@ -289,9 +289,10 @@ At an attached prompt you see what ran while nobody watched, then type as at hae
 prompt: a turn, or a slash command (`/model`, `/compact`, your skills), which runs in the
 background conversation. Ctrl+D or `/detach` leaves it running; `/stop` ends it; Ctrl+C stops
 the turn that runs. Each terminal sees the input the others type. An approval is asked at every
-attached prompt: `y`, `a` (always) or `n` answers it, and the first answer from any terminal
-counts. Only a line you start once the approval is on the screen answers it: one typed before
-it came up goes to the conversation as input, and the approval stays open.
+attached terminal as haest asks it in one process: the prompt makes way for the question (what
+you typed there waits for you), `y`, `a` (always) or `n` answers it, and the first answer from
+any terminal counts. Keys typed before the question showed answer nothing; a line typed at the
+prompt is always input for the conversation, `y` included.
 
 To make every interactive haest run this way, turn on
 [`background_session`](settings.md#background_session) in your own config file

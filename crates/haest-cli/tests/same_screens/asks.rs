@@ -31,11 +31,7 @@ fn an_approval_answered_with_y(ui: Ui) {
         );
     });
 }
-in_both_uis!(
-    an_approval_answered_with_y,
-    line #[ignore = "G17 (4): one process asks the approval itself (`[y]es / [a]lways / [N]o: y`); attach answers it as a peer (`Answer at the prompt: y (yes), a (always) or n (no).`, then `❯ y`)"],
-    tui #[ignore = "G17 (4): one process asks the approval itself, in the pane (`[y]es / [a]lways / [N]o: y`, no blank row above the command); attach answers it as a peer (`Answer at the prompt: ...`, then `❯ y`)"]
-);
+in_both_uis!(an_approval_answered_with_y, line, tui);
 
 /// An answer that asks an ANVIL choice (`--anvil choice`), then the key
 /// that picks its second option, and the turn after it.
