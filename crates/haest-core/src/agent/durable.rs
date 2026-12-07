@@ -41,7 +41,8 @@ impl Agent {
     /// finished: a second start returns it. The human's interrupt finishes
     /// it whatever the turn ended on: an error, or a call that waits, which
     /// then ends it [`StopReason::Aborted`]; each call left open is answered
-    /// as interrupted. One that ends with an error, or that a host suspended
+    /// as interrupted. One that ends with an error the human did not
+    /// interrupt, or that a host suspended
     /// ([`AgentControl::suspend`](crate::AgentControl::suspend)) to go on
     /// later, is not: a second start goes on from where it stopped. The run's
     /// records have landed in the store when this returns.
