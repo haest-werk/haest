@@ -120,6 +120,44 @@ fn a_turn_a_cap_stopped_names_the_cap_not_max_tokens() {
     assert!(how[1].contains("max tokens"), "{how:?}");
 }
 
+/// A failed model call's text reads once: the call's notice says it where
+/// the call failed, and the turn end it caused adds no copy. A turn end
+/// whose failure no notice said (a frame that came late), and a cap's stop
+/// text (a cap fails no call), still show on the turn end.
+#[test]
+fn a_failed_calls_text_reads_once() {
+    let why = "the provider is overloaded";
+    let failed_end = || {
+        let end = TurnOutcome::error(StopReason::Error, why);
+        LoopEvent::turn_end(end, Usage::default(), 0)
+    };
+    let mut call = AssistantMessage::start("p", "m");
+    call.stop_reason = StopReason::Error;
+    call.error_message = Some(why.into());
+    let failed_call = LoopEvent::Assistant { message: call };
+    let mut s = session();
+    feed(
+        &mut s,
+        vec![user("a"), model_start(), failed_call, failed_end()],
+    );
+    assert_eq!(shown(&s, why), 1, "{:#?}", kinds(s.stream(MAIN).unwrap()));
+    feed(&mut s, vec![user("b"), failed_end()]);
+    assert_eq!(shown(&s, why), 2, "{:#?}", kinds(s.stream(MAIN).unwrap()));
+    feed(&mut s, vec![user("c"), stopped(Limit::TurnSteps(3))]);
+    assert_eq!(shown(&s, "Turn stopped: capped."), 1);
+}
+
+/// How many of main's rows show `text`: a notice, or a turn end's error.
+fn shown(s: &SessionModel, text: &str) -> usize {
+    (s.stream(MAIN).unwrap().items.iter())
+        .filter(|i| match &i.kind {
+            ItemKind::Notice { text: t, .. } => t.contains(text),
+            ItemKind::TurnEnd(end) => end.error.as_deref().is_some_and(|e| e.contains(text)),
+            _ => false,
+        })
+        .count()
+}
+
 /// How each turn end in main's stream says it ended (`TurnSummary::how`).
 fn hows(s: &SessionModel) -> Vec<String> {
     (s.stream(MAIN).unwrap().items.iter())

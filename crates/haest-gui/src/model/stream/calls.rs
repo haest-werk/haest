@@ -41,7 +41,9 @@ impl Stream {
         });
     }
 
-    /// The model call's whole answer: it replaces what its deltas built.
+    /// The model call's whole answer: it replaces what its deltas built. A
+    /// failed call says why in a notice, there, which the turn end it
+    /// causes does not repeat.
     pub(super) fn answer(&mut self, message: &AssistantMessage) {
         if let Some(start) = self.call_start.take() {
             self.items.truncate(start);
@@ -53,6 +55,7 @@ impl Stream {
                 .error_message
                 .clone()
                 .unwrap_or_else(|| "the model call failed".into());
+            self.failed = Some(why.clone());
             self.notice(NoticeLevel::Error, why);
         }
     }

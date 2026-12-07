@@ -572,6 +572,12 @@ below).
   `model::stream::TurnSummary` and `model::Turn` gain the field `limit`,
   and `model::Turn` the method `ending` (its track's ending, `running`
   while it runs).
+- haest-gui: a failed model call's message read twice, in the call's
+  notice and again in red under the turn end it caused. The notice says
+  it, where the call failed, as the `haest` command does; the turn end
+  shows an error only when no notice said it (a cap's stop text, a
+  failure whose call this window never saw). `model::stream::TurnSummary`'s
+  `error` leaves out what the call's notice said.
 - haest-cli: a turn a cap stopped said "turn stopped: Turn stopped: it made
   40 model calls, the cap is 40.": the renderer put its own "turn stopped:"
   before haest's stop text, which says that already. The stop text of a

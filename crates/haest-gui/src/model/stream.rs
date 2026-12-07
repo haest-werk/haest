@@ -29,6 +29,9 @@ pub struct Stream {
     pub items: Vec<Item>,
     /// Where the running model call's items begin.
     call_start: Option<usize>,
+    /// What this turn's failed model call said in its notice: the turn end
+    /// it causes says it again, and shows no copy.
+    failed: Option<String>,
     /// Batches so far in this stream (a batch = the tool calls of one answer).
     batches: usize,
     next_uid: u64,
@@ -120,6 +123,7 @@ impl Stream {
     pub fn lost(&mut self, missed: Option<u64>) {
         self.close_live();
         self.call_start = None;
+        self.failed = None;
         self.streaming = false;
         self.push(ItemKind::Lost {
             missed,
@@ -186,12 +190,15 @@ impl Stream {
                 self.close_live();
                 self.call_start = None;
                 self.streaming = false;
+                // A failed call's notice said it where the call failed.
+                let said = self.failed.take();
+                let error = error.clone().filter(|e| said.as_ref() != Some(e));
                 self.push(ItemKind::TurnEnd(TurnSummary {
                     stop_reason: stop_reason.as_str().to_string(),
                     limit: *limit,
                     duration_ms: *duration_ms,
                     usage: usage.clone(),
-                    error: error.clone(),
+                    error,
                     error_kind: error_kind.map(|k| k.as_str().to_string()),
                     wound_down: wound_down.map(|m| m.to_string()),
                     hint: None,

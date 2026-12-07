@@ -19,7 +19,9 @@ pub struct TurnSummary {
     pub duration_ms: u64,
     /// Its tokens and cost, summed over its model calls.
     pub usage: Usage,
-    /// What failed, when it ended on an error.
+    /// Why it stopped, when its end says more than its stop reason: what
+    /// failed, unless the notice of the failed model call that ended it
+    /// said so above, or a cap's stop text.
     pub error: Option<String>,
     /// The sort of failure (`rate_limited`), when a failed model call named it.
     pub error_kind: Option<String>,
