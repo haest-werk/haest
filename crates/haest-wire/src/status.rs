@@ -68,14 +68,19 @@ pub struct Snapshot {
     pub usd_estimated: bool,
     /// Inputs waiting for a turn: what was sent and has not run, and what
     /// arrived for a turn nobody asked for (a background job's or
-    /// subagent's end, steering a turn left unread). What a host that
-    /// closed the conversation now would drop.
+    /// subagent's end, steering a turn left unread, what a gate holds for
+    /// a person's next message). What a host that closed the conversation
+    /// now would drop.
     pub queued: usize,
-    /// Of `queued`, the inputs sent for a turn that have not run (a
-    /// person's, or another program's); the rest arrived for a turn nobody
-    /// asked for. A prompt that holds the conversation tells input sent to
-    /// it from an arrival by this. Absent while 0.
-    #[serde(default, skip_serializing_if = "is_no_count")]
+    /// Of `queued`, the inputs sent for a turn of their own that has not
+    /// started (a person's, or another program's). The rest is what
+    /// arrived for a turn nobody asked for, and input that is no longer
+    /// queued for its own turn: steered into a turn that ended before
+    /// reading it (it runs next, at once unless the conversation is held),
+    /// or held by a gate for a person's next message. A prompt that holds
+    /// the conversation tells input sent to it from an arrival by this.
+    /// Absent while 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub inputs: usize,
     /// Messages in the history.
     pub messages: usize,
@@ -117,20 +122,9 @@ pub struct Snapshot {
     pub last_seq: u64,
 }
 
-#[expect(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "serde's skip_serializing_if passes a reference"
-)]
-fn is_zero(n: &u32) -> bool {
-    *n == 0
-}
-
-#[expect(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "serde's skip_serializing_if passes a reference"
-)]
-fn is_no_count(n: &usize) -> bool {
-    *n == 0
+/// A count of nothing: skipped on the wire, read back as 0.
+fn is_zero<T: Default + PartialEq>(n: &T) -> bool {
+    *n == T::default()
 }
 
 #[expect(

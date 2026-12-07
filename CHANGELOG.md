@@ -365,8 +365,10 @@ below).
   holds one.
 - haest-wire: `Snapshot::inputs` (`inputs` in a `status` frame and a
   `snapshot` reply, absent while 0): of `queued`, the inputs sent for a
-  turn that have not run, the rest being what arrived for a turn nobody
-  asked for. haest-cli's prompt reads it to tell another program's input
+  turn of their own that has not started, the rest being what arrived for
+  a turn nobody asked for and input no longer queued for its own turn
+  (steered into a turn that ended before reading it, or held by the
+  `max_agent_turns` gate). haest-cli's prompt reads it to tell another program's input
   from an arrival while it holds the session: only input leaves an
   answer's ANVIL questions or says "Input from another program waits"; an
   arrival waits for the prompt and says itself what it is.
