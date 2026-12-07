@@ -8,7 +8,7 @@ use agent_client_protocol::v1::schema::{
 };
 use haest_core::{JsonMap, StopReason, ToolCall, remedy::Limit, task_board::Task};
 use haest_wire::{TaskInfo, TaskState};
-use pulldown_cmark::{Event, Parser};
+use pulldown_cmark::{Event, Options, Parser};
 use serde_json::{Value, json};
 
 use super::*;
@@ -50,9 +50,11 @@ fn each_kind_of_tool_is_drawn_as_its_protocol_kind() {
 }
 
 /// What a client shows of a text block when it renders it as Markdown, as
-/// the schema asks it to: the text, each line break as a newline.
+/// the schema asks it to: the text, each line break as a newline. With
+/// smart punctuation, as Zed renders it: `--` as a dash, quotes curled.
 pub(crate) fn rendered(markdown: &str) -> String {
-    let shown = Parser::new(markdown).filter_map(|e| match e {
+    let parsed = Parser::new_ext(markdown, Options::ENABLE_SMART_PUNCTUATION);
+    let shown = parsed.filter_map(|e| match e {
         Event::Text(t) | Event::Code(t) => Some(t.into_string()),
         Event::SoftBreak | Event::HardBreak => Some("\n".to_string()),
         _ => None,
@@ -89,17 +91,36 @@ fn a_title_other_than_a_shells_shows_as_written_in_markdown() {
         "/w/mods/[fmt](x).js",
         "/w/_x_.js *y* `z` <b>q</b> &amp; ~~s~~ a|b \\n",
         "# not a heading\n> not a quote\n- no list\n1. no list\n===",
+        // Smart punctuation would make a dash, curled quotes, an ellipsis.
+        "/w/--force 'q' \"x\" a---b c...d",
     ];
     for path in paths {
         let read = input(json!({ "file_path": path }));
         let told = title("Read", "file.read", &read);
         assert_eq!(rendered(&told), format!("Read {path}"), "{told}");
+        let search = input(json!({ "pattern": path }));
+        let told = title("Grep", "text.search", &search);
+        assert_eq!(rendered(&told), format!("Search for {path}"), "{told}");
         let own = result_fields("file.read", false, "ok", None, Some(path));
         let own = own.title.expect("titled");
         assert_eq!(rendered(&own), path, "{own}");
     }
     let bash = input(json!({ "command": "ls *x* [a](b)" }));
     assert_eq!(title("Bash", "shell.exec", &bash), "ls *x* [a](b)");
+}
+
+/// Zed escapes the title of an edit's or a write's call itself (as
+/// escaped Markdown), so haest tells it as it is: a backslash haest added
+/// would show there, in the permission dialog too.
+#[test]
+fn an_edits_or_writes_title_goes_as_it_is() {
+    let path = "/w/my_notes.md";
+    for (tool, kind) in [("Write", "file.write"), ("Edit", "file.edit")] {
+        let call = input(json!({ "file_path": path }));
+        assert_eq!(title(tool, kind, &call), format!("{tool} {path}"));
+        let own = result_fields(kind, false, "ok", None, Some(path));
+        assert_eq!(own.title.as_deref(), Some(path));
+    }
 }
 
 /// A call's title is what the human reads of it, in the permission dialog

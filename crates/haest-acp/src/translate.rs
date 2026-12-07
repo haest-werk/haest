@@ -56,25 +56,27 @@ pub(crate) fn title(name: &str, kind: &str, input: &JsonMap) -> String {
 
 /// `text` as the title of a call of `kind` is told to the client:
 /// [`approval_preview`], so no run of blank lines or spaces pushes the rest
-/// out of sight. Zed draws the title of a call that is not a shell's as
-/// Markdown, so there it is also [`as_written`]: `[fmt](x).js` would show
-/// as `fmt.js`. A shell's title Zed draws as plain text, so it stays as
-/// it is.
+/// out of sight. Zed draws the title of a call that is neither a shell's
+/// nor an edit's as Markdown, so there it is also [`as_written`]:
+/// `[fmt](x).js` would show as `fmt.js`. A shell's title Zed draws as
+/// plain text, and an edit's (a write's too) it escapes itself, so both
+/// stay as they are: a backslash added there would show.
 pub(crate) fn titled(text: &str, kind: ToolKind) -> String {
     let shown = approval_preview(text);
     match kind {
-        ToolKind::Execute => shown,
+        ToolKind::Execute | ToolKind::Edit => shown,
         _ => as_written(&shown),
     }
 }
 
 /// `text` as Markdown that draws as written: a backslash before each
 /// character that starts Markdown inside a line (a backslash, code,
-/// emphasis, strikethrough, a link, HTML, an entity, a table's cell), and
+/// emphasis, strikethrough, a link, HTML, an entity, a table's cell),
 /// before one that starts a block at a line's start, after its spaces (a
-/// heading, a quote, a list, a rule, an ordered list's `.` or `)`). The
-/// rest (a path's `/`, `.` and `-`) stays as it is, for a client that
-/// draws the title as plain text.
+/// heading, a quote, a list, a rule, an ordered list's `.` or `)`), and
+/// before what smart punctuation would change (a quote, a run of 2 `-` or
+/// more, a run of 3 `.` or more). The rest (a path's `/`, a lone `.` or
+/// `-`) stays as it is, for a client that draws the title as plain text.
 fn as_written(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 8);
     for (n, line) in text.split('\n').enumerate() {
@@ -84,17 +86,28 @@ fn as_written(text: &str) -> String {
         let body = line.trim_start_matches(' ');
         out.push_str(&line[..line.len() - body.len()]);
         let digits = body.len() - body.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-        for (i, c) in body.char_indices() {
-            let starts = i == 0 && matches!(c, '#' | '>' | '-' | '+' | '=');
-            let numbered = digits > 0 && i == digits && matches!(c, '.' | ')');
-            let inline = matches!(
-                c,
-                '\\' | '`' | '*' | '_' | '~' | '[' | ']' | '<' | '&' | '|'
-            );
-            if starts || numbered || inline {
-                out.push('\\');
+        let chars: Vec<char> = body.chars().collect();
+        let mut i = 0;
+        for run in chars.chunk_by(|a, b| a == b) {
+            let smart = match run[0] {
+                '\'' | '"' => true,
+                '-' => run.len() >= 2,
+                '.' => run.len() >= 3,
+                _ => false,
+            };
+            for &c in run {
+                let starts = i == 0 && matches!(c, '#' | '>' | '-' | '+' | '=');
+                let numbered = digits > 0 && i == digits && matches!(c, '.' | ')');
+                let inline = matches!(
+                    c,
+                    '\\' | '`' | '*' | '_' | '~' | '[' | ']' | '<' | '&' | '|'
+                );
+                if starts || numbered || inline || smart {
+                    out.push('\\');
+                }
+                out.push(c);
+                i += 1;
             }
-            out.push(c);
         }
     }
     out

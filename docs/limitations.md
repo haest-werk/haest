@@ -589,12 +589,15 @@ Approval asks:
   as nothing in the text or the path reaches the editor as it is, and
   whether it shows is the editor's. The call's title (its path) and why
   haest asks are escaped.
-- The title of a call that is not a shell's (a path, a pattern, a
-  tool's name) goes to the editor with a backslash before each character
-  that starts Markdown (`\[`, `\_`, `` \` ``, `\<`, and `#`, `>`, `-`
-  at a line's start), as Zed draws it as Markdown. An editor that draws
+- The title of a call that is neither a shell's nor an edit's (a read's
+  path, a pattern, a URL, a tool's name) goes to the editor with a
+  backslash before each character that starts Markdown (`\[`, `\_`,
+  `` \` ``, `\<`, and `#`, `>`, `-` at a line's start) and each that
+  smart punctuation would change (`\'`, `\"`, `\-\-`, `\.\.\.`), as Zed
+  draws it as Markdown with smart punctuation. An editor that draws such
   a title as plain text shows those backslashes. A shell's title goes as
-  it is: Zed draws it as plain text.
+  it is, as Zed draws it as plain text, and so does an edit's or a
+  write's, which Zed escapes itself.
 - In an editor's permission dialog, why haest asks (an ask's
   description, which a mod writes) and an ask's command or file go as
   Markdown code blocks, so an HTML comment or a link reference
