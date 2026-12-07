@@ -177,9 +177,9 @@ fn what_arrives_while_a_quit_is_decided_waits() {
 
 /// With `max_agent_turns = 1`, a peer's input runs as a turn by itself and
 /// the next one is held for the human's next message: one Ctrl+D is warned
-/// of it, as of anything that waits, and the next quits with no turn run
-/// for it (review B1: the held input was not counted, so one Ctrl+D quit
-/// and dropped it unwarned).
+/// of it, as of anything that waits, in words that offer no Enter for it,
+/// and the next quits with no turn run for it (review B1: the held input
+/// was not counted, so one Ctrl+D quit and dropped it unwarned).
 #[test]
 fn what_the_gate_holds_is_warned_of_at_a_quit() {
     let home = Home::new("line-wake-held");
@@ -220,7 +220,10 @@ fn what_the_gate_holds_is_warned_of_at_a_quit() {
     let held = pty.wait_for(SHOWS, |s| s.contains("haest is holding messages"));
     assert!(held, "the second was not held:\n{}", pty.screen());
     pty.type_keys("\x04");
-    shown(&pty, "1 message(s) for haest have not run yet");
+    shown(
+        &pty,
+        "Messages haest holds for your next message have not run yet",
+    );
     pty.type_keys("\x04");
     assert!(child.exits(Duration::from_secs(20)), "{}", pty.screen());
     assert_eq!(model.requests().len(), 2, "a turn ran:\n{}", pty.screen());

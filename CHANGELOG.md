@@ -376,6 +376,7 @@ below).
   not yet read.
 - haest-tools: `AgentTurnGate::held()`, how many turns' texts the gate
   holds until the human posts: what closing the conversation would drop.
+  haest-runtime: `InboxQueue::held()`, the same for the inbox's gate.
 
 ### Breaking changes
 
@@ -780,8 +781,10 @@ below).
   snapshot does for every front end (`queued`), so that quit is held back
   once with "N message(s) for haest have not run yet", as for a background
   job's end. What the `max_agent_turns` gate holds for your next message
-  counts too: it was dropped unwarned (review B1). `haest attach` is unchanged: Ctrl+D there detaches, and the
-  background session runs what waits.
+  counts too, which one Ctrl+D dropped unwarned: the warning says it runs
+  with your next message, not on Enter, and gives no count of it (one held
+  message can carry several arrivals). `haest attach` is unchanged: Ctrl+D
+  there detaches, and the background session runs what waits.
 - haest-cli: `haest attach` said "Input from another program waits: haest
   runs it when you press Enter." when another program's input was queued
   in the session, though the background session runs it by itself. It no
