@@ -134,7 +134,7 @@ async fn a_disabled_tool_stays_offered_and_is_refused_before_any_mod_until_enabl
     let mut rt = conversation(&fs, hardcoded(), &model, &counts, Resume::New).await;
 
     rt.slash("/disable-tool Probe", &Default::default()).await;
-    assert_eq!(rt.disabled_tools(), ["Probe"]);
+    assert_eq!(rt.refused_tools(), ["Probe"]);
     turn(&mut rt).await;
     assert_eq!(counts.ran(), 0, "a refused call never runs");
     assert_eq!(
@@ -147,7 +147,7 @@ async fn a_disabled_tool_stays_offered_and_is_refused_before_any_mod_until_enabl
     assert!(offered(1), "the refused tool stays in the list");
 
     rt.slash("/enable-tool Probe", &Default::default()).await;
-    assert!(rt.disabled_tools().is_empty());
+    assert!(rt.refused_tools().is_empty());
     turn(&mut rt).await;
     assert_eq!((counts.ran(), counts.asked()), (1, 1));
     assert_eq!(results(&rt, "Probe"), [true, false]);
@@ -160,22 +160,23 @@ async fn the_refused_tools_are_saved_with_the_session_and_come_back_on_resume() 
     let fs = Arc::new(MemFs::new());
     let rt = conversation(&fs, hardcoded(), &model, &counts, Resume::New).await;
     assert!(
-        rt.disabled_tools().is_empty(),
+        rt.refused_tools().is_empty(),
         "a new session refuses nothing"
     );
-    rt.disable_tool("Probe").unwrap();
-    rt.disable_tool("Read").unwrap();
-    rt.enable_tool("Read").unwrap();
+    assert_eq!(rt.set_tool_refused("Probe", true), Ok(true));
+    assert_eq!(rt.set_tool_refused("Read", true), Ok(true));
+    assert_eq!(rt.set_tool_refused("Read", true), Ok(false), "no change");
+    assert_eq!(rt.set_tool_refused("Read", false), Ok(true));
     drop(rt);
 
     // A /clear keeps them, in the new session's file too.
     let mut rt = conversation(&fs, hardcoded(), &model, &counts, Resume::Latest).await;
     rt.clear().await.unwrap();
-    assert_eq!(rt.disabled_tools(), ["Probe"]);
+    assert_eq!(rt.refused_tools(), ["Probe"]);
     drop(rt);
 
     let rt = conversation(&fs, hardcoded(), &model, &counts, Resume::Latest).await;
-    assert_eq!(rt.disabled_tools(), ["Probe"]);
+    assert_eq!(rt.refused_tools(), ["Probe"]);
 }
 
 #[tokio::test]
@@ -197,7 +198,7 @@ async fn a_subagent_is_held_to_the_refused_tools() {
         ..hardcoded()
     };
     let mut rt = conversation(&fs, settings, &model, &counts, Resume::New).await;
-    rt.disable_tool("Probe").unwrap();
+    rt.set_tool_refused("Probe", true).unwrap();
     turn(&mut rt).await;
     assert_eq!(model.requests().len(), 4, "the subagent ran");
     assert_eq!((counts.ran(), counts.asked()), (0, 0));
@@ -209,14 +210,14 @@ async fn an_unknown_name_is_an_error_that_lists_the_real_tools() {
     let counts = Counts::default();
     let fs = Arc::new(MemFs::new());
     let mut rt = conversation(&fs, hardcoded(), &model, &counts, Resume::New).await;
-    let err = rt.disable_tool("Nope").unwrap_err();
+    let err = rt.set_tool_refused("Nope", true).unwrap_err();
     assert_eq!(err.name, "Nope");
     assert!(err.known.iter().any(|n| n == "Probe"), "{:?}", err.known);
     assert!(err.known.iter().any(|n| n == "Read"), "{:?}", err.known);
-    assert!(rt.enable_tool("Nope").is_err());
+    assert!(rt.set_tool_refused("Nope", false).is_err());
 
     // `ask` is ANVIL, no tool: nothing is refused, and the human is told.
     rt.slash("/disable-tool ask", &Default::default()).await;
-    assert!(rt.disabled_tools().is_empty());
+    assert!(rt.refused_tools().is_empty());
     assert!(!rt.ui().warnings().is_empty());
 }

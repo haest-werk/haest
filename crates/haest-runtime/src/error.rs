@@ -138,9 +138,8 @@ pub enum WakeError {
     Read(#[source] io::Error),
 }
 
-/// A tool name [`Runtime::disable_tool`](crate::Runtime::disable_tool) or
-/// [`Runtime::enable_tool`](crate::Runtime::enable_tool) was handed that the
-/// conversation has no tool of.
+/// A tool name [`Runtime::set_tool_refused`](crate::Runtime::set_tool_refused)
+/// was handed that the conversation has no tool of.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("no tool \"{name}\" here; the tools are: {}", known.join(", "))]
 #[non_exhaustive]

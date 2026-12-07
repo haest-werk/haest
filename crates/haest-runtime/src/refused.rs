@@ -1,6 +1,6 @@
-//! The tools the human refused for the session (`/disable-tool`, D92):
+//! The tools the human refused for the conversation (`/disable-tool`, D92):
 //! [`RefusedTools`], the set every agent of the conversation reads at each
-//! call, and [`Runtime::disable_tool`] / [`Runtime::enable_tool`].
+//! call, and [`Runtime::set_tool_refused`].
 //!
 //! A refused tool stays in the list the model is offered, byte for byte, so
 //! the provider's prompt cache (whose prefix holds the tool list) is kept;
@@ -110,49 +110,36 @@ impl ToolWrapper for Guarded {
 }
 
 impl<U> Runtime<U> {
-    /// The tools refused for this session ([`disable_tool`](Self::disable_tool)),
-    /// sorted by name.
-    pub fn disabled_tools(&self) -> Vec<String> {
+    /// The tools refused for the conversation
+    /// ([`set_tool_refused`](Self::set_tool_refused)), sorted by name.
+    pub fn refused_tools(&self) -> Vec<String> {
         self.refused.names()
     }
 
-    /// Refuse `name` for the rest of the session, main's calls and every
-    /// subagent's alike: the tool stays offered to the model (so its prompt
-    /// cache holds), and each call of it is answered as refused before any
-    /// mod or approval is asked. Saved with the session. Returns whether it
-    /// was not refused before.
+    /// Refuse `name` (`refused`) or take a refusal back (`!refused`), from
+    /// the next call on. A refused tool stays offered to the model (so its
+    /// prompt cache holds), and each call of it, main's, a subagent's or a
+    /// Code program's, is answered as refused before any mod or approval is
+    /// asked. The set is the conversation's: saved with the session, kept
+    /// by a [`clear`](Self::clear). Returns whether it changed anything.
+    ///
+    /// Not [`Mod::disabled_tools`](haest_mods::Mod::disabled_tools), which
+    /// hides a tool: gone from the list the model is offered.
     ///
     /// # Errors
     ///
-    /// [`UnknownTool`] when the conversation has no tool of that name.
-    pub fn disable_tool(&self, name: &str) -> Result<bool, UnknownTool> {
-        self.known(name)?;
-        Ok(self.switch(name, true))
-    }
-
-    /// Take back a [`disable_tool`](Self::disable_tool): `name` is called as
-    /// before from the next call on. Returns whether it was refused.
-    ///
-    /// # Errors
-    ///
-    /// [`UnknownTool`] when `name` is neither refused nor a tool of the
-    /// conversation. A refused tool that has gone since (its MCP server
-    /// left) is taken back all the same.
-    pub fn enable_tool(&self, name: &str) -> Result<bool, UnknownTool> {
-        if self.refused.has(name) {
-            return Ok(self.switch(name, false));
+    /// [`UnknownTool`] when the conversation has no tool `name`. Taking
+    /// back the refusal of a tool that has gone since (its MCP server left)
+    /// is no error.
+    pub fn set_tool_refused(&self, name: &str, refused: bool) -> Result<bool, UnknownTool> {
+        if refused || !self.refused.has(name) {
+            self.known(name)?;
         }
-        self.known(name)?;
-        Ok(false)
-    }
-
-    /// `name` refused (`on`) or not, recorded when that changed anything.
-    fn switch(&self, name: &str, on: bool) -> bool {
-        let changed = self.refused.set(name, on);
+        let changed = self.refused.set(name, refused);
         if changed {
             self.refused.record(&self.hooks);
         }
-        changed
+        Ok(changed)
     }
 
     /// Ok when the conversation offers a tool `name` (a deferred one too).
@@ -171,7 +158,7 @@ impl<U> Runtime<U> {
 /// `/disable-tool [name]`: refuse `name`; with no name, list what is refused.
 pub(crate) fn disable<U: Ui>(rt: &Runtime<U>, name: &str) {
     if name.is_empty() {
-        let off = rt.disabled_tools();
+        let off = rt.refused_tools();
         let text = if off.is_empty() {
             "No tool is disabled for this session.".to_string()
         } else {
@@ -179,7 +166,7 @@ pub(crate) fn disable<U: Ui>(rt: &Runtime<U>, name: &str) {
         };
         return rt.hooks().info(&text);
     }
-    match rt.disable_tool(name) {
+    match rt.set_tool_refused(name, true) {
         Ok(true) => rt.hooks().info(&format!(
             "{name} is disabled for this session: every call of it is refused. /enable-tool {name} takes it back."
         )),
@@ -195,7 +182,7 @@ pub(crate) fn enable<U: Ui>(rt: &Runtime<U>, name: &str) {
             "Usage: /enable-tool <name>. /disable-tool lists the tools disabled for this session.",
         );
     }
-    match rt.enable_tool(name) {
+    match rt.set_tool_refused(name, false) {
         Ok(true) => rt.hooks().info(&format!("{name} is enabled again.")),
         Ok(false) => rt.hooks().info(&format!("{name} was not disabled.")),
         Err(e) => not_a_tool(rt, &e),

@@ -467,7 +467,7 @@ impl<U> Runtime<U> {
 
     /// A fresh session (the human's /clear): new id, new file, empty history
     /// and task list, on the same model, effort and refused tools
-    /// ([`disable_tool`](Self::disable_tool)); the ledger (the spend so
+    /// ([`set_tool_refused`](Self::set_tool_refused)); the ledger (the spend so
     /// far) carries over. The old session stays on disk and still resumes:
     /// this run holds the new one from now on, and lets the old one go.
     ///

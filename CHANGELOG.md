@@ -78,11 +78,12 @@ below).
   rewind to a message before it drops it, as it drops a compaction
   (Breaking changes, below).
 - haest-runtime: `/disable-tool <name>` and `/enable-tool <name>` (D92), and
-  `Runtime::disable_tool`, `Runtime::enable_tool` and
-  `Runtime::disabled_tools` under them. A disabled tool stays in the list the
-  model is offered (so the provider's prompt cache holds) and every call of
-  it, main's, a subagent's or a Code program's, is answered as refused
-  before any mod or approval is asked. `/disable-tool` alone lists them. The
+  `Runtime::set_tool_refused` and `Runtime::refused_tools` under them. A
+  refused tool stays in the list the model is offered (so the provider's
+  prompt cache holds) and every call of it, main's, a subagent's or a Code
+  program's, is answered as refused before any mod or approval is asked.
+  This is not haest-mods' `Mod::disabled_tools`, which hides a tool from the
+  list. `/disable-tool` alone lists the refused ones. The
   set is the conversation's: a `/clear` keeps it and the session file saves
   it, so a resume does too. A name the conversation has no tool of is the
   new `UnknownTool` error, which lists the real ones. `ask` is no tool here:
