@@ -8,7 +8,8 @@ use ratatui_core::{
     layout::{Position, Rect},
     style::Style,
 };
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
 
 use super::Composer;
 use crate::{markdown, palette, render::inert, tui::transcript::ratatui_style};
@@ -29,50 +30,51 @@ pub(in crate::tui) struct Layout {
     caret: (usize, u16),
 }
 
+/// The columns a character (a grapheme cluster) takes in the pane: drawn
+/// inert, one with an escaped part takes its escape's.
+pub(super) fn columns(cluster: &str) -> usize {
+    inert(cluster).width()
+}
+
 impl Composer {
-    /// Its layout at `width` columns. Characters are measured as the
-    /// terminal draws them: a character that takes no column of its own (a
-    /// variation selector) goes with the one before it and is measured
-    /// with it (`⚠️` takes two columns), and the two go to the next row
-    /// together. Each row's width is kept as it grows, so the text is gone
-    /// through once.
+    /// Its layout at `width` columns. The text goes a character (a grapheme
+    /// cluster) at a time, measured as the terminal draws it (`⚠️`, a sign
+    /// and a variation selector, takes two columns; so does a flag, two
+    /// code points of one column each), and a character that does not fit
+    /// at the end of a row goes to the next one whole. Each row's width is
+    /// kept as it grows, so the text is gone through once.
     pub(in crate::tui) fn layout(&self, width: u16) -> Layout {
         let room = usize::from(width.saturating_sub(LEAD).max(1));
         let mut rows = vec![String::new()];
-        // The last row's width; where its last character (with what goes
-        // with it) starts, and its width.
+        // The last row's width.
         let mut column = 0;
-        let mut last = (0, 0);
         let mut caret = None;
-        for (i, c) in self.text.char_indices() {
-            if c == '\n' {
-                if i == self.caret {
-                    caret = Some((rows.len() - 1, column));
+        for (i, cluster) in self.text.grapheme_indices(true) {
+            // Before the first character at or after the caret: after the
+            // one it is inside, while what was just typed joins one.
+            let caret_here = caret.is_none() && i >= self.caret;
+            // A CR before a newline is in its cluster: shown, then the row ends.
+            if let Some(cr) = cluster.strip_suffix('\n') {
+                let row = rows.len() - 1;
+                if caret_here {
+                    caret = Some((row, column));
                 }
+                rows[row].push_str(&inert(cr));
                 rows.push(String::new());
-                (column, last) = (0, (0, 0));
+                column = 0;
                 continue;
             }
-            let mut buf = [0; 4];
-            let shown = inert(c.encode_utf8(&mut buf));
-            let row = rows.len() - 1;
-            let joins = c.width() == Some(0) && !rows[row].is_empty();
-            let start = if joins { last.0 } else { rows[row].len() };
-            rows[row].push_str(&shown);
-            let wide = rows[row][start..].width();
-            let before = if joins { column - last.1 } else { column };
-            // Where it starts: its row and column, and its byte in the row.
-            let (at, start) = if before > 0 && before + wide > room {
-                let next = rows[row].split_off(start);
-                rows.push(next);
-                ((row + 1, 0), 0)
-            } else {
-                ((row, before), start)
-            };
-            if i == self.caret {
-                caret = Some(at);
+            let wide = columns(cluster);
+            if column > 0 && column + wide > room {
+                rows.push(String::new());
+                column = 0;
             }
-            (column, last) = (at.1 + wide, (start, wide));
+            let row = rows.len() - 1;
+            if caret_here {
+                caret = Some((row, column));
+            }
+            rows[row].push_str(&inert(cluster));
+            column += wide;
         }
         let caret = caret.unwrap_or_else(|| {
             if column >= room {

@@ -62,6 +62,10 @@ two-face = { version = "0.5.3", default-features = false, features = ["syntect-f
 # Columns on a terminal, CJK and emoji wide: tables, wrapping, the pane's
 # caret.
 unicode-width = "0.2.3"
+# Grapheme clusters: the pane's caret moves and deletes by the character a
+# terminal draws (a flag, an emoji and its skin tone, `e` and its accent), as
+# the line prompt's does. Already in the build, through ratatui-core.
+unicode-segmentation = { version = "1.13.3", default-features = false }
 # The status reported to the terminal (OSC 7501) carries its text as base64.
 base64 = "0.22"
 # ANVIL blocks in the answer (anvil.rs): the parser, the field checks, the

@@ -156,3 +156,5 @@ fn a_wide_emoji_takes_the_columns_the_terminal_gives_it() {
     // Two columns for the prompt, twenty for the text.
     assert_eq!(composer.layout(22).height(), 2);
 }
+
+mod clusters;

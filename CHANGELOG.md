@@ -297,6 +297,16 @@ below).
 
 ### Fixes
 
+- haest-cli: the TUI's composer moved and deleted a code point at a time, not
+  a character as the terminal draws it (a grapheme cluster). Backspace after
+  🇸🇪 left a lone 🇸 and after 👍🏽 left 👍; Left, Right, Delete, Ctrl+B,
+  Ctrl+F and Ctrl+D stopped inside such a character, so in a path pasted from
+  macOS's Finder (`é` as `e` and an accent) a letter typed after Left went
+  between the two and took the accent. Up and Down kept the column in code
+  points, landing elsewhere on a line of CJK or emoji, and a character at a
+  row's end could be split across two rows (a flag's halves, an emoji and its
+  skin tone). All of them now go by grapheme cluster, as the line prompt
+  does, and Up and Down keep the column as drawn.
 - haest-runtime: `/compact` said nothing until the summary was written, which
   takes tens of seconds on a long conversation, and no turn runs meanwhile, so
   the terminal looked hung. It says "Compacting the conversation..." first
