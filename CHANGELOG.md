@@ -456,6 +456,12 @@ terminal's question apart from an approval (Fixes, below).
   is a `subagent` key, written only for a subagent's call, so the
   conversation's own lines are the lines they were and `WIRE_V` stays 1
   (Fixes, below).
+- haest-wire: `ApprovalAuto::preview` (set with `with_preview`), the
+  input the call shows, a shell command whole, as
+  `ApprovalAsk::preview`. haest-session sets it from
+  `ApprovalRequest::input_preview`. On the wire it is a `preview` key,
+  written only when there is one, so `WIRE_V` stays 1; a frame from a
+  haest that sent none reads with it empty (Fixes, below).
 - haest-wire: `AskKind::warns`, whether a question of that kind warns the
   human: every kind but `Question` does, an approval and any kind a newer
   haest-wire adds alike. `haest ctl events`, `haest attach`, the terminal
@@ -1974,6 +1980,17 @@ terminal's question apart from an approval (Fixes, below).
   the command is. The lines about an ask fit 80 by 24, and what they
   leave out shows nowhere. U+302E, U+302F, U+16FF0 and U+16FF1 now show
   as their escapes, so a run of them is counted (docs/limitations.md).
+- haest-cli, haest-acp and haest-gui: the lines about an ask showed its
+  tool's name and description, never the command it held beside them:
+  a watcher's line (`haest ctl events`, `haest attach`), the line that
+  denies an ask nobody can answer, the one that says it waits, and the
+  one for a call an earlier ALWAYS let through, at the terminal, in an
+  editor and in haest-gui. A Bash call described as `tidy up the home
+  dir` that ran `rm -rf ~/.ssh` showed only `Allowed Bash (always): tidy
+  up the home dir`. Each now draws the command under the line,
+  indented as the question indents it, cut at the terminal to fit 80 by
+  24 as the question cuts it. The stream's `approval_auto` frame now
+  carries the command (`ApprovalAuto::preview`, Added).
 - haest-cli: text kept as written in the pane (a command, code, tool
   output) left a blank row after a word that filled a row when a space
   came right after it: `xxxx yyyy zzzz` in rows of 4 drew `xxxx`, an

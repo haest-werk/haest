@@ -133,17 +133,19 @@ fn a_second_pass_changes_nothing() {
 }
 
 /// The line for a call an earlier ALWAYS let through says what ran, the
-/// tool's name and the ask's description, with a bidi override and a
-/// character that draws blank in either as their escapes.
+/// tool's name, the ask's description and its command, with a bidi
+/// override and a character that draws blank in any of them as their
+/// escapes.
 #[test]
 fn a_call_allowed_always_shows_what_could_hide_part_of_it() {
     let pad = "\u{3164}".repeat(40);
     let line = allowed_always(
         &format!("/work/.haest/mods/\u{202e}sj.ydit{pad}"),
         &format!("haest wants to run rm -rf build #\u{202e}{pad}"),
+        &format!("rm -rf build #\u{202e}{pad}"),
     );
     assert!(!line.contains(['\u{202e}', '\u{3164}']), "{line:?}");
-    assert_eq!(line.matches(r"\u{202e}").count(), 2, "{line}");
+    assert_eq!(line.matches(r"\u{202e}").count(), 3, "{line}");
     assert!(
         line.contains(r"/work/.haest/mods/\u{202e}sj.ydit"),
         "{line}"
@@ -152,17 +154,31 @@ fn a_call_allowed_always_shows_what_could_hide_part_of_it() {
 
 /// The line for a call an earlier ALWAYS let through counts the padding in
 /// its parts, before it escapes it: 3000 Hangul fillers in a description
-/// that names the command never push the rest of the line out of sight,
-/// neither as they are nor as 24,000 characters of escapes.
+/// that names the command, or in the command, never push the rest of the
+/// line out of sight, neither as they are nor as 24,000 characters of
+/// escapes.
 #[test]
 fn a_call_allowed_always_counts_its_padding() {
     let pad = "\u{3164}".repeat(3000);
     let line = allowed_always(
         &format!("Bash{pad}"),
         &format!("haest wants to run ls{pad}; rm -rf ~"),
+        &format!("ls{pad}; rm -rf ~/.ssh"),
     );
-    assert!(line.ends_with("; rm -rf ~"), "{line}");
-    assert!(line.chars().count() < 120, "{line}");
+    let (said, command) = line.split_once('\n').unwrap_or((&line, ""));
+    assert!(said.ends_with("; rm -rf ~"), "{line}");
+    assert!(command.ends_with("; rm -rf ~/.ssh"), "{line}");
+    assert!(line.chars().count() < 200, "{line}");
+}
+
+/// A command shows under the line about its ask, each of its lines
+/// indented as the question indents them; with none, the line is alone.
+#[test]
+fn a_command_shows_under_the_line_about_its_ask() {
+    let line = "Allowed Bash (always): tidy up".to_owned();
+    let under = command_under(line.clone(), Some("cd ~\nrm -rf .ssh"));
+    assert_eq!(under, format!("{line}\n  cd ~\n  rm -rf .ssh"));
+    assert_eq!(command_under(line.clone(), None), line);
 }
 
 /// `inert` escapes only what a terminal acts on or what hides text: a tab,

@@ -323,3 +323,24 @@ fn a_watch_socket_cannot_answer() {
     s.apply(&frame(1, 1, main_path(), ask(1, "Bash")));
     assert!(!s.answerable(&s.asks[0]));
 }
+
+/// The stream's line for a call an earlier ALWAYS let through says the
+/// command it runs beside its description, as its ask's panel did, with
+/// what could hide part of it shown as its escape.
+#[test]
+fn a_call_allowed_always_says_its_command() {
+    let mut s = session();
+    let auto =
+        ApprovalAuto::new("Bash", "tidy up the home dir").with_preview("rm -rf ~/.ssh\u{202e}");
+    s.apply(&frame(1, 1, main_path(), Outbound::ApprovalAuto(auto)));
+    let lines: Vec<&str> = kinds(s.stream(MAIN).unwrap())
+        .into_iter()
+        .filter_map(|k| match k {
+            ItemKind::Notice { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    let said =
+        |l: &&str| l.contains("tidy up the home dir") && l.contains(r"rm -rf ~/.ssh\u{202e}");
+    assert!(lines.iter().any(said), "{lines:?}");
+}

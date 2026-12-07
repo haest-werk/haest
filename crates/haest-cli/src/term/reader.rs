@@ -95,9 +95,9 @@ impl Reader {
         let _ = self.wanted.subscribe().wait_for(|n| *n > 0).await;
     }
 
-    /// The terminal, for the approval ask `what` (its text, as said): at
-    /// once when nobody reads it, else once its reader lets go, the ask
-    /// said (`say`) to wait where `term` knows why
+    /// The terminal, for an approval ask: at once when nobody reads it,
+    /// else once its reader lets go, the ask said to wait (`waits`, given
+    /// when it is asked) where `term` knows why
     /// ([`Renderer::ask_waits`](crate::render::Renderer::ask_waits)).
     /// Meanwhile it is wanted: an open prompt that wakes gives way to it
     /// ([`Self::wanted`]), so it is asked with no key pressed. One held in
@@ -106,8 +106,7 @@ impl Reader {
     pub(crate) async fn for_ask(
         &self,
         term: &Mutex<Term>,
-        what: &str,
-        say: impl Fn(&str),
+        waits: impl Fn(&str),
     ) -> MutexGuard<'_, ()> {
         if let Ok(free) = self.stdin.try_lock() {
             return free;
@@ -115,9 +114,9 @@ impl Reader {
         // Wanted before the reader is looked at: a prompt that opens after
         // the look sees it wanted.
         let _wanting = Wanting::new(&self.wanted);
-        let waits = term.lock().unwrap().ask_waits();
-        if let Some(when) = waits {
-            say(&format!("{what} -- {when}."));
+        let why = term.lock().unwrap().ask_waits();
+        if let Some(when) = why {
+            waits(when);
             return self.stdin.lock().await;
         }
         // One wait, kept in line: the prompt's next read asks after it.
@@ -128,7 +127,7 @@ impl Reader {
                 () = tokio::time::sleep(SEARCH_LOOK) => {}
             }
             if term.lock().unwrap().keep_reading() {
-                say(&format!("{what} -- {AT_ENTER}."));
+                waits(AT_ENTER);
                 return free.await;
             }
         }

@@ -5,6 +5,7 @@ use std::{io::Write, time::Instant};
 
 use haest::{
     LoopEvent,
+    mods::ApprovalRequest,
     session::{Body, Frame},
     wire::{Answer, Answerer, Outbound, State, encode_line},
 };
@@ -114,12 +115,10 @@ impl<O: Write, E: Write> Renderer<O, E> {
             // as the conversation's own terminal shows it. There the ask
             // is its own question, drawn as one, and given up with it.
             (Outbound::ApprovalAsk(a), _) if self.watching => {
-                let (tool, what) = about(&a.tool_name, &a.description);
-                let ask = a.ask;
-                self.notice(
-                    Level::Warning,
-                    &format!("{tool} asks for approval: {what} (ask {ask})"),
-                );
+                let parts = about(&asked(&a.tool_name, &a.description, &a.preview));
+                let (tool, what, ask) = (&parts.name.text, &parts.what.text, a.ask);
+                let line = format!("{tool} asks for approval: {what} (ask {ask})");
+                self.notice(Level::Warning, &parts.under(line));
             }
             (Outbound::ApprovalWithdrawn { ask }, _) if self.watching => {
                 self.note(Tone::Dim, &format!("(approval ask {ask} withdrawn)"));
@@ -128,7 +127,8 @@ impl<O: Write, E: Write> Renderer<O, E> {
                 self.approval_answered(*ask, *answer, *by);
             }
             (Outbound::ApprovalAuto(a), _) => {
-                self.notice(Level::Info, &allowed(&a.tool_name, &a.description));
+                let req = asked(&a.tool_name, &a.description, &a.preview);
+                self.notice(Level::Info, &allowed(&req));
             }
             (Outbound::SubagentStarted(s), Some(id)) => {
                 let (level, text) = self.agents.started(id, &s.name, &s.parent, &s.description);
@@ -188,6 +188,13 @@ impl<O: Write, E: Write> Renderer<O, E> {
         };
         self.notice(Level::Info, text);
     }
+}
+
+/// The ask a frame about one tells of: `tool_name`'s, saying `description`,
+/// its input shown as `preview`, as the lines about an ask draw it
+/// ([`about`]).
+fn asked(tool_name: &str, description: &str, preview: &str) -> ApprovalRequest {
+    ApprovalRequest::new(tool_name, description).with_input_preview(preview)
 }
 
 #[cfg(test)]

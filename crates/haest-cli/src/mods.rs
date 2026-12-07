@@ -61,10 +61,11 @@ impl TermPrompter {
     /// frame names it, so a peer knows the two are one ask).
     async fn ask(&self, req: &ApprovalRequest, approval: Option<u64>) -> ApprovalAnswer {
         if let Err(why) = self.interactive {
-            let (tool, what) = about(&req.tool_name, &req.description);
-            self.ui.refused(&format!(
+            let parts = about(req);
+            let (tool, what) = (&parts.name.text, &parts.what.text);
+            self.ui.refused(&parts.under(format!(
                 "Denied {tool}: {what} -- approval needed and {why} (--approvals=false turns approvals off)."
-            ));
+            )));
             return ApprovalAnswer::Deny;
         }
         let ui = &self.ui;
@@ -86,9 +87,14 @@ pub(crate) async fn at_the_terminal<'a>(
     say: impl Fn(&str),
     ask: impl FnOnce(&str, Asked) -> Answering<'a>,
 ) -> ApprovalAnswer {
-    let (tool, what) = about(&req.tool_name, &req.description);
-    let waiting = format!("{tool} waits for your approval: {what}");
-    let _terminal = reader.for_ask(term, &waiting, say).await;
+    let parts = about(req);
+    let (tool, what) = (&parts.name.text, &parts.what.text);
+    let waiting = |when: &str| {
+        say(&parts.under(format!(
+            "{tool} waits for your approval: {what} -- {when}."
+        )));
+    };
+    let _terminal = reader.for_ask(term, waiting).await;
     // Nothing else reaches the screen until it is answered, or given up
     // (the read dropped: the guard lets go then too). The question fits the
     // terminal it is asked on, as it is when it is asked.
@@ -109,7 +115,7 @@ impl Prompter for TermPrompter {
     }
 
     fn auto_approved(&self, req: &ApprovalRequest) {
-        self.ui.info(&allowed(&req.tool_name, &req.description));
+        self.ui.info(&allowed(req));
     }
 }
 
@@ -323,6 +329,30 @@ mod tests {
             assert!(too_long::fits(&line), "{rows} rows: {line}");
             assert!(line.contains(&format!(": {start}")), "{line}");
             assert!(line.contains(end), "{line}");
+        }
+    }
+
+    /// Every line about an ask (the one that denies it, the one that says
+    /// it waits, the one for a call an ALWAYS let through) shows the
+    /// command it holds beside its description, as the question does, cut
+    /// to fit as the question cuts it ([`too_long::commands`]).
+    #[tokio::test]
+    async fn an_asks_lines_show_its_command() {
+        for (command, start, end) in too_long::commands() {
+            let req = ApprovalRequest::new("Bash", too_long::TIDY).with_input_preview(command);
+            let (_ui, refusing, mut stream) = terminal(Err(NoTerminal::Stdin));
+            assert_eq!(refusing.prompt(&req).await, ApprovalAnswer::Deny);
+            too_long::shows_command(&notice(&mut stream).await, start, end);
+
+            let (_ui, allowing, mut stream) = terminal(Ok(()));
+            allowing.auto_approved(&req);
+            too_long::shows_command(&notice(&mut stream).await, start, end);
+
+            let (ui, waiting, mut stream) = terminal(Ok(()));
+            let _reading = ui.reader.stdin().lock().await;
+            let asking = tokio::spawn(async move { waiting.prompt(&req).await });
+            too_long::shows_command(&notice(&mut stream).await, start, end);
+            asking.abort();
         }
     }
 }

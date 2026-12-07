@@ -579,8 +579,8 @@ Approval asks:
   than were drawn above loses their start. The question takes its rows
   from the size of the terminal it is asked on, when it is asked. The
   lines that deny an ask, say it waits, show it to a watcher, or tell of
-  a call an ALWAYS let through fit 80 by 24, and what they leave out
-  shows nowhere. A question a watcher draws (`haest ctl events`) is cut
+  a call an ALWAYS let through, its command under them, fit 80 by 24,
+  and what they leave out shows nowhere. A question a watcher draws (`haest ctl events`) is cut
   to the asking terminal's size, not the watcher's.
 - In an editor's permission dialog, an edit's or a write's diff is the
   file's own text at the file's real path, as the editor needs them to

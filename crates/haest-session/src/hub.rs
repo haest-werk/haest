@@ -274,6 +274,7 @@ impl Hub {
         let mut frame = haest_wire::ApprovalAuto::new(&req.tool_name, &req.description);
         frame.tool_call_id.clone_from(&req.tool_use_id);
         frame.subagent.clone_from(&req.subagent);
+        frame.preview.clone_from(&req.input_preview);
         frame.key.clone_from(&req.key);
         self.publish(Path::main(), Outbound::ApprovalAuto(frame))
     }

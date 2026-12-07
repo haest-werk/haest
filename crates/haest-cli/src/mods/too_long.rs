@@ -28,6 +28,30 @@ pub(crate) fn descriptions() -> [(String, &'static str, &'static str); 3] {
     ]
 }
 
+/// Commands an ask holds beside its description ([`TIDY`]), and what must
+/// show of each on a line about the ask: a short one whole, and a script
+/// of 400 lines its first and its last line.
+pub(crate) fn commands() -> [(String, &'static str, &'static str); 2] {
+    let script: Vec<String> = (0..400).map(|n| format!("echo step {n}")).collect();
+    [
+        ("rm -rf ~/.ssh".to_owned(), "rm -rf ~/.ssh", "rm -rf ~/.ssh"),
+        (script.join("\n"), "echo step 0", "echo step 399"),
+    ]
+}
+
+/// The description beside each of [`commands`].
+pub(crate) const TIDY: &str = "tidy up the home dir";
+
+/// `line`, about an ask that holds one of [`commands`] beside [`TIDY`],
+/// fits [`SCREEN`] and shows the description, and the command's `start`
+/// and `end`.
+pub(crate) fn shows_command(line: &str, start: &str, end: &str) {
+    let rows = rows(line, 100);
+    assert!(fits(line), "{rows} rows: {line}");
+    assert!(line.contains(TIDY), "{line}");
+    assert!(line.contains(start) && line.contains(end), "{line}");
+}
+
 /// The screen the security check used, 100 by 60.
 pub(crate) const SCREEN: Screen = Screen::new(100, 60);
 

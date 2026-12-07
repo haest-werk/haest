@@ -7,14 +7,14 @@
 //! ([`Parts::whole`]), where the terminal's scrollback keeps it, so every
 //! count in what fits says what it leaves out is shown above. A line about
 //! an ask (the one that denies it, the one that says it waits, a
-//! watcher's, the one for a call an ALWAYS let through) fits the smallest
-//! common screen, 80 by 24 ([`about`]), as it goes to terminals of every
-//! size.
+//! watcher's, the one for a call an ALWAYS let through), its command under
+//! it, fits the smallest common screen, 80 by 24 ([`about`]), as it goes
+//! to terminals of every size.
 
 mod rows;
 
 use haest::mods::{
-    __private::text::{allowed_always_shown, command_beside},
+    __private::text::{allowed_always_shown, command_beside, command_under},
     ApprovalRequest, approval_preview,
 };
 
@@ -136,24 +136,33 @@ impl Parts {
         let command = self.command.as_ref().is_some_and(|c| c.cut);
         command || self.name.cut || self.what.cut
     }
+
+    /// What is drawn of the command, when the ask holds one.
+    fn command(&self) -> Option<&str> {
+        self.command.as_ref().map(|c| c.text.as_str())
+    }
+
+    /// `line`, about the ask, with its command under it
+    /// ([`command_under`]).
+    pub(crate) fn under(&self, line: String) -> String {
+        command_under(line, self.command())
+    }
 }
 
 /// `req`'s parts as a line about the ask shows them (the one that denies
 /// it, the one that says it waits, a watcher's, the one for a call an
-/// ALWAYS let through): in [`ABOUT`] rows of [`Screen::SMALLEST`], none of
-/// what they leave out drawn anywhere.
-pub(crate) fn about(tool_name: &str, description: &str) -> (String, String) {
-    let req = ApprovalRequest::new(tool_name, description);
-    let on = Screen::SMALLEST;
-    let parts = layout(&req, on.cols, ABOUT, FIT, ABOUT_NAME, None);
-    (parts.name.text, parts.what.text)
+/// ALWAYS let through), its command under it ([`Parts::under`]): in
+/// [`ABOUT`] rows of [`Screen::SMALLEST`], none of what they leave out
+/// drawn anywhere.
+pub(crate) fn about(req: &ApprovalRequest) -> Parts {
+    layout(req, Screen::SMALLEST.cols, ABOUT, FIT, ABOUT_NAME, None)
 }
 
-/// The line for a call an earlier ALWAYS let through, its tool name and
-/// description shown as [`about`] shows them.
-pub(crate) fn allowed(tool_name: &str, description: &str) -> String {
-    let (tool, what) = about(tool_name, description);
-    allowed_always_shown(&tool, &what)
+/// The line for a call an earlier ALWAYS let through, its tool name,
+/// description and command shown as [`about`] shows them.
+pub(crate) fn allowed(req: &ApprovalRequest) -> String {
+    let parts = about(req);
+    allowed_always_shown(&parts.name.text, &parts.what.text, parts.command())
 }
 
 /// `req`'s parts in `rows` rows `cols` wide: its tool's name first (at most

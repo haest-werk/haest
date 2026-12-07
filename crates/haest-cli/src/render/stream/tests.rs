@@ -394,6 +394,28 @@ fn a_watchers_approval_ask_too_long_for_the_screen_fits_it() {
     }
 }
 
+/// A watcher's line for an approval ask shows the command it holds beside
+/// its description, as the conversation's own terminal does, cut to fit
+/// as the question cuts it ([`too_long::commands`]).
+#[test]
+fn a_watchers_approval_ask_shows_its_command() {
+    for (command, start, end) in too_long::commands() {
+        let ask = ApprovalAsk::new(1, "Bash", too_long::TIDY, command);
+        too_long::shows_command(&watched(vec![Outbound::ApprovalAsk(ask)]), start, end);
+    }
+}
+
+/// The line for a call an earlier ALWAYS let through shows the command it
+/// runs beside its description, as its ask did, cut to fit as the question
+/// cuts it ([`too_long::commands`]).
+#[test]
+fn a_call_allowed_always_shows_its_command() {
+    for (command, start, end) in too_long::commands() {
+        let auto = ApprovalAuto::new("Bash", too_long::TIDY).with_preview(command);
+        too_long::shows_command(&watched(vec![Outbound::ApprovalAuto(auto)]), start, end);
+    }
+}
+
 /// The line for a call an earlier ALWAYS let through hides nothing of it
 /// either, at a watcher as at the conversation's own terminal.
 #[test]

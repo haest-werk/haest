@@ -149,8 +149,9 @@ async fn an_open_ask_dropped_unanswered_is_withdrawn() {
 }
 
 /// A call an earlier ALWAYS covers runs without an ask: the stream says so
-/// as a frame of its own, naming the call and what the ALWAYS covered, so a
-/// peer's record of what was allowed stays complete and opens no card.
+/// as a frame of its own, naming the call, the input it shows (the command
+/// that runs) and what the ALWAYS covered, so a peer's record of what was
+/// allowed stays complete and opens no card.
 #[tokio::test]
 async fn an_always_answered_call_is_a_frame_of_its_own() {
     let hub = Hub::new("s1");
@@ -169,12 +170,14 @@ async fn an_always_answered_call_is_a_frame_of_its_own() {
             auto.tool_name.as_str(),
             auto.tool_call_id.as_deref(),
             auto.description.as_str(),
+            auto.preview.as_str(),
             auto.key.as_deref()
         ),
         (
             "Bash",
             Some("call-7"),
             "remove the build dir",
+            "rm -rf build",
             Some("rm -rf build")
         )
     );

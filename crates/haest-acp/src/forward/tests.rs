@@ -253,6 +253,29 @@ async fn a_call_allowed_always_is_told_on_its_agents_session() {
     assert_eq!(notice_on("lost"), main);
 }
 
+/// The line for a call an earlier ALWAYS let through says the command it
+/// runs beside its description, as its ask did.
+#[tokio::test]
+async fn a_call_allowed_always_tells_its_command() {
+    let caps = ClientCaps {
+        notices: true,
+        ..ClientCaps::default()
+    };
+    let told = telling(caps, async |tell| {
+        let (tools, cwd) = (ToolSourceRef::new(Tools::new()), PathBuf::from("/w"));
+        let (shown, plan) = ((String::new(), None), Plan::new(vec![]));
+        let held = Announced::default();
+        let mut forward = Forwarder::new(tell.clone(), tools, cwd, held, shown, plan);
+        let auto = ApprovalAuto::new("Bash", "tidy up the home dir").with_preview("rm -rf ~/.ssh");
+        forward.main(&Body::Wire(Outbound::ApprovalAuto(auto)));
+    })
+    .await;
+    let notice = told.iter().find(|(_, u)| u["sessionUpdate"] == "notice");
+    let said = notice.map(|(_, u)| u.to_string()).unwrap_or_default();
+    assert!(said.contains("tidy up the home dir"), "{told:#?}");
+    assert!(said.contains("rm -rf ~/.ssh"), "{said}");
+}
+
 /// A write's result brings no content (its diff stays): when an ask put
 /// its own on the call, the call's diff is told again; when none did, the
 /// client still holds the diff, and nothing is told again.

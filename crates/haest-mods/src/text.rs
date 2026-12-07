@@ -104,20 +104,35 @@ pub fn command_beside<'p>(preview: &'p str, description: &str) -> Option<&'p str
 const SHELL_BLANKS: [char; 3] = [' ', '\t', '\n'];
 
 /// The line for a call an earlier ALWAYS let through without asking: the
-/// ask's tool name and description, which may hold the command, as
-/// [`approval_preview`]. Each part is counted before it is escaped: an
-/// escape is no padding, so a line made of escapes can no longer be.
+/// ask's tool name and description, which may hold the command, then the
+/// command it holds beside its description ([`command_beside`] of its
+/// `preview`) under it ([`command_under`]), each as [`approval_preview`].
+/// Each part is counted before it is escaped: an escape is no padding, so
+/// a line made of escapes can no longer be.
 #[must_use]
-pub fn allowed_always(tool_name: &str, description: &str) -> String {
-    allowed_always_shown(&approval_preview(tool_name), &approval_preview(description))
+pub fn allowed_always(tool_name: &str, description: &str, preview: &str) -> String {
+    let command = command_beside(preview, description).map(approval_preview);
+    let (tool, what) = (approval_preview(tool_name), approval_preview(description));
+    allowed_always_shown(&tool, &what, command.as_deref())
 }
 
-/// The line [`allowed_always`] makes, of a tool name and a description a
-/// host already shows as [`approval_preview`] does: haest-cli cuts them to
-/// fit a terminal too.
+/// The line [`allowed_always`] makes, of a tool name, a description and a
+/// command a host already shows as [`approval_preview`] does: haest-cli
+/// cuts them to fit a terminal too.
 #[must_use]
-pub fn allowed_always_shown(tool: &str, what: &str) -> String {
-    format!("Allowed {tool} (always): {what}")
+pub fn allowed_always_shown(tool: &str, what: &str, command: Option<&str>) -> String {
+    command_under(format!("Allowed {tool} (always): {what}"), command)
+}
+
+/// `line`, about an ask, then the `command` it holds (as a host shows it)
+/// on lines of their own under it, each indented by 2, as the terminal's
+/// question indents a command.
+#[must_use]
+pub fn command_under(line: String, command: Option<&str>) -> String {
+    match command {
+        Some(command) => format!("{line}\n  {}", command.replace('\n', "\n  ")),
+        None => line,
+    }
 }
 
 /// `text` with nothing in it a terminal acts on: every control character

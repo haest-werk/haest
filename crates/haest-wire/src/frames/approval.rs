@@ -127,6 +127,11 @@ pub struct ApprovalAuto {
     pub subagent: Option<String>,
     /// What the call does.
     pub description: String,
+    /// Its input for display, as [`ApprovalAsk::preview`]: a shell command
+    /// whole (it is what runs). Empty when the call shows none, and from a
+    /// haest of 0.11.1 or older, which sent none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub preview: String,
     /// What the `always` answer covered: the same tool with this key.
     /// None: the description.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -135,10 +140,11 @@ pub struct ApprovalAuto {
 
 impl ApprovalAuto {
     /// `tool_name`'s call, which does what `description` says, goes on
-    /// without an ask. It names no call, that of no subagent, and the
-    /// `always` answer covered the description, until
+    /// without an ask. It names no call, that of no subagent, shows no
+    /// input, and the `always` answer covered the description, until
     /// [`with_tool_call_id`](Self::with_tool_call_id),
-    /// [`with_subagent`](Self::with_subagent) and
+    /// [`with_subagent`](Self::with_subagent),
+    /// [`with_preview`](Self::with_preview) and
     /// [`with_key`](Self::with_key) say otherwise.
     pub fn new(tool_name: impl Into<String>, description: impl Into<String>) -> Self {
         Self {
@@ -146,8 +152,16 @@ impl ApprovalAuto {
             tool_call_id: None,
             subagent: None,
             description: description.into(),
+            preview: String::new(),
             key: None,
         }
+    }
+
+    /// The same, its input shown as `preview`.
+    #[must_use]
+    pub fn with_preview(mut self, preview: impl Into<String>) -> Self {
+        self.preview = preview.into();
+        self
     }
 
     /// The same, letting through the tool call `id`.
@@ -208,5 +222,22 @@ mod tests {
             assert_eq!(keys["toolCallId"], "call_0");
             assert_eq!(keys.get("subagent").and_then(Value::as_str), agent);
         }
+    }
+
+    /// A call an `always` let through says the input it shows, as its ask
+    /// did, and reads back so; a line from a haest that sent none reads
+    /// as showing none.
+    #[test]
+    fn a_call_let_through_says_its_preview_through_the_wire() {
+        let auto = ApprovalAuto::new("Bash", "tidy up").with_preview("rm -rf ~/.ssh");
+        let frame = Outbound::ApprovalAuto(auto);
+        let line = serde_json::to_string(&frame).unwrap();
+        assert!(line.contains(r#""preview":"rm -rf ~/.ssh""#), "{line}");
+        assert_eq!(serde_json::from_str::<Outbound>(&line).unwrap(), frame);
+        let old = r#"{"type":"approval_auto","toolName":"Bash","description":"tidy up"}"#;
+        let Outbound::ApprovalAuto(read) = serde_json::from_str(old).unwrap() else {
+            panic!("not an approval_auto: {old}");
+        };
+        assert_eq!(read, ApprovalAuto::new("Bash", "tidy up"));
     }
 }
