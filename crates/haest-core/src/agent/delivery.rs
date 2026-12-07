@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     agent::{
         Agent, AgentControl,
-        turn::{Turn, append},
+        turn::{Turn, append, timed_out},
     },
     caps::TurnCaps,
     deps::AgentHooks,
@@ -126,22 +126,19 @@ pub(crate) struct Delivery<'a> {
 const CANNOT_WAIT: &str = "This turn cannot wait: it is not a durable run.";
 
 impl Delivery<'_> {
-    /// Whether a call answered that the turn waits: no later call runs.
-    pub(crate) fn waiting(&self) -> bool {
-        *self.waiting
+    /// Whether no call starts now, the calls not started left with no
+    /// result: one answered that the turn waits (they run when it goes on),
+    /// a host suspended this durable run (the turn cancelled, and not by
+    /// the human's interrupt: the resume's redo plan answers them, as after
+    /// a kill), or the time cap cut the step ([`timed_out`]: the turn
+    /// answers them).
+    pub(crate) fn stopped(&self) -> bool {
+        *self.waiting || self.suspended() || timed_out(self.out_of_time, self.cancel)
     }
 
-    /// Whether a host suspended this durable run (the turn cancelled, and
-    /// not by the human's interrupt): a call not started yet is left with no
-    /// result, as a kill leaves it, and the resume's redo plan answers it.
-    pub(crate) fn suspended(&self) -> bool {
+    /// Whether a host suspended this durable run ([`stopped`](Self::stopped)).
+    fn suspended(&self) -> bool {
         suspended(self.journal.is_some(), self.cancel, self.control)
-    }
-
-    /// Whether the time cap cut the step: no call starts, and the turn
-    /// answers those that did not run.
-    pub(crate) fn out_of_time(&self) -> bool {
-        self.out_of_time.is_cancelled()
     }
 
     /// Whether `output` lands nothing: it asks to stay open

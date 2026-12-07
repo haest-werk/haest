@@ -288,7 +288,10 @@ async fn a_suspend_with_steering_queued_leaves_the_call_it_kept_from_starting_to
     let resumed = again.resume_durable(&key, &mut no_events()).await.unwrap();
     assert_eq!(resumed.served, Served::Resumed);
     let told = results_sent(&p2, 0);
-    assert_eq!((told[1].content.as_str(), told[1].is_error), ("Look:ok", false));
+    assert_eq!(
+        (told[1].content.as_str(), told[1].is_error),
+        ("Look:ok", false)
+    );
     assert_eq!(runs(&log), [run("Look", "c2", true)]);
     assert_eq!(agent.control().take_queued().as_deref(), Some("more"));
 }

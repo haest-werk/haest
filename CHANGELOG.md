@@ -301,14 +301,18 @@ below).
   `ResponsesProvider` and `ProviderRegistry` takes an `Option<Duration>`,
   `None` turning it off. haest-settings: `[timeouts] model_stall` defaults
   to `"2m"` (`TimeoutSettings::default`), and `"off"` turns it off.
-- haest-core: a turn's time cap (`TurnCaps::max_turn_time`, haest's
-  `max_turn_minutes` and `subagent_minutes`) now cuts the model call or the
-  tools running when it is reached, where it waited for the next step. The
-  cut call's spend is booked, a tool sees its `ToolContext::cancel` (and
-  `final_stop`, now set on every call the loop makes) and has five seconds
-  to give its own result; a call still without one is answered as cut off.
-  A turn with a time cap needs tokio's timer (`enable_time`, which
-  `#[tokio::main]` turns on).
+- haest-core: a turn's time cap (`TurnCaps::max_turn_time`: haest's
+  `max_turn_minutes` for the main agent, `subagent_minutes` for a subagent)
+  now cuts the step running when it is reached: its model call, a host hook
+  or its tools. Before, the cap was read only between steps, so a step ran
+  to its end. That holds for the main agent's own turn too: at
+  `max_turn_minutes` the step in flight is cut there, where it used to
+  finish first. The cut call's spend is booked, a tool sees its
+  `ToolContext::cancel` (and `final_stop`, now set on every call the loop
+  makes) and has five seconds to give its own result; a call still without
+  one is answered as cut off. A durable run resumed past its cap runs no
+  call again. A turn with a time cap needs tokio's timer (`enable_time`,
+  which `#[tokio::main]` turns on).
 - haest-settings' `Settings` gains the fields `history_file` and `meter`
   (`false` in `Settings::bare`): a struct literal without `..` names them.
 - haest-core's `ReplayedSession` is `#[non_exhaustive]`, so haest may read
@@ -462,7 +466,9 @@ below).
   when it resumed: the steering landed after them, and a resume redoes only
   calls that nothing follows. Nothing lands after a suspended batch now, so
   the resume runs them as it does after a kill, and the steering waits in
-  the queue.
+  the queue. A resume suspended inside the `after_model_call` it asks again
+  likewise leaves the answer's calls to the next resume, where it answered
+  them as interrupted.
 - haest-cli: a Read whose offset was past the end of the file said `Read
   lines 4-3 of 3` in its block. It now says `Read 0 lines, past the end of
   3`.

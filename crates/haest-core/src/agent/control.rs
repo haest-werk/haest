@@ -168,6 +168,18 @@ impl AgentControl {
         Some(std::mem::take(&mut *q).join("\n\n"))
     }
 
+    /// [`take_queued`](Self::take_queued), for the loop to land as a user
+    /// message: put back at the front of the queue if it is dropped before
+    /// it landed ([`Unread::landed`]).
+    pub(crate) fn take_unread(&self) -> Option<Unread> {
+        let text = self.take_queued()?;
+        Some(Unread {
+            control: self.clone(),
+            text,
+            landed: false,
+        })
+    }
+
     /// Mark a turn as running; Err when one already is.
     pub(crate) fn begin(&self) -> Result<CancellationToken, String> {
         let mut c = self.inner.cancel();
@@ -182,6 +194,31 @@ impl AgentControl {
 
     pub(crate) fn end(&self) {
         *self.inner.cancel() = None;
+    }
+}
+
+/// Steering taken from the queue ([`AgentControl::take_unread`]) and not
+/// landed yet: a step the time cap dropped while it loaded the steering's
+/// media leaves it queued, for the caller's next turn.
+pub(crate) struct Unread {
+    control: AgentControl,
+    pub(crate) text: String,
+    landed: bool,
+}
+
+impl Unread {
+    /// The steering is in history: nothing goes back.
+    pub(crate) fn landed(mut self) {
+        self.landed = true;
+    }
+}
+
+impl Drop for Unread {
+    fn drop(&mut self) {
+        if !self.landed {
+            let text = std::mem::take(&mut self.text);
+            self.control.inner.queue().insert(0, text);
+        }
     }
 }
 

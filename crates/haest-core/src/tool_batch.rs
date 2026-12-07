@@ -73,6 +73,20 @@ fn has_effects(tools: &ToolIndex, call: &ToolCall) -> bool {
     tools.get(&call.name).is_some_and(|t| !t.read_only())
 }
 
+/// [`Delivery::before_effects`], awaited when one of `calls` has side
+/// effects. It can outlast the time cap or see a suspend: the caller asks
+/// [`Delivery::stopped`] again before the calls run.
+async fn saved_first(
+    calls: &[&ToolCall],
+    tools: &ToolIndex,
+    to: &mut Delivery<'_>,
+) -> io::Result<()> {
+    if calls.iter().any(|c| has_effects(tools, c)) {
+        return to.before_effects().await;
+    }
+    Ok(())
+}
+
 /// Run `calls` batch by batch and deliver every answer in CALL order -- history,
 /// the guard's repeat count and the transcript all read them that way -- each one
 /// as soon as every call before it has answered. A tool's own spend is folded
@@ -81,13 +95,12 @@ fn has_effects(tools: &ToolIndex, call: &ToolCall) -> bool {
 /// Each call gets a clone of `ctx` with its own call id and its share of
 /// [`Delivery::room`]. Every call is answered, failures and panics included; a
 /// call that starts after `ctx.cancel()` fired is answered as interrupted
-/// without running, unless the run was suspended ([`Delivery::suspended`]):
-/// the calls of the batches after are then left with no result, and so is a
-/// call whose answer asks it ([`ToolOutput::open_if_suspended`]). Cut at the
-/// time cap ([`Delivery::out_of_time`]), no later batch starts either: the
-/// turn answers its calls. Before a batch that holds a call with side effects,
-/// [`Delivery::before_effects`] is awaited; when the run's records did not
-/// land, the batch is answered as not run.
+/// without running. No batch starts once [`Delivery::stopped`] (a call
+/// waits, a suspend, the time cap): its calls are left with no result, and
+/// so is a call whose answer asks it after a suspend
+/// ([`ToolOutput::open_if_suspended`]). Before a batch that holds a call
+/// with side effects, [`Delivery::before_effects`] is awaited; when the
+/// run's records did not land, the batch is answered as not run.
 pub(crate) async fn run_tool_batches(
     calls: &[ToolCall],
     tools: &ToolIndex,
@@ -96,15 +109,14 @@ pub(crate) async fn run_tool_batches(
     to: &mut Delivery<'_>,
 ) {
     for batch in tool_batches(calls, tools) {
-        // A call answered that the turn waits: the rest run when it goes on.
-        // A suspended run leaves the rest to its resume; a turn out of time
-        // answers them itself.
-        if to.waiting() || to.suspended() || to.out_of_time() {
+        if to.stopped() {
             break;
         }
-        if batch.iter().any(|c| has_effects(tools, c))
-            && let Err(e) = to.before_effects().await
-        {
+        let saved = saved_first(&batch, tools, to).await;
+        if to.stopped() {
+            break;
+        }
+        if let Err(e) = saved {
             for call in batch {
                 let output = ToolOutput::error(unsaved(&e));
                 let answer = Answer {
@@ -171,7 +183,7 @@ pub(crate) async fn redo_calls(
     to: &mut Delivery<'_>,
 ) {
     for Redo { call, how, records } in redo {
-        if to.waiting() || to.suspended() || to.out_of_time() {
+        if to.stopped() {
             break;
         }
         let started = Instant::now();
@@ -180,11 +192,10 @@ pub(crate) async fn redo_calls(
             Ok(ResumeCall::Answer(output)) => output.clone(),
             Err(e) => ToolOutput::error(format!("{INTERRUPTED} {}", unreadable(e))),
             Ok(ResumeCall::Rerun | ResumeCall::Lookup) => {
-                let saved = if has_effects(tools, call) {
-                    to.before_effects().await
-                } else {
-                    Ok(())
-                };
+                let saved = saved_first(&[call], tools, to).await;
+                if to.stopped() {
+                    break;
+                }
                 match saved {
                     Ok(()) => {
                         let mut ctx = ctx.clone();

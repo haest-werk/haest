@@ -110,6 +110,37 @@ async fn a_hook_that_refuses_on_resume_leaves_no_call_without_a_result() {
     assert!(run.pending.is_empty(), "{:?}", run.pending);
 }
 
+/// A host that, asked about an answer, suspends the run: it closes again.
+struct SuspendsInTheHook;
+
+#[async_trait]
+impl AgentHooks for SuspendsInTheHook {
+    async fn after_model_call(
+        &self,
+        agent: &mut Agent,
+        _: &AssistantMessage,
+        _: &CancellationToken,
+    ) -> Result<(), BoxError> {
+        agent.control().suspend();
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_resume_suspended_in_the_hook_leaves_the_calls_to_the_next_resume() {
+    let (store, key) = (MemoryRunStore::new(), RunKey::new("job"));
+    killed_in_the_hook(&store, &key).await;
+
+    let tools = [logging_tool(&Arc::default(), true)];
+    let (mut agent, _) = durable(&ScriptedProvider::new([]), &store, &tools, None);
+    agent.map_deps(|d| d.with_hooks(SuspendsInTheHook));
+    let suspended = agent.run_durable(&key, "go", &mut no_events()).await;
+    assert_eq!(suspended.unwrap().stop_reason, StopReason::Aborted);
+    // As after a kill: the next resume asks about the answer again.
+    let run = replay_run(&store.lines(&key).join("\n")).unwrap();
+    assert_eq!(run.pending.len(), 1, "{:?}", run.pending);
+}
+
 #[tokio::test]
 async fn a_run_killed_after_a_call_answered_does_not_ask_about_its_answer_again() {
     let (store, key, log) = (MemoryRunStore::new(), RunKey::new("job"), Log::default());

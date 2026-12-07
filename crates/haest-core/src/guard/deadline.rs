@@ -25,6 +25,11 @@ pub(crate) struct Deadline {
 }
 
 impl Deadline {
+    /// Whether the host's clock reads the cap already.
+    pub(crate) fn passed(&self) -> bool {
+        self.clock.now_ms() >= self.at_ms
+    }
+
     /// Returns once the host's clock reads the cap. A clock that stands
     /// still (a host that paused the run) holds it back; one that jumps
     /// ahead is seen within [`RECHECK`].
@@ -42,8 +47,8 @@ impl Deadline {
 
 impl TurnGuard {
     /// When the turn's time cap under `caps` is reached; None when uncapped.
-    pub(crate) fn deadline(&self, caps: Option<&TurnCaps>) -> Option<Deadline> {
-        let cap = caps?.max_turn_time;
+    pub(crate) fn deadline(&self, caps: &TurnCaps) -> Option<Deadline> {
+        let cap = caps.max_turn_time;
         let cap_ms = u64::try_from(cap.as_millis()).unwrap_or(u64::MAX);
         (!cap.is_zero()).then(|| Deadline {
             clock: self.clock.clone(),
@@ -109,7 +114,7 @@ mod tests {
             paused: Mutex::default(),
         });
         let guard = TurnGuard::new(clock.clone(), None, Remedies::default());
-        let deadline = guard.deadline(Some(&caps(60))).unwrap();
+        let deadline = guard.deadline(&caps(60)).unwrap();
         let start = Instant::now();
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_secs(20)).await;
@@ -129,7 +134,17 @@ mod tests {
     #[test]
     fn no_time_cap_no_deadline() {
         let guard = TurnGuard::new(|| 0, None, Remedies::default());
-        assert!(guard.deadline(None).is_none());
-        assert!(guard.deadline(Some(&caps(0))).is_none());
+        assert!(guard.deadline(&caps(0)).is_none());
+    }
+
+    #[test]
+    fn a_deadline_has_passed_once_the_clock_reads_it() {
+        let now = Arc::new(Mutex::new(1_000_000_u64));
+        let read = now.clone();
+        let guard = TurnGuard::new(move || *read.lock().unwrap(), None, Remedies::default());
+        let deadline = guard.deadline(&caps(60)).unwrap();
+        assert!(!deadline.passed());
+        *now.lock().unwrap() += 60_000;
+        assert!(deadline.passed());
     }
 }

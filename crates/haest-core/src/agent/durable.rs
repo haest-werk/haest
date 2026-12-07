@@ -5,12 +5,11 @@ use std::time::Instant;
 
 use crate::{
     agent::{Agent, control::Running, turn::Turn},
-    events::{EventSink, Forward, TurnOutcome},
+    events::{EventSink, Forward},
     messages::{Message, StopReason},
     run::{
         Journal, ReplayedRun, RunEnd, RunError, RunKey, RunOutcome, Served, finished, input_hash,
     },
-    session::INTERRUPTED,
 };
 
 impl Agent {
@@ -269,53 +268,6 @@ impl Agent {
             base: run.base,
             found,
         })
-    }
-
-    /// Go on with `run` from its last record: answer the calls that have no
-    /// result, then the step loop as usual.
-    async fn resume(&mut self, mut run: ReplayedRun, input: &str, t: &mut Turn<'_>) -> TurnOutcome {
-        self.history.truncate(run.base);
-        let Some(last) = run.messages.last().cloned() else {
-            // The start landed and the input did not: the turn never began.
-            self.add_user(input, t).await;
-            return self.steps(t).await;
-        };
-        self.history.extend(std::mem::take(&mut run.messages));
-        // A resumed turn says nothing to the model about the stop. A note
-        // telling it would go in here, after the redone calls' results.
-        if !run.pending.is_empty() {
-            // None of the answer's calls has a result: the records do not say
-            // whether the host's hook returned before the stop, and the calls
-            // must not run unseen. A call of the first batch may have run.
-            if let Message::Assistant(answer) = &last
-                && let Some(end) = self.ask_after_model_call(answer, t).await
-            {
-                self.answer_unrun(&run.pending, INTERRUPTED, t);
-                return end;
-            }
-            let (redo, rest) = self.redo_plan(&run);
-            let caps = self.turn_caps();
-            let in_time = t.in_time(caps.as_ref());
-            in_time.race(self.run_tools(&redo, &rest, t)).await;
-            if let Some(over) = self.end_if_timed_out(caps, t) {
-                return over;
-            }
-            // A call that waits again (a wait whose time has not come).
-            if t.waiting {
-                return TurnOutcome::new(StopReason::Waiting);
-            }
-            self.after_tools(t).await;
-        } else if let Message::Assistant(a) = &last
-            && a.tool_calls().next().is_none()
-            && finished(a.stop_reason)
-        {
-            // The last answer landed and the run's end did not: the turn was
-            // ending on its own, and the hooks may not have seen it.
-            if let Some(end) = self.answered(a, t).await {
-                return end;
-            }
-        }
-        self.steps(t).await
     }
 
     /// The text of the run's last answer. The run's messages start at `base`

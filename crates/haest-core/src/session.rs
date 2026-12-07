@@ -82,7 +82,9 @@ use serde_json::Value;
 
 pub use file::{JsonlSessionFile, SessionSink, SessionSinkRef};
 pub use numbers::MessageNumbers;
-pub(crate) use repair::{INTERRUPTED, answer_interrupted, interrupted, split_pending};
+pub(crate) use repair::{
+    INTERRUPTED, answer_interrupted, interrupted, pending_calls, split_pending,
+};
 pub(crate) use replay::{Line, compact, line_of, parse_line, summarized};
 pub use replay::{ReplayedSession, replay};
 pub(crate) use rewind::live_lines;

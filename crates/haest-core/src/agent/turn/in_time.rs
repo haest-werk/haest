@@ -11,7 +11,12 @@ use tokio_util::sync::CancellationToken;
 
 use super::Turn;
 use crate::{
-    agent::Agent, caps::TurnCaps, events::TurnOutcome, guard::Deadline, session::split_pending,
+    agent::Agent,
+    caps::TurnCaps,
+    events::TurnOutcome,
+    guard::Deadline,
+    messages::StopReason,
+    session::{INTERRUPTED, pending_calls},
 };
 
 /// How long a cut step has to land what it has before it is dropped: a
@@ -22,69 +27,105 @@ const CUT_GRACE: Duration = Duration::from_secs(5);
 /// no result of its own in time.
 const CUT: &str = "Cut off: the turn reached its time cap before this tool call finished.";
 
-/// What a step is raced against: the turn's deadline, and the stops it fires.
+/// Whether the time cap cut the step (`out_of_time`), the turn not stopped
+/// since (`cancel`): the turn ends on the cap, and the calls it did not run
+/// are answered [`CUT`]. A turn stopped inside the grace ends as stopped.
+pub(in crate::agent) fn timed_out(
+    out_of_time: &CancellationToken,
+    cancel: &CancellationToken,
+) -> bool {
+    out_of_time.is_cancelled() && !cancel.is_cancelled()
+}
+
+/// What a step is raced against: the turn's deadline under its caps, and
+/// the stops it fires.
 pub(in crate::agent) struct InTime {
-    deadline: Option<Deadline>,
+    deadline: Option<(Deadline, TurnCaps)>,
     cut: CancellationToken,
     out_of_time: CancellationToken,
 }
 
+/// How a raced step ended.
+pub(in crate::agent) enum Raced<T> {
+    /// Before the deadline.
+    Ended(T),
+    /// The deadline cut it under `caps`: its end when it landed within
+    /// [`CUT_GRACE`], None when it was dropped.
+    Cut { end: Option<T>, caps: TurnCaps },
+}
+
 impl Turn<'_> {
     /// The race for a step under `caps`: the turn's time cap, if it has one.
-    pub(in crate::agent) fn in_time(&self, caps: Option<&TurnCaps>) -> InTime {
+    pub(in crate::agent) fn in_time(&self, caps: Option<TurnCaps>) -> InTime {
         InTime {
-            deadline: self.guard.deadline(caps),
+            deadline: caps.and_then(|c| Some((self.guard.deadline(&c)?, c))),
             cut: self.cut.clone(),
             out_of_time: self.out_of_time.clone(),
         }
     }
 
-    /// Whether the time cap cut this turn's step, the turn not cancelled
-    /// since: it ends on the cap.
+    /// [`timed_out`], for this turn.
     pub(in crate::agent) fn out_of_time(&self) -> bool {
-        self.out_of_time.is_cancelled() && !self.cancel.is_cancelled()
+        timed_out(&self.out_of_time, &self.cancel)
     }
 }
 
 impl InTime {
-    /// `step`'s end, or at the deadline: the turn out of time, its step cut,
-    /// and `step`'s end when it lands within [`CUT_GRACE`]; None when it does
-    /// not (the step is dropped, a call it ran left without a result).
-    pub(in crate::agent) async fn race<F: Future>(self, step: F) -> Option<F::Output> {
-        let Some(deadline) = self.deadline else {
-            return Some(step.await);
+    /// `step` raced against the deadline. At the deadline, or before the
+    /// first poll when it has passed (a resume's), the turn is out of time,
+    /// its step cut and given [`CUT_GRACE`].
+    pub(in crate::agent) async fn race<F: Future>(self, step: F) -> Raced<F::Output> {
+        let Some((deadline, caps)) = self.deadline else {
+            return Raced::Ended(step.await);
         };
+        let mut step = pin!(step);
         // The step first: one that ends as the cap is reached ends as usual,
         // and the guard stops the turn before its next step.
-        match select(pin!(step), pin!(deadline.reached())).await {
-            Either::Left((end, _)) => Some(end),
-            Either::Right(((), step)) => {
-                // Out of time first: a tool reading its final stop sees it
-                // before its cancel fires.
-                self.out_of_time.cancel();
-                self.cut.cancel();
-                tokio::time::timeout(CUT_GRACE, step).await.ok()
-            }
+        if !deadline.passed()
+            && let Either::Left((end, _)) = select(step.as_mut(), pin!(deadline.reached())).await
+        {
+            return Raced::Ended(end);
         }
+        // Out of time first: a tool reading its final stop sees it before
+        // its cancel fires.
+        self.out_of_time.cancel();
+        self.cut.cancel();
+        let end = tokio::time::timeout(CUT_GRACE, step).await.ok();
+        Raced::Cut { end, caps }
     }
 }
 
 impl Agent {
-    /// How the turn ends when its time cap under `caps` cut its step, the
-    /// turn not cancelled meanwhile; else None. Each call of its last answer
-    /// still without a result is answered [`CUT`], so the history can be
-    /// sent again, and the turn stops on the cap.
-    pub(in crate::agent) fn end_if_timed_out(
+    /// How the turn ends after a raced step, or None to go on.
+    ///
+    /// Cut with the turn out of time, each call of its last answer still
+    /// without a result is answered [`CUT`], so the history can be sent
+    /// again, and the turn stops on the cap. Cut and stopped inside the
+    /// grace, it ends as stopped: on the step's own end (every call
+    /// answered, delivery.rs), or, the step dropped, with each call left
+    /// open answered [`INTERRUPTED`], unless a suspended durable run leaves
+    /// them to its resume.
+    pub(in crate::agent) fn after_race(
         &mut self,
-        caps: Option<TurnCaps>,
+        raced: Raced<Option<TurnOutcome>>,
         t: &mut Turn<'_>,
     ) -> Option<TurnOutcome> {
-        if !t.out_of_time() {
-            return None;
+        let (end, caps) = match raced {
+            Raced::Ended(end) => return end,
+            Raced::Cut { end, caps } => (end, caps),
+        };
+        let open = pending_calls(&self.history);
+        if t.out_of_time() {
+            self.answer_unrun(&open, CUT, t);
+            return Some(t.guard.time_stop(&caps).into());
         }
-        let open = split_pending(self.history.clone()).pending;
-        self.answer_unrun(&open, CUT, t);
-        Some(t.guard.time_stop(&caps.unwrap_or_default()).into())
+        if end.is_none() {
+            self.answer_unrun_unless_left(&open, INTERRUPTED, t);
+        }
+        Some(
+            end.flatten()
+                .unwrap_or_else(|| TurnOutcome::new(StopReason::Aborted)),
+        )
     }
 }
 

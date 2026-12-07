@@ -60,6 +60,28 @@ pub(crate) fn split_pending(messages: Vec<Message>) -> Repaired {
     repair(messages, true)
 }
 
+/// The calls of the last answer in `messages` that have no result, in call
+/// order, when only results follow that answer: what [`split_pending`]
+/// takes out as pending, read in place.
+pub(crate) fn pending_calls(messages: &[Message]) -> Vec<ToolCall> {
+    let results = messages.iter().rev();
+    let results = results
+        .take_while(|m| matches!(m, Message::Tool(_)))
+        .count();
+    let (head, tail) = messages.split_at(messages.len() - results);
+    let Some(Message::Assistant(answer)) = head.last() else {
+        return Vec::new();
+    };
+    let answered = |c: &ToolCall| {
+        (tail.iter()).any(|m| matches!(m, Message::Tool(r) if r.tool_call_id == c.id))
+    };
+    answer
+        .tool_calls()
+        .filter(|c| !answered(c))
+        .cloned()
+        .collect()
+}
+
 /// [`answer_interrupted`]'s repair; with `leave_pending`, [`split_pending`]'s.
 fn repair(messages: Vec<Message>, leave_pending: bool) -> Repaired {
     let mut out = Repaired {

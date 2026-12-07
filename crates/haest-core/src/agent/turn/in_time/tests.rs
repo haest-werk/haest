@@ -1,5 +1,11 @@
 //! A step that runs across the turn's time cap is cut there: on paused
-//! time, with the host's clock following it.
+//! time, with the host's clock following it. A hook across the cap
+//! (hooks.rs), a turn stopped inside the grace (stops.rs), a durable resume
+//! (resume.rs).
+
+mod hooks;
+mod resume;
+mod stops;
 
 use std::{
     sync::{
@@ -9,15 +15,18 @@ use std::{
     time::Duration,
 };
 
+use async_trait::async_trait;
 use futures::stream;
 use serde_json::json;
 use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
 
 use super::{CUT, CUT_GRACE};
 use crate::{
-    Agent, AgentDeps, AgentOptions, ResolvedModel, SharedDeps, Tools,
+    Agent, AgentDeps, AgentHooks, AgentOptions, ResolvedModel, SharedDeps, Tools,
     agent::test_support::{FnTool, MemWorkspace, turn_caps},
     caps::ConversationCaps,
+    error::BoxError,
     events::TurnOutcome,
     ledger::{Ledger, NoLedgerHooks},
     messages::{AssistantMessage, Message, StopReason, ToolResultMessage, Usage},
@@ -147,6 +156,56 @@ async fn a_tool_running_across_the_cap_lands_its_own_result_and_the_next_call_ne
 /// A tool that never returns and ignores its cancel.
 fn hangs() -> ToolRef {
     FnTool::arc("Hang", false, |_, _| std::future::pending())
+}
+
+/// The loop hook a [`WaitsAt`] host is slow in.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum At {
+    BeforeModelCall,
+    AfterModelCall,
+    BeforeTurnEnd,
+}
+
+/// A host whose hook runs until its cancel fires, as a slow one that heeds
+/// it (a summary on a slow model) does, then answers as the default would.
+struct WaitsAt(At);
+
+impl WaitsAt {
+    async fn wait(&self, at: At, cancel: &CancellationToken) {
+        if self.0 == at {
+            cancel.cancelled().await;
+        }
+    }
+}
+
+#[async_trait]
+impl AgentHooks for WaitsAt {
+    async fn before_model_call(
+        &self,
+        _: &mut Agent,
+        c: &CancellationToken,
+    ) -> Result<(), BoxError> {
+        self.wait(At::BeforeModelCall, c).await;
+        Ok(())
+    }
+    async fn after_model_call(
+        &self,
+        _: &mut Agent,
+        _: &AssistantMessage,
+        c: &CancellationToken,
+    ) -> Result<(), BoxError> {
+        self.wait(At::AfterModelCall, c).await;
+        Ok(())
+    }
+    async fn before_turn_end(
+        &self,
+        _: &mut Agent,
+        _: &TurnOutcome,
+        c: &CancellationToken,
+    ) -> Result<Option<String>, BoxError> {
+        self.wait(At::BeforeTurnEnd, c).await;
+        Ok(None)
+    }
 }
 
 #[tokio::test(start_paused = true)]

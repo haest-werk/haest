@@ -1,0 +1,124 @@
+//! What lands after a step's tool calls: the step boundary, where the
+//! guard's nudge and steering input ride in, or nothing when the turn leaves
+//! calls unanswered (a suspend, the time cap).
+
+use super::{Turn, append};
+use crate::{
+    agent::{Agent, delivery::suspended},
+    events::{LoopEvent, TurnOutcome},
+    media::user_message,
+    messages::{Message, StopReason, ToolCall},
+    tool_batch::Redo,
+};
+
+impl Agent {
+    pub(in crate::agent) async fn add_user(&mut self, text: &str, t: &mut Turn<'_>) {
+        let user = user_message(text, self.deps.shared().hooks().as_ref(), &t.cut).await;
+        append(
+            &mut self.history,
+            self.deps.shared().hooks().as_ref(),
+            t.journal.as_ref(),
+            Message::User(user.clone()),
+        );
+        t.sink.emit(LoopEvent::User { message: user });
+    }
+
+    /// Queued steering input becomes a user message now; false when there
+    /// was none. Dropped before it landed (the time cap), it stays queued.
+    pub(in crate::agent) async fn inject_queued(&mut self, t: &mut Turn<'_>) -> bool {
+        let Some(unread) = self.control.take_unread() else {
+            return false;
+        };
+        self.add_user(&unread.text, t).await;
+        unread.landed();
+        true
+    }
+
+    /// The guard's nudge goes to the model as input; the human sees it as a
+    /// notice, not as their own message.
+    fn inject_nudge(&mut self, text: Option<String>, t: &mut Turn<'_>) {
+        let Some(text) = text else { return };
+        append(
+            &mut self.history,
+            self.deps.shared().hooks().as_ref(),
+            t.journal.as_ref(),
+            Message::user(text.clone()),
+        );
+        t.sink.emit(LoopEvent::Guard { text });
+    }
+
+    /// The turn's thresholds at a step boundary: the reminders (the guard's
+    /// nudge among them) reach the model as one input, warnings the human
+    /// (through the host's hook), and the wind-down notice the model, once a
+    /// turn.
+    fn at_boundary(&mut self, t: &mut Turn<'_>) {
+        let caps = self.turn_caps();
+        let nudge = t.guard.nudge(&t.usage, caps.as_ref());
+        self.inject_nudge(nudge, t);
+        for text in t.guard.warnings(&t.usage, caps.as_ref()) {
+            self.deps.shared().hooks().on_warning(&text);
+        }
+        let notice = t.guard.wind_down_notice(&t.usage, caps.as_ref());
+        self.inject_nudge(notice, t);
+    }
+
+    /// `calls` answered `why`, none run (a hook ended the turn before they
+    /// ran, a stop dropped the step running them), unless the turn
+    /// [`leaves_unanswered`](Self::leaves_unanswered) them.
+    pub(in crate::agent) fn answer_unrun_unless_left(
+        &mut self,
+        calls: &[ToolCall],
+        why: &str,
+        t: &mut Turn<'_>,
+    ) {
+        if !self.leaves_unanswered(t) {
+            self.answer_unrun(calls, why, t);
+        }
+    }
+
+    /// Whether a call the turn stopped with no result stays so, and nothing
+    /// lands after it: a suspended durable run's resume runs it, as after a
+    /// kill (a message after it would make that answer it as interrupted),
+    /// and a turn out of time answers it as cut ([`after_race`](Self::after_race)).
+    fn leaves_unanswered(&self, t: &Turn<'_>) -> bool {
+        suspended(t.journal.is_some(), &t.cancel, &self.control) || t.out_of_time()
+    }
+
+    /// `redo` (a resumed durable run's) and `calls` run, then the step
+    /// boundary ([`after_tools`](Self::after_tools)). How the turn ends (a
+    /// call waits), or None to go on.
+    pub(in crate::agent) async fn tools_then_boundary(
+        &mut self,
+        redo: &[Redo],
+        calls: &[ToolCall],
+        t: &mut Turn<'_>,
+    ) -> Option<TurnOutcome> {
+        self.run_tools(redo, calls, t).await;
+        if t.waiting {
+            return Some(TurnOutcome::new(StopReason::Waiting));
+        }
+        self.after_tools(t).await;
+        None
+    }
+
+    /// The step boundary after a model call's tool results: the turn's
+    /// thresholds ([`at_boundary`](Self::at_boundary)), then queued steering.
+    /// A resumed durable run (durable.rs) ends its replayed step here too.
+    ///
+    /// Skipped when a suspend or the time cap stopped the batch: it may have
+    /// left calls with no result ([`leaves_unanswered`](Self::leaves_unanswered)).
+    /// Steering waits in the queue.
+    async fn after_tools(&mut self, t: &mut Turn<'_>) {
+        if self.leaves_unanswered(t) {
+            return;
+        }
+        let before = t.journal.is_some().then(|| t.counts());
+        self.at_boundary(t);
+        self.inject_queued(t).await;
+        // Each result of the batch wrote the counts as it landed: a boundary
+        // that changed none (it told nobody anything) has nothing to add.
+        if before.is_some_and(|before| before != t.counts()) {
+            t.record_turn();
+        }
+    }
+}
