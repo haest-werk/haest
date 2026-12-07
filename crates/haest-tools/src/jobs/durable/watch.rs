@@ -106,55 +106,62 @@ impl Watch {
     async fn drain(&mut self, last: bool) {
         let cuts = self.cuts(last).await;
         if let (Some(cuts), Ok(size)) = (cuts, self.detach.size(&self.files).await) {
-            if cuts != self.cuts || size < self.offset {
-                self.offset = 0;
-                self.pending.clear();
-                self.cuts = cuts;
-                self.shared.cut(&self.id, 0, cuts);
-            }
-            let mut skipped = None;
-            if size - self.offset > MAX_BUFFER as u64 {
-                let to = size - MAX_BUFFER as u64;
-                skipped = Some(to - (self.offset - self.pending.len() as u64));
-                self.offset = to;
-                self.pending.clear();
-            }
-            while self.offset < size {
-                let left = usize::try_from(size - self.offset).unwrap_or(READ_MAX);
-                let read = self
-                    .detach
-                    .read(&self.files, self.offset, left.min(READ_MAX));
-                let Ok(mut bytes) = read.await else {
-                    break;
-                };
-                // A cut that came during the read moved the bytes under
-                // it: they go, and the next look starts over.
-                if bytes.is_empty() || self.cuts(last).await != Some(self.cuts) {
-                    break;
-                }
-                self.offset += bytes.len() as u64;
-                if let Some(n) = skipped.take() {
-                    // A skip into the middle of a character drops its tail too.
-                    let lead = (bytes.iter().take(3))
-                        .take_while(|b| **b & 0xC0 == 0x80)
-                        .count();
-                    bytes.drain(..lead);
-                    self.skip(n + lead as u64, self.offset - bytes.len() as u64);
-                }
-                self.pending.extend_from_slice(&bytes);
-                let text = whole_chars(&mut self.pending);
-                if !text.is_empty() {
-                    let end = self.offset - self.pending.len() as u64;
-                    self.shared.heard(&self.id, &text, Some(end));
-                }
-            }
-            if let Some(n) = skipped {
-                self.skip(n, self.offset);
-            }
+            self.read_to(size, cuts, last).await;
         }
         if last && !self.pending.is_empty() {
             let text = String::from_utf8_lossy(&std::mem::take(&mut self.pending)).into_owned();
             self.shared.heard(&self.id, &text, Some(self.offset));
+        }
+    }
+
+    /// [`drain`](Self::drain)'s read of the file, `size` bytes at its
+    /// `cuts`th cut: started over if it was cut since `offset`, skipped
+    /// ahead if it is far ahead, then read up to `size`.
+    async fn read_to(&mut self, size: u64, cuts: u64, last: bool) {
+        if cuts != self.cuts || size < self.offset {
+            self.offset = 0;
+            self.pending.clear();
+            self.cuts = cuts;
+            self.shared.cut(&self.id, 0, cuts);
+        }
+        let mut skipped = None;
+        if size - self.offset > MAX_BUFFER as u64 {
+            let to = size - MAX_BUFFER as u64;
+            skipped = Some(to - (self.offset - self.pending.len() as u64));
+            self.offset = to;
+            self.pending.clear();
+        }
+        while self.offset < size {
+            let left = usize::try_from(size - self.offset).unwrap_or(READ_MAX);
+            let read = self
+                .detach
+                .read(&self.files, self.offset, left.min(READ_MAX));
+            let Ok(mut bytes) = read.await else {
+                break;
+            };
+            // A cut that came during the read moved the bytes under it:
+            // they go, and the next look starts over.
+            if bytes.is_empty() || self.cuts(last).await != Some(self.cuts) {
+                break;
+            }
+            self.offset += bytes.len() as u64;
+            if let Some(n) = skipped.take() {
+                // A skip into the middle of a character drops its tail too.
+                let lead = (bytes.iter().take(3))
+                    .take_while(|b| **b & 0xC0 == 0x80)
+                    .count();
+                bytes.drain(..lead);
+                self.skip(n + lead as u64, self.offset - bytes.len() as u64);
+            }
+            self.pending.extend_from_slice(&bytes);
+            let text = whole_chars(&mut self.pending);
+            if !text.is_empty() {
+                let end = self.offset - self.pending.len() as u64;
+                self.shared.heard(&self.id, &text, Some(end));
+            }
+        }
+        if let Some(n) = skipped {
+            self.skip(n, self.offset);
         }
     }
 
