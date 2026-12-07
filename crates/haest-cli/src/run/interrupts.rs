@@ -13,7 +13,10 @@ use haest::{
     tools::{JobHub, SubagentHub},
     wire::{Outbound, State},
 };
-use tokio::task::JoinHandle;
+use tokio::{
+    signal::unix::{SignalKind, signal},
+    task::JoinHandle,
+};
 
 use super::Brakes;
 use crate::{
@@ -99,6 +102,12 @@ fn turn_started(frame: &Frame) -> bool {
 /// a second Ctrl+C quits where it said what stops the turn
 /// ([`stopping`](crate::render::Renderer::stopping)). Quitting leaves
 /// `term` clean: no spinner on its last line.
+///
+/// The handler for SIGINT is in place when this returns, before the REPL's
+/// first prompt: rustyline puts its own in place for each read and puts
+/// back the one it found after it, so one installed during a read would be
+/// undone (SIGINT would then end haest), and the line prompt's give-way,
+/// which raises SIGINT inside the read (`prompt/line.rs`), would reach it.
 #[expect(
     clippy::exit,
     reason = "a second Ctrl+C quits the CLI with the shell's 130"
@@ -108,7 +117,11 @@ pub(crate) fn watch_interrupts(
     mut stream: Subscription,
     term: Arc<Mutex<Term>>,
 ) -> JoinHandle<()> {
+    let ctrl_c = signal(SignalKind::interrupt());
     tokio::spawn(async move {
+        let Ok(mut ctrl_c) = ctrl_c else {
+            return;
+        };
         let mut asked = false;
         let stopping = |asked| {
             let mut term = term.lock().unwrap_or_else(PoisonError::into_inner);
@@ -124,8 +137,8 @@ pub(crate) fn watch_interrupts(
                     Some(_) => {}
                     None => return,
                 },
-                signal = tokio::signal::ctrl_c() => {
-                    if signal.is_err() {
+                signal = ctrl_c.recv() => {
+                    if signal.is_none() {
                         return;
                     }
                     if !brakes.control.running() {

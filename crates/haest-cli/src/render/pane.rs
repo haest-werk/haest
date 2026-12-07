@@ -35,18 +35,6 @@ impl<O: Write, E: Write> Renderer<O, E> {
         self.reading = on;
     }
 
-    /// What arrives while the pane's prompt reads starts its turn by
-    /// itself (`on`, `wake_on_arrival = auto`), or waits for Enter.
-    pub(crate) fn set_wakes(&mut self, on: bool) {
-        self.wakes = on;
-    }
-
-    /// The prompt is open and what arrives waits for Enter to run: at the
-    /// line prompt always, in the pane unless it wakes.
-    pub(crate) fn arrival_waits(&self) -> bool {
-        self.above.is_some() || (self.reading && !self.wakes)
-    }
-
     /// The human's answer to the question in the pane, once given; None
     /// when there is no pane to answer in.
     pub(crate) fn pane_reply(&self) -> Option<tokio::sync::oneshot::Receiver<Option<String>>> {

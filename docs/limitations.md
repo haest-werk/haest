@@ -82,15 +82,16 @@ Sessions:
   An event sent while a turn runs is refused at once, not kept: the
   wire's reply has `"code": "retry_later"`, and `haest ctl wake` exits 75
   (send it again once the turn waits); any other refusal exits 1.
-  Over `--stdio` and in a haest-session host it goes on by itself; the
-  REPL says the wait is over and goes on when you press Enter at its
-  prompt (the prompt holds the conversation while it is up). A restart
-  arms the wait again, and one whose time passed while nothing ran goes
-  on at once. `-p` does not wait: it
-  exits with code 75 and says how to go on. The timer lives in the
-  process (`TimerWaker`, a `run::Waker` a host may replace): nothing wakes
-  a conversation while no haest runs it, and after the clock steps or the
-  machine sleeps a ring may come up to a minute late. Wait is offered to
+  Over `--stdio` and in a haest-session host it goes on by itself, and
+  at the REPL too while its prompt gives way (`wake_on_arrival = auto`);
+  with `off` the REPL says the wait is over and goes on when you press
+  Enter at its prompt (the prompt holds the conversation while it is
+  up). A restart arms the wait again, and one whose time passed while
+  nothing ran goes on at once. `-p` does not wait: it exits with code 75
+  and says how to go on. The timer lives in the process (`TimerWaker`, a
+  `run::Waker` a host may replace): nothing wakes a conversation while no
+  haest runs it, and after the clock steps or the machine sleeps a ring
+  may come up to a minute late. Wait is offered to
   main only, never to a subagent. Schedules (cron) are not built.
 - A durable turn's background jobs (EXPERIMENTAL) outlive haest: with the
   `durable` setting on, Bash's `run_in_background` starts the job with its
@@ -579,11 +580,18 @@ Approval asks:
 Elsewhere:
 
 - At the line prompt (`ui = line`), a turn haest did not start for you (a
-  background subagent's or job's end, another program's message) waits for
-  Enter whatever `wake_on_arrival` says: the line editor owns the terminal
-  until Enter and cannot give up a read, so an approval in that turn could
-  not be asked and Ctrl+C could not stop it. The TUI's pane runs it at once.
-  Nothing is lost meanwhile: it waits in the inbox.
+  background subagent's or job's end, another program's message) starts by
+  itself (`wake_on_arrival = auto`) only where the line editor can print
+  above its prompt: stdin and stdout are terminals, and `TERM` is not
+  `dumb`. Elsewhere it waits for Enter, and so does an approval a
+  background subagent asks meanwhile. Nothing is lost: it waits in the
+  inbox.
+- The line editor (rustyline 19) has no call that ends a read, so haest
+  ends one the way rustyline itself does on SIGINT, raised from inside
+  the read (`prompt/line.rs`). While a history search (Ctrl+R) is open,
+  rustyline reads keys alone, and the prompt gives way only once the
+  search ends. Where stderr does not take escapes, the row the prompt gave
+  way on stays on the screen above the turn.
 - Unix only (macOS, Linux).
 - `ui = "tui"`: resizing the terminal redraws the pane at the bottom, but
   lines already written above it into the scrollback stay wrapped at the

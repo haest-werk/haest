@@ -30,6 +30,43 @@ fn input_from_another_program_queued_while_the_prompt_is_open_is_announced_above
     assert!(err.is_empty() && out.is_empty());
 }
 
+/// What `r` puts above its open line prompt when another program's input
+/// is queued under it.
+fn said_of_input_queued_under_the_prompt(
+    mut r: Renderer<&mut Vec<u8>, &mut Vec<u8>>,
+) -> Vec<String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    r.frame(&wire_frame(1, idle(0)), Instant::now());
+    r.prompt_opens(Some(tx));
+    r.frame(&wire_frame(2, idle(1)), Instant::now());
+    r.prompt_closes(None);
+    rx.try_iter().collect()
+}
+
+/// The line prompt wakes (`wake_on_arrival = auto`, PLAN D93): input
+/// another program queues runs by itself, so nothing is said of it.
+#[test]
+fn input_queued_under_a_line_prompt_that_wakes_waits_for_no_key() {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let mut r = Renderer::new(&mut out, &mut err, false, false);
+    r.set_wakes(true);
+    let above = said_of_input_queued_under_the_prompt(r);
+    assert!(above.is_empty(), "{above:?}");
+    assert!(err.is_empty() && out.is_empty());
+}
+
+/// A watcher's prompt (`haest attach`) holds nothing: the session runs
+/// what it queues as it would with no prompt open, so nothing is said of
+/// it.
+#[test]
+fn input_queued_under_a_watchers_prompt_waits_for_no_key() {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let r = Renderer::new(&mut out, &mut err, false, false).watching();
+    let above = said_of_input_queued_under_the_prompt(r);
+    assert!(above.is_empty(), "{above:?}");
+    assert!(err.is_empty() && out.is_empty());
+}
+
 fn approval_ask(ask: u64) -> Outbound {
     let ask = ApprovalAsk::new(ask, "Bash", "delete the build dir", "rm -rf build");
     Outbound::ApprovalAsk(ask.with_tool_call_id("call-1"))

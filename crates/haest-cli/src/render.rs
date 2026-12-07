@@ -103,8 +103,9 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     pane: Option<crate::tui::PaneHandle>,
     /// The pane's prompt waits for a line, as the open line prompt does.
     reading: bool,
-    /// What arrives while the pane's prompt reads starts its turn by
-    /// itself (`wake_on_arrival`), so nothing waits for Enter there.
+    /// The open prompt gives way to a turn that starts by itself, and to
+    /// an approval ask (`wake_on_arrival`), so nothing waits for Enter
+    /// there.
     wakes: bool,
     /// The start of the answer's line, kept while the prompt is open (`haest
     /// attach` keeps it open while turns run): it goes above the prompt once

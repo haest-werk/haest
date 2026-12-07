@@ -420,18 +420,24 @@ below).
   `Runtime::set_tool_refused`), and at a `/clear` while one is refused. A
   haest older than this one skips it and resumes such a session with every
   tool callable.
-- haest-cli: in the TUI's pane (`ui = tui`, the `claude` and `full`
-  profiles' default), a turn haest did not start for you (a background
-  subagent's or job's end, another program's message) now starts by itself
-  while the composer waits, instead of waiting for Enter. The composer stays
-  open and keeps what you typed; Enter during that turn queues your line,
-  Ctrl+C stops the turn. Such a turn spends as any turn, and
-  `max_agent_turns` still bounds how many run in a row. The new setting
-  `wake_on_arrival = auto | off` (haest-config `Config::wake_on_arrival`, a
-  `WakeOnArrival`; `HAEST_WAKE_ON_ARRIVAL`, `--wake-on-arrival`), default
-  `auto`, turns it back off. The line prompt (`ui = line`) still waits for
-  Enter (docs/limitations.md); `-p`, `--json`, `--stdio`, `haest attach` and
-  a background session are not changed.
+- haest-cli: a turn haest did not start for you (a background subagent's
+  end of any kind, a job's exit, a background Code program's end, another
+  program's message, a durable wait's end) now starts by itself while the
+  prompt waits, instead of waiting for Enter, at the line prompt and in the
+  TUI's pane alike. The prompt gives way to the turn and opens again after
+  it on what you typed: the pane keeps its composer open (Enter queues your
+  line), the line prompt's row goes and the turn is drawn as any turn.
+  Ctrl+C stops it. An approval a background subagent asks while the prompt
+  waits is asked at once, no longer after "press Enter at the prompt". Such
+  a turn spends as any turn, and `max_agent_turns` still bounds how many
+  run in a row. A quit asked for with one Ctrl+D is still decided first:
+  what arrives meanwhile waits. The new setting `wake_on_arrival = auto |
+  off` (haest-config `Config::wake_on_arrival`, a `WakeOnArrival`;
+  `HAEST_WAKE_ON_ARRIVAL`, `--wake-on-arrival`), default `auto`, turns it
+  back off. Where the line prompt cannot print above itself (stdin or
+  stdout not a terminal, `TERM=dumb`) it still waits for Enter
+  (docs/limitations.md). `-p`, `--json`, `--stdio`, `haest attach` and a
+  background session are not changed.
 - haest-core: `AssistantMessage` has a new public field, `error_kind`. A host
   that builds one with a struct literal adds `error_kind: None`; every other
   host builds it with `AssistantMessage::start`.
@@ -713,6 +719,15 @@ below).
 - haest-core: steering a turn had landed was queued again when the host's
   event sink panicked on its `User` event, so it landed twice. It counts as
   landed once it is in history.
+- haest-cli: `haest attach` said "Input from another program waits: haest
+  runs it when you press Enter." when another program's input was queued
+  in the session, though the background session runs it by itself. It no
+  longer says so.
+- haest-cli: Ctrl+C during a turn could end haest instead of stopping the
+  turn, when its first prompt opened before haest listened for SIGINT: the
+  line editor put back the handler it had found when that read ended,
+  undoing the one installed meanwhile. haest now listens before the first
+  prompt opens.
 - haest-cli: a Read whose offset was past the end of the file said `Read
   lines 4-3 of 3` in its block. It now says `Read 0 lines, past the end of
   3`.

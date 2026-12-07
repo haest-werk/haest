@@ -56,8 +56,9 @@ pub(super) async fn converse(
 /// [`converse`] until the human quits: the session is still held then. The
 /// conversation's end is [`SessionError::Closed`], with the line the human
 /// typed as it came in `untaken` ([`Stopped::Ended`]). `wakes`: nothing is
-/// held while the pane's prompt reads, so what arrives starts its turn by
-/// itself, and the read is withdrawn as it starts.
+/// held while the prompt reads, so what arrives starts its turn by itself,
+/// and the read gives way as it starts, or as an approval ask wants the
+/// terminal.
 async fn prompting(
     session: &Session,
     ui: &TermUi,
@@ -117,9 +118,13 @@ async fn prompting(
         // Waking, the hold goes before the read: a turn that starts by
         // itself withdraws it, and the prompt opens again after the turn.
         // The human's own line is still queued under a hold (`handle`),
-        // never steered into a turn that started meanwhile.
-        let hold = (!wakes).then_some(hold);
-        let Some(line) = read_or_wake(prompt, ui, wakes.then_some(session)).await? else {
+        // never steered into a turn that started meanwhile. A quit asked
+        // for (warned of above) is decided held: nothing that waits starts
+        // unless the human goes on.
+        let waking = wakes && go_on;
+        ui.term.lock().unwrap().set_wakes(waking);
+        let hold = (!waking).then_some(hold);
+        let Some(line) = read_or_wake(prompt, ui, waking.then_some(session)).await? else {
             go_on = true;
             continue;
         };

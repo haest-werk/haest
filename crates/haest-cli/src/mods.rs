@@ -1,14 +1,15 @@
 //! Approval asks on the terminal. With no terminal to ask on, an ask is a deny
 //! that says why, on stderr: stdin must be a terminal, and so must stderr,
 //! where the question shows (with --json it is a line on stdout, which must
-//! not be a regular file). The terminal has one
-//! reader at a time: asks from main and from subagents take turns, and one
-//! raised while the REPL prompt is open waits for it (announced above the
-//! prompt). With the TUI's pane up the answer is typed in the pane, which
-//! reads the terminal. Driven over stdio, the parent answers them instead
-//! ([`CliPrompter::Session`]); at a terminal with peers that may answer (a
-//! `command` control socket or broker link), both are asked and the first
-//! answer wins ([`CliPrompter::Shared`]).
+//! not be a regular file). The terminal has one reader at a time: asks
+//! from main and from subagents take turns. One raised while the REPL
+//! prompt is open is asked at once where the prompt gives way to it
+//! (`wake_on_arrival`, PLAN D93), else waits for Enter there (announced
+//! above the prompt). With the TUI's pane up the answer is typed in the
+//! pane, which reads the terminal. Driven over stdio, the parent answers
+//! them instead ([`CliPrompter::Session`]); at a terminal with peers that
+//! may answer (a `command` control socket or broker link), both are asked
+//! and the first answer wins ([`CliPrompter::Shared`]).
 
 mod question;
 
@@ -64,20 +65,8 @@ impl TermPrompter {
             ));
             return ApprovalAnswer::Deny;
         }
-        let _terminal = match self.ui.stdin.try_lock() {
-            Ok(free) => free,
-            Err(_) => {
-                let when = if self.ui.prompting() {
-                    "press Enter at the prompt to answer it"
-                } else {
-                    "it is asked after the question before it"
-                };
-                self.ui.info(&format!(
-                    "{tool} waits for your approval: {what} -- {when}."
-                ));
-                self.ui.stdin.lock().await
-            }
-        };
+        let waiting = format!("{tool} waits for your approval: {what}");
+        let _terminal = self.ui.terminal_for(&waiting).await;
         // Nothing else reaches the screen until it is answered, or given up
         // (the read dropped: the guard lets go then too).
         let hidden = false;

@@ -136,8 +136,9 @@ haest_core::word_enum! {
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
     #[non_exhaustive]
     pub enum WakeOnArrival ("wake_on_arrival") {
-        /// At once, by itself, where the prompt can stay open meanwhile (the
-        /// TUI's pane); at the line prompt, once you press Enter.
+        /// At once, by itself: the prompt gives way to it, and comes back
+        /// after it on what was typed (where it cannot, once you press
+        /// Enter).
         #[default]
         Auto = "auto",
         /// Once you press Enter, at every prompt.

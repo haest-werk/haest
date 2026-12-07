@@ -73,6 +73,11 @@ impl<O: Write, E: Write> Renderer<O, E> {
         }
     }
 
+    /// The terminal's own question is asked, and not answered yet.
+    pub(in crate::render) fn asking(&self) -> bool {
+        self.question.is_some()
+    }
+
     /// The stream this terminal shows has ended: a question not drawn yet
     /// never will be, and what is held of an answer it cut off is drawn.
     pub(crate) fn ended(&mut self) {

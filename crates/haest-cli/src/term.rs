@@ -47,6 +47,25 @@ pub(crate) struct TermUi {
     log: Mutex<AgentLog>,
     /// How far the terminal has shown the stream ([`show()`]).
     shown: watch::Sender<ShownUpTo>,
+    /// How many approval asks wait for the terminal ([`Self::terminal_for`]):
+    /// an open prompt that wakes gives way to them ([`Self::wanted`]).
+    wanted: watch::Sender<usize>,
+}
+
+/// An approval ask that waits for the terminal, until it has it or gives up.
+struct Wanting<'a>(&'a watch::Sender<usize>);
+
+impl<'a> Wanting<'a> {
+    fn new(wanted: &'a watch::Sender<usize>) -> Self {
+        wanted.send_modify(|n| *n += 1);
+        Self(wanted)
+    }
+}
+
+impl Drop for Wanting<'_> {
+    fn drop(&mut self) {
+        self.0.send_modify(|n| *n -= 1);
+    }
 }
 
 /// How far the terminal has shown the stream ([`show()`]). Declared in this
@@ -83,13 +102,33 @@ impl TermUi {
             lines: HubUi::new(hub),
             log: Mutex::default(),
             shown: watch::Sender::new(ShownUpTo::Through(0)),
+            wanted: watch::Sender::new(0),
         }
     }
 
-    /// The REPL prompt is open (a line printed now lands above it): an
-    /// approval waits for Enter.
-    pub(crate) fn prompting(&self) -> bool {
-        self.term.lock().unwrap().prompting()
+    /// The terminal, for the approval ask `what` (its text, as said): at
+    /// once when nobody reads it, else once its reader lets go, the ask
+    /// said to wait where this terminal knows why ([`Renderer::ask_waits`]).
+    /// Meanwhile it is wanted: an open prompt that wakes gives way to it
+    /// ([`Self::wanted`]), so it is asked with no key pressed.
+    pub(crate) async fn terminal_for(&self, what: &str) -> tokio::sync::MutexGuard<'_, ()> {
+        if let Ok(free) = self.stdin.try_lock() {
+            return free;
+        }
+        // Wanted before the reader is looked at: a prompt that opens after
+        // the look sees it wanted.
+        let _wanting = Wanting::new(&self.wanted);
+        let waits = self.term.lock().unwrap().ask_waits();
+        if let Some(when) = waits {
+            self.info(&format!("{what} -- {when}."));
+        }
+        self.stdin.lock().await
+    }
+
+    /// Resolves once an approval ask waits for the terminal
+    /// ([`Self::terminal_for`]): an open prompt that wakes gives way.
+    pub(crate) async fn wanted(&self) {
+        let _ = self.wanted.subscribe().wait_for(|n| *n > 0).await;
     }
 
     /// An approval refused, since nobody could answer it here: a warning in

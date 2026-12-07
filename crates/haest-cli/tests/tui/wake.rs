@@ -1,80 +1,83 @@
-//! `wake_on_arrival`: what arrives while the pane's composer is open (a
-//! background job's end) starts its turn by itself, or with `off` waits
-//! for Enter as it always did.
+//! `wake_on_arrival` in the pane (PLAN D93): what arrives while the
+//! composer is open starts its turn by itself, the composer keeping what
+//! was typed, as at the line prompt (`wake.rs`); with `off` it waits for
+//! Enter as it always did.
 
 use serde_json::json;
 
 use super::*;
+use crate::support::wake::{Arrival, Front, wakes};
 
-/// The model starts a background job that ends 2 s later, and answers
-/// `then` once for each turn after that.
-fn job_then(name: &str, then: &[&str]) -> (Home, FakeModel) {
-    let home = Home::new(name);
-    let job = json!({"command": "sleep 2", "description": "wait", "run_in_background": true});
-    let replies = [
-        Reply::Tool("Bash".into(), job),
-        Reply::Text("Started a job.".into()),
-    ];
-    let then = then.iter().map(|t| Reply::Text((*t).into()));
-    let model = FakeModel::new(replies.into_iter().chain(then));
-    home.serve(&model);
-    (home, model)
+/// Waits until the pane has finished a frame past byte `since`.
+fn reads(pty: &Pty, since: usize) -> bool {
+    pty.drawn(since, Duration::from_secs(30), |_| true)
 }
 
-/// The text of the last user turn `body` sent the model.
-fn last_user(body: &Value) -> String {
-    let messages = body["messages"].as_array().unwrap();
-    let user = messages.iter().rev().find(|m| m["role"] == "user").unwrap();
-    match &user["content"] {
-        Value::String(text) => text.clone(),
-        Value::Array(parts) => parts.iter().filter_map(|p| p["text"].as_str()).collect(),
-        other => other.to_string(),
-    }
+/// Waits until the pane has drawn the approval asked past byte `since`:
+/// from then on it takes the keys.
+fn asked(pty: &Pty, since: usize, _flushed: usize) -> bool {
+    pty.drawn(since, Duration::from_secs(30), |s| {
+        words(s).contains(&"[N]o:")
+    })
 }
 
-/// With the composer open and half a line typed in it, the job's end runs
-/// its turn with no key pressed; the half-typed line stays in the composer
-/// through that turn and goes as the human's own turn on Enter.
+/// The pane.
+const PANE_FRONT: Front = Front {
+    flags: &["--ui", "tui"],
+    enter: "\r",
+    start: answer_the_panes_questions,
+    reads,
+    asked,
+};
+
 #[test]
-fn an_arrival_under_the_open_composer_starts_its_turn_by_itself() {
-    let (home, model) = job_then("tui-wake", &["The job is done.", "Got your line."]);
-    let (mut pty, end) = sized(80, 24);
-    let mut child = haest_in_the_pane(&home, &["--tools", "bash", "start a job"], &end);
-    answer_the_panes_questions(&mut pty);
-    let started = pty.wait_for(Duration::from_secs(30), |s| s.contains("Started a job."));
-    assert!(started, "no first answer:\n{:?}", pty.screen());
-    pty.type_keys("half typed");
-    let woke = pty.wait_for(Duration::from_secs(30), |s| s.contains("The job is done."));
-    assert!(woke, "the job's end waited for a key:\n{:?}", pty.screen());
-    let woken = last_user(&model.requests()[2]);
-    assert!(woken.contains("sleep 2"), "not the job's end: {woken}");
-    // Drawn again under the woken turn's answer: still in the composer
-    // (its words, the cursor moved over the blank between them).
-    let kept = |s: &str| {
-        s.rfind("The job is done.")
-            .is_some_and(|at| words(&s[at..]).windows(2).any(|w| w == ["half", "typed"]))
-    };
-    assert!(
-        pty.wait_for(Duration::from_secs(10), kept),
-        "the composer lost the half-typed line:\n{:?}",
-        pty.screen()
-    );
-    pty.type_keys("\r");
-    let mine = pty.wait_for(Duration::from_secs(30), |s| s.contains("Got your line."));
-    assert!(mine, "the human's line never ran:\n{:?}", pty.screen());
-    let sent = model.requests();
-    assert_eq!(sent.len(), 4, "{:?}", pty.screen());
-    assert_eq!(last_user(&sent[3]), "half typed");
-    pty.type_keys("\x04");
-    assert_eq!(exit_code(&mut child, &pty), Some(0), "{:?}", pty.screen());
-    left_as_it_was(&end, &pty);
+fn a_background_jobs_end_wakes_the_pane() {
+    wakes(&PANE_FRONT, Arrival::Job, "tui-wake-job");
 }
 
-/// `wake_on_arrival = off`: the job's end waits for Enter in the pane, as
-/// it always did. One Ctrl+D then warns of the turn that has not run.
+#[test]
+fn a_background_subagents_answer_wakes_the_pane() {
+    wakes(&PANE_FRONT, Arrival::Answered, "tui-wake-answered");
+}
+
+#[test]
+fn a_background_subagent_that_failed_wakes_the_pane() {
+    wakes(&PANE_FRONT, Arrival::Failed, "tui-wake-failed");
+}
+
+#[test]
+fn a_background_subagent_stopped_by_its_cap_wakes_the_pane() {
+    wakes(&PANE_FRONT, Arrival::Capped, "tui-wake-capped");
+}
+
+#[test]
+fn a_background_programs_end_wakes_the_pane() {
+    wakes(&PANE_FRONT, Arrival::Program, "tui-wake-program");
+}
+
+#[test]
+fn a_peers_input_wakes_the_pane() {
+    wakes(&PANE_FRONT, Arrival::Peer, "tui-wake-peer");
+}
+
+#[test]
+fn a_background_subagents_approval_is_asked_in_the_pane_with_no_key() {
+    wakes(&PANE_FRONT, Arrival::Approval, "tui-wake-approval");
+}
+
+/// `wake_on_arrival = off`: a background job's end waits for Enter in the
+/// pane, as it always did. One Ctrl+D then warns of the turn that has not
+/// run.
 #[test]
 fn with_wake_on_arrival_off_an_arrival_waits_for_enter() {
-    let (home, model) = job_then("tui-wake-off", &["ran a turn nobody pressed Enter for"]);
+    let home = Home::new("tui-wake-off");
+    let job = json!({"command": "sleep 1", "description": "wait", "run_in_background": true});
+    let model = FakeModel::new([
+        Reply::Tool("Bash".into(), job),
+        Reply::Text("Started a job.".into()),
+        Reply::Text("ran a turn nobody pressed Enter for".into()),
+    ]);
+    home.serve(&model);
     let (mut pty, end) = sized(80, 24);
     let mut command = pane_command(&home, &["--tools", "bash", "start a job"], &end);
     command.env("HAEST_WAKE_ON_ARRIVAL", "off");

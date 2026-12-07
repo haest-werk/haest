@@ -14,6 +14,7 @@ pub(crate) mod reaped;
 pub(crate) mod session;
 pub(crate) mod stalled;
 pub(crate) mod two_ways;
+pub(crate) mod wake;
 
 use std::{
     collections::VecDeque,
@@ -197,6 +198,8 @@ pub(crate) enum Reply {
     /// One tool call with an id of its own, then its name and its input:
     /// for calls that must not share one (a subagent's beside main's).
     ToolWithId(String, String, Value),
+    /// A 400 with an error body, which no provider retries: the call fails.
+    Fail,
 }
 
 /// An OpenAI-compatible model on a local socket: each request gets the next
@@ -208,10 +211,7 @@ pub(crate) struct FakeModel {
 impl FakeModel {
     pub(crate) fn new(script: impl IntoIterator<Item = Reply>) -> Self {
         let mut script: VecDeque<Reply> = script.into_iter().collect();
-        let server = Server::answering(move |_| {
-            let stream = vec![("content-type".into(), "text/event-stream".into())];
-            Respond::WithHeaders(200, stream, sse(script.pop_front()))
-        });
+        let server = Server::answering(move |_| respond(script.pop_front()));
         Self { server }
     }
 
@@ -221,8 +221,7 @@ impl FakeModel {
     pub(crate) fn routed(mut route: impl FnMut(&Value) -> Option<Reply> + Send + 'static) -> Self {
         let server = Server::answering(move |seen| {
             let body: Value = serde_json::from_slice(&seen.body).unwrap_or(Value::Null);
-            let stream = vec![("content-type".into(), "text/event-stream".into())];
-            Respond::WithHeaders(200, stream, sse(route(&body)))
+            respond(route(&body))
         });
         Self { server }
     }
@@ -267,6 +266,17 @@ pub(crate) fn teaches_anvil(body: &Value) -> bool {
     system_prompt(body).contains("```anvil")
 }
 
+/// What the server answers with `reply`: a failure as its status, anything
+/// else streamed.
+fn respond(reply: Option<Reply>) -> Respond {
+    if let Some(Reply::Fail) = reply {
+        let error = json!({"error": {"message": "the model refused the request", "type": "invalid_request_error"}});
+        return Respond::With(400, error.to_string());
+    }
+    let stream = vec![("content-type".into(), "text/event-stream".into())];
+    Respond::WithHeaders(200, stream, sse(reply))
+}
+
 /// A reply as a chat completions stream.
 fn sse(reply: Option<Reply>) -> String {
     let chunk = |delta: Value, reason: Option<&str>| {
@@ -288,7 +298,8 @@ fn sse(reply: Option<Reply>) -> String {
         ],
         Some(Reply::Tool(name, input)) => tool("call-1", name, input),
         Some(Reply::ToolWithId(id, name, input)) => tool(&id, name, input),
-        None => vec![
+        // `respond` answers it with its status.
+        None | Some(Reply::Fail) => vec![
             chunk(json!({"content": "out of script"}), None),
             chunk(json!({}), Some("stop")),
         ],

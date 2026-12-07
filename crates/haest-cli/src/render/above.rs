@@ -38,6 +38,48 @@ impl<O: Write, E: Write> Renderer<O, E> {
         }
     }
 
+    /// The line prompt gave way to a turn that started by itself, on
+    /// `line`, which the next prompt opens on: lines go to stderr again,
+    /// and the rows the prompt took are erased, so the turn is drawn where
+    /// the prompt was ([`Self::erase_the_prompt`]).
+    pub(crate) fn prompt_gives_way(&mut self, line: &str) {
+        self.unspin();
+        self.above = None;
+        self.erase_the_prompt(line);
+    }
+
+    /// The open prompt gives way (`on`) to a turn that starts by itself
+    /// and to an approval ask (`wake_on_arrival`), or holds the terminal
+    /// until Enter.
+    pub(crate) fn set_wakes(&mut self, on: bool) {
+        self.wakes = on;
+    }
+
+    /// The prompt is open and what arrives waits for Enter to run: it does
+    /// not give way. A watcher's prompt (`haest attach`) holds nothing: the
+    /// session runs what arrives as it would with no prompt open.
+    pub(crate) fn arrival_waits(&self) -> bool {
+        self.prompting() && !self.wakes && !self.watching
+    }
+
+    /// When an approval ask that waits for the terminal is asked, said
+    /// where this terminal knows: after the question on the screen, or once
+    /// the open prompt, which does not give way, gets Enter. None: as soon
+    /// as the reader lets go by itself (a prompt that gives way does at
+    /// once, and the terminal between two readers is let go by the one
+    /// going, or taken by one that asks first).
+    pub(crate) fn ask_waits(&self) -> Option<&'static str> {
+        if self.asking() {
+            Some("it is asked after the question before it")
+        } else if self.wakes {
+            None
+        } else if self.prompting() {
+            Some("press Enter at the prompt to answer it")
+        } else {
+            Some("it is asked once the terminal is free (Enter at an open prompt)")
+        }
+    }
+
     /// The line prompt is, or is about to be, the row after the screen's
     /// last: a block there gets its blank row before it. `haest attach`
     /// keeps the prompt open while turns run, and the REPL's has background

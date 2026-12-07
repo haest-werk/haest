@@ -379,8 +379,10 @@ own. A kill (`kill -9`) or a crash leaves it no chance: a job, or a command
 still running in the foreground, runs on, unwatched. A job that
 exits, a subagent's message for main or a background subagent's answer is a
 turn you did not start: during a turn it is read at the turn's next step; at
-the prompt it is announced above the line you are typing and runs when you
-press Enter. `haest -p` waits for background subagents before it exits.
+the prompt it runs at once, and the prompt comes back after it with what you
+had typed (`wake_on_arrival = off` announces it above the prompt and runs it
+when you press Enter). `haest -p` waits for background subagents before it
+exits.
 
 More providers go in `<config dir>/providers.json`
 ([an example](https://github.com/haest-werk/haest/blob/main/docs/examples/providers.json)), your mods in

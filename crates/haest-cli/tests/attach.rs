@@ -222,6 +222,53 @@ fn an_approval_is_answered_at_the_attached_prompt() {
     assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
 }
 
+/// A background job's end under the attached prompt runs its turn with no
+/// key pressed, as in one process (PLAN D93, D94): the background session
+/// holds nothing, the turn is drawn above the prompt, the line typed half
+/// way is still there after it, and Enter sends it whole. Nothing says the
+/// arrival waits for Enter.
+#[test]
+fn an_arrival_under_the_attached_prompt_runs_with_no_key() {
+    let home = Home::new("attach-wake");
+    let dir = ControlDir::new("atwake");
+    let until_go = "until [ -e go ]; do sleep 0.05; done";
+    let job = json!({"command": until_go, "description": "wait", "run_in_background": true});
+    let model = FakeModel::new([
+        Reply::Tool("Bash".into(), job),
+        Reply::Text("Started it.".into()),
+        Reply::Text("Woke on its own.".into()),
+        Reply::Text("Got your line.".into()),
+    ]);
+    home.serve(&model);
+    let (bg, _) = Background::start(&home, &dir, &["--tools", "bash", "start it"]);
+
+    let (mut pty, end) = Pty::open();
+    let mut child = on_the_terminal(&home, &dir, &["attach", bg.id()], &end);
+    prompt_after(&pty, "Started it.");
+    pty.type_keys("half typed");
+    std::fs::write(home.0.join("w/go"), "").unwrap();
+    let kept = |s: &str| {
+        let s = without_styles(s);
+        s.rfind("Woke on its own.")
+            .is_some_and(|at| s[at..].contains("❯ half typed"))
+    };
+    let woke = pty.wait_for(Duration::from_secs(30), kept);
+    assert!(woke, "no turn, or the line is gone:\n{}", pty.screen());
+    assert!(!pty.screen().contains("press Enter"), "{}", pty.screen());
+    pty.type_keys("\n");
+    prompt_after(&pty, "Got your line.");
+    let last = |body: &serde_json::Value| body["messages"].as_array().unwrap().last().cloned();
+    let sent: Vec<String> = (model.requests().iter())
+        .filter_map(last)
+        .map(|m| m["content"].to_string())
+        .collect();
+    let woke_on = sent.iter().position(|m| m.contains(until_go));
+    let then = sent.iter().position(|m| m.contains("half typed"));
+    assert!(woke_on.is_some() && woke_on < then, "{sent:#?}");
+    pty.type_keys("/detach\n");
+    assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
+}
+
 /// With `background_session` on (here its variable), a plain interactive
 /// haest runs its conversation in the background and attaches: Ctrl+D
 /// leaves it running.

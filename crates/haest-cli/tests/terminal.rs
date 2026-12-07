@@ -184,10 +184,11 @@ fn with_json_and_stdout_in_a_file_an_approval_is_refused_at_once() {
     );
 }
 
-/// At the REPL prompt, while a background job's end waits to be taken, one
-/// Ctrl+D quits nothing and runs nothing: haest says what quitting would
-/// drop. The second quits, the waiting turn still not run (it would call
-/// the model, and run `touch RAN` in the project).
+/// At the REPL prompt, while a background job's end waits to be taken
+/// (`wake_on_arrival = off`: it waits for Enter), one Ctrl+D quits nothing
+/// and runs nothing: haest says what quitting would drop. The second quits,
+/// the waiting turn still not run (it would call the model, and run `touch
+/// RAN` in the project).
 #[test]
 fn ctrl_d_at_the_prompt_never_runs_the_turn_that_waits() {
     let home = Home::new("ctrl-d-waits");
@@ -201,7 +202,12 @@ fn ctrl_d_at_the_prompt_never_runs_the_turn_that_waits() {
     ]);
     home.serve(&model);
     let (mut pty, end) = Pty::open();
-    let mut child = Reaped(haest_on(&home, &["start a job"], &end).spawn().unwrap());
+    let mut child = Reaped(
+        haest_on(&home, &["start a job"], &end)
+            .env("HAEST_WAKE_ON_ARRIVAL", "off")
+            .spawn()
+            .unwrap(),
+    );
     let waits = |s: &str| s.contains("haest takes it when you press Enter.");
     let arrived = pty.wait_for(Duration::from_secs(30), waits);
     assert!(arrived, "the job's end never waited:\n{}", pty.screen());

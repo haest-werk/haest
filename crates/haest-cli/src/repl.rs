@@ -4,22 +4,24 @@
 //! of those turns; Ctrl+C at the prompt clears the line.
 //!
 //! Turns the human did not start (`inbox.rs`) never run under the open
-//! line prompt: rustyline owns the terminal until Enter (an approval ask
-//! would fight it for stdin, Ctrl+C would only clear the line) and output
-//! would land in the half-typed line. So the line prompt holds the session
-//! (no turn starts while it is open); one that arrives meanwhile is
-//! announced ABOVE it (rustyline's external printer), and runs as soon as
-//! the prompt returns: Enter on an empty line runs it at once; a typed line
-//! runs after it, since it came first. Whatever arrives during a turn is
-//! steered into it, and what is left runs right after.
+//! prompt: the prompt reads the terminal (an approval ask would fight it
+//! for stdin, Ctrl+C would only clear the line). With `wake_on_arrival =
+//! auto` (PLAN D93) nothing is held while the prompt reads: what arrives
+//! starts its turn by itself, the prompt gives way as it starts, and the
+//! turn runs as any other (Ctrl+C stops it, its approvals are asked as the
+//! terminal's question); the prompt opens again after it on what was
+//! typed. The prompt gives way to an approval ask too (a background
+//! subagent's), which is asked at once. The human's own line is still
+//! queued under a hold, so it is never steered into a turn that started
+//! meanwhile.
 //!
-//! The TUI's pane owns only the bottom rows, so there (with
-//! `wake_on_arrival = auto`, PLAN D93) nothing is held while the composer
-//! waits: what arrives starts its turn by itself, the read is withdrawn as
-//! the turn starts, and the pane is as during any turn (the composer keeps
-//! what was typed, Enter queues it, Ctrl+C stops the turn). The human's own
-//! line is still queued under a hold, so it is never steered into a turn
-//! that started meanwhile.
+//! With `off`, or where the prompt cannot give way (rustyline prints above
+//! its prompt only when stdin and stdout are terminals), the prompt holds
+//! the session: what arrives is announced ABOVE it and runs as soon as the
+//! prompt returns (Enter on an empty line runs it at once; a typed line
+//! runs after it, since it came first), and an approval ask waits for Enter
+//! there. Whatever arrives during a turn is steered into it, and what is
+//! left runs right after.
 //!
 //! An answer that ends a turn with ANVIL blocks of the kinds the `anvil`
 //! setting asks has them asked before the prompt opens (`anvil.rs`); the
@@ -129,8 +131,9 @@ async fn read(prompt: &Prompt, ui: &TermUi) -> anyhow::Result<rustyline::Result<
     prompt.read(&ui.term, &ui.stdin).await
 }
 
-/// [`read`], or None once a turn of the conversation starts, when `wakes`
-/// names it (only the pane gives a read up: [`Prompt::read_until`]).
+/// [`read`], or None once the prompt gives way, when `wakes` names the
+/// session: a turn of it starts by itself, or an approval ask wants the
+/// terminal ([`Prompt::read_until`]).
 async fn read_or_wake(
     prompt: &Prompt,
     ui: &TermUi,
@@ -140,9 +143,13 @@ async fn read_or_wake(
         return read(prompt, ui).await.map(Some);
     };
     ui.shown_so_far().await;
-    prompt
-        .read_until(&ui.term, &ui.stdin, a_turn_starts(session))
-        .await
+    let gives_way = async {
+        tokio::select! {
+            () = a_turn_starts(session) => {}
+            () = ui.wanted() => {}
+        }
+    };
+    prompt.read_until(&ui.term, &ui.stdin, gives_way).await
 }
 
 /// Resolves once a turn of the conversation runs: one running already, or
@@ -225,7 +232,8 @@ async fn commands(session: &Session) -> Vec<String> {
 /// conversation ends under the prompt, the human has the sandbox until they
 /// leave ([`after_the_end`]), and then it is [`SessionError::Closed`].
 /// `pane`: the prompt is the TUI's pane (`ui = "tui"`). `wake_on_arrival`:
-/// there, what arrives while the prompt reads starts its turn by itself.
+/// what arrives while the prompt reads starts its turn by itself, where
+/// the prompt gives way ([`Prompt::gives_way`]).
 pub(crate) async fn repl(
     session: &Session,
     ui: &Arc<TermUi>,
@@ -250,8 +258,7 @@ pub(crate) async fn repl(
         Err(e) => return Err(e.into()),
     };
     let prompt = Prompt::open(&ui.term, history.as_deref(), pane)?;
-    let wakes = wake_on_arrival && matches!(prompt, Prompt::Pane(_));
-    ui.term.lock().unwrap().set_wakes(wakes);
+    let wakes = wake_on_arrival && prompt.gives_way();
     if matches!(prompt, Prompt::Pane(_)) {
         prompt.commands(commands(session).await);
     }
