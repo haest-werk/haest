@@ -1,13 +1,16 @@
 //! `haest attach`: a background session in this terminal, over its control
-//! socket. Its stream shows as it goes by, from what the session still
-//! holds (a turn that runs shows from its start); a line typed goes to it as
-//! a person's input, slash commands included (the session resolves them,
-//! `daemon/slash.rs`); an approval it asks is answered on the prompt's next
-//! line. Ctrl+C stops the turn that runs. Ctrl+D or /detach leaves it
-//! running, /stop ends it. Several terminals may attach to one session,
-//! each seeing the others' input. An answer's ANVIL blocks are drawn and
-//! never asked here: it says so, and a reply goes in the human's words.
+//! socket. It opens on the conversation so far and how it stands (the
+//! first frame, [`first`]: its history, then what the stream's ring holds,
+//! a turn that runs from its start), then its stream shows as it goes by;
+//! a line typed goes to it as a person's input, slash commands included
+//! (the session resolves them, `daemon/slash.rs`); an approval it asks is
+//! answered on the prompt's next line. Ctrl+C stops the turn that runs.
+//! Ctrl+D or /detach leaves it running, /stop ends it. Several terminals
+//! may attach to one session, each seeing the others' input. An answer's
+//! ANVIL blocks are drawn and never asked here: it says so, and a reply
+//! goes in the human's words.
 
+mod first;
 mod follow;
 mod view;
 
@@ -26,12 +29,13 @@ use haest::{
     core::error::report,
     session::Body,
     transport::{UnixPeer, connect_session, running_sessions},
-    wire::{Access, Control, Level, Outbound, Request},
+    wire::{Access, Control, Level, Outbound, Request, Snapshot, State},
 };
 use rustyline::error::ReadlineError;
 use tokio::sync::{mpsc, watch};
 
 use self::{
+    first::Catching,
     follow::Following,
     view::{Line, View},
 };
@@ -147,12 +151,14 @@ async fn attached(
         term.notice(Level::Warning, &note);
     }
     let term = Arc::new(Mutex::new(term));
-    term.lock().unwrap().notice(
-        Level::Info,
-        &format!(
-            "Attached to {sid} (session {session}, {model}). Ctrl+D detaches and it goes on, /stop ends it, /help for more."
-        ),
-    );
+    // How the conversation stands: read before the stream is followed, so
+    // nothing of it goes by meanwhile.
+    let now = peer.call(Request::Snapshot, |_| {}).await?;
+    let now = first::snapshot(now.as_ref()).unwrap_or_else(|| {
+        let mut now = Snapshot::default();
+        (now.session, now.model_spec) = (session.clone(), model);
+        now
+    });
     // Its reply names the ANVIL kinds the session asks (it waits for a
     // running turn to end).
     let inventory_request = peer.send(Request::Inventory).await?;
@@ -160,11 +166,18 @@ async fn attached(
     let left = Arc::new(AtomicBool::new(false));
     let (ended_tx, mut ended) = watch::channel(false);
     let (tx, rx) = mpsc::channel(16);
-    peer.send(Request::Events {
-        after: 0,
-        follow: true,
-    })
-    .await?;
+    // Asked between turns only: the session answers it once a running turn
+    // ends, which may wait on an approval answered here.
+    let history_request = match now.state {
+        State::Idle => Some(peer.send(Request::History).await?),
+        _ => None,
+    };
+    let events = peer
+        .send(Request::Events {
+            after: 0,
+            follow: true,
+        })
+        .await?;
     if let Drawing::Lines(Some(note)) = &drawing {
         term.lock().unwrap().notice(Level::Warning, note);
     }
@@ -177,6 +190,7 @@ async fn attached(
         term: term.clone(),
         view: view.clone(),
         left: left.clone(),
+        first: Catching::new(peer.hello().sid.clone(), now, history_request, events),
     };
     let follow = tokio::spawn(following.run(peer, rx, ended_tx));
     let stdin = tokio::sync::Mutex::new(());

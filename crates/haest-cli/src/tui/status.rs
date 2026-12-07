@@ -25,8 +25,8 @@ use super::transcript::ratatui_style;
 use crate::{
     place::Place,
     render::{
-        SessionSpend, Tone, TurnStatus, cost_line, count, effort, inert, phase_line, stop_key,
-        tokens,
+        SessionSpend, Tone, TurnStatus, cost_line, count, effort, inert, phase_line, share,
+        stop_key,
     },
 };
 
@@ -274,18 +274,6 @@ impl StatusRow {
         let right = [Span::styled(model, dim()), marker.clone()];
         beside(&place, &right, width).unwrap_or_else(|| keeping(&place, marker, width))
     }
-}
-
-/// `12% of 200.0k`: how much of `window` `used` is, a tenth of a percent
-/// under 10 (`0.9%`), where a whole one would say nothing.
-fn share(used: u64, window: u64) -> String {
-    let pct = used as f64 * 100.0 / window as f64;
-    let pct = if pct < 10.0 {
-        format!("{pct:.1}%")
-    } else {
-        format!("{pct:.0}%")
-    };
-    format!("{pct} of {}", tokens(window))
 }
 
 #[cfg(test)]

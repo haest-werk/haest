@@ -1,6 +1,7 @@
-//! The background session's stream, followed while the prompt is open:
-//! each frame shown as it comes (as [`View::frame`] says), the prompt's
-//! requests sent, and the session's end said.
+//! The background session's stream, followed while the prompt is open: the
+//! first frame drawn once it is whole ([`Catching`]), then each frame shown
+//! as it comes (as [`View::frame`] says), the prompt's requests sent, and
+//! the session's end said.
 
 use std::{
     sync::{
@@ -18,7 +19,10 @@ use haest::{
 };
 use tokio::sync::{mpsc, watch};
 
-use super::view::{Shown, View};
+use super::{
+    first::{Catching, Taken},
+    view::{Shown, View},
+};
 use crate::term::Term;
 
 /// The stream, shown as it goes by.
@@ -27,6 +31,9 @@ pub(super) struct Following {
     pub(super) view: Arc<Mutex<View>>,
     /// The human has left: the end of the stream is no news.
     pub(super) left: Arc<AtomicBool>,
+    /// The first frame, until it is drawn; then the answers it no longer
+    /// waits for.
+    pub(super) first: Catching,
 }
 
 impl Following {
@@ -35,7 +42,7 @@ impl Following {
     /// ends or the prompt is done (`requests` closed); `ended` says the
     /// session ended.
     pub(super) async fn run(
-        self,
+        mut self,
         mut peer: UnixPeer,
         mut requests: mpsc::Receiver<(Request, Option<String>)>,
         ended: watch::Sender<bool>,
@@ -45,7 +52,7 @@ impl Following {
             tokio::select! {
                 frame = peer.recv() => match frame {
                     None => break true,
-                    Some(Ok(frame)) => self.show(&frame),
+                    Some(Ok(frame)) => self.take(frame),
                     Some(Err(TransportError::NotAFrame(_))) => {}
                     Some(Err(e)) => {
                         self.say(Level::Error, &report(&e));
@@ -78,6 +85,23 @@ impl Following {
         }
     }
 
+    /// `frame` came: shown, or kept for the first frame, which is drawn
+    /// once it is whole.
+    fn take(&mut self, frame: Frame) {
+        match self.first.take(frame) {
+            Taken::Nothing => {}
+            Taken::Frame(frame) => self.show(&frame),
+            Taken::First(first) => {
+                for frame in &first.earlier {
+                    self.show_earlier(frame);
+                }
+                for frame in &first.frames {
+                    self.show(frame);
+                }
+            }
+        }
+    }
+
     /// One frame, as [`View::frame`] says. A reply ends the wait for the
     /// line its request sent ([`Renderer::replied`](crate::render::Renderer::replied)).
     fn show(&self, frame: &Frame) {
@@ -85,10 +109,25 @@ impl Following {
             self.term.lock().unwrap().replied(&reply.id);
         }
         let shown = self.view.lock().unwrap().frame(frame);
+        self.draw(shown, |term| term.frame(frame, Instant::now()));
+    }
+
+    /// One message from before what the stream's ring holds, as
+    /// [`View::frame`] says, drawn as the transcript it is
+    /// ([`Renderer::earlier`](crate::render::Renderer::earlier)).
+    fn show_earlier(&self, frame: &Frame) {
+        if let Body::Loop(ev) = &frame.body {
+            let shown = self.view.lock().unwrap().frame(frame);
+            self.draw(shown, |term| term.earlier(ev));
+        }
+    }
+
+    /// What `shown` says, the frame drawn by `frame`.
+    fn draw(&self, shown: Shown, frame: impl FnOnce(&mut Term)) {
         match shown {
-            Shown::Frame => self.term.lock().unwrap().frame(frame, Instant::now()),
+            Shown::Frame => frame(&mut self.term.lock().unwrap()),
             Shown::FrameThen(level, text) => {
-                self.term.lock().unwrap().frame(frame, Instant::now());
+                frame(&mut self.term.lock().unwrap());
                 self.say(level, &text);
             }
             Shown::Line(level, text) => self.say(level, &text),

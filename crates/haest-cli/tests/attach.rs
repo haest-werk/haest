@@ -3,6 +3,8 @@
 
 #![cfg(feature = "daemon")]
 
+#[path = "attach/first.rs"]
+mod first;
 mod support;
 
 use std::{

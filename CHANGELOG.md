@@ -183,6 +183,22 @@ below).
 - haest-cli: when only a built-in profile set the thinking text, the
   refused summary's advice names `[profiles.<name>]` in any config file
   (a file's own table still: the file whose table sets it).
+- haest-cli: `haest attach` opens on the whole conversation so far, each
+  turn once and its tool calls drawn as the one-process REPL draws them.
+  It asks the session for `snapshot` and `history` first: what the
+  stream's ring still holds is drawn from the ring, and the turns it no
+  longer holds from `history`, so a long conversation no longer opens on a
+  notice that earlier events are not shown. Turns drawn from `history`
+  show what it keeps: no "Worked for" line, a tool's result as its text
+  (Read's lines, not "Read N lines"; no diff for an edit) and no duration.
+  The "Attached to" line now comes under the conversation and says how the
+  session stands: model, effort, spend, context, whether a turn runs
+  (Ctrl+C stops it) and how many wait. Attached while a turn runs, it
+  draws what the ring holds at once, an approval the turn waits on
+  included (`y` answers it here): the session answers `history` only
+  between turns, so turns before the running one that the ring no longer
+  holds are said not to be shown, and `haest attach` again once the turn
+  ends shows them.
 
 ### Breaking changes
 

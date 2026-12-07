@@ -23,6 +23,22 @@ impl<O: Write, E: Write> Renderer<O, E> {
             } => self.report_end(Status::ended(*stop_reason, error.as_deref())),
             _ => self.report_phase(),
         }
+        self.draw_event(ev);
+    }
+
+    /// `ev`, the event of a message the conversation held before this
+    /// terminal followed its stream (`haest attach`'s first frame, from a
+    /// `history` reply): drawn as it was, while no turn runs for it, so the
+    /// spinner, the terminal's status and the pane's rows stay as they are.
+    #[cfg(any(feature = "daemon", test))]
+    pub(crate) fn earlier(&mut self, ev: &LoopEvent) {
+        if !self.json {
+            self.draw_event(ev);
+        }
+    }
+
+    /// What `ev` writes on the screen.
+    fn draw_event(&mut self, ev: &LoopEvent) {
         if let LoopEvent::ThinkingDelta { text } = ev {
             return self.think(text);
         }
