@@ -152,8 +152,9 @@ below).
   setting (`capped (max_turn_steps)`). A turn cap or the budget ends a
   turn `max_tokens`, as the model's own output limit does, and a request
   too big ends it `error`, as a failed model call does: the stop reason
-  alone cannot name the cap. None for `SandboxEdits` and
-  `ThinkingSummary`, which stop no turn.
+  alone cannot name the cap. None for the limits that stop no turn:
+  `SandboxEdits`, `ThinkingSummary` and `AgentTurns` (the gate holds the
+  next turn instead).
 - haest-providers: a built-in `mistral` provider: Mistral's own Chat
   Completions API, key `MISTRAL_API_KEY`, endpoint `MISTRAL_BASE_URL` (else
   `https://api.mistral.ai/v1`), used as `mistral:<model id>`. A `mistral`

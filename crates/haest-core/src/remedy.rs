@@ -151,21 +151,33 @@ impl Limit {
     /// model's own output limit does, and a request too big ends it
     /// [`StopReason::Error`](crate::StopReason::Error), as a failed model
     /// call does: the stop reason alone cannot name the cap, so a front end
-    /// reads the limit off [`LoopEvent::TurnEnd`](crate::LoopEvent::TurnEnd). None for
+    /// reads the limit off [`LoopEvent::TurnEnd`](crate::LoopEvent::TurnEnd).
+    ///
+    /// None for the limits that stop no turn:
     /// [`SandboxEdits`](Self::SandboxEdits) and
-    /// [`ThinkingSummary`](Self::ThinkingSummary): no caps, they stop no turn.
+    /// [`ThinkingSummary`](Self::ThinkingSummary) are no caps, and at
+    /// [`AgentTurns`](Self::AgentTurns) the next turn is held, not started.
     ///
     /// ```
     /// use haest_core::remedy::Limit;
     ///
     /// let label = Limit::TurnSteps(40).stop_label();
     /// assert_eq!(label.as_deref(), Some("capped (max_turn_steps)"));
-    /// assert_eq!(Limit::SandboxEdits.stop_label(), None);
+    /// assert_eq!(Limit::AgentTurns(20).stop_label(), None);
     /// ```
     pub fn stop_label(&self) -> Option<String> {
         match self {
-            Limit::SandboxEdits | Limit::ThinkingSummary => None,
-            _ => Some(format!("capped ({})", self.setting())),
+            Limit::TurnSteps(_)
+            | Limit::TurnTime(_)
+            | Limit::TurnUsd(_)
+            | Limit::TurnTokens(_)
+            | Limit::Repeats(_)
+            | Limit::RequestTokens(_)
+            | Limit::Conversation(_)
+            | Limit::SubagentSteps(_)
+            | Limit::SubagentTime(_)
+            | Limit::SubagentUsd(_) => Some(format!("capped ({})", self.setting())),
+            Limit::AgentTurns(_) | Limit::SandboxEdits | Limit::ThinkingSummary => None,
         }
     }
 }
