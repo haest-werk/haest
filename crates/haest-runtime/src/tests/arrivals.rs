@@ -1,20 +1,27 @@
 //! T37's edges in the runtime: a background subagent's answer that lands as
 //! main's turn ends, or as the conversation goes idle, reaches main exactly
 //! once: steered into the turn, left unread by it, or a turn of its own.
+//! A host mod sets the scout free at the point each path needs and holds
+//! main there until the answer is queued for it: each path is hit on
+//! purpose (RS-TEST-3).
 
 use std::{sync::Arc, time::Duration};
 
+use async_trait::async_trait;
 use futures::stream;
 use haest_core::{
-    LoopEvent, Message, Provider, ProviderEvent, ProviderRequest, ProviderStream, ResolvedModel,
+    Agent, AssistantMessage, BoxError, LoopEvent, Message, Provider, ProviderEvent,
+    ProviderRequest, ProviderStream, ResolvedModel, TurnOutcome,
     caps::SubagentCaps,
     fs::MemFs,
     provider::ModelError,
     testing::{text_answer, tool_answer},
 };
+use haest_mods::{Mod, ModEnv, Step, TurnEnd};
 use haest_settings::{BuiltinTools, Settings};
 use serde_json::json;
 use tokio::sync::Notify;
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     BuildOptions, Runtime, RuntimeInputs, World, build,
@@ -23,23 +30,24 @@ use crate::{
 
 const HEADER: &str = "[Agent \"scout\" finished]";
 
-/// Main starts the scout in the background, then answers "ok" after setting
-/// the scout free and yielding `yields` times: the scout's answer races the
-/// end of main's turn. Main's later calls answer "noted".
+/// Main's answer that would end its turn.
+const LAST: &str = "ok";
+
+/// Main starts the scout in the background, then answers [`LAST`]; its
+/// later calls answer "noted". The scout answers once `free` lets it.
 #[derive(Clone)]
-struct Race {
+struct Model {
     free: Arc<Notify>,
-    yields: u64,
 }
 
-impl Provider for Race {
+impl Provider for Model {
     fn id(&self) -> &str {
         "scripted"
     }
 
     fn stream(&self, req: ProviderRequest) -> ProviderStream {
-        let free = self.free.clone();
         if req.system.contains("# You are a subagent") {
+            let free = self.free.clone();
             return Box::pin(stream::once(async move {
                 free.notified().await;
                 ProviderEvent::Done(text_answer("found it"))
@@ -48,28 +56,90 @@ impl Provider for Race {
         let calls = (req.messages.iter())
             .filter(|m| matches!(m, Message::Assistant(_)))
             .count();
-        let yields = self.yields;
-        Box::pin(stream::once(async move {
-            let answer = match calls {
-                0 => {
-                    let spawn = json!({"description": "scout", "name": "scout", "prompt": "look", "run_in_background": true});
-                    tool_answer(&[("c1", "Agent", spawn)])
-                }
-                1 => {
-                    free.notify_one();
-                    for _ in 0..yields {
-                        tokio::task::yield_now().await;
-                    }
-                    text_answer("ok")
-                }
-                _ => text_answer("noted"),
-            };
-            ProviderEvent::Done(answer)
-        }))
+        let answer = match calls {
+            0 => {
+                let spawn = json!({"description": "scout", "name": "scout", "prompt": "look", "run_in_background": true});
+                tool_answer(&[("c1", "Agent", spawn)])
+            }
+            1 => text_answer(LAST),
+            _ => text_answer("noted"),
+        };
+        Box::pin(stream::once(async move { ProviderEvent::Done(answer) }))
     }
 }
 
-async fn built(model: &Race) -> Runtime<Recorded> {
+/// Where the scout's answer reaches main.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Path {
+    /// Set free once main's last answer lands: the answer is steered into
+    /// the turn before its last look at the queue, and the turn reads it.
+    Steered,
+    /// Set free as the turn ends, after that look: the answer waits unread
+    /// in the turn's queue, and the next agent turn takes it there.
+    Unread,
+    /// Set free once main is idle: the answer reaches the inbox.
+    Idle,
+}
+
+/// A host mod that sets the scout free on main's [`LAST`] answer, at
+/// `model.after` or at `turn.end`, and holds main there until the scout's
+/// answer is queued for it.
+struct Frees {
+    free: Arc<Notify>,
+    path: Path,
+}
+
+impl Frees {
+    async fn free_until_queued(&self, agent: &Agent) {
+        self.free.notify_one();
+        let control = agent.control();
+        loop {
+            // Nothing peeks at the queue: taken, then put back as it was.
+            if let Some(queued) = control.take_queued() {
+                control.steer(queued);
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    }
+}
+
+fn says_last(agent: &Agent) -> bool {
+    matches!(agent.history().last(), Some(Message::Assistant(a)) if a.text() == LAST)
+}
+
+#[async_trait]
+impl Mod for Frees {
+    fn name(&self) -> &str {
+        "frees"
+    }
+    async fn model_after(
+        &self,
+        agent: &mut Agent,
+        _: &AssistantMessage,
+        _: &CancellationToken,
+        _: &ModEnv,
+    ) -> Result<Step, BoxError> {
+        if self.path == Path::Steered && says_last(agent) {
+            self.free_until_queued(agent).await;
+        }
+        Ok(Step::Pass)
+    }
+    async fn turn_end(
+        &self,
+        agent: &mut Agent,
+        _: &TurnOutcome,
+        _: &CancellationToken,
+        _: &ModEnv,
+    ) -> Result<TurnEnd, BoxError> {
+        if self.path == Path::Unread && says_last(agent) {
+            self.free_until_queued(agent).await;
+        }
+        Ok(TurnEnd::Pass)
+    }
+}
+
+async fn built(path: Path, free: &Arc<Notify>) -> Runtime<Recorded> {
     let settings = Settings {
         agents: true,
         subagents: SubagentCaps::default(),
@@ -78,10 +148,15 @@ async fn built(model: &Race) -> Runtime<Recorded> {
         data_dir: "/data".into(),
         ..Settings::bare("/w", "/h")
     };
-    let model = model.clone();
+    let model = Model { free: free.clone() };
     let resolve = move |_: &str| Ok::<_, ModelError>(ResolvedModel::new(model.clone(), "m"));
-    let inputs =
-        RuntimeInputs::new(settings, World::files(Arc::new(MemFs::new()))).with_models(resolve);
+    let frees = Frees {
+        free: free.clone(),
+        path,
+    };
+    let inputs = RuntimeInputs::new(settings, World::files(Arc::new(MemFs::new())))
+        .with_models(resolve)
+        .with_mod(frees);
     build(inputs, Recorded::default(), Deny, BuildOptions::default())
         .await
         .unwrap()
@@ -94,45 +169,33 @@ fn in_history(rt: &Runtime<Recorded>) -> usize {
         .count()
 }
 
-/// Thirty runs, main's last answer later each time: the answer is steered
-/// into main's turn (it then reads it), left unread as the turn ends (the
-/// next agent turn takes it from the turn's queue), or arrives once main is
-/// idle (the next agent turn takes it from the inbox). Every path came up
-/// when it was written (10, 13 and 7 runs). Never none, never two.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_background_answer_racing_the_end_of_mains_turn_reaches_main_once() {
-    for run in 0..30 {
-        // From none to past the scout's answer: each lands at another point
-        // of main's last step.
-        let model = Race {
-            free: Arc::new(Notify::new()),
-            yields: run * 4,
-        };
-        let mut rt = built(&model).await;
+    for path in [Path::Steered, Path::Unread, Path::Idle] {
+        let free = Arc::new(Notify::new());
+        let mut rt = built(path, &free).await;
         let end = rt.human_turn("go", &mut |_: LoopEvent| {}).await;
-        assert_eq!(end.error, None, "run {run}: {end:?}");
+        assert_eq!(end.error, None, "{path:?}: {end:?}");
         let steered = in_history(&rt);
-        let mut taken = 0;
-        if steered == 0 {
-            let mut next = rt.next_agent_turn();
-            if next.is_none() {
-                let wait = tokio::time::timeout(Duration::from_secs(10), rt.inbox_mut().wait());
-                assert_eq!(wait.await, Ok(true), "run {run}: the answer arrives");
-                next = rt.next_agent_turn();
-            }
-            let next = next.unwrap_or_default();
-            taken = next.matches(HEADER).count();
-            let end = rt.run(&next, &mut |_: LoopEvent| {}).await;
-            assert_eq!(end.error, None, "run {run}: {end:?}");
+        assert_eq!(steered, usize::from(path == Path::Steered), "{path:?}");
+        if path == Path::Idle {
+            assert_eq!(rt.next_agent_turn(), None, "nothing came during the turn");
+            free.notify_one();
+            let wait = tokio::time::timeout(Duration::from_secs(10), rt.inbox_mut().wait());
+            assert_eq!(wait.await, Ok(true), "the answer arrives");
         }
-        assert_eq!(
-            steered + taken,
-            1,
-            "run {run}: steered {steered}, taken {taken}"
-        );
-        assert!(rt.subagents().idle(), "run {run}");
-        assert_eq!(rt.next_agent_turn(), None, "run {run}: nothing more");
-        assert_eq!(in_history(&rt), 1, "run {run}");
+        let next = rt.next_agent_turn();
+        if path == Path::Steered {
+            assert_eq!(next, None, "the turn read it");
+        } else {
+            let next = next.unwrap_or_default();
+            assert_eq!(next.matches(HEADER).count(), 1, "{path:?}: {next}");
+            let end = rt.run(&next, &mut |_: LoopEvent| {}).await;
+            assert_eq!(end.error, None, "{path:?}: {end:?}");
+        }
+        assert!(rt.subagents().idle(), "{path:?}");
+        assert_eq!(rt.next_agent_turn(), None, "{path:?}: nothing more");
+        assert_eq!(in_history(&rt), 1, "{path:?}");
         rt.shut_down().await;
     }
 }
