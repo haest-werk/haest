@@ -199,6 +199,11 @@ pub enum TransportError {
     /// reason.
     #[error("refused for now: {0}")]
     RetryLater(String),
+    /// The other end refused the turn unread: the person stopped before a
+    /// turn read it (the reply's code is `haest_wire::UNREAD`), so the
+    /// sender puts the text it sent back where it was typed; its reason.
+    #[error("not read: {0}")]
+    Unread(String),
     /// Not a URL a broker link dials: it takes `ws://` or `wss://`. The URL
     /// as given, without its credentials (its userinfo, a query's values),
     /// its control characters escaped (a CR as `\r`).

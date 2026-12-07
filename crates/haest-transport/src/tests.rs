@@ -30,6 +30,33 @@ fn every_error_with_a_cause_says_it_once() {
     assert_causes_said_once(&shape);
 }
 
+/// A turn's reply refused `unread` (the person stopped before a turn read
+/// it) is [`TransportError::Unread`], for the sender to put back the text it
+/// sent; another refusal stays [`TransportError::Refused`].
+#[tokio::test]
+async fn a_reply_refused_unread_is_an_error_of_its_own() {
+    use haest_wire::Request;
+
+    use crate::{NdjsonSink, NdjsonSource, Peer};
+
+    let hello = r#"{"v":1,"sid":"s1","seq":1,"ts":0,"path":["main"],"type":"hello","session":"x","model":"m","pid":7,"access":"command"}"#;
+    for (code, unread) in [(r#","code":"unread""#, true), ("", false)] {
+        let reply = format!(
+            r#"{{"v":1,"sid":"s1","seq":2,"ts":0,"path":["main"],"type":"reply","id":"1","ok":false,"error":"stopped"{code}}}"#
+        );
+        let lines = std::io::Cursor::new(format!("{hello}\n{reply}\n").into_bytes());
+        let sink = NdjsonSink::new(tokio::io::sink());
+        let mut peer = Peer::start(NdjsonSource::new(lines), sink).await.unwrap();
+        let got = peer.call(Request::turn("typed"), |_| {}).await;
+        let as_told = match &got {
+            Err(TransportError::Unread(why)) => unread && why == "stopped",
+            Err(TransportError::Refused(why)) => !unread && why == "stopped",
+            _ => false,
+        };
+        assert!(as_told, "unread {unread}: {got:?}");
+    }
+}
+
 /// A detached transport stops serving: a peer that follows the stream gets
 /// nothing said after the detach, and what it reads ends.
 #[cfg(feature = "stdio")]
