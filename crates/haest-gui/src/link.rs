@@ -48,8 +48,15 @@ pub struct Found {
 /// What a request was, so its reply lands in the right place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Tag {
-    /// Input: a turn, or a part of the running one.
-    Turn,
+    /// Input: a turn, or a part of the running one. Its text, for the
+    /// composer to get back when the person's stop leaves it unread.
+    Turn {
+        /// Its place in the order this window sent turns: what given-back
+        /// texts are put back in.
+        sent: u64,
+        /// The text sent.
+        text: String,
+    },
     /// Stop the running turn.
     Interrupt,
     /// Switch to this model.
@@ -68,6 +75,13 @@ pub enum LinkError {
     /// The haest said no, in its own words.
     #[error("{why}")]
     Refused {
+        /// What the haest said.
+        why: String,
+    },
+    /// The haest gave the turn back unread: the person stopped before a
+    /// turn read it, so its text goes back into the composer.
+    #[error("not read: {why}")]
+    Unread {
         /// What the haest said.
         why: String,
     },
@@ -100,6 +114,7 @@ impl From<TransportError> for LinkError {
     fn from(e: TransportError) -> Self {
         match e {
             TransportError::Refused(why) => Self::Refused { why },
+            TransportError::Unread(why) => Self::Unread { why },
             source => Self::Transport { source },
         }
     }

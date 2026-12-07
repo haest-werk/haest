@@ -132,6 +132,27 @@ fn composer_hint(doing: Activity) -> &'static str {
     }
 }
 
+/// `text` the human sent earlier and that never ran, given back: in front
+/// of what they write now, a blank line between, the caret (and what is
+/// selected) where it was in what they write. Nothing is sent.
+fn put_back(
+    c: &mut TextareaState,
+    text: &str,
+    window: &mut Window,
+    cx: &mut Context<'_, TextareaState>,
+) {
+    let front = if c.value().is_empty() {
+        text.to_owned()
+    } else {
+        format!("{text}\n\n")
+    };
+    let (at, reversed) = (c.selected_range(), c.is_selection_reversed());
+    let moved = at.start + front.len()..at.end + front.len();
+    c.set_selected_range(0..0, cx);
+    c.insert(front, window, cx);
+    c.set_selected_range_with_direction(moved, reversed, cx);
+}
+
 impl std::fmt::Debug for MainWindow {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MainWindow")
@@ -222,8 +243,13 @@ impl MainWindow {
         this
     }
 
-    /// Keep the pickers and the composer's hint on the shown session.
+    /// Keep the pickers and the composer's hint on the shown session, and
+    /// put what the person's stop gave back unread into the composer.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Some(back) = self.store.update(cx, |s, _| s.take_given_back()) {
+            self.composer
+                .update(cx, |c, cx| put_back(c, &back, window, cx));
+        }
         let store = self.store.read(cx);
         let Some(s) = store.selected_session() else {
             self.shown = None;

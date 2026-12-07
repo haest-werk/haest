@@ -114,6 +114,10 @@ pub struct SessionModel {
     pub gap: Option<Option<u64>>,
     /// The newest frame's time: "now" for a stream that is replayed.
     pub last_ts: u64,
+    /// The texts sent from here that the person's stop gave back unread,
+    /// each with its place in the order sent, until the composer takes
+    /// them ([`Store::take_given_back`](crate::store::Store::take_given_back)).
+    pub given_back: Vec<(u64, String)>,
 }
 
 impl SessionModel {
@@ -146,6 +150,7 @@ impl SessionModel {
             ignore_through: 0,
             gap: None,
             last_ts: 0,
+            given_back: Vec::new(),
         }
     }
 

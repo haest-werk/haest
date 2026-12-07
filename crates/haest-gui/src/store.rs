@@ -43,6 +43,8 @@ pub struct Store {
     /// Replaying a recording: nothing is sent anywhere.
     pub replay: bool,
     link: Link,
+    /// The turns sent so far: the next one's place in that order.
+    turns: u64,
 }
 
 impl Store {
@@ -57,6 +59,7 @@ impl Store {
             tab: Tab::Stream,
             replay: false,
             link,
+            turns: 0,
         }
     }
 
@@ -176,6 +179,12 @@ impl Store {
         let Some(s) = self.session_mut(sid) else {
             return;
         };
+        // The person stopped before a turn read it: its text goes back into
+        // the composer, nothing refused.
+        if let (Tag::Turn { sent, text }, Err(LinkError::Unread { .. })) = (&tag, &result) {
+            s.given_back.push((*sent, text.clone()));
+            return;
+        }
         match (tag, result.map_err(|e| report(&e))) {
             (Tag::Answer(ask, _), Ok(_)) => s.answered(ask),
             (Tag::Answer(ask, _), Err(why)) => {
@@ -185,7 +194,7 @@ impl Store {
                     format!("The answer was not taken: {why}"),
                 );
             }
-            (Tag::Turn, Err(why)) => {
+            (Tag::Turn { .. }, Err(why)) => {
                 s.note(NoticeLevel::Error, format!("The input was refused: {why}"));
             }
             (Tag::Interrupt, Err(why)) => {
@@ -205,7 +214,7 @@ impl Store {
             }
             (Tag::SetModel(model), Ok(_)) => s.model = model,
             (Tag::SetEffort(effort), Ok(_)) => s.effort = effort,
-            (Tag::Turn | Tag::Interrupt, Ok(_)) => {}
+            (Tag::Turn { .. } | Tag::Interrupt, Ok(_)) => {}
         }
     }
 
@@ -244,6 +253,7 @@ impl Store {
             fresh.session = s.session.clone();
             fresh.pid = s.pid;
             fresh.started_ms = s.started_ms;
+            fresh.given_back = std::mem::take(&mut s.given_back);
             *s = fresh;
             self.link.send(Cmd::Attach {
                 sid: sid.into(),
@@ -295,7 +305,23 @@ impl Store {
         if text.trim().is_empty() {
             return false;
         }
-        self.command(&sid, Request::turn(text), Tag::Turn)
+        self.turns += 1;
+        let tag = Tag::Turn {
+            sent: self.turns,
+            text: text.clone(),
+        };
+        self.command(&sid, Request::turn(text), tag)
+    }
+
+    /// The shown haest's texts that the person's stop gave back unread, in
+    /// the order they were sent, joined by blank lines, for the composer;
+    /// None when there are none. Taken: they come back once.
+    pub fn take_given_back(&mut self) -> Option<String> {
+        let sid = self.selected.clone()?;
+        let mut back = std::mem::take(&mut self.session_mut(&sid)?.given_back);
+        back.sort_by_key(|(sent, _)| *sent);
+        let texts: Vec<String> = back.into_iter().map(|(_, text)| text).collect();
+        (!texts.is_empty()).then(|| texts.join("\n\n"))
     }
 
     /// Stop the shown haest's running turn.
@@ -420,5 +446,39 @@ mod tests {
             r#"{"v":1,"sid":"s1","seq":5,"ts":10,"path":["main"],"type":"approval_ask","ask":1,"toolName":"Bash","description":"d","preview":"rm -rf x","key":null}"#,
         ));
         assert_eq!(approval_queue(&store.sessions).len(), 1);
+    }
+
+    fn turn_replied(
+        store: &mut Store,
+        sent: u64,
+        result: Result<Option<serde_json::Value>, LinkError>,
+    ) {
+        let text = format!("typed {sent}");
+        let tag = Tag::Turn { sent, text };
+        let sid = "s1".into();
+        store.apply(Event::Reply { sid, tag, result });
+    }
+
+    /// Turns sent from here that the person's stop gave back unread come
+    /// back for the composer, in the order they were sent whatever order
+    /// their replies came in, once. A turn that ran, or one refused for
+    /// any other reason, gives nothing back.
+    #[test]
+    fn turns_the_stop_gave_back_unread_come_back_for_the_composer_in_the_order_sent() {
+        let mut store = store_with_an_ask();
+        for sent in [2, 1] {
+            let why = "stopped".into();
+            turn_replied(&mut store, sent, Err(LinkError::Unread { why }));
+        }
+        assert_eq!(
+            store.take_given_back().as_deref(),
+            Some("typed 1\n\ntyped 2")
+        );
+        assert_eq!(store.take_given_back(), None, "once");
+
+        turn_replied(&mut store, 3, Ok(None));
+        let why = "no".into();
+        turn_replied(&mut store, 4, Err(LinkError::Refused { why }));
+        assert_eq!(store.take_given_back(), None);
     }
 }
