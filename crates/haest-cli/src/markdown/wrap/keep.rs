@@ -67,7 +67,8 @@ impl Kept {
         if self.row.cells.len() > 1 && self.row.used > self.width {
             self.break_before(c);
         }
-        if c == ' ' {
+        // A space the break let go of is no place to cut the next row.
+        if c == ' ' && !self.row.cells.is_empty() {
             self.cut = Some(self.row.cells.len());
         }
     }
@@ -186,6 +187,14 @@ mod tests {
         assert_eq!(texts(&long), ["abcdef", "ghijkl", "mnop", "qr"]);
         let code = keep(&plain("    let  x = 1;"), 40);
         assert_eq!(texts(&code), ["    let  x = 1;"]);
+    }
+
+    /// A space right after a word that fills a row goes with the break, and
+    /// leaves no blank row behind the next word.
+    #[test]
+    fn a_space_after_a_full_row_leaves_no_blank_row() {
+        let rows = keep(&plain("xxxx yyyy zzzz"), 4);
+        assert_eq!(texts(&rows), ["xxxx", "yyyy", "zzzz"]);
     }
 
     /// Each span keeps its style across a break.

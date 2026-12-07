@@ -1932,6 +1932,10 @@ terminal's question apart from an approval (Fixes, below).
   at the line prompt and in the pane alike. Both are now counted
   (`haest_mods::approval_preview`), and the line above the answer says
   how many lines are above it, with a command or without one.
+- haest-cli: text kept as written in the pane (a command, code, tool
+  output) left a blank row after a word that filled a row when a space
+  came right after it: `xxxx yyyy zzzz` in rows of 4 drew `xxxx`, an
+  empty row, then `yyyy`. The space now goes with the break.
 - haest-gui: it drew some text others wrote as it was: a subagent's name
   and task (its row in the stream, the Agents tab), a tool's name as the
   model called it and the title its result gave itself (its card, its
