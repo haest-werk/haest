@@ -10,7 +10,7 @@ use std::borrow::Cow;
 
 use unicode_width::UnicodeWidthChar;
 
-use self::shown::{Part, whole_command};
+use self::shown::{ABOUT_COLS, ALLOWED, Above, Part, block, whole_command};
 
 /// `text`, an approval ask's tool name, description or preview, as a front
 /// end draws it for the human to decide on: what could hide or reorder
@@ -106,49 +106,26 @@ pub fn command_beside<'p>(preview: &'p str, description: &str) -> Option<&'p str
 /// What splits a shell's words and lines: a space, a tab and a newline.
 const SHELL_BLANKS: [char; 3] = [' ', '\t', '\n'];
 
-/// Text an ask holds as a host draws it: [`approval_preview`]'s, its
-/// padding counted and what could hide part of it escaped. [`Self::of`]
-/// is the one way to make it, so what draws an ask's text never takes it
-/// as it was written by mistake.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Previewed(String);
-
-impl Previewed {
-    /// `text` as [`approval_preview`] draws it. Text that is already that
-    /// (haest-cli's, cut to fit a terminal) comes back as it is: the
-    /// preview changes nothing a second time.
-    #[must_use]
-    pub fn of(text: &str) -> Self {
-        Self(approval_preview(text))
-    }
-
-    /// The text as drawn.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-/// The line for a call an earlier ALWAYS let through without asking: the
-/// ask's tool name and description, which may hold the command, each
-/// [`Previewed`], then the command it holds beside its description
-/// ([`command_beside`] of its `preview`) under it ([`command_under`]),
-/// whole ([`whole_command`]). Each part is counted before it is escaped:
-/// an escape is no padding, so a line made of escapes can no longer be.
+/// The line for a call an earlier ALWAYS let through without asking
+/// ([`ALLOWED`]), as a host that cuts nothing draws it (haest-acp's): the
+/// ask's tool name and description, which may hold the command, each on
+/// its first row on [`ABOUT_COLS`] where it fits there, else under it on
+/// lines of its own, in rows haest wraps after the indent
+/// ([`About::drawn`](shown::About::drawn)); then the command it holds
+/// beside its description ([`command_beside`] of its `preview`) under it,
+/// whole ([`whole_command`]). Each part goes through [`approval_preview`],
+/// counted before it is escaped: an escape is no padding, so a line made
+/// of escapes can no longer be.
 #[must_use]
 pub fn allowed_always(tool_name: &str, description: &str, preview: &str) -> String {
     let command = command_beside(preview, description).map(whole_command);
-    let (tool, what) = (Previewed::of(tool_name), Previewed::of(description));
-    allowed_always_shown(&tool, &what, command.as_ref())
-}
-
-/// The line [`allowed_always`] makes, of a tool name, a description and a
-/// command a host already draws: haest-cli cuts them to fit a terminal
-/// too.
-#[must_use]
-pub fn allowed_always_shown(tool: &Previewed, what: &Previewed, command: Option<&Part>) -> String {
-    let (tool, what) = (tool.as_str(), what.as_str());
-    command_under(format!("Allowed {tool} (always): {what}"), command)
+    let block = |text| block(text, usize::MAX, ABOUT_COLS, Above::Nothing);
+    let name = ALLOWED
+        .name(tool_name, ABOUT_COLS)
+        .unwrap_or_else(|| block(tool_name));
+    let what = ALLOWED.what(&name, description, ABOUT_COLS);
+    let what = what.unwrap_or_else(|| block(description));
+    ALLOWED.drawn(&name, &what, command.as_ref())
 }
 
 /// `line`, about an ask, then the `command` it holds on lines of their own

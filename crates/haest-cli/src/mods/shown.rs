@@ -12,21 +12,27 @@
 //! shown above. A line about an ask (the one that denies it, the one that
 //! says it waits, a watcher's, the one for a call an ALWAYS let through),
 //! its command under it, fits the smallest common screen, 80 by 24
-//! ([`about`]), as it goes to terminals of every size. A command, which
-//! the model writes, is numbered wherever a line of it would wrap
-//! ([`drawn::command`]); a description, which haest or a mod writes, is
-//! drawn as written, on lines of its own where it would wrap after
-//! `Allow <tool>? ` ([`block`]). Either way no text an ask holds starts a
-//! row.
+//! ([`about`]), as it goes to terminals of every size.
+//!
+//! Only haest's own words start a row. A command, which the model writes,
+//! is numbered wherever a line of it would wrap ([`drawn::command`]). A
+//! tool's name, which the model may pick (a mod file's path names haest's
+//! ask to load it), stays after `Allow ` only where it takes that one row
+//! ([`named`]), and a description after `Allow <tool>? ` only where it
+//! fits there ([`described`]); in a line about an ask each stands among
+//! its words only where it fits its first row ([`About::name`],
+//! [`About::what`]). Else each goes on lines of its own, as written, in
+//! rows haest wraps after the indent ([`block`]).
 
 #[cfg(doc)]
 use haest::mods::approval_preview;
 use haest::mods::{
     __private::{
         shown::{
-            self as drawn, ABOUT_COLS, Above, INDENT, Part, block, cells, numbered, of, shown,
+            self as drawn, ABOUT_COLS, ALLOWED, About, Above, Part, block, columns, heading,
+            numbered, shown,
         },
-        text::{Previewed, allowed_always_shown, command_beside, command_under},
+        text::command_beside,
     },
     ApprovalRequest,
 };
@@ -60,8 +66,9 @@ impl Screen {
 
     /// The rows an ask's parts take at most in the question on it: all but
     /// the TUI's pane (7 rows while it asks), a row to spare, and the row
-    /// the `?` after the tool's name may push its last word to; on a screen
-    /// too short for that, [`FEWEST`].
+    /// the `?` after the tool's name may push its last word to, which the
+    /// name's heading takes when the name goes on lines of its own
+    /// ([`named`]); on a screen too short for that, [`FEWEST`].
     const fn parts(self) -> usize {
         let rows = self.rows.saturating_sub(9);
         if rows < FEWEST { FEWEST } else { rows }
@@ -103,24 +110,24 @@ const ABOUT: usize = Screen::SMALLEST.parts() - 3;
 /// The columns before an ask's tool name in the question: `Allow `.
 const ALLOW: usize = 6;
 
-/// The columns before an ask's tool name in a line about it: `Allowed `
-/// at most.
-const ABOUT_NAME: usize = 8;
+/// What the question asks when the tool's name goes on lines of its own
+/// above it ([`named`]).
+pub(super) const ALLOW_IT: &str = "Allow it?";
 
 /// An ask's parts as drawn: the command it holds beside its description
 /// ([`command_beside`]), its tool's name, and its description.
 #[derive(Debug)]
-pub(crate) struct Parts {
-    pub(crate) command: Option<Part>,
-    pub(crate) name: Part,
-    pub(crate) what: Part,
+pub(super) struct Parts {
+    pub(super) command: Option<Part>,
+    pub(super) name: Part,
+    pub(super) what: Part,
 }
 
 impl Parts {
     /// `req` drawn whole, in numbered rows, for above what fits `on`:
     /// [`ABOVE`] rows at most, a part longer than that cut too.
     pub(super) fn whole(req: &ApprovalRequest, on: Screen) -> Self {
-        layout(req, on.cols, ABOVE, WHOLE, ALLOW, How::Whole)
+        layout(req, on.cols, ABOVE, WHOLE, How::Whole)
     }
 
     /// What the question on `on` shows of `req`: its parts in the rows `on`
@@ -128,7 +135,7 @@ impl Parts {
     /// numbered as `whole` numbers it, each count saying how much of what
     /// it leaves out is in `whole`, drawn above.
     pub(super) fn fit(req: &ApprovalRequest, on: Screen, whole: &Self) -> Self {
-        layout(req, on.cols, on.parts(), FIT, ALLOW, How::Fit(whole))
+        layout(req, on.cols, on.parts(), FIT, How::Fit(whole))
     }
 
     /// A part leaves something out.
@@ -152,87 +159,55 @@ impl Parts {
         });
         cut.collect::<Vec<_>>().join("\n")
     }
-
-    /// `line`, about the ask, with its command under it
-    /// ([`command_under`]).
-    pub(crate) fn under(&self, line: String) -> String {
-        command_under(line, self.command.as_ref())
-    }
 }
 
-/// `req`'s parts as a line about the ask shows them (the one that denies
-/// it, the one that says it waits, a watcher's, the one for a call an
-/// ALWAYS let through), its command under it ([`Parts::under`]): in
-/// [`ABOUT`] rows of [`Screen::SMALLEST`], none of what they leave out
-/// drawn anywhere.
-pub(crate) fn about(req: &ApprovalRequest) -> Parts {
-    layout(
-        req,
-        Screen::SMALLEST.cols,
-        ABOUT,
-        FIT,
-        ABOUT_NAME,
-        How::About,
-    )
+/// `line`, about `req` (the one that denies it, the one that says it
+/// waits, a watcher's, the one for a call an ALWAYS let through), its
+/// command under it, in [`ABOUT`] rows of [`Screen::SMALLEST`], none of
+/// what its parts leave out drawn anywhere. Its tool's name and its
+/// description each stand among its words where it fits its first row
+/// ([`About::name`], [`About::what`]); else under it, on lines of its own,
+/// under a heading ([`About::drawn`]).
+pub(crate) fn about(req: &ApprovalRequest, line: &About<'_>) -> String {
+    let parts = layout(req, Screen::SMALLEST.cols, ABOUT, FIT, How::About(line));
+    line.drawn(&parts.name, &parts.what, parts.command.as_ref())
 }
 
-/// The heading of `whole`, the part `called` drawn whole above what fits:
-/// `⟨the whole command, 18 lines⟩`, or, cut at [`ABOVE`],
-/// `⟨the command, 9000 lines, cut⟩`.
-fn heading(called: &str, whole: &Part) -> String {
-    let lines = of(whole.lines(), "line");
-    if whole.cut() {
-        format!("⟨the {called}, {lines}, cut⟩")
-    } else {
-        format!("⟨the whole {called}, {lines}⟩")
-    }
+/// The line for a call an earlier ALWAYS let through ([`ALLOWED`]), as
+/// [`about`] draws it.
+pub(crate) fn allowed(req: &ApprovalRequest) -> String {
+    about(req, &ALLOWED)
 }
 
 /// How [`layout`] draws an ask's parts.
 #[derive(Clone, Copy)]
 enum How<'w> {
-    /// As a line about the ask: cut, if need be, where they stand, and a
-    /// command numbered where a line of it would wrap.
-    About,
+    /// As this line about the ask draws them: its tool's name and
+    /// description among the line's words where each fits its first row,
+    /// else under it in rows haest wraps after the indent ([`block`]), its
+    /// command numbered where a line of it would wrap, each cut if need
+    /// be.
+    About(&'w About<'w>),
     /// Whole, above what fits: each in numbered rows ([`numbered`]).
     Whole,
     /// What fits, under `Parts` drawn whole: a description or a command
     /// that does not fit is cut in numbered rows, as it is numbered above,
-    /// a command that wraps is numbered whole, and a description that
-    /// would wrap after `Allow <tool>? ` goes on lines of its own
-    /// ([`described`]).
+    /// a command that wraps is numbered whole, and a tool's name that would
+    /// wrap after `Allow ` ([`named`]), or a description after
+    /// `Allow <tool>? ` ([`described`]), goes on lines of its own.
     Fit(&'w Parts),
 }
 
-/// The line for a call an earlier ALWAYS let through, its tool name,
-/// description and command shown as [`about`] shows them.
-pub(crate) fn allowed(req: &ApprovalRequest) -> String {
-    let parts = about(req);
-    let (tool, what) = (
-        Previewed::of(parts.name.text()),
-        Previewed::of(parts.what.text()),
-    );
-    allowed_always_shown(&tool, &what, parts.command.as_ref())
-}
-
 /// `req`'s parts in `rows` rows `cols` wide: its tool's name first (at most
-/// `caps.name` rows, after `name_at` columns), then its description (at
-/// most `caps.beside` rows beside a command), then its command in the rows
-/// left. Each keeps a row for every part after it, so on a screen too
-/// short for them a part may be its count alone. `how`: as a line about
-/// the ask, whole, or what fits under the ask drawn whole, which its
-/// counts say.
-fn layout(
-    req: &ApprovalRequest,
-    cols: usize,
-    rows: usize,
-    caps: Caps,
-    name_at: usize,
-    how: How<'_>,
-) -> Parts {
+/// `caps.name` rows), then its description (at most `caps.beside` rows
+/// beside a command), then its command in the rows left. Each keeps a row
+/// for every part after it, so on a screen too short for them a part may
+/// be its count alone. `how`: under a line about the ask, whole, or what
+/// fits under the ask drawn whole, which its counts say.
+fn layout(req: &ApprovalRequest, cols: usize, rows: usize, caps: Caps, how: How<'_>) -> Parts {
     let command = command_beside(&req.input_preview, &req.description);
     let (name_above, what_above, command_above) = match how {
-        How::About => (Above::Nothing, Above::Nothing, Above::Nothing),
+        How::About(_) => (Above::Nothing, Above::Nothing, Above::Nothing),
         How::Whole => (Above::Nowhere, Above::Nowhere, Above::Nowhere),
         How::Fit(w) => (
             Above::of(&w.name),
@@ -244,13 +219,19 @@ fn layout(
     let later = 1 + usize::from(command.is_some());
     let mut left = rows.max(later + 1);
     let name_rows = caps.name.min(left - later);
+    let tool = &req.tool_name;
     let name = match how {
-        How::Whole => numbered(&req.tool_name, name_rows, cols, name_above),
-        // A tool's name stays where it stands, after `Allow` or the line's
-        // own words.
-        _ => shown(&req.tool_name, name_rows, cols, name_at, name_above),
+        How::Whole => numbered(tool, name_rows, cols, name_above),
+        How::Fit(_) => named(tool, name_rows, cols, name_above),
+        How::About(line) => line
+            .name(tool, cols)
+            .unwrap_or_else(|| block(tool, name_rows, cols, name_above)),
     };
-    left = left.saturating_sub(name.rows()).max(later);
+    // A name on lines of its own takes a row more: under a line about the
+    // ask, its heading's; in the question, the row `Allow it?` asks on
+    // (its heading takes the row `Screen::parts` keeps for the `?`).
+    let more = usize::from(!matches!(how, How::Whole) && name.own_rows());
+    left = left.saturating_sub(name.rows() + more).max(later);
     let what_rows = match command {
         Some(_) => caps.beside.min(left - 1),
         None => left,
@@ -259,9 +240,13 @@ fn layout(
     let what = match how {
         How::Whole => numbered(description, what_rows, cols, what_above),
         How::Fit(_) => described(description, what_rows, cols, &name, what_above),
-        How::About => shown(description, what_rows, cols, INDENT, what_above),
+        How::About(line) => line
+            .what(&name, description, cols)
+            .unwrap_or_else(|| block(description, what_rows, cols, what_above)),
     };
-    left = left.saturating_sub(what.rows()).max(1);
+    // And so does a description under a line about the ask: its heading.
+    let more = usize::from(matches!(how, How::About(_)) && what.own_rows());
+    left = left.saturating_sub(what.rows() + more).max(1);
     let command = command.map(|c| match how {
         How::Whole => numbered(c, left, cols, command_above),
         _ => drawn::command(c, left, cols, command_above),
@@ -273,22 +258,40 @@ fn layout(
     }
 }
 
+/// `text`, an ask's tool name, as the question draws it, in at most `rows`
+/// rows `cols` wide: after `Allow `, as written, where it takes that one
+/// row, of one line, whole ([`Part::one_row`]); else on lines of its own
+/// above [`ALLOW_IT`], under a heading of haest's, in rows haest wraps
+/// after the indent ([`block`]), numbered when it is cut. The model may
+/// pick a tool's name (a mod file's path names haest's ask to load it),
+/// so none of it starts a row.
+fn named(text: &str, rows: usize, cols: usize, above: Above) -> Part {
+    let inline = shown(text, rows, cols, ALLOW, above);
+    if inline.one_row() {
+        inline
+    } else {
+        block(text, rows, cols, above)
+    }
+}
+
 /// `text`, an ask's description, as the question draws it after `name`,
-/// its tool's name as drawn there, in at most `rows` rows `cols` wide:
-/// as written on the row of `Allow <tool>? `, measured from where it
-/// starts there, when its first line fits the rest of that row and no
-/// line of it wraps; else on lines of its own under it, in rows haest
-/// wraps after the indent ([`block`]), numbered when it is cut. haest or a
-/// mod writes a description, so it keeps to its words; none of them starts
-/// a row.
+/// its tool's name as drawn there ([`named`]), in at most `rows` rows
+/// `cols` wide: as written on the row that asks, measured from where it
+/// starts there (after `Allow <tool>? `, or [`ALLOW_IT`]), when its first
+/// line fits the rest of that row and no line of it wraps; else on lines
+/// of its own under it, in rows haest wraps after the indent ([`block`]),
+/// numbered when it is cut. Either way none of it starts a row.
 fn described(text: &str, rows: usize, cols: usize, name: &Part, above: Above) -> Part {
-    // Where the description starts, when `Allow <tool>? ` takes one row.
-    let one_row = name.rows() == 1 && name.lines() == 1 && !name.cut();
-    let at = one_row.then(|| ALLOW + name.text().chars().map(cells).sum::<usize>() + 2);
-    let inline = at.map(|at| shown(text, rows, cols, at, above));
-    match inline {
-        Some(inline) if !inline.cut() && inline.rows() == inline.lines() => inline,
-        _ => block(text, rows, cols, above),
+    let at = if name.own_rows() {
+        columns(ALLOW_IT) + 1
+    } else {
+        ALLOW + columns(name.text()) + 2
+    };
+    let inline = shown(text, rows, cols, at, above);
+    if !inline.cut() && inline.rows() == inline.lines() {
+        inline
+    } else {
+        block(text, rows, cols, above)
     }
 }
 

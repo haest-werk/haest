@@ -588,19 +588,25 @@ Approval asks:
   a call an ALWAYS let through, its command under them, fit 80 by 24,
   and what they leave out shows nowhere. A question a watcher draws (`haest ctl events`) is cut
   to the asking terminal's size, not the watcher's.
-- A command an ask holds (the model's) is drawn in numbered rows haest
+- At the terminal only haest's own words start a row of an ask. A
+  command an ask holds (the model's) is drawn in numbered rows haest
   wraps itself wherever a line of it would wrap, in the question and
-  under every line about the ask, so none of its text starts a row. In
-  the question, a description that would wrap after `Allow <tool>? `
-  goes under it in rows haest wraps after the indent. What is still
-  drawn as written, so a terminal narrower than one of its lines wraps
-  it and its text can start a row, reading as a question or an answer
-  of haest's: a tool's name after `Allow` (a cut one's start and end
-  too), and the tool's name and description in a line about an ask
-  (`Denied Bash: …`). Only haest or a mod writes those. A description's
-  own line can read `  Allow Bash? …`, after the indent, as any of its
-  lines could. haest-gui and an editor number a command for 80 columns,
-  the width of a line about an ask, not for their window's width.
+  under every line about the ask. A tool's name and a description stay
+  among haest's words (after `Allow `, after `Allow <tool>? `, in
+  `Denied Bash: …`) only where each takes the one row it starts on, of
+  one line, uncut; else each goes on lines of its own under a heading of
+  haest's, in rows haest wraps after the indent, numbered when cut.
+  Neither is haest's or a mod's alone: the tool's name of haest's ask to
+  load a mod file is the file's path, which the model picks when it
+  writes the file, and a Bash ask's description says why a host's
+  `AutoJudge` asks (`BashVerdict::Ask`), which a judge that is itself a
+  model can shape. What is left: a row of a part on lines of its own can
+  read `  Allow Bash? …` after the indent, as any row of it can.
+  haest-gui and an editor number a command, and haest-acp lays out its
+  line for a call an ALWAYS let through, for 80 columns, the width of a
+  line about an ask, not for their window's width. haest-gui's own lines
+  about an ask draw its tool's name and description as written, in a
+  window with no question to fake.
 - In an editor's permission dialog, an edit's or a write's diff is the
   file's own text at the file's real path, as the editor needs them to
   show the change truly, and a file tool's call is located at that path

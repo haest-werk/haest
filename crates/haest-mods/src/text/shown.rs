@@ -4,17 +4,21 @@
 //! after the indent ([`block`]), so no text an ask holds starts a row.
 //! haest-cli draws its question and its lines about an ask so; a command
 //! under a line about an ask goes so in every host ([`command`],
-//! [`command_under`](super::command_under)).
+//! [`command_under`](super::command_under)), and so do the tool's name and
+//! the description in a line about an ask where they would wrap
+//! ([`About`]).
 
+mod about;
 mod count;
 mod numbered;
 mod rows;
 
 use std::borrow::Cow;
 
+pub use about::{ALLOWED, About};
 pub use count::{Above, Left, of};
 pub use numbered::{BAR, block, numbered};
-pub use rows::{INDENT, cells, drawn_rows, row_starts};
+pub use rows::{INDENT, cells, columns, drawn_rows, row_starts};
 
 use self::{
     count::count,
@@ -69,6 +73,13 @@ impl Part {
     #[must_use]
     pub fn cut(&self) -> bool {
         self.left.is_some()
+    }
+
+    /// It takes one row, of one line, whole: where it stands after words
+    /// of haest's, none of it starts a row.
+    #[must_use]
+    pub fn one_row(&self) -> bool {
+        self.rows == 1 && self.lines == 1 && !self.cut()
     }
 
     /// haest drew its rows itself, each after a gutter or the indent, so
@@ -143,6 +154,19 @@ pub fn shown(text: &str, rows: usize, cols: usize, first: usize, above: Above) -
         left: Some(left),
         lines,
         own_rows: false,
+    }
+}
+
+/// The heading of `part`, the part of an ask `called` on lines of its own,
+/// in haest's words: `⟨the whole command, 18 lines⟩`, or, cut,
+/// `⟨the command, 9000 lines, cut⟩`.
+#[must_use]
+pub fn heading(called: &str, part: &Part) -> String {
+    let lines = of(part.lines(), "line");
+    if part.cut() {
+        format!("⟨the {called}, {lines}, cut⟩")
+    } else {
+        format!("⟨the whole {called}, {lines}⟩")
     }
 }
 

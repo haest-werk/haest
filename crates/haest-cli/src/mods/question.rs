@@ -2,9 +2,17 @@
 //! it that can hide part of it and cut to fit the screen ([`Parts`]), then
 //! what is asked, last.
 
-use haest::{mods::ApprovalRequest, wire::AskKind};
+use std::borrow::Cow;
 
-use super::shown::{Parts, Screen};
+use haest::{
+    mods::{
+        __private::shown::{Part, heading},
+        ApprovalRequest,
+    },
+    wire::AskKind,
+};
+
+use super::shown::{ALLOW_IT, Parts, Screen};
 use crate::render::Asked;
 
 /// The command, then what is asked, last, right above the answer: the screen
@@ -27,7 +35,8 @@ pub(super) fn waits(req: &ApprovalRequest) -> Asked {
 /// What [`question`] asks on `on`, without the answers it takes: the
 /// command (when the call has one beside its description), then
 /// `Allow <tool>? <what>`, since a mod writes all three and each may hold
-/// the command. The human approves what runs, all of it, so each part of
+/// the command (and the model may pick the tool's name: a mod file's
+/// path names haest's ask to load it). The human approves what runs, all of it, so each part of
 /// an ask too long for `on` is drawn whole first ([`Parts::above`]), where
 /// the scrollback keeps it, in numbered rows under a heading of haest's
 /// own, then cut to fit ([`Parts::fit`]), each count saying what it leaves
@@ -45,19 +54,24 @@ fn asked(req: &ApprovalRequest, on: Screen) -> String {
 
 /// `parts` as the question draws them: the command on lines of its own
 /// (indented, or in its own rows), then `Allow <tool>? <what>`, each line
-/// after the first indented under it. A description in rows of its own
-/// (numbered, or after the indent) goes under `Allow <tool>?`.
+/// after the first indented under it. A tool's name in rows of its own
+/// goes above, under its heading, and [`ALLOW_IT`] asks; a description in
+/// rows of its own (numbered, or after the indent) goes under what asks.
 fn drawn(parts: &Parts) -> String {
-    let (name, what) = (parts.name.text(), &parts.what);
-    let asked = if what.own_rows() {
-        format!("{}\n{}", indented(&format!("Allow {name}?")), what.text())
+    let (name, what) = (&parts.name, &parts.what);
+    let mut drawn: Vec<Cow<'_, str>> = parts.command.iter().map(Part::own_lines).collect();
+    let allow = if name.own_rows() {
+        drawn.extend([heading("tool name", name).into(), name.own_lines()]);
+        ALLOW_IT.to_owned()
     } else {
-        indented(&format!("Allow {name}? {}", what.text()))
+        format!("Allow {}?", name.text())
     };
-    match &parts.command {
-        Some(command) => format!("{}\n{asked}", command.own_lines()),
-        None => asked,
-    }
+    drawn.push(if what.own_rows() {
+        format!("{allow}\n{}", what.text()).into()
+    } else {
+        indented(&format!("{allow} {}", what.text())).into()
+    });
+    drawn.join("\n")
 }
 
 /// `text` with each line after its first indented under it.

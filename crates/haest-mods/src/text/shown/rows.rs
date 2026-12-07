@@ -16,6 +16,12 @@ pub fn cells(c: char) -> usize {
     c.width_cjk().map_or(1, |w| w.clamp(1, 2))
 }
 
+/// The columns `text`, one row of it, takes: its characters' [`cells`].
+#[must_use]
+pub fn columns(text: &str) -> usize {
+    text.chars().map(cells).sum()
+}
+
 /// Where each row of `line` starts, as byte offsets, the first at 0: rows
 /// of `cols` columns ([`cells`]), the first after `first` columns, that
 /// break after the last space that fits, or inside a word wider than a

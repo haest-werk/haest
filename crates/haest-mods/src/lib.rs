@@ -323,19 +323,14 @@ pub mod __private {
     /// The part of [`approval_text`](crate::approval_text)'s escape that
     /// keeps a terminal from acting on text: haest-cli draws every text
     /// through `inert`, and splits its status reports on what `hides`.
-    /// And `allowed_always`, the line haest-cli and haest-acp tell the
-    /// human for a call an earlier ALWAYS let through (`allowed_always_shown`
-    /// where haest-cli shows its parts itself, cut to fit a terminal);
-    /// `command_beside`, the command an ask shows beside its description,
-    /// and `command_under`, which draws it under a line about the ask as
-    /// [`shown`] draws it, numbered where a line would wrap. A tool's name
-    /// and a description go in as `Previewed`: text as `approval_preview`
-    /// draws it.
+    /// And `allowed_always`, the line haest-acp tells the human for a call
+    /// an earlier ALWAYS let through (haest-cli draws its own of the same
+    /// words, `shown::ALLOWED`, cut to fit a terminal); `command_beside`,
+    /// the command an ask shows beside its description, and
+    /// `command_under`, which draws it under a line about the ask as
+    /// [`shown`] draws it, numbered where a line would wrap.
     pub mod text {
-        pub use crate::text::{
-            Previewed, allowed_always, allowed_always_shown, command_beside, command_under, hides,
-            inert,
-        };
+        pub use crate::text::{allowed_always, command_beside, command_under, hides, inert};
     }
 
     /// An ask's text in the rows of a screen: cut to them with a count of
@@ -343,7 +338,9 @@ pub mod __private {
     /// numbered gutter (`numbered`) or the indent (`block`), so no text an
     /// ask holds starts a row. haest-cli draws its question and its lines
     /// about an ask so; `command` and `whole_command` draw the command
-    /// under such a line, in every host, through `text::command_under`.
+    /// under such a line, in every host, through `text::command_under`,
+    /// and `About` the line itself, its tool's name and description among
+    /// its words or under it.
     pub mod shown {
         pub use crate::text::shown::*;
     }

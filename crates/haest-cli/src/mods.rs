@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use haest::{
-    mods::{ApprovalAnswer, ApprovalRequest, Prompter},
+    mods::{__private::shown::About, ApprovalAnswer, ApprovalRequest, Prompter},
     runtime::Ui,
     session::{OpenAsk, SessionPrompter},
 };
@@ -61,11 +61,14 @@ impl TermPrompter {
     /// frame names it, so a peer knows the two are one ask).
     async fn ask(&self, req: &ApprovalRequest, approval: Option<u64>) -> ApprovalAnswer {
         if let Err(why) = self.interactive {
-            let parts = about(req);
-            let (tool, what) = (parts.name.text(), parts.what.text());
-            self.ui.refused(&parts.under(format!(
-                "Denied {tool}: {what} -- approval needed and {why} (--approvals=false turns approvals off)."
-            )));
+            let tail =
+                format!(" -- approval needed and {why} (--approvals=false turns approvals off).");
+            let line = About {
+                lead: "Denied ",
+                mid: ": ",
+                tail: &tail,
+            };
+            self.ui.refused(&about(req, &line));
             return ApprovalAnswer::Deny;
         }
         let ui = &self.ui;
@@ -87,12 +90,14 @@ pub(crate) async fn at_the_terminal<'a>(
     say: impl Fn(&str),
     ask: impl FnOnce(&str, Asked) -> Answering<'a>,
 ) -> ApprovalAnswer {
-    let parts = about(req);
-    let (tool, what) = (parts.name.text(), parts.what.text());
     let waiting = |when: &str| {
-        say(&parts.under(format!(
-            "{tool} waits for your approval: {what} -- {when}."
-        )));
+        let tail = format!(" -- {when}.");
+        let line = About {
+            lead: "Waiting to ask you about ",
+            mid: ": ",
+            tail: &tail,
+        };
+        say(&about(req, &line));
     };
     let _terminal = reader.for_ask(term, waiting).await;
     // Nothing else reaches the screen until it is answered, or given up
@@ -265,26 +270,18 @@ mod tests {
         ApprovalRequest::new("Bash", format!("rm -rf ~{}ls", "\n".repeat(300)))
     }
 
-    /// `line` counts [`lined`]'s blank lines: where the description starts
-    /// is no more than 2 lines above where it ends.
-    fn counts_the_blank_lines(line: &str) {
-        let start = line.find("rm -rf ~").map(|s| &line[s..]);
-        let between = start.and_then(|s| s.find("ls").map(|e| s[..e].lines().count()));
-        assert!(between.is_some_and(|n| n <= 2), "{line}");
-    }
-
     /// The line that denies an ask nobody can answer, and the one that says
     /// an ask waits, count its description's blank lines.
     #[tokio::test]
     async fn a_refused_or_waiting_ask_counts_its_blank_lines() {
         let (_ui, refusing, mut stream) = terminal(Err(NoTerminal::Stdin));
         assert_eq!(refusing.prompt(&lined()).await, ApprovalAnswer::Deny);
-        counts_the_blank_lines(&notice(&mut stream).await);
+        too_long::counts_the_blank_lines(&notice(&mut stream).await);
 
         let (ui, waiting, mut stream) = terminal(Ok(()));
         let _reading = ui.reader.stdin().lock().await;
         let asking = tokio::spawn(async move { waiting.prompt(&lined()).await });
-        counts_the_blank_lines(&notice(&mut stream).await);
+        too_long::counts_the_blank_lines(&notice(&mut stream).await);
         asking.abort();
     }
 
@@ -300,7 +297,7 @@ mod tests {
                 "{} rows: {line}",
                 too_long::rows(line, 100)
             );
-            assert!(line.contains(&format!(": {start}")), "{line}");
+            assert!(line.contains(start), "{line}");
             assert!(line.contains(end), "{line}");
         };
         for (description, start, end) in too_long::descriptions() {
@@ -327,7 +324,7 @@ mod tests {
             let line = notice(&mut stream).await;
             let rows = too_long::rows(&line, 100);
             assert!(too_long::fits(&line), "{rows} rows: {line}");
-            assert!(line.contains(&format!(": {start}")), "{line}");
+            assert!(line.contains(start), "{line}");
             assert!(line.contains(end), "{line}");
         }
     }
@@ -367,6 +364,24 @@ mod tests {
         for command in too_long::faking_lines() {
             let req = ApprovalRequest::new("Bash", too_long::TIDY).with_input_preview(command);
             fakes_nothing(&req).await;
+        }
+    }
+
+    /// Nor its tool's name, which the model picks for a mod's reload ask
+    /// (the mod file's path), or its description: haest's own words start
+    /// each line, and a name or a description that would wrap there, or
+    /// holds a line end, or is cut, goes on lines of its own under the
+    /// line, under a heading of haest's, in rows haest wraps itself. With
+    /// each of [`too_long::faking_names`] as the name, or each of
+    /// [`too_long::faking_descriptions`] as the description, no line
+    /// about the ask starts a row as a question or its answer does.
+    #[tokio::test]
+    async fn no_line_about_an_ask_lets_its_tool_name_or_description_fake_a_question() {
+        for name in too_long::faking_names() {
+            fakes_nothing(&ApprovalRequest::new(name, too_long::TIDY)).await;
+        }
+        for description in too_long::faking_descriptions() {
+            fakes_nothing(&ApprovalRequest::new("Bash", description)).await;
         }
     }
 

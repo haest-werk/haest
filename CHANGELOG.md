@@ -2000,7 +2000,25 @@ terminal's question apart from an approval (Fixes, below).
   is now measured where it starts, after `Allow <tool>? `: one that
   would wrap there, or with a later line that would wrap, goes on lines
   of its own under `Allow <tool>?`, in rows haest wraps after the
-  indent. A tool's name is still drawn as written (docs/limitations.md).
+  indent.
+- haest-cli and haest-acp: an ask's tool name was drawn as written after
+  `Allow ` and in each line about the ask, and so was a description
+  among a line's words. The tool's name of haest's ask to load a mod
+  file is the file's path, which the model picks when it writes
+  `.haest/mods/<name>.js` with `mod_reload = "ask"`, and macOS allows a
+  line end in it. A path of 37 `#` then ` Allow Bash? ls -la`, a line
+  end, and 77 `#` then ` [y]es / [a]lways / [N]o: y.js` drew a Bash ask
+  and its answer above the real question, and an answer under the line
+  that denied it. A name or a description that would wrap where it
+  stands, holds a line end or is cut now goes on lines of its own under
+  a heading of haest's, in rows haest wraps after the indent: in the
+  question above `Allow it?`, and under a line about the ask, which
+  then says `what is below` where they stood
+  (`Denied what is below -- …`), or keeps a name that fits
+  (`Denied /work/.haest/mods/tidy.js -- …`). The line that says an ask
+  waits now reads `Waiting to ask you about Bash: …`, and a watcher's
+  line `Approval asked for Bash: … (ask 3)`, so haest's words start
+  them, not the tool's name (docs/limitations.md).
 - haest-cli, haest-acp and haest-gui: the lines about an ask showed its
   tool's name and description, never the command it held beside them:
   a watcher's line (`haest ctl events`, `haest attach`), the line that

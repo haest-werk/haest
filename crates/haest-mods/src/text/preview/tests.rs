@@ -169,10 +169,10 @@ fn a_short_run_of_escaped_padding_shows_as_it_is() {
     );
 }
 
-/// What the preview draws, it draws again as it is: a host that holds
-/// drawn text (haest-cli's, cut to fit a terminal) makes a `Previewed` of
-/// it with nothing changed. Padding of every kind, blank lines, escapes,
-/// a pile of marks, a tab and an indentation, at their limits and past.
+/// What the preview draws, it draws again as it is: drawn text (a part of
+/// an ask haest-cli cut to fit a terminal) goes through it again with
+/// nothing changed. Padding of every kind, blank lines, escapes, a pile of
+/// marks, a tab and an indentation, at their limits and past.
 #[test]
 fn the_preview_of_a_preview_is_the_same() {
     let texts = [

@@ -153,7 +153,7 @@ fn the_question_at_its_longest_fits_a_screen_80_by_24() {
             let beside = !req.input_preview.is_empty();
             let q = question(&req, Screen::SMALLEST);
             let (_, shown) = on_the_screen(&q, 80, 16);
-            let mut ends = vec!["Allow N0", "N9", "D0", "D9"];
+            let mut ends = vec!["Allow", "N0", "N9", "D0", "D9"];
             ends.extend(beside.then_some(["C0", "C9"]).into_iter().flatten());
             for end in ends {
                 assert!(shown.contains(end), "{end} not on the screen:\n{shown}");
@@ -242,6 +242,27 @@ fn a_description_cannot_fake_a_question() {
         let q = question(&ApprovalRequest::new("Bash", description), Screen::SMALLEST);
         assert!(!q.contains('⟨'), "cut: {q}");
         assert_eq!(too_long::asked_and_answered(&q), (1, 1), "{q}");
+    }
+}
+
+/// Nor can a tool's name, which the model picks for a mod's reload ask
+/// (the mod file's path): one that a terminal would wrap after `Allow `,
+/// or that holds a line end or is cut, goes on lines of its own above
+/// what is asked, under a heading of haest's, in rows haest wraps itself,
+/// and `Allow it?` asks. With each of [`too_long::faking_names`] as the
+/// name, on a screen 80 wide or 100, one row asks and one is the
+/// answer's.
+#[test]
+fn a_tool_name_cannot_fake_a_question() {
+    let reload = "haest wants to load this new mod file: it runs with haest's trust from the next model call";
+    for name in too_long::faking_names() {
+        let req = ApprovalRequest::new(name, reload).with_input_preview("export default {};");
+        for (on, cols) in [(Screen::SMALLEST, 80), (too_long::SCREEN, 100)] {
+            let q = question(&req, on);
+            let drawn = q.replace('\n', "\n    ");
+            let faked = too_long::asked_and_answered_on(&q, cols);
+            assert_eq!(faked, (1, 1), "{cols} wide:\n    {drawn}");
+        }
     }
 }
 

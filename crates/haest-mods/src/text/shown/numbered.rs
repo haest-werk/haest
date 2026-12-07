@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 use super::{
     Part,
     count::{Above, Left, count},
-    rows::{INDENT, cells, drawn_rows, head_end, row_starts, tail_start},
+    rows::{INDENT, columns, drawn_rows, head_end, row_starts, tail_start},
 };
 use crate::text::approval_preview;
 
@@ -30,7 +30,7 @@ impl Gutter {
     /// wide as its last line's number.
     fn numbered(text: &str, cols: usize) -> Self {
         let digits = (text.matches('\n').count() + 1).to_string().len();
-        let gutter = INDENT + digits + BAR.chars().map(cells).sum::<usize>();
+        let gutter = INDENT + digits + columns(BAR);
         Self::of(Some(digits), gutter, cols)
     }
 

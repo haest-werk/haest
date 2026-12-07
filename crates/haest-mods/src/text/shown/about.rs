@@ -1,0 +1,95 @@
+//! A line about an ask (the one that denies it, the one that says it
+//! waits, a watcher's, the one for a call an ALWAYS let through): haest's
+//! words, the ask's tool name and description among them where they fit
+//! its first row, else under it on lines of their own ([`About`]).
+
+use std::fmt::Write as _;
+
+use super::{Above, Part, heading, rows::columns, shown};
+use crate::text::command_under;
+
+/// The words of a line about an ask, around its tool's name and its
+/// description: `Denied `, `: ` and ` -- approval needed …` in
+/// `Denied Bash: tidy up -- approval needed …`. haest's words start the
+/// line, so no text an ask holds stands at its start.
+#[derive(Debug, Clone, Copy)]
+pub struct About<'a> {
+    /// Before the tool's name.
+    pub lead: &'a str,
+    /// Between the tool's name and the description.
+    pub mid: &'a str,
+    /// After the description.
+    pub tail: &'a str,
+}
+
+/// The line for a call an earlier ALWAYS let through:
+/// `Allowed Bash (always): tidy up`.
+pub const ALLOWED: About<'static> = About {
+    lead: "Allowed ",
+    mid: " (always): ",
+    tail: "",
+};
+
+impl About<'_> {
+    /// `name`, an ask's tool name, where it stands on this line's first
+    /// row on a screen `cols` wide, measured from there ([`shown`]), when
+    /// it takes that one row, of one line, whole ([`Part::one_row`]). One
+    /// that would wrap there, or holds a line end, or would be cut, would
+    /// start a row with text the ask holds (the model picks a mod file's
+    /// path, which names haest's ask to load it): it goes under the line,
+    /// on lines of its own ([`Self::drawn`]).
+    #[must_use]
+    pub fn name(&self, name: &str, cols: usize) -> Option<Part> {
+        let name = shown(name, 1, cols, columns(self.lead), Above::Nothing);
+        name.one_row().then_some(name)
+    }
+
+    /// `what`, an ask's description, after `name` on this line's first
+    /// row, as [`Self::name`] measures a name: none when `name` is on
+    /// lines of its own, or when `what` would wrap there, hold a line end
+    /// or be cut.
+    #[must_use]
+    pub fn what(&self, name: &Part, what: &str, cols: usize) -> Option<Part> {
+        if name.own_rows() {
+            return None;
+        }
+        let at = columns(self.lead) + columns(name.text()) + columns(self.mid);
+        let what = shown(what, 1, cols, at, Above::Nothing);
+        what.one_row().then_some(what)
+    }
+
+    /// This line about an ask whose tool name, description and command
+    /// are drawn as `name`, `what` and `command`: each part where it stands
+    /// among the line's words, on its first row ([`Self::name`],
+    /// [`Self::what`]), or on lines of its own under a heading of haest's
+    /// ([`heading`]), under the line and the command ([`command_under`]).
+    /// `Denied Bash: tidy up -- …`; with the description under it,
+    /// `Denied Bash -- …`; with both, `Denied what is below -- …`. Only
+    /// haest's words start a row.
+    #[must_use]
+    pub fn drawn(&self, name: &Part, what: &Part, command: Option<&Part>) -> String {
+        let Self { lead, mid, tail } = self;
+        // `mid`'s words but the colon that leads to the description:
+        // ` (always)` of ` (always): `.
+        let said = mid.trim_end().trim_end_matches(':');
+        let (line, under) = match (name.own_rows(), what.own_rows()) {
+            (false, false) => {
+                let line = format!("{lead}{}{mid}{}{tail}", name.text(), what.text());
+                (line, vec![])
+            }
+            (false, true) => {
+                let line = format!("{lead}{}{said}{tail}", name.text());
+                (line, vec![("description", what)])
+            }
+            (true, _) => {
+                let line = format!("{lead}what is below{said}{tail}");
+                (line, vec![("tool name", name), ("description", what)])
+            }
+        };
+        let mut drawn = command_under(line, command);
+        for (called, part) in under {
+            let _ = write!(drawn, "\n{}\n{}", heading(called, part), part.own_lines());
+        }
+        drawn
+    }
+}

@@ -304,7 +304,7 @@ fn an_approval_ask_and_its_ending_are_lines_for_a_watcher() {
     }
     let err = String::from_utf8(err).unwrap();
     assert!(
-        err.contains("Bash asks for approval: delete the build dir"),
+        err.contains("Approval asked for Bash: delete the build dir"),
         "{err}"
     );
     assert!(!err.contains("[y]es"), "the question twice: {err}");
@@ -359,7 +359,8 @@ fn a_watchers_approval_ask_shows_what_draws_blank_as_its_escape() {
     ));
     let drawn = watched(vec![ask]);
     shows_blank_as_escapes(&drawn);
-    assert!(drawn.contains("which runs with your trust"), "{drawn}");
+    assert!(drawn.contains("load the changed mod file"), "{drawn}");
+    assert!(drawn.contains("trust"), "{drawn}");
 }
 
 /// A watcher's line for an approval ask counts the blank lines in its
@@ -370,9 +371,7 @@ fn a_watchers_approval_ask_counts_its_blank_lines() {
     let lined = format!("rm -rf ~{}ls", "\n".repeat(300));
     for (tool, description) in [("Bash", lined.as_str()), (lined.as_str(), "delete")] {
         let ask = ApprovalAsk::new(1, tool, description, String::new());
-        let drawn = watched(vec![Outbound::ApprovalAsk(ask)]);
-        assert!(drawn.lines().count() <= 3, "{drawn}");
-        assert!(drawn.contains("rm -rf ~"), "{drawn}");
+        too_long::counts_the_blank_lines(&watched(vec![Outbound::ApprovalAsk(ask)]));
     }
 }
 
@@ -389,7 +388,7 @@ fn a_watchers_approval_ask_too_long_for_the_screen_fits_it() {
             "{} rows: {drawn}",
             too_long::rows(&drawn, 100)
         );
-        assert!(drawn.contains(&format!(": {start}")), "{drawn}");
+        assert!(drawn.contains(start), "{drawn}");
         assert!(drawn.contains(end), "{drawn}");
     }
 }
@@ -425,6 +424,20 @@ fn a_call_allowed_always_shows_its_command() {
 fn no_line_a_watcher_draws_lets_a_command_fake_a_question() {
     for command in too_long::faking_lines() {
         fakes_nothing_watched("Bash", too_long::TIDY, &command);
+    }
+}
+
+/// Nor its tool's name, which the model picks for a mod's reload ask, or
+/// its description: with each of [`too_long::faking_names`] as the name,
+/// or each of [`too_long::faking_descriptions`] as the description, no
+/// line a watcher draws starts a row as a question or its answer does.
+#[test]
+fn no_line_a_watcher_draws_lets_a_tool_name_or_description_fake_a_question() {
+    for name in too_long::faking_names() {
+        fakes_nothing_watched(&name, too_long::TIDY, "");
+    }
+    for description in too_long::faking_descriptions() {
+        fakes_nothing_watched("Bash", &description, "");
     }
 }
 
@@ -465,7 +478,7 @@ fn a_call_allowed_always_too_long_for_the_screen_fits_it() {
             "{} rows: {drawn}",
             too_long::rows(&drawn, 100)
         );
-        assert!(drawn.contains(&format!(": {start}")), "{drawn}");
+        assert!(drawn.contains(start), "{drawn}");
         assert!(drawn.contains(end), "{drawn}");
     }
 }

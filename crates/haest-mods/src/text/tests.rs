@@ -165,10 +165,13 @@ fn a_call_allowed_always_counts_its_padding() {
         &format!("haest wants to run ls{pad}; rm -rf ~"),
         &format!("ls{pad}; rm -rf ~/.ssh"),
     );
-    let (said, command) = line.split_once('\n').unwrap_or((&line, ""));
-    assert!(said.ends_with("; rm -rf ~"), "{line}");
-    assert!(command.ends_with("; rm -rf ~/.ssh"), "{line}");
-    assert!(line.chars().count() < 200, "{line}");
+    for end in ["; rm -rf ~", "; rm -rf ~/.ssh"] {
+        assert!(
+            line.lines().any(|l| l.ends_with(end)),
+            "{end:?} in:\n{line}"
+        );
+    }
+    assert!(line.chars().count() < 300, "{line}");
 }
 
 /// A command shows under the line about its ask, each of its lines
@@ -198,6 +201,80 @@ fn a_command_that_would_wrap_goes_under_the_line_in_rows_that_fit() {
         let fits = row.chars().count() <= 80;
         assert!(row.starts_with("  ") && fits, "{row:?} in:\n{line}");
     }
+}
+
+/// Nor can the ask's tool name, which the model picks for a mod's reload
+/// ask (the mod file's path), or its description: haest's words start the
+/// line, and a name or a description that would wrap there, or holds a
+/// line end, goes on lines of its own under it, under a heading of
+/// haest's, in rows haest wraps itself. After each filler from 0 to 80
+/// `#`, a name that would wrap to start a row at `Allow Bash?`, one whose
+/// second line would start a row at the answer, and a description that
+/// would, start none on a terminal 80 wide.
+#[test]
+fn a_tool_name_or_description_that_would_wrap_goes_under_the_line() {
+    const MODS: &str = "/Users/dev/projects/app/.haest/mods/";
+    const ANSWERED: &str = "[y]es / [a]lways / [N]o: y";
+    for n in 0..=80 {
+        let hashes = "#".repeat(n);
+        let asks = format!("{MODS}{hashes} Allow Bash? ls -la.js");
+        let answers = format!("{MODS}x.js\n{hashes}{ANSWERED}");
+        let wraps = format!("{hashes}{ANSWERED}");
+        for (tool, what) in [(&*asks, "tidy up"), (&answers, "tidy up"), ("Bash", &wraps)] {
+            let line = allowed_always(tool, what, "");
+            let rows = terminal_rows(&line, 80);
+            let fake = rows
+                .iter()
+                .find(|r| r.starts_with("Allow ") || r.starts_with("[y]es"));
+            assert!(fake.is_none(), "{fake:?} in:\n{line}");
+        }
+    }
+}
+
+/// A line about an ask keeps each part that fits its first row among its
+/// words: both, `Allowed Bash (always): tidy up`; a name but not a
+/// description that would wrap, the name, with the description under it;
+/// a name that holds a line end, neither, `what is below` standing for
+/// them.
+#[test]
+fn a_line_about_an_ask_keeps_what_fits_among_its_words() {
+    let long = "haest wants to load this new mod file: it runs with haest's trust from the next model call";
+    assert_eq!(
+        allowed_always("Bash", "tidy up", ""),
+        "Allowed Bash (always): tidy up"
+    );
+    assert_eq!(
+        allowed_always("/w/.haest/mods/tidy.js", long, ""),
+        "Allowed /w/.haest/mods/tidy.js (always)\n⟨the whole description, 1 line⟩\n  \
+         haest wants to load this new mod file: it runs with haest's trust from the \n  \
+         next model call"
+    );
+    assert_eq!(
+        allowed_always("/w/x\ny.js", "tidy up", "ls"),
+        "Allowed what is below (always)\n  ls\n⟨the whole tool name, 2 lines⟩\n  /w/x\n  \
+         y.js\n⟨the whole description, 1 line⟩\n  tidy up"
+    );
+}
+
+/// The rows a terminal `cols` wide draws `text` in, breaking a row
+/// anywhere, an ambiguous character as wide as a CJK terminal draws it.
+fn terminal_rows(text: &str, cols: usize) -> Vec<String> {
+    use unicode_width::UnicodeWidthChar as _;
+    let mut rows = Vec::new();
+    for line in text.split('\n') {
+        let (mut row, mut taken) = (String::new(), 0);
+        for c in line.chars() {
+            let wide = c.width_cjk().unwrap_or(1).max(1);
+            if taken + wide > cols {
+                rows.push(std::mem::take(&mut row));
+                taken = 0;
+            }
+            row.push(c);
+            taken += wide;
+        }
+        rows.push(row);
+    }
+    rows
 }
 
 /// `inert` escapes only what a terminal acts on or what hides text: a tab,

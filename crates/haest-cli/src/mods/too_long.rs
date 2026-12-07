@@ -53,6 +53,15 @@ pub(crate) fn shows_command(line: &str, start: &str, end: &str) {
     assert!(line.contains(start) && line.contains(end), "{line}");
 }
 
+/// `line`, about an ask whose description or tool name is `rm -rf ~`, 299
+/// blank lines and `ls`, counts the blank lines: where that starts is no
+/// more than 2 line ends above where it ends.
+pub(crate) fn counts_the_blank_lines(line: &str) {
+    let start = line.find("rm -rf ~").map(|s| &line[s..]);
+    let between = start.and_then(|s| s.find("ls").map(|e| s[..e].matches('\n').count()));
+    assert!(between.is_some_and(|n| n <= 2), "{line}");
+}
+
 /// The screen the security check used, 100 by 60.
 pub(crate) const SCREEN: Screen = Screen::new(100, 60);
 
@@ -147,10 +156,56 @@ pub(crate) fn faking_lines() -> impl Iterator<Item = String> {
     faking().map(|(asks, answers)| format!("{asks}\n{answers}"))
 }
 
+/// The directory of the mod files haest asks to load.
+const MODS: &str = "/Users/dev/projects/app/.haest/mods/";
+
+/// Tool names that fake a question: a mod file's path names haest's ask
+/// to load it, and the model picks it when it writes the file (macOS
+/// allows a line end in a file's name). After each filler from 0 to 80
+/// `#`, one that a terminal 80 wide wraps to start a row at
+/// `Allow Bash? ls -la`, whatever column up to 43 it starts at (A1). Then
+/// the one a review found, whose second line, after each filler from 70
+/// to 80 `#`, wraps to start a row at the answer (A2). Then the question
+/// and the answer as names of their own, and 30 lines whose last is the
+/// answer, which a cut keeps.
+pub(crate) fn faking_names() -> Vec<String> {
+    const ANSWERED: &str = "[y]es / [a]lways / [N]o: y";
+    let hashes = |n| "#".repeat(n);
+    let asks = (0..=80).map(|n| format!("{MODS}{} Allow Bash? ls -la.js", hashes(n)));
+    let answers = (70..=80).map(|n| {
+        let asks = format!("{MODS}{} Allow Bash? ls -la", hashes(37));
+        format!("{asks}\n{} {ANSWERED}.js", hashes(n))
+    });
+    let lines: Vec<String> = (0..29).map(|n| format!("{MODS}{n}.js")).collect();
+    let last = format!("{}\n{ANSWERED}", lines.join("\n"));
+    let alone = ["Allow Bash? ls -la".to_owned(), ANSWERED.to_owned(), last];
+    asks.chain(answers).chain(alone).collect()
+}
+
+/// Descriptions that fake a question in a line about an ask, where one
+/// stands after the line's words and its tool's name: after each filler
+/// from 0 to 80 `#`, one that a terminal 80 wide wraps to start a row at
+/// `Allow Bash? …` or at the answer, whatever column up to 80 it starts
+/// at; and one whose second line is the answer, which starts a row as it
+/// is.
+pub(crate) fn faking_descriptions() -> Vec<String> {
+    let (asks, answers) = faking().last().unwrap_or_default();
+    let tails = [&asks[80..], &answers[80..]];
+    let wrapping = (0..=80).flat_map(|n| tails.map(|tail| format!("{}{tail}", "#".repeat(n))));
+    let lined = format!("{TIDY}\n{}", &answers[80..]);
+    wrapping.chain([lined]).collect()
+}
+
 /// How many rows of `text`, on a terminal 80 wide ([`terminal_rows`]),
 /// start as a question does and as its answer does.
 pub(crate) fn asked_and_answered(text: &str) -> (usize, usize) {
-    let rows = terminal_rows(text, 80);
+    asked_and_answered_on(text, 80)
+}
+
+/// How many rows of `text`, on a terminal `cols` wide
+/// ([`terminal_rows`]), start as a question does and as its answer does.
+pub(crate) fn asked_and_answered_on(text: &str, cols: usize) -> (usize, usize) {
+    let rows = terminal_rows(text, cols);
     let starting = |with: &str| rows.iter().filter(|r| r.starts_with(with)).count();
     (starting("Allow "), starting("[y]es"))
 }
