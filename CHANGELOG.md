@@ -503,6 +503,11 @@ below).
   (and the host's remedy); the `haest` command's renderer adds the hint
   under a turn a turn cap stopped. A host with its own UI that wants it
   says it from the `TurnEnd` event's `limit`.
+- haest-tools: a spawn whose host callbacks panicked while its agent was
+  built (after `SubagentParent::start_member` started the host's run) never
+  gave that run its `MemberRun::end`: the panic went to the caller as
+  before, but the host's run stayed open for good. It now hears its end as
+  `Ending::Crashed` first.
 - haest-runtime: a /compact the host gave up on where it waited (the
   terminal's Ctrl+C after its grace) left the next compaction marked the
   human's, so a mod's compaction after it reached `Ui::compacted` with

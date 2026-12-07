@@ -91,7 +91,10 @@ impl SubagentHub {
         // A refusal, a panic in the host's start or this future dropped while
         // it runs: the seat is forgotten, the name free again.
         let member = self.0.parent.start_member(&start, cancel).await?;
-        let agent = self.build(&run, &start, effort, &member, Vec::new());
+        // A panic in the host's callbacks while its agent is built is the
+        // caller's, as before; the host's run hears its end first.
+        let built = self.build_or_end(&run, &start, effort, member, Vec::new());
+        let (agent, member) = built.await.unwrap_or_else(|p| std::panic::resume_unwind(p));
         // Durable only where the member's run can be kept.
         let journal = journal.filter(|_| agent.deps().shared().run_store().is_some());
         let key = journal.as_ref().map(|j| j.key_for(&run.me.name));
