@@ -2031,7 +2031,8 @@ terminal's question apart from an approval (Fixes, below).
   question is, `haest attach`'s too: it asks as one process does, and
   it and `haest ctl events` lay out a watcher's line and the line for a
   call an ALWAYS let through from the ask's frame. The lines the asking
-  process draws itself, that deny an ask and that say it waits there,
+  process draws itself, that deny an ask, that say it waits there, and
+  the one for a call an ALWAYS let through where peers may not answer,
   reach them as text laid out for the asking terminal
   (docs/limitations.md).
 - haest-cli, haest-acp and haest-gui: the lines about an ask showed its

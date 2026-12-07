@@ -624,11 +624,13 @@ Approval asks:
   `haest ctl events` lay out a watcher's line about an ask, and the line
   for a call an ALWAYS let through, from the ask's own frame, for their
   own terminal's width, 80 columns at most. The lines the asking process
-  draws itself, the one that denies an ask and the one that says it
-  waits for that terminal, reach them as a notice, text laid out for the
-  asking terminal: on a narrower terminal there it wraps, and text the
-  ask holds can start a row. A notice holds its text alone, not the
-  ask, so a peer cannot lay it out again.
+  draws itself, the one that denies an ask, the one that says it waits
+  for that terminal, and, where peers watch and may not answer (no
+  `command` control socket or broker link that answers asks), the one
+  for a call an ALWAYS let through, reach them as a notice, text laid
+  out for the asking terminal: on a narrower terminal there it wraps,
+  and text the ask holds can start a row. A notice holds its text alone,
+  not the ask, so a peer cannot lay it out again.
   haest-gui and an editor number a command, and haest-acp lays out its
   line for a call an ALWAYS let through, for 80 columns, the width of a
   line about an ask, not for their window's width. haest-gui's own lines
