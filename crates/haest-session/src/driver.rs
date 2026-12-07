@@ -2,6 +2,7 @@
 //! a time, makes changes between turns, and decides what runs next.
 
 mod change;
+mod give_back;
 mod idle;
 mod sink;
 mod steering;
@@ -50,7 +51,10 @@ pub(crate) enum Command<D> {
 
 /// Input steered into the last turn and not read by its end: it runs next.
 struct Leftover {
-    human: bool,
+    /// The person's, each as it was steered: given back if the person
+    /// stops before it runs.
+    humans: Vec<give_back::HumanSteer>,
+    /// Who waits for the rest (another program's input).
     waiters: Vec<Waiter>,
     /// How the turn it was steered into ended: theirs, if its text is gone.
     outcome: TurnOutcome,
@@ -73,6 +77,10 @@ pub(crate) struct Driver<D> {
     /// Requests that wait for the running turn to end.
     deferred: VecDeque<Command<D>>,
     leftover: Option<Leftover>,
+    /// The person stopped the running turn ([`Control::Interrupt`]): what
+    /// of theirs it had not read is given back, and what they send from
+    /// then on waits for a turn of its own.
+    stopped: bool,
     /// Holds taken: no turn starts while any is.
     holds: usize,
     /// What waits inside the conversation ([`Inside`]) when it was last
@@ -122,6 +130,7 @@ impl<D: Driven> Driver<D> {
             queue: VecDeque::new(),
             deferred: VecDeque::new(),
             leftover: None,
+            stopped: false,
             holds: 0,
             inside,
             status,
@@ -219,17 +228,20 @@ impl<D: Driven> Driver<D> {
     /// person's through `human_turn`, another program's through the gate).
     fn next_turn(&mut self) -> Option<(TurnInput, Vec<Waiter>)> {
         if let Some(left) = self.leftover.take() {
+            let human = !left.humans.is_empty();
+            let humans = left.humans.into_iter().filter_map(|h| h.done);
+            let waiters: Vec<Waiter> = humans.chain(left.waiters).collect();
             match self.driven.take_unread() {
-                Some(text) if left.human => {
-                    return Some((TurnInput::HumanRewritten(text), left.waiters));
+                Some(text) if human => {
+                    return Some((TurnInput::HumanRewritten(text), waiters));
                 }
                 Some(text) => match self.driven.gate_agent(text) {
-                    Some(text) => return Some((TurnInput::Ready(text), left.waiters)),
-                    None => fail(left.waiters, || SessionError::Held),
+                    Some(text) => return Some((TurnInput::Ready(text), waiters)),
+                    None => fail(waiters, || SessionError::Held),
                 },
                 // A request between turns took it: it went with that turn.
                 None => {
-                    for w in left.waiters {
+                    for w in waiters {
                         let _ = w.send(Ok(left.outcome.clone()));
                     }
                 }
@@ -260,7 +272,11 @@ impl<D: Driven> Driver<D> {
                 }
             }
             Command::Control { control, reply } => {
+                let stop = matches!(control, Control::Interrupt);
                 let done = self.change(control).await;
+                if stop {
+                    self.stop_between();
+                }
                 // The status frame saying what changed goes out first.
                 self.refresh();
                 let _ = reply.send(done);
@@ -363,7 +379,10 @@ impl<D: Driven> Driver<D> {
             fail(waiters, || SessionError::Closed);
         }
         if let Some(left) = self.leftover.take() {
-            fail(left.waiters, || SessionError::Closed);
+            let humans = left.humans.into_iter().filter_map(|h| h.done);
+            fail(humans.chain(left.waiters).collect(), || {
+                SessionError::Closed
+            });
         }
         self.driven.close().await;
         self.hub.close();

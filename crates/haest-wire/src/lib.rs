@@ -157,7 +157,7 @@ mod work;
 pub use ask::{AskKind, Question};
 pub use codes::{
     CLOSED, INVALID_REQUEST, MODEL_ERROR, NO_ANSWER, NO_MODEL, OTHER_SESSION, OVER_BUDGET,
-    RETRY_LATER, TURN_OPEN, UNKNOWN_MESSAGE,
+    RETRY_LATER, TURN_OPEN, UNKNOWN_MESSAGE, UNREAD,
 };
 pub use envelope::{Envelope, Framer, Path, WIRE_V, now_ms};
 pub use frames::{

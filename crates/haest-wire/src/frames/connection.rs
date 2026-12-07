@@ -115,8 +115,9 @@ pub struct Reply {
     /// [`OVER_BUDGET`](crate::OVER_BUDGET), or a rewind's
     /// [`UNKNOWN_MESSAGE`](crate::UNKNOWN_MESSAGE),
     /// [`OTHER_SESSION`](crate::OTHER_SESSION) or
-    /// [`TURN_OPEN`](crate::TURN_OPEN). None for any other refusal, and
-    /// for a reply that did it.
+    /// [`TURN_OPEN`](crate::TURN_OPEN), or a turn's
+    /// [`UNREAD`](crate::UNREAD). None for any other refusal, and for a
+    /// reply that did it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
 }

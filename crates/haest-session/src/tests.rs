@@ -7,6 +7,7 @@ mod rewind;
 mod side_question;
 mod status;
 mod support;
+mod unread;
 mod waiting;
 mod wake;
 
@@ -232,47 +233,6 @@ async fn input_the_gate_holds_is_refused_and_a_persons_still_runs() {
     session.close().await;
 }
 
-#[tokio::test]
-async fn an_unread_human_steer_runs_next_as_a_human_turn() {
-    let stall = Stall::new(answers(&["second answered"]));
-    let recorded = Recorded::new(stalling_agent(&stall), 0);
-    let log = recorded.log.clone();
-    let session = start(recorded, hub());
-
-    let first = tokio::spawn({
-        let s = session.clone();
-        async move { s.turn(Input::human("first")).await }
-    });
-    eventually(|| stall.calls() == 1).await;
-    let second = tokio::spawn({
-        let s = session.clone();
-        async move { s.turn(Input::human("second")).await }
-    });
-    // The second reaches the driver while the model call stalls, then the
-    // turn is stopped mid-call: the steering is never read.
-    tokio::time::sleep(Duration::from_millis(20)).await;
-    session.control(Control::Interrupt).await.unwrap();
-
-    assert_eq!(
-        first.await.unwrap().unwrap().stop_reason,
-        StopReason::Aborted
-    );
-    let b = second.await.unwrap().unwrap();
-    assert_eq!(
-        b.stop_reason,
-        StopReason::EndTurn,
-        "it got a turn of its own"
-    );
-    let log = log.lock().unwrap().clone();
-    assert!(log.contains(&Asked::Human("second".into())), "{log:?}");
-    assert!(
-        !log.iter().any(|a| matches!(a, Asked::Gate(_))),
-        "a person's input skips the gate: {log:?}"
-    );
-    assert_eq!(log.iter().filter(|a| matches!(a, Asked::Run(_))).count(), 2);
-    session.close().await;
-}
-
 /// The rewriter runs on a person's input once: the input that starts a
 /// turn, input steered in, and never again when a steer left unread runs
 /// next. Another program's input is not a person's: never rewritten.
@@ -312,42 +272,6 @@ async fn a_persons_input_goes_through_the_rewriter_once_steered_or_not() {
         })
         .collect();
     assert_eq!(said, ["[R] first", "[R] second\n\nfrom a peer"]);
-    session.close().await;
-}
-
-#[tokio::test]
-async fn an_unread_steer_is_not_rewritten_again_when_it_runs_next() {
-    let stall = Stall::new(answers(&["second answered"]));
-    let mut recorded = Recorded::new(stalling_agent(&stall), 0);
-    recorded.rewriter = Some(Marks.into());
-    let log = recorded.log.clone();
-    let session = start(recorded, hub());
-
-    let first = tokio::spawn({
-        let s = session.clone();
-        async move { s.turn(Input::human("first")).await }
-    });
-    eventually(|| stall.calls() == 1).await;
-    let second = tokio::spawn({
-        let s = session.clone();
-        async move { s.turn(Input::human("second")).await }
-    });
-    tokio::time::sleep(Duration::from_millis(20)).await;
-    session.control(Control::Interrupt).await.unwrap();
-    let _ = first.await.unwrap().unwrap();
-    let _ = second.await.unwrap().unwrap();
-
-    let humans: Vec<Asked> = (log.lock().unwrap().iter())
-        .filter(|a| matches!(a, Asked::Human(_)))
-        .cloned()
-        .collect();
-    assert_eq!(
-        humans,
-        [
-            Asked::Human("[R] first".into()),
-            Asked::Human("[R] second".into())
-        ]
-    );
     session.close().await;
 }
 
@@ -757,7 +681,8 @@ fn hanging(model: &ScriptedProvider, tools: Tools) -> (Recorded, Arc<Mutex<Vec<A
 
 /// The turn's own rewrite ran before the driver read any request: a
 /// rewriter that never answered left the interrupt, the snapshot and the
-/// turn's caller waiting for good.
+/// turn's caller waiting for good. The person's input never ran, so the
+/// stop gives it back (T57).
 #[tokio::test]
 async fn an_interrupt_stops_a_turn_whose_rewrite_never_answers() {
     let model = answers(&["next answered"]);
@@ -768,8 +693,8 @@ async fn an_interrupt_stops_a_turn_whose_rewrite_never_answers() {
     let now = within(session.snapshot()).await.unwrap();
     assert_eq!(now.state, State::Running);
     within(session.control(Control::Interrupt)).await.unwrap();
-    let end = within(turn).await.unwrap();
-    assert_eq!(end.stop_reason, StopReason::Aborted);
+    let end = within(turn).await;
+    assert!(matches!(end, Err(SessionError::Unread)), "{end:?}");
     assert!(model.requests().is_empty(), "no model call");
 
     let next = within(session.turn(Input::human("next"))).await.unwrap();
@@ -835,8 +760,9 @@ async fn a_steered_rewrite_that_never_answers_holds_up_nothing_after_the_turn() 
     assert!(matches!(within(steered).await, Err(SessionError::Closed)));
 }
 
-/// An interrupt then stops what is still being rewritten: its caller hears
-/// it ended aborted, and the next turn runs.
+/// An interrupt then stops what is still being rewritten: the person's
+/// input never ran, so its caller is given it back (T57), and the next
+/// turn runs.
 #[tokio::test]
 async fn an_interrupt_stops_a_steered_rewrite_that_never_answers() {
     let model = waits_then(&["done", "next answered"]);
@@ -844,8 +770,8 @@ async fn an_interrupt_stops_a_steered_rewrite_that_never_answers() {
 
     let _ = within(first).await.unwrap();
     within(session.control(Control::Interrupt)).await.unwrap();
-    let end = within(steered).await.unwrap();
-    assert_eq!(end.stop_reason, StopReason::Aborted);
+    let end = within(steered).await;
+    assert!(matches!(end, Err(SessionError::Unread)), "{end:?}");
 
     let next = within(session.turn(Input::human("next"))).await.unwrap();
     assert_eq!(next.stop_reason, StopReason::EndTurn);

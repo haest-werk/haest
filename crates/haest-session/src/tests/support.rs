@@ -11,7 +11,7 @@ use std::{
 };
 
 use async_trait::async_trait;
-use futures::stream;
+use futures::{StreamExt as _, stream};
 use haest_core::{
     Agent, AgentControl, AgentDeps, AgentOptions, AssistantMessage, Effort, EventSink, JsonMap,
     LoopEvent, Message, ModelError, Provider, ProviderEvent, ProviderRequest, ResolvedModel,
@@ -50,11 +50,13 @@ impl Tool for Wait {
     }
 }
 
-/// A model whose first call waits until the turn is stopped, then answers
-/// from the script.
+/// A model whose first call waits until the turn is stopped (it ends
+/// aborted) or, if [`until`](Self::until), it is let go; every later call,
+/// and a first call let go, answers from the script.
 pub(super) struct Stall {
     calls: AtomicUsize,
     then: ScriptedProvider,
+    go: Option<Arc<Notify>>,
 }
 
 impl Stall {
@@ -62,6 +64,16 @@ impl Stall {
         Arc::new(Self {
             calls: AtomicUsize::new(0),
             then,
+            go: None,
+        })
+    }
+
+    /// Its first call goes on to the script once `go` lets it go.
+    pub(super) fn until(go: Arc<Notify>, then: ScriptedProvider) -> Arc<Self> {
+        Arc::new(Self {
+            calls: AtomicUsize::new(0),
+            then,
+            go: Some(go),
         })
     }
 
@@ -78,13 +90,28 @@ impl Provider for Stall {
         if self.calls.fetch_add(1, Ordering::Relaxed) > 0 {
             return self.then.stream(req);
         }
+        let (then, go) = (self.then.clone(), self.go.clone());
+        let let_go = async move {
+            match go {
+                Some(go) => go.notified().await,
+                None => std::future::pending().await,
+            }
+        };
+        let cancel = req.cancel.clone();
         let model = req.model.clone();
-        Box::pin(stream::once(async move {
-            req.cancel.cancelled().await;
-            let mut m = AssistantMessage::start("stall", &model);
-            m.stop_reason = StopReason::Aborted;
-            ProviderEvent::Done(m)
-        }))
+        Box::pin(
+            stream::once(async move {
+                tokio::select! {
+                    () = cancel.cancelled() => {
+                        let mut m = AssistantMessage::start("stall", &model);
+                        m.stop_reason = StopReason::Aborted;
+                        Box::pin(stream::iter([ProviderEvent::Done(m)])) as ProviderStream
+                    }
+                    () = let_go => then.stream(req),
+                }
+            })
+            .flatten(),
+        )
     }
 }
 

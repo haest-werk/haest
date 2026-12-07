@@ -413,8 +413,28 @@ below).
   between turns now marks the stop until the next turn begins
   (`interrupted()` says so), where it did nothing: a host that runs
   several turns as one starts none after the human's stop.
+- haest-wire: the refusal code `unread` (`UNREAD`): a person's `turn` that
+  no turn read, given back by their stop (`interrupt`). Sent again, it
+  runs. haest-session: `SessionError::Unread` is that refusal
+  (`code()` says `unread`). See Breaking changes for when a session gives
+  input back.
 
 ### Breaking changes
+
+- haest-session: the person's stop (`Control::Interrupt`) now gives back
+  every input of a person's (`Origin::Human`) that no turn read: one that
+  waits for a turn of its own or behind a clear, rewind or new model, one
+  still going through the rewriter, one steered into the running turn and
+  still queued on its control when it ends, and the turn's own input when
+  the stop came in its rewrite. Each one's caller reads
+  `SessionError::Unread` (code `unread` on the wire) and none of it runs,
+  where it ran next as a turn of its own, or (stopped in the rewriter)
+  ended `Aborted`. The session keeps no copy: the sender puts its own back
+  where it was typed. A stop between turns gives back what waits too.
+  Input a person sends after the stop waits for a turn of its own, never
+  steered into the stopping turn. Another program's input and arrivals
+  steered in keep their path: they run next. A peer that does not know
+  `unread` shows a refusal and runs nothing.
 
 - haest-runtime: `web_search = "exa"` with an `EXA_API_KEY` in haest's
   environment (or answered by a host's `KeySource`) now searches through

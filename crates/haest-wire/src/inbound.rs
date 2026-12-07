@@ -63,7 +63,9 @@ pub enum Request {
     /// "value": 40}`) when a cap stopped it, absent otherwise. A turn cap
     /// ends a turn `max_tokens`, as the model's own output limit does, and a
     /// request too big ends it `error`, as a failed model call does: only
-    /// `limit` names the cap. A haest before 0.12 sends no `limit`.
+    /// `limit` names the cap. A haest before 0.12 sends no `limit`. A
+    /// person's turn the person stopped before any turn read it is refused
+    /// [`UNREAD`](crate::UNREAD) instead (see [`Control::Interrupt`]).
     Turn {
         /// The text.
         text: String,
@@ -205,7 +207,13 @@ impl Request {
 #[serde(tag = "verb", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Control {
-    /// Stop the running turn; does nothing between turns.
+    /// The person's stop: the running turn stops, and no person's input
+    /// sent before it starts. Each person's `turn` that no turn read yet
+    /// (one that waits for a turn of its own, or that joined the running
+    /// turn and was not read) is refused [`UNREAD`](crate::UNREAD), for its
+    /// sender to put back; another program's input goes on as before.
+    /// Between turns it stops nothing, and still gives back a person's
+    /// input that waits.
     Interrupt,
     /// The model from the next turn on: a running turn ends on the model it
     /// started with, and the reply comes once the change is made.
