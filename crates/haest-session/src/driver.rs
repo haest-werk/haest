@@ -314,8 +314,8 @@ impl<D: Driven> Driver<D> {
                 () = &mut run => return,
                 cmd = self.rx.recv(), if !self.orphaned => match cmd {
                     Some(Command::Snapshot(tx)) => {
-                        let queued = queued(&self.queue, &self.deferred, self.inside);
-                        let _ = tx.send(last_said(&self.status, queued, &self.hub));
+                        let waits = waits(&self.queue, &self.deferred, self.inside);
+                        let _ = tx.send(last_said(&self.status, waits, &self.hub));
                     }
                     Some(cmd) => {
                         let close = matches!(cmd, Command::Close(_));
@@ -346,8 +346,8 @@ impl<D: Driven> Driver<D> {
     /// asked anew.
     fn snapshot(&mut self, state: State) -> Snapshot {
         self.inside = self.driven.waiting();
-        let queued = queued(&self.queue, &self.deferred, self.inside);
-        snapshot(&self.status, state, queued, self.hub.last_seq())
+        let waits = waits(&self.queue, &self.deferred, self.inside);
+        snapshot(&self.status, state, waits, self.hub.last_seq())
     }
 
     fn publish_status(&mut self, state: State) {
@@ -389,7 +389,7 @@ impl Drop for EndsTheStream {
 }
 
 /// The conversation now, as a peer reads it.
-fn snapshot(status: &DrivenStatus, state: State, queued: usize, last_seq: u64) -> Snapshot {
+fn snapshot(status: &DrivenStatus, state: State, waits: Waits, last_seq: u64) -> Snapshot {
     // Every field named and no `..` (this crate defines `DrivenStatus`, so
     // `#[non_exhaustive]` allows it): a field `DrivenStatus` gains fails
     // this build until the wire's snapshot carries it.
@@ -414,7 +414,8 @@ fn snapshot(status: &DrivenStatus, state: State, queued: usize, last_seq: u64) -
     now.effort = effort.map(|e| e.as_str().to_string());
     now.usd = *usd;
     now.usd_estimated = *usd_estimated;
-    now.queued = queued;
+    now.queued = waits.inputs + waits.inside;
+    now.inputs = waits.inputs;
     now.messages = *messages;
     now.context = *context;
     now.window = *window;
@@ -431,21 +432,31 @@ fn snapshot(status: &DrivenStatus, state: State, queued: usize, last_seq: u64) -
 /// busy between turns (a host's job, an idle tick): what that changes is
 /// published once it ends. Its state is the stream's too: `compacting`
 /// while a host's /compact runs ([`Hub::set_compacting`]).
-fn last_said(status: &DrivenStatus, queued: usize, hub: &Hub) -> Snapshot {
-    snapshot(status, hub.last_state(), queued, hub.last_seq())
+fn last_said(status: &DrivenStatus, waits: Waits, hub: &Hub) -> Snapshot {
+    snapshot(status, hub.last_state(), waits, hub.last_seq())
 }
 
-/// Everything that waits for a turn (`Snapshot::queued`): the inputs
-/// queued, those sent while a host's job ran (they wait for its end), and
-/// what waits `inside` the conversation ([`Driven::waiting`]): what it would
-/// drop if it closed now.
-fn queued<D>(
+/// What waits for a turn, read at once: together everything a snapshot
+/// counts (`Snapshot::queued`), what the conversation would drop if it
+/// closed now.
+#[derive(Debug, Clone, Copy)]
+struct Waits {
+    /// The inputs sent for a turn (`Snapshot::inputs`): those queued, and
+    /// those sent while a host's job ran (they wait for its end).
+    inputs: usize,
+    /// What waits inside the conversation ([`Driven::waiting`]).
+    inside: usize,
+}
+
+/// What waits: the inputs in `queue` and `deferred`, and `inside`.
+fn waits<D>(
     queue: &VecDeque<(Input, Vec<Waiter>)>,
     deferred: &VecDeque<Command<D>>,
     inside: usize,
-) -> usize {
+) -> Waits {
     let sent = (deferred.iter()).filter(|cmd| matches!(cmd, Command::Submit { .. }));
-    queue.len() + sent.count() + inside
+    let inputs = queue.len() + sent.count();
+    Waits { inputs, inside }
 }
 
 /// Everyone waiting here is told.

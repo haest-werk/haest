@@ -16,9 +16,10 @@ use std::{
 
 use anvil_md::{Answer, Fence, StampOptions, parse};
 use haest::mods::__private::anvil::unframed;
-use serde_json::Value;
+use serde_json::{Value, json};
 use support::{
     ControlDir, FakeModel, Home, LOCAL_KEY, Parent, Reply,
+    background::Peer,
     osc::{reports, states},
     pty::{Pty, keys_cooked},
     reaped::Reaped,
@@ -229,6 +230,54 @@ fn a_peers_input_at_a_question_runs_with_no_key_pressed() {
     let requests = model.requests();
     assert_eq!(requests.len(), 2, "{}", pty.screen());
     assert!(last_turn(&requests[1]).contains("from a peer"));
+}
+
+/// A background job that ends while a question waits is no input: the
+/// question stays asked (the job's turn waits for it, PLAN D93), also once
+/// a status counts the job's end (a peer sets the effort meanwhile), and
+/// the row typed then goes back as the stamp.
+#[test]
+fn a_jobs_end_at_a_question_leaves_it_asked() {
+    const UNTIL_GO: &str = "until [ -e go ]; do sleep 0.05; done";
+    let home = Home::new("anvil-job");
+    let dir = ControlDir::new("anviljob");
+    let job = json!({"command": UNTIL_GO, "description": "wait", "run_in_background": true});
+    let model = FakeModel::routed(move |body| {
+        let last = body["messages"].as_array()?.last()?.clone();
+        Some(match last_turn(body).as_str() {
+            _ if last["role"] == "tool" => asking(),
+            "deploy" => Reply::Tool("Bash".into(), job.clone()),
+            turn if unframed(turn).is_some() => Reply::Text("Staging it is.".into()),
+            _ => Reply::Text("Heard the job.".into()),
+        })
+    });
+    home.serve(&model);
+    let (mut pty, end) = Pty::open();
+    let flag = dir.flag();
+    let socket = ["--control-socket", "command", &flag];
+    let args = [&socket[..], &["--tools", "bash", "-w", "real", "deploy"]].concat();
+    let haest = spawn(haest_on(&home, &args, &end));
+    drop(end);
+    let asked = pty.wait_for(WAIT, |s| s.contains(ASKED)) && pty.wait_for_flushes(WAIT, 1);
+    assert!(asked, "{}", pty.screen());
+    std::fs::write(home.0.join("w/go"), "").unwrap();
+    let mut peer = Peer::connect(&dir, &dir.sid());
+    let counted = (0..600).any(|_| {
+        let id = peer.send(json!({"type": "snapshot"}));
+        let waits = peer.reply(&id)["result"]["queued"] == 1;
+        if !waits {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        waits
+    });
+    assert!(counted, "the job's end never waited:\n{}", pty.screen());
+    let id = peer.send(json!({"type": "control", "verb": "set_effort", "effort": "high"}));
+    peer.reply(&id);
+    pty.type_keys("2\n");
+    let stamped = pty.wait_for(WAIT, |s| s.contains("Staging it is."));
+    drop(haest);
+    assert!(stamped, "the question was left:\n{}", pty.screen());
+    assert!(!pty.screen().contains("unanswered"), "{}", pty.screen());
 }
 
 /// A watcher (`haest ctl events` at a terminal) draws the REPL's question

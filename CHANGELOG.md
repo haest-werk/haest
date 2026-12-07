@@ -363,6 +363,13 @@ below).
   more waiting than before while a job's or a subagent's end waits under a
   hold, or while the gate on turns nobody asked for (`max_agent_turns`)
   holds one.
+- haest-wire: `Snapshot::inputs` (`inputs` in a `status` frame and a
+  `snapshot` reply, absent while 0): of `queued`, the inputs sent for a
+  turn that have not run, the rest being what arrived for a turn nobody
+  asked for. haest-cli's prompt reads it to tell another program's input
+  from an arrival while it holds the session: only input leaves an
+  answer's ANVIL questions or says "Input from another program waits"; an
+  arrival waits for the prompt and says itself what it is.
 - haest-core: `AgentControl::queued()`, how many inputs are steered in and
   not yet read.
 
@@ -751,11 +758,7 @@ below).
   snapshot does for every front end (`queued`), so that quit is held back
   once with "N message(s) for haest have not run yet", as for a background
   job's end. `haest attach` is unchanged: Ctrl+D there detaches, and the
-  background session runs what waits. As `queued` now counts an arrival
-  too, the prompt that holds the session says "Input for haest waits: it
-  runs when you press Enter." where it said "Input from another program
-  waits", and an answer's ANVIL questions are left only for input that
-  comes in while they are asked, never for an arrival the gate held before.
+  background session runs what waits.
 - haest-cli: `haest attach` said "Input from another program waits: haest
   runs it when you press Enter." when another program's input was queued
   in the session, though the background session runs it by itself. It no

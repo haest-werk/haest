@@ -17,10 +17,11 @@ use haest_core::{AgentControl, StopReason, TurnOutcome};
 use haest_wire::{Origin, State};
 
 use super::{
-    Command, Driver, Leftover, TurnInput, Waiter, queued,
+    Command, Driver, Leftover, TurnInput, Waiter,
     sink::TurnSink,
     snapshot,
     steering::{Steer, Steering, steer},
+    waits,
 };
 use crate::{Control, Driven, RewritePromptRef, SessionError};
 
@@ -208,8 +209,8 @@ impl<D: Driven> Driver<D> {
                         let _ = reply.send(Err(SessionError::TurnRuns));
                     }
                     Some(Command::Snapshot(tx)) => {
-                        let queued = queued(&self.queue, &self.deferred, self.inside);
-                        let now = snapshot(&self.status, State::Running, queued, self.hub.last_seq());
+                        let waits = waits(&self.queue, &self.deferred, self.inside);
+                        let now = snapshot(&self.status, State::Running, waits, self.hub.last_seq());
                         let _ = tx.send(now);
                     }
                     Some(cmd @ Command::Close(_)) => {

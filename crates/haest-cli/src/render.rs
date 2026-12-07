@@ -123,8 +123,9 @@ pub(crate) struct Renderer<O: Write, E: Write> {
     /// The time of day now, as the turn's end says when it was done; empty
     /// where none is known.
     wall_clock: fn() -> String,
-    /// Inputs waiting for a turn, as the last status said.
-    queued: usize,
+    /// Inputs sent for a turn that wait, as the last status said
+    /// (`Snapshot::inputs`).
+    inputs: usize,
     /// The answer's text was written as it streamed (its pieces seen).
     streamed: bool,
     /// The human's turn is drawn as a block (stderr takes escapes).
@@ -198,7 +199,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             agents: AgentLog::default(),
             last_turn: None,
             wall_clock: String::new,
-            queued: 0,
+            inputs: 0,
             streamed: false,
             echoes: false,
             answered: false,

@@ -71,6 +71,12 @@ pub struct Snapshot {
     /// subagent's end, steering a turn left unread). What a host that
     /// closed the conversation now would drop.
     pub queued: usize,
+    /// Of `queued`, the inputs sent for a turn that have not run (a
+    /// person's, or another program's); the rest arrived for a turn nobody
+    /// asked for. A prompt that holds the conversation tells input sent to
+    /// it from an arrival by this. Absent while 0.
+    #[serde(default, skip_serializing_if = "is_no_count")]
+    pub inputs: usize,
     /// Messages in the history.
     pub messages: usize,
     /// What the last model call put in the context window, in tokens; None
@@ -116,6 +122,14 @@ pub struct Snapshot {
     reason = "serde's skip_serializing_if passes a reference"
 )]
 fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes a reference"
+)]
+fn is_no_count(n: &usize) -> bool {
     *n == 0
 }
 

@@ -74,17 +74,17 @@ impl<O: Write, E: Write> Renderer<O, E> {
             (Outbound::Ask(q), _) if self.watching && q.approval.is_some() => {}
             (Outbound::Ask(q), _) => self.asked(seq, &q.text, q.kind),
             (Outbound::Status(status), None) => {
-                // More waits than the last status said while the prompt
-                // holds the session (the human's own line waits for it to
-                // close): another program's input, or an arrival counted
-                // now (`queued` counts both).
-                if status.queued > self.queued && self.arrival_waits() {
+                // More input sent than the last status said while the
+                // prompt holds the session: another program's (the human's
+                // own line waits for the prompt to close). An arrival is in
+                // `queued` alone, and says so with its own line.
+                if status.inputs > self.inputs && self.arrival_waits() {
                     self.notice(
                         Level::Info,
-                        "Input for haest waits: it runs when you press Enter.",
+                        "Input from another program waits: haest runs it when you press Enter.",
                     );
                 }
-                self.queued = status.queued;
+                self.inputs = status.inputs;
                 self.on_state(ran);
                 if status.state == State::Idle
                     && let Some(ended) = self.last_turn.take()

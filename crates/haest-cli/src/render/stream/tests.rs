@@ -3,10 +3,17 @@ use haest::wire::{ApprovalAsk, ApprovalAuto, AskKind, Question};
 use super::*;
 use crate::render::tests::{status_of, wire_frame};
 
-fn idle(queued: usize) -> Outbound {
+/// An idle status: `queued` wait, `inputs` of them sent for a turn.
+fn waits(queued: usize, inputs: usize) -> Outbound {
     let mut status = status_of(State::Idle, "m");
     status.queued = queued;
+    status.inputs = inputs;
     Outbound::Status(status)
+}
+
+/// An idle status: `n` inputs another program sent wait.
+fn idle(n: usize) -> Outbound {
+    waits(n, n)
 }
 
 #[test]
@@ -27,6 +34,27 @@ fn input_from_another_program_queued_while_the_prompt_is_open_is_announced_above
     let above: Vec<String> = rx.try_iter().collect();
     assert_eq!(above.len(), 1, "{above:?}");
     assert!(above[0].contains("press Enter"), "{above:?}");
+    assert!(err.is_empty() && out.is_empty());
+}
+
+/// An arrival counted under the prompt that holds the session (a job's
+/// end, in `queued` alone) adds no line of its own: it is no input sent,
+/// and says itself what it is. Input sent after it still does.
+#[test]
+fn an_arrival_counted_under_the_prompt_is_not_announced_as_input() {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let (tx, rx) = std::sync::mpsc::channel();
+    {
+        let mut r = Renderer::new(&mut out, &mut err, false, false);
+        r.frame(&wire_frame(1, idle(0)), Instant::now());
+        r.prompt_opens(Some(tx.into()));
+        r.frame(&wire_frame(2, waits(1, 0)), Instant::now());
+        let arrival: Vec<String> = rx.try_iter().collect();
+        assert!(arrival.is_empty(), "{arrival:?}");
+        r.frame(&wire_frame(3, waits(2, 1)), Instant::now());
+        r.prompt_closes(None);
+    }
+    assert_eq!(rx.try_iter().count(), 1, "input sent after it");
     assert!(err.is_empty() && out.is_empty());
 }
 
