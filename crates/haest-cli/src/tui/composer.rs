@@ -73,11 +73,8 @@ impl Composer {
 
     /// The history into `file` (its dir made if need be), as the line
     /// prompt saves it.
-    pub(super) fn save(&mut self, file: &Path) {
-        if let Some(dir) = file.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let _ = self.history.save(file);
+    pub(super) fn save(&self, file: &Path) {
+        let _ = crate::history::save(&self.history, file);
     }
 
     /// `text` at the caret, as typed: a paste's line ends are newlines.

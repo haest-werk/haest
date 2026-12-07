@@ -107,7 +107,7 @@ fn the_history_file_is_the_line_prompts() {
     let file = dir.path().join("history");
     let mut line = DefaultEditor::new().unwrap();
     line.add_history_entry("from the line prompt").unwrap();
-    line.save_history(&file).unwrap();
+    crate::history::save(line.history(), &file).unwrap();
 
     let mut c = Composer::new(Some(&file));
     c.edit(plain(KeyCode::Up));

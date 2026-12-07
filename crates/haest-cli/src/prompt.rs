@@ -18,6 +18,7 @@ use rustyline::{
 };
 
 use crate::{
+    history,
     markdown::{self, Line, Span, Style},
     modes, palette,
     render::PROMPT,
@@ -214,10 +215,7 @@ impl Prompt {
     pub(crate) fn save(&self, file: &Path) {
         match self {
             Self::Line { editor, .. } => {
-                if let Some(dir) = file.parent() {
-                    let _ = std::fs::create_dir_all(dir);
-                }
-                let _ = editor.lock().unwrap().save_history(file);
+                let _ = history::save(editor.lock().unwrap().history(), file);
             }
             Self::Pane(tui) => tui.save(file),
         }

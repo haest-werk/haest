@@ -297,6 +297,12 @@ below).
 
 ### Fixes
 
+- haest-cli: saving the line history (the line prompt's and the TUI
+  composer's) no longer changes the process's umask. rustyline's
+  `FileHistory::save` set it to 0177 for a moment, so a directory another
+  thread made in that moment came out 0600 and nothing could be written in
+  it. haest now writes the file itself, in rustyline's format, as 0600, and
+  locked while it is written.
 - haest-cli: in the TUI's composer, Ctrl+W after a space of more than one
   byte (a no-break space, which Option+Space types on a Mac, or an
   ideographic space) crashed haest, and Alt+B, Ctrl+Left and Alt+Left left
