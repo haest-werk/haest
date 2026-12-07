@@ -1,9 +1,16 @@
-//! What a terminal shows of the bytes haest wrote to it, as text, and the
-//! two ways' screens compared. Only what changes from run to run is masked
-//! (the clock, a temp path, a session id, the mascot, a spinner's phase):
-//! anything else that differs is a difference.
+//! What a terminal shows of the bytes haest wrote to it, cell by cell (each
+//! cell's text and look) and where its cursor is, and the two ways' screens
+//! compared so. Only what changes from run to run is masked ([`masks`]):
+//! anything else that differs is a difference ([`diff`]).
 
-use std::num::NonZeroU16;
+pub(crate) mod diff;
+pub(crate) mod masks;
+
+use std::{num::NonZeroU16, ops::Range};
+
+use vt100::Color;
+
+use crate::support::pty::{FRAME_BEGIN, FRAME_END, rfind};
 
 /// The terminal's size: columns and rows. Rows enough that a case's turns
 /// stay on the screen.
@@ -14,169 +21,203 @@ pub(crate) const ROWS: u16 = 60;
 pub(crate) const FOOTER: &str = "✻ Worked for ";
 
 /// A terminal of [`COLS`] by [`ROWS`] that was sent `bytes`.
-pub(crate) fn emulated(bytes: &str) -> vt100::Parser {
+pub(crate) fn emulated(bytes: &[u8]) -> vt100::Parser {
     let size = |n| NonZeroU16::new(n).expect("a terminal has rows and columns");
     let mut parser = vt100::Parser::new(size(ROWS), size(COLS), 10_000);
-    parser.process(bytes.as_bytes());
+    parser.process(bytes);
     parser
 }
 
-/// What a terminal that was sent `bytes` shows, its scrollback then its
-/// screen, a line per row: each row's trailing blanks and the screen's
-/// trailing blank rows left out.
-pub(crate) fn text_of(bytes: &str) -> String {
-    let mut parser = emulated(bytes);
-    let screen = parser.screen_mut();
-    screen.set_scrollback(usize::MAX);
-    let mut back = screen.scrollback();
-    let mut rows = Vec::new();
-    while back > 0 {
-        screen.set_scrollback(back);
-        let take = back.min(usize::from(ROWS));
-        rows.extend(screen.rows(0, COLS).take(take));
-        back -= take;
-    }
-    screen.set_scrollback(0);
-    rows.extend(screen.rows(0, COLS));
-    let rows: Vec<&str> = rows.iter().map(|r| r.trim_end()).collect();
-    let end = rows
-        .iter()
-        .rposition(|r| !r.is_empty())
-        .map_or(0, |i| i + 1);
-    rows[..end].join("\n")
-}
-
-/// `shown` with what differs from run to run masked, row by row: the
-/// mascot's art, a turn's clock, a tool call's time, a spinner's phase and
-/// seconds, and every session id (`ids`, and any UUID).
-pub(crate) fn steady(shown: &str, ids: &[String]) -> String {
-    let mut text = shown.to_owned();
-    for id in ids.iter().filter(|id| !id.is_empty()) {
-        text = text.replace(id.as_str(), "<id>");
-    }
-    let rows: Vec<String> = text.split('\n').map(steady_row).collect();
-    rows.join("\n")
-}
-
-fn steady_row(row: &str) -> String {
-    let row = without_uuids(row);
-    // The mascot is drawn anew each start; the banner's text beside it is
-    // compared.
-    if row.chars().any(|c| ('\u{2580}'..='\u{259f}').contains(&c)) {
-        let text: String = row
-            .chars()
-            .filter(|c| !('\u{2580}'..='\u{259f}').contains(c))
-            .collect();
-        return format!("<mascot> {}", text.trim_start());
-    }
-    if let Some(at) = row.find(FOOTER) {
-        let (before, rest) = row.split_at(at + FOOTER.len());
-        let fields = rest.split(" · ").skip(1).map(|f| {
-            if f.starts_with("done ") {
-                "done --:--"
-            } else {
-                f
-            }
-        });
-        let fields: Vec<&str> = std::iter::once("--").chain(fields).collect();
-        return format!("{before}{}", fields.join(" · "));
-    }
-    // A spinner's phase, then what runs and for how long.
-    let mut chars = row.chars();
-    if chars
-        .next()
-        .is_some_and(|c| ('\u{2800}'..='\u{28ff}').contains(&c))
-    {
-        let rest: Vec<&str> = chars.as_str().split(' ').map(untimed).collect();
-        return format!("<spinner>{}", rest.join(" "));
-    }
-    // A finished tool call's time, from a second up (`● Bash(x) · 2.5s`).
-    if (row.starts_with('●') || row.starts_with('✗'))
-        && let Some((call, took)) = row.rsplit_once(" · ")
-        && untimed(took) != took
-    {
-        return format!("{call} · --s");
-    }
-    row
-}
-
-/// `word` as `--s` when it is a time in seconds (`1s`, `2.5s`).
-fn untimed(word: &str) -> &str {
-    let number = word.strip_suffix('s').unwrap_or_default();
-    let digits = number.split_once('.').unwrap_or((number, "0"));
-    let all = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    if all(digits.0) && all(digits.1) {
-        "--s"
-    } else {
-        word
+/// What a terminal has shown of `bytes`: all but a frame still being drawn
+/// (a [`FRAME_BEGIN`] with no [`FRAME_END`] after it), which it holds back
+/// until the frame ends. What comes after the last frame shows.
+pub(crate) fn drawn(bytes: &[u8]) -> &[u8] {
+    match rfind(bytes, FRAME_BEGIN) {
+        Some(begin) if rfind(bytes, FRAME_END).is_none_or(|end| end < begin) => &bytes[..begin],
+        _ => bytes,
     }
 }
 
-/// `row` with each UUID (8-4-4-4-12 hex digits) as `<id>`.
-fn without_uuids(row: &str) -> String {
-    const SHAPE: [usize; 5] = [8, 4, 4, 4, 12];
-    let is_uuid = |s: &str| {
-        let parts: Vec<&str> = s.split('-').collect();
-        parts.len() == 5
-            && parts
-                .iter()
-                .zip(SHAPE)
-                .all(|(p, n)| p.len() == n && p.bytes().all(|b| b.is_ascii_hexdigit()))
-    };
-    let mut out = String::with_capacity(row.len());
-    let mut rest = row;
-    while !rest.is_empty() {
-        if rest.len() >= 36 && rest.is_char_boundary(36) && is_uuid(&rest[..36]) {
-            out.push_str("<id>");
-            rest = &rest[36..];
-        } else {
-            let c = rest.chars().next().expect("not empty");
-            out.push(c);
-            rest = &rest[c.len_utf8()..];
+/// How a cell's text is drawn.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "a cell's modes as vt100 says them, each on or off on its own"
+)]
+pub(crate) struct Look {
+    pub fg: Color,
+    pub bg: Color,
+    pub bold: bool,
+    pub dim: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub inverse: bool,
+}
+
+impl Look {
+    fn of(cell: &vt100::Cell) -> Self {
+        Self {
+            fg: cell.fgcolor(),
+            bg: cell.bgcolor(),
+            bold: cell.bold(),
+            dim: cell.dim(),
+            italic: cell.italic(),
+            underline: cell.underline(),
+            inverse: cell.inverse(),
         }
     }
-    out
+
+    /// A blank cell in this look shows nothing: no background, no line.
+    fn unseen_blank(self) -> bool {
+        self.bg == Color::Default && !self.inverse && !self.underline
+    }
 }
 
-/// `shown` from the row that echoes the first line typed (`❯ <line>`) on:
+/// One cell: what is in it (a blank is a space) and how it is drawn. A
+/// wide character takes two columns, its cell and the one after it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Cell {
+    pub text: String,
+    pub look: Look,
+    pub wide: bool,
+}
+
+/// One row of cells, without the blanks that show nothing at its end.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Row(pub Vec<Cell>);
+
+impl Row {
+    /// `text` in cells of `look`, a character each.
+    pub(crate) fn plain(text: &str, look: Look) -> Self {
+        let cell = |c: char| Cell {
+            text: c.to_string(),
+            look,
+            wide: false,
+        };
+        Self(text.chars().map(cell).collect())
+    }
+
+    /// What the row says.
+    pub(crate) fn text(&self) -> String {
+        self.0.iter().map(|cell| cell.text.as_str()).collect()
+    }
+
+    /// `with` in place of the cells that hold `range` of [`Row::text`], in
+    /// the look of the first of them.
+    pub(crate) fn splice(&mut self, range: Range<usize>, with: &str) {
+        let mut starts = Vec::with_capacity(self.0.len());
+        let mut at = 0;
+        for cell in &self.0 {
+            starts.push(at);
+            at += cell.text.len();
+        }
+        let first = starts
+            .partition_point(|&s| s <= range.start)
+            .saturating_sub(1);
+        let end = starts.partition_point(|&s| s < range.end).max(first);
+        let look = self
+            .0
+            .get(first)
+            .map_or_else(Look::default, |cell| cell.look);
+        self.0.splice(first..end, Self::plain(with, look).0);
+    }
+
+    /// Each `from` in the row as `to`.
+    pub(crate) fn replace(&mut self, from: &str, to: &str) {
+        if from.is_empty() {
+            return;
+        }
+        let mut at = 0;
+        while let Some(found) = self.text().get(at..).and_then(|rest| rest.find(from)) {
+            let start = at + found;
+            self.splice(start..start + from.len(), to);
+            at = start + to.len();
+        }
+    }
+}
+
+/// A screen: its scrollback then its screen's rows, the blank rows at the
+/// end left out, and the cursor (a row of those, and a column) unless it
+/// is hidden.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Screen {
+    pub rows: Vec<Row>,
+    pub cursor: Option<(usize, u16)>,
+}
+
+impl Screen {
+    /// What a terminal that was sent `bytes` shows.
+    pub(crate) fn of(bytes: &[u8]) -> Self {
+        let mut parser = emulated(bytes);
+        let screen = parser.screen_mut();
+        let cursor = (!screen.hide_cursor()).then(|| screen.cursor_position());
+        screen.set_scrollback(usize::MAX);
+        let back = screen.scrollback();
+        let mut rows = Vec::new();
+        let mut left = back;
+        while left > 0 {
+            screen.set_scrollback(left);
+            let take = left.min(usize::from(ROWS));
+            rows.extend((0..take).map(|r| row_at(screen, r)));
+            left -= take;
+        }
+        screen.set_scrollback(0);
+        rows.extend((0..usize::from(ROWS)).map(|r| row_at(screen, r)));
+        let end = rows
+            .iter()
+            .rposition(|r| !r.0.is_empty())
+            .map_or(0, |i| i + 1);
+        rows.truncate(end);
+        let cursor = cursor.map(|(row, col)| (back + usize::from(row), col));
+        Self { rows, cursor }
+    }
+
+    /// What the screen says, a line per row.
+    pub(crate) fn text(&self) -> String {
+        let rows: Vec<String> = self.rows.iter().map(Row::text).collect();
+        rows.join("\n")
+    }
+}
+
+/// Row `row` of what `screen` shows now (its scrollback as set).
+fn row_at(screen: &vt100::Screen, row: usize) -> Row {
+    let row = u16::try_from(row).expect("a screen's row");
+    let cells = (0..COLS).filter_map(|col| screen.cell(row, col));
+    let mut cells: Vec<Cell> = cells
+        .filter(|cell| !cell.is_wide_continuation())
+        .map(|cell| Cell {
+            text: match cell.contents() {
+                "" => " ".to_owned(),
+                text => text.to_owned(),
+            },
+            look: Look::of(cell),
+            wide: cell.is_wide(),
+        })
+        .collect();
+    let shown = cells
+        .iter()
+        .rposition(|cell| cell.text != " " || !cell.look.unseen_blank());
+    cells.truncate(shown.map_or(0, |i| i + 1));
+    Row(cells)
+}
+
+/// `screen` from the row that echoes the first line typed (`❯ <line>`) on:
 /// what the keys did, without how the terminal was greeted (a case of its
-/// own). All of it when no line was typed.
-pub(crate) fn from_the_first_line_typed(shown: &str) -> &str {
-    let mut at = 0;
-    for row in shown.split_inclusive('\n') {
-        if row
+/// own). All of it when no line was typed. The cursor is the cut screen's,
+/// or none where it was above the cut.
+pub(crate) fn from_the_first_line_typed(screen: Screen) -> Screen {
+    let typed = screen.rows.iter().position(|row| {
+        row.text()
             .strip_prefix("❯ ")
             .is_some_and(|line| !line.trim().is_empty())
-        {
-            return &shown[at..];
-        }
-        at += row.len();
-    }
-    shown
-}
-
-/// The two ways' screens are the same; else a panic that names the first
-/// row that differs, and shows both.
-pub(crate) fn assert_same(one_process: &str, attached: &str) {
-    if one_process == attached {
-        return;
-    }
-    let (one, two): (Vec<&str>, Vec<&str>) = (
-        one_process.split('\n').collect(),
-        attached.split('\n').collect(),
-    );
-    let row = (0..one.len().max(two.len()))
-        .find(|&i| one.get(i) != two.get(i))
-        .expect("the screens differ, so a row does");
-    let at = |rows: &[&str]| {
-        rows.get(row)
-            .map_or("(no row)".to_owned(), |r| format!("{r:?}"))
+    });
+    let Some(cut) = typed else {
+        return screen;
     };
-    panic!(
-        "the screens differ from row {}:\n  one process: {}\n  attached:    {}\n\
-         ===== one process =====\n{one_process}\n===== attached =====\n{attached}\n=====",
-        row + 1,
-        at(&one),
-        at(&two),
-    );
+    Screen {
+        rows: screen.rows[cut..].to_vec(),
+        cursor: screen
+            .cursor
+            .and_then(|(row, col)| Some((row.checked_sub(cut)?, col))),
+    }
 }

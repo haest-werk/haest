@@ -1,16 +1,11 @@
 //! Turns as the human sees them: a reply, markdown, a tool call drawn as a
 //! block (D84), a slash command the session resolves, and the status line.
 
-use std::time::Duration;
-
 use crate::{
-    both_ways, in_both_uis, same_screens,
+    in_both_uis, same_screens,
     support::{
         Reply, bash,
-        two_ways::{
-            Setup, Ui,
-            screen::{assert_same, from_the_first_line_typed},
-        },
+        two_ways::{Setup, Ui, Way},
     },
 };
 
@@ -88,17 +83,15 @@ fn the_status_line_while_a_turn_works(ui: Ui) {
         ..Setup::default()
     };
     // The tool runs past the look (it ends with the run).
-    let [one, two] = both_ways("status", ui, &tool("sleep 29"), |run| {
+    same_screens("status", ui, &tool("sleep 29"), |run| {
         run.keys("wait a moment\r");
         run.runs_tool("sleep 29");
-        // Bounded: a way that never draws the activity row is compared
-        // with what it drew instead.
-        run.settles(Duration::from_secs(3), |s| s.contains("Ctrl+C to stop"));
+        // The moment compared: one process draws the activity row, and the
+        // attached screen is waited for until it is that one.
+        if run.way == Way::OneProcess {
+            run.until("drew the activity row", |s| s.contains("Ctrl+C to stop"));
+        }
     });
-    assert_same(
-        from_the_first_line_typed(&one),
-        from_the_first_line_typed(&two),
-    );
     same_screens("status-idle", ui, &tool("true"), |run| {
         run.keys("wait a moment\r");
         run.idle_after(1);

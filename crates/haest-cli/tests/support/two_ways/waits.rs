@@ -1,63 +1,50 @@
-//! What a run waits for on the screen. Each polls for what it waits for;
-//! none sleeps a guessed time.
+//! What a run waits for on the screen. Each polls for what it waits for,
+//! on what the terminal shows ([`Run::shown`]); none sleeps a guessed time.
 
 use std::time::{Duration, Instant};
 
 use super::{
     Run, Ui, WAIT,
-    screen::{FOOTER, text_of},
+    screen::{FOOTER, Screen, diff::assert_same},
 };
 
-/// The pane finished a frame (synchronized output off, as
-/// [`Pty::drawn`](crate::support::pty::Pty::drawn) reads it).
-pub(super) const FRAME_END: &str = "\x1b[?2026l";
 /// The pane's status row says this only between turns.
 const PANE_IDLE: &str = "Ctrl+J new line";
 
 impl Run {
-    /// Waits until the terminal shows what satisfies `done` (in the pane,
-    /// in frames it finished), answering the pane's queries meanwhile;
-    /// panics after [`WAIT`] with the screen.
-    pub(crate) fn until(&mut self, what: &str, done: impl Fn(&str) -> bool) {
-        assert!(
-            self.settles(WAIT, &done),
-            "{:?} {:?}: never {what}:\n{}",
-            self.way,
-            self.ui,
-            self.shown()
-        );
-    }
-
-    /// Waits up to `within` until the terminal shows what satisfies
-    /// `done`: whether it did. For a state one way may never draw, where
-    /// the comparison after it says what that way drew instead.
-    pub(crate) fn settles(&mut self, within: Duration, done: impl Fn(&str) -> bool) -> bool {
-        let deadline = Instant::now() + within;
+    /// Waits until the terminal shows what satisfies `done`; panics after
+    /// [`WAIT`] with the screen.
+    pub(crate) fn until(&self, what: &str, done: impl Fn(&str) -> bool) {
+        let deadline = Instant::now() + WAIT;
         loop {
-            self.answer_queries();
-            let screen = self.pty.screen();
-            let drawn = match self.ui {
-                Ui::Line => screen.as_str(),
-                Ui::Tui => screen.rfind(FRAME_END).map_or("", |end| &screen[..end]),
-            };
-            if done(&text_of(drawn)) {
-                return true;
+            let shown = self.shown();
+            if done(&shown) {
+                return;
             }
-            if Instant::now() >= deadline {
-                return false;
-            }
+            assert!(
+                Instant::now() < deadline,
+                "{:?} {:?}: never {what}:\n{shown}",
+                self.way,
+                self.ui
+            );
             std::thread::sleep(Duration::from_millis(30));
         }
     }
 
     /// Waits until the terminal shows `text`.
-    pub(crate) fn shows(&mut self, text: &str) {
+    pub(crate) fn shows(&self, text: &str) {
         self.until(&format!("showed {text:?}"), |s| s.contains(text));
+    }
+
+    /// Waits until haest waits for the next line.
+    pub(crate) fn idle(&self) {
+        let ui = self.ui;
+        self.until("idle", |s| idle(ui, s));
     }
 
     /// Waits until `turns` turns have ended on the screen (each ends with
     /// its footer) and haest waits for the next line.
-    pub(crate) fn idle_after(&mut self, turns: usize) {
+    pub(crate) fn idle_after(&self, turns: usize) {
         let ui = self.ui;
         self.until(&format!("idle after {turns} turns"), |s| {
             s.matches(FOOTER).count() >= turns && idle(ui, s)
@@ -67,7 +54,7 @@ impl Run {
     /// Waits until the terminal shows `reply`, the footer of its turn after
     /// it, and haest waits for the next line. Read without whitespace: a
     /// row drawn askew may wrap the reply anywhere.
-    pub(crate) fn idle_after_reply(&mut self, reply: &str) {
+    pub(crate) fn idle_after_reply(&self, reply: &str) {
         let ui = self.ui;
         let squeezed = |s: &str| s.split_whitespace().collect::<String>();
         let (reply, footer) = (squeezed(reply), squeezed(FOOTER));
@@ -81,7 +68,7 @@ impl Run {
 
     /// Waits until the terminal shows `text` and haest waits for the next
     /// line.
-    pub(crate) fn idle_showing(&mut self, text: &str) {
+    pub(crate) fn idle_showing(&self, text: &str) {
         let ui = self.ui;
         self.until(&format!("idle showing {text:?}"), |s| {
             s.contains(text) && idle(ui, s)
@@ -101,6 +88,22 @@ impl Run {
         let pty = &self.pty;
         assert!(pty.wait_for(WAIT, |_| pty.closed()), "{}", self.shown());
     }
+
+    /// Waits until this run's screen, [`Run::steady`] and `cut`, is
+    /// `reference` (one process's), cell by cell and cursor: what the
+    /// comparison tests, so a frame still to come is waited for. After
+    /// [`WAIT`], fails with where the two differ.
+    pub(crate) fn comes_to(&self, reference: &Screen, cut: impl Fn(Screen) -> Screen) {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let now = cut(self.steady());
+            if now == *reference || Instant::now() >= deadline {
+                assert_same(reference, &now);
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
 }
 
 /// haest waits for the next line: in lines the prompt is the last row; in
@@ -108,7 +111,7 @@ impl Run {
 fn idle(ui: Ui, shown: &str) -> bool {
     let last = shown.lines().last().unwrap_or_default();
     match ui {
-        Ui::Line => last == "❯",
+        Ui::Line => last.trim_end() == "❯",
         Ui::Tui => last.contains(PANE_IDLE),
     }
 }

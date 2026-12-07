@@ -6,12 +6,18 @@
 //! over ... some transport or IPC to backend.. should work EXACTLY the
 //! same".
 //!
+//! The screens are compared cell by cell, each cell's text and look (its
+//! colors, bold, dim, italic, underline, inverse), and where the cursor
+//! is. One process runs first; the attached screen is then waited for
+//! until it is one process's, so a frame it draws later is no difference,
+//! and one it never draws fails with where the two differ.
+//!
 //! Red is the point. A case whose two screens differ today is the same
 //! assertion under `#[ignore = "<why>"]`, naming the known difference (PLAN
 //! G17's item) or `NEW: <what>` for one G17 does not list, so the suite
 //! stays green and `cargo test --test same_screens -- --ignored` lists
 //! what is still red. Only what changes from run to run is masked
-//! (`support::two_ways::screen::steady`).
+//! (`support::two_ways::screen::masks`).
 //!
 //! Not driven: G17 (7)'s approval wait. With `timeouts` at its default, one
 //! process denies an unanswered approval after `ask`'s 10 minutes, and a
@@ -35,27 +41,38 @@ mod turns;
 
 use support::two_ways::{
     Run, Setup, Ui, Way,
-    screen::{assert_same, from_the_first_line_typed},
+    screen::{Screen, from_the_first_line_typed},
 };
 
-/// `drive` run both ways on `setup`, drawn as `ui` says: what each leaves
-/// on the screen, steady ([`Run::steady`]), one process's first.
-fn both_ways(name: &str, ui: Ui, setup: &Setup, drive: impl Fn(&mut Run)) -> [String; 2] {
-    [Way::OneProcess, Way::Attached].map(|way| {
-        let mut run = Run::start(name, way, ui, setup);
+/// `drive` run on `setup`, drawn as `ui` says, in one process and then
+/// attached; the attached screen waited for until it is one process's
+/// ([`Run::comes_to`]), each [`Run::steady`] and `cut`.
+fn compared(
+    name: &str,
+    ui: Ui,
+    setup: &Setup,
+    cut: fn(Screen) -> Screen,
+    drive: impl Fn(&mut Run),
+) {
+    let reference = {
+        let mut run = Run::start(name, Way::OneProcess, ui, setup);
         drive(&mut run);
-        run.steady()
-    })
+        cut(run.steady())
+    };
+    let mut run = Run::start(name, Way::Attached, ui, setup);
+    drive(&mut run);
+    run.comes_to(&reference, cut);
 }
 
-/// [`both_ways`], the two screens the same from the first line typed on:
-/// what the keys did (how each greets the terminal is a case of its own).
+/// [`compared`] from the first line typed on: what the keys did (how each
+/// greets the terminal is a case of its own).
 fn same_screens(name: &str, ui: Ui, setup: &Setup, drive: impl Fn(&mut Run)) {
-    let [one, two] = both_ways(name, ui, setup, drive);
-    assert_same(
-        from_the_first_line_typed(&one),
-        from_the_first_line_typed(&two),
-    );
+    compared(name, ui, setup, from_the_first_line_typed, drive);
+}
+
+/// [`compared`] whole: how each greets the terminal.
+fn same_whole_screens(name: &str, ui: Ui, setup: &Setup, drive: impl Fn(&mut Run)) {
+    compared(name, ui, setup, |screen| screen, drive);
 }
 
 /// A case, a function of the `ui` it runs in, as two tests: `line` and

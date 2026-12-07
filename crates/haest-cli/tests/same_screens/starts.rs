@@ -2,19 +2,16 @@
 //! `/help` says, and a terminal that attaches once turns have run.
 
 use crate::{
-    both_ways, in_both_uis, same_screens,
+    in_both_uis, same_screens, same_whole_screens,
     support::{
         Reply,
-        two_ways::{Setup, Ui, Way, screen::assert_same},
+        two_ways::{Setup, Ui},
     },
 };
 
 /// The screen before any key: what greets the human, and the prompt.
 fn the_welcome(ui: Ui) {
-    let [one, two] = both_ways("welcome", ui, &Setup::default(), |run| {
-        run.idle_showing("");
-    });
-    assert_same(&one, &two);
+    same_whole_screens("welcome", ui, &Setup::default(), |run| run.idle());
 }
 in_both_uis!(
     the_welcome,
@@ -22,18 +19,15 @@ in_both_uis!(
     tui #[ignore = "NEW: attach draws no banner (version, model, workspace, directory); it says `Attached to <id> (session <id>, local:m)` and its own help line (G17 (7))"]
 );
 
-/// The sandbox asked for: one process starts in it; a background session
-/// refuses it (D71), so there is nothing to attach to.
+/// The sandbox asked for, and the screen it starts on. A background
+/// session refuses it (D71): `haest --bg` fails, and there is nothing to
+/// attach to.
 fn the_sandbox(ui: Ui) {
     let setup = Setup {
-        sandbox: true,
+        workspace: "sandbox",
         ..Setup::default()
     };
-    let [one, two] = both_ways("sandbox", ui, &setup, |run| match run.way {
-        Way::OneProcess => run.idle_showing("sandbox"),
-        Way::Attached => run.exited(),
-    });
-    assert_same(&one, &two);
+    same_whole_screens("sandbox", ui, &setup, |run| run.idle_showing("sandbox"));
 }
 in_both_uis!(
     the_sandbox,
@@ -88,7 +82,7 @@ fn attach_after_two_turns(ui: Ui) {
 in_both_uis!(
     attach_after_two_turns,
     line,
-    tui #[ignore = "NEW: attach in the pane draws the turns it catches up on in a staircase (rows end in a bare LF): the follow task writes them while crossterm holds the terminal raw (OPOST off) for the pane's keyboard query, which Tui::start asks before it takes the renderer's lock"]
+    tui #[ignore = "NEW: attach in the pane may draw the turns it catches up on in a staircase (rows end in a bare LF): the follow task writes them while crossterm holds the terminal raw (OPOST off) for the pane's keyboard query, which Tui::start asks before it takes the renderer's lock. A race: with a terminal that answers at once, red under load (15 of 36 runs, four suites at once), green alone"]
 );
 
 /// [`attach_after_turns`] with a ring that keeps a few frames: the first
@@ -99,5 +93,5 @@ fn attach_after_a_long_conversation(ui: Ui) {
 in_both_uis!(
     attach_after_a_long_conversation,
     line #[ignore = "G17 (8) / T24: attach paints from the ring alone (`Events { after: 0 }`), no `History` first: older turns are a gap"],
-    tui #[ignore = "G17 (8) / T24: attach paints from the ring alone (`Events { after: 0 }`), no `History` first: older turns are a gap (and the staircase of attach_after_two_turns::tui)"]
+    tui #[ignore = "G17 (8) / T24: attach paints from the ring alone (`Events { after: 0 }`), no `History` first: older turns are a gap"]
 );

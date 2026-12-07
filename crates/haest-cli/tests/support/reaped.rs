@@ -199,7 +199,13 @@ impl Drop for Watched {
 /// The tool `haest` started that runs `command`, once it runs (30 s at
 /// most).
 pub(crate) fn tool_running(haest: &Reaped, command: &str) -> Watched {
-    let parent = haest.id().to_string();
+    tool_running_under(i32::try_from(haest.id()).unwrap(), command)
+}
+
+/// [`tool_running`] for the haest whose pid is `parent` (one the test did
+/// not spawn, as a background session).
+pub(crate) fn tool_running_under(parent: i32, command: &str) -> Watched {
+    let parent = parent.to_string();
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let found = Command::new("pgrep")

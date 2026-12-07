@@ -9,20 +9,18 @@ pub(crate) mod screen;
 mod terminal;
 mod waits;
 
-use std::{
-    process::Command,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
-use self::{screen::steady, waits::FRAME_END};
-use super::{ControlDir, FakeModel, Home, Reply, background::Background, pty::Pty, reaped::Reaped};
+use self::screen::{Screen, drawn, masks::steady};
+use super::{
+    ControlDir, FakeModel, Home, Reply,
+    background::Background,
+    pty::{FRAME_END, PROMPT_OPEN, Pty, find},
+    reaped::{Reaped, Watched, tool_running_under},
+};
 
 /// How long a run waits for anything it waits for.
 const WAIT: Duration = Duration::from_secs(30);
-
-/// The line editor has the terminal: it turned bracketed paste on and
-/// started drawing ([`Pty::at_prompt`]).
-const PROMPT_OPEN: &str = "\x1b[?2004h\x1b[?2026h";
 
 /// How haest draws: the `ui` setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,14 +49,25 @@ pub(crate) enum Way {
 
 /// What a case runs on: the model's script, the flags the conversation
 /// gets (one process's, or `--bg`'s), what the project holds first, and
-/// whether it asks for the sandbox (else the real workspace).
-#[derive(Default)]
+/// the workspace it asks for (`--workspace`).
 pub(crate) struct Setup {
     pub script: Vec<Reply>,
     pub args: Vec<&'static str>,
     /// Directories made in the project (`w/<dir>`) before haest starts.
     pub dirs: Vec<&'static str>,
-    pub sandbox: bool,
+    pub workspace: &'static str,
+}
+
+impl Default for Setup {
+    /// No replies, no flags, no dirs, the real workspace.
+    fn default() -> Self {
+        Self {
+            script: Vec::new(),
+            args: Vec::new(),
+            dirs: Vec::new(),
+            workspace: "real",
+        }
+    }
 }
 
 /// One way's run at the terminal; every process it started ends when it
@@ -69,12 +78,12 @@ pub(crate) struct Run {
     pty: Pty,
     child: Reaped,
     background: Option<Background>,
-    /// Bytes of the screen when keys were last typed.
+    /// The tools the run waited for ([`Run::runs_tool`]).
+    tools: Vec<Watched>,
+    /// Bytes on the screen when keys were last typed.
     typed_at: usize,
     /// Flushes of typed-ahead keys when keys were last typed.
     flushes_at: usize,
-    /// The pane's queries answered so far.
-    answered: usize,
     _model: FakeModel,
     dir: ControlDir,
     pub home: Home,
@@ -82,8 +91,8 @@ pub(crate) struct Run {
 
 impl Run {
     /// `setup` run `way`, drawn as `ui` says, in a home named for `name`.
-    /// The sandbox, attached, is `haest --bg` at the terminal: it refuses
-    /// it, and there is nothing to attach to.
+    /// Attached, the session `haest --bg` started fails the run where it
+    /// does not start.
     pub(crate) fn start(name: &str, way: Way, ui: Ui, setup: &Setup) -> Self {
         // Both ways' homes are named alike, so a path that shows them
         // takes as many columns in each.
@@ -100,13 +109,19 @@ impl Run {
             std::fs::create_dir_all(home.0.join("w").join(d)).unwrap();
         }
         let flag = dir.flag();
-        let workspace = if setup.sandbox { "sandbox" } else { "real" };
-        let base = ["-m", "local:m", "--workspace", workspace, flag.as_str()];
-        let (args, background) = match (way, setup.sandbox) {
-            (Way::OneProcess, _) => (owned(&base, &setup.args), None),
-            (Way::Attached, true) => (owned(&[&["--bg"], &base[..]].concat(), &setup.args), None),
-            (Way::Attached, false) => {
-                let (bg, _) = Background::start(&home, &dir, &setup.args);
+        let (args, background) = match way {
+            Way::OneProcess => {
+                let base = [
+                    "-m",
+                    "local:m",
+                    "--workspace",
+                    setup.workspace,
+                    flag.as_str(),
+                ];
+                (owned(&base, &setup.args), None)
+            }
+            Way::Attached => {
+                let (bg, _) = Background::start_in(&home, &dir, setup.workspace, &setup.args);
                 (owned(&["attach", bg.id(), flag.as_str()], &[]), Some(bg))
             }
         };
@@ -117,9 +132,9 @@ impl Run {
             pty,
             child,
             background,
+            tools: Vec::new(),
             typed_at: 0,
             flushes_at: 0,
-            answered: 0,
             _model: model,
             dir,
             home,
@@ -141,29 +156,39 @@ impl Run {
             self.shown()
         );
         (self.pty, self.child) = terminal::with_haest(&self.home, &args, self.ui);
-        (self.typed_at, self.flushes_at, self.answered) = (0, 0, 0);
+        (self.typed_at, self.flushes_at) = (0, 0);
     }
 
-    /// What the terminal shows now, scrollback and screen, as text.
+    /// What the terminal shows now ([`drawn`]), scrollback and screen.
+    fn screen(&self) -> Screen {
+        Screen::of(drawn(&self.pty.bytes()))
+    }
+
+    /// [`Self::screen`] as text, a line per row.
     pub(crate) fn shown(&self) -> String {
-        screen::text_of(&self.pty.screen())
+        self.screen().text()
     }
 
-    /// [`Self::shown`] with what differs from run to run masked
+    /// [`Self::screen`] with what differs from run to run masked
     /// ([`steady`]): this run's paths and session ids too.
-    pub(crate) fn steady(&self) -> String {
-        let mut shown = self.shown();
+    pub(crate) fn steady(&self) -> Screen {
         let home = &self.home.0;
         // The canonical path first: the raw one is its tail on macOS.
-        if let Ok(real) = home.canonicalize() {
-            shown = shown.replace(&real.display().to_string(), "<home>");
-        }
-        shown = shown.replace(&home.display().to_string(), "<home>");
-        let ids = self
-            .background
+        let mut known: Vec<(String, &str)> = home
+            .canonicalize()
             .iter()
-            .flat_map(|bg| [bg.sid.clone(), bg.id().to_owned()]);
-        steady(&shown, &ids.collect::<Vec<_>>())
+            .map(|real| (real.display().to_string(), "<home>"))
+            .collect();
+        known.push((home.display().to_string(), "<home>"));
+        // Its own name, where a row folds the path before it (the banner).
+        if let Some(name) = home.file_name() {
+            known.push((name.to_string_lossy().into_owned(), "<home>"));
+        }
+        if let Some(bg) = &self.background {
+            known.push((bg.sid.clone(), "<id>"));
+            known.push((bg.id().to_owned(), "<id>"));
+        }
+        steady(self.screen(), &known)
     }
 
     /// `keys` typed once haest reads them: in lines, once the line editor
@@ -179,7 +204,6 @@ impl Run {
                 self.ui,
                 self.shown()
             );
-            self.answer_queries();
             std::thread::sleep(Duration::from_millis(20));
         }
         self.keys_now(keys);
@@ -188,59 +212,29 @@ impl Run {
     /// `keys` typed now, whoever reads them: Ctrl+C mid-turn, where one
     /// process's prompt is closed and the terminal makes it SIGINT.
     pub(crate) fn keys_now(&mut self, keys: &str) {
-        self.typed_at = self.pty.screen().len();
+        self.typed_at = self.pty.bytes().len();
         self.flushes_at = self.pty.flushes();
         self.pty.type_keys(keys);
     }
 
     fn reads_keys(&self) -> bool {
-        let screen = self.pty.screen();
-        let since = screen.get(self.typed_at..).unwrap_or_default();
+        let bytes = self.pty.bytes();
+        let since = bytes.get(self.typed_at..).unwrap_or_default();
         match self.ui {
-            Ui::Line => since.contains(PROMPT_OPEN) || self.pty.flushes() > self.flushes_at,
-            Ui::Tui => since.contains(FRAME_END),
+            Ui::Line => find(since, PROMPT_OPEN).is_some() || self.pty.flushes() > self.flushes_at,
+            Ui::Tui => find(since, FRAME_END).is_some(),
         }
     }
 
     /// Waits until the conversation runs the tool `command` (a child of
-    /// the process it runs in). It ends with that process's tree when the
-    /// run drops.
+    /// the process it runs in: haest's own, or the background session's).
+    /// It ends when the run drops, if it has not by then.
     pub(crate) fn runs_tool(&mut self, command: &str) {
-        let parent = self.backend_pid().to_string();
-        let deadline = Instant::now() + WAIT;
-        loop {
-            self.answer_queries();
-            let found = Command::new("pgrep")
-                .args(["-P", &parent, "-f", command])
-                .output()
-                .unwrap();
-            if !found.stdout.trim_ascii().is_empty() {
-                return;
-            }
-            assert!(Instant::now() < deadline, "{command} never ran");
-            std::thread::sleep(Duration::from_millis(30));
-        }
-    }
-
-    /// The process the conversation runs in: haest's own, or the
-    /// background session's (its discovery file names it).
-    fn backend_pid(&self) -> i32 {
-        match &self.background {
+        let parent = match &self.background {
             None => i32::try_from(self.child.id()).unwrap(),
-            Some(bg) => {
-                let file = self.dir.0.join(format!("{}.json", bg.sid));
-                let found: serde_json::Value =
-                    serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
-                i32::try_from(found["pid"].as_i64().unwrap()).unwrap()
-            }
-        }
-    }
-
-    /// The pane's queries since the last look, answered.
-    fn answer_queries(&mut self) {
-        if self.ui == Ui::Tui {
-            self.answered = terminal::answer_queries(&mut self.pty, self.answered);
-        }
+            Some(bg) => bg.pid().expect("the background session runs"),
+        };
+        self.tools.push(tool_running_under(parent, command));
     }
 }
 
