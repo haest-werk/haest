@@ -278,8 +278,14 @@ below).
   in the line mode, the same on the TUI's activity row. The
   "Compacting the conversation..." line stays, so a pipe, `--stdio` and a
   dumb terminal print what they printed before. Ctrl+C during it stops it
-  as before (the terminal that typed /compact); an attached terminal's
-  Ctrl+C does not, as no turn runs.
+  as before. `haest attach` shows it on its "Attached to" line and the
+  TUI's activity row, and attached to a background session, Ctrl+C stops
+  it (the session runs every slash command typed at any attached
+  terminal, and an interrupt stops the one that runs). Attached to a
+  session a terminal hosts (its control socket), the /compact is that
+  terminal's: no stop key shows for it, and Ctrl+C here does nothing to
+  it. Attached while a /compact runs, `haest attach` no longer says a turn
+  runs: it draws what the ring holds at once and says the session is busy.
 
 ### Breaking changes
 

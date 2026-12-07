@@ -4,7 +4,8 @@
 //! a turn that runs from its start), then its stream shows as it goes by;
 //! a line typed goes to it as a person's input, slash commands included
 //! (the session resolves them, `daemon/slash.rs`); an approval it asks is
-//! answered on the prompt's next line. Ctrl+C stops the turn that runs.
+//! answered on the prompt's next line. Ctrl+C stops the turn that runs,
+//! and in a background session the /compact that runs ([`Host`]).
 //! Ctrl+D or /detach leaves it running, /stop ends it. Several terminals
 //! may attach to one session, each seeing the others' input. An answer's
 //! ANVIL blocks are drawn and never asked here: it says so, and a reply
@@ -36,7 +37,7 @@ use tokio::sync::{mpsc, watch};
 
 use self::{
     follow::Following,
-    view::{Line, View},
+    view::{Host, Line, View},
 };
 use crate::{
     ctl::connect,
@@ -57,7 +58,7 @@ const STOP_WAIT: Duration = Duration::from_secs(30);
 const OWN_WORDS: [&str; 4] = ["detach", "expand", "help", "stop"];
 
 /// What this prompt takes; the session's own commands follow (`/help`).
-const HELP: &str = "Here: Ctrl+D or /detach leaves the session running, /stop ends it, Ctrl+C stops the turn that runs, y / a / n answer an approval, /expand (Ctrl+O in the TUI) shows the last tool output cut short, whole. The session's commands:";
+const HELP: &str = "Here: Ctrl+D or /detach leaves the session running, /stop ends it, Ctrl+C stops the turn that runs (in a background session, a /compact too), y / a / n answer an approval, /expand (Ctrl+O in the TUI) shows the last tool output cut short, whole. The session's commands:";
 
 pub(crate) async fn run(id: Option<&str>, loaded: &Loaded) -> ExitCode {
     let dir = loaded.config.control_dir();
@@ -65,11 +66,11 @@ pub(crate) async fn run(id: Option<&str>, loaded: &Loaded) -> ExitCode {
     // The terminal attached is interactive: the pane if the setting says so.
     let drawing = tui::choose(loaded.config.ui, false, None, tui::terminal());
     let done = match pick(&dir, id).await {
-        Ok(peer) if peer.access() != Access::Command => Err(format!(
+        Ok((peer, _)) if peer.access() != Access::Command => Err(format!(
             "that session may only be watched: haest ctl events {} --follow",
             short(&peer.hello().sid)
         )),
-        Ok(peer) => attached(peer, &history, &loaded.config, drawing)
+        Ok((peer, host)) => attached(peer, host, &history, &loaded.config, drawing)
             .await
             .map_err(|e| report(&*e)),
         Err(why) => Err(why),
@@ -86,10 +87,13 @@ pub(crate) async fn run(id: Option<&str>, loaded: &Loaded) -> ExitCode {
     }
 }
 
-/// The session `id` names, else the one background session running here.
-async fn pick(dir: &Path, id: Option<&str>) -> Result<UnixPeer, String> {
+/// The session `id` names, else the one background session running here;
+/// and who runs its slash commands.
+async fn pick(dir: &Path, id: Option<&str>) -> Result<(UnixPeer, Host), String> {
     if let Some(id) = id {
-        return connect(dir, id).await;
+        let peer = connect(dir, id).await?;
+        let host = host_of(dir, &peer.hello().sid).await;
+        return Ok((peer, host));
     }
     let found: Vec<_> = running_sessions(dir)
         .await
@@ -100,6 +104,7 @@ async fn pick(dir: &Path, id: Option<&str>) -> Result<UnixPeer, String> {
         [] => Err("no background session runs here: haest --bg starts one".into()),
         [one] => connect_session(dir, &one.discovery.sid)
             .await
+            .map(|peer| (peer, Host::Background))
             .map_err(|e| report(&e)),
         many => {
             let rows: Vec<String> = many
@@ -118,13 +123,28 @@ async fn pick(dir: &Path, id: Option<&str>) -> Result<UnixPeer, String> {
     }
 }
 
-/// The terminal attached to `peer` until the human leaves (what to say
-/// then) or the session ends; markdown and the theme as `config` says, and
-/// drawn as `drawing` says: in the TUI's pane or as lines (with why, at a
-/// terminal that cannot show the pane `ui = "tui"` asked for). Paths are
-/// named from where this terminal is.
+/// Who runs the slash commands of the session `sid` served in `dir`: its
+/// discovery file says whether it is a background session. One no longer
+/// found is taken for a terminal's, so no stop key is shown that does
+/// nothing.
+async fn host_of(dir: &Path, sid: &str) -> Host {
+    let found = running_sessions(dir).await;
+    let background = (found.iter()).any(|r| r.discovery.sid == sid && r.discovery.detached);
+    if background {
+        Host::Background
+    } else {
+        Host::Terminal
+    }
+}
+
+/// The terminal attached to `peer`, a session `host` runs, until the human
+/// leaves (what to say then) or the session ends; markdown and the theme as
+/// `config` says, and drawn as `drawing` says: in the TUI's pane or as
+/// lines (with why, at a terminal that cannot show the pane `ui = "tui"`
+/// asked for). Paths are named from where this terminal is.
 async fn attached(
     mut peer: UnixPeer,
+    host: Host,
     history: &Path,
     config: &Config,
     drawing: Drawing,
@@ -142,6 +162,9 @@ async fn attached(
     };
     let place = Place::of(config.settings.cwd.clone(), &config.settings.home);
     let mut term = Renderer::terminal(opts).watching().at_place(place);
+    if host == Host::Terminal {
+        term.compaction_elsewhere();
+    }
     // The theme's colors, where haest draws in color; `install` queries the
     // terminal only where stderr is the one drawn on.
     if term.draws_color()
@@ -152,11 +175,11 @@ async fn attached(
     let term = Arc::new(Mutex::new(term));
     // Asked before anything else is: the snapshot's call reads up to its
     // reply, and would drop another's that came first.
-    let first = first::ask(&mut peer).await?;
+    let first = first::ask(&mut peer, host).await?;
     // Its reply names the ANVIL kinds the session asks (it waits for a
     // running turn to end).
     let inventory_request = peer.send(Request::Inventory).await?;
-    let view = Arc::new(Mutex::new(View::new(inventory_request)));
+    let view = Arc::new(Mutex::new(View::new(inventory_request, host)));
     let left = Arc::new(AtomicBool::new(false));
     let (ended_tx, mut ended) = watch::channel(false);
     let (tx, rx) = mpsc::channel(16);
@@ -217,12 +240,10 @@ async fn attached(
                 }
             }
             Err(ReadlineError::Interrupted) => {
-                if !view.lock().unwrap().running() {
+                let Some(stopping) = view.lock().unwrap().stops() else {
                     continue;
-                }
-                term.lock()
-                    .unwrap()
-                    .notice(Level::Info, "Stopping the turn.");
+                };
+                term.lock().unwrap().notice(Level::Info, stopping);
                 (Request::Control(Control::Interrupt), None)
             }
             Err(ReadlineError::Eof) => break detached,

@@ -6,15 +6,14 @@ use haest::{
     wire::{Envelope, Level, Outbound},
 };
 
-use super::HISTORY_WAIT;
-
 /// Why the first frame is the ring's frames alone.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Alone {
     /// A turn ran as the terminal attached, or started as it did.
     Running,
-    /// The history did not come in [`HISTORY_WAIT`]: a host's job or an
-    /// idle tick holds the session.
+    /// Something else holds the session: the human's /compact ran as the
+    /// terminal attached, or the history did not come in
+    /// [`HISTORY_WAIT`](super::HISTORY_WAIT) (a host's job, an idle tick).
     Busy,
     /// The session refused the history, saying why.
     Refused(String),
@@ -32,10 +31,7 @@ impl Alone {
     pub(super) fn said(&self) -> String {
         let why = match self {
             Self::Running => "a turn runs, and the session gives them only between turns. haest attach again once it ends shows them".to_owned(),
-            Self::Busy => format!(
-                "the session is busy (a command, or its own work between turns) and did not give them in {} s. haest attach again once it is idle shows them",
-                HISTORY_WAIT.as_secs()
-            ),
+            Self::Busy => "the session is busy (a command, a /compact, or its own work between turns), and gives them only once it is idle. haest attach again then shows them".to_owned(),
             Self::Refused(why) => format!("the session did not give them ({why})"),
             Self::Unreadable => "the session sent a history this haest cannot read".to_owned(),
             Self::Unknown => "the session did not say how it stands, so they were not asked for. haest attach again shows them".to_owned(),

@@ -1,8 +1,8 @@
 //! What an attached terminal knows of the session as its stream goes by:
 //! the approval asks open (each answered on the prompt's next line, oldest
-//! first), whether a turn runs (Ctrl+C stops it), which answers were typed
-//! here, and the ANVIL kinds the session asks ([`kinds`]). Also what a
-//! typed line means.
+//! first), what the session does (what Ctrl+C here stops, [`Host`]), which
+//! answers were typed here, and the ANVIL kinds the session asks
+//! ([`kinds`]). Also what a typed line means.
 
 mod kinds;
 
@@ -56,6 +56,33 @@ pub(super) enum Shown {
     Nothing,
 }
 
+/// Who runs the session's slash commands, and so what an interrupt sent
+/// from here stops besides a turn.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Host {
+    /// A background session (`haest --bg`, PLAN D71): every slash command
+    /// runs in it, through the socket, and an interrupt stops the one that
+    /// runs, a /compact too.
+    #[default]
+    Background,
+    /// A session a terminal hosts, reached on its control socket: a
+    /// /compact there is its terminal's, which alone stops it (an interrupt
+    /// sent from here waits for its end, then finds nothing to stop).
+    Terminal,
+}
+
+impl Host {
+    /// Whether an interrupt sent from here stops what a session in `state`
+    /// does.
+    pub(super) fn stops(self, state: State) -> bool {
+        match state {
+            State::Idle => false,
+            State::Running => true,
+            _ => self == Self::Background,
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub(super) struct View {
     /// The ANVIL kinds the session asks its human.
@@ -64,30 +91,38 @@ pub(super) struct View {
     asks: VecDeque<u64>,
     /// The asks answered here, until their answer is in the stream.
     mine: HashSet<u64>,
-    /// A turn of the conversation's own runs: what Ctrl+C here stops. A
-    /// compaction is not one: it runs as the /compact of the terminal that
-    /// typed it, and only that terminal's Ctrl+C stops it (an interrupt
-    /// sent from here would wait for its end, then find nothing to stop).
-    running: bool,
+    /// What the conversation does, as the last status said.
+    state: State,
+    host: Host,
 }
 
 impl View {
-    /// The view of a session asked for its inventory by the request whose
-    /// id is `inventory_request`: its reply names the ANVIL kinds the
-    /// session asks.
-    pub(super) fn new(inventory_request: String) -> Self {
+    /// The view of a session `host` runs, asked for its inventory by the
+    /// request whose id is `inventory_request`: its reply names the ANVIL
+    /// kinds the session asks.
+    pub(super) fn new(inventory_request: String, host: Host) -> Self {
         Self {
             anvil: Kinds::Asked {
                 id: inventory_request,
                 last: None,
             },
+            host,
             ..Self::default()
         }
     }
 
-    /// A turn of the conversation's own runs, as the last status said.
-    pub(super) fn running(&self) -> bool {
-        self.running
+    /// What Ctrl+C here stops now, as the last status said: the line that
+    /// says it is being stopped; None while nothing runs that an interrupt
+    /// from here stops ([`Host::stops`]).
+    pub(super) fn stops(&self) -> Option<&'static str> {
+        if !self.host.stops(self.state) {
+            return None;
+        }
+        Some(match self.state {
+            State::Running => "Stopping the turn.",
+            State::Compacting => "Stopping the compaction.",
+            _ => "Stopping what it does.",
+        })
     }
 
     /// What `typed` means here. y / yes, a / always, n / no answer the
@@ -137,7 +172,7 @@ impl View {
                 }
             },
             Outbound::Status(now) if frame.path.is_main() => {
-                self.running = now.state == State::Running;
+                self.state = now.state;
                 Shown::Frame
             }
             Outbound::ApprovalAsk(a) => {

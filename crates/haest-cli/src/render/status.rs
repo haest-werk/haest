@@ -19,6 +19,13 @@ pub(crate) struct Phase {
     pub(super) since: Instant,
 }
 
+impl Phase {
+    /// It is the human's /compact, not a turn.
+    pub(crate) fn compacting(&self) -> bool {
+        self.doing == Doing::Compacting
+    }
+}
+
 /// The kinds of work a turn shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Doing {

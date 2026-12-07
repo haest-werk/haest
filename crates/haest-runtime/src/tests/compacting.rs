@@ -1,6 +1,8 @@
 //! The human's /compact in a whole conversation, run as a host's job: the
 //! stream says `compacting` while its summary call runs and `idle` once it
-//! ends, however it ends (the host stops it, or the session closes on it).
+//! ends, however it ends (the host stops it, the session closes on it, or
+//! a program's interrupt stops it where the session runs its slash
+//! commands).
 
 use std::{
     sync::{
@@ -15,12 +17,14 @@ use haest_core::{
     AssistantMessage, ModelError, Provider, ProviderEvent, ProviderRequest, ResolvedModel,
     StopReason, fs::MemFs, provider::ProviderStream, testing::text_answer,
 };
-use haest_session::{Body, Hub, Input, SessionHandle, Subscription, start};
+use haest_session::{Backend, Body, Control, Hub, Input, SessionHandle, Subscription, start};
 use haest_wire::{Outbound, State};
 use tokio_util::sync::CancellationToken;
 
 use super::hardcoded;
-use crate::{BuildOptions, HubUi, Runtime, RuntimeInputs, World, build, testkit::Deny};
+use crate::{
+    BuildOptions, HubUi, Runtime, RuntimeInputs, SlashBackend, World, build, testkit::Deny,
+};
 
 /// A model that answers the first call (the turn) and holds every call
 /// after it (the summary's) until it is stopped.
@@ -130,4 +134,27 @@ async fn a_compaction_the_session_closes_on_says_idle_before_the_end() {
     assert_eq!(next_state(&mut stream).await, Some(State::Idle));
     assert_eq!(next_state(&mut stream).await, None, "the stream ended");
     job.await.unwrap();
+}
+
+/// Where the session runs a person's slash commands (`SlashBackend`: a
+/// background session, `haest attach`'s), a program's interrupt stops the
+/// /compact that runs, as it stops a turn: an attached terminal's Ctrl+C
+/// has something to stop.
+#[tokio::test]
+async fn an_interrupt_stops_a_compaction_the_session_runs_itself() {
+    let hub = Hub::new("s1");
+    let session = one_turn_in(&hub).await;
+    let backend = Arc::new(SlashBackend::new(
+        session.clone(),
+        HubUi::new(hub.clone()),
+        "no exit",
+    ));
+    let mut stream = hub.subscribe(hub.last_seq());
+    let typed = backend.clone();
+    let job = tokio::spawn(async move { typed.submit(Input::human("/compact")).await });
+    assert_eq!(next_state(&mut stream).await, Some(State::Compacting));
+    backend.control(Control::Interrupt).await.unwrap();
+    assert_eq!(next_state(&mut stream).await, Some(State::Idle));
+    job.await.unwrap().unwrap();
+    session.close().await;
 }

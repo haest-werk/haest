@@ -14,7 +14,8 @@ fn while_a_turn_runs_the_ring_alone_is_drawn_at_once() {
         went_by(9, 3, said("clean up")),
     ];
     let running = Earlier::Missing(Alone::Running);
-    let mut catching = Catching::new(SID.into(), now(State::Running, 9), running, "e".into());
+    let now = now(State::Running, 9);
+    let mut catching = Catching::new(SID.into(), now, Host::Background, running, "e".into());
     for frame in ring {
         assert!(matches!(take(&mut catching, frame), Taken::Nothing));
     }
@@ -50,6 +51,34 @@ fn a_turn_started_after_the_snapshot_draws_the_ring_without_the_history() {
     assert_eq!(drawn(&first), ["status idle", "status running", "notice"]);
     let late = reply(20, "h", Some(history(20, &two_turns(), Some(&numbered(4)))));
     assert!(matches!(take(&mut catching, late), Taken::Nothing));
+}
+
+/// Attached during the human's /compact, the session is busy and no turn
+/// runs: the history is not asked (it would wait for the compaction), and
+/// the first frame says the session is busy, as it does when the history
+/// did not come, never that a turn runs. A turn still says a turn runs.
+#[test]
+fn attached_during_a_compaction_the_session_is_busy_and_no_turn_runs() {
+    assert_eq!(not_asked(Some(State::Compacting)), Some(Alone::Busy));
+    assert_eq!(not_asked(Some(State::Running)), Some(Alone::Running));
+    assert_eq!(not_asked(Some(State::Idle)), None);
+}
+
+/// A /compact that starts after the snapshot holds the history back as a
+/// host's job does, and no turn starts: the first frame waits for the
+/// history as it does then, and does not draw the ring at once as for a
+/// turn.
+#[test]
+fn a_compaction_started_after_the_snapshot_is_no_turn() {
+    let mut catching = asked(now(State::Idle, 4));
+    let at = Instant::now();
+    assert!(matches!(
+        catching.take(reply(4, "e", None), at),
+        Taken::Nothing
+    ));
+    let compacting = status(5, State::Compacting);
+    assert!(matches!(catching.take(compacting, at), Taken::Nothing));
+    assert_eq!(catching.deadline(), Some(at + HISTORY_WAIT));
 }
 
 /// Between turns, something else holds the session (a host's job, an

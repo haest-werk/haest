@@ -26,6 +26,15 @@ impl<O: Write, E: Write> Renderer<O, E> {
         self
     }
 
+    /// The conversation's /compact is another terminal's to stop (`haest
+    /// attach` to a session a terminal hosts, whose /compact only that
+    /// terminal's Ctrl+C stops): the pane's activity row shows it with no
+    /// stop key.
+    #[cfg(feature = "daemon")]
+    pub(crate) fn compaction_elsewhere(&mut self) {
+        self.pane_rows.compaction_elsewhere();
+    }
+
     /// This terminal sent `line` as a turn, by the request `request`: until
     /// that request is answered ([`Self::replied`]), an input that enters
     /// with the same text is that line, already on the screen at the
