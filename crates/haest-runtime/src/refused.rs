@@ -18,11 +18,11 @@ use std::{
 
 use async_trait::async_trait;
 use haest_core::{
-    ToolRef, Tools,
+    ToolRef, ToolSourceRef, Tools,
     error::report,
     now_ms,
     session::SessionRecord,
-    tool::{JsonMap, ToolContext, ToolError, ToolOutput, ToolWrapper},
+    tool::{JsonMap, ToolContext, ToolError, ToolOutput, ToolSource, ToolWrapper},
 };
 
 use crate::{Runtime, RuntimeHooks, Ui, UnknownTool};
@@ -56,6 +56,20 @@ impl RefusedTools {
         } else {
             set.remove(name)
         }
+    }
+
+    /// `source`'s tools as [`guard`](Self::guard) leaves them, at each call.
+    ///
+    /// An agent's list behind a deferral is guarded twice: inside, so a
+    /// deferred tool CallTool runs (its by-name table holds the inner list)
+    /// is refused; and here, outside, so are ToolSearch and CallTool, which
+    /// the deferral adds, and a deferred tool called by name is refused
+    /// before the deferral loads it into the list.
+    pub(crate) fn source(&self, source: impl Into<ToolSourceRef>) -> ToolSourceRef {
+        ToolSourceRef::new(Refusing {
+            source: source.into(),
+            refused: self.clone(),
+        })
     }
 
     /// Each of `tools` as it is, but a call of it answered as refused while
@@ -106,6 +120,22 @@ impl ToolWrapper for Guarded {
             return Err(refusal(self.tool.name()));
         }
         self.tool.execute(input, ctx).await
+    }
+}
+
+/// A [`ToolSource`] whose every tool is [guarded](RefusedTools::guard).
+struct Refusing {
+    source: ToolSourceRef,
+    refused: RefusedTools,
+}
+
+#[warn(clippy::missing_trait_methods)]
+impl ToolSource for Refusing {
+    fn tools(&self) -> Tools {
+        self.refused.guard(self.source.tools())
+    }
+    fn callable(&self) -> Tools {
+        self.refused.guard(self.source.callable())
     }
 }
 

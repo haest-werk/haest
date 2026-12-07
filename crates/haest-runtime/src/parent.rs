@@ -108,7 +108,8 @@ impl SubagentParent for RuntimeParent {
             tools.push(code);
         }
         let deferral = ToolDeferral::new(self.hooks.settings().deferred_tools);
-        DeferredTools::new(self.tools.refused.guard(tools), deferral).into()
+        let refused = &self.tools.refused;
+        refused.source(DeferredTools::new(refused.guard(tools), deferral))
     }
 
     fn on_activity(&self, ids: &[String]) {

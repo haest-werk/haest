@@ -3,9 +3,7 @@
 use std::sync::Arc;
 
 use haest_code::{BackgroundCode, CodeTool, code_tool_names};
-use haest_core::{
-    ToolRef, ToolSourceRef, Tools, skills::Skills, task_board::TaskBoard, tool::ToolSource,
-};
+use haest_core::{ToolRef, Tools, skills::Skills, task_board::TaskBoard, tool::ToolSource};
 use haest_mcp::McpHub;
 use haest_mods::{ModTools, Mods};
 use haest_settings::BuiltinTools;
@@ -142,10 +140,9 @@ impl WrappedTools {
         let mut names = code_tool_names(tools, &code.allowed);
         names.extend(code_tool_names(agents, &code.allowed));
         names.retain(|name| !hidden.contains(name));
-        let callable = ToolSourceRef::new(CodeReach {
+        let callable = self.refused.source(CodeReach {
             wrapped: ModTools::new(self.base.clone(), self.mods.clone()),
             agents: agents.clone(),
-            refused: self.refused.clone(),
         });
         let tool = code.tool(names, callable);
         Some(match background {
@@ -193,22 +190,20 @@ impl ToolSource for WrappedTools {
 }
 
 /// What a Code tool reaches: the wrapped tools as they are at each run,
-/// then the agent tools it may call, a refused one answered as refused.
+/// then the agent tools it may call. [`WrappedTools::code_tool`] puts it
+/// behind the refused set ([`RefusedTools::source`]).
 struct CodeReach {
     wrapped: ModTools,
     agents: Tools,
-    refused: RefusedTools,
 }
 
 #[warn(clippy::missing_trait_methods)]
 impl ToolSource for CodeReach {
     fn tools(&self) -> Tools {
-        let all = self.wrapped.tools().with_all(self.agents.iter().cloned());
-        self.refused.guard(all)
+        self.wrapped.tools().with_all(self.agents.iter().cloned())
     }
     fn callable(&self) -> Tools {
-        let all = (self.wrapped.callable()).with_all(self.agents.iter().cloned());
-        self.refused.guard(all)
+        (self.wrapped.callable()).with_all(self.agents.iter().cloned())
     }
 }
 

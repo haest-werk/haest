@@ -7,8 +7,7 @@ use std::{path::Path, sync::Arc};
 
 use haest_code::StopCodeTool;
 use haest_core::{
-    Agent, AgentDeps, AgentOptions, ChildEnv, SharedDeps, ThinkingDisplay, ToolSourceRef, Tools,
-    WorkspaceRef,
+    Agent, AgentDeps, AgentOptions, ChildEnv, SharedDeps, ThinkingDisplay, Tools, WorkspaceRef,
     deferred_tools::ToolDeferral,
     fs::FsRef,
     ledger::Ledger,
@@ -337,7 +336,7 @@ where
     let code_behind = main_tools.code_behind();
     let deferred = DeferredTools::new(main_tools, ToolDeferral::new(s.deferred_tools));
     let deferral = deferred.deferral().clone();
-    let tools = ToolSourceRef::new(deferred);
+    let tools = refused.source(deferred);
     let main_prompt = AgentPrompt {
         prompt,
         model_spec: None,

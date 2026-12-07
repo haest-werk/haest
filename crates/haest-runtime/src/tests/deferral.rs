@@ -2,7 +2,10 @@
 //! its history called is loaded, so the model does not have to find it again.
 //! A Code program reaches the deferred tools too.
 
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
 
 use haest_core::{
     Message, ShutWorkspace, ToolContext, ToolOutput, deferred_tools::DeferMode, fs::MemFs,
@@ -70,9 +73,10 @@ async fn a_resumed_conversation_keeps_the_deferred_tools_its_history_called() {
     );
 }
 
-/// An MCP server in this process with one read-only tool, `count`, answering `3`.
+/// An MCP server in this process with one read-only tool, `count`, answering
+/// `3`; it counts the calls it answered.
 #[derive(Clone)]
-struct Stock;
+struct Stock(Arc<AtomicUsize>);
 
 impl ServerHandler for Stock {
     fn get_info(&self) -> InitializeResult {
@@ -96,19 +100,24 @@ impl ServerHandler for Stock {
         _: CallToolRequestParams,
         _: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
+        self.0.fetch_add(1, Ordering::SeqCst);
         Ok(CallToolResult::success(vec![ContentBlock::text("3")]).into())
     }
 }
 
-/// Connect [`Stock`] to `rt` as the MCP server `stock`, in this process.
-pub(super) async fn connect_stock(rt: &Runtime<Recorded>) {
+/// Connect [`Stock`] to `rt` as the MCP server `stock`, in this process:
+/// the count of the calls it answers.
+pub(super) async fn connect_stock(rt: &Runtime<Recorded>) -> Arc<AtomicUsize> {
+    let served = Arc::default();
+    let stock = Stock(Arc::clone(&served));
     let (client, server) = tokio::io::duplex(64 * 1024);
     tokio::spawn(async move {
-        if let Ok(running) = Stock.serve(server).await {
+        if let Ok(running) = stock.serve(server).await {
             let _ = running.waiting().await;
         }
     });
     rt.mcp().connect_transport("stock", client).await;
+    served
 }
 
 /// `program` run by the Code tool the model would call.
