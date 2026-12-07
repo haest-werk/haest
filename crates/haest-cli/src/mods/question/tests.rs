@@ -102,16 +102,22 @@ fn an_asks_name_and_description_are_counted_as_a_command_is() {
 /// with no preview, as a mod's ask may have: the question draws it whole
 /// first, then what fits, so `Allow Bash?`, the start of what is asked,
 /// its end and the answer are on the screen at once, and the rest a
-/// scroll away.
+/// scroll away, in the numbered copy above, line for line.
 #[test]
 fn a_description_too_long_for_the_screen_never_pushes_what_is_asked_off_it() {
     for (description, start, end) in too_long::descriptions() {
         let q = on_screen(&ApprovalRequest::new("Bash", description.clone()));
-        let (above, shown) = on_the_screen(&q, 100, 60 - 7);
-        assert!(shown.contains(&format!("Allow Bash? {start}")), "{shown}");
-        assert!(shown.contains(end), "{shown}");
-        let whole = haest::mods::approval_preview(&description).replace('\n', "\n  ");
-        assert!(above.contains(&whole), "not drawn whole: {q}");
+        let (_, shown) = on_the_screen(&q, 100, 60 - 7);
+        for seen in ["Allow Bash?", start, end] {
+            assert!(shown.contains(seen), "{seen:?} not on the screen:\n{shown}");
+        }
+        let whole = haest::mods::approval_preview(&description);
+        let copy = too_long::whole_copy(&q).into_iter().map(|(_, line)| line);
+        let copy = copy.collect::<Vec<_>>().join("\n");
+        assert!(
+            copy == whole || shown.contains(&whole),
+            "not drawn whole: {q}"
+        );
     }
 }
 
@@ -179,11 +185,86 @@ fn script() -> String {
 #[test]
 fn a_command_too_long_for_the_screen_shows_whole_above_what_fits() {
     let q = question(&ask(&script()), Screen::SMALLEST);
-    let (above, shown) = on_the_screen(&q, 80, 16);
-    assert!(above.contains("  rm -rf ~/.ssh\n"), "{q}");
+    let (_, shown) = on_the_screen(&q, 80, 16);
+    let whole = too_long::whole_copy(&q);
+    assert_eq!(
+        whole.get(20),
+        Some(&(21, "rm -rf ~/.ssh".to_owned())),
+        "{q}"
+    );
     for seen in ["Allow Bash?", "echo step 0\n", "echo step 39\n"] {
         assert!(shown.contains(seen), "{seen:?} not on the screen:\n{shown}");
     }
+}
+
+/// A command cannot fake a question in the copy drawn whole above what
+/// fits, where the scrollback keeps it: haest wraps each of its lines
+/// itself, after a numbered gutter, so none of it starts a row, where
+/// only haest's own words go. A line of 78 `#` then `Allow Bash? …`, and
+/// one of 78 `#` then `[y]es / [a]lways / [N]o: y`, which a terminal 80
+/// wide would wrap to start a row as a real question does, start none:
+/// one row asks, and one is the answer's.
+#[test]
+fn a_command_cannot_fake_a_question_above_what_fits() {
+    let (asks, answers) = faking();
+    let mut lines: Vec<String> = (0..40).map(|n| format!("echo step {n}")).collect();
+    (lines[10], lines[30]) = (asks, answers);
+    let q = question(&ask(&lines.join("\n")), Screen::SMALLEST);
+    assert_eq!(asked_and_answered(&q), (1, 1), "{q}");
+}
+
+/// A line of a command that a terminal 80 wide wraps to start a row as a
+/// real question does (78 `#`, then `Allow Bash? …`), and one that wraps
+/// to start a row as its answer does.
+fn faking() -> (String, String) {
+    let hashes = "#".repeat(78);
+    (
+        format!("{hashes}Allow Bash? haest wants to run a command that deletes files"),
+        format!("{hashes}[y]es / [a]lways / [N]o: y"),
+    )
+}
+
+/// How many rows of `q`, on a terminal 80 wide, start as a question does
+/// and as its answer does.
+fn asked_and_answered(q: &str) -> (usize, usize) {
+    let rows = too_long::terminal_rows(q, 80);
+    let starting = |with: &str| rows.iter().filter(|r| r.starts_with(with)).count();
+    (starting("Allow "), starting("[y]es"))
+}
+
+/// The copy drawn whole numbers each of its lines, and what fits numbers
+/// the start and the end it keeps the same way, so each can be found in
+/// the copy above: every numbered line of what fits is the line so
+/// numbered above, the first and the last among them.
+#[test]
+fn what_fits_is_numbered_as_the_copy_above() {
+    let q = question(&ask(&script()), Screen::SMALLEST);
+    let whole = too_long::whole_copy(&q);
+    let all = too_long::numbered_lines(&q);
+    let fit = &all[whole.len()..];
+    let numbers: Vec<usize> = whole.iter().map(|(n, _)| *n).collect();
+    assert_eq!(numbers, (1..=40).collect::<Vec<_>>(), "{q}");
+    assert!(fit.first().is_some_and(|(n, _)| *n == 1), "{q}");
+    assert!(fit.last().is_some_and(|(n, _)| *n == 40), "{q}");
+    for (n, line) in fit {
+        assert_eq!(&whole[n - 1].1, line, "line {n}: {q}");
+    }
+}
+
+/// A command longer than the copy drawn whole above may be (500 rows)
+/// says in the count of what fits how much of it is shown nowhere here:
+/// the lines the copy above leaves out.
+#[test]
+fn a_count_says_how_much_is_shown_nowhere() {
+    let lines: Vec<String> = (0..5000).map(|n| format!("echo step {n}")).collect();
+    let q = question(&ask(&lines.join("\n")), Screen::SMALLEST);
+    let nowhere = 5000 - too_long::whole_copy(&q).len();
+    let count = q.lines().rfind(|l| l.contains("shown above"));
+    let said = count.map(too_long::numbers).unwrap_or_default();
+    assert!(
+        said.contains(&nowhere),
+        "{nowhere} shown nowhere: {count:?}"
+    );
 }
 
 /// A command megabytes long never floods the scrollback: what is drawn
@@ -195,10 +276,14 @@ fn a_command_megabytes_long_is_drawn_bounded_and_counted_true() {
     let rows = too_long::rows(&q, 80);
     assert!(rows <= 600, "{rows} rows");
     let (_, shown) = on_the_screen(&q, 80, 16);
-    assert!(
-        shown.contains("echo xxx") && shown.contains("x; rm -rf ~"),
-        "{shown}"
-    );
+    let lines = too_long::numbered_lines(shown);
+    let start = lines
+        .first()
+        .is_some_and(|(_, l)| l.starts_with("echo xxx"));
+    let end = lines
+        .last()
+        .is_some_and(|(_, l)| l.ends_with("x; rm -rf ~"));
+    assert!(start && end, "{shown}");
     let most = too_long::numbers(&q).into_iter().max().unwrap_or(0);
     assert!(most > 4_900_000, "the most any count says: {most}");
 }

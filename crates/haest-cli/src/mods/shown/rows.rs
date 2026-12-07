@@ -23,15 +23,16 @@ pub(super) fn cells(c: char) -> usize {
 /// first one too, as on a terminal that breaks a row anywhere, so neither
 /// takes more rows: the pane lets go of a space that would start a row,
 /// and a break after a row's first space would leave a row of nothing.
-/// A first word too long for the first row leaves it empty: its start is
-/// 0 twice. A prefix of the rows is how the text up to their end is
+/// A first word too long for the first row, after columns before it,
+/// leaves it empty: its start is 0 twice. With none before it, it fills
+/// the row. A prefix of the rows is how the text up to their end is
 /// drawn: [`super::shown`] cuts only where a row starts.
 pub(super) fn row_starts(line: &str, cols: usize, first: usize) -> Vec<usize> {
     let mut starts = vec![0];
     // Columns used, and where the row may break: right after its last
-    // space (the columns before the line's, to start with), with the
-    // columns up to there.
-    let (mut col, mut space) = (first, Some((0, first)));
+    // space (the columns before the line's, if any, to start with), with
+    // the columns up to there.
+    let (mut col, mut space) = (first, (first > 0).then_some((0, first)));
     for (i, c) in line.char_indices() {
         let w = cells(c);
         if col > 0 && col + w > cols {
@@ -68,9 +69,10 @@ pub(super) fn first_row_empty(text: &str, cols: usize, first: usize) -> bool {
 }
 
 /// The rows `text` takes `cols` wide, its first line after `first`
-/// columns and every other after the [`INDENT`].
-pub(super) fn drawn_rows(text: &str, cols: usize, first: usize) -> usize {
-    let at = |n: usize| if n == 0 { first } else { INDENT };
+/// columns and every other after `rest` (the [`INDENT`] in a question,
+/// none after a numbered row's gutter).
+pub(super) fn drawn_rows(text: &str, cols: usize, first: usize, rest: usize) -> usize {
+    let at = |n: usize| if n == 0 { first } else { rest };
     let rows = text.split('\n').enumerate();
     rows.map(|(n, line)| row_starts(line, cols, at(n)).len())
         .sum()
@@ -78,14 +80,15 @@ pub(super) fn drawn_rows(text: &str, cols: usize, first: usize) -> usize {
 
 /// Where the first `rows` rows of `text` end, as a byte offset: at the end
 /// of a line, or where a row of a longer one starts. Its first line is
-/// after `first` columns.
-pub(super) fn head_end(text: &str, rows: usize, cols: usize, first: usize) -> usize {
+/// after `first` columns, every other after `rest`, as [`drawn_rows`]
+/// measures them.
+pub(super) fn head_end(text: &str, rows: usize, cols: usize, first: usize, rest: usize) -> usize {
     let (mut left, mut at) = (rows, 0_usize);
     for (n, line) in text.split('\n').enumerate() {
         if left == 0 {
             return at.saturating_sub(1);
         }
-        let starts = row_starts(line, cols, if n == 0 { first } else { INDENT });
+        let starts = row_starts(line, cols, if n == 0 { first } else { rest });
         if let Some(&row) = starts.get(left) {
             // A space that did not fit the last row would start one more.
             let end = at + line[..row].trim_end_matches(' ').len();
@@ -101,18 +104,19 @@ pub(super) fn head_end(text: &str, rows: usize, cols: usize, first: usize) -> us
 /// Where the last `rows` rows of `text` start, as a byte offset: at the
 /// start of a line, or within a longer one, where the most of its end
 /// that fits the rows left starts. That end is drawn on a line of its own,
-/// after the count, indented as every line is, so it is measured so.
-pub(super) fn tail_start(text: &str, rows: usize, cols: usize) -> usize {
+/// after the count, its first row after `first` columns as every line's
+/// is, so it is measured so.
+pub(super) fn tail_start(text: &str, rows: usize, cols: usize, first: usize) -> usize {
     let (mut left, mut end) = (rows, text.len());
     for line in text.rsplit('\n') {
         let start = end - line.len();
         if left == 0 {
             return (end + 1).min(text.len());
         }
-        let starts = row_starts(line, cols, INDENT);
+        let starts = row_starts(line, cols, first);
         if starts.len() > left {
             let mut from = starts[starts.len() - left];
-            while row_starts(&line[from..], cols, INDENT).len() > left {
+            while row_starts(&line[from..], cols, first).len() > left {
                 from += line[from..].chars().next().map_or(1, char::len_utf8);
             }
             return start + from;

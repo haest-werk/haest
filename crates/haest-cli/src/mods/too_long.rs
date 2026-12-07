@@ -3,7 +3,7 @@
 
 use unicode_width::UnicodeWidthChar;
 
-use super::Screen;
+use super::{Screen, shown::BAR};
 use crate::markdown::{Span, keep};
 
 /// Descriptions too long for any screen, and what must show of each where
@@ -86,6 +86,53 @@ pub(crate) fn last_rows(text: &str, cols: usize, rows: usize) -> &str {
         end = start.saturating_sub(1);
     }
     &text[start..]
+}
+
+/// The rows a terminal `cols` wide draws `text` in, breaking a row
+/// anywhere, each character as wide as [`rows`] measures it.
+pub(crate) fn terminal_rows(text: &str, cols: usize) -> Vec<String> {
+    let mut rows = Vec::new();
+    for line in text.split('\n') {
+        let (mut row, mut taken) = (String::new(), 0);
+        for c in line.chars() {
+            let w = c.width_cjk().unwrap_or(1).max(1);
+            if taken + w > cols {
+                rows.push(std::mem::take(&mut row));
+                taken = 0;
+            }
+            row.push(c);
+            taken += w;
+        }
+        rows.push(row);
+    }
+    rows
+}
+
+/// The numbered rows in `text` ([`BAR`]), in order: each line's number
+/// and its text, the rows that go on a line ([`BAR`] after no number)
+/// joined to it. A row with no [`BAR`] (a heading, a count) is no line.
+pub(crate) fn numbered_lines(text: &str) -> Vec<(usize, String)> {
+    let mut lines: Vec<(usize, String)> = Vec::new();
+    for row in text.split('\n') {
+        let Some((gutter, said)) = row.split_once(BAR) else {
+            continue;
+        };
+        match (gutter.trim().parse(), lines.last_mut()) {
+            (Ok(n), _) => lines.push((n, said.to_owned())),
+            (Err(_), Some((_, line))) if gutter.trim().is_empty() => line.push_str(said),
+            _ => {}
+        }
+    }
+    lines
+}
+
+/// The lines of the copy drawn whole above what fits in question `q`:
+/// its numbered lines up to where the numbers start again.
+pub(crate) fn whole_copy(q: &str) -> Vec<(usize, String)> {
+    let lines = numbered_lines(q);
+    let restart = lines.windows(2).position(|w| w[1].0 <= w[0].0);
+    let end = restart.map_or(lines.len(), |at| at + 1);
+    lines[..end].to_vec()
 }
 
 /// Every number in `text`: what its counts say.

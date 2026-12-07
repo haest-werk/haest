@@ -3,14 +3,19 @@
 //! screen holds ([`shown`]), so what is asked is always on it.
 //!
 //! The question takes its rows from the terminal it is asked on
-//! ([`Screen::of_stderr`]). When it cuts an ask it draws it whole first
-//! ([`Parts::whole`]), where the terminal's scrollback keeps it, so every
-//! count in what fits says what it leaves out is shown above. A line about
-//! an ask (the one that denies it, the one that says it waits, a
-//! watcher's, the one for a call an ALWAYS let through), its command under
-//! it, fits the smallest common screen, 80 by 24 ([`about`]), as it goes
-//! to terminals of every size.
+//! ([`Screen::of_stderr`]). When it cuts an ask it draws each part it cuts
+//! whole first ([`Parts::above`]), where the terminal's scrollback keeps
+//! it, under a heading of haest's own and in numbered rows haest wraps
+//! itself ([`numbered`]), so nothing the ask holds can pass for a heading
+//! or a question there. What fits numbers the start and the end it keeps
+//! of such a part the same way, and its count says what it leaves out is
+//! shown above. A line about an ask (the one that denies it, the one that
+//! says it waits, a watcher's, the one for a call an ALWAYS let through),
+//! its command under it, fits the smallest common screen, 80 by 24
+//! ([`about`]), as it goes to terminals of every size.
 
+mod count;
+mod numbered;
 mod rows;
 
 use haest::mods::{
@@ -18,7 +23,11 @@ use haest::mods::{
     ApprovalRequest, approval_preview,
 };
 
-use self::rows::{INDENT, drawn_rows, first_row_empty, head_end, tail_start};
+use self::{
+    count::{Above, Left, count, of},
+    numbered::numbered,
+    rows::{INDENT, drawn_rows, first_row_empty, head_end, tail_start},
+};
 
 /// The screen an ask is drawn on, in columns and rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,16 +105,37 @@ const ALLOW: usize = 6;
 /// at most.
 const ABOUT_NAME: usize = 8;
 
+/// What ends a numbered row's gutter, between its line's number and its
+/// text: `  12 │ rm -rf ./build`.
+pub(crate) const BAR: &str = " │ ";
+
 /// One part of an ask (its tool's name, its description, its command) as
 /// drawn: whole, or cut.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Part {
     /// What is drawn of it.
     pub(crate) text: String,
-    /// It leaves something out.
-    cut: bool,
+    /// What it leaves out, when it is cut.
+    left: Option<Left>,
     /// The rows it takes.
     rows: usize,
+    /// The lines of the whole text, as [`approval_preview`] draws it.
+    lines: usize,
+    /// It is drawn in numbered rows ([`numbered`]).
+    numbered: bool,
+}
+
+impl Part {
+    /// It leaves something out.
+    pub(crate) fn cut(&self) -> bool {
+        self.left.is_some()
+    }
+
+    /// It is drawn in numbered rows, each line's first row after its
+    /// number ([`numbered`]), so it goes on lines of its own.
+    pub(crate) fn is_numbered(&self) -> bool {
+        self.numbered
+    }
 }
 
 /// An ask's parts as drawn: the command it holds beside its description
@@ -118,23 +148,40 @@ pub(crate) struct Parts {
 }
 
 impl Parts {
-    /// `req` drawn whole, for above what fits `on`: [`ABOVE`] rows at most,
-    /// a part longer than that cut too.
+    /// `req` drawn whole, in numbered rows, for above what fits `on`:
+    /// [`ABOVE`] rows at most, a part longer than that cut too.
     pub(super) fn whole(req: &ApprovalRequest, on: Screen) -> Self {
-        layout(req, on.cols, ABOVE, WHOLE, ALLOW, None)
+        layout(req, on.cols, ABOVE, WHOLE, ALLOW, How::Whole)
     }
 
     /// What the question on `on` shows of `req`: its parts in the rows `on`
-    /// has for them ([`Screen::parts`]), each count saying how much of what
+    /// has for them ([`Screen::parts`]), a description or a command it cuts
+    /// numbered as `whole` numbers it, each count saying how much of what
     /// it leaves out is in `whole`, drawn above.
     pub(super) fn fit(req: &ApprovalRequest, on: Screen, whole: &Self) -> Self {
-        layout(req, on.cols, on.parts(), FIT, ALLOW, Some(whole))
+        layout(req, on.cols, on.parts(), FIT, ALLOW, How::Fit(whole))
     }
 
     /// A part leaves something out.
     pub(super) fn cut(&self) -> bool {
-        let command = self.command.as_ref().is_some_and(|c| c.cut);
-        command || self.name.cut || self.what.cut
+        let command = self.command.as_ref().is_some_and(Part::cut);
+        command || self.name.cut() || self.what.cut()
+    }
+
+    /// What is drawn of these parts, `req` drawn whole, above `fit`: each
+    /// part `fit` cuts, under a heading of haest's own that names it and
+    /// how many lines it has, in its numbered rows.
+    pub(super) fn above(&self, fit: &Self) -> String {
+        let parts = [
+            ("command", self.command.as_ref(), fit.command.as_ref()),
+            ("tool name", Some(&self.name), Some(&fit.name)),
+            ("description", Some(&self.what), Some(&fit.what)),
+        ];
+        let cut = parts.into_iter().filter_map(|(called, whole, fit)| {
+            let whole = whole.filter(|_| fit.is_some_and(Part::cut))?;
+            Some(format!("{}\n{}", heading(called, whole), whole.text))
+        });
+        cut.collect::<Vec<_>>().join("\n")
     }
 
     /// What is drawn of the command, when the ask holds one.
@@ -155,7 +202,38 @@ impl Parts {
 /// [`ABOUT`] rows of [`Screen::SMALLEST`], none of what they leave out
 /// drawn anywhere.
 pub(crate) fn about(req: &ApprovalRequest) -> Parts {
-    layout(req, Screen::SMALLEST.cols, ABOUT, FIT, ABOUT_NAME, None)
+    layout(
+        req,
+        Screen::SMALLEST.cols,
+        ABOUT,
+        FIT,
+        ABOUT_NAME,
+        How::About,
+    )
+}
+
+/// The heading of `whole`, the part `called` drawn whole above what fits:
+/// `⟨the whole command, 18 lines⟩`, or, cut at [`ABOVE`],
+/// `⟨the command, 9000 lines, cut⟩`.
+fn heading(called: &str, whole: &Part) -> String {
+    let lines = of(whole.lines, "line");
+    if whole.cut() {
+        format!("⟨the {called}, {lines}, cut⟩")
+    } else {
+        format!("⟨the whole {called}, {lines}⟩")
+    }
+}
+
+/// How [`layout`] draws an ask's parts.
+#[derive(Clone, Copy)]
+enum How<'w> {
+    /// As a line about the ask: cut, if need be, where they stand.
+    About,
+    /// Whole, above what fits: each in numbered rows ([`numbered`]).
+    Whole,
+    /// What fits, under `Parts` drawn whole: a description or a command
+    /// that does not fit is cut in numbered rows, as it is numbered above.
+    Fit(&'w Parts),
 }
 
 /// The line for a call an earlier ALWAYS let through, its tool name,
@@ -173,79 +251,59 @@ pub(crate) fn allowed(req: &ApprovalRequest) -> String {
 /// `caps.name` rows, after `name_at` columns), then its description (at
 /// most `caps.beside` rows beside a command), then its command in the rows
 /// left. Each keeps a row for every part after it, so on a screen too
-/// short for them a part may be its count alone. `above`: the ask drawn
-/// whole above them, which their counts say.
+/// short for them a part may be its count alone. `how`: as a line about
+/// the ask, whole, or what fits under the ask drawn whole, which its
+/// counts say.
 fn layout(
     req: &ApprovalRequest,
     cols: usize,
     rows: usize,
     caps: Caps,
     name_at: usize,
-    above: Option<&Parts>,
+    how: How<'_>,
 ) -> Parts {
     let command = command_beside(&req.input_preview, &req.description);
-    let (name_above, what_above, command_above) = match above {
-        None => (Above::Nothing, Above::Nothing, Above::Nothing),
-        Some(w) => (
+    let (name_above, what_above, command_above) = match how {
+        How::About => (Above::Nothing, Above::Nothing, Above::Nothing),
+        How::Whole => (Above::Nowhere, Above::Nowhere, Above::Nowhere),
+        How::Fit(w) => (
             Above::of(&w.name),
             Above::of(&w.what),
-            Above::of_any(&w.command),
+            Above::of_any(w.command.as_ref()),
         ),
+    };
+    // A part as `how` draws it. What fits numbers a part `numbers` says
+    // to, drawn plain: a cut description or command (they go on lines of
+    // their own). A tool's name stays where it stands, after `Allow`.
+    let part = |text: &str, rows, first, above, numbers: fn(&Part) -> bool| match how {
+        How::Whole => numbered(text, rows, cols, above),
+        How::Fit(_) => {
+            let plain = shown(text, rows, cols, first, above);
+            if numbers(&plain) {
+                numbered(text, rows, cols, above)
+            } else {
+                plain
+            }
+        }
+        How::About => shown(text, rows, cols, first, above),
     };
     // The rows kept for the parts after the name.
     let later = 1 + usize::from(command.is_some());
     let mut left = rows.max(later + 1);
-    let name = shown(
-        &req.tool_name,
-        caps.name.min(left - later),
-        cols,
-        name_at,
-        name_above,
-    );
+    let name_rows = caps.name.min(left - later);
+    let name = part(&req.tool_name, name_rows, name_at, name_above, |_| false);
     left = left.saturating_sub(name.rows).max(later);
     let what_rows = match command {
         Some(_) => caps.beside.min(left - 1),
         None => left,
     };
-    let what = shown(&req.description, what_rows, cols, INDENT, what_above);
+    let what = part(&req.description, what_rows, INDENT, what_above, Part::cut);
     left = left.saturating_sub(what.rows).max(1);
-    let command = command.map(|c| shown(c, left, cols, INDENT, command_above));
+    let command = command.map(|c| part(c, left, INDENT, command_above, Part::cut));
     Parts {
         command,
         name,
         what,
-    }
-}
-
-/// How much of what a count leaves out is drawn above it.
-#[derive(Clone, Copy)]
-enum Above {
-    /// None of it: nothing is drawn above.
-    Nothing,
-    /// All of it.
-    Whole,
-    /// Some of it: the part is cut there too.
-    Part,
-}
-
-impl Above {
-    /// How much of a part is drawn above, where it is drawn as `whole`.
-    fn of(whole: &Part) -> Self {
-        if whole.cut { Self::Part } else { Self::Whole }
-    }
-
-    /// As [`Above::of`], for a part an ask may not have.
-    fn of_any(whole: &Option<Part>) -> Self {
-        whole.as_ref().map_or(Self::Nothing, Self::of)
-    }
-
-    /// What a count says of it.
-    fn said(self) -> &'static str {
-        match self {
-            Self::Nothing => "",
-            Self::Whole => ", shown above",
-            Self::Part => ", shown above in part",
-        }
     }
 }
 
@@ -259,94 +317,43 @@ impl Above {
 /// count alone.
 fn shown(text: &str, rows: usize, cols: usize, first: usize, above: Above) -> Part {
     let text = approval_preview(text);
-    let taken = drawn_rows(&text, cols, first);
-    if taken <= rows {
-        return Part {
-            text,
-            cut: false,
-            rows: taken,
-        };
-    }
-    // The count at its longest: what it says only shrinks as the cut does,
-    // and a cut of whole lines takes two line ends at least.
-    let (ends, chars) = sizes(&text);
-    let at = first.max(INDENT);
-    let counted = |whole| drawn_rows(&count(chars, ends, whole, above), cols, at);
-    let longest = if ends > 1 {
-        counted(true).max(counted(false))
-    } else {
-        counted(false)
+    let lines = text.matches('\n').count() + 1;
+    let taken = drawn_rows(&text, cols, first, INDENT);
+    let whole = |text: String| Part {
+        text,
+        left: None,
+        rows: taken,
+        lines,
+        numbered: false,
     };
-    let room = rows.saturating_sub(longest);
+    if taken <= rows {
+        return whole(text);
+    }
+    let at = first.max(INDENT);
+    let counted = |left: Left| drawn_rows(&count(left, above), cols, at, INDENT);
+    let longest = Left::longest(&text).into_iter().map(counted).max();
+    let room = rows.saturating_sub(longest.unwrap_or(1));
     // A first row its first word does not fit holds nothing of the start.
     let lost = usize::from(first_row_empty(&text, cols, first));
     let tail = room.saturating_sub(lost) / 2;
-    let start = head_end(&text, room - tail, cols, first);
-    let end = tail_start(&text, tail, cols).max(start);
+    let start = head_end(&text, room - tail, cols, first, INDENT);
+    let end = tail_start(&text, tail, cols, INDENT).max(start);
     let hidden = &text[start..end];
     if hidden.is_empty() || hidden == "\n" {
-        return Part {
-            text,
-            cut: false,
-            rows: taken,
-        };
+        return whole(text);
     }
-    let (ends, chars) = sizes(hidden);
-    let whole = ends > 1 && hidden.starts_with('\n') && hidden.ends_with('\n');
-    let said = count(chars, ends, whole, above);
+    let left = Left::of(hidden);
+    let said = count(left, above);
     let pieces = [&text[..start], said.as_str(), &text[end..]];
-    let drawn = pieces
-        .into_iter()
-        .filter(|p| !p.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n");
-    let rows = drawn_rows(&drawn, cols, first);
+    let pieces: Vec<&str> = pieces.into_iter().filter(|p| !p.is_empty()).collect();
+    let drawn = pieces.join("\n");
     Part {
+        rows: drawn_rows(&drawn, cols, first, INDENT),
         text: drawn,
-        cut: true,
-        rows,
+        left: Some(left),
+        lines,
+        numbered: false,
     }
-}
-
-/// How many line ends `text` holds, and how many other characters.
-fn sizes(text: &str) -> (usize, usize) {
-    let ends = text.matches('\n').count();
-    (ends, text.chars().count() - ends)
-}
-
-/// What a count says of a cut that leaves out `chars` characters and
-/// `ends` line ends: `⟨2 more lines, 120061 characters⟩` when it is a cut
-/// of whole lines (`whole`: it starts and ends at a line's end, so it
-/// leaves out one line fewer than line ends), else
-/// `⟨8931 more characters, 1 line end⟩`, the line ends at its edges
-/// included, so a start that ends a line never reads as one the cut goes
-/// on. Then how much of it is drawn above ([`Above`]).
-fn count(chars: usize, ends: usize, whole: bool, above: Above) -> String {
-    let said = if whole {
-        format!(
-            "{}, {}",
-            more(ends.saturating_sub(1), "line"),
-            of(chars, "character")
-        )
-    } else {
-        format!("{}, {}", more(chars, "character"), of(ends, "line end"))
-    };
-    format!("⟨{said}{}⟩", above.said())
-}
-
-/// `n` more of `what`: `1 more line`, `412 more lines`.
-fn more(n: usize, what: &str) -> String {
-    format!("{n} more {what}{}", plural(n))
-}
-
-/// `n` of `what`: `1 character`, `0 line ends`.
-fn of(n: usize, what: &str) -> String {
-    format!("{n} {what}{}", plural(n))
-}
-
-/// What ends the word for `n` of a thing: nothing for 1, else `s`.
-fn plural(n: usize) -> &'static str {
-    if n == 1 { "" } else { "s" }
 }
 
 #[cfg(test)]

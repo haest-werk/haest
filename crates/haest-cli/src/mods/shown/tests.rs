@@ -1,7 +1,7 @@
 use super::{rows::row_starts, *};
 use crate::{
     markdown::{Span, keep},
-    mods::too_long::numbers,
+    mods::too_long::{self, numbers},
 };
 
 /// The screen most of these tests draw on, and its columns.
@@ -17,7 +17,7 @@ fn cut(text: &str, rows: usize) -> String {
 /// The rows `text` takes on a screen `cols` wide, as [`shown`] measures
 /// them.
 fn rows(text: &str, cols: usize) -> usize {
-    drawn_rows(text, cols, INDENT)
+    drawn_rows(text, cols, INDENT, INDENT)
 }
 
 /// The rows `line` takes in the TUI's pane `cols` wide, after the
@@ -90,6 +90,17 @@ fn rows_are_at_least_what_the_pane_and_a_terminal_take() {
             assert!(counted >= anywhere, "{counted} < {anywhere}: {line}");
         }
     }
+}
+
+/// A word wider than a row with nothing before it on its row (a numbered
+/// row's text, after the gutter) fills the row and breaks inside: it has
+/// no column to move to the next row from, so its first row is never left
+/// empty.
+#[test]
+fn a_word_wider_than_a_row_with_nothing_before_it_fills_the_row() {
+    let word = "x".repeat(100);
+    assert_eq!(row_starts(&word, 40, 0), [0, 40, 80]);
+    assert_eq!(row_starts(&word, 40, INDENT), [0, 0, 40, 80]);
 }
 
 /// What fits is drawn whole, as [`approval_preview`] draws it.
@@ -169,7 +180,7 @@ fn every_line_fits_the_rows() {
         for cols in [COLS, 100, 40, 20] {
             for (budget, first) in [(4, ALLOW), (9, INDENT), (45, ALLOW)] {
                 let drawn = shown(&line, budget, cols, first, Above::Whole);
-                let taken = drawn_rows(&drawn.text, cols, first);
+                let taken = drawn_rows(&drawn.text, cols, first, INDENT);
                 assert!(
                     taken <= budget,
                     "{taken} rows of {budget}, {cols} wide: {}",
@@ -186,7 +197,7 @@ fn every_line_fits_the_rows() {
                     let at = format!("{budget} rows {cols} wide after {first}");
                     assert!(drawn.text.starts_with(start), "{at}: {}", drawn.text);
                 }
-                if drawn.cut {
+                if drawn.cut() {
                     counts_truly(&line, &drawn.text);
                 }
                 // A line about an ask hands its cut on as `Previewed`.
@@ -214,11 +225,12 @@ fn too_few_rows_keep_the_start_then_the_count_alone() {
 }
 
 /// A count says whether what it leaves out is drawn above it, all of it
-/// or some, or not at all.
+/// or some (and then how much is shown nowhere here), or not at all.
 #[test]
 fn a_count_says_how_much_of_what_it_leaves_out_is_above() {
     let text = "x".repeat(9000);
-    let said = [Above::Nothing, Above::Whole, Above::Part]
+    let nowhere = Left::of(&format!("\n{}\n", vec!["y"; 1234].join("\n")));
+    let said = [Above::Nothing, Above::Whole, Above::Part(nowhere)]
         .map(|above| shown(&text, 9, COLS, INDENT, above).text);
     assert!(!said[0].contains("above"), "{}", said[0]);
     assert!(said[1].contains("shown above"), "{}", said[1]);
@@ -226,6 +238,74 @@ fn a_count_says_how_much_of_what_it_leaves_out_is_above() {
         said[2].contains("above") && said[2] != said[1],
         "{}",
         said[2]
+    );
+    assert!(numbers(&said[2]).contains(&1234), "{}", said[2]);
+}
+
+/// Numbered, a text keeps to its rows on a screen of any width, each row
+/// of it no wider than the screen (haest breaks the rows, so a terminal
+/// never does and nothing the text holds starts one), and its rows read
+/// back as its start and its end, each numbered as its line is.
+#[test]
+fn numbered_rows_keep_to_the_screen_and_read_back() {
+    let script: Vec<String> = (0..400).map(|n| format!("echo step {n}")).collect();
+    let marks = ['中', '─', '\u{0301}'];
+    let marked = marks.map(|c| format!("ls {}", c.to_string().repeat(9000)));
+    let texts = marked
+        .into_iter()
+        .chain(wrapping_badly())
+        .chain([script.join("\n")]);
+    for text in texts {
+        let preview = approval_preview(&text);
+        for cols in [COLS, 100, 40, 20] {
+            for budget in [4, 9, 45, 500] {
+                let drawn = numbered(&text, budget, cols, Above::Whole);
+                let at = format!("{budget} rows {cols} wide");
+                let taken = too_long::rows(&drawn.text, cols);
+                assert!(taken <= budget, "{at}: {taken} rows: {}", drawn.text);
+                assert_eq!(drawn.rows, taken, "{at}");
+                for row in drawn.text.split('\n').filter(|r| r.contains(BAR)) {
+                    let wide: usize = row.chars().map(rows::cells).sum();
+                    assert!(wide <= cols, "{at}: {wide} columns: {row}");
+                }
+                reads_back(&preview, &drawn.text);
+            }
+        }
+    }
+}
+
+/// `drawn`, `preview` numbered: its rows before the count are its start,
+/// those after the count its end, each line numbered as it is there.
+fn reads_back(preview: &str, drawn: &str) {
+    let (head, tail) = match drawn.split_once("\n  ⟨") {
+        Some((head, rest)) => (head, rest.split_once('\n').map_or("", |(_, t)| t)),
+        None if drawn.starts_with("  ⟨") => ("", drawn.split_once('\n').map_or("", |(_, t)| t)),
+        None => (drawn, ""),
+    };
+    let joined = |rows: &str| {
+        let lines = too_long::numbered_lines(rows);
+        let first = lines.first().map(|(n, _)| *n);
+        (
+            first,
+            lines
+                .into_iter()
+                .map(|(_, l)| l)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+    };
+    let (from, start) = joined(head);
+    assert!(preview.starts_with(&start), "start {start:?}");
+    assert!(
+        from.is_none_or(|n| n == 1),
+        "the start is numbered from {from:?}"
+    );
+    let (from, end) = joined(tail);
+    assert!(preview.ends_with(&end), "end {end:?}");
+    let line = 1 + preview[..preview.len() - end.len()].matches('\n').count();
+    assert!(
+        from.is_none_or(|n| n == line),
+        "the end at line {line}, numbered {from:?}"
     );
 }
 

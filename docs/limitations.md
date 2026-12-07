@@ -574,13 +574,14 @@ Approval asks:
 - At the terminal (the question, in line mode or the TUI's pane, and
   `haest attach`), an ask's tool name, description or command too long
   for the screen is drawn whole first, where the terminal's scrollback
-  keeps it, then again with its start and its end, how much is left out
-  between them counted on a line of its own:
+  keeps it, under a heading of haest's own and in numbered rows haest
+  wraps itself, then again with its start and its end, numbered the same
+  way, how much is left out between them counted on a line of its own:
   `⟨412 more lines, 9120 characters, shown above⟩`. Drawn whole, an ask
-  takes 500 rows at most, so a longer one is cut there too (`shown above
-  in part`), and its middle shows nowhere at the terminal: an ask that
-  long is one to deny, or to read in an editor's permission dialog,
-  which shows it whole. A terminal whose scrollback keeps fewer rows
+  takes 500 rows at most, so a longer one is cut there too (`all but
+  4503 shown above`), and its middle shows nowhere at the terminal: an
+  ask that long is one to deny, or to read in an editor's permission
+  dialog, which shows it whole. A terminal whose scrollback keeps fewer rows
   than were drawn above loses their start. The question takes its rows
   from the size of the terminal it is asked on, when it is asked. The
   lines that deny an ask, say it waits, show it to a watcher, or tell of

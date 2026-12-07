@@ -1965,10 +1965,19 @@ terminal's question apart from an approval (Fixes, below).
   characters and in lines (`⟨392 more lines, 11840 characters⟩`) or line
   ends, those at the cut's edges included (`⟨4760 more characters,
   0 line ends⟩`). The human approves all of what runs, so the question
-  draws an ask it cuts whole first, where the terminal's scrollback keeps
-  it, and each count says so (`, shown above`): 500 rows of it at most,
-  so a command megabytes long never floods the scrollback, and a count
-  past those says `shown above in part`. The question takes its rows
+  draws each part it cuts whole first, where the terminal's scrollback
+  keeps it, under a heading of haest's own (`⟨the whole command, 18
+  lines⟩`) and in rows haest wraps itself after a numbered gutter
+  (`  12 │ rm -rf ~/.ssh`), so no line of the ask starts a row there and
+  none can pass for a question or its answer. What fits numbers the
+  start and the end it keeps the same way, so each can be matched line
+  by line with the copy above, and each count says it is there
+  (`, shown above`). Drawn whole, an ask takes 500 rows at most, so a
+  command megabytes long never floods the scrollback: a part cut there
+  says so in its heading (`⟨the command, 5000 lines, cut⟩`), and the
+  count of what fits says how much of what it leaves out is shown
+  nowhere here (`⟨4988 more lines, 68740 characters, all but 4503 shown
+  above⟩`). The question takes its rows
   from the size of the terminal it is asked on, when it is asked: all
   but 9 (the pane's 7, a row to spare and the row the `?` may push the
   tool's name to), 3 at least. The tool's name takes 4 of them at most,
