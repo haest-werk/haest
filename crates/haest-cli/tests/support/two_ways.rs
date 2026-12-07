@@ -90,9 +90,9 @@ pub(crate) struct Run {
 }
 
 impl Run {
-    /// `setup` run `way`, drawn as `ui` says, in a home named for `name`.
-    /// Attached, the session `haest --bg` started fails the run where it
-    /// does not start.
+    /// `setup` run `way`, drawn as `ui` says, in a home named for `name`,
+    /// once its terminal is [`ready`](Run::ready) for keys. Attached, the
+    /// session `haest --bg` started fails the run where it does not start.
     pub(crate) fn start(name: &str, way: Way, ui: Ui, setup: &Setup) -> Self {
         // Both ways' homes are named alike, so a path that shows them
         // takes as many columns in each.
@@ -126,7 +126,7 @@ impl Run {
             }
         };
         let (pty, child) = terminal::with_haest(&home, &args, ui);
-        Self {
+        let run = Self {
             way,
             ui,
             pty,
@@ -138,7 +138,9 @@ impl Run {
             _model: model,
             dir,
             home,
-        }
+        };
+        run.ready();
+        run
     }
 
     /// Attached: this terminal detaches (`/detach`) and a new one attaches,
@@ -157,6 +159,7 @@ impl Run {
         );
         (self.pty, self.child) = terminal::with_haest(&self.home, &args, self.ui);
         (self.typed_at, self.flushes_at) = (0, 0);
+        self.ready();
     }
 
     /// What the terminal shows now ([`drawn`]), scrollback and screen.

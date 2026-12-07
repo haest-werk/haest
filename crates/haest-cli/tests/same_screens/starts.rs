@@ -9,9 +9,10 @@ use crate::{
     },
 };
 
-/// The screen before any key: what greets the human, and the prompt.
+/// The screen before any key, once it is ready for one: what greets the
+/// human, and the prompt.
 fn the_welcome(ui: Ui) {
-    same_whole_screens("welcome", ui, &Setup::default(), |run| run.idle());
+    same_whole_screens("welcome", ui, &Setup::default(), |_| {});
 }
 in_both_uis!(
     the_welcome,

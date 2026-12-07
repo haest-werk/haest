@@ -4,12 +4,15 @@
 use std::time::{Duration, Instant};
 
 use super::{
-    Run, Ui, WAIT,
+    Run, Ui, WAIT, Way,
     screen::{FOOTER, Screen, diff::assert_same},
 };
 
 /// The pane's status row says this only between turns.
 const PANE_IDLE: &str = "Ctrl+J new line";
+
+/// `haest attach`'s first frame ends with the line that starts so.
+const ATTACHED: &str = "Attached to ";
 
 impl Run {
     /// Waits until the terminal shows what satisfies `done`; panics after
@@ -40,6 +43,18 @@ impl Run {
     pub(crate) fn idle(&self) {
         let ui = self.ui;
         self.until("idle", |s| idle(ui, s));
+    }
+
+    /// Waits until the terminal has drawn its first frame and waits for
+    /// keys, as a person waits before typing: one process, idle at its
+    /// prompt; attached, also the line that says it attached, which ends
+    /// the first frame (T24). Attach opens its prompt before that frame,
+    /// so keys typed sooner land above the conversation it draws.
+    pub(crate) fn ready(&self) {
+        self.idle();
+        if self.way == Way::Attached {
+            self.shows(ATTACHED);
+        }
     }
 
     /// Waits until `turns` turns have ended on the screen (each ends with
