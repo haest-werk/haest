@@ -3,11 +3,15 @@ mod estimated;
 mod sandbox;
 mod stop;
 
+use std::time::Instant;
+
 use haest::{
     AssistantMessage, AssistantPart, StopReason, ToolCall,
     wire::{Envelope, JobInfo, State, SubagentStarted},
 };
+use ratatui_core::text::Line;
 use serde_json::json;
+use unicode_width::UnicodeWidthStr;
 
 use super::*;
 use crate::{

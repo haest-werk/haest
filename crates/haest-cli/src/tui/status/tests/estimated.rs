@@ -2,6 +2,7 @@
 //! of it is haest's estimate of a call cut before its provider counted it.
 
 use super::*;
+use crate::render::cost_line;
 
 /// A model call of the running turn that cost `usd` (None: the model has
 /// no price), `estimated` or not.
