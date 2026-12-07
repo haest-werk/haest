@@ -127,6 +127,9 @@ fn drawn(first: &First) -> Vec<String> {
         Body::Wire(Outbound::Reply(r)) => format!("reply {}", r.id),
         Body::Wire(Outbound::Gap { .. }) => "gap".into(),
         Body::Wire(Outbound::ApprovalAsk(a)) => format!("ask {}", a.ask),
+        Body::Wire(Outbound::Ask(q)) => format!("question {:?}", q.approval),
+        Body::Wire(Outbound::ApprovalAnswered { ask, .. }) => format!("answered {ask}"),
+        Body::Wire(Outbound::ApprovalWithdrawn { ask }) => format!("withdrawn {ask}"),
         other => format!("{other:?}"),
     };
     (first.earlier.iter().map(event))

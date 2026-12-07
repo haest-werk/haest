@@ -1,7 +1,7 @@
 //! The first frame with the history: from it what the ring lost, from the
 //! ring what it holds, none twice, and nothing the history lacks dropped.
 
-use haest::wire::{ApprovalAsk, Path};
+use haest::wire::{Answer, Answerer, ApprovalAsk, AskKind, Path, Question};
 
 use super::*;
 
@@ -136,6 +136,61 @@ fn an_ask_from_before_the_history_is_still_drawn() {
         "answer second",
         "user the subagent's task",
         "ask 23",
+        "status idle",
+        "notice",
+    ];
+    assert_eq!(drawn(&first), all);
+}
+
+/// Of the asks the ring holds from before the history's seq, in a
+/// conversation that numbers no message (so the ring's frames are drawn
+/// after the whole history): one answered or withdrawn by then is over,
+/// and neither it, its question nor its end is drawn; one still open then
+/// is drawn, and so is its end when it came after.
+#[test]
+fn an_ask_over_before_the_history_is_not_drawn_again() {
+    let ask = |n| {
+        let ask = ApprovalAsk::new(n, "Bash", "delete the build dir", "rm -rf build");
+        wire_frame(n, Outbound::ApprovalAsk(ask))
+    };
+    let question = |seq, n| {
+        let q = Question::new("Allow Bash? ", AskKind::Permission).with_approval(n);
+        wire_frame(seq, Outbound::Ask(q))
+    };
+    let answered = |seq, ask| {
+        let (answer, by) = (Some(Answer::Allow), Answerer::Peer);
+        wire_frame(seq, Outbound::ApprovalAnswered { ask, answer, by })
+    };
+    let ring = vec![
+        gap(20),
+        // Answered before the history: over.
+        ask(21),
+        question(22, 21),
+        answered(23, 21),
+        // Withdrawn before it: over.
+        ask(24),
+        wire_frame(25, Outbound::ApprovalWithdrawn { ask: 24 }),
+        // Open when the history was read, answered after.
+        ask(26),
+        // Open still.
+        ask(27),
+        question(28, 27),
+        status(29, State::Idle),
+        answered(30, 26),
+        reply(30, "e", None),
+    ];
+    let answer = history(29, &two_turns(), None);
+    let came = [ring, vec![reply(30, "h", Some(answer))]].concat();
+    let first = first_of(&mut asked(now(State::Idle, 30)), came);
+    let all = [
+        "user one",
+        "answer first",
+        "user two",
+        "answer second",
+        "ask 26",
+        "ask 27",
+        "question Some(27)",
+        "answered 26",
         "status idle",
         "notice",
     ];
