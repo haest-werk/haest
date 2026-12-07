@@ -37,6 +37,9 @@ pub(super) struct Lifecycle {
     pub refuse: Option<&'static str>,
     /// Panic in a start whose description contains this (a host bug).
     pub panic: Option<&'static str>,
+    /// `refuse` and `panic` look at the start's brief (its prompt), not its
+    /// description: a resume's start, whose brief is the message.
+    pub on_prompt: bool,
     /// The model spec its run names.
     pub model_spec: Option<String>,
     /// The caps its run names.
@@ -90,13 +93,18 @@ impl Lifecycle {
         if let Some(wait) = &self.wait {
             wait.notified().await;
         }
+        let looked_at = if self.on_prompt {
+            &start.input.prompt
+        } else {
+            &start.input.description
+        };
         if let Some(word) = self.refuse
-            && start.input.description.contains(word)
+            && looked_at.contains(word)
         {
             return Err(AgentError::Refused(format!("no {word} here")));
         }
         if let Some(word) = self.panic
-            && start.input.description.contains(word)
+            && looked_at.contains(word)
         {
             panic!("a host bug while opening the {word} run");
         }

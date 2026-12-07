@@ -132,6 +132,15 @@ async fn the_terminal_switches_are_auto_or_off() {
     }
 }
 
+/// Subagent budgets and resumes are off unless asked for (D22; Jonas on
+/// T46: "not by default"): the registry's examples are not its defaults.
+#[test]
+fn subagent_budgets_and_resumes_are_off_by_default() {
+    let bare = Config::bare("/w", "/h");
+    assert_eq!(bare.get("subagent_budgets").as_deref(), Some("off"));
+    assert_eq!(bare.get("subagent_resumes").as_deref(), Some("0"));
+}
+
 /// `subagent_budgets` takes three words since `main` (T46): a file's
 /// `"main"` reads as such, and the `true` or `false` it took before is
 /// refused, naming the setting, never read as a word it did not say.

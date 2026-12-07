@@ -3,6 +3,7 @@
 //! round of its caps, its answer arriving once as a background answer does.
 //! On the matrix's harness, on paused time.
 
+mod kept;
 mod raised;
 
 use std::{
