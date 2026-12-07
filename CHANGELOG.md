@@ -286,6 +286,12 @@ below).
   terminal's: no stop key shows for it, and Ctrl+C here does nothing to
   it. Attached while a /compact runs, `haest attach` no longer says a turn
   runs: it draws what the ring holds at once and says the session is busy.
+- haest-gui: a session whose /compact runs says `compacting` (a state a
+  newer haest adds, `busy`) and is busy, where it said `idle`: the
+  composer says a message sent now waits for it, and input queued
+  meanwhile is no longer said to wait at its prompt. Interrupt stays a
+  turn's alone. `ui::Activity` is what a live session does, as its status
+  says.
 
 ### Breaking changes
 

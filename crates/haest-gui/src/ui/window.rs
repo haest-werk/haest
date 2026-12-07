@@ -18,10 +18,9 @@ use gpui_component::{
     v_flex,
 };
 use gpui_kit_assets::IconName;
-use haest::wire::State;
 
 use super::{
-    access_word,
+    Activity, access_word,
     agents::AgentsView,
     approvals::ApprovalPanel,
     dot, fmt_spend, model_short,
@@ -114,15 +113,30 @@ pub struct MainWindow {
     open_approvals: OpenApprovals,
     /// The session and values the pickers last showed.
     shown: Option<(String, String, Option<String>)>,
-    running: bool,
+    /// The composer's placeholder now ([`composer_hint`]).
+    hint: &'static str,
     _subs: Vec<Subscription>,
+}
+
+/// The composer's placeholder while no turn runs.
+const IDLE_HINT: &str = "Message this haest";
+
+/// The composer's placeholder while the shown session is `doing` that:
+/// what becomes of a message sent now.
+fn composer_hint(doing: Activity) -> &'static str {
+    match doing {
+        Activity::Running => "Add to the running turn: it joins at its next step",
+        Activity::Compacting => "Message this haest: it waits for the /compact to end",
+        Activity::Busy => "Message this haest: it waits until haest is idle",
+        Activity::Queued | Activity::Idle => IDLE_HINT,
+    }
 }
 
 impl std::fmt::Debug for MainWindow {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MainWindow")
             .field("shown", &self.shown)
-            .field("running", &self.running)
+            .field("hint", &self.hint)
             .finish_non_exhaustive()
     }
 }
@@ -142,7 +156,7 @@ impl MainWindow {
             TextareaState::new(window, cx)
                 .auto_grow(1, 8)
                 .submit_on_enter(true)
-                .placeholder("Message this haest")
+                .placeholder(IDLE_HINT)
         });
         let model = cx.new(|cx| {
             SelectState::new(SearchableVec::new(model_groups()), None, window, cx).searchable(true)
@@ -201,7 +215,7 @@ impl MainWindow {
             effort,
             open_approvals,
             shown: None,
-            running: false,
+            hint: IDLE_HINT,
             _subs: subs,
         };
         this.sync(window, cx);
@@ -217,7 +231,7 @@ impl MainWindow {
             return;
         };
         let now = (s.sid.clone(), s.model.clone(), s.effort.clone());
-        let running = s.state == State::Running;
+        let hint = composer_hint(Activity::of(s.state, s.queued));
         if self.shown.as_ref() != Some(&now) {
             let (model, effort) = (now.1.clone(), now.2.clone());
             self.model.update(cx, |m, cx| {
@@ -229,13 +243,8 @@ impl MainWindow {
             });
             self.shown = Some(now);
         }
-        if running != self.running {
-            self.running = running;
-            let hint = if running {
-                "Add to the running turn: it joins at its next step"
-            } else {
-                "Message this haest"
-            };
+        if hint != self.hint {
+            self.hint = hint;
             self.composer
                 .update(cx, |c, cx| c.set_placeholder(hint, window, cx));
         }
@@ -378,10 +387,17 @@ impl MainWindow {
             meta.push(format!("{} messages", s.messages));
         }
         let commandable = s.can_command();
-        let running = s.state == State::Running && s.conn == Conn::Live;
+        let live = s.conn == Conn::Live;
+        let doing = Activity::of(s.state, s.queued);
+        // Interrupt is offered for a turn alone: whether it stops a
+        // /compact depends on who hosts the session (a background one's
+        // stops, a terminal's runs to its end), which the window is not
+        // told.
+        let running = live && doing == Activity::Running;
+        let busy = live && doing.busy();
         let tab = store.tab;
         let agents_running = s.tree.running();
-        let queued_idle = s.queued > 0 && !running;
+        let queued_idle = s.queued > 0 && !busy;
         let title = if s.model.is_empty() {
             "haest".to_string()
         } else {
@@ -506,7 +522,13 @@ impl MainWindow {
                             Button::new("send")
                                 .primary()
                                 .icon(IconName::ArrowUp)
-                                .tooltip(if running { "Add to the running turn (Enter)" } else { "Send (Enter)" })
+                                .tooltip(if running {
+                                    "Add to the running turn (Enter)"
+                                } else if busy {
+                                    "Send: it waits until haest is idle (Enter)"
+                                } else {
+                                    "Send (Enter)"
+                                })
                                 .disabled(empty)
                                 .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
                         ),
@@ -517,7 +539,7 @@ impl MainWindow {
                         .text_color(if queued_idle { t.warning } else { t.muted_foreground })
                         .child(if queued_idle {
                             "Its input waits: a haest at its own prompt runs it when someone presses Enter there."
-                        } else if running {
+                        } else if busy {
                             "Enter sends · Shift+Enter new line"
                         } else {
                             "Enter sends · Shift+Enter new line · model and effort apply from the next turn"

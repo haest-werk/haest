@@ -25,17 +25,67 @@ pub fn init_theme(cx: &mut App) {
     });
 }
 
+/// What a live session does, as its last status says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Activity {
+    /// A turn runs.
+    Running,
+    /// The human's /compact runs: no turn does.
+    Compacting,
+    /// Neither idle nor any of the above: a state a newer haest added.
+    Busy,
+    /// Idle, with input waiting at its prompt.
+    Queued,
+    /// Idle, nothing waiting.
+    Idle,
+}
+
+impl Activity {
+    /// From the status's `state` and the inputs it says wait (`queued`):
+    /// input waits for a busy session anyway, so only an idle one is
+    /// `Queued`.
+    pub fn of(state: State, queued: usize) -> Self {
+        match state {
+            State::Idle if queued > 0 => Self::Queued,
+            State::Idle => Self::Idle,
+            State::Running => Self::Running,
+            State::Compacting => Self::Compacting,
+            _ => Self::Busy,
+        }
+    }
+
+    /// The one word a person reads for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::Compacting => "compacting",
+            Self::Busy => "busy",
+            Self::Queued => "input queued",
+            Self::Idle => "idle",
+        }
+    }
+
+    /// It works: what is sent now waits for it.
+    pub fn busy(self) -> bool {
+        !matches!(self, Self::Queued | Self::Idle)
+    }
+}
+
 /// What a session is doing, as one word and the color that means it.
 pub fn state_of(s: &SessionModel, cx: &App) -> (SharedString, Hsla) {
     let t = cx.theme();
     match &s.conn {
         Conn::Connecting => ("connecting".into(), t.muted_foreground),
         Conn::Lost(_) => ("disconnected".into(), t.danger),
-        Conn::Live => match s.state {
-            State::Running => ("running".into(), t.success),
-            _ if s.queued > 0 => ("input queued".into(), t.warning),
-            _ => ("idle".into(), t.muted_foreground),
-        },
+        Conn::Live => {
+            let doing = Activity::of(s.state, s.queued);
+            let color = match doing {
+                Activity::Running | Activity::Compacting | Activity::Busy => t.success,
+                Activity::Queued => t.warning,
+                Activity::Idle => t.muted_foreground,
+            };
+            (doing.word().into(), color)
+        }
     }
 }
 
@@ -137,5 +187,20 @@ mod tests {
         assert_eq!(fmt_usd(1.5), "$1.50");
         assert_eq!(fmt_spend(1.5, false), fmt_usd(1.5));
         assert!(fmt_spend(1.5, true).starts_with('≈'));
+    }
+
+    /// A session that compacts is busy, as one that runs a turn is: what is
+    /// sent waits for it, and it says so in its own word, its queued input
+    /// included. Only an idle one has input waiting at its prompt.
+    #[test]
+    fn a_compacting_session_is_busy_and_says_so() {
+        let compacting = Activity::of(State::Compacting, 0);
+        assert!(compacting.busy());
+        assert_eq!(compacting.word(), "compacting");
+        assert_eq!(Activity::of(State::Compacting, 2), compacting);
+        assert!(Activity::of(State::Running, 0).busy());
+        assert_eq!(Activity::of(State::Idle, 2), Activity::Queued);
+        assert!(!Activity::of(State::Idle, 2).busy());
+        assert!(!Activity::of(State::Idle, 0).busy());
     }
 }
