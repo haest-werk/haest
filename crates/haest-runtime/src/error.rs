@@ -1,7 +1,7 @@
 //! Why a conversation could not be built ([`BuildError`]), and why its
 //! session file could not be opened or created ([`SessionFileError`]).
 
-use std::{io, path::PathBuf};
+use std::{fmt, io, path::PathBuf};
 
 use haest_core::{ModelError, session::InvalidSessionId};
 
@@ -140,12 +140,34 @@ pub enum WakeError {
 
 /// A tool name [`Runtime::set_tool_refused`](crate::Runtime::set_tool_refused)
 /// was handed that the conversation has no tool of.
+///
+/// Its message names the tool spelled the same in another case (`bash`:
+/// `Bash`) and lists the first 20 of `known`, counting the rest: a
+/// conversation with MCP servers may have hundreds.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("no tool \"{name}\" here; the tools are: {}", known.join(", "))]
+#[error("{}", unknown_tool(.name, .known))]
 #[non_exhaustive]
 pub struct UnknownTool {
     /// The name, as given.
     pub name: String,
     /// Every tool the conversation has, by name, in the order it offers them.
     pub known: Vec<String>,
+}
+
+/// How many of the known names [`UnknownTool`]'s message lists.
+const LISTED: usize = 20;
+
+fn unknown_tool<'a>(name: &'a str, known: &'a [String]) -> impl fmt::Display + 'a {
+    fmt::from_fn(move |f| {
+        write!(f, "no tool \"{name}\" here")?;
+        if let Some(near) = known.iter().find(|k| k.eq_ignore_ascii_case(name)) {
+            write!(f, " (did you mean \"{near}\"?)")?;
+        }
+        let listed: Vec<&str> = known.iter().take(LISTED).map(String::as_str).collect();
+        write!(f, "; the tools are: {}", listed.join(", "))?;
+        match known.len().saturating_sub(LISTED) {
+            0 => Ok(()),
+            more => write!(f, " and {more} more"),
+        }
+    })
 }

@@ -21,7 +21,9 @@ use haest_settings::Settings;
 use serde_json::{Value, json};
 
 use super::hardcoded;
-use crate::{BuildOptions, Resume, Runtime, RuntimeInputs, World, build, testkit::Recorded};
+use crate::{
+    BuildOptions, Resume, Runtime, RuntimeInputs, UnknownTool, World, build, testkit::Recorded,
+};
 
 mod code;
 mod deferred;
@@ -224,6 +226,16 @@ async fn an_unknown_name_is_an_error_that_lists_the_real_tools() {
     assert!(err.known.iter().any(|n| n == "Probe"), "{:?}", err.known);
     assert!(err.known.iter().any(|n| n == "Read"), "{:?}", err.known);
     assert!(rt.set_tool_refused("Nope", false).is_err());
+
+    // A name in another case: the message points at the tool, past its list.
+    let known: Vec<String> = (0..100).map(|i| format!("mcp__s__t{i}")).collect();
+    let bash = UnknownTool {
+        name: "bash".into(),
+        known: known.into_iter().chain(["Bash".to_string()]).collect(),
+    };
+    let text = bash.to_string();
+    assert!(text.contains("\"Bash\""), "{text}");
+    assert!(!text.contains("mcp__s__t99"), "the list is cut: {text}");
 
     // `ask` is ANVIL, no tool: nothing is refused, and the human is told.
     let said = rt.ui().warnings().len();

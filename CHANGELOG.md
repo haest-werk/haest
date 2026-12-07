@@ -87,9 +87,10 @@ below).
   `Mod::disabled_tools`, which hides a tool from the list. `/disable-tool`
   alone lists the refused ones. The set is the conversation's: a `/clear`
   keeps it and the session file saves it, so a resume does too. A name the
-  conversation has no tool of is the
-  new `UnknownTool` error, which lists the real ones. `ask` is no tool here:
-  asking is ANVIL, turned off with the `anvil` setting.
+  conversation has no tool of is the new `UnknownTool` error, which lists
+  the real ones (its message the first 20, and the tool spelled in another
+  case: `bash`, `Bash`). `ask` is no tool here: asking is ANVIL, turned off
+  with the `anvil` setting.
 - haest-core: `SessionRecord::RefusedTools`, a `refused_tools` line in the
   session file (`{"type":"refused_tools","t":...,"tools":[...]}`, the whole
   set, the last one wins), and `ReplayedSession::refused_tools`. An older
