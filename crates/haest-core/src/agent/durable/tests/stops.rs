@@ -100,29 +100,37 @@ async fn a_suspend_as_the_model_call_fails_leaves_the_run_to_its_resume() {
     assert_eq!(ended, open, "the run stays open");
 }
 
+/// A run on `store` whose one call says it waits, `stop` stopping the turn
+/// as it does: the agent, and how the run ended.
+async fn stopped_as_a_call_waits(
+    stop: fn(&AgentControl),
+    store: &MemoryRunStore,
+) -> (Agent, StopReason) {
+    let control = Arc::new(OnceLock::<AgentControl>::new());
+    let stops = control.clone();
+    let wait = FnTool::arc("Wait", false, move |_, _| {
+        let stops = stops.clone();
+        async move {
+            stop(stops.get().expect("set before the turn ran"));
+            Ok(ToolOutput::waiting("waiting for go"))
+        }
+    });
+    let p = ScriptedProvider::new([tool_answer(&[("c1", "Wait", json!({}))])]);
+    let (mut agent, _) = durable(&p, store, &[wait], None);
+    control.set(agent.control()).unwrap();
+    let (key, mut sink) = (RunKey::new("job"), no_events());
+    let end = agent.run_durable(&key, "go", &mut sink).await.unwrap();
+    (agent, end.stop_reason)
+}
+
 /// The human stops the turn as a call says it waits: the run does not
 /// wait, since nothing would wake it the human did not want; it ends
 /// aborted, and the call is answered interrupted.
 #[tokio::test]
 async fn the_human_s_stop_ends_a_run_whose_call_waits() {
     let (store, key) = (MemoryRunStore::new(), RunKey::new("job"));
-    let control = Arc::new(OnceLock::<AgentControl>::new());
-    let stops = control.clone();
-    let wait = FnTool::arc("Wait", false, move |_, _| {
-        let stops = stops.clone();
-        async move {
-            stops.get().expect("set before the turn ran").abort();
-            Ok(ToolOutput::waiting("waiting for go"))
-        }
-    });
-    let p = ScriptedProvider::new([tool_answer(&[("c1", "Wait", json!({}))])]);
-    let (mut agent, _) = durable(&p, &store, &[wait], None);
-    control.set(agent.control()).unwrap();
-    let end = agent
-        .run_durable(&key, "go", &mut no_events())
-        .await
-        .unwrap();
-    assert_eq!(end.stop_reason, StopReason::Aborted);
+    let (agent, stop) = stopped_as_a_call_waits(AgentControl::abort, &store).await;
+    assert_eq!(stop, StopReason::Aborted);
     assert!(!agent.holds_open_calls());
     let history = check_pairs(agent.history().to_vec()).unwrap();
     let c1 = history.iter().find_map(|m| match m {
@@ -135,4 +143,15 @@ async fn the_human_s_stop_ends_a_run_whose_call_waits() {
     let (mut again, _) = durable(&p2, &store, &[], None);
     let second = again.run_durable(&key, "go", &mut no_events()).await;
     assert_eq!(second.unwrap().served, Served::Stored, "the run ended");
+}
+
+/// A host suspends the turn as a call says it waits: only the human's stop
+/// ends a wait, so the run still waits, its call held open for what wakes
+/// it.
+#[tokio::test]
+async fn a_suspend_as_a_call_waits_leaves_the_run_waiting() {
+    let store = MemoryRunStore::new();
+    let (agent, stop) = stopped_as_a_call_waits(AgentControl::suspend, &store).await;
+    assert_eq!(stop, StopReason::Waiting);
+    assert!(agent.holds_open_calls());
 }

@@ -138,6 +138,21 @@ async fn the_human_s_stop_over_an_error_ends_the_run_and_answers_its_calls() {
     assert_eq!((c2.content.as_str(), c2.is_error), (INTERRUPTED, true));
 }
 
+/// The human's stop marks itself the human's before it fires the turn's
+/// token, so one that lands between `end_turn`'s two reads is seen marked
+/// and not fired. Here the turn runs on a token of its own: the stop marks
+/// without firing it.
+#[tokio::test(start_paused = true)]
+async fn the_human_s_stop_between_the_two_reads_ends_an_error_aborted() {
+    let (mut agent, _) = holding(c2_left_open());
+    let mut events: Vec<LoopEvent> = Vec::new();
+    let mut t = journaled(&agent, CancellationToken::new(), &mut events);
+    agent.control().abort();
+    assert!(!t.cancel.is_cancelled(), "the turn's own token never fired");
+    let (end, over) = ended_on_an_error(&mut agent, &mut t);
+    assert_eq!((end.stop_reason, over), (StopReason::Aborted, true));
+}
+
 /// A suspend cut the turn short as it ended on an error: it ends aborted,
 /// and the run, not over, leaves c2 to its resume.
 #[tokio::test(start_paused = true)]

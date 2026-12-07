@@ -560,7 +560,10 @@ below).
   the `cancelled` ACP requires after `session/cancel`. A supervisor's
   SIGINT (`AgentControl::suspend`: `-p` with no terminal on stdin) did the
   same to a plain turn, and left a durable run read as failed, not
-  suspended, so a background answer could start a turn on top of it. Now a
+  suspended, so a background answer could start a turn on top of it.
+  So did ACP's `session/close`, which suspends the turn: the prompt it cut
+  short answered `INTERNAL_ERROR`, not the `cancelled` ACP asks for, since
+  a close acts as `session/cancel`. Now a
   turn the stop cut short ends `Aborted` with no error: one that ended on
   an error, under either stop, and one whose call waits, under the human's
   (a suspended run still waits). A suspended durable run stays open, and a
