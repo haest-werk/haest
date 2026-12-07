@@ -566,7 +566,8 @@ below).
   before haest's stop text, which says that already. The stop text of a
   cap, the budget or a threshold that stops is now shown as it is, as
   haest-acp and haest-gui show it. A failed turn still reads "turn failed:
-  ...".
+  ...". An interrupted turn says only "interrupted", even when a provider
+  left text on its end, as haest-acp shows none.
 - haest-tools: a spawn whose host callbacks panicked while its agent was
   built (after `SubagentParent::start_member` started the host's run) never
   gave that run its `MemberRun::end`: the panic went to the caller as

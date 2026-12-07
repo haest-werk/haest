@@ -6,6 +6,7 @@ use std::time::Instant;
 use haest::{
     AssistantMessage, ErrorKind, LoopEvent, StopReason, ToolCall, ToolOutput, ToolResultMessage,
     Usage,
+    core::remedy::Limit,
     session::{Body, Frame},
     wire::Outbound,
 };
@@ -95,16 +96,22 @@ fn a_failed_turn_shows_its_error_once() {
     assert_eq!(err.matches("503 from the provider").count(), 1, "{err}");
 }
 
+/// The stop text of a turn end [`capped`] makes.
+const STOP: &str = "Turn stopped: capped.";
+
+/// A turn end the cap `limit` stopped, its stop text [`STOP`].
+fn capped(limit: Limit) -> LoopEvent {
+    let end = haest::TurnOutcome::error(StopReason::MaxTokens, STOP).with_limit(limit);
+    LoopEvent::turn_end(end, Usage::default(), 1)
+}
+
 /// A turn a cap stopped shows its stop text as it is, as haest-acp and
 /// haest-gui do: haest's text already says the turn stopped and why, so
 /// nothing is wrapped around it. A failed turn's error still says it failed.
 #[test]
 fn a_stop_text_is_shown_as_it_is() {
-    let stop = "Turn stopped: capped.";
-    let end = haest::TurnOutcome::error(StopReason::MaxTokens, stop)
-        .with_limit(haest::core::remedy::Limit::TurnSteps(3));
-    let (_, err) = render(false, &[LoopEvent::turn_end(end, Usage::default(), 1)]);
-    assert!(err.lines().any(|l| l == stop), "{err}");
+    let (_, err) = render(false, &[capped(Limit::TurnSteps(3))]);
+    assert!(err.lines().any(|l| l == STOP), "{err}");
 
     let failed = "503 from the provider";
     let (_, err) = render(false, &[turn_end(StopReason::Error, Some(failed))]);
@@ -114,19 +121,24 @@ fn a_stop_text_is_shown_as_it_is() {
     );
 }
 
+/// An interrupted turn shows no text its end carries (a provider's echo of
+/// the cut), as haest-acp shows none: the human knows they stopped it.
+#[test]
+fn an_interrupted_turn_shows_no_stop_text() {
+    let echo = "the stream was closed";
+    let (_, err) = render(false, &[turn_end(StopReason::Aborted, Some(echo))]);
+    assert!(!err.contains(echo), "{err}");
+}
+
 /// A turn a turn cap stopped tells the human how to go on (the agent's own
 /// stop text does not: a subagent's is its parent's result); another stop
 /// does not.
 #[test]
 fn a_turn_a_turn_cap_stopped_says_a_message_goes_on() {
-    let stopped = |limit| {
-        let mut end = haest::TurnOutcome::error(StopReason::MaxTokens, "Turn stopped: capped.");
-        end.limit = Some(limit);
-        render(false, &[LoopEvent::turn_end(end, Usage::default(), 1)]).1
-    };
+    let stopped = |limit| render(false, &[capped(limit)]).1;
     let hint = "Post a message to continue; the turn caps reset each turn.";
-    assert!(stopped(haest::core::remedy::Limit::TurnSteps(3)).contains(hint));
-    assert!(!stopped(haest::core::remedy::Limit::RequestTokens(9)).contains(hint));
+    assert!(stopped(Limit::TurnSteps(3)).contains(hint));
+    assert!(!stopped(Limit::RequestTokens(9)).contains(hint));
 }
 
 /// A failed model call says what to do about it when its kind says: a spent
