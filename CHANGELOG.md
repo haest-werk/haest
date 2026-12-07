@@ -417,7 +417,19 @@ below).
   no turn read, given back by their stop (`interrupt`). Sent again, it
   runs. haest-session: `SessionError::Unread` is that refusal
   (`code()` says `unread`). See Breaking changes for when a session gives
-  input back.
+  input back. haest-transport: `Peer::call` says such a refusal as
+  `TransportError::Unread`, beside `RetryLater`.
+- haest-cli: the stop hands back what the human typed and no turn read,
+  unrun (T57). In the TUI, Ctrl+C in a turn puts the lines typed meanwhile
+  into the composer, where they ran after the stop. At the line prompt,
+  the lines typed while a turn runs come back at the next read, where the
+  terminal threw them away with the Ctrl+C; a line the conversation gives
+  back unread comes back there too. `haest attach` puts back a line it sent
+  that comes back unread. Each comes back in front of what was typed
+  since, a blank line between, the cursor where the human types; nothing
+  is sent. haest-gui puts such a text back into its composer the same way.
+  haest-acp answers a prompt the cancel gave back unread with
+  `cancelled`, where it failed with an internal error.
 
 ### Breaking changes
 
@@ -442,6 +454,12 @@ below).
   human's back with `AgentControl::withdraw(text)` to hand it back;
   left there, it runs as the next turn nobody asked for
   (`Runtime::next_agent_turn`). haest-session does this for its hosts.
+- haest-transport: a turn's reply refused `unread` is now
+  `TransportError::Unread` from `Peer::call`, where it was `Refused`: a
+  caller that matched `Refused` for every refusal also matches `Unread`.
+- haest-gui: `Tag::Turn` carries the text sent and its place in the order
+  sent (`Tag::Turn { sent, text }`); `LinkError::Unread` and
+  `SessionModel::given_back` are new.
 
 - haest-runtime: `web_search = "exa"` with an `EXA_API_KEY` in haest's
   environment (or answered by a host's `KeySource`) now searches through

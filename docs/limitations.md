@@ -577,6 +577,33 @@ Approval asks:
   on a call made for it, titled with its command or its tool, its preview
   in the dialog: never on a call that could be the other agent's.
 
+What the human typed and the stop gives back (Esc, Ctrl+C, `interrupt`):
+
+- A line sent into a running turn while one of its tools runs (`haest
+  attach`, haest-gui, an ACP client's prompt) enters the conversation as
+  that step ends, even when the stop cut the step: the model has not read
+  it, but it is in history, so it is not given back. A line sent while the
+  model call runs, or one still waiting when the turn ends, comes back.
+  The same holds for a durable turn whose wait is not due yet: what the
+  human typed enters history as the resume replays, before any model
+  call, and stays there. haest-core takes queued input into history at
+  every step's end; not taking it at a stopped step would leave other
+  programs' input and arrivals queued, to start a turn of their own right
+  after the stop.
+- `haest --bg "first prompt"`: that first prompt has nobody waiting on
+  its turn (`daemon/host.rs`), so a stop before a turn reads it drops it.
+- In one process, Ctrl+C reaches the turn, not the session (the
+  conversation's own REPL calls the agent's stop, PLAN G17): pressed while
+  a mod still rewrites the human's line, before its turn begins, it stops
+  nothing, and the line runs.
+- With durable turns on, a resumed turn the human stopped gives back their
+  line, and what the `max_agent_turns` gate held for it stays and runs
+  next: it keeps the "[The human's message:]" label that introduced the
+  line, though the line is gone.
+- Several lines given back at once (`haest attach`, haest-gui) go back in
+  the order they were sent when they come back together. One that comes
+  back after the prompt took the others goes in front of them.
+
 Elsewhere:
 
 - At the line prompt (`ui = line`), a turn haest did not start for you (a
