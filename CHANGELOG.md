@@ -275,23 +275,21 @@ below).
   A snapshot asked meanwhile says `compacting` too.
 - haest-cli: `/compact` shows a progress line while its summary call runs:
   the spinner's `compacting` phase with the elapsed time and the stop key
-  in the line mode, the same on the TUI's activity row. The
-  "Compacting the conversation..." line stays, so a pipe, `--stdio` and a
-  dumb terminal print what they printed before. Ctrl+C during it stops it
-  as before. `haest attach` shows it on its "Attached to" line and the
-  TUI's activity row, and attached to a background session, Ctrl+C stops
-  it (the session runs every slash command typed at any attached
-  terminal, and an interrupt stops the one that runs). Attached to a
-  session a terminal hosts (its control socket), the /compact is that
-  terminal's: no stop key shows for it, and Ctrl+C here does nothing to
-  it. Attached while a /compact runs, `haest attach` no longer says a turn
+  in the line mode, and the same with no stop key on the TUI's activity
+  row (one row for the TUI and `haest attach`). The "Compacting the
+  conversation..." line stays, so a pipe, `--stdio` and a dumb terminal
+  print what they printed before. Ctrl+C during it stops it as before, in
+  the line mode and the TUI alike. `haest attach` shows it on its
+  "Attached to" line and the TUI's activity row, with no stop key: Ctrl+C
+  there stops a turn alone, as haest-gui's Interrupt does. Attached while
+  a /compact runs, or as one starts, `haest attach` no longer says a turn
   runs: it draws what the ring holds at once and says the session is busy.
-- haest-gui: a session whose /compact runs says `compacting` (a state a
-  newer haest adds, `busy`) and is busy, where it said `idle`: the
-  composer says a message sent now waits for it, and input queued
-  meanwhile is no longer said to wait at its prompt. Interrupt stays a
-  turn's alone. `ui::Activity` is what a live session does, as its status
-  says.
+- haest-gui: a session whose /compact runs says `compacting` and is busy,
+  where it said `idle`: the composer says a message sent now waits for it,
+  and input queued meanwhile is no longer said to wait at its prompt.
+  Interrupt stays a turn's alone. `ui::Activity` is what a live session
+  does, as its status says; a state word only a newer haest sends reads
+  as `running` on the wire, as it did before.
 
 ### Breaking changes
 

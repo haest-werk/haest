@@ -11,7 +11,7 @@ use haest::{
 };
 use serde_json::{Value, json};
 
-use super::{ask::not_asked, *};
+use super::*;
 use crate::render::tests::{loop_frame, status_of, wire_frame};
 
 /// The stream's id, as the frames of `render::tests` have it.
@@ -108,8 +108,7 @@ fn now(state: State, last_seq: u64) -> Snapshot {
 /// The first frame of a session that stood as `now` says, its history
 /// asked by the request `h` and its stream by `e`.
 fn asked(now: Snapshot) -> Catching {
-    let history = Earlier::Asked("h".into());
-    Catching::new(SID.into(), now, Host::Background, history, "e".into())
+    Catching::new(SID.into(), now, Earlier::Asked("h".into()), "e".into())
 }
 
 /// What each part of the first frame is, in the order it is drawn:
@@ -181,29 +180,22 @@ fn the_attached_line_says_a_turn_runs_only_while_one_does() {
     let mut running = now(State::Running, 0);
     running.queued = 2;
     let idle = now(State::Idle, 0);
-    let line = |now: &Snapshot| attached("abcdefgh", now, Host::Background);
-    let (busy, free) = (line(&running), line(&idle));
+    let (busy, free) = (attached("abcdefgh", &running), attached("abcdefgh", &idle));
     assert!(busy.contains("abcdefgh") && free.contains("abcdefgh"));
     assert!(busy.contains('2') && !free.contains('2'), "{busy}\n{free}");
     assert_ne!(busy, free);
 }
 
 /// Attached while the human's /compact runs, the line says so, unlike a
-/// turn and unlike idle; with the key that stops it only where an
-/// interrupt from here does (a background session), never where it does
-/// nothing (a terminal's session, whose /compact that terminal stops).
+/// turn and unlike idle, and offers no key: Ctrl+C here stops a turn
+/// alone. A turn's line names the key.
 #[test]
-fn the_attached_line_says_a_compaction_runs_and_its_key_only_where_it_stops_it() {
-    let compacting = now(State::Compacting, 0);
-    let line = |now: &Snapshot, host| attached("abcdefgh", now, host);
-    let here = line(&compacting, Host::Background);
-    let elsewhere = line(&compacting, Host::Terminal);
-    let idle = line(&now(State::Idle, 0), Host::Background);
-    let running = line(&now(State::Running, 0), Host::Background);
-    assert!(here != idle && here != running, "{here}");
-    assert!(elsewhere != idle && elsewhere != running, "{elsewhere}");
-    assert!(here.contains(CTRL_C_STOPS), "{here}");
-    assert!(!elsewhere.contains(CTRL_C_STOPS), "{elsewhere}");
-    let terminal_running = line(&now(State::Running, 0), Host::Terminal);
-    assert_eq!(running, terminal_running, "a turn stops from any terminal");
+fn the_attached_line_says_a_compaction_runs_and_offers_no_key() {
+    let line = |now: &Snapshot| attached("abcdefgh", now);
+    let compacting = line(&now(State::Compacting, 0));
+    let idle = line(&now(State::Idle, 0));
+    let running = line(&now(State::Running, 0));
+    assert!(compacting != idle && compacting != running, "{compacting}");
+    assert!(!compacting.contains(CTRL_C_STOPS), "{compacting}");
+    assert!(running.contains(CTRL_C_STOPS), "{running}");
 }

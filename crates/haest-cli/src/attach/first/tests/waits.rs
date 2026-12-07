@@ -14,8 +14,7 @@ fn while_a_turn_runs_the_ring_alone_is_drawn_at_once() {
         went_by(9, 3, said("clean up")),
     ];
     let running = Earlier::Missing(Alone::Running);
-    let now = now(State::Running, 9);
-    let mut catching = Catching::new(SID.into(), now, Host::Background, running, "e".into());
+    let mut catching = Catching::new(SID.into(), now(State::Running, 9), running, "e".into());
     for frame in ring {
         assert!(matches!(take(&mut catching, frame), Taken::Nothing));
     }
@@ -59,26 +58,29 @@ fn a_turn_started_after_the_snapshot_draws_the_ring_without_the_history() {
 /// did not come, never that a turn runs. A turn still says a turn runs.
 #[test]
 fn attached_during_a_compaction_the_session_is_busy_and_no_turn_runs() {
-    assert_eq!(not_asked(Some(State::Compacting)), Some(Alone::Busy));
-    assert_eq!(not_asked(Some(State::Running)), Some(Alone::Running));
-    assert_eq!(not_asked(Some(State::Idle)), None);
+    assert_eq!(Alone::of(State::Compacting), Some(Alone::Busy));
+    assert_eq!(Alone::of(State::Running), Some(Alone::Running));
+    assert_eq!(Alone::of(State::Idle), None);
 }
 
-/// A /compact that starts after the snapshot holds the history back as a
-/// host's job does, and no turn starts: the first frame waits for the
-/// history as it does then, and does not draw the ring at once as for a
-/// turn.
+/// A /compact that starts after the snapshot holds the history back until
+/// it ends, as a turn does: the ring is drawn at once without it, saying
+/// the session is busy (no turn runs), as when attached during one; the
+/// history's reply, when it comes, shows nothing.
 #[test]
-fn a_compaction_started_after_the_snapshot_is_no_turn() {
+fn a_compaction_started_after_the_snapshot_draws_the_ring_at_once() {
     let mut catching = asked(now(State::Idle, 4));
-    let at = Instant::now();
-    assert!(matches!(
-        catching.take(reply(4, "e", None), at),
-        Taken::Nothing
-    ));
-    let compacting = status(5, State::Compacting);
-    assert!(matches!(catching.take(compacting, at), Taken::Nothing));
-    assert_eq!(catching.deadline(), Some(at + HISTORY_WAIT));
+    for frame in [gap(3), reply(4, "e", None)] {
+        assert!(matches!(take(&mut catching, frame), Taken::Nothing));
+    }
+    let Taken::First(first) = take(&mut catching, status(5, State::Compacting)) else {
+        panic!("drawn at once, without the history");
+    };
+    let all = ["notice", "status idle", "status compacting", "notice"];
+    assert_eq!(drawn(&first), all);
+    assert_eq!(first_notice(&first), Alone::Busy.said());
+    let late = reply(20, "h", Some(history(20, &two_turns(), Some(&numbered(4)))));
+    assert!(matches!(take(&mut catching, late), Taken::Nothing));
 }
 
 /// Between turns, something else holds the session (a host's job, an

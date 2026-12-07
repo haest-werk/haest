@@ -32,7 +32,9 @@ pub enum Activity {
     Running,
     /// The human's /compact runs: no turn does.
     Compacting,
-    /// Neither idle nor any of the above: a state a newer haest added.
+    /// A state the haest-wire this window is built with names and the
+    /// window does not yet: busy, never idle. A word only a newer haest
+    /// sends never lands here: the wire reads it as `running`.
     Busy,
     /// Idle, with input waiting at its prompt.
     Queued,

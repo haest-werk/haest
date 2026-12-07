@@ -174,7 +174,7 @@ fn an_answer_before_the_inventory_is_judged_when_it_comes() {
             "agents": [], "mcpServers": [], "anvil": kinds});
         reply(3, "inv", true, Some(offered))
     };
-    let mut view = View::new("inv".into(), Host::Background);
+    let mut view = View::new("inv".into());
     assert_eq!(view.frame(&answer(1, ASKS)), Shown::Frame);
     let refused = Shown::Line(Level::Error, "no such session".into());
     assert_eq!(view.frame(&reply(2, "other", false, None)), refused);
@@ -182,28 +182,25 @@ fn an_answer_before_the_inventory_is_judged_when_it_comes() {
     assert_eq!(view.frame(&inventory(&["choice", "someday"])), not_asked);
     assert!(matches!(view.frame(&answer(4, ASKS)), Shown::FrameThen(..)));
 
-    let mut view = View::new("inv".into(), Host::Background);
+    let mut view = View::new("inv".into());
     view.frame(&answer(1, ASKS));
     assert_eq!(view.frame(&inventory(&["someday"])), Shown::Nothing);
     assert_eq!(view.frame(&answer(4, ASKS)), Shown::Frame);
 }
 
-/// Ctrl+C here asks an interrupt only where it stops what runs: a turn, in
-/// any session; the human's /compact in a background session, whose slash
-/// commands an interrupt stops; never while idle, and never a /compact a
-/// terminal's session runs (only that terminal stops it).
+/// Ctrl+C here stops a turn alone, as haest-gui's Interrupt does: never
+/// while idle, and never the human's /compact (whether an interrupt stops
+/// one depends on the session's host, which the wire does not say: PLAN
+/// G17).
 #[test]
-fn ctrl_c_stops_a_turn_and_a_background_sessions_compaction() {
+fn ctrl_c_stops_a_turn_alone() {
     let status = |seq, state| wire_frame(seq, Outbound::Status(status_of(state, "m")));
-    for host in [Host::Background, Host::Terminal] {
-        let mut view = View::new("inv".into(), host);
-        assert_eq!(view.stops(), None, "idle");
-        assert_eq!(view.frame(&status(1, State::Running)), Shown::Frame);
-        assert!(view.stops().is_some(), "a turn, {host:?}");
-        view.frame(&status(2, State::Idle));
-        assert_eq!(view.stops(), None, "idle again");
-        view.frame(&status(3, State::Compacting));
-        let stops = view.stops().is_some();
-        assert_eq!(stops, host == Host::Background, "a compaction, {host:?}");
-    }
+    let mut view = View::default();
+    assert!(!view.running(), "idle");
+    assert_eq!(view.frame(&status(1, State::Running)), Shown::Frame);
+    assert!(view.running(), "a turn");
+    view.frame(&status(2, State::Compacting));
+    assert!(!view.running(), "a compaction");
+    view.frame(&status(3, State::Idle));
+    assert!(!view.running(), "idle again");
 }

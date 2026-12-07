@@ -15,13 +15,12 @@
 //! while a turn, a host's job (a slash command typed at any terminal) or
 //! an idle tick runs, it answers once that ends, and a turn may wait on an
 //! approval this terminal is to answer. So the terminal draws what the
-//! ring holds without the history when a turn runs as it attaches or
-//! starts as it does (the ring keeps the running turn whole, its open
-//! approval ask included), when the human's /compact runs as it attaches
-//! (a job the snapshot names), and when the history has not come
-//! [`HISTORY_WAIT`] after the ring's frames: a turn shows sooner, and a
-//! job may never end. In place of the ring's gap it says why the earlier
-//! turns are not shown ([`Alone`]).
+//! ring holds without the history when a turn or the human's /compact (a
+//! job its status names) runs as it attaches or starts as it does (the
+//! ring keeps the running turn whole, its open approval ask included), and
+//! when the history has not come [`HISTORY_WAIT`] after the ring's frames:
+//! a turn shows sooner, and a job may never end. In place of the ring's gap
+//! it says why the earlier turns are not shown ([`Alone`]).
 
 mod alone;
 mod ask;
@@ -41,7 +40,6 @@ use self::{
     alone::{Alone, ring_alone},
     transcript::Transcript,
 };
-use super::view::Host;
 use crate::{
     render::{SessionSpend, effort, share, spend},
     short,
@@ -52,7 +50,7 @@ use crate::{
 /// means something holds the session, which may go on for minutes.
 const HISTORY_WAIT: Duration = Duration::from_secs(3);
 
-/// After what the attached line says runs, where Ctrl+C here stops it.
+/// After a turn on the attached line: Ctrl+C here stops a turn alone.
 const CTRL_C_STOPS: &str = "Ctrl+C stops it";
 
 /// What the terminal has of the first frame, until it is drawn.
@@ -62,8 +60,6 @@ pub(super) struct Catching {
     sid: String,
     /// The conversation as the terminal attached.
     now: Snapshot,
-    /// Who runs its slash commands: what Ctrl+C here stops.
-    host: Host,
     /// The id of the `events` request: its reply comes once the ring's
     /// frames have.
     events: String,
@@ -76,13 +72,13 @@ enum Stage {
     /// It waits: for the ring's frames (all in once the `events` reply
     /// came, at `caught_up`), and for the `history` while it is asked.
     /// `frames`, the stream's frames so far and any other request's reply,
-    /// in order; `started`, a turn started after the snapshot, so the
-    /// history comes once it ends.
+    /// in order; `held`, why the history comes only once what started
+    /// after the snapshot ends (a turn, a /compact).
     Waiting {
         history: Earlier,
         caught_up: Option<Instant>,
         frames: Vec<Frame>,
-        started: bool,
+        held: Option<Alone>,
     },
     /// It is drawn: every frame shows as it comes. `late`, the history's
     /// request when its reply has not come: that is dropped when it does.
@@ -128,20 +124,19 @@ pub(super) struct First {
 
 impl Catching {
     /// The first frame of the stream `sid`, which was as `now` says when
-    /// the terminal attached, a session `host` runs; `history`, its history
-    /// as far as it is asked; `events`, the id of the request that follows
-    /// the stream from the start of the ring.
-    fn new(sid: String, now: Snapshot, host: Host, history: Earlier, events: String) -> Self {
+    /// the terminal attached; `history`, its history as far as it is
+    /// asked; `events`, the id of the request that follows the stream from
+    /// the start of the ring.
+    fn new(sid: String, now: Snapshot, history: Earlier, events: String) -> Self {
         Self {
             sid,
             now,
-            host,
             events,
             stage: Stage::Waiting {
                 history,
                 caught_up: None,
                 frames: Vec::new(),
-                started: false,
+                held: None,
             },
         }
     }
@@ -164,7 +159,7 @@ impl Catching {
                 history,
                 caught_up,
                 frames,
-                started,
+                held,
             } => {
                 if let Some(reply) = reply {
                     if matches!(history, Earlier::Asked(id) if *id == reply.id) {
@@ -183,7 +178,7 @@ impl Catching {
                         return self.first_if_ready();
                     }
                 }
-                *started |= starts_a_turn(&frame, self.now.last_seq);
+                *held = holding(&frame, self.now.last_seq).or(held.take());
                 frames.push(frame);
                 self.first_if_ready()
             }
@@ -216,20 +211,22 @@ impl Catching {
     }
 
     /// The first frame once the ring's frames are in and the history came,
-    /// or will not come before the turn that started ends.
+    /// or will not come before what started ends.
     fn first_if_ready(&mut self) -> Taken {
-        match &self.stage {
+        let why = match &self.stage {
             Stage::Waiting {
                 history: Earlier::Asked(_),
-                started: false,
+                held: None,
                 ..
             }
             | Stage::Waiting {
                 caught_up: None, ..
             }
-            | Stage::Drawn { .. } => Taken::Nothing,
-            Stage::Waiting { .. } => self.draw(Alone::Running),
-        }
+            | Stage::Drawn { .. } => return Taken::Nothing,
+            // Nothing held: the history came or is missing, and says its own.
+            Stage::Waiting { held, .. } => held.clone().unwrap_or(Alone::Running),
+        };
+        self.draw(why)
     }
 
     /// The first frame, now, if it is not drawn: with the history if it
@@ -270,7 +267,7 @@ impl Catching {
         let status = Body::Wire(Outbound::Status(self.now.clone()));
         frames.insert(at, self.made(self.now.last_seq, status));
         let last = frames.last().map_or(0, |f| f.seq);
-        let text = attached(short(&self.sid), &self.now, self.host);
+        let text = attached(short(&self.sid), &self.now);
         let notice = Body::Wire(Outbound::Notice {
             level: Level::Info,
             text,
@@ -285,37 +282,34 @@ impl Catching {
     }
 }
 
-/// `frame` says a turn started after the frame `last_seq`. Other work (the
-/// human's /compact) is no turn: it holds the history as a host's job does.
-fn starts_a_turn(frame: &Frame, last_seq: u64) -> bool {
-    let running =
-        matches!(&frame.body, Body::Wire(Outbound::Status(s)) if s.state == State::Running);
-    running && frame.path.is_main() && frame.seq > last_seq
+/// Why the history comes only later, if `frame` says the conversation
+/// started something after the frame `last_seq` that holds it (a turn, the
+/// human's /compact).
+fn holding(frame: &Frame, last_seq: u64) -> Option<Alone> {
+    match &frame.body {
+        Body::Wire(Outbound::Status(s)) if frame.path.is_main() && frame.seq > last_seq => {
+            Alone::of(s.state)
+        }
+        _ => None,
+    }
 }
 
 /// The line that says the terminal attached to the stream `sid`, and how
-/// the conversation stands (`now`, a session `host` runs).
-fn attached(sid: &str, now: &Snapshot, host: Host) -> String {
+/// the conversation stands (`now`).
+fn attached(sid: &str, now: &Snapshot) -> String {
     let mut about = vec![format!("session {}", now.session), now.model_spec.clone()];
     about.extend(now.effort.as_deref().map(effort));
     about.extend(SessionSpend::of(now).map(|s| spend(s.usd, s.estimated)));
     let context = now.context.zip(now.window).filter(|(_, w)| *w > 0);
     about.extend(context.map(|(used, window)| format!("context {}", share(used, window))));
-    let mut state = Vec::new();
-    let runs = match now.state {
-        State::Idle => None,
-        State::Running => Some("a turn runs"),
-        State::Compacting => Some("a compaction runs"),
-        _ => Some("it is busy"),
+    let mut state = match now.state {
+        State::Idle => Vec::new(),
+        State::Running => vec![format!("a turn runs ({CTRL_C_STOPS})")],
+        State::Compacting => vec!["a compaction runs".to_owned()],
+        // A state haest-wire gained that this line does not name yet (a
+        // word only a newer haest sends reads as running).
+        _ => vec!["it is busy".to_owned()],
     };
-    if let Some(runs) = runs {
-        let key = if host.stops(now.state) {
-            format!(" ({CTRL_C_STOPS})")
-        } else {
-            String::new()
-        };
-        state.push(format!("{runs}{key}"));
-    }
     if now.queued > 0 {
         state.push(format!("{} waiting", now.queued));
     }

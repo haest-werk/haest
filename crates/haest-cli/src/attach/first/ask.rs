@@ -3,34 +3,33 @@
 use haest::{
     session::{Body, Frame},
     transport::{TransportError, UnixPeer},
-    wire::{Outbound, Request, Snapshot, State},
+    wire::{Outbound, Request, Snapshot},
 };
 use serde::Deserialize;
 
-use super::{Alone, Catching, Earlier, Host};
+use super::{Alone, Catching, Earlier};
 use crate::ctl::ANSWER_WAIT;
 
-/// Asks the session `peer` is attached to (one `host` runs) how it stands
-/// (its snapshot, an answer it gives at once), then its history (only when
-/// it is idle), then its stream from the start of the ring: the first
-/// frame, catching.
+/// Asks the session `peer` is attached to how it stands (its snapshot, an
+/// answer it gives at once), then its history (only when it is idle), then
+/// its stream from the start of the ring: the first frame, catching.
 ///
 /// # Errors
 ///
 /// The connection's, when a request cannot be sent or the snapshot's
 /// reply cannot be read. A snapshot refused or not answered in
 /// [`ANSWER_WAIT`] is no error: the first frame draws the ring alone.
-pub(in crate::attach) async fn ask(
-    peer: &mut UnixPeer,
-    host: Host,
-) -> Result<Catching, TransportError> {
+pub(in crate::attach) async fn ask(peer: &mut UnixPeer) -> Result<Catching, TransportError> {
     let asked = tokio::time::timeout(ANSWER_WAIT, peer.call(Request::Snapshot, |_| {})).await;
     let read = match asked {
         Ok(Ok(result)) => result.and_then(|r| Snapshot::deserialize(r).ok()),
         Ok(Err(TransportError::Refused(_) | TransportError::RetryLater(_))) | Err(_) => None,
         Ok(Err(e)) => return Err(e),
     };
-    let history = match not_asked(read.as_ref().map(|now| now.state)) {
+    let held = read
+        .as_ref()
+        .map_or(Some(Alone::Unknown), |now| Alone::of(now.state));
+    let history = match held {
         None => Earlier::Asked(peer.send(Request::History).await?),
         Some(why) => Earlier::Missing(why),
     };
@@ -41,20 +40,7 @@ pub(in crate::attach) async fn ask(
     let events = peer.send(request).await?;
     let hello = peer.hello();
     let now = read.unwrap_or_else(|| as_hello_says(hello));
-    Ok(Catching::new(hello.sid.clone(), now, host, history, events))
-}
-
-/// Why the history is not asked of a session whose snapshot said `state`
-/// (None: not read); None when it is asked. The session gives it only when
-/// nothing holds it: a turn, or other work (the human's /compact), which
-/// is no turn.
-pub(super) fn not_asked(state: Option<State>) -> Option<Alone> {
-    match state {
-        Some(State::Idle) => None,
-        Some(State::Running) => Some(Alone::Running),
-        Some(_) => Some(Alone::Busy),
-        None => Some(Alone::Unknown),
-    }
+    Ok(Catching::new(hello.sid.clone(), now, history, events))
 }
 
 /// What a `hello` says of the conversation: its session and model.

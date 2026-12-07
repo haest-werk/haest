@@ -46,22 +46,21 @@ fn row<'a>(pane: &'a str, said: &str) -> Option<&'a str> {
 }
 
 /// Wide, the row says a compaction runs and for how long (the spinner's
-/// own words for it), then the stop key.
+/// own words for it), and offers no stop key: attached, Ctrl+C stops a
+/// turn alone, and the row is the same in one process.
 #[test]
-fn a_wide_pane_shows_the_compaction_its_time_and_the_stop_key() {
+fn a_wide_pane_shows_the_compaction_and_its_time_with_no_stop_key() {
     let (pane, said) = drawn(80, false);
     let row = row(&pane, &said).unwrap_or_else(|| panic!("no {said:?} row:\n{pane}"));
-    assert!(row.ends_with(STOP), "{row}");
+    assert!(!row.contains(STOP), "{row}");
 }
 
-/// Narrow, the stop key goes first and the compaction stays, within the
-/// pane's width.
+/// Narrow, the compaction stays, within the pane's width.
 #[test]
 fn a_narrow_pane_keeps_the_compaction_in_its_width() {
     let (pane, said) = drawn(20, false);
     let row = row(&pane, &said).unwrap_or_else(|| panic!("no {said:?} row:\n{pane}"));
     assert!(row.chars().count() <= 20, "{row}");
-    assert!(!row.contains(STOP), "{row}");
 }
 
 /// An approval open in the pane hides nothing of it: the row still says a

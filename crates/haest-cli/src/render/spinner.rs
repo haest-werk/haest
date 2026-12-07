@@ -169,9 +169,8 @@ fn spin_line(phase: &Phase, now: Instant) -> Option<String> {
 /// `line` with `key` ([`stop_key`]) after it where the two fit in `width`
 /// columns; else `line`, whose own end matters more. Only a conversation's
 /// own terminal draws a spinner (`haest attach` and `haest ctl events` draw
-/// none; attached, the TUI's activity row says what Ctrl+C stops there),
-/// and there Ctrl+C stops what it shows: the turn, or the /compact typed
-/// there.
+/// none), and there Ctrl+C stops what it shows: the turn, or the /compact
+/// typed there.
 fn with_key(line: String, key: &str, width: usize) -> String {
     let joined = format!("{line} · {key}");
     if joined.width() <= width {

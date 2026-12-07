@@ -44,10 +44,6 @@ const NEWLINE: &str = "Ctrl+J new line";
 const SANDBOX: &str = "sandbox";
 
 #[derive(Debug, Clone, Default)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent facts the rows show: an estimate, a sandbox, a stop asked, whose /compact"
-)]
 pub(crate) struct StatusRow {
     /// The renderer's own view of the running turn (the spinner's), as of
     /// the last frame: the row keeps none of its own.
@@ -82,10 +78,6 @@ pub(crate) struct StatusRow {
     sandbox: bool,
     /// The running turn was asked to stop: a second Ctrl+C quits.
     stopping: bool,
-    /// The human's /compact is another terminal's to stop (`haest attach`
-    /// to a session a terminal hosts): Ctrl+C here does nothing to it, so
-    /// the row shows no key for it.
-    compaction_elsewhere: bool,
 }
 
 impl StatusRow {
@@ -107,13 +99,6 @@ impl StatusRow {
     /// true when the rows say something else now.
     pub(crate) fn set_stopping(&mut self, asked: bool) -> bool {
         std::mem::replace(&mut self.stopping, asked) != asked
-    }
-
-    /// The human's /compact is another terminal's to stop: the row shows
-    /// it with no stop key.
-    #[cfg(any(feature = "daemon", test))]
-    pub(crate) fn compaction_elsewhere(&mut self) {
-        self.compaction_elsewhere = true;
     }
 
     /// `frame` came, and the renderer, having seen it, says what runs is
@@ -213,10 +198,11 @@ impl StatusRow {
 
     /// The activity row as of `now`, at most `width` columns, with `typed`
     /// more lines waiting that the human typed while a turn ran: empty
-    /// while nothing runs or waits. While a turn or the human's /compact
-    /// runs it ends with the key that stops it, or once a stop was asked,
-    /// the key that quits ([`stop_key`]): the first part to go on a narrow
-    /// row. A /compact another terminal stops has no key here.
+    /// while nothing runs or waits. While a turn runs it ends with the key
+    /// that stops it, or once a stop was asked, the key that quits
+    /// ([`stop_key`]): the first part to go on a narrow row. The human's
+    /// /compact has no key: attached, Ctrl+C stops a turn alone (PLAN
+    /// G17), and the row is one for the TUI in one process and attached.
     pub(crate) fn activity(&self, now: Instant, typed: usize, width: u16) -> Line<'static> {
         let waiting = self.queued + typed;
         let agents = self.agents.len();
@@ -235,7 +221,7 @@ impl StatusRow {
         if agents > 0 {
             parts.push((count(agents, "subagent"), 3));
         }
-        if phase.is_some_and(|p| !(self.compaction_elsewhere && p.compacting())) {
+        if phase.is_some_and(|p| !p.compacting()) {
             parts.push((stop_key(self.stopping).to_owned(), 1));
         }
         let wide = |parts: &[(String, u8)]| {

@@ -3,7 +3,7 @@
 
 use haest::{
     session::{Body, Frame},
-    wire::{Envelope, Level, Outbound},
+    wire::{Envelope, Level, Outbound, State},
 };
 
 /// Why the first frame is the ring's frames alone.
@@ -12,8 +12,9 @@ pub(super) enum Alone {
     /// A turn ran as the terminal attached, or started as it did.
     Running,
     /// Something else holds the session: the human's /compact ran as the
-    /// terminal attached, or the history did not come in
-    /// [`HISTORY_WAIT`](super::HISTORY_WAIT) (a host's job, an idle tick).
+    /// terminal attached or started as it did, or the history did not come
+    /// in [`HISTORY_WAIT`](super::HISTORY_WAIT) (a host's job, an idle
+    /// tick).
     Busy,
     /// The session refused the history, saying why.
     Refused(String),
@@ -27,6 +28,17 @@ pub(super) enum Alone {
 }
 
 impl Alone {
+    /// Why the history does not come from a conversation in `state`: none
+    /// while it is idle. The session gives it only when nothing holds it,
+    /// and the human's /compact is no turn.
+    pub(super) fn of(state: State) -> Option<Self> {
+        match state {
+            State::Idle => None,
+            State::Running => Some(Self::Running),
+            _ => Some(Self::Busy),
+        }
+    }
+
     /// What the first frame says in place of the ring's gap.
     pub(super) fn said(&self) -> String {
         let why = match self {
