@@ -140,6 +140,40 @@ fn calls_and_their_results_replay_untouched() {
     assert_eq!(back.corrupt_lines, 0);
 }
 
+/// Only the last answer's calls with no result stay open, and only when
+/// nothing but results follows it: an earlier one's are answered, and a
+/// result with no call is dropped, as every replay does.
+#[test]
+fn split_pending_leaves_open_only_the_last_answer_s_calls_with_no_result() {
+    let history = vec![
+        Message::user("go"),
+        calls(&["A", "B"]),
+        result("A"),
+        Message::user("next"),
+        calls(&["C", "D", "E"]),
+        result("X"),
+        result("D"),
+    ];
+    let split = split_pending(history.clone());
+    let pending: Vec<&str> = split.pending.iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(pending, ["C", "E"]);
+    assert_eq!(pending_calls(&history), split.pending);
+    assert_eq!(
+        shape(&split.messages),
+        ["u:go", "a:A,B", "t:A", "t:B!", "u:next", "a:C,D,E", "t:D"]
+    );
+    assert_eq!(split.dropped, 1, "X answers no call");
+
+    let mut answered = history;
+    answered.push(Message::user("again"));
+    let split = split_pending(answered);
+    assert!(split.pending.is_empty(), "a message follows the results");
+    assert_eq!(
+        shape(&split.messages[6..]),
+        ["t:D", "t:C!", "t:E!", "u:again"]
+    );
+}
+
 #[tokio::test]
 async fn every_unanswered_call_is_answered_as_an_interrupted_error_after_its_answered_siblings() {
     let fs = Arc::new(ModeFs::default());

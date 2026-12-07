@@ -46,44 +46,6 @@ pub(crate) struct Repaired {
 /// a resumed conversation's history -- what a later compaction counted its
 /// tail on -- is rebuilt exactly.
 pub(crate) fn answer_interrupted(messages: Vec<Message>) -> Repaired {
-    repair(messages, false)
-}
-
-/// `messages` with the calls of the last answer that have no result taken
-/// out as pending, in call order, when only results follow that answer (a
-/// turn that stopped mid-tool); every other call without a result, and every
-/// result without a call, is repaired as [`answer_interrupted`] repairs it.
-///
-/// A durable run's replay resumes the pending calls; a turn that starts
-/// answers them as interrupted, after the results already there.
-pub(crate) fn split_pending(messages: Vec<Message>) -> Repaired {
-    repair(messages, true)
-}
-
-/// The calls of the last answer in `messages` that have no result, in call
-/// order, when only results follow that answer: what [`split_pending`]
-/// takes out as pending, read in place.
-pub(crate) fn pending_calls(messages: &[Message]) -> Vec<ToolCall> {
-    let results = messages.iter().rev();
-    let results = results
-        .take_while(|m| matches!(m, Message::Tool(_)))
-        .count();
-    let (head, tail) = messages.split_at(messages.len() - results);
-    let Some(Message::Assistant(answer)) = head.last() else {
-        return Vec::new();
-    };
-    let answered = |c: &ToolCall| {
-        (tail.iter()).any(|m| matches!(m, Message::Tool(r) if r.tool_call_id == c.id))
-    };
-    answer
-        .tool_calls()
-        .filter(|c| !answered(c))
-        .cloned()
-        .collect()
-}
-
-/// [`answer_interrupted`]'s repair; with `leave_pending`, [`split_pending`]'s.
-fn repair(messages: Vec<Message>, leave_pending: bool) -> Repaired {
     let mut out = Repaired {
         messages: Vec::with_capacity(messages.len()),
         pending: Vec::new(),
@@ -114,14 +76,49 @@ fn repair(messages: Vec<Message>, leave_pending: bool) -> Repaired {
             }
         }
         let unanswered = calls.into_iter().filter(|c| !answered.contains(&c.id));
-        if leave_pending && rest.peek().is_none() {
-            out.pending = unanswered.collect();
-        } else {
-            let answers = unanswered.map(|c| Message::Tool(interrupted(c)));
-            out.messages.extend(answers);
-        }
+        out.messages
+            .extend(unanswered.map(|c| Message::Tool(interrupted(c))));
     }
     out
+}
+
+/// `messages` with the calls of the last answer that have no result taken
+/// out as pending ([`pending_calls`]); every other call without a result,
+/// and every result without a call, is repaired as [`answer_interrupted`]
+/// repairs it.
+///
+/// A durable run's replay resumes the pending calls; a turn that starts
+/// answers them as interrupted, after the results already there.
+pub(crate) fn split_pending(messages: Vec<Message>) -> Repaired {
+    let pending = pending_calls(&messages);
+    let mut out = answer_interrupted(messages);
+    // The pending calls' answers are the last the repair added: in call
+    // order, after the last answer's results.
+    out.messages.truncate(out.messages.len() - pending.len());
+    out.pending = pending;
+    out
+}
+
+/// The calls of the last answer in `messages` that have no result, in call
+/// order, when only results follow that answer (a turn that stopped
+/// mid-tool): what [`split_pending`] takes out as pending, read in place.
+pub(crate) fn pending_calls(messages: &[Message]) -> Vec<ToolCall> {
+    let results = messages.iter().rev();
+    let results = results
+        .take_while(|m| matches!(m, Message::Tool(_)))
+        .count();
+    let (head, tail) = messages.split_at(messages.len() - results);
+    let Some(Message::Assistant(answer)) = head.last() else {
+        return Vec::new();
+    };
+    let answered = |c: &ToolCall| {
+        (tail.iter()).any(|m| matches!(m, Message::Tool(r) if r.tool_call_id == c.id))
+    };
+    answer
+        .tool_calls()
+        .filter(|c| !answered(c))
+        .cloned()
+        .collect()
 }
 
 /// How far a history is from one every provider takes ([`check_pairs`]).
