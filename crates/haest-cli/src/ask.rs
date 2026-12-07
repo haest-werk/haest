@@ -128,11 +128,12 @@ const SLICE: Duration = Duration::from_millis(100);
 
 /// Waits in [`SLICE`]s until `fd` has something to read, so a withdrawn
 /// read lets go of stdin before the REPL reads it again. False once `stop`
-/// is raised, or when the wait fails.
+/// is raised, a key that came in the slice it was raised in included (it
+/// stays in the terminal for the next reader), or when the wait fails.
 fn readable(fd: RawFd, stop: &AtomicBool) -> bool {
     while !stop.load(Ordering::Relaxed) {
         match modes::readable(fd, SLICE) {
-            Ok(true) => return true,
+            Ok(true) => return !stop.load(Ordering::Relaxed),
             Ok(false) => {}
             Err(e) if e.kind() == ErrorKind::Interrupted => {}
             Err(_) => return false,

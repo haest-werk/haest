@@ -116,6 +116,29 @@ fn a_withdrawn_read_lets_go_of_the_terminal() {
     );
 }
 
+/// A key typed just as the read is withdrawn, in the slice it waits in,
+/// stays in the terminal for the next reader: the withdrawn read takes
+/// none of it (review N6).
+#[test]
+fn a_key_typed_as_the_read_is_withdrawn_is_left_for_the_next_reader() {
+    let (mut keyboard, end) = terminal();
+    let fd = end.as_raw_fd();
+    let stop = Arc::new(AtomicBool::new(false));
+    let raised = stop.clone();
+    let reading = std::thread::spawn(move || terminal_line(fd, &raised));
+    // The read waits inside a slice when the stop comes, the key just after.
+    std::thread::sleep(Duration::from_millis(50));
+    stop.store(true, Ordering::SeqCst);
+    keyboard.write_all(b"n\n").unwrap();
+    assert_eq!(reading.join().unwrap(), None, "the withdrawn read answered");
+    let next = AtomicBool::new(false);
+    assert_eq!(
+        terminal_line(fd, &next).as_deref(),
+        Some("n\n"),
+        "the withdrawn read took a key of the next reader's"
+    );
+}
+
 /// Ctrl+D on an empty line closes stdin: no answer.
 #[test]
 fn ctrl_d_on_an_empty_line_is_no_answer() {
