@@ -138,6 +138,14 @@ below).
 - haest-tools: `Ending::stopped_early()`, whether a subagent stopped before
   it finished (a cap, a wind-down, a failure, a crash), and the
   `Ending::capped(why, limit)` and `Ending::failed(why, kind)` constructors.
+- haest-acp: a prompt whose turn failed answers with an error whose `data`
+  names the failure's sort, `{"errorKind": "payment_required"}`, when the
+  failed model call named one, so a client can tell a spent key from an
+  error worth a retry.
+- haest-gui: a turn's end line in a stream says "stopped early, wound down
+  (the turn's USD)" for a turn that answered after it was told to wind
+  down (a subagent whose Agent card is an error read "end turn"), and names
+  the sort of a failure ("error (rate limited)").
 - haest-providers: a built-in `mistral` provider: Mistral's own Chat
   Completions API, key `MISTRAL_API_KEY`, endpoint `MISTRAL_BASE_URL` (else
   `https://api.mistral.ai/v1`), used as `mistral:<model id>`. A `mistral`
@@ -338,6 +346,8 @@ below).
 - haest-gui: `model::Ask` gains the field `kind` (an `AskKind`), and is
   `#[non_exhaustive]` now: haest-gui makes it from the frames, so outside
   haest-gui it is read, never built, and a later field breaks nobody.
+- haest-gui: `model::TurnSummary` gains the fields `error_kind` and
+  `wound_down`, and is `#[non_exhaustive]` now, as `model::Ask` is.
 - haest-core: `task_board::TaskStatus` gains the variant
   `Unknown(TaskStatusWord)`, a status a newer haest added as its session
   file has it, and is `#[non_exhaustive]`: a `match` needs a `_` arm.

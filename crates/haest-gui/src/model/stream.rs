@@ -61,8 +61,9 @@ pub struct ToolCard {
     pub batch_size: usize,
 }
 
-/// How a turn ended.
+/// How a turn ended. haest-gui makes it from a `turn_end` frame.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct TurnSummary {
     /// Why it stopped, haest's word for it (`end_turn`, `aborted`).
     pub stop_reason: String,
@@ -72,6 +73,27 @@ pub struct TurnSummary {
     pub usage: Usage,
     /// What failed, when it ended on an error.
     pub error: Option<String>,
+    /// The sort of failure (`rate_limited`), when a failed model call named it.
+    pub error_kind: Option<String>,
+    /// The meter it was told to wind down on (`the turn's USD`), when it
+    /// was: it concluded with what it had, its work maybe unfinished.
+    pub wound_down: Option<String>,
+}
+
+impl TurnSummary {
+    /// How it ended, as its line says it: the stop reason (with the sort of
+    /// a failure), or that it stopped early for a turn that answered after
+    /// it was told to wind down.
+    pub fn how(&self) -> String {
+        let reason = self.stop_reason.replace('_', " ");
+        match (&self.wound_down, &self.error_kind) {
+            (Some(meter), _) if self.stop_reason == StopReason::EndTurn.as_str() => {
+                format!("stopped early, wound down ({meter})")
+            }
+            (_, Some(kind)) => format!("{reason} ({})", kind.replace('_', " ")),
+            _ => reason,
+        }
+    }
 }
 
 /// A subagent started or stopped.
@@ -299,6 +321,8 @@ impl Stream {
                 usage,
                 duration_ms,
                 error,
+                error_kind,
+                wound_down,
                 ..
             } => {
                 self.close_live();
@@ -309,6 +333,8 @@ impl Stream {
                     duration_ms: *duration_ms,
                     usage: usage.clone(),
                     error: error.clone(),
+                    error_kind: error_kind.map(|k| k.as_str().to_string()),
+                    wound_down: wound_down.map(|m| m.to_string()),
                 }));
             }
             // A newer event this build does not know: nothing to show.

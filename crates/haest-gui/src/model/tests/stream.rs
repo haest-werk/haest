@@ -77,6 +77,41 @@ fn an_answer_without_its_deltas_is_whole() {
     );
 }
 
+/// A subagent that answered after it was told to wind down reads as stopped
+/// early, as its Agent card does, and a failed turn names its failure's sort.
+#[test]
+fn a_turn_end_says_a_wind_down_and_a_failures_sort() {
+    use haest::core::{
+        TurnOutcome,
+        messages::ErrorKind,
+        threshold::{Meter, Scope},
+    };
+    let mut wound = TurnOutcome::new(StopReason::EndTurn);
+    wound.wound_down = Some(Meter::Usd(Scope::Turn));
+    let failed = TurnOutcome::error(StopReason::Error, "no credit")
+        .with_error_kind(ErrorKind::PaymentRequired);
+    let mut s = session();
+    let ends = [wound, failed, TurnOutcome::new(StopReason::EndTurn)];
+    feed(
+        &mut s,
+        ends.map(|e| LoopEvent::turn_end(e, Usage::default(), 0))
+            .to_vec(),
+    );
+    let how: Vec<String> = (s.stream(MAIN).unwrap().items.iter())
+        .filter_map(|i| match &i.kind {
+            ItemKind::TurnEnd(end) => Some(end.how()),
+            _ => None,
+        })
+        .collect();
+    let meter = Meter::Usd(Scope::Turn).to_string();
+    assert!(
+        how[0].contains("stopped early") && how[0].contains(&meter),
+        "{how:?}"
+    );
+    assert!(how[1].contains("payment required"), "{how:?}");
+    assert!(!how[2].contains("stopped early"), "{how:?}");
+}
+
 #[test]
 fn a_tool_card_gets_its_input_preview_then_its_result() {
     let mut s = session();

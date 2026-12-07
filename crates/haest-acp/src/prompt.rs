@@ -13,7 +13,10 @@ use haest_runtime::Slash;
 use haest_session::{Control, Input, SessionError};
 use tokio_util::sync::CancellationToken;
 
-use crate::{state::Live, translate::stop_reason};
+use crate::{
+    state::Live,
+    translate::{stop_reason, turn_failed},
+};
 
 /// The prompt's blocks as the human's text: text as it is, a link to a
 /// resource as its path (its URI when it is no file), and an embedded text
@@ -118,12 +121,7 @@ pub(crate) async fn run(
     live.told().await;
     match stop_reason(outcome.stop_reason, outcome.limit.as_ref()) {
         Some(reason) => Ok(PromptResponse::new(reason)),
-        None => {
-            let why = outcome
-                .error
-                .unwrap_or_else(|| "the turn failed".to_string());
-            Err(Error::new(ErrorCode::INTERNAL_ERROR, why))
-        }
+        None => Err(turn_failed(outcome)),
     }
 }
 

@@ -534,7 +534,7 @@ fn render_item(
         }
         ItemKind::TurnEnd(end) => {
             let mut parts = vec![
-                end.stop_reason.replace('_', " "),
+                end.how(),
                 fmt_ms(end.duration_ms),
                 format!(
                     "{} in · {} out",
