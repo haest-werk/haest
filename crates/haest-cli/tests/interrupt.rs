@@ -1,6 +1,7 @@
-//! Ctrl+C on the `haest` binary: while no turn runs, and a supervisor's
-//! SIGINT to a durable run. And the signals that end haest, which end the
-//! tools it runs too.
+//! Ctrl+C on the `haest` binary: while no turn runs, while one runs at the
+//! line prompt with lines typed ahead, and a supervisor's SIGINT to a
+//! durable run. And the signals that end haest, which end the tools it runs
+//! too.
 
 mod support;
 
@@ -14,9 +15,71 @@ use std::{
 
 use support::{
     FakeModel, Home, LOCAL_KEY, Reply, bash,
+    pty::{PROMPT_OPEN, Pty},
     reaped::{Reaped, tool_running},
+    session::in_the_foreground,
     stderr,
 };
+
+/// Lines typed at the line prompt's terminal while a turn runs, then
+/// Ctrl+C: the turn stops, and the prompt opens on what was typed, each
+/// line a paragraph, unrun (T57). Without the Ctrl+C, the turn ends and
+/// the line typed ahead runs as the next turn, as ever.
+#[test]
+fn ctrl_c_mid_turn_puts_the_lines_typed_ahead_back_at_the_prompt_unrun() {
+    for stop in [true, false] {
+        let home = Home::new(&format!("interrupt-typed-ahead-{stop}"));
+        let go = home.0.join("w/go");
+        let model = FakeModel::new([
+            bash("until [ -e go ]; do sleep 0.05; done"),
+            Reply::Text("first done".into()),
+            Reply::Text("the typed line ran".into()),
+        ]);
+        home.serve(&model);
+        let (mut pty, end) = Pty::open();
+        let on = || Stdio::from(end.try_clone().unwrap());
+        let args = ["-w", "real", "--approvals=false", "--tools", "bash"];
+        let mut command = home.command(&[&args[..], &["-m", "local:m"]].concat());
+        command
+            .env(LOCAL_KEY.0, LOCAL_KEY.1)
+            .stdin(on())
+            .stdout(on())
+            .stderr(on());
+        in_the_foreground(&mut command);
+        let haest = Reaped(command.spawn().unwrap());
+        drop(end);
+
+        let prompt = pty.at_prompt(0, Duration::from_secs(30), "wait for go\r");
+        assert!(prompt, "no prompt:\n{:?}", pty.screen());
+        let _tool = tool_running(&haest, "until");
+        pty.type_keys("typed ahead\rhalf");
+        let since = pty.screen().len();
+        if stop {
+            pty.type_keys("\x03");
+        } else {
+            File::create(&go).unwrap();
+        }
+        // The prompt opens again, past what the terminal echoed as it was
+        // typed: on the lines given back, or once the line typed ahead ran.
+        let reopened = |s: &str| {
+            let Some(at) = s.get(since..).and_then(|s| s.rfind(PROMPT_OPEN)) else {
+                return false;
+            };
+            let (before, drawn) = s[since..].split_at(at);
+            if stop {
+                drawn.contains("typed ahead") && drawn.contains("half")
+            } else {
+                before.contains("the typed line ran")
+            }
+        };
+        let opened = pty.wait_for(Duration::from_secs(30), reopened);
+        assert!(opened, "stop {stop}:\n{:?}", pty.screen());
+        let asked = model.requests();
+        let ran = asked.iter().any(|r| r.to_string().contains("typed ahead"));
+        assert_eq!(ran, !stop, "stop {stop}: {asked:?}\n{:?}", pty.screen());
+        let _ = pty.hang_up();
+    }
+}
 
 /// A mod's slash command whose promise never settles: Ctrl+C gives it up, and
 /// print mode exits with the shell's 130 rather than waiting for good.

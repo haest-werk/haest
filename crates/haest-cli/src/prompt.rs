@@ -21,7 +21,7 @@ use rustyline::error::ReadlineError;
 pub(crate) use self::line::GiveUp;
 use self::line::LinePrompt;
 use crate::{
-    term::Term,
+    term::{Term, TermUi},
     tui::{Tui, Typed},
 };
 
@@ -132,6 +132,16 @@ impl Prompt {
         match self {
             Self::Line(prompt) => prompt.give_back(text),
             Self::Pane(tui) => tui.give_back(text),
+        }
+    }
+
+    /// Lines typed at `ui`'s terminal while a turn runs come back where the
+    /// human types at a Ctrl+C that stops it, unrun, after what they typed
+    /// before. The line prompt's: the pane reads every key itself and
+    /// gives its own back (`App::typed_back`).
+    pub(crate) fn keep_typed_ahead(&self, ui: Arc<TermUi>) {
+        if let Self::Line(prompt) = self {
+            prompt.keep_typed_ahead(ui);
         }
     }
 

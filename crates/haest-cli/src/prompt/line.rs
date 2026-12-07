@@ -20,6 +20,7 @@
 //! read.
 
 mod give_up;
+mod typed_ahead;
 
 use std::{
     borrow::Cow,
@@ -41,13 +42,17 @@ use tokio::task::JoinError;
 
 use self::give_up::DRAW_AGAIN;
 pub(crate) use self::give_up::GiveUp;
+use self::typed_ahead::TypedAhead;
 use crate::{
     history,
     markdown::{self, Line, Span, Style},
     modes, palette,
     render::{Above, PROMPT},
-    term::Term,
+    term::{Term, TermUi},
 };
+
+/// The line the next read opens on, and the cursor's byte in it.
+type Kept = Mutex<Option<(String, usize)>>;
 
 /// rustyline's editor, its prompt in the accent.
 type LineEditor = Editor<Accent, DefaultHistory>;
@@ -176,8 +181,12 @@ pub(crate) struct LinePrompt {
     added: Mutex<Vec<String>>,
     give_up: Arc<GiveUp>,
     /// The line a read gave way on, and the cursor's byte in it: the next
-    /// read opens on it.
-    kept: Mutex<Option<(String, usize)>>,
+    /// read opens on it. With what came back unread ([`Self::give_back`])
+    /// and what was typed ahead ([`TypedAhead`]).
+    kept: Arc<Kept>,
+    /// Lines typed ahead given back at a Ctrl+C, once asked
+    /// ([`Self::keep_typed_ahead`]).
+    typed_ahead: Mutex<Option<TypedAhead>>,
 }
 
 impl LinePrompt {
@@ -204,8 +213,16 @@ impl LinePrompt {
             pastes: modes::KeptPastes::new(),
             added: Mutex::default(),
             give_up,
-            kept: Mutex::default(),
+            kept: Arc::default(),
+            typed_ahead: Mutex::default(),
         })
+    }
+
+    /// From now on, lines typed at `ui`'s terminal while no read is open
+    /// (a turn runs) survive a Ctrl+C there, and the next read opens on
+    /// them, unrun ([`TypedAhead`]); nothing where stdin is no terminal.
+    pub(super) fn keep_typed_ahead(&self, ui: Arc<TermUi>) {
+        *self.typed_ahead.lock().unwrap() = TypedAhead::keep(ui, self.kept.clone());
     }
 
     /// A read gives way when asked: rustyline prints above its prompt here
@@ -321,6 +338,19 @@ impl LinePrompt {
     pub(super) fn save(&self, file: &Path) {
         let _ = history::save(&mut self.added.lock().unwrap(), file);
     }
+}
+
+/// `text` typed ahead and given back by a Ctrl+C ([`TypedAhead`]) opens the
+/// next read after what `kept` holds (typed later, it comes after), the
+/// cursor at its end.
+fn typed_ahead_into(kept: &Kept, text: &str) {
+    let mut kept = kept.lock().unwrap();
+    let line = match kept.take() {
+        Some((line, _)) if !line.is_empty() => format!("{line}\n\n{text}"),
+        _ => text.to_owned(),
+    };
+    let at = line.len();
+    *kept = Some((line, at));
 }
 
 #[cfg(test)]

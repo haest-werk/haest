@@ -195,3 +195,20 @@ async fn text_given_back_opens_the_next_read_in_front_of_what_was_kept() {
     let kept = prompt.kept.lock().unwrap().clone();
     assert_eq!(kept, Some(("typed before\n\nlater".into(), 16)));
 }
+
+/// Lines typed ahead come after what a read that gave way kept (typed
+/// later), the cursor at their end; and a line the conversation then gives
+/// back unread goes in front of both, as it was sent first.
+#[tokio::test]
+async fn lines_typed_ahead_open_the_next_read_after_what_was_kept() {
+    let prompt = LinePrompt::new(None, false).unwrap();
+    typed_ahead_into(&prompt.kept, "ahead");
+    let kept = prompt.kept.lock().unwrap().clone();
+    assert_eq!(kept, Some(("ahead".into(), 5)));
+
+    *prompt.kept.lock().unwrap() = Some(("kept".into(), 1));
+    typed_ahead_into(&prompt.kept, "ahead");
+    prompt.give_back("sent");
+    let kept = prompt.kept.lock().unwrap().clone();
+    assert_eq!(kept, Some(("sent\n\nkept\n\nahead".into(), 17)));
+}

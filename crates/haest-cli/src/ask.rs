@@ -167,7 +167,7 @@ fn terminal_line(fd: RawFd, stop: &AtomicBool) -> Option<String> {
 
 /// Drops what was typed at the terminal and not read yet, a whole line or
 /// keys with no Enter: only what is typed from now on answers.
-fn drop_typed_ahead() {
+pub(crate) fn drop_typed_ahead() {
     drop_typed_ahead_on(libc::STDIN_FILENO);
 }
 

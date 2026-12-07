@@ -260,6 +260,7 @@ pub(crate) async fn repl(
         Err(e) => return Err(e.into()),
     };
     let prompt = Prompt::open(&ui.term, history.as_deref(), pane)?;
+    prompt.keep_typed_ahead(ui.clone());
     let wakes = wake_on_arrival && prompt.gives_way();
     if matches!(prompt, Prompt::Pane(_)) {
         prompt.commands(commands(session).await);
