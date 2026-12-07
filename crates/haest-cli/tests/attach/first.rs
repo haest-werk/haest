@@ -131,26 +131,33 @@ fn attached_while_an_approval_waits_the_ask_is_answered_here() {
 }
 
 /// Attached while a command typed elsewhere holds the session (a
-/// `/compact` whose summary is slow), between turns: the session gives no
-/// history until it ends. The terminal draws what the ring holds once it
-/// has waited a little, and the prompt is the human's long before the
-/// command ends; when it ends, nothing is drawn twice.
+/// `/compact` whose summary waits until the test lets it go), between
+/// turns: the session gives no history until it ends. The terminal draws
+/// what the ring holds once it has waited a little, and the prompt is the
+/// human's while the command still runs. The command ends, and the session
+/// answers the history the first frame gave up on before the turn typed
+/// next: once that turn's answer shows, nothing is drawn twice.
 #[test]
 fn attached_while_a_command_holds_the_session_the_prompt_opens_anyway() {
     let home = Home::new("attach-busy");
     let dir = ControlDir::new("atbusy");
-    let summarized = Arc::new(AtomicBool::new(false));
-    let done = summarized.clone();
+    let summarize = Arc::new(AtomicBool::new(false));
+    let go = summarize.clone();
     let mut calls = 0;
     let model = FakeModel::routed(move |_| {
         calls += 1;
-        if calls == 1 {
-            return Some(Reply::Text("the first answer".into()));
-        }
-        // /compact's summary.
-        std::thread::sleep(Duration::from_secs(8));
-        done.store(true, Ordering::SeqCst);
-        Some(Reply::Text("the summary".into()))
+        Some(Reply::Text(match calls {
+            1 => "the first answer".into(),
+            // /compact's summary, held well past the prompt's wait.
+            2 => {
+                let held = Instant::now();
+                while !go.load(Ordering::SeqCst) && held.elapsed() < Duration::from_secs(60) {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                "the summary".into()
+            }
+            _ => "the second answer".into(),
+        }))
     });
     home.serve(&model);
     let (bg, _) = Background::start(&home, &dir, &["question one"]);
@@ -165,17 +172,14 @@ fn attached_while_a_command_holds_the_session_the_prompt_opens_anyway() {
 
     let (mut pty, end) = Pty::open();
     let mut child = on_the_terminal(&home, &dir, &["attach", bg.id()], &end);
+    // The summary is held until the prompt opens: a terminal that waited
+    // for the command never gets here.
     prompt_after(&pty, "Attached to");
-    assert!(
-        !summarized.load(Ordering::SeqCst),
-        "the prompt waited for the command:\n{}",
-        pty.screen()
-    );
     assert_eq!(shown(&pty, "the first answer"), 1, "{}", pty.screen());
-    // The command ends, and the history the first frame gave up on comes:
-    // dropped.
+    summarize.store(true, Ordering::SeqCst);
     peer.reply(&compact);
-    std::thread::sleep(Duration::from_millis(500));
+    pty.type_keys("question two\n");
+    prompt_after(&pty, "the second answer");
     assert_eq!(shown(&pty, "the first answer"), 1, "{}", pty.screen());
     pty.type_keys("/detach\n");
     assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
