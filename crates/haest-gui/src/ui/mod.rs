@@ -36,16 +36,18 @@ pub enum Activity {
     /// window does not yet: busy, never idle. A word only a newer haest
     /// sends never lands here: the wire reads it as `running`.
     Busy,
-    /// Idle, with input waiting at its prompt.
+    /// Idle, with something waiting for a turn (`queued`): input sent, which
+    /// waits at its prompt, or an arrival, which waits under a hold or for
+    /// a person's next message ([`composer_note`] tells them apart).
     Queued,
     /// Idle, nothing waiting.
     Idle,
 }
 
 impl Activity {
-    /// From the status's `state` and the inputs it says wait (`queued`):
-    /// input waits for a busy session anyway, so only an idle one is
-    /// `Queued`.
+    /// From the status's `state` and what it says waits for a turn
+    /// (`queued`): that waits for a busy session anyway, so only an idle
+    /// one is `Queued`.
     pub fn of(state: State, queued: usize) -> Self {
         match state {
             State::Idle if queued > 0 => Self::Queued,
@@ -213,9 +215,6 @@ mod tests {
         assert!(fmt_spend(1.5, true).starts_with('≈'));
     }
 
-    /// A session that compacts is busy, as one that runs a turn is: what is
-    /// sent waits for it, and it says so in its own word, its queued input
-    /// included. Only an idle one has input waiting at its prompt.
     /// A session whose turn gate holds an arrival for a person's message
     /// (`queued` 1, `inputs` 0, idle) has no input waiting at a prompt: the
     /// line under the composer says nothing of pressing Enter there. Input
@@ -233,6 +232,9 @@ mod tests {
         assert!(!composer_note(true, 1).1, "a busy session runs it itself");
     }
 
+    /// A session that compacts is busy, as one that runs a turn is: what is
+    /// sent waits for it, and it says so in its own word, what waits for a
+    /// turn included. Only an idle one is `Queued`.
     #[test]
     fn a_compacting_session_is_busy_and_says_so() {
         let compacting = Activity::of(State::Compacting, 0);

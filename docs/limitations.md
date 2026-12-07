@@ -586,7 +586,12 @@ Elsewhere:
   `dumb`, `cons25` or `emacs` (the line editor's own list); `NO_COLOR`
   makes no difference. Elsewhere it waits for Enter, and so does an
   approval a background subagent asks meanwhile. Nothing is lost: it
-  waits in the inbox.
+  waits in the inbox. `haest attach` at such a terminal runs the turn
+  anyway (the background session starts it), but an approval waits for
+  Enter there too, and a second Ctrl+C at its question, which detaches,
+  leaves only after one more read of the prompt: it waits for one Enter
+  or Ctrl+D, another Ctrl+C does nothing, and a line typed there is
+  dropped.
 - The line editor (rustyline 19) has no call that ends a read, so haest
   ends one the way rustyline itself does on SIGINT, raised from inside
   the read (`prompt/line.rs`). While a history search (Ctrl+R) is open,
