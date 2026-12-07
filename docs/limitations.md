@@ -588,16 +588,19 @@ Approval asks:
   a call an ALWAYS let through, its command under them, fit 80 by 24,
   and what they leave out shows nowhere. A question a watcher draws (`haest ctl events`) is cut
   to the asking terminal's size, not the watcher's.
-- In the question at the terminal, a command that wraps is drawn in
-  numbered rows haest wraps itself, so none of its text starts a row.
-  A tool's name, a description that is not cut, and a cut tool's name's
-  start and end are drawn as written after `Allow`, as is the command
-  under a line about an ask (the one that denies it, says it waits, a
-  watcher's, the one for a call an ALWAYS let through): a terminal
-  narrower than one of their lines wraps it, so its text can start a
-  row and read as a question or an answer of haest's. Only haest or a
-  mod writes a tool's name or a description; the command under a line
-  about an ask is the model's.
+- A command an ask holds (the model's) is drawn in numbered rows haest
+  wraps itself wherever a line of it would wrap, in the question and
+  under every line about the ask, so none of its text starts a row. In
+  the question, a description that would wrap after `Allow <tool>? `
+  goes under it in rows haest wraps after the indent. What is still
+  drawn as written, so a terminal narrower than one of its lines wraps
+  it and its text can start a row, reading as a question or an answer
+  of haest's: a tool's name after `Allow` (a cut one's start and end
+  too), and the tool's name and description in a line about an ask
+  (`Denied Bash: …`). Only haest or a mod writes those. A description's
+  own line can read `  Allow Bash? …`, after the indent, as any of its
+  lines could. haest-gui and an editor number a command for 80 columns,
+  the width of a line about an ask, not for their window's width.
 - In an editor's permission dialog, an edit's or a write's diff is the
   file's own text at the file's real path, as the editor needs them to
   show the change truly, and a file tool's call is located at that path

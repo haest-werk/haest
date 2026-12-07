@@ -327,13 +327,25 @@ pub mod __private {
     /// human for a call an earlier ALWAYS let through (`allowed_always_shown`
     /// where haest-cli shows its parts itself, cut to fit a terminal);
     /// `command_beside`, the command an ask shows beside its description,
-    /// and `command_under`, which draws it under a line about the ask,
-    /// each part a `Previewed`: text as `approval_preview` draws it.
+    /// and `command_under`, which draws it under a line about the ask as
+    /// [`shown`] draws it, numbered where a line would wrap. A tool's name
+    /// and a description go in as `Previewed`: text as `approval_preview`
+    /// draws it.
     pub mod text {
         pub use crate::text::{
             Previewed, allowed_always, allowed_always_shown, command_beside, command_under, hides,
             inert,
         };
+    }
+
+    /// An ask's text in the rows of a screen: cut to them with a count of
+    /// what is left out (`shown`), or in rows haest wraps itself after a
+    /// numbered gutter (`numbered`) or the indent (`block`), so no text an
+    /// ask holds starts a row. haest-cli draws its question and its lines
+    /// about an ask so; `command` and `whole_command` draw the command
+    /// under such a line, in every host, through `text::command_under`.
+    pub mod shown {
+        pub use crate::text::shown::*;
     }
 }
 

@@ -36,9 +36,10 @@ tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "ti
 tokio-util = { workspace = true }
 regex = "1"
 # How many columns a character draws in: `approval_preview` counts one that
-# draws in none (a combining mark) with the padding around it. Its `cjk`
-# feature (the East Asian widths) is not needed.
-unicode-width = { version = "0.2.3", default-features = false }
+# draws in none (a combining mark) with the padding around it, and the rows
+# an ask's text takes measure an ambiguous one as a CJK terminal draws it,
+# wide (`cjk`, the East Asian widths).
+unicode-width = { version = "0.2.3", default-features = false, features = ["cjk"] }
 
 [dev-dependencies]
 haest-core = { workspace = true, features = ["testing"] }

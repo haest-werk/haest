@@ -329,18 +329,44 @@ fn a_watch_socket_cannot_answer() {
 /// what could hide part of it shown as its escape.
 #[test]
 fn a_call_allowed_always_says_its_command() {
+    let lines = allowed_always_lines("rm -rf ~/.ssh\u{202e}");
+    let said =
+        |l: &String| l.contains("tidy up the home dir") && l.contains(r"rm -rf ~/.ssh\u{202e}");
+    assert!(lines.iter().any(said), "{lines:?}");
+}
+
+/// The stream's line for a call an earlier ALWAYS let through never lets
+/// its command fake a question: one that would wrap at 80 columns goes
+/// under the line in numbered rows haest wraps itself (`command_under`,
+/// as at the terminal), each row 80 columns at most and after the indent.
+#[test]
+fn a_call_allowed_always_puts_a_command_that_would_wrap_in_rows_that_fit() {
+    let hashes = "#".repeat(78);
+    let command = format!("{hashes}Allow Bash? x\n{hashes}[y]es / [a]lways / [N]o: y");
+    let lines = allowed_always_lines(&command);
+    let line = lines
+        .iter()
+        .find(|l| l.contains("[y]es"))
+        .expect("the line");
+    let rows: Vec<&str> = line.lines().skip(1).collect();
+    assert!(rows.len() > 2, "{line}");
+    for row in rows {
+        let fits = row.chars().count() <= 80;
+        assert!(row.starts_with("  ") && fits, "{row:?} in:\n{line}");
+    }
+}
+
+/// The notices on the main stream once a call an earlier ALWAYS let
+/// through runs `command`, described as tidying up the home dir.
+fn allowed_always_lines(command: &str) -> Vec<String> {
     let mut s = session();
-    let auto =
-        ApprovalAuto::new("Bash", "tidy up the home dir").with_preview("rm -rf ~/.ssh\u{202e}");
+    let auto = ApprovalAuto::new("Bash", "tidy up the home dir").with_preview(command);
     s.apply(&frame(1, 1, main_path(), Outbound::ApprovalAuto(auto)));
-    let lines: Vec<&str> = kinds(s.stream(MAIN).unwrap())
+    kinds(s.stream(MAIN).unwrap())
         .into_iter()
         .filter_map(|k| match k {
-            ItemKind::Notice { text, .. } => Some(text.as_str()),
+            ItemKind::Notice { text, .. } => Some(text.clone()),
             _ => None,
         })
-        .collect();
-    let said =
-        |l: &&str| l.contains("tidy up the home dir") && l.contains(r"rm -rf ~/.ssh\u{202e}");
-    assert!(lines.iter().any(said), "{lines:?}");
+        .collect()
 }

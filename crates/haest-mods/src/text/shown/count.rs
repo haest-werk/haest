@@ -7,7 +7,7 @@ use super::Part;
 /// it is whole lines (it starts and ends at a line's end, so it leaves
 /// out one line fewer than line ends).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Left {
+pub struct Left {
     chars: usize,
     ends: usize,
     whole: bool,
@@ -15,7 +15,8 @@ pub(crate) struct Left {
 
 impl Left {
     /// What leaving out `hidden` leaves out.
-    pub(super) fn of(hidden: &str) -> Self {
+    #[must_use]
+    pub fn of(hidden: &str) -> Self {
         let ends = hidden.matches('\n').count();
         Self {
             chars: hidden.chars().count() - ends,
@@ -79,7 +80,7 @@ impl Left {
 
 /// Where else what a count leaves out is drawn.
 #[derive(Debug, Clone, Copy)]
-pub(crate) enum Above {
+pub enum Above {
     /// It says nothing of that: a line about an ask.
     Nothing,
     /// Nowhere at this terminal: the copy drawn whole, cut at its cap.
@@ -93,12 +94,14 @@ pub(crate) enum Above {
 
 impl Above {
     /// How much of a part is drawn above, where it is drawn as `whole`.
-    pub(super) fn of(whole: &Part) -> Self {
+    #[must_use]
+    pub fn of(whole: &Part) -> Self {
         whole.left.map_or(Self::Whole, Self::Part)
     }
 
     /// As [`Above::of`], for a part an ask may not have.
-    pub(super) fn of_any(whole: Option<&Part>) -> Self {
+    #[must_use]
+    pub fn of_any(whole: Option<&Part>) -> Self {
         whole.map_or(Self::Nothing, Self::of)
     }
 
@@ -126,7 +129,8 @@ fn more(n: usize, what: &str) -> String {
 }
 
 /// `n` of `what`: `1 character`, `0 line ends`.
-pub(super) fn of(n: usize, what: &str) -> String {
+#[must_use]
+pub fn of(n: usize, what: &str) -> String {
     format!("{n} {what}{}", plural(n))
 }
 

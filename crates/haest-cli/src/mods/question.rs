@@ -43,20 +43,19 @@ fn asked(req: &ApprovalRequest, on: Screen) -> String {
     }
 }
 
-/// `parts` as the question draws them: the command indented, then
-/// `Allow <tool>? <what>`, each line after the first indented under it. A
-/// numbered part goes on lines of its own, as numbered: the command above
-/// `Allow`, the description under `Allow <tool>?`.
+/// `parts` as the question draws them: the command on lines of its own
+/// (indented, or in its own rows), then `Allow <tool>? <what>`, each line
+/// after the first indented under it. A description in rows of its own
+/// (numbered, or after the indent) goes under `Allow <tool>?`.
 fn drawn(parts: &Parts) -> String {
-    let (name, what) = (&parts.name.text, &parts.what);
-    let asked = if what.is_numbered() {
-        format!("{}\n{}", indented(&format!("Allow {name}?")), what.text)
+    let (name, what) = (parts.name.text(), &parts.what);
+    let asked = if what.own_rows() {
+        format!("{}\n{}", indented(&format!("Allow {name}?")), what.text())
     } else {
-        indented(&format!("Allow {name}? {}", what.text))
+        indented(&format!("Allow {name}? {}", what.text()))
     };
     match &parts.command {
-        Some(command) if command.is_numbered() => format!("{}\n{asked}", command.text),
-        Some(command) => format!("  {}\n{asked}", indented(&command.text)),
+        Some(command) => format!("{}\n{asked}", command.own_lines()),
         None => asked,
     }
 }

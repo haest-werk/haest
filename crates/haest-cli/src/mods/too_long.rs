@@ -1,9 +1,10 @@
 //! Asks too long for a screen, for the tests of every terminal surface
 //! that draws one, and how many rows of a screen a text takes.
 
+use haest::mods::__private::shown::BAR;
 use unicode_width::UnicodeWidthChar;
 
-use super::{Screen, shown::BAR};
+use super::Screen;
 use crate::markdown::{Span, keep};
 
 /// Descriptions too long for any screen, and what must show of each where
@@ -124,6 +125,31 @@ pub(crate) fn numbered_lines(text: &str) -> Vec<(usize, String)> {
         }
     }
     lines
+}
+
+/// A line of an ask's text that a terminal 80 wide wraps to start a row as
+/// a real question does (78 `#`, then `Allow Bash? …`), and one that
+/// wraps to start a row as its answer does.
+pub(crate) fn faking() -> (String, String) {
+    let hashes = "#".repeat(78);
+    (
+        format!("{hashes}Allow Bash? haest wants to run a command that deletes files"),
+        format!("{hashes}[y]es / [a]lways / [N]o: y"),
+    )
+}
+
+/// The two lines of [`faking`], as one text.
+pub(crate) fn faking_lines() -> String {
+    let (asks, answers) = faking();
+    format!("{asks}\n{answers}")
+}
+
+/// How many rows of `text`, on a terminal 80 wide ([`terminal_rows`]),
+/// start as a question does and as its answer does.
+pub(crate) fn asked_and_answered(text: &str) -> (usize, usize) {
+    let rows = terminal_rows(text, 80);
+    let starting = |with: &str| rows.iter().filter(|r| r.starts_with(with)).count();
+    (starting("Allow "), starting("[y]es"))
 }
 
 /// The lines of the copy drawn whole above what fits in question `q`:

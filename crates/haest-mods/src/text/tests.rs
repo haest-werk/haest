@@ -176,10 +176,28 @@ fn a_call_allowed_always_counts_its_padding() {
 #[test]
 fn a_command_shows_under_the_line_about_its_ask() {
     let line = "Allowed Bash (always): tidy up".to_owned();
-    let command = Previewed::of("cd ~\nrm -rf .ssh");
+    let command = shown::whole_command("cd ~\nrm -rf .ssh");
     let under = command_under(line.clone(), Some(&command));
     assert_eq!(under, format!("{line}\n  cd ~\n  rm -rf .ssh"));
     assert_eq!(command_under(line.clone(), None), line);
+}
+
+/// A command that would wrap on a terminal 80 wide goes under the line in
+/// numbered rows haest wraps itself: each row fits 80 columns and starts
+/// after the indent, so none of the command can start a row as a question
+/// or its answer does. haest-acp tells this line; haest-gui draws its own
+/// through `command_under` too.
+#[test]
+fn a_command_that_would_wrap_goes_under_the_line_in_rows_that_fit() {
+    let hashes = "#".repeat(78);
+    let command = format!("{hashes}Allow Bash? x\n{hashes}[y]es / [a]lways / [N]o: y");
+    let line = allowed_always("Bash", "tidy up", &command);
+    let rows: Vec<&str> = line.lines().skip(1).collect();
+    assert!(rows.len() > 2, "{line}");
+    for row in rows {
+        let fits = row.chars().count() <= 80;
+        assert!(row.starts_with("  ") && fits, "{row:?} in:\n{line}");
+    }
 }
 
 /// `inert` escapes only what a terminal acts on or what hides text: a tab,

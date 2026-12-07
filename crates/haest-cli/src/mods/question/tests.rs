@@ -206,41 +206,40 @@ fn a_command_too_long_for_the_screen_shows_whole_above_what_fits() {
 /// one row asks, and one is the answer's.
 #[test]
 fn a_command_cannot_fake_a_question_above_what_fits() {
-    let (asks, answers) = faking();
+    let (asks, answers) = too_long::faking();
     let mut lines: Vec<String> = (0..40).map(|n| format!("echo step {n}")).collect();
     (lines[10], lines[30]) = (asks, answers);
     let q = question(&ask(&lines.join("\n")), Screen::SMALLEST);
-    assert_eq!(asked_and_answered(&q), (1, 1), "{q}");
+    assert_eq!(too_long::asked_and_answered(&q), (1, 1), "{q}");
 }
 
 /// Nor can a command that fits: one that wraps is drawn in numbered rows
 /// haest wraps itself, as a cut one is, so none of it starts a row. The
-/// two lines of [`faking`] alone, which fit 80 by 24 uncut, start none.
+/// two lines of [`too_long::faking`] alone, which fit 80 by 24 uncut,
+/// start none.
 #[test]
 fn a_command_that_fits_cannot_fake_a_question() {
-    let (asks, answers) = faking();
-    let q = question(&ask(&format!("{asks}\n{answers}")), Screen::SMALLEST);
+    let q = question(&ask(&too_long::faking_lines()), Screen::SMALLEST);
     assert!(!q.contains('⟨'), "cut: {q}");
-    assert_eq!(asked_and_answered(&q), (1, 1), "{q}");
+    assert_eq!(too_long::asked_and_answered(&q), (1, 1), "{q}");
 }
 
-/// A line of a command that a terminal 80 wide wraps to start a row as a
-/// real question does (78 `#`, then `Allow Bash? …`), and one that wraps
-/// to start a row as its answer does.
-fn faking() -> (String, String) {
-    let hashes = "#".repeat(78);
-    (
-        format!("{hashes}Allow Bash? haest wants to run a command that deletes files"),
-        format!("{hashes}[y]es / [a]lways / [N]o: y"),
-    )
-}
-
-/// How many rows of `q`, on a terminal 80 wide, start as a question does
-/// and as its answer does.
-fn asked_and_answered(q: &str) -> (usize, usize) {
-    let rows = too_long::terminal_rows(q, 80);
-    let starting = |with: &str| rows.iter().filter(|r| r.starts_with(with)).count();
-    (starting("Allow "), starting("[y]es"))
+/// Nor can a description, which haest or a mod writes and the question
+/// draws as written: its first line is measured after `Allow <tool>? `,
+/// and one that a terminal would wrap there, or a line after it that
+/// would wrap, goes under `Allow <tool>?` in rows haest wraps itself,
+/// each after the indent. The two lines of [`too_long::faking`] as a
+/// description, or one line of 68 `#` that ends where `[y]es` would start
+/// a row of 80, start none.
+#[test]
+fn a_description_cannot_fake_a_question() {
+    let (_, answers) = too_long::faking();
+    let one = format!("{}{}", "#".repeat(68), &answers[78..]);
+    for description in [too_long::faking_lines(), one] {
+        let q = question(&ApprovalRequest::new("Bash", description), Screen::SMALLEST);
+        assert!(!q.contains('⟨'), "cut: {q}");
+        assert_eq!(too_long::asked_and_answered(&q), (1, 1), "{q}");
+    }
 }
 
 /// The copy drawn whole numbers each of its lines, and what fits numbers

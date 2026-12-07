@@ -6,27 +6,29 @@
 //! ([`Screen::of_stderr`]). When it cuts an ask it draws each part it cuts
 //! whole first ([`Parts::above`]), where the terminal's scrollback keeps
 //! it, under a heading of haest's own and in numbered rows haest wraps
-//! itself ([`numbered()`]), so nothing the ask holds can pass for a heading
+//! itself ([`numbered`]), so nothing the ask holds can pass for a heading
 //! or a question there. What fits numbers the start and the end it keeps
 //! of such a part the same way, and its count says what it leaves out is
 //! shown above. A line about an ask (the one that denies it, the one that
 //! says it waits, a watcher's, the one for a call an ALWAYS let through),
 //! its command under it, fits the smallest common screen, 80 by 24
-//! ([`about`]), as it goes to terminals of every size.
+//! ([`about`]), as it goes to terminals of every size. A command, which
+//! the model writes, is numbered wherever a line of it would wrap
+//! ([`drawn::command`]); a description, which haest or a mod writes, is
+//! drawn as written, on lines of its own where it would wrap after
+//! `Allow <tool>? ` ([`block`]). Either way no text an ask holds starts a
+//! row.
 
-mod count;
-mod numbered;
-mod rows;
-
+#[cfg(doc)]
+use haest::mods::approval_preview;
 use haest::mods::{
-    __private::text::{Previewed, allowed_always_shown, command_beside, command_under},
-    ApprovalRequest, approval_preview,
-};
-
-use self::{
-    count::{Above, Left, count, of},
-    numbered::numbered,
-    rows::{INDENT, drawn_rows, first_row_empty, head_end, tail_start},
+    __private::{
+        shown::{
+            self as drawn, ABOUT_COLS, Above, INDENT, Part, block, cells, numbered, of, shown,
+        },
+        text::{Previewed, allowed_always_shown, command_beside, command_under},
+    },
+    ApprovalRequest,
 };
 
 /// The screen an ask is drawn on, in columns and rows.
@@ -38,13 +40,13 @@ pub(crate) struct Screen {
 
 impl Screen {
     /// The smallest common screen, 80 by 24.
-    pub(crate) const SMALLEST: Self = Self::new(80, 24);
+    pub(crate) const SMALLEST: Self = Self::new(ABOUT_COLS, 24);
 
     /// A screen `cols` wide and `rows` tall; [`Self::SMALLEST`]'s size for
     /// what it does not say (0).
     pub(crate) const fn new(cols: usize, rows: usize) -> Self {
         Self {
-            cols: if cols == 0 { 80 } else { cols },
+            cols: if cols == 0 { ABOUT_COLS } else { cols },
             rows: if rows == 0 { 24 } else { rows },
         }
     }
@@ -105,39 +107,6 @@ const ALLOW: usize = 6;
 /// at most.
 const ABOUT_NAME: usize = 8;
 
-/// What ends a numbered row's gutter, between its line's number and its
-/// text: `  12 │ rm -rf ./build`.
-pub(crate) const BAR: &str = " │ ";
-
-/// One part of an ask (its tool's name, its description, its command) as
-/// drawn: whole, or cut.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Part {
-    /// What is drawn of it.
-    pub(crate) text: String,
-    /// What it leaves out, when it is cut.
-    left: Option<Left>,
-    /// The rows it takes.
-    rows: usize,
-    /// The lines of the whole text, as [`approval_preview`] draws it.
-    lines: usize,
-    /// It is drawn in numbered rows ([`numbered()`]).
-    numbered: bool,
-}
-
-impl Part {
-    /// It leaves something out.
-    pub(crate) fn cut(&self) -> bool {
-        self.left.is_some()
-    }
-
-    /// It is drawn in numbered rows, each line's first row after its
-    /// number ([`numbered()`]), so it goes on lines of its own.
-    pub(crate) fn is_numbered(&self) -> bool {
-        self.numbered
-    }
-}
-
 /// An ask's parts as drawn: the command it holds beside its description
 /// ([`command_beside`]), its tool's name, and its description.
 #[derive(Debug)]
@@ -179,20 +148,15 @@ impl Parts {
         ];
         let cut = parts.into_iter().filter_map(|(called, whole, fit)| {
             let whole = whole.filter(|_| fit.is_some_and(Part::cut))?;
-            Some(format!("{}\n{}", heading(called, whole), whole.text))
+            Some(format!("{}\n{}", heading(called, whole), whole.text()))
         });
         cut.collect::<Vec<_>>().join("\n")
-    }
-
-    /// What is drawn of the command, when the ask holds one.
-    fn command(&self) -> Option<Previewed> {
-        self.command.as_ref().map(|c| Previewed::of(&c.text))
     }
 
     /// `line`, about the ask, with its command under it
     /// ([`command_under`]).
     pub(crate) fn under(&self, line: String) -> String {
-        command_under(line, self.command().as_ref())
+        command_under(line, self.command.as_ref())
     }
 }
 
@@ -216,7 +180,7 @@ pub(crate) fn about(req: &ApprovalRequest) -> Parts {
 /// `⟨the whole command, 18 lines⟩`, or, cut at [`ABOVE`],
 /// `⟨the command, 9000 lines, cut⟩`.
 fn heading(called: &str, whole: &Part) -> String {
-    let lines = of(whole.lines, "line");
+    let lines = of(whole.lines(), "line");
     if whole.cut() {
         format!("⟨the {called}, {lines}, cut⟩")
     } else {
@@ -227,13 +191,16 @@ fn heading(called: &str, whole: &Part) -> String {
 /// How [`layout`] draws an ask's parts.
 #[derive(Clone, Copy)]
 enum How<'w> {
-    /// As a line about the ask: cut, if need be, where they stand.
+    /// As a line about the ask: cut, if need be, where they stand, and a
+    /// command numbered where a line of it would wrap.
     About,
-    /// Whole, above what fits: each in numbered rows ([`numbered()`]).
+    /// Whole, above what fits: each in numbered rows ([`numbered`]).
     Whole,
     /// What fits, under `Parts` drawn whole: a description or a command
     /// that does not fit is cut in numbered rows, as it is numbered above,
-    /// and a command that wraps is numbered whole.
+    /// a command that wraps is numbered whole, and a description that
+    /// would wrap after `Allow <tool>? ` goes on lines of its own
+    /// ([`described`]).
     Fit(&'w Parts),
 }
 
@@ -242,10 +209,10 @@ enum How<'w> {
 pub(crate) fn allowed(req: &ApprovalRequest) -> String {
     let parts = about(req);
     let (tool, what) = (
-        Previewed::of(&parts.name.text),
-        Previewed::of(&parts.what.text),
+        Previewed::of(parts.name.text()),
+        Previewed::of(parts.what.text()),
     );
-    allowed_always_shown(&tool, &what, parts.command().as_ref())
+    allowed_always_shown(&tool, &what, parts.command.as_ref())
 }
 
 /// `req`'s parts in `rows` rows `cols` wide: its tool's name first (at most
@@ -273,39 +240,32 @@ fn layout(
             Above::of_any(w.command.as_ref()),
         ),
     };
-    // A part as `how` draws it. What fits numbers a part `numbers` says
-    // to, drawn plain: a cut description or command (they go on lines of
-    // their own), and a command that wraps, so a terminal wraps none of
-    // it to start a row. A tool's name stays where it stands, after
-    // `Allow`.
-    let part = |text: &str, rows, first, above, numbers: fn(&Part) -> bool| match how {
-        How::Whole => numbered(text, rows, cols, above),
-        How::Fit(_) => {
-            let plain = shown(text, rows, cols, first, above);
-            if numbers(&plain) {
-                numbered(text, rows, cols, above)
-            } else {
-                plain
-            }
-        }
-        How::About => shown(text, rows, cols, first, above),
-    };
     // The rows kept for the parts after the name.
     let later = 1 + usize::from(command.is_some());
     let mut left = rows.max(later + 1);
     let name_rows = caps.name.min(left - later);
-    let name = part(&req.tool_name, name_rows, name_at, name_above, |_| false);
-    left = left.saturating_sub(name.rows).max(later);
+    let name = match how {
+        How::Whole => numbered(&req.tool_name, name_rows, cols, name_above),
+        // A tool's name stays where it stands, after `Allow` or the line's
+        // own words.
+        _ => shown(&req.tool_name, name_rows, cols, name_at, name_above),
+    };
+    left = left.saturating_sub(name.rows()).max(later);
     let what_rows = match command {
         Some(_) => caps.beside.min(left - 1),
         None => left,
     };
-    let what = part(&req.description, what_rows, INDENT, what_above, Part::cut);
-    left = left.saturating_sub(what.rows).max(1);
-    // Every line of the command is drawn after the indent, as measured,
-    // so a line that wraps is known.
-    let wraps = |command: &Part| command.cut() || command.rows > command.lines;
-    let command = command.map(|c| part(c, left, INDENT, command_above, wraps));
+    let description = &req.description;
+    let what = match how {
+        How::Whole => numbered(description, what_rows, cols, what_above),
+        How::Fit(_) => described(description, what_rows, cols, &name, what_above),
+        How::About => shown(description, what_rows, cols, INDENT, what_above),
+    };
+    left = left.saturating_sub(what.rows()).max(1);
+    let command = command.map(|c| match how {
+        How::Whole => numbered(c, left, cols, command_above),
+        _ => drawn::command(c, left, cols, command_above),
+    });
     Parts {
         command,
         name,
@@ -313,52 +273,22 @@ fn layout(
     }
 }
 
-/// `text`, a tool's name, a description or a command an ask holds, as a
-/// terminal shows it: [`approval_preview`], cut to at most `rows` rows
-/// `cols` wide, its first line after `first` columns and the rest after
-/// the [`INDENT`] ([`rows::row_starts`]). A longer one keeps what fits of
-/// its start in the larger half of the rows its count leaves, and of its
-/// end in the rest, and says on a line of its own between them what it
-/// leaves out ([`count()`]). In fewer rows than its count takes, it is its
-/// count alone.
-fn shown(text: &str, rows: usize, cols: usize, first: usize, above: Above) -> Part {
-    let text = approval_preview(text);
-    let lines = text.matches('\n').count() + 1;
-    let taken = drawn_rows(&text, cols, first, INDENT);
-    let whole = |text: String| Part {
-        text,
-        left: None,
-        rows: taken,
-        lines,
-        numbered: false,
-    };
-    if taken <= rows {
-        return whole(text);
-    }
-    let at = first.max(INDENT);
-    let counted = |left: Left| drawn_rows(&count(left, above), cols, at, INDENT);
-    let longest = Left::longest(&text).into_iter().map(counted).max();
-    let room = rows.saturating_sub(longest.unwrap_or(1));
-    // A first row its first word does not fit holds nothing of the start.
-    let lost = usize::from(first_row_empty(&text, cols, first));
-    let tail = room.saturating_sub(lost) / 2;
-    let start = head_end(&text, room - tail, cols, first, INDENT);
-    let end = tail_start(&text, tail, cols, INDENT).max(start);
-    let hidden = &text[start..end];
-    if hidden.is_empty() || hidden == "\n" {
-        return whole(text);
-    }
-    let left = Left::of(hidden);
-    let said = count(left, above);
-    let pieces = [&text[..start], said.as_str(), &text[end..]];
-    let pieces: Vec<&str> = pieces.into_iter().filter(|p| !p.is_empty()).collect();
-    let drawn = pieces.join("\n");
-    Part {
-        rows: drawn_rows(&drawn, cols, first, INDENT),
-        text: drawn,
-        left: Some(left),
-        lines,
-        numbered: false,
+/// `text`, an ask's description, as the question draws it after `name`,
+/// its tool's name as drawn there, in at most `rows` rows `cols` wide:
+/// as written on the row of `Allow <tool>? `, measured from where it
+/// starts there, when its first line fits the rest of that row and no
+/// line of it wraps; else on lines of its own under it, in rows haest
+/// wraps after the indent ([`block`]), numbered when it is cut. haest or a
+/// mod writes a description, so it keeps to its words; none of them starts
+/// a row.
+fn described(text: &str, rows: usize, cols: usize, name: &Part, above: Above) -> Part {
+    // Where the description starts, when `Allow <tool>? ` takes one row.
+    let one_row = name.rows() == 1 && name.lines() == 1 && !name.cut();
+    let at = one_row.then(|| ALLOW + name.text().chars().map(cells).sum::<usize>() + 2);
+    let inline = at.map(|at| shown(text, rows, cols, at, above));
+    match inline {
+        Some(inline) if !inline.cut() && inline.rows() == inline.lines() => inline,
+        _ => block(text, rows, cols, above),
     }
 }
 

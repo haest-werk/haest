@@ -416,6 +416,22 @@ fn a_call_allowed_always_shows_its_command() {
     }
 }
 
+/// A watcher's line for an approval ask, and the line for a call an earlier
+/// ALWAYS let through, never let the command under them fake a question:
+/// one that would wrap is drawn in numbered rows haest wraps itself. The
+/// two lines of [`too_long::faking`] start no row as a question or its
+/// answer does on a terminal 80 wide.
+#[test]
+fn no_line_a_watcher_draws_lets_a_command_fake_a_question() {
+    let command = too_long::faking_lines();
+    let asked = ApprovalAsk::new(1, "Bash", too_long::TIDY, command.clone());
+    let auto = ApprovalAuto::new("Bash", too_long::TIDY).with_preview(command);
+    let frames = [Outbound::ApprovalAsk(asked), Outbound::ApprovalAuto(auto)];
+    let drawn = frames.map(|frame| watched(vec![frame]));
+    let faked = drawn.each_ref().map(|d| too_long::asked_and_answered(d));
+    assert_eq!(faked, [(0, 0); 2], "{}", drawn.join("\n\n"));
+}
+
 /// The line for a call an earlier ALWAYS let through hides nothing of it
 /// either, at a watcher as at the conversation's own terminal.
 #[test]

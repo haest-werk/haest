@@ -116,7 +116,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             // is its own question, drawn as one, and given up with it.
             (Outbound::ApprovalAsk(a), _) if self.watching => {
                 let parts = about(&asked(&a.tool_name, &a.description, &a.preview));
-                let (tool, what, ask) = (&parts.name.text, &parts.what.text, a.ask);
+                let (tool, what, ask) = (parts.name.text(), parts.what.text(), a.ask);
                 let line = format!("{tool} asks for approval: {what} (ask {ask})");
                 self.notice(Level::Warning, &parts.under(line));
             }

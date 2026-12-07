@@ -1995,9 +1995,12 @@ terminal's question apart from an approval (Fixes, below).
   one of 78 `#` then `[y]es / [a]lways / [N]o: y`, drew a question and
   its answer right above the real one on a terminal 80 wide. The
   question now draws such a command in numbered rows haest wraps
-  itself, as it draws one it cuts. A tool's name and a description,
-  which haest or a mod writes, are still drawn as written
-  (docs/limitations.md).
+  itself, as it draws one it cuts. A description wrapped the same way.
+  haest or a mod writes it, so it keeps to its words, but its first line
+  is now measured where it starts, after `Allow <tool>? `: one that
+  would wrap there, or with a later line that would wrap, goes on lines
+  of its own under `Allow <tool>?`, in rows haest wraps after the
+  indent. A tool's name is still drawn as written (docs/limitations.md).
 - haest-cli, haest-acp and haest-gui: the lines about an ask showed its
   tool's name and description, never the command it held beside them:
   a watcher's line (`haest ctl events`, `haest attach`), the line that
@@ -2007,8 +2010,13 @@ terminal's question apart from an approval (Fixes, below).
   dir` that ran `rm -rf ~/.ssh` showed only `Allowed Bash (always): tidy
   up the home dir`. Each now draws the command under the line,
   indented as the question indents it, cut at the terminal to fit 80 by
-  24 as the question cuts it. The stream's `approval_auto` frame now
-  carries the command (`ApprovalAuto::preview`, Added).
+  24 as the question cuts it. A command with a line that would wrap on
+  80 columns, or one cut, goes in numbered rows haest wraps itself, at
+  the terminal, in the editor and in haest-gui alike, so none of it
+  starts a row: under each of these lines, a line of 78 `#` then
+  `[y]es / [a]lways / [N]o: y` drew an answer of its own. The stream's
+  `approval_auto` frame now carries the command (`ApprovalAuto::preview`,
+  Added).
 - haest-cli: text kept as written in the pane (a command, code, tool
   output) left a blank row after a word that filled a row when a space
   came right after it: `xxxx yyyy zzzz` in rows of 4 drew `xxxx`, an

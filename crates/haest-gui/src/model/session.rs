@@ -3,7 +3,10 @@
 use std::collections::BTreeMap;
 
 use haest::core::{LoopEvent, messages::Message};
-use haest::mods::__private::text::{Previewed, command_beside, command_under};
+use haest::mods::__private::{
+    shown::whole_command,
+    text::{command_beside, command_under},
+};
 use haest::mods::approval_preview;
 use haest::session::{Body, Frame};
 use haest::wire::{Access, Answer, Answerer, AskKind, Level, Outbound, State};
@@ -348,8 +351,9 @@ impl SessionModel {
                     approval_preview(&a.tool_name),
                     approval_preview(&a.description),
                 );
-                // The command it runs, as its ask's panel showed it.
-                let command = command_beside(&a.preview, &a.description).map(Previewed::of);
+                // The command it runs, as its ask's panel showed it,
+                // numbered where a line would wrap, as at the terminal.
+                let command = command_beside(&a.preview, &a.description).map(whole_command);
                 let said = format!("{tool}: allowed by an earlier always ({what})");
                 let line = command_under(said, command.as_ref());
                 let on = self.lines_on(a.subagent.as_deref(), agent);

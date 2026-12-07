@@ -6,12 +6,13 @@ use unicode_width::UnicodeWidthChar;
 /// The columns before each line of an ask but its first where it is drawn:
 /// the question indents every line but the first by 2. A row may break
 /// after them, so a word too long for the rest of the row starts the next.
-pub(super) const INDENT: usize = 2;
+pub const INDENT: usize = 2;
 
 /// The columns `c` takes: what `unicode-width` gives it where an ambiguous
 /// one is wide (a CJK terminal draws it in 2), and at least 1 (a mark it
 /// measures as none draws in one where it has nothing to draw on).
-pub(super) fn cells(c: char) -> usize {
+#[must_use]
+pub fn cells(c: char) -> usize {
     c.width_cjk().map_or(1, |w| w.clamp(1, 2))
 }
 
@@ -27,7 +28,8 @@ pub(super) fn cells(c: char) -> usize {
 /// leaves it empty: its start is 0 twice. With none before it, it fills
 /// the row. A prefix of the rows is how the text up to their end is
 /// drawn: [`super::shown`] cuts only where a row starts.
-pub(super) fn row_starts(line: &str, cols: usize, first: usize) -> Vec<usize> {
+#[must_use]
+pub fn row_starts(line: &str, cols: usize, first: usize) -> Vec<usize> {
     let mut starts = vec![0];
     // Columns used, and where the row may break: right after its last
     // space (the columns before the line's, if any, to start with), with
@@ -71,7 +73,8 @@ pub(super) fn first_row_empty(text: &str, cols: usize, first: usize) -> bool {
 /// The rows `text` takes `cols` wide, its first line after `first`
 /// columns and every other after `rest` (the [`INDENT`] in a question,
 /// none after a numbered row's gutter).
-pub(super) fn drawn_rows(text: &str, cols: usize, first: usize, rest: usize) -> usize {
+#[must_use]
+pub fn drawn_rows(text: &str, cols: usize, first: usize, rest: usize) -> usize {
     let at = |n: usize| if n == 0 { first } else { rest };
     let rows = text.split('\n').enumerate();
     rows.map(|(n, line)| row_starts(line, cols, at(n)).len())

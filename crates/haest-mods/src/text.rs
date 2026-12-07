@@ -3,11 +3,14 @@
 //! of its escape every text a terminal draws goes through ([`inert`]).
 
 mod preview;
+pub(crate) mod shown;
 
 pub use preview::approval_preview;
 use std::borrow::Cow;
 
 use unicode_width::UnicodeWidthChar;
+
+use self::shown::{Part, whole_command};
 
 /// `text`, an approval ask's tool name, description or preview, as a front
 /// end draws it for the human to decide on: what could hide or reorder
@@ -127,14 +130,14 @@ impl Previewed {
 }
 
 /// The line for a call an earlier ALWAYS let through without asking: the
-/// ask's tool name and description, which may hold the command, then the
-/// command it holds beside its description ([`command_beside`] of its
-/// `preview`) under it ([`command_under`]), each [`Previewed`]. Each part
-/// is counted before it is escaped: an escape is no padding, so a line
-/// made of escapes can no longer be.
+/// ask's tool name and description, which may hold the command, each
+/// [`Previewed`], then the command it holds beside its description
+/// ([`command_beside`] of its `preview`) under it ([`command_under`]),
+/// whole ([`whole_command`]). Each part is counted before it is escaped:
+/// an escape is no padding, so a line made of escapes can no longer be.
 #[must_use]
 pub fn allowed_always(tool_name: &str, description: &str, preview: &str) -> String {
-    let command = command_beside(preview, description).map(Previewed::of);
+    let command = command_beside(preview, description).map(whole_command);
     let (tool, what) = (Previewed::of(tool_name), Previewed::of(description));
     allowed_always_shown(&tool, &what, command.as_ref())
 }
@@ -143,18 +146,16 @@ pub fn allowed_always(tool_name: &str, description: &str, preview: &str) -> Stri
 /// command a host already draws: haest-cli cuts them to fit a terminal
 /// too.
 #[must_use]
-pub fn allowed_always_shown(
-    tool: &Previewed,
-    what: &Previewed,
-    command: Option<&Previewed>,
-) -> String {
+pub fn allowed_always_shown(tool: &Previewed, what: &Previewed, command: Option<&Part>) -> String {
     let (tool, what) = (tool.as_str(), what.as_str());
     command_under(format!("Allowed {tool} (always): {what}"), command)
 }
 
 /// `line`, about an ask, then the `command` it holds on lines of their own
-/// under it, each indented by 2, as the terminal's question indents a
-/// command.
+/// under it ([`Part::own_lines`]): as written, each line indented by 2 as
+/// the terminal's question indents a command, or, where a line would wrap,
+/// in numbered rows haest wraps itself ([`shown::command`]), so a terminal
+/// wraps none of it to start a row that reads as a question of haest's.
 ///
 /// A command as it was written does not go in:
 ///
@@ -167,16 +168,16 @@ pub fn allowed_always_shown(
 /// Only as a host draws it:
 ///
 /// ```
-/// use haest_mods::__private::text::{Previewed, command_under};
+/// use haest_mods::__private::{shown::whole_command, text::command_under};
 ///
-/// let command = Previewed::of("rm -rf ~\u{202e}");
+/// let command = whole_command("rm -rf ~\u{202e}");
 /// let line = command_under("Allowed Bash (always): tidy".into(), Some(&command));
 /// assert_eq!(line, "Allowed Bash (always): tidy\n  rm -rf ~\\u{202e}");
 /// ```
 #[must_use]
-pub fn command_under(line: String, command: Option<&Previewed>) -> String {
+pub fn command_under(line: String, command: Option<&Part>) -> String {
     match command {
-        Some(command) => format!("{line}\n  {}", command.as_str().replace('\n', "\n  ")),
+        Some(command) => format!("{line}\n{}", command.own_lines()),
         None => line,
     }
 }

@@ -1,4 +1,9 @@
-use super::{rows::row_starts, *};
+use haest::mods::{
+    __private::shown::{BAR, Left, drawn_rows, row_starts},
+    approval_preview,
+};
+
+use super::*;
 use crate::{
     markdown::{Span, keep},
     mods::too_long::{self, numbers},
@@ -11,7 +16,9 @@ const COLS: usize = ON.cols;
 /// `text` cut to `rows` rows of [`ON`], its first line after the
 /// [`INDENT`], nothing drawn above it.
 fn cut(text: &str, rows: usize) -> String {
-    shown(text, rows, COLS, INDENT, Above::Nothing).text
+    shown(text, rows, COLS, INDENT, Above::Nothing)
+        .text()
+        .to_owned()
 }
 
 /// The rows `text` takes on a screen `cols` wide, as [`shown`] measures
@@ -84,7 +91,7 @@ fn rows_are_at_least_what_the_pane_and_a_terminal_take() {
     for line in wrapping_badly() {
         for cols in [COLS, 100, 40, 20] {
             let pane = in_the_pane(&line, cols);
-            let anywhere = (INDENT + line.chars().map(rows::cells).sum::<usize>()).div_ceil(cols);
+            let anywhere = (INDENT + line.chars().map(cells).sum::<usize>()).div_ceil(cols);
             let counted = row_starts(&line, cols, INDENT).len();
             assert!(counted >= pane, "{counted} < {pane} in the pane: {line}");
             assert!(counted >= anywhere, "{counted} < {anywhere}: {line}");
@@ -180,28 +187,28 @@ fn every_line_fits_the_rows() {
         for cols in [COLS, 100, 40, 20] {
             for (budget, first) in [(4, ALLOW), (9, INDENT), (45, ALLOW)] {
                 let drawn = shown(&line, budget, cols, first, Above::Whole);
-                let taken = drawn_rows(&drawn.text, cols, first, INDENT);
+                let taken = drawn_rows(drawn.text(), cols, first, INDENT);
                 assert!(
                     taken <= budget,
                     "{taken} rows of {budget}, {cols} wide: {}",
-                    drawn.text
+                    drawn.text()
                 );
-                assert_eq!(drawn.rows, taken);
-                let pane: usize = drawn.text.split('\n').map(|l| in_the_pane(l, cols)).sum();
-                assert!(pane <= budget, "{pane} rows in the pane: {}", drawn.text);
+                assert_eq!(drawn.rows(), taken);
+                let pane: usize = drawn.text().split('\n').map(|l| in_the_pane(l, cols)).sum();
+                assert!(pane <= budget, "{pane} rows in the pane: {}", drawn.text());
                 // 4 rows 20 wide hold the count (3 rows there) and no more.
                 if cols >= 40 || budget > 4 {
                     let start = line.split(' ').next().unwrap_or_default();
                     let start =
                         &start[..start.char_indices().nth(2).map_or(start.len(), |(i, _)| i)];
                     let at = format!("{budget} rows {cols} wide after {first}");
-                    assert!(drawn.text.starts_with(start), "{at}: {}", drawn.text);
+                    assert!(drawn.text().starts_with(start), "{at}: {}", drawn.text());
                 }
                 if drawn.cut() {
-                    counts_truly(&line, &drawn.text);
+                    counts_truly(&line, drawn.text());
                 }
                 // A line about an ask hands its cut on as `Previewed`.
-                assert_eq!(Previewed::of(&drawn.text).as_str(), drawn.text);
+                assert_eq!(Previewed::of(drawn.text()).as_str(), drawn.text());
             }
         }
     }
@@ -231,7 +238,7 @@ fn a_count_says_how_much_of_what_it_leaves_out_is_above() {
     let text = "x".repeat(9000);
     let nowhere = Left::of(&format!("\n{}\n", vec!["y"; 1234].join("\n")));
     let said = [Above::Nothing, Above::Whole, Above::Part(nowhere)]
-        .map(|above| shown(&text, 9, COLS, INDENT, above).text);
+        .map(|above| shown(&text, 9, COLS, INDENT, above).text().to_owned());
     assert!(!said[0].contains("above"), "{}", said[0]);
     assert!(said[1].contains("shown above"), "{}", said[1]);
     assert!(
@@ -261,14 +268,14 @@ fn numbered_rows_keep_to_the_screen_and_read_back() {
             for budget in [4, 9, 45, 500] {
                 let drawn = numbered(&text, budget, cols, Above::Whole);
                 let at = format!("{budget} rows {cols} wide");
-                let taken = too_long::rows(&drawn.text, cols);
-                assert!(taken <= budget, "{at}: {taken} rows: {}", drawn.text);
-                assert_eq!(drawn.rows, taken, "{at}");
-                for row in drawn.text.split('\n').filter(|r| r.contains(BAR)) {
-                    let wide: usize = row.chars().map(rows::cells).sum();
+                let taken = too_long::rows(drawn.text(), cols);
+                assert!(taken <= budget, "{at}: {taken} rows: {}", drawn.text());
+                assert_eq!(drawn.rows(), taken, "{at}");
+                for row in drawn.text().split('\n').filter(|r| r.contains(BAR)) {
+                    let wide: usize = row.chars().map(cells).sum();
                     assert!(wide <= cols, "{at}: {wide} columns: {row}");
                 }
-                reads_back(&preview, &drawn.text);
+                reads_back(&preview, drawn.text());
             }
         }
     }

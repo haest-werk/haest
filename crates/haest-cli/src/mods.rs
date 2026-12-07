@@ -62,7 +62,7 @@ impl TermPrompter {
     async fn ask(&self, req: &ApprovalRequest, approval: Option<u64>) -> ApprovalAnswer {
         if let Err(why) = self.interactive {
             let parts = about(req);
-            let (tool, what) = (&parts.name.text, &parts.what.text);
+            let (tool, what) = (parts.name.text(), parts.what.text());
             self.ui.refused(&parts.under(format!(
                 "Denied {tool}: {what} -- approval needed and {why} (--approvals=false turns approvals off)."
             )));
@@ -88,7 +88,7 @@ pub(crate) async fn at_the_terminal<'a>(
     ask: impl FnOnce(&str, Asked) -> Answering<'a>,
 ) -> ApprovalAnswer {
     let parts = about(req);
-    let (tool, what) = (&parts.name.text, &parts.what.text);
+    let (tool, what) = (parts.name.text(), parts.what.text());
     let waiting = |when: &str| {
         say(&parts.under(format!(
             "{tool} waits for your approval: {what} -- {when}."
@@ -354,5 +354,34 @@ mod tests {
             too_long::shows_command(&notice(&mut stream).await, start, end);
             asking.abort();
         }
+    }
+
+    /// No line about an ask lets the command under it fake a question: a
+    /// command that would wrap is drawn in numbered rows haest wraps
+    /// itself, so none of it starts a row. Under the line that denies an
+    /// ask, the one that says it waits and the one for a call an ALWAYS let
+    /// through, the two lines of [`too_long::faking`] start no row as a
+    /// question or its answer does on a terminal 80 wide.
+    #[tokio::test]
+    async fn no_line_about_an_ask_lets_its_command_fake_a_question() {
+        let req = ApprovalRequest::new("Bash", too_long::TIDY)
+            .with_input_preview(too_long::faking_lines());
+        let (_ui, refusing, mut stream) = terminal(Err(NoTerminal::Stdin));
+        assert_eq!(refusing.prompt(&req).await, ApprovalAnswer::Deny);
+        let denied = notice(&mut stream).await;
+
+        let (_ui, allowing, mut stream) = terminal(Ok(()));
+        allowing.auto_approved(&req);
+        let allowed = notice(&mut stream).await;
+
+        let (ui, waiting, mut stream) = terminal(Ok(()));
+        let _reading = ui.reader.stdin().lock().await;
+        let asking = tokio::spawn(async move { waiting.prompt(&req).await });
+        let waits = notice(&mut stream).await;
+        asking.abort();
+
+        let lines = [denied, allowed, waits];
+        let faked = lines.each_ref().map(|l| too_long::asked_and_answered(l));
+        assert_eq!(faked, [(0, 0); 3], "{}", lines.join("\n\n"));
     }
 }
