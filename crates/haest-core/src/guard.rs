@@ -52,8 +52,6 @@ use crate::{
     tool::ToolOutput,
 };
 
-const CONTINUE: &str = "Post a message to continue; the turn caps reset each turn.";
-
 /// One cap, as the stop reads it.
 struct Gauge {
     used: f64,
@@ -168,8 +166,12 @@ impl TurnGuard {
     }
 
     /// The stop for the cap `g` reached, the host's remedy for it added.
+    /// Nothing in it speaks to a person: an agent reads it too (a
+    /// subagent's stop is its parent's result), so how a person goes on is
+    /// the person's UI's to say (the `haest` command's renderer says a
+    /// message goes on under fresh turn caps).
     fn stop_at(&self, g: &Gauge) -> Stop {
-        let text = format!("Turn stopped: {} {CONTINUE}", g.stop);
+        let text = format!("Turn stopped: {}", g.stop);
         Stop {
             text: self.remedies.add_to(text, g.limit),
             limit: Some(g.limit),

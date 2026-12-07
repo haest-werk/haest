@@ -95,6 +95,21 @@ fn a_failed_turn_shows_its_error_once() {
     assert_eq!(err.matches("503 from the provider").count(), 1, "{err}");
 }
 
+/// A turn a turn cap stopped tells the human how to go on (the agent's own
+/// stop text does not: a subagent's is its parent's result); another stop
+/// does not.
+#[test]
+fn a_turn_a_turn_cap_stopped_says_a_message_goes_on() {
+    let stopped = |limit| {
+        let mut end = haest::TurnOutcome::error(StopReason::MaxTokens, "Turn stopped: capped.");
+        end.limit = Some(limit);
+        render(false, &[LoopEvent::turn_end(end, Usage::default(), 1)]).1
+    };
+    let hint = "Post a message to continue; the turn caps reset each turn.";
+    assert!(stopped(haest::core::remedy::Limit::TurnSteps(3)).contains(hint));
+    assert!(!stopped(haest::core::remedy::Limit::RequestTokens(9)).contains(hint));
+}
+
 /// A failed model call says what to do about it when its kind says: a spent
 /// key limit is said to be one, not a rate limit.
 #[test]

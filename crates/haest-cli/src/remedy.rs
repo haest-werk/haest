@@ -41,6 +41,22 @@ pub(crate) fn fault(kind: ErrorKind) -> Option<&'static str> {
     })
 }
 
+/// How the human goes on from a turn `limit` stopped, when it is a turn
+/// cap: the next message is a new turn under fresh caps. Said by the
+/// renderer only, never in the stop's own text, which an agent reads too
+/// (a subagent's stop is its parent's result).
+pub(crate) fn goes_on(limit: Limit) -> Option<&'static str> {
+    matches!(
+        limit,
+        Limit::TurnSteps(_)
+            | Limit::TurnTime(_)
+            | Limit::TurnUsd(_)
+            | Limit::TurnTokens(_)
+            | Limit::Repeats(_)
+    )
+    .then_some("Post a message to continue; the turn caps reset each turn.")
+}
+
 /// What the human can do about `limit` here; None for a limit with no way
 /// past it. With `slash` false, no slash command is named. `from` is where
 /// the limit's setting got its value.

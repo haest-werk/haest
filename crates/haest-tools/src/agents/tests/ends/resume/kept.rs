@@ -20,11 +20,12 @@ use super::{
 };
 use crate::agents::{AgentError, AgentRef, MAIN_AGENT};
 
-/// With the default settings a capped member is not kept: its result says
-/// nothing of a resume, SendMessage reads as it always did, and a message
-/// to the member is refused as finished.
+/// With the default settings a capped member is not kept: its result
+/// invites no message at all (no resume, no SendMessage, and not the
+/// person's "post a message" either), SendMessage reads as it always did,
+/// and a message to the member is refused as finished.
 #[tokio::test(start_paused = true)]
-async fn with_the_default_settings_a_capped_member_is_not_resumable_and_its_result_says_nothing_of_it()
+async fn with_the_default_settings_a_capped_member_is_not_resumable_and_its_result_invites_no_message()
  {
     let caps = SubagentCaps {
         steps: 3,
@@ -36,7 +37,7 @@ async fn with_the_default_settings_a_capped_member_is_not_resumable_and_its_resu
     assert!(results[0].1, "capped is an error result: {}", results[0].0);
     let capped = results[0].0.to_lowercase();
     assert!(
-        !capped.contains("resum") && !capped.contains("sendmessage"),
+        !capped.contains("resum") && !capped.contains("message"),
         "{}",
         results[0].0
     );

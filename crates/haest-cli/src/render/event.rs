@@ -5,7 +5,7 @@
 
 use std::io::Write;
 
-use haest::{AssistantMessage, LoopEvent, StopReason};
+use haest::{AssistantMessage, LoopEvent, StopReason, core::remedy::Limit};
 
 use super::{PROMPT, Renderer, Tone, program_status::Status};
 use crate::anvil;
@@ -71,8 +71,11 @@ impl<O: Write, E: Write> Renderer<O, E> {
             LoopEvent::Assistant { message } => self.assistant(message),
             LoopEvent::User { message } if self.watching => self.user(&message.content),
             LoopEvent::TurnEnd {
-                stop_reason, error, ..
-            } => self.turn_end(*stop_reason, error.as_deref()),
+                stop_reason,
+                error,
+                limit,
+                ..
+            } => self.turn_end(*stop_reason, error.as_deref(), *limit),
             // A model call shows in the spinner, the human typed the input,
             // and a kind newer than this terminal is not shown yet.
             _ => {}
@@ -112,8 +115,9 @@ impl<O: Write, E: Write> Renderer<O, E> {
     /// The turn ended for `stop_reason`, with `error` if any: the answer
     /// ends its line; a failure is said unless the model call's failure
     /// already said it, an `error` with any other stop is a warning
-    /// (`turn stopped`), and so is an interrupt.
-    fn turn_end(&mut self, stop_reason: StopReason, error: Option<&str>) {
+    /// (`turn stopped`), and so is an interrupt. A turn a turn cap
+    /// (`limit`) stopped says a message goes on.
+    fn turn_end(&mut self, stop_reason: StopReason, error: Option<&str>, limit: Option<Limit>) {
         self.end_answer();
         let shown = self.shown_error.take();
         match (error, stop_reason == StopReason::Error) {
@@ -122,6 +126,9 @@ impl<O: Write, E: Write> Renderer<O, E> {
             }
             (Some(e), false) => self.note(Tone::Warning, &format!("turn stopped: {e}")),
             _ => {}
+        }
+        if let Some(hint) = limit.and_then(crate::remedy::goes_on) {
+            self.note(Tone::Dim, hint);
         }
         if stop_reason == StopReason::Aborted {
             self.note(Tone::Warning, "interrupted");

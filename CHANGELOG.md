@@ -488,6 +488,15 @@ below).
 
 ### Fixes
 
+- haest-core: a turn a turn cap stopped (`max_turn_steps`,
+  `max_turn_minutes`, `max_turn_usd`, `max_turn_tokens`, `max_repeats`)
+  ended its stop text with "Post a message to continue; the turn caps reset
+  each turn.", words for a person. A subagent's stop is its parent's
+  result, so a capped subagent invited its parent to message it, which
+  nothing let it do. The stop text now says only what stopped the turn
+  (and the host's remedy); the `haest` command's renderer adds the hint
+  under a turn a turn cap stopped. A host with its own UI that wants it
+  says it from the `TurnEnd` event's `limit`.
 - haest-runtime: a /compact the host gave up on where it waited (the
   terminal's Ctrl+C after its grace) left the next compaction marked the
   human's, so a mod's compaction after it reached `Ui::compacted` with

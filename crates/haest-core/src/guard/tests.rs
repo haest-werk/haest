@@ -187,6 +187,21 @@ fn a_stop_ends_with_the_hosts_remedy_for_the_cap_that_stopped_it() {
     assert_eq!(refused.limit, Some(Limit::RequestTokens(10)));
 }
 
+/// A cap's stop says what stopped the turn and nothing to a person: an
+/// agent reads it too (a subagent's stop is its parent's result), so how a
+/// person goes on is the person's UI's to say.
+#[test]
+fn a_cap_stop_says_what_stopped_the_turn_and_nothing_to_a_person() {
+    let mut guard = TurnGuard::new(Arc::new(TestHooks::default()), None, Remedies::default());
+    let l = Some(turn_caps(|l| l.max_turn_steps = 2));
+    guard.steps = 2;
+    let stop = guard.stop(&Usage::default(), l.as_ref()).unwrap();
+    assert_eq!(
+        stop.text,
+        "Turn stopped: it made 2 model calls, the cap is 2."
+    );
+}
+
 /// A turn says its dollars as approximate when some of them are haest's
 /// estimate of a call cut before its provider counted it: in the nudge at
 /// half its USD cap and in the stop at the cap. A counted spend reads as it
