@@ -544,7 +544,12 @@ Approval asks:
   included. A combining mark stays as it is too, up to 4 on one
   character (past that each shows as its escape, a run of them
   counted), and draws on the character before it, so one over a letter
-  can make it read as another (`e` and U+0301 read as `é`). Where text is
+  can make it read as another (`e` and U+0301 read as `é`). haest tells
+  a mark by the width `unicode-width` gives it (none), so a mark it
+  gives a column escapes that cap: U+2D7F, the Tifinagh consonant
+  joiner, piles on one character as often as it is written. Telling it
+  by its general category would need a table of its own, a dependency
+  for one character. Where text is
   laid out by the bidi algorithm (haest-gui, an editor, a terminal that
   does it), the neutral characters between two right-to-left letters
   (`/`, `.`, a space) are drawn right to left with them: `rm ./א/../ב`
