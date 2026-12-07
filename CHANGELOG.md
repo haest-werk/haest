@@ -294,13 +294,14 @@ below).
 ### Breaking changes
 
 - haest-providers: an answer whose stream, once started, sends nothing for
-  two minutes now ends as an error by default (`STALL_TIMEOUT`, new), where
-  it waited for the turn's cap. Any byte holds it off, so Anthropic's `ping`
-  events and OpenRouter's comment lines keep a slow answer going.
-  `with_stall_timeout` on `AnthropicProvider`, `CompatProvider`,
-  `ResponsesProvider` and `ProviderRegistry` takes an `Option<Duration>`,
-  `None` turning it off. haest-settings: `[timeouts] model_stall` defaults
-  to `"2m"` (`TimeoutSettings::default`), and `"off"` turns it off.
+  five minutes now ends as an error by default (`STALL_TIMEOUT`, new), where
+  it waited for the turn's cap. The clock starts at the response's headers.
+  Any byte holds it off, so Anthropic's `ping` events and OpenRouter's
+  comment lines keep a slow answer going. `with_stall_timeout` on
+  `AnthropicProvider`, `CompatProvider`, `ResponsesProvider` and
+  `ProviderRegistry` takes an `Option<Duration>`, `None` turning it off.
+  haest-settings: `[timeouts] model_stall` defaults to `"5m"`
+  (`TimeoutSettings::default`), and `"off"` turns it off.
 - haest-core: a turn's time cap (`TurnCaps::max_turn_time`: haest's
   `max_turn_minutes` for the main agent, `subagent_minutes` for a subagent)
   now cuts the step running when it is reached: its model call, a host hook

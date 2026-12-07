@@ -222,7 +222,7 @@ pub(super) fn caller_cancelled() -> Member {
     m
 }
 
-/// The provider's own stall timeout (two minutes, its default).
+/// The provider's own stall timeout (its default, `STALL_TIMEOUT`).
 pub(super) fn stall_timeout() -> Member {
     Member::new(hangs()).on(served(goes_silent()))
 }

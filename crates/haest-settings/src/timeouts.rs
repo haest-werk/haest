@@ -11,7 +11,7 @@ use crate::units::{de_duration, de_duration_or_off, duration_or_off_text, durati
 /// value is text with its unit (`"500ms"`, `"30s"`, `"10m"`, `"1.5h"`); a
 /// number alone is refused. Each default is generous, and each is the
 /// one haest used before the setting existed but `javascript.code`, which
-/// was a minute.
+/// was a minute, and `model_stall`, which had no limit.
 ///
 /// ```toml
 /// [timeouts]
@@ -20,7 +20,7 @@ use crate::units::{de_duration, de_duration_or_off, duration_or_off_text, durati
 /// bash          = "2m"    # a Bash call that names no timeout
 /// bash_max      = "10m"   # the most a Bash call may ask for; the sandbox shell's ceiling too
 /// model_headers = "10m"   # one try of a model call, until the provider starts answering
-/// model_stall   = "2m"    # a started answer that sends nothing this long ends; "off" waits
+/// model_stall   = "5m"    # a started answer that sends nothing this long ends; "off" waits
 /// mcp_connect   = "15s"   # an MCP server's start, and again its tool list
 /// mcp_call      = "10m"   # one call to an MCP server's tool
 /// web_fetch     = "30s"   # one WebFetch call, redirects and body included
@@ -75,7 +75,7 @@ pub struct TimeoutSettings {
     /// How long a model's answer, once it has started streaming, may send
     /// nothing; past it the answer ends as an error, never retried. A
     /// provider's keep-alive (Anthropic's `ping`, OpenRouter's comment
-    /// lines) is not nothing. Default two minutes; None (`"off"`): a silent
+    /// lines) is not nothing. Default five minutes; None (`"off"`): a silent
     /// stream waits for the turn's time cap or a cancel.
     #[serde(deserialize_with = "de_duration_or_off")]
     pub model_stall: Option<Duration>,
@@ -106,7 +106,7 @@ impl Default for TimeoutSettings {
             bash: Duration::from_secs(2 * 60),
             bash_max: Duration::from_secs(10 * 60),
             model_headers: Duration::from_secs(10 * 60),
-            model_stall: Some(Duration::from_secs(2 * 60)),
+            model_stall: Some(Duration::from_secs(5 * 60)),
             mcp_connect: Duration::from_secs(15),
             mcp_call: Duration::from_secs(10 * 60),
             web_fetch: Duration::from_secs(30),
@@ -257,86 +257,4 @@ impl Serialize for JsTimeouts {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn timeouts(text: &str) -> Result<TimeoutSettings, String> {
-        toml::from_str(text).map_err(|e| e.message().to_string())
-    }
-
-    #[test]
-    fn an_empty_table_is_every_default_and_writes_nothing() {
-        assert_eq!(timeouts("").unwrap(), TimeoutSettings::default());
-        let written = toml::to_string(&TimeoutSettings::default()).unwrap();
-        assert_eq!(written.trim(), "");
-    }
-
-    #[test]
-    fn a_table_sets_only_what_it_names_and_writes_back_only_that() {
-        let t = timeouts("hook = \"30s\"\n[javascript]\ncode = \"1.5h\"").unwrap();
-        assert_eq!(t.hook, Duration::from_secs(30));
-        assert_eq!(t.javascript.code, Duration::from_secs(5_400));
-        assert_eq!(t.ask, TimeoutSettings::default().ask);
-        assert_eq!(t.javascript.mod_slice, JsTimeouts::default().mod_slice);
-        let written = toml::to_string(&t).unwrap();
-        assert_eq!(timeouts(&written).unwrap(), t, "{written}");
-        assert!(
-            !written.contains("ask") && written.contains("\"90m\""),
-            "{written}"
-        );
-        let t = timeouts(
-            "bash = \"5m\"\nbash_max = \"1h\"\nmodel_headers = \"90s\"\nmcp_call = \"30m\"\nmcp_connect = \"2m\"\nweb_fetch = \"45s\"",
-        )
-        .unwrap();
-        let mins = |m: u64| Duration::from_secs(m * 60);
-        assert_eq!(
-            (t.bash, t.bash_max, t.model_headers, t.mcp_call),
-            (mins(5), mins(60), Duration::from_secs(90), mins(30))
-        );
-        assert_eq!(
-            (t.mcp_connect, t.web_fetch),
-            (mins(2), Duration::from_secs(45))
-        );
-        assert_eq!(timeouts(&toml::to_string(&t).unwrap()).unwrap(), t);
-    }
-
-    #[test]
-    fn a_silent_stream_ends_after_two_minutes_unless_set_or_turned_off() {
-        let t = timeouts("").unwrap();
-        assert_eq!(t.model_stall, Some(Duration::from_secs(120)));
-        for (text, want) in [
-            ("model_stall = \"90s\"", Some(Duration::from_secs(90))),
-            ("model_stall = \"off\"", None),
-        ] {
-            let stall = timeouts(text).unwrap();
-            assert_eq!(stall.model_stall, want, "{text}");
-            let written = toml::to_string(&stall).unwrap();
-            assert_eq!(timeouts(&written).unwrap(), stall, "{written}");
-            assert_ne!(written.trim(), "", "{text} is written back");
-        }
-        assert!(timeouts("model_stall = 90").is_err());
-        assert!(timeouts("model_stall = \"of\"").is_err());
-    }
-
-    #[test]
-    fn a_background_programs_deadline_is_its_own() {
-        assert_eq!(
-            JsTimeouts::default().code_background,
-            Duration::from_secs(30 * 60)
-        );
-        let t = timeouts("[javascript]\ncode_background = \"2h\"").unwrap();
-        assert_eq!(t.javascript.code_background, Duration::from_secs(7_200));
-        assert_eq!(t.javascript.code, JsTimeouts::default().code);
-        let written = toml::to_string(&t).unwrap();
-        assert!(written.contains("code_background = \"2h\""), "{written}");
-        assert_eq!(timeouts(&written).unwrap(), t);
-    }
-
-    #[test]
-    fn a_typo_or_a_bare_number_is_refused() {
-        let why = timeouts("hok = \"30s\"").unwrap_err();
-        assert!(why.contains("hok"), "{why}");
-        let why = timeouts("[javascript]\ncode = 600").unwrap_err();
-        assert!(why.contains("600 has no unit"), "{why}");
-    }
-}
+mod tests;

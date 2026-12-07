@@ -96,7 +96,7 @@ const CASES: &[Case] = &[
     case(
         "silent stream, model_stall",
         members::stall_timeout,
-        120,
+        haest_providers::STALL_TIMEOUT.as_secs(),
         Early,
     ),
     case(

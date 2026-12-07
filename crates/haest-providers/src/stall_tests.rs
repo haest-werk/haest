@@ -24,7 +24,7 @@ fn compat(http: impl HttpClient + 'static) -> CompatProvider {
 }
 
 /// A started answer that goes silent ends as an error after the stall
-/// timeout, two minutes unless set, the text so far kept and nothing
+/// timeout, [`STALL_TIMEOUT`] unless set, the text so far kept and nothing
 /// retried; None turns it off.
 #[tokio::test(start_paused = true)]
 async fn a_silent_stream_ends_at_the_stall_timeout_and_none_turns_it_off() {
@@ -65,17 +65,18 @@ impl HttpClient for Paced {
     }
 }
 
-/// `start`, then `keep_alive` every 90 s for six minutes, then `rest`: no
-/// gap reaches the stall timeout, the whole wait is three of them.
+/// `start`, then `keep_alive` three times, each a minute short of the stall
+/// timeout, then `rest`: no gap reaches it, the whole wait is more than two
+/// of it.
 fn kept_alive(start: String, keep_alive: &str, rest: String) -> Paced {
-    let beat = Duration::from_secs(90);
+    let beat = STALL_TIMEOUT - Duration::from_secs(60);
     let mut chunks = vec![(Duration::ZERO, start)];
-    chunks.extend((0..4).map(|_| (beat, keep_alive.to_string())));
+    chunks.extend((0..3).map(|_| (beat, keep_alive.to_string())));
     chunks.push((Duration::ZERO, rest));
     Paced(chunks)
 }
 
-/// The answer, after six minutes of keep-alives, and how long it took.
+/// The answer, after the keep-alives, and how long it took.
 async fn answer(provider: impl Provider) -> (StopReason, String, Duration) {
     let start = tokio::time::Instant::now();
     let (_, msg) = collect(provider.stream(request("m"))).await;
