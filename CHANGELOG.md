@@ -419,6 +419,11 @@ below).
 
 ### Fixes
 
+- haest-runtime: a /compact the host gave up on where it waited (the
+  terminal's Ctrl+C after its grace) left the next compaction marked the
+  human's, so a mod's compaction after it reached `Ui::compacted` with
+  `manual` true. A /compact marks only the compaction it makes, however it
+  ends.
 - haest-cli: a Read whose offset was past the end of the file said `Read
   lines 4-3 of 3` in its block. It now says `Read 0 lines, past the end of
   3`.
