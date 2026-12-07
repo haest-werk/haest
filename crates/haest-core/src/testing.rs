@@ -175,9 +175,8 @@ impl Provider for ScriptedProvider {
         let model = req.model.clone();
         self.0.requests().push(req);
         let msg = self.0.answers().pop_front().unwrap_or_else(|| {
-            let mut m = AssistantMessage::start("scripted", &model);
-            m.stop_reason = StopReason::Error;
-            m.error_message = Some("scripted provider: out of script".into());
+            let mut m = error_answer("scripted provider: out of script");
+            m.model = model;
             m
         });
         let mut events: Vec<ProviderEvent> = (msg.content.iter())
@@ -213,6 +212,25 @@ pub fn text_answer(text: &str) -> AssistantMessage {
         output: 5,
         ..Default::default()
     };
+    m
+}
+
+/// A model call that failed, the provider saying `why`: provider
+/// `scripted`, model `m`, stop reason `error`, no content and no usage.
+///
+/// # Examples
+///
+/// ```
+/// use haest_core::{StopReason, testing::error_answer};
+///
+/// let failed = error_answer("overloaded");
+/// assert_eq!(failed.stop_reason, StopReason::Error);
+/// assert_eq!(failed.error_message.as_deref(), Some("overloaded"));
+/// ```
+pub fn error_answer(why: &str) -> AssistantMessage {
+    let mut m = AssistantMessage::start("scripted", "m");
+    m.stop_reason = StopReason::Error;
+    m.error_message = Some(why.into());
     m
 }
 

@@ -248,9 +248,12 @@ impl<U> Runtime<U> {
     ///
     /// With the `durable` setting on (feature `durable`), the turn is a
     /// durable run kept in the session file. A turn a resumed session
-    /// stopped part way in ([`unfinished_turn`](Self::unfinished_turn)) goes
-    /// on first, then `input` runs as a turn of its own (none when it is
-    /// empty).
+    /// stopped part way in ([`unfinished_turn`](Self::unfinished_turn)), or
+    /// one whose wait is over, goes on first, then `input` runs as a turn of
+    /// its own: none when it is empty, when that turn ended aborted or waits
+    /// again, or when the human stopped it
+    /// ([`AgentControl::interrupted`](haest_core::AgentControl::interrupted)),
+    /// whatever it ended on. The ending returned is then that turn's.
     pub async fn run(&mut self, input: &str, sink: &mut dyn EventSink) -> TurnOutcome {
         let control = self.agent.control();
         let Self {

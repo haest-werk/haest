@@ -1,15 +1,16 @@
 //! The wait on an edit the API may reject: the history before it kept
 //! until a call with it is answered.
 
-use haest_core::{AssistantMessage, ErrorKind, Message, StopReason, testing::text_answer};
+use haest_core::{
+    AssistantMessage, ErrorKind, Message,
+    testing::{error_answer, text_answer},
+};
 
 use super::{FileState, call, history, result};
 
 fn refused(why: &str) -> AssistantMessage {
-    let mut m = AssistantMessage::start("scripted", "m");
-    m.stop_reason = StopReason::Error;
+    let mut m = error_answer(why);
     m.error_kind = Some(ErrorKind::InvalidRequest);
-    m.error_message = Some(why.into());
     m
 }
 

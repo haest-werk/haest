@@ -1,19 +1,19 @@
 //! What the human types while a durable turn waits to go on (one a
 //! resumed session stopped part way in, or one whose wait is over): the
 //! turn goes on first, then the input runs as a turn of its own, unless the
-//! human stopped the turn that went on: whatever that turn ended on (an
-//! error, its own answer), and also when the stop landed as it ended.
+//! human stopped the turn that went on: whatever that turn ended on (its
+//! own answer too), and also when the stop landed as it ended.
 
-use std::sync::{Arc, atomic::Ordering};
+use std::sync::Arc;
 
 use haest_core::{
-    AgentControl, AssistantMessage, LoopEvent, Message, StopReason, TurnOutcome,
+    AgentControl, LoopEvent, Message, StopReason, TurnOutcome,
     fs::MemFs,
-    testing::{ScriptedProvider, text_answer, tool_answer},
+    testing::{ScriptedProvider, error_answer, text_answer, tool_answer},
 };
 use serde_json::{Value, json};
 
-use super::resumes::{HangWrites, built};
+use super::resumes::{HangWrites, built, killed_mid_write};
 use crate::{Resume, tests::waits};
 
 /// What the human types.
@@ -45,14 +45,6 @@ fn stopping(control: AgentControl, stop: Stop) -> impl FnMut(LoopEvent) + Send {
     }
 }
 
-/// A model call that failed: its stream broke.
-fn failed() -> AssistantMessage {
-    let mut failed = text_answer("");
-    failed.stop_reason = StopReason::Error;
-    failed.error_message = Some("the stream broke".into());
-    failed
-}
-
 /// Whether [`INPUT`] reached `model`.
 fn reached(model: &ScriptedProvider) -> bool {
     let input = |m: &Message| matches!(m, Message::User(u) if u.content.contains(INPUT));
@@ -68,20 +60,8 @@ fn reached(model: &ScriptedProvider) -> bool {
 async fn typed_after_a_killed_turn(model: &ScriptedProvider, stop: Stop) -> TurnOutcome {
     let fs = Arc::new(MemFs::new());
     let hang = HangWrites::default();
-    hang.on.store(true, Ordering::SeqCst);
     let write = json!({"file_path": "/w/a.txt", "content": "a"});
-    let first = ScriptedProvider::new([tool_answer(&[("call-1", "Write", write)])]);
-    let (mut rt, _) = built(&fs, true, first.resolver(), &hang, Resume::New).await;
-    let id = rt.session_id();
-    let mut sink = |_: LoopEvent| {};
-    tokio::select! {
-        end = rt.human_turn("first", &mut sink) => panic!("ended: {end:?}"),
-        () = hang.hung.notified() => {}
-    }
-    rt.hooks().flush().await;
-    drop(rt);
-
-    hang.on.store(false, Ordering::SeqCst);
+    let id = killed_mid_write(&fs, &hang, (true, Resume::New), ("call-1", write), "first").await;
     let (mut rt, _) = built(&fs, true, model.resolver(), &hang, Resume::Id(id)).await;
     assert!(rt.unfinished_turn().is_some(), "the killed turn goes on");
     let mut sink = stopping(rt.agent().control(), stop);
@@ -89,16 +69,17 @@ async fn typed_after_a_killed_turn(model: &ScriptedProvider, stop: Stop) -> Turn
 }
 
 /// The human stops the turn that went on as its model call fails: the
-/// turn ends on the error, and the input never reaches the model.
-/// Unstopped, the input runs after the error.
+/// turn ends aborted, and the input never reaches the model. Unstopped,
+/// the input runs after the error.
 #[tokio::test]
 async fn a_stop_of_a_resumed_turn_that_failed_keeps_the_input_from_running() {
     let cases = [
-        (Stop::AsTheModelIsAsked, StopReason::Error, false),
+        (Stop::AsTheModelIsAsked, StopReason::Aborted, false),
         (Stop::No, StopReason::EndTurn, true),
     ];
     for (stop, ends_on, runs) in cases {
-        let model = ScriptedProvider::new([failed(), text_answer("ran it")]);
+        let failed = error_answer("the stream broke");
+        let model = ScriptedProvider::new([failed, text_answer("ran it")]);
         let end = typed_after_a_killed_turn(&model, stop).await;
         assert_eq!(
             (end.stop_reason, reached(&model)),
@@ -127,7 +108,7 @@ async fn a_stop_landing_as_a_resumed_turn_ends_keeps_the_input_from_running() {
 #[tokio::test]
 async fn a_stop_of_a_woken_turn_that_failed_keeps_the_input_from_running() {
     let cases = [
-        (Stop::AsTheModelIsAsked, StopReason::Error, false),
+        (Stop::AsTheModelIsAsked, StopReason::Aborted, false),
         (Stop::No, StopReason::EndTurn, true),
     ];
     for (stop, ends_on, runs) in cases {
@@ -135,7 +116,7 @@ async fn a_stop_of_a_woken_turn_that_failed_keeps_the_input_from_running() {
         let wait = json!({"event": "go", "reason": "the go"});
         let model = ScriptedProvider::new([
             tool_answer(&[("w1", "Wait", wait)]),
-            failed(),
+            error_answer("the stream broke"),
             text_answer("ran it"),
         ]);
         let mut rt = waits::built(&fs, waits::durable(), &model, Resume::New).await;

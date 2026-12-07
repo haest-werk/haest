@@ -23,7 +23,7 @@ use haest_core::{
 };
 use haest_mods::{Before, Mod, ModEnv, ModToolCall};
 use haest_settings::{BuiltinTools, Settings};
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::sync::Notify;
 
 use crate::{
@@ -47,8 +47,8 @@ fn settings(durable: bool) -> Settings {
 /// A mod whose Write calls hang (the process dies mid-tool) while `on`.
 #[derive(Clone, Default)]
 pub(super) struct HangWrites {
-    pub(super) on: Arc<AtomicBool>,
-    pub(super) hung: Arc<Notify>,
+    on: Arc<AtomicBool>,
+    hung: Arc<Notify>,
     started: Arc<Mutex<usize>>,
     /// The human's Esc, pressed as a Write starts.
     abort: Arc<Mutex<Option<haest_core::AgentControl>>>,
@@ -107,6 +107,31 @@ pub(super) async fn built(
     (rt, ui)
 }
 
+/// A turn on `input` killed as its Write `call` (an id and the call's
+/// input) runs, in the conversation over `fs` its turns durable or not and
+/// resuming as `resume` says, with the session file flushed: its session
+/// id. `hang` holds that Write until its process dies.
+pub(super) async fn killed_mid_write(
+    fs: &Arc<MemFs>,
+    hang: &HangWrites,
+    (durable, resume): (bool, Resume),
+    call: (&str, Value),
+    input: &str,
+) -> String {
+    hang.on.store(true, Ordering::SeqCst);
+    let model = ScriptedProvider::new([tool_answer(&[(call.0, "Write", call.1)])]);
+    let (mut rt, _) = built(fs, durable, model.resolver(), hang, resume).await;
+    let id = rt.session_id();
+    let mut sink = |_: LoopEvent| {};
+    tokio::select! {
+        end = rt.human_turn(input, &mut sink) => panic!("ended: {end:?}"),
+        () = hang.hung.notified() => {}
+    }
+    rt.hooks().flush().await;
+    hang.on.store(false, Ordering::SeqCst);
+    id
+}
+
 async fn session_text(fs: &Arc<MemFs>, id: &str) -> String {
     fs.read_to_string(&Path::new("/data/sessions").join(format!("{id}.jsonl")))
         .await
@@ -120,22 +145,14 @@ async fn session_text(fs: &Arc<MemFs>, id: &str) -> String {
 async fn a_durable_turn_after_an_earlier_killed_plain_turn_resumes() {
     let fs = Arc::new(MemFs::new());
     let hang = HangWrites::default();
-    hang.on.store(true, Ordering::SeqCst);
     let write = |n: &str| json!({"file_path": format!("/w/{n}.txt"), "content": n});
 
     // 1. A plain (not durable) turn, killed while its Write runs.
-    let m1 = ScriptedProvider::new([tool_answer(&[("call-1", "Write", write("one"))])]);
-    let (mut rt, _) = built(&fs, false, m1.resolver(), &hang, Resume::New).await;
-    let id = rt.session_id();
-    let mut sink = |_: LoopEvent| {};
-    tokio::select! {
-        end = rt.human_turn("first", &mut sink) => panic!("ended: {end:?}"),
-        () = hang.hung.notified() => {}
-    }
-    rt.hooks().flush().await;
-    drop(rt);
+    let plain = (false, Resume::New);
+    let id = killed_mid_write(&fs, &hang, plain, ("call-1", write("one")), "first").await;
 
     // 2. Resumed with durable turns on: a new durable turn, killed mid-Write too.
+    hang.on.store(true, Ordering::SeqCst);
     let m2 = ScriptedProvider::new([tool_answer(&[("call-2", "Write", write("two"))])]);
     let (mut rt, _) = built(&fs, true, m2.resolver(), &hang, Resume::Id(id.clone())).await;
     assert_eq!(rt.unfinished_turn(), None);
@@ -146,9 +163,9 @@ async fn a_durable_turn_after_an_earlier_killed_plain_turn_resumes() {
     }
     rt.hooks().flush().await;
     drop(rt);
+    hang.on.store(false, Ordering::SeqCst);
 
     // 3. Resumed again: the durable turn goes on where it stopped.
-    hang.on.store(false, Ordering::SeqCst);
     let m3 = ScriptedProvider::new([text_answer("done")]);
     let (mut rt, ui) = built(&fs, true, m3.resolver(), &hang, Resume::Id(id.clone())).await;
     assert!(rt.unfinished_turn().is_some(), "the durable turn stopped");
@@ -240,19 +257,9 @@ async fn a_turn_its_session_closed_on_is_gone_on_with_on_resume() {
 async fn a_stopped_durable_turn_plain_turns_went_past_is_not_unfinished() {
     let fs = Arc::new(MemFs::new());
     let hang = HangWrites::default();
-    hang.on.store(true, Ordering::SeqCst);
     let write = json!({"file_path": "/w/a.txt", "content": "a"});
-    let m1 = ScriptedProvider::new([tool_answer(&[("call-1", "Write", write)])]);
-    let (mut rt, _) = built(&fs, true, m1.resolver(), &hang, Resume::New).await;
-    let id = rt.session_id();
-    let mut sink = |_: LoopEvent| {};
-    tokio::select! {
-        end = rt.human_turn("first", &mut sink) => panic!("ended: {end:?}"),
-        () = hang.hung.notified() => {}
-    }
-    rt.hooks().flush().await;
-    drop(rt);
-    hang.on.store(false, Ordering::SeqCst);
+    let durable = (true, Resume::New);
+    let id = killed_mid_write(&fs, &hang, durable, ("call-1", write), "first").await;
 
     // Resumed with durable off: a whole plain turn.
     let m2 = ScriptedProvider::new([text_answer("two")]);

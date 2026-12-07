@@ -304,8 +304,7 @@ impl Durable {
     /// the ending returned is the resumed turn's, when `input` is empty,
     /// when the resumed turn ended aborted or waits again, or when the human
     /// stopped it ([`AgentControl::interrupted`](haest_core::AgentControl::interrupted))
-    /// whatever it ended on: a turn stopped as its model call failed ends
-    /// on the error, and one stopped as it ended keeps its own ending.
+    /// whatever it ended on: one stopped as it ended keeps its own ending.
     pub(crate) async fn turn(
         &mut self,
         agent: &mut Agent,

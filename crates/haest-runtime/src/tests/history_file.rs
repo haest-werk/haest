@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use haest_core::{
     AssistantMessage, ChildEnv, ErrorKind, Message, StopReason, WorkspaceMode,
-    testing::ScriptedProvider,
+    testing::{ScriptedProvider, error_answer},
 };
 use haest_settings::{BuiltinTools, Settings};
 use serde_json::{Value, json};
@@ -82,10 +82,8 @@ fn held(file: &Path) -> Vec<Message> {
 
 /// A call the API refused as malformed (a 400), saying `why`.
 fn rejected(why: &str) -> AssistantMessage {
-    let mut m = AssistantMessage::start("scripted", "m");
-    m.stop_reason = StopReason::Error;
+    let mut m = error_answer(why);
     m.error_kind = Some(ErrorKind::InvalidRequest);
-    m.error_message = Some(why.into());
     m
 }
 
