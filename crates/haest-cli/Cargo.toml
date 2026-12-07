@@ -107,3 +107,7 @@ tempfile = "3"
 # crossterm backend takes it too.
 ratatui-core = { version = "0.1.2", default-features = false, features = ["std", "scrolling-regions"] }
 ratatui-crossterm = { version = "0.1.2", default-features = false, features = ["crossterm_0_29", "scrolling-regions"] }
+# tests/same_screens.rs: what a terminal shows of haest's bytes (cursor moves,
+# erases, scroll regions applied), so one process and `attach` are compared
+# by their screens, not by how each drew them.
+vt100 = "0.18.1"

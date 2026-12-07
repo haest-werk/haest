@@ -13,6 +13,7 @@ pub(crate) mod pty;
 pub(crate) mod reaped;
 pub(crate) mod session;
 pub(crate) mod stalled;
+pub(crate) mod two_ways;
 
 use std::{
     collections::VecDeque,
