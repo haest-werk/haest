@@ -7,8 +7,11 @@ use std::{panic::AssertUnwindSafe, time::Duration};
 
 use futures::FutureExt;
 use haest_core::{
-    __private::panic_message, Agent, LoopEvent, StopReason, TurnOutcome, cache::CacheTtl,
-    caps::WakeAfter, run::RunKey,
+    __private::{counted, panic_message},
+    Agent, LoopEvent, StopReason, TurnOutcome,
+    cache::CacheTtl,
+    caps::WakeAfter,
+    run::RunKey,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -19,6 +22,8 @@ use super::{
 
 mod child;
 mod ending;
+#[cfg(test)]
+mod tests;
 
 pub(super) use child::{ChildCaps, ChildHooks, ChildPrompt, ChildServices, or_conversations};
 use ending::{aborted, answer, cancelled, ending, stopped_for_good};
@@ -133,7 +138,7 @@ pub(super) fn caps_said(usd: f64, steps: u32, time: Duration) -> Vec<String> {
         said.push(format!("${usd}"));
     }
     if steps > 0 {
-        said.push(format!("{steps} model calls"));
+        said.push(counted(steps, "model call"));
     }
     if !time.is_zero() {
         said.push(wall_clock(time));
@@ -165,14 +170,10 @@ pub(super) fn idle_said(wake_after: WakeAfter) -> Option<String> {
 /// A wall clock as the model reads it, in whole seconds: minutes, then
 /// what is left in seconds ("4 minutes 30 seconds").
 pub(crate) fn wall_clock(time: Duration) -> String {
-    let count = |n: u64, unit: &str| match n {
-        1 => format!("1 {unit}"),
-        n => format!("{n} {unit}s"),
-    };
     match (time.as_secs() / 60, time.as_secs() % 60) {
-        (0, s) => count(s, "second"),
-        (m, 0) => count(m, "minute"),
-        (m, s) => format!("{} {}", count(m, "minute"), count(s, "second")),
+        (0, s) => counted(s, "second"),
+        (m, 0) => counted(m, "minute"),
+        (m, s) => format!("{} {}", counted(m, "minute"), counted(s, "second")),
     }
 }
 

@@ -178,6 +178,7 @@ pub mod newest;
 mod panics;
 mod pattern;
 mod plug_ref;
+mod plural;
 mod pricing;
 pub mod provider;
 pub mod remedy;
@@ -240,6 +241,10 @@ pub mod __private {
     /// is the one check that a text is one, wherever a setting takes it,
     /// told by `PatternOf` whether it names tools or models.
     pub use crate::pattern::{BadPattern, PatternOf, check as check_pattern, name_matches};
+    /// The one way a count is said in words (`1 model call`, `2 model
+    /// calls`): every crate's texts count through it, the `haest` command's
+    /// lines too.
+    pub use crate::plural::counted;
     /// EXPERIMENTAL: a call's tool records, and its inner calls', kept in
     /// memory as they are written. haest-code's Code asks at a suspend what
     /// a resume will ask of the same records: whether its program is run

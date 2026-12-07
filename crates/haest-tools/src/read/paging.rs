@@ -3,7 +3,10 @@
 
 use std::borrow::Cow;
 
-use haest_core::tool::{JsonMap, ToolContext, ToolError, ToolOutput, opt_bool, opt_count};
+use haest_core::{
+    __private::counted,
+    tool::{JsonMap, ToolContext, ToolError, ToolOutput, opt_bool, opt_count},
+};
 use serde_json::json;
 
 use crate::program::{PROGRAM_CHARS, PROGRAM_READ_LINES};
@@ -151,7 +154,8 @@ fn continuation(remaining: i128, next: usize, cut_by_budget: bool, budget: Budge
     } else {
         ""
     };
-    format!("\n\n[{remaining} more lines{why}; continue with offset={next}{large}]")
+    let more = counted(remaining, "more line");
+    format!("\n\n[{more}{why}; continue with offset={next}{large}]")
 }
 
 /// A whole-number input of at least 1 (`offset`, `limit`), when the call has it.
@@ -223,7 +227,8 @@ pub fn read_text_output(
     let remaining = lines.len() as i128 - (next as i128 - 1);
     let tail = continuation(remaining, next, cut_by_budget, budget);
     let body = if shown.is_empty() {
-        format!("(empty: file has {} lines, offset {start})", lines.len())
+        let has = counted(lines.len(), "line");
+        format!("(empty: file has {has}, offset {start})")
     } else {
         shown.join("\n") + &tail
     };

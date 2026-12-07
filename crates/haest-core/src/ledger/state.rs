@@ -6,6 +6,7 @@ use super::{LedgerSnapshot, hold::Holds};
 use crate::{
     caps::{ConversationCap, ConversationCapOverrides, ConversationCaps},
     messages::dollars,
+    plural::counted,
     remedy::{Limit, Remedies},
     threshold::{Action, Crossing, LedgerSite, Meter, Reading, Scope, Watch},
 };
@@ -118,7 +119,7 @@ pub(crate) fn spent(r: &Reading) -> String {
             r.cap.map(|cap| format!("${cap}")),
         ),
         _ => (
-            format!("{} unpriced tokens billed", r.value as u64),
+            format!("{} billed", counted(r.value as u64, "unpriced token")),
             r.cap.map(|cap| (cap as u64).to_string()),
         ),
     };

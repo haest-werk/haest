@@ -2,9 +2,10 @@
 //! model learning nothing (an A,B,A,B cycle counts too). One count per
 //! distinct call, nudged at half the cap and stopped at it; no threshold.
 
-use super::{Gauge, TurnGuard, counted, signature::signature};
+use super::{Gauge, TurnGuard, signature::signature};
 use crate::{
-    caps::TurnCaps, messages::ToolCall, remedy::Limit, threshold::NUDGE_SHARE, tool::ToolOutput,
+    caps::TurnCaps, messages::ToolCall, plural::counted, remedy::Limit, threshold::NUDGE_SHARE,
+    tool::ToolOutput,
 };
 
 /// One distinct call+result, and how often it came.
@@ -37,14 +38,16 @@ impl TurnGuard {
                 stop: format!(
                     "{name} was called {} with identical input and returned the identical result each time -- haest was stuck in a loop (the cap is {}).",
                     counted(*count, "time"),
-                    counted(cap.into(), "repeat"),
+                    counted(cap, "repeat"),
                 ),
                 limit: Limit::Repeats(cap),
             })
             .collect()
     }
 
-    /// Each repeat at half its cap (at least two calls), once per turn.
+    /// Each repeat at half its cap (at least two calls), once per turn. Two
+    /// identical calls in one step reach a cap of one before the stop does,
+    /// so the cap may be one; the count never is.
     pub(super) fn repeat_nudges(&mut self, caps: Option<&TurnCaps>) -> Vec<String> {
         let Some(cap) = caps.map(|c| c.max_repeats).filter(|cap| *cap > 0) else {
             return Vec::new();
@@ -55,7 +58,7 @@ impl TurnGuard {
             .iter()
             .filter(|r| r.count as f64 >= nudge_at && !self.nudged.contains(&r.key));
         let due: Vec<(u64, String)> = due
-            .map(|Repeat { key, name, count }| (*key, format!("You have called {name} with identical input {count} times this turn and got the identical result every time -- you look stuck in a loop, and calling it again will not change the answer. At {cap} repeats the turn is stopped.")))
+            .map(|Repeat { key, name, count }| (*key, format!("You have called {name} with identical input {count} times this turn and got the identical result every time -- you look stuck in a loop, and calling it again will not change the answer. At {} the turn is stopped.", counted(cap, "repeat"))))
             .collect();
         self.nudged.extend(due.iter().map(|(key, _)| *key));
         due.into_iter().map(|(_, text)| text).collect()

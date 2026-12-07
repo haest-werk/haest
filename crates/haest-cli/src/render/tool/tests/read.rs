@@ -60,3 +60,16 @@ fn a_read_past_the_end_says_it_read_nothing() {
     assert!(live[2].contains('0') && live[2].contains('3'), "{live:?}");
     assert_eq!(kept, live);
 }
+
+/// Read's notes count one line in the singular (`[1 more line; ...]`,
+/// `(empty: file has 1 line, ...)`): drawn from a history, a part that
+/// leaves one line and a read past the end of a one-line file say what
+/// they said as they ran.
+#[test]
+fn a_note_that_counts_one_line_is_read_from_a_history_too() {
+    let text: String = (1..=12).map(|n| format!("row {n}\n")).collect();
+    let (live, kept) = live_and_kept(&text, &json!({"file_path": "/g.py", "limit": 11}));
+    assert_eq!(kept, live, "one line left");
+    let (live, kept) = live_and_kept("a\n", &json!({"file_path": "/g.py", "offset": 5}));
+    assert_eq!(kept, live, "past the end of one line");
+}

@@ -11,6 +11,7 @@ use std::{io, path::Path};
 
 use async_trait::async_trait;
 use haest_core::{
+    __private::counted,
     fs::{Fs, ensure_dir},
     tool::{JsonMap, Tool, ToolContext, ToolError, ToolOutput, opt_bool, req_str},
 };
@@ -106,9 +107,9 @@ impl Tool for WriteTool {
         let existed = save(fs.as_ref(), &path, content.as_bytes()).await?;
         let verb = if existed { "Overwrote" } else { "Created" };
         let out = ToolOutput::text(format!(
-            "{verb} {} ({} bytes)",
+            "{verb} {} ({})",
             path.display(),
-            content.len()
+            counted(content.len(), "byte")
         ));
         Ok(with_diff(
             out,
@@ -224,10 +225,10 @@ impl Tool for EditTool {
         // Whole or not at all: the model holds only what it replaced, so a
         // file a full disk cut short is one it cannot put back.
         fs.write_whole(&path, replaced.as_bytes()).await?;
-        let s = if count == 1 { "" } else { "s" };
         let out = ToolOutput::text(format!(
-            "Edited {} ({count} replacement{s})",
-            path.display()
+            "Edited {} ({})",
+            path.display(),
+            counted(count, "replacement")
         ));
         Ok(with_diff(out, diff::envelope(&path, &text, &replaced)))
     }

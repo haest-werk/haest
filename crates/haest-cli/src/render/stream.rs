@@ -13,7 +13,7 @@ use haest::{
     wire::{Answer, Answerer, Outbound, State, encode_line},
 };
 
-use super::{Level, Renderer, Tone, first_line};
+use super::{Level, Renderer, Tone, counted, first_line};
 use crate::{markdown::kept_rows, mods::about};
 
 impl<O: Write, E: Write> Renderer<O, E> {
@@ -156,10 +156,10 @@ impl<O: Write, E: Write> Renderer<O, E> {
                 self.notice(level, &text);
             }
             (Outbound::Gap { missed, .. }, _) => {
-                let n = missed.map_or("Some".to_string(), |n| n.to_string());
+                let events = missed.map_or("Some events".to_string(), |n| counted(n, "event"));
                 self.note(
                     Tone::Dim,
-                    &format!("({n} events not shown: the terminal fell behind)"),
+                    &format!("({events} not shown: the terminal fell behind)"),
                 );
             }
             _ => {}

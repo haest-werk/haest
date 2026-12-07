@@ -20,6 +20,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     agent::Agent,
     messages::{AssistantMessage, Message, StopReason, Usage},
+    plural::counted,
     provider::ModelError,
     session::summarized,
     threshold::{Action, Mark, Meter, Reading, Rearm, Threshold},
@@ -99,7 +100,7 @@ impl Threshold for CompactionOptions {
         Rearm::EveryCheck
     }
     fn text(&self, r: &Reading) -> String {
-        format!("The context holds {} tokens.", r.value)
+        format!("The context holds {}.", counted(r.value, "token"))
     }
 }
 

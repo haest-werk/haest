@@ -1,5 +1,7 @@
 //! Cutting long tool output down to its head and tail.
 
+use crate::plural::counted;
+
 /// Keep the head and tail of long output; the middle is where nothing useful
 /// lives. `max` counts characters, never splitting one.
 ///
@@ -24,11 +26,9 @@ pub fn truncate_middle(text: &str, max: usize) -> (String, bool) {
     let half = max / 2;
     let head: String = text.chars().take(half).collect();
     let tail: String = text.chars().skip(len - half).collect();
+    let dropped = counted(len - 2 * half, "character");
     (
-        format!(
-            "{head}\n\n... [{} characters truncated] ...\n\n{tail}",
-            len - 2 * half
-        ),
+        format!("{head}\n\n... [{dropped} truncated] ...\n\n{tail}"),
         true,
     )
 }

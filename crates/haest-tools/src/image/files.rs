@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use haest_core::{
+    __private::counted,
     fs::Fs,
     media::{media_from_bytes, media_type_from_name},
     messages::MediaPart,
@@ -164,8 +165,9 @@ pub(super) async fn save_and_show(
     }
     Ok(ToolOutput {
         content: format!(
-            "Saved {} ({model}, {mt}, {len} bytes{cost}).{beside} {model} takes: {takes}.",
-            path.display()
+            "Saved {} ({model}, {mt}, {}{cost}).{beside} {model} takes: {takes}.",
+            path.display(),
+            counted(len, "byte")
         ),
         media: part.into_iter().collect(),
         cost_usd: reply.cost_usd,

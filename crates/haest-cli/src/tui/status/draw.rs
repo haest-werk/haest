@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{
     place::Place,
-    render::{Tone, budget, cost_line, count, effort, phase_line, share, stop_key},
+    render::{Tone, budget, cost_line, counted, effort, phase_line, share, stop_key},
     tui::transcript::ratatui_style,
 };
 
@@ -47,10 +47,10 @@ impl StatusRow {
             parts.push((phase_line(phase, now), 5));
         }
         if self.jobs > 0 {
-            parts.push((count(self.jobs, "job"), 3));
+            parts.push((counted(self.jobs, "job"), 3));
         }
         if agents > 0 {
-            parts.push((count(agents, "subagent"), 3));
+            parts.push((counted(agents, "subagent"), 3));
         }
         if phase.is_some_and(|p| !p.compacting()) {
             parts.push((stop_key(self.stopping).to_owned(), 1));

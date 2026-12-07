@@ -9,6 +9,7 @@ use super::RunKey;
 use crate::{
     TurnOutcome,
     messages::{ErrorKind, StopReason, Usage},
+    plural::counted,
     remedy::Limit,
     threshold::Meter,
 };
@@ -171,7 +172,9 @@ pub enum RunError {
     },
     /// The agent's history is not the one the run started on.
     #[error(
-        "run \"{key}\" started on a history of {base} messages, and the agent's history does not begin with it ({found} messages)"
+        "run \"{key}\" started on a history of {}, and the agent's history does not begin with it ({})",
+        counted(*.base, "message"),
+        counted(*.found, "message")
     )]
     HistoryMismatch {
         /// The run's key.

@@ -15,6 +15,7 @@ use super::{Body, diff::Diff, rows};
 use crate::{
     markdown::{DIM, Modifier, Span, Style},
     palette::Palette,
+    render::counted,
 };
 
 /// The rows of output a block shows; past it, one fewer and how many
@@ -54,7 +55,7 @@ pub(super) fn of(call: &ToolCall, output: &ToolOutput, width: usize, palette: &P
             .or_else(|| read_lines(&output.content))
             .map_or_else(plain, said),
         // A skill's instructions: how long they are, not what they say.
-        "Skill" => said(counted(
+        "Skill" => said(said_counted(
             "Loaded ",
             output.content.lines().count() as u64,
             "line",
@@ -143,15 +144,15 @@ fn shell(result: &Value, output: &ToolOutput, width: usize, palette: &Palette) -
 fn edit(diff: &Diff, path: &str, width: usize, palette: &Palette) -> Body {
     let (added, removed) = diff.counts();
     let summary = if diff.creates() {
-        counted("Wrote ", added, "line")
+        said_counted("Wrote ", added, "line")
     } else {
         match (added, removed) {
             (0, 0) => vec![Span::plain("No change")],
-            (n, 0) => counted("Added ", n, "line"),
-            (0, n) => counted("Removed ", n, "line"),
+            (n, 0) => said_counted("Added ", n, "line"),
+            (0, n) => said_counted("Removed ", n, "line"),
             (a, r) => [
-                counted("Added ", a, "line"),
-                counted(", removed ", r, "line"),
+                said_counted("Added ", a, "line"),
+                said_counted(", removed ", r, "line"),
             ]
             .concat(),
         }
@@ -183,12 +184,12 @@ fn read(data: &Value) -> Option<Vec<Span>> {
 /// of the file's `total`.
 fn read_summary(start: u64, end: u64, total: u64) -> Vec<Span> {
     if end < start {
-        let mut spans = counted("Read ", 0, "line");
+        let mut spans = said_counted("Read ", 0, "line");
         spans.push(Span::plain(format!(", past the end of {total}")));
         return spans;
     }
     if start <= 1 && end >= total {
-        return counted("Read ", total, "line");
+        return said_counted("Read ", total, "line");
     }
     let lines = format!("{start}-{end}");
     vec![
@@ -222,20 +223,20 @@ fn line_number(line: &str) -> Option<u64> {
 }
 
 /// How many lines a part left, from the note Read ends it with: `[3 more
-/// lines; continue with offset=11]`.
+/// lines; continue with offset=11]`, `[1 more line; ...]`.
 fn lines_left(note: &str) -> Option<u64> {
     note.strip_prefix('[')?
-        .split_once(" more lines")?
+        .split_once(" more line")?
         .0
         .parse()
         .ok()
 }
 
 /// The file's lines, from the note Read gives for an offset past its end:
-/// `(empty: file has 3 lines, offset 10)`.
+/// `(empty: file has 3 lines, offset 10)`, `(empty: file has 1 line, ...)`.
 fn past_the_end(content: &str) -> Option<u64> {
     let note = content.lines().last()?.strip_prefix("(empty: file has ")?;
-    note.split_once(" lines")?.0.parse().ok()
+    note.split_once(" line")?.0.parse().ok()
 }
 
 /// `Found 3 files`, from Glob's or Grep's data: the files, the matching
@@ -251,19 +252,23 @@ fn found(data: &Value) -> Option<Vec<Span>> {
         (_, Some(n), _) => (n, "line"),
         _ => return None,
     };
-    let mut spans = counted("Found ", n, what);
+    let mut spans = said_counted("Found ", n, what);
     if data.get("truncated").and_then(Value::as_bool) == Some(true) {
         spans.push(Span::plain(" (more not shown)"));
     }
     Some(spans)
 }
 
-/// `Read 8 lines`: `lead`, `n` in bold, `what` counted.
-fn counted(lead: &str, n: u64, what: &str) -> Vec<Span> {
-    let s = if n == 1 { "" } else { "s" };
+/// `Read 8 lines`: `lead`, then `n` of `what` as [`counted`] says it, the
+/// number in bold.
+fn said_counted(lead: &str, n: u64, what: &str) -> Vec<Span> {
+    let words = counted(n, what);
+    let (n, what) = words
+        .split_once(' ')
+        .expect("a count is its number, a space, then its noun");
     vec![
         Span::plain(lead),
-        Span::styled(n.to_string(), Style::of(Modifier::BOLD)),
-        Span::plain(format!(" {what}{s}")),
+        Span::styled(n.to_owned(), Style::of(Modifier::BOLD)),
+        Span::plain(format!(" {what}")),
     ]
 }

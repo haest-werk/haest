@@ -1,7 +1,7 @@
 //! rg's output as lines: which an answer keeps, how they read as text, and
 //! the note on what rg could not read.
 
-use haest_core::tool::truncate_middle;
+use haest_core::{__private::counted, tool::truncate_middle};
 
 use crate::read::{LINE_CUT, clip_line, head};
 
@@ -84,7 +84,7 @@ const NOTE_ROOM: usize = 40;
 fn more_note(left_out: usize) -> String {
     match left_out {
         0 => String::new(),
-        n => format!("\n[{n} more lines]"),
+        n => format!("\n[{}]", counted(n, "more line")),
     }
 }
 

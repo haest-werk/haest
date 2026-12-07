@@ -22,6 +22,7 @@ use std::{fmt, time::Duration};
 
 use async_trait::async_trait;
 use haest_core::{
+    __private::counted,
     provider::WebSearchOptions,
     tool::{JsonMap, Tool, ToolContext, ToolError, ToolOutput, req_str},
 };
@@ -202,8 +203,8 @@ impl Tool for WebSearchTool {
     }
     fn description(&self) -> String {
         format!(
-            "Search the web. Returns up to {} results: each page's title, URL, date when known, and the passages that match the query best. Describe what you are looking for in natural language.",
-            exa::results_sent(self.max_results)
+            "Search the web. Returns up to {}: each page's title, URL, date when known, and the passages that match the query best. Describe what you are looking for in natural language.",
+            counted(exa::results_sent(self.max_results), "result")
         )
     }
     fn prompt_guide(&self) -> Option<String> {

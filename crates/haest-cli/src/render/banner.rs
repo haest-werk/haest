@@ -20,7 +20,7 @@ use std::io::Write;
 use haest::{Effort, core::WorkspaceMode};
 
 pub(crate) use self::mascot::Mascot;
-use super::{Renderer, tool::Block};
+use super::{Renderer, counted, tool::Block};
 use crate::{
     markdown::{Break, DIM, Line, Modifier, Span, Style, one_line, wrap},
     palette,
@@ -108,8 +108,7 @@ fn text_rows(welcome: &Welcome, place: Option<String>) -> Vec<Line> {
     model.extend(welcome.effort.as_deref().map(|e| effort(&one_line(e))));
     model.push(workspace(welcome.workspace));
     if welcome.restored > 0 {
-        let s = if welcome.restored == 1 { "" } else { "s" };
-        model.push(format!("{} message{s} restored", welcome.restored));
+        model.push(format!("{} restored", counted(welcome.restored, "message")));
     }
     let mut rows = vec![name, dim(model.join(" · "))];
     rows.extend(place.map(dim));

@@ -5,6 +5,7 @@
 use super::{Ledger, state::spent};
 use crate::{
     messages::dollars,
+    plural::counted,
     remedy::Limit,
     threshold::{Mark, Reading},
 };
@@ -35,9 +36,12 @@ impl Ledger {
                 format!("This conversation has spent {spent}; its budget is ${cap}. {STAYS}");
             (usd, text)
         } else if at_cap(&tokens) {
-            let (billed, cap) = (tokens.value as u64, tokens.cap.unwrap_or_default() as u64);
+            let (billed, cap) = (
+                counted(tokens.value as u64, "token"),
+                tokens.cap.unwrap_or_default() as u64,
+            );
             let text = format!(
-                "This conversation has billed {billed} tokens on models that report no price; the cap for those is {cap}. {STAYS}"
+                "This conversation has billed {billed} on models that report no price; the cap for those is {cap}. {STAYS}"
             );
             (tokens, text)
         } else {

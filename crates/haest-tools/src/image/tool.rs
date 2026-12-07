@@ -2,6 +2,7 @@
 
 use async_trait::async_trait;
 use haest_core::{
+    __private::counted,
     error::report,
     media::data_url,
     tool::{JsonMap, Tool, ToolContext, ToolError, ToolOutput, opt_str, req_str},
@@ -231,12 +232,12 @@ impl Tool for GenerateImageTool {
         let max = max_references(params);
         if params.is_some() && refs.len() as u64 > max {
             let most = if max > 0 {
-                format!("at most {max}")
+                format!("at most {}", counted(max, "reference image"))
             } else {
-                "no".into()
+                "no reference images".into()
             };
             return Err(ToolError::Input(format!(
-                "{chosen} takes {most} reference images (got {}). {chosen} takes: {takes}.",
+                "{chosen} takes {most} (got {}). {chosen} takes: {takes}.",
                 refs.len()
             )));
         }

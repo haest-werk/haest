@@ -4,6 +4,7 @@ use std::fmt;
 
 use crate::{
     messages::dollars,
+    plural::counted,
     remedy::{Limit, Remedies},
     threshold::{Crossing, Meter, Reading},
 };
@@ -89,7 +90,10 @@ pub(super) fn nearly_spent(r: &Reading) -> String {
             "the budget is nearly spent: {} of ${cap}{setting}",
             dollars(spent, r.estimated)
         ),
-        _ => format!("the budget is nearly spent: {spent} of {cap} tokens{setting}"),
+        _ => format!(
+            "the budget is nearly spent: {spent} of {}{setting}",
+            counted(cap, "token")
+        ),
     }
 }
 

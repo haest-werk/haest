@@ -33,7 +33,6 @@ mod held;
 mod inert;
 mod lead;
 mod pane;
-mod plural;
 mod program_status;
 #[cfg(test)]
 mod screen;
@@ -61,12 +60,14 @@ pub(crate) use call::result_line;
 pub(crate) use cost::{SessionSpend, budget, cost_line, share, spend};
 pub(crate) use echo::PROMPT;
 pub(crate) use event::{EndText, Ending};
+/// How the lines haest says count a thing (`2 jobs`, `Killed 1 background
+/// job.`): haest-core's one way, which its own texts count by too.
+pub(crate) use haest::core::__private::counted;
 pub(crate) use haest::wire::Level;
 #[cfg(test)]
 pub(crate) use inert::hides;
 pub(crate) use inert::{TerminalOptions, file_type, first_line, inert, is_a_file};
 pub(crate) use lead::Lead;
-pub(crate) use plural::count;
 pub(crate) use program_status::{Asked, Exit, under_screen};
 #[cfg(test)]
 pub(crate) use spinner::STOP;

@@ -16,7 +16,7 @@ use std::{
 };
 
 use haest_core::{
-    __private::{ToolIndex, add_cost, run_unspilled},
+    __private::{ToolIndex, add_cost, counted, run_unspilled},
     ToolRef, Tools,
     messages::{MediaPart, ToolCall},
     run::Recorder,
@@ -237,8 +237,8 @@ impl Bridge {
         if tally.calls.len() >= self.max_calls {
             tally.refused += 1;
             return Err(format!(
-                "Code may make at most {} tool calls per run. Return what you have, or split the work.",
-                self.max_calls
+                "Code may make at most {} per run. Return what you have, or split the work.",
+                counted(self.max_calls, "tool call")
             ));
         }
         // Not failed until it threw: a call a stop cuts off threw nothing.

@@ -5,6 +5,7 @@
 use std::time::Duration;
 
 use haest_core::{
+    __private::counted,
     run::Recorder,
     workspace::{Cuts, DetachRef, JobFiles},
 };
@@ -169,8 +170,9 @@ pub(super) async fn keep_last(
     }
     let missed = from - read_to;
     let head = if missed > 0 {
+        let missed = counted(missed, "byte");
         format!(
-            "[haest: the {missed} bytes this job printed before this line were cut once it ended]\n"
+            "[haest: what this job printed before this line ({missed}) was cut once it ended]\n"
         )
     } else {
         String::new()

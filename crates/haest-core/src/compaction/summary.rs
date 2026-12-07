@@ -8,6 +8,7 @@ use crate::{
     agent::Agent,
     deps::AgentHooks,
     messages::{Message, Usage},
+    plural::counted,
     provider::{ProviderRequest, ResolvedModel},
     text_reply::{ToolCalls, ask_text},
 };
@@ -26,8 +27,9 @@ fn summary_prompt(asked: Option<&str>) -> String {
 
 fn warm_instruction(kept: usize, asked: Option<&str>) -> String {
     let prompt = summary_prompt(asked);
+    let kept = counted(kept, "message");
     format!(
-        "{prompt}\n\nDo not call any tools: answer with text only. The last {kept} messages stay verbatim after your summary, so cover them briefly."
+        "{prompt}\n\nDo not call any tools: answer with text only. The last {kept} will stay verbatim after your summary, so cover that part briefly."
     )
 }
 

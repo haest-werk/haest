@@ -962,7 +962,7 @@ async fn an_ended_jobs_kept_file_holds_no_more_than_bash_output_can_give() {
     assert!(taken.fresh.ends_with("xx\nthe-end\n"), "ends {end:?}");
     let head = taken.fresh.lines().next().unwrap_or_default();
     assert!(
-        head.starts_with("[haest: the 2000") && head.contains("were cut"),
+        head.contains("before this line (2000") && head.contains("was cut"),
         "{head:?}"
     );
 }

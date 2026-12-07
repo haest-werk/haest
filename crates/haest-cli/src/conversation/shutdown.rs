@@ -2,7 +2,7 @@
 //! stop: the background jobs and Code programs it killed or left for a
 //! resume, the subagents it stopped or suspended.
 
-use crate::{render::count, term::Runtime};
+use crate::{render::counted, term::Runtime};
 
 /// haest is exiting: what it started stopped (the background jobs' process
 /// groups gone before the runtime shuts down) and the session on disk, each
@@ -11,25 +11,25 @@ pub(super) async fn shutdown(rt: &Runtime) {
     let stopped = rt.shut_down().await;
     let said: [(usize, StopLine); 6] = [
         (stopped.programs, |n| {
-            let programs = count(n, "Code program");
+            let programs = counted(n, "Code program");
             format!("Stopped {programs} running in the background.")
         }),
         (stopped.subagents, |n| {
-            format!("Stopped {}.", count(n, "subagent"))
+            format!("Stopped {}.", counted(n, "subagent"))
         }),
         (stopped.jobs, |n| {
-            format!("Killed {}.", count(n, "background job"))
+            format!("Killed {}.", counted(n, "background job"))
         }),
         (stopped.released, |n| {
-            let jobs = count(n, "background job");
+            let jobs = counted(n, "background job");
             format!("Left {jobs} running for this turn's resume (--resume).")
         }),
         (stopped.suspended, |n| {
-            let agents = count(n, "subagent");
+            let agents = counted(n, "subagent");
             format!("Suspended {agents}: each goes on at this turn's resume (--resume).")
         }),
         (stopped.suspended_programs, |n| {
-            let programs = count(n, "Code program");
+            let programs = counted(n, "Code program");
             format!(
                 "Suspended {programs} running in the background: each runs again at this turn's resume (--resume)."
             )

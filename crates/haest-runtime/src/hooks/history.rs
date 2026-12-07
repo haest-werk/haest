@@ -31,7 +31,12 @@ use std::{
 };
 
 use haest_core::{
-    __private::placeheld, Agent, Message, error::report, fs::FsRef, now_ms, session::SessionRecord,
+    __private::{counted, placeheld},
+    Agent, Message,
+    error::report,
+    fs::FsRef,
+    now_ms,
+    session::SessionRecord,
 };
 
 use self::{judge::Taken, rejected::Pending};
@@ -231,15 +236,16 @@ impl RuntimeHooks {
             Some(Ok(taken)) => taken,
         };
         let Taken { history, from, to } = taken;
+        let to = counted(to, "message");
         {
             let mut state = held(&file.state);
             state.taken(agent.history(), &history);
             state.lines.push(format!(
-                "[haest] loaded your edited history file ({from} -> {to} messages)"
+                "[haest] loaded your edited history file ({from} -> {to})"
             ));
         }
         self.info(&format!(
-            "The model edited its history file: {from} -> {to} messages."
+            "The model edited its history file: {from} -> {to}."
         ));
         self.record_history(&history);
         agent.replace_history(history);

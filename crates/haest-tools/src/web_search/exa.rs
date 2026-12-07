@@ -5,7 +5,11 @@
 
 use std::{fmt::Write as _, ops::RangeInclusive};
 
-use haest_core::{__private::real_cost, error::report, tool::ToolError};
+use haest_core::{
+    __private::{counted, real_cost},
+    error::report,
+    tool::ToolError,
+};
 use haest_http::{__private::join_path, HttpClient, Request, check_endpoint_url};
 use serde::Deserialize;
 use serde_json::json;
@@ -145,7 +149,7 @@ impl Answer {
             .collect();
         let mut out = match hits.len() {
             0 => format!("No results for \"{query}\"."),
-            n => format!("{n} results for \"{query}\":"),
+            n => format!("{} for \"{query}\":", counted(n, "result")),
         };
         for (n, hit) in hits.iter().enumerate() {
             let title = hit.title.as_deref().map(one_line);

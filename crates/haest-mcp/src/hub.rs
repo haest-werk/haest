@@ -11,7 +11,7 @@ use std::{
 };
 
 use futures::future::join_all;
-use haest_core::{ChildEnv, Tools, error::report, tool::ToolSource};
+use haest_core::{__private::counted, ChildEnv, Tools, error::report, tool::ToolSource};
 use rmcp::{RoleClient, model::ClientConfig, service::RunningService};
 
 use crate::config::McpServerConfig;
@@ -230,7 +230,7 @@ impl McpHub {
 
     fn settle(&self, name: &str, res: Result<Started, McpStartError>) -> Option<Started> {
         let line = match &res {
-            Ok(started) => format!("mcp {name}: {} tools", started.listed.len()),
+            Ok(started) => format!("mcp {name}: {}", counted(started.listed.len(), "tool")),
             Err(error) => format!("mcp {name}: FAILED {}", report(error)),
         };
         if let Some(log) = &self.log {

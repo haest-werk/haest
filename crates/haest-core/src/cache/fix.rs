@@ -4,6 +4,8 @@
 
 use std::fmt;
 
+use crate::plural::counted;
+
 /// The most breakpoints one request takes (Anthropic's rule; OpenRouter
 /// passes it on).
 pub const MAX_BREAKPOINTS: usize = 4;
@@ -112,7 +114,8 @@ impl fmt::Display for PlanFix {
         match self {
             PlanFix::NoSuchMessage { index, messages } => write!(
                 f,
-                "the cache breakpoint on message {index} was dropped: the request has {messages} messages"
+                "the cache breakpoint on message {index} was dropped: the request has {}",
+                counted(*messages, "message")
             ),
             PlanFix::NoHour { at } => write!(
                 f,
@@ -125,7 +128,8 @@ impl fmt::Display for PlanFix {
                 minimum,
             } => write!(
                 f,
-                "the cache breakpoint on {at} was dropped: the request up to it (at most {at_most} tokens) is shorter than the {minimum} the model caches"
+                "the cache breakpoint on {at} was dropped: the request up to it (at most {}) is shorter than the {minimum} the model caches",
+                counted(*at_most, "token")
             ),
             PlanFix::TooMany { dropped } => write!(
                 f,

@@ -19,7 +19,10 @@ mod rows;
 use haest::{ToolCall, ToolOutput};
 
 use self::rows::fit;
-use super::call::{arg, described};
+use super::{
+    call::{arg, described},
+    counted,
+};
 use crate::{
     markdown::{DIM, Line, Modifier, Span, Style, one_line},
     palette::Palette,
@@ -105,8 +108,7 @@ pub(crate) fn block(
 /// `… +3 lines (/expand)`: how many rows a block left out, and what shows
 /// them.
 fn more_lines(more: usize, expand: &str) -> String {
-    let s = if more == 1 { "" } else { "s" };
-    format!("… +{more} line{s} ({expand})")
+    format!("… +{} ({expand})", counted(more, "line"))
 }
 
 /// The rows of a described command ([`described`]) under its header, dimmed

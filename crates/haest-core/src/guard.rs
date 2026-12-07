@@ -47,6 +47,7 @@ use crate::{
     events::TurnOutcome,
     ledger::Ledger,
     messages::{StopReason, ToolCall, Usage, dollars},
+    plural::counted,
     remedy::{Limit, Remedies},
     threshold::WAY_OUT,
     tool::ToolOutput,
@@ -259,10 +260,4 @@ impl TurnGuard {
         ]);
         out
     }
-}
-
-/// `1 model call`, `2 model calls`: `n`, then `noun`, with an `s` for any
-/// number but one, as a cap's stop text counts.
-fn counted(n: u64, noun: &str) -> String {
-    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
 }

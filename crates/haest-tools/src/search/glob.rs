@@ -125,8 +125,9 @@ impl Tool for GlobTool {
                     first.display()
                 )
             }
+            // "and 1 more", as `more` above says it: no plural to get wrong.
             (n, Some(first)) => format!(
-                "\n[could not read {} and {} more directories: what is under them is not listed]",
+                "\n[could not read {} and {} more: what is under them is not listed]",
                 first.display(),
                 n - 1
             ),

@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use haest_core::wind_down::WindingDown;
+use haest_core::{__private::counted, wind_down::WindingDown};
 
 use super::{budget, run::wall_clock};
 
@@ -22,7 +22,8 @@ pub enum AgentError {
     /// As many subagents run as may at once. One TaskStop stopped counts
     /// until its turn ends, so the text names both.
     #[error(
-        "{running} subagents are running or stopping, at most {max} at once; wait for one to end, or TaskStop one still running"
+        "{} running or stopping, at most {max} at once; wait for one to end, or TaskStop one still running",
+        counted(*.running, "subagent")
     )]
     TooMany {
         /// How many run now, those stopping included.

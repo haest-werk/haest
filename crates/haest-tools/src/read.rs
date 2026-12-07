@@ -30,6 +30,7 @@ use std::path::Path;
 
 use async_trait::async_trait;
 use haest_core::{
+    __private::counted,
     fs::{FsStat, looks_binary},
     media::{media_from_bytes, media_type_from_name},
     tool::{JsonMap, Tool, ToolContext, ToolError, ToolOutput, opt_str, req_str},
@@ -173,7 +174,10 @@ pub async fn media_output(
         result["url"] = Value::String(url);
     }
     Ok(ToolOutput {
-        content: format!("{label}: {kind} ({media_type}, {len} bytes), attached."),
+        content: format!(
+            "{label}: {kind} ({media_type}, {}), attached.",
+            counted(len, "byte")
+        ),
         media: vec![part],
         result: Some(result),
         ..Default::default()
@@ -239,8 +243,8 @@ impl ReadTool {
         }
         if looks_binary(&buf) {
             return Err(ToolError::Input(format!(
-                "{shown} is a binary file ({} bytes)",
-                buf.len()
+                "{shown} is a binary file ({})",
+                counted(buf.len(), "byte")
             )));
         }
         let text = String::from_utf8_lossy(&buf);

@@ -2018,6 +2018,25 @@ terminal's question apart from an approval (Fixes, below).
   model calls, the cap is 1." with `max_turn_steps = 1`, in every front
   end. It now reads "1 model call", and the repeat and token caps' texts
   likewise say "1 time", "1 repeat" and "1 token".
+- haest-core, haest-tools, haest-code, haest-runtime, haest-mcp,
+  haest-workspace, haest-cli: every other text that counted one in the
+  plural says it in the singular. The guard's nudge at half a cap ("You
+  have made 1 model calls" with `max_turn_steps = 2`, "billed 1 tokens",
+  "At 1 repeats"), the ledger's unpriced token cap and summary, the
+  wind-down notice, the turn gate's hold notice ("1 turns in a row" with
+  `max_agent_turns = 1`), a subagent's note ("1 model calls", "1
+  minutes"), `AgentError::TooMany`, `RunError::HistoryMismatch`,
+  `PlanFix`, `truncate_middle`'s "[1 characters truncated]", the
+  compaction's summary request and notice, the tools' results (Write,
+  Edit, Read, Grep, WebFetch, WebSearch, BashOutput, GenerateImage, a
+  job's cut output), Code's limits, the history file's notices, an MCP
+  server's tool count and the `haest` command's lost-events note now
+  read "1 model call", "1 byte", "1 more line" and so on. Three are
+  reworded so no verb has to agree: Glob's unreadable directories ("and
+  1 more"), the subagent refusal ("1 subagent running or stopping") and
+  the summary request ("The last 1 message will stay verbatim"). The
+  `haest` command reads Read's notes from a history in either form, so
+  an older session draws as before.
 - haest-gui: a failed model call's message read twice, in the call's
   notice and again in red under the turn end it caused. The notice says
   it, where the call failed, as the `haest` command does; the turn end

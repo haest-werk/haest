@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use haest_core::{compaction::CompactionResult, task_board::Task};
+use haest_core::{__private::counted, compaction::CompactionResult, task_board::Task};
 use haest_tools::{Job, SubagentEvent};
 
 /// PLUG POINT: how the human hears from a conversation.
@@ -99,8 +99,8 @@ pub trait Ui: Send + Sync {
 /// What the human is told of a compaction ([`Ui::compacted`]'s default).
 pub(crate) fn compacted_line(result: &CompactionResult) -> String {
     format!(
-        "Conversation compacted; kept the last {} messages.",
-        result.kept
+        "Conversation compacted; kept the last {}.",
+        counted(result.kept, "message")
     )
 }
 

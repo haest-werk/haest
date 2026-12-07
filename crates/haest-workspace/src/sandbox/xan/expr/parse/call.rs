@@ -1,6 +1,8 @@
 //! The parser's leaves that name something: a column, and a call (`col()`,
 //! `match()`, an aggregation inside a groupby list, a function).
 
+use haest_core::__private::counted;
+
 use super::{AggSlot, Parsed, Parser, deeper};
 use crate::sandbox::xan::{
     expr::{AggFn, Expr, Func, Value, lex::Tok, lex::describe},
@@ -126,7 +128,7 @@ impl Parser<'_> {
 
 fn arity_text(least: usize, most: usize) -> String {
     match (least, most) {
-        (l, m) if l == m => format!("{l} argument{}", if l == 1 { "" } else { "s" }),
+        (l, m) if l == m => counted(l, "argument"),
         (l, usize::MAX) => format!("{l} or more arguments"),
         (l, m) => format!("{l} to {m} arguments"),
     }

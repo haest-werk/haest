@@ -14,6 +14,7 @@ use std::{
 };
 
 use haest_core::{
+    __private::counted,
     ChildEnv,
     fs::{FsRef, resolve_path},
     workspace::ExecResult,
@@ -335,8 +336,8 @@ fn cli_result(run: VmRun, exit_code: Option<i32>, caps: &VmCaps) -> ExecResult {
     };
     let truncated = if run.logs_truncated {
         format!(
-            "js: output truncated at {} characters\n",
-            caps.max_log_chars
+            "js: output truncated at {}\n",
+            counted(caps.max_log_chars, "character")
         )
     } else {
         String::new()

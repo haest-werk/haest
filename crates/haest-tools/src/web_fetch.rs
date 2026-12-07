@@ -20,6 +20,7 @@ use std::{fmt, time::Duration};
 
 use async_trait::async_trait;
 use haest_core::{
+    __private::counted,
     Usage,
     error::BoxError,
     tool::{JsonMap, Tool, ToolContext, ToolError, ToolOutput, opt_count, req_str},
@@ -257,7 +258,10 @@ async fn to_output(
         media_type,
         body,
     } = fetched;
-    let head = format!("{url} -- HTTP {status} {media_type}, {} bytes", body.len());
+    let head = format!(
+        "{url} -- HTTP {status} {media_type}, {}",
+        counted(body.len(), "byte")
+    );
     if is_text_type(&media_type) || !ok {
         let text = String::from_utf8_lossy(&body);
         let shown = if media_type.contains("html") {

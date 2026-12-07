@@ -25,7 +25,8 @@ pub(super) async fn read_recorded(rig: &Rig, upto: u64) {
 /// How many bytes the line at the start of a kept file says went.
 fn said_gone(kept: &str) -> Option<usize> {
     let head = kept.lines().next()?;
-    head.split_whitespace().find_map(|w| w.parse().ok())
+    head.split_whitespace()
+        .find_map(|w| w.trim_start_matches('(').parse().ok())
 }
 
 /// The model read `first` bytes of a real job's output, and haest stopped;

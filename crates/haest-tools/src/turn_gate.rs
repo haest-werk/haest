@@ -16,6 +16,7 @@
 use std::fmt;
 
 use haest_core::{
+    __private::counted,
     remedy::{Limit, Remedies},
     threshold::{
         Action, Crossing, Mark, Meter, NUDGE_SHARE, Reading, Rearm, Site, Threshold, ThresholdRef,
@@ -206,8 +207,9 @@ impl AgentTurnGate {
         if self.cap > 0 && self.streak >= self.cap {
             if self.held.is_empty() {
                 let text = format!(
-                    "haest is holding messages from other conversations and its own background jobs: {} turns in a row ran with no message from you, the cap is {}. They are kept, not dropped -- post anything and they are delivered with it.",
-                    self.streak, self.cap
+                    "haest is holding messages from other conversations and its own background jobs: {} in a row ran with no message from you, the cap is {}. They are kept, not dropped -- post anything and they are delivered with it.",
+                    counted(self.streak, "turn"),
+                    self.cap
                 );
                 (self.notice)(&self.remedies.add_to(text, Limit::AgentTurns(self.cap)));
             }
