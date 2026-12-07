@@ -147,6 +147,12 @@ below).
   (the turn's USD)" for a turn that answered after it was told to wind
   down (a subagent whose Agent card is an error read "end turn"), and names
   the sort of a failure ("error (rate limited)").
+- haest-core: `Limit::stop_label`, how a front end names a turn a limit
+  stopped on the line that says how the turn ended: the cap, by its
+  setting (`capped (max_turn_steps)`). A cap stop ends `max_tokens`, as a
+  turn the model's own output limit cut does, so the stop reason alone
+  cannot tell them apart. None for `SandboxEdits` and `ThinkingSummary`,
+  which stop no turn.
 - haest-providers: a built-in `mistral` provider: Mistral's own Chat
   Completions API, key `MISTRAL_API_KEY`, endpoint `MISTRAL_BASE_URL` (else
   `https://api.mistral.ai/v1`), used as `mistral:<model id>`. A `mistral`
@@ -543,6 +549,15 @@ below).
   `TurnEnd` event's `limit`, as a host with its own UI can. Main's only: a
   subagent's turn can stop at `max_repeats` or `max_turn_tokens` too, and
   the person's next message goes to main.
+- haest-gui: a turn a cap stopped (a turn cap, `max_request_tokens`, the
+  conversation's budget, `max_agent_turns`, a subagent's cap) read "Turn
+  ended: max tokens" in a stream and "max tokens" on its timeline track,
+  while the stop text under it named the cap: a cap stop ends with the
+  `max_tokens` stop reason, as a turn the model's own output limit cut
+  does. Both now name the cap in haest-core's words (`Limit::stop_label`,
+  new), "capped (max_turn_steps)"; a turn the model's output limit cut
+  still says max tokens. `model::TurnSummary` and `model::Turn` gain the
+  field `limit`, and `model::Turn` the method `ending`.
 - haest-tools: a spawn whose host callbacks panicked while its agent was
   built (after `SubagentParent::start_member` started the host's run) never
   gave that run its `MemberRun::end`: the panic went to the caller as

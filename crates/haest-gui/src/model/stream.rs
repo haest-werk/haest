@@ -9,6 +9,7 @@
 use haest::core::{
     LoopEvent,
     messages::{AssistantMessage, AssistantPart, Message, StopReason, ToolCall, Usage},
+    remedy::Limit,
 };
 use haest::mods::approval_text;
 use serde_json::{Map, Value};
@@ -67,6 +68,9 @@ pub struct ToolCard {
 pub struct TurnSummary {
     /// Why it stopped, haest's word for it (`end_turn`, `aborted`).
     pub stop_reason: String,
+    /// The cap that stopped it, when one did. Its stop reason is then
+    /// `max_tokens`, as for a turn the model's own output limit cut.
+    pub limit: Option<Limit>,
     /// How long it took.
     pub duration_ms: u64,
     /// Its tokens and cost, summed over its model calls.
@@ -86,11 +90,12 @@ pub struct TurnSummary {
 }
 
 impl TurnSummary {
-    /// How it ended, as its line says it: the stop reason (with the sort of
-    /// a failure), or that it stopped early for a turn that answered after
-    /// it was told to wind down.
+    /// How it ended, as its line says it: the cap that stopped it (as
+    /// haest-core's `Limit::stop_label` names it) or the stop reason, with
+    /// the sort of a failure, or that it stopped early for a turn that
+    /// answered after it was told to wind down.
     pub fn how(&self) -> String {
-        let reason = self.stop_reason.replace('_', " ");
+        let reason = stop_words(&self.stop_reason, self.limit);
         match (&self.wound_down, &self.error_kind) {
             (Some(meter), _) if self.stop_reason == StopReason::EndTurn.as_str() => {
                 format!("stopped early, wound down ({meter})")
@@ -99,6 +104,16 @@ impl TurnSummary {
             _ => reason,
         }
     }
+}
+
+/// Why a turn stopped, in words: the cap that stopped it, as haest-core
+/// names it ([`Limit::stop_label`]), else haest's word for the stop reason
+/// (`max_tokens` reads "max tokens"). The stream's turn end and the
+/// timeline's track say it alike.
+pub(crate) fn stop_words(stop_reason: &str, limit: Option<Limit>) -> String {
+    limit
+        .and_then(|l| l.stop_label())
+        .unwrap_or_else(|| stop_reason.replace('_', " "))
 }
 
 /// A subagent started or stopped.
@@ -338,6 +353,7 @@ impl Stream {
                 usage,
                 duration_ms,
                 error,
+                limit,
                 error_kind,
                 wound_down,
                 ..
@@ -347,6 +363,7 @@ impl Stream {
                 self.streaming = false;
                 self.push(ItemKind::TurnEnd(TurnSummary {
                     stop_reason: stop_reason.as_str().to_string(),
+                    limit: *limit,
                     duration_ms: *duration_ms,
                     usage: usage.clone(),
                     error: error.clone(),

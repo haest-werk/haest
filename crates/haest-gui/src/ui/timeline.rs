@@ -470,10 +470,7 @@ fn track(
     let ending = if turn.end_ts.is_none() {
         Some("running".to_string())
     } else {
-        turn.stop_reason
-            .as_deref()
-            .filter(|r| *r != "end_turn")
-            .map(|r| r.replace('_', " "))
+        turn.ending()
     };
     // Two lanes at least: the label's two lines fit its own track.
     let lanes = turn.lanes().max(2);
@@ -529,7 +526,17 @@ fn track(
                         .text_xs()
                         .child(div().flex_none().child(format!("Turn {}", turn.number)))
                         .when_some(ending, |el, e| {
-                            el.child(div().min_w_0().truncate().text_color(t.muted_foreground).child(e))
+                            // The column cuts a long ending (a cap's name): whole on hover.
+                            let tip: SharedString = e.into();
+                            el.child(
+                                div()
+                                    .id(("ending", turn.number))
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_color(t.muted_foreground)
+                                    .child(tip.clone())
+                                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)),
+                            )
                         })
                         .when(turn.partial, |el| {
                             el.child(

@@ -1,7 +1,5 @@
 //! The stream: a live answer, its tool cards and their input previews.
 
-use haest::core::{TurnOutcome, remedy::Limit};
-
 use super::*;
 
 #[test]
@@ -84,7 +82,6 @@ fn an_answer_without_its_deltas_is_whole() {
 #[test]
 fn a_turn_end_says_a_wind_down_and_a_failures_sort() {
     use haest::core::{
-        TurnOutcome,
         messages::ErrorKind,
         threshold::{Meter, Scope},
     };
@@ -99,12 +96,7 @@ fn a_turn_end_says_a_wind_down_and_a_failures_sort() {
         ends.map(|e| LoopEvent::turn_end(e, Usage::default(), 0))
             .to_vec(),
     );
-    let how: Vec<String> = (s.stream(MAIN).unwrap().items.iter())
-        .filter_map(|i| match &i.kind {
-            ItemKind::TurnEnd(end) => Some(end.how()),
-            _ => None,
-        })
-        .collect();
+    let how = hows(&s);
     let meter = Meter::Usd(Scope::Turn).to_string();
     assert!(
         how[0].contains("stopped early") && how[0].contains(&meter),
@@ -114,11 +106,28 @@ fn a_turn_end_says_a_wind_down_and_a_failures_sort() {
     assert!(!how[2].contains("stopped early"), "{how:?}");
 }
 
-/// A turn end `limit` stopped (None: no limit did).
-fn stopped(limit: Option<Limit>) -> LoopEvent {
-    let mut end = TurnOutcome::error(StopReason::MaxTokens, "Turn stopped: capped.");
-    end.limit = limit;
-    LoopEvent::turn_end(end, Usage::default(), 0)
+/// A turn a cap stopped names the cap on its line, though it ends
+/// `max_tokens` like a turn the model's own output limit cut, which still
+/// says max tokens.
+#[test]
+fn a_turn_a_cap_stopped_names_the_cap_not_max_tokens() {
+    let mut s = session();
+    let steps = Limit::TurnSteps(3);
+    feed(&mut s, vec![stopped(Some(steps)), cut_off()]);
+    let how = hows(&s);
+    assert_ne!(how[0], how[1]);
+    assert!(how[0].contains(steps.setting()), "{how:?}");
+    assert!(how[1].contains("max tokens"), "{how:?}");
+}
+
+/// How each turn end in main's stream says it ended (`TurnSummary::how`).
+fn hows(s: &SessionModel) -> Vec<String> {
+    (s.stream(MAIN).unwrap().items.iter())
+        .filter_map(|i| match &i.kind {
+            ItemKind::TurnEnd(end) => Some(end.how()),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The hint under each turn end in `agent`'s stream.

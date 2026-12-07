@@ -143,6 +143,29 @@ impl Limit {
         )
         .then_some("Post a message to continue; the turn caps reset each turn.")
     }
+
+    /// How a front end names a turn this limit stopped, on the line that
+    /// says how a turn ended: the cap, by its [`setting`](Self::setting).
+    /// A cap stop ends [`StopReason::MaxTokens`](crate::StopReason::MaxTokens),
+    /// as a turn the model's own output limit cut does, so the stop reason
+    /// cannot tell the two apart; a front end reads the limit off
+    /// [`LoopEvent::TurnEnd`](crate::LoopEvent::TurnEnd). None for
+    /// [`SandboxEdits`](Self::SandboxEdits) and
+    /// [`ThinkingSummary`](Self::ThinkingSummary): no caps, they stop no turn.
+    ///
+    /// ```
+    /// use haest_core::remedy::Limit;
+    ///
+    /// let label = Limit::TurnSteps(40).stop_label();
+    /// assert_eq!(label.as_deref(), Some("capped (max_turn_steps)"));
+    /// assert_eq!(Limit::SandboxEdits.stop_label(), None);
+    /// ```
+    pub fn stop_label(&self) -> Option<String> {
+        match self {
+            Limit::SandboxEdits | Limit::ThinkingSummary => None,
+            _ => Some(format!("capped ({})", self.setting())),
+        }
+    }
 }
 
 type Remedy = dyn Fn(Limit) -> Option<String> + Send + Sync;
