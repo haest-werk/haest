@@ -185,6 +185,29 @@ async fn input_steered_mid_turn_lands_after_the_tool_results_in_the_same_turn() 
 }
 
 #[tokio::test]
+async fn steering_whose_event_panics_the_sink_has_landed_once() {
+    let p = ScriptedProvider::new([
+        tool_answer(&[("a", "Echo", json!({"v": "1"}))]),
+        text_answer("x"),
+    ]);
+    let (mut agent, _) = agent_with(&p, Opts::default());
+    let control = agent.control();
+    let mut sink = |ev: LoopEvent| match ev {
+        LoopEvent::Assistant { .. } => control.steer("second"),
+        LoopEvent::User { message } if message.content == "second" => panic!("the sink broke"),
+        _ => {}
+    };
+    let run = std::panic::AssertUnwindSafe(agent.run("first", &mut sink));
+    assert!(futures::FutureExt::catch_unwind(run).await.is_err());
+    let last = agent.history().last().unwrap();
+    assert!(
+        matches!(last, Message::User(u) if u.content == "second"),
+        "{last:?}"
+    );
+    assert_eq!(agent.control().take_queued(), None, "nothing queued again");
+}
+
+#[tokio::test]
 async fn an_unknown_provider_ends_the_turn_as_an_error_not_a_panic() {
     let resolve = |_: &str| -> Result<crate::provider::ResolvedModel, ModelError> {
         Err(ModelError::UnknownProvider {

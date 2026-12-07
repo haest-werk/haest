@@ -479,6 +479,9 @@ below).
   calls a step left open: nothing lands after one, and the turn answers each
   as interrupted before it ends, unless a suspended durable run leaves it to
   its resume or the turn waits on it.
+- haest-core: steering a turn had landed was queued again when the host's
+  event sink panicked on its `User` event, so it landed twice. It counts as
+  landed once it is in history.
 - haest-cli: a Read whose offset was past the end of the file said `Read
   lines 4-3 of 3` in its block. It now says `Read 0 lines, past the end of
   3`.

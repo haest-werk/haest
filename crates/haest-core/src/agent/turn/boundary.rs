@@ -4,7 +4,7 @@
 
 use super::{Turn, append};
 use crate::{
-    agent::{Agent, delivery::suspended},
+    agent::{Agent, control::Unread, delivery::suspended},
     events::{LoopEvent, TurnOutcome},
     media::user_message,
     messages::{Message, StopReason, ToolCall},
@@ -14,14 +14,7 @@ use crate::{
 
 impl Agent {
     pub(in crate::agent) async fn add_user(&mut self, text: &str, t: &mut Turn<'_>) {
-        let user = user_message(text, self.deps.shared().hooks().as_ref(), &t.cut).await;
-        append(
-            &mut self.history,
-            self.deps.shared().hooks().as_ref(),
-            t.journal.as_ref(),
-            Message::User(user.clone()),
-        );
-        t.sink.emit(LoopEvent::User { message: user });
+        self.land_user(text, None, t).await;
     }
 
     /// Queued steering input becomes a user message now; false when there
@@ -30,9 +23,26 @@ impl Agent {
         let Some(unread) = self.control.take_unread() else {
             return false;
         };
-        self.add_user(&unread.text, t).await;
-        unread.landed();
+        let text = unread.text.clone();
+        self.land_user(&text, Some(unread), t).await;
         true
+    }
+
+    /// `text` as a user message, its media attached: in history, then
+    /// shown. The `steering` it came from is marked landed in between, so a
+    /// sink that panics on the event cannot queue it again.
+    async fn land_user(&mut self, text: &str, steering: Option<Unread>, t: &mut Turn<'_>) {
+        let user = user_message(text, self.deps.shared().hooks().as_ref(), &t.cut).await;
+        append(
+            &mut self.history,
+            self.deps.shared().hooks().as_ref(),
+            t.journal.as_ref(),
+            Message::User(user.clone()),
+        );
+        if let Some(steering) = steering {
+            steering.landed();
+        }
+        t.sink.emit(LoopEvent::User { message: user });
     }
 
     /// The guard's nudge goes to the model as input; the human sees it as a
