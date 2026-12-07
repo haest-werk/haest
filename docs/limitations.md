@@ -219,7 +219,8 @@ Sessions:
   those files. A run file is never removed, as the session file is not.
 - Resuming a subagent that stopped at a cap (`subagent_resumes`) works in
   the process that ran it only. Its history is kept in memory, not in the
-  session file: after a restart, a resume of the session, or `/clear`, a
+  session file: after a restart, a resume of the session, or `/clear` (one
+  still running then included, resumed or not), a
   message to it is refused like one to any finished subagent, and one that
   went on after a stop (durable) is never kept. A resumed turn is not a
   durable run, whatever `durable` says: a stop loses it, its answer

@@ -33,8 +33,12 @@ pub(in crate::agents) struct Kept {
 
 impl Members {
     /// Keep `kept` (reopened fewer than `max` times): the oldest kept
-    /// leaves when [`KEPT_MAX`] are. How many reopens it has left.
+    /// leaves when [`KEPT_MAX`] are. How many reopens it has left (0: not
+    /// kept, it ran when the kept ones were let go).
     pub(in crate::agents) fn keep(&mut self, kept: Kept, max: u32) -> u32 {
+        if self.let_go.contains(&kept.me.name) {
+            return 0;
+        }
         let left = max.saturating_sub(kept.reopened);
         if self.kept.len() >= KEPT_MAX {
             self.kept.remove(0);
@@ -49,10 +53,13 @@ impl Members {
         self.used_up.insert(name.to_string());
     }
 
-    /// Every kept member leaves (a fresh conversation): their names stay
-    /// taken.
+    /// Every kept member leaves (a fresh conversation), and none running
+    /// now (a reopen too) is kept when it stops at a cap later: their names
+    /// stay taken.
     pub(in crate::agents) fn clear_kept(&mut self) {
         self.kept.clear();
+        let running = self.live.iter().map(|m| m.me.name.clone());
+        self.let_go.extend(running);
     }
 
     /// The kept member `name` takes its seat again under its own name, at

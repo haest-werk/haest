@@ -116,6 +116,9 @@ pub(super) struct Members {
     kept: Vec<Kept>,
     /// Members reopened as many times as one may be, capped again.
     used_up: HashSet<String>,
+    /// Members running when the kept ones were let go (`clear_kept`): never
+    /// kept after (names stay taken, so a name is one member).
+    let_go: HashSet<String>,
 }
 
 impl Members {

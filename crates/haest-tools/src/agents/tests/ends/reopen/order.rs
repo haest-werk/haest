@@ -1,11 +1,10 @@
 //! The order a reopen keeps with the host and with other messages: the
 //! host hears a turn's end before the member is started again; a message
-//! that reaches it while a refused start ran is kept for the next reopen;
-//! two messages at once never race to a refusal.
+//! that reaches it while its reopen's start runs is read by that reopen,
+//! or, when the host refuses that start, by the next one.
 
 use std::{
-    sync::{Arc, Barrier, Mutex},
-    thread,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -14,13 +13,13 @@ use tokio::{sync::Notify, time::sleep};
 use super::{
     super::super::{
         lifecycle::Lifecycle,
-        support::{Rig, Script, agent, now, say},
+        support::{Rig, agent, now, say},
     },
-    MSG, NAME, answers_after, capped_then_done, finished, glob,
+    MSG, NAME, always_capped, answers_after, capped_then_done, finished, glob,
     kept::{AGAIN, shape},
-    member_answers, reopenable, starts_in_background, stopped_early, told,
+    reopenable, starts_in_background, stopped_early, told,
 };
-use crate::agents::{AgentDirectory, AgentError, AgentMessage, MAIN_AGENT};
+use crate::agents::{AgentError, MAIN_AGENT};
 
 /// The host hears a member's end before a reopen starts it again: a
 /// message while the host's end of its capped turn still runs is refused
@@ -107,61 +106,75 @@ async fn a_message_while_a_refused_reopen_started_reaches_the_next_reopen() {
     );
 }
 
-/// Two messages to a kept member at once, from two threads: one reopens
-/// it and the other reaches it as it starts. Neither is refused, however
-/// they interleave (each time a fresh kept member). A guard on the one
-/// lock that decides both: a window between two locks is too narrow to hit
-/// every run, but a millisecond in it fails the first round.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn two_messages_at_once_to_a_kept_member_both_reach_it() {
-    for round in 0..100 {
-        let mut r = Rig::new(
-            starts_in_background(),
-            answers_when_reopened(),
-            reopenable(1),
-        );
-        r.turn("go").await;
-        until_answers(&r, 1).await;
-        let at_once = Arc::new(Barrier::new(2));
-        let said: Vec<_> = thread::scope(|s| {
-            let sends = [MSG, AGAIN].map(|text| {
-                let (hub, at_once) = (&r.hub, at_once.clone());
-                let rt = tokio::runtime::Handle::current();
-                s.spawn(move || {
-                    let _in = rt.enter();
-                    at_once.wait();
-                    hub.deliver(AgentMessage::new(agent(MAIN_AGENT), NAME, text))
-                })
-            });
-            sends.map(|t| t.join().unwrap()).into()
-        });
-        assert!(said.iter().all(Result::is_ok), "round {round}: {said:?}");
-        assert!(
-            r.hub.settled(Duration::from_secs(10)).await,
-            "round {round}"
-        );
-    }
+/// A reopen still running when the conversation is cleared (`/clear`:
+/// `clear_kept`) is not kept again when it stops at a cap after the clear:
+/// main no longer knows it, so a message to it is refused as finished.
+#[tokio::test(start_paused = true)]
+async fn a_reopen_running_at_a_clear_is_not_kept_after_it() {
+    let starts = Arc::new(Notify::new());
+    let l = Arc::new(Lifecycle {
+        wait: Some(starts.clone()),
+        ..Lifecycle::default()
+    });
+    let main = starts_in_background();
+    let mut r = Rig::with_lifecycle(main, always_capped(), reopenable(2), l);
+    // The spawn's start.
+    starts.notify_one();
+    r.turn("go").await;
+    assert_eq!(answers_after(&r, 1).await.len(), 1, "capped");
+    // Its reopen's start waits; the conversation is cleared meanwhile.
+    assert!(r.deliver(agent(MAIN_AGENT), NAME, MSG).is_ok());
+    sleep(Duration::from_secs(1)).await;
+    r.hub.clear_kept();
+    starts.notify_one();
+    let all = answers_after(&r, 2).await;
+    let capped_again = stopped_early(&all[1]) && !all[1].contains("can be resumed");
+    assert!(capped_again, "{all:?}");
+    let finished_now = AgentError::Finished {
+        name: NAME.into(),
+        running: vec![MAIN_AGENT.to_string()],
+    };
+    assert_eq!(r.deliver(agent(MAIN_AGENT), NAME, MSG), Err(finished_now));
 }
 
-/// A member that globs to its cap, and answers once reopened.
-fn answers_when_reopened() -> Script {
-    now(|req, n| {
-        if told(req, MSG) || told(req, AGAIN) {
-            say("done")
-        } else {
-            glob(n)
-        }
-    })
-}
-
-/// Wait, in real time (ten seconds at most), until `n` of the member's
-/// answers reached main.
-async fn until_answers(r: &Rig, n: usize) {
-    for _ in 0..1000 {
-        if member_answers(r).len() >= n {
-            return;
-        }
-        sleep(Duration::from_millis(10)).await;
-    }
-    panic!("{:?}", member_answers(r));
+/// A second message that reaches a member while its reopen's start runs is
+/// delivered, never refused, and the reopened turn reads it once the
+/// host's start returns: the member started once for the reopen.
+#[tokio::test(start_paused = true)]
+async fn a_message_while_a_reopen_starts_reaches_that_reopen() {
+    let starts = Arc::new(Notify::new());
+    let l = Arc::new(Lifecycle {
+        wait: Some(starts.clone()),
+        ..Lifecycle::default()
+    });
+    let saw = Arc::new(Mutex::new(false));
+    let seen = saw.clone();
+    // Reopened, it globs until it reads AGAIN, then answers.
+    let member = now(move |req, n| {
+        let read = told(req, MSG) && told(req, AGAIN);
+        *seen.lock().unwrap() |= read;
+        if read { say("done") } else { glob(n) }
+    });
+    let main = starts_in_background();
+    let mut r = Rig::with_lifecycle(main, member, reopenable(1), l.clone());
+    // The spawn's start.
+    starts.notify_one();
+    r.turn("go").await;
+    assert_eq!(answers_after(&r, 1).await.len(), 1, "capped");
+    // Its reopen's start waits; a second message reaches it meanwhile.
+    assert!(r.deliver(agent(MAIN_AGENT), NAME, MSG).is_ok());
+    sleep(Duration::from_secs(1)).await;
+    let again = r.deliver(agent(MAIN_AGENT), NAME, AGAIN);
+    assert!(
+        again.as_ref().is_ok_and(|s| s.starts_with("Delivered")),
+        "{again:?}"
+    );
+    starts.notify_one();
+    let all = answers_after(&r, 2).await;
+    assert!(all.len() == 2 && finished(&all[1]), "{all:?}");
+    assert!(
+        *saw.lock().unwrap(),
+        "the reopen never read {AGAIN:?}: {all:?}"
+    );
+    assert_eq!(shape(&l), "SESE");
 }

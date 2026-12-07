@@ -263,9 +263,10 @@ pub trait MemberRun: Send + Sync {
     /// ([`SubagentCaps::resumes`](haest_core::caps::SubagentCaps::resumes))
     /// is a new run, from a new
     /// [`start_member`](super::SubagentParent::start_member) that comes only
-    /// after this returns. A resume's run that panics while its agent is
-    /// built (in [`model_spec`](Self::model_spec), [`caps`](Self::caps) or
-    /// [`deps`](Self::deps)) hears its end too, as [`Ending::Crashed`].
+    /// after this returns. A run (a spawn's or a resume's) that panics while
+    /// its agent is built (in [`model_spec`](Self::model_spec),
+    /// [`caps`](Self::caps) or [`deps`](Self::deps)) hears its end too, as
+    /// [`Ending::Crashed`].
     async fn end(self: Box<Self>, end: MemberEnd) {
         let _ = end;
     }

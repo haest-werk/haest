@@ -149,8 +149,9 @@ impl AgentToolOptions {
     }
 
     /// The Agent tool takes a `budget {usd, minutes}`, each value clamped to
-    /// `caps` (it only tightens; an absent one is the cap), and the time must
-    /// fit what is left of the caller's turn. Without it there is no such
+    /// `caps` (it only tightens; an absent one is the cap) unless
+    /// [`with_budget_above_caps`](Self::with_budget_above_caps), and the
+    /// time must fit what is left of the caller's turn. Without it there is no such
     /// parameter (Claude Code's schema).
     /// [`SubagentHub::tools_for`](super::SubagentHub::tools_for) sets it
     /// from its caps when

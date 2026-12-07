@@ -205,7 +205,9 @@ impl SubagentHub {
 
     /// A fresh conversation (the human's /clear): the subagents kept after
     /// a cap to be resumed ([`SubagentCaps::resumes`]) are let go with the
-    /// history that started them; a message to one is refused as finished.
+    /// history that started them, and one running now (resumed or not) is
+    /// not kept when it stops at a cap later; a message to any of them is
+    /// refused as finished.
     pub fn clear_kept(&self) {
         self.lock_members().clear_kept();
     }

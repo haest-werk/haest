@@ -120,3 +120,18 @@ fn a_peer_s_message_reads_as_its_origin_s() {
     );
     assert!(matches!(sender(Origin::Agent, None), Sender::Agent(_)));
 }
+
+/// A peer that is no person and names itself main reads as a peer agent:
+/// only main (and the person) may reopen a subagent kept after a cap, so
+/// no peer speaks as main.
+#[test]
+fn a_peer_that_names_itself_main_reads_as_a_peer() {
+    use haest_tools::{MAIN_AGENT, Sender};
+    use haest_wire::Origin;
+
+    use crate::aside::sender;
+    assert_eq!(
+        sender(Origin::Agent, Some(MAIN_AGENT)),
+        Sender::Agent("peer".into())
+    );
+}

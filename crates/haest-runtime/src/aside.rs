@@ -16,11 +16,16 @@ const PEER_AGENT: &str = "peer";
 
 /// Who a subagent reads a peer's message is from: the person only when it
 /// is a person's ([`Origin::Human`]); anyone else's is an agent's, so no
-/// peer speaks to a subagent as the person it works for.
+/// peer speaks to a subagent as the person it works for. Nor as main: one
+/// that names itself main is a peer agent, since main's word reopens a
+/// subagent kept after a cap.
 pub(crate) fn sender(origin: Origin, from: Option<&str>) -> Sender {
     match origin {
         Origin::Human => Sender::Person(from.unwrap_or(PERSON).to_string()),
-        _ => Sender::Agent(from.unwrap_or(PEER_AGENT).to_string()),
+        _ => {
+            let from = from.filter(|f| *f != MAIN_AGENT);
+            Sender::Agent(from.unwrap_or(PEER_AGENT).to_string())
+        }
     }
 }
 
