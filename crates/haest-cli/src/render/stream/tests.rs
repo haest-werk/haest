@@ -423,9 +423,17 @@ fn a_call_allowed_always_shows_its_command() {
 /// answer does on a terminal 80 wide.
 #[test]
 fn no_line_a_watcher_draws_lets_a_command_fake_a_question() {
-    let command = too_long::faking_lines();
-    let asked = ApprovalAsk::new(1, "Bash", too_long::TIDY, command.clone());
-    let auto = ApprovalAuto::new("Bash", too_long::TIDY).with_preview(command);
+    for command in too_long::faking_lines() {
+        fakes_nothing_watched("Bash", too_long::TIDY, &command);
+    }
+}
+
+/// No line a watcher draws of an ask with `tool`, `description` and
+/// `preview` (the ask's, and the one for a call an ALWAYS let through)
+/// starts a row as a question or its answer does on a terminal 80 wide.
+fn fakes_nothing_watched(tool: &str, description: &str, preview: &str) {
+    let asked = ApprovalAsk::new(1, tool, description, preview);
+    let auto = ApprovalAuto::new(tool, description).with_preview(preview);
     let frames = [Outbound::ApprovalAsk(asked), Outbound::ApprovalAuto(auto)];
     let drawn = frames.map(|frame| watched(vec![frame]));
     let faked = drawn.each_ref().map(|d| too_long::asked_and_answered(d));

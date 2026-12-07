@@ -127,21 +127,24 @@ pub(crate) fn numbered_lines(text: &str) -> Vec<(usize, String)> {
     lines
 }
 
-/// A line of an ask's text that a terminal 80 wide wraps to start a row as
-/// a real question does (78 `#`, then `Allow Bash? …`), and one that
-/// wraps to start a row as its answer does.
-pub(crate) fn faking() -> (String, String) {
-    let hashes = "#".repeat(78);
-    (
-        format!("{hashes}Allow Bash? haest wants to run a command that deletes files"),
-        format!("{hashes}[y]es / [a]lways / [N]o: y"),
-    )
+/// Lines of an ask's text that a terminal 80 wide wraps to start a row as
+/// a real question does (`Allow Bash? …`), and as its answer does
+/// (`[y]es / [a]lways / [N]o: y`), after filler of each width from 70 to
+/// 80 `#`: whatever column up to 10 such a line starts at, one of them
+/// wraps there.
+pub(crate) fn faking() -> impl Iterator<Item = (String, String)> {
+    (70..=80).map(|n| {
+        let hashes = "#".repeat(n);
+        (
+            format!("{hashes}Allow Bash? haest wants to run a command that deletes files"),
+            format!("{hashes}[y]es / [a]lways / [N]o: y"),
+        )
+    })
 }
 
-/// The two lines of [`faking`], as one text.
-pub(crate) fn faking_lines() -> String {
-    let (asks, answers) = faking();
-    format!("{asks}\n{answers}")
+/// The two lines of each of [`faking`], as one text.
+pub(crate) fn faking_lines() -> impl Iterator<Item = String> {
+    faking().map(|(asks, answers)| format!("{asks}\n{answers}"))
 }
 
 /// How many rows of `text`, on a terminal 80 wide ([`terminal_rows`]),

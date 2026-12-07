@@ -360,27 +360,42 @@ mod tests {
     /// command that would wrap is drawn in numbered rows haest wraps
     /// itself, so none of it starts a row. Under the line that denies an
     /// ask, the one that says it waits and the one for a call an ALWAYS let
-    /// through, the two lines of [`too_long::faking`] start no row as a
-    /// question or its answer does on a terminal 80 wide.
+    /// through, the two lines of each of [`too_long::faking`] start no row
+    /// as a question or its answer does on a terminal 80 wide.
     #[tokio::test]
     async fn no_line_about_an_ask_lets_its_command_fake_a_question() {
-        let req = ApprovalRequest::new("Bash", too_long::TIDY)
-            .with_input_preview(too_long::faking_lines());
+        for command in too_long::faking_lines() {
+            let req = ApprovalRequest::new("Bash", too_long::TIDY).with_input_preview(command);
+            fakes_nothing(&req).await;
+        }
+    }
+
+    /// The lines about `req` at the terminal: the one that denies it, the
+    /// one for a call an ALWAYS let through, and the one that says it
+    /// waits.
+    async fn lines_about(req: &ApprovalRequest) -> [String; 3] {
         let (_ui, refusing, mut stream) = terminal(Err(NoTerminal::Stdin));
-        assert_eq!(refusing.prompt(&req).await, ApprovalAnswer::Deny);
+        assert_eq!(refusing.prompt(req).await, ApprovalAnswer::Deny);
         let denied = notice(&mut stream).await;
 
         let (_ui, allowing, mut stream) = terminal(Ok(()));
-        allowing.auto_approved(&req);
+        allowing.auto_approved(req);
         let allowed = notice(&mut stream).await;
 
         let (ui, waiting, mut stream) = terminal(Ok(()));
         let _reading = ui.reader.stdin().lock().await;
+        let req = req.clone();
         let asking = tokio::spawn(async move { waiting.prompt(&req).await });
         let waits = notice(&mut stream).await;
         asking.abort();
 
-        let lines = [denied, allowed, waits];
+        [denied, allowed, waits]
+    }
+
+    /// No line about `req` ([`lines_about`]) starts a row as a question or
+    /// its answer does on a terminal 80 wide.
+    async fn fakes_nothing(req: &ApprovalRequest) {
+        let lines = lines_about(req).await;
         let faked = lines.each_ref().map(|l| too_long::asked_and_answered(l));
         assert_eq!(faked, [(0, 0); 3], "{}", lines.join("\n\n"));
     }
