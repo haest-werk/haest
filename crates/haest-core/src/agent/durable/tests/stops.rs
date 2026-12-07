@@ -60,12 +60,10 @@ async fn a_stop_the_sink_makes_on_turn_end_after_a_suspend_leaves_the_run_to_its
     assert_eq!(runs(&log), [run("Look", "c2", true)]);
 }
 
-/// The human stops the turn as its model call fails: the run ends on the
-/// error, and a second start returns it.
-#[tokio::test]
-async fn the_human_s_stop_ends_a_run_whose_turn_ended_on_an_error() {
-    let store = MemoryRunStore::new();
-    let key = RunKey::new("job");
+/// A run whose model call fails, `stop` stopping it as the failed answer
+/// lands: how it ended, and how a second start is served.
+async fn stopped_as_the_call_fails(stop: fn(&AgentControl)) -> (StopReason, Served) {
+    let (store, key) = (MemoryRunStore::new(), RunKey::new("job"));
     let mut failed = text_answer("");
     failed.stop_reason = StopReason::Error;
     failed.error_message = Some("the stream broke".into());
@@ -73,18 +71,33 @@ async fn the_human_s_stop_ends_a_run_whose_turn_ended_on_an_error() {
     let (mut agent, _) = durable(&p, &store, &[], None);
     let control = agent.control();
     let mut sink = move |ev: LoopEvent| {
-        if matches!(ev, LoopEvent::ModelStart { .. }) {
-            control.abort();
+        if matches!(ev, LoopEvent::Assistant { .. }) {
+            stop(&control);
         }
     };
     let end = agent.run_durable(&key, "go", &mut sink).await.unwrap();
-    assert_eq!(end.stop_reason, StopReason::Error);
-
     let p2 = ScriptedProvider::new([text_answer("went on")]);
     let (mut again, _) = durable(&p2, &store, &[], None);
     let second = again.run_durable(&key, "go", &mut no_events()).await;
-    assert_eq!(second.unwrap().served, Served::Stored, "the run ended");
-    assert!(p2.requests().is_empty());
+    (end.stop_reason, second.unwrap().served)
+}
+
+/// The human stops the turn as its model call fails: the run ends aborted,
+/// the stop the human asked for, and a second start returns it.
+#[tokio::test]
+async fn the_human_s_stop_ends_a_run_whose_turn_ended_on_an_error() {
+    let ended = stopped_as_the_call_fails(AgentControl::abort).await;
+    let over = (StopReason::Aborted, Served::Stored);
+    assert_eq!(ended, over, "the run ended");
+}
+
+/// A host suspends the run as its model call fails: it ends aborted, the
+/// turn cut short, and stays open, so a second start goes on with it.
+#[tokio::test]
+async fn a_suspend_as_the_model_call_fails_leaves_the_run_to_its_resume() {
+    let ended = stopped_as_the_call_fails(AgentControl::suspend).await;
+    let open = (StopReason::Aborted, Served::Resumed);
+    assert_eq!(ended, open, "the run stays open");
 }
 
 /// The human stops the turn as a call says it waits: the run does not

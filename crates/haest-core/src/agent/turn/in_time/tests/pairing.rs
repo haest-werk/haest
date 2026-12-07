@@ -132,21 +132,40 @@ async fn the_human_s_stop_over_an_error_ends_the_run_and_answers_its_calls() {
     agent.control().suspend();
     agent.control().abort();
     let (end, over) = ended_on_an_error(&mut agent, &mut t);
-    assert_eq!((end.stop_reason, over), (StopReason::Error, true));
+    assert_eq!((end.stop_reason, over), (StopReason::Aborted, true));
     check_pairs(agent.history().to_vec()).unwrap();
     let c2 = result(&agent, "c2");
     assert_eq!((c2.content.as_str(), c2.is_error), (INTERRUPTED, true));
 }
 
+/// A suspend cut the turn short as it ended on an error: it ends aborted,
+/// and the run, not over, leaves c2 to its resume.
 #[tokio::test(start_paused = true)]
-async fn an_error_with_no_human_stop_leaves_its_calls_to_the_resume() {
+async fn a_suspend_over_an_error_ends_it_aborted_and_leaves_its_calls_to_the_resume() {
     let (mut agent, cancel) = holding(c2_left_open());
     let mut events: Vec<LoopEvent> = Vec::new();
     let mut t = journaled(&agent, cancel, &mut events);
     agent.control().suspend();
     let (end, over) = ended_on_an_error(&mut agent, &mut t);
-    assert_eq!((end.stop_reason, over), (StopReason::Error, false));
+    assert_eq!((end.stop_reason, over), (StopReason::Aborted, false));
     assert_eq!(agent.history(), &c2_left_open()[..], "c2 stays open");
+}
+
+/// A turn that ended on its own (a cap, an answer) keeps its ending under
+/// the human's stop: nothing was cut short, and a cap that stopped it is
+/// what the human needs to hear.
+#[tokio::test(start_paused = true)]
+async fn the_human_s_stop_after_a_turn_ended_on_its_own_keeps_its_ending() {
+    let capped =
+        TurnOutcome::error(StopReason::MaxTokens, "3 model calls").with_limit(Limit::TurnSteps(3));
+    for ending in [capped, TurnOutcome::new(StopReason::EndTurn)] {
+        let (mut agent, cancel) = holding(all_answered());
+        let mut events: Vec<LoopEvent> = Vec::new();
+        let mut t = journaled(&agent, cancel, &mut events);
+        agent.control().abort();
+        let ended = agent.end_turn(ending.clone(), &mut t, std::time::Instant::now());
+        assert_eq!(ended, (ending, true));
+    }
 }
 
 #[tokio::test(start_paused = true)]

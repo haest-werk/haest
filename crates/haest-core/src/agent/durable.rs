@@ -39,13 +39,15 @@ impl Agent {
     /// A turn that ends on its own (an answer, a cap), or that the human
     /// interrupted ([`AgentControl::abort`](crate::AgentControl::abort)), is
     /// finished: a second start returns it. The human's interrupt finishes
-    /// it whatever the turn ended on: an error, or a call that waits, which
-    /// then ends it [`StopReason::Aborted`]; each call left open is answered
-    /// as interrupted. One that ends with an error the human did not
-    /// interrupt, or that a host suspended
+    /// it whatever the turn ended on, and one that ended on an error or a
+    /// call that waits ends [`StopReason::Aborted`]; each call left open is
+    /// answered as interrupted. One that ends with an error nobody stopped,
+    /// or that a host suspended
     /// ([`AgentControl::suspend`](crate::AgentControl::suspend)) to go on
-    /// later, is not: a second start goes on from where it stopped. The run's
-    /// records have landed in the store when this returns.
+    /// later, is not: a second start goes on from where it stopped. A
+    /// suspend that lands as the turn ends on an error ends it
+    /// [`StopReason::Aborted`] too, the run left open. The run's records have
+    /// landed in the store when this returns.
     ///
     /// # Errors
     ///

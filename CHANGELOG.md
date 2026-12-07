@@ -551,9 +551,26 @@ below).
   error left the run to a second start, which ran its open calls again,
   and one that landed as a call said it waits left the run waiting. The
   human's stop now ends the run whatever its turn ended on, as
-  `run_durable` says: on an error the run ends with the error, a run that
-  would wait ends `Aborted`, and each call left open is answered as
-  interrupted.
+  `run_durable` says, and each call left open is answered as interrupted.
+- haest-core: a turn stopped as its model call failed ended
+  `StopReason::Error`, so every reader took the stop for a failure. After
+  the human's stop (`AgentControl::abort`), `-p` waited for the background
+  work after the Ctrl+C and exited 1, not 130, the terminal's status said
+  the turn failed, and haest-acp answered the prompt with an error, not
+  the `cancelled` ACP requires after `session/cancel`. A supervisor's
+  SIGINT (`AgentControl::suspend`: `-p` with no terminal on stdin) did the
+  same to a plain turn, and left a durable run read as failed, not
+  suspended, so a background answer could start a turn on top of it. Now a
+  turn the stop cut short ends `Aborted` with no error: one that ended on
+  an error, under either stop, and one whose call waits, under the human's
+  (a suspended run still waits). A suspended durable run stays open, and a
+  turn that ended on its own (an answer, a cap, a refusal) keeps its
+  ending. The dropped error stays only where it was told: a model call
+  that went out keeps its failed answer in history and its `Assistant`
+  event, a call refused before it went out (a request too big to send, a
+  model that does not resolve) is in that event only, and a hook's error
+  the stop overtook is told nowhere, as when the stop cuts the hook
+  itself.
 - haest-core: steering a turn had landed was queued again when the host's
   event sink panicked on its `User` event, so it landed twice. It counts as
   landed once it is in history.

@@ -134,12 +134,25 @@ impl Agent {
     /// How a turn that began ends on `end`, and whether it is over: a plain
     /// turn always is, a durable run when it finished or the human
     /// interrupted it ([`AgentControl::abort`](crate::AgentControl::abort)),
-    /// whatever it ended on. A waiting run the human interrupted ends
-    /// [`StopReason::Aborted`]: nothing is to wake it. A turn that is over
-    /// has each call it left open answered [`INTERRUPTED`], since nothing
-    /// goes on with them; a durable run that is not (a suspend, an error, a
-    /// call that waits) leaves them to the run. Then the view is published
-    /// and the `TurnEnd` emitted.
+    /// whatever it ended on.
+    ///
+    /// A stop that cut the turn short names its ending: an error under the
+    /// turn's own stop (the human's, or a host's
+    /// [`suspend`](crate::AgentControl::suspend)), or a call that waits
+    /// under the human's, ends [`StopReason::Aborted`] with no error, so
+    /// whoever reads the ending sees the stop; a suspended run still waits.
+    /// A turn that ended on its own (an answer, a cap, a refusal) keeps its
+    /// ending. The error dropped stays only where it was told: a model call
+    /// that went out keeps its failed answer in history and its
+    /// [`LoopEvent::Assistant`]; a call refused before it went out (a
+    /// request too big to send, a model that does not resolve) is in that
+    /// event only; a hook's error the stop overtook is told nowhere, as
+    /// when the stop cuts the hook itself.
+    ///
+    /// A turn that is over has each call it left open answered
+    /// [`INTERRUPTED`], since nothing goes on with them; a durable run that
+    /// is not (a suspend, an error, a call that waits) leaves them to the
+    /// run. Then the view is published and the `TurnEnd` emitted.
     ///
     /// The stop is read once, here: one that lands after (a sink's, on
     /// `TurnEnd`) cannot make a run that leaves calls open count as over.
@@ -149,9 +162,17 @@ impl Agent {
         t: &mut Turn<'_>,
         started: Instant,
     ) -> (TurnOutcome, bool) {
+        // Only abort() and suspend() fire the turn's own token (a time cap
+        // cuts `t.cut`); abort() marks the stop the human's before it fires.
+        let stopped = t.cancel.is_cancelled();
         let interrupted = self.control.interrupted();
-        if interrupted && end.stop_reason == StopReason::Waiting {
-            end.stop_reason = StopReason::Aborted;
+        let cut_short = match end.stop_reason {
+            StopReason::Error => stopped || interrupted,
+            StopReason::Waiting => interrupted,
+            _ => false,
+        };
+        if cut_short {
+            end = TurnOutcome::new(StopReason::Aborted);
         }
         let over = t.journal.is_none() || finished(end.stop_reason) || interrupted;
         if over {
