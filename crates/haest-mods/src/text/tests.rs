@@ -176,7 +176,8 @@ fn a_call_allowed_always_counts_its_padding() {
 #[test]
 fn a_command_shows_under_the_line_about_its_ask() {
     let line = "Allowed Bash (always): tidy up".to_owned();
-    let under = command_under(line.clone(), Some("cd ~\nrm -rf .ssh"));
+    let command = Previewed::of("cd ~\nrm -rf .ssh");
+    let under = command_under(line.clone(), Some(&command));
     assert_eq!(under, format!("{line}\n  cd ~\n  rm -rf .ssh"));
     assert_eq!(command_under(line.clone(), None), line);
 }

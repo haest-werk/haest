@@ -189,6 +189,8 @@ fn every_line_fits_the_rows() {
                 if drawn.cut {
                     counts_truly(&line, &drawn.text);
                 }
+                // A line about an ask hands its cut on as `Previewed`.
+                assert_eq!(Previewed::of(&drawn.text).as_str(), drawn.text);
             }
         }
     }

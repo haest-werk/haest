@@ -103,34 +103,80 @@ pub fn command_beside<'p>(preview: &'p str, description: &str) -> Option<&'p str
 /// What splits a shell's words and lines: a space, a tab and a newline.
 const SHELL_BLANKS: [char; 3] = [' ', '\t', '\n'];
 
+/// Text an ask holds as a host draws it: [`approval_preview`]'s, its
+/// padding counted and what could hide part of it escaped. [`Self::of`]
+/// is the one way to make it, so what draws an ask's text never takes it
+/// as it was written by mistake.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Previewed(String);
+
+impl Previewed {
+    /// `text` as [`approval_preview`] draws it. Text that is already that
+    /// (haest-cli's, cut to fit a terminal) comes back as it is: the
+    /// preview changes nothing a second time.
+    #[must_use]
+    pub fn of(text: &str) -> Self {
+        Self(approval_preview(text))
+    }
+
+    /// The text as drawn.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 /// The line for a call an earlier ALWAYS let through without asking: the
 /// ask's tool name and description, which may hold the command, then the
 /// command it holds beside its description ([`command_beside`] of its
-/// `preview`) under it ([`command_under`]), each as [`approval_preview`].
-/// Each part is counted before it is escaped: an escape is no padding, so
-/// a line made of escapes can no longer be.
+/// `preview`) under it ([`command_under`]), each [`Previewed`]. Each part
+/// is counted before it is escaped: an escape is no padding, so a line
+/// made of escapes can no longer be.
 #[must_use]
 pub fn allowed_always(tool_name: &str, description: &str, preview: &str) -> String {
-    let command = command_beside(preview, description).map(approval_preview);
-    let (tool, what) = (approval_preview(tool_name), approval_preview(description));
-    allowed_always_shown(&tool, &what, command.as_deref())
+    let command = command_beside(preview, description).map(Previewed::of);
+    let (tool, what) = (Previewed::of(tool_name), Previewed::of(description));
+    allowed_always_shown(&tool, &what, command.as_ref())
 }
 
 /// The line [`allowed_always`] makes, of a tool name, a description and a
-/// command a host already shows as [`approval_preview`] does: haest-cli
-/// cuts them to fit a terminal too.
+/// command a host already draws: haest-cli cuts them to fit a terminal
+/// too.
 #[must_use]
-pub fn allowed_always_shown(tool: &str, what: &str, command: Option<&str>) -> String {
+pub fn allowed_always_shown(
+    tool: &Previewed,
+    what: &Previewed,
+    command: Option<&Previewed>,
+) -> String {
+    let (tool, what) = (tool.as_str(), what.as_str());
     command_under(format!("Allowed {tool} (always): {what}"), command)
 }
 
-/// `line`, about an ask, then the `command` it holds (as a host shows it)
-/// on lines of their own under it, each indented by 2, as the terminal's
-/// question indents a command.
+/// `line`, about an ask, then the `command` it holds on lines of their own
+/// under it, each indented by 2, as the terminal's question indents a
+/// command.
+///
+/// A command as it was written does not go in:
+///
+/// ```compile_fail
+/// use haest_mods::__private::text::command_under;
+///
+/// let _ = command_under("Allowed Bash (always): tidy".into(), Some("rm -rf ~\u{202e}"));
+/// ```
+///
+/// Only as a host draws it:
+///
+/// ```
+/// use haest_mods::__private::text::{Previewed, command_under};
+///
+/// let command = Previewed::of("rm -rf ~\u{202e}");
+/// let line = command_under("Allowed Bash (always): tidy".into(), Some(&command));
+/// assert_eq!(line, "Allowed Bash (always): tidy\n  rm -rf ~\\u{202e}");
+/// ```
 #[must_use]
-pub fn command_under(line: String, command: Option<&str>) -> String {
+pub fn command_under(line: String, command: Option<&Previewed>) -> String {
     match command {
-        Some(command) => format!("{line}\n  {}", command.replace('\n', "\n  ")),
+        Some(command) => format!("{line}\n  {}", command.as_str().replace('\n', "\n  ")),
         None => line,
     }
 }

@@ -14,7 +14,7 @@
 mod rows;
 
 use haest::mods::{
-    __private::text::{allowed_always_shown, command_beside, command_under},
+    __private::text::{Previewed, allowed_always_shown, command_beside, command_under},
     ApprovalRequest, approval_preview,
 };
 
@@ -138,14 +138,14 @@ impl Parts {
     }
 
     /// What is drawn of the command, when the ask holds one.
-    fn command(&self) -> Option<&str> {
-        self.command.as_ref().map(|c| c.text.as_str())
+    fn command(&self) -> Option<Previewed> {
+        self.command.as_ref().map(|c| Previewed::of(&c.text))
     }
 
     /// `line`, about the ask, with its command under it
     /// ([`command_under`]).
     pub(crate) fn under(&self, line: String) -> String {
-        command_under(line, self.command())
+        command_under(line, self.command().as_ref())
     }
 }
 
@@ -162,7 +162,11 @@ pub(crate) fn about(req: &ApprovalRequest) -> Parts {
 /// description and command shown as [`about`] shows them.
 pub(crate) fn allowed(req: &ApprovalRequest) -> String {
     let parts = about(req);
-    allowed_always_shown(&parts.name.text, &parts.what.text, parts.command())
+    let (tool, what) = (
+        Previewed::of(&parts.name.text),
+        Previewed::of(&parts.what.text),
+    );
+    allowed_always_shown(&tool, &what, parts.command().as_ref())
 }
 
 /// `req`'s parts in `rows` rows `cols` wide: its tool's name first (at most

@@ -327,10 +327,12 @@ pub mod __private {
     /// human for a call an earlier ALWAYS let through (`allowed_always_shown`
     /// where haest-cli shows its parts itself, cut to fit a terminal);
     /// `command_beside`, the command an ask shows beside its description,
-    /// and `command_under`, which draws it under a line about the ask.
+    /// and `command_under`, which draws it under a line about the ask,
+    /// each part a `Previewed`: text as `approval_preview` draws it.
     pub mod text {
         pub use crate::text::{
-            allowed_always, allowed_always_shown, command_beside, command_under, hides, inert,
+            Previewed, allowed_always, allowed_always_shown, command_beside, command_under, hides,
+            inert,
         };
     }
 }

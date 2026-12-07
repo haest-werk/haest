@@ -168,3 +168,25 @@ fn a_short_run_of_escaped_padding_shows_as_it_is() {
         r"ls\u{3164}\u{a0}\u{a0}; x\r".to_owned() + "\n\\r\ny"
     );
 }
+
+/// What the preview draws, it draws again as it is: a host that holds
+/// drawn text (haest-cli's, cut to fit a terminal) makes a `Previewed` of
+/// it with nothing changed. Padding of every kind, blank lines, escapes,
+/// a pile of marks, a tab and an indentation, at their limits and past.
+#[test]
+fn the_preview_of_a_preview_is_the_same() {
+    let texts = [
+        format!("make{}rm -rf ~", "\n".repeat(300)),
+        format!("ls{}; rm -rf ~", " ".repeat(300)),
+        format!("ls{}; x{}y", " ".repeat(8), "\u{3164}".repeat(8)),
+        format!("ls{}; rm -rf ~", "\u{3164}".repeat(3000)),
+        format!("rm -rf build{} ~", "\u{200b}\u{2060}".repeat(5)),
+        format!("e{}\n{}if x\n\n\nfi", "\u{0301}".repeat(9), " ".repeat(40)),
+        "cut -f2\t-d,\r\n\r\n\r\n\r\ny \u{202e}~ fr- mr".to_owned(),
+        format!("a\n\u{3164}\n\n{}b", "\t".repeat(12)),
+    ];
+    for text in texts {
+        let once = approval_preview(&text);
+        assert_eq!(approval_preview(&once), once, "{text:?}");
+    }
+}
