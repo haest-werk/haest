@@ -117,7 +117,8 @@ pub(super) struct Members {
     /// Members reopened as many times as one may be, capped again.
     used_up: HashSet<String>,
     /// Members running when the kept ones were let go (`clear_kept`): never
-    /// kept after (names stay taken, so a name is one member).
+    /// kept after. A name is one member while it stays taken; one whose
+    /// start was refused frees its name and leaves this set (`forget`).
     let_go: HashSet<String>,
 }
 
@@ -329,6 +330,9 @@ impl Members {
         let m = self.live.remove(i);
         if m.ran_before {
             self.finished.insert(m.me.name);
+        } else {
+            // A fresh member may take the name: it was never let go.
+            self.let_go.remove(&m.me.name);
         }
         m.pending
     }

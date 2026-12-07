@@ -236,3 +236,35 @@ async fn a_refused_start_gives_back_what_its_budget_held() {
     assert!(told[1].contains("could not be resumed"), "{told:?}");
     assert_eq!(r.parent.ledger.available(), before, "a reopen's");
 }
+
+/// A spawn whose start was in flight at a clear, then refused, frees its
+/// name: a fresh member under that name after the clear is kept when it
+/// caps, as any is (both are [`NAME`]; the host refuses the "doomed" brief).
+#[tokio::test(start_paused = true)]
+async fn a_name_freed_after_a_clear_is_kept_again() {
+    let starts = Arc::new(Notify::new());
+    let l = Arc::new(Lifecycle {
+        refuse: Some("doomed"),
+        on_prompt: true,
+        wait: Some(starts.clone()),
+        ..Lifecycle::default()
+    });
+    let r = Rig::with_lifecycle(starts_in_background(), always_capped(), reopenable(1), l);
+    let hub = r.hub.clone();
+    let doomed = tokio::spawn(async move {
+        let cancel = CancellationToken::new();
+        hub.spawn(&AgentRef::main(), member("doomed", None), &cancel)
+            .await
+    });
+    // Its start waits; the conversation is cleared meanwhile; then refused.
+    sleep(Duration::from_secs(1)).await;
+    r.hub.clear_kept();
+    starts.notify_one();
+    assert!(doomed.await.unwrap().is_err());
+    // The fresh member under the freed name.
+    starts.notify_one();
+    let fresh = spawn(&r, &AgentRef::main(), member("fresh", None)).await;
+    let text = fresh.unwrap().text;
+    assert!(text.contains("can be resumed"), "{text}");
+    assert!(r.deliver(agent(MAIN_AGENT), NAME, MSG).is_ok());
+}

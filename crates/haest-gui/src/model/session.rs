@@ -233,7 +233,7 @@ impl SessionModel {
             } = ev
             && let Some(hint) = limit.next_turn_hint()
         {
-            self.stream_mut(MAIN).hint(hint);
+            self.stream_mut(agent).hint(hint);
         }
         self.timeline_mut(agent).event(ev, ts);
     }
