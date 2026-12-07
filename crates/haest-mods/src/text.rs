@@ -26,7 +26,7 @@ use unicode_width::UnicodeWidthChar;
 ///
 /// Any other character that draws in no column of its own stays as it is
 /// (a combining mark draws on the character before it, as an accent), up
-/// to 4 on one character ([`MARKS`]): past that each shows as its escape,
+/// to 4 on one character: past that each shows as its escape,
 /// as a pile of them draws over the lines around it. [`approval_preview`]
 /// counts one with the padding it sits in, and a run of those past the 4th.
 ///
@@ -89,10 +89,10 @@ fn piled(c: char, escaped: bool, marks: &mut usize) -> bool {
 
 /// The command an ask holds beside its description, as a front end shows
 /// it: its preview, unless it has none or it is the description. What a
-/// shell reads as no part of a word ([`SHELL_BLANKS`]) at either end is
-/// cut off; a no-break space or a `\r` at the end of a command stays, as
-/// a shell reads it as part of the last word (`rm -rf ./build\r` removes
-/// `./build\r`).
+/// shell reads as no part of a word (a space, a tab, a newline) at either
+/// end is cut off; a no-break space or a `\r` at the end of a command
+/// stays, as a shell reads it as part of the last word (`rm -rf ./build\r`
+/// removes `./build\r`).
 #[must_use]
 pub fn command_beside<'p>(preview: &'p str, description: &str) -> Option<&'p str> {
     let command = preview.trim_matches(SHELL_BLANKS);
