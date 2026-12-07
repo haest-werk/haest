@@ -433,6 +433,13 @@ pub(crate) fn ty(frame: &Value) -> &str {
     frame["type"].as_str().unwrap_or_default()
 }
 
+/// A script for `sh hold.sh` that keeps a stopped turn running a while: a
+/// process that leaves the tool's group, says so (the file `held`) and
+/// holds its output 4 s, which the stop's kill never reaches, so the
+/// stopped call waits for its output; then a long sleep.
+pub(crate) const HOLD_SH: &str =
+    "perl -e 'use POSIX qw(setsid); setsid(); open(F, \">held\"); close(F); sleep 4' &\nsleep 30\n";
+
 pub(crate) fn bash(command: &str) -> Reply {
     Reply::Tool(
         "Bash".into(),

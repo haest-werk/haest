@@ -288,7 +288,8 @@ haest ctl stop 3f9a           # ends it; its session is saved (haest --resume go
 At an attached prompt you see what ran while nobody watched, then type as at haest's own
 prompt: a turn, or a slash command (`/model`, `/compact`, your skills), which runs in the
 background conversation. Ctrl+D or `/detach` leaves it running; `/stop` ends it; Ctrl+C stops
-the turn that runs. Each terminal sees the input the others type. An approval is asked at every
+the turn that runs, and a second Ctrl+C before that turn ends leaves it running too, where haest
+in one process would quit. Each terminal sees the input the others type. An approval is asked at every
 attached terminal as haest asks it in one process: the prompt makes way for the question (what
 you typed there waits for you), `y`, `a` (always) or `n` answers it, and the first answer from
 any terminal counts. Keys typed before the question showed answer nothing; a line typed at the

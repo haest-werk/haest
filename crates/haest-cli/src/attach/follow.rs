@@ -50,6 +50,9 @@ pub(super) struct Following {
     /// The approval asks asked here, each until it closes (answered,
     /// withdrawn, or the stream ends): dropped, its asker stops.
     pub(super) asking: HashMap<u64, DropGuard>,
+    /// Cancelled as the terminal detaches on a second Ctrl+C: every ask
+    /// asked here stops then, giving the terminal back.
+    pub(super) detaching: CancellationToken,
 }
 
 impl Following {
@@ -164,7 +167,7 @@ impl Following {
     /// Approval ask `a`, frame `frame` of the stream, asked here until it
     /// closes ([`Asker`]).
     fn ask(&mut self, frame: &Frame, a: &ApprovalAsk) {
-        let closed = CancellationToken::new();
+        let closed = self.detaching.child_token();
         self.asking.insert(a.ask, closed.clone().drop_guard());
         let asker = Asker {
             term: self.term.clone(),
@@ -216,7 +219,7 @@ struct Asker {
 impl Asker {
     /// Asks `a`, frame `frame` of the stream, until it is answered here
     /// (the answer goes to `answers`) or `closed` (answered elsewhere,
-    /// withdrawn, or the stream ended).
+    /// withdrawn, the stream ended, or the terminal detaches).
     async fn ask(self, frame: Frame, a: ApprovalAsk, closed: CancellationToken) {
         let mut req =
             ApprovalRequest::new(a.tool_name, a.description).with_input_preview(a.preview);

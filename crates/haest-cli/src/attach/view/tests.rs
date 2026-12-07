@@ -177,16 +177,21 @@ fn an_answer_before_the_inventory_is_judged_when_it_comes() {
 /// Ctrl+C here stops a turn alone, as haest-gui's Interrupt does: never
 /// while idle, and never the human's /compact (whether an interrupt stops
 /// one depends on the session's host, which the wire does not say: PLAN
-/// G17).
+/// G17). A second Ctrl+C in the turn it stopped detaches, as one process
+/// quits there (review N3); the next turn's first stops it again.
 #[test]
-fn ctrl_c_stops_a_turn_alone() {
+fn ctrl_c_stops_a_turn_alone_and_a_second_detaches() {
     let status = |seq, state| wire_frame(seq, Outbound::Status(status_of(state, "m")));
     let mut view = View::default();
-    assert!(!view.running(), "idle");
+    assert_eq!(view.ctrl_c(), CtrlC::Nothing, "idle");
     assert_eq!(view.frame(&status(1, State::Running)), Shown::Frame);
-    assert!(view.running(), "a turn");
-    view.frame(&status(2, State::Compacting));
-    assert!(!view.running(), "a compaction");
+    assert_eq!(view.ctrl_c(), CtrlC::Stop, "a turn");
+    view.frame(&status(2, State::Running));
+    assert_eq!(view.ctrl_c(), CtrlC::Detach, "the same turn, stopped");
     view.frame(&status(3, State::Idle));
-    assert!(!view.running(), "idle again");
+    assert_eq!(view.ctrl_c(), CtrlC::Nothing, "idle again");
+    view.frame(&status(4, State::Running));
+    assert_eq!(view.ctrl_c(), CtrlC::Stop, "the next turn");
+    view.frame(&status(5, State::Compacting));
+    assert_eq!(view.ctrl_c(), CtrlC::Nothing, "a compaction");
 }

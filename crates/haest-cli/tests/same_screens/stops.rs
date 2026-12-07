@@ -27,8 +27,8 @@ fn ctrl_c_stops_a_running_turn(ui: Ui) {
 }
 in_both_uis!(
     ctrl_c_stops_a_running_turn,
-    line #[ignore = "NEW: Ctrl+C mid-turn: attach says `Stopping the turn.` (one process: `Stopping the turn... (Ctrl+C again to quit)`; a second Ctrl+C does not quit) and leaves an empty `❯` row above it"],
-    tui #[ignore = "NEW: Ctrl+C mid-turn: attach says `Stopping the turn.` (one process: `Stopping the turn... (Ctrl+C again to quit)`; a second Ctrl+C does not quit)"]
+    line #[ignore = "NEW: Ctrl+C mid-turn: attach says `Stopping the turn... (Ctrl+C again to detach)` (one process: `... (Ctrl+C again to quit)`; a second Ctrl+C detaches where one process quits) and leaves an empty `❯` row above it"],
+    tui #[ignore = "NEW: Ctrl+C mid-turn: attach says `Stopping the turn... (Ctrl+C again to detach)` (one process: `... (Ctrl+C again to quit)`; a second Ctrl+C detaches where one process quits)"]
 );
 
 /// Ctrl+D at the prompt after a turn: haest leaves the terminal, and says

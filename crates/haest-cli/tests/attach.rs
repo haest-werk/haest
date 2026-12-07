@@ -13,7 +13,7 @@ use std::{os::fd::OwnedFd, process::Command, time::Duration};
 
 use serde_json::json;
 use support::{
-    ControlDir, FakeModel, Home, Reply,
+    ControlDir, FakeModel, HOLD_SH, Home, Reply,
     background::{Background, Peer},
     bash,
     pty::Pty,
@@ -414,6 +414,39 @@ fn an_arrival_under_the_attached_prompt_runs_with_no_key() {
     assert!(woke_on.is_some() && woke_on < then, "{sent:#?}");
     pty.type_keys("/detach\n");
     assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
+}
+
+/// Ctrl+C at the attached prompt stops the turn that runs and says a
+/// second detaches; one in the same turn, which a call that holds its
+/// output keeps running (`hold.sh`), detaches, as one process quits there
+/// (PLAN D94, review N3). The session runs on.
+#[test]
+fn a_second_ctrl_c_in_a_turn_detaches() {
+    let home = Home::new("attach-ctrl-c-twice");
+    let dir = ControlDir::new("atcc2");
+    let model = FakeModel::new([bash("sh hold.sh"), Reply::Text("held".into())]);
+    home.serve(&model);
+    std::fs::write(home.0.join("w/hold.sh"), HOLD_SH).unwrap();
+    let args = ["--tools", "bash", "hold it"];
+    let (bg, _) = Background::start(&home, &dir, &args);
+    let held = home.0.join("w/held");
+
+    let (mut pty, end) = Pty::open();
+    let mut child = on_the_terminal(&home, &dir, &["attach", bg.id()], &end);
+    prompt_after(&pty, "Attached to");
+    let holds = pty.wait_for(Duration::from_secs(30), |_| held.exists());
+    assert!(holds, "the call never ran:\n{}", pty.screen());
+    pty.type_keys("\x03");
+    prompt_after(&pty, "Stopping the turn... (Ctrl+C again to detach)");
+    pty.type_keys("\x03");
+    assert!(
+        child.exits(EXIT_WAIT),
+        "a second Ctrl+C did not detach:\n{}",
+        pty.screen()
+    );
+    let said = pty.wait_for(EXIT_WAIT, |s| s.contains("Detached from"));
+    assert!(said, "{}", pty.screen());
+    assert!(bg.runs(), "detaching ended the session");
 }
 
 /// With `background_session` on (here its variable), a plain interactive

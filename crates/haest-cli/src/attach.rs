@@ -9,8 +9,9 @@
 //! (`follow.rs`, PLAN D94). Ctrl+C stops the turn that runs, at the
 //! prompt or at an approval's question, never a /compact (shown as it
 //! runs; whether an interrupt stops one depends on the session's host,
-//! which the wire does not say: PLAN G17). Ctrl+D or /detach leaves it
-//! running, /stop ends it. Several terminals
+//! which the wire does not say: PLAN G17); a second in the same turn
+//! leaves it running, as one process quits there. Ctrl+D or /detach leaves
+//! it running, /stop ends it. Several terminals
 //! may attach to one session, each seeing the others' input. An answer's
 //! ANVIL blocks are drawn and never asked here: it says so, and a reply
 //! goes in the human's words.
@@ -42,10 +43,11 @@ use tokio::{
     signal::unix::{Signal, SignalKind, signal},
     sync::{mpsc, watch},
 };
+use tokio_util::sync::CancellationToken;
 
 use self::{
     follow::Following,
-    view::{Line, View},
+    view::{CtrlC, Line, View},
 };
 use crate::{
     ctl::connect,
@@ -67,7 +69,7 @@ const STOP_WAIT: Duration = Duration::from_secs(30);
 const OWN_WORDS: [&str; 4] = ["detach", "expand", "help", "stop"];
 
 /// What this prompt takes; the session's own commands follow (`/help`).
-const HELP: &str = "Here: Ctrl+D or /detach leaves the session running, /stop ends it, Ctrl+C stops the turn that runs, an approval is asked as its own question (y / a / N), /expand (Ctrl+O in the TUI) shows the last tool output cut short, whole. The session's commands:";
+const HELP: &str = "Here: Ctrl+D or /detach leaves the session running, /stop ends it, Ctrl+C stops the turn that runs (a second in it detaches), an approval is asked as its own question (y / a / N), /expand (Ctrl+O in the TUI) shows the last tool output cut short, whole. The session's commands:";
 
 pub(crate) async fn run(id: Option<&str>, loaded: &Loaded) -> ExitCode {
     let dir = loaded.config.control_dir();
@@ -183,6 +185,9 @@ async fn attached(
     let prompt = Prompt::open(&term, Some(history), drawing == Drawing::Pane)?;
     prompt.commands(OWN_WORDS.iter().map(|w| (*w).to_owned()).collect());
     let reader = Arc::new(Reader::default());
+    // A second Ctrl+C in a turn, as the signal: the approval questions
+    // asked here give up the terminal, and the prompt gives way.
+    let detaching = CancellationToken::new();
     let following = Following {
         term: term.clone(),
         view: view.clone(),
@@ -191,9 +196,16 @@ async fn attached(
         reader: reader.clone(),
         answers,
         asking: HashMap::new(),
+        detaching: detaching.clone(),
     };
     let follow = tokio::spawn(following.run(peer, rx, answered, ended_tx));
-    let interrupts = tokio::spawn(stop_on(ctrl_c, term.clone(), view.clone(), tx.clone()));
+    let pressed = Pressed {
+        term: term.clone(),
+        view: view.clone(),
+        requests: tx.clone(),
+        detaching: detaching.clone(),
+    };
+    let interrupts = tokio::spawn(pressed.on(ctrl_c));
     let detached = format!(
         "Detached from {sid}: it goes on. haest attach {sid} comes back to it, haest ctl stop {sid} ends it."
     );
@@ -203,12 +215,20 @@ async fn attached(
             break ended_text;
         }
         // An approval asked meanwhile takes the terminal: the prompt gives
-        // way to it, and opens again after it on the line as it stood.
+        // way to it, and opens again after it on the line as it stood. So
+        // does a detach asked by the signal.
         term.lock().unwrap().set_wakes(prompt.gives_way());
-        let Some(line) = prompt
-            .read_until(&term, reader.stdin(), reader.wanted())
-            .await?
-        else {
+        let gives_way = async {
+            tokio::select! {
+                () = reader.wanted() => {}
+                () = detaching.cancelled() => {}
+            }
+        };
+        let read = prompt.read_until(&term, reader.stdin(), gives_way).await?;
+        if detaching.is_cancelled() {
+            break detached;
+        }
+        let Some(line) = read else {
             continue;
         };
         if *ended.borrow() {
@@ -240,9 +260,10 @@ async fn attached(
                     Line::Send(text) => (Request::turn(text.clone()), Some(text)),
                 }
             }
-            Err(ReadlineError::Interrupted) => match stop_the_turn(&term, &view) {
-                Some(stop) => (stop, None),
-                None => continue,
+            Err(ReadlineError::Interrupted) => match pressed_ctrl_c(&term, &view) {
+                CtrlC::Stop => (Request::Control(Control::Interrupt), None),
+                CtrlC::Detach => break detached,
+                CtrlC::Nothing => continue,
             },
             Err(ReadlineError::Eof) => break detached,
             Err(e) => return Err(e.into()),
@@ -261,34 +282,53 @@ async fn attached(
     Ok(said)
 }
 
-/// Ctrl+C: the turn that runs is stopped (said here), never anything else
-/// (PLAN G17); None while no turn runs.
-fn stop_the_turn(term: &Mutex<Term>, view: &Mutex<View>) -> Option<Request> {
-    if !view.lock().unwrap().running() {
-        return None;
+/// What a first Ctrl+C in a turn says the second does: one process says
+/// it quits ([`QUIT`](crate::render::QUIT)).
+const DETACH_KEY: &str = "Ctrl+C again to detach";
+
+/// Ctrl+C, as [`View::ctrl_c`] takes it: a stop of the turn that runs is
+/// said here, with what a second Ctrl+C in it does.
+fn pressed_ctrl_c(term: &Mutex<Term>, view: &Mutex<View>) -> CtrlC {
+    let pressed = view.lock().unwrap().ctrl_c();
+    if pressed == CtrlC::Stop {
+        let said = format!("Stopping the turn... ({DETACH_KEY})");
+        term.lock().unwrap().notice(Level::Warning, &said);
     }
-    term.lock()
-        .unwrap()
-        .notice(Level::Info, "Stopping the turn.");
-    Some(Request::Control(Control::Interrupt))
+    pressed
 }
 
-/// Ctrl+C as the signal (`ctrl_c`): at an approval's question, read with
-/// the terminal not raw, or in the pane while a question waits. It stops
-/// the turn as Ctrl+C at the prompt does (`requests`), and never ends haest
-/// the default way. Runs until the requests close or the attach ends
-/// (aborted as it does).
-async fn stop_on(
-    mut ctrl_c: Signal,
+/// Ctrl+C as the signal: at an approval's question, read with the terminal
+/// not raw, or in the pane while a question waits. It does what Ctrl+C at
+/// the prompt does ([`pressed_ctrl_c`]), and never ends haest the default
+/// way.
+struct Pressed {
     term: Arc<Mutex<Term>>,
     view: Arc<Mutex<View>>,
+    /// Where a stop goes, for the session.
     requests: mpsc::Sender<(Request, Option<String>)>,
-) {
-    while ctrl_c.recv().await.is_some() {
-        if let Some(stop) = stop_the_turn(&term, &view)
-            && requests.send((stop, None)).await.is_err()
-        {
-            return;
+    /// Cancelled for a detach: the questions asked here give up the
+    /// terminal, and the prompt gives way and leaves.
+    detaching: CancellationToken,
+}
+
+impl Pressed {
+    /// Takes each `ctrl_c` until the requests close, a detach, or the
+    /// attach ends (aborted as it does).
+    async fn on(self, mut ctrl_c: Signal) {
+        while ctrl_c.recv().await.is_some() {
+            match pressed_ctrl_c(&self.term, &self.view) {
+                CtrlC::Stop => {
+                    let stop = (Request::Control(Control::Interrupt), None);
+                    if self.requests.send(stop).await.is_err() {
+                        return;
+                    }
+                }
+                CtrlC::Detach => {
+                    self.detaching.cancel();
+                    return;
+                }
+                CtrlC::Nothing => {}
+            }
         }
     }
 }

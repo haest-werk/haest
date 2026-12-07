@@ -36,6 +36,17 @@ pub(super) enum Line {
 /// What an answer with ANVIL questions in it says here.
 const NOT_ASKED_HERE: &str = "This answer asks questions that haest attach only draws: reply at the prompt in your own words.";
 
+/// What Ctrl+C does here ([`View::ctrl_c`]).
+#[derive(Debug, PartialEq)]
+pub(super) enum CtrlC {
+    /// Stop the turn that runs.
+    Stop,
+    /// Leave the session running: a stop was asked in this turn already.
+    Detach,
+    /// Nothing: no turn runs.
+    Nothing,
+}
+
 /// What the terminal shows of one frame.
 #[derive(Debug, PartialEq)]
 pub(super) enum Shown {
@@ -59,6 +70,8 @@ pub(super) struct View {
     mine: HashSet<u64>,
     /// A turn of the conversation's own runs.
     running: bool,
+    /// Ctrl+C here asked the turn that runs to stop; a new turn clears it.
+    stop_asked: bool,
 }
 
 impl View {
@@ -75,12 +88,23 @@ impl View {
         }
     }
 
-    /// A turn of the conversation's own runs, as the last status said:
-    /// Ctrl+C here stops it. Nothing else is stopped from here, the
-    /// human's /compact included: whether an interrupt stops one depends
-    /// on the session's host, which the wire does not say (PLAN G17).
-    pub(super) fn running(&self) -> bool {
-        self.running
+    /// Ctrl+C here, as one process takes it while a turn runs: the first
+    /// stops the turn of the conversation's own that runs (as the last
+    /// status said), and a second in the same turn leaves the session, as
+    /// one process quits there (a tool that ignores the stop must not hold
+    /// the terminal hostage); the session runs on. Nothing else is stopped
+    /// from here, the human's /compact included: whether an interrupt stops
+    /// one depends on the session's host, which the wire does not say
+    /// (PLAN G17).
+    pub(super) fn ctrl_c(&mut self) -> CtrlC {
+        if !self.running {
+            return CtrlC::Nothing;
+        }
+        if std::mem::replace(&mut self.stop_asked, true) {
+            CtrlC::Detach
+        } else {
+            CtrlC::Stop
+        }
     }
 
     /// What `typed` means here. Every line the prompt takes is the human's:
@@ -128,7 +152,12 @@ impl View {
                 }
             },
             Outbound::Status(now) if frame.path.is_main() => {
-                self.running = now.state == State::Running;
+                let running = now.state == State::Running;
+                // A turn starts: a stop asked of the last one is done with.
+                if running && !self.running {
+                    self.stop_asked = false;
+                }
+                self.running = running;
                 Shown::Frame
             }
             Outbound::ApprovalAsk(a) => {

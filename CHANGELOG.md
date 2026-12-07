@@ -697,6 +697,12 @@ below).
   showed answers it (what was typed sooner is dropped). Every line the
   prompt takes is input, a `y` too; Ctrl+C at the question stops the turn
   (T47, PLAN D93).
+- haest-cli: at `haest attach`, every Ctrl+C during a turn only asked it to
+  stop again, so a tool that ignored the stop held the terminal. As in one
+  process, the first now says "Stopping the turn... (Ctrl+C again to
+  detach)", and a second before that turn ends detaches, at the prompt or
+  at an approval's question; the background session runs on. One process
+  quits there.
 - haest-gui: a session with only arrivals waiting (a background job's end
   under a hold, what the `max_agent_turns` gate holds for a person's next
   message) said under the composer "Its input waits: a haest at its own
