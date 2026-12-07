@@ -1936,6 +1936,12 @@ terminal's question apart from an approval (Fixes, below).
   output) left a blank row after a word that filled a row when a space
   came right after it: `xxxx yyyy zzzz` in rows of 4 drew `xxxx`, an
   empty row, then `yyyy`. The space now goes with the break.
+- haest-acp: why an approval ask asks (its description, which a mod
+  writes and which may hold the command) went to the editor as text,
+  which the editor renders as Markdown: `ls <!-- && rm -rf ~ -->` showed
+  as `ls`, and a link reference definition drew as nothing. It now goes
+  as a code block, as an ask's command and a mod file's content do, and
+  shows as written; only a plan stays Markdown (docs/limitations.md).
 - haest-gui: it drew some text others wrote as it was: a subagent's name
   and task (its row in the stream, the Agents tab), a tool's name as the
   model called it and the title its result gave itself (its card, its

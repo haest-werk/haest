@@ -572,11 +572,14 @@ Approval asks:
   as nothing in the text or the path reaches the editor as it is, and
   whether it shows is the editor's. The call's title (its path) and why
   haest asks are escaped.
-- In an editor's permission dialog, the plan an ExitPlanMode ask shows
-  is Markdown, drawn as the editor draws the agent's text. A link
-  reference definition (`[x]: https://...`) or an HTML comment in the
-  plan draws as nothing there, but the model still reads it as part of
-  the plan.
+- In an editor's permission dialog, why haest asks (an ask's
+  description, which a mod writes) and an ask's command or file go as
+  Markdown code blocks, so an HTML comment or a link reference
+  definition in them shows as written. Only the plan an ExitPlanMode
+  ask shows is Markdown, drawn as the editor draws the agent's text. A
+  link reference definition (`[x]: https://...`) or an HTML comment in
+  the plan draws as nothing there, but the model still reads it as part
+  of the plan.
 - A mod may rewrite a call's input before the gate asks on it (a hook's
   `updatedInput`). In an editor's permission dialog, an ask on a command
   then shows the command that runs below the call's title, which is the

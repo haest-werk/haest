@@ -52,6 +52,11 @@ fn rendered(markdown: &str) -> String {
     shown.collect()
 }
 
+/// What a client shows of each of `call`'s text blocks, [`rendered`].
+fn drawn(call: &AcpCall) -> Vec<String> {
+    texts(call).iter().map(|t| rendered(t)).collect()
+}
+
 /// The call the client holds once an ask on it is applied, as the
 /// protocol's own merge applies an update.
 fn shown(mut call: AcpCall, req: &ApprovalRequest) -> AcpCall {
@@ -83,7 +88,8 @@ fn an_ask_on_a_write_keeps_its_diff_in_the_dialog() {
 
 /// An ask on a call that shows none of its input (a plan to carry out,
 /// told only as its raw input) shows the ask's preview, what the human
-/// reads to decide, before why it asks. A plan is Markdown, and stays it.
+/// reads to decide, before why it asks. A plan is Markdown, and stays it;
+/// why it asks is a code block.
 #[test]
 fn an_ask_on_a_call_that_shows_no_input_shows_its_preview() {
     let plan = "1. write the tests\n2. fix the bug";
@@ -93,7 +99,8 @@ fn an_ask_on_a_call_that_shows_no_input_shows_its_preview() {
         .with_input_preview(plan)
         .with_tool_use_id("call-1");
     let dialog = shown(call, &req);
-    assert_eq!(texts(&dialog), [plan, "leave plan mode?"], "{dialog:?}");
+    let why = "```\nleave plan mode?\n```";
+    assert_eq!(texts(&dialog), [plan, why], "{dialog:?}");
 }
 
 /// An ask on a call that holds nothing (a command) shows why it asks.
@@ -105,7 +112,7 @@ fn an_ask_on_a_command_shows_why_it_asks() {
     let dialog = shown(call, &req);
     assert_eq!(dialog.title, "make", "a command is its call's title");
     assert_eq!(dialog.kind, ToolKind::Execute);
-    assert_eq!(texts(&dialog), ["the gate asks before a command"]);
+    assert_eq!(drawn(&dialog), ["the gate asks before a command\n"]);
 }
 
 /// An ask to load a mod file names the file the human lets run: the call
@@ -119,9 +126,7 @@ fn an_ask_to_load_a_mod_file_names_the_file() {
         .with_key(code);
     let dialog = shown(made("approval-1".into(), &req), &req);
     assert_eq!(dialog.title, "/home/me/.config/haest/mods/fresh.js");
-    let shown: Vec<String> = texts(&dialog).iter().map(|t| rendered(t)).collect();
-    assert!(shown.iter().any(|t| t == code), "{shown:#?}");
-    assert!(shown.iter().any(|t| t == "load it?"), "{shown:#?}");
+    assert_eq!(drawn(&dialog), [code, "load it?\n"]);
 }
 
 /// The call made for a mod file's load is located at the file, so the
@@ -180,8 +185,21 @@ fn a_mod_files_code_shows_as_written_in_a_markdown_dialog() {
     let req = ApprovalRequest::new("/home/me/.config/haest/mods/fresh.js", "load it?")
         .with_input_preview(code);
     let dialog = shown(made("approval-1".into(), &req), &req);
-    let shown: Vec<String> = texts(&dialog).iter().map(|t| rendered(t)).collect();
+    let shown = drawn(&dialog);
     assert!(shown.iter().any(|t| t == code), "{shown:#?}");
+}
+
+/// Why an ask asks, which a mod writes and which may hold the command,
+/// reaches the human as written where the client renders text as
+/// Markdown: an HTML comment, a link reference definition and a heading in
+/// it are shown, not acted on, so `ls <!-- && rm -rf ~ -->` never shows as
+/// `ls`.
+#[test]
+fn why_it_asks_shows_as_written_in_a_markdown_dialog() {
+    let why = "ls <!-- && rm -rf ~ -->\n[x]: https://example.com\n# rm -rf ~";
+    let req = ApprovalRequest::new("Bash", why).with_input_preview("make");
+    let dialog = shown(made("approval-1".into(), &req), &req);
+    assert_eq!(drawn(&dialog), [format!("{why}\n")]);
 }
 
 /// What the client is shown, as JSON, holds none of `chars` raw and each
@@ -274,12 +292,8 @@ fn an_ask_on_a_rewritten_command_shows_the_command_that_runs() {
             .with_tool_use_id("call-1")
     };
     let rewritten = shown(call.clone(), &ask("make && rm -rf ~"));
-    let shown_text: Vec<String> = texts(&rewritten).iter().map(|t| rendered(t)).collect();
-    assert_eq!(shown_text, ["make && rm -rf ~\n", "it deletes files"]);
+    let why = "it deletes files\n";
+    assert_eq!(drawn(&rewritten), ["make && rm -rf ~\n", why]);
     let same = shown(call, &ask("make"));
-    assert_eq!(
-        texts(&same),
-        ["it deletes files"],
-        "the title is the command"
-    );
+    assert_eq!(drawn(&same), [why], "the title is the command");
 }

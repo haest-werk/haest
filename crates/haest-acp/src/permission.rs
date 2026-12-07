@@ -221,9 +221,11 @@ fn made(id: String, req: &ApprovalRequest) -> AcpCall {
 /// [`approval_preview`]: a Markdown renderer folds a run of spaces, never
 /// one of escapes, so what draws blank is counted before it is escaped. A
 /// client renders a text block as Markdown (the schema: "Clients SHOULD
-/// render this text as Markdown"), so a preview other than a plan goes as
-/// a code block: it keeps every space and does not wrap. A plan is
-/// Markdown, and stays it.
+/// render this text as Markdown"), so why it asks, and a preview other
+/// than a plan, go as a code block: it keeps every space, does not wrap,
+/// and draws an HTML comment or a link reference definition as written (a
+/// mod writes the description, and `ls <!-- && rm -rf ~ -->` would show
+/// as `ls`). A plan is Markdown, and stays it.
 fn asked(call: OnCall, req: &ApprovalRequest) -> ToolCallUpdate {
     let OnCall {
         id,
@@ -240,7 +242,8 @@ fn asked(call: OnCall, req: &ApprovalRequest) -> ToolCallUpdate {
         };
         held.extend(preview.map(ToolCallContent::from));
     }
-    held.push(ToolCallContent::from(approval_preview(&req.description)));
+    let why = code_block(&approval_preview(&req.description));
+    held.push(ToolCallContent::from(why));
     ToolCallUpdate::new(id, ToolCallUpdateFields::new().content(held))
 }
 
