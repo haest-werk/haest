@@ -1,0 +1,183 @@
+//! T46: a message from main (or the person, who counts as main) to a member
+//! that stopped at a cap, while `subagent_resumes` is above 0, reopens it: a
+//! new turn on its kept history, in the background, under a fresh round of
+//! its caps (or the message's budget), its answer handed back to main as a
+//! background answer is. A peer's message to it is refused (D95).
+
+use std::panic::AssertUnwindSafe;
+
+use futures::FutureExt;
+use haest_core::{__private::panic_message, Agent, caps::SubagentBudgets, ledger::Hold};
+
+use super::{Open, Seat, SubagentHub};
+use crate::agents::{
+    AgentMessage, Ending, MAIN_AGENT, MemberStart, SpawnInput, SubagentBudget, SubagentEvent,
+    members::Kept, run::Run,
+};
+
+/// What a reopen took from the table: the member's run, what it was kept
+/// with, the USD its budget holds, and that budget.
+pub(super) struct Taken {
+    pub run: Run,
+    pub kept: Kept,
+    pub held: Option<Hold>,
+    pub budget: Option<SubagentBudget>,
+}
+
+impl SubagentHub {
+    /// Reopen the member `taken` names with `message`, and say what to tell
+    /// its sender; `open` keeps the hub busy till its answer is back. A
+    /// start the host refuses, or that panics, is handed back to main, and
+    /// the member is kept again.
+    pub(super) fn reopen(&self, message: AgentMessage, taken: Taken, open: Open) -> String {
+        let Taken {
+            run,
+            kept,
+            held,
+            budget,
+        } = taken;
+        let input = SpawnInput {
+            description: run.description.clone(),
+            prompt: format!(
+                "{}\n\n{}\n\n[Your last turn stopped at a cap; this message starts a new one, under a fresh round of your caps. What stopped it: {}]",
+                message.from.header(),
+                message.text,
+                kept.why
+            ),
+            name: Some(run.me.name.clone()),
+            model_spec: Some(kept.model_spec.clone()),
+            background: true,
+            subagent_type: run.subagent_type.clone(),
+            budget,
+            schema: None,
+        };
+        let start = MemberStart {
+            name: run.me.name.clone(),
+            id: run.id.clone(),
+            parent: run.parent.clone(),
+            depth: run.me.depth,
+            model_spec: kept.model_spec.clone(),
+            caps: self.member_caps(budget.as_ref()),
+            input,
+        };
+        let seat = Seat::reopened(self, kept, held);
+        let said = format!(
+            "Resumed \"{}\": it goes on from its history as a new turn in the background; its answer will arrive as a message.",
+            run.me.name
+        );
+        self.0
+            .parent
+            .on_subagent(&run.id, SubagentEvent::Message(message));
+        let hub = self.clone();
+        tokio::spawn(async move {
+            // Dropped last: the hub is idle only once the answer is handed back.
+            let _open = open;
+            hub.reopened(seat, run, start).await;
+        });
+        said
+    }
+
+    /// A reopen's run: the host's start, the member's agent on its kept
+    /// history, then its turn and its answer, as a background member's. A
+    /// panic in the host's code is caught: main reads why, and a run the
+    /// host started hears its end first.
+    async fn reopened(&self, seat: Seat, run: Run, start: MemberStart) {
+        let (_, effort) = self.0.parent.default_model();
+        let started = self.0.parent.start_member(&start, &run.stop);
+        let member = match AssertUnwindSafe(started).catch_unwind().await {
+            Ok(Ok(member)) => member,
+            Ok(Err(e)) => return self.not_reopened(seat, &run, &e.to_string()),
+            Err(p) => {
+                let why = panic_message(p.as_ref()).unwrap_or("a panic");
+                return self.not_reopened(seat, &run, why);
+            }
+        };
+        let history = seat.history().to_vec();
+        let built = self.build_or_end(&run, &start, effort, member, history);
+        let (agent, member) = match built.await {
+            Ok(built) => built,
+            Err(p) => {
+                let why = panic_message(p.as_ref()).unwrap_or("a panic");
+                return self.not_reopened(seat, &run, why);
+            }
+        };
+        self.lock_members()
+            .attach(&run.me.name, agent.control(), false);
+        let prompt = start.input.prompt;
+        (self.background(seat.started(), run, agent, member, prompt, None)).await;
+    }
+
+    /// A reopen did not start (`why`): the member is kept again as it was,
+    /// with what reached it meanwhile, and main reads why.
+    fn not_reopened(&self, seat: Seat, run: &Run, why: &str) {
+        drop(seat);
+        let name = &run.me.name;
+        let text = format!("[Agent \"{name}\" could not be resumed]\n\n{why}");
+        self.hand_back(name, &run.parent, text);
+    }
+
+    /// A reopen's budget: the message's, fitted as main's; else, while
+    /// budgets are on, the caps, held as a spawn's are.
+    pub(super) fn reopen_budget(&self, asked: Option<SubagentBudget>) -> Option<SubagentBudget> {
+        match asked {
+            Some(b) => Some(self.fit_budget(b, true)),
+            None => (self.0.caps.budgets != SubagentBudgets::Off).then(|| self.budget_caps()),
+        }
+    }
+
+    /// Keep `run`'s member to be reopened when its turn stopped at a cap
+    /// (`ending`) while `subagent_resumes` is above 0, its history as
+    /// `agent` ended it; how many reopens it has left (0: not kept). Never
+    /// one that ran before a restart, nor one whose answer is typed (it
+    /// would have nowhere to go). One reopened as often as one may be is
+    /// used up, its history never copied.
+    pub(super) fn keep(&self, run: &Run, agent: &Agent, ending: &Ending) -> u32 {
+        let Ending::Capped { why, .. } = ending else {
+            return 0;
+        };
+        let max = self.0.caps.resumes;
+        let on = max > 0 && run.schema.is_none();
+        let Some(reopened) = run.reopened.filter(|_| on) else {
+            return 0;
+        };
+        if reopened >= max {
+            self.lock_members().use_up(&run.me.name);
+            return 0;
+        }
+        let kept = Kept {
+            me: run.me.clone(),
+            description: run.description.clone(),
+            subagent_type: run.subagent_type.clone(),
+            model_spec: agent.model_spec().to_string(),
+            history: agent.history().to_vec(),
+            why: why.clone(),
+            reopened,
+            pending: Vec::new(),
+        };
+        self.lock_members().keep(kept, max)
+    }
+
+    /// What its starter reads below a kept member's answer (`left`
+    /// reopens): main, how to go on with it, and under
+    /// `subagent_budgets = main` that SendMessage's budget may raise its
+    /// caps; a subagent, that main can reopen it (only main may).
+    pub(super) fn reopen_note(&self, run: &Run, left: u32) -> String {
+        if left == 0 {
+            return String::new();
+        }
+        let name = &run.me.name;
+        if run.parent != MAIN_AGENT {
+            return format!(
+                "\n\n[\"{name}\" stopped at a cap; main can resume it as a new turn on its history (resumes left: {left}).]"
+            );
+        }
+        let raise = if self.0.caps.budgets == SubagentBudgets::Main {
+            " SendMessage's budget may give it more than its caps."
+        } else {
+            ""
+        };
+        format!(
+            "\n\n[\"{name}\" stopped at a cap and can be resumed: a SendMessage to it starts a new turn on its history, under a fresh round of its caps (resumes left: {left}); its answer arrives as a message.{raise}]"
+        )
+    }
+}

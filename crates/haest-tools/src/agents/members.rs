@@ -1,7 +1,7 @@
 //! The hub's table: every agent whose turn has not ended, and every name ever
 //! used. A finished agent leaves (its history with it); only its name stays,
-//! but for one that stopped at a cap while resumes are on, which keeps its
-//! history to go on from (kept.rs).
+//! but for one that stopped at a cap while `subagent_resumes` is above 0,
+//! which keeps its history to be reopened from (kept.rs).
 
 use std::{
     collections::HashSet,
@@ -16,7 +16,7 @@ use super::{AgentError, AgentRef, MAIN_AGENT, SpawnInput, SubagentCaps};
 
 mod kept;
 
-pub(super) use kept::Kept;
+pub(super) use kept::{Kept, Reseated};
 
 /// Unique per hub, so the same agent name in a revived host is a different id.
 pub(super) fn run_id() -> String {
@@ -112,9 +112,9 @@ pub(super) struct Members {
     awaited: HashSet<String>,
     /// Answers held for a starter that is not back yet: (starter, answer).
     held: Vec<(String, String)>,
-    /// Members that stopped at a cap, kept to be resumed.
+    /// Members that stopped at a cap, kept to be reopened, oldest first.
     kept: Vec<Kept>,
-    /// Members resumed as many times as one may be, capped again.
+    /// Members reopened as many times as one may be, capped again.
     used_up: HashSet<String>,
 }
 
@@ -258,9 +258,13 @@ impl Members {
         });
     }
 
-    /// `name` answered `text`: owed till its starter takes it in.
+    /// `name` answered `text`: owed till its starter takes it in. Its first
+    /// answer only: a reopen's later one (outside any durable run) never
+    /// takes the place of one not taken in yet, whose recorder would then
+    /// never be noted handed.
     pub(super) fn answered(&mut self, name: &str, text: &str) {
-        if let Some(o) = self.owed.iter_mut().find(|o| o.name == name) {
+        let owed = self.owed.iter_mut().find(|o| o.name == name);
+        if let Some(o) = owed.filter(|o| o.answer.is_none()) {
             o.answer = Some(text.to_string());
         }
     }
@@ -312,15 +316,18 @@ impl Members {
     }
 
     /// Its start was refused: it never ran, so it leaves the table AND its
-    /// name is free again (one that ran before, a restart or a resume ago,
-    /// keeps its name taken). Messages that waited for it go with it.
-    pub(super) fn forget(&mut self, name: &str) {
-        if let Some(i) = self.live.iter().position(|m| m.me.name == name) {
-            let m = self.live.remove(i);
-            if m.ran_before {
-                self.finished.insert(m.me.name);
-            }
+    /// name is free again (one that ran before, a restart or a reopen ago,
+    /// keeps its name taken). The messages that waited for it, for a
+    /// reopen's to keep with it.
+    pub(super) fn forget(&mut self, name: &str) -> Vec<String> {
+        let Some(i) = self.live.iter().position(|m| m.me.name == name) else {
+            return Vec::new();
+        };
+        let m = self.live.remove(i);
+        if m.ran_before {
+            self.finished.insert(m.me.name);
         }
+        m.pending
     }
 
     /// Its turn ended: it leaves the table, its name stays taken.

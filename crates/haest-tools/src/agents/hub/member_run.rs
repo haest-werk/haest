@@ -1,7 +1,10 @@
 //! One subagent's run inside the hub: build its agent, drive its turn, close
 //! its run.
 
-use std::panic::AssertUnwindSafe;
+use std::{
+    any::Any,
+    panic::{AssertUnwindSafe, catch_unwind},
+};
 
 use futures::FutureExt;
 use haest_core::{
@@ -12,8 +15,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::{Seat, SubagentHub};
 use crate::agents::{
-    Ending, Member, MemberCaps, MemberEnd, MemberStart, SpawnOutcome, SubagentBudget,
-    SubagentEvent, budget,
+    Ending, Member, MemberCaps, MemberEnd, MemberStart, SpawnOutcome, Spend, SubagentBudget,
+    SubagentEvent,
+    budget::{self, Reach},
     run::{ChildCaps, ChildHooks, ChildPrompt, ChildServices, Run, drive},
     schema::{SchemaHooks, answer_value},
 };
@@ -27,12 +31,22 @@ impl SubagentHub {
         }
     }
 
-    /// `budget` as its caller may have it, whoever built it: within the
-    /// per-agent caps, or as asked for main (`from_main`) under
-    /// `subagent_budgets = main`.
-    pub(super) fn fit_budget(&self, budget: SubagentBudget, from_main: bool) -> SubagentBudget {
-        let above = from_main && self.0.caps.budgets == SubagentBudgets::Main;
-        budget::fit(budget, &self.budget_caps(), above)
+    /// How far a budget may go for main (`main`) or a subagent: above the
+    /// per-agent caps only for main under `subagent_budgets = main`. The one
+    /// place the depth rule is decided: the tools' parameter, a spawn and a
+    /// reopen all ask here.
+    pub(super) fn reach(&self, main: bool) -> Reach {
+        if main && self.0.caps.budgets == SubagentBudgets::Main {
+            Reach::Above
+        } else {
+            Reach::Within
+        }
+    }
+
+    /// `budget` as its caller (main, or not) may have it, whoever built
+    /// it: fitted to the per-agent caps as [`reach`](Self::reach) says.
+    pub(super) fn fit_budget(&self, budget: SubagentBudget, main: bool) -> SubagentBudget {
+        budget::fit(budget, &self.budget_caps(), self.reach(main))
     }
 
     /// A member's caps: the per-agent caps, with a budget's spend and time.
@@ -184,9 +198,9 @@ impl SubagentHub {
         self.0
             .parent
             .on_subagent(&run.id, SubagentEvent::Stopped { ok: out.ok() });
-        // Leave first: from here a message for it is refused (or resumes
-        // it), not lost.
-        let resumes_left = seat.leave(self.kept(&run, &agent, &out.ending));
+        // Leave first: from here a message for it is refused, not lost. It
+        // is kept to be reopened only once the host heard its end, below.
+        seat.leave();
         let late = agent.control().take_queued();
         self.report_activity();
         let unread = match &late {
@@ -209,13 +223,11 @@ impl SubagentHub {
             .unwrap_or_default();
         let answer = format!("{}{why}{unread}", out.text);
         // The call's text opens with that only when an answer was checked
-        // and did not match: one that never answered says what happened,
-        // and one kept says it can be resumed.
+        // and did not match: one that never answered says what happened.
         let text = match mismatch {
             Some(_) => format!("No answer that matches the schema.\n\n{answer}"),
             None => answer.clone(),
         };
-        let text = text + &self.resume_note(&run, resumes_left);
         let cost_usd = out.spend.usd();
         let ending = out.ending.clone();
         let end = MemberEnd {
@@ -223,15 +235,11 @@ impl SubagentHub {
             answer,
             spend: out.spend,
         };
-        // A host's end that panics must not lose the answer (a background one is handed back next).
-        if let Err(p) = AssertUnwindSafe(member.into_run().end(end))
-            .catch_unwind()
-            .await
-        {
-            let why = panic_message(p.as_ref()).unwrap_or("a panic");
-            let log = format!("subagent {}: its run's end panicked: {why}", run.id);
-            self.0.parent.deps().services().debug(&log);
-        }
+        self.end_run(member, end, &run.id).await;
+        // Kept only now: a reopen starts a new run of the host's, which must
+        // come after this one's end. One kept says it can be reopened.
+        let left = self.keep(&run, &agent, &ending);
+        let text = text + &self.reopen_note(&run, left);
         let resumable = run.key.is_some();
         let out = SpawnOutcome {
             text,
@@ -241,5 +249,47 @@ impl SubagentHub {
             ending,
         };
         (out, keeps_unread.then_some(late))
+    }
+
+    /// [`build`](Self::build), a panic in the host's callbacks caught: the
+    /// host's run (`member`, handed back with the agent) hears its end as
+    /// crashed first, then the panic goes back for the caller to raise (a
+    /// spawn's caller) or tell (a reopen's sender).
+    pub(super) async fn build_or_end(
+        &self,
+        run: &Run,
+        start: &MemberStart,
+        effort: Option<Effort>,
+        member: Member,
+        history: Vec<Message>,
+    ) -> Result<(Agent, Member), Box<dyn Any + Send>> {
+        let built = catch_unwind(AssertUnwindSafe(|| {
+            self.build(run, start, effort, &member, history)
+        }));
+        let p = match built {
+            Ok(agent) => return Ok((agent, member)),
+            Err(p) => p,
+        };
+        let why = panic_message(p.as_ref()).unwrap_or("a panic").to_string();
+        let end = MemberEnd {
+            ending: Ending::Crashed(why),
+            answer: String::new(),
+            spend: Spend::default(),
+        };
+        self.end_run(member, end, &run.id).await;
+        Err(p)
+    }
+
+    /// The host's run of member `id` hears `end`. A host's end that panics
+    /// must not lose the answer: the panic is logged, never raised.
+    pub(super) async fn end_run(&self, member: Member, end: MemberEnd, id: &str) {
+        if let Err(p) = AssertUnwindSafe(member.into_run().end(end))
+            .catch_unwind()
+            .await
+        {
+            let why = panic_message(p.as_ref()).unwrap_or("a panic");
+            let log = format!("subagent {id}: its run's end panicked: {why}");
+            self.0.parent.deps().services().debug(&log);
+        }
     }
 }

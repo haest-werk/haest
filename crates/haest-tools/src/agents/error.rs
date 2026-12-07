@@ -1,0 +1,90 @@
+//! An agent tool's refusal ([`AgentError`]): what the model reads and
+//! corrects.
+
+use std::time::Duration;
+
+use haest_core::wind_down::WindingDown;
+
+use super::budget;
+
+/// An agent tool's refusal, for the model to correct: it goes back as an
+/// input error.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+#[non_exhaustive]
+pub enum AgentError {
+    /// The caller already runs as deep as agents may nest.
+    #[error("agents may nest {max_depth} deep")]
+    TooDeep {
+        /// How deep agents may nest
+        /// ([`SubagentCaps::max_depth`](haest_core::caps::SubagentCaps::max_depth)).
+        max_depth: u32,
+    },
+    /// As many subagents run as may at once. One StopAgent stopped counts
+    /// until its turn ends, so the text names both.
+    #[error(
+        "{running} subagents are running or stopping, at most {max} at once; wait for one to end, or StopAgent one still running"
+    )]
+    TooMany {
+        /// How many run now, those stopping included.
+        running: usize,
+        /// How many may
+        /// ([`SubagentCaps::max_concurrent`](haest_core::caps::SubagentCaps::max_concurrent)).
+        max: usize,
+    },
+    /// No agent of this conversation goes by the name.
+    #[error("no agent \"{name}\"; running: {}", running.join(", "))]
+    UnknownAgent {
+        /// The name, as given.
+        name: String,
+        /// Who a message can reach now: main, then the running subagents.
+        running: Vec<String>,
+    },
+    /// The agent has finished: nothing reaches it any more.
+    #[error("agent \"{name}\" has finished; running: {}", running.join(", "))]
+    Finished {
+        /// Its name.
+        name: String,
+        /// Who a message can reach now: main, then the running subagents.
+        running: Vec<String>,
+    },
+    /// The agent stopped at a cap, and was resumed as many times as one may
+    /// be ([`SubagentCaps::resumes`](haest_core::caps::SubagentCaps::resumes)):
+    /// nothing reaches it any more.
+    #[error(
+        "agent \"{name}\" stopped at a cap again and was resumed as many times as one may be ({resumes}, subagent_resumes); start a new agent for what is left"
+    )]
+    ResumesUsedUp {
+        /// Its name.
+        name: String,
+        /// How many times one agent may be resumed.
+        resumes: u32,
+    },
+    /// A host's own refusal, its text for the model.
+    #[error("{0}")]
+    Refused(String),
+    /// The subagent's spend does not fit what is left of the conversation's
+    /// budget, counting what running subagents hold
+    /// ([`SubagentBudget`](super::SubagentBudget)).
+    #[error("{}", budget::over_budget(*asked, *available))]
+    OverBudget {
+        /// The USD it would hold; 0 = it has no spend cap.
+        asked: f64,
+        /// What is left: the cap, less what was spent and what is held.
+        available: f64,
+    },
+    /// The subagent's wall clock does not fit what is left of its caller's turn.
+    #[error("{}", budget::over_time(*asked, *left, setting))]
+    OverTime {
+        /// Its wall clock; zero = it has no time cap.
+        asked: Duration,
+        /// What is left of the caller's turn.
+        left: Duration,
+        /// The setting that caps the caller's turn.
+        setting: &'static str,
+    },
+    /// The caller's turn is winding down: spend crossed its share of a cap
+    /// ([`haest_core::wind_down`]), so no new subagent starts. The text states
+    /// what was spent of which cap, then the host's remedy.
+    #[error("{}", .0.refusal("no new subagents"))]
+    WindingDown(WindingDown),
+}

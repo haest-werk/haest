@@ -37,8 +37,12 @@ pub(super) struct Lifecycle {
     pub refuse: Option<&'static str>,
     /// Panic in a start whose description contains this (a host bug).
     pub panic: Option<&'static str>,
-    /// `refuse` and `panic` look at the start's brief (its prompt), not its
-    /// description: a resume's start, whose brief is the message.
+    /// Its run panics while the member's agent is built (in its `caps`)
+    /// when the start's description contains this (a host bug).
+    pub panic_build: Option<&'static str>,
+    /// `refuse`, `panic` and `panic_build` look at the start's brief (its
+    /// prompt), not its description: a reopen's start, whose brief is the
+    /// message.
     pub on_prompt: bool,
     /// The model spec its run names.
     pub model_spec: Option<String>,
@@ -48,6 +52,9 @@ pub(super) struct Lifecycle {
     pub own_deps: bool,
     /// Start only once this is notified (the run takes a while to start).
     pub wait: Option<Arc<tokio::sync::Notify>>,
+    /// Hear each end only once this is notified (the run takes a while to
+    /// close).
+    pub end_wait: Option<Arc<tokio::sync::Notify>>,
     pub log: Mutex<Vec<Step>>,
     /// What the own deps' hooks kept, and the own ledger.
     pub kept: Arc<Kept>,
@@ -68,6 +75,15 @@ impl AgentHooks for Kept {
 impl Lifecycle {
     pub(super) fn steps(&self) -> Vec<Step> {
         self.log.lock().unwrap().clone()
+    }
+
+    pub(super) fn starts(&self) -> Vec<MemberStart> {
+        let steps = self.steps();
+        let starts = steps.into_iter().filter_map(|s| match s {
+            Step::Start { start, .. } => Some(start),
+            Step::End { .. } => None,
+        });
+        starts.collect()
     }
 
     pub(super) fn ends(&self) -> Vec<MemberEnd> {
@@ -108,6 +124,7 @@ impl Lifecycle {
         {
             panic!("a host bug while opening the {word} run");
         }
+        let panics = self.panic_build.is_some_and(|w| looked_at.contains(w));
         let deps = self.own_deps.then(|| {
             let ledger = Ledger::new(ConversationCaps::default(), NoLedgerHooks);
             *self.kept.ledger.lock().unwrap() = Some(ledger.clone());
@@ -121,6 +138,7 @@ impl Lifecycle {
             lifecycle: self.clone(),
             provider: provider.clone(),
             deps,
+            panics,
         }))
     }
 }
@@ -131,6 +149,8 @@ struct Watched {
     lifecycle: Arc<Lifecycle>,
     provider: Arc<Roles>,
     deps: Option<SharedDeps>,
+    /// Its `caps` panics ([`Lifecycle::panic_build`]).
+    panics: bool,
 }
 
 #[async_trait]
@@ -139,12 +159,16 @@ impl MemberRun for Watched {
         self.lifecycle.model_spec.clone()
     }
     fn caps(&self) -> Option<MemberCaps> {
+        assert!(!self.panics, "a host bug while building the run");
         self.lifecycle.caps
     }
     fn deps(&self) -> Option<SharedDeps> {
         self.deps.clone()
     }
     async fn end(self: Box<Self>, end: MemberEnd) {
+        if let Some(wait) = &self.lifecycle.end_wait {
+            wait.notified().await;
+        }
         let calls_before = self.provider.sub_tools.lock().unwrap().len();
         self.lifecycle.log.lock().unwrap().push(Step::End {
             name: self.name.clone(),

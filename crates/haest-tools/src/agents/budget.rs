@@ -10,11 +10,11 @@ use std::time::Duration;
 use haest_core::{
     __private::{budget_left, usd_asked},
     ledger::{Hold, Ledger},
-    tool::{JsonMap, ToolError},
+    tool::{JsonMap, ToolContext, ToolError},
 };
 use serde_json::{Value, json};
 
-use super::{AgentError, run::wall_clock};
+use super::{AgentError, AgentRef, run::wall_clock};
 
 /// One subagent's budget: its spend and its wall clock. 0 (or a zero
 /// duration) is no cap. Minutes exist only in the Agent tool's parameter.
@@ -77,26 +77,66 @@ pub struct SubagentBudget {
     pub time: Duration,
 }
 
-/// The `budget` parameter, as the model reads it: within `caps`, or with
-/// `above` any amount; the Agent tool's, or with `resume` SendMessage's.
-pub(super) fn schema(caps: &SubagentBudget, above: bool, resume: bool) -> Value {
+/// How far a budget may go: within the per-agent caps, or above them (main
+/// under `subagent_budgets = main`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Reach {
+    Within,
+    Above,
+}
+
+/// Whose `budget` parameter: the Agent tool's, for a spawn, or
+/// SendMessage's, for a subagent it reopens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Param {
+    Spawn,
+    Reopen,
+}
+
+/// What is left of the caller's turn, and the setting that caps it.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct TurnLeft {
+    /// None: no time cap.
+    pub time: Option<Duration>,
+    pub setting: &'static str,
+}
+
+impl TurnLeft {
+    /// `me`'s turn as `ctx` has it: main's (depth 0) is capped by
+    /// `max_turn_minutes`, a subagent's by its own time.
+    pub(super) fn of(me: &AgentRef, ctx: &ToolContext) -> Self {
+        let setting = if me.depth == 0 {
+            "max_turn_minutes"
+        } else {
+            "subagent_minutes"
+        };
+        Self {
+            time: ctx.turn_time_left(),
+            setting,
+        }
+    }
+}
+
+/// The `budget` parameter, as the model reads it: within `caps`, or above
+/// them any amount (`reach`); the Agent tool's or SendMessage's (`param`).
+pub(super) fn schema(caps: &SubagentBudget, reach: Reach, param: Param) -> Value {
     let cap = |on: bool, text: String| if on { text } else { "no cap".into() };
     let usd = cap(caps.usd > 0.0, format!("${}", caps.usd));
     let time = cap(!caps.time.is_zero(), wall_clock(caps.time));
-    let (what, noun) = if resume {
-        (
+    let (what, noun) = match param {
+        Param::Reopen => (
             "its new turn, when this message resumes a subagent that stopped at a cap",
             "a resume",
-        )
-    } else {
-        ("this subagent", "a spawn")
+        ),
+        Param::Spawn => ("this subagent", "a spawn"),
     };
-    let amounts = if above {
-        format!("Caps for {what} (optional), any amounts; an absent value is {usd} and {time}.")
-    } else {
-        format!(
+    let amounts = match reach {
+        Reach::Above => {
+            format!("Caps for {what} (optional), any amounts; an absent value is {usd} and {time}.")
+        }
+        Reach::Within => format!(
             "Tighter caps for {what} (optional): at most {usd} and {time}; an absent value is the cap."
-        )
+        ),
     };
     json!({
         "type": "object",
@@ -108,25 +148,24 @@ pub(super) fn schema(caps: &SubagentBudget, above: bool, resume: bool) -> Value 
     })
 }
 
-/// `asked` within `cap` (`above`: as asked): a cap of 0 (no cap) leaves
-/// `asked` as it is; no `asked` is the cap.
-fn tighten(asked: Option<f64>, cap: f64, above: bool) -> f64 {
+/// `asked` within `cap`, or as asked above it (`reach`): a cap of 0 (no
+/// cap) leaves `asked` as it is; no `asked` is the cap.
+fn tighten(asked: Option<f64>, cap: f64, reach: Reach) -> f64 {
     match asked {
-        Some(a) if cap > 0.0 && !above => a.min(cap),
+        Some(a) if cap > 0.0 && reach == Reach::Within => a.min(cap),
         Some(a) => a,
         None => cap,
     }
 }
 
 /// `budget` as its caller may have it, value by value: within `caps`, or
-/// with `above` as asked (`subagent_budgets = main`); a 0 in `budget` is
-/// absent: the cap.
-pub(super) fn fit(budget: SubagentBudget, caps: &SubagentBudget, above: bool) -> SubagentBudget {
+/// as asked above them (`reach`); a 0 in `budget` is absent: the cap.
+pub(super) fn fit(budget: SubagentBudget, caps: &SubagentBudget, reach: Reach) -> SubagentBudget {
     let usd = (budget.usd > 0.0).then_some(budget.usd);
     let secs = (!budget.time.is_zero()).then_some(budget.time.as_secs_f64());
-    let time = tighten(secs, caps.time.as_secs_f64(), above);
+    let time = tighten(secs, caps.time.as_secs_f64(), reach);
     SubagentBudget {
-        usd: tighten(usd, caps.usd, above),
+        usd: tighten(usd, caps.usd, reach),
         time: Duration::try_from_secs_f64(time).unwrap_or(budget.time),
     }
 }
@@ -146,14 +185,12 @@ fn positive(budget: &JsonMap, key: &str) -> Result<Option<f64>, ToolError> {
 
 /// The call's `budget` as [`fit`] takes it (the caps themselves when it
 /// names none), refused when its time does not fit `left`, what is left of
-/// the caller's turn: main's (`depth` 0) is capped by `max_turn_minutes`, a
-/// subagent's by its own time.
+/// the caller's turn.
 pub(super) fn of_call(
     input: &JsonMap,
     caps: &SubagentBudget,
-    above: bool,
-    depth: u32,
-    left: Option<Duration>,
+    reach: Reach,
+    left: TurnLeft,
 ) -> Result<SubagentBudget, ToolError> {
     let budget = match input.get("budget") {
         None | Some(Value::Null) => JsonMap::new(),
@@ -171,32 +208,21 @@ pub(super) fn of_call(
             .and_then(|m| Duration::try_from_secs_f64(m * 60.0).ok())
             .unwrap_or(Duration::ZERO),
     };
-    let asked = fit(asked, caps, above);
-    let setting = if depth == 0 {
-        "max_turn_minutes"
-    } else {
-        "subagent_minutes"
-    };
-    fit_time(&asked, left, setting).map_err(|e| ToolError::Input(e.to_string()))?;
-    Ok(asked)
-}
-
-/// Open question Q6, decided here and only here: a subagent whose time does
-/// not fit what is left of its caller's turn is REFUSED with what is left
-/// (agent-core's rule), never shrunk to fit. One with no time cap fits only a
-/// turn with none.
-fn fit_time(
-    budget: &SubagentBudget,
-    left: Option<Duration>,
-    setting: &'static str,
-) -> Result<(), AgentError> {
-    match left {
-        Some(left) if budget.time.is_zero() || budget.time > left => Err(AgentError::OverTime {
-            asked: budget.time,
-            left,
-            setting,
-        }),
-        _ => Ok(()),
+    let asked = fit(asked, caps, reach);
+    // Open question Q6, decided here and only here: a subagent whose time
+    // does not fit what is left of its caller's turn is REFUSED with what is
+    // left (agent-core's rule), never shrunk to fit. One with no time cap
+    // fits only a turn with none.
+    match left.time {
+        Some(time) if asked.time.is_zero() || asked.time > time => {
+            let e = AgentError::OverTime {
+                asked: asked.time,
+                left: time,
+                setting: left.setting,
+            };
+            Err(ToolError::Input(e.to_string()))
+        }
+        _ => Ok(asked),
     }
 }
 

@@ -26,7 +26,14 @@ use crate::{
 
 /// Keeps every spawn it is asked for.
 #[derive(Default)]
-struct Recording(Mutex<Vec<SpawnInput>>);
+pub(super) struct Recording(Mutex<Vec<SpawnInput>>);
+
+impl Recording {
+    /// Every spawn it was asked for, in order.
+    pub(super) fn spawns(&self) -> Vec<SpawnInput> {
+        self.0.lock().unwrap().clone()
+    }
+}
 
 #[async_trait]
 impl AgentDirectory for Recording {
@@ -222,4 +229,32 @@ async fn a_childs_time_must_fit_what_is_left_of_its_callers_turn() {
             .await
             .is_err()
     );
+}
+
+/// SendMessage's budget for a reopen must fit what is left of its sender's
+/// turn, as an Agent call's must: a longer one is refused with what is
+/// left, before anything is delivered.
+#[tokio::test]
+async fn a_reopens_budget_must_fit_what_is_left_of_the_senders_turn() {
+    let dir = Arc::new(Recording::default());
+    let caps = SubagentBudget {
+        usd: 1.0,
+        time: Duration::from_secs(15 * 60),
+    };
+    let opts = AgentToolOptions::default()
+        .with_budget_caps(caps)
+        .with_reopen(true);
+    let send = agent_tools(dir, AgentRef::main(), opts)[1].clone();
+    let ctx = ToolContext::new("/", ShutWorkspace).with_turn_time_left(Duration::from_secs(120));
+    let ask = |minutes: u64| {
+        input(json!({"to": "scout", "message": "go on", "budget": {"minutes": minutes}}))
+    };
+    let too_long = AgentError::OverTime {
+        asked: Duration::from_secs(300),
+        left: Duration::from_secs(120),
+        setting: "max_turn_minutes",
+    };
+    let refused = send.execute(ask(5), &ctx).await;
+    assert!(matches!(refused, Err(ToolError::Input(t)) if t == too_long.to_string()));
+    send.execute(ask(1), &ctx).await.unwrap();
 }

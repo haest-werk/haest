@@ -223,12 +223,15 @@ Sessions:
   message to it is refused like one to any finished subagent, and one that
   went on after a stop (durable) is never kept. A resumed turn is not a
   durable run, whatever `durable` says: a stop loses it, its answer
-  included, and a resume of the session does not go on with it. A kept
-  subagent holds its history until the conversation ends, whether or not
-  it is resumed. A resume whose host start refuses it (`start_member`)
-  stays kept and its sender is told why, as a background answer. A typed
-  subagent (`schema`) is never kept: a resume runs in the background,
-  where a typed answer has nowhere to go.
+  included, and a resume of the session does not go on with it. At most
+  eight subagents are kept at once, each holding its whole history until
+  it is resumed or `/clear`: a ninth lets the oldest go, and a message to
+  that one is refused as finished. Only main resumes one (the person's
+  message counts as main's); another subagent's message to it is refused,
+  telling it to ask main. A resume whose host start refuses it
+  (`start_member`) stays kept and main is told why, as a background
+  answer. A typed subagent (`schema`) is never kept: a resume runs in the
+  background, where a typed answer has nowhere to go.
 - Waits, as built: an event sent before the turn waits is refused
   (`WakeError::NotWaiting`; over a session, "send it again once the turn
   waits"), not kept for it. Events carry no id: a second send of one the

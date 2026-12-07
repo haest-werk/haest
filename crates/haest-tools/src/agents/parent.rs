@@ -81,6 +81,17 @@ pub trait SubagentParent: Inbox {
     /// turn: when it fires, stop whatever the start began and refuse. The hub
     /// never drops a start half done.
     ///
+    /// With [`SubagentCaps::resumes`](haest_core::caps::SubagentCaps::resumes)
+    /// above 0, a member that stopped at a cap is started again here when
+    /// main resumes it: the same `name` and `id`, `parent` main, a
+    /// background start whose brief is main's message, `model_spec` the
+    /// model it ran on, and fresh caps (or the message's budget). It comes
+    /// only after its last run's [`end`](super::MemberRun::end) returned, so
+    /// a host never has two runs of one member open. An `Err` (or a panic)
+    /// then refuses that resume alone: main reads why, the member stays
+    /// resumable, and its name stays taken. `cancel` is the member's own
+    /// stop there, as main's turn may be over.
+    ///
     /// # Examples
     ///
     /// A parent that refuses deploys and hears every end.

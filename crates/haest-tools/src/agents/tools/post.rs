@@ -1,5 +1,5 @@
 //! The agent tools that reach an agent already started: SendMessage (which
-//! resumes one that stopped at a cap, with resumes on) and StopAgent.
+//! reopens one that stopped at a cap, with reopening on) and StopAgent.
 
 use async_trait::async_trait;
 use haest_core::{
@@ -11,7 +11,8 @@ use serde_json::{Value, json};
 
 use super::{
     super::{
-        AgentDirectoryRef, AgentMessage, AgentRef, AgentToolOptions, Sender, SubagentBudget, budget,
+        AgentDirectoryRef, AgentMessage, AgentRef, AgentToolOptions, Sender, SubagentBudget,
+        budget::{self, Param, TurnLeft},
     },
     AGENT_TOOLS,
 };
@@ -24,7 +25,7 @@ pub(super) struct SendMessageTool {
 }
 
 impl SendMessageTool {
-    /// The budget for a resume: only one the call names, with resumes and
+    /// The budget for a reopen: only one the call names, with reopening and
     /// budgets on, refused when its time does not fit what is left of this
     /// agent's turn. None leaves the new turn the caps: a message to a
     /// running agent is never refused for a budget it does not need.
@@ -33,14 +34,14 @@ impl SendMessageTool {
         input: &JsonMap,
         ctx: &ToolContext,
     ) -> Result<Option<SubagentBudget>, ToolError> {
-        let (true, Some(caps)) = (self.opts.resumes, &self.opts.budget_caps) else {
+        let Some(caps) = self.opts.reopen_budget_caps() else {
             return Ok(None);
         };
         if input.get("budget").is_none_or(Value::is_null) {
             return Ok(None);
         }
-        let (above, left) = (self.opts.budget_above_caps, ctx.turn_time_left());
-        budget::of_call(input, caps, above, self.me.depth, left).map(Some)
+        let left = TurnLeft::of(&self.me, ctx);
+        budget::of_call(input, caps, self.opts.budget_reach, left).map(Some)
     }
 }
 
@@ -59,7 +60,7 @@ impl Tool for SendMessageTool {
     }
     fn description(&self) -> String {
         let running = "Send a message to another running agent of this conversation: \"main\" (the conversation's own agent) or a subagent by name. It reads it at its next step.";
-        if !self.opts.resumes {
+        if !self.opts.reopen {
             return running.into();
         }
         format!(
@@ -75,9 +76,9 @@ impl Tool for SendMessageTool {
             },
             "required": ["to", "message"]
         });
-        if let (true, Some(caps)) = (self.opts.resumes, &self.opts.budget_caps) {
+        if let Some(caps) = self.opts.reopen_budget_caps() {
             params["properties"]["budget"] =
-                budget::schema(caps, self.opts.budget_above_caps, true);
+                budget::schema(caps, self.opts.budget_reach, Param::Reopen);
         }
         params
     }

@@ -35,11 +35,37 @@ pub(super) struct Run {
     pub key: Option<RunKey>,
     /// The JSON Schema its answer is held to ([`SpawnInput::schema`]).
     pub schema: Option<serde_json::Value>,
-    /// Its kind ([`SpawnInput::subagent_type`]), for a resume.
+    /// Its kind ([`SpawnInput::subagent_type`]), for a reopen.
     pub subagent_type: Option<String>,
-    /// How many times it was resumed (T46); None when it ran before a
-    /// restart, which is never kept to be resumed.
-    pub resumes: Option<u32>,
+    /// How many times it was reopened (T46); None when it ran before a
+    /// restart, which is never kept to be reopened.
+    pub reopened: Option<u32>,
+}
+
+impl Run {
+    /// The run of `m`, just seated, for `parent`: no durable run, no typed
+    /// answer, stopped only by its own stop.
+    pub(super) fn new(
+        m: &super::members::Member,
+        parent: String,
+        description: String,
+        subagent_type: Option<String>,
+        reopened: Option<u32>,
+    ) -> Self {
+        Self {
+            me: m.me.clone(),
+            id: m.id.clone(),
+            parent,
+            description,
+            stop: m.stop.clone(),
+            suspend: m.suspend.clone(),
+            for_good: None,
+            key: None,
+            schema: None,
+            subagent_type,
+            reopened,
+        }
+    }
 }
 
 /// How one subagent's turn ended.

@@ -294,21 +294,27 @@ below).
   stopped at a cap can be resumed (`subagent_resumes`,
   `SubagentCaps::resumes`, 0 by default: off). While it is above 0, a
   subagent that stopped at a cap or wound down keeps its history, and its
-  result says a SendMessage resumes it and how many resumes are left. A
-  SendMessage to it starts a new turn on that history in the background,
-  under a fresh round of `subagent_usd`, `subagent_steps` and
-  `subagent_minutes`, and its answer arrives as a background subagent's
-  does, to whoever sent the message. A resume capped again is an error
-  result, as any capped subagent is. With `subagent_budgets` on,
-  SendMessage takes a `budget {usd, minutes}` for the resume under the
-  Agent tool's rules: it only tightens the caps, and one that does not fit
-  is refused with what is left, its spend held on `max_conversation_usd`
-  while it runs. A resume with none left is refused with why
-  (`AgentError::ResumesUsedUp`, new); one that answered, failed, crashed or
-  was stopped leaves as before. In this process only: after a restart a
-  capped subagent is refused like any finished one (docs/limitations.md).
-  haest-tools: `AgentMessage::budget` and `with_budget`, and
-  `AgentToolOptions::with_resumes`, for a host's own tools.
+  result says main can resume it and how many resumes are left. Main's
+  SendMessage to it (or the person's message, which is for main) starts a
+  new turn on that history in the background, under a fresh round of
+  `subagent_usd`, `subagent_steps` and `subagent_minutes`, and its answer
+  arrives at main as a background subagent's does. Only main resumes one:
+  another subagent's message to it is refused, telling it to ask main. A
+  resume capped again is an error result, as any capped subagent is. With
+  `subagent_budgets` on, main's SendMessage takes a `budget {usd,
+  minutes}` for the resume under the Agent tool's rules: it only tightens
+  the caps, and one that does not fit is refused with what is left, its
+  spend held on `max_conversation_usd` while it runs. A resume with none
+  left is refused with why (`AgentError::ResumesUsedUp`, new); one that
+  answered, failed, crashed or was stopped leaves as before. A host's
+  `start_member` for a resume comes only after the last run's
+  `MemberRun::end` returned. At most eight are kept at once, the oldest
+  let go first, and `/clear` lets them all go
+  (`SubagentHub::clear_kept`, new). In this process only: after a restart
+  a capped subagent is refused like any finished one
+  (docs/limitations.md). haest-tools: `AgentMessage::budget` and
+  `with_budget`, and `AgentToolOptions::with_reopen`, for a host's own
+  tools.
 - haest-core and haest-config: `subagent_budgets = "main"`
   (`SubagentBudgets::Main`, `--subagent-budgets main`): the conversation's
   own agent may give a subagent it starts or resumes a budget above

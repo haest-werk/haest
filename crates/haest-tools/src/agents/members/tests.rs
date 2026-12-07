@@ -84,3 +84,46 @@ fn a_stopped_member_still_winding_down_counts_toward_max_concurrent() {
             .is_ok()
     );
 }
+
+/// A member that stopped at a cap, kept with no history.
+fn kept(name: &str) -> Kept {
+    Kept {
+        me: AgentRef {
+            name: name.into(),
+            depth: 1,
+        },
+        description: "work".into(),
+        subagent_type: None,
+        model_spec: "fake:m".into(),
+        history: Vec::new(),
+        why: "capped".into(),
+        reopened: 0,
+        pending: Vec::new(),
+    }
+}
+
+/// At most [`kept::KEPT_MAX`] members are kept: one more pushes out the
+/// oldest, whose name stays taken, so a message to it is refused as
+/// finished; the rest are still kept.
+#[test]
+fn at_most_kept_max_members_are_kept_the_oldest_leaving_first() {
+    let caps = SubagentCaps {
+        max_concurrent: 16,
+        resumes: 1,
+        ..SubagentCaps::default()
+    };
+    let mut members = Members::default();
+    let names: Vec<String> = (0..=kept::KEPT_MAX).map(|i| format!("m{i}")).collect();
+    for name in &names {
+        let name = reserve(&mut members, name);
+        members.leave(&name);
+        assert_eq!(members.keep(kept(&name), 1), 1);
+    }
+    let mut take = |name: &str| {
+        let taken = members.take_kept(name, &caps, "r", true, || Ok(None));
+        taken.map(|t| t.is_some())
+    };
+    assert_eq!(take(&names[0]), Ok(false), "the oldest left");
+    assert_eq!(take(&names[1]), Ok(true));
+    assert!(members.known(&names[0]), "its name stays taken");
+}

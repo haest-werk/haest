@@ -1,6 +1,8 @@
-//! `subagent_budgets = main`: main may name a budget above the per-agent
-//! caps, for a spawn and a resume alike; only the conversation's caps bind
-//! it. Under `capped` the same budgets only tighten, as before.
+//! A reopen's budget: held on the conversation's as a spawn's is, so the
+//! conversation's cap binds across reopens; and under
+//! `subagent_budgets = main` main may name one above the per-agent caps,
+//! for a spawn and a reopen alike. Under `capped` the same budgets only
+//! tighten, as before.
 
 use std::sync::Arc;
 
@@ -9,37 +11,88 @@ use serde_json::json;
 
 use super::{
     super::super::{
-        lifecycle::{Lifecycle, Step},
-        support::{Rig, call, now, say},
+        lifecycle::Lifecycle,
+        support::{Rig, agent, call, now, say},
     },
-    NAME, answers_after, capped_then_done, finished, main_resumes, resumable,
+    MSG, NAME, always_capped, answers_after, capped_then_done, finished, main_reopens, reopenable,
+    reopens_once,
 };
-use crate::agents::{AgentError, AgentRef};
+use crate::agents::{AgentError, AgentRef, MAIN_AGENT};
 
-/// Each member at most $0.05, stopping at its third model call, resumable
+/// Each member at most $0.05, stopping at its third model call, reopenable
 /// once; budgets as `budgets` says.
 fn budgeted(budgets: SubagentBudgets) -> SubagentCaps {
     SubagentCaps {
         usd: 0.05,
         budgets,
-        ..resumable(1)
+        ..reopenable(1)
     }
 }
 
+/// A reopen whose budget does not fit what is left of the conversation's
+/// is refused with what is left, and counts as no reopen: a smaller one
+/// goes on.
+#[tokio::test(start_paused = true)]
+async fn a_reopen_whose_budget_does_not_fit_is_refused_with_what_is_left_and_a_smaller_one_runs() {
+    let sends = [json!({}), json!({"budget": {"usd": 0.01}})];
+    let main = main_reopens(&json!({}), &sends);
+    let mut r = Rig::new(main, capped_then_done(), budgeted(SubagentBudgets::Capped));
+    // Left at the first SendMessage: 0.075 less main's two calls and the
+    // member's three, $0.025.
+    r.parent.ledger.set_cap(ConversationCap::Usd(0.075));
+    r.turn("go").await;
+    let results = r.tool_results();
+    let left = AgentError::OverBudget {
+        asked: 0.05,
+        available: 0.025,
+    };
+    assert_eq!(
+        (results[1].0.as_str(), results[1].1),
+        (left.to_string().as_str(), true)
+    );
+    assert!(
+        !results[2].1,
+        "the smaller budget is refused: {}",
+        results[2].0
+    );
+    let answers = answers_after(&r, 1).await;
+    assert!(answers.len() == 1 && finished(&answers[0]), "{answers:?}");
+}
+
+/// Each reopen holds its budget on the conversation's, as a spawn does:
+/// once what is left does not hold another, the next reopen is refused,
+/// and the spend never passed the cap.
+#[tokio::test(start_paused = true)]
+async fn the_conversations_cap_binds_across_reopens() {
+    let caps = SubagentCaps {
+        resumes: 3,
+        ..budgeted(SubagentBudgets::Capped)
+    };
+    let mut r = Rig::new(reopens_once(), always_capped(), caps);
+    let cap = 0.105;
+    r.parent.ledger.set_cap(ConversationCap::Usd(cap));
+    r.turn("go").await;
+    assert!(!r.tool_results()[1].1, "{}", r.tool_results()[1].0);
+    assert_eq!(answers_after(&r, 1).await.len(), 1, "the first reopen ran");
+    // Spent: main's three calls and the member's six; $0.015 left.
+    let refused = r.deliver(agent(MAIN_AGENT), NAME, MSG);
+    assert!(
+        matches!(refused, Err(AgentError::OverBudget { asked, available }) if asked == 0.05 && available < asked),
+        "{refused:?}"
+    );
+    assert!(r.parent.ledger.usd() <= cap, "{}", r.parent.ledger.usd());
+}
+
 /// The spend cap of each start the host saw, in order.
-fn started_usd(l: &Lifecycle) -> Vec<f64> {
-    let starts = l.steps().into_iter().filter_map(|s| match s {
-        Step::Start { start, .. } => Some(start.caps.usd),
-        Step::End { .. } => None,
-    });
-    starts.collect()
+pub(super) fn started_usd(l: &Lifecycle) -> Vec<f64> {
+    l.starts().iter().map(|s| s.caps.usd).collect()
 }
 
 /// Main starts the member with $0.20, then resumes it with $0.30: what each
 /// start runs under.
 async fn raised(budgets: SubagentBudgets) -> (Vec<f64>, Vec<String>) {
     let l = Arc::new(Lifecycle::default());
-    let main = main_resumes(
+    let main = main_reopens(
         &json!({"budget": {"usd": 0.2}}),
         &[json!({"budget": {"usd": 0.3}})],
     );
@@ -77,15 +130,15 @@ async fn under_main_a_budget_past_what_is_left_of_the_conversation_is_refused_wi
         call(id, "Agent", input)
     };
     let (big, fits) = (agent("a", 5.0), agent("b", 0.1));
-    let resume = call(
+    let reopen = call(
         "s",
         "SendMessage",
-        json!({"to": NAME, "message": super::MSG, "budget": {"usd": 5}}),
+        json!({"to": NAME, "message": MSG, "budget": {"usd": 5}}),
     );
     let main = now(move |_, n| match n {
         0 => vec![big.clone()],
         1 => vec![fits.clone()],
-        2 => vec![resume.clone()],
+        2 => vec![reopen.clone()],
         _ => say("ok"),
     });
     let mut r = Rig::new(main, capped_then_done(), budgeted(SubagentBudgets::Main));
@@ -119,7 +172,7 @@ async fn a_capped_result_names_a_bigger_budget_only_under_main() {
                 resumes,
                 ..budgeted(budgets)
             };
-            let main = main_resumes(&json!({}), &[]);
+            let main = main_reopens(&json!({}), &[]);
             let mut r = Rig::new(main, capped_then_done(), caps);
             r.turn("go").await;
             let (text, on) = (&r.tool_results()[0].0, resumes > 0);

@@ -1,12 +1,24 @@
 //! A member's seat in the hub's table, given back however its spawn, its
-//! resume or its run stops.
+//! reopen or its run stops.
 
-use std::sync::PoisonError;
+use std::{mem, sync::PoisonError};
 
-use haest_core::ledger::Hold;
+use haest_core::{Message, ledger::Hold};
 
 use super::SubagentHub;
 use crate::agents::members::Kept;
+
+/// Where a seat is in its member's life.
+enum State {
+    /// A spawn's, before its run starts: forgotten if it never does (its
+    /// name free again).
+    Reserved,
+    /// A reopen's, before its run starts: forgotten and kept again if it
+    /// never does, with what reached it meanwhile.
+    Reopened(Kept),
+    /// Its run started: it leaves (its name stays taken).
+    Started,
+}
 
 /// A member's place in the hub's table, and the USD its budget holds, given
 /// back however its spawn or its run stops: at its end, or when its future
@@ -18,13 +30,9 @@ pub(super) struct Seat {
     hub: SubagentHub,
     /// None once given back.
     name: Option<String>,
-    /// Its run started: it leaves (its name stays taken). Before that it is
-    /// forgotten (its name is free again).
-    started: bool,
-    /// A resume's member: kept again when its start is refused.
-    kept: Option<Kept>,
-    /// Its budget's USD, free again as it leaves.
-    held: Option<Hold>,
+    state: State,
+    /// Its budget's USD, free again when the seat drops, after it left.
+    _held: Option<Hold>,
 }
 
 impl Seat {
@@ -34,46 +42,41 @@ impl Seat {
         Self {
             hub: hub.clone(),
             name: Some(name.to_string()),
-            started: false,
-            kept: None,
-            held,
+            state: State::Reserved,
+            _held: held,
         }
     }
 
-    /// The seat a resume of `kept` just took again; forgotten, and `kept`
-    /// kept again, unless its run starts.
-    pub(super) fn resumed(hub: &SubagentHub, kept: Kept) -> Self {
+    /// The seat a reopen of `kept` just took again, holding `held`;
+    /// forgotten, and `kept` kept again, unless its run starts.
+    pub(super) fn reopened(hub: &SubagentHub, kept: Kept, held: Option<Hold>) -> Self {
         Self {
             hub: hub.clone(),
             name: Some(kept.me.name.clone()),
-            started: false,
-            kept: Some(kept),
-            held: None,
+            state: State::Reopened(kept),
+            _held: held,
         }
     }
 
-    /// The same, holding `held` too.
-    pub(super) fn holding(mut self, held: Option<Hold>) -> Self {
-        self.held = held;
-        self
+    /// A reopen's kept history, its new turn's start; empty for a spawn's.
+    pub(super) fn history(&self) -> &[Message] {
+        match &self.state {
+            State::Reopened(kept) => &kept.history,
+            State::Reserved | State::Started => &[],
+        }
     }
 
     /// Its run starts: from here on it leaves, never forgotten.
     pub(super) fn started(mut self) -> Self {
-        self.started = true;
-        self.kept = None;
+        self.state = State::Started;
         self
     }
 
-    /// Its turn ended: it leaves now, `kept` to be resumed when it stopped
-    /// at a cap. How many resumes it has left (0: none, or not kept).
-    pub(super) fn leave(mut self, kept: Option<Kept>) -> u32 {
-        let Some(name) = self.name.take() else {
-            return 0;
-        };
-        let mut members = self.hub.lock_members();
-        members.leave(&name);
-        kept.map_or(0, |k| members.keep(k, self.hub.0.caps.resumes))
+    /// Its turn ended: it leaves now, its name taken.
+    pub(super) fn leave(mut self) {
+        if let Some(name) = self.name.take() {
+            self.hub.lock_members().leave(&name);
+        }
     }
 }
 
@@ -86,11 +89,11 @@ impl Drop for Seat {
         // table, and a second panic here would abort the process.
         let members = &self.hub.0.members;
         let mut members = members.lock().unwrap_or_else(PoisonError::into_inner);
-        if self.started {
-            members.leave(&name);
-        } else {
-            members.forget(&name);
-            if let Some(kept) = self.kept.take() {
+        match mem::replace(&mut self.state, State::Started) {
+            State::Started => members.leave(&name),
+            State::Reserved => drop(members.forget(&name)),
+            State::Reopened(mut kept) => {
+                kept.pending.extend(members.forget(&name));
                 members.keep(kept, self.hub.0.caps.resumes);
             }
         }

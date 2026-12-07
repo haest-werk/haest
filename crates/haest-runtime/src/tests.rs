@@ -340,6 +340,7 @@ mod idle;
 mod inventory;
 #[cfg(feature = "session")]
 mod jobs_wire;
+mod kept_subagents;
 mod lifecycle;
 mod lock;
 mod mods;

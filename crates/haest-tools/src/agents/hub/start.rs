@@ -42,10 +42,11 @@ impl SubagentHub {
         // In flight until its answer is back, however it ends (refused too).
         let open = Open::begin(&self.0.work);
         let resumed = journal.as_ref().and_then(|j| j.resumed.clone());
-        // A budget only tightens, whoever built the input; its USD is held
-        // first, released when the member ends (or never starts). One that
-        // goes on after a stop is never refused for it: it fitted when it
-        // started.
+        // A budget is fitted here, whoever built the input: within the
+        // per-agent caps, or above them only for main under
+        // `subagent_budgets = main`. Its USD is held first, released when
+        // the member ends (or never starts). One that goes on after a stop
+        // is never refused for it: it fitted when it started.
         let budget = (input.budget).map(|b| self.fit_budget(b, from.depth == 0));
         let deps = self.0.parent.deps();
         let held = match (&budget, &resumed) {
@@ -64,18 +65,13 @@ impl SubagentHub {
                 }
                 None => members.reserve(from, &input, &self.0.caps, &self.0.run_id)?,
             };
+            let (description, kind) = (input.description.clone(), input.subagent_type.clone());
+            // One that ran before a restart is never kept to be reopened.
+            let reopened = resumed.is_none().then_some(0);
             Run {
-                me: m.me.clone(),
-                id: m.id.clone(),
-                parent: from.name.clone(),
-                description: input.description.clone(),
-                stop: m.stop.clone(),
-                suspend: m.suspend.clone(),
                 for_good: journal.as_ref().and_then(|j| j.for_good.clone()),
-                key: None,
                 schema: input.schema.clone(),
-                subagent_type: input.subagent_type.clone(),
-                resumes: resumed.is_none().then_some(0),
+                ..Run::new(m, from.name.clone(), description, kind, reopened)
             }
         };
         // Given back however this spawn or the member's run stops, its USD

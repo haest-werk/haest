@@ -492,6 +492,8 @@ impl<U> Runtime<U> {
         mods::name_session(&self.mods, &self.hooks);
         self.agent.replace_history(Vec::new());
         self.hooks.history_replaced();
+        // Main no longer knows the subagents kept after a cap to be resumed.
+        self.subagents.clear_kept();
         self.board.restore(Vec::new());
         self.hooks.ui().tasks(&[]);
         record_start(&self.hooks, &self.agent);

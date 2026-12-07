@@ -13,7 +13,8 @@ use haest_core::{
 use serde_json::{Value, json};
 
 use super::{
-    AgentDirectoryRef, AgentError, AgentRef, AgentToolOptions, SpawnInput, SubagentBudget, budget,
+    AgentDirectoryRef, AgentError, AgentRef, AgentToolOptions, SpawnInput, SubagentBudget,
+    budget::{self, Param, TurnLeft},
     schema::NOT_IN_BACKGROUND,
 };
 use haest_core::Tools;
@@ -62,11 +63,11 @@ impl AgentTool {
         let Some(caps) = &self.opts.budget_caps else {
             return Ok(None);
         };
-        let left = (ctx.resumed_records().is_empty())
-            .then(|| ctx.turn_time_left())
-            .flatten();
-        let above = self.opts.budget_above_caps;
-        budget::of_call(input, caps, above, self.me.depth, left).map(Some)
+        let mut left = TurnLeft::of(&self.me, ctx);
+        if !ctx.resumed_records().is_empty() {
+            left.time = None;
+        }
+        budget::of_call(input, caps, self.opts.budget_reach, left).map(Some)
     }
 }
 
@@ -113,7 +114,7 @@ impl Tool for AgentTool {
         }
         if let Some(caps) = &self.opts.budget_caps {
             params["properties"]["budget"] =
-                budget::schema(caps, self.opts.budget_above_caps, false);
+                budget::schema(caps, self.opts.budget_reach, Param::Spawn);
         }
         params
     }
@@ -257,7 +258,7 @@ fn refuse_while_winding_down(ctx: &ToolContext) -> Result<(), ToolError> {
 /// of one the host keeps too): Agent only when it may still spawn
 /// ([`AgentToolOptions::with_can_spawn`]), SendMessage and StopAgent always. Each
 /// is bound to `me`: it is the `from` of every spawn and message. `opts` adds
-/// the host's kinds of subagent, its `model` text, budgets and resumes.
+/// the host's kinds of subagent, its `model` text, budgets and reopening.
 ///
 /// [`SubagentHub::tools_for`](super::SubagentHub::tools_for) builds these
 /// over the hub, working out `can_spawn` from its caps.
