@@ -267,8 +267,15 @@ fn layout(req: &ApprovalRequest, cols: usize, rows: usize, caps: Caps, how: How<
         },
     };
     left = left.saturating_sub(what.rows() + more).max(1);
+    // Under a line about the ask with a part on lines of its own, the
+    // command goes under a heading too ([`About::drawn`]).
+    let under = name.own_rows() || what.own_rows();
     let command = command.map(|c| match how {
         How::Whole => numbered(c, left, cols, command_above),
+        How::About(_) if under => {
+            let draw = |rows| drawn::command(c, rows, cols, command_above);
+            headed("command", left, cols, draw).0
+        }
         _ => drawn::command(c, left, cols, command_above),
     });
     Parts {

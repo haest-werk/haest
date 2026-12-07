@@ -2010,20 +2010,24 @@ terminal's question apart from an approval (Fixes, below).
   line end in it. A path of 37 `#` then ` Allow Bash? ls -la`, a line
   end, and 77 `#` then ` [y]es / [a]lways / [N]o: y.js` drew a Bash ask
   and its answer above the real question, and an answer under the line
-  that denied it. A name or a description that would wrap where it
-  stands, or end on its row's last column (the TUI's pane would then
-  break before the `?`, `:` or space after it, and its last word would
-  start the next row), holds a line end or is cut now goes on lines of
-  its own under a heading of haest's, in rows haest wraps after the
-  indent: in the question above `Allow it?`, and under a line about the
-  ask, which
-  then says `what is below` where they stood
-  (`Denied what is below -- …`), or keeps a name that fits
-  (`Denied /work/.haest/mods/tidy.js -- …`). The line that says an ask
-  waits now reads `Waiting to ask you about Bash: …`, and a watcher's
-  line `Approval asked for Bash: … (ask 3)`, so haest's words start
-  them, not the tool's name. At the terminal each line is laid out for
-  the width of the terminal that draws it, 80 columns at most, as the
+  that denied it. A name that would wrap where it stands, or end on its
+  row's last column (the TUI's pane would then break before the `?`,
+  `:` or space after it, and its last word would start the next row),
+  holds a line end or is cut now goes on lines of its own under a
+  heading of haest's, in rows haest wraps after the indent, and so does
+  such a description in a line about the ask (the question keeps a
+  description of several lines after `Allow <tool>? ` when none of them
+  wraps, as above): a name in the question above `Allow it?`, and both
+  under a line about the ask, which then says `what is below` where
+  they stood (`Denied what is below -- …`), or keeps a name that fits
+  (`Denied /work/.haest/mods/tidy.js -- …`). Under such a line the name
+  comes first, then the description, and the command last, under a
+  heading of its own (`⟨the whole command, 3 lines⟩`), so it never reads
+  as the description's. The line that says an ask waits now reads
+  `Waiting to ask you about Bash: …`, and a watcher's line
+  `Approval asked for Bash: … (ask 3)`, so haest's words start them,
+  not the tool's name. At the terminal each line is laid out for the
+  width of the terminal that draws it, 80 columns at most, as the
   question is, `haest attach`'s too: it asks as one process does, and
   it and `haest ctl events` lay out a watcher's line and the line for a
   call an ALWAYS let through from the ask's frame. The lines the asking
@@ -2037,13 +2041,15 @@ terminal's question apart from an approval (Fixes, below).
   one for a call an earlier ALWAYS let through, at the terminal, in an
   editor and in haest-gui. A Bash call described as `tidy up the home
   dir` that ran `rm -rf ~/.ssh` showed only `Allowed Bash (always): tidy
-  up the home dir`. Each now draws the command under the line,
-  indented as the question indents it, cut at the terminal to fit its
-  width (80 columns at most) and 24 rows as the question cuts it. A
-  command with a line that would wrap there (on 80 columns in the editor
-  and in haest-gui), or one cut, goes in numbered rows haest wraps
-  itself, at the terminal, in the editor and in haest-gui alike, so
-  none of it starts a row: under each of these lines, a line of 78 `#`
+  up the home dir`. Each now draws the command under the line (last,
+  under its heading, when the tool's name or the description goes
+  under it too), indented as the question indents it, cut at the
+  terminal to fit its width (80 columns at most) and 24 rows as the
+  question cuts it. A command with a line that would wrap there (on 80
+  columns in the editor and in haest-gui), or one cut, goes in numbered
+  rows haest wraps itself, at the terminal, in the editor and in
+  haest-gui alike, so none of it starts a row: under each of these
+  lines, a line of 78 `#`
   then `[y]es / [a]lways / [N]o: y` drew an answer of its own. The
   stream's `approval_auto` frame now carries the command
   (`ApprovalAuto::preview`, Added).

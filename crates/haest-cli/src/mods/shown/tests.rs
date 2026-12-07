@@ -99,11 +99,11 @@ fn numbered_rows_keep_to_their_rows_in_the_pane() {
 }
 
 /// A line about an ask keeps its parts and their headings to [`ABOUT`]
-/// rows, on a screen as narrow as 25 columns too, where a heading takes 2:
+/// rows, on a screen as narrow as 29 columns too, where a heading takes 2:
 /// all its rows but the line's own. With the tool's name, the description
 /// and the command each 9000 characters, and with a name of 2 lines,
-/// whole. (At 20 columns a part's count alone takes 3 rows, more than a
-/// part may be given there.)
+/// whole. (Narrower, three headings of 2 rows and three counts alone,
+/// each of 2 rows or more, take more rows than the line has.)
 #[test]
 fn a_line_about_an_ask_keeps_its_parts_and_headings_to_their_rows() {
     let long = |at: &str| format!("{at}0{}{at}9", "x".repeat(9000));
@@ -117,7 +117,7 @@ fn a_line_about_an_ask_keeps_its_parts_and_headings_to_their_rows() {
         mid: ": ",
         tail: " -- approval needed.",
     };
-    for cols in [80, 40, 29, 25] {
+    for cols in [80, 40, 29] {
         for req in &reqs {
             let drawn = about(req, &line, cols);
             let (_, parts) = drawn.split_once('\n').expect("parts under the line");

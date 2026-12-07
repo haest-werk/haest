@@ -232,10 +232,13 @@ fn a_tool_name_or_description_that_would_wrap_goes_under_the_line() {
 }
 
 /// A line about an ask keeps each part that fits its first row among its
-/// words: both, `Allowed Bash (always): tidy up`; a name but not a
-/// description that would wrap, the name, with the description under it;
-/// a name that holds a line end, neither, `what is below` standing for
-/// them.
+/// words: both, `Allowed Bash (always): tidy up`, its command right under
+/// it; a name but not a description that would wrap, the name, with the
+/// description under it; a name that holds a line end, neither,
+/// `what is below` standing for them. Under the line the name comes
+/// first, then the description, each under its heading, and the command
+/// last, under a heading of its own whenever anything else is under the
+/// line, so no part reads as another's.
 #[test]
 fn a_line_about_an_ask_keeps_what_fits_among_its_words() {
     let long = "haest wants to load this new mod file: it runs with haest's trust from the next model call";
@@ -244,15 +247,25 @@ fn a_line_about_an_ask_keeps_what_fits_among_its_words() {
         "Allowed Bash (always): tidy up"
     );
     assert_eq!(
+        allowed_always("Bash", "tidy up", "ls"),
+        "Allowed Bash (always): tidy up\n  ls"
+    );
+    assert_eq!(
         allowed_always("/w/.haest/mods/tidy.js", long, ""),
         "Allowed /w/.haest/mods/tidy.js (always)\n⟨the whole description, 1 line⟩\n  \
          haest wants to load this new mod file: it runs with haest's trust from the \n  \
          next model call"
     );
     assert_eq!(
+        allowed_always("/w/.haest/mods/tidy.js", long, "export default {};"),
+        "Allowed /w/.haest/mods/tidy.js (always)\n⟨the whole description, 1 line⟩\n  \
+         haest wants to load this new mod file: it runs with haest's trust from the \n  \
+         next model call\n⟨the whole command, 1 line⟩\n  export default {};"
+    );
+    assert_eq!(
         allowed_always("/w/x\ny.js", "tidy up", "ls"),
-        "Allowed what is below (always)\n  ls\n⟨the whole tool name, 2 lines⟩\n  /w/x\n  \
-         y.js\n⟨the whole description, 1 line⟩\n  tidy up"
+        "Allowed what is below (always)\n⟨the whole tool name, 2 lines⟩\n  /w/x\n  \
+         y.js\n⟨the whole description, 1 line⟩\n  tidy up\n⟨the whole command, 1 line⟩\n  ls"
     );
 }
 

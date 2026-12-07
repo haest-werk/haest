@@ -66,20 +66,23 @@ impl About<'_> {
     }
 
     /// This line about an ask whose tool name, description and command
-    /// are drawn as `name`, `what` and `command`: each part where it stands
-    /// among the line's words, on its first row ([`Self::name`],
-    /// [`Self::what`]), or on lines of its own under a heading of haest's
-    /// ([`heading`]), under the line and the command ([`command_under`]).
-    /// `Denied Bash: tidy up -- …`; with the description under it, or
-    /// none, `Denied Bash -- …`; with both under it,
-    /// `Denied what is below -- …`. Only haest's words start a row.
+    /// are drawn as `name`, `what` and `command`: the name and the
+    /// description each where it stands among the line's words, on its
+    /// first row ([`Self::name`], [`Self::what`]), or on lines of its own
+    /// under the line, the name first, each under a heading of haest's
+    /// ([`heading`]). `Denied Bash: tidy up -- …`; with the description
+    /// under it, or none, `Denied Bash -- …`; with both under it,
+    /// `Denied what is below -- …`. The command goes on lines of its own
+    /// right under the line when nothing else does ([`command_under`]),
+    /// else last, under a heading of its own too, so no part under the
+    /// line reads as another's. Only haest's words start a row.
     #[must_use]
     pub fn drawn(&self, name: &Part, what: &Part, command: Option<&Part>) -> String {
         let Self { lead, mid, tail } = self;
         // `mid`'s words but the colon that leads to the description:
         // ` (always)` of ` (always): `.
         let said = mid.trim_end().trim_end_matches(':');
-        let (line, under) = match (name.own_rows(), what.own_rows()) {
+        let (mut line, mut under) = match (name.own_rows(), what.own_rows()) {
             // No description: `Denied Bash -- …`, as with one under it.
             // `Denied Bash:  -- …` would put `:` after the name before a
             // space, and the one column the name leaves holds `:` alone.
@@ -99,11 +102,14 @@ impl About<'_> {
                 (line, vec![("tool name", name), ("description", what)])
             }
         };
-        let mut drawn = command_under(line, command);
-        for (called, part) in under {
-            let _ = write!(drawn, "\n{}\n{}", heading(called, part), part.own_lines());
+        if under.is_empty() {
+            return command_under(line, command);
         }
-        drawn
+        under.extend(command.map(|command| ("command", command)));
+        for (called, part) in under {
+            let _ = write!(line, "\n{}\n{}", heading(called, part), part.own_lines());
+        }
+        line
     }
 }
 

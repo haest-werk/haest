@@ -111,9 +111,10 @@ const SHELL_BLANKS: [char; 3] = [' ', '\t', '\n'];
 /// ask's tool name and description, which may hold the command, each on
 /// its first row on [`ABOUT_COLS`] where it fits there, else under it on
 /// lines of its own, in rows haest wraps after the indent
-/// ([`About::drawn`](shown::About::drawn)); then the command it holds
+/// ([`About::drawn`](shown::About::drawn)); and the command it holds
 /// beside its description ([`command_beside`] of its `preview`) under it,
-/// whole ([`whole_command`]). Each part goes through [`approval_preview`],
+/// whole ([`whole_command`]), last and under its heading when either goes
+/// under the line too. Each part goes through [`approval_preview`],
 /// counted before it is escaped: an escape is no padding, so a line made
 /// of escapes can no longer be.
 #[must_use]
