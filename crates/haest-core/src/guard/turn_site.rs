@@ -197,6 +197,12 @@ impl TurnGuard {
         self
     }
 
+    /// The context holds `tokens` now: a resumed durable run's, once its
+    /// messages are back in the history.
+    pub(crate) fn set_context(&mut self, tokens: u64) {
+        self.turn.context = tokens;
+    }
+
     fn readings(&self, usage: &Usage, caps: Option<&TurnCaps>) -> TurnReadings {
         TurnReadings {
             caps: caps.cloned(),

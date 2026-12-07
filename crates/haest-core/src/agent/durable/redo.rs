@@ -5,6 +5,7 @@
 
 use crate::{
     agent::{Agent, turn::Turn},
+    compaction::last_context_tokens,
     events::TurnOutcome,
     messages::{Message, ToolCall},
     run::{ReplayedRun, call_records, finished},
@@ -24,12 +25,16 @@ impl Agent {
         t: &mut Turn<'_>,
     ) -> TurnOutcome {
         self.history.truncate(run.base);
-        let Some(last) = run.messages.last().cloned() else {
+        let last = run.messages.last().cloned();
+        self.history.extend(std::mem::take(&mut run.messages));
+        // The guard was made before the run's messages came back, on a
+        // history that may not hold them: its context is theirs.
+        t.guard.set_context(last_context_tokens(&self.history));
+        let Some(last) = last else {
             // The start landed and the input did not: the turn never began.
             self.add_user(input, t).await;
             return self.steps(t).await;
         };
-        self.history.extend(std::mem::take(&mut run.messages));
         // A resumed turn says nothing to the model about the stop. A note
         // telling it would go in here, after the redone calls' results.
         // Under the time cap as any step: a resume past it runs nothing.

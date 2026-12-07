@@ -567,6 +567,15 @@ below).
   resume as after any error, haest-acp answers the prompt with the error,
   and a subagent it stops ends failed, not capped. No setting or mod file
   makes such a threshold: only a host's own Rust code.
+- haest-core: a resumed durable run (`Agent::run_durable`,
+  `Agent::resume_durable`) read the context as 0 tokens until its next
+  answer landed: its guard took the reading before the run's messages were
+  back in the history. Every threshold on `Meter::ContextTokens` (a stop, a
+  reminder, a warning, a wind-down) missed its mark there. A host's
+  context stop, which leaves the run open, let each resume make a paid
+  model call before it stopped again, and a host resuming unfinished runs
+  on every message (haest-runtime does) paid that each time. The resume now
+  reads the context the run's last answer sent.
 - haest-core: a turn a turn cap stopped (`max_turn_steps`,
   `max_turn_minutes`, `max_turn_usd`, `max_turn_tokens`, `max_repeats`)
   ended its stop text with "Post a message to continue; the turn caps reset
