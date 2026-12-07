@@ -10,10 +10,14 @@ use std::{
 };
 
 use haest_core::{
+    fs::FsRef,
     run::{MemoryRunStore, RunKey, RunStoreRef, ToolRecord},
     session::SessionRecord,
     tool::{JsonMap, ResumeCall, Tool, ToolContext},
-    workspace::{DetachedProcess, DetachedState, JobFiles},
+    workspace::{
+        DetachRef, DetachedProcess, DetachedState, ExecOptions, ExecResult, JobFiles, OutputChunks,
+        Workspace, WorkspaceMode, WorkspaceRef,
+    },
 };
 use haest_workspace::RealWorkspace;
 use serde_json::json;
@@ -25,7 +29,9 @@ use crate::{
     jobs::tests::{HANG_MS, alive, gone, until, wait_for},
 };
 
+mod cut;
 mod newer;
+mod scripted;
 
 /// The lease of a test's jobs: one that leaks ends within seconds.
 const LEASE: Duration = Duration::from_secs(5);
@@ -38,7 +44,7 @@ struct Rig {
     run: RunKey,
     jobs_dir: PathBuf,
     dir: PathBuf,
-    workspace: haest_core::workspace::WorkspaceRef,
+    workspace: WorkspaceRef,
     _tmp: tempfile::TempDir,
 }
 
@@ -581,13 +587,7 @@ mod endless {
     };
 
     use async_trait::async_trait;
-    use haest_core::{
-        fs::FsRef,
-        workspace::{
-            Detach, DetachRef, DetachedProcess, DetachedState, ExecOptions, ExecResult, JobFiles,
-            OutputChunks, Workspace, WorkspaceMode, WorkspaceRef,
-        },
-    };
+    use haest_core::workspace::{Detach, DetachedProcess, DetachedState, JobFiles};
 
     #[derive(Clone, Default)]
     pub(super) struct Endless {
@@ -642,38 +642,38 @@ mod endless {
             Ok(())
         }
     }
+}
 
-    /// The real workspace, its jobs `Endless`.
-    pub(super) struct With(pub(super) WorkspaceRef, pub(super) Endless);
+/// The real workspace, its detached jobs another [`Detach`](haest_core::workspace::Detach)'s.
+struct With(WorkspaceRef, DetachRef);
 
-    #[async_trait]
-    impl Workspace for With {
-        fn mode(&self) -> WorkspaceMode {
-            self.0.mode()
-        }
-        fn fs(&self) -> FsRef {
-            self.0.fs()
-        }
-        async fn shell(&self, command: &str, opts: ExecOptions) -> ExecResult {
-            self.0.shell(command, opts).await
-        }
-        async fn shell_streaming(
-            &self,
-            command: &str,
-            opts: ExecOptions,
-            on_output: OutputChunks,
-        ) -> ExecResult {
-            self.0.shell_streaming(command, opts, on_output).await
-        }
-        async fn run(&self, argv: &[String], opts: ExecOptions) -> ExecResult {
-            self.0.run(argv, opts).await
-        }
-        fn prompt_note(&self) -> String {
-            String::new()
-        }
-        fn detach(&self) -> Option<DetachRef> {
-            Some(DetachRef::new(self.1.clone()))
-        }
+#[async_trait::async_trait]
+impl Workspace for With {
+    fn mode(&self) -> WorkspaceMode {
+        self.0.mode()
+    }
+    fn fs(&self) -> FsRef {
+        self.0.fs()
+    }
+    async fn shell(&self, command: &str, opts: ExecOptions) -> ExecResult {
+        self.0.shell(command, opts).await
+    }
+    async fn shell_streaming(
+        &self,
+        command: &str,
+        opts: ExecOptions,
+        on_output: OutputChunks,
+    ) -> ExecResult {
+        self.0.shell_streaming(command, opts, on_output).await
+    }
+    async fn run(&self, argv: &[String], opts: ExecOptions) -> ExecResult {
+        self.0.run(argv, opts).await
+    }
+    fn prompt_note(&self) -> String {
+        String::new()
+    }
+    fn detach(&self) -> Option<DetachRef> {
+        Some(self.1.clone())
     }
 }
 
@@ -681,7 +681,7 @@ mod endless {
 async fn a_watch_behind_a_job_that_prints_without_end_renews_its_lease_and_hears_a_kill() {
     let rig = Rig::new(Duration::from_secs(4));
     let fake = endless::Endless::default();
-    let ws = endless::With(rig.workspace.clone(), fake.clone());
+    let ws = With(rig.workspace.clone(), DetachRef::new(fake.clone()));
     let ctx = ToolContext::new(&rig.dir, ws)
         .with_durable_run(rig.run.clone(), rig.store.clone())
         .with_tool_call_id("call-1");
@@ -1199,7 +1199,7 @@ async fn the_last_read_stands_after_the_file_was_cut_back() {
     again.kill_all();
     let reads: Vec<u64> = (rig.job_records().into_iter())
         .filter_map(|r| match r {
-            JobRecord::Read { upto } => Some(upto),
+            JobRecord::Read { upto, .. } => Some(upto),
             _ => None,
         })
         .collect();

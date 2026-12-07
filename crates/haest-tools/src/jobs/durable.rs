@@ -42,6 +42,8 @@ use super::{
 pub const JOB_LEASE: Duration = Duration::from_secs(60 * 60);
 /// How often a watched job's file and process are looked at.
 const POLL: Duration = Duration::from_millis(100);
+/// The longest a resume waits out a cut of a job's file under way.
+const CUT_WAIT: Duration = Duration::from_secs(5);
 /// The longest a watched job's lease goes unrenewed.
 const MAX_RENEW: Duration = Duration::from_secs(60);
 /// The most read from a job's file at once.
@@ -134,8 +136,16 @@ pub(crate) enum JobRecord {
     Starting(JobStart),
     /// It runs as this process.
     Started { process: DetachedProcess },
-    /// The model has read its output up to this offset of its file.
-    Read { upto: u64 },
+    /// The model has read its output up to `upto` of its file, as the file
+    /// stood after the workspace's `cuts`th cut of it
+    /// ([`Detach::cuts`](haest_core::workspace::Detach::cuts)): an offset
+    /// of another count is into another file. An older haest's record has
+    /// no count, and reads as 0.
+    Read {
+        upto: u64,
+        #[serde(default)]
+        cuts: u64,
+    },
     /// It ended, and the model was told (or it never started).
     Ended { end: JobEnd },
     /// The model took in the notice of its end.
@@ -263,6 +273,7 @@ impl JobHub {
                     recorder: how.recorder.clone(),
                     file_end: 0,
                     read_to: 0,
+                    cuts: 0,
                     release: release.clone(),
                     leftover: None,
                 });
@@ -326,6 +337,7 @@ impl JobHub {
             recorder: how.recorder,
             lease: how.lease,
             offset: 0,
+            cuts: 0,
             pending: Vec::new(),
             _live: shared.live.clone(),
         };
@@ -385,7 +397,7 @@ impl JobHub {
             };
             shared.lock_jobs().see_id(&start.id);
             let recorder = Recorder::for_call(store, &start.run, &found.call_id);
-            let mut unread = Unread::load(&detach, &start.files, found.upto).await;
+            let mut unread = Unread::load(&detach, &start.files, found.upto, found.cuts).await;
             let mut job = Job {
                 id: start.id.clone(),
                 command: start.command.clone(),
@@ -441,6 +453,7 @@ impl JobHub {
                     recorder: recorder.clone(),
                     file_end: unread.offset - unread.pending.len() as u64,
                     read_to: unread.from,
+                    cuts: unread.cuts,
                     release: release.clone(),
                     leftover: None,
                 };
@@ -461,6 +474,7 @@ impl JobHub {
                     recorder,
                     lease,
                     offset: unread.offset,
+                    cuts: unread.cuts,
                     pending: unread.pending,
                     _live: shared.live.clone(),
                 };
@@ -654,6 +668,8 @@ struct Found {
     start: Option<JobStart>,
     process: Option<DetachedProcess>,
     upto: u64,
+    /// The workspace's count of cuts `upto` is of.
+    cuts: u64,
     /// How it ended, once that was recorded.
     ended: Option<JobEnd>,
     /// The model took in the notice of its end.
@@ -679,6 +695,7 @@ fn found_jobs(records: &[ToolRecord]) -> Vec<Found> {
                     start: None,
                     process: None,
                     upto: 0,
+                    cuts: 0,
                     ended: None,
                     told: false,
                 });
@@ -691,7 +708,7 @@ fn found_jobs(records: &[ToolRecord]) -> Vec<Found> {
             JobRecord::Started { process } => f.process = Some(process),
             // The last stands: the file may have been cut back since an
             // earlier one (its cap, or its end), and offsets start over.
-            JobRecord::Read { upto } => f.upto = upto,
+            JobRecord::Read { upto, cuts } => (f.upto, f.cuts) = (upto, cuts),
             JobRecord::Ended { end } => f.ended = Some(end),
             JobRecord::Told => f.told = true,
         }
@@ -712,13 +729,31 @@ struct Unread {
     pending: Vec<u8>,
     /// Where the model had read the file to (0 when it was cut back since).
     from: u64,
+    /// The workspace's count of cuts these offsets are of.
+    cuts: u64,
 }
 
 impl Unread {
-    /// What follows `upto` in the job's file: the last [`MAX_BUFFER`] bytes
-    /// of it at most, from a character's start. A file shorter than `upto`
-    /// was cut back past its cap since: all of it is unread.
-    async fn load(detach: &DetachRef, files: &JobFiles, upto: u64) -> Self {
+    /// What follows `upto` in the job's file, read at the workspace's
+    /// `cuts`th cut of it. A file cut back past its cap since (its count
+    /// moved) is all unread, however far it has grown again.
+    async fn load(detach: &DetachRef, files: &JobFiles, upto: u64, cuts: u64) -> Self {
+        let now = settled_cuts(detach, files, cuts).await;
+        let upto = if now == cuts { upto } else { 0 };
+        let unread = Self::read(detach, files, upto, now).await;
+        // A cut that came during the read moved the bytes under it: the
+        // cut file is read from its start.
+        match settled_cuts(detach, files, now).await {
+            after if after == now => unread,
+            after => Self::read(detach, files, 0, after).await,
+        }
+    }
+
+    /// What follows `upto` in the job's file, at its `cuts`th cut: the last
+    /// [`MAX_BUFFER`] bytes of it at most, from a character's start. A file
+    /// shorter than `upto` was cut back since (by a workspace that does not
+    /// count its cuts): all of it is unread.
+    async fn read(detach: &DetachRef, files: &JobFiles, upto: u64, cuts: u64) -> Self {
         let size = detach.size(files).await.unwrap_or(0);
         let upto = if upto > size { 0 } else { upto };
         let start = upto.max(size.saturating_sub(MAX_BUFFER as u64));
@@ -742,6 +777,7 @@ impl Unread {
             offset: start + bytes.len() as u64,
             pending,
             from: upto,
+            cuts,
         }
     }
 
@@ -758,22 +794,41 @@ impl Unread {
     }
 }
 
+/// How many times the workspace has cut `files`' output, once no cut is
+/// under way: a cut takes a moment, so a resume waits it out, looking every
+/// [`POLL`], for [`CUT_WAIT`] at most. `held` (the count the reader's offset
+/// is of) when the count cannot be read, or a cut is still under way by
+/// then (its job gone with no word of its end, or its workspace stalled):
+/// the size still shows a cut that left the file shorter than the offset.
+async fn settled_cuts(detach: &DetachRef, files: &JobFiles, held: u64) -> u64 {
+    let deadline = Instant::now() + CUT_WAIT;
+    loop {
+        match detach.cuts(files).await {
+            Ok(Some(cuts)) => return cuts,
+            Ok(None) if Instant::now() < deadline => tokio::time::sleep(POLL).await,
+            Ok(None) | Err(_) => return held,
+        }
+    }
+}
+
 /// How much of an ended job's file is kept at most: what BashOutput can
 /// give, less room for the line that says what went.
 const KEPT: u64 = MAX_BUFFER as u64 - 256;
 
-/// An ended job's output file, which the model has read to `read_to`, cut
-/// down to what it has not read, the last [`KEPT`] bytes of it at most,
-/// once it holds more than [`MAX_BUFFER`]: a kept file holds no more than
-/// BashOutput can give. A line at its start says how much went unread.
-/// The model's read is recorded as starting over first, so a stop before
-/// the cut shows the file's end again, never less than it had not read.
-/// Returns the file's new size; None when nothing was cut.
+/// An ended job's output file, which the model has read to `read_to` (an
+/// offset at the workspace's `cuts`th cut of it), cut down to what it has
+/// not read, the last [`KEPT`] bytes of it at most, once it holds more than
+/// [`MAX_BUFFER`]: a kept file holds no more than BashOutput can give. A
+/// line at its start says how much went unread. The model's read is
+/// recorded as starting over first, so a stop before the cut shows the
+/// file's end again, never less than it had not read. Returns the file's
+/// new size; None when nothing was cut.
 async fn keep_last(
     detach: &DetachRef,
     files: &JobFiles,
     recorder: &Recorder,
     read_to: u64,
+    cuts: u64,
 ) -> Option<u64> {
     let size = detach.size(files).await.ok()?;
     if size <= MAX_BUFFER as u64 || read_to >= size {
@@ -793,12 +848,13 @@ async fn keep_last(
     } else {
         String::new()
     };
-    recorder.record(&JobRecord::Read { upto: 0 }).await.ok()?;
+    let read = |upto| JobRecord::Read { upto, cuts };
+    recorder.record(&read(0)).await.ok()?;
     match detach.cut(files, from, head.as_bytes()).await {
         Ok(size) => Some(size),
         Err(_) => {
             // Nothing cut: the read stands where it stood.
-            let _ = recorder.record(&JobRecord::Read { upto: read_to }).await;
+            let _ = recorder.record(&read(read_to)).await;
             None
         }
     }
@@ -815,7 +871,7 @@ async fn kept(
 ) -> Detached {
     let (mut file_end, mut read_to) = (unread.offset, unread.from);
     let leftover = if unread.any() {
-        if let Some(size) = keep_last(detach, files, recorder, read_to).await {
+        if let Some(size) = keep_last(detach, files, recorder, read_to, unread.cuts).await {
             (file_end, read_to) = (size, 0);
         }
         Some(Leftover {
@@ -830,6 +886,7 @@ async fn kept(
         recorder: recorder.clone(),
         file_end,
         read_to,
+        cuts: unread.cuts,
         release: CancellationToken::new(),
         leftover,
     }
@@ -936,6 +993,8 @@ struct Watch {
     lease: Duration,
     /// Where the file has been read to.
     offset: u64,
+    /// The workspace's count of cuts `offset` is of.
+    cuts: u64,
     /// A character cut off at `offset`.
     pending: Vec<u8>,
     /// Counts it among the hub's live watches ([`JobHub::watching`]).
@@ -994,14 +1053,19 @@ impl Watch {
     /// it has now, so a job that prints faster than this reads never keeps
     /// the watch from its stop. A job far ahead is skipped to the last
     /// [`MAX_BUFFER`] bytes (what the hub could keep of it anyway), and the
-    /// model is told how much it missed; a file cut back past its cap is
-    /// read again from its start. `last`: the job has ended, so a character
-    /// cut off at the end goes in as it is.
+    /// model is told how much it missed. A file cut back past its cap since
+    /// (its count of cuts moved, or it is shorter than `offset`) is read
+    /// again from its start, and the model's read starts over with it; one
+    /// whose cut is under way is not read. `last`: the job has ended, so a
+    /// character cut off at the end goes in as it is.
     async fn drain(&mut self, last: bool) {
-        if let Ok(size) = self.detach.size(&self.files).await {
-            if size < self.offset {
+        let cuts = self.cuts(last).await;
+        if let (Some(cuts), Ok(size)) = (cuts, self.detach.size(&self.files).await) {
+            if cuts != self.cuts || size < self.offset {
                 self.offset = 0;
                 self.pending.clear();
+                self.cuts = cuts;
+                self.shared.cut(&self.id, 0, cuts);
             }
             let mut skipped = None;
             if size - self.offset > MAX_BUFFER as u64 {
@@ -1018,7 +1082,9 @@ impl Watch {
                 let Ok(mut bytes) = read.await else {
                     break;
                 };
-                if bytes.is_empty() {
+                // A cut that came during the read moved the bytes under
+                // it: they go, and the next look starts over.
+                if bytes.is_empty() || self.cuts(last).await != Some(self.cuts) {
                     break;
                 }
                 self.offset += bytes.len() as u64;
@@ -1047,6 +1113,19 @@ impl Watch {
         }
     }
 
+    /// How many times the workspace has cut the file; None while a cut is
+    /// under way, so nothing is read: the next look sees it done. A job
+    /// that is over (`last`) moves no more bytes, and a count that cannot
+    /// be read is taken as it was (the size still shows a cut that left the
+    /// file shorter than `offset`): neither keeps the watch from reading.
+    async fn cuts(&self, last: bool) -> Option<u64> {
+        match self.detach.cuts(&self.files).await {
+            Ok(None) if !last => None,
+            Ok(Some(cuts)) => Some(cuts),
+            Ok(None) | Err(_) => Some(self.cuts),
+        }
+    }
+
     /// `n` bytes went by unread; the hub's buffer now reaches `file_end`.
     fn skip(&self, n: u64, file_end: u64) {
         let n = usize::try_from(n).unwrap_or(usize::MAX);
@@ -1070,10 +1149,16 @@ impl Watch {
             let _ = self.detach.remove(&self.files).await;
         } else if landed {
             if let Some(read_to) = self.shared.read_to(&self.id)
-                && let Some(size) =
-                    keep_last(&self.detach, &self.files, &self.recorder, read_to).await
+                && let Some(size) = keep_last(
+                    &self.detach,
+                    &self.files,
+                    &self.recorder,
+                    read_to,
+                    self.cuts,
+                )
+                .await
             {
-                self.shared.cut(&self.id, size);
+                self.shared.cut(&self.id, size, self.cuts);
             }
             leftover = Some(Leftover {
                 detach: self.detach.clone(),

@@ -141,12 +141,15 @@ impl Shared {
         jobs.get(id)?.detached.as_ref().map(|d| d.read_to)
     }
 
-    /// Job `id`'s file was cut down to the `size` bytes the model has not
-    /// read.
-    pub(super) fn cut(&self, id: &str, size: u64) {
+    /// Job `id`'s file was cut, at the workspace's `cuts`th cut of it: its
+    /// offsets start over, the model has read none of it, and the buffer's
+    /// end stands for `file_end` of it (the end of an ended job's file cut
+    /// down to what the model has not read; 0 for a file the workspace cut
+    /// back past its cap, which the watch reads from its start).
+    pub(super) fn cut(&self, id: &str, file_end: u64, cuts: u64) {
         let mut jobs = self.lock_jobs();
         if let Some(d) = jobs.get_mut(id).and_then(|e| e.detached.as_mut()) {
-            (d.file_end, d.read_to) = (size, 0);
+            (d.file_end, d.read_to, d.cuts) = (file_end, 0, cuts);
         }
     }
 

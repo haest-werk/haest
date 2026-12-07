@@ -33,6 +33,9 @@ pub(super) struct Detached {
     pub file_end: u64,
     /// The output file's offset the model has read to.
     pub read_to: u64,
+    /// The workspace's count of cuts of the file `file_end` and `read_to`
+    /// are of: an offset of another count is into another file.
+    pub cuts: u64,
     /// Fired when the hub lets the job go ([`super::JobHub::release_all`]):
     /// its watch ends, and it runs on.
     pub release: CancellationToken,

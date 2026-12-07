@@ -639,6 +639,20 @@ below).
   model call before it stopped again, and a host resuming unfinished runs
   on every message (haest-runtime does) paid that each time. The resume now
   reads the context the run's last answer sent.
+- haest-tools: a durable run's background job whose output file was cut
+  back past its 64 MB cap was read on from the model's old offset whenever
+  the file was no shorter than that offset when haest looked: on a resume
+  after the model had read less than the cut's line (about 90 bytes), or
+  after the job printed past the old offset again, and in the watch when
+  the job refilled the file between two looks. The model got the cut's
+  line from its middle and the new output from the wrong offset,
+  BashOutput's count of missed bytes was off, and the line at the start of
+  an ended job's kept file counted what went from the old offset. Each
+  reader now compares the workspace's count of cuts (`Detach::cuts`) with
+  the one its offset is of, and reads a cut file from its start; none reads
+  the file while a cut is under way. The session file's job `read` record
+  gains `cuts`: an older haest ignores it, and a record without it reads
+  as 0.
 - haest-core: a turn a turn cap stopped (`max_turn_steps`,
   `max_turn_minutes`, `max_turn_usd`, `max_turn_tokens`, `max_repeats`)
   ended its stop text with "Post a message to continue; the turn caps reset

@@ -238,14 +238,18 @@ impl JobHub {
                 leftover = if ended { d.leftover.take() } else { None };
                 if !ended || leftover.is_some() {
                     d.read_to = d.file_end;
-                    read = Some((d.recorder.clone(), d.file_end));
+                    let record = JobRecord::Read {
+                        upto: d.file_end,
+                        cuts: d.cuts,
+                    };
+                    read = Some((d.recorder.clone(), record));
                 }
             }
             (taken, read, leftover, ended)
         };
         // Noted, not waited for: a read lost to a kill is read again.
-        if let Some((recorder, upto)) = read {
-            let _ = recorder.note(&JobRecord::Read { upto });
+        if let Some((recorder, record)) = read {
+            let _ = recorder.note(&record);
         }
         if let Some(leftover) = leftover {
             leftover.remove();
