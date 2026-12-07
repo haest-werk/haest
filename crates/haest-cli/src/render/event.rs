@@ -127,7 +127,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             (Some(e), false) => self.note(Tone::Warning, &format!("turn stopped: {e}")),
             _ => {}
         }
-        if let Some(hint) = limit.and_then(crate::remedy::goes_on) {
+        if let Some(hint) = limit.and_then(|l| l.next_turn_hint()) {
             self.note(Tone::Dim, hint);
         }
         if stop_reason == StopReason::Aborted {

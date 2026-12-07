@@ -112,6 +112,34 @@ fn a_turn_end_says_a_wind_down_and_a_failures_sort() {
     assert!(!how[2].contains("stopped early"), "{how:?}");
 }
 
+/// A turn a turn cap stopped tells the person how to go on, in haest-cli's
+/// words (haest's own stop text does not: an agent reads it too); a turn
+/// another limit stopped, or none, does not.
+#[test]
+fn a_turn_a_turn_cap_stopped_says_a_message_goes_on() {
+    use haest::core::{TurnOutcome, remedy::Limit};
+    let stopped = |limit| {
+        let mut end = TurnOutcome::error(StopReason::MaxTokens, "Turn stopped: capped.");
+        end.limit = limit;
+        LoopEvent::turn_end(end, Usage::default(), 0)
+    };
+    let mut s = session();
+    let limits = [
+        Some(Limit::TurnSteps(3)),
+        Some(Limit::RequestTokens(9)),
+        None,
+    ];
+    feed(&mut s, limits.map(stopped).to_vec());
+    let hints: Vec<Option<&str>> = (s.stream(MAIN).unwrap().items.iter())
+        .filter_map(|i| match &i.kind {
+            ItemKind::TurnEnd(end) => Some(end.hint),
+            _ => None,
+        })
+        .collect();
+    let hint = "Post a message to continue; the turn caps reset each turn.";
+    assert_eq!(hints, [Some(hint), None, None]);
+}
+
 #[test]
 fn a_tool_card_gets_its_input_preview_then_its_result() {
     let mut s = session();

@@ -78,6 +78,10 @@ pub struct TurnSummary {
     /// The meter it was told to wind down on (`the turn's USD`), when it
     /// was: it concluded with what it had, its work maybe unfinished.
     pub wound_down: Option<String>,
+    /// How the person goes on, when a turn cap stopped it: the next message
+    /// starts a new turn under fresh caps (haest-core's
+    /// `Limit::next_turn_hint`, as haest-cli says it).
+    pub hint: Option<&'static str>,
 }
 
 impl TurnSummary {
@@ -323,6 +327,7 @@ impl Stream {
                 error,
                 error_kind,
                 wound_down,
+                limit,
                 ..
             } => {
                 self.close_live();
@@ -335,6 +340,7 @@ impl Stream {
                     error: error.clone(),
                     error_kind: error_kind.map(|k| k.as_str().to_string()),
                     wound_down: wound_down.map(|m| m.to_string()),
+                    hint: limit.and_then(|l| l.next_turn_hint()),
                 }));
             }
             // A newer event this build does not know: nothing to show.

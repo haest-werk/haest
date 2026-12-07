@@ -113,6 +113,32 @@ impl Limit {
             Limit::ThinkingSummary => "thinking_display",
         }
     }
+
+    /// What a front end shows a person under a turn this limit stopped,
+    /// when it is a turn cap: the next message starts a new turn, under
+    /// fresh caps. None for every other limit. haest's own stop text never
+    /// says it, since an agent reads that too (a subagent's stop is its
+    /// parent's result); a front end reads the limit off
+    /// [`LoopEvent::TurnEnd`](crate::LoopEvent::TurnEnd).
+    ///
+    /// ```
+    /// use haest_core::remedy::Limit;
+    ///
+    /// let hint = "Post a message to continue; the turn caps reset each turn.";
+    /// assert_eq!(Limit::TurnSteps(40).next_turn_hint(), Some(hint));
+    /// assert_eq!(Limit::SubagentSteps(40).next_turn_hint(), None);
+    /// ```
+    pub fn next_turn_hint(&self) -> Option<&'static str> {
+        matches!(
+            self,
+            Limit::TurnSteps(_)
+                | Limit::TurnTime(_)
+                | Limit::TurnUsd(_)
+                | Limit::TurnTokens(_)
+                | Limit::Repeats(_)
+        )
+        .then_some("Post a message to continue; the turn caps reset each turn.")
+    }
 }
 
 type Remedy = dyn Fn(Limit) -> Option<String> + Send + Sync;
