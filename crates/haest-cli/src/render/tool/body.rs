@@ -1,10 +1,11 @@
 //! What a tool did, as its block shows it under the gutter, from what its
-//! result carries: Read's data (`Read 8 lines`), Bash's `shell` envelope
-//! (its output, and its exit code when it failed), Write's and Edit's
-//! `diff` envelope (`Added 1 line, removed 1 line` and the diff), Glob's and
-//! Grep's data (`Found 3 files` and the list). Any other call, and one of
-//! these whose result lacks what it needs, shows the first rows of the text
-//! the model read; a failed one in red.
+//! result carries: Read's data (`Read 8 lines`, never the file: without
+//! data, as from a history, its numbered lines counted), Bash's `shell`
+//! envelope (its output, and its exit code when it failed), Write's and
+//! Edit's `diff` envelope (`Added 1 line, removed 1 line` and the diff),
+//! Glob's and Grep's data (`Found 3 files` and the list). Any other call,
+//! and one of these whose result lacks what it needs, shows the first rows
+//! of the text the model read; a failed one in red.
 
 use haest::{ToolCall, ToolOutput};
 use serde_json::Value;
@@ -46,8 +47,11 @@ pub(super) fn of(call: &ToolCall, output: &ToolOutput, width: usize, palette: &P
     let data = output.structured.as_ref();
     let plain = || text(&output.content, Style::default());
     match call.name.as_str() {
-        // What it read is the model's: the block says how much.
-        "Read" => data.and_then(read).map_or_else(plain, said),
+        // What it read is the model's: the block says how much, from its
+        // data or, with none (one drawn from a history), its lines.
+        "Read" => (data.and_then(read))
+            .or_else(|| read_lines(&output.content))
+            .map_or_else(plain, said),
         // A skill's instructions: how long they are, not what they say.
         "Skill" => said(counted(
             "Loaded ",
@@ -178,6 +182,20 @@ fn read(data: &Value) -> Option<Vec<Span>> {
         Span::styled(lines, Style::of(Modifier::BOLD)),
         Span::plain(format!(" of {total}")),
     ])
+}
+
+/// `Read 8 lines`, from the text the model read: Read gives each line it
+/// read as its number, a tab and the line, with at most a header above
+/// and a note on what is left below. None when it gave no line (a note
+/// alone): that note is no file's text.
+fn read_lines(content: &str) -> Option<Vec<Span>> {
+    let numbered = |l: &&str| {
+        l.trim_start()
+            .split_once('\t')
+            .is_some_and(|(n, _)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    };
+    let n = content.lines().filter(numbered).count();
+    (n > 0).then(|| counted("Read ", n as u64, "line"))
 }
 
 /// `Found 3 files`, from Glob's or Grep's data: the files, the matching
