@@ -116,8 +116,7 @@ fn still_open(f: &Frame, over: &HashSet<u64>) -> bool {
 /// an answer, and a tool's result with the call it answers (its block).
 /// What only the stream carried is not in a history, so a block from it
 /// lacks it: what a tool tells the terminal alone (a diff, a command's
-/// exit code, Read's line count) and how long the call took; and no line
-/// ends a turn.
+/// exit code) and how long the call took; and no line ends a turn.
 pub(super) fn events(messages: Vec<Message>) -> Vec<LoopEvent> {
     let mut calls: HashMap<String, ToolCall> = HashMap::new();
     (messages.into_iter())

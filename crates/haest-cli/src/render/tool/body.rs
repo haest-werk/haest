@@ -1,6 +1,7 @@
 //! What a tool did, as its block shows it under the gutter, from what its
 //! result carries: Read's data (`Read 8 lines`, never the file: without
-//! data, as from a history, its numbered lines counted), Bash's `shell`
+//! data, as from a history, the range its numbered lines span and the
+//! lines its note says are left, or its past-the-end note), Bash's `shell`
 //! envelope (its output, and its exit code when it failed), Write's and
 //! Edit's `diff` envelope (`Added 1 line, removed 1 line` and the diff),
 //! Glob's and Grep's data (`Found 3 files` and the list). Any other call,

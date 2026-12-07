@@ -192,16 +192,17 @@ below).
   notice that earlier events are not shown. Turns drawn from `history`
   show what it keeps: no "Worked for" line, a tool's result as its text
   (Read still says what it read, `Read lines 9-10 of 12` for a part, as
-  it did live; an edit has no diff) and no duration. An approval ask still open is asked here wherever the ring
-  holds it, a subagent's between turns included. The "Attached to" line
-  now comes under the conversation and says how the session stands:
-  model, effort, spend, context, whether a turn runs (Ctrl+C stops it) and
-  how many wait. The session answers `history` only while nothing else
-  holds it, so attached while a turn runs it draws what the ring holds at
-  once, an approval the turn waits on included (`y` answers it here), and
-  while a command typed at another terminal or the session's own work
-  between turns holds it, it waits 3 s for `history` and then does the
-  same. Either way the turns the ring no longer holds are said not to be
+  it did live; an edit has no diff) and no duration. An approval ask
+  still open is asked here wherever the ring holds it, a subagent's
+  between turns included. The "Attached to" line now comes under the
+  conversation and says how the session stands: model, effort, spend,
+  context, whether a turn runs (Ctrl+C stops it) and how many wait. The
+  session answers `history` only while nothing else holds it, so
+  attached while a turn runs it draws what the ring holds at once, an
+  approval the turn waits on included (`y` answers it here), and while a
+  command typed at another terminal or the session's own work between
+  turns holds it, it waits 3 s for `history` and then does the same.
+  Either way the turns the ring no longer holds are said not to be
   shown, with why, and `haest attach` again once the session is free
   shows them.
 
