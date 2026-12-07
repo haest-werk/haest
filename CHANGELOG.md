@@ -191,8 +191,8 @@ below).
   longer holds from `history`, so a long conversation no longer opens on a
   notice that earlier events are not shown. Turns drawn from `history`
   show what it keeps: no "Worked for" line, a tool's result as its text
-  (Read says how many lines it read; an edit has no diff) and no
-  duration. An approval ask still open is asked here wherever the ring
+  (Read still says what it read, `Read lines 9-10 of 12` for a part, as
+  it did live; an edit has no diff) and no duration. An approval ask still open is asked here wherever the ring
   holds it, a subagent's between turns included. The "Attached to" line
   now comes under the conversation and says how the session stands:
   model, effort, spend, context, whether a turn runs (Ctrl+C stops it) and

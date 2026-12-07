@@ -26,6 +26,28 @@ fn live_and_kept(text: &str, input: &Value) -> (Vec<String>, Vec<String>) {
     (rows(&out), rows(&kept))
 }
 
+/// A read drawn from a history, which keeps no data of it, says what its
+/// block said as it ran, never what the lines say: the whole file's count,
+/// or the part it read and of how many lines (from the numbers Read put
+/// before each line and its note on what is left).
+#[test]
+fn a_read_from_a_history_says_what_it_said_as_it_ran() {
+    let text: String = (1..=12).map(|n| format!("row {n}\n")).collect();
+    for input in [
+        json!({"file_path": "/g.py"}),
+        json!({"file_path": "/g.py", "offset": 9, "limit": 2}),
+        json!({"file_path": "/g.py", "offset": 9}),
+        json!({"file_path": "/g.py", "limit": 3}),
+    ] {
+        let (live, kept) = live_and_kept(&text, &input);
+        assert_eq!(live.len(), 3, "a count alone: {live:?}");
+        assert_eq!(kept, live, "{input}");
+    }
+    let whole = live_and_kept(&text, &json!({"file_path": "/g.py"})).0;
+    let part = live_and_kept(&text, &json!({"file_path": "/g.py", "offset": 9})).0;
+    assert_ne!(whole[2], part[2], "a part says it is one");
+}
+
 /// A read whose offset is past the end of the file read nothing, and says
 /// so: never a range that runs backwards. Drawn from a history it says the
 /// same.

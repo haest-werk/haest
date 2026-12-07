@@ -197,21 +197,37 @@ fn read_summary(start: u64, end: u64, total: u64) -> Vec<Span> {
     ]
 }
 
-/// What Read read, from the text the model read: Read gives each line it
-/// read as its number, a tab and the line, with at most a header above
-/// and a note on what is left below; a read that began past the end, a
-/// note alone. None for a text that is neither.
+/// What Read read, from the text the model read ([`read_summary`]): Read
+/// gives each line it read as its number, a tab and the line, with at most
+/// a header above and, when lines are left, a note that says how many; a
+/// read that began past the end, a note alone. None for a text that is
+/// neither.
 fn read_lines(content: &str) -> Option<Vec<Span>> {
     if let Some(total) = past_the_end(content) {
         return Some(read_summary(total + 1, total, total));
     }
-    let numbered = |l: &&str| {
-        l.trim_start()
-            .split_once('\t')
-            .is_some_and(|(n, _)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-    };
-    let n = content.lines().filter(numbered).count();
-    (n > 0).then(|| counted("Read ", n as u64, "line"))
+    let mut numbers = content.lines().filter_map(line_number);
+    let start = numbers.next()?;
+    let end = numbers.next_back().unwrap_or(start);
+    let left = content.lines().last().and_then(lines_left).unwrap_or(0);
+    Some(read_summary(start, end, end + left))
+}
+
+/// The number Read put before a line it read: `     9\tdef greet():`.
+fn line_number(line: &str) -> Option<u64> {
+    let (n, _) = line.trim_start().split_once('\t')?;
+    let digits = !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+    digits.then(|| n.parse().ok()).flatten()
+}
+
+/// How many lines a part left, from the note Read ends it with: `[3 more
+/// lines; continue with offset=11]`.
+fn lines_left(note: &str) -> Option<u64> {
+    note.strip_prefix('[')?
+        .split_once(" more lines")?
+        .0
+        .parse()
+        .ok()
 }
 
 /// The file's lines, from the note Read gives for an offset past its end:
