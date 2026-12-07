@@ -274,7 +274,9 @@ fn layout(
     };
     // A part as `how` draws it. What fits numbers a part `numbers` says
     // to, drawn plain: a cut description or command (they go on lines of
-    // their own). A tool's name stays where it stands, after `Allow`.
+    // their own), and a command that wraps, so a terminal wraps none of
+    // it to start a row. A tool's name stays where it stands, after
+    // `Allow`.
     let part = |text: &str, rows, first, above, numbers: fn(&Part) -> bool| match how {
         How::Whole => numbered(text, rows, cols, above),
         How::Fit(_) => {
@@ -299,7 +301,10 @@ fn layout(
     };
     let what = part(&req.description, what_rows, INDENT, what_above, Part::cut);
     left = left.saturating_sub(what.rows).max(1);
-    let command = command.map(|c| part(c, left, INDENT, command_above, Part::cut));
+    // Every line of the command is drawn after the indent, as measured,
+    // so a line that wraps is known.
+    let wraps = |command: &Part| command.cut() || command.rows > command.lines;
+    let command = command.map(|c| part(c, left, INDENT, command_above, wraps));
     Parts {
         command,
         name,

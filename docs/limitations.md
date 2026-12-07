@@ -588,6 +588,16 @@ Approval asks:
   a call an ALWAYS let through, its command under them, fit 80 by 24,
   and what they leave out shows nowhere. A question a watcher draws (`haest ctl events`) is cut
   to the asking terminal's size, not the watcher's.
+- In the question at the terminal, a command that wraps is drawn in
+  numbered rows haest wraps itself, so none of its text starts a row.
+  A tool's name, a description that is not cut, and a cut tool's name's
+  start and end are drawn as written after `Allow`, as is the command
+  under a line about an ask (the one that denies it, says it waits, a
+  watcher's, the one for a call an ALWAYS let through): a terminal
+  narrower than one of their lines wraps it, so its text can start a
+  row and read as a question or an answer of haest's. Only haest or a
+  mod writes a tool's name or a description; the command under a line
+  about an ask is the model's.
 - In an editor's permission dialog, an edit's or a write's diff is the
   file's own text at the file's real path, as the editor needs them to
   show the change truly, and a file tool's call is located at that path

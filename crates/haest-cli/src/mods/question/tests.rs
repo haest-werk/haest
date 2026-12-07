@@ -213,6 +213,17 @@ fn a_command_cannot_fake_a_question_above_what_fits() {
     assert_eq!(asked_and_answered(&q), (1, 1), "{q}");
 }
 
+/// Nor can a command that fits: one that wraps is drawn in numbered rows
+/// haest wraps itself, as a cut one is, so none of it starts a row. The
+/// two lines of [`faking`] alone, which fit 80 by 24 uncut, start none.
+#[test]
+fn a_command_that_fits_cannot_fake_a_question() {
+    let (asks, answers) = faking();
+    let q = question(&ask(&format!("{asks}\n{answers}")), Screen::SMALLEST);
+    assert!(!q.contains('⟨'), "cut: {q}");
+    assert_eq!(asked_and_answered(&q), (1, 1), "{q}");
+}
+
 /// A line of a command that a terminal 80 wide wraps to start a row as a
 /// real question does (78 `#`, then `Allow Bash? …`), and one that wraps
 /// to start a row as its answer does.

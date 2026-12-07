@@ -1989,6 +1989,15 @@ terminal's question apart from an approval (Fixes, below).
   the command is. The lines about an ask fit 80 by 24, and what they
   leave out shows nowhere. U+302E, U+302F, U+16FF0 and U+16FF1 now show
   as their escapes, so a run of them is counted (docs/limitations.md).
+- haest-cli: a command short enough for the screen, with a line too long
+  for a row, was drawn as written, and the terminal wrapped that line so
+  its own text started a row: a line of 78 `#` then `Allow Bash? …`, and
+  one of 78 `#` then `[y]es / [a]lways / [N]o: y`, drew a question and
+  its answer right above the real one on a terminal 80 wide. The
+  question now draws such a command in numbered rows haest wraps
+  itself, as it draws one it cuts. A tool's name and a description,
+  which haest or a mod writes, are still drawn as written
+  (docs/limitations.md).
 - haest-cli, haest-acp and haest-gui: the lines about an ask showed its
   tool's name and description, never the command it held beside them:
   a watcher's line (`haest ctl events`, `haest attach`), the line that
