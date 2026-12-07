@@ -6,6 +6,13 @@
 - **The contract is in `haest-core`** (`messages`, `provider`, `tool`, `fs`,
   `workspace`, `events`, `deps`, `agent`). Change it only when a change truly
   needs it, and say so in the commit message.
+- **The wire is the line between a front end and the conversation** (PLAN
+  D94). A front end (the line mode, the TUI, `attach`, haest-gui) or an
+  adapter (`-p`, `--json`, `--stdio`, ACP, the broker link) reads haest-wire
+  frames and sends haest-wire requests, nothing else: no `Runtime` and no
+  `SessionHandle::with` in a front end, no terminal in a session's `Ui`. A
+  feature a front end needs that the wire lacks goes onto the wire first,
+  then into the front end. The gaps still open are PLAN G17.
 - **Agnostic.** haest ships to anyone: no person's name, no host-specific path or
   product name in code, prompts, defaults or fixtures. A host injects what it needs.
 - **One name per concept**, across every crate. "Host" means only the app that
