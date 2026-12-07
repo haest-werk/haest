@@ -146,10 +146,12 @@ impl Limit {
 
     /// How a front end names a turn this limit stopped, on the line that
     /// says how a turn ended: the cap, by its [`setting`](Self::setting).
-    /// A cap stop ends [`StopReason::MaxTokens`](crate::StopReason::MaxTokens),
-    /// as a turn the model's own output limit cut does, so the stop reason
-    /// cannot tell the two apart; a front end reads the limit off
-    /// [`LoopEvent::TurnEnd`](crate::LoopEvent::TurnEnd). None for
+    /// A turn cap or the budget ends a turn
+    /// [`StopReason::MaxTokens`](crate::StopReason::MaxTokens), as the
+    /// model's own output limit does, and a request too big ends it
+    /// [`StopReason::Error`](crate::StopReason::Error), as a failed model
+    /// call does: the stop reason alone cannot name the cap, so a front end
+    /// reads the limit off [`LoopEvent::TurnEnd`](crate::LoopEvent::TurnEnd). None for
     /// [`SandboxEdits`](Self::SandboxEdits) and
     /// [`ThinkingSummary`](Self::ThinkingSummary): no caps, they stop no turn.
     ///

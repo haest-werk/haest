@@ -73,7 +73,11 @@ pub struct TurnOutcome {
     /// output limit cut its last answer (`limit` None), or a turn cap or the
     /// conversation budget stopped the turn (`limit` says which).
     pub stop_reason: StopReason,
-    /// What went wrong, or which cap was hit; None for a turn that ended normally.
+    /// What went wrong, or which cap was hit; None for a turn that ended
+    /// normally. For [`StopReason::Error`] it is what failed; for any stop
+    /// but `Error`, a sentence that says the turn stopped and why (`Turn
+    /// stopped: ...`), shown as it is. An interrupted turn
+    /// ([`StopReason::Aborted`]) needs none, and a front end shows none.
     pub error: Option<String>,
     /// The cap that stopped it, when one did: a turn cap, the conversation's
     /// budget, a request too big to send, a threshold that stops. A host

@@ -11,8 +11,9 @@ use haest::core::{
 pub struct TurnSummary {
     /// Why it stopped, haest's word for it (`end_turn`, `aborted`).
     pub stop_reason: String,
-    /// The cap that stopped it, when one did. Its stop reason is then
-    /// `max_tokens`, as for a turn the model's own output limit cut.
+    /// The cap that stopped it, when one did: a turn cap or the budget
+    /// ends it `max_tokens`, a request too big ends it `error`; the stop
+    /// reason alone cannot name the cap.
     pub limit: Option<Limit>,
     /// How long it took.
     pub duration_ms: u64,

@@ -149,10 +149,11 @@ below).
   the sort of a failure ("error (rate limited)").
 - haest-core: `Limit::stop_label`, how a front end names a turn a limit
   stopped on the line that says how the turn ended: the cap, by its
-  setting (`capped (max_turn_steps)`). A cap stop ends `max_tokens`, as a
-  turn the model's own output limit cut does, so the stop reason alone
-  cannot tell them apart. None for `SandboxEdits` and `ThinkingSummary`,
-  which stop no turn.
+  setting (`capped (max_turn_steps)`). A turn cap or the budget ends a
+  turn `max_tokens`, as the model's own output limit does, and a request
+  too big ends it `error`, as a failed model call does: the stop reason
+  alone cannot name the cap. None for `SandboxEdits` and
+  `ThinkingSummary`, which stop no turn.
 - haest-providers: a built-in `mistral` provider: Mistral's own Chat
   Completions API, key `MISTRAL_API_KEY`, endpoint `MISTRAL_BASE_URL` (else
   `https://api.mistral.ai/v1`), used as `mistral:<model id>`. A `mistral`
@@ -481,7 +482,7 @@ below).
 - haest-gui: `model::Ask` gains the field `kind` (an `AskKind`), and is
   `#[non_exhaustive]` now: haest-gui makes it from the frames, so outside
   haest-gui it is read, never built, and a later field breaks nobody.
-- haest-gui: `model::TurnSummary` gains the fields `error_kind` and
+- haest-gui: `model::stream::TurnSummary` gains the fields `error_kind` and
   `wound_down`, and is `#[non_exhaustive]` now, as `model::Ask` is.
 - haest-core: `task_board::TaskStatus` gains the variant
   `Unknown(TaskStatusWord)`, a status a newer haest added as its session
@@ -549,15 +550,16 @@ below).
   `TurnEnd` event's `limit`, as a host with its own UI can. Main's only: a
   subagent's turn can stop at `max_repeats` or `max_turn_tokens` too, and
   the person's next message goes to main.
-- haest-gui: a turn a cap stopped (a turn cap, `max_request_tokens`, the
-  conversation's budget, `max_agent_turns`, a subagent's cap) read "Turn
-  ended: max tokens" in a stream and "max tokens" on its timeline track,
-  while the stop text under it named the cap: a cap stop ends with the
-  `max_tokens` stop reason, as a turn the model's own output limit cut
-  does. Both now name the cap in haest-core's words (`Limit::stop_label`,
-  new), "capped (max_turn_steps)"; a turn the model's output limit cut
-  still says max tokens. `model::TurnSummary` and `model::Turn` gain the
-  field `limit`, and `model::Turn` the method `ending`.
+- haest-gui: a turn a cap stopped did not name the cap. One a turn cap,
+  the conversation's budget, a threshold that stops or a subagent's cap
+  stopped read "Turn ended: max tokens" in a stream and "max tokens" on
+  its timeline track, while the stop text under it named the cap: it ends
+  with the `max_tokens` stop reason, as a turn the model's own output
+  limit cut does. One a request too big stopped read "Turn ended: error".
+  Both now name the cap in haest-core's words (`Limit::stop_label`, new),
+  "capped (max_turn_steps)"; a turn the model's output limit cut still
+  says max tokens. `model::stream::TurnSummary` and `model::Turn` gain
+  the field `limit`, and `model::Turn` the method `ending`.
 - haest-cli: a turn a cap stopped said "turn stopped: Turn stopped: it made
   40 model calls, the cap is 40.": the renderer put its own "turn stopped:"
   before haest's stop text, which says that already. The stop text of a

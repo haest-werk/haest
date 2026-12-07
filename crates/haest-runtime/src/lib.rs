@@ -127,21 +127,27 @@
 //! model, so this is only compiled here.
 //!
 //! ```no_run
-//! use haest_core::LoopEvent;
+//! use haest_core::{LoopEvent, StopReason, TurnOutcome};
 //! use haest_runtime::{Runtime, Ui};
 //!
 //! /// A turn the human started, then every turn waiting in the inbox; a turn
 //! /// that ended in an error or on a cap says why.
 //! async fn human<U: Ui>(rt: &mut Runtime<U>, text: &str) {
 //!     let mut show = |event: LoopEvent| println!("{event:?}");
-//!     if let Some(why) = rt.human_turn(text, &mut show).await.error {
-//!         eprintln!("the turn stopped: {why}");
-//!     }
+//!     say_why(&rt.human_turn(text, &mut show).await);
 //!     // None: nothing waits, or the gate holds it until the human writes again.
 //!     while let Some(text) = rt.next_agent_turn() {
-//!         if let Some(why) = rt.run(&text, &mut show).await.error {
-//!             eprintln!("the turn stopped: {why}");
-//!         }
+//!         say_why(&rt.run(&text, &mut show).await);
+//!     }
+//! }
+//!
+//! /// A failure is what failed; a cap's stop text says itself that the turn
+//! /// stopped, so it is shown as it is.
+//! fn say_why(end: &TurnOutcome) {
+//!     match (&end.error, end.stop_reason) {
+//!         (Some(why), StopReason::Error) => eprintln!("the turn failed: {why}"),
+//!         (Some(_), StopReason::Aborted) | (None, _) => {}
+//!         (Some(why), _) => eprintln!("{why}"),
 //!     }
 //! }
 //!
