@@ -8,7 +8,6 @@ use super::*;
 /// (`done 18:07` as `done --:--`). Two runs say the same thing at different
 /// times: a minute can turn between them, and a slow one takes `0.1s`.
 fn untimed(said: &str) -> String {
-    const WORKED: &str = "✻ Worked for ";
     let clock = |field: &str| {
         let time = field.strip_prefix("done ").unwrap_or_default().as_bytes();
         time.len() == 5
@@ -21,10 +20,10 @@ fn untimed(said: &str) -> String {
             })
     };
     let footer = |line: &str| {
-        let Some(at) = line.find(WORKED) else {
+        let Some(at) = line.find(FOOTER) else {
             return line.to_string();
         };
-        let (before, rest) = line.split_at(at + WORKED.len());
+        let (before, rest) = line.split_at(at + FOOTER.len());
         let fields = rest.split(" · ").skip(1);
         let fields = fields.map(|f| if clock(f) { "done --:--" } else { f });
         let fields: Vec<&str> = std::iter::once("--").chain(fields).collect();
@@ -35,7 +34,7 @@ fn untimed(said: &str) -> String {
 
 #[test]
 fn a_turns_clock_is_left_out_of_what_two_runs_said() {
-    let at = |took, time| format!("\n✻ Worked for {took} · done {time} · 10 in / 2 out\n");
+    let at = |took, time| format!("\n{FOOTER}{took} · done {time} · 10 in / 2 out\n");
     assert_eq!(untimed(&at("0.0s", "18:07")), untimed(&at("0.1s", "18:08")));
     // Only the clock: the rest of the footer is still compared.
     let more = at("0.0s", "18:07").replace("10 in", "11 in");

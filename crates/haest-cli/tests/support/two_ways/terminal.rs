@@ -4,17 +4,15 @@
 //! Shift+Enter told apart), and where its cursor is (where the emulator
 //! has it).
 
-use std::process::Stdio;
-
 use super::{
     Ui,
     screen::{COLS, ROWS, emulated},
 };
 use crate::support::{
-    Home, LOCAL_KEY,
+    Home,
     pty::{Answer, Pty, sized_answering},
     reaped::Reaped,
-    session::in_the_foreground,
+    session::{Seat, on_terminal},
 };
 
 /// What haest asks the terminal, and what this one answers.
@@ -39,14 +37,9 @@ pub(super) fn with_haest(home: &Home, args: &[String], ui: Ui) -> (Pty, Reaped) 
     let (pty, end) = sized_answering(COLS, ROWS, &ANSWERS);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let mut cmd = home.command(&args);
-    let tty = || Stdio::from(end.try_clone().unwrap());
-    cmd.env(LOCAL_KEY.0, LOCAL_KEY.1)
-        .env("HAEST_UI", ui.setting())
-        .env("TERM", "xterm-256color")
-        .stdin(tty())
-        .stdout(tty())
-        .stderr(tty());
-    in_the_foreground(&mut cmd);
+    cmd.env("HAEST_UI", ui.setting())
+        .env("TERM", "xterm-256color");
+    on_terminal(&mut cmd, &end, Seat::Foreground);
     let child = Reaped(cmd.spawn().unwrap());
     (pty, child)
 }

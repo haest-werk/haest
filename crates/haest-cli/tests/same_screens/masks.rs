@@ -2,6 +2,7 @@
 //! cell; what is masked as changing from run to run (and nothing more);
 //! where what the keys did starts; and how a difference reads.
 
+use crate::support::FOOTER;
 use crate::support::two_ways::screen::{
     Row, Screen, diff::difference, drawn, from_the_first_line_typed, masks::steady,
 };
@@ -48,7 +49,7 @@ fn a_frame_still_drawn_is_not_shown_and_what_follows_the_last_one_is() {
 
 #[test]
 fn a_turns_clock_is_masked_and_the_rest_of_its_footer_is_not() {
-    let footer = |took, time| format!("✻ Worked for {took} · done {time} · 10 in / 2 out");
+    let footer = |took, time| format!("{FOOTER}{took} · done {time} · 10 in / 2 out");
     assert_eq!(
         masked(&footer("0.0s", "12:29")),
         masked(&footer("1.6s", "12:30"))

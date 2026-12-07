@@ -20,7 +20,7 @@ use anvil_md::{Answer, Fence, StampOptions, parse};
 use haest::mods::__private::anvil::unframed;
 use serde_json::Value;
 use support::{
-    FakeModel, Home, LOCAL_KEY, Parent, Reply, bash,
+    FOOTER, FakeModel, Home, LOCAL_KEY, PANE_UP, Parent, Reply, bash,
     osc::states,
     pty::{Pty, keys_cooked, sized, words},
     reaped::{Reaped, tool_running},
@@ -79,9 +79,6 @@ fn exit_code(child: &mut Reaped, pty: &Pty) -> Option<i32> {
     );
     child.wait().unwrap().code()
 }
-
-/// The status row's hint, which only the pane draws: the pane is up.
-const PANE_UP: &str = "Ctrl+J new line";
 
 /// The terminal reads keys a line at a time and echoes them, as a shell
 /// left it; and after the pane last set it up, it was told to take paste

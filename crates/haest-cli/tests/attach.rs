@@ -9,19 +9,16 @@ mod first;
 mod pane;
 mod support;
 
-use std::{
-    os::fd::OwnedFd,
-    process::{Command, Stdio},
-    time::Duration,
-};
+use std::{os::fd::OwnedFd, process::Command, time::Duration};
 
 use serde_json::json;
 use support::{
-    ControlDir, FakeModel, Home, LOCAL_KEY, Reply,
+    ControlDir, FakeModel, Home, Reply,
     background::{Background, Peer},
     bash,
     pty::Pty,
     reaped::Reaped,
+    session::{Seat, on_terminal},
     ty,
 };
 
@@ -29,13 +26,8 @@ use support::{
 /// sockets in `dir`.
 fn terminal_command(home: &Home, dir: &ControlDir, args: &[&str], end: &OwnedFd) -> Command {
     let flag = dir.flag();
-    let tty = || Stdio::from(end.try_clone().unwrap());
     let mut command = home.command(&[args, &[flag.as_str()]].concat());
-    command
-        .env(LOCAL_KEY.0, LOCAL_KEY.1)
-        .stdin(tty())
-        .stdout(tty())
-        .stderr(tty());
+    on_terminal(&mut command, end, Seat::Detached);
     command
 }
 
@@ -242,17 +234,10 @@ fn background_session_runs_an_interactive_haest_in_the_background() {
 
     let (mut pty, end) = Pty::open();
     let flag = dir.flag();
-    let tty = || Stdio::from(end.try_clone().unwrap());
-    let mut child = Reaped(
-        home.command(&["-m", "local:m", "-w", "real", flag.as_str()])
-            .env(LOCAL_KEY.0, LOCAL_KEY.1)
-            .env("HAEST_BACKGROUND_SESSION", "true")
-            .stdin(tty())
-            .stdout(tty())
-            .stderr(tty())
-            .spawn()
-            .unwrap(),
-    );
+    let mut cmd = home.command(&["-m", "local:m", "-w", "real", flag.as_str()]);
+    cmd.env("HAEST_BACKGROUND_SESSION", "true");
+    on_terminal(&mut cmd, &end, Seat::Detached);
+    let mut child = Reaped(cmd.spawn().unwrap());
     prompt_after(&pty, "Attached to");
     pty.type_keys("hi\n");
     prompt_after(&pty, "hello from a background session");

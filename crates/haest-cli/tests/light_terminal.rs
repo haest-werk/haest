@@ -18,10 +18,10 @@ use std::{
 };
 
 use support::{
-    FakeModel, Home, LOCAL_KEY, Reply,
+    FakeModel, Home, Reply,
     pty::{Answer, Pty},
     reaped::Reaped,
-    session::in_the_foreground,
+    session::{Seat, on_terminal},
 };
 
 /// How long a test waits for anything haest shows.
@@ -46,13 +46,8 @@ const DARK_BAR: &str = "48;2;55;55;55";
 /// stderr, in the terminal's foreground: `/dev/tty` is that terminal.
 /// 24-bit, no `COLORFGBG`, the model `local:m`.
 fn on(mut cmd: Command, end: &OwnedFd) -> Reaped {
-    let tty = || Stdio::from(end.try_clone().unwrap());
-    cmd.env(LOCAL_KEY.0, LOCAL_KEY.1)
-        .env("COLORTERM", "truecolor")
-        .stdin(tty())
-        .stdout(tty())
-        .stderr(tty());
-    in_the_foreground(&mut cmd);
+    cmd.env("COLORTERM", "truecolor");
+    on_terminal(&mut cmd, end, Seat::Foreground);
     Reaped(cmd.spawn().unwrap())
 }
 
@@ -198,12 +193,10 @@ fn a_terminal_haest_does_not_draw_on_is_not_queried() {
             _ => (&other_end, &end),
         };
         let mut cmd = home.command(&["-m", "local:m", "-p", "hi"]);
-        cmd.env(LOCAL_KEY.0, LOCAL_KEY.1)
-            .env("COLORTERM", "truecolor")
-            .stdin(on_end(&end))
-            .stdout(on_end(out))
-            .stderr(on_end(err));
-        in_the_foreground(&mut cmd);
+        cmd.env("COLORTERM", "truecolor");
+        // On `end`, stdout and stderr apart from it as `elsewhere` says.
+        on_terminal(&mut cmd, &end, Seat::Foreground);
+        cmd.stdout(on_end(out)).stderr(on_end(err));
         let mut haest = Reaped(cmd.spawn().unwrap());
         // The command keeps its stdio open too: `other` ends with haest
         // only once it is gone (`controlling` hangs up as haest, its

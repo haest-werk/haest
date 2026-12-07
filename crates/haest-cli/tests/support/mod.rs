@@ -165,6 +165,13 @@ impl Drop for ControlDir {
 /// The variable the `local` provider's key is read from, with a value.
 pub(crate) const LOCAL_KEY: (&str, &str) = ("LOCAL_KEY", "k");
 
+/// The line that ends a turn starts so.
+pub(crate) const FOOTER: &str = "✻ Worked for ";
+
+/// The pane's status row says this between turns, and only the pane draws
+/// it: the pane is up, and idle.
+pub(crate) const PANE_UP: &str = "Ctrl+J new line";
+
 pub(crate) fn stderr(out: &Output) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
 }

@@ -2,6 +2,10 @@
 //! cell's text and look) and where its cursor is, and the two ways' screens
 //! compared so. Only what changes from run to run is masked ([`masks`]):
 //! anything else that differs is a difference ([`diff`]).
+//!
+//! What the emulator (vt100 0.18.1) drops is not compared: it has no
+//! strikethrough (SGR 9) and ignores OSC 8 (links), so a difference in
+//! either between the two ways is not caught.
 
 pub(crate) mod diff;
 pub(crate) mod masks;
@@ -16,9 +20,6 @@ use crate::support::pty::{FRAME_BEGIN, FRAME_END, rfind};
 /// stay on the screen.
 pub(crate) const COLS: u16 = 100;
 pub(crate) const ROWS: u16 = 60;
-
-/// The line that ends a turn starts so.
-pub(crate) const FOOTER: &str = "✻ Worked for ";
 
 /// A terminal of [`COLS`] by [`ROWS`] that was sent `bytes`.
 pub(crate) fn emulated(bytes: &[u8]) -> vt100::Parser {

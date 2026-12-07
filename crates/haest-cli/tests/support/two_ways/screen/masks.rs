@@ -4,7 +4,8 @@
 
 use std::ops::Range;
 
-use super::{FOOTER, Look, Row, Screen};
+use super::{Look, Row, Screen};
+use crate::support::FOOTER;
 
 /// Between the fields of a footer, a spinner's row, a tool call's header.
 const BETWEEN: &str = " · ";

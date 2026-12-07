@@ -14,10 +14,14 @@
 
 mod support;
 
-use std::{process::Stdio, time::Duration};
+use std::time::Duration;
 
 use support::{
-    FakeModel, Home, LOCAL_KEY, pty::Pty, reaped::Reaped, session::in_the_foreground, stderr,
+    FakeModel, Home, LOCAL_KEY,
+    pty::Pty,
+    reaped::Reaped,
+    session::{Seat, on_terminal},
+    stderr,
 };
 
 /// How long a test waits for anything haest shows.
@@ -43,14 +47,9 @@ const DRACULA_GREEN_256: &str = "38;5;84";
 /// variables `vars`, in the terminal's foreground: Ctrl+C reaches it.
 fn on_a_terminal(home: &Home, vars: &[(&str, &str)]) -> (Pty, Reaped) {
     let (pty, end) = Pty::open();
-    let tty = || Stdio::from(end.try_clone().unwrap());
     let mut cmd = home.command(&["-m", "local:m", "--ui", "line"]);
-    cmd.env(LOCAL_KEY.0, LOCAL_KEY.1)
-        .envs(vars.iter().copied())
-        .stdin(tty())
-        .stdout(tty())
-        .stderr(tty());
-    in_the_foreground(&mut cmd);
+    cmd.envs(vars.iter().copied());
+    on_terminal(&mut cmd, &end, Seat::Foreground);
     let child = Reaped(cmd.spawn().unwrap());
     drop(end);
     (pty, child)

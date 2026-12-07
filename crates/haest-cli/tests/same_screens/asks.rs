@@ -4,7 +4,7 @@
 use crate::{
     in_both_uis, same_screens,
     support::{
-        Reply, bash,
+        FOOTER, Reply, bash,
         two_ways::{Setup, Ui},
     },
 };
@@ -52,7 +52,7 @@ fn an_anvil_question(ui: Ui) {
     same_screens("anvil", ui, &setup, |run| {
         run.keys("deploy\r");
         run.shows("Deploy where?");
-        run.shows("✻ Worked for ");
+        run.shows(FOOTER);
         run.keys("2\r");
         run.idle_after(2);
     });

@@ -66,7 +66,7 @@ fn a_slash_command_shown_in_the_status(ui: Ui) {
     };
     same_screens("slash", ui, &setup, |run| {
         run.keys("/model local:other\r");
-        run.idle_showing("local:other");
+        run.idle_showing("Model set to local:other");
         run.keys("which model\r");
         run.idle_after(1);
     });

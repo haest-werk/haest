@@ -4,13 +4,15 @@
 
 mod support;
 
-use std::{process::Stdio, time::Duration};
+use std::time::Duration;
 
 use serde_json::json;
 
 use support::{
-    FakeModel, Home, LOCAL_KEY, Reply, first_user, pty::Pty, reaped::Reaped,
-    session::in_the_foreground,
+    FakeModel, Home, Reply, first_user,
+    pty::Pty,
+    reaped::Reaped,
+    session::{Seat, on_terminal},
 };
 
 /// How long a test waits for anything haest shows.
@@ -31,13 +33,8 @@ fn pasted_then_enter(name: &str, paste: &str) {
     let model = FakeModel::new([Reply::Text("ok".into()), Reply::Text("ok".into())]);
     home.serve(&model);
     let (mut pty, end) = Pty::open();
-    let tty = || Stdio::from(end.try_clone().unwrap());
     let mut cmd = home.command(&["-m", "local:m", "--ui", "line"]);
-    cmd.env(LOCAL_KEY.0, LOCAL_KEY.1)
-        .stdin(tty())
-        .stdout(tty())
-        .stderr(tty());
-    in_the_foreground(&mut cmd);
+    on_terminal(&mut cmd, &end, Seat::Foreground);
     let haest = Reaped(cmd.spawn().unwrap());
     drop(end);
 
@@ -72,7 +69,6 @@ fn a_paste_made_while_a_turn_runs_is_one_entry_at_the_next_prompt() {
     ]);
     home.serve(&model);
     let (mut pty, end) = Pty::open();
-    let tty = || Stdio::from(end.try_clone().unwrap());
     let mut cmd = home.command(&[
         "-m",
         "local:m",
@@ -83,11 +79,7 @@ fn a_paste_made_while_a_turn_runs_is_one_entry_at_the_next_prompt() {
         "--tools",
         "bash",
     ]);
-    cmd.env(LOCAL_KEY.0, LOCAL_KEY.1)
-        .stdin(tty())
-        .stdout(tty())
-        .stderr(tty());
-    in_the_foreground(&mut cmd);
+    on_terminal(&mut cmd, &end, Seat::Foreground);
     let haest = Reaped(cmd.spawn().unwrap());
     drop(end);
 
@@ -139,7 +131,6 @@ fn a_pasted_yes_answers_an_approval() {
     let model = FakeModel::new([Reply::Tool("Bash".into(), rm), Reply::Text("done".into())]);
     home.serve(&model);
     let (mut pty, end) = Pty::open();
-    let tty = || Stdio::from(end.try_clone().unwrap());
     let mut cmd = home.command(&[
         "-m",
         "local:m",
@@ -150,11 +141,7 @@ fn a_pasted_yes_answers_an_approval() {
         "--tools",
         "bash",
     ]);
-    cmd.env(LOCAL_KEY.0, LOCAL_KEY.1)
-        .stdin(tty())
-        .stdout(tty())
-        .stderr(tty());
-    in_the_foreground(&mut cmd);
+    on_terminal(&mut cmd, &end, Seat::Foreground);
     let haest = Reaped(cmd.spawn().unwrap());
     drop(end);
 

@@ -5,11 +5,9 @@ use std::time::{Duration, Instant};
 
 use super::{
     Run, Ui, WAIT, Way,
-    screen::{FOOTER, Screen, diff::assert_same},
+    screen::{Screen, diff::assert_same},
 };
-
-/// The pane's status row says this only between turns.
-const PANE_IDLE: &str = "Ctrl+J new line";
+use crate::support::{FOOTER, PANE_UP};
 
 /// `haest attach`'s first frame ends with the line that starts so.
 const ATTACHED: &str = "Attached to ";
@@ -127,6 +125,6 @@ fn idle(ui: Ui, shown: &str) -> bool {
     let last = shown.lines().last().unwrap_or_default();
     match ui {
         Ui::Line => last.trim_end() == "❯",
-        Ui::Tui => last.contains(PANE_IDLE),
+        Ui::Tui => last.contains(PANE_UP),
     }
 }
