@@ -178,8 +178,8 @@ pub struct Settings {
     pub max_agent_turns: u32,
     /// The caps on the subagent tree, for haest-tools' hub: depth, how many
     /// at once, and each one's budget (the `max_agent_depth`,
-    /// `max_subagents`, `subagent_usd`, `subagent_steps`, `subagent_minutes`
-    /// and `subagent_budgets` settings).
+    /// `max_subagents`, `subagent_usd`, `subagent_steps`, `subagent_minutes`,
+    /// `subagent_budgets` and `subagent_resumes` settings).
     pub subagents: SubagentCaps,
     /// Where sessions, the REPL's history and spilled tool output go.
     pub data_dir: PathBuf,

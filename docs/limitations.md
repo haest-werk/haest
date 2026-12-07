@@ -217,6 +217,18 @@ Sessions:
   subagents run on and keep their runs in the old session's dir; a resume
   of the old session in another haest while they run has two writers on
   those files. A run file is never removed, as the session file is not.
+- Resuming a subagent that stopped at a cap (`subagent_resumes`) works in
+  the process that ran it only. Its history is kept in memory, not in the
+  session file: after a restart, a resume of the session, or `/clear`, a
+  message to it is refused like one to any finished subagent, and one that
+  went on after a stop (durable) is never kept. A resumed turn is not a
+  durable run, whatever `durable` says: a stop loses it, its answer
+  included, and a resume of the session does not go on with it. A kept
+  subagent holds its history until the conversation ends, whether or not
+  it is resumed. A resume whose host start refuses it (`start_member`)
+  stays kept and its sender is told why, as a background answer. A typed
+  subagent (`schema`) is never kept: a resume runs in the background,
+  where a typed answer has nowhere to go.
 - Waits, as built: an event sent before the turn waits is refused
   (`WakeError::NotWaiting`; over a session, "send it again once the turn
   waits"), not kept for it. Events carry no id: a second send of one the

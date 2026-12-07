@@ -35,6 +35,11 @@ pub(super) struct Run {
     pub key: Option<RunKey>,
     /// The JSON Schema its answer is held to ([`SpawnInput::schema`]).
     pub schema: Option<serde_json::Value>,
+    /// Its kind ([`SpawnInput::subagent_type`]), for a resume.
+    pub subagent_type: Option<String>,
+    /// How many times it was resumed (T46); None when it ran before a
+    /// restart, which is never kept to be resumed.
+    pub resumes: Option<u32>,
 }
 
 /// How one subagent's turn ended.

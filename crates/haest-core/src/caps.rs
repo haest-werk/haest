@@ -146,11 +146,15 @@ pub struct SubagentCaps {
     pub steps: u32,
     /// One subagent's wall clock.
     pub time: Duration,
-    /// The model may give a subagent tighter caps (the Agent tool's `budget`):
-    /// each one only tightens `usd` and `time`, the spend is held on the
-    /// conversation's ledger while it runs, the time must fit what is left of
-    /// the caller's turn. The `subagent_budgets` setting; off by default.
-    pub budgets: bool,
+    /// Whether the model may give a subagent a budget of its own (the Agent
+    /// tool's `budget`, and SendMessage's when it resumes one), and how far:
+    /// the `subagent_budgets` setting; off by default.
+    pub budgets: SubagentBudgets,
+    /// How many times one subagent that stopped at a cap may be resumed: a
+    /// message to it starts a new turn on its history, under a fresh round
+    /// of `usd`, `steps` and `time`. The `subagent_resumes` setting; 0 (the
+    /// default) = never, and such a subagent leaves as any other does.
+    pub resumes: u32,
 }
 
 impl Default for SubagentCaps {
@@ -161,8 +165,42 @@ impl Default for SubagentCaps {
             usd: 1.0,
             steps: 50,
             time: Duration::from_secs(15 * 60),
-            budgets: false,
+            budgets: SubagentBudgets::Off,
+            resumes: 0,
         }
+    }
+}
+
+crate::word_enum! {
+    /// Whether the model may give a subagent a budget `{usd, minutes}` of its
+    /// own, and how far ([`SubagentCaps::budgets`], the `subagent_budgets`
+    /// setting). Whatever it asks, the spend is held on the conversation's
+    /// ledger while the subagent runs and must fit what is left of
+    /// `max_conversation_usd`, and the time must fit what is left of the
+    /// caller's turn; a budget that does not fit is refused with what is
+    /// left. The model never changes [`SubagentCaps::steps`].
+    ///
+    /// ```
+    /// use haest_core::caps::SubagentBudgets;
+    ///
+    /// assert_eq!(SubagentBudgets::default(), SubagentBudgets::Off);
+    /// assert_eq!("main".parse(), Ok(SubagentBudgets::Main));
+    /// assert_eq!(SubagentBudgets::WORDS, ["off", "capped", "main"]);
+    /// ```
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+    #[non_exhaustive]
+    pub enum SubagentBudgets ("subagent budgets") {
+        /// No `budget` parameter: the Agent tool's parameters are Claude
+        /// Code's.
+        #[default]
+        Off = "off",
+        /// Each value only tightens [`SubagentCaps::usd`] and
+        /// [`SubagentCaps::time`]; an absent one is the cap.
+        Capped = "capped",
+        /// The conversation's own agent may ask for more than those caps,
+        /// for a subagent it starts or resumes; an absent value is the cap.
+        /// A subagent's own calls stay [`Capped`](Self::Capped).
+        Main = "main",
     }
 }
 

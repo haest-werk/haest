@@ -13,10 +13,14 @@ use haest_core::{
 use serde_json::{Value, json};
 
 use super::{
-    AgentDirectoryRef, AgentError, AgentMessage, AgentRef, AgentToolOptions, Sender, SpawnInput,
-    SubagentBudget, budget, schema::NOT_IN_BACKGROUND,
+    AgentDirectoryRef, AgentError, AgentRef, AgentToolOptions, SpawnInput, SubagentBudget, budget,
+    schema::NOT_IN_BACKGROUND,
 };
 use haest_core::Tools;
+
+mod post;
+
+use post::{SendMessageTool, StopAgentTool};
 
 /// The names of the agent tools ([`agent_tools`]), in their order: a host
 /// that builds a list around them (a Code tool that may call them) finds
@@ -46,10 +50,10 @@ impl AgentTool {
         Ok(Some(kind.to_string()))
     }
 
-    /// The call's budget within the caps, when budgets are on; refused when
-    /// its time does not fit what is left of this agent's turn. A member
-    /// that ran before a stop goes on: its time was fitted when it started,
-    /// and its turn's caps go on counting from there.
+    /// The call's budget, when budgets are on; refused when its time does
+    /// not fit what is left of this agent's turn. A member that ran before
+    /// a stop goes on: its time was fitted when it started, and its turn's
+    /// caps go on counting from there.
     fn budget(
         &self,
         input: &JsonMap,
@@ -58,18 +62,11 @@ impl AgentTool {
         let Some(caps) = &self.opts.budget_caps else {
             return Ok(None);
         };
-        let asked = budget::requested(input, caps)?;
-        // Main's turn is capped by max_turn_minutes, a subagent's by its own time.
-        let setting = if self.me.depth == 0 {
-            "max_turn_minutes"
-        } else {
-            "subagent_minutes"
-        };
-        if ctx.resumed_records().is_empty() {
-            budget::fit_time(&asked, ctx.turn_time_left(), setting)
-                .map_err(|e| ToolError::Input(e.to_string()))?;
-        }
-        Ok(Some(asked))
+        let left = (ctx.resumed_records().is_empty())
+            .then(|| ctx.turn_time_left())
+            .flatten();
+        let above = self.opts.budget_above_caps;
+        budget::of_call(input, caps, above, self.me.depth, left).map(Some)
     }
 }
 
@@ -115,7 +112,8 @@ impl Tool for AgentTool {
             });
         }
         if let Some(caps) = &self.opts.budget_caps {
-            params["properties"]["budget"] = budget::schema(caps);
+            params["properties"]["budget"] =
+                budget::schema(caps, self.opts.budget_above_caps, false);
         }
         params
     }
@@ -255,106 +253,11 @@ fn refuse_while_winding_down(ctx: &ToolContext) -> Result<(), ToolError> {
     }
 }
 
-#[derive(Debug)]
-struct SendMessageTool {
-    hub: AgentDirectoryRef,
-    me: AgentRef,
-}
-
-#[async_trait]
-impl Tool for SendMessageTool {
-    fn name(&self) -> &str {
-        AGENT_TOOLS[1]
-    }
-    fn kind(&self) -> &str {
-        "agent.unknown"
-    }
-    /// A program steers a subagent it started while that one runs: one
-    /// hand-over under the hub's lock, waiting on nothing.
-    fn runs_together(&self) -> bool {
-        true
-    }
-    fn description(&self) -> String {
-        "Send a message to another running agent of this conversation: \"main\" (the conversation's own agent) or a subagent by name. It reads it at its next step.".into()
-    }
-    fn parameters(&self) -> Value {
-        json!({
-            "type": "object",
-            "properties": {
-                "to": {"type": "string", "description": "\"main\" or an agent name"},
-                "message": {"type": "string"}
-            },
-            "required": ["to", "message"]
-        })
-    }
-    async fn execute(&self, input: JsonMap, _: &ToolContext) -> Result<ToolOutput, ToolError> {
-        let to = req_str(&input, "to")?;
-        if to == self.me.name {
-            return Err(ToolError::Input("that is you".into()));
-        }
-        let message = AgentMessage::new(
-            Sender::Agent(self.me.name.clone()),
-            to,
-            req_str(&input, "message")?,
-        );
-        let said = self
-            .hub
-            .deliver(message)
-            .map_err(|e| ToolError::Input(e.to_string()))?;
-        Ok(ToolOutput::text(said))
-    }
-}
-
-#[derive(Debug)]
-struct StopAgentTool {
-    hub: AgentDirectoryRef,
-}
-
-#[async_trait]
-impl Tool for StopAgentTool {
-    fn name(&self) -> &str {
-        AGENT_TOOLS[2]
-    }
-    fn kind(&self) -> &str {
-        "agent.unknown"
-    }
-    /// A program stops a subagent it started while that one runs: one
-    /// change under the hub's lock, waiting on nothing.
-    fn runs_together(&self) -> bool {
-        true
-    }
-    fn description(&self) -> String {
-        "Stop a running subagent by name. A stopped foreground agent returns what it had so far."
-            .into()
-    }
-    fn parameters(&self) -> Value {
-        json!({
-            "type": "object",
-            "properties": {"name": {"type": "string"}},
-            "required": ["name"]
-        })
-    }
-    /// A call that may have run before a stop runs again on resume:
-    /// stopping twice is harmless, and a member already gone is "not
-    /// running".
-    fn on_resume_call(&self, _: &ToolCall, _: &[ToolRecord]) -> Result<ResumeCall, RecordError> {
-        Ok(ResumeCall::Rerun)
-    }
-    async fn execute(&self, input: JsonMap, _: &ToolContext) -> Result<ToolOutput, ToolError> {
-        let name = req_str(&input, "name")?;
-        Ok(ToolOutput::text(if self.hub.stop(name) {
-            format!("Stopped \"{name}\".")
-        } else {
-            format!("\"{name}\" is not running.")
-        }))
-    }
-}
-
 /// The agent tools `me` gets, over `hub` (the directory itself, or an `Arc`
 /// of one the host keeps too): Agent only when it may still spawn
 /// ([`AgentToolOptions::with_can_spawn`]), SendMessage and StopAgent always. Each
 /// is bound to `me`: it is the `from` of every spawn and message. `opts` adds
-/// the host's kinds of subagent, its `model` text and budgets.
+/// the host's kinds of subagent, its `model` text, budgets and resumes.
 ///
 /// [`SubagentHub::tools_for`](super::SubagentHub::tools_for) builds these
 /// over the hub, working out `can_spawn` from its caps.
@@ -370,12 +273,13 @@ pub fn agent_tools(
         tools.push(AgentTool {
             hub: hub.clone(),
             me: me.clone(),
-            opts,
+            opts: opts.clone(),
         });
     }
     tools.push(SendMessageTool {
         hub: hub.clone(),
         me,
+        opts,
     });
     tools.push(StopAgentTool { hub });
     tools

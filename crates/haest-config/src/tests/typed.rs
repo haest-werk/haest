@@ -132,6 +132,31 @@ async fn the_terminal_switches_are_auto_or_off() {
     }
 }
 
+/// `subagent_budgets` takes three words since `main` (T46): a file's
+/// `"main"` reads as such, and the `true` or `false` it took before is
+/// refused, naming the setting, never read as a word it did not say.
+/// `subagent_resumes` follows its variable.
+#[tokio::test]
+async fn subagent_budgets_take_three_words_and_refuse_the_old_switch() {
+    use haest_core::caps::SubagentBudgets;
+    let main = "subagent_budgets = \"main\"";
+    let env = [("HAEST_SUBAGENT_RESUMES", "2")];
+    let c = run("/w", &[(USER_FILE, main)], &env, &[]).await.unwrap();
+    let subagents = c.config.settings.subagents;
+    assert_eq!(
+        (subagents.budgets, subagents.resumes),
+        (SubagentBudgets::Main, 2)
+    );
+    for old in ["true", "false"] {
+        let text = format!("subagent_budgets = {old}");
+        let err = run("/w", &[(USER_FILE, &text)], &[], &[])
+            .await
+            .unwrap_err();
+        let key = "subagent_budgets";
+        assert_eq!(refused(&err), Some((&file(USER_FILE), key)), "{err}");
+    }
+}
+
 /// Every setting's bare value round-trips, and its example (what the settings
 /// reference shows) is a value it takes that is not the bare one.
 #[test]

@@ -4,7 +4,10 @@
 //! line. Its default is the bare value (`Config::bare`): every capability off
 //! until asked for, every brake on.
 
-use haest_core::{Effort, ThinkingDisplay, deferred_tools::DeferMode, provider::WebSearchEngine};
+use haest_core::{
+    Effort, ThinkingDisplay, caps::SubagentBudgets, deferred_tools::DeferMode,
+    provider::WebSearchEngine,
+};
 use haest_mods::HookSettings;
 use haest_settings::{
     AnvilKinds, BuiltinTools, CodeCatalog, ContextSources, ModReload, SkillSources,
@@ -345,8 +348,10 @@ settings! {
     "subagent_usd" => settings.subagents.usd: def(AGENTS, Number, "0.5", "One subagent's spend"),
     "subagent_steps" => settings.subagents.steps: def(AGENTS, Number, "25", "One subagent's model calls"),
     "subagent_minutes" => settings.subagents.time: def(AGENTS, Number, "5", "One subagent's wall clock"),
-    "subagent_budgets" => settings.subagents.budgets: def(AGENTS, Bool, "true", "The Agent tool takes a budget {usd, minutes}: tighter caps for one subagent, its spend held on the conversation's budget while it runs, its time fitted to what is left of the turn")
-        .detail("Off, the Agent tool's parameters are Claude Code's. On, each value only tightens `subagent_usd` and `subagent_minutes` (an absent one is the cap); a spawn whose spend or time does not fit what is left is refused with what is left, so the model can ask for less. Subagents running at once hold their spend together, so they cannot overshoot `max_conversation_usd` together."),
+    "subagent_budgets" => settings.subagents.budgets: def(AGENTS, Choice(SubagentBudgets::WORDS), "capped", "Whether the Agent tool takes a budget {usd, minutes} for one subagent, its spend held on the conversation's budget while it runs and its time fitted to what is left of the turn: off, capped (each value only tightens subagent_usd and subagent_minutes) or main (main may ask for more than they are)")
+        .detail("`off`: the Agent tool's parameters are Claude Code's. `capped`: each value only tightens `subagent_usd` and `subagent_minutes` (an absent one is the cap). `main`: the conversation's own agent may name a budget above those caps too, for a subagent it starts or resumes (`subagent_resumes`); a subagent's own Agent calls stay `capped`. Either way a spawn whose spend does not fit what is left of `max_conversation_usd`, or whose time does not fit what is left of the caller's turn, is refused with what is left, so the model can ask for less, and subagents running at once hold their spend together, so they cannot overshoot `max_conversation_usd` together. `subagent_steps` is never the model's to change. With `subagent_resumes` on, SendMessage takes the same `budget` for a resume, under the same rule. Before this took three words it was a switch; `true`, `false`, `on` and the like are refused now, and so is the flag with no word: write `capped` or `off`."),
+    "subagent_resumes" => settings.subagents.resumes: def(AGENTS, Number, "2", "How many times one subagent that stopped at a cap may be resumed: a SendMessage to it starts a new turn on its history, under a fresh subagent_usd, subagent_steps and subagent_minutes (0 = never)")
+        .detail("While it is above 0, a subagent that stopped at a cap or wound down keeps its history, and its result says it can be resumed and how many resumes are left; one that answered, failed, crashed or was stopped leaves as before, and a message to it is refused. A SendMessage to a capped subagent starts its new turn on that message, in the background, and its answer arrives as a background subagent's does, to whoever sent the message; a resume capped again comes back stopped early, as any capped subagent does. It counts against `max_subagents` while it runs. With `subagent_budgets` on, the SendMessage takes a `budget` as the Agent tool does, held on `max_conversation_usd` the same way. A resume that cannot start (no resumes left, too many subagents running, no budget left) is refused with why. Only in the process that ran it: after a restart a capped subagent is refused like any finished one, and a resumed turn is not durable (docs/limitations.md)."),
     "event_ring" => event_ring: def(SESSION, Number, "5000", "Frames kept for a peer that catches up on the conversation's stream, besides the running turn"),
     "stdio" => stdio: def(SESSION, Bool, "true", "Be driven by the parent process: requests in on stdin, frames out on stdout, no terminal")
         .scope(Scope::Process)

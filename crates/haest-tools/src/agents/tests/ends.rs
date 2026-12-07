@@ -6,6 +6,7 @@
 mod boundary;
 mod members;
 mod odd;
+mod resume;
 
 use std::time::Duration;
 

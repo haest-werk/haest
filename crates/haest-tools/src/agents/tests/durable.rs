@@ -381,7 +381,7 @@ fn budgeted() -> crate::agents::SubagentCaps {
     crate::agents::SubagentCaps {
         usd: 0.4,
         time: std::time::Duration::from_secs(15 * 60),
-        budgets: true,
+        budgets: haest_core::caps::SubagentBudgets::Capped,
         ..caps()
     }
 }

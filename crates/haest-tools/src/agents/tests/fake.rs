@@ -223,7 +223,7 @@ impl SubagentParent for FakeParent {
             SubagentEvent::Loop(_) => "loop",
             SubagentEvent::InnerCall(_) => "inner",
             SubagentEvent::Stopped { .. } => "stopped",
-            SubagentEvent::Message(AgentMessage { from, to, text }) => {
+            SubagentEvent::Message(AgentMessage { from, to, text, .. }) => {
                 let id = id.to_string();
                 let heard = Heard { id, from, to, text };
                 self.heard.lock().unwrap().push(heard);

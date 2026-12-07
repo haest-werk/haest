@@ -31,8 +31,9 @@ wind_down_at = 0.8
 
 # A subagent may get tighter caps than subagent_usd and subagent_minutes (the
 # Agent tool's budget); its spend is held on the conversation's budget while
-# it runs, so subagents running at once cannot overshoot it together.
-subagent_budgets = true
+# it runs, so subagents running at once cannot overshoot it together. "main"
+# lets the conversation's own agent ask for more than those caps.
+subagent_budgets = "capped"
 
 # Frames kept for a peer that catches up on a running conversation's stream
 # (a control socket, a broker link), besides the running turn.

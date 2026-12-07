@@ -6,6 +6,7 @@ use std::{path::PathBuf, time::Duration};
 use haest_core::{
     __private::{TimeUnit, duration_in},
     Effort, ThinkingDisplay, WorkspaceMode,
+    caps::SubagentBudgets,
     deferred_tools::DeferMode,
     provider::WebSearchEngine,
     wind_down::WindDown,
@@ -110,6 +111,7 @@ word!(
     WebSearchEngine,
     ModReload,
     CodeCatalog,
+    SubagentBudgets,
     Markdown,
     Spinner,
     TermStatus,

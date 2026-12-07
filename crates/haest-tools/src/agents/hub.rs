@@ -7,7 +7,7 @@ use std::{
 };
 
 use async_trait::async_trait;
-use haest_core::{Tools, newest::Newest, tool::ToolContext};
+use haest_core::{Tools, caps::SubagentBudgets, newest::Newest, tool::ToolContext};
 use tokio_util::sync::CancellationToken;
 
 use super::{
@@ -20,13 +20,15 @@ use super::{
 mod durable;
 mod member_run;
 mod post;
+mod resume;
+mod seat;
 mod settle;
 mod start;
 
 pub use durable::Halted;
 use durable::Journal;
 pub(crate) use durable::on_resume;
-use member_run::Seat;
+use seat::Seat;
 use settle::{Open, Work};
 
 /// Every subagent of one conversation, run in this process: the default
@@ -58,7 +60,9 @@ use settle::{Open, Work};
 ///   for "main" goes to the parent's inbox. Messages that reach an agent after
 ///   it finished are appended to its answer, unread.
 /// - A finished agent's name stays taken, so a message for it is refused, never
-///   delivered to a newcomer.
+///   delivered to a newcomer. With [`SubagentCaps::resumes`] on, one that
+///   stopped at a cap keeps its history (in this process only), and a message
+///   to it resumes it as a new turn.
 /// - A crash inside a subagent comes back as its answer, never as a panic.
 ///
 /// A hub is a cheap handle: clones share the subagents. The agent tools it
@@ -66,7 +70,8 @@ use settle::{Open, Work};
 ///
 /// # Panics
 ///
-/// A spawn outside a tokio runtime: every subagent runs on a task of its own.
+/// A spawn or a resume outside a tokio runtime: every subagent runs on a
+/// task of its own.
 ///
 /// # Examples
 ///
@@ -177,13 +182,17 @@ impl SubagentHub {
     /// `max_concurrent` is not 0), SendMessage and StopAgent always. The Agent
     /// tool offers the parent's kinds of subagent
     /// ([`SubagentParent::agent_tool_options`](super::SubagentParent::agent_tool_options)),
-    /// and a `budget` when [`SubagentCaps::budgets`] is on; a program's
-    /// Agent line says `max_concurrent`.
+    /// and a `budget` when [`SubagentCaps::budgets`] is on (above the caps
+    /// for main under `main`); SendMessage resumes a subagent that stopped
+    /// at a cap when [`SubagentCaps::resumes`] is on. A program's Agent line
+    /// says `max_concurrent`.
     pub fn tools_for(&self, me: &AgentRef) -> Tools {
         let caps = &self.0.caps;
         let opts = AgentToolOptions {
             can_spawn: me.depth < caps.max_depth && caps.max_concurrent > 0,
-            budget_caps: caps.budgets.then(|| self.budget_caps()),
+            budget_caps: (caps.budgets != SubagentBudgets::Off).then(|| self.budget_caps()),
+            budget_above_caps: caps.budgets == SubagentBudgets::Main && me.depth == 0,
+            resumes: caps.resumes > 0,
             max_concurrent: Some(caps.max_concurrent),
             ..self.0.parent.agent_tool_options()
         };
@@ -275,6 +284,13 @@ impl AgentDirectory for SubagentHub {
     /// [`Sender::Agent`](super::Sender::Agent), and a host lets the person
     /// write with [`Sender::Person`](super::Sender::Person).
     ///
+    /// With [`SubagentCaps::resumes`] on, a message to a subagent that
+    /// stopped at a cap resumes it instead: a new turn on its history, in
+    /// the background, under a fresh round of the per-agent caps, or the
+    /// message's [`budget`](AgentMessage::budget) fitted as a spawn's is;
+    /// its answer reaches the sender as a background answer does. One that
+    /// ran before a restart is never resumed.
+    ///
     /// Every delivery tells the parent ([`SubagentEvent::Message`]); a
     /// subagent that has finished, or never ran here, refuses the message and
     /// nothing is told.
@@ -282,9 +298,14 @@ impl AgentDirectory for SubagentHub {
     /// # Errors
     ///
     /// [`AgentError::Finished`] or [`AgentError::UnknownAgent`], with who a
-    /// message can reach now.
+    /// message can reach now; for a resume, [`AgentError::ResumesUsedUp`],
+    /// [`AgentError::TooMany`] or [`AgentError::OverBudget`].
+    ///
+    /// # Panics
+    ///
+    /// A resume outside a tokio runtime: its turn runs on a task of its own.
     fn deliver(&self, message: AgentMessage) -> Result<String, AgentError> {
-        let AgentMessage { from, to, text } = &message;
+        let AgentMessage { from, to, text, .. } = &message;
         let body = format!("{}\n\n{text}", from.header());
         let (id, said) = if to == MAIN_AGENT {
             self.0.parent.submit(body);
@@ -292,6 +313,10 @@ impl AgentDirectory for SubagentHub {
         } else {
             let mut members = self.lock_members();
             let Some(m) = members.get_mut(to).filter(|m| m.status == Status::Running) else {
+                if members.resumable(to) {
+                    drop(members);
+                    return self.resume(message);
+                }
                 let (name, running) = (to.to_string(), members.reachable());
                 return Err(if members.known(to) {
                     AgentError::Finished { name, running }

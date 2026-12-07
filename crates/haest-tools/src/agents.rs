@@ -94,10 +94,13 @@ pub struct SpawnInput {
     /// None when the host has none. The default [`SubagentHub`] builds the
     /// subagent from that kind's tools ([`SubagentParent::subagent_tools`]).
     pub subagent_type: Option<String>,
-    /// The call's `budget`, each value already clamped to the caps; None when
-    /// budgets are off ([`AgentToolOptions::with_budget_caps`]). The default hub
-    /// runs the subagent under it and holds its USD on the conversation's
-    /// ledger while it runs; a host's own directory applies it as it sees fit.
+    /// The call's `budget`, each value already within the caps (or above
+    /// them, for main under
+    /// [`SubagentBudgets::Main`](haest_core::caps::SubagentBudgets::Main));
+    /// None when budgets are off ([`AgentToolOptions::with_budget_caps`]).
+    /// The default hub runs the subagent under it and holds its USD on the
+    /// conversation's ledger while it runs; a host's own directory applies
+    /// it as it sees fit.
     pub budget: Option<SubagentBudget>,
     /// A JSON Schema for the answer (the Agent tool's `schema`, which only a
     /// Code program passes): the subagent is told to end with one JSON value
@@ -268,6 +271,10 @@ pub struct AgentToolOptions {
     model_description: Option<String>,
     /// None = no `budget` parameter.
     budget_caps: Option<SubagentBudget>,
+    /// A `budget` may go above `budget_caps`.
+    budget_above_caps: bool,
+    /// SendMessage resumes a subagent that stopped at a cap.
+    resumes: bool,
     /// None = a program's Agent line names no number.
     max_concurrent: Option<usize>,
     /// How many times a typed answer that does not match is asked again.
@@ -281,6 +288,8 @@ impl Default for AgentToolOptions {
             types: None,
             model_description: None,
             budget_caps: None,
+            budget_above_caps: false,
+            resumes: false,
             max_concurrent: None,
             schema_retries: SCHEMA_RETRIES,
         }
@@ -321,6 +330,29 @@ impl AgentToolOptions {
     #[must_use]
     pub fn with_budget_caps(mut self, caps: SubagentBudget) -> Self {
         self.budget_caps = Some(caps);
+        self
+    }
+
+    /// With [`with_budget_caps`](Self::with_budget_caps), a `budget` value
+    /// may also go above the caps (`true`): they are only what an absent
+    /// value is, and the time still has to fit what is left of the caller's
+    /// turn. Off by default. [`SubagentHub::tools_for`] turns it on for main
+    /// under [`SubagentBudgets::Main`](haest_core::caps::SubagentBudgets::Main).
+    #[must_use]
+    pub fn with_budget_above_caps(mut self, above: bool) -> Self {
+        self.budget_above_caps = above;
+        self
+    }
+
+    /// SendMessage resumes a subagent that stopped at a cap (`true`): its
+    /// description says so, and, with
+    /// [`with_budget_caps`](Self::with_budget_caps), it takes the Agent
+    /// tool's `budget` for the new turn. Off by default, and SendMessage
+    /// reads as it always did. [`SubagentHub::tools_for`] turns it on when
+    /// [`SubagentCaps::resumes`] is above 0.
+    #[must_use]
+    pub fn with_resumes(mut self, resumes: bool) -> Self {
+        self.resumes = resumes;
         self
     }
 
@@ -384,6 +416,17 @@ pub enum AgentError {
         name: String,
         /// Who a message can reach now: main, then the running subagents.
         running: Vec<String>,
+    },
+    /// The agent stopped at a cap, and was resumed as many times as one may
+    /// be ([`SubagentCaps::resumes`]): nothing reaches it any more.
+    #[error(
+        "agent \"{name}\" stopped at a cap again and was resumed as many times as one may be ({resumes}, subagent_resumes); start a new agent for what is left"
+    )]
+    ResumesUsedUp {
+        /// Its name.
+        name: String,
+        /// How many times one agent may be resumed.
+        resumes: u32,
     },
     /// A host's own refusal, its text for the model.
     #[error("{0}")]
@@ -481,7 +524,7 @@ impl SpawnOutcome {
 /// | Tool | Kind | What it does |
 /// |---|---|---|
 /// | Agent | `task.spawn` | runs a subagent on a brief and returns its final answer (or, with `run_in_background`, returns at once; the answer arrives as a message) |
-/// | SendMessage | `agent.unknown` | a message to `main` or a running subagent, read at its next step |
+/// | SendMessage | `agent.unknown` | a message to `main` or a running subagent, read at its next step; with resumes on, to a subagent that stopped at a cap, a new turn of it |
 /// | StopAgent | `agent.unknown` | stops a running subagent |
 ///
 /// # Examples
@@ -566,13 +609,17 @@ pub trait AgentDirectory: Send + Sync {
     }
     /// SendMessage: hand `message` to the agent it is for, and say what to
     /// tell its sender ([`Sender::Agent`], the agent that called the tool).
-    /// The SendMessage tool refuses a message to its own sender itself.
+    /// The SendMessage tool refuses a message to its own sender itself. With
+    /// [`AgentToolOptions::with_resumes`], the message carries the call's
+    /// [`budget`](AgentMessage::budget), for a subagent it resumes.
     ///
     /// # Errors
     ///
     /// Why the agent it is for cannot take the message, which the sender
     /// reads: the [`SubagentHub`]'s are [`AgentError::UnknownAgent`] and
-    /// [`AgentError::Finished`].
+    /// [`AgentError::Finished`], and for a resume
+    /// [`AgentError::ResumesUsedUp`] or what refuses a spawn (a cap, the
+    /// budget).
     fn deliver(&self, message: AgentMessage) -> Result<String, AgentError>;
     /// StopAgent: stop the agent `name`; false when it is not running.
     fn stop(&self, name: &str) -> bool;

@@ -290,9 +290,46 @@ below).
   Interrupt stays a turn's alone. `ui::Activity` is what a live session
   does, as its status says; a state word only a newer haest sends reads
   as `running` on the wire, as it did before.
+- haest-core, haest-config, haest-settings and haest-tools: a subagent that
+  stopped at a cap can be resumed (`subagent_resumes`,
+  `SubagentCaps::resumes`, 0 by default: off). While it is above 0, a
+  subagent that stopped at a cap or wound down keeps its history, and its
+  result says a SendMessage resumes it and how many resumes are left. A
+  SendMessage to it starts a new turn on that history in the background,
+  under a fresh round of `subagent_usd`, `subagent_steps` and
+  `subagent_minutes`, and its answer arrives as a background subagent's
+  does, to whoever sent the message. A resume capped again is an error
+  result, as any capped subagent is. With `subagent_budgets` on,
+  SendMessage takes a `budget {usd, minutes}` for the resume under the
+  Agent tool's rules: it only tightens the caps, and one that does not fit
+  is refused with what is left, its spend held on `max_conversation_usd`
+  while it runs. A resume with none left is refused with why
+  (`AgentError::ResumesUsedUp`, new); one that answered, failed, crashed or
+  was stopped leaves as before. In this process only: after a restart a
+  capped subagent is refused like any finished one (docs/limitations.md).
+  haest-tools: `AgentMessage::budget` and `with_budget`, and
+  `AgentToolOptions::with_resumes`, for a host's own tools.
+- haest-core and haest-config: `subagent_budgets = "main"`
+  (`SubagentBudgets::Main`, `--subagent-budgets main`): the conversation's
+  own agent may give a subagent it starts or resumes a budget above
+  `subagent_usd` and `subagent_minutes`, bound only by what is left of
+  `max_conversation_usd` and of its turn; a subagent's own Agent calls stay
+  `capped`. A capped result names the bigger budget only then.
+  haest-tools: `AgentToolOptions::with_budget_above_caps`.
 
 ### Breaking changes
 
+- haest-core: `SubagentCaps::budgets` is a `SubagentBudgets` (`Off`,
+  `Capped`, `Main`), where it was a `bool`: `true` is `Capped`, `false` is
+  `Off`. `SubagentCaps` gains `resumes: u32`; a struct literal that lists
+  every field adds it (`..SubagentCaps::default()` needs nothing).
+  haest-config: `subagent_budgets` takes `off`, `capped` or `main`. `true`,
+  `false` and the other switch words (`1`, `0`, `on`, `yes`, `no`) are
+  refused, naming the setting, and so is `--subagent-budgets` with no word:
+  write `capped` for `true`, `off` for `false`.
+- haest-tools: `AgentMessage` no longer implements `Eq` (its new `budget`
+  holds an `f64`; `PartialEq` stays). `AgentError` gains `ResumesUsedUp`
+  (it is `#[non_exhaustive]`).
 - haest-providers: an answer whose stream, once started, sends nothing for
   five minutes now ends as an error by default (`STALL_TIMEOUT`, new), where
   it waited for the turn's cap. The clock starts at the response's headers.

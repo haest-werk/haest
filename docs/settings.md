@@ -31,7 +31,7 @@ whole config files.
 | Tools | [`tools`](#tools), [`code`](#code), [`code_tools`](#code_tools), [`code_background`](#code_background), [`code_catalog`](#code_catalog), [`code_catalog_tokens`](#code_catalog_tokens), [`agents`](#agents), [`web_search`](#web_search), [`image`](#image), [`image_model`](#image_model), [`image_models`](#image_models), [`mcp`](#mcp), [`mcp_config`](#mcp_config), [`deferred_tools`](#deferred_tools) |
 | Workspace, mods and trust | [`workspace`](#workspace), [`env_passthrough`](#env_passthrough), [`env`](#env), [`mods`](#mods), [`project_mods`](#project_mods), [`mod_reload`](#mod_reload), [`hooks`](#hooks), [`approvals`](#approvals), [`anvil`](#anvil), [`trusted_dirs`](#trusted_dirs) |
 | Caps | [`max_turn_usd`](#max_turn_usd), [`max_turn_tokens`](#max_turn_tokens), [`max_request_tokens`](#max_request_tokens), [`max_turn_steps`](#max_turn_steps), [`max_turn_minutes`](#max_turn_minutes), [`max_repeats`](#max_repeats), [`max_conversation_usd`](#max_conversation_usd), [`max_conversation_tokens`](#max_conversation_tokens), [`wind_down_at`](#wind_down_at), [`context_window`](#context_window), [`compact_at`](#compact_at), [`timeouts`](#timeouts), [`limits`](#limits) |
-| Subagents | [`max_agent_turns`](#max_agent_turns), [`max_agent_depth`](#max_agent_depth), [`max_subagents`](#max_subagents), [`subagent_usd`](#subagent_usd), [`subagent_steps`](#subagent_steps), [`subagent_minutes`](#subagent_minutes), [`subagent_budgets`](#subagent_budgets) |
+| Subagents | [`max_agent_turns`](#max_agent_turns), [`max_agent_depth`](#max_agent_depth), [`max_subagents`](#max_subagents), [`subagent_usd`](#subagent_usd), [`subagent_steps`](#subagent_steps), [`subagent_minutes`](#subagent_minutes), [`subagent_budgets`](#subagent_budgets), [`subagent_resumes`](#subagent_resumes) |
 | Watching and driving | [`event_ring`](#event_ring), [`stdio`](#stdio), [`background_session`](#background_session), [`control_socket`](#control_socket), [`control_dir`](#control_dir), [`broker_url`](#broker_url), [`broker_access`](#broker_access), [`durable`](#durable) |
 | Terminal | [`spinner`](#spinner), [`markdown`](#markdown), [`term_status`](#term_status), [`ui`](#ui), [`theme`](#theme) |
 | Paths | [`data_dir`](#data_dir), [`config_dir`](#config_dir), [`debug`](#debug) |
@@ -864,17 +864,32 @@ flag          --subagent-minutes 5
 
 ### `subagent_budgets`
 
-The Agent tool takes a budget {usd, minutes}: tighter caps for one subagent, its spend held on the conversation's budget while it runs, its time fitted to what is left of the turn.
-Off, the Agent tool's parameters are Claude Code's. On, each value only tightens `subagent_usd` and `subagent_minutes` (an absent one is the cap); a spawn whose spend or time does not fit what is left is refused with what is left, so the model can ask for less. Subagents running at once hold their spend together, so they cannot overshoot `max_conversation_usd` together.
+Whether the Agent tool takes a budget {usd, minutes} for one subagent, its spend held on the conversation's budget while it runs and its time fitted to what is left of the turn: off, capped (each value only tightens subagent_usd and subagent_minutes) or main (main may ask for more than they are).
+`off`: the Agent tool's parameters are Claude Code's. `capped`: each value only tightens `subagent_usd` and `subagent_minutes` (an absent one is the cap). `main`: the conversation's own agent may name a budget above those caps too, for a subagent it starts or resumes (`subagent_resumes`); a subagent's own Agent calls stay `capped`. Either way a spawn whose spend does not fit what is left of `max_conversation_usd`, or whose time does not fit what is left of the caller's turn, is refused with what is left, so the model can ask for less, and subagents running at once hold their spend together, so they cannot overshoot `max_conversation_usd` together. `subagent_steps` is never the model's to change. With `subagent_resumes` on, SendMessage takes the same `budget` for a resume, under the same rule. Before this took three words it was a switch; `true`, `false`, `on` and the like are refused now, and so is the flag with no word: write `capped` or `off`.
 
-- Takes: `true` or `false` (also `1`/`0`, `on`/`off`, `yes`/`no`); a flag alone is `true`
-- Default: `false`
+- Takes: one of `off`, `capped`, `main`
+- Default: `off`
 - Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
 
 ```text
-config.toml   subagent_budgets = true
-variable      HAEST_SUBAGENT_BUDGETS=true
-flag          --subagent-budgets
+config.toml   subagent_budgets = "capped"
+variable      HAEST_SUBAGENT_BUDGETS=capped
+flag          --subagent-budgets capped
+```
+
+### `subagent_resumes`
+
+How many times one subagent that stopped at a cap may be resumed: a SendMessage to it starts a new turn on its history, under a fresh subagent_usd, subagent_steps and subagent_minutes (0 = never).
+While it is above 0, a subagent that stopped at a cap or wound down keeps its history, and its result says it can be resumed and how many resumes are left; one that answered, failed, crashed or was stopped leaves as before, and a message to it is refused. A SendMessage to a capped subagent starts its new turn on that message, in the background, and its answer arrives as a background subagent's does, to whoever sent the message; a resume capped again comes back stopped early, as any capped subagent does. It counts against `max_subagents` while it runs. With `subagent_budgets` on, the SendMessage takes a `budget` as the Agent tool does, held on `max_conversation_usd` the same way. A resume that cannot start (no resumes left, too many subagents running, no budget left) is refused with why. Only in the process that ran it: after a restart a capped subagent is refused like any finished one, and a resumed turn is not durable (docs/limitations.md).
+
+- Takes: a whole number, 0 or more
+- Default: `0`
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   subagent_resumes = 2
+variable      HAEST_SUBAGENT_RESUMES=2
+flag          --subagent-resumes 2
 ```
 
 ## Watching and driving

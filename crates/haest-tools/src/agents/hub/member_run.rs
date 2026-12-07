@@ -1,84 +1,38 @@
 //! One subagent's run inside the hub: build its agent, drive its turn, close
 //! its run.
 
-use std::{panic::AssertUnwindSafe, sync::PoisonError};
+use std::panic::AssertUnwindSafe;
 
 use futures::FutureExt;
 use haest_core::{
-    __private::panic_message, Agent, AgentDeps, AgentOptions, Tools, provider::Effort,
+    __private::panic_message, Agent, AgentDeps, AgentOptions, Message, Tools,
+    caps::SubagentBudgets, provider::Effort,
 };
 use tokio_util::sync::CancellationToken;
 
-use super::SubagentHub;
+use super::{Seat, SubagentHub};
 use crate::agents::{
     Ending, Member, MemberCaps, MemberEnd, MemberStart, SpawnOutcome, SubagentBudget,
-    SubagentEvent,
+    SubagentEvent, budget,
     run::{ChildCaps, ChildHooks, ChildPrompt, ChildServices, Run, drive},
     schema::{SchemaHooks, answer_value},
 };
 
-/// A member's place in the hub's table, given back however its spawn or its
-/// run stops: at its end, or when its future is dropped (a host's timeout, a
-/// runtime shutting down) or a panic unwinds through it (the host's
-/// `start_member`, or one of its callbacks). Without it the member stays
-/// Running for good, and `max_concurrent` refuses every later spawn.
-pub(super) struct Seat {
-    hub: SubagentHub,
-    /// None once given back.
-    name: Option<String>,
-    /// Its run started: it leaves (its name stays taken). Before that it is
-    /// forgotten (its name is free again).
-    started: bool,
-}
-
-impl Seat {
-    /// The seat `name` just reserved; forgotten unless its run starts.
-    pub(super) fn reserved(hub: &SubagentHub, name: &str) -> Self {
-        Self {
-            hub: hub.clone(),
-            name: Some(name.to_string()),
-            started: false,
-        }
-    }
-
-    /// Its run starts: from here on it leaves, never forgotten.
-    pub(super) fn started(mut self) -> Self {
-        self.started = true;
-        self
-    }
-
-    /// Its turn ended: it leaves now.
-    fn leave(mut self) {
-        if let Some(name) = self.name.take() {
-            self.hub.lock_members().leave(&name);
-        }
-    }
-}
-
-impl Drop for Seat {
-    fn drop(&mut self) {
-        let Some(name) = self.name.take() else {
-            return;
-        };
-        // This runs while a panic unwinds too: a poisoned table is still the
-        // table, and a second panic here would abort the process.
-        let members = &self.hub.0.members;
-        let mut members = members.lock().unwrap_or_else(PoisonError::into_inner);
-        if self.started {
-            members.leave(&name);
-        } else {
-            members.forget(&name);
-        }
-    }
-}
-
 impl SubagentHub {
-    /// What a subagent's budget is clamped to: the per-agent caps.
+    /// What a subagent's budget is fitted to: the per-agent caps.
     pub(super) fn budget_caps(&self) -> SubagentBudget {
         SubagentBudget {
             usd: self.0.caps.usd,
             time: self.0.caps.time,
         }
+    }
+
+    /// `budget` as its caller may have it, whoever built it: within the
+    /// per-agent caps, or as asked for main (`from_main`) under
+    /// `subagent_budgets = main`.
+    pub(super) fn fit_budget(&self, budget: SubagentBudget, from_main: bool) -> SubagentBudget {
+        let above = from_main && self.0.caps.budgets == SubagentBudgets::Main;
+        budget::fit(budget, &self.budget_caps(), above)
     }
 
     /// A member's caps: the per-agent caps, with a budget's spend and time.
@@ -110,14 +64,16 @@ impl SubagentHub {
     /// The agent for `run`: its run's deps (else the conversation's) with its
     /// own tools (its kind's,
     /// [`SubagentParent::subagent_tools`](crate::SubagentParent::subagent_tools)),
-    /// prompt and caps, on its run's model (else the start's). No task tools:
-    /// the task list belongs to the conversation, not to a helper.
+    /// prompt and caps, on its run's model (else the start's), going on from
+    /// `history` (a resume's; else empty). No task tools: the task list
+    /// belongs to the conversation, not to a helper.
     pub(super) fn build(
         &self,
         run: &Run,
         start: &MemberStart,
         effort: Option<Effort>,
         member: &Member,
+        history: Vec<Message>,
     ) -> Agent {
         let mut tools: Tools = self
             .0
@@ -177,7 +133,7 @@ impl SubagentHub {
         // answer gives them the ids its parent's have.
         let deps =
             AgentDeps::new(base.with_turn_caps(child_caps), source, prompt).with_subagent(&run.id);
-        let mut opts = AgentOptions::new(model_spec);
+        let mut opts = AgentOptions::new(model_spec).with_history(history);
         if let Some(effort) = effort {
             opts = opts.with_effort(effort);
         }
@@ -223,12 +179,14 @@ impl SubagentHub {
         // A durable member whose caller stopped was suspended too (`drive`):
         // when its caller was, its call keeps no result, so what it had not
         // read is kept for it as well as told in its answer.
-        let kept = suspended || (out.ending == Ending::CallerCancelled && run.key.is_some());
+        let keeps_unread =
+            suspended || (out.ending == Ending::CallerCancelled && run.key.is_some());
         self.0
             .parent
             .on_subagent(&run.id, SubagentEvent::Stopped { ok: out.ok() });
-        // Leave first: from here a message for it is refused, not lost.
-        seat.leave();
+        // Leave first: from here a message for it is refused (or resumes
+        // it), not lost.
+        let resumes_left = seat.leave(self.kept(&run, &agent, &out.ending));
         let late = agent.control().take_queued();
         self.report_activity();
         let unread = match &late {
@@ -251,11 +209,13 @@ impl SubagentHub {
             .unwrap_or_default();
         let answer = format!("{}{why}{unread}", out.text);
         // The call's text opens with that only when an answer was checked
-        // and did not match: one that never answered says what happened.
+        // and did not match: one that never answered says what happened,
+        // and one kept says it can be resumed.
         let text = match mismatch {
             Some(_) => format!("No answer that matches the schema.\n\n{answer}"),
             None => answer.clone(),
         };
+        let text = text + &self.resume_note(&run, resumes_left);
         let cost_usd = out.spend.usd();
         let ending = out.ending.clone();
         let end = MemberEnd {
@@ -280,6 +240,6 @@ impl SubagentHub {
             value,
             ending,
         };
-        (out, kept.then_some(late))
+        (out, keeps_unread.then_some(late))
     }
 }

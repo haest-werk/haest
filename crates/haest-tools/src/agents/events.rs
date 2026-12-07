@@ -3,6 +3,8 @@
 
 use haest_core::{LoopEvent, tool::InnerCallEvent};
 
+use super::SubagentBudget;
+
 /// Who wrote an [`AgentMessage`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -78,13 +80,20 @@ pub enum SubagentEvent {
 /// read as they are.
 ///
 /// ```
-/// use haest_tools::{AgentMessage, MAIN_AGENT, Sender};
+/// use std::time::Duration;
+///
+/// use haest_tools::{AgentMessage, MAIN_AGENT, Sender, SubagentBudget};
 ///
 /// let from = Sender::Person("Operator".into());
 /// let note = AgentMessage::new(from, MAIN_AGENT, "Use the staging database.");
 /// assert_eq!(note.to, "main");
+///
+/// // Go on, with more time than the first turn had.
+/// let budget = SubagentBudget { usd: 0.5, time: Duration::from_secs(600) };
+/// let more = AgentMessage::new(Sender::Agent("main".into()), "scout-1", "Go on.").with_budget(budget);
+/// assert_eq!(more.budget, Some(budget));
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct AgentMessage {
     /// Who wrote it.
@@ -93,6 +102,11 @@ pub struct AgentMessage {
     pub to: String,
     /// What it says.
     pub text: String,
+    /// For a subagent the message resumes (one that stopped at a cap, with
+    /// [`SubagentCaps::resumes`](haest_core::caps::SubagentCaps::resumes)
+    /// on): the budget of its new turn, as SendMessage's `budget` gave it.
+    /// None = the per-agent caps. Unread by an agent that is running.
+    pub budget: Option<SubagentBudget>,
 }
 
 impl AgentMessage {
@@ -104,6 +118,15 @@ impl AgentMessage {
             from,
             to: to.into(),
             text: text.into(),
+            budget: None,
         }
+    }
+
+    /// The same, `budget` the new turn's when it resumes a subagent that
+    /// stopped at a cap.
+    #[must_use]
+    pub fn with_budget(mut self, budget: SubagentBudget) -> Self {
+        self.budget = Some(budget);
+        self
     }
 }
