@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 use super::hardcoded;
 use crate::{BuildOptions, Resume, Runtime, RuntimeInputs, World, build, testkit::Recorded};
 
+mod code;
 mod deferred;
 
 /// How often the probe ran, and how often a mod was asked about a call.
