@@ -124,6 +124,26 @@ async fn the_task_list_reaches_the_stream_the_terminal_publishes_into() {
     assert_eq!(seen.expect("no task list came"), ["Read the code"]);
 }
 
+/// The human's /compact reaches the stream the terminal publishes into, as
+/// a bare `HubUi`'s does: the status says `compacting`, then `idle`.
+#[tokio::test]
+async fn a_compaction_reaches_the_stream_the_terminal_publishes_into() {
+    let hub = Hub::new("c");
+    hub.publish(Path::main(), Outbound::Status(status_of(State::Idle, "m")));
+    let ui = terminal(&hub);
+    let mut sub = hub.subscribe(hub.last_seq());
+    ui.compacting(true);
+    ui.compacting(false);
+    hub.close();
+    let mut states = Vec::new();
+    while let Some(frame) = sub.recv().await {
+        if let Body::Wire(Outbound::Status(s)) = &frame.body {
+            states.push(s.state);
+        }
+    }
+    assert_eq!(states, [State::Compacting, State::Idle]);
+}
+
 /// A remedy is told where its setting got its value: `thinking_display`
 /// from a profile is changed under that profile's table.
 #[tokio::test]
