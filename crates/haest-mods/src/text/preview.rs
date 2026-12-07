@@ -21,11 +21,11 @@ use super::{TAB, approval_text, blank, hides, shown_escaped};
 /// `⟨n of space, \u{a0}⟩` for a mix. A mix names every kind of whitespace it
 /// holds first (a space, a tab, a line's end such as `\r` or U+2028, and
 /// U+FEFF, which JavaScript reads as a space), then the rest up to 4 kinds
-/// in all, then `…`. The spaces and tabs at either
-/// end of a run are drawn, or counted, apart from the rest. So a count
-/// always says whether its run splits words or ends a line, and a word
-/// break at either end of it shows where it is: what a count leaves out is
-/// how many of each kind it holds, and their order inside it.
+/// in all, then `…`. The spaces and tabs at either end of a run are drawn,
+/// or counted, apart from the rest. So a count always says whether its run
+/// splits words or ends a line, and a word break at either end of it shows
+/// where it is: what a count leaves out is how many of each kind it holds,
+/// and their order inside it.
 ///
 /// An indentation of spaces and tabs up to 40 columns stays as it is, so a
 /// script's nesting reads as written.
