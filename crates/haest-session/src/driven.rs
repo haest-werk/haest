@@ -209,7 +209,10 @@ pub trait Driven: Send + 'static {
     }
 
     /// The gate another program's input passes: the text to run it with, or
-    /// None when it is held until a person writes. Default: never held.
+    /// None when it is held until a person writes. A gate that holds texts
+    /// reports them in [`waiting`](Self::waiting) and in
+    /// [`held`](Self::held), so every snapshot counts them. Default: never
+    /// held.
     fn gate_agent(&mut self, text: String) -> Option<String> {
         Some(text)
     }
