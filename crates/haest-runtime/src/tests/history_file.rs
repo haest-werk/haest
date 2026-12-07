@@ -14,7 +14,7 @@ mod subagents;
 use std::path::{Path, PathBuf};
 
 use haest_core::{
-    AssistantMessage, ChildEnv, ErrorKind, Message, StopReason, WorkspaceMode,
+    AssistantMessage, ChildEnv, ErrorKind, Message, WorkspaceMode,
     testing::{ScriptedProvider, error_answer},
 };
 use haest_settings::{BuiltinTools, Settings};
