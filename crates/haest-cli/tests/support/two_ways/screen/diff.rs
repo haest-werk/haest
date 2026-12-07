@@ -29,7 +29,11 @@ pub(crate) fn difference(one: &Screen, two: &Screen) -> String {
         out.push(format!("  one process │{}", a.text()));
         out.push(format!("              │{}", marker(a, b)));
         out.push(format!("  attached    │{}", b.text()));
-        out.extend(looks(a, b).into_iter().take(5).map(|l| format!("  {l}")));
+        // Only where the two say the same: on rows that say otherwise, a
+        // cell that happens to match says nothing.
+        if a.text() == b.text() {
+            out.extend(looks(a, b).into_iter().take(5).map(|l| format!("  {l}")));
+        }
     }
     if one.cursor != two.cursor {
         let at = |cursor: Option<(usize, u16)>| match cursor {

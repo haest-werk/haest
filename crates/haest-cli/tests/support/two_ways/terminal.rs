@@ -1,13 +1,10 @@
-//! The terminal a run's haest is on, sized as a window is, and answering
-//! what haest asks it at once, from its reader, as a real one does
-//! ([`Pty::answering`]): its background (dark), its features (DA1: no
+//! The terminal a run's haest is on, sized as a window is ([`sized_answering`]),
+//! and answering what haest asks it at once, from its reader, as a real one
+//! does ([`Pty::answering`]): its background (dark), its features (DA1: no
 //! Shift+Enter told apart), and where its cursor is (where the emulator
 //! has it).
 
-use std::{
-    os::fd::{AsRawFd, OwnedFd},
-    process::Stdio,
-};
+use std::process::Stdio;
 
 use super::{
     Ui,
@@ -15,7 +12,7 @@ use super::{
 };
 use crate::support::{
     Home, LOCAL_KEY,
-    pty::{Answer, Pty},
+    pty::{Answer, Pty, sized_answering},
     reaped::Reaped,
     session::in_the_foreground,
 };
@@ -39,8 +36,7 @@ const ANSWERS: [(&str, Answer); 3] = [
 /// one, so Ctrl+C is SIGINT where the keys are cooked and a key where they
 /// are raw.
 pub(super) fn with_haest(home: &Home, args: &[String], ui: Ui) -> (Pty, Reaped) {
-    let (pty, end) = Pty::answering(&ANSWERS);
-    set_size(&end);
+    let (pty, end) = sized_answering(COLS, ROWS, &ANSWERS);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let mut cmd = home.command(&args);
     let tty = || Stdio::from(end.try_clone().unwrap());
@@ -53,20 +49,6 @@ pub(super) fn with_haest(home: &Home, args: &[String], ui: Ui) -> (Pty, Reaped) 
     in_the_foreground(&mut cmd);
     let child = Reaped(cmd.spawn().unwrap());
     (pty, child)
-}
-
-/// The terminal `end` is [`COLS`] by [`ROWS`], as a window's is.
-fn set_size(end: &OwnedFd) {
-    let size = libc::winsize {
-        ws_row: ROWS,
-        ws_col: COLS,
-        ws_xpixel: 0,
-        ws_ypixel: 0,
-    };
-    #[expect(unsafe_code, reason = "ioctl(2) TIOCSWINSZ: the terminal's size")]
-    // SAFETY: a valid descriptor, and a winsize that outlives the call.
-    let set = unsafe { libc::ioctl(end.as_raw_fd(), libc::TIOCSWINSZ, &raw const size) };
-    assert_eq!(set, 0, "{}", std::io::Error::last_os_error());
 }
 
 /// The cursor report (`ESC [6n`'s answer) of a terminal that showed

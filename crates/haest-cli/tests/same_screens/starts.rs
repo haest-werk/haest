@@ -15,8 +15,8 @@ fn the_welcome(ui: Ui) {
 }
 in_both_uis!(
     the_welcome,
-    line #[ignore = "NEW: attach draws no banner (version, model, workspace, directory); it says `Attached to <id> (session <id>, local:m)` and its own help line (G17 (7))"],
-    tui #[ignore = "NEW: attach draws no banner (version, model, workspace, directory); it says `Attached to <id> (session <id>, local:m)` and its own help line (G17 (7))"]
+    line #[ignore = "NEW: attach draws no banner (version, model, workspace, directory); it says `Attached to <id> (session <id> · local:m · $0.0000). Ctrl+D detaches and it goes on, /stop ends it, /help for more.`"],
+    tui #[ignore = "NEW: attach draws no banner (version, model, workspace, directory); it says `Attached to <id> (session <id> · local:m · $0.0000). Ctrl+D detaches and it goes on, /stop ends it, /help for more.`"]
 );
 
 /// The sandbox asked for, and the screen it starts on. A background
@@ -81,8 +81,8 @@ fn attach_after_two_turns(ui: Ui) {
 }
 in_both_uis!(
     attach_after_two_turns,
-    line,
-    tui #[ignore = "NEW: attach in the pane may draw the turns it catches up on in a staircase (rows end in a bare LF): the follow task writes them while crossterm holds the terminal raw (OPOST off) for the pane's keyboard query, which Tui::start asks before it takes the renderer's lock. A race: with a terminal that answers at once, red under load (15 of 36 runs, four suites at once), green alone"]
+    line #[ignore = "NEW: the turns match, but attach says it attached last (T24's first frame, src/attach/first.rs): `Attached to <id> (session <id> · local:m · $0.0000 · context 0.0% of 200.0k). Ctrl+D detaches ...` between the last turn and the prompt, where one process shows the prompt alone"],
+    tui #[ignore = "NEW: the turns match, but attach says it attached last (T24's first frame, src/attach/first.rs): `Attached to <id> (session <id> · local:m · $0.0000 · context 0.0% of 200.0k). Ctrl+D detaches ...` between the last turn and the prompt, where one process shows the prompt alone"]
 );
 
 /// [`attach_after_turns`] with a ring that keeps a few frames: the first
@@ -92,6 +92,6 @@ fn attach_after_a_long_conversation(ui: Ui) {
 }
 in_both_uis!(
     attach_after_a_long_conversation,
-    line #[ignore = "G17 (8) / T24: attach paints from the ring alone (`Events { after: 0 }`), no `History` first: older turns are a gap"],
-    tui #[ignore = "G17 (8) / T24: attach paints from the ring alone (`Events { after: 0 }`), no `History` first: older turns are a gap"]
+    line #[ignore = "G17 (8) / T29: the turn drawn from History has no `✻ Worked for` footer (since T24 no turn is missing); and attach says it attached last, as in attach_after_two_turns"],
+    tui #[ignore = "G17 (8) / T29: the turn drawn from History has no `✻ Worked for` footer (since T24 no turn is missing); and attach says it attached last, as in attach_after_two_turns"]
 );

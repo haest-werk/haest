@@ -137,4 +137,9 @@ fn a_difference_says_which_cells_differ_and_how() {
     let look = "columns 6-9 (\"bold\"): one process fg 2, bold; attached plain";
     assert!(said.contains(look), "{said}");
     assert!(said.contains(">  2 │some bold words"), "{said}");
+    // Rows that say otherwise: the marker, and no look of a cell that
+    // happens to match.
+    let said = difference(&Screen::of(b"\x1b[1ma\x1b[0mbc"), &Screen::of(b"abd"));
+    assert!(said.contains("\n              │^ ^\n"), "{said}");
+    assert!(!said.contains("columns"), "{said}");
 }

@@ -270,7 +270,16 @@ impl Pty {
 
 /// A terminal of `cols` by `rows`, as a window's is (a bare one has no size).
 pub(crate) fn sized(cols: u16, rows: u16) -> (Pty, OwnedFd) {
-    let (pty, end) = Pty::open();
+    sized_answering(cols, rows, &[])
+}
+
+/// [`sized`], a terminal that answers as [`Pty::answering`] says.
+pub(crate) fn sized_answering(
+    cols: u16,
+    rows: u16,
+    answers: &[(&'static str, Answer)],
+) -> (Pty, OwnedFd) {
+    let (pty, end) = Pty::answering(answers);
     let size = libc::winsize {
         ws_row: rows,
         ws_col: cols,
