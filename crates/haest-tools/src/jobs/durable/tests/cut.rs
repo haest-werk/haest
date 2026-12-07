@@ -9,7 +9,7 @@ use haest_core::workspace::DetachedState;
 use serde_json::json;
 
 use super::{Gates, JobRecord, Rig, hub, scripted::Script};
-use crate::jobs::{MAX_BUFFER, durable::KEPT, tests::wait_for};
+use crate::jobs::{MAX_BUFFER, durable::unread::KEPT, tests::wait_for};
 
 /// The model reads what the hub holds of b1, `upto` bytes into its file,
 /// and that read is in the records.

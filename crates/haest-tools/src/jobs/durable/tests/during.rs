@@ -5,7 +5,7 @@ use haest_core::workspace::DetachedState;
 
 use super::{cut::read_recorded, scripted::Script};
 use crate::jobs::{
-    durable::{CUT_WAIT, POLL},
+    durable::{POLL, unread::CUT_WAIT},
     tests::wait_for,
 };
 
