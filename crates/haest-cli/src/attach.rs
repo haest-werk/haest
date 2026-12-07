@@ -46,7 +46,7 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 
 use self::{
-    follow::Following,
+    follow::{Following, GivenBack},
     view::{CtrlC, Line, View},
 };
 use crate::{
@@ -188,6 +188,7 @@ async fn attached(
     // A second Ctrl+C in a turn, as the signal: the approval questions
     // asked here give up the terminal, and the prompt gives way.
     let detaching = CancellationToken::new();
+    let given_back = Arc::new(GivenBack::default());
     let following = Following {
         term: term.clone(),
         view: view.clone(),
@@ -197,6 +198,7 @@ async fn attached(
         answers,
         asking: HashMap::new(),
         detaching: detaching.clone(),
+        given_back: given_back.clone(),
     };
     let follow = tokio::spawn(following.run(peer, rx, answered, ended_tx));
     let pressed = Pressed {
@@ -214,14 +216,20 @@ async fn attached(
         if *ended.borrow() {
             break ended_text;
         }
+        // A line this terminal sent and the session gave back unread (the
+        // human stopped first) is where they type again, in front of it.
+        if let Some(back) = given_back.take() {
+            prompt.give_back(&back);
+        }
         // An approval asked meanwhile takes the terminal: the prompt gives
         // way to it, and opens again after it on the line as it stood. So
-        // does a detach asked by the signal.
+        // does a detach asked by the signal, and a line given back.
         term.lock().unwrap().set_wakes(prompt.gives_way());
         let gives_way = async {
             tokio::select! {
                 () = reader.wanted() => {}
                 () = detaching.cancelled() => {}
+                () = given_back.came() => {}
             }
         };
         let read = prompt.read_until(&term, reader.stdin(), gives_way).await?;
