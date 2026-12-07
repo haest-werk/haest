@@ -37,6 +37,9 @@ impl<S: Screen> App<S> {
         }
         if ctrl && key.code == KeyCode::Char('c') {
             if self.busy() {
+                // The human stops everything: what they typed meanwhile
+                // never runs, it goes back where they type (T57).
+                self.typed_back();
                 return Ok(Act::Interrupt);
             }
             // At the prompt: the line is dropped, as rustyline drops it.

@@ -142,6 +142,56 @@ fn a_line_typed_while_a_turn_runs_waits_for_the_prompt() {
     assert!(!pane(&app).contains("waiting"), "{}", pane(&app));
 }
 
+/// Lines typed while a turn runs, then Ctrl+C: the stop, and the lines go
+/// back into the composer in the order typed, in front of what is being
+/// written, the caret where the human was typing; none reaches the prompt.
+/// Without the stop they are the prompt's next lines.
+#[test]
+fn lines_typed_while_a_turn_runs_go_back_into_the_composer_at_the_stop() {
+    for stop in [true, false] {
+        let mut app = app(40, 12);
+        for line in ["first", "second"] {
+            typed(&mut app, line);
+            enter(&mut app);
+        }
+        typed(&mut app, "now");
+        key(&mut app, KeyCode::Left, KeyModifiers::NONE);
+        let mut line = if stop {
+            let act = key(&mut app, KeyCode::Char('c'), KeyModifiers::CONTROL);
+            assert_eq!(act, Act::Interrupt);
+            assert!(!pane(&app).contains("waiting"), "{}", pane(&app));
+            typed(&mut app, "X");
+            read(&mut app)
+        } else {
+            read(&mut app)
+        };
+        if stop {
+            assert!(line.try_recv().is_err(), "nothing reached the prompt");
+            enter(&mut app);
+            let back = Typed::Line("first\n\nsecond\n\nnoXw".into());
+            assert_eq!(line.try_recv().unwrap(), back);
+        } else {
+            assert_eq!(line.try_recv().unwrap(), Typed::Line("first".into()));
+        }
+    }
+}
+
+/// Text the conversation gave back unread goes into the composer in front
+/// of what is written, the caret where it was; it is not sent.
+#[test]
+fn text_given_back_goes_into_the_composer_unsent() {
+    let mut app = app(40, 10);
+    typed(&mut app, "later");
+    app.request(Request::GiveBack("typed before".into()))
+        .unwrap();
+    typed(&mut app, "!");
+    let mut line = read(&mut app);
+    assert!(line.try_recv().is_err(), "nothing was sent");
+    enter(&mut app);
+    let back = Typed::Line("typed before\n\nlater!".into());
+    assert_eq!(line.try_recv().unwrap(), back);
+}
+
 /// Ctrl+C at the prompt drops the line, as rustyline does; while a turn
 /// runs it is the interrupt. Ctrl+D deletes, or on an empty line ends.
 #[test]

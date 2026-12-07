@@ -62,16 +62,17 @@ use crate::{
 
 /// `text` as the human's turn, after the turns that waited: it is queued
 /// while `hold` still holds, then the hold goes, and this returns once the
-/// turn ends or the gate refused it (either way the prompt is back).
+/// turn ends or the gate refused it (either way the prompt is back). False
+/// when the conversation gave it back unread ([`SessionError::Unread`]:
+/// the human stopped before a turn read it): the prompt puts it back.
 ///
 /// # Errors
 ///
 /// [`SessionError::Closed`], when the conversation ended.
-async fn send(session: &Session, hold: Hold, text: String) -> Result<(), SessionError> {
+async fn send(session: &Session, hold: Hold, text: String) -> Result<bool, SessionError> {
     let turn = session.send_input(Input::human(text))?;
     drop(hold);
-    let _ = turn.await;
-    Ok(())
+    Ok(!matches!(turn.await, Err(SessionError::Unread)))
 }
 
 /// The terminal's own command: it shows what this terminal drew, so the
@@ -84,7 +85,12 @@ const TERMINAL_HELP: &str = "In this terminal: /expand shows the last tool outpu
 /// One line the human typed: a slash command runs on the conversation; text
 /// goes as the human's turn, after the turns that waited. False = quit.
 /// Ctrl+C gives up a command that does not end (a mod's that never answers).
-async fn handle(session: &Session, ui: &TermUi, line: &str) -> anyhow::Result<bool> {
+async fn handle(
+    session: &Session,
+    ui: &TermUi,
+    prompt: &Prompt,
+    line: &str,
+) -> anyhow::Result<bool> {
     if line.trim().strip_prefix('/') == Some(EXPAND) {
         ui.term.lock().unwrap().expand();
         return Ok(true);
@@ -97,7 +103,8 @@ async fn handle(session: &Session, ui: &TermUi, line: &str) -> anyhow::Result<bo
     // Held, so the line is queued before a turn could start that it would
     // be steered into.
     let hold = session.hold().await?;
-    let line = line.to_string();
+    let typed = line.to_string();
+    let line = typed.clone();
     let cancel = CancellationToken::new();
     let stop = cancel.clone();
     let resolved = session.with(move |rt| Box::pin(async move { rt.slash(&line, &stop).await }));
@@ -111,7 +118,10 @@ async fn handle(session: &Session, ui: &TermUi, line: &str) -> anyhow::Result<bo
     }
     match outcome {
         Slash::Send(text) => {
-            send(session, hold, text).await?;
+            if !send(session, hold, text).await? {
+                // As the human typed it, not what it expanded to.
+                prompt.give_back(&typed);
+            }
             Ok(true)
         }
         Slash::Exit => Ok(false),

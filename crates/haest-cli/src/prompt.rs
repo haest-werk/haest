@@ -124,6 +124,17 @@ impl Prompt {
         }
     }
 
+    /// `text`, sent from this prompt and given back unread by the
+    /// conversation (the human stopped before a turn read it), back where
+    /// the human types: the next read opens on it, in front of what they
+    /// typed since. Nothing is sent.
+    pub(crate) fn give_back(&self, text: &str) {
+        match self {
+            Self::Line(prompt) => prompt.give_back(text),
+            Self::Pane(tui) => tui.give_back(text),
+        }
+    }
+
     /// `line` in the history, for the arrow keys, unless its rules skip it
     /// (the line before it again).
     pub(crate) fn remember(&self, line: &str) {

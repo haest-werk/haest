@@ -84,6 +84,23 @@ impl Composer {
         let _ = crate::history::save(&mut self.added, file);
     }
 
+    /// `text` the human typed earlier and that never ran, given back: in
+    /// front of what they write now, a blank line between, the caret where
+    /// they are typing. Nothing is sent.
+    pub(super) fn put_back(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        let front = if self.text.is_empty() {
+            text.to_owned()
+        } else {
+            format!("{text}\n\n")
+        };
+        self.text.insert_str(0, &front);
+        self.caret += front.len();
+        self.browsing = None;
+    }
+
     /// `text` at the caret, as typed: a paste's line ends are newlines.
     pub(super) fn insert(&mut self, text: &str) {
         let text = text.replace("\r\n", "\n").replace('\r', "\n");

@@ -235,6 +235,11 @@ impl Tui {
         self.send(Request::Remember(line.to_owned()));
     }
 
+    /// `text` the conversation gave back unread, into the composer.
+    pub(crate) fn give_back(&self, text: &str) {
+        self.send(Request::GiveBack(text.to_owned()));
+    }
+
     /// The history into `file`, as the line prompt saves it.
     pub(crate) fn save(&self, file: &Path) {
         self.send(Request::Save(file.to_owned()));

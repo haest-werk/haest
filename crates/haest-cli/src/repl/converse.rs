@@ -72,7 +72,7 @@ async fn prompting(
 ) -> anyhow::Result<Hold> {
     let mut questions = anvil::questions(session).await?;
     let mut go_on = match first {
-        Some(p) => handle(session, ui, &p).await?,
+        Some(p) => handle(session, ui, prompt, &p).await?,
         None => true,
     };
     let mut guard = QuitGuard::default();
@@ -106,7 +106,9 @@ async fn prompting(
                     continue;
                 }
                 Then::Stamps(stamps) => {
-                    send(session, hold, stamps).await?;
+                    // The answers to the questions, not typed text: given
+                    // back, they are not put back.
+                    let _ = send(session, hold, stamps).await?;
                     continue;
                 }
             }
@@ -151,7 +153,7 @@ async fn prompting(
                 prompt.remember(&line);
                 // What arrived while the prompt was open came first.
                 session.idle().await;
-                let go_on = handle(session, ui, &line).await?;
+                let go_on = handle(session, ui, prompt, &line).await?;
                 *untaken = None;
                 go_on
             }

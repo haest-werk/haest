@@ -179,3 +179,19 @@ fn a_read_kept_reading_raises_nothing() {
     give_up.drawn("typed", 5);
     assert!(!give_up.gave_way());
 }
+
+/// Text given back unread opens the next read: on its own, or in front of
+/// what a read that gave way kept, a blank line between, the cursor where
+/// that left it.
+#[tokio::test]
+async fn text_given_back_opens_the_next_read_in_front_of_what_was_kept() {
+    let prompt = LinePrompt::new(None, false).unwrap();
+    prompt.give_back("typed before");
+    let kept = prompt.kept.lock().unwrap().clone();
+    assert_eq!(kept, Some(("typed before".into(), 12)));
+
+    *prompt.kept.lock().unwrap() = Some(("later".into(), 2));
+    prompt.give_back("typed before");
+    let kept = prompt.kept.lock().unwrap().clone();
+    assert_eq!(kept, Some(("typed before\n\nlater".into(), 16)));
+}

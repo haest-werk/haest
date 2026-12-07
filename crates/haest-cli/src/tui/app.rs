@@ -43,6 +43,9 @@ pub(super) enum Request {
     /// itself, `wake_on_arrival`): keys go on as during any turn, and a
     /// line it was given that the prompt never took is the next read's.
     Withdraw(oneshot::Receiver<Typed>),
+    /// Text the conversation gave back unread, sent from this prompt:
+    /// into the composer, never run (the human stopped first).
+    GiveBack(String),
     /// The slash commands Tab completes.
     Commands(Vec<String>),
     /// A line for the history.
@@ -180,6 +183,7 @@ impl<S: Screen> App<S> {
                     self.typed.push_front(typed);
                 }
             }
+            Request::GiveBack(text) => self.given_back(&text),
             Request::Commands(commands) => self.composer.set_commands(commands),
             Request::Remember(line) => self.composer.remember(&line),
             Request::Save(file) => self.composer.save(&file),
@@ -201,6 +205,30 @@ impl<S: Screen> App<S> {
                 Ok(())
             }
         }
+    }
+
+    /// The lines typed while the prompt did not read, never sent, go back
+    /// into the composer, oldest first, in front of what is written now:
+    /// none of them runs. What else waits (a Ctrl+D) stays.
+    pub(super) fn typed_back(&mut self) {
+        let mut lines = Vec::new();
+        self.typed.retain(|typed| match typed {
+            Typed::Line(line) => {
+                if !line.trim().is_empty() {
+                    lines.push(line.clone());
+                }
+                false
+            }
+            Typed::Interrupted | Typed::Eof => true,
+        });
+        self.composer.put_back(&lines.join("\n\n"));
+    }
+
+    /// `text` the conversation gave back unread (the human stopped before
+    /// any turn read it) goes into the composer, in front of what is
+    /// written now.
+    pub(super) fn given_back(&mut self, text: &str) {
+        self.composer.put_back(text);
     }
 
     /// `typed` to the prompt waiting on `tx` (the renderer draws a line

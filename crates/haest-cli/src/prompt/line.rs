@@ -294,6 +294,20 @@ impl LinePrompt {
         })
     }
 
+    /// `text` the conversation gave back unread opens the next read, in
+    /// front of what a read that gave way kept, the cursor where that left
+    /// it.
+    pub(super) fn give_back(&self, text: &str) {
+        let mut kept = self.kept.lock().unwrap();
+        *kept = Some(match kept.take() {
+            Some((line, at)) if !line.is_empty() => {
+                let front = format!("{text}\n\n");
+                (format!("{front}{line}"), at + front.len())
+            }
+            _ => (text.to_owned(), text.len()),
+        });
+    }
+
     /// `line` in the history, for the arrow keys, unless its rules skip it
     /// (the line before it again).
     pub(super) fn remember(&self, line: &str) {
