@@ -103,7 +103,8 @@ impl RuntimeInputs {
         self
     }
 
-    /// How the model calls and GenerateImage's requests are sent: the host's
+    /// How the model calls, GenerateImage's requests and WebSearch's
+    /// searches are sent: the host's
     /// own client (a gateway, a recorder; or an `Arc` of one it shares)
     /// instead of the default client. WebFetch keeps its own
     /// client, which checks every address it connects to; MCP servers keep

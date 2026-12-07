@@ -25,7 +25,7 @@ fn a_table_sets_only_what_it_names_and_writes_back_only_that() {
         "{written}"
     );
     let t = timeouts(
-        "bash = \"5m\"\nbash_max = \"1h\"\nmodel_headers = \"90s\"\nmcp_call = \"30m\"\nmcp_connect = \"2m\"\nweb_fetch = \"45s\"",
+        "bash = \"5m\"\nbash_max = \"1h\"\nmodel_headers = \"90s\"\nmcp_call = \"30m\"\nmcp_connect = \"2m\"\nweb_fetch = \"45s\"\nweb_search = \"20s\"",
     )
     .unwrap();
     let mins = |m: u64| Duration::from_secs(m * 60);
@@ -34,8 +34,8 @@ fn a_table_sets_only_what_it_names_and_writes_back_only_that() {
         (mins(5), mins(60), Duration::from_secs(90), mins(30))
     );
     assert_eq!(
-        (t.mcp_connect, t.web_fetch),
-        (mins(2), Duration::from_secs(45))
+        (t.mcp_connect, t.web_fetch, t.web_search),
+        (mins(2), Duration::from_secs(45), Duration::from_secs(20))
     );
     assert_eq!(timeouts(&toml::to_string(&t).unwrap()).unwrap(), t);
 }

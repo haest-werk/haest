@@ -1,7 +1,13 @@
-//! One guarded GET: every redirect hop checked by the net guard, and a body
-//! refused past the byte cap instead of buffered.
+//! One guarded GET: every redirect hop checked by the net guard, a body
+//! refused past the byte cap instead of buffered, and the call's interrupt
+//! and time limit. WebSearch reads its answer and keeps its time the same way.
 
-use haest_core::{error::report, tool::ToolError};
+use std::time::Duration;
+
+use haest_core::{
+    error::report,
+    tool::{ToolContext, ToolError},
+};
 use haest_http::{HttpError, Request, Response};
 use url::Url;
 
@@ -63,5 +69,22 @@ pub(crate) async fn capped_body(res: Response) -> Result<Vec<u8>, ToolError> {
             "the response passed the {MAX_BYTES}-byte limit"
         ))),
         Err(e) => Err(ToolError::Input(report(&e))),
+    }
+}
+
+/// `work`, given up when the call is interrupted ("the `what` was
+/// interrupted") or `limit` runs out ("the `what` timed out after
+/// `limit`"), each an input error the model can act on.
+pub(crate) async fn bounded<T>(
+    ctx: &ToolContext,
+    what: &str,
+    limit: Duration,
+    work: impl Future<Output = Result<T, ToolError>>,
+) -> Result<T, ToolError> {
+    tokio::select! {
+        _ = ctx.cancel().cancelled() => Err(ToolError::Input(format!("the {what} was interrupted"))),
+        done = tokio::time::timeout(limit, work) => done.unwrap_or_else(|_| {
+            Err(ToolError::Input(format!("the {what} timed out after {limit:?}")))
+        }),
     }
 }

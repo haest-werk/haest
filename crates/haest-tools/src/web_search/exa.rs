@@ -3,17 +3,18 @@
 //! (<https://exa.ai/docs/reference/search>); its error envelope
 //! (`requestId`, `error`, `tag`) is <https://exa.ai/docs/reference/error-codes>.
 
-use std::fmt::Write as _;
+use std::{fmt::Write as _, ops::RangeInclusive};
 
 use haest_core::{__private::real_cost, error::report, tool::ToolError};
 use haest_http::{__private::join_path, HttpClient, Request, check_endpoint_url};
 use serde::Deserialize;
 use serde_json::json;
 
+use super::without_key;
 use crate::web_fetch::capped_body;
 
-/// The most results Exa's search takes in one request, and the fewest.
-const EXA_RESULTS: (u32, u32) = (1, 100);
+/// How many results Exa's search takes in one request.
+const EXA_RESULTS: RangeInclusive<u32> = 1..=100;
 
 /// How much of an error body that is not Exa's envelope (a gateway's page)
 /// the model reads.
@@ -21,7 +22,7 @@ const REASON_CHARS: usize = 300;
 
 /// `max_results` as Exa takes it: 1 to 100.
 pub(super) fn results_sent(max_results: u32) -> u32 {
-    max_results.clamp(EXA_RESULTS.0, EXA_RESULTS.1)
+    max_results.clamp(*EXA_RESULTS.start(), *EXA_RESULTS.end())
 }
 
 /// Exa's answer to a search: the parts haest reads.
@@ -69,7 +70,10 @@ struct Refusal {
 }
 
 /// Send one search for `query` (`POST` to `search` under `base_url`, the key
-/// in `x-api-key`) and read Exa's answer.
+/// in `x-api-key`) and read Exa's answer. Every copy of the key comes out of
+/// the answer's text before anything reads it: a refusal, a result, a notice
+/// and a warning never say it, and a refusal cut short never leaves a piece
+/// of it at the edge.
 ///
 /// # Errors
 ///
@@ -98,23 +102,22 @@ pub(super) async fn search(
         .await
         .map_err(|e| ToolError::Failed(format!("no answer from Exa: {}", report(&e))))?;
     let (status, ok) = (res.status, res.is_success());
-    let answer = capped_body(res).await?;
+    let body = capped_body(res).await?;
+    // `<redacted>` holds no quote or backslash, so JSON stays JSON.
+    let answer = without_key(String::from_utf8_lossy(&body).into_owned(), api_key);
     if !ok {
         return Err(refusal(status, &answer));
     }
-    serde_json::from_slice(&answer)
+    serde_json::from_str(&answer)
         .map_err(|e| ToolError::Failed(format!("Exa's answer is not a search result: {e}")))
 }
 
 /// Exa's refusal: its status, its tag, and its words (or the start of a
 /// body that is not its envelope).
-fn refusal(status: u16, body: &[u8]) -> ToolError {
-    let envelope: Refusal = serde_json::from_slice(body).unwrap_or_default();
+fn refusal(status: u16, body: &str) -> ToolError {
+    let envelope: Refusal = serde_json::from_str(body).unwrap_or_default();
     let reason = envelope.error.unwrap_or_else(|| {
-        let text: String = String::from_utf8_lossy(body)
-            .chars()
-            .take(REASON_CHARS)
-            .collect();
+        let text: String = body.chars().take(REASON_CHARS).collect();
         match text.trim() {
             "" => "no reason given".into(),
             text => text.into(),

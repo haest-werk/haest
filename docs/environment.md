@@ -110,8 +110,8 @@ first printed it runs in the renewal's place (a refresh token that was
 revoked never comes back); when that fails too, the call fails naming the
 variable and why. A key is checked when its command has finished, so a
 renewal that hangs past the expiry never hands out the expired key.
-GenerateImage reads its key when the conversation starts, so it does not
-see a renewal.
+GenerateImage and WebSearch read their keys once, when the conversation
+starts, so neither sees a renewal.
 
 #### When a command fails
 
@@ -156,8 +156,8 @@ environment: see [`${NAME}` in config files](#name-in-config-files).
 
 ### Proxy variables: not read for model requests
 
-A model request goes straight to the provider's endpoint, and so does
-WebFetch. For them `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` (in
+A model request goes straight to the provider's endpoint, and so do
+WebFetch and WebSearch (Exa's endpoint). For them `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` (in
 either case) and the operating system's proxy settings are not read, so your
 shell never sends a provider key through a proxy. To reach a provider
 through a gateway, point its endpoint override (`ANTHROPIC_BASE_URL`, a

@@ -31,28 +31,31 @@ use haest_http::{
 };
 use serde_json::{Value, json};
 
-use crate::canonical::pick;
+use crate::{canonical::pick, web_fetch::bounded};
 
 mod exa;
 
 /// Exa's API; `/search` goes under it.
 const EXA_URL: &str = "https://api.exa.ai";
 
-/// How long one search may take, the answer's body included.
-const SEARCH_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long one WebSearch call may take, the answer's body included, unless
+/// the tool says otherwise ([`WebSearchTool::with_timeout`]).
+pub const WEB_SEARCH_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The WebSearch tool (`WebSearch`, kind `web.search`, read-only): one web
 /// search through Exa, on the host's Exa key.
 ///
 /// Input: `query`. One `POST /search` to Exa (its balanced `auto` search,
 /// each result's highlights: the passages that match the query best), at
-/// most [`max_results`](Self::with_max_results) results, and 30 seconds.
-/// The model reads each result's title, URL, date when Exa knows it, and
-/// highlights, and Exa's notices about how it searched; Exa's warnings about
-/// the request go to the diagnostic log ([`ToolServices::debug`]). Exa's
-/// refusal (an HTTP error status) or no answer is a [`ToolError::Failed`]
-/// with Exa's own words, the key never in them; an interrupt or the timeout
-/// is a [`ToolError::Input`].
+/// most [`max_results`](Self::with_max_results) results, and
+/// [`WEB_SEARCH_TIMEOUT`] unless [`with_timeout`](Self::with_timeout) says
+/// otherwise. The model reads each result's title, URL, date when Exa knows
+/// it, and highlights, and Exa's notices about how it searched; Exa's
+/// warnings about the request go to the diagnostic log
+/// ([`ToolServices::debug`]). Exa's refusal (an HTTP error status) or no
+/// answer is a [`ToolError::Failed`] with Exa's own words; an interrupt or
+/// the timeout is a [`ToolError::Input`]. No result, notice, warning or
+/// error ever shows the key.
 ///
 /// Its Debug output shows neither the key nor a credential in the base URL.
 ///
@@ -106,19 +109,23 @@ pub struct WebSearchTool {
     base_url: String,
     /// The most results one search asks for and shows.
     max_results: u32,
+    /// How long one search may take.
+    timeout: Duration,
     /// The client every search goes through.
     http: HttpClientRef,
 }
 
 impl WebSearchTool {
     /// WebSearch on the host's Exa key: Exa's own endpoint, haest's cap of
-    /// results a search ([`WebSearchOptions::new`]'s `max_results`), the
-    /// shared [`ReqwestClient::new`] (built on the first search, never here).
+    /// results a search ([`WebSearchOptions::new`]'s `max_results`),
+    /// [`WEB_SEARCH_TIMEOUT`], the shared [`ReqwestClient::new`] (built on
+    /// the first search, never here).
     pub fn new(api_key: impl Into<String>) -> Self {
         Self {
             api_key: api_key.into(),
             base_url: EXA_URL.into(),
             max_results: WebSearchOptions::default().max_results,
+            timeout: WEB_SEARCH_TIMEOUT,
             http: ReqwestClient::new().into(),
         }
     }
@@ -142,6 +149,14 @@ impl WebSearchTool {
         self
     }
 
+    /// A WebSearch call gives up after `timeout`, in place of
+    /// [`WEB_SEARCH_TIMEOUT`].
+    #[must_use]
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
     /// Send every search through `http`: the client itself, or a handle the
     /// host shares.
     #[must_use]
@@ -151,8 +166,8 @@ impl WebSearchTool {
     }
 }
 
-/// `text` with every copy of `key` replaced: Exa's words, or an HTTP
-/// error's, may say again what the request carried.
+/// `text` with every copy of `key` replaced: Exa's answer, or an HTTP
+/// error's words, may say again what the request carried.
 fn without_key(text: String, key: &str) -> String {
     if key.is_empty() {
         text
@@ -169,6 +184,7 @@ impl fmt::Debug for WebSearchTool {
             .field("api_key", &REDACTED)
             .field("base_url", &UrlDebug(&self.base_url))
             .field("max_results", &self.max_results)
+            .field("timeout", &self.timeout)
             .finish_non_exhaustive()
     }
 }
@@ -214,13 +230,9 @@ impl Tool for WebSearchTool {
             query,
             self.max_results,
         );
-        let answer = tokio::select! {
-            _ = ctx.cancel().cancelled() => Err(ToolError::Input("the search was interrupted".into())),
-            done = tokio::time::timeout(SEARCH_TIMEOUT, search) => done.unwrap_or_else(|_| {
-                Err(ToolError::Input(format!("the search timed out after {SEARCH_TIMEOUT:?}")))
-            }),
-        };
-        let answer = answer.map_err(|e| e.map_message(|m| without_key(m, &self.api_key)))?;
+        let answer = bounded(ctx, "search", self.timeout, search)
+            .await
+            .map_err(|e| e.map_message(|m| without_key(m, &self.api_key)))?;
         for warning in answer.warnings() {
             ctx.services()
                 .debug(&format!("WebSearch: Exa warns: {warning}"));

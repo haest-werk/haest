@@ -597,8 +597,9 @@ Elsewhere:
   (see [The `claude` profile](../README.md#the-claude-profile)).
 - On OpenRouter, a model's reasoning can arrive in one piece just before
   its answer instead of streaming, whenever haest sends OpenRouter's own web
-  search tool (`openrouter:web_search`, sent for any engine
-  [`web_search`](settings.md#web_search) names; seen with `native`, which
+  search tool (`openrouter:web_search`, sent for every engine
+  [`web_search`](settings.md#web_search) names except `exa` with an Exa
+  key; seen with `native`, which
   the `claude` profile sets). OpenRouter holds the reasoning back while that
   tool is in the request; with `web_search = "off"` the same model streams
   it (DeepSeek v4.1 flash, 2026-12-07: 1 piece with the tool, 58 without).

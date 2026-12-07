@@ -3,19 +3,23 @@
 //! one the host could not read it has no search at all (RS-INT-11). Only the
 //! HTTP client is a fake: the provider and the tool are the real ones.
 
-use std::{path::Path, sync::Arc};
+use std::{path::Path, sync::Arc, time::Duration};
 
 use haest_core::{
     KeySource, KeySourceRef, LoopEvent,
     fs::{Fs, MemFs},
     provider::WebSearchEngine,
 };
-use haest_providers::testing::{FakeHttp, FakeReply, chat_sse};
-use haest_settings::Settings;
+use haest_providers::testing::{FakeHttp, FakeReply, chat_sse, typed_sse};
+use haest_settings::{Settings, TimeoutSettings};
 use serde_json::{Value, json};
 
 use super::hardcoded;
-use crate::{BuildOptions, Runtime, RuntimeInputs, World, build, testkit::Deny, testkit::Recorded};
+use crate::{
+    BuildOptions, Runtime, RuntimeInputs, World, build,
+    testkit::{Deny, Recorded},
+    web_search::{Search, web_search},
+};
 
 const EXA_KEY: &str = "exa-runtime-key-0123456789";
 
@@ -72,21 +76,22 @@ async fn conversation(
         .unwrap()
 }
 
-/// The OpenRouter key and, when `exa` is, the Exa key.
+/// The OpenRouter and Anthropic keys and, when `exa` is, the Exa key.
 fn keys(exa: bool) -> KeySourceRef {
     KeySourceRef::new(move |name: &str| match name {
-        "OPENROUTER_API_KEY" => Some("k".to_string()),
+        "OPENROUTER_API_KEY" | "ANTHROPIC_API_KEY" => Some("k".to_string()),
         "EXA_API_KEY" if exa => Some(EXA_KEY.to_string()),
         _ => None,
     })
 }
 
-/// Each entry of a model request's `tools`: a function's name, else its type.
+/// Each entry of a model request's `tools`: a tool's name (Chat
+/// Completions' `function.name`, the Messages API's `name`), else its type.
 fn tools_sent(body: &Value) -> Vec<String> {
     (body["tools"].as_array().into_iter().flatten())
-        .map(|t| match t["type"].as_str() {
-            Some("function") => t["function"]["name"].as_str().unwrap_or("").to_string(),
-            other => other.unwrap_or("").to_string(),
+        .map(|t| {
+            let name = t["function"]["name"].as_str().or(t["name"].as_str());
+            name.or(t["type"].as_str()).unwrap_or("").to_string()
         })
         .collect()
 }
@@ -135,19 +140,50 @@ async fn exa_without_a_key_keeps_openrouters_server_tool_as_before() {
     );
 }
 
-/// Another engine never runs on haest's side, an Exa key or not.
+/// Every engine but `exa` (`auto` included, and any engine added later)
+/// stays OpenRouter's server tool under its own name, an Exa key or not:
+/// none of them bills the Exa account.
 #[tokio::test]
-async fn another_engine_with_an_exa_key_still_sends_the_server_tool() {
-    let native = Settings {
-        web_search: Some(WebSearchEngine::Native),
-        ..hardcoded()
+async fn every_other_engine_with_an_exa_key_still_sends_the_server_tool() {
+    let mut wrong = Vec::new();
+    let others = (WebSearchEngine::ALL.iter()).filter(|e| **e != WebSearchEngine::Exa);
+    for engine in others {
+        let settings = Settings {
+            web_search: Some(*engine),
+            ..hardcoded()
+        };
+        let http = FakeHttp::new([answered()]);
+        let mut rt = conversation(settings, keys(true), &Arc::new(MemFs::new()), &http).await;
+        let outcome = rt.human_turn("hi", &mut |_: LoopEvent| {}).await;
+        assert_eq!(outcome.error, None, "{engine:?}: {outcome:?}");
+        let body = http.requests()[0].json_body();
+        let tools = tools_sent(&body);
+        let server = (body["tools"].as_array().into_iter().flatten())
+            .find(|t| t["type"] == "openrouter:web_search");
+        let engine_sent = server.map(|t| t["parameters"]["engine"].clone());
+        if tools.contains(&"WebSearch".to_string()) || engine_sent != Some(json!(engine.as_str())) {
+            wrong.push(format!(
+                "{engine:?}: tools {tools:?}, server engine {engine_sent:?}"
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// `timeouts.web_search` reaches the WebSearch an Exa key builds.
+#[test]
+fn web_search_is_held_to_its_timeout_setting() {
+    let settings = Settings {
+        timeouts: TimeoutSettings {
+            web_search: Duration::from_secs(20),
+            ..TimeoutSettings::default()
+        },
+        ..exa_on()
     };
-    let (tools, _) = first_tools(native, keys(true)).await;
-    assert!(!tools.contains(&"WebSearch".to_string()), "{tools:?}");
-    assert!(
-        tools.contains(&"openrouter:web_search".to_string()),
-        "{tools:?}"
-    );
+    let search = web_search(&settings, &*keys(true)).unwrap();
+    let shown = format!("{search:?}");
+    assert!(matches!(search, Search::Exa(_)), "{shown}");
+    assert!(shown.contains("timeout: 20s"), "{shown}");
 }
 
 /// The Exa key's source is set but failed (its command exited 3).
@@ -221,4 +257,53 @@ async fn a_turn_searches_through_exa_and_the_key_stays_out_of_the_transcript_and
         "the log was read: {told:?}"
     );
     assert!(told.iter().all(|t| !t.contains(EXA_KEY)), "{told:?}");
+}
+
+/// Anthropic's stream of a WebSearch call, then of the answer "done".
+fn anthropic_turn() -> [FakeReply; 2] {
+    let start =
+        |block: Value| json!({"type": "content_block_start", "index": 0, "content_block": block});
+    let delta = |d: Value| json!({"type": "content_block_delta", "index": 0, "delta": d});
+    let reply = |block: Value, d: Value, stop: &str| {
+        FakeReply::sse(typed_sse(&[
+            json!({"type": "message_start", "message": {"model": "claude", "usage": {"input_tokens": 10}}}),
+            start(block),
+            delta(d),
+            json!({"type": "content_block_stop", "index": 0}),
+            json!({"type": "message_delta", "delta": {"stop_reason": stop}, "usage": {"output_tokens": 1}}),
+            json!({"type": "message_stop"}),
+        ]))
+    };
+    let call = json!({"type": "tool_use", "id": "toolu_1", "name": "WebSearch", "input": {}});
+    let query = json!({"type": "input_json_delta", "partial_json": "{\"query\":\"rust 1.95\"}"});
+    let text = json!({"type": "text_delta", "text": "done"});
+    [
+        reply(call, query, "tool_use"),
+        reply(json!({"type": "text", "text": ""}), text, "end_turn"),
+    ]
+}
+
+/// WebSearch on a model OpenRouter does not serve: the server tool never
+/// reaches one, WebSearch does.
+#[tokio::test]
+async fn exa_with_a_key_searches_on_an_anthropic_model_too() {
+    let [call, answer] = anthropic_turn();
+    let http = FakeHttp::new([call, exa_answer(), answer]);
+    let settings = Settings {
+        model_spec: "anthropic:claude-haiku-5-5".into(),
+        ..exa_on()
+    };
+    let mut rt = conversation(settings, keys(true), &Arc::new(MemFs::new()), &http).await;
+    let outcome = rt
+        .human_turn("what is new in rust?", &mut |_: LoopEvent| {})
+        .await;
+    assert_eq!(outcome.error, None, "{outcome:?}");
+    let sent = http.requests();
+    assert_eq!(sent.len(), 3, "a model call, the search, a model call");
+    assert!(sent[0].url.contains("anthropic"), "{}", sent[0].url);
+    let tools = tools_sent(&sent[0].json_body());
+    assert!(tools.contains(&"WebSearch".to_string()), "{tools:?}");
+    assert_eq!(sent[1].url, "https://api.exa.ai/search");
+    let next = sent[2].json_body().to_string();
+    assert!(next.contains("https://blog.rust-lang.test/1.95"), "{next}");
 }

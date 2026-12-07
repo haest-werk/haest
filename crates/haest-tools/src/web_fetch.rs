@@ -26,8 +26,8 @@ use crate::{
     net_guard::{ResolveRef, SystemResolve, host_port},
     read::media_output,
 };
-pub(crate) use get::capped_body;
 use get::guarded_get;
+pub(crate) use get::{bounded, capped_body};
 
 mod get;
 mod http;
@@ -292,13 +292,7 @@ impl Tool for WebFetchTool {
             let (res, at) = guarded_get(&url, &self.net).await?;
             to_output(&at, res, ctx).await
         };
-        let wait = self.net.timeout;
-        tokio::select! {
-            _ = ctx.cancel().cancelled() => Err(ToolError::Input("the fetch was interrupted".into())),
-            done = tokio::time::timeout(wait, fetch) => done.unwrap_or_else(|_| {
-                Err(ToolError::Input(format!("the fetch timed out after {wait:?}")))
-            }),
-        }
+        bounded(ctx, "fetch", self.net.timeout, fetch).await
     }
 }
 

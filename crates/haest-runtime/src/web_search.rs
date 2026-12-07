@@ -46,8 +46,9 @@ pub(crate) struct NoSearch(String);
 
 /// The web search `s.web_search` asks for: with `exa` and an Exa key the host
 /// answers (`EXA_API_KEY`), WebSearch on haest's side, with haest's cap of
-/// results a search; with `exa` and no key, or any other engine,
-/// OpenRouter's server tool, as before. No other engine asks for the key.
+/// results a search and `timeouts.web_search`; with `exa` and no key, or any
+/// other engine, OpenRouter's server tool, as before. No other engine asks
+/// for the key.
 ///
 /// # Errors
 ///
@@ -61,7 +62,7 @@ pub(crate) fn web_search(s: &Settings, keys: &dyn KeySource) -> Result<Search, N
         return Ok(Search::Server(opts));
     }
     Ok(match read_key(keys, EXA_KEY).map_err(NoSearch)? {
-        Some(key) => Search::Exa(WebSearchTool::new(key).with_max_results(opts.max_results)),
+        Some(key) => Search::Exa(WebSearchTool::new(key).with_timeout(s.timeouts.web_search)),
         None => Search::Server(opts),
     })
 }

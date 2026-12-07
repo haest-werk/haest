@@ -339,10 +339,13 @@ below).
   OpenRouter's server tool as before, and every other engine (`auto`
   included) is unchanged. A key that is set but cannot be read (its
   `_COMMAND` fails) leaves the conversation with no web search and a
-  warning saying why; OpenRouter's Exa never stands in. haest-tools:
+  warning saying why; OpenRouter's Exa never stands in. One search may
+  take `timeouts.web_search` (default `"30s"`, new). haest-tools:
   `WebSearchTool` (`new`, `with_base_url`, `with_max_results`,
-  `with_http`), kind `web.search`, read-only, for a host's own list.
-  haest-acp draws it as a search titled with its query.
+  `with_timeout`, `with_http`) and `WEB_SEARCH_TIMEOUT`, kind
+  `web.search`, read-only, for a host's own list. haest-settings:
+  `TimeoutSettings::web_search`. haest-acp draws it as a search titled
+  with its query.
 
 ### Breaking changes
 
@@ -350,8 +353,15 @@ below).
   environment (or answered by a host's `KeySource`) now searches through
   Exa on that key, billed to its Exa account, where it was OpenRouter's
   server tool, billed by OpenRouter (Added, above). With no Exa key it is
-  as before. To keep OpenRouter's Exa, leave `EXA_API_KEY` out of haest's
-  environment.
+  as before. To keep OpenRouter's Exa, leave all four of the key's places
+  out of haest's environment: `HAEST_EXA_API_KEY`,
+  `HAEST_EXA_API_KEY_COMMAND`, `EXA_API_KEY` and `EXA_API_KEY_COMMAND`. An
+  empty value does not opt out: it counts as unset, so `HAEST_EXA_API_KEY=`
+  does not hide an `EXA_API_KEY` set beside it.
+- haest-settings: `TimeoutSettings` gains `web_search` (Added, above). To
+  adapt: a struct literal that names every field adds it (`web_search:
+  Duration::from_secs(30)` for the default), or ends with
+  `..TimeoutSettings::default()`.
 - haest-core: `SubagentCaps::budgets` is a `SubagentBudgets` (`Off`,
   `Capped`, `Main`), where it was a `bool`: `true` is `Capped`, `false` is
   `Off`. `SubagentCaps` gains `resumes: u32`; a struct literal that lists

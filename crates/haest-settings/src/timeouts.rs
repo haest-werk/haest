@@ -24,6 +24,7 @@ use crate::units::{de_duration, de_duration_or_off, duration_or_off_text, durati
 /// mcp_connect   = "15s"   # an MCP server's start, and again its tool list
 /// mcp_call      = "10m"   # one call to an MCP server's tool
 /// web_fetch     = "30s"   # one WebFetch call, redirects and body included
+/// web_search    = "30s"   # one WebSearch call (web_search = "exa" with an Exa key)
 ///
 /// [timeouts.javascript]
 /// code      = "10m"    # a Code tool run, the tools it calls included
@@ -93,6 +94,12 @@ pub struct TimeoutSettings {
     /// included. Default 30 seconds.
     #[serde(deserialize_with = "de_duration")]
     pub web_fetch: Duration,
+    /// How long one WebSearch call may take, Exa's answer included: the
+    /// tool `web_search = "exa"` runs on haest's side when the host has an
+    /// Exa key. OpenRouter's server search is the model call's, timed with
+    /// it. Default 30 seconds.
+    #[serde(deserialize_with = "de_duration")]
+    pub web_search: Duration,
     /// haest's JavaScript: the Code tool, the sandbox `js` command, mod
     /// files.
     pub javascript: JsTimeouts,
@@ -110,6 +117,7 @@ impl Default for TimeoutSettings {
             mcp_connect: Duration::from_secs(15),
             mcp_call: Duration::from_secs(10 * 60),
             web_fetch: Duration::from_secs(30),
+            web_search: Duration::from_secs(30),
             javascript: JsTimeouts::default(),
         }
     }
@@ -226,6 +234,7 @@ impl Serialize for TimeoutSettings {
                 ("mcp_connect", t(self.mcp_connect), t(d.mcp_connect)),
                 ("mcp_call", t(self.mcp_call), t(d.mcp_call)),
                 ("web_fetch", t(self.web_fetch), t(d.web_fetch)),
+                ("web_search", t(self.web_search), t(d.web_search)),
             ],
             Some(("javascript", &self.javascript, &d.javascript)),
         )

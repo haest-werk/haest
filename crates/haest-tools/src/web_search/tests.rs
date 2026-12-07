@@ -6,7 +6,10 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use haest_core::tool::{Tool, ToolError, ToolOutput, ToolServices};
-use haest_http::testing::{Respond, Server};
+use haest_http::{
+    __private::REDACTED,
+    testing::{Respond, Server},
+};
 use serde_json::{Value, json};
 
 use super::WebSearchTool;
@@ -142,6 +145,23 @@ async fn an_http_error_is_a_tool_error_with_exas_words_and_never_the_key() {
     }
 }
 
+/// A body that is not Exa's envelope is cut to its first 300 characters: the
+/// key comes out before the cut, so no piece of it is left at the edge.
+#[tokio::test]
+async fn a_key_across_the_cut_of_a_body_that_is_not_exas_never_shows() {
+    let page = format!("{}{KEY} and more of the gateway's page", "a".repeat(290));
+    let server = Server::start([Respond::WithHeaders(502, vec![], page)]);
+    let err = search(&tool(&server), "q").await.unwrap_err();
+    let ToolError::Failed(text) = &err else {
+        panic!("an HTTP error is a failed call: {err:?}");
+    };
+    assert!(!text.contains(&KEY[..10]), "a piece of the key in {text}");
+    assert!(
+        text.contains(&format!("aaaa{REDACTED}")),
+        "the key's place in {text}"
+    );
+}
+
 #[tokio::test]
 async fn no_answer_is_a_tool_error_without_the_key() {
     let server = Server::start([Respond::Close]);
@@ -184,6 +204,31 @@ async fn a_notice_reaches_the_model_and_a_warning_only_the_log() {
     );
 }
 
+/// A notice, a warning or a result that says the key again: neither the
+/// model nor the log reads it.
+#[tokio::test]
+async fn the_key_in_an_answer_reaches_neither_the_model_nor_the_log() {
+    let mut reply: Value = serde_json::from_str(&answer(1)).unwrap();
+    reply["results"][0]["highlights"] = json!([format!("a page that quotes {KEY}")]);
+    reply["notices"] = json!([{"message": format!("NOTICE-TEXT for {KEY}")}]);
+    reply["warnings"] = json!([{"message": format!("WARNING-TEXT for {KEY}")}]);
+    let server = Server::start([Respond::With(200, reply.to_string())]);
+    let lines = Arc::new(Lines::default());
+    let ctx = shut_ctx().with_services(lines.clone());
+    let out = tool(&server)
+        .execute(input(json!({"query": "q"})), &ctx)
+        .await
+        .unwrap();
+    assert!(out.content.contains("NOTICE-TEXT"), "{}", out.content);
+    assert!(!out.content.contains(KEY), "{}", out.content);
+    let logged = lines.0.lock().unwrap().clone();
+    assert!(
+        logged.iter().any(|l| l.contains("WARNING-TEXT")),
+        "{logged:?}"
+    );
+    assert!(!logged.iter().any(|l| l.contains(KEY)), "{logged:?}");
+}
+
 #[tokio::test]
 async fn an_empty_query_is_refused_before_anything_is_sent() {
     let server = Server::start([Respond::With(200, answer(1))]);
@@ -202,6 +247,26 @@ async fn an_interrupt_ends_a_search_that_hangs() {
         .await
         .unwrap_err();
     assert!(matches!(err, ToolError::Input(_)), "{err:?}");
+}
+
+/// A search gives up at its timeout: the one it was given, else
+/// WEB_SEARCH_TIMEOUT.
+#[tokio::test]
+async fn a_search_that_never_answers_times_out_at_its_timeout() {
+    let shown = format!("{:?}", WebSearchTool::new(KEY));
+    assert!(shown.contains("timeout: 30s"), "{shown}");
+    let server = Server::start([Respond::Never]);
+    let short = std::time::Duration::from_millis(50);
+    let started = std::time::Instant::now();
+    let err = search(&tool(&server).with_timeout(short), "q")
+        .await
+        .unwrap_err();
+    assert!(started.elapsed() >= short);
+    match err {
+        // The limit it names tells a timeout from an interrupt.
+        ToolError::Input(why) => assert!(why.contains("50ms"), "{why}"),
+        other => panic!("not a timeout: {other:?}"),
+    }
 }
 
 #[test]
