@@ -87,6 +87,22 @@ fn piled(c: char, escaped: bool, marks: &mut usize) -> bool {
     }
 }
 
+/// The command an ask holds beside its description, as a front end shows
+/// it: its preview, unless it has none or it is the description. What a
+/// shell reads as no part of a word ([`SHELL_BLANKS`]) at either end is
+/// cut off; a no-break space or a `\r` at the end of a command stays, as
+/// a shell reads it as part of the last word (`rm -rf ./build\r` removes
+/// `./build\r`).
+#[must_use]
+pub fn command_beside<'p>(preview: &'p str, description: &str) -> Option<&'p str> {
+    let command = preview.trim_matches(SHELL_BLANKS);
+    let said = description.trim_matches(SHELL_BLANKS);
+    (!command.is_empty() && command != said).then_some(command)
+}
+
+/// What splits a shell's words and lines: a space, a tab and a newline.
+const SHELL_BLANKS: [char; 3] = [' ', '\t', '\n'];
+
 /// The line for a call an earlier ALWAYS let through without asking: the
 /// ask's tool name and description, which may hold the command, as
 /// [`approval_preview`]. Each part is counted before it is escaped: an

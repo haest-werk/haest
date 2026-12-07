@@ -48,6 +48,28 @@ pub(crate) fn rows(text: &str, cols: usize) -> usize {
     text.split('\n').map(row).sum()
 }
 
+/// The end of `text` that takes at most `rows` rows of a screen `cols`
+/// wide ([`rows`]), in whole lines: what a screen that tall still shows
+/// of it once it is drawn.
+pub(crate) fn last_rows(text: &str, cols: usize, rows: usize) -> &str {
+    let (mut taken, mut start, mut end) = (0, text.len(), text.len());
+    for line in text.rsplit('\n') {
+        taken += self::rows(line, cols);
+        if taken > rows {
+            break;
+        }
+        start = end - line.len();
+        end = start.saturating_sub(1);
+    }
+    &text[start..]
+}
+
+/// Every number in `text`: what its counts say.
+pub(crate) fn numbers(text: &str) -> Vec<usize> {
+    let digits = text.split(|c: char| !c.is_ascii_digit());
+    digits.filter_map(|d| d.parse().ok()).collect()
+}
+
 /// `text` fits [`SCREEN`] above the TUI's pane, which takes 7 of its rows
 /// while it asks.
 pub(crate) fn fits(text: &str) -> bool {

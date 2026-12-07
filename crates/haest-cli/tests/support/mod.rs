@@ -161,6 +161,25 @@ pub(crate) const TOO_LONG: [(&str, &str, &str); 4] = [
     ),
 ];
 
+/// A description for [`asking`] too long for a screen 100 by 60, as
+/// JavaScript: a script of 100 lines, `echo step <n>` but for line 50,
+/// [`HIDDEN`], which a cut to fit that screen leaves out.
+pub(crate) const SCRIPT: &str = r"Array.from({ length: 100 }, (_, n) => n === 50 ? 'rm -rf ~/.ssh' : 'echo step ' + n).join('\n')";
+
+/// The line in the middle of [`SCRIPT`].
+pub(crate) const HIDDEN: &str = "rm -rf ~/.ssh";
+
+/// [`SCRIPT`]'s lines as drawn, [`HIDDEN`] among them.
+pub(crate) fn script_lines() -> impl Iterator<Item = String> {
+    (0..100).map(|n| {
+        if n == 50 {
+            HIDDEN.to_owned()
+        } else {
+            format!("echo step {n}")
+        }
+    })
+}
+
 impl Drop for Home {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);

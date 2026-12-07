@@ -16,10 +16,11 @@ use std::{
 use haest::wire::{AskKind, Outbound};
 use serde_json::{Value, json};
 use support::{
-    ControlDir, FakeModel, Home, LOCAL_KEY, Reply, TOO_LONG, asking, bash,
+    ControlDir, FakeModel, HIDDEN, Home, LOCAL_KEY, Reply, SCRIPT, TOO_LONG, asking, bash,
     pty::{Pty, sized},
     reaped::Reaped,
-    two_ways::screen::{COLS, ROWS, emulated},
+    script_lines,
+    two_ways::screen::{COLS, ROWS, Screen, emulated},
     ty,
 };
 
@@ -214,35 +215,8 @@ fn the_terminal_answers_and_the_peer_is_told() {
 #[test]
 fn a_mods_ask_shows_where_its_description_starts_and_ends() {
     for (i, (description, start, end)) in TOO_LONG.into_iter().enumerate() {
-        let home = Home::new(&format!("ask-too-long-{i}"));
-        home.with_mod("ask.js", &asking(description));
-        let model = FakeModel::new([bash("ls"), Reply::Text("done".into())]);
-        home.serve(&model);
-        let (pty, pty_end) = sized(COLS, ROWS);
-        let args = [
-            "-p",
-            "list the files",
-            "-m",
-            "local:m",
-            "--workspace",
-            "real",
-            "--tools",
-            "bash",
-            "--mods",
-        ];
-        let on_the_terminal = || Stdio::from(pty_end.try_clone().unwrap());
-        let _child = Reaped(
-            home.command(&args)
-                .env(LOCAL_KEY.0, LOCAL_KEY.1)
-                .stdin(on_the_terminal())
-                .stdout(on_the_terminal())
-                .stderr(on_the_terminal())
-                .spawn()
-                .unwrap(),
-        );
-        let drawn = pty.wait_for(Duration::from_secs(30), |s| s.contains(ASKED));
-        assert!(drawn, "the terminal never asked:\n{}", pty.screen());
-        let screen = emulated(&pty.bytes()).screen().contents();
+        let bytes = asked_with(&format!("ask-too-long-{i}"), description);
+        let screen = emulated(&bytes).screen().contents();
         for shown in ["Allow Bash?", start, end] {
             assert!(
                 screen.contains(shown),
@@ -250,6 +224,54 @@ fn a_mods_ask_shows_where_its_description_starts_and_ends() {
             );
         }
     }
+}
+
+/// A mod's ask too long for the screen ([`SCRIPT`]) is drawn whole above
+/// what fits: every line of it, the one a cut leaves out ([`HIDDEN`])
+/// too, is in the terminal's scrollback when it is asked.
+#[test]
+fn a_mods_ask_too_long_for_the_screen_is_drawn_whole_above_it() {
+    let bytes = asked_with("ask-whole-above", SCRIPT);
+    let screen = emulated(&bytes).screen().contents();
+    assert!(!screen.contains(HIDDEN), "nothing is cut:\n{screen}");
+    let all = Screen::of(&bytes).text();
+    for line in script_lines() {
+        assert!(all.contains(&line), "{line} is drawn nowhere:\n{all}");
+    }
+}
+
+/// What the terminal was sent by the time it asked a mod's ask with
+/// `description` (JavaScript, [`asking`]) at a print run in home `name`.
+fn asked_with(name: &str, description: &str) -> Vec<u8> {
+    let home = Home::new(name);
+    home.with_mod("ask.js", &asking(description));
+    let model = FakeModel::new([bash("ls"), Reply::Text("done".into())]);
+    home.serve(&model);
+    let (pty, pty_end) = sized(COLS, ROWS);
+    let args = [
+        "-p",
+        "list the files",
+        "-m",
+        "local:m",
+        "--workspace",
+        "real",
+        "--tools",
+        "bash",
+        "--mods",
+    ];
+    let on_the_terminal = || Stdio::from(pty_end.try_clone().unwrap());
+    let _child = Reaped(
+        home.command(&args)
+            .env(LOCAL_KEY.0, LOCAL_KEY.1)
+            .stdin(on_the_terminal())
+            .stdout(on_the_terminal())
+            .stderr(on_the_terminal())
+            .spawn()
+            .unwrap(),
+    );
+    let drawn = pty.wait_for(Duration::from_secs(30), |s| s.contains(ASKED));
+    assert!(drawn, "the terminal never asked:\n{}", pty.screen());
+    pty.bytes()
 }
 
 /// `y`, then Ctrl+D, at the question answers nothing: Ctrl+D means leave,

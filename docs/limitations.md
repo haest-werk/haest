@@ -566,18 +566,22 @@ Approval asks:
   either end of it shows apart from it. It does not say how many of each
   kind it holds, nor their order inside it, and a combining mark between
   two characters of padding is counted among them, named by its escape.
-- At the terminal (the question, in line mode or the TUI's pane,
-  `haest attach`, and the lines that deny an ask, say it waits, show it
-  to a watcher, or tell of a call an ALWAYS let through), an ask's tool
-  name, description or command too long for the screen shows its start
-  and its end, with how much is left out between them counted on a line
-  of its own: `⟨412 more lines⟩`, `⟨8931 more characters⟩`. The
-  question takes its rows from the size of the terminal it is asked on,
-  when it is asked; the other lines fit 80 by 24. The middle shows
-  nowhere at the terminal: an ask too long to read there is one to deny,
-  or to read in an editor's permission dialog, which shows it whole. A
-  question a watcher draws (`haest ctl events`) is cut to the asking
-  terminal's size, not the watcher's.
+- At the terminal (the question, in line mode or the TUI's pane, and
+  `haest attach`), an ask's tool name, description or command too long
+  for the screen is drawn whole first, where the terminal's scrollback
+  keeps it, then again with its start and its end, how much is left out
+  between them counted on a line of its own:
+  `⟨412 more lines, 9120 characters, shown above⟩`. Drawn whole, an ask
+  takes 500 rows at most, so a longer one is cut there too (`shown above
+  in part`), and its middle shows nowhere at the terminal: an ask that
+  long is one to deny, or to read in an editor's permission dialog,
+  which shows it whole. A terminal whose scrollback keeps fewer rows
+  than were drawn above loses their start. The question takes its rows
+  from the size of the terminal it is asked on, when it is asked. The
+  lines that deny an ask, say it waits, show it to a watcher, or tell of
+  a call an ALWAYS let through fit 80 by 24, and what they leave out
+  shows nowhere. A question a watcher draws (`haest ctl events`) is cut
+  to the asking terminal's size, not the watcher's.
 - In an editor's permission dialog, an edit's or a write's diff is the
   file's own text at the file's real path, as the editor needs them to
   show the change truly, and a file tool's call is located at that path

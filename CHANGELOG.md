@@ -1926,13 +1926,18 @@ terminal's question apart from an approval (Fixes, below).
   `\u{3164}`. It now counts them, as haest-gui and haest-acp do
   (`haest_mods::approval_preview`, Added).
 - haest-cli: the approval question counted nothing in an ask's tool name
-  and description, which a mod writes and which may hold the command, and
-  said how many lines were above its last only for a command. A mod's
-  ask (`haest.ask`) whose description was `rm -rf ~`, 299 blank lines and
-  `ls`, with no preview, showed only `ls` above `[y]es / [a]lways / [N]o:`,
-  at the line prompt and in the pane alike. Both are now counted
-  (`haest_mods::approval_preview`), and the line above the answer says
-  how many lines are above it, with a command or without one.
+  and description, which a mod writes and which may hold the command. A
+  mod's ask (`haest.ask`) whose description was `rm -rf ~`, 299 blank
+  lines and `ls`, with no preview, showed only `ls` above
+  `[y]es / [a]lways / [N]o:`, at the line prompt and in the pane alike.
+  Both are now counted (`haest_mods::approval_preview`).
+- haest-cli: the approval question trimmed a command and its description
+  with Rust's `trim`, which takes a no-break space at either end too.
+  `rm -rf ./build` and a no-break space, which bash reads as part of the
+  word, showed as `rm -rf ./build`, and not at all beside a description
+  that said `rm -rf ./build`. Only what bash splits words at (spaces,
+  tabs and line ends) is trimmed now; a `\r` stays, as bash keeps it in
+  the word.
 - haest-mods: combining marks piled on one character reached every
   approval surface as they were: `echo hi` with 300 of U+0316 under it
   drew over the `rm -rf ~` on the next line in haest-gui and in an
@@ -1950,15 +1955,25 @@ terminal's question apart from an approval (Fixes, below).
   say it waits, show it to a watcher (`haest ctl events`) and tell of a
   call an ALWAYS let through. Each now cuts an ask's tool name,
   description and command to fit: it keeps their start and their end,
-  and counts what it leaves out between them on a line of its own
-  (`⟨4760 more characters⟩`, `⟨392 more lines⟩`). The question takes its
-  rows from the size of the terminal it is asked on, when it is asked:
-  all but 15 (the pane's 7, a row to spare, 4 for the tool's name, and
-  3 that `Allow `, the `?` and the count of lines above may start), 4
-  at least, of which a description beside a command takes 4. The lines
-  about an ask fit 80 by 24. U+302E, U+302F, U+16FF0 and U+16FF1 now
-  show as their escapes, so a run of them is counted
-  (docs/limitations.md).
+  and says on a line of its own between them how much it leaves out, in
+  characters and in lines (`⟨392 more lines, 11840 characters⟩`) or line
+  ends, those at the cut's edges included (`⟨4760 more characters,
+  0 line ends⟩`). The human approves all of what runs, so the question
+  draws an ask it cuts whole first, where the terminal's scrollback keeps
+  it, and each count says so (`, shown above`): 500 rows of it at most,
+  so a command megabytes long never floods the scrollback, and a count
+  past those says `shown above in part`. The question takes its rows
+  from the size of the terminal it is asked on, when it is asked: all
+  but 9 (the pane's 7, a row to spare and the row the `?` may push the
+  tool's name to), 3 at least. The tool's name takes 4 of them at most,
+  a description beside a command 4 at most and only those it fills, and
+  the command the rest; a count that wraps on a narrow screen is
+  measured, and on a screen too short for a start, a count and an end a
+  part keeps its start and its count, then its count alone. The
+  `(N lines above)` after what is asked is gone: the count says how long
+  the command is. The lines about an ask fit 80 by 24, and what they
+  leave out shows nowhere. U+302E, U+302F, U+16FF0 and U+16FF1 now show
+  as their escapes, so a run of them is counted (docs/limitations.md).
 - haest-cli: text kept as written in the pane (a command, code, tool
   output) left a blank row after a word that filled a row when a space
   came right after it: `xxxx yyyy zzzz` in rows of 4 drew `xxxx`, an

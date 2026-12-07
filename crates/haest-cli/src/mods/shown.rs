@@ -1,15 +1,24 @@
-//! An ask's text as a terminal shows it ([`shown`]): its padding counted
-//! and what could hide part of it escaped ([`approval_preview`]), then cut
-//! to the rows a screen holds, so what is asked is always on it.
+//! An ask's text as a terminal shows it: its padding counted and what could
+//! hide part of it escaped ([`approval_preview`]), then cut to the rows a
+//! screen holds ([`shown`]), so what is asked is always on it.
 //!
 //! The question takes its rows from the terminal it is asked on
-//! ([`Screen::of_stderr`]); a line about an ask (the one that denies it,
-//! the one that says it waits, a watcher's, the one for a call an ALWAYS
-//! let through) fits the smallest common screen, 80 by 24, as it goes to
-//! terminals of every size.
+//! ([`Screen::of_stderr`]). When it cuts an ask it draws it whole first
+//! ([`Parts::whole`]), where the terminal's scrollback keeps it, so every
+//! count in what fits says what it leaves out is shown above. A line about
+//! an ask (the one that denies it, the one that says it waits, a
+//! watcher's, the one for a call an ALWAYS let through) fits the smallest
+//! common screen, 80 by 24 ([`about`]), as it goes to terminals of every
+//! size.
 
-use haest::mods::{__private::text::allowed_always_shown, ApprovalRequest, approval_preview};
-use unicode_width::UnicodeWidthChar;
+mod rows;
+
+use haest::mods::{
+    __private::text::{allowed_always_shown, command_beside},
+    ApprovalRequest, approval_preview,
+};
+
+use self::rows::{INDENT, drawn_rows, first_row_empty, head_end, tail_start};
 
 /// The screen an ask is drawn on, in columns and rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,44 +47,106 @@ impl Screen {
         Self::new(cols.into(), rows.into())
     }
 
-    /// The rows the command an ask holds takes at most: its preview, or its
-    /// description when nothing beside it holds the command (a mod's
-    /// `haest.ask` may put it there). All but the TUI's pane (7 rows while it
-    /// asks) and a row to spare, [`NAME`], and a row each that `Allow `, the
-    /// `?` after the tool's name and the count of lines above that ends the
-    /// question may start: 9 on the smallest screen.
-    fn command(self) -> usize {
-        self.rows.saturating_sub(8 + NAME + 3).max(FEWEST)
+    /// The rows an ask's parts take at most in the question on it: all but
+    /// the TUI's pane (7 rows while it asks), a row to spare, and the row
+    /// the `?` after the tool's name may push its last word to; on a screen
+    /// too short for that, [`FEWEST`].
+    const fn parts(self) -> usize {
+        let rows = self.rows.saturating_sub(9);
+        if rows < FEWEST { FEWEST } else { rows }
     }
 }
 
-/// The fewest rows [`shown`] cuts to: a row for the start, one it may lose
-/// to the indent, one for the count of what it leaves out, one for the end.
-const FEWEST: usize = 4;
+/// The fewest rows an ask's parts take: one each for its tool's name, its
+/// description and its command, which a cut may fill with its count alone.
+const FEWEST: usize = 3;
 
-/// The rows an ask's tool name takes at most: a mod file's path fits.
-const NAME: usize = FEWEST;
+/// The rows a tool's name, and a description beside a command of its own,
+/// take at most; the command takes the rest.
+#[derive(Clone, Copy)]
+struct Caps {
+    name: usize,
+    beside: usize,
+}
 
-/// The rows the description takes at most beside a preview of its own,
-/// which takes the rest of [`Screen::command`].
-const BESIDE: usize = FEWEST;
+/// What fits a screen: a mod file's path, and a few lines of why it asks.
+const FIT: Caps = Caps { name: 4, beside: 4 };
 
-/// The columns before each line of an ask where it is drawn: the question
-/// indents every line but the first by 2, and the first follows `Allow `
-/// or the command's own indent. A row may break after them, so a word too
-/// long for the rest of the row starts the next.
-const INDENT: usize = 2;
+/// The rows an ask drawn whole above what fits takes at most: what a
+/// terminal's scrollback keeps (tmux keeps 2000 lines unless told
+/// otherwise), so a command megabytes long never floods it.
+const ABOVE: usize = 500;
 
-/// An ask's tool name and description as a line about the ask shows them
-/// (the one that denies it, the one that says it waits, a watcher's), each
-/// [`shown`] to fit [`Screen::SMALLEST`]: the description may hold the
-/// command.
+/// An ask drawn whole: up to 100 rows of its tool's name, and of a
+/// description beside a command; the rest of [`ABOVE`] for the command.
+const WHOLE: Caps = Caps {
+    name: 100,
+    beside: 100,
+};
+
+/// The rows a line about an ask gives its parts: what
+/// [`Screen::SMALLEST`] has for the question's, less 3 for the line's own
+/// words around them.
+const ABOUT: usize = Screen::SMALLEST.parts() - 3;
+
+/// The columns before an ask's tool name in the question: `Allow `.
+const ALLOW: usize = 6;
+
+/// The columns before an ask's tool name in a line about it: `Allowed `
+/// at most.
+const ABOUT_NAME: usize = 8;
+
+/// One part of an ask (its tool's name, its description, its command) as
+/// drawn: whole, or cut.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Part {
+    /// What is drawn of it.
+    pub(crate) text: String,
+    /// It leaves something out.
+    cut: bool,
+    /// The rows it takes.
+    rows: usize,
+}
+
+/// An ask's parts as drawn: the command it holds beside its description
+/// ([`command_beside`]), its tool's name, and its description.
+#[derive(Debug)]
+pub(crate) struct Parts {
+    pub(crate) command: Option<Part>,
+    pub(crate) name: Part,
+    pub(crate) what: Part,
+}
+
+impl Parts {
+    /// `req` drawn whole, for above what fits `on`: [`ABOVE`] rows at most,
+    /// a part longer than that cut too.
+    pub(super) fn whole(req: &ApprovalRequest, on: Screen) -> Self {
+        layout(req, on.cols, ABOVE, WHOLE, ALLOW, None)
+    }
+
+    /// What the question on `on` shows of `req`: its parts in the rows `on`
+    /// has for them ([`Screen::parts`]), each count saying how much of what
+    /// it leaves out is in `whole`, drawn above.
+    pub(super) fn fit(req: &ApprovalRequest, on: Screen, whole: &Self) -> Self {
+        layout(req, on.cols, on.parts(), FIT, ALLOW, Some(whole))
+    }
+
+    /// A part leaves something out.
+    pub(super) fn cut(&self) -> bool {
+        let command = self.command.as_ref().is_some_and(|c| c.cut);
+        command || self.name.cut || self.what.cut
+    }
+}
+
+/// `req`'s parts as a line about the ask shows them (the one that denies
+/// it, the one that says it waits, a watcher's, the one for a call an
+/// ALWAYS let through): in [`ABOUT`] rows of [`Screen::SMALLEST`], none of
+/// what they leave out drawn anywhere.
 pub(crate) fn about(tool_name: &str, description: &str) -> (String, String) {
+    let req = ApprovalRequest::new(tool_name, description);
     let on = Screen::SMALLEST;
-    (
-        shown(tool_name, NAME, on),
-        shown(description, on.command(), on),
-    )
+    let parts = layout(&req, on.cols, ABOUT, FIT, ABOUT_NAME, None);
+    (parts.name.text, parts.what.text)
 }
 
 /// The line for a call an earlier ALWAYS let through, its tool name and
@@ -85,165 +156,184 @@ pub(crate) fn allowed(tool_name: &str, description: &str) -> String {
     allowed_always_shown(&tool, &what)
 }
 
-/// What the question on `on` shows of `req`, each [`shown`] in its share
-/// of the rows: its command when it has one beside its description (its
-/// preview, unless that is the description), its tool's name, and its
-/// description.
-pub(super) fn parts(req: &ApprovalRequest, on: Screen) -> (Option<String>, String, String) {
-    let preview = req.input_preview.trim();
-    let beside = !preview.is_empty() && preview != req.description.trim();
-    let rows = on.command();
-    let command = beside.then(|| shown(preview, rows.saturating_sub(BESIDE).max(FEWEST), on));
-    let what = if beside { BESIDE } else { rows };
-    let name = shown(&req.tool_name, NAME, on);
-    (command, name, shown(&req.description, what, on))
+/// `req`'s parts in `rows` rows `cols` wide: its tool's name first (at most
+/// `caps.name` rows, after `name_at` columns), then its description (at
+/// most `caps.beside` rows beside a command), then its command in the rows
+/// left. Each keeps a row for every part after it, so on a screen too
+/// short for them a part may be its count alone. `above`: the ask drawn
+/// whole above them, which their counts say.
+fn layout(
+    req: &ApprovalRequest,
+    cols: usize,
+    rows: usize,
+    caps: Caps,
+    name_at: usize,
+    above: Option<&Parts>,
+) -> Parts {
+    let command = command_beside(&req.input_preview, &req.description);
+    let (name_above, what_above, command_above) = match above {
+        None => (Above::Nothing, Above::Nothing, Above::Nothing),
+        Some(w) => (
+            Above::of(&w.name),
+            Above::of(&w.what),
+            Above::of_any(&w.command),
+        ),
+    };
+    // The rows kept for the parts after the name.
+    let later = 1 + usize::from(command.is_some());
+    let mut left = rows.max(later + 1);
+    let name = shown(
+        &req.tool_name,
+        caps.name.min(left - later),
+        cols,
+        name_at,
+        name_above,
+    );
+    left = left.saturating_sub(name.rows).max(later);
+    let what_rows = match command {
+        Some(_) => caps.beside.min(left - 1),
+        None => left,
+    };
+    let what = shown(&req.description, what_rows, cols, INDENT, what_above);
+    left = left.saturating_sub(what.rows).max(1);
+    let command = command.map(|c| shown(c, left, cols, INDENT, command_above));
+    Parts {
+        command,
+        name,
+        what,
+    }
+}
+
+/// How much of what a count leaves out is drawn above it.
+#[derive(Clone, Copy)]
+enum Above {
+    /// None of it: nothing is drawn above.
+    Nothing,
+    /// All of it.
+    Whole,
+    /// Some of it: the part is cut there too.
+    Part,
+}
+
+impl Above {
+    /// How much of a part is drawn above, where it is drawn as `whole`.
+    fn of(whole: &Part) -> Self {
+        if whole.cut { Self::Part } else { Self::Whole }
+    }
+
+    /// As [`Above::of`], for a part an ask may not have.
+    fn of_any(whole: &Option<Part>) -> Self {
+        whole.as_ref().map_or(Self::Nothing, Self::of)
+    }
+
+    /// What a count says of it.
+    fn said(self) -> &'static str {
+        match self {
+            Self::Nothing => "",
+            Self::Whole => ", shown above",
+            Self::Part => ", shown above in part",
+        }
+    }
 }
 
 /// `text`, a tool's name, a description or a command an ask holds, as a
-/// terminal shows it: [`approval_preview`], cut to at most `rows` rows of
-/// `on` ([`row_starts`]), `rows` at least [`FEWEST`]. A longer one keeps
-/// what fits of its start in the larger half of the rows but one, and of
-/// its end in the rest, and says on a line of its own between them how
-/// much of what it draws is left out: `⟨412 more lines⟩` where that is
-/// whole lines, else `⟨8931 more characters⟩`, and how many line ends
-/// they hold when they hold any.
-pub(super) fn shown(text: &str, rows: usize, on: Screen) -> String {
+/// terminal shows it: [`approval_preview`], cut to at most `rows` rows
+/// `cols` wide, its first line after `first` columns and the rest after
+/// the [`INDENT`] ([`rows::row_starts`]). A longer one keeps what fits of
+/// its start in the larger half of the rows its count leaves, and of its
+/// end in the rest, and says on a line of its own between them what it
+/// leaves out ([`count`]). In fewer rows than its count takes, it is its
+/// count alone.
+fn shown(text: &str, rows: usize, cols: usize, first: usize, above: Above) -> Part {
     let text = approval_preview(text);
-    let cols = on.cols;
-    if text
-        .split('\n')
-        .map(|l| row_starts(l, cols).len())
-        .sum::<usize>()
-        <= rows
-    {
-        return text;
+    let taken = drawn_rows(&text, cols, first);
+    if taken <= rows {
+        return Part {
+            text,
+            cut: false,
+            rows: taken,
+        };
     }
-    let tail = rows.saturating_sub(1) / 2;
-    let head = rows.saturating_sub(1) - tail;
-    let (start, end) = (head_end(&text, head, cols), tail_start(&text, tail, cols));
-    let cut = &text[start..end.max(start)];
-    if cut.is_empty() || cut == "\n" {
-        return text;
-    }
-    let (from_a_line, cut) = cut.strip_prefix('\n').map_or((false, cut), |c| (true, c));
-    let (to_a_line, cut) = cut.strip_suffix('\n').map_or((false, cut), |c| (true, c));
-    let ends = cut.matches('\n').count();
-    let left_out = if from_a_line && to_a_line {
-        more(ends + 1, "line")
+    // The count at its longest: what it says only shrinks as the cut does,
+    // and a cut of whole lines takes two line ends at least.
+    let (ends, chars) = sizes(&text);
+    let at = first.max(INDENT);
+    let counted = |whole| drawn_rows(&count(chars, ends, whole, above), cols, at);
+    let longest = if ends > 1 {
+        counted(true).max(counted(false))
     } else {
-        let chars = more(cut.chars().count() - ends, "character");
-        match ends {
-            0 => chars,
-            1 => format!("{chars}, 1 line end"),
-            n => format!("{chars}, {n} line ends"),
-        }
+        counted(false)
     };
-    format!("{}\n⟨{left_out}⟩\n{}", &text[..start], &text[end..])
+    let room = rows.saturating_sub(longest);
+    // A first row its first word does not fit holds nothing of the start.
+    let lost = usize::from(first_row_empty(&text, cols, first));
+    let tail = room.saturating_sub(lost) / 2;
+    let start = head_end(&text, room - tail, cols, first);
+    let end = tail_start(&text, tail, cols).max(start);
+    let hidden = &text[start..end];
+    if hidden.is_empty() || hidden == "\n" {
+        return Part {
+            text,
+            cut: false,
+            rows: taken,
+        };
+    }
+    let (ends, chars) = sizes(hidden);
+    let whole = ends > 1 && hidden.starts_with('\n') && hidden.ends_with('\n');
+    let said = count(chars, ends, whole, above);
+    let pieces = [&text[..start], said.as_str(), &text[end..]];
+    let drawn = pieces
+        .into_iter()
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let rows = drawn_rows(&drawn, cols, first);
+    Part {
+        text: drawn,
+        cut: true,
+        rows,
+    }
+}
+
+/// How many line ends `text` holds, and how many other characters.
+fn sizes(text: &str) -> (usize, usize) {
+    let ends = text.matches('\n').count();
+    (ends, text.chars().count() - ends)
+}
+
+/// What a count says of a cut that leaves out `chars` characters and
+/// `ends` line ends: `⟨2 more lines, 120061 characters⟩` when it is a cut
+/// of whole lines (`whole`: it starts and ends at a line's end, so it
+/// leaves out one line fewer than line ends), else
+/// `⟨8931 more characters, 1 line end⟩`, the line ends at its edges
+/// included, so a start that ends a line never reads as one the cut goes
+/// on. Then how much of it is drawn above ([`Above`]).
+fn count(chars: usize, ends: usize, whole: bool, above: Above) -> String {
+    let said = if whole {
+        format!(
+            "{}, {}",
+            more(ends.saturating_sub(1), "line"),
+            of(chars, "character")
+        )
+    } else {
+        format!("{}, {}", more(chars, "character"), of(ends, "line end"))
+    };
+    format!("⟨{said}{}⟩", above.said())
 }
 
 /// `n` more of `what`: `1 more line`, `412 more lines`.
 fn more(n: usize, what: &str) -> String {
-    match n {
-        1 => format!("1 more {what}"),
-        n => format!("{n} more {what}s"),
-    }
+    format!("{n} more {what}{}", plural(n))
 }
 
-/// The columns `c` takes: what `unicode-width` gives it where an ambiguous
-/// one is wide (a CJK terminal draws it in 2), and at least 1 (a mark it
-/// measures as none draws in one where it has nothing to draw on).
-fn cells(c: char) -> usize {
-    c.width_cjk().map_or(1, |w| w.clamp(1, 2))
+/// `n` of `what`: `1 character`, `0 line ends`.
+fn of(n: usize, what: &str) -> String {
+    format!("{n} {what}{}", plural(n))
 }
 
-/// Where each row of `line` starts, as byte offsets, the first at 0: rows
-/// of `cols` columns ([`cells`]), the first after the [`INDENT`], that
-/// break after the last space that fits, or inside a word wider than a
-/// row, as the TUI's pane breaks text (`markdown::keep`, which measures no
-/// character wider). A space takes its column wherever it falls, a row's
-/// first one too, as on a terminal that breaks a row anywhere, so neither
-/// takes more rows: the pane lets go of a space that would start a row,
-/// and a break after a row's first space would leave a row of nothing.
-/// A first word too long for the first row leaves it empty: its start is
-/// 0 twice. A prefix of the rows is how the text up to their end is
-/// drawn: [`shown`] cuts only where a row starts.
-fn row_starts(line: &str, cols: usize) -> Vec<usize> {
-    let mut starts = vec![0];
-    // Columns used, and where the row may break: right after its last
-    // space (the indent's, to start with), with the columns up to there.
-    let (mut col, mut space) = (INDENT, Some((0, INDENT)));
-    for (i, c) in line.char_indices() {
-        let w = cells(c);
-        if col > 0 && col + w > cols {
-            match space.take() {
-                // The word after the row's last space starts the next.
-                Some((at, upto)) if at < i => {
-                    starts.push(at);
-                    col -= upto;
-                }
-                _ => {
-                    starts.push(i);
-                    col = 0;
-                }
-            }
-            // A word wider than a row breaks inside it too.
-            if col + w > cols {
-                starts.push(i);
-                col = 0;
-            }
-        }
-        col += w;
-        if c == ' ' && col > w {
-            space = Some((i + 1, col));
-        }
-    }
-    starts
-}
-
-/// Where the first `rows` rows of `text` end, as a byte offset: at the end
-/// of a line, or where a row of a longer one starts.
-fn head_end(text: &str, rows: usize, cols: usize) -> usize {
-    let (mut left, mut at) = (rows, 0_usize);
-    for line in text.split('\n') {
-        if left == 0 {
-            return at.saturating_sub(1);
-        }
-        let starts = row_starts(line, cols);
-        if let Some(&row) = starts.get(left) {
-            // A space that did not fit the last row would start one more.
-            let end = at + line[..row].trim_end_matches(' ').len();
-            // Nothing of the line fits: the head ends with the line before.
-            return if end == at { at.saturating_sub(1) } else { end };
-        }
-        left -= starts.len();
-        at += line.len() + 1;
-    }
-    text.len()
-}
-
-/// Where the last `rows` rows of `text` start, as a byte offset: at the
-/// start of a line, or within a longer one, where the most of its end
-/// that fits the rows left starts. That end is drawn on a line of its own,
-/// after the count, indented as every line is, so it is measured so.
-fn tail_start(text: &str, rows: usize, cols: usize) -> usize {
-    let (mut left, mut end) = (rows, text.len());
-    for line in text.rsplit('\n') {
-        let start = end - line.len();
-        if left == 0 {
-            return (end + 1).min(text.len());
-        }
-        let starts = row_starts(line, cols);
-        if starts.len() > left {
-            let mut from = starts[starts.len() - left];
-            while row_starts(&line[from..], cols).len() > left {
-                from += line[from..].chars().next().map_or(1, char::len_utf8);
-            }
-            return start + from;
-        }
-        left -= starts.len();
-        end = start.saturating_sub(1);
-    }
-    0
+/// What ends the word for `n` of a thing: nothing for 1, else `s`.
+fn plural(n: usize) -> &'static str {
+    if n == 1 { "" } else { "s" }
 }
 
 #[cfg(test)]

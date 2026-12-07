@@ -1,10 +1,7 @@
 use haest::mods::ApprovalRequest;
 
 use super::*;
-use crate::{
-    markdown::{Span, keep},
-    mods::too_long,
-};
+use crate::mods::too_long;
 
 fn ask(preview: &str) -> ApprovalRequest {
     ApprovalRequest::new("Bash", "haest wants to run a command that deletes files")
@@ -81,24 +78,12 @@ fn padding_cannot_push_the_command_or_the_question_off_the_screen() {
     }
 }
 
-/// A command too long to read at a glance says so where it is asked.
-#[test]
-fn the_question_says_how_much_command_is_above_it() {
-    let q = on_screen(&ask("cd ./build\nrm -rf ./out\nls"));
-    assert!(q.contains("(3 lines above)"), "{q}");
-    let q = on_screen(&ask(&format!("echo {}", "ab".repeat(250))));
-    assert!(q.contains("(1 line, 505 characters above)"), "{q}");
-    let q = on_screen(&ask("rm -rf ./build"));
-    assert!(!q.contains("above"), "{q}");
-}
-
 /// An ask's tool name and description, which a mod writes and which may
 /// hold the command, are counted as a command is: 299 blank lines in
-/// either never push where it starts off the screen. The line right above
-/// the answer says how many lines are above it, with a command or without
-/// one (no preview, or one that is the description).
+/// either never push where it starts off the screen, with a command or
+/// without one (no preview, or one that is the description).
 #[test]
-fn an_asks_name_and_description_are_counted_and_said_above_the_answer() {
+fn an_asks_name_and_description_are_counted_as_a_command_is() {
     let lined = format!("rm -rf ~{}ls", "\n".repeat(300));
     let asks = [
         ApprovalRequest::new("Bash", lined.clone()),
@@ -110,41 +95,35 @@ fn an_asks_name_and_description_are_counted_and_said_above_the_answer() {
         let q = on_screen(&req);
         assert!(rows(&q, 120) <= 6, "{} rows: {q}", rows(&q, 120));
         assert!(q.contains("rm -rf ~"), "{q}");
-        let above = q.lines().count() - 2;
-        let last: Vec<&str> = q.rsplit('\n').take(2).collect();
-        assert!(last[1].contains(&format!("({above} lines")), "{q}");
     }
 }
 
 /// A description too long for the screen ([`too_long::descriptions`]),
-/// with no preview, as a mod's ask may have: the question never draws
-/// more than fits, so `Allow Bash?`, the start of what is asked, its end
-/// and the answer are all on the screen at once.
+/// with no preview, as a mod's ask may have: the question draws it whole
+/// first, then what fits, so `Allow Bash?`, the start of what is asked,
+/// its end and the answer are on the screen at once, and the rest a
+/// scroll away.
 #[test]
 fn a_description_too_long_for_the_screen_never_pushes_what_is_asked_off_it() {
     for (description, start, end) in too_long::descriptions() {
-        let q = on_screen(&ApprovalRequest::new("Bash", description));
-        assert!(too_long::fits(&q), "{} rows: {q}", too_long::rows(&q, 100));
-        assert!(q.contains(&format!("Allow Bash? {start}")), "{q}");
-        let (asked, answer) = q.rsplit_once('\n').expect("the answer's own line");
-        assert!(asked.contains(end), "{q}");
-        assert!(answer.starts_with("[y]es"), "{q}");
+        let q = on_screen(&ApprovalRequest::new("Bash", description.clone()));
+        let (above, shown) = on_the_screen(&q, 100, 60 - 7);
+        assert!(shown.contains(&format!("Allow Bash? {start}")), "{shown}");
+        assert!(shown.contains(end), "{shown}");
+        let whole = haest::mods::approval_preview(&description).replace('\n', "\n  ");
+        assert!(above.contains(&whole), "not drawn whole: {q}");
     }
 }
 
 /// The question at its longest (each of the tool's name, the description
 /// and the command 9000 characters, 400 lines, or words that wrap badly
-/// after a space) fits the smallest common screen, 80 by 24: what is
-/// above the answer takes at most 16 rows as the TUI's pane breaks it
-/// (`keep`, after the last space that fits), which leaves the pane its 7
-/// and a row to spare. A terminal that breaks a row anywhere takes no
-/// more; `x`, `echo` and a space take one column on any terminal.
+/// after a space) fits the smallest common screen, 80 by 24: the 16 rows
+/// above the answer, as the TUI's pane breaks them (`keep`, after the last
+/// space that fits) and as a terminal that breaks a row anywhere does,
+/// which leave the pane its 7 and a row to spare, hold `Allow`, and the
+/// start and the end of each part.
 #[test]
 fn the_question_at_its_longest_fits_a_screen_80_by_24() {
-    let rows = |text: &str| -> usize {
-        let row = |line: &str| keep(&[Span::plain(line)], 80).len();
-        text.split('\n').map(row).sum()
-    };
     let lines = |word: &str| vec![word; 400].join("\n");
     let words = |word: &str| format!("{word} ").repeat(9000 / word.len());
     let longest = [
@@ -155,14 +134,143 @@ fn the_question_at_its_longest_fits_a_screen_80_by_24() {
         words(&format!("a {}", "x".repeat(77))),
     ];
     for long in longest {
+        let (name, what, command) = (
+            format!("N0{long}N9"),
+            format!("D0{long}D9"),
+            format!("C0{long}C9"),
+        );
         let asks = [
-            ApprovalRequest::new(long.clone(), format!("{long}y")).with_input_preview(&long),
-            ApprovalRequest::new(long.clone(), long.clone()),
+            ApprovalRequest::new(&name, &what).with_input_preview(&command),
+            ApprovalRequest::new(&name, &what),
         ];
         for req in asks {
+            let beside = !req.input_preview.is_empty();
             let q = question(&req, Screen::SMALLEST);
-            let (above, _) = q.rsplit_once('\n').expect("the answer's own line");
-            assert!(rows(above) <= 16, "{} rows: {above}", rows(above));
+            let (_, shown) = on_the_screen(&q, 80, 16);
+            let mut ends = vec!["Allow N0", "N9", "D0", "D9"];
+            ends.extend(beside.then_some(["C0", "C9"]).into_iter().flatten());
+            for end in ends {
+                assert!(shown.contains(end), "{end} not on the screen:\n{shown}");
+            }
+        }
+    }
+}
+
+/// What is above the answer, and what of it the last `rows` rows of a
+/// screen `cols` wide show once it is drawn.
+fn on_the_screen(q: &str, cols: usize, rows: usize) -> (&str, &str) {
+    let (above, _) = q.rsplit_once('\n').expect("the answer's own line");
+    (above, too_long::last_rows(above, cols, rows))
+}
+
+/// A 40-line script whose 21st line is `rm -rf ~/.ssh`.
+fn script() -> String {
+    let mut lines: Vec<String> = (0..40).map(|n| format!("echo step {n}")).collect();
+    lines[20] = "rm -rf ~/.ssh".into();
+    lines.join("\n")
+}
+
+/// The human approves what runs, all of it: a command too long for the
+/// screen is drawn whole first, where the terminal's scrollback keeps it,
+/// then cut to fit, so its start, its end and what is asked are on the
+/// screen and its middle is a scroll away. A 40-line script's 21st line
+/// is in the question, and the 16 rows above the answer on 80 by 24 show
+/// `Allow Bash?`, its first line and its last.
+#[test]
+fn a_command_too_long_for_the_screen_shows_whole_above_what_fits() {
+    let q = question(&ask(&script()), Screen::SMALLEST);
+    let (above, shown) = on_the_screen(&q, 80, 16);
+    assert!(above.contains("  rm -rf ~/.ssh\n"), "{q}");
+    for seen in ["Allow Bash?", "echo step 0\n", "echo step 39\n"] {
+        assert!(shown.contains(seen), "{seen:?} not on the screen:\n{shown}");
+    }
+}
+
+/// A command megabytes long never floods the scrollback: what is drawn
+/// whole above is bounded, and the counts say the command's true size.
+#[test]
+fn a_command_megabytes_long_is_drawn_bounded_and_counted_true() {
+    let huge = format!("echo {}; rm -rf ~", "x".repeat(5_000_000));
+    let q = question(&ask(&huge), Screen::SMALLEST);
+    let rows = too_long::rows(&q, 80);
+    assert!(rows <= 600, "{rows} rows");
+    let (_, shown) = on_the_screen(&q, 80, 16);
+    assert!(
+        shown.contains("echo xxx") && shown.contains("x; rm -rf ~"),
+        "{shown}"
+    );
+    let most = too_long::numbers(&q).into_iter().max().unwrap_or(0);
+    assert!(most > 4_900_000, "the most any count says: {most}");
+}
+
+/// A description that takes one row leaves the rest to the command: a
+/// 12-line script beside it shows whole on 80 by 24, once.
+#[test]
+fn a_short_description_leaves_its_rows_to_the_command() {
+    let lines: Vec<String> = (0..12).map(|n| format!("echo step {n}")).collect();
+    let req = ApprovalRequest::new("Bash", "run it").with_input_preview(lines.join("\n"));
+    let q = question(&req, Screen::SMALLEST);
+    assert_eq!(q.matches("echo step 0\n").count(), 1, "{q}");
+    assert!(lines.iter().all(|l| q.contains(l.as_str())), "{q}");
+    assert!(!q.contains('⟨'), "{q}");
+}
+
+/// What is asked is the last line above the answer: nothing after it, a
+/// command of 3 lines or of 505 characters above it as well.
+#[test]
+fn what_is_asked_is_the_last_line_above_the_answer() {
+    let long = format!("echo {}", "ab".repeat(250));
+    for command in ["cd ./build\nrm -rf ./out\nls", &long, "rm -rf ./build"] {
+        let req = ApprovalRequest::new("Bash", "it deletes files").with_input_preview(command);
+        let q = on_screen(&req);
+        let (above, _) = q.rsplit_once('\n').expect("the answer's own line");
+        assert!(above.ends_with("\nAllow Bash? it deletes files"), "{q}");
+    }
+}
+
+/// A no-break space or a carriage return at the end of a command is part
+/// of its last word to a shell (`rm -rf ./build\r` removes `./build\r`),
+/// so it shows, as its escape.
+#[test]
+fn a_command_ending_in_a_no_break_space_or_carriage_return_shows_it() {
+    for (end, escape) in [('\u{a0}', r"\u{a0}"), ('\r', r"\r")] {
+        let q = on_screen(&ask(&format!("rm -rf ./build{end}")));
+        assert!(q.contains(&format!("rm -rf ./build{escape}")), "{q}");
+    }
+}
+
+/// On a narrow screen a count takes more than a row, and on a short one
+/// there is no room for a start, a count and an end: what is asked still
+/// keeps to the rows above the pane and a row to spare, or, on a screen
+/// too short for that, to 4 rows that hold `Allow Bash?` and the count.
+#[test]
+fn the_question_keeps_to_a_narrow_or_short_screens_rows() {
+    let screens = [
+        (80, 24),
+        (40, 24),
+        (30, 24),
+        (20, 24),
+        (80, 12),
+        (80, 3),
+        (30, 6),
+    ];
+    for (cols, rows) in screens {
+        for (description, start, end) in too_long::descriptions() {
+            let q = question(
+                &ApprovalRequest::new("Bash", description),
+                Screen::new(cols, rows),
+            );
+            let room = rows.saturating_sub(8).max(4);
+            let (_, shown) = on_the_screen(&q, cols, room);
+            let at = format!("{cols}x{rows}");
+            assert!(
+                shown.contains("Allow Bash?"),
+                "{at}: not asked on the screen:\n{q}"
+            );
+            if rows >= 24 {
+                assert!(shown.contains(start), "{at}: no start {start:?}:\n{shown}");
+                assert!(shown.contains(end), "{at}: no end {end:?}:\n{shown}");
+            }
         }
     }
 }

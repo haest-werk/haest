@@ -24,12 +24,13 @@ use anvil_md::{Answer, Fence, StampOptions, parse};
 use haest::mods::__private::anvil::unframed;
 use serde_json::Value;
 use support::{
-    FOOTER, FakeModel, Home, LOCAL_KEY, PANE_UP, Parent, Reply, TOO_LONG, asking, bash,
+    FOOTER, FakeModel, HIDDEN, Home, LOCAL_KEY, PANE_UP, Parent, Reply, SCRIPT, TOO_LONG, asking,
+    bash,
     osc::states,
     pty::{Pty, keys_cooked, sized, words},
     reaped::{Reaped, tool_running},
-    stderr,
-    two_ways::screen::{COLS, ROWS, drawn, emulated},
+    script_lines, stderr,
+    two_ways::screen::{COLS, ROWS, Screen, drawn, emulated},
 };
 
 /// `haest --ui tui`'s flags, the model `local:m`.
@@ -176,17 +177,7 @@ fn the_pane_reports_its_status_to_the_terminal_as_line_mode_does() {
 #[test]
 fn a_mods_ask_in_the_pane_shows_where_its_description_starts_and_ends() {
     for (i, (description, start, end)) in TOO_LONG.into_iter().enumerate() {
-        let home = Home::new(&format!("tui-too-long-ask-{i}"));
-        home.with_mod("ask.js", &asking(description));
-        let model = FakeModel::new([bash("ls"), Reply::Text("done".into())]);
-        home.serve(&model);
-        let (mut pty, pty_end) = sized(COLS, ROWS);
-        let _child = haest_in_the_pane(&home, &["--tools", "bash", "--mods"], &pty_end);
-        answer_the_panes_questions(&mut pty);
-        pty.type_keys("list the files\r");
-        let asked = pty.drawn(0, Duration::from_secs(30), |s| words(s).contains(&"[N]o:"));
-        assert!(asked, "the approval was not drawn:\n{:?}", pty.screen());
-        let bytes = pty.bytes();
+        let bytes = asked_in_the_pane(&format!("tui-too-long-ask-{i}"), description);
         let screen = emulated(drawn(&bytes)).screen().contents();
         for shown in ["Allow Bash?", start, end] {
             assert!(
@@ -195,6 +186,36 @@ fn a_mods_ask_in_the_pane_shows_where_its_description_starts_and_ends() {
             );
         }
     }
+}
+
+/// A mod's ask too long for the screen ([`SCRIPT`]), asked in the pane, is
+/// drawn whole above what fits, as the line REPL draws it: every line of
+/// it, the one a cut leaves out ([`HIDDEN`]) too, is in the scrollback.
+#[test]
+fn a_mods_ask_in_the_pane_too_long_for_the_screen_is_drawn_whole_above_it() {
+    let bytes = asked_in_the_pane("tui-whole-above", SCRIPT);
+    let screen = emulated(drawn(&bytes)).screen().contents();
+    assert!(!screen.contains(HIDDEN), "nothing is cut:\n{screen}");
+    let all = Screen::of(drawn(&bytes)).text();
+    for line in script_lines() {
+        assert!(all.contains(&line), "{line} is drawn nowhere:\n{all}");
+    }
+}
+
+/// What the terminal was sent by the time the pane asked a mod's ask with
+/// `description` (JavaScript, [`asking`]) in home `name`.
+fn asked_in_the_pane(name: &str, description: &str) -> Vec<u8> {
+    let home = Home::new(name);
+    home.with_mod("ask.js", &asking(description));
+    let model = FakeModel::new([bash("ls"), Reply::Text("done".into())]);
+    home.serve(&model);
+    let (mut pty, pty_end) = sized(COLS, ROWS);
+    let _child = haest_in_the_pane(&home, &["--tools", "bash", "--mods"], &pty_end);
+    answer_the_panes_questions(&mut pty);
+    pty.type_keys("list the files\r");
+    let asked = pty.drawn(0, Duration::from_secs(30), |s| words(s).contains(&"[N]o:"));
+    assert!(asked, "the approval was not drawn:\n{:?}", pty.screen());
+    pty.bytes()
 }
 
 /// An ANVIL question in the answer is asked in the pane once the turn has

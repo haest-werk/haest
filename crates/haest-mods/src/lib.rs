@@ -325,9 +325,10 @@ pub mod __private {
     /// through `inert`, and splits its status reports on what `hides`.
     /// And `allowed_always`, the line haest-cli and haest-acp tell the
     /// human for a call an earlier ALWAYS let through (`allowed_always_shown`
-    /// where haest-cli shows its parts itself, cut to fit a terminal).
+    /// where haest-cli shows its parts itself, cut to fit a terminal), and
+    /// `command_beside`, the command an ask shows beside its description.
     pub mod text {
-        pub use crate::text::{allowed_always, allowed_always_shown, hides, inert};
+        pub use crate::text::{allowed_always, allowed_always_shown, command_beside, hides, inert};
     }
 }
 
