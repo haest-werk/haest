@@ -154,6 +154,12 @@ async fn a_disabled_tool_stays_offered_and_is_refused_before_any_mod_until_enabl
     turn(&mut rt).await;
     assert_eq!((counts.ran(), counts.asked()), (1, 1));
     assert_eq!(results(&rt, "Probe"), [true, false]);
+    // The cache holds: refused or not, every request offers the same list.
+    let requests = model.requests();
+    assert_eq!(requests.len(), 4);
+    for r in &requests[1..] {
+        assert_eq!(r.tools, requests[0].tools);
+    }
 }
 
 #[tokio::test]
@@ -220,7 +226,8 @@ async fn an_unknown_name_is_an_error_that_lists_the_real_tools() {
     assert!(rt.set_tool_refused("Nope", false).is_err());
 
     // `ask` is ANVIL, no tool: nothing is refused, and the human is told.
+    let said = rt.ui().warnings().len();
     rt.slash("/disable-tool ask", &Default::default()).await;
     assert!(rt.refused_tools().is_empty());
-    assert!(!rt.ui().warnings().is_empty());
+    assert_eq!(rt.ui().warnings().len(), said + 1);
 }

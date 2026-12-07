@@ -22,6 +22,24 @@ fn the_last_refused_tools_record_wins() {
     assert_eq!(replay(&cleared).refused_tools, Some(Vec::new()));
 }
 
+/// The line as the file keeps it (D3): a later haest reads this one, and
+/// writes this shape.
+#[test]
+fn the_refused_tools_line_keeps_its_shape() {
+    let line = r#"{"type":"refused_tools","t":1,"tools":["Bash"]}"#;
+    assert_eq!(replay(line).refused_tools, Some(vec!["Bash".into()]));
+    assert_eq!(replay(line).corrupt_lines, 0);
+    let written = serde_json::to_value(SessionRecord::RefusedTools {
+        t: 1,
+        tools: vec!["Bash".into()],
+    })
+    .unwrap();
+    assert_eq!(
+        written,
+        serde_json::from_str::<serde_json::Value>(line).unwrap()
+    );
+}
+
 #[test]
 fn a_file_without_the_record_refuses_nothing() {
     let file = r#"{"type":"message","t":1,"message":{"role":"user","content":"hi"}}"#;

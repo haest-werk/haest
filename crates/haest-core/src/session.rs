@@ -211,9 +211,11 @@ pub enum SessionRecord {
         /// Every task, in list order.
         tasks: Vec<Task>,
     },
-    /// The tools the human refused for the session (`/disable-tool`): still
-    /// offered, every call answered as refused. The whole set; the last one
-    /// wins. A haest older than this record skips it.
+    /// The tools the human refused for the conversation (`/disable-tool`):
+    /// still offered, every call answered as refused. The whole set,
+    /// written when it changes, and into the new file a `/clear` starts
+    /// while one is refused; the last one wins. A haest older than this
+    /// record skips it.
     RefusedTools {
         /// When it was written, in ms since the epoch.
         #[serde(deserialize_with = "millis")]

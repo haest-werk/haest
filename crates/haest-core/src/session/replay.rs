@@ -40,8 +40,10 @@ pub struct ReplayedSession {
     pub ledger: Option<LedgerSnapshot>,
     /// The last task list; None when there was none.
     pub tasks: Option<Vec<Task>>,
-    /// The tools the human refused for the session, as the last record
-    /// named them; None when there was none (a file older than the record).
+    /// The tools the human refused, as the last `refused_tools` record
+    /// named them (an empty list once every refusal was taken back); None
+    /// when the file has no such record: a session that never refused a
+    /// tool, or one written by a haest older than the record.
     pub refused_tools: Option<Vec<String>>,
     /// Lines that are not a record (a torn final line from a crash mid-write),
     /// records of a kind haest knows that do not parse, and tool results

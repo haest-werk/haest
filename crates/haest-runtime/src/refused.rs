@@ -13,7 +13,7 @@
 
 use std::{
     collections::BTreeSet,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
 use async_trait::async_trait;
@@ -34,23 +34,29 @@ use crate::{Runtime, RuntimeHooks, Ui, UnknownTool};
 pub(crate) struct RefusedTools(Arc<Mutex<BTreeSet<String>>>);
 
 impl RefusedTools {
+    /// The set. A panic while another held it left a whole set (each
+    /// change is one insert, remove or swap), so a poisoned lock is taken.
+    fn lock(&self) -> MutexGuard<'_, BTreeSet<String>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// The refused names, sorted.
     pub(crate) fn names(&self) -> Vec<String> {
-        self.0.lock().unwrap().iter().cloned().collect()
+        self.lock().iter().cloned().collect()
     }
 
     fn has(&self, name: &str) -> bool {
-        self.0.lock().unwrap().contains(name)
+        self.lock().contains(name)
     }
 
     /// Refuse exactly `names` from now on (a resumed session's set).
     pub(crate) fn restore(&self, names: impl IntoIterator<Item = String>) {
-        *self.0.lock().unwrap() = names.into_iter().collect();
+        *self.lock() = names.into_iter().collect();
     }
 
     /// `name` refused (`on`) or not; whether that changed anything.
     fn set(&self, name: &str, on: bool) -> bool {
-        let mut set = self.0.lock().unwrap();
+        let mut set = self.lock();
         if on {
             set.insert(name.to_string())
         } else {

@@ -360,9 +360,8 @@ where
     }
     let resumed = session.saved.is_some();
     if let Some(saved) = session.saved {
-        refused.restore(saved.refused_tools.iter().flatten().cloned());
         hooks.resumed(&saved);
-        agent_opts = restore(&hooks, saved, &ledger, &board, agent_opts);
+        agent_opts = restore(&hooks, saved, &ledger, &board, &refused, agent_opts);
         let tasks = board.list();
         if !tasks.is_empty() {
             hooks.ui().tasks(&tasks);
