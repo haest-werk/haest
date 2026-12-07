@@ -92,7 +92,7 @@ impl fmt::Debug for AgentControl {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("AgentControl")
             .field("running", &self.running())
-            .field("queued", &self.inner.queue().len())
+            .field("queued", &self.queued())
             .finish()
     }
 }
@@ -156,6 +156,12 @@ impl AgentControl {
     /// Whether a turn is running right now.
     pub fn running(&self) -> bool {
         self.inner.cancel().is_some()
+    }
+
+    /// How many inputs are queued ([`steer`](Self::steer)) and not yet read:
+    /// what [`take_queued`](Self::take_queued) would take.
+    pub fn queued(&self) -> usize {
+        self.inner.queue().len()
     }
 
     /// Drain queued steering input, joined by blank lines; the caller runs it

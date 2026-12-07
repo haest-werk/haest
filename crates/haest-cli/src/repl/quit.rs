@@ -1,30 +1,36 @@
 //! What a quit at the prompt would lose, and whether it goes through
 //! ([`QuitGuard`]): held back once with the warning.
 
-use haest::runtime::Sandbox;
+use haest::{runtime::Sandbox, session::SessionError};
 
-use crate::term::Runtime;
+use crate::run::Session;
 
 /// The quit warning for changes only in the sandbox ([`Sandbox::unapplied`]).
 pub(super) fn drops(changes: &str) -> String {
     format!("{changes}\n/apply them, or quit again to drop them.")
 }
 
-/// What quitting now would lose ([`QuitGuard`] says when it is said).
-pub(super) async fn before_quitting(rt: &Runtime) -> Option<String> {
+/// What quitting now would lose ([`QuitGuard`] says when it is said): the
+/// edits only in `sandbox`, and every turn's input that waits in the
+/// session ([`waiting`](haest::session::SessionHandle::waiting): a job's or
+/// a subagent's end, another program's input).
+pub(super) async fn before_quitting(
+    session: &Session,
+    sandbox: Option<&Sandbox>,
+) -> Result<Option<String>, SessionError> {
     let mut lost = Vec::new();
-    if let Some(sandbox) = Sandbox::of(rt)
+    if let Some(sandbox) = sandbox
         && let Some(changes) = sandbox.unapplied().await
     {
         lost.push(drops(&changes));
     }
-    let waiting = rt.inbox().waiting();
+    let waiting = session.waiting().await?;
     if waiting > 0 {
         lost.push(format!(
             "{waiting} message(s) for haest have not run yet: press Enter to run them, or quit again to drop them."
         ));
     }
-    (!lost.is_empty()).then(|| lost.join("\n"))
+    Ok((!lost.is_empty()).then(|| lost.join("\n")))
 }
 
 /// Whether a quit goes through: one that would lose something is held back

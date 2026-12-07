@@ -354,6 +354,14 @@ below).
   `web.search`, read-only, for a host's own list. haest-settings:
   `TimeoutSettings::web_search`. haest-acp draws it as a search titled
   with its query.
+- haest-session: `SessionHandle::waiting()`, how many inputs and arrivals
+  wait for a turn: what was sent and has not run, and what came for a turn
+  nobody asked for, which a `Driven` counts in its new `waiting()`
+  (default: its control's unread steering; haest-runtime's `Runtime` adds
+  what waits in its inbox). What a host that holds the session drops if it
+  closes now.
+- haest-core: `AgentControl::queued()`, how many inputs are steered in and
+  not yet read.
 
 ### Breaking changes
 
@@ -719,6 +727,13 @@ below).
 - haest-core: steering a turn had landed was queued again when the host's
   event sink panicked on its `User` event, so it landed twice. It counts as
   landed once it is in history.
+- haest-cli: one Ctrl+D (or `/exit`) at the prompt quit at once while
+  another program's input (`haest ctl send`, a peer) waited in the session,
+  and dropped it unsaid: the quit warning counted only what waited in the
+  inbox. It now counts everything that waits for a turn, so that quit is
+  held back once with "N message(s) for haest have not run yet", as for a
+  background job's end. `haest attach` is unchanged: Ctrl+D there detaches,
+  and the background session runs what waits.
 - haest-cli: `haest attach` said "Input from another program waits: haest
   runs it when you press Enter." when another program's input was queued
   in the session, though the background session runs it by itself. It no

@@ -40,6 +40,7 @@ pub(crate) enum Command<D> {
     Snapshot(oneshot::Sender<Snapshot>),
     History(oneshot::Sender<History>),
     Inventory(oneshot::Sender<haest_wire::Inventory>),
+    Waiting(oneshot::Sender<usize>),
     With(Job<D>),
     Hold(oneshot::Sender<()>),
     Release,
@@ -273,6 +274,11 @@ impl<D: Driven> Driver<D> {
             }
             Command::Inventory(tx) => {
                 let _ = tx.send(self.driven.inventory());
+            }
+            // The leftover's text is the conversation's unread steering, in
+            // `Driven::waiting`.
+            Command::Waiting(tx) => {
+                let _ = tx.send(queued(&self.queue, &self.deferred) + self.driven.waiting());
             }
             // After a close was asked it is dropped unstarted, and its
             // caller reads Closed: the close comes first.

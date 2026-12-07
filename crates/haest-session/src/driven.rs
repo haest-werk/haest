@@ -189,6 +189,14 @@ pub trait Driven: Send + 'static {
         self.control().take_queued()
     }
 
+    /// How many arrivals wait for a turn nobody asked for, not yet taken:
+    /// what [`next_agent_turn`](Self::next_agent_turn) would take, as one
+    /// turn. Default: the control's unread steering
+    /// ([`AgentControl::queued`]).
+    fn waiting(&self) -> usize {
+        self.control().queued()
+    }
+
     /// The gate another program's input passes: the text to run it with, or
     /// None when it is held until a person writes. Default: never held.
     fn gate_agent(&mut self, text: String) -> Option<String> {

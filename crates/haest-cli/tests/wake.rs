@@ -130,19 +130,14 @@ fn what_arrives_while_a_quit_is_decided_waits() {
     let waits = |s: &str| s.contains("Input from another program waits");
     let settled = pty.wait_for(SHOWS, |s| waits(s) || model.requests().len() > 2);
     assert!(settled && waits(&pty.screen()), "{}", pty.screen());
-    // The prompt reads (the line went above it): Ctrl+D quits, or is warned
-    // of the input that waits first, and the next one quits.
+    // The prompt reads (the line went above it): Ctrl+D is warned of the
+    // input that waits too (T44), and the next one quits.
     pty.type_keys("\x04");
-    let either = |s: &str| s.contains("have not run yet") || s.contains("Resume this conversation");
-    assert!(
-        pty.wait_for(SHOWS, either),
-        "Ctrl+D did nothing:\n{}",
-        pty.screen()
-    );
-    if let Some(at) = pty.screen().find("have not run yet") {
-        assert!(reads(&pty, at), "no prompt after it:\n{}", pty.screen());
-        pty.type_keys("\x04");
-    }
+    let warned = pty.wait_for(SHOWS, |s| s.contains("have not run yet"));
+    assert!(warned, "not warned of the input:\n{}", pty.screen());
+    let at = pty.screen().find("have not run yet").unwrap();
+    assert!(reads(&pty, at), "no prompt after it:\n{}", pty.screen());
+    pty.type_keys("\x04");
     assert!(child.exits(Duration::from_secs(20)), "{}", pty.screen());
     assert_eq!(model.requests().len(), 2, "a turn ran:\n{}", pty.screen());
 }

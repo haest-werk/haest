@@ -7,6 +7,7 @@ mod rewind;
 mod side_question;
 mod status;
 mod support;
+mod waiting;
 mod wake;
 
 use std::{

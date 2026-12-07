@@ -290,6 +290,20 @@ impl<D: Driven> SessionHandle<D> {
         self.ask(Command::Inventory).await
     }
 
+    /// How many inputs and arrivals wait for a turn: what was sent and has
+    /// not run (a person's or another program's), and what came for a turn
+    /// nobody asked for ([`Driven::waiting`]: a job's end, the last turn's
+    /// unread steering). What a host that holds the session (a terminal's
+    /// prompt) drops if it closes now. Asked during a turn, a host's job
+    /// ([`with`](Self::with)) or an idle tick, it answers when that ends.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Closed`].
+    pub async fn waiting(&self) -> Result<usize, SessionError> {
+        self.ask(Command::Waiting).await
+    }
+
     /// End the conversation: the running turn is stopped, then everything it
     /// started is stopped and its session saved. Returns once that is done
     /// (at once when it has already ended). A durable turn stopped so is

@@ -263,7 +263,7 @@ pub(crate) async fn repl(
         prompt.commands(commands(session).await);
     }
     let stopped = match history {
-        Some(_) => converse(session, ui, &prompt, first, wakes).await,
+        Some(_) => converse(session, sandbox.as_ref(), ui, &prompt, first, wakes).await,
         None => Ok(Stopped::Ended(None)),
     };
     let quit = match stopped {

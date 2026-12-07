@@ -5,7 +5,7 @@
 //! a quit is guarded by what it would drop.
 
 use haest::{
-    runtime::Ui,
+    runtime::{Sandbox, Ui},
     session::{Hold, SessionError},
 };
 use rustyline::error::ReadlineError;
@@ -37,9 +37,11 @@ fn ended(e: &anyhow::Error) -> bool {
     matches!(e.downcast_ref::<SessionError>(), Some(SessionError::Closed))
 }
 
-/// The conversation at the prompt, until the human quits or it ends.
+/// The conversation at the prompt, until the human quits or it ends. A quit
+/// is warned of the edits only in `sandbox`.
 pub(super) async fn converse(
     session: &Session,
+    sandbox: Option<&Sandbox>,
     ui: &TermUi,
     prompt: &Prompt,
     first: Option<String>,
@@ -47,7 +49,7 @@ pub(super) async fn converse(
 ) -> anyhow::Result<Stopped> {
     // The human's last line until the conversation has taken it.
     let mut untaken = None;
-    match prompting(session, ui, (prompt, wakes), first, &mut untaken).await {
+    match prompting((session, sandbox), ui, (prompt, wakes), first, &mut untaken).await {
         Err(e) if ended(&e) => Ok(Stopped::Ended(untaken)),
         quit => quit.map(Stopped::Quit),
     }
@@ -60,7 +62,7 @@ pub(super) async fn converse(
 /// and the read gives way as it starts, or as an approval ask wants the
 /// terminal.
 async fn prompting(
-    session: &Session,
+    (session, sandbox): (&Session, Option<&Sandbox>),
     ui: &TermUi,
     (prompt, wakes): (&Prompt, bool),
     first: Option<String>,
@@ -107,9 +109,7 @@ async fn prompting(
                 }
             }
         } else {
-            let lost = session
-                .with(|rt| Box::pin(async move { before_quitting(rt).await }))
-                .await?;
+            let lost = before_quitting(session, sandbox).await?;
             match guard.quit(lost) {
                 Some(lost) => ui.warn(&lost),
                 None => return Ok(hold),

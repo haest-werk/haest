@@ -101,6 +101,14 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
         self.inbox.take(&control)
     }
 
+    /// What the last turn left unread, and what waits in the inbox
+    /// ([`InboxQueue::waiting`](crate::InboxQueue::waiting)): what
+    /// [`take_unread`](Driven::take_unread) takes, a suspended durable turn
+    /// or not.
+    fn waiting(&self) -> usize {
+        self.agent().control().queued() + self.inbox.waiting()
+    }
+
     /// The inbox's gate (the `max_agent_turns` setting).
     fn gate_agent(&mut self, text: String) -> Option<String> {
         self.inbox.agent_turn(&text)
