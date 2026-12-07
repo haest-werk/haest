@@ -113,30 +113,72 @@ impl<O: Write, E: Write> Renderer<O, E> {
     }
 
     /// The turn ended for `stop_reason`, with `error` if any: the answer
-    /// ends its line; a failure is said unless the model call's failure
-    /// already said it, an `error` with any other stop but an interrupt is
-    /// a warning, and so is an interrupt, which says only that. That
-    /// `error` is haest's stop text for a cap, a budget or a threshold with
-    /// a limit that stopped the turn, which says so itself (`Turn stopped:
-    /// ...`; a threshold with none ends `Error`, `turn failed:`), so it
-    /// is shown as it is, as haest-acp and haest-gui show it
-    /// ([`TurnOutcome::error`](haest::TurnOutcome::error)). A turn a turn
-    /// cap (`limit`) stopped says a message goes on.
+    /// ends its line, then what [`Ending`] says of it: a failure unless the
+    /// model call's failure already said it (an error), haest's stop text
+    /// (a warning), how a message goes on (dim). An interrupt is a warning
+    /// that says only that.
     fn turn_end(&mut self, stop_reason: StopReason, error: Option<&str>, limit: Option<Limit>) {
         self.end_answer();
         let shown = self.shown_error.take();
-        match (error, stop_reason) {
-            (Some(e), StopReason::Error) if shown.as_deref() != Some(e) => {
+        let ending = Ending::of(stop_reason, error, limit);
+        match ending.text {
+            EndText::Failed(e) if shown.as_deref() != Some(e) => {
                 self.note(Tone::Error, &format!("turn failed: {e}"));
             }
-            (Some(_), StopReason::Error | StopReason::Aborted) | (None, _) => {}
-            (Some(e), _) => self.note(Tone::Warning, e),
+            EndText::Failed(_) | EndText::Unsaid => {}
+            EndText::Stopped(e) => self.note(Tone::Warning, e),
         }
-        if let Some(hint) = limit.and_then(|l| l.next_turn_hint()) {
+        if let Some(hint) = ending.hint {
             self.note(Tone::Dim, hint);
         }
         if stop_reason == StopReason::Aborted {
             self.note(Tone::Warning, "interrupted");
         }
+    }
+}
+
+/// What a person is told of a turn's end beside its answer, by one rule
+/// wherever haest-cli tells it (the conversation's terminal, `haest ctl
+/// send`): what it says of the turn's error, then how to go on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Ending<'a> {
+    /// What it says of the turn's error.
+    pub(crate) text: EndText<'a>,
+    /// How a person goes on, after `text`, when a turn cap stopped the
+    /// turn ([`Limit::next_turn_hint`]): a message starts a new turn.
+    pub(crate) hint: Option<&'static str>,
+}
+
+/// What a turn's end says of its error ([`TurnOutcome::error`](haest::TurnOutcome::error)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EndText<'a> {
+    /// The turn failed ([`StopReason::Error`]): what failed, which the line
+    /// says failed.
+    Failed(&'a str),
+    /// A cap, the budget or a threshold with a limit stopped it: haest's
+    /// stop text, which says so itself (`Turn stopped: ...`), shown as it
+    /// is, as haest-acp and haest-gui show it. A threshold with none ends
+    /// the turn `Error`: [`Failed`](Self::Failed).
+    Stopped(&'a str),
+    /// Nothing: the turn carries no error, or it was interrupted, whose text
+    /// no front end shows.
+    Unsaid,
+}
+
+impl<'a> Ending<'a> {
+    /// A turn's end for `stop_reason`, with `error` and `limit` as its
+    /// `turn_end` carries them.
+    pub(crate) fn of(
+        stop_reason: StopReason,
+        error: Option<&'a str>,
+        limit: Option<Limit>,
+    ) -> Self {
+        let text = match (error, stop_reason) {
+            (Some(e), StopReason::Error) => EndText::Failed(e),
+            (Some(_), StopReason::Aborted) | (None, _) => EndText::Unsaid,
+            (Some(e), _) => EndText::Stopped(e),
+        };
+        let hint = limit.and_then(|l| l.next_turn_hint());
+        Self { text, hint }
     }
 }

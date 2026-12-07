@@ -228,44 +228,57 @@ fn a_command_socket_takes_input_and_an_interrupt_and_a_watch_one_refuses_them() 
     );
 }
 
-/// A turn a cap stopped ends `max_tokens`, as one the model's own output
-/// limit cut does: `haest ctl send` names the cap as haest-core names it
-/// (`Limit::stop_label`), never that stop reason.
-#[test]
-fn ctl_send_names_the_cap_that_stopped_its_turn() {
-    let home = Home::new("ctl-cap");
-    let dir = ControlDir::new("cap");
-    let model = FakeModel::new([bash("true"), Reply::Text("never".into())]);
+/// `haest ctl send` to a haest with a command socket and `flags`, its model
+/// answering `script`: what `ctl send` said, the turn's end as the host's
+/// own stream carried it, and how many model calls were made.
+fn ctl_send_with(
+    name: &str,
+    flags: &[&str],
+    script: impl IntoIterator<Item = Reply>,
+) -> (String, Value, usize) {
+    let home = Home::new(&format!("ctl-{name}"));
+    let dir = ControlDir::new(name);
+    let model = FakeModel::new(script);
     home.serve(&model);
     let flag = dir.flag();
-    let host = Parent::start(
-        &home,
-        &[
-            "--workspace",
-            "real",
-            "--tools",
-            "bash",
-            "--max-turn-steps",
-            "1",
-            "--control-socket",
-            "command",
-            flag.as_str(),
-        ],
-    );
+    let socket = ["--tools", "bash", "--control-socket", "command", &flag];
+    let host = Parent::start(&home, &[&socket[..], flags].concat());
     let sid = dir.sid();
 
     let out = ctl(&home, &dir, &["send", &sid, "run true"]);
     assert!(out.status.success(), "{}", stderr(&out));
-    let said = stderr(&out);
-    let cap = Limit::TurnSteps(1)
-        .stop_label()
-        .expect("a turn cap's label");
-    assert!(said.contains(&cap), "{said}");
-    assert!(!said.contains("max_tokens"), "{said}");
-    assert_eq!(model.requests().len(), 1, "a call past the cap");
-
+    let ended = host.until(|f| ty(f) == "turn_end").pop().unwrap();
+    let calls = model.requests().len();
     let (code, err) = host.finish();
     assert_eq!(code, Some(0), "{err}");
+    (stderr(&out), ended, calls)
+}
+
+/// A turn a turn cap stopped ends `max_tokens`, as one the model's own
+/// output limit cut does: `haest ctl send` shows haest's stop text as it
+/// is, then how to go on, as the `haest` command does, and never that stop
+/// reason.
+#[test]
+fn ctl_send_shows_a_turn_caps_stop_text_then_how_to_go_on() {
+    let script = [bash("true"), Reply::Text("never".into())];
+    let (said, ended, calls) = ctl_send_with("cap", &["--max-turn-steps", "1"], script);
+    let stop_text = ended["error"].as_str().expect("the turn's stop text");
+    let hint = Limit::TurnSteps(1).next_turn_hint().expect("a turn cap's");
+    assert_eq!(said.lines().collect::<Vec<_>>(), [stop_text, hint]);
+    assert!(!said.contains("max_tokens"), "{said}");
+    assert_eq!(calls, 1, "a call past the cap");
+}
+
+/// A request too big ends its turn `error`, as a failed model call does:
+/// `haest ctl send` says the turn ended, naming the cap, and what failed.
+#[test]
+fn ctl_send_names_the_cap_of_a_turn_a_request_too_big_ended() {
+    let script = [Reply::Text("never".into())];
+    let (said, ended, calls) = ctl_send_with("reqcap", &["--max-request-tokens", "10"], script);
+    let failed = ended["error"].as_str().expect("what failed");
+    let cap = Limit::RequestTokens(10).stop_label().expect("a cap's");
+    assert!(said.contains(&cap) && said.contains(failed), "{said}");
+    assert_eq!(calls, 0, "the request was sent");
 }
 
 #[test]

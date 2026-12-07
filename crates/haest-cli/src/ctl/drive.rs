@@ -4,6 +4,7 @@
 use std::{path::Path, process::ExitCode, time::Duration};
 
 use haest::{
+    StopReason,
     core::{error::report, remedy::Limit},
     session::Body,
     transport::TransportError,
@@ -13,7 +14,11 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::{ANSWER_WAIT, answered, connect};
-use crate::{render::inert, say::errln, waits::WAITING};
+use crate::{
+    render::{EndText, Ending, inert},
+    say::errln,
+    waits::WAITING,
+};
 
 /// Input for it, as another program's; waits for the turn it joins to end.
 pub(super) async fn send(dir: &Path, id: &str, text: &str) -> Result<(), String> {
@@ -23,22 +28,35 @@ pub(super) async fn send(dir: &Path, id: &str, text: &str) -> Result<(), String>
     let mut peer = connect(dir, id).await?;
     let turn = Request::turn(text);
     let end = answered(Ok(peer.call(turn, |_| {}).await))?.unwrap_or_default();
-    let stop = how_it_ended(&end);
-    match end["error"].as_str() {
-        Some(error) => errln!("The turn ended ({}): {}", inert(&stop), inert(error)),
-        None => errln!("The turn ended ({}).", inert(&stop)),
+    for line in told(&end) {
+        errln!("{}", inert(&line));
     }
     Ok(())
 }
 
-/// How a turn's reply says it ended: the cap that stopped it (the stop
-/// reason alone cannot name it), else its stop reason. A `limit` this haest
-/// does not know (a newer one's setting) reads as none, as a `turn_end`'s
-/// does; the reply's `error` still names it.
-fn how_it_ended(end: &Value) -> String {
+/// What `ctl send` says of a turn's reply, line by line, by the rule the
+/// conversation's own terminal follows ([`Ending`]): haest's stop text as
+/// it is, or "The turn ended (...)" with what failed if anything did; then
+/// how to go on after a turn cap. That line names the cap that stopped the
+/// turn, since the stop reason cannot (a request too big ends a turn
+/// `error`), else the stop reason. A stop reason or a `limit` this haest
+/// does not know (a newer one's) reads as `error` and as none, as a
+/// `turn_end`'s does.
+fn told(end: &Value) -> Vec<String> {
+    let word = end["stopReason"].as_str().unwrap_or("-");
     let limit = Limit::deserialize(&end["limit"]).ok();
-    let label = limit.and_then(|l| l.stop_label());
-    label.unwrap_or_else(|| end["stopReason"].as_str().unwrap_or("-").to_string())
+    let stop_reason = word.parse().unwrap_or(StopReason::Error);
+    let ending = Ending::of(stop_reason, end["error"].as_str(), limit);
+    let how = limit.and_then(|l| l.stop_label());
+    let how = how.unwrap_or_else(|| word.to_string());
+    let first = match ending.text {
+        EndText::Stopped(text) => text.to_string(),
+        EndText::Failed(error) => format!("The turn ended ({how}): {error}"),
+        EndText::Unsaid => format!("The turn ended ({how})."),
+    };
+    std::iter::once(first)
+        .chain(ending.hint.map(String::from))
+        .collect()
 }
 
 /// Stop its running turn, if one runs.
@@ -113,21 +131,40 @@ mod tests {
 
     use super::*;
 
-    /// A cap that stopped the turn is named; a limit that stops no turn, a
-    /// newer haest's limit and no limit at all leave the stop reason.
+    /// A turn cap's stop: its stop text as it is, then how to go on. A
+    /// failed turn: one line, naming the cap that stopped it, with what
+    /// failed. A limit this haest does not know reads as none, a stop
+    /// reason it does not know as a failure, and an interrupt's text is
+    /// not shown.
     #[test]
-    fn a_turns_reply_names_its_cap_else_its_stop_reason() {
-        let capped = json!({"stopReason": "max_tokens", "limit": Limit::TurnSteps(40)});
-        assert_eq!(
-            Some(how_it_ended(&capped)),
-            Limit::TurnSteps(40).stop_label()
+    fn a_turns_reply_is_told_by_the_terminals_rule() {
+        let stopped = "Turn stopped: it made 40 model calls, the cap is 40.";
+        let capped =
+            json!({"stopReason": "max_tokens", "error": stopped, "limit": Limit::TurnSteps(40)});
+        let hint = Limit::TurnSteps(40).next_turn_hint().unwrap();
+        assert_eq!(told(&capped), [stopped, hint]);
+
+        let failed = "the request is ~137 tokens and the cap is 10, so it was not sent.";
+        let cap = Limit::RequestTokens(10).stop_label().unwrap();
+        let too_big =
+            json!({"stopReason": "error", "error": failed, "limit": Limit::RequestTokens(10)});
+        let lines = told(&too_big);
+        assert!(
+            lines.len() == 1 && lines[0].contains(&cap) && lines[0].contains(failed),
+            "{lines:?}"
         );
-        let newer = json!({"setting": "max_moons", "value": 1});
-        for limit in [json!(Limit::AgentTurns(20)), newer, Value::Null] {
-            let end = json!({"stopReason": "max_tokens", "limit": limit});
-            assert_eq!(how_it_ended(&end), "max_tokens", "{end}");
-        }
-        let plain = json!({"stopReason": "end_turn", "error": null});
-        assert_eq!(how_it_ended(&plain), "end_turn");
+
+        let newer = json!({"stopReason": "error", "error": failed, "limit": {"setting": "max_moons", "value": 1}});
+        let none = json!({"stopReason": "error", "error": failed});
+        assert_eq!(told(&newer), told(&none));
+        let later = json!({"stopReason": "paused_for_ever", "error": failed});
+        let lines = told(&later);
+        assert!(
+            lines.len() == 1 && lines[0].contains("paused_for_ever") && lines[0].contains(failed),
+            "{lines:?}"
+        );
+
+        let interrupted = json!({"stopReason": "aborted", "error": "partial text"});
+        assert!(!told(&interrupted).concat().contains("partial text"));
     }
 }

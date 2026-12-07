@@ -57,6 +57,7 @@ pub(crate) use blocks::NOTHING_CUT;
 pub(crate) use call::result_line;
 pub(crate) use cost::{SessionSpend, cost_line, share, spend};
 pub(crate) use echo::PROMPT;
+pub(crate) use event::{EndText, Ending};
 pub(crate) use haest::wire::Level;
 #[cfg(test)]
 pub(crate) use inert::hides;

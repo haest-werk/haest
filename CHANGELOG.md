@@ -657,14 +657,20 @@ below).
   hover. A threshold that stops names its meter's cap where the meter has
   one; a stop with no cap behind it carries no limit and still reads max
   tokens, as a turn the model's output limit cut does.
-- haest-cli: `haest ctl send` said "The turn ended (max_tokens)" for a turn
-  a cap stopped, since the reply it reads carried no limit. It now names
-  the cap as haest-gui does, "capped (max_turn_steps)", from the reply's
-  new `limit` (Added, above); against an older haest it says the stop
-  reason as before.
   `model::stream::TurnSummary` and `model::Turn` gain the field `limit`,
   and `model::Turn` the method `ending` (its track's ending, `running`
   while it runs).
+- haest-cli: `haest ctl send` said "The turn ended (max_tokens): Turn
+  stopped: ..." for a turn a cap stopped: its own words around haest's
+  stop text, and a stop reason the model's own output limit ends a turn
+  with too. It now shows the stop text as it is, then, for a turn cap,
+  "Post a message to continue; the turn caps reset each turn.", by the
+  rule the `haest` command's renderer follows (one rule, both use it). A
+  failed turn still reads "The turn ended (...): ...", and names the cap
+  that stopped it, "capped (max_request_tokens)" for a request too big,
+  from the reply's new `limit` (Added, above); against an older haest it
+  names the stop reason as before. An interrupted turn's text is no longer
+  shown, as the renderer shows none.
 - haest-gui: a failed model call's message read twice, in the call's
   notice and again in red under the turn end it caused. The notice says
   it, where the call failed, as the `haest` command does; the turn end
