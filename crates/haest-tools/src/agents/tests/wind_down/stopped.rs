@@ -2,7 +2,7 @@
 //! it comes back to its parent as stopped early, an error result naming the
 //! meter it wound down on.
 
-use super::*;
+use super::{super::support::ContextFull, *};
 use haest_core::threshold::Scope;
 
 /// A subagent told to wind down near its own cap that concludes after the
@@ -31,28 +31,6 @@ async fn a_subagent_that_wound_down_comes_back_as_stopped_early() {
     let meter = Meter::Usd(Scope::Turn).to_string();
     assert!(answer.contains(&meter), "{answer}");
     assert!(is_error, "{answer}");
-}
-
-/// A host's own wind-down on the context's size, a meter no setting caps:
-/// it fires at the first step boundary.
-struct ContextFull;
-
-impl Threshold for ContextFull {
-    fn meter(&self) -> Meter {
-        Meter::ContextTokens
-    }
-    fn mark(&self) -> Mark {
-        Mark::at(0.0)
-    }
-    fn action(&self) -> Action {
-        Action::WindDown
-    }
-    fn rearm(&self) -> Rearm {
-        Rearm::NextTurn
-    }
-    fn text(&self, _: &Reading) -> String {
-        "the context is nearly full".into()
-    }
 }
 
 /// Regression: a subagent that wound down on a meter with no setting behind

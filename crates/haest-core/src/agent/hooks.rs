@@ -55,15 +55,18 @@ impl Agent {
     /// steering keeps it going; else
     /// [`before_turn_end`](crate::AgentHooks::before_turn_end) may, its text
     /// added as steering is. How the turn ends, or None to go on: the next
-    /// step is under the turn's caps and guard as any other.
+    /// step is under the turn's caps and guard as any other. The hook is
+    /// handed the outcome with the meter the turn wound down on, so it can
+    /// tell a conclusion forced by a meter from an answer.
     pub(super) async fn at_turn_end(
         &mut self,
-        outcome: TurnOutcome,
+        mut outcome: TurnOutcome,
         t: &mut Turn<'_>,
     ) -> Option<TurnOutcome> {
         if self.inject_queued(t).await {
             return None;
         }
+        outcome.wound_down = t.guard.winding();
         let cancel = t.cancel.clone();
         let hooks = self.deps.shared().hooks().clone();
         let ran = hooks.before_turn_end(self, &outcome, &cancel).await;

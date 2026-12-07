@@ -11,6 +11,7 @@ use haest_core::{
     Agent, AgentDeps, AgentOptions, LoopEvent, Message, SharedDeps,
     caps::ConversationCaps,
     ledger::{Ledger, NoLedgerHooks},
+    threshold::{Action, Mark, Meter, Reading, Rearm, Threshold},
 };
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
@@ -181,6 +182,28 @@ impl Rig {
     /// Hand `text` from `from` to the agent `to`, as the hub delivers it.
     pub(super) fn deliver(&self, from: Sender, to: &str, text: &str) -> Result<String, AgentError> {
         self.hub.deliver(AgentMessage::new(from, to, text))
+    }
+}
+
+/// A host's own wind-down on the context's size, a meter no setting caps:
+/// it fires at the first step boundary (a turn's first tool step).
+pub(super) struct ContextFull;
+
+impl Threshold for ContextFull {
+    fn meter(&self) -> Meter {
+        Meter::ContextTokens
+    }
+    fn mark(&self) -> Mark {
+        Mark::at(0.0)
+    }
+    fn action(&self) -> Action {
+        Action::WindDown
+    }
+    fn rearm(&self) -> Rearm {
+        Rearm::NextTurn
+    }
+    fn text(&self, _: &Reading) -> String {
+        "the context is nearly full".into()
     }
 }
 
