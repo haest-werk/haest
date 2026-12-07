@@ -26,11 +26,12 @@ fn asked(pty: &Pty, since: usize, _flushed: usize) -> bool {
     drawn
 }
 
-/// The pane's status row said a turn runs (the composer stays open).
+/// The terminal was told a turn runs (the composer stays open): the
+/// working state (OSC 7501), sent at each of the turn's events. The status
+/// row's "Ctrl+C to stop" proves it as well, but a woken turn that runs and
+/// ends between two of the pane's frames never draws it (review N1).
 fn gave_way(shown: &str) -> bool {
-    words(shown)
-        .windows(3)
-        .any(|w| w == ["Ctrl+C", "to", "stop"])
+    shown.contains("\x1b]7501;state=working")
 }
 
 /// The pane.
