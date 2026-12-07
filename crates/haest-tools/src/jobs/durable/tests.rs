@@ -22,7 +22,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use super::{JobEnd, JobRecord, JobStart, whole_chars};
 use crate::{
     BashOptions, BashTool, DurableJobs, JobHub, JobStatus, NewJob,
-    jobs::tests::{alive, gone, until},
+    jobs::tests::{HANG_MS, alive, gone, until, wait_for},
 };
 
 mod newer;
@@ -113,9 +113,9 @@ impl Rig {
         self.hub.launch(NewJob::new(command), &ctx).await.unwrap()
     }
 
-    /// The next notice to the model, within 10 seconds.
+    /// The next notice to the model, within [`HANG_MS`].
     async fn notice(notices: &mut UnboundedReceiver<String>) -> String {
-        tokio::time::timeout(Duration::from_secs(10), notices.recv())
+        tokio::time::timeout(Duration::from_millis(HANG_MS), notices.recv())
             .await
             .expect("no notice came")
             .expect("the inbox closed")
@@ -213,7 +213,7 @@ async fn a_durable_runs_job_goes_to_a_file_and_is_recorded_before_it_is_reported
         Some(JobEnd::Exited { code: 0 }),
         "its end is recorded"
     );
-    until(3000, || !dir.exists()).await;
+    until(HANG_MS, || !dir.exists()).await;
     assert!(
         !dir.exists(),
         "its files go once its end is recorded and read"
@@ -238,7 +238,7 @@ async fn a_hub_with_no_durable_files_starts_a_durable_runs_job_on_pipes() {
     let rig = Rig::new(LEASE);
     rig.hub.set_durable(None);
     let job = rig.launch("echo piped", "call-1").await;
-    until(3000, || {
+    until(HANG_MS, || {
         rig.hub.get(&job.id).is_some_and(|j| j.exit_code.is_some())
     })
     .await;
@@ -249,9 +249,12 @@ async fn a_hub_with_no_durable_files_starts_a_durable_runs_job_on_pipes() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_job_let_go_runs_on_and_a_new_hub_takes_it_on_where_the_model_read_to() {
     let rig = Rig::new(LEASE);
-    rig.launch("echo one; sleep 0.6; echo two; sleep 30", "call-1")
+    // The job prints "two" only once the test lets it, so what the model
+    // has read is "one" however slow the machine is.
+    let gates = Gates::new(&rig.dir, &["go1"]);
+    rig.launch("echo one; read -r _ < go1; echo two; sleep 30", "call-1")
         .await;
-    until(3000, || {
+    wait_for("the job's first line in the hub", || {
         rig.hub.buffer("b1").is_some_and(|b| b.contains("one"))
     })
     .await;
@@ -270,8 +273,14 @@ async fn a_job_let_go_runs_on_and_a_new_hub_takes_it_on_where_the_model_read_to(
     assert!(rig.hub.running().is_empty());
     assert_eq!(rig.hub.get(&piped.id).unwrap().status, JobStatus::Killed);
     assert!(rig.hub.get("b1").is_none(), "let go: no longer this hub's");
-    let (_, process) = rig.first_job();
-    tokio::time::sleep(Duration::from_millis(900)).await;
+    let (start, process) = rig.first_job();
+    // Let go, it prints on: "two" lands in its file with no hub to read it.
+    gates.open("go1").await;
+    let output = start.files.output();
+    wait_for("the let-go job's second line in its file", || {
+        std::fs::read_to_string(&output).is_ok_and(|s| s.contains("two"))
+    })
+    .await;
     assert_eq!(rig.state().await, DetachedState::Running, "it runs on");
 
     // Another process's hub, from the run's records.
@@ -292,7 +301,7 @@ async fn a_job_let_go_runs_on_and_a_new_hub_takes_it_on_where_the_model_read_to(
 
     // KillShell through the new hub takes its whole group.
     assert!(again.kill("b1"));
-    until(3000, || {
+    wait_for("the killed job's exit in the new hub", || {
         again.get("b1").is_some_and(|j| j.exit_code.is_some())
     })
     .await;
@@ -313,7 +322,7 @@ async fn a_job_that_ended_while_nothing_held_it_is_reported_with_its_exit_and_ou
     rig.launch("echo out; sleep 0.3; exit 3", "call-1").await;
     rig.hub.release_all();
     let (start, _) = rig.first_job();
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_millis(HANG_MS);
     while rig.state().await == DetachedState::Running && Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
@@ -335,7 +344,7 @@ async fn a_job_that_ended_while_nothing_held_it_is_reported_with_its_exit_and_ou
     assert!(start.files.dir().exists(), "kept till the model has it");
     // Main took the notice in: it held all the job printed.
     again.taken_in(&notice);
-    until(3000, || !start.files.dir().exists()).await;
+    until(HANG_MS, || !start.files.dir().exists()).await;
     assert!(
         !start.files.dir().exists(),
         "reported whole and taken in: its files go"
@@ -363,7 +372,7 @@ async fn a_job_that_ended_away_printing_more_than_its_notice_shows_keeps_its_fil
     .await;
     rig.hub.release_all();
     let (start, _) = rig.first_job();
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_millis(HANG_MS);
     while rig.state().await == DetachedState::Running && Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
@@ -374,7 +383,7 @@ async fn a_job_that_ended_away_printing_more_than_its_notice_shows_keeps_its_fil
     let notice = Rig::notice(&mut notices).await;
     assert!(notice.contains("The end of what it printed"), "{notice}");
     again.taken_in(&notice);
-    until(3000, || {
+    until(HANG_MS, || {
         rig.job_records()
             .iter()
             .any(|r| matches!(r, JobRecord::Told))
@@ -391,7 +400,7 @@ async fn a_job_that_ended_away_printing_more_than_its_notice_shows_keeps_its_fil
     let taken = third.take("b1").unwrap();
     assert_eq!(taken.fresh.len(), 5001);
     assert_eq!(taken.job.exit_code, Some(3));
-    until(3000, || !start.files.dir().exists()).await;
+    until(HANG_MS, || !start.files.dir().exists()).await;
     assert!(!start.files.dir().exists(), "read: its files go");
 }
 
@@ -516,7 +525,7 @@ async fn a_job_nothing_holds_kills_itself_when_its_lease_runs_out() {
     let rig = Rig::new(Duration::from_secs(2));
     rig.launch("sleep 60", "call-1").await;
     rig.hub.release_all();
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let deadline = Instant::now() + Duration::from_millis(HANG_MS);
     while rig.state().await == DetachedState::Running && Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
@@ -678,16 +687,16 @@ async fn a_watch_behind_a_job_that_prints_without_end_renews_its_lease_and_hears
         .with_tool_call_id("call-1");
     rig.hub.launch(NewJob::new("yes"), &ctx).await.unwrap();
     // A watch renews every second for a 4 s lease.
-    until(3000, || fake.holds() >= 2).await;
+    until(HANG_MS, || fake.holds() >= 2).await;
     assert!(
         fake.holds() >= 2,
         "the lease was renewed {} times",
         fake.holds()
     );
     assert!(rig.hub.kill("b1"));
-    until(1000, || fake.killed()).await;
+    until(HANG_MS, || fake.killed()).await;
     assert!(fake.killed(), "the kill never reached the job");
-    until(1000, || {
+    until(HANG_MS, || {
         rig.hub.get("b1").is_some_and(|j| j.exit_code.is_some())
     })
     .await;
@@ -724,7 +733,7 @@ async fn a_kill_reaches_a_job_that_prints_faster_than_it_is_read() {
 async fn a_job_that_ended_before_a_stop_is_still_known_after_the_resume() {
     let rig = Rig::new(LEASE);
     rig.launch("echo result-42; exit 3", "call-1").await;
-    until(5000, || {
+    until(HANG_MS, || {
         rig.hub.get("b1").is_some_and(|j| j.exit_code.is_some())
     })
     .await;
@@ -745,7 +754,7 @@ async fn a_job_that_ended_before_a_stop_is_still_known_after_the_resume() {
         }
     );
     // Read now: its files go.
-    until(3000, || !start.files.dir().exists()).await;
+    until(HANG_MS, || !start.files.dir().exists()).await;
     assert!(!start.files.dir().exists(), "read, its files stay");
     let (third, _told) = hub(&rig.jobs_dir, LEASE);
     rig.adopt(&third, &rig.records()).await;
@@ -849,7 +858,7 @@ async fn a_start_dropped_part_way_leaves_no_job_the_hub_cannot_kill() {
     let running: Vec<_> = rig.hub.running().into_iter().map(|j| j.id).collect();
     let said = rig.hub.kill("b1");
     rig.hub.kill_all();
-    until(3000, || !alive(process.pid as i32)).await;
+    until(HANG_MS, || !alive(process.pid as i32)).await;
     let state = rig.hub.get("b1").map(|j| (j.status, j.exit_code));
     assert!(
         !alive(process.pid as i32),
@@ -875,14 +884,14 @@ fn files_left(files: &JobFiles) -> Vec<String> {
 async fn a_job_the_hub_killed_leaves_no_files() {
     let rig = Rig::new(LEASE);
     rig.launch("echo unread; sleep 30", "call-1").await;
-    until(3000, || {
+    until(HANG_MS, || {
         rig.hub.buffer("b1").is_some_and(|b| b.contains("unread"))
     })
     .await;
     let (start, process) = rig.first_job();
     // The turn ended: shut_down kills the jobs, and haest exits.
     rig.hub.kill_all();
-    until(3000, || {
+    until(HANG_MS, || {
         rig.hub.get("b1").is_some_and(|j| j.exit_code.is_some())
     })
     .await;
@@ -903,7 +912,7 @@ async fn an_ended_jobs_kept_file_holds_no_more_than_bash_output_can_give() {
         "call-1",
     )
     .await;
-    until(10_000, || {
+    until(HANG_MS, || {
         rig.hub.get("b1").is_some_and(|j| j.exit_code.is_some())
     })
     .await;
@@ -931,7 +940,7 @@ async fn an_ended_jobs_kept_file_holds_no_more_than_bash_output_can_give() {
 async fn a_job_whose_end_notice_died_with_the_process_is_told_on_resume() {
     let rig = Rig::new(LEASE);
     rig.launch("echo result-42; exit 3", "call-1").await;
-    until(5000, || {
+    until(HANG_MS, || {
         rig.hub.get("b1").is_some_and(|j| j.exit_code.is_some())
     })
     .await;
@@ -955,7 +964,7 @@ async fn a_job_that_ended_away_is_told_again_when_the_first_resume_stopped_unhea
         .await;
     rig.hub.release_all();
     let (start, _) = rig.first_job();
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_millis(HANG_MS);
     while rig.state().await == DetachedState::Running && Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
@@ -988,7 +997,7 @@ async fn an_end_the_model_took_in_is_not_told_again() {
     // Steered into main's turn with what else came.
     rig.hub
         .taken_in(&format!("[Agent \"x\" finished] ok\n\n{notice}"));
-    until(3000, || {
+    until(HANG_MS, || {
         rig.job_records()
             .iter()
             .any(|r| matches!(r, JobRecord::Told))
@@ -1003,7 +1012,7 @@ async fn an_end_the_model_took_in_is_not_told_again() {
     );
     // Its output, not read yet, is BashOutput's to give.
     assert_eq!(again.take("b1").unwrap().fresh, "result-42\n");
-    until(3000, || !start.files.dir().exists()).await;
+    until(HANG_MS, || !start.files.dir().exists()).await;
     assert!(!start.files.dir().exists(), "read: its files go");
 }
 
@@ -1069,7 +1078,7 @@ async fn a_job_that_ends_as_the_hub_lets_go_keeps_its_files_for_the_resume() {
     let job = NewJob::new("echo result-42; sleep 0.5; exit 3");
     rig.hub.launch(job, &ctx).await.unwrap();
     gate.shut.store(true, Ordering::SeqCst);
-    until(5000, || {
+    until(HANG_MS, || {
         rig.job_records()
             .iter()
             .any(|r| matches!(r, JobRecord::Ended { .. }))
@@ -1120,7 +1129,7 @@ impl Gates {
     async fn open(&self, name: &str) {
         use std::{io::Write as _, os::unix::fs::OpenOptionsExt as _};
         let path = self.0.join(name);
-        let end = Instant::now() + Duration::from_secs(30);
+        let end = Instant::now() + Duration::from_millis(HANG_MS);
         loop {
             let opened = std::fs::OpenOptions::new()
                 .write(true)
@@ -1161,22 +1170,23 @@ async fn the_last_read_stands_after_the_file_was_cut_back() {
     .await;
     let shown = async |text: &str| {
         let has = || rig.hub.buffer("b1").is_some_and(|b| b.contains(text));
-        until(30_000, &has).await;
+        until(HANG_MS, &has).await;
         assert!(has(), "the job's output never showed {text:?}");
     };
     shown("before-cut").await;
     rig.hub.take("b1");
     gates.open("go1").await;
     // The watchdog's cut, seen in the file itself: the hub may skip the
-    // line that says so, when more than its buffer follows it.
+    // line that says so, when more than its buffer follows it. The cut is
+    // done once the line that says so is there: the watchdog empties the
+    // file, then appends that line, and a job that prints in between (it
+    // would, on a loaded machine) lands before it.
     let output = rig.first_job().0.files.output();
     let size = || std::fs::metadata(&output).map_or(u64::MAX, |m| m.len());
-    until(30_000, || size() < 60_000_000).await;
-    assert!(
-        size() < 60_000_000,
-        "the file was never cut: {} bytes",
-        size()
-    );
+    let says_cut = || {
+        size() < 60_000_000 && std::fs::read_to_string(&output).is_ok_and(|s| s.contains("[haest:"))
+    };
+    wait_for("the watchdog's cut and its line", says_cut).await;
     gates.open("go2").await;
     shown("after-cut-1").await;
     rig.hub.take("b1");
@@ -1211,10 +1221,10 @@ async fn a_watch_is_counted_until_it_ends() {
     rig.launch("sleep 30", "call-1").await;
     rig.launch("true", "call-2").await;
     assert!(rig.hub.watching() >= 1, "{}", rig.hub.watching());
-    until(3000, || rig.hub.watching() == 1).await;
+    wait_for("the ended job's watch to end", || rig.hub.watching() == 1).await;
     assert_eq!(rig.hub.watching(), 1, "the ended job's watch ended");
     rig.hub.release_all();
-    until(3000, || rig.hub.watching() == 0).await;
+    wait_for("the let-go job's watch to end", || rig.hub.watching() == 0).await;
     assert_eq!(rig.hub.watching(), 0, "the let-go job's watch ended");
 }
 

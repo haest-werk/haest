@@ -92,6 +92,18 @@ pub(crate) async fn until(ms: u64, cond: impl Fn() -> bool) {
     }
 }
 
+/// How long a test waits on an event it means before it calls it a hang.
+/// It only ever costs time when the event never comes: a machine under
+/// load (a suite among many) must not fail a test whose job was merely slow.
+pub(crate) const HANG_MS: u64 = 60_000;
+
+/// Wait for `cond`, up to [`HANG_MS`]; a `cond` that never holds panics with
+/// `what`. For a wait on an event (RS-TEST-3), never a guessed time.
+pub(crate) async fn wait_for(what: &str, cond: impl Fn() -> bool) {
+    until(HANG_MS, &cond).await;
+    assert!(cond(), "never happened within {HANG_MS} ms: {what}");
+}
+
 /// Whether `pid` runs: it is there, and not a zombie (one that ended and
 /// that nothing reaped yet: under a parent that never reaps, a container
 /// with no init, it stays one for good).
@@ -122,7 +134,7 @@ fn zombie(pid: libc::pid_t) -> bool {
 /// The pid a job wrote to `child.pid` (a process it left in the background).
 async fn child_pid(dir: &Path) -> libc::pid_t {
     let file = dir.join("child.pid");
-    until(3000, || {
+    until(HANG_MS, || {
         std::fs::read_to_string(&file).is_ok_and(|s| s.ends_with('\n'))
     })
     .await;
@@ -134,7 +146,7 @@ async fn child_pid(dir: &Path) -> libc::pid_t {
 }
 
 pub(crate) async fn gone(pid: libc::pid_t) -> bool {
-    until(3000, || !alive(pid)).await;
+    until(HANG_MS, || !alive(pid)).await;
     !alive(pid)
 }
 
@@ -142,7 +154,7 @@ pub(crate) async fn gone(pid: libc::pid_t) -> bool {
 async fn a_job_runs_on_its_own_and_its_exit_is_reported_once_with_the_code() {
     let mut r = Rig::real();
     let job = r.start("echo one; sleep 0.05; echo two; exit 3");
-    until(3000, || r.events.exit_count() > 0).await;
+    until(HANG_MS, || r.events.exit_count() > 0).await;
     let exits: Vec<_> = r.events.exits.lock().unwrap().clone();
     let exits: Vec<_> = exits
         .iter()
@@ -165,9 +177,9 @@ async fn a_job_runs_on_its_own_and_its_exit_is_reported_once_with_the_code() {
 async fn take_hands_out_only_what_is_new_since_the_last_read() {
     let r = Rig::real();
     let job = r.start("echo first; sleep 0.3; echo second");
-    until(3000, || r.hub.buffer(&job.id).unwrap().contains("first")).await;
+    until(HANG_MS, || r.hub.buffer(&job.id).unwrap().contains("first")).await;
     assert_eq!(r.hub.take(&job.id).unwrap().fresh, "first\n");
-    until(3000, || r.events.exit_count() > 0).await;
+    until(HANG_MS, || r.events.exit_count() > 0).await;
     assert_eq!(r.hub.take(&job.id).unwrap().fresh, "second\n");
     assert_eq!(r.hub.take(&job.id).unwrap().fresh, "");
 }
@@ -179,7 +191,7 @@ async fn kill_stops_the_whole_process_group_and_is_reported_as_killed_not_exited
     let pid = child_pid(&r.dir).await;
     assert!(r.hub.kill(&job.id));
     assert!(!r.hub.kill(&job.id), "a job is killed once");
-    until(3000, || r.events.exit_count() > 0).await;
+    until(HANG_MS, || r.events.exit_count() > 0).await;
     assert_eq!(r.events.exits.lock().unwrap()[0].status, JobStatus::Killed);
     assert!(r.hub.running().is_empty());
     assert!(gone(pid).await, "the job's own child outlived the kill");
@@ -192,7 +204,7 @@ async fn only_the_last_finished_jobs_and_their_output_are_kept() {
     let mut ids = Vec::new();
     for i in 0..=MAX_FINISHED {
         ids.push(r.start("echo done").id);
-        until(3000, || r.events.exit_count() > i).await;
+        until(HANG_MS, || r.events.exit_count() > i).await;
     }
     assert!(r.hub.get(&ids[0]).is_none());
     assert_eq!(r.hub.buffer(&ids[1]).unwrap(), "done\n");
@@ -208,7 +220,7 @@ async fn at_most_max_jobs_run_at_once() {
     let refused = r.hub.start(one_more, &r.ctx);
     assert!(matches!(refused, Err(JobError::TooMany { max: MAX_JOBS })));
     r.hub.kill_all();
-    until(5000, || r.events.exit_count() == MAX_JOBS).await;
+    until(HANG_MS, || r.events.exit_count() == MAX_JOBS).await;
     assert_eq!(r.events.exit_count(), MAX_JOBS);
 }
 
@@ -223,7 +235,7 @@ async fn a_workspace_that_cannot_stream_still_runs_a_job_and_hands_its_output_ov
             &ToolContext::new("/p", ws.clone()),
         )
         .unwrap();
-    let notice = tokio::time::timeout(Duration::from_secs(3), notices.recv())
+    let notice = tokio::time::timeout(Duration::from_millis(HANG_MS), notices.recv())
         .await
         .unwrap()
         .unwrap();
@@ -323,11 +335,11 @@ async fn the_last_running_set_the_host_hears_is_the_hubs() {
     );
     // ...while the other job ends, all the way to its exit.
     assert!(r.hub.kill(&second.id));
-    until(30_000, || *roster.exits.lock().unwrap() == 1).await;
+    until(HANG_MS, || *roster.exits.lock().unwrap() == 1).await;
     let exits = *roster.exits.lock().unwrap();
     assert_eq!(exits, 1, "the second's exit, while the first's set is held");
     go.send(()).unwrap();
-    until(30_000, || *roster.exits.lock().unwrap() == 2).await;
+    until(HANG_MS, || *roster.exits.lock().unwrap() == 2).await;
     assert!(r.hub.running().is_empty());
     let sets = roster.sets.lock().unwrap().clone();
     assert_eq!(
@@ -351,7 +363,7 @@ impl JobEvents for Gated {
             let gate = self.gate.lock().unwrap().take();
             if let Some((entered, go)) = gate {
                 entered.send(()).unwrap();
-                let _ = go.recv_timeout(Duration::from_secs(5));
+                let _ = go.recv_timeout(Duration::from_millis(HANG_MS));
             }
         }
         let ids = running.iter().map(|j| j.id.clone()).collect();
@@ -375,7 +387,7 @@ async fn a_listener_set_while_the_old_one_is_called_hears_every_set_from_then_on
     r.hub.set_events(old.clone());
     r.start("true");
     // The job's end hands the old listener the empty set; it is slow with it.
-    tokio::task::spawn_blocking(move || in_hook.recv_timeout(Duration::from_secs(5)))
+    tokio::task::spawn_blocking(move || in_hook.recv_timeout(Duration::from_millis(HANG_MS)))
         .await
         .unwrap()
         .expect("the old listener heard the job end");
@@ -383,7 +395,7 @@ async fn a_listener_set_while_the_old_one_is_called_hears_every_set_from_then_on
     let after = r.start("sleep 30");
     go.send(()).unwrap();
     let hubs = vec![after.id.clone()];
-    until(3000, || new.sets.lock().unwrap().last() == Some(&hubs)).await;
+    until(HANG_MS, || new.sets.lock().unwrap().last() == Some(&hubs)).await;
 
     assert_eq!(
         new.sets.lock().unwrap().last(),

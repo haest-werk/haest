@@ -15,7 +15,7 @@ use crate::{
     BashOptions, BashTool,
     jobs::{
         JobStatus, MAX_JOBS,
-        tests::{Rig, until},
+        tests::{HANG_MS, Rig, until},
     },
     testkit::input,
 };
@@ -46,7 +46,7 @@ async fn a_background_command_returns_at_once_and_the_job_tools_read_and_stop_it
     let id = r.hub.running()[0].id.clone();
     assert!(started.content.contains(&id));
 
-    until(3000, || r.hub.buffer(&id).unwrap().contains("42")).await;
+    until(HANG_MS, || r.hub.buffer(&id).unwrap().contains("42")).await;
     let first = call(output.as_ref(), &r, json!({"bash_id": id}))
         .await
         .unwrap();

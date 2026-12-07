@@ -16,7 +16,7 @@ use haest_core::{
 use haest_workspace::{RealWorkspace, SandboxWorkspace};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
-use super::{Recorder, until};
+use super::{HANG_MS, Recorder, until};
 use crate::{
     jobs::{Job, JobEvents, JobHub, JobOutput, JobStatus, NewJob},
     testkit::TestWorkspace,
@@ -29,9 +29,9 @@ fn workspaces(tmp: &Path) -> [(&'static str, WorkspaceRef, &Path); 2] {
     [("sandbox", sandbox, Path::new("/")), ("real", real, tmp)]
 }
 
-/// The next notice the model is told, within 5 s.
+/// The next notice the model is told, within [`HANG_MS`].
 async fn notice(notices: &mut UnboundedReceiver<String>) -> Option<String> {
-    tokio::time::timeout(Duration::from_secs(5), notices.recv())
+    tokio::time::timeout(Duration::from_millis(HANG_MS), notices.recv())
         .await
         .ok()
         .flatten()
@@ -109,7 +109,7 @@ async fn a_start_whose_on_change_panics_still_runs_the_job_to_its_end() {
             hub.start(NewJob::new("echo ran; exit 4"), &ctx)
         }));
         assert!(started.is_err(), "{name}: the host's panic reaches it");
-        until(5000, || {
+        until(HANG_MS, || {
             hub.get("b1").is_some_and(|j| j.exit_code.is_some())
         })
         .await;
@@ -138,7 +138,7 @@ async fn a_job_whose_workspace_panics_is_reported_ended() {
     let job = hub
         .start(NewJob::new("make"), &ToolContext::new("/p", ws))
         .unwrap();
-    let notice = tokio::time::timeout(Duration::from_secs(5), notices.recv()).await;
+    let notice = tokio::time::timeout(Duration::from_millis(HANG_MS), notices.recv()).await;
 
     let ended = hub.get(&job.id).unwrap();
     assert_eq!(ended.status, JobStatus::Exited, "{ended:?}");

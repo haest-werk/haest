@@ -7,7 +7,10 @@ use serde_json::json;
 use super::{LEASE, Rig, hub};
 use crate::{
     JobStatus,
-    jobs::{durable::JobRecord, tests::until},
+    jobs::{
+        durable::JobRecord,
+        tests::{HANG_MS, until},
+    },
 };
 
 /// An `ended` record whose `how` a newer haest added still ends its job,
@@ -20,7 +23,7 @@ async fn a_job_that_ended_in_a_way_this_haest_does_not_know_is_still_ended() {
     rig.launch("echo result-42; exit 3", "call-1").await;
     let notice = Rig::notice(&mut rig.notices).await;
     rig.hub.taken_in(&notice);
-    until(3000, || {
+    until(HANG_MS, || {
         rig.job_records()
             .iter()
             .any(|r| matches!(r, JobRecord::Told))
@@ -54,7 +57,7 @@ async fn a_job_record_of_a_kind_this_haest_does_not_know_is_skipped() {
     rig.launch("echo result-42; exit 3", "call-1").await;
     Rig::notice(&mut rig.notices).await;
     let ended = |r: &JobRecord| matches!(r, JobRecord::Ended { .. });
-    until(3000, || rig.job_records().iter().any(ended)).await;
+    until(HANG_MS, || rig.job_records().iter().any(ended)).await;
     let mut records = rig.records();
     let first = records[0].clone();
     let moved = json!({"job": "moved", "to": "host-2"});
