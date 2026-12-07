@@ -11,12 +11,8 @@ use tokio_util::sync::CancellationToken;
 
 use super::Turn;
 use crate::{
-    agent::Agent,
-    caps::TurnCaps,
-    events::TurnOutcome,
-    guard::Deadline,
-    messages::StopReason,
-    session::{INTERRUPTED, pending_calls},
+    agent::Agent, caps::TurnCaps, events::TurnOutcome, guard::Deadline, messages::StopReason,
+    session::pending_calls,
 };
 
 /// How long a cut step has to land what it has before it is dropped: a
@@ -102,36 +98,25 @@ impl Agent {
     /// without a result is answered [`CUT`], so the history can be sent
     /// again, and the turn stops on the cap. Cut and stopped inside the
     /// grace, it ends as stopped: on the step's own end, or Aborted when
-    /// the step was dropped.
-    ///
-    /// Whichever way the step ended, each call the history still has open
-    /// is answered [`INTERRUPTED`] then, unless the turn waits on it, or a
-    /// suspended durable run leaves it to its resume. A stop can land
-    /// between the reads of the turn's stops that a step makes, so the
-    /// history says which calls are open, not those reads.
+    /// the step was dropped. A call a stop left open is the turn's end's
+    /// to answer ([`end_turn`](Agent::end_turn)).
     pub(in crate::agent) fn after_race(
         &mut self,
         raced: Raced<Option<TurnOutcome>>,
         t: &mut Turn<'_>,
     ) -> Option<TurnOutcome> {
-        let end = match raced {
+        match raced {
             Raced::Ended(end) => end,
             Raced::Cut { caps, .. } if t.out_of_time() => {
                 let open = pending_calls(&self.history);
                 self.answer_unrun(&open, CUT, t);
-                return Some(t.guard.time_stop(&caps).into());
+                Some(t.guard.time_stop(&caps).into())
             }
             Raced::Cut { end, .. } => Some(
                 end.flatten()
                     .unwrap_or_else(|| TurnOutcome::new(StopReason::Aborted)),
             ),
-        };
-        let open = pending_calls(&self.history);
-        let waits = matches!(&end, Some(e) if e.stop_reason == StopReason::Waiting);
-        if !open.is_empty() && !waits {
-            self.answer_unrun_unless_left(&open, INTERRUPTED, t);
         }
-        end
     }
 }
 

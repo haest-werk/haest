@@ -478,7 +478,12 @@ below).
   thread could land between two of those reads. The history now says which
   calls a step left open: nothing lands after one, and the turn answers each
   as interrupted before it ends, unless a suspended durable run leaves it to
-  its resume or the turn waits on it.
+  its resume or the turn waits on it. A durable run reads its stop once, as
+  it ends, and that one read decides both whether its open calls are
+  answered and whether the run is recorded as ended. Before, a stop that
+  landed after the first read (a sink's `abort()` on `TurnEnd` after a
+  suspend) recorded the run as ended with a call never run, so a second
+  start returned the stored result.
 - haest-core: steering a turn had landed was queued again when the host's
   event sink panicked on its `User` event, so it landed twice. It counts as
   landed once it is in history.

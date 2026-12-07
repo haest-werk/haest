@@ -295,3 +295,47 @@ async fn a_suspend_with_steering_queued_leaves_the_call_it_kept_from_starting_to
     assert_eq!(runs(&log), [run("Look", "c2", true)]);
     assert_eq!(agent.control().take_queued().as_deref(), Some("more"));
 }
+
+/// A host suspends mid-batch, and the sink stops the run on its `TurnEnd`:
+/// after the turn read its stop. The run ends as that read said, suspended,
+/// so the call the suspend kept from starting is the resume's to run.
+#[tokio::test]
+async fn a_stop_the_sink_makes_on_turn_end_after_a_suspend_leaves_the_run_to_its_resume() {
+    let (store, key, log) = (MemoryRunStore::new(), RunKey::new("job"), Log::default());
+    let started = Arc::new(Notify::new());
+    let signal = started.clone();
+    let slow = FnTool::arc("Slow", false, move |_, ctx| {
+        let signal = signal.clone();
+        async move {
+            signal.notify_one();
+            ctx.cancel().cancelled().await;
+            Ok(ToolOutput::text("stopped"))
+        }
+    });
+    let look = || Probe::new("Look", true, &log).arc();
+    let p = ScriptedProvider::new([tool_answer(&[
+        ("c1", "Slow", json!({})),
+        ("c2", "Look", json!({})),
+    ])]);
+    let (mut agent, _) = durable(&p, &store, &[slow, look()], None);
+    let control = agent.control();
+    let stops = control.clone();
+    let mut sink = move |ev: LoopEvent| {
+        if matches!(ev, LoopEvent::TurnEnd { .. }) {
+            stops.abort();
+        }
+    };
+    let going = agent.run_durable(&key, "go", &mut sink);
+    let stopper = async {
+        started.notified().await;
+        control.suspend();
+    };
+    let (end, ()) = tokio::join!(going, stopper);
+    assert_eq!(end.unwrap().stop_reason, StopReason::Aborted);
+
+    let p2 = ScriptedProvider::new([text_answer("went on")]);
+    let (mut again, _) = durable(&p2, &store, &[look()], None);
+    let resumed = again.resume_durable(&key, &mut no_events()).await.unwrap();
+    assert_eq!(resumed.served, Served::Resumed, "the run never ended");
+    assert_eq!(runs(&log), [run("Look", "c2", true)]);
+}

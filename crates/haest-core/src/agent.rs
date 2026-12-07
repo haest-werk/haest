@@ -425,8 +425,7 @@ impl Agent {
         let mut turn = Turn::new(cancel, self.guard(), sink);
         self.add_user(input, &mut turn).await;
         let end = self.steps(&mut turn).await;
-        self.publish();
-        turn.finish(end, started)
+        self.end_turn(end, &mut turn, started).0
     }
 
     /// A fresh guard per turn: its caps and clock start over, and the

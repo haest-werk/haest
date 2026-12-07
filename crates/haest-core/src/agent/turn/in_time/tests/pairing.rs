@@ -2,8 +2,9 @@
 //! history, not from the turn's tokens: a stop that lands between two reads
 //! of them (another worker's abort, on a multi-thread runtime) cannot land
 //! a boundary after a call with no result, or end the turn with one open.
-//! No hook runs inside those windows, so each test hands the boundary or
-//! the race's end a history that a stop left with a call open.
+//! No hook runs inside those windows, so each test hands the boundary, or
+//! the race's end and the turn's, a history that a stop left with a call
+//! open.
 
 use super::{
     super::{Raced, Turn},
@@ -83,7 +84,8 @@ async fn a_stop_inside_the_grace_after_the_step_ended_answers_the_call_it_left_i
         },
         &mut t,
     );
-    assert_eq!(end.unwrap().stop_reason, StopReason::Aborted);
+    let (end, over) = agent.end_turn(end.unwrap(), &mut t, std::time::Instant::now());
+    assert_eq!((end.stop_reason, over), (StopReason::Aborted, true));
     check_pairs(agent.history().to_vec()).unwrap();
     let c2 = result(&agent, "c2");
     assert_eq!((c2.content.as_str(), c2.is_error), (INTERRUPTED, true));
@@ -109,7 +111,8 @@ async fn the_human_s_stop_after_a_suspend_answers_the_calls_the_suspend_left() {
     agent.control().abort();
     let aborted = Some(TurnOutcome::new(StopReason::Aborted));
     let end = agent.after_race(Raced::Ended(aborted), &mut t);
-    assert_eq!(end.unwrap().stop_reason, StopReason::Aborted);
+    let (end, over) = agent.end_turn(end.unwrap(), &mut t, std::time::Instant::now());
+    assert_eq!((end.stop_reason, over), (StopReason::Aborted, true));
     check_pairs(agent.history().to_vec()).unwrap();
     let c2 = result(&agent, "c2");
     assert_eq!((c2.content.as_str(), c2.is_error), (INTERRUPTED, true));

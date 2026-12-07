@@ -18,8 +18,8 @@ use crate::{
     guard::TurnGuard,
     messages::{AssistantMessage, Message, StopReason, ToolCall, Usage},
     remedy::Limit,
-    run::Journal,
-    session::{interrupted, split_pending},
+    run::{Journal, finished},
+    session::{INTERRUPTED, interrupted, pending_calls, split_pending},
     tool_exec::{CANCELLED, error_assistant},
 };
 
@@ -129,6 +129,32 @@ impl Agent {
                 Message::Tool(interrupted(call)),
             );
         }
+    }
+
+    /// How a turn that began ends on `end`, and whether it is over: a plain
+    /// turn always is, a durable run when it finished or the human
+    /// interrupted it ([`AgentControl::abort`](crate::AgentControl::abort)).
+    /// A turn that is over has each call it left open answered
+    /// [`INTERRUPTED`], since nothing goes on with them; a durable run that
+    /// is not (a suspend, an error, a call that waits) leaves them to the
+    /// run. Then the view is published and the `TurnEnd` emitted.
+    ///
+    /// The stop is read once, here: one that lands after (a sink's, on
+    /// `TurnEnd`) cannot make a run that leaves calls open count as over.
+    pub(super) fn end_turn(
+        &mut self,
+        end: TurnOutcome,
+        t: &mut Turn<'_>,
+        started: Instant,
+    ) -> (TurnOutcome, bool) {
+        let interrupted = end.stop_reason == StopReason::Aborted && self.control.interrupted();
+        let over = t.journal.is_none() || finished(end.stop_reason) || interrupted;
+        if over {
+            let open = pending_calls(&self.history);
+            self.answer_unrun(&open, INTERRUPTED, t);
+        }
+        self.publish();
+        (t.finish(end, started), over)
     }
 
     /// A turn stops on its own before a model call, every tool call already

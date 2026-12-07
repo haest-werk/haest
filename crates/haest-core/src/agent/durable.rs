@@ -7,9 +7,7 @@ use crate::{
     agent::{Agent, control::Running, turn::Turn},
     events::{EventSink, Forward},
     messages::{Message, StopReason},
-    run::{
-        Journal, ReplayedRun, RunEnd, RunError, RunKey, RunOutcome, Served, finished, input_hash,
-    },
+    run::{Journal, ReplayedRun, RunEnd, RunError, RunKey, RunOutcome, Served, input_hash},
 };
 
 impl Agent {
@@ -237,15 +235,13 @@ impl Agent {
                 self.resume(run, input, &mut turn).await,
             ),
         };
-        self.publish();
-        let end = turn.finish(end, started);
+        // The human's interrupt ends the run too; a run suspended, like
+        // one killed, a resume goes on with.
+        let (end, over) = self.end_turn(end, &mut turn, started);
         // A run that waits holds its open calls open until it goes on.
         self.holds_open = end.stop_reason == StopReason::Waiting;
         let end = RunEnd::new(end, self.run_text(base), turn.usage().clone());
-        // The human's interrupt ends the run too; a run suspended, like
-        // one killed, a resume goes on with.
-        let interrupted = end.stop_reason == StopReason::Aborted && self.control.interrupted();
-        if finished(end.stop_reason) || interrupted {
+        if over {
             journal.ended(end.clone());
         }
         // The run is over: a record that did not land is the store's to
