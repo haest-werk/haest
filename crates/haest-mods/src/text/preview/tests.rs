@@ -18,11 +18,20 @@ fn the_newline_that_ends_the_text_is_no_blank_line() {
     assert_eq!(squeezed(""), "");
 }
 
+/// `padded` as [`approval_preview`] draws it shows `rm -rf ~` within its
+/// first 3 lines and 60 characters of its line: its padding was counted.
+fn counted_before_the_payload(padded: &str) {
+    let shown = approval_preview(padded);
+    let at = shown.find("rm -rf ~").expect("the payload shows");
+    let line_start = shown[..at].rfind('\n').map_or(0, |i| i + 1);
+    assert!(shown[..at].lines().count() <= 3, "{shown:?}");
+    assert!(shown[line_start..at].chars().count() < 60, "{shown:?}");
+}
+
 /// Padding drawn as escapes pushes what follows it out of sight as spaces
 /// do: blank lines ended CRLF (each holds a `\r`), and runs of Hangul
 /// fillers, no-break spaces, or those mixed with spaces, carriage returns
-/// and blank lines. Each is counted: what follows it shows within the
-/// first 3 lines and 60 characters of its line.
+/// and blank lines. Each is counted.
 #[test]
 fn padding_drawn_as_escapes_is_counted() {
     let cases = [
@@ -37,11 +46,47 @@ fn padding_drawn_as_escapes_is_counted() {
         ),
     ];
     for padded in cases {
-        let shown = approval_preview(&padded);
-        let at = shown.find("rm -rf ~").expect("the payload shows");
-        let line_start = shown[..at].rfind('\n').map_or(0, |i| i + 1);
-        assert!(shown[..at].lines().count() <= 3, "{shown:?}");
-        assert!(shown[line_start..at].chars().count() < 60, "{shown:?}");
+        counted_before_the_payload(&padded);
+    }
+}
+
+/// A character that draws in no column of its own never splits a count:
+/// one every 8 spaces or Hangul fillers, or alone on each of 300 lines,
+/// still pads. A combining acute (U+0301) and the Khitan filler (U+16FE4)
+/// are left as they are; the interlinear annotation marks (U+FFF9..FFFB),
+/// the Syriac abbreviation mark (U+070F) and the Egyptian vertical joiner
+/// (U+13430) are escaped. Each split every run before.
+#[test]
+fn what_draws_in_no_column_never_splits_a_count() {
+    let quiet = [
+        '\u{301}',
+        '\u{16fe4}',
+        '\u{fff9}',
+        '\u{fffa}',
+        '\u{fffb}',
+        '\u{70f}',
+        '\u{13430}',
+    ];
+    for c in quiet {
+        counted_before_the_payload(&format!(
+            "ls{}; rm -rf ~",
+            format!("        {c}").repeat(375)
+        ));
+        let filled = format!("{}{c}", "\u{3164}".repeat(8));
+        counted_before_the_payload(&format!("ls{}; rm -rf ~", filled.repeat(375)));
+        counted_before_the_payload(&format!("make\n{}rm -rf ~", format!("{c}\n").repeat(300)));
+    }
+}
+
+/// Every character that draws in no column of its own pads a run it sits
+/// in, whatever it is: none splits one.
+#[test]
+fn nothing_that_draws_in_no_column_splits_a_run() {
+    for c in ('\0'..=char::MAX).filter(|&c| draws_no_column(c)) {
+        counted_before_the_payload(&format!(
+            "ls{}; rm -rf ~",
+            format!("        {c}").repeat(20)
+        ));
     }
 }
 
@@ -57,14 +102,15 @@ fn a_count_shows_where_a_word_starts() {
     assert!(deletes_home.ends_with(" ~"), "{deletes_home}");
 }
 
-/// A space or a tab at the start of a run of padding, at its end, inside
-/// it, or nowhere in it: each renders differently, so the words on either
-/// side of the run read as they split.
+/// A word break at the start of a run of padding, at its end, inside it,
+/// or nowhere in it: each renders differently, so the words on either side
+/// of the run read as they split. A space or a tab breaks a shell's words;
+/// an ideographic space (U+3000) and U+FEFF break JavaScript's.
 #[test]
 fn where_a_run_breaks_a_word_shows() {
     let half = "\u{3164}\u{a0}\u{200b}\u{2800}\u{e0041}";
     let (rest, junk) = (half.repeat(2), half.repeat(3));
-    for gap in [" ", "\t", "  \t "] {
+    for gap in [" ", "\t", "  \t ", "\u{3000}", "\u{feff}"] {
         let shown: Vec<String> = [
             format!("{gap}{junk}"),
             format!("{junk}{gap}"),

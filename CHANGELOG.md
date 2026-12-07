@@ -396,11 +396,14 @@ terminal's question apart from an approval (Fixes, below).
   `with_cache` (Breaking changes, below).
 - haest-mods: `approval_text`, an approval ask's text (its tool name,
   description or preview) as a front end draws it for the human to
-  decide on. Every control character but a newline, every bidi control,
-  every character that draws as nothing or as blank cells, and every
-  whitespace character but a space and a newline shows as its escape
-  (`\u{202e}`, `\u{3164}`), a tab as `⟨tab⟩`; letters stay as they are,
-  right-to-left ones included (docs/limitations.md). It is the escape
+  decide on. Every control character but a newline, every format
+  character (general category Cf: the bidi controls, the zero-width
+  characters, U+FFF9), every default-ignorable code point, the
+  characters that draw as blank cells (a Hangul filler, U+2800), and
+  every whitespace character but a space and a newline shows as its
+  escape (`\u{202e}`, `\u{3164}`), a tab as `⟨tab⟩`; letters stay as
+  they are, right-to-left ones included, and so do combining marks
+  (docs/limitations.md). It is the escape
   haest-cli's approval question always drew its text with, now in one
   place that haest-cli, haest-gui and haest-acp all draw approval text
   through (Fixes, below).
@@ -409,20 +412,22 @@ terminal's question apart from an approval (Fixes, below).
   push the rest out of sight (a box the human scrolls, a dialog that does
   not wrap, a line cut at its end): its padding counted instead of drawn,
   then `approval_text`. More than 2 blank lines in a row show as one
-  `⟨n blank lines⟩` line; lines of characters that draw blank (a CRLF
-  line's `\r`, a no-break space, a Hangul filler) count among them, and
-  the count names what they hold beside spaces and tabs
-  (`⟨n lines of \r⟩`). More than 8 characters of padding in a row
-  (spaces, and what `approval_text` escapes) show as `⟨n spaces⟩`,
-  `⟨n tabs⟩` or `⟨n spaces and tabs⟩`, as `⟨n × \u{3164}⟩` for a run of
-  one other character, and as `⟨n of space, \u{a0}⟩` for a mix. A mix
-  names every kind of whitespace it holds (a space, a tab, a line's end
-  such as `\r` or U+2028, and U+FEFF) before the rest, never behind its
-  `…`, and the spaces and tabs at either end of a run show apart from it:
-  a count never hides that it splits words or ends a line, nor that a
-  word starts right after it (`rm -rf build<junk> ~` and
-  `rm -rf build<junk>~` differ). An indentation of spaces and tabs up to
-  40 columns stays as it is.
+  `⟨n blank lines⟩` line; lines of characters that draw blank or in no
+  column of their own (a CRLF line's `\r`, a no-break space, a Hangul
+  filler, U+FFF9, a combining mark) count among them, and the count names
+  what they hold beside spaces and tabs (`⟨n lines of \r⟩`). More than 8
+  characters of padding in a row (spaces, and what `approval_text`
+  escapes) show as `⟨n spaces⟩`, `⟨n tabs⟩` or `⟨n spaces and tabs⟩`, as
+  `⟨n × \u{3164}⟩` for a run of one other character, and as
+  `⟨n of space, \u{a0}⟩` for a mix; a character that draws in no column
+  of its own between two of them (a combining mark) is counted with them,
+  so it never splits a run. A mix names every kind of whitespace it holds
+  (a space, a tab, a line's end such as `\r` or U+2028, and U+FEFF) before
+  the rest, never behind its `…`, and the whitespace and U+FEFF at either
+  end of a run show apart from it: a count never hides that it splits
+  words or ends a line, nor that a word starts right after it
+  (`rm -rf build<junk> ~` and `rm -rf build<junk>~` differ). An
+  indentation of spaces and tabs up to 40 columns stays as it is.
   It is how haest-cli's question and haest-acp's dialog already drew a
   command, now in one place that haest-gui draws through too (Fixes,
   below).

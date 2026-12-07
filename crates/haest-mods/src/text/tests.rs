@@ -33,6 +33,23 @@ fn every_default_ignorable_code_point_shows_as_its_escape() {
     }
 }
 
+/// Every format character (general category Cf, as the regex crate's
+/// Unicode tables have it) shows as its escape. The interlinear annotation
+/// marks (U+FFF9..FFFB), the Syriac abbreviation mark (U+070F), the
+/// Egyptian format controls (U+13430..1343F) and the Arabic marks that
+/// span the number after them (U+0600..0605) drew raw.
+#[test]
+fn every_format_character_shows_as_its_escape() {
+    let every: String = ('\0'..=char::MAX).collect();
+    let format = regex::Regex::new(r"\p{Cf}").expect("a valid class");
+    let chars = format.find_iter(&every).flat_map(|m| m.as_str().chars());
+    for c in chars {
+        let shown = approval_text(&format!("rm -rf ./build{c}")).into_owned();
+        assert!(!shown.contains(c), "{} raw", c.escape_unicode());
+        assert!(shown.contains(&c.escape_unicode().to_string()), "{shown}");
+    }
+}
+
 /// Nothing that acts on a terminal, passes for a space or draws blank
 /// reaches it raw: a carriage return and an escape sequence, a no-break
 /// space, the blank braille pattern and the musical null notehead, which

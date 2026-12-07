@@ -35,6 +35,10 @@ thiserror = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time"] }
 tokio-util = { workspace = true }
 regex = "1"
+# How many columns a character draws in: `approval_preview` counts one that
+# draws in none (a combining mark) with the padding around it. Its `cjk`
+# feature (the East Asian widths) is not needed.
+unicode-width = { version = "0.2.3", default-features = false }
 
 [dev-dependencies]
 haest-core = { workspace = true, features = ["testing"] }

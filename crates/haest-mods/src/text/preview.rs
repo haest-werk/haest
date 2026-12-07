@@ -1,6 +1,8 @@
 //! An approval ask's preview with its padding counted
 //! ([`approval_preview`]).
 
+use unicode_width::UnicodeWidthChar;
+
 use super::{TAB, approval_text, blank, hides, shown_escaped};
 
 /// `text`, an approval ask's preview (a command whole, a file's content), as
@@ -10,19 +12,22 @@ use super::{TAB, approval_text, blank, hides, shown_escaped};
 /// [`approval_text`].
 ///
 /// More than 2 blank lines in a row show as one `⟨n blank lines⟩` line. A
-/// line of characters that draw blank or as nothing (a CRLF line's `\r`, a
-/// no-break space, a Hangul filler) counts among them, and the count names
-/// what such lines hold beside spaces and tabs: `⟨n lines of \r⟩`. A shell
-/// runs a line of Hangul fillers as a command.
+/// line of characters that draw blank, as nothing or in no column of their
+/// own (a CRLF line's `\r`, a no-break space, a Hangul filler, a combining
+/// mark) counts among them, and the count names what such lines hold beside
+/// spaces and tabs: `⟨n lines of \r⟩`. A shell runs a line of Hangul
+/// fillers as a command.
 ///
 /// More than 8 characters of padding in a row (spaces, and what shows as an
 /// escape) show counted: `⟨n spaces⟩`, `⟨n tabs⟩` or `⟨n spaces and tabs⟩`,
 /// `⟨n × \u{3164}⟩` for a run of one other character, and
-/// `⟨n of space, \u{a0}⟩` for a mix. A mix names every kind of whitespace it
-/// holds first (a space, a tab, a line's end such as `\r` or U+2028, and
-/// U+FEFF, which JavaScript reads as a space), then the rest up to 4 kinds
-/// in all, then `…`. The spaces and tabs at either end of a run are drawn,
-/// or counted, apart from the rest. So a count always says whether its run
+/// `⟨n of space, \u{a0}⟩` for a mix. A character that draws in no column of
+/// its own between two of them (a combining mark) is counted with them, so
+/// it never splits a run. A mix names every kind of whitespace it holds
+/// first (a space, a tab, a line's end such as `\r` or U+2028, and U+FEFF,
+/// which JavaScript reads as a space), then the rest up to 4 kinds in all,
+/// then `…`. The whitespace and U+FEFF at either end of a run are drawn, or
+/// counted, apart from the rest. So a count always says whether its run
 /// splits words or ends a line, and a word break at either end of it shows
 /// where it is: what a count leaves out is how many of each kind it holds,
 /// and their order inside it.
@@ -116,24 +121,32 @@ fn counted_padding(line: &str) -> String {
     } else {
         counted(indent)
     };
-    let mut run = String::new();
+    // `quiet`: what draws in no column of its own right after the run.
+    // Padding after it puts it inside the run; anything else, after it.
+    let (mut run, mut quiet) = (String::new(), String::new());
     for c in body.chars() {
         if fills(c) {
+            run.push_str(&quiet);
+            quiet.clear();
             run.push(c);
+        } else if !run.is_empty() && draws_no_column(c) {
+            quiet.push(c);
         } else {
             out.push_str(&counted_run(&run));
+            out.push_str(&quiet);
             run.clear();
+            quiet.clear();
             out.push(c);
         }
     }
-    out + &counted_run(&run)
+    out + &counted_run(&run) + &quiet
 }
 
-/// A run of padding counted, the spaces and tabs at either end of it apart
-/// from the rest: where a word ends or starts shows.
+/// A run of padding counted, what [`breaks`] a word at either end of it
+/// apart from the rest: where a word ends or starts shows.
 fn counted_run(run: &str) -> String {
-    let rest = run.trim_start_matches(pads);
-    let middle = rest.trim_end_matches(pads);
+    let rest = run.trim_start_matches(breaks);
+    let middle = rest.trim_end_matches(breaks);
     let (lead, trail) = (&run[..run.len() - rest.len()], &rest[middle.len()..]);
     counted(lead) + &counted(middle) + &counted(trail)
 }
@@ -213,9 +226,16 @@ fn fills(c: char) -> bool {
     c == ' ' || shown_escaped(c)
 }
 
-/// Drawn as blank cells or as nothing: a line of these alone is blank.
+/// Drawn as blank cells, as nothing, or in no column of its own: a line of
+/// these alone is blank.
 fn draws_blank(c: char) -> bool {
-    c.is_whitespace() || blank(c) || hides(c)
+    c.is_whitespace() || blank(c) || hides(c) || draws_no_column(c)
+}
+
+/// Draws in no column of its own, as `unicode-width` measures it: a
+/// combining mark draws on the character before it.
+fn draws_no_column(c: char) -> bool {
+    c.width() == Some(0)
 }
 
 #[cfg(test)]

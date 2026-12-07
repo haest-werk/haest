@@ -534,11 +534,14 @@ Approval asks:
 
 - An ask's text (its tool name, description and command) shows every
   control character and every whitespace character but a space and a
-  newline, every bidi control and every character that draws as nothing
-  or as blank cells as its escape (`\u{202e}`, `\u{3164}`), a tab as
-  `⟨tab⟩`, at the terminal, in haest-gui and in an editor's permission
+  newline, every format character (the bidi controls, the zero-width
+  characters), every default-ignorable code point and every character
+  that draws as blank cells as its escape (`\u{202e}`, `\u{3164}`), a tab
+  as `⟨tab⟩`, at the terminal, in haest-gui and in an editor's permission
   dialog alike, but its letters as they are, right-to-left ones
-  included. Where text is
+  included. A combining mark stays as it is too, and draws on the
+  character before it, so one over a letter can make it read as another
+  (`e` and U+0301 read as `é`). Where text is
   laid out by the bidi algorithm (haest-gui, an editor, a terminal that
   does it), the neutral characters between two right-to-left letters
   (`/`, `.`, a space) are drawn right to left with them: `rm ./א/../ב`
@@ -556,9 +559,10 @@ Approval asks:
   space between `⟨300` and `spaces⟩`. haest leaves a literal `⟨`, `⟩` or
   backslash as it is, since escaping them would garble every command that
   uses them. A count never hides a word break or a line's end: it names
-  each kind of whitespace it holds, and a space or a tab at either end of
-  it shows apart from it. It does not say how many of each kind it holds,
-  nor their order inside it.
+  each kind of whitespace it holds, and the whitespace or U+FEFF at
+  either end of it shows apart from it. It does not say how many of each
+  kind it holds, nor their order inside it, and a combining mark between
+  two characters of padding is counted among them, named by its escape.
 - In an editor's permission dialog, an edit's or a write's diff is the
   file's own text at the file's real path, as the editor needs them to
   show the change truly, and a file tool's call is located at that path

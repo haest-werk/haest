@@ -11,14 +11,19 @@ use std::borrow::Cow;
 /// end draws it for the human to decide on: what could hide or reorder
 /// part of it shows as an escape.
 ///
-/// Every control character but a newline, every bidi control, every
-/// character that draws as nothing or as blank cells (zero-width and
-/// default-ignorable characters, the Hangul fillers, the blank braille
-/// pattern), and every whitespace character but a space and a newline
-/// shows as its escape (`\r`, `\u{202e}`, `\u{3164}`). A tab shows as
-/// `⟨tab⟩`, the word break a shell makes of it: `\t` would read as the
-/// letter `t` in a command. An escape is printable, so a second pass
-/// changes nothing, and text with nothing to escape comes back borrowed.
+/// Every control character but a newline, every format character
+/// (general category Cf: the bidi controls, the zero-width characters),
+/// every default-ignorable code point, the Hangul fillers, the blank
+/// braille pattern, the musical null notehead, and every whitespace
+/// character but a space and a newline shows as its escape (`\r`,
+/// `\u{202e}`, `\u{3164}`). A tab shows as `⟨tab⟩`, the word break a shell
+/// makes of it: `\t` would read as the letter `t` in a command. An escape
+/// is printable, so a second pass changes nothing, and text with nothing
+/// to escape comes back borrowed.
+///
+/// Any other character that draws in no column of its own stays as it is
+/// (a combining mark draws on the character before it, as an accent);
+/// [`approval_preview`] counts one with the padding it sits in.
 ///
 /// Letters stay as they are, right-to-left ones included. Where text is
 /// laid out by the bidi algorithm (a window, an editor, a terminal that
@@ -96,14 +101,17 @@ pub fn hides(c: char) -> bool {
 
 /// Not whitespace, yet drawn as blank cells or as nothing: the Hangul
 /// fillers, the blank braille pattern, the musical null notehead, and the
-/// default-ignorable code points [`hides`] leaves out.
+/// default-ignorable code points and format characters (general category
+/// Cf) [`hides`] leaves out. The few format characters that draw a sign
+/// over the digits after them (U+0600) are among them.
 fn blank(c: char) -> bool {
     matches!(c,
-        '\u{00ad}' | '\u{034f}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}'
-        | '\u{180b}'..='\u{180f}' | '\u{206a}'..='\u{206f}' | '\u{2800}' | '\u{3164}'
-        | '\u{fe00}'..='\u{fe0f}' | '\u{ffa0}' | '\u{fff0}'..='\u{fff8}'
-        | '\u{1bca0}'..='\u{1bca3}' | '\u{1d159}' | '\u{1d173}'..='\u{1d17a}'
-        | '\u{e0000}'..='\u{e0fff}')
+        '\u{00ad}' | '\u{034f}' | '\u{0600}'..='\u{0605}' | '\u{06dd}' | '\u{070f}'
+        | '\u{0890}' | '\u{0891}' | '\u{08e2}' | '\u{115f}' | '\u{1160}' | '\u{17b4}'
+        | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{206a}'..='\u{206f}' | '\u{2800}'
+        | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}'
+        | '\u{110bd}' | '\u{110cd}' | '\u{13430}'..='\u{1343f}' | '\u{1bca0}'..='\u{1bca3}'
+        | '\u{1d159}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
 }
 
 /// A tab as [`approval_text`] shows it: the word break a shell makes of it.
