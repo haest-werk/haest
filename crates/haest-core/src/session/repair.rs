@@ -92,9 +92,14 @@ pub(crate) fn answer_interrupted(messages: Vec<Message>) -> Repaired {
 pub(crate) fn split_pending(messages: Vec<Message>) -> Repaired {
     let pending = pending_calls(&messages);
     let mut out = answer_interrupted(messages);
-    // The pending calls' answers are the last the repair added: in call
-    // order, after the last answer's results.
-    out.messages.truncate(out.messages.len() - pending.len());
+    let kept = out.messages.len() - pending.len();
+    debug_assert!(
+        (out.messages[kept..].iter().zip(&pending)).all(
+            |(m, c)| matches!(m, Message::Tool(r) if r.tool_call_id == c.id && r.content == INTERRUPTED)
+        ),
+        "answer_interrupted adds the pending calls' answers last, in call order"
+    );
+    out.messages.truncate(kept);
     out.pending = pending;
     out
 }
