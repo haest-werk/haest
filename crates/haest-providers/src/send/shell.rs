@@ -176,12 +176,13 @@ macro_rules! sender_provider {
 
             /// The same provider ending an answer whose stream, once started,
             /// sends nothing for `stall`: the message ends as an error and is
-            /// not retried (the text already shown would be sent twice). By
-            /// default there is none, and a silent stream waits for the turn's
-            /// cap or a cancel.
+            /// not retried (the text already shown would be sent twice). Any
+            /// byte counts, a keep-alive too. Default
+            /// [`STALL_TIMEOUT`](crate::STALL_TIMEOUT); None: a silent stream
+            /// waits for the turn's time cap or a cancel.
             #[must_use]
-            pub fn with_stall_timeout(mut self, stall: ::std::time::Duration) -> Self {
-                self.sender.stall_timeout = Some(stall);
+            pub fn with_stall_timeout(mut self, stall: Option<::std::time::Duration>) -> Self {
+                self.sender.stall_timeout = stall;
                 self
             }
 

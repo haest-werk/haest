@@ -181,11 +181,33 @@ pub(crate) fn de_duration<'de, D: Deserializer<'de>>(d: D) -> Result<Duration, D
     })
 }
 
-/// [`de_duration`] for a key that is off when absent.
-pub(crate) fn de_some_duration<'de, D: Deserializer<'de>>(
+/// The word that turns a timeout off.
+const OFF: &str = "off";
+
+/// `text` as a [`duration`], or None for `"off"`.
+fn duration_or_off(text: &str) -> Result<Option<Duration>, String> {
+    if text.trim() == OFF {
+        return Ok(None);
+    }
+    duration(text)
+        .map(Some)
+        .map_err(|why| format!("{why}, or \"off\""))
+}
+
+/// [`de_duration`] for a key `"off"` turns off (None).
+pub(crate) fn de_duration_or_off<'de, D: Deserializer<'de>>(
     d: D,
 ) -> Result<Option<Duration>, D::Error> {
-    de_duration(d).map(Some)
+    d.deserialize_any(UnitString {
+        parse: duration_or_off,
+        what: "a duration",
+        like: "\"2m\" or \"off\"",
+    })
+}
+
+/// `d` as its unit string, or `"off"` for None.
+pub(crate) fn duration_or_off_text(d: Option<Duration>) -> String {
+    d.map_or_else(|| OFF.to_string(), duration_text)
 }
 
 /// [`memory`] for serde: `"64MiB"`; a bare number is refused.

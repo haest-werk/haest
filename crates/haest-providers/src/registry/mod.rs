@@ -65,7 +65,11 @@ pub use error::{EntryProblem, ProvidersFileError, UnknownKey};
 
 use haest_http::HttpClientRef;
 
-use crate::{retry::RetryPolicy, routing::RoutingScopes, send::HEADERS_TIMEOUT};
+use crate::{
+    retry::RetryPolicy,
+    routing::RoutingScopes,
+    send::{HEADERS_TIMEOUT, STALL_TIMEOUT},
+};
 
 const BUILTIN: [&str; 5] = [
     "anthropic",
@@ -96,7 +100,7 @@ impl Default for Shared {
             http: HttpClientRef::default(),
             retry: RetryPolicy::default(),
             headers_timeout: HEADERS_TIMEOUT,
-            stall_timeout: None,
+            stall_timeout: Some(STALL_TIMEOUT),
             remedies: Remedies::default(),
             routing: None,
             app_title: Some("haest".into()),

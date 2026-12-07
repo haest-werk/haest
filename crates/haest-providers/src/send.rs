@@ -35,6 +35,13 @@ pub(crate) use shell::{endpoint_options, sender_provider};
 /// allow.
 pub const HEADERS_TIMEOUT: Duration = Duration::from_secs(600);
 
+/// How long an answer's stream, once started, may send nothing unless a
+/// provider or the registry is told otherwise (`with_stall_timeout`;
+/// haest's `[timeouts] model_stall`): two minutes. Any byte counts, so a
+/// provider's keep-alive (Anthropic's `ping` event, OpenRouter's comment
+/// lines) holds it off.
+pub const STALL_TIMEOUT: Duration = Duration::from_secs(120);
+
 /// How a provider sends its requests: the HTTP client, the retry policy, how
 /// long one try waits for its status and headers, and how long an answer's
 /// stream may go silent. Every provider holds one; `with_retry`,
@@ -49,14 +56,14 @@ pub(crate) struct Sender {
 }
 
 impl Sender {
-    /// Over `http`, with the default [`RetryPolicy`] and [`HEADERS_TIMEOUT`],
-    /// and no stall timeout.
+    /// Over `http`, with the default [`RetryPolicy`], [`HEADERS_TIMEOUT`]
+    /// and [`STALL_TIMEOUT`].
     pub(crate) fn new(http: HttpClientRef) -> Self {
         Self {
             http,
             retry: RetryPolicy::default(),
             headers_timeout: HEADERS_TIMEOUT,
-            stall_timeout: None,
+            stall_timeout: Some(STALL_TIMEOUT),
         }
     }
 
