@@ -1969,6 +1969,14 @@ terminal's question apart from an approval (Fixes, below).
   as `ls`, and a link reference definition drew as nothing. It now goes
   as a code block, as an ask's command and a mod file's content do, and
   shows as written; only a plan stays Markdown (docs/limitations.md).
+- haest-acp: Zed draws the title of a call that is not a shell's as
+  Markdown, and haest told it as plain text: a mod file named
+  `[fmt](x).js` showed as `…/mods/fmt.js` in the permission dialog, and
+  so did a Read, Write or Edit of such a file, a search's pattern and a
+  tool's own title. Those titles now escape what starts Markdown (a
+  link, emphasis, code, HTML, an entity, and a heading, quote or list at
+  a line's start), so they show as written. A shell's title, which Zed
+  draws as plain text, stays as it is.
 - haest-gui: it drew some text others wrote as it was: a subagent's name
   and task (its row in the stream, the Agents tab), a tool's name as the
   model called it and the title its result gave itself (its card, its

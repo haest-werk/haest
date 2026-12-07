@@ -49,10 +49,55 @@ fn arg<'a>(input: &'a JsonMap, key: &str) -> Option<&'a str> {
 /// What the call does, in a line: the command a shell runs, the file a file
 /// tool touches, the pattern a search looks for; else the tool's name. It
 /// is what the human reads of the call, in the permission dialog too (an
-/// ask is on the call the client was told), so it is [`approval_preview`]:
-/// no run of blank lines or spaces pushes the rest out of sight.
+/// ask is on the call the client was told), so it is [`titled`].
 pub(crate) fn title(name: &str, kind: &str, input: &JsonMap) -> String {
-    approval_preview(&said(name, kind, input))
+    titled(&said(name, kind, input), tool_kind(kind))
+}
+
+/// `text` as the title of a call of `kind` is told to the client:
+/// [`approval_preview`], so no run of blank lines or spaces pushes the rest
+/// out of sight. Zed draws the title of a call that is not a shell's as
+/// Markdown, so there it is also [`as_written`]: `[fmt](x).js` would show
+/// as `fmt.js`. A shell's title Zed draws as plain text, so it stays as
+/// it is.
+pub(crate) fn titled(text: &str, kind: ToolKind) -> String {
+    let shown = approval_preview(text);
+    match kind {
+        ToolKind::Execute => shown,
+        _ => as_written(&shown),
+    }
+}
+
+/// `text` as Markdown that draws as written: a backslash before each
+/// character that starts Markdown inside a line (a backslash, code,
+/// emphasis, strikethrough, a link, HTML, an entity, a table's cell), and
+/// before one that starts a block at a line's start, after its spaces (a
+/// heading, a quote, a list, a rule, an ordered list's `.` or `)`). The
+/// rest (a path's `/`, `.` and `-`) stays as it is, for a client that
+/// draws the title as plain text.
+fn as_written(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 8);
+    for (n, line) in text.split('\n').enumerate() {
+        if n > 0 {
+            out.push('\n');
+        }
+        let body = line.trim_start_matches(' ');
+        out.push_str(&line[..line.len() - body.len()]);
+        let digits = body.len() - body.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        for (i, c) in body.char_indices() {
+            let starts = i == 0 && matches!(c, '#' | '>' | '-' | '+' | '=');
+            let numbered = digits > 0 && i == digits && matches!(c, '.' | ')');
+            let inline = matches!(
+                c,
+                '\\' | '`' | '*' | '_' | '~' | '[' | ']' | '<' | '&' | '|'
+            );
+            if starts || numbered || inline {
+                out.push('\\');
+            }
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// [`title`] as the input has it.
@@ -143,8 +188,7 @@ pub(crate) fn new_call(call: &ToolCall, kind: &str, cwd: &Path, status: ToolCall
 /// How a call ended. `text` is what the model read; it is the call's
 /// content, except for an edit that went through, whose diff stays.
 /// `output` is the tool's structured result, `title` the one it gave itself,
-/// which replaces the call's and so is [`approval_preview`] as the call's
-/// was.
+/// which replaces the call's and so is [`titled`] as the call's was.
 pub(crate) fn result_fields(
     kind: &str,
     is_error: bool,
@@ -166,7 +210,7 @@ pub(crate) fn result_fields(
         fields = fields.raw_output(output.clone());
     }
     if let Some(title) = title {
-        fields = fields.title(approval_preview(title));
+        fields = fields.title(titled(title, tool_kind(kind)));
     }
     fields
 }
@@ -239,4 +283,4 @@ pub(crate) fn turn_failed(end: TurnOutcome) -> Error {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

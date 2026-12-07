@@ -4,11 +4,10 @@ use std::path::Path;
 
 use agent_client_protocol::v1::schema::{SessionId, ToolCallLocation};
 use haest_core::ToolCall;
-use pulldown_cmark::{Event, Parser};
 use serde_json::json;
 
 use super::*;
-use crate::translate::new_call;
+use crate::translate::{new_call, tests::rendered};
 
 mod made;
 
@@ -39,17 +38,6 @@ fn texts(call: &AcpCall) -> Vec<String> {
     texts
         .filter_map(|t| t["text"].as_str().map(str::to_string))
         .collect()
-}
-
-/// What a client shows of a text block when it renders it as Markdown, as
-/// the schema asks it to: the text, each line break as a newline.
-fn rendered(markdown: &str) -> String {
-    let shown = Parser::new(markdown).filter_map(|e| match e {
-        Event::Text(t) | Event::Code(t) => Some(t.into_string()),
-        Event::SoftBreak | Event::HardBreak => Some("\n".to_string()),
-        _ => None,
-    });
-    shown.collect()
 }
 
 /// What a client shows of each of `call`'s text blocks, [`rendered`].
@@ -129,6 +117,20 @@ fn an_ask_to_load_a_mod_file_names_the_file() {
     assert_eq!(drawn(&dialog), [code, "load it?\n"]);
 }
 
+/// The call made for a mod file's load is titled with its path, which Zed
+/// draws as Markdown: a link or emphasis in the file's name shows as
+/// written, so `[fmt](x).js` never reads as `fmt.js`. A command made for
+/// a shell's ask is plain text there, and stays as it is.
+#[test]
+fn a_mod_files_name_shows_as_written_in_a_markdown_title() {
+    for path in ["/home/me/mods/[fmt](x).js", "/home/me/mods/_x_.js"] {
+        let load = made("approval-1".into(), &ApprovalRequest::new(path, "load it?"));
+        assert_eq!(rendered(&load.title), path, "{}", load.title);
+    }
+    let req = ApprovalRequest::new("Bash", "why").with_input_preview("ls *x*");
+    assert_eq!(made("approval-2".into(), &req).title, "ls *x*");
+}
+
 /// The call made for a mod file's load is located at the file, so the
 /// editor can open what the human lets run; a call made for any other ask
 /// is located nowhere, and so is a path a location would draw raw.
@@ -160,7 +162,7 @@ fn a_call_made_for_a_deleted_mod_files_unload_is_located_nowhere() {
     let req = ApprovalRequest::new(gone.display().to_string(), "unload it?");
     let unload = made("approval-1".into(), &req);
     assert!(unload.locations.is_empty(), "{unload:?}");
-    assert_eq!(unload.title, gone.display().to_string());
+    assert_eq!(rendered(&unload.title), gone.display().to_string());
 }
 
 /// A call made for an ask ends completed when the human allows it, once or

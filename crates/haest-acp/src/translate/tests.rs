@@ -8,6 +8,7 @@ use agent_client_protocol::v1::schema::{
 };
 use haest_core::{JsonMap, StopReason, ToolCall, remedy::Limit, task_board::Task};
 use haest_wire::{TaskInfo, TaskState};
+use pulldown_cmark::{Event, Parser};
 use serde_json::{Value, json};
 
 use super::*;
@@ -48,17 +49,57 @@ fn each_kind_of_tool_is_drawn_as_its_protocol_kind() {
     }
 }
 
+/// What a client shows of a text block when it renders it as Markdown, as
+/// the schema asks it to: the text, each line break as a newline.
+pub(crate) fn rendered(markdown: &str) -> String {
+    let shown = Parser::new(markdown).filter_map(|e| match e {
+        Event::Text(t) | Event::Code(t) => Some(t.into_string()),
+        Event::SoftBreak | Event::HardBreak => Some("\n".to_string()),
+        _ => None,
+    });
+    shown.collect()
+}
+
 #[test]
 fn a_title_says_what_the_call_does_and_falls_back_to_the_tools_name() {
     let bash = input(json!({"command": "cargo test"}));
     assert_eq!(title("Bash", "shell.exec", &bash), "cargo test");
     let read = input(json!({"file_path": "src/lib.rs"}));
-    assert_eq!(title("Read", "file.read", &read), "Read src/lib.rs");
+    assert_eq!(
+        rendered(&title("Read", "file.read", &read)),
+        "Read src/lib.rs"
+    );
     assert_eq!(title("Bash", "shell.exec", &input(json!({}))), "Bash");
-    assert_eq!(title("mcp__x__y", "mcp.call", &bash), "mcp__x__y");
+    assert_eq!(
+        rendered(&title("mcp__x__y", "mcp.call", &bash)),
+        "mcp__x__y"
+    );
     let search = input(json!({"query": "rust 1.95 release"}));
-    let searched = title("WebSearch", "web.search", &search);
+    let searched = rendered(&title("WebSearch", "web.search", &search));
     assert!(searched.contains("rust 1.95 release"), "{searched}");
+}
+
+/// Zed draws the title of a call that is not a shell's as Markdown: a path,
+/// a pattern or a tool's name shows as written there, a link, emphasis,
+/// HTML or a heading in it drawn as its characters. A shell's title is
+/// drawn as plain text, and stays as it is.
+#[test]
+fn a_title_other_than_a_shells_shows_as_written_in_markdown() {
+    let paths = [
+        "/w/mods/[fmt](x).js",
+        "/w/_x_.js *y* `z` <b>q</b> &amp; ~~s~~ a|b \\n",
+        "# not a heading\n> not a quote\n- no list\n1. no list\n===",
+    ];
+    for path in paths {
+        let read = input(json!({ "file_path": path }));
+        let told = title("Read", "file.read", &read);
+        assert_eq!(rendered(&told), format!("Read {path}"), "{told}");
+        let own = result_fields("file.read", false, "ok", None, Some(path));
+        let own = own.title.expect("titled");
+        assert_eq!(rendered(&own), path, "{own}");
+    }
+    let bash = input(json!({ "command": "ls *x* [a](b)" }));
+    assert_eq!(title("Bash", "shell.exec", &bash), "ls *x* [a](b)");
 }
 
 /// A call's title is what the human reads of it, in the permission dialog

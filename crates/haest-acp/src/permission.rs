@@ -22,6 +22,7 @@ use haest_session::Hub;
 use crate::{
     state::{Announced, OnCall, Relay, subagent_session},
     tell::Teller,
+    translate::titled,
 };
 
 /// The option that allows the call.
@@ -181,7 +182,8 @@ fn shell(req: &ApprovalRequest) -> bool {
 
 /// The call `id` made for `req`, titled with its command whole when it is
 /// a shell's (it is what runs), else with its tool's name (a mod file's
-/// path), as [`approval_preview`]. An ask whose tool's name is the absolute path of a
+/// path), as every call's title is ([`titled`]: as Markdown that draws as
+/// written but for a shell's). An ask whose tool's name is the absolute path of a
 /// file, a mod file's load, is located at that file, so the editor can
 /// open what the human lets run; the unload of a deleted one is not, as
 /// there is no file to open. A location is the real path, which the
@@ -198,7 +200,7 @@ fn made(id: String, req: &ApprovalRequest) -> AcpCall {
         command if shell && !command.is_empty() => command,
         _ => req.tool_name.as_str(),
     };
-    let call = AcpCall::new(id, approval_preview(title))
+    let call = AcpCall::new(id, titled(title, kind))
         .kind(kind)
         .status(ToolCallStatus::Pending);
     let file = Path::new(&req.tool_name);
