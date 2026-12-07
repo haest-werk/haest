@@ -82,6 +82,13 @@ pub struct Snapshot {
     /// Absent while 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub inputs: usize,
+    /// Of `queued`, what a gate holds for a person's next message (the
+    /// `max_agent_turns` cap on turns nobody asked for): it runs only with
+    /// that message, never on its own, so a prompt that offers to run what
+    /// waits leaves it out. One held turn's text can carry several
+    /// arrivals: a count of texts, not of arrivals. Absent while 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub held: usize,
     /// Messages in the history.
     pub messages: usize,
     /// What the last model call put in the context window, in tokens; None

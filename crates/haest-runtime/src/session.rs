@@ -110,6 +110,11 @@ impl<U: Ui + 'static> Driven for Runtime<U> {
         self.agent().control().queued() + self.inbox.waiting() + self.inbox.held()
     }
 
+    /// What the inbox's gate holds until the human posts (`max_agent_turns`).
+    fn held(&self) -> usize {
+        self.inbox.held()
+    }
+
     /// The inbox's gate (the `max_agent_turns` setting).
     fn gate_agent(&mut self, text: String) -> Option<String> {
         self.inbox.agent_turn(&text)

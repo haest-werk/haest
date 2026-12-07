@@ -200,6 +200,14 @@ pub trait Driven: Send + 'static {
         self.control().queued()
     }
 
+    /// Of [`waiting`](Self::waiting), what a gate holds for a person's next
+    /// turn: it runs only with that turn, never on its own. Asked with
+    /// `waiting`; every snapshot carries it as its `held`. Default: 0,
+    /// nothing held.
+    fn held(&self) -> usize {
+        0
+    }
+
     /// The gate another program's input passes: the text to run it with, or
     /// None when it is held until a person writes. Default: never held.
     fn gate_agent(&mut self, text: String) -> Option<String> {

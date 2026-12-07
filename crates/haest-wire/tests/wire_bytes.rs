@@ -163,8 +163,9 @@ fn every_outbound_frame_is_the_line_it_was() {
             s.model_spec = "m".into();
             s.effort = Some("high".into());
             s.usd = Some(0.25);
-            s.queued = 1;
+            s.queued = 2;
             s.inputs = 1;
+            s.held = 1;
             s.messages = 2;
             s.last_seq = 3;
             s
@@ -188,7 +189,7 @@ fn every_outbound_frame_is_the_line_it_was() {
         r#"{"v":1,"sid":"s1","seq":2,"ts":1000,"path":["main"],"type":"notice","level":"warning","text":"w"}"#,
         r#"{"v":1,"sid":"s1","seq":3,"ts":1000,"path":["main"],"type":"notice","level":"error","text":"e"}"#,
         r#"{"v":1,"sid":"s1","seq":4,"ts":1000,"path":["main"],"type":"ask","text":"a"}"#,
-        r#"{"v":1,"sid":"s1","seq":5,"ts":1000,"path":["main"],"type":"status","state":"running","session":"x","model":"m","effort":"high","usd":0.25,"queued":1,"inputs":1,"messages":2,"lastSeq":3}"#,
+        r#"{"v":1,"sid":"s1","seq":5,"ts":1000,"path":["main"],"type":"status","state":"running","session":"x","model":"m","effort":"high","usd":0.25,"queued":2,"inputs":1,"held":1,"messages":2,"lastSeq":3}"#,
         r#"{"v":1,"sid":"s1","seq":6,"ts":1000,"path":["main"],"type":"status","state":"idle","session":"","model":"","queued":0,"messages":0,"lastSeq":0}"#,
         r#"{"v":1,"sid":"s1","seq":7,"ts":1000,"path":["main"],"type":"approval_ask","ask":3,"toolName":"Bash","description":"d","preview":"p","key":"k"}"#,
         r#"{"v":1,"sid":"s1","seq":8,"ts":1000,"path":["main"],"type":"approval_withdrawn","ask":3}"#,

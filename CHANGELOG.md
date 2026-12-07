@@ -372,11 +372,18 @@ below).
   from an arrival while it holds the session: only input leaves an
   answer's ANVIL questions or says "Input from another program waits"; an
   arrival waits for the prompt and says itself what it is.
+- haest-wire: `Snapshot::held` (`held` in a `status` frame and a
+  `snapshot` reply, absent while 0): of `queued`, what a gate holds for a
+  person's next message (`max_agent_turns`), which runs only with that
+  message, never on its own; a count of held turns' texts, one of which
+  can carry several arrivals. haest-session: `Driven::held()` reports it
+  (default 0; haest-runtime's `Runtime` gives what its inbox's gate
+  holds). haest-cli's quit warning reads it from the snapshot and offers
+  Enter only for the rest.
 - haest-core: `AgentControl::queued()`, how many inputs are steered in and
   not yet read.
 - haest-tools: `AgentTurnGate::held()`, how many turns' texts the gate
   holds until the human posts: what closing the conversation would drop.
-  haest-runtime: `InboxQueue::held()`, the same for the inbox's gate.
 
 ### Breaking changes
 

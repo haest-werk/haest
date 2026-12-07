@@ -218,13 +218,13 @@ async fn an_arrival_runs_through_the_gate_and_what_it_holds_rides_in_with_the_pe
         "the gate held the second: {held:?}"
     );
     session.idle().await;
-    // What the gate holds waits, as an arrival: a quit is warned of it
-    // (review B1).
+    // What the gate holds waits, as an arrival, and is said apart: a quit
+    // is warned of it, with no Enter offered for it (review B1, N5).
     let waits = async || {
         let now = session.snapshot().await.unwrap();
-        (now.queued, now.inputs)
+        (now.queued, now.inputs, now.held)
     };
-    assert_eq!(waits().await, (1, 0), "the held arrival waits");
+    assert_eq!(waits().await, (1, 0, 1), "the held arrival waits");
 
     let _ = session.turn(Input::human("what happened?")).await.unwrap();
     let mine = until(&mut sub, turn_end).await;
@@ -233,7 +233,18 @@ async fn an_arrival_runs_through_the_gate_and_what_it_holds_rides_in_with_the_pe
         text.contains("job b2 exited") && text.contains("what happened?"),
         "{text}"
     );
-    assert_eq!(waits().await, (0, 0), "it rode in with the person's turn");
+    // The status frame the person's turn starts with still holds it: the
+    // turn takes it in as it runs.
+    let started = (mine.iter()).find_map(|f| match &f.body {
+        Body::Wire(Outbound::Status(s)) if s.state == State::Running => Some(s.held),
+        _ => None,
+    });
+    assert_eq!(started, Some(1), "{mine:?}");
+    assert_eq!(
+        waits().await,
+        (0, 0, 0),
+        "it rode in with the person's turn"
+    );
     session.close().await;
 }
 

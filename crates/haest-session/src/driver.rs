@@ -75,10 +75,10 @@ pub(crate) struct Driver<D> {
     leftover: Option<Leftover>,
     /// Holds taken: no turn starts while any is.
     holds: usize,
-    /// What waits inside the conversation ([`Driven::waiting`]) when it was
-    /// last asked: what a snapshot counts while a turn, a host's job or an
-    /// idle tick has the conversation.
-    inside: usize,
+    /// What waits inside the conversation ([`Inside`]) when it was last
+    /// asked: what a snapshot counts while a turn, a host's job or an idle
+    /// tick has the conversation.
+    inside: Inside,
     /// What the conversation said about itself after the last change.
     status: DrivenStatus,
     idle: Vec<oneshot::Sender<()>>,
@@ -111,7 +111,7 @@ impl<D: Driven> Driver<D> {
         ending: CancellationToken,
     ) -> Self {
         let status = driven.status();
-        let inside = driven.waiting();
+        let inside = Inside::of(&driven);
         Self {
             driven,
             hub,
@@ -306,7 +306,7 @@ impl<D: Driven> Driver<D> {
     /// whose caller gave up stops itself:
     /// [`SessionHandle::with`](crate::SessionHandle::with).)
     async fn job(&mut self, job: Job<D>) {
-        self.inside = self.driven.waiting();
+        self.inside = Inside::of(&self.driven);
         let mut run = job(&mut self.driven);
         loop {
             tokio::select! {
@@ -345,7 +345,7 @@ impl<D: Driven> Driver<D> {
     /// The conversation now, as a peer reads it, with what waits inside it
     /// asked anew.
     fn snapshot(&mut self, state: State) -> Snapshot {
-        self.inside = self.driven.waiting();
+        self.inside = Inside::of(&self.driven);
         let waits = waits(&self.queue, &self.deferred, self.inside);
         snapshot(&self.status, state, waits, self.hub.last_seq())
     }
@@ -414,8 +414,9 @@ fn snapshot(status: &DrivenStatus, state: State, waits: Waits, last_seq: u64) ->
     now.effort = effort.map(|e| e.as_str().to_string());
     now.usd = *usd;
     now.usd_estimated = *usd_estimated;
-    now.queued = waits.inputs + waits.inside;
+    now.queued = waits.inputs + waits.inside.waiting;
     now.inputs = waits.inputs;
+    now.held = waits.inside.held;
     now.messages = *messages;
     now.context = *context;
     now.window = *window;
@@ -444,15 +445,33 @@ struct Waits {
     /// The inputs sent for a turn (`Snapshot::inputs`): those queued, and
     /// those sent while a host's job ran (they wait for its end).
     inputs: usize,
-    /// What waits inside the conversation ([`Driven::waiting`]).
-    inside: usize,
+    /// What waits inside the conversation.
+    inside: Inside,
+}
+
+/// What waits inside the conversation, read at once: everything
+/// ([`Driven::waiting`]), and of it what a gate holds for a person's next
+/// turn ([`Driven::held`], `Snapshot::held`).
+#[derive(Debug, Clone, Copy)]
+struct Inside {
+    waiting: usize,
+    held: usize,
+}
+
+impl Inside {
+    fn of(driven: &impl Driven) -> Self {
+        Self {
+            waiting: driven.waiting(),
+            held: driven.held(),
+        }
+    }
 }
 
 /// What waits: the inputs in `queue` and `deferred`, and `inside`.
 fn waits<D>(
     queue: &VecDeque<(Input, Vec<Waiter>)>,
     deferred: &VecDeque<Command<D>>,
-    inside: usize,
+    inside: Inside,
 ) -> Waits {
     let sent = (deferred.iter()).filter(|cmd| matches!(cmd, Command::Submit { .. }));
     let inputs = queue.len() + sent.count();
