@@ -46,9 +46,9 @@ fn settings(durable: bool) -> Settings {
 
 /// A mod whose Write calls hang (the process dies mid-tool) while `on`.
 #[derive(Clone, Default)]
-struct HangWrites {
-    on: Arc<AtomicBool>,
-    hung: Arc<Notify>,
+pub(super) struct HangWrites {
+    pub(super) on: Arc<AtomicBool>,
+    pub(super) hung: Arc<Notify>,
     started: Arc<Mutex<usize>>,
     /// The human's Esc, pressed as a Write starts.
     abort: Arc<Mutex<Option<haest_core::AgentControl>>>,
@@ -85,7 +85,10 @@ impl Mod for HangWrites {
     }
 }
 
-async fn built(
+/// A conversation over `fs`, its turns durable or not, its model resolved
+/// by `models`, its Write calls held as `hang` says, resuming as `resume`
+/// says.
+pub(super) async fn built(
     fs: &Arc<MemFs>,
     durable: bool,
     models: impl Fn(&str) -> Result<ResolvedModel, ModelError> + Send + Sync + 'static,

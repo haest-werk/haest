@@ -147,9 +147,18 @@ impl AgentControl {
         }
     }
 
-    /// Whether the running (or last) turn was interrupted
-    /// ([`abort`](Self::abort)); a suspended one was not.
-    pub(crate) fn interrupted(&self) -> bool {
+    /// Whether the running turn, or the last one that began, was
+    /// interrupted ([`abort`](Self::abort)); a suspended one was not.
+    ///
+    /// It holds from the stop until the next turn begins, so a host reads it
+    /// once a turn returned. A turn the human stopped can still end on an
+    /// error (the stop came as its model call failed) or on its own answer
+    /// (the stop came as it ended), and its
+    /// [`StopReason`](crate::StopReason) then does not say it was stopped:
+    /// a host that would start another turn on its own after it (input the
+    /// human sent while it ran) checks this first. A stop that comes once
+    /// the turn returned does nothing, so it never shows here.
+    pub fn interrupted(&self) -> bool {
         self.inner.interrupted.load(Ordering::SeqCst)
     }
 

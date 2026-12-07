@@ -398,6 +398,12 @@ below).
   cuts in a `cuts` file in the job's dir, and cuts only while it holds a
   `cuts.lock` dir there; a job's end takes that lock before its exit file
   is written, so no cut is under way once the end is.
+- haest-core: `AgentControl::interrupted()` is public: whether the running
+  turn, or the last one that began, was the human's stop (`abort`), not a
+  suspend. It holds until the next turn begins, so a host can tell a turn
+  the human stopped from its ending alone, which says so only when the turn
+  ended `Aborted`: one stopped as its model call failed ends on the error,
+  and one stopped as it ended keeps its own ending.
 
 ### Breaking changes
 
@@ -825,6 +831,14 @@ below).
   model that does not resolve) is in that event only, and a hook's error
   the stop overtook is told nowhere, as when the stop cuts the hook
   itself.
+- haest-runtime: with durable turns on, the human's stop of a turn that
+  went on first (one a resumed session stopped part way in, or one whose
+  wait was over) still let the input the human had typed run after it,
+  when that turn ended on an error (the stop came as its model call
+  failed) or on its own answer (the stop came as it ended): the human had
+  to stop a second time. The stop was read from the turn's ending, which
+  says so only when it is `Aborted`; it is now read from
+  `AgentControl::interrupted()`, and the input does not run.
 - haest-core: steering a turn had landed was queued again when the host's
   event sink panicked on its `User` event, so it landed twice. It counts as
   landed once it is in history.

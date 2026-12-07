@@ -294,20 +294,25 @@ impl Durable {
         self.session.switch(path, file, &id);
     }
 
-    /// One turn of main on `input`. A turn that waits: once its wait is
-    /// over it goes on first, then `input` as a turn of its own; before
-    /// then, a non-empty `input` ends the wait early and goes on with it as
-    /// the next thing the model reads, and an empty one runs nothing (the
-    /// turn still waits). Else the turn that stopped part way goes on first,
-    /// then `input` as a turn of its own (none when it is empty, or the
-    /// resumed turn was interrupted).
+    /// One turn of main on `input`.
+    ///
+    /// A turn that waits, before its wait is over: a non-empty `input` ends
+    /// the wait early and goes on with it as the next thing the model reads;
+    /// an empty one runs nothing (the turn still waits). A turn whose wait
+    /// is over, or that a resumed session stopped part way in, goes on
+    /// first; then `input` runs as a turn of its own. It does not run, and
+    /// the ending returned is the resumed turn's, when `input` is empty,
+    /// when the resumed turn ended aborted or waits again, or when the human
+    /// stopped it ([`AgentControl::interrupted`](haest_core::AgentControl::interrupted))
+    /// whatever it ended on: a turn stopped as its model call failed ends
+    /// on the error, and one stopped as it ended keeps its own ending.
     pub(crate) async fn turn(
         &mut self,
         agent: &mut Agent,
         input: &str,
         sink: &mut dyn EventSink,
     ) -> TurnOutcome {
-        if let Some(waiting) = self.session.waiting().cloned() {
+        let goes_on = if let Some(waiting) = self.session.waiting().cloned() {
             let due = waiting.due(now_ms());
             if !due && input.is_empty() {
                 return TurnOutcome::new(StopReason::Waiting);
@@ -323,25 +328,18 @@ impl Durable {
                 let run = agent.resume_durable(&waiting.run, sink).await;
                 return self.ended(&waiting.run, run).await;
             }
-            let run = agent.resume_durable(&waiting.run, sink).await;
-            let resumed = self.ended(&waiting.run, run).await;
-            if input.is_empty()
-                || matches!(
-                    resumed.stop_reason,
-                    StopReason::Aborted | StopReason::Waiting
-                )
-            {
-                return resumed;
-            }
-        } else if let Some(key) = self.session.take_unfinished() {
+            Some(waiting.run)
+        } else {
+            self.session.take_unfinished()
+        };
+        if let Some(key) = goes_on {
             let run = agent.resume_durable(&key, sink).await;
             let resumed = self.ended(&key, run).await;
-            if input.is_empty()
-                || matches!(
-                    resumed.stop_reason,
-                    StopReason::Aborted | StopReason::Waiting
-                )
-            {
+            let stops = matches!(
+                resumed.stop_reason,
+                StopReason::Aborted | StopReason::Waiting
+            );
+            if input.is_empty() || stops || agent.control().interrupted() {
                 return resumed;
             }
         }
