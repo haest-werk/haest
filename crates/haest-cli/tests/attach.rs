@@ -416,6 +416,84 @@ fn an_arrival_under_the_attached_prompt_runs_with_no_key() {
     assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
 }
 
+/// A line typed at the attached prompt while the turn's model call runs
+/// joins that turn; Ctrl+C then stops it before the model read the line,
+/// and the line comes back to the prompt that sent it, unrun (T57). A
+/// second terminal on the session never shows it: it never entered the
+/// conversation. Without the Ctrl+C the model call ends, and the turn
+/// goes on with the line: the next call reads it, and both terminals
+/// show it.
+#[test]
+fn a_line_a_stopped_turn_never_read_comes_back_to_the_prompt_that_sent_it() {
+    for stop in [true, false] {
+        let home = Home::new(&format!("attach-given-back-{stop}"));
+        let dir = ControlDir::new(&format!("atback{}", u8::from(stop)));
+        // The first call waits for `release` (after saying it was called);
+        // the next answers at once.
+        let (called, calls) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let mut first = true;
+        let model = FakeModel::routed(move |_| {
+            if std::mem::take(&mut first) {
+                let _ = called.send(());
+                let _ = released.recv_timeout(Duration::from_secs(60));
+                return Some(Reply::Text("first done".into()));
+            }
+            Some(Reply::Text("read the line".into()))
+        });
+        home.serve(&model);
+        let (bg, _) = Background::start(&home, &dir, &[]);
+
+        let (mut one, end_one) = Pty::open();
+        let _first = on_the_terminal(&home, &dir, &["attach", bg.id()], &end_one);
+        let (two, end_two) = Pty::open();
+        let _second = on_the_terminal(&home, &dir, &["attach", bg.id()], &end_two);
+        prompt_after(&one, "Attached to");
+        prompt_after(&two, "Attached to");
+        one.type_keys("start\n");
+        // The model call runs: a line sent now waits in the turn, unread.
+        calls.recv_timeout(Duration::from_secs(30)).unwrap();
+        let since = one.screen().len();
+        one.type_keys("sent meanwhile\n");
+        let sent = one.wait_for(Duration::from_secs(30), |s| {
+            s.get(since..).is_some_and(|s| s.matches("❯ ").count() >= 2)
+        });
+        assert!(sent, "the prompt never opened again:\n{}", one.screen());
+        let since = one.screen().len();
+        if stop {
+            one.type_keys("\x03");
+        } else {
+            release.send(()).unwrap();
+        }
+        let shown = |s: &str| {
+            let s = without_styles(s.get(since..).unwrap_or(""));
+            if stop {
+                s.rfind("❯ ")
+                    .is_some_and(|at| s[at..].contains("sent meanwhile"))
+            } else {
+                s.contains("read the line")
+            }
+        };
+        let seen = one.wait_for(Duration::from_secs(30), shown);
+        assert!(seen, "stop {stop}:\n{}", one.screen());
+        let other = if stop { "interrupted" } else { "read the line" };
+        let ended = two.wait_for(Duration::from_secs(30), |s| s.contains(other));
+        assert!(ended, "stop {stop}:\n{}", two.screen());
+        let read = model
+            .requests()
+            .iter()
+            .any(|r| r.to_string().contains("sent meanwhile"));
+        let shows = without_styles(&two.screen()).contains("sent meanwhile");
+        assert_eq!(
+            (read, shows),
+            (!stop, !stop),
+            "stop {stop}:\n{}",
+            two.screen()
+        );
+        let _ = release.send(());
+    }
+}
+
 /// Ctrl+C at the attached prompt stops the turn that runs and says a
 /// second detaches; one in the same turn, which a call that holds its
 /// output keeps running (`hold.sh`), detaches, as one process quits there
