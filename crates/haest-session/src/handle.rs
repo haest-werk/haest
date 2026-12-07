@@ -266,8 +266,10 @@ impl<D: Driven> SessionHandle<D> {
         self.ask(Command::Snapshot).await
     }
 
-    /// The messages and the seq they are current to. Asked during a turn, it
-    /// answers when that turn ends (the running turn's frames are in the ring).
+    /// The messages and the seq they are current to. Asked during a turn, a
+    /// host's job ([`with`](Self::with)) or an idle tick, it answers when
+    /// that ends (the running turn's frames are in the ring); a job may run
+    /// for minutes, or wait on its host.
     ///
     /// # Errors
     ///
@@ -277,7 +279,9 @@ impl<D: Driven> SessionHandle<D> {
     }
 
     /// What the conversation has to offer ([`Driven::inventory`]). Asked
-    /// during a turn, it answers when that turn ends.
+    /// during a turn, a host's job ([`with`](Self::with)) or an idle tick,
+    /// it answers when that ends; a job may run for minutes, or wait on its
+    /// host.
     ///
     /// # Errors
     ///

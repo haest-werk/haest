@@ -360,9 +360,11 @@ pub trait Backend: Send + Sync {
     async fn history(&self) -> Result<History, SessionError>;
 
     /// What the conversation has to offer: its tools, slash commands,
-    /// skills, subagent kinds and MCP servers. Asked during a turn, it
-    /// answers when that turn ends. Default: an empty one, for a backend
-    /// that keeps no inventory; a backend that wraps another forwards it.
+    /// skills, subagent kinds and MCP servers. Asked during a turn, a host's
+    /// job ([`SessionHandle::with`](crate::SessionHandle::with)) or an idle
+    /// tick, it answers when that ends; a job may run for minutes, or wait
+    /// on its host. Default: an empty one, for a backend that keeps no
+    /// inventory; a backend that wraps another forwards it.
     ///
     /// # Errors
     ///

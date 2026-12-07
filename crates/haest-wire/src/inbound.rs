@@ -97,8 +97,9 @@ pub enum Request {
     History,
     /// What the conversation has to offer: the reply's result is an
     /// [`Inventory`](crate::Inventory) (its tools, slash commands, skills,
-    /// subagent kinds and MCP servers). Asked during a turn, it answers when
-    /// that turn ends.
+    /// subagent kinds and MCP servers). Asked while a turn, a host's job or
+    /// an idle tick runs, it is answered once that ends, as
+    /// [`History`](Self::History) is.
     Inventory,
     /// Ask the conversation's model `question` beside the conversation: one
     /// model call with the conversation as it stands now as its context,
