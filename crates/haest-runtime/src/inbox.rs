@@ -198,6 +198,13 @@ impl InboxQueue {
     pub fn waiting(&self) -> usize {
         self.ready.len() + self.rx.len()
     }
+
+    /// What the gate holds until the human posts
+    /// ([`AgentTurnGate::held`]): it runs with their next turn.
+    #[cfg(feature = "session")]
+    pub(crate) fn held(&self) -> usize {
+        self.gate.held()
+    }
 }
 
 #[cfg(test)]

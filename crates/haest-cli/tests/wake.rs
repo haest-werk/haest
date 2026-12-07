@@ -174,3 +174,54 @@ fn what_arrives_while_a_quit_is_decided_waits() {
     assert!(child.exits(Duration::from_secs(20)), "{}", pty.screen());
     assert_eq!(model.requests().len(), 2, "a turn ran:\n{}", pty.screen());
 }
+
+/// With `max_agent_turns = 1`, a peer's input runs as a turn by itself and
+/// the next one is held for the human's next message: one Ctrl+D is warned
+/// of it, as of anything that waits, and the next quits with no turn run
+/// for it (review B1: the held input was not counted, so one Ctrl+D quit
+/// and dropped it unwarned).
+#[test]
+fn what_the_gate_holds_is_warned_of_at_a_quit() {
+    let home = Home::new("line-wake-held");
+    let control = ControlDir::new("line-wake-held");
+    let model = FakeModel::new([
+        Reply::Text("Started it.".into()),
+        Reply::Text("Took the first.".into()),
+        Reply::Text("ran the held input".into()),
+    ]);
+    home.serve(&model);
+    let (mut pty, end) = sized(80, 24);
+    let flag = control.flag();
+    let socket = ["--control-socket", "command", flag.as_str()];
+    let args = ["-m", "local:m", "--ui", "line", "start it"];
+    let mut command = home.command(&[&socket[..], &args].concat());
+    command.env("HAEST_MAX_AGENT_TURNS", "1");
+    on_terminal(&mut command, &end, Seat::Detached);
+    let mut child = Reaped(command.spawn().unwrap());
+    let sid = control.sid();
+    let send = |text: &str| {
+        let send = ["ctl", "send", &sid, text, flag.as_str()];
+        Reaped(home.command(&send).spawn().unwrap())
+    };
+    let shown = |pty: &Pty, what: &str| {
+        let came = pty.wait_for(SHOWS, |s| s.contains(what));
+        assert!(came, "no {what:?}:\n{}", pty.screen());
+        let at = pty.screen().find(what).unwrap();
+        assert!(
+            reads(pty, at),
+            "no prompt after {what:?}:\n{}",
+            pty.screen()
+        );
+    };
+    shown(&pty, "Started it.");
+    let _first = send("a peer says one");
+    shown(&pty, "Took the first.");
+    let _second = send("a peer says two");
+    let held = pty.wait_for(SHOWS, |s| s.contains("haest is holding messages"));
+    assert!(held, "the second was not held:\n{}", pty.screen());
+    pty.type_keys("\x04");
+    shown(&pty, "1 message(s) for haest have not run yet");
+    pty.type_keys("\x04");
+    assert!(child.exits(Duration::from_secs(20)), "{}", pty.screen());
+    assert_eq!(model.requests().len(), 2, "a turn ran:\n{}", pty.screen());
+}

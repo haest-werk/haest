@@ -13,7 +13,8 @@ pub(super) fn drops(changes: &str) -> String {
 /// What quitting now would lose ([`QuitGuard`] says when it is said): the
 /// edits only in `sandbox`, and every input that waits for a turn in the
 /// session, as its snapshot counts them for any front end (`queued`: a
-/// job's or a subagent's end, another program's input).
+/// job's or a subagent's end, another program's input, and what the
+/// `max_agent_turns` gate holds for the human's next message).
 pub(super) async fn before_quitting(
     session: &Session,
     sandbox: Option<&Sandbox>,
@@ -27,7 +28,7 @@ pub(super) async fn before_quitting(
     let waiting = session.snapshot().await?.queued;
     if waiting > 0 {
         lost.push(format!(
-            "{waiting} message(s) for haest have not run yet: press Enter to run them, or quit again to drop them."
+            "{waiting} message(s) for haest have not run yet: press Enter to run them (a held one runs with your next message), or quit again to drop them."
         ));
     }
     Ok((!lost.is_empty()).then(|| lost.join("\n")))

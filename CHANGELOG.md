@@ -372,6 +372,8 @@ below).
   arrival waits for the prompt and says itself what it is.
 - haest-core: `AgentControl::queued()`, how many inputs are steered in and
   not yet read.
+- haest-tools: `AgentTurnGate::held()`, how many turns' texts the gate
+  holds until the human posts: what closing the conversation would drop.
 
 ### Breaking changes
 
@@ -763,7 +765,8 @@ below).
   inbox. It now counts everything that waits for a turn, as the session's
   snapshot does for every front end (`queued`), so that quit is held back
   once with "N message(s) for haest have not run yet", as for a background
-  job's end. `haest attach` is unchanged: Ctrl+D there detaches, and the
+  job's end. What the `max_agent_turns` gate holds for your next message
+  counts too: it was dropped unwarned (review B1). `haest attach` is unchanged: Ctrl+D there detaches, and the
   background session runs what waits.
 - haest-cli: `haest attach` said "Input from another program waits: haest
   runs it when you press Enter." when another program's input was queued

@@ -90,9 +90,11 @@ impl Threshold for StreakNudge {
 /// }
 /// // At the cap it is held (and the human hears why, once).
 /// assert_eq!(gate.agent_turn("m5"), None);
+/// assert_eq!(gate.held(), 1);
 /// // The human's next message carries what was held, and the count starts over.
 /// let text = gate.human("what happened?");
 /// assert!(text.contains("m5") && text.ends_with("what happened?"));
+/// assert_eq!(gate.held(), 0);
 /// assert_eq!(gate.agent_turn("m6").as_deref(), Some("m6"));
 /// # Ok::<(), &str>(())
 /// ```
@@ -172,6 +174,14 @@ impl AgentTurnGate {
         Some(format!(
             "[Messages from other conversations that haest held until the human posted:]\n\n{held}"
         ))
+    }
+
+    /// How many turns' texts it holds until the human posts: what closing
+    /// the conversation now would drop. One text may carry several
+    /// arrivals, as the host took them for one turn.
+    #[must_use]
+    pub fn held(&self) -> usize {
+        self.held.len()
     }
 
     /// A turn the human did not start. The text to run it with (from half the
