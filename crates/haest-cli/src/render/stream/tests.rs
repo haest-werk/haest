@@ -359,6 +359,20 @@ fn a_watchers_approval_ask_shows_what_draws_blank_as_its_escape() {
     assert!(drawn.contains("which runs with your trust"), "{drawn}");
 }
 
+/// A watcher's line for an approval ask counts the blank lines in its
+/// tool's name and its description, as the conversation's own terminal
+/// does: `rm -rf ~`, 299 blank lines and `ls` take 3 lines, not 301.
+#[test]
+fn a_watchers_approval_ask_counts_its_blank_lines() {
+    let lined = format!("rm -rf ~{}ls", "\n".repeat(300));
+    for (tool, description) in [("Bash", lined.as_str()), (lined.as_str(), "delete")] {
+        let ask = ApprovalAsk::new(1, tool, description, String::new());
+        let drawn = watched(vec![Outbound::ApprovalAsk(ask)]);
+        assert!(drawn.lines().count() <= 3, "{drawn}");
+        assert!(drawn.contains("rm -rf ~"), "{drawn}");
+    }
+}
+
 /// The line for a call an earlier ALWAYS let through hides nothing of it
 /// either, at a watcher as at the conversation's own terminal.
 #[test]

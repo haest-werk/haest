@@ -27,13 +27,10 @@ use support::{
 #[test]
 fn ctrl_c_gives_up_a_slash_command_that_never_answers() {
     let home = Home::new("interrupt-command");
-    let mods = home.0.join(".config/haest/mods");
-    std::fs::create_dir_all(&mods).unwrap();
-    std::fs::write(
-        mods.join("wait.js"),
+    home.with_mod(
+        "wait.js",
         "export default function (haest) {\n  haest.command('wait', () => {\n    haest.notice('waiting')\n    return new Promise(() => {})\n  })\n}\n",
-    )
-    .unwrap();
+    );
     let mut child = Reaped(
         home.command(&["--mods", "-p", "/wait"])
             .env("OPENROUTER_API_KEY", "k")

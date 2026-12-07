@@ -83,6 +83,30 @@ fn the_question_says_how_much_command_is_above_it() {
     assert!(!q.contains("above"), "{q}");
 }
 
+/// An ask's tool name and description, which a mod writes and which may
+/// hold the command, are counted as a command is: 299 blank lines in
+/// either never push where it starts off the screen. The line right above
+/// the answer says how many lines are above it, with a command or without
+/// one (no preview, or one that is the description).
+#[test]
+fn an_asks_name_and_description_are_counted_and_said_above_the_answer() {
+    let lined = format!("rm -rf ~{}ls", "\n".repeat(300));
+    let asks = [
+        ApprovalRequest::new("Bash", lined.clone()),
+        ApprovalRequest::new("Bash", lined.clone()).with_input_preview(lined.clone()),
+        ApprovalRequest::new("Bash", lined.clone()).with_input_preview("ls -la"),
+        ApprovalRequest::new(lined.clone(), "haest wants to delete files"),
+    ];
+    for req in asks {
+        let q = question(&req);
+        assert!(rows(&q, 120) <= 6, "{} rows: {q}", rows(&q, 120));
+        assert!(q.contains("rm -rf ~"), "{q}");
+        let above = q.lines().count() - 2;
+        let last: Vec<&str> = q.rsplit('\n').take(2).collect();
+        assert!(last[1].contains(&format!("({above} lines")), "{q}");
+    }
+}
+
 /// A character that draws blank but is not whitespace shows as its
 /// escape, so it cannot pad a command unseen.
 #[test]

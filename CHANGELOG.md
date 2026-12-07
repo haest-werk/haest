@@ -1894,11 +1894,11 @@ terminal's question apart from an approval (Fixes, below).
   line for a call an earlier ALWAYS let through (at the conversation's
   own terminal, in `haest attach` and in `haest ctl events`), and the
   lines saying an ask waits for the terminal or was denied since nobody
-  could answer it. Each now draws the ask's text as the approval question
-  does, through `haest_mods::approval_text`; the ALWAYS line counts the
-  padding in its tool name and description before it escapes them
-  (`haest_mods::approval_preview`), so 3000 Hangul fillers never draw as
-  24,000 characters of `\u{3164}` on one line.
+  could answer it. Each now draws the ask's tool name and description as
+  the approval question does, through `haest_mods::approval_preview`,
+  which counts their padding before it escapes it: 3000 Hangul fillers
+  never draw as 24,000 characters of `\u{3164}` on one line, and 299
+  blank lines in a description show as one line that counts them.
 - haest-gui: the approval panel drew an ask's tool name, description,
   preview and key, and the stream its lines about asks, with nothing
   escaped: a bidi control (U+202E) could reorder a command, and a
@@ -1922,6 +1922,14 @@ terminal's question apart from an approval (Fixes, below).
   off the screen: 3000 Hangul fillers drew as 24,000 characters of
   `\u{3164}`. It now counts them, as haest-gui and haest-acp do
   (`haest_mods::approval_preview`, Added).
+- haest-cli: the approval question counted nothing in an ask's tool name
+  and description, which a mod writes and which may hold the command, and
+  said how many lines were above its last only for a command. A mod's
+  ask (`haest.ask`) whose description was `rm -rf ~`, 299 blank lines and
+  `ls`, with no preview, showed only `ls` above `[y]es / [a]lways / [N]o:`,
+  at the line prompt and in the pane alike. Both are now counted
+  (`haest_mods::approval_preview`), and the line above the answer says
+  how many lines are above it, with a command or without one.
 - haest-gui: it drew some text others wrote as it was: a subagent's name
   and task (its row in the stream, the Agents tab), a tool's name as the
   model called it and the title its result gave itself (its card, its

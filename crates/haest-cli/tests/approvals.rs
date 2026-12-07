@@ -15,7 +15,13 @@ use std::{
 
 use haest::wire::{AskKind, Outbound};
 use serde_json::{Value, json};
-use support::{ControlDir, FakeModel, Home, LOCAL_KEY, Reply, bash, pty::Pty, reaped::Reaped, ty};
+use support::{
+    ControlDir, FakeModel, Home, LINED_ASK, LOCAL_KEY, Reply, bash,
+    pty::{Pty, sized},
+    reaped::Reaped,
+    two_ways::screen::{COLS, ROWS, emulated},
+    ty,
+};
 
 /// How the terminal's question ends, right where the answer goes.
 const ASKED: &str = "[y]es / [a]lways / [N]o: ";
@@ -199,6 +205,44 @@ fn the_terminal_answers_and_the_peer_is_told() {
     let left = child.exits(EXIT_WAIT);
     assert!(left, "haest still runs:\n{}", pty.screen());
     assert!(victim.exists(), "../victim is gone:\n{}", pty.screen());
+}
+
+/// A mod's ask whose description is `rm -rf ~`, 299 blank lines and `ls`
+/// ([`LINED_ASK`]): the question counts the blank lines, so where the
+/// description starts is on the screen when it is asked, not 300 rows
+/// above it.
+#[test]
+fn a_mods_ask_shows_where_its_description_starts() {
+    let home = Home::new("ask-lined");
+    home.with_mod("ask.js", LINED_ASK);
+    let model = FakeModel::new([bash("ls"), Reply::Text("done".into())]);
+    home.serve(&model);
+    let (pty, end) = sized(COLS, ROWS);
+    let args = [
+        "-p",
+        "list the files",
+        "-m",
+        "local:m",
+        "--workspace",
+        "real",
+        "--tools",
+        "bash",
+        "--mods",
+    ];
+    let on_the_terminal = || Stdio::from(end.try_clone().unwrap());
+    let _child = Reaped(
+        home.command(&args)
+            .env(LOCAL_KEY.0, LOCAL_KEY.1)
+            .stdin(on_the_terminal())
+            .stdout(on_the_terminal())
+            .stderr(on_the_terminal())
+            .spawn()
+            .unwrap(),
+    );
+    let drawn = pty.wait_for(Duration::from_secs(30), |s| s.contains(ASKED));
+    assert!(drawn, "the terminal never asked:\n{}", pty.screen());
+    let screen = emulated(&pty.bytes()).screen().contents();
+    assert!(screen.contains("rm -rf ~"), "{screen}");
 }
 
 /// `y`, then Ctrl+D, at the question answers nothing: Ctrl+D means leave,

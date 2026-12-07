@@ -5,7 +5,7 @@ use std::{io::Write, time::Instant};
 
 use haest::{
     LoopEvent,
-    mods::{__private::text::allowed_always, approval_text},
+    mods::{__private::text::allowed_always, approval_preview},
     session::{Body, Frame},
     wire::{Answer, Answerer, Outbound, State, encode_line},
 };
@@ -114,7 +114,10 @@ impl<O: Write, E: Write> Renderer<O, E> {
             // as the conversation's own terminal shows it. There the ask
             // is its own question, drawn as one, and given up with it.
             (Outbound::ApprovalAsk(a), _) if self.watching => {
-                let (tool, what) = (approval_text(&a.tool_name), approval_text(&a.description));
+                let (tool, what) = (
+                    approval_preview(&a.tool_name),
+                    approval_preview(&a.description),
+                );
                 let ask = a.ask;
                 self.notice(
                     Level::Warning,

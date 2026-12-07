@@ -19,7 +19,8 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use haest::{
     mods::{
-        __private::text::allowed_always, ApprovalAnswer, ApprovalRequest, Prompter, approval_text,
+        __private::text::allowed_always, ApprovalAnswer, ApprovalRequest, Prompter,
+        approval_preview,
     },
     runtime::Ui,
     session::{OpenAsk, SessionPrompter},
@@ -60,8 +61,8 @@ impl TermPrompter {
     async fn ask(&self, req: &ApprovalRequest, approval: Option<u64>) -> ApprovalAnswer {
         if let Err(why) = self.interactive {
             let (tool, what) = (
-                approval_text(&req.tool_name),
-                approval_text(&req.description),
+                approval_preview(&req.tool_name),
+                approval_preview(&req.description),
             );
             self.ui.refused(&format!(
                 "Denied {tool}: {what} -- approval needed and {why} (--approvals=false turns approvals off)."
@@ -88,8 +89,8 @@ pub(crate) async fn at_the_terminal<'a>(
     ask: impl FnOnce(&str, Asked) -> Answering<'a>,
 ) -> ApprovalAnswer {
     let (tool, what) = (
-        approval_text(&req.tool_name),
-        approval_text(&req.description),
+        approval_preview(&req.tool_name),
+        approval_preview(&req.description),
     );
     let waiting = format!("{tool} waits for your approval: {what}");
     let _terminal = reader.for_ask(term, &waiting, say).await;
@@ -253,6 +254,35 @@ mod tests {
         let _reading = ui.reader.stdin().lock().await;
         let asking = tokio::spawn(async move { terminal.prompt(&padded()).await });
         shows_blank_as_escapes(&notice(&mut stream).await);
+        asking.abort();
+    }
+
+    /// An ask whose description is `rm -rf ~`, 299 blank lines and `ls`,
+    /// as a mod's may be.
+    fn lined() -> ApprovalRequest {
+        ApprovalRequest::new("Bash", format!("rm -rf ~{}ls", "\n".repeat(300)))
+    }
+
+    /// `line` counts [`lined`]'s blank lines: where the description starts
+    /// is no more than 2 lines above where it ends.
+    fn counts_the_blank_lines(line: &str) {
+        let start = line.find("rm -rf ~").map(|s| &line[s..]);
+        let between = start.and_then(|s| s.find("ls").map(|e| s[..e].lines().count()));
+        assert!(between.is_some_and(|n| n <= 2), "{line}");
+    }
+
+    /// The line that denies an ask nobody can answer, and the one that says
+    /// an ask waits, count its description's blank lines.
+    #[tokio::test]
+    async fn a_refused_or_waiting_ask_counts_its_blank_lines() {
+        let (_ui, refusing, mut stream) = terminal(Err(NoTerminal::Stdin));
+        assert_eq!(refusing.prompt(&lined()).await, ApprovalAnswer::Deny);
+        counts_the_blank_lines(&notice(&mut stream).await);
+
+        let (ui, waiting, mut stream) = terminal(Ok(()));
+        let _reading = ui.reader.stdin().lock().await;
+        let asking = tokio::spawn(async move { waiting.prompt(&lined()).await });
+        counts_the_blank_lines(&notice(&mut stream).await);
         asking.abort();
     }
 }

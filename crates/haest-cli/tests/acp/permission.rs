@@ -62,9 +62,7 @@ const WRITE_GATE: &str = "export default function (haest) {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_ask_on_a_write_keeps_the_diff_in_the_permission_dialog() {
     let home = Home::new("acp-write-ask");
-    let mods = home.0.join(".config/haest/mods");
-    std::fs::create_dir_all(&mods).unwrap();
-    std::fs::write(mods.join("gate.js"), WRITE_GATE).unwrap();
+    home.with_mod("gate.js", WRITE_GATE);
     let input = json!({"file_path": "notes.txt", "content": "the new notes"});
     let write = Reply::Tool("Write".into(), input);
     let model = FakeModel::new([write, Reply::Text("written".into())]);
