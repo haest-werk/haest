@@ -297,6 +297,14 @@ below).
 
 ### Fixes
 
+- haest-cli: in the TUI's composer, Ctrl+W after a space of more than one
+  byte (a no-break space, which Option+Space types on a Mac, or an
+  ideographic space) crashed haest, and Alt+B, Ctrl+Left and Alt+Left left
+  the caret inside that space, so the next key crashed it. A tab was
+  measured as one column but drawn as none, so the caret and the text after
+  it were drawn apart; it now goes to the next tab stop (every eight
+  columns), as at the line prompt. In a history entry holding a CR and a
+  newline, Ctrl+E, End and Down stopped between the two.
 - haest-cli: the TUI's composer moved and deleted a code point at a time, not
   a character as the terminal draws it (a grapheme cluster). Backspace after
   🇸🇪 left a lone 🇸 and after 👍🏽 left 👍; Left, Right, Delete, Ctrl+B,

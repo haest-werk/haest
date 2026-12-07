@@ -30,17 +30,27 @@ pub(in crate::tui) struct Layout {
     caret: (usize, u16),
 }
 
-/// The columns a character (a grapheme cluster) takes in the pane: drawn
-/// inert, one with an escaped part takes its escape's.
-pub(super) fn columns(cluster: &str) -> usize {
-    inert(cluster).width()
+/// Where a tab goes to: the next multiple of this many columns, as on a
+/// terminal and at the line prompt.
+const TAB_STOP: usize = 8;
+
+/// The columns a character (a grapheme cluster) takes in the pane at
+/// `column`: a tab up to the next stop, anything else drawn inert (one with
+/// an escaped part takes its escape's).
+pub(super) fn columns(cluster: &str, column: usize) -> usize {
+    if cluster == "\t" {
+        TAB_STOP - column % TAB_STOP
+    } else {
+        inert(cluster).width()
+    }
 }
 
 impl Composer {
     /// Its layout at `width` columns. The text goes a character (a grapheme
     /// cluster) at a time, measured as the terminal draws it (`⚠️`, a sign
     /// and a variation selector, takes two columns; so does a flag, two
-    /// code points of one column each), and a character that does not fit
+    /// code points of one column each; a tab goes to the next stop, drawn
+    /// as spaces), and a character that does not fit
     /// at the end of a row goes to the next one whole. Each row's width is
     /// kept as it grows, so the text is gone through once.
     pub(in crate::tui) fn layout(&self, width: u16) -> Layout {
@@ -64,16 +74,22 @@ impl Composer {
                 column = 0;
                 continue;
             }
-            let wide = columns(cluster);
+            let mut wide = columns(cluster, column);
             if column > 0 && column + wide > room {
                 rows.push(String::new());
                 column = 0;
+                wide = columns(cluster, column);
             }
             let row = rows.len() - 1;
             if caret_here {
                 caret = Some((row, column));
             }
-            rows[row].push_str(&inert(cluster));
+            // The buffer draws no control character: a tab is its spaces.
+            if cluster == "\t" {
+                rows[row].extend(std::iter::repeat_n(' ', wide));
+            } else {
+                rows[row].push_str(&inert(cluster));
+            }
             column += wide;
         }
         let caret = caret.unwrap_or_else(|| {

@@ -1,3 +1,4 @@
+use ratatui_core::{buffer::Buffer, layout::Rect};
 use rustyline::DefaultEditor;
 
 use super::*;
@@ -155,6 +156,57 @@ fn a_wide_emoji_takes_the_columns_the_terminal_gives_it() {
     composer.insert(&"\u{26a0}\u{fe0f}".repeat(15));
     // Two columns for the prompt, twenty for the text.
     assert_eq!(composer.layout(22).height(), 2);
+}
+
+/// A space of more than one byte ends a word too: a no-break space (what
+/// Option+Space types on a Mac) or an ideographic one. Ctrl+W, Alt+B,
+/// Ctrl+Left and Alt+Left stop after it.
+#[test]
+fn a_space_of_several_bytes_ends_a_word() {
+    for space in ['\u{a0}', '\u{3000}'] {
+        let mut c = Composer::new(None);
+        c.insert(&format!("a{space}bc"));
+        c.edit(ctrl('w'));
+        assert_eq!(c.text(), format!("a{space}"), "Ctrl+W after {space:?}");
+        let alt = KeyModifiers::ALT;
+        let back = [
+            key(KeyCode::Char('b'), alt),
+            key(KeyCode::Left, KeyModifiers::CONTROL),
+            key(KeyCode::Left, alt),
+        ];
+        for back in back {
+            let mut c = Composer::new(None);
+            c.insert(&format!("a{space}bc"));
+            c.edit(back);
+            typed(&mut c, "|");
+            assert_eq!(c.text(), format!("a{space}|bc"), "{back:?}, {space:?}");
+        }
+    }
+}
+
+/// A tab goes to the next tab stop, every eight columns, as at the line
+/// prompt: drawn as the spaces it takes, with the caret after it where it
+/// is drawn, and Up and Down count it so.
+#[test]
+fn a_tab_goes_to_the_next_stop() {
+    let mut c = Composer::new(None);
+    c.insert("a\tb");
+    let area = Rect::new(0, 0, 22, 1);
+    let mut buf = Buffer::empty(area);
+    let at = c.layout(22).render(area, &mut buf);
+    // Two columns for the prompt: `b` at the text's eighth column.
+    assert_eq!(buf[(10, 0)].symbol(), "b", "b after the stop");
+    assert_eq!((at.x, at.y), (11, 0), "the caret after b");
+
+    let mut c = Composer::new(None);
+    c.insert("\tx\nabcdefghij");
+    c.edit(plain(KeyCode::Home));
+    for _ in 0..8 {
+        c.edit(plain(KeyCode::Right));
+    }
+    c.edit(plain(KeyCode::Up));
+    typed(&mut c, "|");
+    assert_eq!(c.text(), "\t|x\nabcdefghij", "Up: eight columns in");
 }
 
 mod clusters;

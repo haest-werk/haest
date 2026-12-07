@@ -154,16 +154,14 @@ impl Composer {
     }
 
     fn line_end(&self) -> usize {
-        self.text[self.caret..]
-            .find('\n')
-            .map_or(self.text.len(), |i| self.caret + i)
+        self.caret + first_line(&self.text[self.caret..]).len()
     }
 
     /// The start of the word before the caret (spaces before it skipped),
     /// past an accent on the space before it.
     fn word_before(&self) -> usize {
         let head = self.text[..self.caret].trim_end();
-        let start = head.rfind(char::is_whitespace).map_or(0, |i| i + 1);
+        let start = head.trim_end_matches(|c: char| !c.is_whitespace()).len();
         cluster_end(&self.text[..self.caret], start)
     }
 
@@ -179,7 +177,8 @@ impl Composer {
     /// The caret's column on its line, as the pane draws it.
     fn column(&self) -> usize {
         let line = &self.text[self.line_start()..self.caret];
-        line.graphemes(true).map(draw::columns).sum()
+        line.graphemes(true)
+            .fold(0, |column, cluster| column + draw::columns(cluster, column))
     }
 
     /// Up: the line above the caret's, or on the first line the history
@@ -200,9 +199,9 @@ impl Composer {
     /// Down: the line below the caret's, or on the last line the history
     /// entry after (the text being written after the newest).
     fn down(&mut self) {
-        let end = self.line_end();
-        if end < self.text.len() {
-            self.caret = column_in(&self.text, end + 1, self.column());
+        if let Some(i) = self.text[self.caret..].find('\n') {
+            let below = self.caret + i + 1;
+            self.caret = column_in(&self.text, below, self.column());
             return;
         }
         if let Some(i) = self.browsing {
@@ -270,16 +269,24 @@ impl Composer {
 /// Where the character starts that covers `column` (as the pane draws it)
 /// on the line starting at `start`, or that line's end.
 fn column_in(text: &str, start: usize, column: usize) -> usize {
-    let line = &text[start..];
-    let line = &line[..line.find('\n').unwrap_or(line.len())];
+    let line = first_line(&text[start..]);
     let mut end = 0;
     for (i, cluster) in line.grapheme_indices(true) {
-        end += draw::columns(cluster);
+        end += draw::columns(cluster, end);
         if end > column {
             return start + i;
         }
     }
     start + line.len()
+}
+
+/// `text` to the end of its first line: up to its newline, and the CR
+/// before that newline left out too (the two are one character).
+fn first_line(text: &str) -> &str {
+    match text.split_once('\n') {
+        Some((line, _)) => line.strip_suffix('\r').unwrap_or(line),
+        None => text,
+    }
 }
 
 /// `at`, or where the character ends that `at` falls inside.

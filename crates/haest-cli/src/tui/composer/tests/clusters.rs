@@ -161,6 +161,25 @@ fn a_deletion_that_joins_a_character_leaves_the_caret_after_it() {
     assert_eq!(c.text(), "caf!");
 }
 
+/// A line that ends in a CR and a newline (one character; a history entry
+/// can hold one) ends before both: Ctrl+E, and Down past the end of the
+/// line below, never stop between the two.
+#[test]
+fn a_line_ending_in_cr_lf_ends_before_both() {
+    let mut c = Composer::new(None);
+    c.remember("abcdef\nab\r\nc");
+    c.edit(plain(KeyCode::Up));
+    c.edit(plain(KeyCode::Up));
+    c.edit(ctrl('e'));
+    typed(&mut c, "!");
+    assert_eq!(c.text(), "abcdef\nab!\r\nc", "Ctrl+E");
+    c.edit(plain(KeyCode::Up));
+    c.edit(ctrl('e'));
+    c.edit(plain(KeyCode::Down));
+    typed(&mut c, "?");
+    assert_eq!(c.text(), "abcdef\nab!?\r\nc", "Down past the line's end");
+}
+
 /// A word motion never stops between a space and an accent written on it.
 #[test]
 fn a_word_motion_never_stops_inside_a_character() {
