@@ -1,7 +1,7 @@
 //! The background session's stream, followed while the prompt is open: the
-//! first frame drawn once it is whole ([`Catching`]), then each frame shown
-//! as it comes (as [`View::frame`] says), the prompt's requests sent, and
-//! the session's end said.
+//! first frame drawn once it is whole, or once it waited long enough
+//! ([`Catching`]), then each frame shown as it comes (as [`View::frame`]
+//! says), the prompt's requests sent, and the session's end said.
 
 use std::{
     sync::{
@@ -12,6 +12,7 @@ use std::{
 };
 
 use haest::{
+    LoopEvent,
     core::error::report,
     session::{Body, Frame},
     transport::{TransportError, UnixPeer},
@@ -49,16 +50,27 @@ impl Following {
     ) {
         // Whether the session ended (else the human left).
         let session_ended = loop {
+            let deadline = self.first.deadline();
+            let give_up = deadline.unwrap_or_else(tokio::time::Instant::now);
             tokio::select! {
                 frame = peer.recv() => match frame {
                     None => break true,
-                    Some(Ok(frame)) => self.take(frame),
+                    Some(Ok(frame)) => {
+                        let taken = self.first.take(frame);
+                        self.show_taken(taken);
+                    }
                     Some(Err(TransportError::NotAFrame(_))) => {}
                     Some(Err(e)) => {
+                        let first = self.first.flush();
+                        self.show_taken(first);
                         self.say(Level::Error, &report(&e));
                         break true;
                     }
                 },
+                () = tokio::time::sleep_until(give_up), if deadline.is_some() => {
+                    let first = self.first.give_up();
+                    self.show_taken(first);
+                }
                 request = requests.recv() => match request {
                     Some((request, typed)) => {
                         let Ok(id) = peer.send(request).await else {
@@ -72,6 +84,11 @@ impl Following {
                 },
             }
         };
+        if session_ended {
+            // What the first frame had when the stream stopped.
+            let first = self.first.flush();
+            self.show_taken(first);
+        }
         // The stream may stop in the middle of an answer: what is held of it
         // is drawn.
         self.term.lock().unwrap().ended();
@@ -85,15 +102,14 @@ impl Following {
         }
     }
 
-    /// `frame` came: shown, or kept for the first frame, which is drawn
-    /// once it is whole.
-    fn take(&mut self, frame: Frame) {
-        match self.first.take(frame) {
+    /// What the first frame says to show of a frame that came.
+    fn show_taken(&self, taken: Taken) {
+        match taken {
             Taken::Nothing => {}
             Taken::Frame(frame) => self.show(&frame),
             Taken::First(first) => {
-                for frame in &first.earlier {
-                    self.show_earlier(frame);
+                for ev in &first.earlier {
+                    self.show_earlier(ev);
                 }
                 for frame in &first.frames {
                     self.show(frame);
@@ -113,13 +129,11 @@ impl Following {
     }
 
     /// One message from before what the stream's ring holds, as
-    /// [`View::frame`] says, drawn as the transcript it is
+    /// [`View::event`] says, drawn as the transcript it is
     /// ([`Renderer::earlier`](crate::render::Renderer::earlier)).
-    fn show_earlier(&self, frame: &Frame) {
-        if let Body::Loop(ev) = &frame.body {
-            let shown = self.view.lock().unwrap().frame(frame);
-            self.draw(shown, |term| term.earlier(ev));
-        }
+    fn show_earlier(&self, ev: &LoopEvent) {
+        let shown = self.view.lock().unwrap().event(ev);
+        self.draw(shown, |term| term.earlier(ev));
     }
 
     /// What `shown` says, the frame drawn by `frame`.

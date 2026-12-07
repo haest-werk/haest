@@ -1,35 +1,54 @@
 //! The first frame an attached terminal draws (PLAN D94): the conversation
 //! so far and how it stands, before its stream goes by live.
 //!
-//! The terminal reads the session's snapshot as it attaches; then, between
-//! turns, asks its history; and follows its stream from the start of what
-//! the ring keeps. What the ring holds is drawn from its frames, whole as
-//! they went by (a tool call's block with what only a terminal is told: a
-//! diff, an exit code, how long it took); the messages from before it come
-//! from the history ([`transcript`]). So a long conversation shows from its
-//! first message, with no gap and none twice; then the snapshot's state,
-//! and the line that says where this terminal is.
+//! The terminal reads the session's snapshot as it attaches ([`ask()`]);
+//! then, between turns, asks its history; and follows its stream from the
+//! start of what the ring keeps. What the ring holds is drawn from its
+//! frames, whole as they went by (a tool call's block with what only a
+//! terminal is told: a diff, an exit code, how long it took); the messages
+//! from before it come from the history ([`transcript`]). So a long
+//! conversation shows from its first message the session holds, with no
+//! gap and none twice; then the snapshot's state, and the line that says
+//! where this terminal is.
 //!
-//! The session answers a history only between turns: asked while one runs,
-//! it answers once that turn ends, and the turn may wait on an approval
-//! this terminal is to answer. So attached while a turn runs, or as one
-//! starts, the terminal draws what the ring holds without waiting: the
-//! ring keeps the running turn whole, its open approval ask included, and
-//! earlier turns as far as it still holds them.
+//! The session answers a history only while nothing else holds it: asked
+//! while a turn, a host's job (a slash command typed at any terminal) or
+//! an idle tick runs, it answers once that ends, and a turn may wait on an
+//! approval this terminal is to answer. So the terminal draws what the
+//! ring holds without the history when a turn runs as it attaches or
+//! starts as it does (the ring keeps the running turn whole, its open
+//! approval ask included), and when the history has not come
+//! [`HISTORY_WAIT`] after the ring's frames: a turn shows sooner, and a
+//! job may never end. In place of the ring's gap it says why the earlier
+//! turns are not shown ([`Alone`]).
 
+mod alone;
+mod ask;
 mod transcript;
 
+use std::time::Duration;
+
 use haest::{
+    LoopEvent,
     session::{Body, Frame},
     wire::{Envelope, Level, Outbound, Snapshot, State},
 };
-use serde::Deserialize;
+use tokio::time::Instant;
 
-use self::transcript::Transcript;
+pub(super) use self::ask::ask;
+use self::{
+    alone::{Alone, ring_alone},
+    transcript::Transcript,
+};
 use crate::{
     render::{SessionSpend, effort, share, spend},
     short,
 };
+
+/// How long the first frame waits for the history once the ring's frames
+/// are in. Between turns the session answers it at once: a wait this long
+/// means something holds the session, which may go on for minutes.
+const HISTORY_WAIT: Duration = Duration::from_secs(3);
 
 /// What the terminal has of the first frame, until it is drawn.
 #[derive(Debug)]
@@ -38,28 +57,40 @@ pub(super) struct Catching {
     sid: String,
     /// The conversation as the terminal attached.
     now: Snapshot,
-    /// The history the messages before the ring come from.
-    earlier: Earlier,
     /// The id of the `events` request: its reply comes once the ring's
     /// frames have.
     events: String,
-    /// The ring's frames are all in.
-    caught_up: bool,
-    /// The stream's frames so far, and any other request's reply, in order.
+    stage: Stage,
+    /// A turn started after the snapshot: the history comes once it ends.
+    started: bool,
+    /// The stream's frames so far, and any other request's reply, in
+    /// order, until the first frame is drawn.
     frames: Vec<Frame>,
-    /// The first frame is drawn: every frame now shows as it comes.
-    drawn: bool,
+}
+
+/// Where the first frame is.
+#[derive(Debug)]
+enum Stage {
+    /// It waits: for the ring's frames (all in once the `events` reply
+    /// came, at `caught_up`), and for the `history` while it is asked.
+    Waiting {
+        history: Earlier,
+        caught_up: Option<Instant>,
+    },
+    /// It is drawn: every frame shows as it comes. `late`, the history's
+    /// request when its reply has not come: that is dropped when it does.
+    Drawn { late: Option<String> },
 }
 
 /// The history the first frame draws from.
 #[derive(Debug)]
 enum Earlier {
-    /// Not asked: a turn ran as the terminal attached.
-    NotAsked,
     /// Asked by the request `id`, not answered yet.
     Asked(String),
-    /// Answered: None when refused, or not a history.
-    Came(Option<Transcript>),
+    /// Answered.
+    Came(Transcript),
+    /// Not to be had now, for this reason.
+    Missing(Alone),
 }
 
 /// What to show of a frame that came.
@@ -77,10 +108,11 @@ pub(super) enum Taken {
 /// The first frame: what to draw, in order.
 #[derive(Debug)]
 pub(super) struct First {
-    /// Messages from before what the ring holds: drawn as the transcript
-    /// they are, no turn running for them
+    /// Messages from before what the ring holds, as the events the
+    /// renderer draws them by: drawn as the transcript they are, no turn
+    /// running for them
     /// ([`Renderer::earlier`](crate::render::Renderer::earlier)).
-    pub(super) earlier: Vec<Frame>,
+    pub(super) earlier: Vec<LoopEvent>,
     /// Then these, each as any frame of the stream: the ring's, the
     /// snapshot's status at its place among them, the line that says this
     /// terminal attached, and what came while the first frame waited.
@@ -89,87 +121,131 @@ pub(super) struct First {
 
 impl Catching {
     /// The first frame of the stream `sid`, which was as `now` says when
-    /// the terminal attached; `history`, the id of the request that asked
-    /// its history (none while a turn ran); `events`, of the one that
-    /// follows its stream from the start of the ring.
-    pub(super) fn new(sid: String, now: Snapshot, history: Option<String>, events: String) -> Self {
+    /// the terminal attached; `history`, its history as far as it is
+    /// asked; `events`, the id of the request that follows the stream from
+    /// the start of the ring.
+    fn new(sid: String, now: Snapshot, history: Earlier, events: String) -> Self {
         Self {
             sid,
             now,
-            earlier: history.map_or(Earlier::NotAsked, Earlier::Asked),
             events,
-            caught_up: false,
+            stage: Stage::Waiting {
+                history,
+                caught_up: None,
+            },
+            started: false,
             frames: Vec::new(),
-            drawn: false,
         }
     }
 
     /// `frame` came: what to show now.
     pub(super) fn take(&mut self, frame: Frame) -> Taken {
-        if let Body::Wire(Outbound::Reply(reply)) = &frame.body {
-            if let Earlier::Asked(id) = &self.earlier
-                && *id == reply.id
-            {
-                if self.drawn {
+        let reply = match &frame.body {
+            Body::Wire(Outbound::Reply(reply)) => Some(reply),
+            _ => None,
+        };
+        match &mut self.stage {
+            Stage::Drawn { late } => {
+                if reply.is_some_and(|r| late.as_deref() == Some(r.id.as_str())) {
+                    *late = None;
                     return Taken::Nothing;
                 }
-                let history = reply.result.as_ref().filter(|_| reply.ok);
-                self.earlier = Earlier::Came(history.and_then(Transcript::read));
-                return self.first_if_ready();
+                Taken::Frame(frame)
             }
-            if reply.id == self.events {
-                self.caught_up = true;
-                return self.first_if_ready();
+            Stage::Waiting { history, caught_up } => {
+                if let Some(reply) = reply {
+                    if matches!(history, Earlier::Asked(id) if *id == reply.id) {
+                        *history = match reply.result.as_ref().filter(|_| reply.ok) {
+                            Some(result) => Transcript::read(result)
+                                .map_or(Earlier::Missing(Alone::Unreadable), Earlier::Came),
+                            None => {
+                                let why = reply.error.clone().unwrap_or_else(|| "refused".into());
+                                Earlier::Missing(Alone::Refused(why))
+                            }
+                        };
+                        return self.first_if_ready();
+                    }
+                    if reply.id == self.events {
+                        *caught_up = Some(Instant::now());
+                        return self.first_if_ready();
+                    }
+                }
+                self.started |= starts_a_turn(&frame, self.now.last_seq);
+                self.frames.push(frame);
+                self.first_if_ready()
             }
         }
-        if self.drawn {
-            return Taken::Frame(frame);
+    }
+
+    /// When to stop waiting for the history: [`HISTORY_WAIT`] after the
+    /// ring's frames are in, while it is asked and has not come.
+    pub(super) fn deadline(&self) -> Option<Instant> {
+        match &self.stage {
+            Stage::Waiting {
+                history: Earlier::Asked(_),
+                caught_up: Some(at),
+            } => Some(*at + HISTORY_WAIT),
+            _ => None,
         }
-        self.frames.push(frame);
-        self.first_if_ready()
+    }
+
+    /// The history did not come by the [`deadline`](Self::deadline): the
+    /// first frame without it.
+    pub(super) fn give_up(&mut self) -> Taken {
+        self.draw(Alone::Busy)
+    }
+
+    /// The stream ended: the first frame as far as it came, if it is not
+    /// drawn yet.
+    pub(super) fn flush(&mut self) -> Taken {
+        self.draw(Alone::Ended)
     }
 
     /// The first frame once the ring's frames are in and the history came,
     /// or will not come before a turn ends.
     fn first_if_ready(&mut self) -> Taken {
-        let ready = self.caught_up
-            && match self.earlier {
-                Earlier::Asked(_) => self.turn_started(),
-                Earlier::NotAsked | Earlier::Came(_) => true,
-            };
-        if !ready || self.drawn {
-            return Taken::Nothing;
+        match &self.stage {
+            Stage::Waiting {
+                history: Earlier::Asked(_),
+                caught_up: Some(_),
+            } if !self.started => Taken::Nothing,
+            Stage::Waiting {
+                caught_up: Some(_), ..
+            } => self.draw(Alone::Running),
+            _ => Taken::Nothing,
         }
-        self.drawn = true;
-        Taken::First(self.first())
     }
 
-    /// A turn started after the snapshot: the history comes once it ends.
-    fn turn_started(&self) -> bool {
-        (self.frames.iter()).any(|f| {
-            let running =
-                matches!(&f.body, Body::Wire(Outbound::Status(s)) if s.state != State::Idle);
-            running && f.path.is_main() && f.seq > self.now.last_seq
-        })
-    }
-
-    fn first(&mut self) -> First {
-        let frames = std::mem::take(&mut self.frames);
-        let (earlier, mut frames) = match std::mem::replace(&mut self.earlier, Earlier::NotAsked) {
-            Earlier::Came(Some(history)) => {
-                let (messages, frames) = transcript::split(history, frames);
-                let earlier = transcript::events(messages);
-                (earlier, frames)
-            }
-            asked => {
-                // Not answered yet: its reply is dropped when it comes.
-                if let Earlier::Asked(id) = asked {
-                    self.earlier = Earlier::Asked(id);
-                }
-                (Vec::new(), ring_alone(&self.sid, frames))
+    /// The first frame, now, if it is not drawn: with the history if it
+    /// came, else the ring's frames alone, saying why (`why`, while the
+    /// history is still asked).
+    fn draw(&mut self, why: Alone) -> Taken {
+        let history = match std::mem::replace(&mut self.stage, Stage::Drawn { late: None }) {
+            Stage::Waiting { history, .. } => history,
+            drawn => {
+                self.stage = drawn;
+                return Taken::Nothing;
             }
         };
-        // After every frame it counts.
+        let frames = std::mem::take(&mut self.frames);
+        let (earlier, frames) = match history {
+            Earlier::Came(history) => {
+                let (messages, frames) = transcript::split(history, frames);
+                (transcript::events(messages), frames)
+            }
+            Earlier::Asked(id) => {
+                self.stage = Stage::Drawn { late: Some(id) };
+                (Vec::new(), ring_alone(&self.sid, frames, &why))
+            }
+            Earlier::Missing(missing) => (Vec::new(), ring_alone(&self.sid, frames, &missing)),
+        };
+        let frames = self.with_how_it_stands(frames);
+        Taken::First(First { earlier, frames })
+    }
+
+    /// `frames`, the snapshot's status after every frame it counts, and
+    /// the line that says this terminal attached last.
+    fn with_how_it_stands(&self, mut frames: Vec<Frame>) -> Vec<Frame> {
         let at = (frames.iter())
             .position(|f| f.seq > self.now.last_seq)
             .unwrap_or(frames.len());
@@ -182,10 +258,7 @@ impl Catching {
             text,
         });
         frames.push(self.made(last, notice));
-        let earlier = (earlier.into_iter())
-            .map(|ev| self.made(0, Body::Loop(ev)))
-            .collect();
-        First { earlier, frames }
+        frames
     }
 
     /// A frame the terminal makes itself, about the conversation, at `seq`.
@@ -194,19 +267,10 @@ impl Catching {
     }
 }
 
-/// The ring's `frames` alone: a gap it starts with says what it is here.
-fn ring_alone(sid: &str, mut frames: Vec<Frame>) -> Vec<Frame> {
-    if let Some(first) = frames.first_mut()
-        && matches!(first.body, Body::Wire(Outbound::Gap { .. }))
-    {
-        let text = "Earlier turns are not shown: the session gives them only between turns, and one was running as you attached. haest attach again once it ends shows them.";
-        let notice = Outbound::Notice {
-            level: Level::Info,
-            text: text.into(),
-        };
-        *first = Envelope::connection(sid, first.seq, Body::Wire(notice));
-    }
-    frames
+/// `frame` says a turn started after the frame `last_seq`.
+fn starts_a_turn(frame: &Frame, last_seq: u64) -> bool {
+    let running = matches!(&frame.body, Body::Wire(Outbound::Status(s)) if s.state != State::Idle);
+    running && frame.path.is_main() && frame.seq > last_seq
 }
 
 /// The line that says the terminal attached to the stream `sid`, and how
@@ -233,11 +297,6 @@ fn attached(sid: &str, now: &Snapshot) -> String {
         "Attached to {sid} ({}){state}. Ctrl+D detaches and it goes on, /stop ends it, /help for more.",
         about.join(" · ")
     )
-}
-
-/// The snapshot a `snapshot` reply's `result` holds.
-pub(super) fn snapshot(result: Option<&serde_json::Value>) -> Option<Snapshot> {
-    Snapshot::deserialize(result?).ok()
 }
 
 #[cfg(test)]

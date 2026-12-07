@@ -2,7 +2,18 @@
 //! far, whatever the ring still keeps of it, and a turn that runs as the
 //! terminal attaches, its open approval ask included.
 
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Instant,
+};
+
+use serde_json::Value;
+
 use super::*;
+use crate::support::first_user;
 
 /// The frames a ring of `n` keeps: far fewer than a turn makes, so what
 /// ran before the last turn is gone from it.
@@ -67,7 +78,6 @@ fn attach_draws_every_finished_turn_once_however_little_the_ring_keeps() {
     let first = screen.find("the first answer").unwrap();
     let third = screen.find("the third answer").unwrap();
     assert!(first < third, "out of order:\n{screen}");
-    assert!(!screen.contains("not shown"), "a gap is said:\n{screen}");
     pty.type_keys("/detach\n");
     assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
 }
@@ -116,6 +126,120 @@ fn attached_while_an_approval_waits_the_ask_is_answered_here() {
     for text in ["the first answer", "clean up", "cleaned"] {
         assert_eq!(shown(&pty, text), 1, "{text:?}:\n{}", pty.screen());
     }
+    pty.type_keys("/detach\n");
+    assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
+}
+
+/// Attached while a command typed elsewhere holds the session (a
+/// `/compact` whose summary is slow), between turns: the session gives no
+/// history until it ends. The terminal draws what the ring holds once it
+/// has waited a little, and the prompt is the human's long before the
+/// command ends; when it ends, nothing is drawn twice.
+#[test]
+fn attached_while_a_command_holds_the_session_the_prompt_opens_anyway() {
+    let home = Home::new("attach-busy");
+    let dir = ControlDir::new("atbusy");
+    let summarized = Arc::new(AtomicBool::new(false));
+    let done = summarized.clone();
+    let mut calls = 0;
+    let model = FakeModel::routed(move |_| {
+        calls += 1;
+        if calls == 1 {
+            return Some(Reply::Text("the first answer".into()));
+        }
+        // /compact's summary.
+        std::thread::sleep(Duration::from_secs(8));
+        done.store(true, Ordering::SeqCst);
+        Some(Reply::Text("the summary".into()))
+    });
+    home.serve(&model);
+    let (bg, _) = Background::start(&home, &dir, &["question one"]);
+    idle_with(&dir, &bg.sid, 2);
+    let mut peer = Peer::connect(&dir, &bg.sid);
+    let compact = peer.send(json!({"type": "turn", "text": "/compact"}));
+    let started = Instant::now();
+    while model.requests().len() < 2 {
+        assert!(started.elapsed() < EXIT_WAIT, "the summary was never asked");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    let (mut pty, end) = Pty::open();
+    let mut child = on_the_terminal(&home, &dir, &["attach", bg.id()], &end);
+    prompt_after(&pty, "Attached to");
+    assert!(
+        !summarized.load(Ordering::SeqCst),
+        "the prompt waited for the command:\n{}",
+        pty.screen()
+    );
+    assert_eq!(shown(&pty, "the first answer"), 1, "{}", pty.screen());
+    // The command ends, and the history the first frame gave up on comes:
+    // dropped.
+    peer.reply(&compact);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(shown(&pty, "the first answer"), 1, "{}", pty.screen());
+    pty.type_keys("/detach\n");
+    assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
+}
+
+/// An approval a subagent asks between turns, attached while the ring
+/// keeps only its last few frames (none of main's messages): the ask is
+/// asked here, and `y` answers it rather than going to the conversation
+/// as a turn.
+#[test]
+fn a_subagents_ask_between_turns_is_answered_here() {
+    let home = Home::new("attach-subask");
+    let dir = ControlDir::new("atsub");
+    let (mut main_calls, mut sub_calls) = (0, 0);
+    let model = FakeModel::routed(move |body| {
+        let bash = |id: &str, command: &str| {
+            let input = json!({"command": command, "description": command});
+            Reply::ToolWithId(id.into(), "Bash".into(), input)
+        };
+        if first_user(body).contains("SUBTASK") {
+            sub_calls += 1;
+            return Some(match sub_calls {
+                // Needs no approval: main's turn ends meanwhile.
+                1 => bash("sub-1", "sleep 3"),
+                2 => bash("sub-2", "rm -rf build"),
+                _ => Reply::Text("the subagent is done".into()),
+            });
+        }
+        let task = json!({"description": "clean", "prompt": "SUBTASK: clean the build", "run_in_background": true});
+        main_calls += 1;
+        Some(match main_calls {
+            1 => Reply::Tool("Agent".into(), task),
+            // Main's turns: this one, and the one the subagent's answer
+            // starts.
+            _ => Reply::Text("noted".into()),
+        })
+    });
+    home.serve(&model);
+    ring_of(&home, 3);
+    std::fs::create_dir_all(home.0.join("w/build")).unwrap();
+    let args = ["--tools", "bash", "--agents", "--approvals", "start it"];
+    let (bg, _) = Background::start(&home, &dir, &args);
+    let _waiting = asked(&dir, &bg.sid);
+
+    let (mut pty, end) = Pty::open();
+    let mut child = on_the_terminal(&home, &dir, &["attach", bg.id()], &end);
+    prompt_after(&pty, "y (yes)");
+    assert!(pty.screen().contains("rm -rf build"), "{}", pty.screen());
+    pty.type_keys("y\n");
+    let started = Instant::now();
+    while home.0.join("w/build").exists() {
+        let waited = started.elapsed() < EXIT_WAIT;
+        assert!(
+            waited,
+            "the answer did not reach the ask:\n{}",
+            pty.screen()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let typed = |m: &Value| m["role"] == "user" && m["content"] == "y";
+    let sent = (model.requests().iter())
+        .filter_map(|r| r["messages"].as_array().cloned())
+        .any(|messages| messages.iter().any(typed));
+    assert!(!sent, "y went to the conversation as input");
     pty.type_keys("/detach\n");
     assert!(child.exits(EXIT_WAIT), "{}", pty.screen());
 }

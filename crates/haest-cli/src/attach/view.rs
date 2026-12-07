@@ -115,13 +115,7 @@ impl View {
     pub(super) fn frame(&mut self, frame: &Frame) -> Shown {
         let wire = match &frame.body {
             Body::Wire(wire) => wire,
-            Body::Loop(LoopEvent::Assistant { message }) if frame.path.is_main() => {
-                return if self.anvil.answer(message.text()) {
-                    Shown::FrameThen(Level::Info, NOT_ASKED_HERE.into())
-                } else {
-                    Shown::Frame
-                };
-            }
+            Body::Loop(ev) if frame.path.is_main() => return self.event(ev),
             Body::Loop(_) => return Shown::Frame,
         };
         match wire {
@@ -174,6 +168,18 @@ impl View {
             }
             // A terminal's own question on an approval ask: asked above.
             Outbound::Ask(q) if q.approval.is_some() => Shown::Nothing,
+            _ => Shown::Frame,
+        }
+    }
+
+    /// Main's `ev` taken in, as it went by or from the history, and what
+    /// to show of it: an answer with ANVIL questions of the kinds the
+    /// session asks says they are not asked here.
+    pub(super) fn event(&mut self, ev: &LoopEvent) -> Shown {
+        match ev {
+            LoopEvent::Assistant { message } if self.anvil.answer(message.text()) => {
+                Shown::FrameThen(Level::Info, NOT_ASKED_HERE.into())
+            }
             _ => Shown::Frame,
         }
     }

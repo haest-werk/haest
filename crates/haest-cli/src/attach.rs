@@ -29,13 +29,12 @@ use haest::{
     core::error::report,
     session::Body,
     transport::{UnixPeer, connect_session, running_sessions},
-    wire::{Access, Control, Level, Outbound, Request, Snapshot, State},
+    wire::{Access, Control, Level, Outbound, Request},
 };
 use rustyline::error::ReadlineError;
 use tokio::sync::{mpsc, watch};
 
 use self::{
-    first::Catching,
     follow::Following,
     view::{Line, View},
 };
@@ -131,9 +130,9 @@ async fn attached(
     drawing: Drawing,
 ) -> anyhow::Result<String> {
     let sid = short(&peer.hello().sid).to_string();
-    let (session, model) = match &peer.hello().body {
-        Body::Wire(Outbound::Hello(hello)) => (hello.session.clone(), hello.model_spec.clone()),
-        _ => (String::new(), String::new()),
+    let session = match &peer.hello().body {
+        Body::Wire(Outbound::Hello(hello)) => hello.session.clone(),
+        _ => String::new(),
     };
     // No spinner: the prompt stays open while turns run, and holds the last
     // row.
@@ -151,14 +150,9 @@ async fn attached(
         term.notice(Level::Warning, &note);
     }
     let term = Arc::new(Mutex::new(term));
-    // How the conversation stands: read before the stream is followed, so
-    // nothing of it goes by meanwhile.
-    let now = peer.call(Request::Snapshot, |_| {}).await?;
-    let now = first::snapshot(now.as_ref()).unwrap_or_else(|| {
-        let mut now = Snapshot::default();
-        (now.session, now.model_spec) = (session.clone(), model);
-        now
-    });
+    // Asked before anything else is: the snapshot's call reads up to its
+    // reply, and would drop another's that came first.
+    let first = first::ask(&mut peer).await?;
     // Its reply names the ANVIL kinds the session asks (it waits for a
     // running turn to end).
     let inventory_request = peer.send(Request::Inventory).await?;
@@ -166,18 +160,6 @@ async fn attached(
     let left = Arc::new(AtomicBool::new(false));
     let (ended_tx, mut ended) = watch::channel(false);
     let (tx, rx) = mpsc::channel(16);
-    // Asked between turns only: the session answers it once a running turn
-    // ends, which may wait on an approval answered here.
-    let history_request = match now.state {
-        State::Idle => Some(peer.send(Request::History).await?),
-        _ => None,
-    };
-    let events = peer
-        .send(Request::Events {
-            after: 0,
-            follow: true,
-        })
-        .await?;
     if let Drawing::Lines(Some(note)) = &drawing {
         term.lock().unwrap().notice(Level::Warning, note);
     }
@@ -190,7 +172,7 @@ async fn attached(
         term: term.clone(),
         view: view.clone(),
         left: left.clone(),
-        first: Catching::new(peer.hello().sid.clone(), now, history_request, events),
+        first,
     };
     let follow = tokio::spawn(following.run(peer, rx, ended_tx));
     let stdin = tokio::sync::Mutex::new(());

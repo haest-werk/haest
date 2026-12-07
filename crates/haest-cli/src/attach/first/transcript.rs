@@ -21,7 +21,8 @@ pub(super) struct Transcript {
     /// Each with its number in the session (what a frame's `msg` names);
     /// None for one the session holds no number of.
     messages: Vec<(Message, Option<u64>)>,
-    /// The reply numbered them (a haest before 0.10 does not).
+    /// The session numbers its messages: a haest before 0.10 sends no
+    /// numbers, and a conversation that keeps none sends each as `null`.
     numbered: bool,
 }
 
@@ -40,7 +41,7 @@ impl Transcript {
         Some(Self {
             seq,
             messages,
-            numbered: numbers.is_some(),
+            numbered: numbers.is_some_and(|n| n.iter().any(Value::is_u64)),
         })
     }
 }
@@ -49,11 +50,12 @@ impl Transcript {
 /// the start of the ring) hold of them; of `frames`, what is drawn after
 /// those. The ring's frames draw a message as it went by, so they are kept
 /// from the first message of `history` they hold on, every frame with it;
-/// when they hold none, only those past the history's seq. Either way no
-/// message is drawn twice, and the ring's gap is no news: the history
-/// fills it. A message the session holds no number of (a compaction's
-/// summary, a result made up for a call a stop cut) never went by as one,
-/// and is left out.
+/// when they hold none, the main turns' frames only past the history's
+/// seq, and the frames no history carries ([`holds_state`]) wherever they
+/// fall. Either way no message is drawn twice, and the ring's gap is no
+/// news: the history fills it. A message the session holds no number of
+/// (a compaction's summary, a result made up for a call a stop cut) never
+/// went by as one, and is left out.
 pub(super) fn split(history: Transcript, frames: Vec<Frame>) -> (Vec<Message>, Vec<Frame>) {
     let Transcript {
         seq,
@@ -76,10 +78,26 @@ pub(super) fn split(history: Transcript, frames: Vec<Frame>) -> (Vec<Message>, V
             // The answer to a request of this terminal's (the inventory):
             // not the stream's, so not in the history.
             Body::Wire(Outbound::Reply(_)) => true,
-            _ => f.seq > after,
+            _ => f.seq > after || holds_state(f),
         })
         .collect();
     (earlier, frames)
+}
+
+/// `f` changes what the terminal holds open, and no history carries it:
+/// an approval ask and its end, a question, a subagent's work. An ask
+/// from before the history's seq still waits to be answered here.
+fn holds_state(f: &Frame) -> bool {
+    let open = matches!(
+        &f.body,
+        Body::Wire(
+            Outbound::ApprovalAsk(_)
+                | Outbound::ApprovalAnswered { .. }
+                | Outbound::ApprovalWithdrawn { .. }
+                | Outbound::Ask(_)
+        )
+    );
+    open || !f.path.is_main()
 }
 
 /// `messages` as the events the renderer draws them by: a person's input,
