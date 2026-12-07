@@ -547,6 +547,18 @@ Approval asks:
   character is there and shows as itself, only in another order:
   read a command with right-to-left letters in it with that in mind.
   Escaping them would make every Hebrew or Arabic name unreadable.
+- Where padding could push the rest of a command out of sight (haest-gui,
+  an editor's dialog, the terminal's question), a long run of it shows
+  counted: `⟨300 spaces⟩`, `⟨9 of \u{feff}, \u{200b}, …⟩`,
+  `⟨5 lines of \u{3164}⟩`. Such a count, `⟨tab⟩` and an escape such as
+  `\u{202e}` are plain characters, and a command can hold the same
+  characters itself: `echo ⟨300 spaces⟩` shows as it is, and holds no
+  space between `⟨300` and `spaces⟩`. haest leaves a literal `⟨`, `⟩` or
+  backslash as it is, since escaping them would garble every command that
+  uses them. A count never hides a word break or a line's end: it names
+  each kind of whitespace it holds, and a space or a tab at either end of
+  it shows apart from it. It does not say how many of each kind it holds,
+  nor their order inside it.
 - In an editor's permission dialog, an edit's or a write's diff is the
   file's own text at the file's real path, as the editor needs them to
   show the change truly, and a file tool's call is located at that path
