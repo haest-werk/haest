@@ -349,8 +349,10 @@ pub trait Backend: Send + Sync {
     /// [`SessionError::Closed`].
     async fn snapshot(&self) -> Result<Snapshot, SessionError>;
 
-    /// The messages and the seq they are current to. Asked during a turn, it
-    /// answers when that turn ends (the running turn's frames are in the ring).
+    /// The messages and the seq they are current to. Asked during a turn, a
+    /// host's job ([`SessionHandle::with`](crate::SessionHandle::with)) or an
+    /// idle tick, it answers when that ends (the running turn's frames are
+    /// in the ring); a job may run for minutes, or wait on its host.
     ///
     /// # Errors
     ///

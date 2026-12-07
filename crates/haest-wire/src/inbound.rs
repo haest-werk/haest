@@ -90,7 +90,10 @@ pub enum Request {
     /// `msg`, what a `rewind` names), in the same order: `null` for one the
     /// session holds no number of (a compaction's summary, a result made up
     /// for a call a stop left open). A haest before 0.10 sends no
-    /// `numbers`.
+    /// `numbers`. Asked while a turn, a host's job (a slash command a peer
+    /// typed runs as one) or an idle tick runs, it is answered once that
+    /// ends, which may take minutes, and a turn may wait on an approval the
+    /// asking peer is to answer.
     History,
     /// What the conversation has to offer: the reply's result is an
     /// [`Inventory`](crate::Inventory) (its tools, slash commands, skills,
