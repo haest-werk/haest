@@ -6,7 +6,7 @@
 //! ([`Screen::of_stderr`]). When it cuts an ask it draws each part it cuts
 //! whole first ([`Parts::above`]), where the terminal's scrollback keeps
 //! it, under a heading of haest's own and in numbered rows haest wraps
-//! itself ([`numbered`]), so nothing the ask holds can pass for a heading
+//! itself ([`numbered()`]), so nothing the ask holds can pass for a heading
 //! or a question there. What fits numbers the start and the end it keeps
 //! of such a part the same way, and its count says what it leaves out is
 //! shown above. A line about an ask (the one that denies it, the one that
@@ -121,7 +121,7 @@ pub(crate) struct Part {
     rows: usize,
     /// The lines of the whole text, as [`approval_preview`] draws it.
     lines: usize,
-    /// It is drawn in numbered rows ([`numbered`]).
+    /// It is drawn in numbered rows ([`numbered()`]).
     numbered: bool,
 }
 
@@ -132,7 +132,7 @@ impl Part {
     }
 
     /// It is drawn in numbered rows, each line's first row after its
-    /// number ([`numbered`]), so it goes on lines of its own.
+    /// number ([`numbered()`]), so it goes on lines of its own.
     pub(crate) fn is_numbered(&self) -> bool {
         self.numbered
     }
@@ -229,10 +229,11 @@ fn heading(called: &str, whole: &Part) -> String {
 enum How<'w> {
     /// As a line about the ask: cut, if need be, where they stand.
     About,
-    /// Whole, above what fits: each in numbered rows ([`numbered`]).
+    /// Whole, above what fits: each in numbered rows ([`numbered()`]).
     Whole,
     /// What fits, under `Parts` drawn whole: a description or a command
-    /// that does not fit is cut in numbered rows, as it is numbered above.
+    /// that does not fit is cut in numbered rows, as it is numbered above,
+    /// and a command that wraps is numbered whole.
     Fit(&'w Parts),
 }
 
@@ -318,7 +319,7 @@ fn layout(
 /// the [`INDENT`] ([`rows::row_starts`]). A longer one keeps what fits of
 /// its start in the larger half of the rows its count leaves, and of its
 /// end in the rest, and says on a line of its own between them what it
-/// leaves out ([`count`]). In fewer rows than its count takes, it is its
+/// leaves out ([`count()`]). In fewer rows than its count takes, it is its
 /// count alone.
 fn shown(text: &str, rows: usize, cols: usize, first: usize, above: Above) -> Part {
     let text = approval_preview(text);
