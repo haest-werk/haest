@@ -14,12 +14,13 @@ use std::borrow::Cow;
 /// Every control character but a newline, every format character
 /// (general category Cf: the bidi controls, the zero-width characters),
 /// every default-ignorable code point, the Hangul fillers, the blank
-/// braille pattern, the musical null notehead, and every whitespace
-/// character but a space and a newline shows as its escape (`\r`,
-/// `\u{202e}`, `\u{3164}`). A tab shows as `⟨tab⟩`, the word break a shell
-/// makes of it: `\t` would read as the letter `t` in a command. An escape
-/// is printable, so a second pass changes nothing, and text with nothing
-/// to escape comes back borrowed.
+/// braille pattern, the musical null notehead, the marks a terminal draws
+/// in two columns that `unicode-width` measures in none (U+302E), and
+/// every whitespace character but a space and a newline shows as its
+/// escape (`\r`, `\u{202e}`, `\u{3164}`). A tab shows as `⟨tab⟩`, the word
+/// break a shell makes of it: `\t` would read as the letter `t` in a
+/// command. An escape is printable, so a second pass changes nothing, and
+/// text with nothing to escape comes back borrowed.
 ///
 /// Any other character that draws in no column of its own stays as it is
 /// (a combining mark draws on the character before it, as an accent);
@@ -104,14 +105,21 @@ pub fn hides(c: char) -> bool {
 /// default-ignorable code points and format characters (general category
 /// Cf) [`hides`] leaves out. The few format characters that draw a sign
 /// over the digits after them (U+0600) are among them.
+///
+/// So are the marks Unicode gives two columns that are not nonspacing, yet
+/// `unicode-width` measures in none (U+302E, U+302F, U+16FF0, U+16FF1;
+/// U+3164, the Hangul filler, is the one other such character): a
+/// terminal draws each in two columns, so a run of them is far wider than
+/// it is counted.
 fn blank(c: char) -> bool {
     matches!(c,
         '\u{00ad}' | '\u{034f}' | '\u{0600}'..='\u{0605}' | '\u{06dd}' | '\u{070f}'
         | '\u{0890}' | '\u{0891}' | '\u{08e2}' | '\u{115f}' | '\u{1160}' | '\u{17b4}'
         | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{206a}'..='\u{206f}' | '\u{2800}'
-        | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}'
-        | '\u{110bd}' | '\u{110cd}' | '\u{13430}'..='\u{1343f}' | '\u{1bca0}'..='\u{1bca3}'
-        | '\u{1d159}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
+        | '\u{302e}' | '\u{302f}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{ffa0}'
+        | '\u{fff0}'..='\u{fffb}' | '\u{110bd}' | '\u{110cd}' | '\u{13430}'..='\u{1343f}'
+        | '\u{16ff0}' | '\u{16ff1}' | '\u{1bca0}'..='\u{1bca3}' | '\u{1d159}'
+        | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
 }
 
 /// A tab as [`approval_text`] shows it: the word break a shell makes of it.

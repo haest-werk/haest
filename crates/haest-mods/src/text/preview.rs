@@ -1,9 +1,11 @@
 //! An approval ask's preview with its padding counted
 //! ([`approval_preview`]).
 
+use std::mem;
+
 use unicode_width::UnicodeWidthChar;
 
-use super::{TAB, approval_text, blank, hides, shown_escaped};
+use super::{TAB, approval_text, blank, shown_escaped};
 
 /// `text`, an approval ask's preview (a command whole, a file's content), as
 /// a front end draws it where padding could push the rest out of sight: a
@@ -87,6 +89,7 @@ fn squeezed(text: &str) -> String {
 /// A run of blank lines into `out`: as they are up to 2, past that one line
 /// that counts them and names what they hold beside spaces and tabs.
 fn blank_lines(out: &mut Vec<String>, run: &mut Vec<&str>) {
+    let run = mem::take(run);
     if run.len() > 2 {
         let held = kinds(run.iter().flat_map(|l| l.chars()).filter(|&c| !pads(c)));
         out.push(if held.is_empty() {
@@ -97,7 +100,6 @@ fn blank_lines(out: &mut Vec<String>, run: &mut Vec<&str>) {
     } else {
         out.extend(run.iter().map(|l| counted_padding(l)));
     }
-    run.clear();
 }
 
 /// A line's indentation up to this many columns is drawn as it is: a
@@ -126,16 +128,13 @@ fn counted_padding(line: &str) -> String {
     let (mut run, mut quiet) = (String::new(), String::new());
     for c in body.chars() {
         if fills(c) {
-            run.push_str(&quiet);
-            quiet.clear();
+            run.push_str(&mem::take(&mut quiet));
             run.push(c);
         } else if !run.is_empty() && draws_no_column(c) {
             quiet.push(c);
         } else {
-            out.push_str(&counted_run(&run));
-            out.push_str(&quiet);
-            run.clear();
-            quiet.clear();
+            out.push_str(&counted_run(&mem::take(&mut run)));
+            out.push_str(&mem::take(&mut quiet));
             out.push(c);
         }
     }
@@ -227,9 +226,10 @@ fn fills(c: char) -> bool {
 }
 
 /// Drawn as blank cells, as nothing, or in no column of its own: a line of
-/// these alone is blank.
+/// these alone is blank. A bidi control or a zero-width character draws in
+/// no column, so it is among them.
 fn draws_blank(c: char) -> bool {
-    c.is_whitespace() || blank(c) || hides(c) || draws_no_column(c)
+    c.is_whitespace() || blank(c) || draws_no_column(c)
 }
 
 /// Draws in no column of its own, as `unicode-width` measures it: a

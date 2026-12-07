@@ -535,8 +535,10 @@ Approval asks:
 - An ask's text (its tool name, description and command) shows every
   control character and every whitespace character but a space and a
   newline, every format character (the bidi controls, the zero-width
-  characters), every default-ignorable code point and every character
-  that draws as blank cells as its escape (`\u{202e}`, `\u{3164}`), a tab
+  characters), every default-ignorable code point, every character that
+  draws as blank cells, and the four marks a terminal draws in two
+  columns that `unicode-width` measures in none (U+302E, U+302F,
+  U+16FF0, U+16FF1) as its escape (`\u{202e}`, `\u{3164}`), a tab
   as `⟨tab⟩`, at the terminal, in haest-gui and in an editor's permission
   dialog alike, but its letters as they are, right-to-left ones
   included. A combining mark stays as it is too, and draws on the

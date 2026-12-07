@@ -399,7 +399,9 @@ terminal's question apart from an approval (Fixes, below).
   decide on. Every control character but a newline, every format
   character (general category Cf: the bidi controls, the zero-width
   characters, U+FFF9), every default-ignorable code point, the
-  characters that draw as blank cells (a Hangul filler, U+2800), and
+  characters that draw as blank cells (a Hangul filler, U+2800), the
+  marks a terminal draws in two columns that `unicode-width` measures in
+  none (U+302E, U+302F, U+16FF0, U+16FF1), and
   every whitespace character but a space and a newline shows as its
   escape (`\u{202e}`, `\u{3164}`), a tab as `⟨tab⟩`; letters stay as
   they are, right-to-left ones included, and so do combining marks

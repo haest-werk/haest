@@ -63,6 +63,30 @@ fn what_acts_passes_for_a_space_or_draws_blank_shows_as_its_escape() {
     );
 }
 
+/// The marks Unicode gives two columns (East Asian Width W) that are not
+/// nonspacing, yet `unicode-width` measures in none: in Unicode 17 and
+/// unicode-width 0.2.3, these four alone. tmux and macOS `wcwidth` draw
+/// each in two columns, so a run of them took twice the screen the
+/// question counted, and pushed what is asked off it.
+const WIDE_MARKS: [char; 4] = ['\u{302e}', '\u{302f}', '\u{16ff0}', '\u{16ff1}'];
+
+/// Each of [`WIDE_MARKS`] shows as its escape, and a run of them is
+/// counted, never drawn.
+#[test]
+fn a_mark_drawn_in_two_columns_shows_as_its_escape() {
+    for c in WIDE_MARKS {
+        let escape = c.escape_unicode().to_string();
+        let shown = approval_text(&format!("rm -rf ./build{c}")).into_owned();
+        assert!(!shown.contains(c), "{escape} raw");
+        assert!(shown.contains(&escape), "{shown}");
+        let padded = format!("ls{}; rm -rf ~", c.to_string().repeat(3000));
+        assert_eq!(
+            approval_preview(&padded),
+            format!("ls⟨3000 × {escape}⟩; rm -rf ~")
+        );
+    }
+}
+
 /// What an escape is made of is never escaped again, and text with nothing
 /// to escape is handed back as it is.
 #[test]
