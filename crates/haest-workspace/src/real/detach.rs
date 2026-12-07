@@ -30,9 +30,12 @@
 //!
 //! A cut runs while the watchdog holds the lock dir beside the count
 //! (`cuts.lock`: one `mkdir` of it wins). Before the wrapper writes the
-//! exit file it takes the lock (two seconds at most) and kills the
-//! watchdog, so once the end is written no cut is under way and none
-//! begins; then it gives the lock back.
+//! exit file it takes the lock (two seconds at most), kills the watchdog
+//! and gives the lock back, so once the end is written no cut is under way,
+//! none begins, and the job's dir holds what it holds from then on. A cut
+//! that holds the lock past those two seconds (a disk that stalls) is the
+//! one exception: its `dd` may still run after the end is written, until
+//! the wrapper kills the group.
 //!
 //! A count byte the disk has no room for: without the first, no cut
 //! begins; without the last, the watchdog keeps the lock and adds it at its
@@ -141,8 +144,8 @@ until PATH=$tools mkdir "$cuts.lock" 2>/dev/null || [ "$n" -ge 40 ]; do
   n=$((n + 1))
 done
 kill -KILL "$watchdog" 2>/dev/null
-(set -C; printf '%s\n' "$code" > "$exit_file") 2>/dev/null
 PATH=$tools rmdir "$cuts.lock" 2>/dev/null
+(set -C; printf '%s\n' "$code" > "$exit_file") 2>/dev/null
 kill -KILL 0
 "#;
 
