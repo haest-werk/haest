@@ -250,10 +250,6 @@ impl Agent {
         if t.waiting {
             return Some(TurnOutcome::new(StopReason::Waiting));
         }
-        // Cut at the time cap: no boundary, the turn ends (steps).
-        if t.out_of_time() {
-            return None;
-        }
         self.after_tools(t).await;
         None
     }
@@ -261,7 +257,16 @@ impl Agent {
     /// The step boundary after a model call's tool results: the turn's
     /// thresholds ([`at_boundary`](Self::at_boundary)), then queued steering.
     /// A resumed durable run (durable.rs) ends its replayed step here too.
+    ///
+    /// Skipped when a suspend or the time cap stopped the batch: it may have
+    /// left calls with no result, and nothing lands after them. A suspended
+    /// run's resume runs them, as after a kill (a message after them would
+    /// make it answer them as interrupted), and a turn out of time answers
+    /// them as cut (steps). Steering waits in the queue.
     pub(super) async fn after_tools(&mut self, t: &mut Turn<'_>) {
+        if suspended(t.journal.is_some(), &t.cancel, &self.control) || t.out_of_time() {
+            return;
+        }
         let before = t.journal.is_some().then(|| t.counts());
         self.at_boundary(t);
         self.inject_queued(t).await;

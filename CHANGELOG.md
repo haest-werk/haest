@@ -457,6 +457,12 @@ below).
   so a stalled step ran on (a silent stream and a hung tool for good, an
   unanswered ask for its ten minutes). Its time cap now cuts the step, and
   the parent gets its result, capped on time, within seconds of the cap.
+- haest-core: a durable run that a host suspended mid-batch with steering
+  queued answered the calls the suspend kept from starting as interrupted
+  when it resumed: the steering landed after them, and a resume redoes only
+  calls that nothing follows. Nothing lands after a suspended batch now, so
+  the resume runs them as it does after a kill, and the steering waits in
+  the queue.
 - haest-cli: a Read whose offset was past the end of the file said `Read
   lines 4-3 of 3` in its block. It now says `Read 0 lines, past the end of
   3`.

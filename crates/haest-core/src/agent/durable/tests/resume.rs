@@ -249,3 +249,46 @@ async fn a_cut_off_call_whose_tool_is_gone_is_said_to_maybe_have_run() {
     );
     assert_eq!(runs(&log).len(), 1, "nothing ran again");
 }
+
+/// A host suspends mid-batch with steering queued: nothing lands after the
+/// call it kept from starting, so the resume runs that call as after a
+/// kill, and the steering waits in the queue.
+#[tokio::test]
+async fn a_suspend_with_steering_queued_leaves_the_call_it_kept_from_starting_to_the_resume() {
+    let (store, key, log) = (MemoryRunStore::new(), RunKey::new("job"), Log::default());
+    let started = Arc::new(Notify::new());
+    let signal = started.clone();
+    let slow = FnTool::arc("Slow", false, move |_, ctx| {
+        let signal = signal.clone();
+        async move {
+            signal.notify_one();
+            ctx.cancel().cancelled().await;
+            Ok(ToolOutput::text("stopped"))
+        }
+    });
+    // Read-only: the resume runs it again whether or not it started.
+    let look = || Probe::new("Look", true, &log).arc();
+    let p = ScriptedProvider::new([tool_answer(&[
+        ("c1", "Slow", json!({})),
+        ("c2", "Look", json!({})),
+    ])]);
+    let (mut agent, _) = durable(&p, &store, &[slow, look()], None);
+    let (control, mut events) = (agent.control(), no_events());
+    let going = agent.run_durable(&key, "go", &mut events);
+    let stopper = async {
+        started.notified().await;
+        control.steer("more");
+        control.suspend();
+    };
+    let (end, ()) = tokio::join!(going, stopper);
+    assert_eq!(end.unwrap().stop_reason, StopReason::Aborted);
+
+    let p2 = ScriptedProvider::new([text_answer("went on")]);
+    let (mut again, _) = durable(&p2, &store, &[look()], None);
+    let resumed = again.resume_durable(&key, &mut no_events()).await.unwrap();
+    assert_eq!(resumed.served, Served::Resumed);
+    let told = results_sent(&p2, 0);
+    assert_eq!((told[1].content.as_str(), told[1].is_error), ("Look:ok", false));
+    assert_eq!(runs(&log), [run("Look", "c2", true)]);
+    assert_eq!(agent.control().take_queued().as_deref(), Some("more"));
+}
