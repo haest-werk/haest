@@ -558,6 +558,12 @@ below).
   new), "capped (max_turn_steps)"; a turn the model's output limit cut
   still says max tokens. `model::TurnSummary` and `model::Turn` gain the
   field `limit`, and `model::Turn` the method `ending`.
+- haest-cli: a turn a cap stopped said "turn stopped: Turn stopped: it made
+  40 model calls, the cap is 40.": the renderer put its own "turn stopped:"
+  before haest's stop text, which says that already. The stop text of a
+  cap, the budget or a threshold that stops is now shown as it is, as
+  haest-acp and haest-gui show it. A failed turn still reads "turn failed:
+  ...".
 - haest-tools: a spawn whose host callbacks panicked while its agent was
   built (after `SubagentParent::start_member` started the host's run) never
   gave that run its `MemberRun::end`: the panic went to the caller as

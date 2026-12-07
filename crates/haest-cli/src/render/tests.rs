@@ -95,6 +95,25 @@ fn a_failed_turn_shows_its_error_once() {
     assert_eq!(err.matches("503 from the provider").count(), 1, "{err}");
 }
 
+/// A turn a cap stopped shows its stop text as it is, as haest-acp and
+/// haest-gui do: haest's text already says the turn stopped and why, so
+/// nothing is wrapped around it. A failed turn's error still says it failed.
+#[test]
+fn a_stop_text_is_shown_as_it_is() {
+    let stop = "Turn stopped: capped.";
+    let end = haest::TurnOutcome::error(StopReason::MaxTokens, stop)
+        .with_limit(haest::core::remedy::Limit::TurnSteps(3));
+    let (_, err) = render(false, &[LoopEvent::turn_end(end, Usage::default(), 1)]);
+    assert!(err.lines().any(|l| l == stop), "{err}");
+
+    let failed = "503 from the provider";
+    let (_, err) = render(false, &[turn_end(StopReason::Error, Some(failed))]);
+    assert!(
+        err.lines().any(|l| l.contains(failed) && l != failed),
+        "{err}"
+    );
+}
+
 /// A turn a turn cap stopped tells the human how to go on (the agent's own
 /// stop text does not: a subagent's is its parent's result); another stop
 /// does not.

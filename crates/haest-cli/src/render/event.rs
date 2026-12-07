@@ -114,9 +114,12 @@ impl<O: Write, E: Write> Renderer<O, E> {
 
     /// The turn ended for `stop_reason`, with `error` if any: the answer
     /// ends its line; a failure is said unless the model call's failure
-    /// already said it, an `error` with any other stop is a warning
-    /// (`turn stopped`), and so is an interrupt. A turn a turn cap
-    /// (`limit`) stopped says a message goes on.
+    /// already said it, an `error` with any other stop is a warning, and
+    /// so is an interrupt. That `error` is haest's stop text for a cap, a
+    /// budget or a threshold that stopped the turn, which says so itself
+    /// (`Turn stopped: ...`), so it is shown as it is, as haest-acp and
+    /// haest-gui show it. A turn a turn cap (`limit`) stopped says a
+    /// message goes on.
     fn turn_end(&mut self, stop_reason: StopReason, error: Option<&str>, limit: Option<Limit>) {
         self.end_answer();
         let shown = self.shown_error.take();
@@ -124,7 +127,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             (Some(e), true) if shown.as_deref() != Some(e) => {
                 self.note(Tone::Error, &format!("turn failed: {e}"));
             }
-            (Some(e), false) => self.note(Tone::Warning, &format!("turn stopped: {e}")),
+            (Some(e), false) => self.note(Tone::Warning, e),
             _ => {}
         }
         if let Some(hint) = limit.and_then(|l| l.next_turn_hint()) {
