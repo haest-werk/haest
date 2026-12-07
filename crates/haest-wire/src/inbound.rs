@@ -56,7 +56,14 @@ impl Inbound {
 #[non_exhaustive]
 pub enum Request {
     /// Input for the conversation: a turn of its own when none runs, else it
-    /// joins the running turn at its next step.
+    /// joins the running turn at its next step. The reply comes when that
+    /// turn ends, its result how it ended, as its `turn_end` says it:
+    /// `{"stopReason": ..., "error": ...}` (`error` null for none), and
+    /// `limit` in `turn_end`'s shape (`{"setting": "max_turn_steps",
+    /// "value": 40}`) when a cap stopped it, absent otherwise. A turn cap
+    /// ends a turn `max_tokens`, as the model's own output limit does, and a
+    /// request too big ends it `error`, as a failed model call does: only
+    /// `limit` names the cap. A haest before 0.12 sends no `limit`.
     Turn {
         /// The text.
         text: String,

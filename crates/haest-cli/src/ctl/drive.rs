@@ -4,11 +4,12 @@
 use std::{path::Path, process::ExitCode, time::Duration};
 
 use haest::{
-    core::error::report,
+    core::{error::report, remedy::Limit},
     session::Body,
     transport::TransportError,
     wire::{Control, Outbound, Request},
 };
+use serde::Deserialize;
 use serde_json::Value;
 
 use super::{ANSWER_WAIT, answered, connect};
@@ -22,12 +23,22 @@ pub(super) async fn send(dir: &Path, id: &str, text: &str) -> Result<(), String>
     let mut peer = connect(dir, id).await?;
     let turn = Request::turn(text);
     let end = answered(Ok(peer.call(turn, |_| {}).await))?.unwrap_or_default();
-    let stop = end["stopReason"].as_str().unwrap_or("-");
+    let stop = how_it_ended(&end);
     match end["error"].as_str() {
-        Some(error) => errln!("The turn ended ({}): {}", inert(stop), inert(error)),
-        None => errln!("The turn ended ({}).", inert(stop)),
+        Some(error) => errln!("The turn ended ({}): {}", inert(&stop), inert(error)),
+        None => errln!("The turn ended ({}).", inert(&stop)),
     }
     Ok(())
+}
+
+/// How a turn's reply says it ended: the cap that stopped it (the stop
+/// reason alone cannot name it), else its stop reason. A `limit` this haest
+/// does not know (a newer one's setting) reads as none, as a `turn_end`'s
+/// does; the reply's `error` still names it.
+fn how_it_ended(end: &Value) -> String {
+    let limit = Limit::deserialize(&end["limit"]).ok();
+    let label = limit.and_then(|l| l.stop_label());
+    label.unwrap_or_else(|| end["stopReason"].as_str().unwrap_or("-").to_string())
 }
 
 /// Stop its running turn, if one runs.
@@ -94,4 +105,29 @@ pub(super) async fn wake(
         inert(&event)
     );
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// A cap that stopped the turn is named; a limit that stops no turn, a
+    /// newer haest's limit and no limit at all leave the stop reason.
+    #[test]
+    fn a_turns_reply_names_its_cap_else_its_stop_reason() {
+        let capped = json!({"stopReason": "max_tokens", "limit": Limit::TurnSteps(40)});
+        assert_eq!(
+            Some(how_it_ended(&capped)),
+            Limit::TurnSteps(40).stop_label()
+        );
+        let newer = json!({"setting": "max_moons", "value": 1});
+        for limit in [json!(Limit::AgentTurns(20)), newer, Value::Null] {
+            let end = json!({"stopReason": "max_tokens", "limit": limit});
+            assert_eq!(how_it_ended(&end), "max_tokens", "{end}");
+        }
+        let plain = json!({"stopReason": "end_turn", "error": null});
+        assert_eq!(how_it_ended(&plain), "end_turn");
+    }
 }

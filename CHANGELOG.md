@@ -384,6 +384,12 @@ below).
   not yet read.
 - haest-tools: `AgentTurnGate::held()`, how many turns' texts the gate
   holds until the human posts: what closing the conversation would drop.
+- haest-transport (wire, additive): a `turn` request's reply carries
+  `limit` beside `stopReason` and `error` when a cap stopped the turn, in
+  the `turn_end` event's shape (`{"setting": "max_turn_steps", "value":
+  40}`), and leaves it out otherwise. A peer that reads only the reply can
+  now tell a cap from the model's own output limit, which end a turn with
+  the same stop reason. A reader of the older reply is unaffected.
 
 ### Breaking changes
 
@@ -651,6 +657,11 @@ below).
   hover. A threshold that stops names its meter's cap where the meter has
   one; a stop with no cap behind it carries no limit and still reads max
   tokens, as a turn the model's output limit cut does.
+- haest-cli: `haest ctl send` said "The turn ended (max_tokens)" for a turn
+  a cap stopped, since the reply it reads carried no limit. It now names
+  the cap as haest-gui does, "capped (max_turn_steps)", from the reply's
+  new `limit` (Added, above); against an older haest it says the stop
+  reason as before.
   `model::stream::TurnSummary` and `model::Turn` gain the field `limit`,
   and `model::Turn` the method `ending` (its track's ending, `running`
   while it runs).

@@ -11,6 +11,7 @@ use std::{
     time::Duration,
 };
 
+use haest::core::remedy::Limit;
 use serde_json::{Value, json};
 use support::{
     ControlDir, FakeModel, Home, LOCAL_KEY, Parent, Reply, bash, ctl, pty::Pty, reaped::Reaped,
@@ -225,6 +226,46 @@ fn a_command_socket_takes_input_and_an_interrupt_and_a_watch_one_refuses_them() 
         "{}",
         stderr(&out)
     );
+}
+
+/// A turn a cap stopped ends `max_tokens`, as one the model's own output
+/// limit cut does: `haest ctl send` names the cap as haest-core names it
+/// (`Limit::stop_label`), never that stop reason.
+#[test]
+fn ctl_send_names_the_cap_that_stopped_its_turn() {
+    let home = Home::new("ctl-cap");
+    let dir = ControlDir::new("cap");
+    let model = FakeModel::new([bash("true"), Reply::Text("never".into())]);
+    home.serve(&model);
+    let flag = dir.flag();
+    let host = Parent::start(
+        &home,
+        &[
+            "--workspace",
+            "real",
+            "--tools",
+            "bash",
+            "--max-turn-steps",
+            "1",
+            "--control-socket",
+            "command",
+            flag.as_str(),
+        ],
+    );
+    let sid = dir.sid();
+
+    let out = ctl(&home, &dir, &["send", &sid, "run true"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let said = stderr(&out);
+    let cap = Limit::TurnSteps(1)
+        .stop_label()
+        .expect("a turn cap's label");
+    assert!(said.contains(&cap), "{said}");
+    assert!(!said.contains("max_tokens"), "{said}");
+    assert_eq!(model.requests().len(), 1, "a call past the cap");
+
+    let (code, err) = host.finish();
+    assert_eq!(code, Some(0), "{err}");
 }
 
 #[test]
