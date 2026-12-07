@@ -79,6 +79,7 @@ pub(crate) fn hooks_on(
     let hooks = RuntimeHooks::new(
         settings,
         ui.clone(),
+        haest_core::remedy::Remedies::default(),
         store,
         CatalogFacts::default(),
         fs.into(),

@@ -24,7 +24,7 @@ use crate::{
     BuildError, BuildOptions, Runtime, RuntimeHooks, RuntimeInputs, Ui,
     caps::builtin_options,
     code::{code_background, code_setup},
-    hooks::{MainHooks, remedies_of},
+    hooks::MainHooks,
     image::image_options,
     inbox, mods,
     parent::RuntimeParent,
@@ -154,6 +154,7 @@ where
         models,
         plan,
         thinking_summary_warning,
+        remedies,
         #[cfg(feature = "prompt")]
         prompt_template,
         #[cfg(feature = "durable")]
@@ -172,7 +173,7 @@ where
             .with_http(http.clone())
             .with_headers_timeout(settings.timeouts.model_headers)
             .with_stall_timeout(settings.timeouts.model_stall)
-            .with_remedies(remedies_of(ui.clone()));
+            .with_remedies(remedies.clone());
         match routing {
             Some(routing) => registry.with_routing(routing).into(),
             None => registry.into(),
@@ -187,7 +188,14 @@ where
         && effort.is_none()
         && resolved.provider().summary_needs_effort(resolved.model());
     let spill = settings.spill_dir(session.store.session_id());
-    let hooks = RuntimeHooks::new(settings, ui.clone(), session.store, facts, fs.clone());
+    let hooks = RuntimeHooks::new(
+        settings,
+        ui.clone(),
+        remedies,
+        session.store,
+        facts,
+        fs.clone(),
+    );
     let s = hooks.settings();
     if summary_shows_nothing {
         hooks.warn(&format!(

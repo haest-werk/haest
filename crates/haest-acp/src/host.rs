@@ -14,8 +14,10 @@ use haest_runtime::RuntimeInputs;
 /// saved ones (`session/list`, for the sessions dir in the settings). The
 /// host answers for the directory the client named ([`Setup::cwd`]): its
 /// settings (model, tools, workspace), keys, providers and MCP servers, as
-/// it would for any conversation it runs there. The `haest` command loads
-/// haest's own files for that directory.
+/// it would for any conversation it runs there, and its way past each cap
+/// ([`RuntimeInputs::with_remedies`]), which may name haest's slash
+/// commands: the client offers them. The `haest` command loads haest's own
+/// files for that directory.
 ///
 /// To what the host returns, haest-acp adds the MCP servers the client
 /// hands over (after the host's own) and its own plan mode

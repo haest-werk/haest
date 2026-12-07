@@ -536,6 +536,13 @@ below).
   ..CustomProviderConfig::anthropic(url) }`. A field can still be read, and
   set in place on a `mut` value (`dialect`, which has no setter). A key
   added later no longer breaks anything.
+- haest-runtime: `Ui::remedy` is gone. A host hands in its way past each
+  limit with the conversation's inputs, `RuntimeInputs::with_remedies`
+  (new, read back with `remedies`): it comes from the host's settings and
+  front end, which the inputs carry, and haest-acp builds its sessions'
+  `Ui` itself, so a host of haest-acp had no way to hand any (Fixes,
+  below). Move the method's body into a closure:
+  `inputs.with_remedies(|limit: Limit| ...)`.
 
 ### Fixes
 
@@ -581,6 +588,14 @@ below).
   tokens and the cap is 10, so it was not sent.", which a front end says
   failed, and the way past is the host's remedy alone, as for every other
   cap.
+- haest-acp: an editor's session never said the way past a cap, where the
+  terminal does: a request over `max_request_tokens` failed the prompt
+  with what failed alone, and a turn cap, the budget or the turns the inbox
+  holds said what happened alone. `haest acp` now hands each session the
+  `haest` command's remedies (`RuntimeInputs::with_remedies`), slash
+  commands included, which the client offers: "/compact or /clear makes it
+  smaller. The max_request_tokens setting (HAEST_MAX_REQUEST_TOKENS) sets
+  the cap."
 - haest-tools: a spawn whose host callbacks panicked while its agent was
   built (after `SubagentParent::start_member` started the host's run) never
   gave that run its `MemberRun::end`: the panic went to the caller as

@@ -1,15 +1,27 @@
 //! The `haest` command's way past each limit: the setting that sets the cap,
 //! or the slash command that gets past it (only where a human types them: a
 //! parent driving haest over stdio has none). haest's own message says what
-//! happened; this is added after it.
+//! happened; this is added after it. Every front end of the command takes
+//! its words from here ([`remedies`]): the terminal, `--stdio`, the daemon
+//! and `haest acp`.
 
 use std::fmt::Write as _;
 
 use haest::{
     ErrorKind, ThinkingDisplay,
-    config::{DEFS, Source},
-    core::{caps::ConversationCap, remedy::Limit},
+    config::{DEFS, Resolved, Source},
+    core::{
+        caps::ConversationCap,
+        remedy::{Limit, Remedies},
+    },
 };
+
+/// The remedies of a conversation whose settings came from `sources`, the
+/// human typing haest's slash commands where `slash` (the terminal, an ACP
+/// client, which offers them: not a parent over stdio).
+pub(crate) fn remedies(slash: bool, sources: Resolved) -> Remedies {
+    Remedies::new(move |limit: Limit| remedy(limit, slash, &sources.source(limit.setting())))
+}
 
 /// What the human can do about a model call that failed this way, said
 /// without a slash command (the words are the same where none is typed);

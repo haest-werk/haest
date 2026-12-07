@@ -148,7 +148,9 @@ async fn serve(cli: &Cli, loaded: Loaded, stream: Stream, how: How) -> ExitCode 
     let peers = peers_answer(control, broker.as_ref());
     let prompter = stream.prompter(how.stdio || how.daemon.is_some(), args.json, peers);
     let durable = loaded.config.settings.durable;
-    let inputs = haest::runtime_inputs(loaded);
+    // A parent over stdio types no slash command.
+    let remedies = crate::remedy::remedies(!how.stdio, loaded.resolved.clone());
+    let inputs = haest::runtime_inputs(loaded).with_remedies(remedies);
     let built = haest::runtime::build(inputs, stream.ui.clone(), prompter, cli.build_options());
     let mut rt = match built.await {
         Ok(rt) => rt,

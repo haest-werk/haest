@@ -70,6 +70,8 @@ struct Shared {
     settings: Settings,
     /// The host's UI.
     ui: Arc<dyn Ui>,
+    /// The host's way past each limit ([`RuntimeInputs::with_remedies`](crate::RuntimeInputs::with_remedies)).
+    remedies: Remedies,
     /// The session file records go to now; /clear swaps it.
     store: Mutex<Arc<JsonlSessionFile>>,
     /// The model the system prompt names and a subagent starts on; kept in step
@@ -100,18 +102,13 @@ fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
     lock.lock().expect("a runtime hooks lock poisoned")
 }
 
-/// `ui`'s [`remedy`](Ui::remedy) for every limit: what the hooks hand on,
-/// and the provider registry before the hooks exist.
-pub(crate) fn remedies_of(ui: Arc<dyn Ui>) -> Remedies {
-    Remedies::new(move |limit| ui.remedy(limit))
-}
-
 impl RuntimeHooks {
-    /// Hooks on `settings` that tell the human through `ui` and write to the
-    /// session file `store`, starting on the settings' model and effort, and
-    /// answering what a model is from `facts`. With `history_file` on, main's
-    /// history file is in `store`'s spill dir, read and written through `fs`;
-    /// with `meter` on, the meter's time counts from now.
+    /// Hooks on `settings` that tell the human through `ui`, with the
+    /// host's `remedies`, and write to the session file `store`, starting
+    /// on the settings' model and effort, and answering what a model is
+    /// from `facts`. With `history_file` on, main's history file is in
+    /// `store`'s spill dir, read and written through `fs`; with `meter` on,
+    /// the meter's time counts from now.
     ///
     /// Create `store`'s file first ([`JsonlSessionFile::create`] writes its
     /// header): a record appended before that lands in a file with no header,
@@ -120,6 +117,7 @@ impl RuntimeHooks {
     pub(crate) fn new(
         settings: Settings,
         ui: Arc<dyn Ui>,
+        remedies: Remedies,
         store: JsonlSessionFile,
         facts: CatalogFacts,
         fs: FsRef,
@@ -131,6 +129,7 @@ impl RuntimeHooks {
         Self(Arc::new(Shared {
             settings,
             ui,
+            remedies,
             store: Mutex::new(Arc::new(store)),
             model_spec: Mutex::new(model_spec),
             effort: Mutex::new(effort),
@@ -161,10 +160,10 @@ impl RuntimeHooks {
         &self.0.ui
     }
 
-    /// The UI's [`remedy`](Ui::remedy) for every limit, as the loop, the
-    /// ledger, the inbox's gate and the sandbox take it.
+    /// The host's way past each limit, as the loop, the ledger, the inbox's
+    /// gate and the sandbox take it.
     pub(crate) fn remedies(&self) -> Remedies {
-        remedies_of(self.0.ui.clone())
+        self.0.remedies.clone()
     }
 
     /// The session file records go to now. [`Runtime::clear`](crate::Runtime::clear)

@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use haest_core::{compaction::CompactionResult, remedy::Limit, task_board::Task};
+use haest_core::{compaction::CompactionResult, task_board::Task};
 use haest_tools::{Job, SubagentEvent};
 
 /// PLUG POINT: how the human hears from a conversation.
@@ -94,13 +94,6 @@ pub trait Ui: Send + Sync {
     /// resumed session that had one, and empty after a clear: the whole list,
     /// never a delta. Ignored by default.
     fn tasks(&self, _tasks: &[Task]) {}
-
-    /// How the human gets past `limit` in this host (its command, its
-    /// setting): added after haest's message about it, which names neither.
-    /// None by default.
-    fn remedy(&self, _limit: Limit) -> Option<String> {
-        None
-    }
 }
 
 /// What the human is told of a compaction ([`Ui::compacted`]'s default).
@@ -154,8 +147,5 @@ impl<T: Ui + ?Sized> Ui for Arc<T> {
     }
     fn tasks(&self, tasks: &[Task]) {
         (**self).tasks(tasks);
-    }
-    fn remedy(&self, limit: Limit) -> Option<String> {
-        (**self).remedy(limit)
     }
 }
