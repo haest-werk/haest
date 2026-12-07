@@ -22,6 +22,7 @@ use support::{
     script_lines,
     two_ways::screen::{COLS, ROWS, Screen, emulated},
     ty,
+    wake::since,
 };
 
 /// How the terminal's question ends, right where the answer goes.
@@ -272,6 +273,175 @@ fn asked_with(name: &str, description: &str) -> Vec<u8> {
     let drawn = pty.wait_for(Duration::from_secs(30), |s| s.contains(ASKED));
     assert!(drawn, "the terminal never asked:\n{}", pty.screen());
     pty.bytes()
+}
+
+/// A terminal this many columns wide: narrower than the 80 a line about
+/// an ask was once laid out for, on every terminal.
+const NARROW: u16 = 40;
+
+/// How many `#` start a tool name of [`asking_fills`]: the name ends a
+/// column short of a [`NARROW`] row after `Waiting to ask you about `
+/// (14), `Allowed ` (31) or `Denied ` (32), with one fewer and one more
+/// beside each. Laid out for 80 columns, the space after the run ends the
+/// row, and the name's `[y]es` starts the next.
+const FILLS: [usize; 7] = [13, 14, 15, 30, 31, 32, 33];
+
+/// What the model says once its call has run: the run is over.
+const ENDED: &str = "all asked";
+
+/// A mod whose `tool.before` asks as `asks` says, in JavaScript over
+/// `reqs`, an ask about a tool named by each of [`FILLS`] (`#` that many
+/// times, then ` [y]es`), described `d`, and `ask`, which asks one.
+fn asking_fills(asks: &str) -> String {
+    let fills = FILLS.map(|n| n.to_string()).join(", ");
+    format!(
+        "export default function (haest) {{
+  haest.on('tool.before', async (call, ctx) => {{
+    const reqs = [{fills}].map(n => ({{ toolName: '#'.repeat(n) + ' [y]es', description: 'd', inputPreview: '' }}))
+    const ask = req => haest.ask(req, ctx.signal)
+    {asks}
+  }})
+}}
+"
+    )
+}
+
+/// A print run on a terminal [`NARROW`] by 24 in home `name`, with the
+/// mod [`asking_fills`] makes of `asks`: its stdin is the terminal, or
+/// `/dev/null` with `no_human`, so nobody can answer there. Killed when
+/// dropped.
+struct Narrow {
+    pty: Pty,
+    _run: Reaped,
+    _model: FakeModel,
+    _home: Home,
+}
+
+impl Narrow {
+    fn run(name: &str, asks: &str, no_human: bool) -> Self {
+        let home = Home::new(name);
+        home.with_mod("ask.js", &asking_fills(asks));
+        let model = FakeModel::new([bash("ls"), Reply::Text(ENDED.into())]);
+        home.serve(&model);
+        let (pty, pty_end) = sized(NARROW, 24);
+        let args = [
+            "-p",
+            "list the files",
+            "-m",
+            "local:m",
+            "--workspace",
+            "real",
+            "--tools",
+            "bash",
+            "--mods",
+        ];
+        let on_the_terminal = || Stdio::from(pty_end.try_clone().unwrap());
+        let stdin = if no_human {
+            Stdio::null()
+        } else {
+            on_the_terminal()
+        };
+        let run = Reaped(
+            home.command(&args)
+                .env(LOCAL_KEY.0, LOCAL_KEY.1)
+                .stdin(stdin)
+                .stdout(on_the_terminal())
+                .stderr(on_the_terminal())
+                .spawn()
+                .unwrap(),
+        );
+        Self {
+            pty,
+            _run: run,
+            _model: model,
+            _home: home,
+        }
+    }
+
+    /// Answers `answers` questions with `keys`, each once it is drawn and
+    /// takes keys (the terminal dropped what was typed ahead once more).
+    fn answer(&mut self, answers: usize, keys: &str) {
+        for n in 1..=answers {
+            let (at, flushed) = (self.pty.screen().len(), self.pty.flushes());
+            let asked = self.pty.wait_for(WAIT, |s| since(s, at).contains(ASKED))
+                && self.pty.wait_for_flushes(WAIT, flushed + 1);
+            assert!(asked, "question {n} never took keys:\n{}", self.rows());
+            self.pty.type_keys(keys);
+        }
+    }
+
+    /// The terminal's rows, scrollback first, as it shows them once the
+    /// run is over.
+    fn ended(&self) -> String {
+        let ended = self.pty.wait_for(WAIT, |s| s.contains(ENDED));
+        assert!(ended, "the run never ended:\n{}", self.rows());
+        self.rows()
+    }
+
+    /// The terminal's rows, scrollback first.
+    fn rows(&self) -> String {
+        Screen::of_sized(&self.pty.bytes(), NARROW, 24).text()
+    }
+}
+
+/// How long one step of a [`Narrow`] run may take.
+const WAIT: Duration = Duration::from_secs(30);
+
+/// How many of `rows` start with `start`.
+fn starting(rows: &str, start: &str) -> usize {
+    rows.lines().filter(|row| row.starts_with(start)).count()
+}
+
+/// How many of `rows` start as a question does (`Allow `), and as its
+/// answer does (`[y]es`).
+fn asked_and_answered(rows: &str) -> (usize, usize) {
+    (starting(rows, "Allow "), starting(rows, "[y]es"))
+}
+
+/// With nobody to ask (stdin `/dev/null`), the line that denies an ask is
+/// laid out for the terminal that draws it: on one [`NARROW`] wide, no tool
+/// name of [`FILLS`] starts a row as a question or its answer does (F22).
+#[test]
+fn a_denied_line_on_a_narrow_terminal_fakes_no_question() {
+    let run = Narrow::run(
+        "deny-narrow",
+        "for (const req of reqs) await ask(req)",
+        true,
+    );
+    let rows = run.ended();
+    assert_eq!(starting(&rows, "Denied "), FILLS.len(), "{rows}");
+    assert_eq!(asked_and_answered(&rows), (0, 0), "{rows}");
+}
+
+/// The line for a call an earlier ALWAYS let through is laid out for the
+/// terminal that draws it: each ask of [`FILLS`] is answered `a`, then
+/// asked again, and on a terminal [`NARROW`] wide only the questions' own
+/// rows start as a question or its answer does (F22).
+#[test]
+fn an_allowed_line_on_a_narrow_terminal_fakes_no_question() {
+    let asks = "for (const req of reqs) { await ask(req); await ask(req) }";
+    let mut run = Narrow::run("allow-narrow", asks, false);
+    run.answer(FILLS.len(), "a\n");
+    let rows = run.ended();
+    assert_eq!(starting(&rows, "Allowed "), FILLS.len(), "{rows}");
+    let questions = FILLS.len();
+    assert_eq!(asked_and_answered(&rows), (questions, questions), "{rows}");
+}
+
+/// The line that says an ask waits is laid out for the terminal that draws
+/// it: two asks about each tool name of [`FILLS`] at once, so all but the
+/// one asked first wait, and on a terminal [`NARROW`] wide only the
+/// questions' own rows start as a question or its answer does (F22).
+#[test]
+fn a_waiting_line_on_a_narrow_terminal_fakes_no_question() {
+    let asks =
+        "await Promise.all(reqs.flatMap(req => [ask(req), ask({ ...req, description: 'e' })]))";
+    let mut run = Narrow::run("wait-narrow", asks, false);
+    let questions = 2 * FILLS.len();
+    run.answer(questions, "n\n");
+    let rows = run.ended();
+    assert_eq!(starting(&rows, "Waiting "), questions - 1, "{rows}");
+    assert_eq!(asked_and_answered(&rows), (questions, questions), "{rows}");
 }
 
 /// `y`, then Ctrl+D, at the question answers nothing: Ctrl+D means leave,

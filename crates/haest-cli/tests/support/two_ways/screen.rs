@@ -23,8 +23,13 @@ pub(crate) const ROWS: u16 = 60;
 
 /// A terminal of [`COLS`] by [`ROWS`] that was sent `bytes`.
 pub(crate) fn emulated(bytes: &[u8]) -> vt100::Parser {
+    emulated_sized(bytes, COLS, ROWS)
+}
+
+/// A terminal `cols` by `rows` that was sent `bytes`.
+pub(crate) fn emulated_sized(bytes: &[u8], cols: u16, rows: u16) -> vt100::Parser {
     let size = |n| NonZeroU16::new(n).expect("a terminal has rows and columns");
-    let mut parser = vt100::Parser::new(size(ROWS), size(COLS), 10_000);
+    let mut parser = vt100::Parser::new(size(rows), size(cols), 10_000);
     parser.process(bytes);
     parser
 }
@@ -147,9 +152,14 @@ pub(crate) struct Screen {
 }
 
 impl Screen {
-    /// What a terminal that was sent `bytes` shows.
+    /// What a terminal of [`COLS`] by [`ROWS`] that was sent `bytes` shows.
     pub(crate) fn of(bytes: &[u8]) -> Self {
-        let mut parser = emulated(bytes);
+        Self::of_sized(bytes, COLS, ROWS)
+    }
+
+    /// What a terminal `cols` by `height` that was sent `bytes` shows.
+    pub(crate) fn of_sized(bytes: &[u8], cols: u16, height: u16) -> Self {
+        let mut parser = emulated_sized(bytes, cols, height);
         let screen = parser.screen_mut();
         let cursor = (!screen.hide_cursor()).then(|| screen.cursor_position());
         screen.set_scrollback(usize::MAX);
@@ -158,12 +168,12 @@ impl Screen {
         let mut left = back;
         while left > 0 {
             screen.set_scrollback(left);
-            let take = left.min(usize::from(ROWS));
-            rows.extend((0..take).map(|r| row_at(screen, r)));
+            let take = left.min(usize::from(height));
+            rows.extend((0..take).map(|r| row_at(screen, r, cols)));
             left -= take;
         }
         screen.set_scrollback(0);
-        rows.extend((0..usize::from(ROWS)).map(|r| row_at(screen, r)));
+        rows.extend((0..usize::from(height)).map(|r| row_at(screen, r, cols)));
         let end = rows
             .iter()
             .rposition(|r| !r.0.is_empty())
@@ -180,10 +190,11 @@ impl Screen {
     }
 }
 
-/// Row `row` of what `screen` shows now (its scrollback as set).
-fn row_at(screen: &vt100::Screen, row: usize) -> Row {
+/// Row `row` of what `screen`, `cols` wide, shows now (its scrollback as
+/// set).
+fn row_at(screen: &vt100::Screen, row: usize, cols: u16) -> Row {
     let row = u16::try_from(row).expect("a screen's row");
-    let cells = (0..COLS).filter_map(|col| screen.cell(row, col));
+    let cells = (0..cols).filter_map(|col| screen.cell(row, col));
     let mut cells: Vec<Cell> = cells
         .filter(|cell| !cell.is_wide_continuation())
         .map(|cell| Cell {
