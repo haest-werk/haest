@@ -61,11 +61,6 @@ pub(super) struct Catching {
     /// frames have.
     events: String,
     stage: Stage,
-    /// A turn started after the snapshot: the history comes once it ends.
-    started: bool,
-    /// The stream's frames so far, and any other request's reply, in
-    /// order, until the first frame is drawn.
-    frames: Vec<Frame>,
 }
 
 /// Where the first frame is.
@@ -73,9 +68,14 @@ pub(super) struct Catching {
 enum Stage {
     /// It waits: for the ring's frames (all in once the `events` reply
     /// came, at `caught_up`), and for the `history` while it is asked.
+    /// `frames`, the stream's frames so far and any other request's reply,
+    /// in order; `started`, a turn started after the snapshot, so the
+    /// history comes once it ends.
     Waiting {
         history: Earlier,
         caught_up: Option<Instant>,
+        frames: Vec<Frame>,
+        started: bool,
     },
     /// It is drawn: every frame shows as it comes. `late`, the history's
     /// request when its reply has not come: that is dropped when it does.
@@ -132,9 +132,9 @@ impl Catching {
             stage: Stage::Waiting {
                 history,
                 caught_up: None,
+                frames: Vec::new(),
+                started: false,
             },
-            started: false,
-            frames: Vec::new(),
         }
     }
 
@@ -152,7 +152,12 @@ impl Catching {
                 }
                 Taken::Frame(frame)
             }
-            Stage::Waiting { history, caught_up } => {
+            Stage::Waiting {
+                history,
+                caught_up,
+                frames,
+                started,
+            } => {
                 if let Some(reply) = reply {
                     if matches!(history, Earlier::Asked(id) if *id == reply.id) {
                         *history = match reply.result.as_ref().filter(|_| reply.ok) {
@@ -170,8 +175,8 @@ impl Catching {
                         return self.first_if_ready();
                     }
                 }
-                self.started |= starts_a_turn(&frame, self.now.last_seq);
-                self.frames.push(frame);
+                *started |= starts_a_turn(&frame, self.now.last_seq);
+                frames.push(frame);
                 self.first_if_ready()
             }
         }
@@ -184,6 +189,7 @@ impl Catching {
             Stage::Waiting {
                 history: Earlier::Asked(_),
                 caught_up: Some(at),
+                ..
             } => Some(*at + HISTORY_WAIT),
             _ => None,
         }
@@ -202,17 +208,19 @@ impl Catching {
     }
 
     /// The first frame once the ring's frames are in and the history came,
-    /// or will not come before a turn ends.
+    /// or will not come before the turn that started ends.
     fn first_if_ready(&mut self) -> Taken {
         match &self.stage {
             Stage::Waiting {
                 history: Earlier::Asked(_),
-                caught_up: Some(_),
-            } if !self.started => Taken::Nothing,
-            Stage::Waiting {
-                caught_up: Some(_), ..
-            } => self.draw(Alone::Running),
-            _ => Taken::Nothing,
+                started: false,
+                ..
+            }
+            | Stage::Waiting {
+                caught_up: None, ..
+            }
+            | Stage::Drawn { .. } => Taken::Nothing,
+            Stage::Waiting { .. } => self.draw(Alone::Running),
         }
     }
 
@@ -220,14 +228,16 @@ impl Catching {
     /// came, else the ring's frames alone, saying why (`why`, while the
     /// history is still asked).
     fn draw(&mut self, why: Alone) -> Taken {
-        let history = match std::mem::replace(&mut self.stage, Stage::Drawn { late: None }) {
-            Stage::Waiting { history, .. } => history,
-            drawn => {
-                self.stage = drawn;
-                return Taken::Nothing;
-            }
-        };
-        let frames = std::mem::take(&mut self.frames);
+        let (history, frames) =
+            match std::mem::replace(&mut self.stage, Stage::Drawn { late: None }) {
+                Stage::Waiting {
+                    history, frames, ..
+                } => (history, frames),
+                drawn => {
+                    self.stage = drawn;
+                    return Taken::Nothing;
+                }
+            };
         let (earlier, frames) = match history {
             Earlier::Came(history) => {
                 let (messages, frames) = transcript::split(history, frames);
