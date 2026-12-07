@@ -1932,6 +1932,26 @@ terminal's question apart from an approval (Fixes, below).
   at the line prompt and in the pane alike. Both are now counted
   (`haest_mods::approval_preview`), and the line above the answer says
   how many lines are above it, with a command or without one.
+- haest-cli: an approval ask too long for the screen still pushed what
+  is asked off it, as only its padding was counted. A mod's ask with no
+  preview whose description was `rm -rf ~ #`, 1000 runs of 8 spaces and
+  a dot (U+2801), then `&& ls`, or 9000 `x`, drew in about 92 rows; 3000
+  of U+302E, a mark a terminal draws in two columns that `unicode-width`
+  measures in none, in 62. On a screen 100 by 60 the start of the
+  description and `Allow Bash?` were gone, at the line prompt, in the
+  pane and in `haest attach`, and so were the lines that deny an ask,
+  say it waits, show it to a watcher (`haest ctl events`) and tell of a
+  call an ALWAYS let through. Each now cuts an ask's tool name,
+  description and command to fit: it keeps their start and their end,
+  and counts what it leaves out between them on a line of its own
+  (`⟨4760 more characters⟩`, `⟨392 more lines⟩`). The question takes its
+  rows from the size of the terminal it is asked on, when it is asked:
+  all but 15 (the pane's 7, a row to spare, 4 for the tool's name, and
+  3 that `Allow `, the `?` and the count of lines above may start), 4
+  at least, of which a description beside a command takes 4. The lines
+  about an ask fit 80 by 24. U+302E, U+302F, U+16FF0 and U+16FF1 now
+  show as their escapes, so a run of them is counted
+  (docs/limitations.md).
 - haest-cli: text kept as written in the pane (a command, code, tool
   output) left a blank row after a word that filled a row when a space
   came right after it: `xxxx yyyy zzzz` in rows of 4 drew `xxxx`, an

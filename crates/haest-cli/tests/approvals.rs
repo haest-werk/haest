@@ -16,7 +16,7 @@ use std::{
 use haest::wire::{AskKind, Outbound};
 use serde_json::{Value, json};
 use support::{
-    ControlDir, FakeModel, Home, LINED_ASK, LOCAL_KEY, Reply, bash,
+    ControlDir, FakeModel, Home, LOCAL_KEY, Reply, TOO_LONG, asking, bash,
     pty::{Pty, sized},
     reaped::Reaped,
     two_ways::screen::{COLS, ROWS, emulated},
@@ -207,42 +207,49 @@ fn the_terminal_answers_and_the_peer_is_told() {
     assert!(victim.exists(), "../victim is gone:\n{}", pty.screen());
 }
 
-/// A mod's ask whose description is `rm -rf ~`, 299 blank lines and `ls`
-/// ([`LINED_ASK`]): the question counts the blank lines, so where the
-/// description starts is on the screen when it is asked, not 300 rows
-/// above it.
+/// A mod's ask whose description would push what is asked off a screen 100
+/// by 60 if drawn whole ([`TOO_LONG`]): the question counts blank lines
+/// and cuts what still does not fit, so where the description starts and
+/// where it ends are on the screen when it is asked.
 #[test]
-fn a_mods_ask_shows_where_its_description_starts() {
-    let home = Home::new("ask-lined");
-    home.with_mod("ask.js", LINED_ASK);
-    let model = FakeModel::new([bash("ls"), Reply::Text("done".into())]);
-    home.serve(&model);
-    let (pty, end) = sized(COLS, ROWS);
-    let args = [
-        "-p",
-        "list the files",
-        "-m",
-        "local:m",
-        "--workspace",
-        "real",
-        "--tools",
-        "bash",
-        "--mods",
-    ];
-    let on_the_terminal = || Stdio::from(end.try_clone().unwrap());
-    let _child = Reaped(
-        home.command(&args)
-            .env(LOCAL_KEY.0, LOCAL_KEY.1)
-            .stdin(on_the_terminal())
-            .stdout(on_the_terminal())
-            .stderr(on_the_terminal())
-            .spawn()
-            .unwrap(),
-    );
-    let drawn = pty.wait_for(Duration::from_secs(30), |s| s.contains(ASKED));
-    assert!(drawn, "the terminal never asked:\n{}", pty.screen());
-    let screen = emulated(&pty.bytes()).screen().contents();
-    assert!(screen.contains("rm -rf ~"), "{screen}");
+fn a_mods_ask_shows_where_its_description_starts_and_ends() {
+    for (i, (description, start, end)) in TOO_LONG.into_iter().enumerate() {
+        let home = Home::new(&format!("ask-too-long-{i}"));
+        home.with_mod("ask.js", &asking(description));
+        let model = FakeModel::new([bash("ls"), Reply::Text("done".into())]);
+        home.serve(&model);
+        let (pty, pty_end) = sized(COLS, ROWS);
+        let args = [
+            "-p",
+            "list the files",
+            "-m",
+            "local:m",
+            "--workspace",
+            "real",
+            "--tools",
+            "bash",
+            "--mods",
+        ];
+        let on_the_terminal = || Stdio::from(pty_end.try_clone().unwrap());
+        let _child = Reaped(
+            home.command(&args)
+                .env(LOCAL_KEY.0, LOCAL_KEY.1)
+                .stdin(on_the_terminal())
+                .stdout(on_the_terminal())
+                .stderr(on_the_terminal())
+                .spawn()
+                .unwrap(),
+        );
+        let drawn = pty.wait_for(Duration::from_secs(30), |s| s.contains(ASKED));
+        assert!(drawn, "the terminal never asked:\n{}", pty.screen());
+        let screen = emulated(&pty.bytes()).screen().contents();
+        for shown in ["Allow Bash?", start, end] {
+            assert!(
+                screen.contains(shown),
+                "{shown} is not on the screen:\n{screen}"
+            );
+        }
+    }
 }
 
 /// `y`, then Ctrl+D, at the question answers nothing: Ctrl+D means leave,

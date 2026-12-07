@@ -324,9 +324,10 @@ pub mod __private {
     /// keeps a terminal from acting on text: haest-cli draws every text
     /// through `inert`, and splits its status reports on what `hides`.
     /// And `allowed_always`, the line haest-cli and haest-acp tell the
-    /// human for a call an earlier ALWAYS let through.
+    /// human for a call an earlier ALWAYS let through (`allowed_always_shown`
+    /// where haest-cli shows its parts itself, cut to fit a terminal).
     pub mod text {
-        pub use crate::text::{allowed_always, hides, inert};
+        pub use crate::text::{allowed_always, allowed_always_shown, hides, inert};
     }
 }
 

@@ -24,7 +24,7 @@ use anvil_md::{Answer, Fence, StampOptions, parse};
 use haest::mods::__private::anvil::unframed;
 use serde_json::Value;
 use support::{
-    FOOTER, FakeModel, Home, LINED_ASK, LOCAL_KEY, PANE_UP, Parent, Reply, bash,
+    FOOTER, FakeModel, Home, LOCAL_KEY, PANE_UP, Parent, Reply, TOO_LONG, asking, bash,
     osc::states,
     pty::{Pty, keys_cooked, sized, words},
     reaped::{Reaped, tool_running},
@@ -168,25 +168,33 @@ fn the_pane_reports_its_status_to_the_terminal_as_line_mode_does() {
     assert_eq!(seen[seen.len() - 2..], ["done", "clear"], "{seen:?}");
 }
 
-/// A mod's ask whose description is `rm -rf ~`, 299 blank lines and `ls`
-/// ([`LINED_ASK`]), asked in the pane: the question counts the blank
-/// lines, so where the description starts is on the screen above the
-/// pane, not 300 rows up in the scrollback.
+/// A mod's ask whose description would push what is asked off a screen 100
+/// by 60 if drawn whole ([`TOO_LONG`]), asked in the pane: the question
+/// counts blank lines and cuts what still does not fit, so where the
+/// description starts and where it ends are on the screen above the pane,
+/// not hundreds of rows up in the scrollback.
 #[test]
-fn a_mods_ask_in_the_pane_shows_where_its_description_starts() {
-    let home = Home::new("tui-lined-ask");
-    home.with_mod("ask.js", LINED_ASK);
-    let model = FakeModel::new([bash("ls"), Reply::Text("done".into())]);
-    home.serve(&model);
-    let (mut pty, end) = sized(COLS, ROWS);
-    let _child = haest_in_the_pane(&home, &["--tools", "bash", "--mods"], &end);
-    answer_the_panes_questions(&mut pty);
-    pty.type_keys("list the files\r");
-    let asked = pty.drawn(0, Duration::from_secs(30), |s| words(s).contains(&"[N]o:"));
-    assert!(asked, "the approval was not drawn:\n{:?}", pty.screen());
-    let bytes = pty.bytes();
-    let screen = emulated(drawn(&bytes)).screen().contents();
-    assert!(screen.contains("rm -rf ~"), "{screen}");
+fn a_mods_ask_in_the_pane_shows_where_its_description_starts_and_ends() {
+    for (i, (description, start, end)) in TOO_LONG.into_iter().enumerate() {
+        let home = Home::new(&format!("tui-too-long-ask-{i}"));
+        home.with_mod("ask.js", &asking(description));
+        let model = FakeModel::new([bash("ls"), Reply::Text("done".into())]);
+        home.serve(&model);
+        let (mut pty, pty_end) = sized(COLS, ROWS);
+        let _child = haest_in_the_pane(&home, &["--tools", "bash", "--mods"], &pty_end);
+        answer_the_panes_questions(&mut pty);
+        pty.type_keys("list the files\r");
+        let asked = pty.drawn(0, Duration::from_secs(30), |s| words(s).contains(&"[N]o:"));
+        assert!(asked, "the approval was not drawn:\n{:?}", pty.screen());
+        let bytes = pty.bytes();
+        let screen = emulated(drawn(&bytes)).screen().contents();
+        for shown in ["Allow Bash?", start, end] {
+            assert!(
+                screen.contains(shown),
+                "{shown} is not on the screen:\n{screen}"
+            );
+        }
+    }
 }
 
 /// An ANVIL question in the answer is asked in the pane once the turn has

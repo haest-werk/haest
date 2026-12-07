@@ -13,20 +13,21 @@
 //! asks the session's approvals the same way ([`at_the_terminal`]).
 
 mod question;
+mod shown;
+#[cfg(test)]
+pub(crate) mod too_long;
 
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use haest::{
-    mods::{
-        __private::text::allowed_always, ApprovalAnswer, ApprovalRequest, Prompter,
-        approval_preview,
-    },
+    mods::{ApprovalAnswer, ApprovalRequest, Prompter},
     runtime::Ui,
     session::{OpenAsk, SessionPrompter},
 };
 
 use self::question::{question, waits};
+pub(crate) use self::shown::{Screen, about, allowed};
 use crate::{
     ask::NoTerminal,
     render::Asked,
@@ -60,10 +61,7 @@ impl TermPrompter {
     /// frame names it, so a peer knows the two are one ask).
     async fn ask(&self, req: &ApprovalRequest, approval: Option<u64>) -> ApprovalAnswer {
         if let Err(why) = self.interactive {
-            let (tool, what) = (
-                approval_preview(&req.tool_name),
-                approval_preview(&req.description),
-            );
+            let (tool, what) = about(&req.tool_name, &req.description);
             self.ui.refused(&format!(
                 "Denied {tool}: {what} -- approval needed and {why} (--approvals=false turns approvals off)."
             ));
@@ -88,15 +86,13 @@ pub(crate) async fn at_the_terminal<'a>(
     say: impl Fn(&str),
     ask: impl FnOnce(&str, Asked) -> Answering<'a>,
 ) -> ApprovalAnswer {
-    let (tool, what) = (
-        approval_preview(&req.tool_name),
-        approval_preview(&req.description),
-    );
+    let (tool, what) = about(&req.tool_name, &req.description);
     let waiting = format!("{tool} waits for your approval: {what}");
     let _terminal = reader.for_ask(term, &waiting, say).await;
     // Nothing else reaches the screen until it is answered, or given up
-    // (the read dropped: the guard lets go then too).
-    let mut answering = ask(&question(req), waits(req));
+    // (the read dropped: the guard lets go then too). The question fits the
+    // terminal it is asked on, as it is when it is asked.
+    let mut answering = ask(&question(req, Screen::of_stderr()), waits(req));
     // Only what is typed once the question is on the screen answers it.
     if !answering.drawn().await {
         return ApprovalAnswer::Deny;
@@ -113,8 +109,7 @@ impl Prompter for TermPrompter {
     }
 
     fn auto_approved(&self, req: &ApprovalRequest) {
-        self.ui
-            .info(&allowed_always(&req.tool_name, &req.description));
+        self.ui.info(&allowed(&req.tool_name, &req.description));
     }
 }
 
@@ -177,6 +172,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::mods::too_long;
     use crate::render::Renderer;
 
     #[test]
@@ -284,5 +280,49 @@ mod tests {
         let asking = tokio::spawn(async move { waiting.prompt(&lined()).await });
         counts_the_blank_lines(&notice(&mut stream).await);
         asking.abort();
+    }
+
+    /// The line that denies an ask nobody can answer, and the one that says
+    /// an ask waits, fit the screen with a description too long for it
+    /// ([`too_long::descriptions`]): what they say of the ask starts and
+    /// ends on it.
+    #[tokio::test]
+    async fn a_refused_or_waiting_ask_too_long_for_the_screen_fits_it() {
+        let fits = |line: &str, start: &str, end: &str| {
+            assert!(
+                too_long::fits(line),
+                "{} rows: {line}",
+                too_long::rows(line, 100)
+            );
+            assert!(line.contains(&format!(": {start}")), "{line}");
+            assert!(line.contains(end), "{line}");
+        };
+        for (description, start, end) in too_long::descriptions() {
+            let req = ApprovalRequest::new("Bash", description);
+            let (_ui, refusing, mut stream) = terminal(Err(NoTerminal::Stdin));
+            assert_eq!(refusing.prompt(&req).await, ApprovalAnswer::Deny);
+            fits(&notice(&mut stream).await, start, end);
+
+            let (ui, waiting, mut stream) = terminal(Ok(()));
+            let _reading = ui.reader.stdin().lock().await;
+            let asking = tokio::spawn(async move { waiting.prompt(&req).await });
+            fits(&notice(&mut stream).await, start, end);
+            asking.abort();
+        }
+    }
+
+    /// The line for a call an earlier ALWAYS let through fits the screen
+    /// with a description too long for it, as an ask's lines do.
+    #[tokio::test]
+    async fn a_call_allowed_always_too_long_for_the_screen_fits_it() {
+        for (description, start, end) in too_long::descriptions() {
+            let (_ui, terminal, mut stream) = terminal(Ok(()));
+            terminal.auto_approved(&ApprovalRequest::new("Bash", description));
+            let line = notice(&mut stream).await;
+            let rows = too_long::rows(&line, 100);
+            assert!(too_long::fits(&line), "{rows} rows: {line}");
+            assert!(line.contains(&format!(": {start}")), "{line}");
+            assert!(line.contains(end), "{line}");
+        }
     }
 }

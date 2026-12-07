@@ -5,12 +5,12 @@ use std::{io::Write, time::Instant};
 
 use haest::{
     LoopEvent,
-    mods::{__private::text::allowed_always, approval_preview},
     session::{Body, Frame},
     wire::{Answer, Answerer, Outbound, State, encode_line},
 };
 
 use super::{Level, Renderer, Tone, first_line};
+use crate::mods::{about, allowed};
 
 impl<O: Write, E: Write> Renderer<O, E> {
     /// One frame of the session's stream: in json mode its line as it is;
@@ -114,10 +114,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
             // as the conversation's own terminal shows it. There the ask
             // is its own question, drawn as one, and given up with it.
             (Outbound::ApprovalAsk(a), _) if self.watching => {
-                let (tool, what) = (
-                    approval_preview(&a.tool_name),
-                    approval_preview(&a.description),
-                );
+                let (tool, what) = about(&a.tool_name, &a.description);
                 let ask = a.ask;
                 self.notice(
                     Level::Warning,
@@ -131,7 +128,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
                 self.approval_answered(*ask, *answer, *by);
             }
             (Outbound::ApprovalAuto(a), _) => {
-                self.notice(Level::Info, &allowed_always(&a.tool_name, &a.description));
+                self.notice(Level::Info, &allowed(&a.tool_name, &a.description));
             }
             (Outbound::SubagentStarted(s), Some(id)) => {
                 let (level, text) = self.agents.started(id, &s.name, &s.parent, &s.description);

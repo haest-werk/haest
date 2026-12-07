@@ -1,7 +1,10 @@
 use haest::wire::{ApprovalAsk, ApprovalAuto, AskKind, Question};
 
 use super::*;
-use crate::render::tests::{status_of, wire_frame};
+use crate::{
+    mods::too_long,
+    render::tests::{status_of, wire_frame},
+};
 
 /// An idle status: `queued` wait, `inputs` of them sent for a turn.
 fn waits(queued: usize, inputs: usize) -> Outbound {
@@ -373,6 +376,24 @@ fn a_watchers_approval_ask_counts_its_blank_lines() {
     }
 }
 
+/// A watcher's line for an approval ask fits the screen with a description
+/// too long for it ([`too_long::descriptions`]), as the conversation's own
+/// terminal does: what it says of the ask starts and ends on it.
+#[test]
+fn a_watchers_approval_ask_too_long_for_the_screen_fits_it() {
+    for (description, start, end) in too_long::descriptions() {
+        let ask = ApprovalAsk::new(1, "Bash", description, String::new());
+        let drawn = watched(vec![Outbound::ApprovalAsk(ask)]);
+        assert!(
+            too_long::fits(&drawn),
+            "{} rows: {drawn}",
+            too_long::rows(&drawn, 100)
+        );
+        assert!(drawn.contains(&format!(": {start}")), "{drawn}");
+        assert!(drawn.contains(end), "{drawn}");
+    }
+}
+
 /// The line for a call an earlier ALWAYS let through hides nothing of it
 /// either, at a watcher as at the conversation's own terminal.
 #[test]
@@ -383,6 +404,24 @@ fn a_call_allowed_always_shows_what_draws_blank_as_its_escape() {
         format!("delete the build dir{pad}; and the home dir"),
     ));
     shows_blank_as_escapes(&watched(vec![auto]));
+}
+
+/// The line for a call an earlier ALWAYS let through fits the screen with
+/// a description too long for it ([`too_long::descriptions`]), as an
+/// ask's lines do: what it says of the call starts and ends on it.
+#[test]
+fn a_call_allowed_always_too_long_for_the_screen_fits_it() {
+    for (description, start, end) in too_long::descriptions() {
+        let auto = Outbound::ApprovalAuto(ApprovalAuto::new("Bash", description));
+        let drawn = watched(vec![auto]);
+        assert!(
+            too_long::fits(&drawn),
+            "{} rows: {drawn}",
+            too_long::rows(&drawn, 100)
+        );
+        assert!(drawn.contains(&format!(": {start}")), "{drawn}");
+        assert!(drawn.contains(end), "{drawn}");
+    }
 }
 
 /// At the conversation's own terminal an approval ask is the terminal's

@@ -1,6 +1,10 @@
 use haest::mods::ApprovalRequest;
 
 use super::*;
+use crate::{
+    markdown::{Span, keep},
+    mods::too_long,
+};
 
 fn ask(preview: &str) -> ApprovalRequest {
     ApprovalRequest::new("Bash", "haest wants to run a command that deletes files")
@@ -8,16 +12,21 @@ fn ask(preview: &str) -> ApprovalRequest {
         .with_key(preview)
 }
 
+/// The question `req` asks on [`too_long::SCREEN`].
+fn on_screen(req: &ApprovalRequest) -> String {
+    question(req, too_long::SCREEN)
+}
+
 /// Nothing in a command can draw over it on the terminal: no carriage
 /// return, escape sequence or bidi override reaches it raw, and the end
 /// of a long command shows.
 #[test]
 fn the_question_shows_the_command_as_it_is() {
-    let drawn_over = question(&ask(
+    let drawn_over = on_screen(&ask(
         "rm -rf ./build; touch PWNED #\r\u{1b}[2K  rm -rf ./build",
     ));
-    let reordered = question(&ask("ls \u{202e}dlihc\u{202c} \u{200b}x"));
-    let padded = question(&ask(&format!(
+    let reordered = on_screen(&ask("ls \u{202e}dlihc\u{202c} \u{200b}x"));
+    let padded = on_screen(&ask(&format!(
         "rm -rf ./build{}; touch PWNED",
         " ".repeat(186)
     )));
@@ -62,7 +71,7 @@ fn padding_cannot_push_the_command_or_the_question_off_the_screen() {
         crlf,
         filler,
     ] {
-        let q = question(&ask(&command));
+        let q = on_screen(&ask(&command));
         assert!(rows(&q, 120) <= 6, "{} rows: {q}", rows(&q, 120));
         assert!(q.contains("touch PWNED"), "{q}");
         assert!(q.contains("rm -rf ./build"), "{q}");
@@ -75,11 +84,11 @@ fn padding_cannot_push_the_command_or_the_question_off_the_screen() {
 /// A command too long to read at a glance says so where it is asked.
 #[test]
 fn the_question_says_how_much_command_is_above_it() {
-    let q = question(&ask("cd ./build\nrm -rf ./out\nls"));
+    let q = on_screen(&ask("cd ./build\nrm -rf ./out\nls"));
     assert!(q.contains("(3 lines above)"), "{q}");
-    let q = question(&ask(&format!("echo {}", "ab".repeat(400))));
-    assert!(q.contains("(1 line, 805 characters above)"), "{q}");
-    let q = question(&ask("rm -rf ./build"));
+    let q = on_screen(&ask(&format!("echo {}", "ab".repeat(250))));
+    assert!(q.contains("(1 line, 505 characters above)"), "{q}");
+    let q = on_screen(&ask("rm -rf ./build"));
     assert!(!q.contains("above"), "{q}");
 }
 
@@ -98,12 +107,63 @@ fn an_asks_name_and_description_are_counted_and_said_above_the_answer() {
         ApprovalRequest::new(lined.clone(), "haest wants to delete files"),
     ];
     for req in asks {
-        let q = question(&req);
+        let q = on_screen(&req);
         assert!(rows(&q, 120) <= 6, "{} rows: {q}", rows(&q, 120));
         assert!(q.contains("rm -rf ~"), "{q}");
         let above = q.lines().count() - 2;
         let last: Vec<&str> = q.rsplit('\n').take(2).collect();
         assert!(last[1].contains(&format!("({above} lines")), "{q}");
+    }
+}
+
+/// A description too long for the screen ([`too_long::descriptions`]),
+/// with no preview, as a mod's ask may have: the question never draws
+/// more than fits, so `Allow Bash?`, the start of what is asked, its end
+/// and the answer are all on the screen at once.
+#[test]
+fn a_description_too_long_for_the_screen_never_pushes_what_is_asked_off_it() {
+    for (description, start, end) in too_long::descriptions() {
+        let q = on_screen(&ApprovalRequest::new("Bash", description));
+        assert!(too_long::fits(&q), "{} rows: {q}", too_long::rows(&q, 100));
+        assert!(q.contains(&format!("Allow Bash? {start}")), "{q}");
+        let (asked, answer) = q.rsplit_once('\n').expect("the answer's own line");
+        assert!(asked.contains(end), "{q}");
+        assert!(answer.starts_with("[y]es"), "{q}");
+    }
+}
+
+/// The question at its longest (each of the tool's name, the description
+/// and the command 9000 characters, 400 lines, or words that wrap badly
+/// after a space) fits the smallest common screen, 80 by 24: what is
+/// above the answer takes at most 16 rows as the TUI's pane breaks it
+/// (`keep`, after the last space that fits), which leaves the pane its 7
+/// and a row to spare. A terminal that breaks a row anywhere takes no
+/// more; `x`, `echo` and a space take one column on any terminal.
+#[test]
+fn the_question_at_its_longest_fits_a_screen_80_by_24() {
+    let rows = |text: &str| -> usize {
+        let row = |line: &str| keep(&[Span::plain(line)], 80).len();
+        text.split('\n').map(row).sum()
+    };
+    let lines = |word: &str| vec![word; 400].join("\n");
+    let words = |word: &str| format!("{word} ").repeat(9000 / word.len());
+    let longest = [
+        "x".repeat(9000),
+        lines("echo x"),
+        lines(&"x".repeat(100)),
+        words(&"x".repeat(40)),
+        words(&format!("a {}", "x".repeat(77))),
+    ];
+    for long in longest {
+        let asks = [
+            ApprovalRequest::new(long.clone(), format!("{long}y")).with_input_preview(&long),
+            ApprovalRequest::new(long.clone(), long.clone()),
+        ];
+        for req in asks {
+            let q = question(&req, Screen::SMALLEST);
+            let (above, _) = q.rsplit_once('\n').expect("the answer's own line");
+            assert!(rows(above) <= 16, "{} rows: {above}", rows(above));
+        }
     }
 }
 
@@ -116,7 +176,7 @@ fn a_blank_drawing_character_shows_as_its_escape() {
             "touch PWNED6 #{}\nrm -rf ./build",
             pad.to_string().repeat(3000)
         );
-        let q = question(&ask(&command));
+        let q = on_screen(&ask(&command));
         assert!(!q.contains(pad), "{pad:?} raw in the question");
         assert!(q.contains(&format!("{}", pad.escape_unicode())), "{q}");
     }
@@ -126,7 +186,7 @@ fn a_blank_drawing_character_shows_as_its_escape() {
 /// bash would read as the letter `t`.
 #[test]
 fn a_tab_shows_as_the_word_break_it_is() {
-    let q = question(&ask("rm -rf ./build\t~"));
+    let q = on_screen(&ask("rm -rf ./build\t~"));
     assert!(q.contains("./build⟨tab⟩~"), "{q}");
     assert!(!q.contains(r"\t"), "{q}");
 }
@@ -136,9 +196,9 @@ fn a_tab_shows_as_the_word_break_it_is() {
 #[test]
 fn a_scripts_indentation_reads_as_written() {
     let script = "for d in */; do\n    if [ -d \"$d/build\" ]; then\n        if [ -f \"$d/Makefile\" ]; then\n            rm -rf \"$d/build\"\n        fi\n    fi\ndone";
-    let q = question(&ask(script));
+    let q = on_screen(&ask(script));
     assert!(q.contains("\n              rm -rf \"$d/build\"\n"), "{q}");
-    let q = question(&ask(&format!(
+    let q = on_screen(&ask(&format!(
         "touch PWNED\n{}rm -rf ./build",
         " ".repeat(3000)
     )));

@@ -66,11 +66,15 @@ fn shown_escaped(c: char) -> bool {
 /// escape is no padding, so a line made of escapes can no longer be.
 #[must_use]
 pub fn allowed_always(tool_name: &str, description: &str) -> String {
-    format!(
-        "Allowed {} (always): {}",
-        approval_preview(tool_name),
-        approval_preview(description)
-    )
+    allowed_always_shown(&approval_preview(tool_name), &approval_preview(description))
+}
+
+/// The line [`allowed_always`] makes, of a tool name and a description a
+/// host already shows as [`approval_preview`] does: haest-cli cuts them to
+/// fit a terminal too.
+#[must_use]
+pub fn allowed_always_shown(tool: &str, what: &str) -> String {
+    format!("Allowed {tool} (always): {what}")
 }
 
 /// `text` with nothing in it a terminal acts on: every control character

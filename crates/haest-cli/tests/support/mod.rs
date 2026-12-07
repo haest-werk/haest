@@ -124,17 +124,42 @@ impl Home {
     }
 }
 
-/// A mod that asks before every call with a tool name, a description and
-/// an empty preview, as a JS mod's `haest.ask` may: its description is
-/// `rm -rf ~`, 299 blank lines, then `ls`. The call runs only if the human
+/// A mod that asks before every call with the tool name `Bash`, the
+/// description the JavaScript expression `description` makes and an empty
+/// preview, as a JS mod's `haest.ask` may. The call runs only if the human
 /// allows it.
-pub(crate) const LINED_ASK: &str = "export default function (haest) {
-  haest.on('tool.before', async (call, ctx) => {
-    const req = { toolName: 'Bash', description: 'rm -rf ~' + '\\n'.repeat(300) + 'ls', inputPreview: '' }
-    return (await haest.ask(req, ctx.signal)) === 'allow' ? undefined : { deny: 'not allowed' }
-  })
+pub(crate) fn asking(description: &str) -> String {
+    format!(
+        "export default function (haest) {{
+  haest.on('tool.before', async (call, ctx) => {{
+    const req = {{ toolName: 'Bash', description: {description}, inputPreview: '' }}
+    return (await haest.ask(req, ctx.signal)) === 'allow' ? undefined : {{ deny: 'not allowed' }}
+  }})
+}}
+"
+    )
 }
-";
+
+/// Descriptions for [`asking`] that would push what is asked off a screen
+/// 100 by 60 if drawn whole, as JavaScript, each with its start and its
+/// end as drawn: `rm -rf ~`, 299 blank lines and `ls`; `rm -rf ~ #`, 1000
+/// runs of 8 spaces and a braille dot (padding no count catches), and
+/// ` && ls`; `x` 9000 times; and U+302E 3000 times, a mark a terminal
+/// draws in two columns that `unicode-width` measures in none.
+pub(crate) const TOO_LONG: [(&str, &str, &str); 4] = [
+    (r"'rm -rf ~' + '\n'.repeat(300) + 'ls'", "rm -rf ~", "ls"),
+    (
+        r"'rm -rf ~ #' + '        ⠁'.repeat(1000) + ' && ls'",
+        "rm -rf ~ #",
+        "&& ls",
+    ),
+    (r"'x'.repeat(9000)", "xxxx", "xxxx"),
+    (
+        r"'〮'.repeat(3000)",
+        r"⟨3000 × \u{302e}⟩",
+        r"⟨3000 × \u{302e}⟩",
+    ),
+];
 
 impl Drop for Home {
     fn drop(&mut self) {

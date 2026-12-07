@@ -1,21 +1,19 @@
 //! An approval asked on the terminal: the command as it runs, with nothing in
-//! it that can hide part of it ([`approval_preview`]), then what is asked,
-//! last.
+//! it that can hide part of it and cut to fit the screen ([`parts`]), then
+//! what is asked, last.
 
-use haest::{
-    mods::{ApprovalRequest, approval_preview},
-    wire::AskKind,
-};
+use haest::{mods::ApprovalRequest, wire::AskKind};
 
+use super::shown::{Screen, parts};
 use crate::render::Asked;
 
 /// A command longer than this many characters is counted where it is asked.
 const LONG: usize = 500;
 
 /// The command, then what is asked, last, right above the answer: the screen
-/// always shows what is asked, and how much command is above it.
-pub(super) fn question(req: &ApprovalRequest) -> String {
-    format!("{}\n[y]es / [a]lways / [N]o: ", asked(req))
+/// `on` always shows what is asked, and how much command is above it.
+pub(super) fn question(req: &ApprovalRequest, on: Screen) -> String {
+    format!("{}\n[y]es / [a]lways / [N]o: ", asked(req, on))
 }
 
 /// What the terminal's status says while [`question`] waits: an approval,
@@ -29,20 +27,16 @@ pub(super) fn waits(req: &ApprovalRequest) -> Asked {
     }
 }
 
-/// What [`question`] asks, without the answers it takes: the command (when
-/// the call has one beside its description), then `Allow <tool>? <what>`,
-/// each [`approval_preview`], since a mod writes all three and each may hold
-/// the command. Its last line says how much of it is above, when that is
+/// What [`question`] asks on `on`, without the answers it takes: the
+/// command (when the call has one beside its description), then
+/// `Allow <tool>? <what>`, each cut to its share of the screen
+/// ([`parts`]), since a mod writes all three and each may hold the
+/// command: what is asked, its start and its end, is on the screen however
+/// long they are. Its last line says how much of it is above, when that is
 /// more than one short line.
-fn asked(req: &ApprovalRequest) -> String {
-    let asked = format!(
-        "Allow {}? {}",
-        approval_preview(&req.tool_name),
-        approval_preview(&req.description)
-    );
-    let preview = req.input_preview.trim();
-    let command = (!preview.is_empty() && preview != req.description.trim())
-        .then(|| approval_preview(preview));
+fn asked(req: &ApprovalRequest, on: Screen) -> String {
+    let (command, name, what) = parts(req, on);
+    let asked = format!("Allow {name}? {what}");
     let whole = match &command {
         Some(command) => format!("{command}\n{asked}"),
         None => asked.clone(),
