@@ -1,12 +1,12 @@
-//! When a turn's wall-clock cap is reached, on the host's clock: the loop
-//! races a running step against it (`agent/turn/in_time.rs`), so a model
-//! call or a tool call that runs across the cap is cut there, not at the
-//! next step boundary.
+//! A turn's wall-clock cap, on the host's clock: what is left of it, its
+//! gauge, and when it is reached. The loop races a running step against
+//! that (`agent/turn/in_time.rs`), so a model call or a tool call that runs
+//! across the cap is cut there, not at the next step boundary.
 
 use std::time::Duration;
 
-use super::{Stop, TurnGuard};
-use crate::{caps::TurnCaps, deps::ClockRef};
+use super::{Gauge, Stop, TurnGuard};
+use crate::{caps::TurnCaps, deps::ClockRef, threshold::minutes};
 
 /// The longest one wait sleeps before it reads the host's clock again: a
 /// sleep counts on the machine's monotonic clock, which stops while the
@@ -46,6 +46,29 @@ impl Deadline {
 }
 
 impl TurnGuard {
+    /// What is left of the turn's wall-clock cap now; None when uncapped.
+    pub(crate) fn time_left(&self, caps: Option<&TurnCaps>) -> Option<Duration> {
+        let cap = caps?.max_turn_time;
+        let elapsed = self.clock.now_ms().saturating_sub(self.started);
+        (!cap.is_zero()).then(|| cap.saturating_sub(Duration::from_millis(elapsed)))
+    }
+
+    /// The wall-clock cap, on the host's clock.
+    pub(super) fn time_gauge(&self, l: &TurnCaps) -> Gauge {
+        let elapsed = self.clock.now_ms().saturating_sub(self.started) as f64;
+        let cap = l.max_turn_time.as_millis() as f64;
+        Gauge {
+            used: elapsed,
+            cap,
+            stop: format!(
+                "it ran for {}, the cap is {}.",
+                minutes(elapsed / 1000.0),
+                minutes(cap / 1000.0)
+            ),
+            limit: l.time_limit(),
+        }
+    }
+
     /// When the turn's time cap under `caps` is reached; None when uncapped.
     pub(crate) fn deadline(&self, caps: &TurnCaps) -> Option<Deadline> {
         let cap = caps.max_turn_time;

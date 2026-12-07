@@ -27,17 +27,18 @@
 //! through a [`TurnCapsSource`](crate::caps::TurnCapsSource) and never drives the guard itself.
 
 mod deadline;
+mod repeats;
 mod signature;
 mod state;
 #[cfg(test)]
 mod tests;
 mod turn_site;
 
-use std::{collections::HashSet, time::Duration};
+use std::collections::HashSet;
 
 pub(crate) use deadline::Deadline;
+use repeats::Repeat;
 pub(crate) use signature::canonical_object;
-use signature::signature;
 pub(crate) use turn_site::SharedWatch;
 
 use crate::{
@@ -47,7 +48,7 @@ use crate::{
     ledger::Ledger,
     messages::{StopReason, ToolCall, Usage, dollars},
     remedy::{Limit, Remedies},
-    threshold::{NUDGE_SHARE, WAY_OUT, minutes},
+    threshold::WAY_OUT,
     tool::ToolOutput,
 };
 
@@ -61,12 +62,6 @@ struct Gauge {
     stop: String,
     /// Which cap, for the host's remedy at the stop.
     limit: Limit,
-}
-
-struct Repeat {
-    key: u64,
-    name: String,
-    count: u64,
 }
 
 /// Why a turn may not go on: what the human and the model read, and the cap
@@ -151,15 +146,7 @@ impl TurnGuard {
             self.charge(&Usage::default().with_cost_usd(c));
         }
         self.turn.answered(out);
-        let key = signature(call, out);
-        match self.repeats.iter_mut().find(|r| r.key == key) {
-            Some(r) => r.count = r.count.saturating_add(1),
-            None => self.repeats.push(Repeat {
-                key,
-                name: call.name.clone(),
-                count: 1,
-            }),
-        }
+        self.count_repeat(call, out);
         let result_tokens = text_tokens(out.content.chars().count());
         self.next_request_tokens = self.next_request_tokens.saturating_add(result_tokens);
     }
@@ -217,13 +204,6 @@ impl TurnGuard {
         })
     }
 
-    /// What is left of the turn's wall-clock cap now; None when uncapped.
-    pub(crate) fn time_left(&self, caps: Option<&TurnCaps>) -> Option<Duration> {
-        let cap = caps?.max_turn_time;
-        let elapsed = self.clock.now_ms().saturating_sub(self.started);
-        (!cap.is_zero()).then(|| cap.saturating_sub(Duration::from_millis(elapsed)))
-    }
-
     /// Tokens one more tool result may add before the next request is refused by
     /// `too_big`; None when uncapped.
     pub(crate) fn room(&self, caps: Option<&TurnCaps>) -> Option<u64> {
@@ -269,50 +249,5 @@ impl TurnGuard {
             },
         ]);
         out
-    }
-
-    /// The wall-clock cap, on the host's clock.
-    fn time_gauge(&self, l: &TurnCaps) -> Gauge {
-        let elapsed = self.clock.now_ms().saturating_sub(self.started) as f64;
-        let cap = l.max_turn_time.as_millis() as f64;
-        Gauge {
-            used: elapsed,
-            cap,
-            stop: format!(
-                "it ran for {}, the cap is {}.",
-                minutes(elapsed / 1000.0),
-                minutes(cap / 1000.0)
-            ),
-            limit: l.time_limit(),
-        }
-    }
-
-    fn repeat_gauges(&self, cap: u32) -> Vec<Gauge> {
-        self.repeats
-            .iter()
-            .map(|Repeat { name, count, .. }| Gauge {
-                used: *count as f64,
-                cap: f64::from(cap),
-                stop: format!("{name} was called {count} times with identical input and returned the identical result each time -- haest was stuck in a loop (the cap is {cap} repeats)."),
-                limit: Limit::Repeats(cap),
-            })
-            .collect()
-    }
-
-    /// Each repeat at half its cap (at least two calls), once per turn.
-    fn repeat_nudges(&mut self, caps: Option<&TurnCaps>) -> Vec<String> {
-        let Some(cap) = caps.map(|c| c.max_repeats).filter(|cap| *cap > 0) else {
-            return Vec::new();
-        };
-        let nudge_at = (f64::from(cap) * NUDGE_SHARE).ceil().max(2.0);
-        let due = self
-            .repeats
-            .iter()
-            .filter(|r| r.count as f64 >= nudge_at && !self.nudged.contains(&r.key));
-        let due: Vec<(u64, String)> = due
-            .map(|Repeat { key, name, count }| (*key, format!("You have called {name} with identical input {count} times this turn and got the identical result every time -- you look stuck in a loop, and calling it again will not change the answer. At {cap} repeats the turn is stopped.")))
-            .collect();
-        self.nudged.extend(due.iter().map(|(key, _)| *key));
-        due.into_iter().map(|(_, text)| text).collect()
     }
 }
