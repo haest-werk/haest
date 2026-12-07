@@ -172,6 +172,16 @@ pub fn heading(called: &str, part: &Part) -> String {
     }
 }
 
+/// The rows [`heading`] of `part`, the part of an ask `called`, takes on a
+/// screen `cols` wide: one, or more on a screen narrower than it
+/// (`⟨the whole tool name, 2 lines⟩` takes 2 below 30 columns), its rows
+/// breaking after the last space that fits, as the TUI's pane breaks
+/// them.
+#[must_use]
+pub fn heading_rows(called: &str, part: &Part, cols: usize) -> usize {
+    drawn_rows(&heading(called, part), cols, 0, 0)
+}
+
 /// `text`, a command an ask holds, as it goes on lines of its own (above
 /// what the question asks, or under a line about the ask), in at most
 /// `rows` rows `cols` wide: as written ([`shown`]), each line after the

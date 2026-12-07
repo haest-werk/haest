@@ -98,12 +98,41 @@ fn numbered_rows_keep_to_their_rows_in_the_pane() {
     }
 }
 
+/// A line about an ask keeps its parts and their headings to [`ABOUT`]
+/// rows, on a screen as narrow as 25 columns too, where a heading takes 2:
+/// all its rows but the line's own. With the tool's name, the description
+/// and the command each 9000 characters, and with a name of 2 lines,
+/// whole. (At 20 columns a part's count alone takes 3 rows, more than a
+/// part may be given there.)
+#[test]
+fn a_line_about_an_ask_keeps_its_parts_and_headings_to_their_rows() {
+    let long = |at: &str| format!("{at}0{}{at}9", "x".repeat(9000));
+    let reqs = [
+        ApprovalRequest::new(long("N"), long("D")).with_input_preview(long("C")),
+        ApprovalRequest::new(long("N"), long("D")),
+        ApprovalRequest::new("/w/x\ny.js", long("D")).with_input_preview(long("C")),
+    ];
+    let line = About {
+        lead: "Denied ",
+        mid: ": ",
+        tail: " -- approval needed.",
+    };
+    for cols in [80, 40, 29, 25] {
+        for req in &reqs {
+            let drawn = about(req, &line, cols);
+            let (_, parts) = drawn.split_once('\n').expect("parts under the line");
+            let rows = too_long::rows(parts, cols);
+            assert!(rows <= ABOUT, "{rows} rows on {cols} columns:\n{drawn}");
+        }
+    }
+}
+
 /// The question takes its rows from the screen: all but what is around
 /// it, and never fewer than [`FEWEST`].
 #[test]
 fn the_parts_take_the_rows_the_screen_has_to_spare() {
-    assert_eq!(Screen::SMALLEST.parts(), 15);
-    assert_eq!(Screen::new(100, 60).parts(), 51);
+    assert_eq!(Screen::SMALLEST.parts(), 16);
+    assert_eq!(Screen::new(100, 60).parts(), 52);
     assert_eq!(Screen::new(40, 10).parts(), FEWEST);
     assert_eq!(Screen::new(0, 0), Screen::SMALLEST);
 }

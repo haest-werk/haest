@@ -162,6 +162,31 @@ fn the_question_at_its_longest_fits_a_screen_80_by_24() {
     }
 }
 
+/// What fits keeps to the rows the screen gives the question, a heading's
+/// too, which takes 2 on a screen narrower than it (`⟨the tool name, 1
+/// line, cut⟩` below 30 columns): on a screen 24 rows tall, 16 rows, all
+/// but the pane's 7 and a row to spare. With the tool's name, the
+/// description and the command each 9000 characters, and with a name of
+/// 2 lines, whole, under `⟨the whole tool name, 2 lines⟩`.
+#[test]
+fn what_fits_keeps_to_the_screens_rows_with_its_headings() {
+    let long = |at: &str| format!("{at}0{}{at}9", "x".repeat(9000));
+    let reqs = [
+        ApprovalRequest::new(long("N"), long("D")).with_input_preview(long("C")),
+        ApprovalRequest::new(long("N"), long("D")),
+        ApprovalRequest::new("/w/x\ny.js", long("D")).with_input_preview(long("C")),
+    ];
+    for cols in [80, 40, 29, 25, 20] {
+        let on = Screen::new(cols, 24);
+        for req in &reqs {
+            let fit = Parts::fit(req, on, &Parts::whole(req, on));
+            let drawn = drawn(&fit);
+            let rows = too_long::rows(&drawn, cols);
+            assert!(rows <= 16, "{rows} rows on {cols} columns:\n{drawn}");
+        }
+    }
+}
+
 /// What is above the answer, and what of it the last `rows` rows of a
 /// screen `cols` wide show once it is drawn.
 fn on_the_screen(q: &str, cols: usize, rows: usize) -> (&str, &str) {

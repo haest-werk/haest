@@ -220,6 +220,24 @@ fn too_few_rows_keep_the_start_then_the_count_alone() {
     }
 }
 
+/// A heading takes one row on a screen it fits, and the rows it wraps to
+/// on one narrower, at least as many as a terminal takes:
+/// `⟨the whole tool name, 2 lines⟩` takes one at 80 columns and 2 at 20.
+#[test]
+fn a_heading_takes_the_rows_it_wraps_to() {
+    let name = block("/w/x\ny.js", 9, COLS, Above::Nothing);
+    assert_eq!(
+        heading("tool name", &name),
+        "⟨the whole tool name, 2 lines⟩"
+    );
+    for (cols, taken) in [(COLS, 1), (40, 1), (20, 2)] {
+        let rows = heading_rows("tool name", &name, cols);
+        assert_eq!(rows, taken, "{cols} columns");
+        let terminal = terminal_rows(&heading("tool name", &name), cols).len();
+        assert!(rows >= terminal, "{rows} < {terminal} at {cols} columns");
+    }
+}
+
 /// A count says whether what it leaves out is drawn above it, all of it
 /// or some (and then how much is shown nowhere here), or not at all.
 #[test]

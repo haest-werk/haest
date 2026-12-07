@@ -31,7 +31,7 @@ use haest::mods::{
     __private::{
         shown::{
             self as drawn, ABOUT_COLS, ALLOWED, About, Above, Part, block, columns, heading,
-            numbered, shown, spare,
+            heading_rows, numbered, shown, spare,
         },
         text::command_beside,
     },
@@ -70,13 +70,12 @@ impl Screen {
         self.cols
     }
 
-    /// The rows an ask's parts take at most in the question on it: all but
-    /// the TUI's pane (7 rows while it asks), a row to spare, and the row
-    /// the `?` after the tool's name may push its last word to, which the
-    /// name's heading takes when the name goes on lines of its own
-    /// ([`named`]); on a screen too short for that, [`FEWEST`].
+    /// The rows an ask's parts take at most in the question on it, with
+    /// what goes around a tool's name on lines of its own (its heading,
+    /// and `Allow it?`): all but the TUI's pane (7 rows while it asks) and
+    /// a row to spare; on a screen too short for that, [`FEWEST`].
     const fn parts(self) -> usize {
-        let rows = self.rows.saturating_sub(9);
+        let rows = self.rows.saturating_sub(8);
         if rows < FEWEST { FEWEST } else { rows }
     }
 }
@@ -108,7 +107,7 @@ const WHOLE: Caps = Caps {
     beside: 100,
 };
 
-/// The rows a line about an ask gives its parts: what
+/// The rows a line about an ask gives its parts, and their headings: what
 /// [`Screen::SMALLEST`] has for the question's, less 3 for the line's own
 /// words around them.
 const ABOUT: usize = Screen::SMALLEST.parts() - 3;
@@ -209,10 +208,12 @@ enum How<'w> {
 
 /// `req`'s parts in `rows` rows `cols` wide: its tool's name first (at most
 /// `caps.name` rows), then its description (at most `caps.beside` rows
-/// beside a command), then its command in the rows left. Each keeps a row
-/// for every part after it, so on a screen too short for them a part may
-/// be its count alone. `how`: under a line about the ask, whole, or what
-/// fits under the ask drawn whole, which its counts say.
+/// beside a command), then its command in the rows left. A heading over a
+/// part on lines of its own takes its rows ([`heading_rows`]) from them
+/// too, and so does `Allow it?` in the question. Each keeps a row for
+/// every part after it, so on a screen too short for them a part may be
+/// its count alone. `how`: under a line about the ask, whole, or what fits
+/// under the ask drawn whole, which its counts say.
 fn layout(req: &ApprovalRequest, cols: usize, rows: usize, caps: Caps, how: How<'_>) -> Parts {
     let command = command_beside(&req.input_preview, &req.description);
     let (name_above, what_above, command_above) = match how {
@@ -236,25 +237,35 @@ fn layout(req: &ApprovalRequest, cols: usize, rows: usize, caps: Caps, how: How<
             .name(tool, cols)
             .unwrap_or_else(|| block(tool, name_rows, cols, name_above)),
     };
-    // A name on lines of its own takes a row more: under a line about the
-    // ask, its heading's; in the question, the row `Allow it?` asks on
-    // (its heading takes the row `Screen::parts` keeps for the `?`).
-    let more = usize::from(!matches!(how, How::Whole) && name.own_rows());
+    // A name on lines of its own takes its heading's rows more, and in
+    // the question the row `Allow it?` asks on.
+    let more = match how {
+        _ if !name.own_rows() => 0,
+        How::Whole => 0,
+        How::Fit(_) => heading_rows("tool name", &name, cols) + 1,
+        How::About(_) => heading_rows("tool name", &name, cols),
+    };
     left = left.saturating_sub(name.rows() + more).max(later);
     let what_rows = match command {
         Some(_) => caps.beside.min(left - 1),
         None => left,
     };
     let description = &req.description;
-    let what = match how {
-        How::Whole => numbered(description, what_rows, cols, what_above),
-        How::Fit(_) => described(description, what_rows, cols, &name, what_above),
-        How::About(line) => line
-            .what(&name, description, cols)
-            .unwrap_or_else(|| block(description, what_rows, cols, what_above)),
+    // A description under a line about the ask takes its heading's rows
+    // of its own.
+    let (what, more) = match how {
+        How::Whole => (numbered(description, what_rows, cols, what_above), 0),
+        How::Fit(_) => (
+            described(description, what_rows, cols, &name, what_above),
+            0,
+        ),
+        How::About(line) => match line.what(&name, description, cols) {
+            Some(what) => (what, 0),
+            None => headed("description", what_rows, cols, |rows| {
+                block(description, rows, cols, what_above)
+            }),
+        },
     };
-    // And so does a description under a line about the ask: its heading.
-    let more = usize::from(matches!(how, How::About(_)) && what.own_rows());
     left = left.saturating_sub(what.rows() + more).max(1);
     let command = command.map(|c| match how {
         How::Whole => numbered(c, left, cols, command_above),
@@ -265,6 +276,23 @@ fn layout(req: &ApprovalRequest, cols: usize, rows: usize, caps: Caps, how: How<
         name,
         what,
     }
+}
+
+/// A part on lines of its own under its heading, `called`, in at most
+/// `rows` rows `cols` wide, heading and all: the part `draw` draws in the
+/// rows its heading leaves, and the rows its heading takes. A heading
+/// takes one row, or more on a screen narrower than it ([`heading_rows`]);
+/// cut, it is shorter than whole, so the part drawn again in the rows a
+/// longer one leaves never has a heading that takes more.
+fn headed(called: &str, rows: usize, cols: usize, draw: impl Fn(usize) -> Part) -> (Part, usize) {
+    let part = draw(rows.saturating_sub(1).max(1));
+    let taken = heading_rows(called, &part, cols);
+    if taken <= 1 {
+        return (part, taken);
+    }
+    let part = draw(rows.saturating_sub(taken).max(1));
+    let taken = heading_rows(called, &part, cols);
+    (part, taken)
 }
 
 /// `text`, an ask's tool name, as the question draws it, in at most `rows`

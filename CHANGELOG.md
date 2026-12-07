@@ -1977,20 +1977,19 @@ terminal's question apart from an approval (Fixes, below).
   says so in its heading (`⟨the command, 5000 lines, cut⟩`), and the
   count of what fits says how much of what it leaves out is shown
   nowhere here (`⟨4988 more lines, 68740 characters, all but 4503 shown
-  above⟩`). The question takes its rows
-  from the size of the terminal it is asked on, when it is asked: all
-  but 9 (the pane's 7, a row to spare and the row the `?` may push the
-  tool's name to), 3 at least. The tool's name takes 4 of them at most,
-  a description beside a command 4 at most and only those it fills, and
-  the command the rest; a count that wraps on a narrow screen is
-  measured, and on a screen too short for a start, a count and an end a
-  part keeps its start and its count, then its count alone. The
-  `(N lines above)` after what is asked is gone: the count says how long
-  the command is. The lines about an ask are laid out for the width of
-  the terminal that draws them, 80 columns at most, in the rows 80 by
-  24 gives them, and what they leave out shows nowhere. U+302E, U+302F,
-  U+16FF0 and U+16FF1 now show as their escapes, so a run of them is
-  counted (docs/limitations.md).
+  above⟩`). The question takes its rows from the size of the terminal
+  it is asked on, when it is asked: all but 8 (the pane's 7 and a row
+  to spare), 3 at least. The tool's name takes 4 of them at most, a
+  description beside a command 4 at most and only those it fills, and
+  the command the rest; a count, or a heading, that wraps on a narrow
+  screen is measured, and on a screen too short for a start, a count
+  and an end a part keeps its start and its count, then its count
+  alone. The `(N lines above)` after what is asked is gone: the count
+  says how long the command is. The lines about an ask are laid out
+  for the width of the terminal that draws them, 80 columns at most, in
+  the rows 80 by 24 gives them, and what they leave out shows nowhere.
+  U+302E, U+302F, U+16FF0 and U+16FF1 now show as their escapes, so a
+  run of them is counted (docs/limitations.md).
 - haest-cli: a command short enough for the screen, with a line too long
   for a row, was drawn as written, and the terminal wrapped that line so
   its own text started a row: a line of 78 `#` then `Allow Bash? …`, and
