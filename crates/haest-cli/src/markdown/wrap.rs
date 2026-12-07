@@ -17,7 +17,7 @@ mod tests;
 
 use std::ops::Range;
 
-pub(crate) use keep::keep;
+pub(crate) use keep::{keep, kept_rows};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::line::{self, BREAK, Line, Span};

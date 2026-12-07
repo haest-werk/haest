@@ -630,7 +630,12 @@ Approval asks:
   for a call an ALWAYS let through, reach them as a notice, text laid
   out for the asking terminal: on a narrower terminal there it wraps,
   and text the ask holds can start a row. A notice holds its text alone,
-  not the ask, so a peer cannot lay it out again.
+  not the ask, so a peer cannot lay it out again. Line mode draws a
+  notice as it came, the asking terminal's own too, so where haest's
+  words in one are wider than the terminal they wrap where it wraps,
+  inside a word (`--ap` / `provals=false`). The TUI's pane breaks them
+  at a space, and so does line mode the question and the lines it lays
+  out from an ask's frame.
   haest-gui and an editor number a command, and haest-acp lays out its
   line for a call an ALWAYS let through, for 80 columns, the width of a
   line about an ask, not for their window's width. haest-gui's own lines

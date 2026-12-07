@@ -5,13 +5,16 @@ use std::{io::Write, time::Instant};
 
 use haest::{
     LoopEvent,
-    mods::{__private::shown::About, ApprovalRequest},
+    mods::{
+        __private::shown::{ALLOWED, About},
+        ApprovalRequest,
+    },
     session::{Body, Frame},
     wire::{Answer, Answerer, Outbound, State, encode_line},
 };
 
 use super::{Level, Renderer, Tone, first_line};
-use crate::mods::{about, allowed};
+use crate::{markdown::kept_rows, mods::about};
 
 impl<O: Write, E: Write> Renderer<O, E> {
     /// One frame of the session's stream: in json mode its line as it is;
@@ -123,7 +126,7 @@ impl<O: Write, E: Write> Renderer<O, E> {
                     mid: ": ",
                     tail: &tail,
                 };
-                let line = about(&req, &line, (self.columns)());
+                let line = self.about_here(&req, &line);
                 self.notice(Level::Warning, &line);
             }
             (Outbound::ApprovalWithdrawn { ask }, _) if self.watching => {
@@ -134,7 +137,8 @@ impl<O: Write, E: Write> Renderer<O, E> {
             }
             (Outbound::ApprovalAuto(a), _) => {
                 let req = asked(&a.tool_name, &a.description, &a.preview);
-                self.notice(Level::Info, &allowed(&req, (self.columns)()));
+                let line = self.about_here(&req, &ALLOWED);
+                self.notice(Level::Info, &line);
             }
             (Outbound::SubagentStarted(s), Some(id)) => {
                 let (level, text) = self.agents.started(id, &s.name, &s.parent, &s.description);
@@ -193,6 +197,16 @@ impl<O: Write, E: Write> Renderer<O, E> {
             _ => "Another program answered it.",
         };
         self.notice(Level::Info, text);
+    }
+
+    /// `line` about `req`, laid out here for this terminal as it is now
+    /// ([`about`]), in the rows the TUI's pane draws it in ([`kept_rows`]):
+    /// haest's words wider than the terminal break at a space, never inside
+    /// a word. A line the asking process lays out goes into the stream as
+    /// a notice, for its own terminal, and is drawn as it came.
+    fn about_here(&self, req: &ApprovalRequest, line: &About<'_>) -> String {
+        let cols = (self.columns)();
+        kept_rows(&about(req, line, cols), cols).join("\n")
     }
 }
 

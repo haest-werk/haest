@@ -2034,7 +2034,11 @@ terminal's question apart from an approval (Fixes, below).
   process draws itself, that deny an ask, that say it waits there, and
   the one for a call an ALWAYS let through where peers may not answer,
   reach them as text laid out for the asking terminal
-  (docs/limitations.md).
+  (docs/limitations.md). In line mode the question, a watcher's line
+  and the line for a call an ALWAYS let through, drawn from its frame,
+  break haest's words wider than the terminal at a space, as the TUI's
+  pane does (`⟨3253 more characters, 78 line ends,` / `shown above⟩`),
+  never inside a word.
 - haest-cli, haest-acp and haest-gui: the lines about an ask showed its
   tool's name and description, never the command it held beside them:
   a watcher's line (`haest ctl events`, `haest attach`), the line that

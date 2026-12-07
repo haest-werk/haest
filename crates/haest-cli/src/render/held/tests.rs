@@ -9,9 +9,12 @@ use haest::{
 };
 use tokio::sync::oneshot::{self, error::TryRecvError};
 
-use crate::render::{
-    Asked, Level, Renderer,
-    tests::{read_result, turn_end, wire_frame},
+use crate::{
+    mods::too_long,
+    render::{
+        Asked, Level, Renderer,
+        tests::{read_result, turn_end, wire_frame},
+    },
 };
 
 /// Frame `seq` of the stream: the approval `text`.
@@ -276,4 +279,23 @@ fn a_watcher_ends_the_questions_line() {
         after.starts_with("\n\n") && after.contains("src/a.rs"),
         "{err:?}"
     );
+}
+
+/// On a terminal narrower than haest's own words in it (a part's heading,
+/// a count), the terminal's own question breaks them at a space, in the
+/// rows the TUI's pane draws it in, never inside a word (F28).
+#[test]
+fn a_question_breaks_haests_words_at_a_space() {
+    let question = "\
+⟨description, 3253 more characters, 78 line ends, shown above⟩
+  1 x
+Allow it?
+[y]es / [a]lways / [N]o: ";
+    let mut err = Vec::new();
+    {
+        let mut r = Renderer::new(Vec::new(), &mut err, false, false).err_columns(|| 30);
+        let _drawn = asking(&mut r, 1, question);
+        r.frame(&ask_frame(1, question), Instant::now());
+    }
+    too_long::rows_as_the_pane_draws(&String::from_utf8(err).unwrap(), 30);
 }

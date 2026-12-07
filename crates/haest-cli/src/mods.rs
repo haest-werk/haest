@@ -27,7 +27,8 @@ use haest::{
 };
 
 use self::question::{question, waits};
-pub(crate) use self::shown::{Screen, about, allowed};
+use self::shown::allowed;
+pub(crate) use self::shown::{Screen, about};
 use crate::{
     ask::NoTerminal,
     render::Asked,

@@ -11,7 +11,10 @@ use haest::{
 use tokio::sync::oneshot;
 
 use super::Held;
-use crate::render::{Asked, Renderer, Status, Tone, inert};
+use crate::{
+    markdown::kept_rows,
+    render::{Asked, Renderer, Status, Tone, inert},
+};
 
 /// The terminal's own question, from when it goes into the stream until it
 /// is answered or given up.
@@ -155,7 +158,11 @@ impl<O: Write, E: Write> Renderer<O, E> {
         } else {
             // After a block, a blank row first, as anything after one.
             self.space(false);
-            let text = self.paint(tone, &inert(&text));
+            // In the rows the pane draws it in: haest's words wider than
+            // the terminal (a heading, a count) break at a space there
+            // too, never inside a word. What the ask holds fits its rows.
+            let rows = kept_rows(&inert(&text), (self.columns)()).join("\n");
+            let text = self.paint(tone, &rows);
             let _ = write!(self.err, "{text}");
             let _ = self.err.flush();
         }

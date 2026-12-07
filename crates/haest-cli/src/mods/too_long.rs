@@ -4,7 +4,7 @@
 use unicode_width::UnicodeWidthChar;
 
 use super::Screen;
-use crate::markdown::{Span, keep};
+use crate::markdown::{Span, keep, kept_rows};
 
 /// Descriptions too long for any screen, and what must show of each where
 /// it is drawn: its start and its end. Padding no count catches (runs of 8
@@ -227,23 +227,26 @@ pub(crate) fn asked_and_answered(text: &str) -> (usize, usize) {
 
 /// How many rows of `text`, on a screen `cols` wide, start as a question
 /// does and as its answer does: the more of a terminal's rows
-/// ([`terminal_rows`]) and the TUI's pane's ([`pane_rows`]) that do.
+/// ([`terminal_rows`]) and the TUI's pane's ([`kept_rows`]) that do.
 pub(crate) fn asked_and_answered_on(text: &str, cols: usize) -> (usize, usize) {
     let starting =
         |rows: &[String], with: &str| rows.iter().filter(|r| r.starts_with(with)).count();
-    let [terminal, pane] = [terminal_rows(text, cols), pane_rows(text, cols)];
+    let [terminal, pane] = [terminal_rows(text, cols), kept_rows(text, cols)];
     let both = |with| starting(&terminal, with).max(starting(&pane, with));
     (both("Allow "), both("[y]es"))
 }
 
-/// The rows the TUI's pane `cols` wide draws `text` in (`keep`): each
-/// broken after the last space that fits, a row it breaks into starting
-/// at its first word.
-pub(crate) fn pane_rows(text: &str, cols: usize) -> Vec<String> {
-    let rows = text
-        .split('\n')
-        .flat_map(|line| keep(&[Span::plain(line)], cols));
-    rows.map(|row| row.text()).collect()
+/// `drawn`, what line mode wrote of a question or a line about an ask on
+/// a terminal `cols` wide, is in the rows the TUI's pane draws it in
+/// ([`kept_rows`]), none wider than the terminal, which so breaks none of
+/// them again: haest's words wider than a row break at a space, never
+/// inside a word.
+pub(crate) fn rows_as_the_pane_draws(drawn: &str, cols: usize) {
+    let drawn = drawn.trim_end_matches('\n');
+    let lines: Vec<String> = drawn.split('\n').map(str::to_owned).collect();
+    let why = format!("{cols} wide:\n{drawn}");
+    assert_eq!(terminal_rows(drawn, cols), lines, "a terminal wraps: {why}");
+    assert_eq!(kept_rows(drawn, cols), lines, "not the pane's: {why}");
 }
 
 /// The lines of the copy drawn whole above what fits in question `q`:

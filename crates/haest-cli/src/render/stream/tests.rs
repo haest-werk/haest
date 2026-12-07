@@ -473,6 +473,20 @@ fn no_line_a_watcher_draws_lets_a_part_that_fills_its_row_fake_a_question() {
     }
 }
 
+/// On a terminal narrower than haest's own words in them, a watcher's line
+/// for an approval ask (`Approval asked for what is below (ask 1)`) and the
+/// line for a call an earlier ALWAYS let through (`Allowed Bash (always)`)
+/// break those words at a space, in the rows the TUI's pane draws them in,
+/// never inside a word (F28).
+#[test]
+fn a_line_a_terminal_lays_out_about_an_ask_breaks_at_a_space() {
+    let asked = ApprovalAsk::new(1, "Bash", too_long::TIDY, String::new());
+    let auto = ApprovalAuto::new("Bash", too_long::TIDY);
+    for frame in [Outbound::ApprovalAsk(asked), Outbound::ApprovalAuto(auto)] {
+        too_long::rows_as_the_pane_draws(&watched_on(vec![frame], || 20), 20);
+    }
+}
+
 /// [`too_long::WIDTHS`], each as a renderer asks its terminal's width.
 const COLUMNS: [fn() -> usize; 5] = [|| 40, || 60, || 70, || 79, || 80];
 

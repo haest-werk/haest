@@ -39,6 +39,15 @@ pub(crate) fn keep(spans: &[Span], width: usize) -> Vec<Line> {
     kept.rows.into_iter().map(line).collect()
 }
 
+/// `text`, plain, in the rows [`keep`] cuts it into at `width` columns, a
+/// string each: the rows the TUI's pane draws a line of the renderer's in.
+pub(crate) fn kept_rows(text: &str, width: usize) -> Vec<String> {
+    keep(&[Span::plain(text)], width)
+        .iter()
+        .map(Line::text)
+        .collect()
+}
+
 /// The rows [`keep`] cuts, each character with the span it is in.
 #[derive(Default)]
 struct Kept {
