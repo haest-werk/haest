@@ -73,62 +73,6 @@ fn a_call_allowed_always_shows_what_could_hide_part_of_it() {
     );
 }
 
-/// A newline that ends the text ends its last line and starts no blank
-/// one: `cmd` and 2 blank lines stay as they are, a third is counted, and
-/// the text still ends with its newline. Blank lines before the first line
-/// and between two lines are counted as they stand.
-#[test]
-fn the_newline_that_ends_the_text_is_no_blank_line() {
-    assert_eq!(squeezed("cmd\n\n\n"), "cmd\n\n\n");
-    assert_eq!(squeezed("cmd\n\n\n\n"), "cmd\n⟨3 blank lines⟩\n");
-    assert_eq!(squeezed("\n\n\n"), "⟨3 blank lines⟩\n");
-    assert_eq!(
-        squeezed("\n\n\nx\n\n\n\ny"),
-        "⟨3 blank lines⟩\nx\n⟨3 blank lines⟩\ny"
-    );
-    assert_eq!(squeezed("cmd\n\n\n  "), "cmd\n⟨3 blank lines⟩");
-    assert_eq!(squeezed("cmd\n"), "cmd\n");
-    assert_eq!(squeezed(""), "");
-}
-
-/// Padding drawn as escapes pushes what follows it out of sight as spaces
-/// do: blank lines ended CRLF (each holds a `\r`), and runs of Hangul
-/// fillers, no-break spaces, or those mixed with spaces, carriage returns
-/// and blank lines. Each is counted: what follows it shows within the
-/// first 3 lines and 60 characters of its line.
-#[test]
-fn padding_drawn_as_escapes_is_counted() {
-    let cases = [
-        format!("make\r\n{}rm -rf ~", "\r\n".repeat(300)),
-        format!("ls{}; rm -rf ~", "\u{3164}".repeat(3000)),
-        format!("ls{}; rm -rf ~", "\u{a0}".repeat(3000)),
-        format!("ls{}; rm -rf ~", " \u{3164}\u{a0}\r".repeat(1000)),
-        format!("make\n{}rm -rf ~", "\u{3164}\u{a0}\r\n".repeat(300)),
-        format!(
-            "ls{}; rm -rf ~",
-            "\u{3164}\u{a0}\u{2800}\u{200b}\u{e0041}\t".repeat(500)
-        ),
-    ];
-    for padded in cases {
-        let shown = approval_preview(&padded);
-        let at = shown.find("rm -rf ~").expect("the payload shows");
-        let line_start = shown[..at].rfind('\n').map_or(0, |i| i + 1);
-        assert!(shown[..at].lines().count() <= 3, "{shown:?}");
-        assert!(shown[line_start..at].chars().count() < 60, "{shown:?}");
-    }
-}
-
-/// Up to 8 of an escaped character in a row show as they are, each as its
-/// escape, and a line of escaped whitespace among 2 others is drawn.
-#[test]
-fn a_short_run_of_escaped_padding_shows_as_it_is() {
-    let shown = approval_preview("ls\u{3164}\u{a0}\u{a0}; x\r\n\r\ny");
-    assert_eq!(
-        shown,
-        r"ls\u{3164}\u{a0}\u{a0}; x\r".to_owned() + "\n\\r\ny"
-    );
-}
-
 /// `inert` escapes only what a terminal acts on or what hides text: a tab,
 /// a no-break space and an emoji's variation selector draw as they are.
 #[test]

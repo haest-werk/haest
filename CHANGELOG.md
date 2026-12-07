@@ -409,12 +409,20 @@ terminal's question apart from an approval (Fixes, below).
   push the rest out of sight (a box the human scrolls, a dialog that does
   not wrap, a line cut at its end): its padding counted instead of drawn,
   then `approval_text`. More than 2 blank lines in a row show as one
-  `⟨n blank lines⟩` line; a line of characters that draw blank (a CRLF
-  line's `\r`, a no-break space) is blank too. More than 8 characters of
-  padding in a row (spaces, and what `approval_text` escapes) show as
-  `⟨n spaces⟩`, `⟨n tabs⟩` or `⟨n spaces and tabs⟩`, as `⟨n × \u{3164}⟩`
-  for a run of one other character, and as `⟨n of space, \u{a0}⟩` for a
-  mix. An indentation of spaces and tabs up to 40 columns stays as it is.
+  `⟨n blank lines⟩` line; lines of characters that draw blank (a CRLF
+  line's `\r`, a no-break space, a Hangul filler) count among them, and
+  the count names what they hold beside spaces and tabs
+  (`⟨n lines of \r⟩`). More than 8 characters of padding in a row
+  (spaces, and what `approval_text` escapes) show as `⟨n spaces⟩`,
+  `⟨n tabs⟩` or `⟨n spaces and tabs⟩`, as `⟨n × \u{3164}⟩` for a run of
+  one other character, and as `⟨n of space, \u{a0}⟩` for a mix. A mix
+  names every kind of whitespace it holds (a space, a tab, a line's end
+  such as `\r` or U+2028, and U+FEFF) before the rest, never behind its
+  `…`, and the spaces and tabs at either end of a run show apart from it:
+  a count never hides that it splits words or ends a line, nor that a
+  word starts right after it (`rm -rf build<junk> ~` and
+  `rm -rf build<junk>~` differ). An indentation of spaces and tabs up to
+  40 columns stays as it is.
   It is how haest-cli's question and haest-acp's dialog already drew a
   command, now in one place that haest-gui draws through too (Fixes,
   below).
@@ -1164,9 +1172,10 @@ terminal's question apart from an approval (Fixes, below).
   terminal acts on, as the line prompt does (T96).
 - haest-acp: a subagent's name and description, and a saved session's
   preview in the session list, reach the editor escaped and squeezed
-  like a call's title (`shown`), where they went raw: a bidi override
-  or a run of padding in them could make what the human reads differ
-  from what is there, or push the rest of the preview out of sight.
+  like a call's title (`approval_preview`), where they went raw: a bidi
+  override or a run of padding in them could make what the human reads
+  differ from what is there, or push the rest of the preview out of
+  sight.
 - haest-cli: Ctrl+C at the terminal is now the session's stop (an
   `interrupt`, as `haest attach` sends), where it stopped the agent's turn
   directly: what the human sent that no turn read comes back. It also
