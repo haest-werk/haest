@@ -56,10 +56,13 @@
 //! | Agent, SendMessage, StopAgent | start, message and stop subagents | no | [`SubagentHub::tools_for`], [`agent_tools`] | an [`AgentDirectory`]; the default [`SubagentHub`] needs a [`SubagentParent`] |
 //! | ToolSearch (and CallTool) | loads a deferred tool's schema (calls one, in proxy mode) | ToolSearch only | [`DeferredTools`] | a [`ToolDeferral`](haest_core::deferred_tools::ToolDeferral) |
 //! | GenerateImage | makes an image with an image model, saves and shows it | no | [`GenerateImageTool`] | an Image API key ([`GenerateImageOptions`]) |
+//! | WebSearch | one web search through Exa: each result's title, URL, date and highlights | yes | [`WebSearchTool`] | an Exa API key |
 //!
-//! WebFetch and GenerateImage make their requests through [`http::HttpClient`]
-//! (haest-http, re-exported as [`http`]), so a host or a test can hand either
-//! one its own client.
+//! WebFetch, WebSearch and GenerateImage make their requests through
+//! [`http::HttpClient`] (haest-http, re-exported as [`http`]), so a host or a
+//! test can hand any of them its own client. WebSearch runs in the host too,
+//! like WebFetch, but the model names only its query, never a URL, so the net
+//! guard has nothing of the model's to check there.
 //!
 //! A turn the human did not start (a background job that exited, a subagent's
 //! message for main) reaches the model through the host's [`Inbox`], counted
@@ -174,9 +177,10 @@ mod testkit;
 mod tool_search;
 mod turn_gate;
 mod web_fetch;
+mod web_search;
 
-/// The HTTP seam WebFetch and GenerateImage send through: implement
-/// [`http::HttpClient`] to give either tool a client of your own.
+/// The HTTP seam WebFetch, WebSearch and GenerateImage send through:
+/// implement [`http::HttpClient`] to give any of them a client of your own.
 #[doc(inline)]
 pub use haest_http as http;
 
@@ -215,3 +219,4 @@ pub use tasks::task_tools;
 pub use tool_search::DeferredTools;
 pub use turn_gate::{AgentTurnGate, AgentTurnSite};
 pub use web_fetch::{WEB_FETCH_TIMEOUT, WebFetchNet, WebFetchTool, markdown_of};
+pub use web_search::WebSearchTool;

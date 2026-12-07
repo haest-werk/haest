@@ -336,7 +336,8 @@ flag          --agents
 
 ### `web_search`
 
-The provider's web search, by engine.
+The web search, by engine: OpenRouter's server tool; exa with an EXA_API_KEY is the WebSearch tool, which haest runs through Exa itself.
+Every engine but `exa`, and `exa` with no `EXA_API_KEY`, is OpenRouter's web search server tool (`openrouter:web_search`): OpenRouter runs the search inside the model call and bills it with the call, at most 5 results a search and 15 across one model call. Only `openrouter:` models get it; on any other provider (`anthropic:`, `openai:`, a `providers.json` entry, a local server) these engines search nothing. With `exa` and an `EXA_API_KEY` (asked for as a provider key is: `HAEST_EXA_API_KEY`, its `_COMMAND`, `EXA_API_KEY`, its `_COMMAND`), haest sends no server tool and gives the model a WebSearch tool instead, on every provider: haest calls Exa's search API with your key, Exa bills your Exa account, and the cost Exa reports goes on the conversation's spend and its caps. On OpenRouter the server tool is what holds a model's reasoning back until its answer (docs/limitations.md), and the request then carries none. Each search asks for 5 results and shows no more. The cap of 15 across one model call is the server tool's alone: WebSearch has none, and each call of it is one search Exa bills. When `EXA_API_KEY` is set but cannot be read (its `_COMMAND` fails), there is no web search at all and haest says why: OpenRouter's Exa, billed to another account, never stands in. `auto` (the model's native search where it has one, else Exa) and `native` stay the server tool's, an Exa key or not.
 
 - Takes: one of `off`, `auto`, `native`, `exa`, `parallel`, `firecrawl`, `perplexity`
 - Default: `off`

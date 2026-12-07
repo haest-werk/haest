@@ -25,7 +25,7 @@ pub(crate) fn tool_kind(kind: &str) -> ToolKind {
     match kind {
         "file.read" => ToolKind::Read,
         "file.write" | "file.edit" => ToolKind::Edit,
-        "file.glob" | "text.search" => ToolKind::Search,
+        "file.glob" | "text.search" | "web.search" => ToolKind::Search,
         "shell.exec" | "repl.exec" => ToolKind::Execute,
         "web.fetch" => ToolKind::Fetch,
         "task.spawn" | "todo.write" => ToolKind::Think,
@@ -66,6 +66,7 @@ fn said(name: &str, kind: &str, input: &JsonMap) -> String {
         "text.search" => arg(input, "pattern").map(|p| format!("Search for {p}")),
         "shell.exec" => arg(input, "command").map(str::to_string),
         "web.fetch" => arg(input, "url").map(|u| format!("Fetch {u}")),
+        "web.search" => arg(input, "query").map(|q| format!("Search the web for {q}")),
         "task.spawn" => arg(input, "description").map(str::to_string),
         _ => None,
     };

@@ -602,6 +602,10 @@ Elsewhere:
   the `claude` profile sets). OpenRouter holds the reasoning back while that
   tool is in the request; with `web_search = "off"` the same model streams
   it (DeepSeek v4.1 flash, 2026-12-07: 1 piece with the tool, 58 without).
+  To keep both search and streamed reasoning, set `web_search = "exa"` with
+  an `EXA_API_KEY`: haest then runs the search itself as its WebSearch tool,
+  through Exa on your key, and sends no server tool (see
+  [`web_search`](settings.md#web_search)).
 - A shell or HTTP hook in Claude Code's dialect runs Claude Code's hook
   scripts as they are, but haest's events take less than Claude Code's: an
   `ask` refuses the call, a prompt cannot be refused, `continue: false` is

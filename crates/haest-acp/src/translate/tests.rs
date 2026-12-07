@@ -34,6 +34,7 @@ fn each_kind_of_tool_is_drawn_as_its_protocol_kind() {
         ("text.search", ToolKind::Search),
         ("shell.exec", ToolKind::Execute),
         ("web.fetch", ToolKind::Fetch),
+        ("web.search", ToolKind::Search),
         ("task.spawn", ToolKind::Think),
         ("mcp.call", ToolKind::Other),
     ];
@@ -50,6 +51,9 @@ fn a_title_says_what_the_call_does_and_falls_back_to_the_tools_name() {
     assert_eq!(title("Read", "file.read", &read), "Read src/lib.rs");
     assert_eq!(title("Bash", "shell.exec", &input(json!({}))), "Bash");
     assert_eq!(title("mcp__x__y", "mcp.call", &bash), "mcp__x__y");
+    let search = input(json!({"query": "rust 1.95 release"}));
+    let searched = title("WebSearch", "web.search", &search);
+    assert!(searched.contains("rust 1.95 release"), "{searched}");
 }
 
 /// A call's title is what the human reads of it, in the permission dialog

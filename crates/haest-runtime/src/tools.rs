@@ -9,18 +9,20 @@ use haest_mods::{ModTools, Mods};
 use haest_settings::BuiltinTools;
 use haest_tools::{
     AgentRef, BuiltinOptions, GenerateImageOptions, GenerateImageTool, SkillToolOptions,
-    SubagentHub, builtin_tools_where,
+    SubagentHub, WebSearchTool, builtin_tools_where,
 };
 
 use crate::{code::CodeSetup, refused::RefusedTools};
 
 /// Everything but MCP: the built-ins, task tools, Skill (over the host's Fs:
-/// a user skill lives outside any sandbox mount) and GenerateImage.
+/// a user skill lives outside any sandbox mount), GenerateImage and
+/// WebSearch.
 ///
 /// The first part of the tools a conversation offers, each only when its
 /// setting turns it on: the built-ins `tools` names (Bash with background
 /// jobs in the real workspace), the task list, Skill, GenerateImage
-/// (`image`), and every connected MCP server's tools (`mcp`); the Code tool
+/// (`image`), WebSearch (`web_search = "exa"` with an Exa key), and every
+/// connected MCP server's tools (`mcp`); the Code tool
 /// over them (`code`); all of it inside the mods' `tool.before` /
 /// `tool.after` hooks -- [`WrappedTools`], the list every subagent starts
 /// from. Main's list ([`MainTools`]) adds main's agent tools (`agents`), NOT
@@ -30,15 +32,17 @@ use crate::{code::CodeSetup, refused::RefusedTools};
 /// `picked` is the `tools` setting: only the built-ins it names are made.
 /// They are built on `base` ([`builtin_options`](crate::caps::builtin_options):
 /// Bash's and WebFetch's timeouts, Bash's jobs hub), the task tools work on
-/// `board`, Skill offers what `skills` holds when it is called, and
+/// `board`, Skill offers what `skills` holds when it is called,
 /// GenerateImage is there when `image` is
-/// ([`image_options`](crate::image::image_options)).
+/// ([`image_options`](crate::image::image_options)), and WebSearch when
+/// `search` is ([`web_search`](crate::web_search::web_search)).
 pub(crate) fn own_tools(
     picked: &BuiltinTools,
     base: BuiltinOptions,
     board: TaskBoard,
     skills: Skills,
     image: Option<GenerateImageOptions>,
+    search: Option<WebSearchTool>,
 ) -> Tools {
     let opts = base
         .with_tasks(board)
@@ -47,6 +51,9 @@ pub(crate) fn own_tools(
         .expect("every option a built-in needs is given");
     if let Some(opts) = image {
         tools.push(GenerateImageTool::new(opts));
+    }
+    if let Some(search) = search {
+        tools.push(search);
     }
     tools
 }

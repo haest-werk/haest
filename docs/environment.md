@@ -53,7 +53,11 @@ under `env_passthrough = all`, or when you pass it with `env`.
 | a `providers.json` entry | its `apiKey`, else the variable its `apiKeyEnv` names | its `baseURL` |
 
 GenerateImage (`image = true`) also uses `OPENROUTER_API_KEY` and
-`OPENROUTER_BASE_URL`. An empty key counts as none. See
+`OPENROUTER_BASE_URL`. `EXA_API_KEY` is read only with `web_search =
+"exa"`: with it, haest runs the search itself through Exa (the WebSearch
+tool) instead of sending OpenRouter's server tool, and Exa bills that key's
+account; see [`web_search`](settings.md#web_search). An empty key counts as
+none. See
 [examples/providers.json](examples/providers.json) for a local server and a
 gateway.
 

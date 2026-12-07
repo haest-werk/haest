@@ -47,7 +47,7 @@ pub(super) async fn guarded_get(
 }
 
 /// The body, refusing anything past MAX_BYTES instead of buffering it.
-pub(super) async fn capped_body(res: Response) -> Result<Vec<u8>, ToolError> {
+pub(crate) async fn capped_body(res: Response) -> Result<Vec<u8>, ToolError> {
     let declared: u64 = res
         .header("content-length")
         .and_then(|v| v.trim().parse().ok())

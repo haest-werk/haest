@@ -7,7 +7,7 @@ fn names(tools: &[ToolRef]) -> Vec<String> {
     tools.iter().map(|t| t.name().to_string()).collect()
 }
 
-/// The own tools `picked` names, with no jobs and no image.
+/// The own tools `picked` names, with no jobs, no image and no WebSearch.
 fn build(picked: &BuiltinTools) -> Tools {
     let skills = Skills::new(haest_core::MemFs::new());
     own_tools(
@@ -15,6 +15,7 @@ fn build(picked: &BuiltinTools) -> Tools {
         BuiltinOptions::new(),
         TaskBoard::default(),
         skills,
+        None,
         None,
     )
 }
@@ -33,7 +34,7 @@ fn bash_says_the_configured_timeouts() {
     let bash_only = BuiltinTools::from_words(["bash"]).unwrap();
     let skills = Skills::new(haest_core::MemFs::new());
     let base = crate::caps::builtin_options(&s, None);
-    let tools = own_tools(&bash_only, base, TaskBoard::default(), skills, None);
+    let tools = own_tools(&bash_only, base, TaskBoard::default(), skills, None, None);
     let bash = tools.iter().find(|t| t.name() == "Bash").unwrap();
     assert!(
         bash.description()

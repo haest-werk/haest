@@ -189,6 +189,7 @@ mod testkit;
 mod tests;
 mod tools;
 mod ui;
+mod web_search;
 mod world;
 
 pub use build::build;

@@ -127,7 +127,9 @@ pub struct Settings {
     pub code_catalog_tokens: usize,
     /// Agent, SendMessage and StopAgent: the model may start subagents.
     pub agents: bool,
-    /// The provider's web search, by engine; None = off. Only OpenRouter runs one.
+    /// The web search, by engine; None = off. OpenRouter's server tool, which
+    /// only OpenRouter runs; haest-runtime runs `exa` itself, as its
+    /// WebSearch tool, when the host answers an `EXA_API_KEY`.
     pub web_search: Option<WebSearchEngine>,
     /// GenerateImage, over OpenRouter with the host's `OPENROUTER_API_KEY`.
     pub image: bool,
@@ -266,9 +268,9 @@ impl Settings {
         }
     }
 
-    /// The web search a model call carries, or None when `web_search` is off.
-    /// The result caps are haest's ([`WebSearchOptions::new`]: 5 a search, 15 a
-    /// model call).
+    /// The web search `web_search` asks for, or None when it is off. The
+    /// result caps are haest's ([`WebSearchOptions::new`]: 5 a search, 15 a
+    /// model call, the second the server tool's alone).
     pub fn web_search_options(&self) -> Option<WebSearchOptions> {
         self.web_search.map(WebSearchOptions::new)
     }

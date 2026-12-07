@@ -247,7 +247,7 @@ are the whole config.
 | Cost | `usage.cost` plus allowance | Books `usage.cost` (0 on Go) | None; `/budget` will not show Go allowance |
 | Allowance and limits | Console page and `/v1/usage` | None | `curl` the usage endpoint; mod or small tool |
 | Prompt cache | Automatic, keyed by session | Anthropic breakpoints on `type: anthropic`; Go handles Chat Completions | Use the Anthropic route for Claude models |
-| Native web search | Per model | OpenRouter flavor only | Use haest's WebFetch tool |
+| Native web search | Per model | OpenRouter flavor only | `web_search = "exa"` with an `EXA_API_KEY` (haest's WebSearch tool, any provider); haest's WebFetch tool |
 | Free-tier chat models | Available inside OpenCode | `403` outside OpenCode | Use Go models |
 
 The two per-model gaps (context window and effort) have the same root cause:

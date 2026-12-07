@@ -26,7 +26,8 @@ use crate::{
     net_guard::{ResolveRef, SystemResolve, host_port},
     read::media_output,
 };
-use get::{capped_body, guarded_get};
+pub(crate) use get::capped_body;
+use get::guarded_get;
 
 mod get;
 mod http;

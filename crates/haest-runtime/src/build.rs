@@ -32,6 +32,7 @@ use crate::{
     refused::RefusedTools,
     store::{create, open_session, record_given, record_start, restore, start_on},
     tools::{MainTools, WrappedTools, own_tools},
+    web_search::{Search, web_search},
     world::{WorkspaceError, World, connect_mcp, jobs_for, starts, workspace_for},
 };
 
@@ -249,18 +250,25 @@ where
         jobs.set_durable(Some(durable.jobs()));
     }
     let image = match image_options(s, &*keys) {
-        Ok(opts) => opts.map(|o| o.with_http(http)),
+        Ok(opts) => opts.map(|o| o.with_http(http.clone())),
         Err(e) => {
             hooks.warn(&format!("{e}."));
             None
         }
     };
+    let (server_search, search_tool) = web_search(s, &*keys)
+        .unwrap_or_else(|e| {
+            hooks.warn(&format!("{e}."));
+            Search::Off
+        })
+        .split(http);
     let own = own_tools(
         &s.tools,
         builtin_options(s, jobs.clone()),
         board.clone(),
         found.skills.clone(),
         image,
+        search_tool,
     );
     let background_code = code_background(s, code.is_some(), &sender);
     let refused = RefusedTools::default();
@@ -295,7 +303,7 @@ where
         .with_remedies(hooks.remedies())
         .with_thinking_display(s.thinking_display)
         .with_thresholds(Thresholds::default().wind_down(s.wind_down_at));
-    if let Some(search) = s.web_search_options() {
+    if let Some(search) = server_search {
         shared = shared.with_web_search(search);
     }
     #[cfg(feature = "durable")]

@@ -324,9 +324,34 @@ below).
   `max_conversation_usd` and of its turn; a subagent's own Agent calls stay
   `capped`. A capped result names the bigger budget only then.
   haest-tools: `AgentToolOptions::with_budget_above_caps`.
+- haest-runtime: `web_search = "exa"` with an `EXA_API_KEY` (asked for as
+  a provider key is, `HAEST_EXA_API_KEY` and the `_COMMAND` forms
+  included) runs the search on haest's side: the model gets a WebSearch tool,
+  haest calls Exa's search API with that key, and no
+  `openrouter:web_search` server tool is sent. It works on every provider,
+  where the server tool reaches only `openrouter:` models, and on
+  OpenRouter the request no longer carries the server tool that holds a
+  model's reasoning back (docs/limitations.md). Exa bills the key's
+  account; the cost it reports goes on the conversation's spend and its
+  caps. Each search asks for 5 results and shows no more. The cap of 15
+  results across one model call stays the server tool's alone: WebSearch
+  has none, and each call of it is one search. Without the key, `exa` is
+  OpenRouter's server tool as before, and every other engine (`auto`
+  included) is unchanged. A key that is set but cannot be read (its
+  `_COMMAND` fails) leaves the conversation with no web search and a
+  warning saying why; OpenRouter's Exa never stands in. haest-tools:
+  `WebSearchTool` (`new`, `with_base_url`, `with_max_results`,
+  `with_http`), kind `web.search`, read-only, for a host's own list.
+  haest-acp draws it as a search titled with its query.
 
 ### Breaking changes
 
+- haest-runtime: `web_search = "exa"` with an `EXA_API_KEY` in haest's
+  environment (or answered by a host's `KeySource`) now searches through
+  Exa on that key, billed to its Exa account, where it was OpenRouter's
+  server tool, billed by OpenRouter (Added, above). With no Exa key it is
+  as before. To keep OpenRouter's Exa, leave `EXA_API_KEY` out of haest's
+  environment.
 - haest-core: `SubagentCaps::budgets` is a `SubagentBudgets` (`Off`,
   `Capped`, `Main`), where it was a `bool`: `true` is `Capped`, `false` is
   `Off`. `SubagentCaps` gains `resumes: u32`; a struct literal that lists
