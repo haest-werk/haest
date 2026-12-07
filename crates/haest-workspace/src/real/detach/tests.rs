@@ -8,6 +8,8 @@ use haest_core::ChildEnv;
 
 use super::*;
 
+mod cap;
+
 /// The environment a job gets: the test's own PATH, so `sleep` is found.
 fn env() -> ChildEnv {
     let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".into());
@@ -420,37 +422,6 @@ async fn an_end_written_first_is_never_written_over() {
         DetachedState::Expired,
         "the wrapper wrote its code over the end there"
     );
-}
-
-#[tokio::test]
-async fn a_job_that_prints_past_the_cap_is_cut_back_and_told_so() {
-    let dir = tempfile::tempdir().unwrap();
-    let files = JobFiles::new(dir.path().join("job"));
-    let small = RealDetach {
-        cap: 100_000,
-        ..detach()
-    };
-    // 1 MB at once, then a second for the watchdog to look.
-    let command = "head -c 1000000 /dev/zero | tr '\\0' x; sleep 3; echo last";
-    let process = small
-        .start(command, dir.path(), &files, HOUR)
-        .await
-        .unwrap();
-    let job = Started {
-        process,
-        files,
-        _dir: dir,
-    };
-    assert_eq!(
-        end_of(&job, Duration::from_secs(10)).await,
-        DetachedState::Exited(0)
-    );
-    let size = small.size(&job.files).await.unwrap();
-    assert!(size < 100_000, "the file was never cut back: {size} bytes");
-    let all = small.read(&job.files, 0, 100_000).await.unwrap();
-    let all = String::from_utf8(all).unwrap();
-    assert!(all.contains("was cut"), "{all:?}");
-    assert!(all.ends_with("last\n"), "{all:?}");
 }
 
 #[tokio::test]

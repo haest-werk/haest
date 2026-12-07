@@ -1178,9 +1178,9 @@ async fn the_last_read_stands_after_the_file_was_cut_back() {
     gates.open("go1").await;
     // The watchdog's cut, seen in the file itself: the hub may skip the
     // line that says so, when more than its buffer follows it. The cut is
-    // done once the line that says so is there: the watchdog empties the
-    // file, then appends that line, and a job that prints in between (it
-    // would, on a loaded machine) lands before it.
+    // done once the file is small again and holds that line: the watchdog
+    // writes the line over the old file's start, then cuts the file down
+    // to it.
     let output = rig.first_job().0.files.output();
     let size = || std::fs::metadata(&output).map_or(u64::MAX, |m| m.len());
     let says_cut = || {

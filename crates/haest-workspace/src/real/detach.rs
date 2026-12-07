@@ -14,6 +14,13 @@
 //! conversation is never resumed does not run for good) and cuts the output
 //! file back once it grows past its cap.
 //!
+//! That cut writes its line (`[haest: ...]`) over the file's start, then
+//! cuts the file down to that line. What the job prints meanwhile lands
+//! after the line, or goes with what came before it: never ahead of it.
+//! The job's writes are appends, so a cut that empties the file first and
+//! appends the line after it can take one of them in between, and the model
+//! would read that output as printed after the cut.
+//!
 //! The wrapper, the watchdog and the `cat` outlive a TERM, HUP, INT, QUIT,
 //! USR1, USR2, PIPE or ALRM sent to the group (the command's `kill 0`, a
 //! supervisor's TERM): such a signal is the command's to answer, and the
@@ -70,8 +77,9 @@ trap ':' TERM HUP INT QUIT USR1 USR2 PIPE ALRM
     fi
     size=$(wc -c < "$out")
     if [ "${size:-0}" -gt "$cap" ]; then
-      : > "$out"
-      printf '[haest: this job printed more than %s bytes, so what came before this line was cut]\n' "$cap" >> "$out"
+      printf -v note '[haest: this job printed more than %s bytes, so what came before this line was cut]\n' "$cap"
+      printf '%s' "$note" 1<> "$out"
+      dd if=/dev/null of="$out" bs=1 seek=${#note}
     fi
   done
 ) </dev/null >/dev/null 2>&1 &

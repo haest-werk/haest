@@ -546,6 +546,13 @@ below).
 
 ### Fixes
 
+- haest-workspace: a detached job of `RealWorkspace` (a durable run's
+  background Bash) that printed while its output file was cut back past
+  64 MB could land that output ahead of the
+  `[haest: ... was cut]` line, so the model read it as printed after the
+  cut. The cut now writes the line over the file's start, then cuts the
+  file down to it: output printed during the cut lands after the line or
+  goes with the rest.
 - haest-core: a turn a turn cap stopped (`max_turn_steps`,
   `max_turn_minutes`, `max_turn_usd`, `max_turn_tokens`, `max_repeats`)
   ended its stop text with "Post a message to continue; the turn caps reset
