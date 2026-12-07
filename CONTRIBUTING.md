@@ -107,8 +107,12 @@
   haest-code's for the JavaScript engine haest-bridges' mod files run on;
   haest-mods' for how a mod file's handlers are asked and folded, how a
   host reads back AnvilMod's frame, the part of `approval_text`'s escape
-  haest-cli draws every text through, and `allowed_always`, the line
-  haest-cli and haest-acp tell for a call an earlier ALWAYS let through). Only
+  haest-cli draws every text through, `allowed_always`, the line
+  haest-acp tells for a call an earlier ALWAYS let through, with the
+  command beside an ask and under such a line, and `shown`, an ask's text
+  in a screen's rows: cut and counted, numbered or indented where it
+  would wrap, and the words of a line about an ask, so the hosts draw it
+  alike). Only
   a crate released in step with the one it reaches into may use its
   `__private`: haest-issues, versioned on its own, uses public items only
   (no `__private` path and no `#[doc(hidden)]` macro such as `plug_ref!`;
