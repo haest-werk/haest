@@ -205,13 +205,17 @@ crate::word_enum! {
 }
 
 /// Why this request must not be sent, or None: `estimate` is over
-/// [`TurnCaps::max_request_tokens`] and that cap is on.
+/// [`TurnCaps::max_request_tokens`] and that cap is on. Its refused call
+/// ends the turn [`StopReason::Error`](crate::StopReason::Error), so this
+/// is what failed, which a front end says failed (`model call failed: `),
+/// and it gives no way past the cap: that is the host's remedy, added
+/// after it.
 pub(crate) fn request_too_big(estimate: u64, caps: &TurnCaps) -> Option<String> {
     if caps.max_request_tokens == 0 || estimate <= caps.max_request_tokens {
         return None;
     }
     Some(format!(
-        "Model call refused: the request is ~{estimate} tokens, the cap is {}. Compact or clear the conversation, then continue.",
+        "the request is ~{estimate} tokens and the cap is {}, so it was not sent.",
         caps.max_request_tokens
     ))
 }

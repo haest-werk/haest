@@ -568,6 +568,15 @@ below).
   haest-acp and haest-gui show it. A failed turn still reads "turn failed:
   ...". An interrupted turn says only "interrupted", even when a provider
   left text on its end, as haest-acp shows none.
+- haest-core: a request over `max_request_tokens` read, in the `haest`
+  command, "model call failed: Model call refused: the request is ~137
+  tokens, the cap is 10. Compact or clear the conversation, then
+  continue. /compact or /clear makes it smaller. ...": two words for the
+  failure and the way past twice. Its refused call ends the turn as
+  failed, so haest-core's text is now what failed, "the request is ~137
+  tokens and the cap is 10, so it was not sent.", which a front end says
+  failed, and the way past is the host's remedy alone, as for every other
+  cap.
 - haest-tools: a spawn whose host callbacks panicked while its agent was
   built (after `SubagentParent::start_member` started the host's run) never
   gave that run its `MemberRun::end`: the panic went to the caller as
