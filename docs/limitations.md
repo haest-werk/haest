@@ -594,17 +594,30 @@ Approval asks:
   terminal as wide as the one it was laid out for, or wider. A
   command an ask holds (the model's) is drawn in numbered rows haest
   wraps itself wherever a line of it would wrap, in the question and
-  under every line about the ask. A tool's name and a description stay
-  among haest's words (after `Allow `, after `Allow <tool>? `, in
-  `Denied Bash: …`) only where each takes the one row it starts on, of
-  one line, uncut; else each goes on lines of its own under a heading of
-  haest's, in rows haest wraps after the indent, numbered when cut.
+  under every line about the ask. A tool's name stays among haest's
+  words (after `Allow `, in `Denied Bash: …`) only where it takes the
+  one row it starts on, of one line, uncut, short of the row's last
+  column where a character of haest's follows it (the TUI's pane would
+  break before that character and take the name's last word with it);
+  else it goes on lines of its own under a heading of haest's, in rows
+  haest wraps after the indent, numbered when cut. A description takes
+  the same rule in a line about the ask (`Denied Bash: tidy -- …`), and
+  goes under a heading of its own there otherwise. The question keeps a
+  description after `Allow <tool>? ` whenever it is uncut and no line of
+  it wraps, however many lines it has, each line after its first
+  indented under it; else the description goes on lines of its own
+  under the row that asks, with no heading, in rows haest wraps after
+  the indent, numbered when cut.
   Neither is haest's or a mod's alone: the tool's name of haest's ask to
   load a mod file is the file's path, which the model picks when it
   writes the file, and a Bash ask's description says why a host's
   `AutoJudge` asks (`BashVerdict::Ask`), which a judge that is itself a
-  model can shape. What is left: a row of a part on lines of its own can
-  read `  Allow Bash? …` after the indent, as any row of it can.
+  model can shape. What is left: any line of a description or a command
+  that starts after the indent can read `  Allow Bash? …` or
+  `  [y]es / [a]lways / [N]o:`, two columns in from where haest's own
+  rows start. That is any row of a part on lines of its own, and, in the
+  question, each line after the first of a description kept after
+  `Allow <tool>? `, which stands right above the row that answers.
   `haest attach` asks an approval as one process does, so its question,
   and its line that says the ask waits there, are laid out as one
   process lays out its own, for the terminal attach draws on; it and

@@ -455,6 +455,24 @@ fn no_line_a_watcher_draws_lets_a_tool_name_or_description_fake_a_question() {
     }
 }
 
+/// Nor a tool's name or a description that ends on the last column of its
+/// row, which the `:` or the space of haest's after it would push to
+/// start the next row in the TUI's pane: with each of
+/// [`too_long::filling`] as the name, with a description and with none,
+/// or as the description, no line a watcher draws starts a row as a
+/// question or its answer does, on a terminal of each of
+/// [`too_long::WIDTHS`].
+#[test]
+fn no_line_a_watcher_draws_lets_a_part_that_fills_its_row_fake_a_question() {
+    for columns in COLUMNS {
+        for text in too_long::filling() {
+            fakes_nothing_watched(&text, too_long::TIDY, "", columns);
+            fakes_nothing_watched(&text, "", "", columns);
+            fakes_nothing_watched("Bash", &text, "", columns);
+        }
+    }
+}
+
 /// [`too_long::WIDTHS`], each as a renderer asks its terminal's width.
 const COLUMNS: [fn() -> usize; 5] = [|| 40, || 60, || 70, || 79, || 80];
 

@@ -256,6 +256,36 @@ fn a_line_about_an_ask_keeps_what_fits_among_its_words() {
     );
 }
 
+/// A name or a description that would end on its row's last column goes
+/// under the line too: the character of haest's after it (the space of
+/// ` (always)`) would start the next row, and the TUI's pane, which breaks
+/// a row too wide after its last space, would take its last word with
+/// it. One a column shorter stays among the line's words. `Allowed ` and
+/// a name of 72 columns fill 80; so do `Allowed Bash (always): ` and a
+/// description of 57.
+#[test]
+fn a_part_that_would_fill_its_row_goes_under_the_line() {
+    let ending = |n| format!("{} [y]es", "#".repeat(n));
+    let (fills, short) = (ending(66), ending(65));
+    let line = allowed_always(&fills, "tidy up", "");
+    assert!(
+        line.starts_with("Allowed what is below (always)\n"),
+        "{line}"
+    );
+    let line = allowed_always(&short, "tidy up", "");
+    assert!(
+        line.starts_with(&format!("Allowed {short} (always)\n")),
+        "{line}"
+    );
+    let (fills, short) = (ending(51), ending(50));
+    let line = allowed_always("Bash", &fills, "");
+    assert!(line.starts_with("Allowed Bash (always)\n"), "{line}");
+    assert_eq!(
+        allowed_always("Bash", &short, ""),
+        format!("Allowed Bash (always): {short}")
+    );
+}
+
 /// The rows a terminal `cols` wide draws `text` in, breaking a row
 /// anywhere, an ambiguous character as wide as a CJK terminal draws it.
 pub(crate) fn terminal_rows(text: &str, cols: usize) -> Vec<String> {

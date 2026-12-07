@@ -404,6 +404,24 @@ mod tests {
         }
     }
 
+    /// Nor a tool's name or a description that ends on the last column of
+    /// its row: the `:` or the space of haest's after it would push its
+    /// last word to start the next row in the TUI's pane. With each of
+    /// [`too_long::filling`] as the name, with a description and with
+    /// none, or as the description, no line about the ask starts a row as
+    /// a question or its answer does, on a terminal of each of
+    /// [`too_long::WIDTHS`].
+    #[test]
+    fn no_line_about_an_ask_lets_a_part_that_fills_its_row_fake_a_question() {
+        for cols in too_long::WIDTHS {
+            for text in too_long::filling() {
+                fakes_nothing(&ApprovalRequest::new(&text, too_long::TIDY), cols);
+                fakes_nothing(&ApprovalRequest::new(&text, ""), cols);
+                fakes_nothing(&ApprovalRequest::new("Bash", text), cols);
+            }
+        }
+    }
+
     /// When an ask that waits is asked, as the terminal's renderer says it
     /// (`Renderer::ask_waits`): at an open prompt's Enter, after the
     /// question on the screen, or once the terminal is free.

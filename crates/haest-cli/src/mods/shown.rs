@@ -31,7 +31,7 @@ use haest::mods::{
     __private::{
         shown::{
             self as drawn, ABOUT_COLS, ALLOWED, About, Above, Part, block, columns, heading,
-            numbered, shown,
+            numbered, shown, spare,
         },
         text::command_beside,
     },
@@ -269,13 +269,14 @@ fn layout(req: &ApprovalRequest, cols: usize, rows: usize, caps: Caps, how: How<
 
 /// `text`, an ask's tool name, as the question draws it, in at most `rows`
 /// rows `cols` wide: after `Allow `, as written, where it takes that one
-/// row, of one line, whole ([`Part::one_row`]); else on lines of its own
-/// above [`ALLOW_IT`], under a heading of haest's, in rows haest wraps
-/// after the indent ([`block`]), numbered when it is cut. The model may
-/// pick a tool's name (a mod file's path names haest's ask to load it),
-/// so none of it starts a row.
+/// row, of one line, whole ([`Part::one_row`]), and leaves its last column
+/// to the `?` ([`spare`]); else on lines of its own above [`ALLOW_IT`],
+/// under a heading of haest's, in rows haest wraps after the indent
+/// ([`block`]), numbered when it is cut. The model may pick a tool's name
+/// (a mod file's path names haest's ask to load it), so none of it starts
+/// a row.
 fn named(text: &str, rows: usize, cols: usize, above: Above) -> Part {
-    let inline = shown(text, rows, cols, ALLOW, above);
+    let inline = shown(text, rows, spare(cols), ALLOW, above);
     if inline.one_row() {
         inline
     } else {

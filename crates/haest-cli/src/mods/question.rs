@@ -68,6 +68,11 @@ fn drawn(parts: &Parts) -> String {
     };
     drawn.push(if what.own_rows() {
         format!("{allow}\n{}", what.text()).into()
+    } else if what.text().is_empty() {
+        // No space after the `?`: past the row's last column it would
+        // start the next row, and the pane takes the name's last word
+        // with it.
+        allow.into()
     } else {
         indented(&format!("{allow} {}", what.text())).into()
     });

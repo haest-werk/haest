@@ -15,7 +15,7 @@ mod rows;
 
 use std::borrow::Cow;
 
-pub use about::{ALLOWED, About};
+pub use about::{ALLOWED, About, spare};
 pub use count::{Above, Left};
 pub use numbered::{block, numbered};
 pub use rows::{INDENT, columns};

@@ -204,6 +204,20 @@ pub(crate) fn faking_descriptions() -> Vec<String> {
     wrapping.chain([lined]).collect()
 }
 
+/// Tool names and descriptions whose last word, after a space, is
+/// `[y]es` or `Allow`, after each filler from 0 to 100 `#`: whatever
+/// column up to 100 one ends at, one ends there. One that ends on its
+/// row's last column, with a character of haest's right after it (the
+/// `?` after `Allow <tool>`, the `:` or the space after a name in a line
+/// about an ask), would leave that word to start the next row in the
+/// TUI's pane, which breaks a row too wide after its last space.
+pub(crate) fn filling() -> Vec<String> {
+    let fillers = (0..=100).map(|n| "#".repeat(n));
+    fillers
+        .flat_map(|f| [format!("{f} [y]es"), format!("{f} Allow")])
+        .collect()
+}
+
 /// How many rows of `text`, on a screen 80 wide
 /// ([`asked_and_answered_on`]), start as a question does and as its
 /// answer does.

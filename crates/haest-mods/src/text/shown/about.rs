@@ -11,7 +11,10 @@ use crate::text::command_under;
 /// The words of a line about an ask, around its tool's name and its
 /// description: `Denied `, `: ` and ` -- approval needed …` in
 /// `Denied Bash: tidy up -- approval needed …`. haest's words start the
-/// line, so no text an ask holds stands at its start.
+/// line, so no text an ask holds stands at its start. `tail`, and `mid`
+/// but its last `: `, start with a space or are empty: the part before
+/// them, which leaves them a column ([`spare`]), keeps its last word on
+/// its row.
 #[derive(Debug, Clone, Copy)]
 pub struct About<'a> {
     /// Before the tool's name.
@@ -33,28 +36,32 @@ pub const ALLOWED: About<'static> = About {
 impl About<'_> {
     /// `name`, an ask's tool name, where it stands on this line's first
     /// row on a screen `cols` wide, measured from there ([`shown`]), when
-    /// it takes that one row, of one line, whole ([`Part::one_row`]). One
-    /// that would wrap there, or holds a line end, or would be cut, would
-    /// start a row with text the ask holds (the model picks a mod file's
-    /// path, which names haest's ask to load it): it goes under the line,
-    /// on lines of its own ([`Self::drawn`]).
+    /// it takes that one row, of one line, whole ([`Part::one_row`]), and
+    /// leaves the row's last column to the character of haest's after it.
+    /// One that would wrap there, or holds a line end, or would be cut,
+    /// would start a row with text the ask holds (the model picks a mod
+    /// file's path, which names haest's ask to load it): it goes under the
+    /// line, on lines of its own ([`Self::drawn`]). So would one that ended
+    /// on the last column: the TUI's pane breaks a row too wide for the
+    /// `:` or the space after it after its last space, and its last word
+    /// would start the next row.
     #[must_use]
     pub fn name(&self, name: &str, cols: usize) -> Option<Part> {
-        let name = shown(name, 1, cols, columns(self.lead), Above::Nothing);
+        let name = shown(name, 1, spare(cols), columns(self.lead), Above::Nothing);
         name.one_row().then_some(name)
     }
 
     /// `what`, an ask's description, after `name` on this line's first
     /// row, as [`Self::name`] measures a name: none when `name` is on
-    /// lines of its own, or when `what` would wrap there, hold a line end
-    /// or be cut.
+    /// lines of its own, or when `what` would wrap there, hold a line end,
+    /// be cut, or end on the row's last column.
     #[must_use]
     pub fn what(&self, name: &Part, what: &str, cols: usize) -> Option<Part> {
         if name.own_rows() {
             return None;
         }
         let at = columns(self.lead) + columns(name.text()) + columns(self.mid);
-        let what = shown(what, 1, cols, at, Above::Nothing);
+        let what = shown(what, 1, spare(cols), at, Above::Nothing);
         what.one_row().then_some(what)
     }
 
@@ -63,9 +70,9 @@ impl About<'_> {
     /// among the line's words, on its first row ([`Self::name`],
     /// [`Self::what`]), or on lines of its own under a heading of haest's
     /// ([`heading`]), under the line and the command ([`command_under`]).
-    /// `Denied Bash: tidy up -- …`; with the description under it,
-    /// `Denied Bash -- …`; with both, `Denied what is below -- …`. Only
-    /// haest's words start a row.
+    /// `Denied Bash: tidy up -- …`; with the description under it, or
+    /// none, `Denied Bash -- …`; with both under it,
+    /// `Denied what is below -- …`. Only haest's words start a row.
     #[must_use]
     pub fn drawn(&self, name: &Part, what: &Part, command: Option<&Part>) -> String {
         let Self { lead, mid, tail } = self;
@@ -73,6 +80,12 @@ impl About<'_> {
         // ` (always)` of ` (always): `.
         let said = mid.trim_end().trim_end_matches(':');
         let (line, under) = match (name.own_rows(), what.own_rows()) {
+            // No description: `Denied Bash -- …`, as with one under it.
+            // `Denied Bash:  -- …` would put `:` after the name before a
+            // space, and the one column the name leaves holds `:` alone.
+            (false, false) if what.text().is_empty() => {
+                (format!("{lead}{}{said}{tail}", name.text()), vec![])
+            }
             (false, false) => {
                 let line = format!("{lead}{}{mid}{}{tail}", name.text(), what.text());
                 (line, vec![])
@@ -92,4 +105,14 @@ impl About<'_> {
         }
         drawn
     }
+}
+
+/// The columns of a row `cols` wide that text an ask holds may fill where
+/// a character of haest's follows it on that row: all but the last, which
+/// that character takes. A part that filled the row would leave the
+/// character to start the next, and the TUI's pane, which breaks a row too
+/// wide after its last space, would take the part's last word with it.
+#[must_use]
+pub fn spare(cols: usize) -> usize {
+    cols.saturating_sub(1)
 }

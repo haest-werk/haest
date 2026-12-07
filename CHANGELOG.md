@@ -2012,9 +2012,12 @@ terminal's question apart from an approval (Fixes, below).
   end, and 77 `#` then ` [y]es / [a]lways / [N]o: y.js` drew a Bash ask
   and its answer above the real question, and an answer under the line
   that denied it. A name or a description that would wrap where it
-  stands, holds a line end or is cut now goes on lines of its own under
-  a heading of haest's, in rows haest wraps after the indent: in the
-  question above `Allow it?`, and under a line about the ask, which
+  stands, or end on its row's last column (the TUI's pane would then
+  break before the `?`, `:` or space after it, and its last word would
+  start the next row), holds a line end or is cut now goes on lines of
+  its own under a heading of haest's, in rows haest wraps after the
+  indent: in the question above `Allow it?`, and under a line about the
+  ask, which
   then says `what is below` where they stood
   (`Denied what is below -- …`), or keeps a name that fits
   (`Denied /work/.haest/mods/tidy.js -- …`). The line that says an ask

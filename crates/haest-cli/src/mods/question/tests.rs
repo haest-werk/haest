@@ -266,6 +266,27 @@ fn a_tool_name_cannot_fake_a_question() {
     }
 }
 
+/// Nor a tool's name that ends on the last column of the row `Allow `
+/// starts: the `?` after it would push its last word to start the next
+/// row in the TUI's pane. With each of [`too_long::filling`] as the name,
+/// with a description and with none, on a screen of each of
+/// [`too_long::WIDTHS`] or 100 wide, one row asks and one is the
+/// answer's.
+#[test]
+fn a_tool_name_that_fills_its_row_cannot_fake_a_question() {
+    for name in too_long::filling() {
+        for description in [too_long::TIDY, ""] {
+            let req = ApprovalRequest::new(&name, description);
+            for cols in too_long::WIDTHS.into_iter().chain([100]) {
+                let q = question(&req, Screen::new(cols, 24));
+                let drawn = q.replace('\n', "\n    ");
+                let faked = too_long::asked_and_answered_on(&q, cols);
+                assert_eq!(faked, (1, 1), "{cols} wide:\n    {drawn}");
+            }
+        }
+    }
+}
+
 /// The copy drawn whole numbers each of its lines, and what fits numbers
 /// the start and the end it keeps the same way, so each can be found in
 /// the copy above: every numbered line of what fits is the line so
