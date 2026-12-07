@@ -117,11 +117,26 @@ pub(crate) async fn run(
             turn.await
         }
     };
-    let outcome = ended.map_err(session_failed)?;
+    let outcome = match ended {
+        Ok(outcome) => outcome,
+        Err(e) => return not_run(e),
+    };
     live.told().await;
     match stop_reason(outcome.stop_reason, outcome.limit.as_ref()) {
         Some(reason) => Ok(PromptResponse::new(reason)),
         None => Err(turn_failed(outcome)),
+    }
+}
+
+/// The answer to a prompt the session did not run: one the person's stop
+/// gave back unread ([`SessionError::Unread`]: it was sent while a turn
+/// ran, and the cancel came first) answers cancelled, as the spec has a
+/// cancelled prompt answer. Putting its text back in the editor's box is
+/// the editor's to do. Any other refusal is an error.
+fn not_run(e: SessionError) -> Result<PromptResponse, Error> {
+    match e {
+        SessionError::Unread => Ok(PromptResponse::new(AcpStop::Cancelled)),
+        e => Err(session_failed(e)),
     }
 }
 
@@ -137,6 +152,20 @@ mod tests {
     };
 
     use super::*;
+
+    /// A prompt the person's stop gave back unread answers cancelled, as
+    /// the spec has a cancelled prompt answer; the session closing is
+    /// still an error.
+    #[test]
+    fn a_prompt_given_back_unread_answers_cancelled() {
+        let unread = not_run(SessionError::Unread).map(|r| r.stop_reason);
+        assert_eq!(unread.ok(), Some(AcpStop::Cancelled));
+        let closed = not_run(SessionError::Closed).map(|r| r.stop_reason);
+        assert_eq!(
+            closed.err().map(|e| e.code),
+            Some(ErrorCode::INTERNAL_ERROR)
+        );
+    }
 
     #[test]
     fn a_prompt_is_its_text_its_links_paths_and_its_resources_after() {
