@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use haest::core::{LoopEvent, messages::Message};
-use haest::mods::{approval_preview, approval_text};
+use haest::mods::approval_preview;
 use haest::session::{Body, Frame};
 use haest::wire::{Access, Answer, Answerer, AskKind, Level, Outbound, State};
 
@@ -35,8 +35,8 @@ pub enum AskId {
 }
 
 /// One ask waiting for a human. Its text is as the views draw it, through
-/// [`approval_text`]. haest-gui makes it from the frames: more fields may
-/// come.
+/// [`approval_preview`]: each part may hold the command, so its padding is
+/// counted. haest-gui makes it from the frames: more fields may come.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Ask {
@@ -268,7 +268,7 @@ impl SessionModel {
                     }
                     return;
                 }
-                let text = shown(&q.text);
+                let text = approval_preview(&q.text);
                 let line = format!("Asked on its own terminal: {}", text.trim());
                 self.asks.push(Ask {
                     id: AskId::Terminal(frame.seq),
@@ -297,7 +297,8 @@ impl SessionModel {
                 self.messages = now.messages;
             }
             Outbound::ApprovalAsk(a) => {
-                let (tool_name, description) = (shown(&a.tool_name), shown(&a.description));
+                let tool_name = approval_preview(&a.tool_name);
+                let description = approval_preview(&a.description);
                 let line = format!("{tool_name} asks for approval: {description}");
                 let on = self.lines_on(a.subagent.as_deref(), agent);
                 self.asks.push(Ask {
@@ -310,7 +311,7 @@ impl SessionModel {
                     // The panel's box is short: padding is counted, so it
                     // never pushes the part that runs below the fold.
                     preview: approval_preview(&a.preview),
-                    key: a.key.as_deref().map(shown),
+                    key: a.key.as_deref().map(approval_preview),
                     arrived_ts: frame.ts,
                     at_terminal: false,
                     kind: AskKind::Permission,
@@ -342,7 +343,10 @@ impl SessionModel {
                 self.stream_mut(&on).notice(NoticeLevel::Info, line);
             }
             Outbound::ApprovalAuto(a) => {
-                let (tool, what) = (shown(&a.tool_name), shown(&a.description));
+                let (tool, what) = (
+                    approval_preview(&a.tool_name),
+                    approval_preview(&a.description),
+                );
                 let line = format!("{tool}: allowed by an earlier always ({what})");
                 let on = self.lines_on(a.subagent.as_deref(), agent);
                 self.stream_mut(&on).notice(NoticeLevel::Info, line);
@@ -462,13 +466,6 @@ impl Ask {
             call_id,
         })
     }
-}
-
-/// An ask's `text` (its tool, description or key, or a terminal's
-/// question) as the views draw it ([`approval_text`]). Its preview is
-/// [`approval_preview`].
-fn shown(text: &str) -> String {
-    approval_text(text).into_owned()
 }
 
 /// How a notice at `level` shows in the stream.

@@ -217,12 +217,13 @@ fn made(id: String, req: &ApprovalRequest) -> AcpCall {
 /// `req` asks. The protocol's update replaces a call's whole content, so
 /// what the call held is said again as the client was told it: a diff is
 /// the file's own text, unescaped, and the model's, not a mod's rewrite
-/// (docs/limitations.md). Why it asks is [`approval_text`]. A client
-/// renders a text block as Markdown (the schema: "Clients SHOULD render
-/// this text as Markdown"), so a preview other than a plan goes as a code
-/// block, written as [`approval_preview`]: a code block keeps every space and does
-/// not wrap, so its padding is counted. A plan is Markdown,
-/// [`approval_text`], whose renderer folds runs of space.
+/// (docs/limitations.md). Every text the dialog shows is
+/// [`approval_preview`]: a Markdown renderer folds a run of spaces, never
+/// one of escapes, so what draws blank is counted before it is escaped. A
+/// client renders a text block as Markdown (the schema: "Clients SHOULD
+/// render this text as Markdown"), so a preview other than a plan goes as
+/// a code block: it keeps every space and does not wrap. A plan is
+/// Markdown, and stays it.
 fn asked(call: OnCall, req: &ApprovalRequest) -> ToolCallUpdate {
     let OnCall {
         id,
@@ -232,16 +233,14 @@ fn asked(call: OnCall, req: &ApprovalRequest) -> ToolCallUpdate {
     } = call;
     let preview = &req.input_preview;
     if held.is_empty() && !preview.is_empty() {
+        let preview = Some(approval_preview(preview));
         let preview = match req.tool_name.as_str() {
-            EXIT_PLAN_TOOL => Some(approval_text(preview).into_owned()),
-            _ => Some(approval_preview(preview))
-                .filter(|p| *p != title)
-                .map(|p| code_block(&p)),
+            EXIT_PLAN_TOOL => preview,
+            _ => preview.filter(|p| *p != title).map(|p| code_block(&p)),
         };
         held.extend(preview.map(ToolCallContent::from));
     }
-    let why = approval_text(&req.description).into_owned();
-    held.push(ToolCallContent::from(why));
+    held.push(ToolCallContent::from(approval_preview(&req.description)));
     ToolCallUpdate::new(id, ToolCallUpdateFields::new().content(held))
 }
 

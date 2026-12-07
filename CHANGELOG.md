@@ -1890,13 +1890,17 @@ terminal's question apart from an approval (Fixes, below).
   own terminal, in `haest attach` and in `haest ctl events`), and the
   lines saying an ask waits for the terminal or was denied since nobody
   could answer it. Each now draws the ask's text as the approval question
-  does, through `haest_mods::approval_text`.
+  does, through `haest_mods::approval_text`; the ALWAYS line counts the
+  padding in its tool name and description before it escapes them
+  (`haest_mods::approval_preview`), so 3000 Hangul fillers never draw as
+  24,000 characters of `\u{3164}` on one line.
 - haest-gui: the approval panel drew an ask's tool name, description,
   preview and key, and the stream its lines about asks, with nothing
   escaped: a bidi control (U+202E) could reorder a command, and a
   character that draws as nothing or as blank cells could hide part of
-  it. They are now drawn through `haest_mods::approval_text`, as haest-cli
-  draws them. So is the one line of input on every tool card in the
+  it. They are now drawn through `haest_mods::approval_preview`, escaped
+  and their padding counted, since each may hold the command (a key is
+  one). So is the one line of input on every tool card in the
   stream (a command, a path), the card of a call that waits for approval
   included, which showed the same command raw beside the escaped panel.
 - haest-gui: the approval panel showed an ask's preview in a short box
@@ -1931,8 +1935,10 @@ terminal's question apart from an approval (Fixes, below).
   reorder the command, and a character that draws as nothing or as blank
   cells could hide part of it. So could the line for a call an earlier
   ALWAYS let through. Every call's title, the ask's description and
-  preview, and that line now go through `haest_mods::approval_text`;
-  `rawInput`, an edit's diff and a file tool's location still carry the
+  preview (a plan's too), and that line now go through
+  `haest_mods::approval_preview`, which counts padding before it escapes
+  it: a Markdown renderer folds a run of spaces, never 24,000 characters
+  of `\u{3164}`. `rawInput`, an edit's diff and a file tool's location still carry the
   call's input as it is (docs/limitations.md).
 - haest-acp: an approval ask on an edit or a write (today only a mod's
   own ask) replaced the call's diff in the editor's permission dialog

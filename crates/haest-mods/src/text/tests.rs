@@ -73,6 +73,21 @@ fn a_call_allowed_always_shows_what_could_hide_part_of_it() {
     );
 }
 
+/// The line for a call an earlier ALWAYS let through counts the padding in
+/// its parts, before it escapes it: 3000 Hangul fillers in a description
+/// that names the command never push the rest of the line out of sight,
+/// neither as they are nor as 24,000 characters of escapes.
+#[test]
+fn a_call_allowed_always_counts_its_padding() {
+    let pad = "\u{3164}".repeat(3000);
+    let line = allowed_always(
+        &format!("Bash{pad}"),
+        &format!("haest wants to run ls{pad}; rm -rf ~"),
+    );
+    assert!(line.ends_with("; rm -rf ~"), "{line}");
+    assert!(line.chars().count() < 120, "{line}");
+}
+
 /// `inert` escapes only what a terminal acts on or what hides text: a tab,
 /// a no-break space and an emoji's variation selector draw as they are.
 #[test]

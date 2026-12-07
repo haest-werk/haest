@@ -59,6 +59,53 @@ fn an_asks_text_shows_what_could_hide_part_of_it() {
     }
 }
 
+/// An ask's tool name, description and key, the terminal's own question,
+/// and the stream's lines about asks count their padding as the preview
+/// does: each holds the command, and 3000 Hangul fillers in it never push
+/// the rest out of sight, neither as they are nor as their escapes.
+#[test]
+fn an_asks_text_counts_its_padding() {
+    let pad = "\u{3164}".repeat(3000);
+    let command = format!("ls{pad}; rm -rf ~");
+    let mut s = session();
+    let ask = ApprovalAsk::new(
+        1,
+        format!("Bash{pad}"),
+        format!("run {command}"),
+        command.clone(),
+    );
+    let ask = Outbound::ApprovalAsk(ask.with_key(command.clone()));
+    let at_terminal = Outbound::Ask(Question::new(
+        format!("Allow Bash? {command}"),
+        AskKind::Permission,
+    ));
+    let allowed = Outbound::ApprovalAuto(ApprovalAuto::new("Bash", format!("run {command}")));
+    s.apply(&frame(1, 1, main_path(), ask));
+    s.apply(&frame(2, 2, main_path(), at_terminal));
+    s.apply(&frame(3, 3, main_path(), allowed));
+
+    let mut drawn: Vec<&str> = s
+        .asks
+        .iter()
+        .flat_map(|a| [&a.tool_name, &a.description])
+        .map(String::as_str)
+        .chain(s.asks.iter().filter_map(|a| a.key.as_deref()))
+        .collect();
+    drawn.extend(
+        kinds(s.stream(MAIN).unwrap())
+            .into_iter()
+            .filter_map(|k| match k {
+                ItemKind::Notice { text, .. } => Some(text.as_str()),
+                _ => None,
+            }),
+    );
+    // Two asks' two parts (the terminal's names no tool), one key, three lines.
+    assert_eq!(drawn.len(), 2 * 2 + 1 + 3, "{drawn:?}");
+    for text in drawn.into_iter().filter(|t| !t.is_empty()) {
+        assert!(text.chars().count() < 120, "{text}");
+    }
+}
+
 /// The card of a call that waits for approval shows its input as the
 /// approval panel shows the ask, a bidi override and a character that
 /// draws blank as their escapes. So does the same card once answered, and

@@ -55,14 +55,15 @@ fn shown_escaped(c: char) -> bool {
 }
 
 /// The line for a call an earlier ALWAYS let through without asking: the
-/// ask's tool name and description as [`approval_text`], as the approval
-/// question showed them when the human pressed ALWAYS.
+/// ask's tool name and description, which may hold the command, as
+/// [`approval_preview`]. Each part is counted before it is escaped: an
+/// escape is no padding, so a line made of escapes can no longer be.
 #[must_use]
 pub fn allowed_always(tool_name: &str, description: &str) -> String {
     format!(
         "Allowed {} (always): {}",
-        approval_text(tool_name),
-        approval_text(description)
+        approval_preview(tool_name),
+        approval_preview(description)
     )
 }
 

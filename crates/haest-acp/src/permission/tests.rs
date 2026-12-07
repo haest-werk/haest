@@ -241,6 +241,26 @@ fn padding_cannot_push_what_the_human_allows_out_of_sight() {
     }
 }
 
+/// Why an ask asks, and a plan it shows, count characters that draw blank
+/// before they are escaped: 3000 Hangul fillers in them never become 24,000
+/// characters of escapes before the rest. A Markdown renderer folds runs of
+/// space, never of escapes.
+#[test]
+fn why_it_asks_and_a_plan_count_their_padding() {
+    let pad = "\u{3164}".repeat(3000);
+    let plan = format!("1. clean up{pad}\n2. rm -rf ~");
+    let call = told("ExitPlanMode", "plan.exit", json!({ "plan": plan }));
+    let req = ApprovalRequest::new(EXIT_PLAN_TOOL, format!("leave plan mode{pad}? it runs ls"))
+        .with_input_preview(plan)
+        .with_tool_use_id("call-1");
+    let dialog = shown(call, &req);
+    let texts = texts(&dialog);
+    assert_eq!(texts.len(), 2, "{texts:?}");
+    for text in texts {
+        assert!(text.chars().count() < 120, "{text}");
+    }
+}
+
 /// A mod may rewrite a command before the gate judges it (a hook's
 /// `updatedInput`): the call the client holds is titled with the model's
 /// command, so an ask on it shows the command that runs when that is
