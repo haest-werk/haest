@@ -24,6 +24,8 @@ mod set;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_auth;
+#[cfg(test)]
 mod tests_base_url;
 #[cfg(test)]
 mod tests_cache_facts;

@@ -46,7 +46,7 @@ under `env_passthrough = all`, or when you pass it with `env`.
 | Provider | Key | Endpoint override |
 |---|---|---|
 | `openrouter` (the default model's) | `OPENROUTER_API_KEY` | `OPENROUTER_BASE_URL` |
-| `anthropic` | `ANTHROPIC_API_KEY` | `ANTHROPIC_BASE_URL` |
+| `anthropic` | `ANTHROPIC_AUTH_TOKEN`, else `CLAUDE_CODE_OAUTH_TOKEN`, else `ANTHROPIC_API_KEY` | `ANTHROPIC_BASE_URL` |
 | `openai` | `OPENAI_API_KEY` | `OPENAI_BASE_URL` |
 | `mistral` | `MISTRAL_API_KEY` | `MISTRAL_BASE_URL` |
 | `paperinstruments` | `PAPERINSTRUMENTS_API_KEY` | `PAPERINSTRUMENTS_BASE_URL` |
@@ -71,6 +71,28 @@ set answers. For `ANTHROPIC_API_KEY`:
 3. `ANTHROPIC_API_KEY`;
 4. `ANTHROPIC_API_KEY_COMMAND`.
 
+#### A Claude subscription: `CLAUDE_CODE_OAUTH_TOKEN`
+
+`claude setup-token` prints a one-year OAuth token that uses your Claude
+subscription. Give it to haest under the same name:
+
+```sh
+claude setup-token
+export CLAUDE_CODE_OAUTH_TOKEN='the-token-it-prints'
+haest --profile claude -m anthropic:claude-sonnet-5-5
+```
+
+haest sends that token as `Authorization: Bearer`, with the OAuth beta and
+client headers Claude Code sends. `ANTHROPIC_AUTH_TOKEN` is the gateway form:
+when both are set it wins, and haest sends only the bearer header, leaving the
+Claude Code identity headers out. An `ANTHROPIC_API_KEY` is used when neither
+token is set. A source that is set but cannot be read (`_COMMAND` fails) stops
+the provider; a later credential never stands in for it.
+
+The OAuth path is for a personal Claude.ai login, not a service or a shared
+deployment. It relies on Claude Code's client identity, which Anthropic can
+change. For a server, use an API key or a gateway.
+
 A `_COMMAND` keeps the key out of the environment altogether. It runs with
 `sh -c` the first time the key is needed and sees haest's environment. What
 it prints, trimmed, is the key:
@@ -78,6 +100,7 @@ it prints, trimmed, is the key:
 ```sh
 export HAEST_ANTHROPIC_API_KEY_COMMAND='security find-generic-password -s anthropic -w'
 export HAEST_OPENROUTER_API_KEY_COMMAND='pass show openrouter'
+export HAEST_CLAUDE_CODE_OAUTH_TOKEN_COMMAND='security find-generic-password -s claude-oauth -w'
 ```
 
 #### A key that expires

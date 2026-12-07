@@ -59,6 +59,12 @@ haest runs it the first time it needs the key. Every provider's key and endpoint
 variable is in
 [docs/environment.md](https://github.com/haest-werk/haest/blob/main/docs/environment.md#provider-keys).
 
+A Claude Pro, Max, Ultra, Team or Enterprise subscription can be used with a
+one-year token from `claude setup-token`: set it as `CLAUDE_CODE_OAUTH_TOKEN`
+and pick an `anthropic:` model. haest sends it as a bearer token with Claude
+Code's OAuth headers. `ANTHROPIC_AUTH_TOKEN` (a gateway's bearer token) takes
+precedence when set, then the OAuth token, then `ANTHROPIC_API_KEY`.
+
 From a checkout, `cargo run -p haest-cli --` takes the same arguments as `haest`.
 
 ## Use the CLI

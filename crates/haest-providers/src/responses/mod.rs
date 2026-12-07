@@ -30,7 +30,7 @@ use haest_http::Request;
 use crate::{
     driver::{drive, not_sent},
     send::{
-        OPENAI_URL, Sender, bearer_post, endpoint, endpoint_options, sender_provider,
+        OPENAI_URL, Sender, endpoint, endpoint_options, json_post, sender_provider,
         with_session_header,
     },
 };
@@ -55,6 +55,7 @@ endpoint_options! {
         url: "https://api.openai.com/v1",
         path: "responses",
         key: "authorization",
+        auth: crate::send::AuthScheme::Bearer,
     }
 }
 
@@ -181,8 +182,9 @@ impl ResponsesProvider {
     }
 
     fn http_request(&self, req: &ProviderRequest) -> Request {
-        let post = bearer_post(
+        let post = json_post(
             endpoint(self.opts.base_url(), OPENAI_URL, "responses"),
+            self.opts.auth_scheme,
             &self.opts.api_key,
             &build_responses_body(&self.opts, req),
             &self.opts.headers,

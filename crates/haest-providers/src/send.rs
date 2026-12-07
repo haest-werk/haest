@@ -25,7 +25,8 @@ use crate::retry::{RetryPolicy, retry_after, should_retry};
 
 pub(crate) use refusal::{Refusal, SendError, kind_of_event};
 pub(crate) use request::{
-    OPENAI_URL, bearer_post, configured, endpoint, host_is, is_openai_api, with_session_header,
+    AuthScheme, OPENAI_URL, configured, endpoint, host_is, is_openai_api, json_post,
+    with_session_header,
 };
 pub(crate) use shell::{endpoint_options, sender_provider};
 

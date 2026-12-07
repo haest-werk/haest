@@ -26,6 +26,16 @@ default model:
 export OPENROUTER_API_KEY=...         # for the default model; anthropic:... models read ANTHROPIC_API_KEY, openai:... models OPENAI_API_KEY
 ```
 
+For a Claude subscription, `claude setup-token` prints a one-year token.
+Set it as `CLAUDE_CODE_OAUTH_TOKEN`; an `anthropic:` model then uses it as
+a bearer token instead of `ANTHROPIC_API_KEY`:
+
+```sh
+claude setup-token
+export CLAUDE_CODE_OAUTH_TOKEN=...    # the token it prints
+haest --profile claude -m anthropic:claude-sonnet-5-5 -p "say hi in three words"
+```
+
 From a checkout, `cargo run -p haest-cli --` takes the same arguments as `haest`.
 
 ### 2. Ask something

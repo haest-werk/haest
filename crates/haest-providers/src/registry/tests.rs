@@ -207,8 +207,9 @@ fn a_slow_key_lookup_holds_up_no_other_resolve() {
                 .expect("lock poisoned")
                 .recv_timeout(Duration::from_secs(10))
                 .ok();
+            return Some("k".to_string());
         }
-        Some("k".to_string())
+        (name == "OPENROUTER_API_KEY").then(|| "k".to_string())
     };
     let reg = registry(vault, CustomProviders::new());
     reg.resolve("openrouter:a").unwrap();

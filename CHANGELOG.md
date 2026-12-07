@@ -14,6 +14,19 @@ below).
 
 ### Added
 
+- haest-providers: the built-in `anthropic` provider takes a Claude.ai
+  subscription's one-year `CLAUDE_CODE_OAUTH_TOKEN` (from `claude
+  setup-token`) and sends it as `Authorization: Bearer` with Claude Code's
+  OAuth betas (`claude-code-20250219`, `oauth-2025-04-20`) and client
+  headers (`user-agent: claude-cli/2.1.327 (external, cli)`, `x-app: cli`,
+  `anthropic-dangerous-direct-browser-access: true`, and the session's
+  `x-claude-code-session-id`). `ANTHROPIC_AUTH_TOKEN`, a gateway's bearer
+  token, wins when set and gets only the bearer header; then the OAuth
+  token; then `ANTHROPIC_API_KEY`, unchanged. Each token name also accepts
+  haest's `HAEST_` prefix and its `_COMMAND` form. A source that is set but
+  cannot be read fails the provider rather than falling through to a later
+  credential. The OAuth path is for a personal Claude.ai login: it relies on
+  Claude Code's client identity, which Anthropic can change.
 - haest-config: a built-in `freehand` profile (`--profile freehand`), after
   the Freehand paper (arXiv 2612.02442): Bash on the real disk is the only
   tool, with no Code, agents, web search, image generation, project MCP

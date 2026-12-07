@@ -21,6 +21,7 @@ New to haest? Start with [quickstart.md](quickstart.md).
 | Use haest in an editor's agent panel | [Use haest from Zed (ACP)](#use-haest-from-zed-acp) |
 | Watch, drive and approve haest from a window | [Watch and drive haest from a window (experimental)](#watch-and-drive-haest-from-a-window-experimental) |
 | Leave a conversation running, come back to it from any terminal | [Keep a conversation running in the background](#keep-a-conversation-running-in-the-background) |
+| Use a Claude.ai token and a Claude Code system prompt | [Use a Claude subscription and a Claude Code prompt](#use-a-claude-subscription-and-a-claude-code-prompt) |
 
 ## Guard a tool
 
@@ -317,3 +318,51 @@ What holds for a background conversation:
   yet.
 - Unix only (macOS, Linux), as the CLI is. All of it is haest-cli's `daemon` feature, on by
   default: `cargo install haest-cli --no-default-features` builds a haest without it.
+
+## Use a Claude subscription and a Claude Code prompt
+
+Two settings, independent of each other: the credential and the system prompt.
+
+### The subscription token
+
+`claude setup-token` prints a one-year OAuth token for your Claude Pro, Max,
+Ultra, Team or Enterprise subscription. Set it as `CLAUDE_CODE_OAUTH_TOKEN` and pick
+an `anthropic:` model:
+
+```sh
+claude setup-token
+export CLAUDE_CODE_OAUTH_TOKEN='the-token-it-prints'
+haest --profile claude -m anthropic:claude-sonnet-5-5
+```
+
+haest sends `Authorization: Bearer` with Claude Code's OAuth headers. If both
+`ANTHROPIC_AUTH_TOKEN` and `CLAUDE_CODE_OAUTH_TOKEN` are set, the gateway bearer
+wins; then the OAuth token; then `ANTHROPIC_API_KEY`. Each also accepts haest's
+`HAEST_` prefix and `_COMMAND` form (for example
+`HAEST_CLAUDE_CODE_OAUTH_TOKEN_COMMAND`), through the same key lookup as
+[`ANTHROPIC_API_KEY`](environment.md#provider-keys).
+
+### The prompt
+
+`--profile claude` reads your `CLAUDE.md` files and Claude skills, but it does
+not copy Claude Code's own system prompt. Keep a versioned copy and append it:
+
+```sh
+mkdir -p ~/.config/haest/prompts
+cp ~/path/to/claude-code-2.1.327-system-prompt.md \
+  ~/.config/haest/prompts/claude-code-2.1.327.md
+
+haest --profile claude -m anthropic:claude-sonnet-5-5 \
+  --append-system-prompt "$(cat ~/.config/haest/prompts/claude-code-2.1.327.md)"
+```
+
+Append is the right default: haest keeps its own tool guide, workspace notes,
+loaded instruction files and safety sections. `--system-prompt` replaces only
+haest's identity paragraph, not those sections (unlike Claude Code's flag,
+which replaces its whole default prompt). haest has no
+`--system-prompt-file`; the shell's `$(cat ...)` is the file form.
+
+`--profile claude` sets `env_passthrough = all`, so real shell commands and
+MCP servers started by that run inherit the token. Use `env_passthrough =
+core` or `none` in `[profiles.claude]` in your own config file when the tools
+should not see it.
