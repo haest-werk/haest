@@ -114,9 +114,4 @@ impl TurnOutcome {
         self.limit = Some(limit);
         self
     }
-    /// The same ending, a failure of sort `kind`.
-    pub fn with_error_kind(mut self, kind: ErrorKind) -> Self {
-        self.error_kind = Some(kind);
-        self
-    }
 }

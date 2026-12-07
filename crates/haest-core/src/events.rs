@@ -159,7 +159,7 @@ pub enum LoopEvent {
             default,
             skip_serializing_if = "Option::is_none",
             serialize_with = "crate::threshold::meter_word",
-            deserialize_with = "crate::threshold::meter_or_none"
+            deserialize_with = "crate::threshold::meter_from_word"
         )]
         wound_down: Option<Meter>,
     },

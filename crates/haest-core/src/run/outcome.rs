@@ -52,7 +52,7 @@ pub struct RunEnd {
         default,
         skip_serializing_if = "Option::is_none",
         serialize_with = "crate::threshold::meter_word",
-        deserialize_with = "crate::threshold::meter_or_none"
+        deserialize_with = "crate::threshold::meter_from_word"
     )]
     pub wound_down: Option<Meter>,
 }
@@ -237,9 +237,9 @@ mod tests {
             plain
         );
 
-        let mut end = TurnOutcome::error(StopReason::MaxTokens, "capped")
-            .with_limit(Limit::SubagentSteps(3))
-            .with_error_kind(ErrorKind::RateLimited);
+        let mut end =
+            TurnOutcome::error(StopReason::MaxTokens, "capped").with_limit(Limit::SubagentSteps(3));
+        end.error_kind = Some(ErrorKind::RateLimited);
         end.wound_down = Some(Meter::Usd(Scope::Turn));
         let full = record(end);
         let line = serde_json::to_string(&full).unwrap();

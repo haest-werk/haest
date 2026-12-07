@@ -79,7 +79,10 @@ fn every_event_reads_back_from_its_json_line() {
             9,
         ),
         LoopEvent::turn_end(
-            TurnOutcome::error(StopReason::Error, "429").with_error_kind(ErrorKind::RateLimited),
+            TurnOutcome {
+                error_kind: Some(ErrorKind::RateLimited),
+                ..TurnOutcome::error(StopReason::Error, "429")
+            },
             Usage::default(),
             9,
         ),
@@ -120,14 +123,16 @@ fn read_edited(ev: LoopEvent, edit: impl FnOnce(&mut Value)) -> serde_json::Resu
 /// A word a newer haest adds never loses an event: a stop reason this haest
 /// does not know reads as `error` (never a clean finish), a limit set by a
 /// setting it does not know as none (the turn's `error` still says it), a
-/// meter it does not know as no wind-down, and a
+/// meter it does not know as a wind-down (never as an answer), and a
 /// media part of a kind it does not know is left out, the message kept. The
 /// words on their own stay strict.
 #[test]
 fn a_word_a_newer_haest_adds_keeps_the_event() {
-    let end = TurnOutcome::error(StopReason::MaxTokens, "past the moon")
-        .with_limit(Limit::TurnSteps(40))
-        .with_error_kind(ErrorKind::RateLimited);
+    let end = TurnOutcome {
+        error_kind: Some(ErrorKind::RateLimited),
+        ..TurnOutcome::error(StopReason::MaxTokens, "past the moon")
+            .with_limit(Limit::TurnSteps(40))
+    };
     let end = read_edited(LoopEvent::turn_end(end, Usage::default(), 9), |v| {
         v["stopReason"] = "paused".into();
         v["limit"] = serde_json::json!({"setting": "max_moons", "value": 1});
@@ -138,7 +143,7 @@ fn a_word_a_newer_haest_adds_keeps_the_event() {
     assert!(
         matches!(
             &end,
-            Ok(Some(TurnOutcome { stop_reason: StopReason::Error, limit: None, error: Some(e), error_kind: Some(ErrorKind::Other), wound_down: None }))
+            Ok(Some(TurnOutcome { stop_reason: StopReason::Error, limit: None, error: Some(e), error_kind: Some(ErrorKind::Other), wound_down: Some(_) }))
                 if e == "past the moon"
         ),
         "{end:?}"

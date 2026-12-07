@@ -116,9 +116,8 @@ below).
   haest-cli says what to do about a failed call of a known kind, in a dim
   line under it: a spent key limit (402) says there is no credit to spend.
 - haest-core: `TurnOutcome::error_kind` and `LoopEvent::TurnEnd`'s
-  `error_kind`, the `ErrorKind` of the failed model call that ended a turn,
-  with `TurnOutcome::with_error_kind`. `RunEnd` and `RunOutcome` carry it
-  too, and `RunEnd` now keeps `limit` in its `run_end` record, so a stored
+  `error_kind`, the `ErrorKind` of the failed model call that ended a turn.
+  `RunEnd` and `RunOutcome` carry it too, and `RunEnd` now keeps `limit` in its `run_end` record, so a stored
   durable result says which cap stopped it. New `LoopEvent::turn_end(end,
   usage, duration_ms)` makes a `TurnEnd`, `LoopEvent::to_turn_outcome()`
   reads its ending back, and `RunOutcome::to_turn_outcome()` gives a durable
@@ -134,7 +133,9 @@ below).
   because it was told to. `LoopEvent::TurnEnd`, `RunEnd` and `RunOutcome`
   carry it too; on the wire it is `"woundDown": "turn_usd"` (one word per
   meter), left out when there is none, and a meter a newer haest added reads
-  as none.
+  as a wind-down on the context's size (a subagent that wound down never
+  reads as one that answered after a downgrade; the meter it names is a
+  stand-in).
 - haest-tools: `Ending::stopped_early()`, whether a subagent stopped before
   it finished (a cap, a wind-down, a failure, a crash), and the
   `Ending::capped(why, limit)` and `Ending::failed(why, kind)` constructors.

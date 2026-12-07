@@ -233,8 +233,8 @@ fn an_interrupted_turn_is_cancelled_the_steps_cap_is_max_turn_requests_and_an_er
 /// named one, so a client can tell a spent key from an error worth a retry.
 #[test]
 fn a_failed_turn_says_the_sort_of_its_failure() {
-    let spent = TurnOutcome::error(StopReason::Error, "no credit")
-        .with_error_kind(haest_core::messages::ErrorKind::PaymentRequired);
+    let mut spent = TurnOutcome::error(StopReason::Error, "no credit");
+    spent.error_kind = Some(haest_core::messages::ErrorKind::PaymentRequired);
     let error = turn_failed(spent);
     assert_eq!(error.data, Some(json!({"errorKind": "payment_required"})));
     let unnamed = turn_failed(TurnOutcome::error(StopReason::Error, "boom"));

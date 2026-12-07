@@ -92,8 +92,8 @@ mod tests {
     /// the meter it wound down on; one that answered is answered.
     #[test]
     fn a_stopped_early_subagent_says_why_and_an_answered_one_does_not() {
-        let failed = TurnOutcome::error(StopReason::Error, "no credit")
-            .with_error_kind(ErrorKind::PaymentRequired);
+        let mut failed = TurnOutcome::error(StopReason::Error, "no credit");
+        failed.error_kind = Some(ErrorKind::PaymentRequired);
         let got = ending(&failed, None);
         let kind = Some(ErrorKind::PaymentRequired);
         assert!(

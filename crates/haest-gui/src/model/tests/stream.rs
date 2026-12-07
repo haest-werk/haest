@@ -88,8 +88,8 @@ fn a_turn_end_says_a_wind_down_and_a_failures_sort() {
     };
     let mut wound = TurnOutcome::new(StopReason::EndTurn);
     wound.wound_down = Some(Meter::Usd(Scope::Turn));
-    let failed = TurnOutcome::error(StopReason::Error, "no credit")
-        .with_error_kind(ErrorKind::PaymentRequired);
+    let mut failed = TurnOutcome::error(StopReason::Error, "no credit");
+    failed.error_kind = Some(ErrorKind::PaymentRequired);
     let mut s = session();
     let ends = [wound, failed, TurnOutcome::new(StopReason::EndTurn)];
     feed(

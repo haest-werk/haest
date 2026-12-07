@@ -69,6 +69,17 @@ async fn a_stored_end_that_wound_down_comes_back_stopped_early() {
     assert!(is_error, "{text}");
 }
 
+/// Regression: a meter word this haest does not know (a newer haest's, read
+/// after a downgrade) read as none, so a member that wound down came back as
+/// one that answered.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stored_end_that_wound_down_on_a_newer_meter_comes_back_stopped_early() {
+    let wound = json!({"stopReason": "end_turn", "woundDown": "moon_phase"});
+    let (ending, text, is_error) = answered_again_from(wound).await;
+    assert!(matches!(ending, Ending::Capped { .. }), "{ending:?}");
+    assert!(is_error, "{text}");
+}
+
 /// The cap that stopped a member and the sort of its failure come back with
 /// its stored end.
 #[tokio::test(flavor = "multi_thread")]
