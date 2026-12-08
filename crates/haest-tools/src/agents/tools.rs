@@ -19,6 +19,7 @@ use super::{
 };
 use haest_core::Tools;
 
+mod guide;
 mod post;
 
 use post::{SendMessageTool, StopAgentTool};
@@ -86,7 +87,10 @@ impl Tool for AgentTool {
         true
     }
     fn description(&self) -> String {
-        "Start a subagent: a separate agent with its own context that does one self-contained task and returns its final answer to you. Use it to keep a big search or a side task out of your own context, or (run_in_background) to work in parallel -- its answer then arrives as a message. Give it a complete brief: it sees nothing of this conversation.".into()
+        guide::description(&self.opts)
+    }
+    fn prompt_guide(&self) -> Option<String> {
+        Some(guide::GUIDE.into())
     }
     fn parameters(&self) -> Value {
         let model = self

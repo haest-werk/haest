@@ -127,6 +127,11 @@ pub struct Settings {
     pub code_catalog_tokens: usize,
     /// Agent, SendMessage and StopAgent: the model may start subagents.
     pub agents: bool,
+    /// The Agent and Bash descriptions teach delegating and waiting: when to
+    /// start a subagent, how to brief one, never another agent program
+    /// through Bash, never a foreground sleep to wait (T81). Off keeps the
+    /// 0.8.0 text.
+    pub tool_guidance: bool,
     /// The web search, by engine; None = off. OpenRouter's server tool, which
     /// only OpenRouter runs; haest-runtime runs `exa` itself, as its
     /// WebSearch tool, when the host answers an `EXA_API_KEY`.
@@ -243,6 +248,7 @@ impl Settings {
             code_catalog: CodeCatalog::All,
             code_catalog_tokens: 3_000,
             agents: false,
+            tool_guidance: false,
             web_search: None,
             image: false,
             image_model: None,

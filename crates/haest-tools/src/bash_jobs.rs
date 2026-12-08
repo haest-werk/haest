@@ -53,6 +53,9 @@ impl Tool for BashOutputTool {
         "New output of a background job since you last read it, and whether it is still running."
             .into()
     }
+    fn prompt_guide(&self) -> Option<String> {
+        Some("Use BashOutput to read what a background job printed so far, only when that helps your next step: you are told when a job ends, so never poll one.".into())
+    }
     fn parameters(&self) -> Value {
         id_schema("bash_id")
     }
@@ -96,6 +99,9 @@ impl Tool for KillShellTool {
     }
     fn description(&self) -> String {
         "Stop a background job and everything it started.".into()
+    }
+    fn prompt_guide(&self) -> Option<String> {
+        Some("Use KillShell to stop a background job you no longer need.".into())
     }
     fn parameters(&self) -> Value {
         id_schema("shell_id")

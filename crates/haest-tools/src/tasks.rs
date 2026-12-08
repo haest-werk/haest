@@ -125,6 +125,12 @@ impl Tool for TaskCreateTool {
     fn description(&self) -> String {
         "Add a task to your task list. Use it for work with 3+ steps: one task per step, then mark each in_progress when you start it and completed when it is done. The human sees the list live.".into()
     }
+    fn prompt_guide(&self) -> Option<String> {
+        Some(
+            "Use TaskCreate for work of 3 or more steps: one task per step, before you start."
+                .into(),
+        )
+    }
     fn parameters(&self) -> Value {
         json!({
             "type": "object",
@@ -162,6 +168,9 @@ impl Tool for TaskUpdateTool {
     }
     fn description(&self) -> String {
         "Change a task: status (pending, in_progress, completed, or deleted to remove it), subject, description, owner, or dependencies (addBlockedBy / addBlocks take task ids).".into()
+    }
+    fn prompt_guide(&self) -> Option<String> {
+        Some("Use TaskUpdate to mark a task in_progress as you start it and completed only once it is done.".into())
     }
     fn parameters(&self) -> Value {
         json!({
@@ -212,6 +221,9 @@ impl Tool for TaskListTool {
     fn description(&self) -> String {
         "List every task with its id, status and blockers.".into()
     }
+    fn prompt_guide(&self) -> Option<String> {
+        Some("Use TaskList to see where the work stands and pick the next task.".into())
+    }
     fn parameters(&self) -> Value {
         json!({"type": "object", "properties": {}})
     }
@@ -238,6 +250,9 @@ impl Tool for TaskGetTool {
     }
     fn description(&self) -> String {
         "One task in full, including its description.".into()
+    }
+    fn prompt_guide(&self) -> Option<String> {
+        Some("Use TaskGet to read one task in full before you work on it.".into())
     }
     fn parameters(&self) -> Value {
         json!({"type": "object", "properties": {"taskId": id_param()}, "required": ["taskId"]})

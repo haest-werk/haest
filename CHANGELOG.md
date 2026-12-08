@@ -14,6 +14,23 @@ below).
 
 ### Added
 
+- haest-settings, haest-config, haest-runtime and haest-tools: a
+  `tool_guidance` setting (`Settings::tool_guidance`), off by default and on
+  in the `claude` and `full` profiles (T81). On, the Agent tool's
+  description teaches delegating: that it is how a subagent runs on any
+  `provider:model`, never another agent program started through Bash
+  (outside the conversation's caps and approvals, where SendMessage and
+  StopAgent cannot reach it); when to start one and when to do the work
+  yourself; how to brief one; to give subagents that edit files sets that
+  do not overlap; that several calls in one reply run side by side; not to
+  poll, sleep on, redo or guess a background subagent's answer; and what
+  stops each subagent (its dollars, model calls and time, and how many
+  resumes). Bash with background jobs teaches waiting: a command that waits
+  for a condition runs in the background, never a foreground sleep. Off,
+  both read as in 0.8.0. A host sets the same with
+  `AgentToolOptions::with_guidance` (from its
+  `SubagentParent::agent_tool_options`) and `BashOptions::with_guidance`.
+
 - haest-providers: the built-in `anthropic` provider takes a Claude.ai
   subscription's one-year `CLAUDE_CODE_OAUTH_TOKEN` (from `claude
   setup-token`) and sends it as `Authorization: Bearer` with Claude Code's
@@ -624,6 +641,17 @@ below).
   `inputs.with_remedies(|limit: Limit| ...)`.
 
 ### Fixes
+
+- haest-tools: the system prompt's "Tool discipline" section named only
+  Read, Write, Edit, Bash, Grep and Glob, and Bash's line said "for anything
+  else", so a model asked for subagents on another model started `haest -p`
+  processes through Bash and polled them with foreground sleeps instead of
+  calling Agent (T81). Every tool haest-tools offers now has its line
+  (`Tool::prompt_guide`): BashOutput, KillShell, the four task tools, Agent,
+  SendMessage, StopAgent, ToolSearch, CallTool, WebFetch, WebSearch, Skill
+  and GenerateImage. Bash's says what it is for, and Agent's says never to
+  start another agent program through Bash. A test keeps every tool of the
+  crate saying when to use it.
 
 - haest-workspace: a detached job of `RealWorkspace` (a durable run's
   background Bash) that printed while its output file was cut back past

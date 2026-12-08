@@ -67,6 +67,12 @@ impl Tool for SendMessageTool {
             "{running} A subagent that stopped at a cap, whose result says it can be resumed, goes on with the message as a new turn instead; its answer arrives as a message."
         )
     }
+    fn prompt_guide(&self) -> Option<String> {
+        Some(
+            "Use SendMessage to steer a running subagent, or to tell main something, by name."
+                .into(),
+        )
+    }
     fn parameters(&self) -> Value {
         let mut params = json!({
             "type": "object",
@@ -125,6 +131,9 @@ impl Tool for StopAgentTool {
     fn description(&self) -> String {
         "Stop a running subagent by name. A stopped foreground agent returns what it had so far."
             .into()
+    }
+    fn prompt_guide(&self) -> Option<String> {
+        Some("Use StopAgent to stop a subagent whose work is no longer needed.".into())
     }
     fn parameters(&self) -> Value {
         json!({

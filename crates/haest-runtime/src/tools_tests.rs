@@ -44,6 +44,28 @@ fn bash_says_the_configured_timeouts() {
     );
 }
 
+/// T81: with background jobs, `tool_guidance` changes what Bash says (how
+/// to wait), and nothing else about it.
+#[test]
+fn tool_guidance_reaches_bash_with_background_jobs() {
+    let bash = |tool_guidance: bool| {
+        let s = Settings {
+            tool_guidance,
+            ..crate::testkit::settings()
+        };
+        let jobs = haest_tools::JobHub::new(haest_tools::NoInbox);
+        let base = crate::caps::builtin_options(&s, Some(jobs));
+        let bash_only = BuiltinTools::from_words(["bash"]).unwrap();
+        let skills = Skills::new(haest_core::MemFs::new());
+        let tools = own_tools(&bash_only, base, TaskBoard::default(), skills, None, None);
+        let bash = tools.iter().find(|t| t.name() == "Bash").unwrap().clone();
+        (bash.description(), bash.parameters())
+    };
+    let (off, on) = (bash(false), bash(true));
+    assert_ne!(off.0, on.0);
+    assert_eq!(off.1, on.1);
+}
+
 #[test]
 fn every_tools_word_picks_a_built_in_and_every_built_in_has_a_word() {
     for word in BuiltinTools::WORDS {

@@ -98,6 +98,12 @@ impl Tool for SkillTool {
     fn description(&self) -> String {
         "Load a skill by name (your instructions list the skills). Call it before you start a task a skill is for; it returns the skill's instructions: follow them.".into()
     }
+    fn prompt_guide(&self) -> Option<String> {
+        Some(
+            "Use Skill to load a skill before a task it covers, then follow what it returns."
+                .into(),
+        )
+    }
     fn parameters(&self) -> Value {
         let mut skill = json!({"type": "string", "description": "The skill name"});
         if self.0.name_enum {

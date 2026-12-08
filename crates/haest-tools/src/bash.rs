@@ -6,6 +6,7 @@
 //! BashOutput and KillShell ([`crate::bash_jobs`]) read and stop it.
 
 mod shell;
+mod wait;
 
 use std::time::Duration;
 
@@ -58,6 +59,7 @@ pub struct BashOptions {
     default_timeout: Duration,
     max_timeout: Duration,
     jobs: Option<JobHub>,
+    guidance: bool,
 }
 
 impl Default for BashOptions {
@@ -66,6 +68,7 @@ impl Default for BashOptions {
             default_timeout: BASH_TIMEOUT,
             max_timeout: BASH_MAX_TIMEOUT,
             jobs: None,
+            guidance: false,
         }
     }
 }
@@ -99,6 +102,16 @@ impl BashOptions {
     /// The job hub, if any.
     pub fn jobs(&self) -> Option<&JobHub> {
         self.jobs.as_ref()
+    }
+
+    /// Whether the description teaches waiting, with background jobs on: a
+    /// command that waits for a condition runs in the background, never a
+    /// foreground sleep. Off by default, which keeps haest 0.8.0's text;
+    /// haest-runtime sets it from haest's `tool_guidance`.
+    #[must_use]
+    pub fn with_guidance(mut self, on: bool) -> Self {
+        self.guidance = on;
+        self
     }
 }
 
@@ -146,6 +159,7 @@ pub struct BashTool {
     default_timeout: Duration,
     max_timeout: Duration,
     jobs: Option<JobHub>,
+    guidance: bool,
 }
 
 impl BashTool {
@@ -156,6 +170,7 @@ impl BashTool {
             default_timeout: opts.default_timeout.clamp(MIN_TIMEOUT, max_timeout),
             max_timeout,
             jobs: opts.jobs,
+            guidance: opts.guidance,
         }
     }
 
@@ -231,10 +246,10 @@ impl Tool for BashTool {
         "shell.exec"
     }
     fn description(&self) -> String {
-        let background = if self.jobs.is_some() {
-            " Set run_in_background for a command that should keep running (a server, a watcher)."
-        } else {
-            ""
+        let background = match (&self.jobs, self.guidance) {
+            (None, _) => "",
+            (Some(_), true) => wait::BACKGROUND,
+            (Some(_), false) => wait::BACKGROUND_PLAIN,
         };
         format!(
             "Run a bash command in the working directory and return combined stdout+stderr and the exit code. Each call is a fresh shell (cd does not persist). Default timeout {}s, max {}s.{background} Prefer Read/Grep/Glob for reading and searching files.",
@@ -256,7 +271,7 @@ impl Tool for BashTool {
         )
     }
     fn prompt_guide(&self) -> Option<String> {
-        Some("Use Bash for builds, tests, git and anything else.".into())
+        Some("Use Bash for builds, tests, git and programs no other tool covers.".into())
     }
     fn parameters(&self) -> Value {
         let most = self.max_timeout.as_millis();

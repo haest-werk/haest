@@ -265,8 +265,14 @@ mod tests {
         let guide = tool_guide(&read).unwrap();
         let with_files = prompt.build("m".into(), &read, None).await;
         assert!(with_files.contains(&guide) && with_files.contains(NOTE));
-        let web = prompt.build("m".into(), &only("WebFetch"), None).await;
-        assert!(!web.contains("Tool discipline") && !web.contains(NOTE));
+        // WebFetch's own line, not Read's; no file tool, no workspace note.
+        let fetch = only("WebFetch");
+        let web = prompt.build("m".into(), &fetch, None).await;
+        let read_line = read[0].prompt_guide().unwrap();
+        assert!(web.contains(&tool_guide(&fetch).unwrap()));
+        assert!(!web.contains(&read_line) && !web.contains(NOTE));
+        let none = prompt.build("m".into(), &[], None).await;
+        assert!(!none.contains("Tool discipline"));
     }
 
     #[cfg(feature = "prompt")]

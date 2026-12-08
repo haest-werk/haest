@@ -199,6 +199,7 @@ impl SubagentHub {
             budget_reach: self.reach(main),
             reopen: caps.resumes > 0 && main,
             max_concurrent: Some(caps.max_concurrent),
+            caps: Some(*caps),
             ..self.0.parent.agent_tool_options()
         }
     }
