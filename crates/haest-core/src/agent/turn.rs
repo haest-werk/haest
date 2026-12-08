@@ -260,7 +260,7 @@ impl Agent {
             return Some(end);
         }
         if calls.is_empty() {
-            if self.bounce_without_end_turn(answer, t).await {
+            if self.bounce_without_end_turn(answer, t) {
                 return None;
             }
             let mut ended = TurnOutcome::new(answer.stop_reason);
@@ -294,11 +294,7 @@ impl Agent {
     /// A text-only answer under the explicit-end policy: send it back with the
     /// fixed nudge while the turn has retries left, unless it ended as a
     /// refusal, was cut, or is winding down. Returns whether the turn goes on.
-    async fn bounce_without_end_turn(
-        &mut self,
-        answer: &AssistantMessage,
-        t: &mut Turn<'_>,
-    ) -> bool {
+    fn bounce_without_end_turn(&mut self, answer: &AssistantMessage, t: &mut Turn<'_>) -> bool {
         if !self.explicit_end_turn
             || t.cut.is_cancelled()
             || t.guard.winding().is_some()
