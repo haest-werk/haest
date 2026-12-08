@@ -14,8 +14,24 @@ below).
 
 ### Added
 
-- haest-tools, haest-core, haest-config, haest-runtime: the opt-in `EndTurn`
-  tool and `explicit_end_turn` setting, independent of the built-in tool list.
+- haest-tools, haest-core, haest-config, haest-runtime, haest-cli, haest-gui:
+  the opt-in `EndTurn` tool and `explicit_end_turn` setting, independent of
+  the built-in tool list. `claude` and `full` turn it on, and their subagents
+  inherit it; `freehand` and bare haest leave it off. The model puts its
+  answer in the assistant message and calls `EndTurn` alone with `status`:
+  `complete`, `blocked` or `needs_input`. A sole call runs through the normal
+  tool runner, then `before_turn_end`, and ends the turn with no extra model
+  call; queued steering stays for the next turn. A mixed batch runs every
+  call in order and answers `EndTurn` with a fixed "must be the only call"
+  error, so the model reads the other results. A text-only answer gets a
+  fixed protocol nudge at most twice; the third ends the turn with
+  `ended_without_end_turn`. Cancellation, abort and wind-down never bounce.
+  `TurnOutcome`, `LoopEvent::TurnEnd` and durable run ends carry
+  `end_status` and `ended_without_end_turn` (`endStatus` and
+  `endedWithoutEndTurn` on the wire, absent when unset); a resume of a
+  landed sole `EndTurn` finishes from its result without a model call. The
+  terminal, TUI and GUI show one warning for `blocked`, `needs_input` or an
+  implicit end; `complete` stays quiet.
 
 - haest-providers: the built-in `anthropic` provider takes a Claude.ai
   subscription's one-year `CLAUDE_CODE_OAUTH_TOKEN` (from `claude
@@ -417,6 +433,19 @@ below).
 
 ### Breaking changes
 
+- haest-config, haest-settings: the built-in `claude` and `full` profiles
+  now turn on `explicit_end_turn` (Added, above): a text-only answer no
+  longer ends the turn until the protocol nudge has bounced twice, and a
+  sole `EndTurn` is the clean end. `freehand` and bare haest stay implicit.
+  `Settings` gains `explicit_end_turn` (`false` in `Settings::bare`): a
+  struct literal without `..` names it. haest-core: `TurnOutcome` gains
+  `end_status: Option<EndTurnStatus>` and `ended_without_end_turn: bool`,
+  `LoopEvent::TurnEnd` gains the same two fields, and `RunEnd`/`RunOutcome`
+  carry them durably; `EndTurnStatus` is a new `#[non_exhaustive]` enum
+  (`complete`, `blocked`, `needs_input`), so an exhaustive match needs a
+  wildcard. Patterns that name every `TurnEnd` field add `..`. The wire
+  fields are optional and absent when unset, so old frames and session
+  records read unchanged.
 - haest-runtime: `web_search = "exa"` with an `EXA_API_KEY` in haest's
   environment (or answered by a host's `KeySource`) now searches through
   Exa on that key, billed to its Exa account, where it was OpenRouter's

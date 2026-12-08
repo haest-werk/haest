@@ -339,6 +339,8 @@ flag          --agents
 Offer EndTurn to main and subagents, independent of tools.
 On in the built-in `claude` and `full` profiles; off in `freehand` and bare haest. To turn it off for one profile, set `explicit_end_turn = false` under `[profiles.claude]` or `[profiles.full]` in your config. An override for `claude` does not change `full`.
 
+When on, the model ends a turn by calling `EndTurn` alone with `status = complete | blocked | needs_input`; its answer stays in the assistant message. A text-only answer gets a fixed protocol nudge at most twice, then the turn ends flagged `ended_without_end_turn`. A mixed tool batch runs every call in order, with `EndTurn` answered as an error so the model reads the other results. Cancellation, abort and wind-down never bounce. Subagents inherit the setting and get the tool with it.
+
 - Takes: `true` or `false` (also `1`/`0`, `on`/`off`, `yes`/`no`); a flag alone is `true`
 - Default: `false`
 - Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
