@@ -16,20 +16,24 @@ below).
 
 - haest-settings, haest-config, haest-runtime and haest-tools: a
   `tool_guidance` setting (`Settings::tool_guidance`), off by default and on
-  in the `claude` and `full` profiles (T81). On, the Agent tool's
-  description teaches delegating: that it is how a subagent runs on any
+  in the `claude` and `full` profiles. On, the Agent tool's description
+  teaches delegating: that it is how a subagent runs on any
   `provider:model`, never another agent program started through Bash
   (outside the conversation's caps and approvals, where SendMessage and
   StopAgent cannot reach it); when to start one and when to do the work
   yourself; how to brief one; to give subagents that edit files sets that
-  do not overlap; that several calls in one reply run side by side; not to
-  poll, sleep on, redo or guess a background subagent's answer; and what
-  stops each subagent (its dollars, model calls and time, and how many
-  resumes). Bash with background jobs teaches waiting: a command that waits
-  for a condition runs in the background, never a foreground sleep. Off,
-  both read as in 0.8.0. A host sets the same with
-  `AgentToolOptions::with_guidance` (from its
-  `SubagentParent::agent_tool_options`) and `BashOptions::with_guidance`.
+  do not overlap; that background subagents run side by side while
+  foreground calls in one reply run one after another; not to poll, sleep
+  on, redo or guess a background subagent's answer, and, in a subagent's
+  own Agent tool, not to end its turn before that answer arrives; and what
+  stops each subagent (each cap that is on, a bigger budget where one can
+  raise them, and how many resumes). Bash with background jobs teaches
+  waiting: one call that exits once the condition holds, within the call's
+  timeout, never a series of calls that sleep and then check. Off, both
+  read as in 0.8.0, and a Code program's Agent line reads as in 0.8.0
+  either way. A host sets the same with `AgentToolOptions::with_guidance`
+  (from its `SubagentParent::agent_tool_options`) and
+  `BashOptions::with_guidance`.
 
 - haest-providers: the built-in `anthropic` provider takes a Claude.ai
   subscription's one-year `CLAUDE_CODE_OAUTH_TOKEN` (from `claude
@@ -478,6 +482,8 @@ below).
   which `#[tokio::main]` turns on).
 - haest-settings' `Settings` gains the fields `history_file` and `meter`
   (`false` in `Settings::bare`): a struct literal without `..` names them.
+- haest-settings' `Settings` gains the field `tool_guidance` (`false` in
+  `Settings::bare`): a struct literal without `..` names it.
 - haest-core's `ReplayedSession` is `#[non_exhaustive]`, so haest may read
   more of a session in a minor release: a host outside haest-core builds one
   from `ReplayedSession::default()` and sets its fields, never with a struct
@@ -642,6 +648,9 @@ below).
 
 ### Fixes
 
+- haest-tools: the subagent note told a subagent "Your caps: $0, 0 model
+  calls, 0 minutes" for caps that are off (0 is no cap). It names only the
+  caps that are on, and none when all are off.
 - haest-tools: the system prompt's "Tool discipline" section named only
   Read, Write, Edit, Bash, Grep and Glob, and Bash's line said "for anything
   else", so a model asked for subagents on another model started `haest -p`
@@ -652,7 +661,6 @@ below).
   and GenerateImage. Bash's says what it is for, and Agent's says never to
   start another agent program through Bash. A test keeps every tool of the
   crate saying when to use it.
-
 - haest-workspace: a detached job of `RealWorkspace` (a durable run's
   background Bash) that printed while its output file was cut back past
   64 MB could land that output ahead of the

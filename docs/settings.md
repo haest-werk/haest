@@ -336,7 +336,7 @@ flag          --agents
 
 ### `tool_guidance`
 
-The Agent and Bash descriptions teach delegating and waiting: when to start a subagent and how to brief one, never another agent program through Bash, never a foreground sleep to wait.
+The Agent and Bash descriptions teach delegating and waiting: when to start a subagent and how to brief one, never another agent program through Bash, and one call that waits for a condition instead of a series of sleeps.
 Off, Agent and Bash read as they did in 0.8.0. The system prompt's tool guide has a line for every tool either way.
 
 - Takes: `true` or `false` (also `1`/`0`, `on`/`off`, `yes`/`no`); a flag alone is `true`

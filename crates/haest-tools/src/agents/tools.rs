@@ -87,7 +87,7 @@ impl Tool for AgentTool {
         true
     }
     fn description(&self) -> String {
-        guide::description(&self.opts)
+        guide::description(&self.opts, self.me.depth == 0)
     }
     fn prompt_guide(&self) -> Option<String> {
         Some(guide::GUIDE.into())
@@ -122,9 +122,10 @@ impl Tool for AgentTool {
         }
         params
     }
-    /// The model's description, after a first sentence that says how many
-    /// run at once and what a call resolves to: a program's line shows only
-    /// that sentence.
+    /// The model's description without guidance (which speaks of replies
+    /// and turns, which a program has none of), after a first sentence that
+    /// says how many run at once and what a call resolves to: a program's
+    /// line shows only that sentence.
     fn program_description(&self) -> String {
         let at_once = match self.opts.max_concurrent {
             Some(n) => format!(", at most {n} at once"),
@@ -132,7 +133,7 @@ impl Tool for AgentTool {
         };
         format!(
             "Run a subagent on one task{at_once}; resolves to its text, or with `schema` the JSON value matching it. {}",
-            self.description()
+            guide::PLAIN
         )
     }
     /// The model's parameters, and `schema`: a program's alone.

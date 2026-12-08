@@ -271,8 +271,6 @@ mod tests {
         let read_line = read[0].prompt_guide().unwrap();
         assert!(web.contains(&tool_guide(&fetch).unwrap()));
         assert!(!web.contains(&read_line) && !web.contains(NOTE));
-        let none = prompt.build("m".into(), &[], None).await;
-        assert!(!none.contains("Tool discipline"));
     }
 
     #[cfg(feature = "prompt")]

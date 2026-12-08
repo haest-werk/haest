@@ -1,0 +1,103 @@
+//! What the Agent tool's description and the subagent note say of each
+//! subagent's caps and its waiting, with guidance on (T81 review B3, B4, T1).
+
+use std::{sync::Arc, time::Duration};
+
+use haest_core::caps::SubagentCaps;
+
+use super::options::Recording;
+use crate::agents::{
+    AgentRef, AgentToolOptions, MemberCaps, MemberStart, SpawnInput, agent_tools, subagent_note,
+};
+
+/// The Agent tool `me` gets under `opts`, with guidance on.
+fn described(me: AgentRef, opts: AgentToolOptions) -> String {
+    let opts = opts.with_guidance(true);
+    let tools = agent_tools(Arc::new(Recording::default()), me, opts);
+    let agent = tools.into_iter().find(|t| t.name() == "Agent").unwrap();
+    agent.description()
+}
+
+fn capped(usd: f64, steps: u32, minutes: u64, resumes: u32) -> AgentToolOptions {
+    AgentToolOptions {
+        caps: Some(SubagentCaps {
+            usd,
+            steps,
+            time: Duration::from_secs(minutes * 60),
+            resumes,
+            ..SubagentCaps::default()
+        }),
+        reopen: resumes > 0,
+        ..AgentToolOptions::default()
+    }
+}
+
+fn sub() -> AgentRef {
+    AgentRef {
+        name: "helper".into(),
+        depth: 1,
+    }
+}
+
+#[test]
+fn the_description_follows_the_caps_and_the_resumes() {
+    let main = |opts| described(AgentRef::main(), opts);
+    let five = main(capped(5.0, 50, 15, 0));
+    assert_ne!(five, main(capped(1.0, 50, 15, 0)));
+    assert_ne!(five, main(AgentToolOptions::default()));
+    assert_ne!(five, main(capped(5.0, 50, 15, 2)));
+    assert_ne!(main(capped(5.0, 50, 15, 1)), main(capped(5.0, 50, 15, 2)));
+}
+
+/// A cap of 0 is no cap: caps all 0 say what no caps say, and one cap on
+/// says only that one.
+#[test]
+fn a_cap_of_zero_is_said_as_no_cap() {
+    let main = |opts| described(AgentRef::main(), opts);
+    let none = main(AgentToolOptions::default());
+    assert_eq!(main(capped(0.0, 0, 0, 0)), none);
+    // A run with no cap never stops at one: nothing to resume either.
+    assert_eq!(main(capped(0.0, 0, 0, 3)), none);
+    assert_ne!(main(capped(0.0, 0, 15, 0)), none);
+    assert_ne!(main(capped(0.0, 0, 15, 0)), main(capped(5.0, 0, 15, 0)));
+}
+
+/// A subagent's background child answers into its starter only while the
+/// starter runs: the subagent is not told it may end its turn meanwhile, as
+/// main is.
+#[test]
+fn a_subagent_reads_otherwise_than_main_of_waiting() {
+    let opts = AgentToolOptions::default;
+    assert_ne!(
+        described(AgentRef::main(), opts()),
+        described(sub(), opts())
+    );
+}
+
+fn note(usd: f64, steps: u32, time: Duration) -> String {
+    subagent_note(&MemberStart {
+        name: "helper".into(),
+        id: "haest-helper-1".into(),
+        parent: "main".into(),
+        depth: 1,
+        input: SpawnInput {
+            description: "look".into(),
+            ..SpawnInput::default()
+        },
+        model_spec: "scripted:m".into(),
+        caps: MemberCaps::new(usd, steps, time),
+    })
+}
+
+/// The note says each cap that is on, and no number for one that is off:
+/// "$0" or "0 model calls" would read as a run that may not start.
+#[test]
+fn the_note_names_no_cap_that_is_off() {
+    let all = note(5.0, 50, Duration::from_secs(900));
+    let off = note(0.0, 0, Duration::ZERO);
+    assert!(all.contains("$5") && all.contains("50 model calls"));
+    assert!(!off.contains("$0") && !off.contains("0 model calls") && !off.contains("0 minutes"));
+    let time_only = note(0.0, 0, Duration::from_secs(900));
+    assert!(!time_only.contains("$0") && !time_only.contains("0 model calls"));
+    assert_ne!(time_only, off);
+}

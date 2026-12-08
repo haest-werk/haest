@@ -98,6 +98,12 @@ pub fn subagent_note(member: &MemberStart) -> String {
         caps,
         ..
     } = member;
+    let said = caps_said(caps.usd, caps.steps, caps.time);
+    let caps = if said.is_empty() {
+        String::new()
+    } else {
+        format!("Your caps: {}. ", said.join(", "))
+    };
     format!(
         "# You are a subagent
 
@@ -105,11 +111,25 @@ You are agent \"{name}\", started by \"{parent}\" for: {description}
 
 Do the task, then end your turn with your COMPLETE answer: your final message is returned to \"{parent}\" verbatim, and nobody else reads your transcript. Nobody will answer questions -- if something is ambiguous, take the sensible reading and say which one you took.
 
-Your caps: ${}, {} model calls, {}. Messages from other agents arrive as user messages starting with [Message from agent ...]; reach a running agent (or \"main\", the conversation's own agent) with SendMessage.",
-        caps.usd,
-        caps.steps,
-        wall_clock(caps.time)
+{caps}Messages from other agents arrive as user messages starting with [Message from agent ...]; reach a running agent (or \"main\", the conversation's own agent) with SendMessage."
     )
+}
+
+/// Each cap that is on, as the model reads it: dollars, model calls, wall
+/// clock. A cap of 0 is no cap ([`MemberCaps::new`](super::MemberCaps::new)),
+/// and is left out.
+pub(super) fn caps_said(usd: f64, steps: u32, time: Duration) -> Vec<String> {
+    let mut said = Vec::new();
+    if usd > 0.0 {
+        said.push(format!("${usd}"));
+    }
+    if steps > 0 {
+        said.push(format!("{steps} model calls"));
+    }
+    if !time.is_zero() {
+        said.push(wall_clock(time));
+    }
+    said
 }
 
 /// A wall clock as the model reads it: whole minutes, else seconds.

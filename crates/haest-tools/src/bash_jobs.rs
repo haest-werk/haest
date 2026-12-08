@@ -54,7 +54,7 @@ impl Tool for BashOutputTool {
             .into()
     }
     fn prompt_guide(&self) -> Option<String> {
-        Some("Use BashOutput to read what a background job printed so far, only when that helps your next step: you are told when a job ends, so never poll one.".into())
+        Some("Use BashOutput to read what a background job printed so far when your next step needs it, never in a loop.".into())
     }
     fn parameters(&self) -> Value {
         id_schema("bash_id")

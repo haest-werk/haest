@@ -129,8 +129,8 @@ pub struct Settings {
     pub agents: bool,
     /// The Agent and Bash descriptions teach delegating and waiting: when to
     /// start a subagent, how to brief one, never another agent program
-    /// through Bash, never a foreground sleep to wait (T81). Off keeps the
-    /// 0.8.0 text.
+    /// through Bash, and one call that waits for a condition instead of a
+    /// series of sleeps. Off keeps the 0.8.0 text.
     pub tool_guidance: bool,
     /// The web search, by engine; None = off. OpenRouter's server tool, which
     /// only OpenRouter runs; haest-runtime runs `exa` itself, as its
