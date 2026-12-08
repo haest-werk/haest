@@ -71,7 +71,11 @@ mod tests {
     #[tokio::test]
     async fn every_tool_this_crate_offers_says_when_to_use_it() {
         let opts = BuiltinOptions::new()
-            .with_bash(BashOptions::default().with_jobs(JobHub::new(inbox::NoInbox)))
+            .with_bash(
+                BashOptions::default()
+                    .with_jobs(JobHub::new(inbox::NoInbox))
+                    .with_monitor(true),
+            )
             .with_tasks(TaskBoard::default())
             .with_skill(SkillToolOptions::new(InlineSkills::default()));
         let mut tools = builtin_tools(opts);

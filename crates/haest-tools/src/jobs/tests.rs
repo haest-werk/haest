@@ -1,6 +1,7 @@
 //! Background jobs over the real workspace (real processes, a real process
 //! group); any workspace runs a job, and dropping the hub kills what runs.
 
+mod monitor;
 mod panics;
 mod set_events;
 

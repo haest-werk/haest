@@ -166,6 +166,7 @@ mod guide;
 mod image;
 mod inbox;
 mod jobs;
+mod monitor;
 mod net_guard;
 mod program;
 mod read;

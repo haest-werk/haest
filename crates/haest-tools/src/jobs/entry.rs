@@ -8,7 +8,7 @@ use haest_core::{
 };
 use tokio_util::sync::CancellationToken;
 
-use super::{Job, JobStatus, MAX_BUFFER, MAX_FINISHED, Taken};
+use super::{Job, JobStatus, MAX_BUFFER, MAX_FINISHED, Taken, monitor::Monitor};
 
 pub(super) struct Entry {
     pub job: Job,
@@ -24,6 +24,8 @@ pub(super) struct Entry {
     /// The subagent that started it, by id ([`ToolContext::subagent`](haest_core::ToolContext::subagent)):
     /// its notices go to that subagent while it runs. None: main's.
     pub owner: Option<String>,
+    /// A Monitor's: each line it prints is told as it comes.
+    pub monitor: Option<Monitor>,
 }
 
 /// What the table keeps of a durable run's job: its call's recorder, and
@@ -139,6 +141,11 @@ impl Jobs {
             .collect()
     }
 
+    /// Whether a Monitor still runs ([`JobHub::monitoring`](super::JobHub::monitoring)).
+    pub(super) fn monitoring(&self) -> bool {
+        (self.entries.iter()).any(|e| e.job.status == JobStatus::Running && e.monitor.is_some())
+    }
+
     pub(super) fn get(&self, id: &str) -> Option<&Entry> {
         self.entries.iter().find(|e| e.job.id == id)
     }
@@ -171,6 +178,7 @@ impl Jobs {
             stop,
             detached: None,
             owner,
+            monitor: None,
         });
         job
     }
@@ -189,6 +197,7 @@ impl Jobs {
             detached: entry.detached,
             // The process that started it is gone, and its subagents too.
             owner: None,
+            monitor: None,
         });
     }
 

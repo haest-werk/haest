@@ -27,6 +27,7 @@ const CLAUDE: RawEntries = &[
     ("tools", "all"),
     ("agents", "true"),
     ("tool_guidance", "true"),
+    ("monitor", "true"),
     ("web_search", "native"),
     ("mcp", "true"),
     ("workspace", "real"),

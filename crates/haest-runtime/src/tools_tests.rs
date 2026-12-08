@@ -66,6 +66,29 @@ fn tool_guidance_reaches_bash_with_background_jobs() {
     assert_eq!(off.1, on.1);
 }
 
+/// T81: `monitor` offers Monitor beside the job tools, and only with them.
+#[test]
+fn monitor_reaches_the_tools_with_background_jobs() {
+    let names = |monitor: bool, jobs: bool| {
+        let s = Settings {
+            monitor,
+            ..crate::testkit::settings()
+        };
+        let hub = jobs.then(|| haest_tools::JobHub::new(haest_tools::NoInbox));
+        let base = crate::caps::builtin_options(&s, hub);
+        let bash_only = BuiltinTools::from_words(["bash"]).unwrap();
+        let skills = Skills::new(haest_core::MemFs::new());
+        let tools = own_tools(&bash_only, base, TaskBoard::default(), skills, None, None);
+        tools
+            .iter()
+            .map(|t| t.name().to_string())
+            .collect::<Vec<_>>()
+    };
+    assert!(names(true, true).contains(&"Monitor".to_string()));
+    assert!(!names(false, true).contains(&"Monitor".to_string()));
+    assert!(!names(true, false).contains(&"Monitor".to_string()));
+}
+
 #[test]
 fn every_tools_word_picks_a_built_in_and_every_built_in_has_a_word() {
     for word in BuiltinTools::WORDS {

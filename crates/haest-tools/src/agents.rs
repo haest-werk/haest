@@ -29,6 +29,7 @@ pub use member::{Ending, Member, MemberCaps, MemberEnd, MemberRun, MemberStart, 
 pub use options::{AgentToolOptions, SubagentTypes};
 pub use parent::{SubagentParent, SubagentParentRef};
 pub use run::subagent_note;
+pub(crate) use run::wall_clock;
 pub use schema::SCHEMA_RETRIES;
 pub use tools::{AGENT_TOOLS, agent_tools};
 

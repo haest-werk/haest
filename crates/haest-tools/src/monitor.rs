@@ -1,0 +1,116 @@
+//! Monitor: a background command whose every output line reaches the agent
+//! that started it as a message, then how it ended (T81). The way to be
+//! told of each of several events, where a series of sleep-then-check calls
+//! was the only way before. One event needs no watch: a single Bash call
+//! that exits once it holds.
+//!
+//! A Monitor is a job of the conversation's [`JobHub`] ([`JobHub::monitor`]):
+//! BashOutput reads all it printed, KillShell stops it, and its messages go
+//! where its end goes ([`JobHub::route_to`]).
+
+use std::time::Duration;
+
+use async_trait::async_trait;
+use haest_core::tool::{
+    JsonMap, Tool, ToolContext, ToolError, ToolOutput, opt_count, opt_str, req_str,
+};
+use serde_json::{Value, json};
+
+pub(crate) use crate::jobs::MAX_MONITOR_LINES;
+use crate::{
+    canonical::pick,
+    jobs::{JobHub, NewJob},
+};
+
+/// A Monitor's timeout when the call names none: five minutes.
+const WATCH_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+/// The most a call may ask for: thirty minutes.
+const WATCH_MAX_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// The least: a second.
+const WATCH_MIN_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// The Monitor tool (`Monitor`, kind `shell.exec`) over `jobs`:
+/// [`builtin_tools`](crate::builtin_tools) adds it after KillShell with
+/// [`BashOptions::with_monitor`](crate::BashOptions::with_monitor).
+#[derive(Debug)]
+pub(crate) struct MonitorTool {
+    jobs: JobHub,
+}
+
+impl MonitorTool {
+    pub(crate) fn new(jobs: JobHub) -> Self {
+        Self { jobs }
+    }
+}
+
+#[async_trait]
+impl Tool for MonitorTool {
+    fn name(&self) -> &str {
+        "Monitor"
+    }
+    fn kind(&self) -> &str {
+        "shell.exec"
+    }
+    fn description(&self) -> String {
+        format!(
+            "Start a watch: a command that runs in the background while each line it prints reaches you as a message, then one more when it ends, saying how and how many lines it told. The messages are the watch's, not the user's.
+
+Pick by how many messages you need:
+- One (the server is up, the build ended): not Monitor, but one Bash call that exits once it holds (`until grep -q ready app.log; do sleep 2; done`).
+- One per occurrence, until a known end (each failed test, until the run ends): a command that prints lines, then exits.
+- One per occurrence, until the watch expires (every error line): a command that never ends on its own (`tail -f app.log | grep --line-buffered ERROR`).
+
+A command that never ends stays armed until its timeout, so never use one for a single message. Every stage of a pipe must print each line as it comes, or its lines wait in its buffer: `grep --line-buffered`, `awk` with `fflush()`; `head` cannot. Lines it prints on stderr count too.
+
+Silence is not success: match every way the watched thing can end, not only the good one (`grep -E --line-buffered 'ready|error|FAILED|panicked|Killed'`). If it crashed now, would your filter print anything?
+
+Each line is a message, so print only what matters: a watch that prints more than {MAX_MONITOR_LINES} lines in a minute is stopped; start it again with a narrower filter. Lines printed together arrive as one message. It is killed after `timeout` (default {} minutes, at most {}), and you are told; start it again if you still need it. KillShell stops it early; BashOutput reads all it printed.",
+            WATCH_TIMEOUT.as_secs() / 60,
+            WATCH_MAX_TIMEOUT.as_secs() / 60
+        )
+    }
+    fn prompt_guide(&self) -> Option<String> {
+        Some("Use Monitor to be told of each of several events as they happen (every error line, each failed test); for one event, one Bash call that waits for it.".into())
+    }
+    fn parameters(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "command": {"type": "string", "description": "Each line it prints is a message; its exit ends the watch"},
+                "description": {"type": "string", "description": "What it watches, shown on every message"},
+                "timeout": {"type": "number", "description": format!("Milliseconds until it is killed (default {}, max {})", WATCH_TIMEOUT.as_millis(), WATCH_MAX_TIMEOUT.as_millis())}
+            },
+            "required": ["command", "description"]
+        })
+    }
+    fn canonical_input(&self, input: &JsonMap) -> JsonMap {
+        pick(
+            input,
+            &[
+                ("command", "command"),
+                ("description", "description"),
+                ("timeoutMs", "timeout"),
+            ],
+        )
+    }
+    async fn execute(&self, input: JsonMap, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+        let command = req_str(&input, "command")?;
+        let mut job = NewJob::new(command);
+        if let Some(description) = opt_str(&input, "description")? {
+            job = job.with_description(description);
+        }
+        let timeout = opt_count(&input, "timeout")?
+            .map_or(WATCH_TIMEOUT, Duration::from_millis)
+            .clamp(WATCH_MIN_TIMEOUT, WATCH_MAX_TIMEOUT);
+        let job = (self.jobs)
+            .monitor(job, timeout, ctx)
+            .map_err(|e| ToolError::Failed(e.to_string()))?;
+        let id = &job.id;
+        Ok(ToolOutput::text(format!(
+            "Monitor {id} started. Each line it prints reaches you as a message, and you are told when it ends. Stop it with KillShell (shell_id \"{id}\")."
+        )))
+    }
+}
+
+#[cfg(test)]
+mod tests;

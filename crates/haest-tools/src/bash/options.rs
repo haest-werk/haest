@@ -30,6 +30,7 @@ pub struct BashOptions {
     pub(super) max_timeout: Duration,
     pub(super) jobs: Option<JobHub>,
     pub(super) guidance: bool,
+    pub(super) monitor: bool,
 }
 
 impl Default for BashOptions {
@@ -39,6 +40,7 @@ impl Default for BashOptions {
             max_timeout: BASH_MAX_TIMEOUT,
             jobs: None,
             guidance: false,
+            monitor: false,
         }
     }
 }
@@ -82,5 +84,20 @@ impl BashOptions {
     pub fn with_guidance(mut self, on: bool) -> Self {
         self.guidance = on;
         self
+    }
+
+    /// Whether, with a job hub, [`builtin_tools`](crate::builtin_tools)
+    /// adds Monitor after KillShell: a background command whose every
+    /// output line reaches the agent that started it as a message. Off by
+    /// default; haest-runtime sets it from haest's `monitor`.
+    #[must_use]
+    pub fn with_monitor(mut self, on: bool) -> Self {
+        self.monitor = on;
+        self
+    }
+
+    /// The job hub Monitor watches on, when it is on.
+    pub(crate) fn monitor_jobs(&self) -> Option<&JobHub> {
+        self.jobs.as_ref().filter(|_| self.monitor)
     }
 }

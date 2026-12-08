@@ -28,7 +28,7 @@ whole config files.
 | Profile | [`profile`](#profile) |
 | Model and prompt | [`model`](#model), [`effort`](#effort), [`thinking_display`](#thinking_display), [`cache`](#cache), [`system_prompt`](#system_prompt), [`append_system_prompt`](#append_system_prompt), [`provider_routing`](#provider_routing) |
 | Context | [`context`](#context), [`skills`](#skills), [`skill_catalog`](#skill_catalog), [`history_file`](#history_file), [`meter`](#meter) |
-| Tools | [`tools`](#tools), [`code`](#code), [`code_tools`](#code_tools), [`code_background`](#code_background), [`code_catalog`](#code_catalog), [`code_catalog_tokens`](#code_catalog_tokens), [`agents`](#agents), [`tool_guidance`](#tool_guidance), [`web_search`](#web_search), [`image`](#image), [`image_model`](#image_model), [`image_models`](#image_models), [`mcp`](#mcp), [`mcp_config`](#mcp_config), [`deferred_tools`](#deferred_tools) |
+| Tools | [`tools`](#tools), [`code`](#code), [`code_tools`](#code_tools), [`code_background`](#code_background), [`code_catalog`](#code_catalog), [`code_catalog_tokens`](#code_catalog_tokens), [`agents`](#agents), [`tool_guidance`](#tool_guidance), [`monitor`](#monitor), [`web_search`](#web_search), [`image`](#image), [`image_model`](#image_model), [`image_models`](#image_models), [`mcp`](#mcp), [`mcp_config`](#mcp_config), [`deferred_tools`](#deferred_tools) |
 | Workspace, mods and trust | [`workspace`](#workspace), [`env_passthrough`](#env_passthrough), [`env`](#env), [`mods`](#mods), [`project_mods`](#project_mods), [`mod_reload`](#mod_reload), [`hooks`](#hooks), [`approvals`](#approvals), [`anvil`](#anvil), [`trusted_dirs`](#trusted_dirs) |
 | Caps | [`max_turn_usd`](#max_turn_usd), [`max_turn_tokens`](#max_turn_tokens), [`max_request_tokens`](#max_request_tokens), [`max_turn_steps`](#max_turn_steps), [`max_turn_minutes`](#max_turn_minutes), [`max_repeats`](#max_repeats), [`max_conversation_usd`](#max_conversation_usd), [`max_conversation_tokens`](#max_conversation_tokens), [`wind_down_at`](#wind_down_at), [`context_window`](#context_window), [`compact_at`](#compact_at), [`timeouts`](#timeouts), [`limits`](#limits) |
 | Subagents | [`max_agent_turns`](#max_agent_turns), [`max_agent_depth`](#max_agent_depth), [`max_subagents`](#max_subagents), [`subagent_usd`](#subagent_usd), [`subagent_steps`](#subagent_steps), [`subagent_minutes`](#subagent_minutes), [`subagent_budgets`](#subagent_budgets), [`subagent_resumes`](#subagent_resumes) |
@@ -347,6 +347,21 @@ Off, Agent and Bash read as they did in 0.8.0. The system prompt's tool guide ha
 config.toml   tool_guidance = true
 variable      HAEST_TOOL_GUIDANCE=true
 flag          --tool-guidance
+```
+
+### `monitor`
+
+Monitor: a background command whose every output line reaches the model as a message, until it ends or its timeout (with background jobs: the real workspace and Bash).
+Lines printed together arrive as one message, to the agent that started it (a subagent while it runs, else main). A Monitor that prints more than 120 lines in a minute is stopped; its timeout is 5 minutes unless the call asks for up to 30. KillShell stops it, BashOutput reads all it printed.
+
+- Takes: `true` or `false` (also `1`/`0`, `on`/`off`, `yes`/`no`); a flag alone is `true`
+- Default: `false`
+- Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
+
+```text
+config.toml   monitor = true
+variable      HAEST_MONITOR=true
+flag          --monitor
 ```
 
 ### `web_search`
@@ -1188,6 +1203,7 @@ tools = ["read", "grep", "glob"]
 | [`tools`](#tools) | `all` |
 | [`agents`](#agents) | `true` |
 | [`tool_guidance`](#tool_guidance) | `true` |
+| [`monitor`](#monitor) | `true` |
 | [`web_search`](#web_search) | `native` |
 | [`mcp`](#mcp) | `true` |
 | [`workspace`](#workspace) | `real` |
@@ -1204,6 +1220,7 @@ tools = ["read", "grep", "glob"]
 | [`tools`](#tools) | `all` |
 | [`agents`](#agents) | `true` |
 | [`tool_guidance`](#tool_guidance) | `true` |
+| [`monitor`](#monitor) | `true` |
 | [`web_search`](#web_search) | `native` |
 | [`mcp`](#mcp) | `true` |
 | [`workspace`](#workspace) | `real` |

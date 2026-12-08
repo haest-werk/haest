@@ -14,6 +14,24 @@ below).
 
 ### Added
 
+- haest-tools, haest-settings, haest-config and haest-runtime: a Monitor
+  tool and the `monitor` setting (`Settings::monitor`,
+  `BashOptions::with_monitor`), off by default and on in the `claude` and
+  `full` profiles. With background jobs (the real workspace and Bash),
+  Monitor runs a command in the background and tells the agent that
+  started it each line it prints as it comes (lines printed together as
+  one message), then how it ended and how many lines it told. It is
+  killed after its `timeout` (5 minutes unless the call asks for up to
+  30) and says it expired; one that prints more than 120 lines in a
+  minute is stopped and says why. It is a job: KillShell stops it, with
+  nothing more said, and BashOutput reads all it printed. Its
+  description teaches when one message needs no Monitor (one Bash call
+  that waits), line-buffered filters, and matching every way the watched
+  thing can end. A subagent's Monitor tells that subagent while it runs.
+  A `-p` (or `--json`) run waits for a Monitor still running, as it waits
+  for a background subagent, so its lines reach the model; it still does
+  not wait for a plain background job, which may never end.
+  `JobHub::monitoring()` says whether one runs.
 - haest-tools: `JobHub::route_to(&SubagentHub)`: a job a subagent starts
   tells that subagent of its end while it runs, and the inbox once it
   ended. The subagent hub is held weakly.
@@ -485,8 +503,9 @@ below).
   which `#[tokio::main]` turns on).
 - haest-settings' `Settings` gains the fields `history_file` and `meter`
   (`false` in `Settings::bare`): a struct literal without `..` names them.
-- haest-settings' `Settings` gains the field `tool_guidance` (`false` in
-  `Settings::bare`): a struct literal without `..` names it.
+- haest-settings' `Settings` gains the fields `tool_guidance` and
+  `monitor` (`false` in `Settings::bare`): a struct literal without `..`
+  names them.
 - haest-core's `ReplayedSession` is `#[non_exhaustive]`, so haest may read
   more of a session in a minor release: a host outside haest-core builds one
   from `ReplayedSession::default()` and sets its fields, never with a struct
