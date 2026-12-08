@@ -241,9 +241,13 @@ async fn an_explicit_end_can_continue_once_through_the_hook_without_queued_steer
         seen.as_slice(),
         [
             Asked::Answer { .. },
-            Asked::TurnEnd,
+            Asked::TurnEnd {
+                assistant_last: true
+            },
             Asked::Answer { .. },
-            Asked::TurnEnd
+            Asked::TurnEnd {
+                assistant_last: true
+            }
         ]
     ));
 }

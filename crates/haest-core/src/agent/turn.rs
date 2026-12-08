@@ -22,7 +22,7 @@ use crate::{
     run::{Journal, finished},
     session::{INTERRUPTED, interrupted, pending_calls, split_pending},
     tool::ToolOutput,
-    tool_batch::Replacement,
+    tool_batch::{Answer, Replacement},
     tool_exec::{CANCELLED, error_assistant},
 };
 
@@ -47,7 +47,7 @@ const END_TURN_NUDGE: &str = "No tool call was made. If the work for this turn i
      If it is not, make the calls it needs. A turn ends only on a successful EndTurn call.";
 
 /// What the EndTurn call of a mixed answer is told: it never runs.
-const MIXED_END_TURN: &str = "EndTurn must be the only call in the answer. It was not run: make \
+pub(super) const MIXED_END_TURN: &str = "EndTurn must be the only call in the answer. It was not run: make \
      the other calls first, then end the turn with EndTurn alone.";
 
 /// One running turn's state.
@@ -281,7 +281,7 @@ impl Agent {
                 call_id: calls[at].id.clone(),
                 output: ToolOutput::error(MIXED_END_TURN),
             };
-            self.run_tools_replacing(&calls, &replacing, t).await;
+            self.run_tools_replacing(&[], &calls, &replacing, t).await;
             if t.waiting {
                 return Some(TurnOutcome::new(StopReason::Waiting));
             }
@@ -314,32 +314,34 @@ impl Agent {
         true
     }
 
-    /// The sole call of a successful explicit end: the tool runs and lands its
-    /// result, then the host is asked with the assistant answer no longer the
-    /// last message (the tool result is), then the turn ends or the hook's
-    /// continuation starts the next step. It never enters the ordinary
-    /// post-tool boundary: queued steering belongs to the next turn.
+    /// The sole call of a successful explicit end: the tool runs, so a bad call
+    /// is an ordinary error the model reads; then the host is asked while the
+    /// assistant answer is still the last message in history; then the result
+    /// lands and the turn ends, or the hook's continuation starts the next
+    /// step. It never enters the ordinary post-tool boundary: queued steering
+    /// belongs to the next turn.
     async fn at_explicit_end(
         &mut self,
         _answer: &AssistantMessage,
         call: ToolCall,
         t: &mut Turn<'_>,
     ) -> Option<TurnOutcome> {
-        self.run_tools(&[], std::slice::from_ref(&call), t).await;
-        let Some(Message::Tool(result)) = self.history.last() else {
-            // Cancellation or a stop left the call with no result: its end is
-            // the turn's to answer.
-            return Some(TurnOutcome::new(StopReason::Aborted));
-        };
-        if result.is_error || t.cut.is_cancelled() {
-            // A bad EndTurn is an ordinary tool error: the model reads it and
-            // goes on. A cut turn ends as aborted, its call answered.
-            return if t.cut.is_cancelled() {
-                Some(TurnOutcome::new(StopReason::Aborted))
-            } else {
-                self.after_tools(t).await;
-                None
-            };
+        let ctx = self.tool_context(t);
+        let output = self.run_one(&call, ctx).await;
+        if output.is_error {
+            self.land(
+                Answer {
+                    call,
+                    output,
+                    duration_ms: 0,
+                },
+                t,
+            );
+            if t.cut.is_cancelled() {
+                return Some(TurnOutcome::new(StopReason::Aborted));
+            }
+            self.after_tools(t).await;
+            return None;
         }
         let status = call
             .input
@@ -355,10 +357,21 @@ impl Agent {
         let ran = hooks.before_turn_end(self, &outcome, &cancel).await;
         let spent = self.take_side_spend();
         let next = match settle(ran, &spent, t) {
-            Err(end) => return Some(end),
+            Err(end) => {
+                self.answer_unrun_unless_left(std::slice::from_ref(&call), CANCELLED, t);
+                return Some(end);
+            }
             Ok(next) => next,
         };
         outcome.wound_down = t.guard.winding();
+        self.land(
+            Answer {
+                call,
+                output,
+                duration_ms: 0,
+            },
+            t,
+        );
         match next {
             Some(text) => {
                 self.add_user(&text, t).await;

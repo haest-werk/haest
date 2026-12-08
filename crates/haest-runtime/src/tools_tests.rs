@@ -22,14 +22,17 @@ fn build(picked: &BuiltinTools) -> Tools {
 }
 
 #[tokio::test]
-async fn explicit_end_turn_is_offered_only_when_enabled() {
+async fn explicit_end_turn_is_offered_to_main_and_subagents_independent_of_tools() {
     use haest_core::testing::{ScriptedProvider, text_answer};
+    use haest_tools::{AgentDirectory, SpawnInput};
+    use tokio_util::sync::CancellationToken;
 
-    for enabled in [true, false] {
-        let model = ScriptedProvider::new([text_answer("hi")]);
+    for (enabled, tools) in [(true, BuiltinTools::NONE), (false, BuiltinTools::ALL)] {
+        let model = ScriptedProvider::new([text_answer("main"), text_answer("child")]);
         let settings = Settings {
             explicit_end_turn: enabled,
-            tools: BuiltinTools::ALL,
+            tools,
+            agents: true,
             ..crate::testkit::settings()
         };
         let inputs =
@@ -43,13 +46,22 @@ async fn explicit_end_turn_is_offered_only_when_enabled() {
         )
         .await
         .unwrap();
+        assert_eq!(runtime.agent().explicit_end_turn(), enabled);
         let _ = runtime.run("hello", &mut Vec::new()).await;
-        let offered = model.requests()[0]
-            .tools
-            .iter()
-            .filter(|t| t.name == "EndTurn")
-            .count();
-        assert_eq!(offered, usize::from(enabled));
+        let _ = runtime
+            .subagents()
+            .spawn(
+                &AgentRef::main(),
+                SpawnInput::new("Check the tools.").with_description("Check tools"),
+                &CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        let requests = model.requests();
+        for (agent, request) in ["main", "subagent"].into_iter().zip(&requests) {
+            let offered = request.tools.iter().filter(|t| t.name == "EndTurn").count();
+            assert_eq!(offered, usize::from(enabled), "{agent}");
+        }
     }
 }
 

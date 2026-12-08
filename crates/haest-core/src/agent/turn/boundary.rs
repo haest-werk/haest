@@ -120,7 +120,7 @@ impl Agent {
     /// time cap), as the history says: a stop that lands after the batch
     /// broke cannot change that. Skipped too when the turn is out of time:
     /// it ends on the cap. Steering waits in the queue.
-    pub(super) async fn after_tools(&mut self, t: &mut Turn<'_>) {
+    pub(in crate::agent) async fn after_tools(&mut self, t: &mut Turn<'_>) {
         if !pending_calls(&self.history).is_empty() || t.out_of_time() {
             return;
         }

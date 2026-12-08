@@ -19,7 +19,7 @@ use crate::{
     run::Journal,
     tool::{Attempt, ToolContext, ToolOutput},
     tool_batch::{Answer, Redo, Replacement, redo_calls, run_tool_batches},
-    tool_exec::{ToolIndex, tool_result_message},
+    tool_exec::{ToolIndex, run_call, tool_result_message},
 };
 
 impl Agent {
@@ -51,7 +51,7 @@ impl Agent {
     }
 
     /// The context one call runs under, for the tool that answers it.
-    fn tool_context(&self, t: &Turn<'_>) -> ToolContext {
+    pub(in crate::agent) fn tool_context(&mut self, t: &Turn<'_>) -> ToolContext {
         let caps = self.turn_caps();
         ToolContext {
             cwd: self.deps.shared().cwd().to_path_buf(),
@@ -74,15 +74,32 @@ impl Agent {
         }
     }
 
+    /// One call run on its own, without landing its answer: the explicit-end
+    /// path needs the result before the `before_turn_end` hook sees it, so a
+    /// bad call never ends the turn.
+    pub(super) async fn run_one(&mut self, call: &ToolCall, mut ctx: ToolContext) -> ToolOutput {
+        let tools = ToolIndex::new(self.deps.tools().callable());
+        ctx.tool_call_id = Some(call.id.clone());
+        run_call(&tools, call, &ctx).await
+    }
+
+    /// One answer landed through the normal delivery path.
+    pub(super) fn land(&mut self, answer: Answer, t: &mut Turn<'_>) {
+        let caps = self.turn_caps();
+        let (mut delivery, usage) = self.delivery(caps, t);
+        delivery.answer(answer, usage);
+    }
+
     /// One answer replaced before its call runs, for the explicit-end
     /// policy's mixed-call rejection.
-    pub(super) async fn run_tools_replacing(
+    pub(in crate::agent) async fn run_tools_replacing(
         &mut self,
+        redo: &[Redo],
         calls: &[ToolCall],
         replacing: &Replacement,
         t: &mut Turn<'_>,
     ) {
-        self.run_tools_inner(&[], calls, Some(replacing), t).await;
+        self.run_tools_inner(redo, calls, Some(replacing), t).await;
     }
 
     /// Each of `calls` answered with the error `why`, none run: the turn ends
@@ -197,6 +214,12 @@ impl Delivery<'_> {
             }
             a.output = ToolOutput::error(CANNOT_WAIT);
         }
+        self.land_answer(a, usage);
+    }
+
+    /// The one place a tool result lands: history, the guard, the journal and
+    /// the sink.
+    fn land_answer(&mut self, a: Answer, usage: &Usage) {
         self.guard.answered(&a.call, &a.output);
         let result = tool_result_message(&a.call, &a.output);
         append(
