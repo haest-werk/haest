@@ -135,7 +135,9 @@ pub(super) fn caps_said(usd: f64, steps: u32, time: Duration) -> Vec<String> {
 /// A wall clock as the model reads it: whole minutes, else seconds.
 pub(crate) fn wall_clock(time: Duration) -> String {
     match time.as_secs() {
+        60 => "1 minute".to_string(),
         s if s % 60 == 0 => format!("{} minutes", s / 60),
+        1 => "1 second".to_string(),
         s => format!("{s} seconds"),
     }
 }

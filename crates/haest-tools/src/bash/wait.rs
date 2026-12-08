@@ -3,10 +3,11 @@
 //! background jobs, and guidance is on, it says how to wait instead: one
 //! call that exits once the condition holds, bounded by the call's timeout.
 //!
-//! It teaches the one wait that works for every agent and every front:
-//! a subagent's job that ends after the subagent did is told to main, and
-//! `-p` exits when the turn ends, jobs or not. Bash refuses no command for its shape: a foreground `until` loop is
-//! that one wait.
+//! It teaches the one wait that works for every agent and every front: a
+//! subagent's job that ends after the subagent did is told to main, and
+//! `-p` exits when the turn ends with a plain job still running (it waits
+//! only for a Monitor). Bash refuses no command for its shape: a
+//! foreground `until` loop is that one wait.
 
 /// What Bash's description says of background jobs and waiting, with
 /// guidance on ([`BashOptions::with_guidance`](super::BashOptions::with_guidance)).

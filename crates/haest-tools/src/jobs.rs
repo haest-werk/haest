@@ -18,7 +18,7 @@
 //! A job that EXITS on its own tells the model through the host's
 //! [`Inbox`](crate::Inbox), as a turn the human did not start. A job a
 //! subagent started tells that subagent instead, while it runs, when the hub
-//! is routed to the subagents ([`JobHub::route_to`]). A job the model killed
+//! is routed to the subagents ([`JobHub::set_subagents`]). A job the model killed
 //! says nothing (it knows), nor does one killed at shutdown.
 //!
 //! EXPERIMENTAL: in a durable run, with durable files set
@@ -54,10 +54,19 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use haest_core::newest::Newest;
+use haest_core::{newest::Newest, tool::ToolContext};
 
 use crate::inbox::InboxRef;
 use task::Shared;
+
+/// What a job's starter is told of when it hears of the job: for a
+/// subagent, only while its turn runs ([`JobHub::set_subagents`]); main always.
+pub(crate) fn told_while(ctx: &ToolContext) -> &'static str {
+    match ctx.subagent() {
+        Some(_) => ", while your turn runs (after your final answer, main is told instead)",
+        None => "",
+    }
+}
 
 /// Rolling output kept per job, in bytes; older output is dropped from the front.
 pub(crate) const MAX_BUFFER: usize = 1_000_000;
@@ -162,7 +171,7 @@ impl JobHub {
     /// The hub is held weakly: its own tools hold this job hub, and a
     /// strong hold back would keep both alive, and the jobs running, for
     /// good.
-    pub fn route_to(&self, agents: &crate::SubagentHub) {
+    pub fn set_subagents(&self, agents: &crate::SubagentHub) {
         *self.shared().agents() = Some(agents.downgrade());
     }
 

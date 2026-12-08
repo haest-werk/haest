@@ -57,9 +57,9 @@ const FULL: RawEntries = &[
 /// Freehand (arXiv 2612.02442), where frontier models scored higher at lower
 /// cost with only a shell than inside their own vendors' harnesses (and
 /// lower-tier models scored lower). Every way to another tool shut, whatever
-/// the user's file says (a profile wins over it): built-in tools, Code,
-/// agents, web search, image generation, the project's MCP servers, mods;
-/// and no instruction files, skills or ANVIL. The real disk and shell, as
+/// the user's file says (a profile wins over it): built-in tools, Monitor,
+/// Code, agents, web search, image generation, the project's MCP servers,
+/// mods; and no instruction files, skills, ANVIL or tool guidance. The real disk and shell, as
 /// under `claude`. The paper's history the model edits (`history_file`) and
 /// its meter of tokens, cost and time after each step (`meter`). The user's
 /// own choices still apply, since no profile sets them or they say what the
@@ -67,6 +67,8 @@ const FULL: RawEntries = &[
 /// `append_system_prompt`.
 const FREEHAND: RawEntries = &[
     ("tools", "bash"),
+    ("monitor", "false"),
+    ("tool_guidance", "false"),
     ("code", "false"),
     ("agents", "false"),
     ("web_search", "off"),

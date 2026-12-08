@@ -266,3 +266,19 @@ async fn a_host_names_its_own_shell_tools_and_only_those_are_judged() {
     assert_eq!(asks.len(), 1);
     assert_eq!(asks[0].tool_name, "Shell");
 }
+
+/// T81 review V1: Monitor runs its command in the background as Bash
+/// does, so the same commands ask before it runs.
+#[tokio::test]
+async fn a_monitor_s_command_is_judged_as_bash_s_is() {
+    let ui = TestUi::answering([ApprovalDecision::Deny]);
+    let mods = Mods::new(env(ui.clone(), WorkspaceMode::Real), [ApprovalMod::new()]);
+    let monitor = Probe::new("Monitor");
+    let tools = wrapped(mods, Tools::from_iter([monitor.clone()]));
+    let denied = tools[0].execute(bash_call("rm -rf build"), &ctx()).await;
+    assert!(matches!(denied, Err(ToolError::Input(_))));
+    assert!(monitor.ran().is_empty());
+    let asks = ui.asks();
+    assert_eq!(asks.len(), 1);
+    assert_eq!(asks[0].tool_name, "Monitor");
+}

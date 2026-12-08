@@ -16,7 +16,7 @@ use super::super::{
     fake::Host,
     support::{Rig, call, now, say, spawns},
 };
-use crate::{BashOptions, BashTool, JobHub, agents::tests::caps};
+use crate::{BashOptions, BashTool, JobEvents, JobHub, agents::tests::caps, monitor::MonitorTool};
 
 /// A workspace whose every command runs until the test lets it end.
 struct Gated {
@@ -72,7 +72,7 @@ async fn a_job_a_subagent_started_is_told_to_the_conversation_once_after_the_sub
     );
     // Routed, as haest-runtime routes: the subagent is gone, so the
     // conversation is told.
-    jobs.route_to(&r.hub);
+    jobs.set_subagents(&r.hub);
     let end = Arc::new(Notify::new());
     let gated = Arc::new(Gated {
         mem: MemFs::from_files([(Path::new("/p/a.txt"), "a")]),
@@ -94,24 +94,28 @@ async fn a_job_a_subagent_started_is_told_to_the_conversation_once_after_the_sub
     assert!(notices.try_recv().is_err(), "told once");
 }
 
-/// A tool that only lets a little time pass: a subagent's way to keep its
-/// turn going in a test while something else happens.
+/// A tool that lets the gated job end and returns once its end is
+/// handled: on a runtime of one thread, the job's task tells its end (on
+/// from `on_exit`, with no await between) before this call's task runs on.
 #[derive(Debug)]
-struct Pause;
+struct EndJob {
+    end: Arc<Notify>,
+    exited: Arc<Notify>,
+}
 
 #[async_trait]
-impl haest_core::Tool for Pause {
+impl haest_core::Tool for EndJob {
     fn name(&self) -> &str {
-        "Pause"
+        "EndJob"
     }
     fn kind(&self) -> &str {
-        "test.pause"
+        "test.end_job"
     }
     fn read_only(&self) -> bool {
         true
     }
     fn description(&self) -> String {
-        "Wait a moment.".into()
+        "End the job.".into()
     }
     fn parameters(&self) -> serde_json::Value {
         json!({"type": "object", "properties": {}})
@@ -121,50 +125,65 @@ impl haest_core::Tool for Pause {
         _: haest_core::tool::JsonMap,
         _: &haest_core::ToolContext,
     ) -> Result<haest_core::ToolOutput, haest_core::ToolError> {
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        Ok(haest_core::ToolOutput::text("ok"))
+        self.end.notify_one();
+        self.exited.notified().await;
+        Ok(haest_core::ToolOutput::text("ended"))
     }
 }
 
-/// T83: a job a subagent started that ends while the subagent runs is told
-/// to that subagent (its next step reads it), not to the conversation.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_job_that_ends_while_its_subagent_runs_is_told_to_that_subagent() {
+/// Wakes `EndJob` when a job's end is heard.
+struct Exited(Arc<Notify>);
+
+impl JobEvents for Exited {
+    fn on_exit(&self, _: &crate::Job) {
+        self.0.notify_one();
+    }
+}
+
+/// A subagent calls `name` (Bash or Monitor) with `input`, a job it
+/// starts, then ends that job: whether its next step reads a notice that
+/// holds `marker` ("told"), and whether the conversation was told anything.
+async fn the_subagent_s_next_step(
+    name: &str,
+    input: serde_json::Value,
+    marker: &'static str,
+) -> (String, bool) {
     let (inbox, mut notices) = unbounded_channel::<String>();
     let jobs = JobHub::new(inbox);
-    let bash = BashTool::new(BashOptions::default().with_jobs(jobs.clone()));
+    let (end, exited) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    jobs.set_events(Exited(exited.clone()));
+    let end_job = EndJob {
+        end: end.clone(),
+        exited,
+    };
+    let tool = match name {
+        "Monitor" => ToolRef::new(MonitorTool::new(jobs.clone())),
+        _ => ToolRef::new(BashTool::new(
+            BashOptions::default().with_jobs(jobs.clone()),
+        )),
+    };
     let host = Host {
-        sub_tools: Some(Tools::from_iter([ToolRef::new(bash), ToolRef::new(Pause)])),
+        sub_tools: Some(Tools::from_iter([tool, ToolRef::new(end_job)])),
         ..Host::default()
     };
-    let end = Arc::new(Notify::new());
-    let release = end.clone();
-    let job = call(
-        "b",
-        "Bash",
-        json!({"command": "make", "run_in_background": true}),
-    );
-    let told = |req: &haest_core::ProviderRequest| {
-        req.messages.iter().any(|m| {
-            matches!(m, haest_core::Message::User(u) if u.content.contains("[Background job b1"))
-        })
+    let start = call("b", name, input);
+    let told = move |req: &haest_core::ProviderRequest| {
+        req.messages
+            .iter()
+            .any(|m| matches!(m, haest_core::Message::User(u) if u.content.contains(marker)))
     };
     let mut r = Rig::with_host(
         spawns(json!({"description": "build", "prompt": "p"}), "ok"),
         now(move |req, n| match n {
-            0 => vec![job.clone()],
+            0 => vec![start.clone()],
+            1 => vec![call("e", "EndJob", json!({}))],
             _ if told(req) => say("told"),
-            1 => {
-                release.notify_one();
-                vec![call("p1", "Pause", json!({}))]
-            }
-            n if n < 40 => vec![call(&format!("p{n}"), "Pause", json!({}))],
             _ => say("never told"),
         }),
         caps(),
         host,
     );
-    jobs.route_to(&r.hub);
+    jobs.set_subagents(&r.hub);
     let gated = Arc::new(Gated {
         mem: MemFs::from_files([(Path::new("/p/a.txt"), "a")]),
         end,
@@ -172,6 +191,25 @@ async fn a_job_that_ends_while_its_subagent_runs_is_told_to_that_subagent() {
     r.adjust(move |d| d.with_workspace(gated.clone()));
     r.turn("go").await;
     let (answer, _) = r.tool_results().remove(0);
+    (answer, notices.try_recv().is_ok())
+}
+
+/// T83: a job a subagent started that ends while the subagent runs is told
+/// to that subagent (its next step reads it), not to the conversation.
+#[tokio::test(flavor = "current_thread")]
+async fn a_job_that_ends_while_its_subagent_runs_is_told_to_that_subagent() {
+    let bash = json!({"command": "make", "run_in_background": true});
+    let (answer, main_told) = the_subagent_s_next_step("Bash", bash, "[Background job b1").await;
     assert_eq!(answer, "told");
-    assert!(notices.try_recv().is_err(), "the conversation is not told");
+    assert!(!main_told, "the conversation is not told");
+}
+
+/// T81 review V11: a Monitor a subagent started tells that subagent its
+/// lines and its end while it runs, not the conversation.
+#[tokio::test(flavor = "current_thread")]
+async fn a_monitor_a_subagent_started_tells_that_subagent() {
+    let monitor = json!({"command": "make", "description": "build"});
+    let (answer, main_told) = the_subagent_s_next_step("Monitor", monitor, "[Monitor b1").await;
+    assert_eq!(answer, "told");
+    assert!(!main_told, "the conversation is not told");
 }

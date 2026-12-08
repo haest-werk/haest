@@ -267,7 +267,13 @@ impl JobHub {
                 return Err(ToolError::Failed(e.to_string()));
             }
             let owner = ctx.subagent().map(String::from);
-            let job = jobs.add(command.clone(), description.clone(), stop.clone(), owner);
+            let job = jobs.add(
+                command.clone(),
+                description.clone(),
+                stop.clone(),
+                owner,
+                None,
+            );
             if let Some(e) = jobs.get_mut(&job.id) {
                 e.detached = Some(Detached {
                     recorder: how.recorder.clone(),

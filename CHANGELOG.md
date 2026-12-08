@@ -22,19 +22,26 @@ below).
   started it each line it prints as it comes (lines printed together as
   one message), then how it ended and how many lines it told. It is
   killed after its `timeout` (5 minutes unless the call asks for up to
-  30) and says it expired; one that prints more than 120 lines in a
+  30) and says it expired; one that prints more than 120 lines in any
   minute is stopped and says why. It is a job: KillShell stops it, with
-  nothing more said, and BashOutput reads all it printed. Its
-  description teaches when one message needs no Monitor (one Bash call
-  that waits), line-buffered filters, and matching every way the watched
-  thing can end. A subagent's Monitor tells that subagent while it runs.
-  A `-p` (or `--json`) run waits for a Monitor still running, as it waits
-  for a background subagent, so its lines reach the model; it still does
-  not wait for a plain background job, which may never end.
-  `JobHub::monitoring()` says whether one runs.
-- haest-tools: `JobHub::route_to(&SubagentHub)`: a job a subagent starts
-  tells that subagent of its end while it runs, and the inbox once it
-  ended. The subagent hub is held weakly.
+  nothing more said (what it printed as it died included), and
+  BashOutput reads all it printed. Its description teaches when one
+  message needs no Monitor (one foreground Bash call that waits), never
+  to start one to wait for a subagent, line-buffered filters, and
+  matching every way the watched thing can end. A subagent's Monitor
+  tells that subagent while it runs, and the subagent is told so. Its
+  command asks before it runs as a Bash command does: `SHELL_TOOLS`, the
+  tools the approval mod judges, is now `["Bash", "Monitor"]`. A hook
+  that matches the tool name `Bash` does not see it. A `-p` (or
+  `--json`) run waits for a Monitor until its end is told, as it waits
+  for a background subagent, so its lines reach the model; it still
+  does not wait for a plain background job, which may never end.
+  `JobHub::monitoring()` says whether one runs. The `freehand` profile
+  turns it off, and `tool_guidance` too.
+- haest-tools: `JobHub::set_subagents(&SubagentHub)`: a job a subagent
+  starts tells that subagent of its end while it runs, and the inbox once
+  it ended; Bash's answer to a subagent that starts one says so. The
+  subagent hub is held weakly.
 - haest-settings, haest-config, haest-runtime and haest-tools: a
   `tool_guidance` setting (`Settings::tool_guidance`), off by default and on
   in the `claude` and `full` profiles. On, the Agent tool's description
@@ -44,9 +51,11 @@ below).
   StopAgent cannot reach it); when to start one and when to do the work
   yourself; how to brief one; to give subagents that edit files sets that
   do not overlap; that background subagents run side by side while
-  foreground calls in one reply run one after another; not to poll, sleep
-  on, redo or guess a background subagent's answer, and, in a subagent's
-  own Agent tool, not to end its turn before that answer arrives; and what
+  foreground calls in one reply run one after another, and a foreground
+  call is for an answer the next step needs; not to poll, sleep on, redo
+  or guess a background subagent's answer, and, in a subagent's own Agent
+  tool, that such an answer reaches it only while its turn runs, so it
+  starts one in the background only beside work of its own; and what
   stops each subagent (each cap that is on, a bigger budget where one can
   raise them, and how many resumes). Bash with background jobs teaches
   waiting: one call that exits once the condition holds, within the call's
@@ -672,7 +681,7 @@ below).
 
 - haest-tools and haest-runtime: a subagent's background Bash job told
   main when it ended, while the subagent, told "You will be told when it
-  exits", heard nothing (T83). `JobHub::route_to` routes a job's end to
+  exits", heard nothing (T83). `JobHub::set_subagents` routes a job's end to
   the subagent that started it while that subagent runs (its next step
   reads it), and to main once it has ended; haest-runtime routes its hub
   to its subagents.
@@ -685,10 +694,12 @@ below).
   processes through Bash and polled them with foreground sleeps instead of
   calling Agent (T81). Every tool haest-tools offers now has its line
   (`Tool::prompt_guide`): BashOutput, KillShell, the four task tools, Agent,
-  SendMessage, StopAgent, ToolSearch, CallTool, WebFetch, WebSearch, Skill
-  and GenerateImage. Bash's says what it is for, and Agent's says never to
-  start another agent program through Bash. A test keeps every tool of the
-  crate saying when to use it.
+  SendMessage, StopAgent, ToolSearch, CallTool, WebFetch, WebSearch, Skill,
+  GenerateImage and Monitor. Bash's says what it is for, and Agent's says
+  never to start another agent program through Bash. A test keeps every
+  tool of the crate saying when to use it. haest-runtime puts the new lines
+  and Bash's new one in the system prompt only with `tool_guidance` on:
+  off, the guide is 0.8.0's.
 - haest-workspace: a detached job of `RealWorkspace` (a durable run's
   background Bash) that printed while its output file was cut back past
   64 MB could land that output ahead of the

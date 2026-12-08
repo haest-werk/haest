@@ -1,12 +1,12 @@
 //! How a job's news reaches the model: to the subagent that started it
-//! while that runs ([`JobHub::route_to`](super::JobHub::route_to)), else to
+//! while that runs ([`JobHub::set_subagents`](super::JobHub::set_subagents)), else to
 //! the inbox. A Monitor's lines go the same way as they are heard, its end
 //! after them.
 
-use std::mem;
+use std::{mem, time::Instant};
 
 use super::{
-    Job,
+    Job, JobOutput, JobStatus,
     durable::JobRecord,
     entry::Owed,
     monitor::{self, Heard},
@@ -76,13 +76,26 @@ impl Shared {
         }
     }
 
+    /// `chunk` of job `id`'s output, as its run streams it: kept, handed to
+    /// the host, then a Monitor's lines told.
+    pub(super) fn output(&self, id: &str, chunk: &str) {
+        if let Some((job, heard, owner)) = self.append(id, chunk) {
+            self.events().on_output(&job, JobOutput::Chunk(chunk));
+            self.tell_heard(&job, heard, owner.as_deref());
+        }
+    }
+
     /// Keep `chunk` in job `id`'s buffer; the job as it stands then, what
-    /// a Monitor of it heard, and who started it.
-    pub(super) fn append(&self, id: &str, chunk: &str) -> Option<(Job, Heard, Option<String>)> {
+    /// a Monitor of it heard, and who started it. A Monitor hears nothing
+    /// once it is killed: what its pipes still held is told to nobody.
+    fn append(&self, id: &str, chunk: &str) -> Option<(Job, Heard, Option<String>)> {
         let mut jobs = self.lock_jobs();
         let e = jobs.get_mut(id)?;
         e.append(chunk);
-        let heard = e.monitor.as_mut().map_or(Heard::Nothing, |m| m.feed(chunk));
+        let heard = match e.monitor.as_mut() {
+            Some(m) if e.job.status == JobStatus::Running => m.feed(chunk, Instant::now()),
+            _ => Heard::Nothing,
+        };
         Some((e.job.clone(), heard, e.owner.clone()))
     }
 
@@ -97,6 +110,14 @@ impl Shared {
                     self.tell(owner, monitor::flood_notice(job), None);
                 }
             }
+        }
+    }
+
+    /// Job `id`'s Monitor has said all it will: it no longer counts as
+    /// running ([`JobHub::monitoring`](super::JobHub::monitoring)).
+    pub(super) fn unwatch(&self, id: &str) {
+        if let Some(e) = self.lock_jobs().get_mut(id) {
+            e.monitor = None;
         }
     }
 

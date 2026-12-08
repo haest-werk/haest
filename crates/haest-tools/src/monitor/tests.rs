@@ -1,6 +1,6 @@
-//! A watch over real processes: its lines arrive as they are printed, its
-//! end after them; it is stopped for flooding, and a kill the model asked
-//! for says nothing. Its timeout: `jobs/tests/monitor.rs`.
+//! The Monitor tool over real processes: its lines arrive as they are
+//! printed, its end after them, and a kill the model asked for says
+//! nothing. Its timeout, its flood stop and its races: `jobs/tests/monitor.rs`.
 
 use std::time::Duration;
 
@@ -17,11 +17,11 @@ use crate::{
     testkit::input,
 };
 
-/// Start a watch of `command`, `timeout` ms long; its job id.
-async fn watch(r: &Rig, command: &str, timeout: u64) -> String {
-    let monitor = MonitorTool::new(r.hub.clone());
-    let v = json!({"command": command, "description": "test watch", "timeout": timeout});
-    let out = monitor.execute(input(v), &r.ctx).await.unwrap();
+/// Start a Monitor of `command`, `timeout` ms long; its job id.
+async fn monitor(r: &Rig, command: &str, timeout: u64) -> String {
+    let tool = MonitorTool::new(r.hub.clone());
+    let v = json!({"command": command, "description": "test monitor", "timeout": timeout});
+    let out = tool.execute(input(v), &r.ctx).await.unwrap();
     assert!(!out.is_error, "{}", out.content);
     let id = r.hub.running()[0].id.clone();
     assert!(out.content.contains(&id));
@@ -45,7 +45,7 @@ async fn notices_to_end(notices: &mut UnboundedReceiver<String>, id: &str) -> Ve
 #[tokio::test(flavor = "multi_thread")]
 async fn each_line_arrives_as_it_is_printed_and_the_end_comes_last() {
     let mut r = Rig::real();
-    let id = watch(
+    let id = monitor(
         &r,
         "echo one; sleep 0.3; echo two; sleep 0.3; printf three",
         30_000,
@@ -68,33 +68,9 @@ async fn each_line_arrives_as_it_is_printed_and_the_end_comes_last() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_watch_that_floods_is_stopped_and_says_so_once() {
+async fn a_monitor_the_model_kills_says_nothing_more() {
     let mut r = Rig::real();
-    let lines = super::MAX_MONITOR_LINES * 20;
-    let id = watch(&r, &format!("seq {lines}; sleep 30"), 30_000).await;
-    until(HANG_MS, || {
-        r.hub.get(&id).unwrap().status != JobStatus::Running
-    })
-    .await;
-    assert_eq!(r.hub.get(&id).unwrap().status, JobStatus::Killed);
-    until(HANG_MS, || r.hub.get(&id).unwrap().exit_code.is_some()).await;
-    let mut told = Vec::new();
-    while let Ok(n) = r.notices.try_recv() {
-        told.push(n);
-    }
-    let lines_told: usize = told.iter().map(|n| n.lines().count() - 1).sum();
-    assert!(
-        lines_told <= super::MAX_MONITOR_LINES,
-        "{lines_told} lines told"
-    );
-    // The last says why it stopped; nothing follows the kill.
-    assert!(told.last().unwrap().contains(&id));
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_watch_the_model_kills_says_nothing_more() {
-    let mut r = Rig::real();
-    let id = watch(&r, "sleep 30", 30_000).await;
+    let id = monitor(&r, "sleep 30", 30_000).await;
     assert!(r.hub.kill(&id));
     until(HANG_MS, || r.hub.get(&id).unwrap().exit_code.is_some()).await;
     assert!(

@@ -222,7 +222,7 @@ impl SubagentHub {
     }
 
     /// A handle that does not keep the hub alive: what a [`JobHub`](crate::JobHub)
-    /// routes its notices through ([`JobHub::route_to`](crate::JobHub::route_to)),
+    /// routes its notices through ([`JobHub::set_subagents`](crate::JobHub::set_subagents)),
     /// since the hub's own tools hold the job hub; and a test's parent that
     /// looks at its own hub.
     pub(crate) fn downgrade(&self) -> WeakHub {

@@ -11,7 +11,7 @@ use std::{
     panic::{self, AssertUnwindSafe},
     path::PathBuf,
     sync::{Arc, Mutex, MutexGuard},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use futures::FutureExt;
@@ -54,7 +54,7 @@ pub(super) struct Shared {
     /// it runs (it holds its run's recorder).
     pub(super) live: Arc<()>,
     /// Where a subagent's job tells it of its end
-    /// ([`JobHub::route_to`](super::JobHub::route_to)); None: the inbox.
+    /// ([`JobHub::set_subagents`](super::JobHub::set_subagents)); None: the inbox.
     pub(super) agents: Mutex<Option<WeakHub>>,
 }
 
@@ -215,7 +215,7 @@ impl Shared {
         status: JobStatus,
         leftover: Option<Leftover>,
     ) {
-        let (job, owner, monitor, gone, owe) = {
+        let (job, owner, last_words, gone, owe) = {
             let mut jobs = self.lock_jobs();
             let Some(e) = jobs.get_mut(id) else {
                 return;
@@ -233,10 +233,17 @@ impl Shared {
                 (Some(d), Some(l)) if unread => d.leftover = Some(l),
                 (_, l) => gone.extend(l),
             }
-            let (job, owner, monitor) = (e.job.clone(), e.owner.clone(), e.monitor.take());
+            let job = e.job.clone();
+            // A Monitor's last line and end, while it still counts as
+            // running: it stops once they are told.
+            let last_words = e.monitor.as_mut().map(|m| {
+                let rest = m.rest(Instant::now());
+                (rest, monitor::end_notice(&job, m))
+            });
+            let owner = e.owner.clone();
             gone.extend(jobs.forget_old_finished());
             self.running.put(jobs.running());
-            (job, owner, monitor, gone, owe)
+            (job, owner, last_words, gone, owe)
         };
         gone.into_iter().for_each(Leftover::remove);
         if code.is_some() {
@@ -244,11 +251,12 @@ impl Shared {
         }
         self.report_running();
         self.events().on_exit(&job);
+        let monitored = last_words.is_some();
         if job.status != JobStatus::Killed {
-            let notice = match monitor {
-                Some(mut m) => {
-                    self.tell_heard(&job, m.rest(), owner.as_deref());
-                    monitor::end_notice(&job, &m)
+            let notice = match last_words {
+                Some((rest, end)) => {
+                    self.tell_heard(&job, rest, owner.as_deref());
+                    end
                 }
                 None => exit_notice(&job),
             };
@@ -259,6 +267,9 @@ impl Shared {
                 whole: false,
             });
             self.tell(owner.as_deref(), notice, owed);
+        }
+        if monitored {
+            self.unwatch(id);
         }
     }
 }
@@ -273,17 +284,10 @@ pub(super) async fn run(
     stop: CancellationToken,
     timeout: Option<Duration>,
 ) {
-    // Each chunk is kept in the job's buffer, then heard, then a
-    // Monitor's lines are told.
     let on_output = OutputChunks::from({
         let shared = shared.clone();
         let id = job.id.clone();
-        move |chunk: &str| {
-            if let Some((job, heard, owner)) = shared.append(&id, chunk) {
-                shared.events().on_output(&job, JobOutput::Chunk(chunk));
-                shared.tell_heard(&job, heard, owner.as_deref());
-            }
-        }
+        move |chunk: &str| shared.output(&id, chunk)
     });
     let opts = ExecOptions::new(cwd, timeout.unwrap_or(NO_DEADLINE)).with_cancel(stop);
     let ran = AssertUnwindSafe(workspace.shell_streaming(&job.command, opts, on_output))

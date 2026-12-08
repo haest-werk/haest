@@ -337,7 +337,7 @@ flag          --agents
 ### `tool_guidance`
 
 The Agent and Bash descriptions teach delegating and waiting: when to start a subagent and how to brief one, never another agent program through Bash, and one call that waits for a condition instead of a series of sleeps.
-Off, Agent and Bash read as they did in 0.8.0. The system prompt's tool guide has a line for every tool either way.
+On, the system prompt's tool guide also has a line for every other tool (WebFetch, BashOutput, Agent, ...), saying when to use it. Off, Agent, Bash and the guide read as they did in 0.8.0.
 
 - Takes: `true` or `false` (also `1`/`0`, `on`/`off`, `yes`/`no`); a flag alone is `true`
 - Default: `false`
@@ -352,7 +352,7 @@ flag          --tool-guidance
 ### `monitor`
 
 Monitor: a background command whose every output line reaches the model as a message, until it ends or its timeout (with background jobs: the real workspace and Bash).
-Lines printed together arrive as one message, to the agent that started it (a subagent while it runs, else main). A Monitor that prints more than 120 lines in a minute is stopped; its timeout is 5 minutes unless the call asks for up to 30. KillShell stops it, BashOutput reads all it printed.
+Lines printed together arrive as one message, to the agent that started it (a subagent while it runs, else main). One that prints too much is stopped, and each is killed at its timeout; its description gives the numbers. KillShell stops it, BashOutput reads all it printed, and a `-p` run waits for one still running. Its command asks before it runs as a Bash command does (`approvals`); a hook that matches the tool name `Bash` does not see it: match `Monitor` too.
 
 - Takes: `true` or `false` (also `1`/`0`, `on`/`off`, `yes`/`no`); a flag alone is `true`
 - Default: `false`
@@ -1234,6 +1234,8 @@ tools = ["read", "grep", "glob"]
 | Setting | Value |
 |---|---|
 | [`tools`](#tools) | `bash` |
+| [`monitor`](#monitor) | `false` |
+| [`tool_guidance`](#tool_guidance) | `false` |
 | [`code`](#code) | `false` |
 | [`agents`](#agents) | `false` |
 | [`web_search`](#web_search) | `off` |

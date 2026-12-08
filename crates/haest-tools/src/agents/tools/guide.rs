@@ -14,24 +14,25 @@ use crate::AgentToolOptions;
 pub(super) const PLAIN: &str = "Start a subagent: a separate agent with its own context that does one self-contained task and returns its final answer to you. Use it to keep a big search or a side task out of your own context, or (run_in_background) to work in parallel -- its answer then arrives as a message. Give it a complete brief: it sees nothing of this conversation.";
 
 /// The Agent tool's line in the system prompt's tool guide.
-pub(super) const GUIDE: &str = "Use Agent to run a subagent: independent work in parallel, a wide search or side task you want out of your context, or any subagent the user asks for, on your model or another provider:model. Never start another agent program through Bash instead.";
+pub(super) const GUIDE: &str = "Use Agent to run a subagent: independent work in parallel, a wide search or side task you want out of your context, or any subagent the user asks for, on your model or another one. Never start another agent program through Bash instead.";
 
 /// What the description says with guidance on, before how to wait: what a
 /// subagent is, when to start one, and how to brief it.
-const ABOUT: &str = "Start a subagent: a separate agent with its own context that does one self-contained task and returns its final answer to you. This is how you run a subagent, on your model or another one (`model` takes any provider:model). Never start another agent program through Bash instead: it would run outside this conversation's caps and approvals, and SendMessage and StopAgent could not reach it.
+const ABOUT: &str = "Start a subagent: a separate agent with its own context that does one self-contained task and returns its final answer to you. This is how you run a subagent, on your model or another one (see `model`). Never start another agent program through Bash instead: it would run outside this conversation's caps and approvals, and SendMessage and StopAgent could not reach it.
 
-Use it for independent work that can run in parallel, for a side task or a wide search whose output you do not need in your own context, for a review that should not lean on your own reading, and whenever the user asks for subagents. Do the work yourself when it is a handful of tool calls, or when your very next step needs the result.
+Use it for independent work that can run in parallel, for a side task or a wide search whose output you do not need in your own context, for a review that should not lean on your own reading, and whenever the user asks for subagents. Do the work yourself when it is a handful of tool calls.
 
 It sees nothing of this conversation, so brief it as a peer: the goal, what you already know or ruled out, the files worth reading, what it may change, and what to return. Subagents share one workspace: when several edit files, give each its own set, never a file another one edits.
 
-A foreground call returns the subagent's answer, and foreground calls in one reply run one after another. With run_in_background the call returns at once and the answer arrives as a message when the subagent ends; subagents started so run side by side.";
+A foreground call returns the subagent's answer: make one when your very next step needs it. Foreground calls in one reply run one after another. With run_in_background the call returns at once and the answer arrives as a message when the subagent ends; subagents started so run side by side.";
 
 /// How main waits for a background subagent: its answer starts a turn.
 const MAIN_WAITS: &str = " Meanwhile do other work, or end your turn if nothing else is left.";
 
 /// How a subagent waits for its own background subagent: the answer comes
-/// back to it only while it runs ([`SubagentHub`](crate::SubagentHub)).
-const SUBAGENT_WAITS: &str = " Meanwhile do other work, but never end your turn before it arrives: your final message is your answer, and an answer that arrives after it goes to main instead.";
+/// back to it only while it runs ([`SubagentHub`](crate::SubagentHub)), and
+/// it has no way to wait but a foreground call (T81 review V4).
+const SUBAGENT_WAITS: &str = " Its answer reaches you only while your turn runs: your final message is your answer, and an answer that arrives after it goes to main instead. So start one in the background only to run beside work of your own, and if you finish first, say in your answer which are still running; when you would only wait for its answer, call it in the foreground.";
 
 /// What every agent is told after how it waits.
 const REACH: &str = " Do not poll it, sleep, redo its work, or guess its answer before it arrives. SendMessage reaches a running one by name; StopAgent stops it.";

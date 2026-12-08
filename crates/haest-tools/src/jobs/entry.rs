@@ -141,9 +141,10 @@ impl Jobs {
             .collect()
     }
 
-    /// Whether a Monitor still runs ([`JobHub::monitoring`](super::JobHub::monitoring)).
+    /// Whether a Monitor still runs, or its end is still to be told
+    /// ([`JobHub::monitoring`](super::JobHub::monitoring)).
     pub(super) fn monitoring(&self) -> bool {
-        (self.entries.iter()).any(|e| e.job.status == JobStatus::Running && e.monitor.is_some())
+        self.entries.iter().any(|e| e.monitor.is_some())
     }
 
     pub(super) fn get(&self, id: &str) -> Option<&Entry> {
@@ -160,6 +161,7 @@ impl Jobs {
         description: String,
         stop: CancellationToken,
         owner: Option<String>,
+        monitor: Option<Monitor>,
     ) -> Job {
         self.next += 1;
         let job = Job {
@@ -178,7 +180,7 @@ impl Jobs {
             stop,
             detached: None,
             owner,
-            monitor: None,
+            monitor,
         });
         job
     }

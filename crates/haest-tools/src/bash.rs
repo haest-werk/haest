@@ -25,8 +25,8 @@ use haest_core::{
 use serde_json::{Value, json};
 
 use crate::{
-    canonical::pick,
-    jobs::{JobHub, JobRecord, NewJob},
+    canonical::{SHELL_COMMAND, pick},
+    jobs::{JobHub, JobRecord, NewJob, told_while},
 };
 use shell::{run_now, shell_schema};
 
@@ -124,13 +124,14 @@ async fn run_in_background(
         job = job.with_description(description);
     }
     let job = jobs.launch(job, ctx).await?;
-    Ok(ToolOutput::text(started(&job.id)))
+    Ok(ToolOutput::text(started(&job.id, told_while(ctx))))
 }
 
-/// What the model is told of a job it started.
-fn started(id: &str) -> String {
+/// What the model is told of a job it started; `told_while` says when it
+/// is told of its exit ([`told_while`]).
+fn started(id: &str, told_while: &str) -> String {
     format!(
-        "Started background job {id}. Read its output with BashOutput (bash_id \"{id}\"), stop it with KillShell. You will be told when it exits -- do not poll in a loop."
+        "Started background job {id}. Read its output with BashOutput (bash_id \"{id}\"), stop it with KillShell. You will be told when it exits{told_while} -- do not poll in a loop."
     )
 }
 
@@ -152,7 +153,8 @@ fn resumed_start(records: &[ToolRecord]) -> Result<ResumeCall, RecordError> {
         }
     }
     Ok(match (start, running) {
-        (Some(id), true) => ResumeCall::Answer(ToolOutput::text(started(&id))),
+        // An adopted job tells main (`docs/limitations.md`).
+        (Some(id), true) => ResumeCall::Answer(ToolOutput::text(started(&id, ""))),
         (Some(id), false) => ResumeCall::Answer(ToolOutput::error(format!(
             "Background job {id} was being started when this conversation stopped: whether it ran is not known. You will be told what is known of it."
         ))),
@@ -193,8 +195,14 @@ impl Tool for BashTool {
             self.max_timeout.as_secs()
         )
     }
+    /// With guidance off, haest 0.8.0's line: "anything else" reads as
+    /// leave to run another agent program through it (T81).
     fn prompt_guide(&self) -> Option<String> {
-        Some("Use Bash for builds, tests, git and programs no other tool covers.".into())
+        Some(if self.guidance {
+            "Use Bash for builds, tests, git and programs no other tool covers.".into()
+        } else {
+            "Use Bash for builds, tests, git and anything else.".into()
+        })
     }
     fn parameters(&self) -> Value {
         let most = self.max_timeout.as_millis();
@@ -228,14 +236,7 @@ impl Tool for BashTool {
         })
     }
     fn canonical_input(&self, input: &JsonMap) -> JsonMap {
-        pick(
-            input,
-            &[
-                ("command", "command"),
-                ("description", "description"),
-                ("timeoutMs", "timeout"),
-            ],
-        )
+        pick(input, SHELL_COMMAND)
     }
     /// A call cut off by a stop is reported as interrupted (a command may
     /// have run); one that started a durable run's background job answers

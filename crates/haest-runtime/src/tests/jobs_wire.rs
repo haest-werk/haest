@@ -100,6 +100,12 @@ async fn a_monitor_running_is_a_message_due_and_a_plain_job_is_not() {
         .find(|j| j.id != plain.id)
         .unwrap();
     assert!(jobs.kill(&watch.id));
+    // Due until its end is handled; a kill it asked for ends it unheard.
+    let ended = || jobs.get(&watch.id).is_some_and(|j| j.exit_code.is_some());
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    while (!ended() || rt.expecting()) && std::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     assert!(!rt.expecting(), "a killed Monitor says nothing more");
     jobs.kill_all();
     rt.shut_down().await;

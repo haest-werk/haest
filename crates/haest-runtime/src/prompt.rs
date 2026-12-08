@@ -177,7 +177,7 @@ impl RuntimePrompt {
             p.append_system_prompt = Some(both.collect::<Vec<_>>().join("\n\n"));
         }
         p.model_spec = model;
-        p.tool_guide = tool_guide(tools);
+        p.tool_guide = tool_guide(&guided(tools, s.tool_guidance));
         p.tool_names = tools.iter().map(|t| t.name().to_string()).collect();
         if !touches_workspace(&p.tool_names) {
             p.workspace_note = None;
@@ -225,6 +225,17 @@ impl SystemPrompt for AgentPrompt {
     }
 }
 
+/// The built-in tools haest 0.8.0's tool guide had a line for.
+const PLAIN_GUIDE: [&str; 6] = ["Read", "Write", "Edit", "Bash", "Grep", "Glob"];
+
+/// The tools whose lines make the system prompt's tool guide: all of them
+/// with `tool_guidance` on; with it off only [`PLAIN_GUIDE`]'s, so the guide
+/// reads as haest 0.8.0's (PLAN D22).
+fn guided(tools: &[ToolRef], guidance: bool) -> Vec<ToolRef> {
+    let plain = |t: &&ToolRef| guidance || PLAIN_GUIDE.contains(&t.name());
+    tools.iter().filter(plain).cloned().collect()
+}
+
 /// The platform the system prompt names: Rust's `std::env::consts::OS`, with
 /// `macos` as `darwin`, the name most models' training data uses.
 fn platform() -> String {
@@ -265,12 +276,38 @@ mod tests {
         let guide = tool_guide(&read).unwrap();
         let with_files = prompt.build("m".into(), &read, None).await;
         assert!(with_files.contains(&guide) && with_files.contains(NOTE));
-        // WebFetch's own line, not Read's; no file tool, no workspace note.
+        // No file tool, no workspace note, and no line of Read's.
         let fetch = only("WebFetch");
         let web = prompt.build("m".into(), &fetch, None).await;
         let read_line = read[0].prompt_guide().unwrap();
-        assert!(web.contains(&tool_guide(&fetch).unwrap()));
         assert!(!web.contains(&read_line) && !web.contains(NOTE));
+    }
+
+    /// T81 review V7: a tool's line that haest 0.8.0's guide did not have
+    /// (WebFetch's) is in it only with `tool_guidance` on (PLAN D22).
+    #[tokio::test]
+    async fn the_new_tool_guide_lines_follow_tool_guidance() {
+        let all = builtin_tools(BuiltinOptions::default());
+        let fetch: Vec<ToolRef> = all.into_iter().filter(|t| t.name() == "WebFetch").collect();
+        let line = fetch[0].prompt_guide().unwrap();
+        let built = |tool_guidance: bool| {
+            let s = Settings {
+                tool_guidance,
+                ..Settings::bare(PathBuf::from("/w"), PathBuf::from("/h"))
+            };
+            let prompt = RuntimePrompt {
+                fs: FsRef::new(MemFs::new()),
+                hooks: hooks(s).0,
+                skills: Skills::new(MemFs::new()),
+                base: PromptInputs::default(),
+                #[cfg(feature = "prompt")]
+                template: None,
+            };
+            let fetch = fetch.clone();
+            async move { prompt.build("m".into(), &fetch, None).await }
+        };
+        assert!(!built(false).await.contains(&line));
+        assert!(built(true).await.contains(&line));
     }
 
     #[cfg(feature = "prompt")]

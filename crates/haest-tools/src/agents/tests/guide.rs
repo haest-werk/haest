@@ -7,7 +7,8 @@ use haest_core::caps::SubagentCaps;
 
 use super::options::Recording;
 use crate::agents::{
-    AgentRef, AgentToolOptions, MemberCaps, MemberStart, SpawnInput, agent_tools, subagent_note,
+    AgentRef, AgentToolOptions, MemberCaps, MemberStart, SpawnInput, agent_tools, run::caps_said,
+    subagent_note,
 };
 
 /// The Agent tool `me` gets under `opts`, with guidance on.
@@ -89,15 +90,20 @@ fn note(usd: f64, steps: u32, time: Duration) -> String {
     })
 }
 
-/// The note says each cap that is on, and no number for one that is off:
+/// The note says each cap that is on, and nothing of one that is off: a
 /// "$0" or "0 model calls" would read as a run that may not start.
 #[test]
 fn the_note_names_no_cap_that_is_off() {
-    let all = note(5.0, 50, Duration::from_secs(900));
-    let off = note(0.0, 0, Duration::ZERO);
-    assert!(all.contains("$5") && all.contains("50 model calls"));
-    assert!(!off.contains("$0") && !off.contains("0 model calls") && !off.contains("0 minutes"));
-    let time_only = note(0.0, 0, Duration::from_secs(900));
-    assert!(!time_only.contains("$0") && !time_only.contains("0 model calls"));
-    assert_ne!(time_only, off);
+    let fifteen = Duration::from_secs(900);
+    let said = caps_said(5.0, 50, fifteen);
+    assert_eq!(said.len(), 3);
+    assert!(caps_said(0.0, 0, Duration::ZERO).is_empty());
+    assert_eq!(caps_said(0.0, 0, fifteen), [said[2].clone()]);
+    let (all, off) = (note(5.0, 50, fifteen), note(0.0, 0, Duration::ZERO));
+    let time_only = note(0.0, 0, fifteen);
+    for (i, cap) in said.iter().enumerate() {
+        assert!(all.contains(cap.as_str()), "{all}");
+        assert!(!off.contains(cap.as_str()), "{off}");
+        assert_eq!(time_only.contains(cap.as_str()), i == 2, "{time_only}");
+    }
 }
