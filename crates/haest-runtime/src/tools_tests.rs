@@ -17,7 +17,40 @@ fn build(picked: &BuiltinTools) -> Tools {
         skills,
         None,
         None,
+        false,
     )
+}
+
+#[tokio::test]
+async fn explicit_end_turn_is_offered_only_when_enabled() {
+    use haest_core::testing::{ScriptedProvider, text_answer};
+
+    for enabled in [true, false] {
+        let model = ScriptedProvider::new([text_answer("hi")]);
+        let settings = Settings {
+            explicit_end_turn: enabled,
+            tools: BuiltinTools::ALL,
+            ..crate::testkit::settings()
+        };
+        let inputs =
+            crate::RuntimeInputs::new(settings, crate::World::files(haest_core::MemFs::new()))
+                .with_models(model.resolver());
+        let mut runtime = crate::build(
+            inputs,
+            crate::testkit::Recorded::default(),
+            crate::testkit::Deny,
+            crate::BuildOptions::default(),
+        )
+        .await
+        .unwrap();
+        let _ = runtime.run("hello", &mut Vec::new()).await;
+        let offered = model.requests()[0]
+            .tools
+            .iter()
+            .filter(|t| t.name == "EndTurn")
+            .count();
+        assert_eq!(offered, usize::from(enabled));
+    }
 }
 
 /// The `[timeouts]` Bash settings reach the tool the model sees.
@@ -34,7 +67,15 @@ fn bash_says_the_configured_timeouts() {
     let bash_only = BuiltinTools::from_words(["bash"]).unwrap();
     let skills = Skills::new(haest_core::MemFs::new());
     let base = crate::caps::builtin_options(&s, None);
-    let tools = own_tools(&bash_only, base, TaskBoard::default(), skills, None, None);
+    let tools = own_tools(
+        &bash_only,
+        base,
+        TaskBoard::default(),
+        skills,
+        None,
+        None,
+        false,
+    );
     let bash = tools.iter().find(|t| t.name() == "Bash").unwrap();
     assert!(
         bash.description()

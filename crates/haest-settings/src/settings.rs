@@ -127,6 +127,8 @@ pub struct Settings {
     pub code_catalog_tokens: usize,
     /// Agent, SendMessage and StopAgent: the model may start subagents.
     pub agents: bool,
+    /// Offer `EndTurn` and require explicit turn completion. Bare: off.
+    pub explicit_end_turn: bool,
     /// The web search, by engine; None = off. OpenRouter's server tool, which
     /// only OpenRouter runs; haest-runtime runs `exa` itself, as its
     /// WebSearch tool, when the host answers an `EXA_API_KEY`.
@@ -243,6 +245,7 @@ impl Settings {
             code_catalog: CodeCatalog::All,
             code_catalog_tokens: 3_000,
             agents: false,
+            explicit_end_turn: false,
             web_search: None,
             image: false,
             image_model: None,

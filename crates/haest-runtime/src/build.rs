@@ -277,6 +277,7 @@ where
         found.skills.clone(),
         image,
         search_tool,
+        s.explicit_end_turn,
     );
     let background_code = code_background(s, code.is_some(), &sender);
     let refused = RefusedTools::default();
@@ -362,6 +363,7 @@ where
     // holding its prompt cache; a /clear keeps it, since the new
     // conversation starts on the same system prompt and tools.
     let mut agent_opts = AgentOptions::new(model)
+        .with_explicit_end_turn(s.explicit_end_turn)
         .with_cache_policy(crate::hooks::OverriddenCache {
             settings: s.cache.clone(),
             overrides: hooks.compact_overrides().clone(),

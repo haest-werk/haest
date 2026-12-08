@@ -39,6 +39,11 @@ pub trait SubagentParent: Inbox {
     async fn system_prompt(&self, model_spec: &str, tools: &[ToolRef]) -> String;
     /// What a subagent runs on when the call names no model: the conversation's own.
     fn default_model(&self) -> (String, Option<Effort>);
+    /// Whether subagents use the explicit-end policy. Off by default. A
+    /// parent that enables it must give its subagents the `EndTurn` tool.
+    fn explicit_end_turn(&self) -> bool {
+        false
+    }
     /// What the Agent tool of every agent here offers the model: the host's
     /// kinds of subagent (`subagent_type`) and the `model` parameter's text.
     /// Default: no kinds, haest's own text.

@@ -77,6 +77,7 @@ pub struct AgentOptions {
     model_spec: String,
     effort: Option<Effort>,
     history: Vec<Message>,
+    explicit_end_turn: bool,
     pub(crate) cache: CachePrefs,
 }
 
@@ -88,8 +89,17 @@ impl AgentOptions {
             model_spec: model_spec.into(),
             effort: None,
             history: Vec::new(),
+            explicit_end_turn: false,
             cache: CachePrefs::default(),
         }
+    }
+
+    /// Enable the explicit-end policy for this agent. Off by default. The
+    /// host must also supply the `EndTurn` tool in the agent's tool source.
+    #[must_use]
+    pub fn with_explicit_end_turn(mut self, enabled: bool) -> Self {
+        self.explicit_end_turn = enabled;
+        self
     }
 
     /// The same, asking for `effort`. Without it none is sent, and the model
@@ -186,6 +196,7 @@ pub struct Agent {
     /// every call; None sends none.
     effort: Option<Effort>,
     deps: AgentDeps,
+    explicit_end_turn: bool,
     control: AgentControl,
     /// Model calls made for this conversation outside the loop's own (the
     /// compaction summary in a hook) since the running turn last looked.
@@ -233,6 +244,7 @@ impl Agent {
             history: opts.history,
             model_spec: opts.model_spec,
             effort: opts.effort,
+            explicit_end_turn: opts.explicit_end_turn,
             deps,
             control: AgentControl::new(),
             side_spend: Usage::default(),
@@ -244,6 +256,11 @@ impl Agent {
             published: Published::default(),
             call_ids,
         }
+    }
+
+    /// Whether the host opted this agent into the `EndTurn` policy.
+    pub fn explicit_end_turn(&self) -> bool {
+        self.explicit_end_turn
     }
 
     /// Of the context the last model call filled, about how much the system

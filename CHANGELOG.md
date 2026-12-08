@@ -14,6 +14,9 @@ below).
 
 ### Added
 
+- haest-tools, haest-core, haest-config, haest-runtime: the opt-in `EndTurn`
+  tool and `explicit_end_turn` setting, independent of the built-in tool list.
+
 - haest-providers: the built-in `anthropic` provider takes a Claude.ai
   subscription's one-year `CLAUDE_CODE_OAUTH_TOKEN` (from `claude
   setup-token`) and sends it as `Authorization: Bearer` with Claude Code's
