@@ -163,13 +163,28 @@ below).
   set, the last one wins), and `ReplayedSession::refused_tools`. An older
   haest skips the line; a file without it refuses nothing.
 - haest-providers: the catalog lists Amazon's Ergo 1.0 over OpenRouter
-  (`openrouter:amazon/ergo-1.0`): text in, a 1,048,576-token window, reasoning
-  always on (Amazon Bedrock answers a request that turns it off with a 400)
-  at `low` to `max`. No price: OpenRouter reports each call's cost.
+  (`openrouter:amazon/ergo-1.0`): text in, reasoning always on (Amazon
+  Bedrock answers a request that turns it off with a 400). Its window and
+  effort levels are what OpenRouter serves. No price: OpenRouter reports
+  each call's cost.
   To prefer Bedrock for it, set `provider_routing` in your own config, e.g.
   `{"overrides": [{"match": "amazon/ergo-*", "favorites": ["amazon-bedrock"]}]}`;
   that is a preference, since a favorite is tried first and the others stay
   as fallbacks.
+- haest-providers: the catalog lists each lab's current models (2026-12-08).
+  New over OpenRouter: GPT-6.2 Astra, Astra Pro, Sol and Sol Pro; Gemini 4
+  Carbon, Neon and Hydrogen; Muse Ember; Inkling 2 Small; DeepSeek V4.1
+  Flash 1017; GLM-5.4; Qwen4 Max and Qwen4 35B A3B; MiniMax M4 and M3.1
+  Flash; Step 5; Tencent Hy4. New direct row: `openai:gpt-6.2-sol`, at GPT-6.1
+  Sol's prices, which OpenAI says 6.2 keeps (`openai:gpt-6.1-sol` stays, so a
+  run pinned to it is still priced). No longer listed, each replaced by a
+  newer row above: GPT-6 Astra, GPT-6.1 Sol and Sol Pro over OpenRouter,
+  Gemini 4 Argon, Gemini 3.8 Flash, Muse Spark 1.3, DeepSeek V4.1 Flash (0910)
+  and V4 Flash 0731, GLM-5.3 and 5.3 Prime, Qwen3.8 Max and Max Prime, MiniMax
+  M3, and Step 5 (preview), which OpenRouter no longer serves. A spec that is
+  no longer listed still runs, as any spec outside the catalog does: haest
+  then assumes a 200K window unless the `context_window` setting says
+  otherwise, and has no row saying whether its reasoning can be turned off.
 - haest-core: `AssistantMessage::error_kind`, an `ErrorKind` (`payment_required`,
   `rate_limited`, `overloaded`, `context_length`, `unauthorized`, `forbidden`,
   `content_policy`, `timeout`, `invalid_request`, `other`) beside

@@ -1203,6 +1203,30 @@
           }
         },
         {
+          "spec": "openai:gpt-6.1-sol",
+          "label": "OpenAI -- GPT-6.1 Sol",
+          "family": "openai",
+          "tier": "sol",
+          "generation": 6.1,
+          "input": [
+            "text",
+            "image",
+            "file"
+          ],
+          "contextWindow": 1050000,
+          "pricing": {
+            "input": 2,
+            "cachedInput": 0.1,
+            "output": 10,
+            "cacheWrite": 2.5
+          },
+          "cache": {
+            "minCacheableTokens": 1024,
+            "ttl1h": false,
+            "toolChanges": false
+          }
+        },
+        {
           "spec": "openai:gpt-6-luna",
           "label": "OpenAI -- GPT-6 Luna",
           "family": "openai",
