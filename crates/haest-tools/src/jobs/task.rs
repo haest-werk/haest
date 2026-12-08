@@ -26,7 +26,7 @@ use super::{
     durable::JobRecord,
     entry::{Jobs, Leftover, Owed},
 };
-use crate::inbox::InboxRef;
+use crate::{agents::WeakHub, inbox::InboxRef};
 
 /// A job has no timeout; this only keeps the deadline arithmetic finite.
 const NO_DEADLINE: Duration = Duration::from_secs(365 * 24 * 60 * 60);
@@ -52,6 +52,9 @@ pub(super) struct Shared {
     /// EXPERIMENTAL: one clone held by each durable run's job's watch while
     /// it runs (it holds its run's recorder).
     pub(super) live: Arc<()>,
+    /// Where a subagent's job tells it of its end
+    /// ([`JobHub::route_to`](super::JobHub::route_to)); None: the inbox.
+    pub(super) agents: Mutex<Option<WeakHub>>,
 }
 
 /// The text the model gets, through the [`Inbox`](crate::Inbox), for a job
@@ -112,11 +115,45 @@ impl Shared {
         self.owed.lock().expect("the job hub's owed lock poisoned")
     }
 
-    /// `notice` to the model; `owed`, a durable run's job's end, is noted
-    /// told once the model takes it in.
-    pub(super) fn tell(&self, notice: String, owed: Option<Owed>) {
+    /// Where subagents' jobs are routed. Held only to set or upgrade the
+    /// handle, so a poisoned lock is a bug here.
+    pub(super) fn agents(&self) -> MutexGuard<'_, Option<WeakHub>> {
+        self.agents
+            .lock()
+            .expect("the job hub's agents lock poisoned")
+    }
+
+    /// `notice` to the model: to `owner`, the subagent that started the job,
+    /// while it runs; else to the inbox, where `owed`, a durable run's job's
+    /// end, is noted told once the model takes it in. A subagent reads it at
+    /// its next step, so it is noted told at once.
+    pub(super) fn tell(&self, owner: Option<&str>, notice: String, owed: Option<Owed>) {
+        let notice = match self.route(owner, notice) {
+            Ok(()) => {
+                if let Some(o) = owed {
+                    // Noted, not waited for, as `told` does.
+                    let _ = o.recorder.note(&JobRecord::Told);
+                }
+                return;
+            }
+            Err(notice) => notice,
+        };
         self.lock_owed().extend(owed);
         self.inbox.submit(notice);
+    }
+
+    /// `notice` steered into the running subagent `owner`; given back when
+    /// there is none (main's job, no routing, or the subagent has ended).
+    /// The hub is upgraded under the lock and called after it.
+    fn route(&self, owner: Option<&str>, notice: String) -> Result<(), String> {
+        let Some(owner) = owner else {
+            return Err(notice);
+        };
+        let hub = self.agents().as_ref().and_then(WeakHub::upgrade);
+        match hub {
+            Some(hub) => hub.tell_running(owner, notice),
+            None => Err(notice),
+        }
     }
 
     /// Job `id`'s end is known to the model (BashOutput said how it
@@ -246,7 +283,7 @@ impl Shared {
         status: JobStatus,
         leftover: Option<Leftover>,
     ) {
-        let (job, gone, owe) = {
+        let (job, owner, gone, owe) = {
             let mut jobs = self.lock_jobs();
             let Some(e) = jobs.get_mut(id) else {
                 return;
@@ -264,10 +301,10 @@ impl Shared {
                 (Some(d), Some(l)) if unread => d.leftover = Some(l),
                 (_, l) => gone.extend(l),
             }
-            let job = e.job.clone();
+            let (job, owner) = (e.job.clone(), e.owner.clone());
             gone.extend(jobs.forget_old_finished());
             self.running.put(jobs.running());
-            (job, gone, owe)
+            (job, owner, gone, owe)
         };
         gone.into_iter().for_each(Leftover::remove);
         if code.is_some() {
@@ -283,7 +320,7 @@ impl Shared {
                 recorder,
                 whole: false,
             });
-            self.tell(notice, owed);
+            self.tell(owner.as_deref(), notice, owed);
         }
     }
 }

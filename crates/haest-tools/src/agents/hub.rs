@@ -221,19 +221,18 @@ impl SubagentHub {
         }
     }
 
-    /// A handle that does not keep the hub alive, for a test's parent that
+    /// A handle that does not keep the hub alive: what a [`JobHub`](crate::JobHub)
+    /// routes its notices through ([`JobHub::route_to`](crate::JobHub::route_to)),
+    /// since the hub's own tools hold the job hub; and a test's parent that
     /// looks at its own hub.
-    #[cfg(test)]
     pub(crate) fn downgrade(&self) -> WeakHub {
         WeakHub(Arc::downgrade(&self.0))
     }
 }
 
 /// A [`SubagentHub`] that does not keep it alive ([`SubagentHub::downgrade`]).
-#[cfg(test)]
 pub(crate) struct WeakHub(std::sync::Weak<Inner>);
 
-#[cfg(test)]
 impl WeakHub {
     pub(crate) fn upgrade(&self) -> Option<SubagentHub> {
         self.0.upgrade().map(SubagentHub)

@@ -23,6 +23,7 @@ use tokio_util::sync::CancellationToken;
 pub use budget::SubagentBudget;
 pub use error::AgentError;
 pub use events::{AgentMessage, Sender, SubagentEvent};
+pub(crate) use hub::WeakHub;
 pub use hub::{Halted, SubagentHub};
 pub use member::{Ending, Member, MemberCaps, MemberEnd, MemberRun, MemberStart, Spend};
 pub use options::{AgentToolOptions, SubagentTypes};

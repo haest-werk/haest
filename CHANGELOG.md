@@ -14,6 +14,9 @@ below).
 
 ### Added
 
+- haest-tools: `JobHub::route_to(&SubagentHub)`: a job a subagent starts
+  tells that subagent of its end while it runs, and the inbox once it
+  ended. The subagent hub is held weakly.
 - haest-settings, haest-config, haest-runtime and haest-tools: a
   `tool_guidance` setting (`Settings::tool_guidance`), off by default and on
   in the `claude` and `full` profiles. On, the Agent tool's description
@@ -648,6 +651,12 @@ below).
 
 ### Fixes
 
+- haest-tools and haest-runtime: a subagent's background Bash job told
+  main when it ended, while the subagent, told "You will be told when it
+  exits", heard nothing (T83). `JobHub::route_to` routes a job's end to
+  the subagent that started it while that subagent runs (its next step
+  reads it), and to main once it has ended; haest-runtime routes its hub
+  to its subagents.
 - haest-tools: the subagent note told a subagent "Your caps: $0, 0 model
   calls, 0 minutes" for caps that are off (0 is no cap). It names only the
   caps that are on, and none when all are off.

@@ -16,8 +16,10 @@
 //! one after a newer one.
 //!
 //! A job that EXITS on its own tells the model through the host's
-//! [`Inbox`](crate::Inbox), as a turn the human did not start. A job the model
-//! killed says nothing (it knows), nor does one killed at shutdown.
+//! [`Inbox`](crate::Inbox), as a turn the human did not start. A job a
+//! subagent started tells that subagent instead, while it runs, when the hub
+//! is routed to the subagents ([`JobHub::route_to`]). A job the model killed
+//! says nothing (it knows), nor does one killed at shutdown.
 //!
 //! EXPERIMENTAL: in a durable run, with durable files set
 //! ([`JobHub::set_durable`]), a job is started detached instead: its output
@@ -155,6 +157,7 @@ impl JobHub {
             durable: Mutex::new(None),
             owed: Mutex::default(),
             live: Arc::new(()),
+            agents: Mutex::new(None),
         }))))
     }
 
@@ -162,6 +165,17 @@ impl JobHub {
     /// host's transcript: this hub's and every clone's.
     pub fn set_events(&self, events: impl Into<JobEventsRef>) {
         self.shared().set_events(events.into());
+    }
+
+    /// A job a subagent of `agents` starts tells that subagent of its end
+    /// while it runs (its next step reads it), and the inbox once it ended.
+    /// Without it every notice goes to the inbox.
+    ///
+    /// The hub is held weakly: its own tools hold this job hub, and a
+    /// strong hold back would keep both alive, and the jobs running, for
+    /// good.
+    pub fn route_to(&self, agents: &crate::SubagentHub) {
+        *self.shared().agents() = Some(agents.downgrade());
     }
 
     fn shared(&self) -> &Arc<Shared> {
@@ -205,7 +219,8 @@ impl JobHub {
             if jobs.running().len() >= MAX_JOBS {
                 return Err(JobError::TooMany { max: MAX_JOBS });
             }
-            let job = jobs.add(command, description, stop.clone());
+            let owner = ctx.subagent().map(String::from);
+            let job = jobs.add(command, description, stop.clone(), owner);
             shared.running.put(jobs.running());
             job
         };

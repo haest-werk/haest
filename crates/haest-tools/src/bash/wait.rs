@@ -4,9 +4,8 @@
 //! call that exits once the condition holds, bounded by the call's timeout.
 //!
 //! It teaches the one wait that works for every agent and every front:
-//! a background job's end is not always told to the agent that started it
-//! (a subagent's goes to main), and `-p` exits when the turn ends, jobs or
-//! not. Bash refuses no command for its shape: a foreground `until` loop is
+//! a subagent's job that ends after the subagent did is told to main, and
+//! `-p` exits when the turn ends, jobs or not. Bash refuses no command for its shape: a foreground `until` loop is
 //! that one wait.
 
 /// What Bash's description says of background jobs and waiting, with

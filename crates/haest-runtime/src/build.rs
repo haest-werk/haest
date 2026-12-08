@@ -327,6 +327,10 @@ where
         inbox: sender,
     }
     .hub();
+    // A subagent's background job tells that subagent of its end while it runs.
+    if let Some(jobs) = &jobs {
+        jobs.route_to(&subagents);
+    }
     let main_hub = s.agents.then(|| subagents.clone());
     // Main's own tools beyond the conversation's: Wait, when its turns are
     // durable (a subagent's run goes on with its turn's, so it never waits).

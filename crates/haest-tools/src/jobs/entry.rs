@@ -21,6 +21,9 @@ pub(super) struct Entry {
     pub stop: CancellationToken,
     /// A durable run's job ([`super::durable`]); None for one on pipes.
     pub detached: Option<Detached>,
+    /// The subagent that started it, by id ([`ToolContext::subagent`](haest_core::ToolContext::subagent)):
+    /// its notices go to that subagent while it runs. None: main's.
+    pub owner: Option<String>,
 }
 
 /// What the table keeps of a durable run's job: its call's recorder, and
@@ -149,6 +152,7 @@ impl Jobs {
         command: String,
         description: String,
         stop: CancellationToken,
+        owner: Option<String>,
     ) -> Job {
         self.next += 1;
         let job = Job {
@@ -166,6 +170,7 @@ impl Jobs {
             dropped: 0,
             stop,
             detached: None,
+            owner,
         });
         job
     }
@@ -182,6 +187,8 @@ impl Jobs {
             dropped: missed,
             stop: entry.stop,
             detached: entry.detached,
+            // The process that started it is gone, and its subagents too.
+            owner: None,
         });
     }
 
