@@ -103,7 +103,9 @@ fn the_note_names_no_cap_that_is_off() {
     let time_only = note(0.0, 0, fifteen);
     for (i, cap) in said.iter().enumerate() {
         assert!(all.contains(cap.as_str()), "{all}");
-        assert!(!off.contains(cap.as_str()), "{off}");
         assert_eq!(time_only.contains(cap.as_str()), i == 2, "{time_only}");
     }
+    // No number at all where every cap is off (the fixture has none of its
+    // own), so no "$0" or "0 model calls" (review V25).
+    assert!(!off.chars().any(|c| c.is_ascii_digit()), "{off}");
 }

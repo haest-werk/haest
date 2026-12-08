@@ -123,3 +123,29 @@ async fn a_monitor_that_floods_is_stopped_and_says_so_once() {
     let lines_told: usize = told.iter().map(|n| n.lines().count() - 1).sum();
     assert!(lines_told <= MAX_MONITOR_LINES, "{lines_told} lines told");
 }
+
+/// A host's handler that panics as a job ends.
+struct PanicsOnExit;
+
+impl crate::jobs::JobEvents for PanicsOnExit {
+    fn on_exit(&self, _: &crate::jobs::Job) {
+        panic!("the host's handler panicked");
+    }
+}
+
+/// T81 review V24: a Monitor whose end a host's handler panics on stops
+/// counting as running all the same, so a `-p` run is not held for good.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_monitor_stops_counting_as_running_though_a_host_s_handler_panics() {
+    let r = Rig::real();
+    r.hub.set_events(PanicsOnExit);
+    let job = NewJob::new("echo one").with_description("w");
+    let id = r
+        .hub
+        .monitor(job, Duration::from_secs(30), &r.ctx)
+        .unwrap()
+        .id;
+    until(HANG_MS, || r.hub.get(&id).unwrap().exit_code.is_some()).await;
+    until(HANG_MS, || !r.hub.monitoring()).await;
+    assert!(!r.hub.monitoring());
+}

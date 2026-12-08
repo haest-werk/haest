@@ -14,8 +14,8 @@ below).
 
 ### Added
 
-- haest-tools, haest-settings, haest-config and haest-runtime: a Monitor
-  tool and the `monitor` setting (`Settings::monitor`,
+- haest-tools, haest-mods, haest-settings, haest-config and haest-runtime:
+  a Monitor tool and the `monitor` setting (`Settings::monitor`,
   `BashOptions::with_monitor`), off by default and on in the `claude` and
   `full` profiles. With background jobs (the real workspace and Bash),
   Monitor runs a command in the background and tells the agent that
@@ -27,8 +27,9 @@ below).
   nothing more said (what it printed as it died included), and
   BashOutput reads all it printed. Its description teaches when one
   message needs no Monitor (one foreground Bash call that waits), never
-  to start one to wait for a subagent, line-buffered filters, and
-  matching every way the watched thing can end. A subagent's Monitor
+  to start one to wait for a subagent, to go on working or end the turn
+  once it runs (never to sleep or poll for it), line-buffered filters,
+  and matching every way the watched thing can end. A subagent's Monitor
   tells that subagent while it runs, and the subagent is told so. Its
   command asks before it runs as a Bash command does: `SHELL_TOOLS`, the
   tools the approval mod judges, is now `["Bash", "Monitor"]`. A hook
@@ -36,7 +37,8 @@ below).
   `--json`) run waits for a Monitor until its end is told, as it waits
   for a background subagent, so its lines reach the model; it still
   does not wait for a plain background job, which may never end.
-  `JobHub::monitoring()` says whether one runs. The `freehand` profile
+  `JobHub::monitoring()` says whether one runs, a host's handler that
+  panics as it ends notwithstanding. The `freehand` profile
   turns it off, and `tool_guidance` too.
 - haest-tools: `JobHub::set_subagents(&SubagentHub)`: a job a subagent
   starts tells that subagent of its end while it runs, and the inbox once
@@ -52,7 +54,8 @@ below).
   yourself; how to brief one; to give subagents that edit files sets that
   do not overlap; that background subagents run side by side while
   foreground calls in one reply run one after another, and a foreground
-  call is for an answer the next step needs; not to poll, sleep on, redo
+  call is for a single answer the next step needs, and several at once
+  are each started with run_in_background; not to poll, sleep on, redo
   or guess a background subagent's answer, and, in a subagent's own Agent
   tool, that such an answer reaches it only while its turn runs, so it
   starts one in the background only beside work of its own; and what
@@ -697,9 +700,13 @@ below).
   SendMessage, StopAgent, ToolSearch, CallTool, WebFetch, WebSearch, Skill,
   GenerateImage and Monitor. Bash's says what it is for, and Agent's says
   never to start another agent program through Bash. A test keeps every
-  tool of the crate saying when to use it. haest-runtime puts the new lines
-  and Bash's new one in the system prompt only with `tool_guidance` on:
-  off, the guide is 0.8.0's.
+  tool of the crate saying when to use it. haest-runtime puts the new
+  built-in lines and Bash's new one in the system prompt only with
+  `tool_guidance` on: off, the built-ins' guide is 0.8.0's, and a host's
+  or a mod's tool keeps its own line either way.
+- haest-tools: a subagent's time cap read "1 minutes" in the Agent
+  tool's budget text and the subagent note; it reads "1 minute" (and
+  "1 second").
 - haest-workspace: a detached job of `RealWorkspace` (a durable run's
   background Bash) that printed while its output file was cut back past
   64 MB could land that output ahead of the

@@ -24,7 +24,7 @@ Use it for independent work that can run in parallel, for a side task or a wide 
 
 It sees nothing of this conversation, so brief it as a peer: the goal, what you already know or ruled out, the files worth reading, what it may change, and what to return. Subagents share one workspace: when several edit files, give each its own set, never a file another one edits.
 
-A foreground call returns the subagent's answer: make one when your very next step needs it. Foreground calls in one reply run one after another. With run_in_background the call returns at once and the answer arrives as a message when the subagent ends; subagents started so run side by side.";
+Foreground calls in one reply run one after another, each returning its subagent's answer: make one only for a single subagent whose answer your very next step needs. To run several side by side (in parallel), start each with run_in_background: the call returns at once and each answer arrives as a message when its subagent ends.";
 
 /// How main waits for a background subagent: its answer starts a turn.
 const MAIN_WAITS: &str = " Meanwhile do other work, or end your turn if nothing else is left.";
@@ -32,7 +32,7 @@ const MAIN_WAITS: &str = " Meanwhile do other work, or end your turn if nothing 
 /// How a subagent waits for its own background subagent: the answer comes
 /// back to it only while it runs ([`SubagentHub`](crate::SubagentHub)), and
 /// it has no way to wait but a foreground call (T81 review V4).
-const SUBAGENT_WAITS: &str = " Its answer reaches you only while your turn runs: your final message is your answer, and an answer that arrives after it goes to main instead. So start one in the background only to run beside work of your own, and if you finish first, say in your answer which are still running; when you would only wait for its answer, call it in the foreground.";
+const SUBAGENT_WAITS: &str = " A background subagent's answer reaches you only while your turn runs: your final message is your answer, and an answer that arrives after it goes to main instead. So start one in the background only to run beside work of your own, and if you finish first, say in your answer which are still running; when you would only wait for an answer, call that subagent in the foreground.";
 
 /// What every agent is told after how it waits.
 const REACH: &str = " Do not poll it, sleep, redo its work, or guess its answer before it arrives. SendMessage reaches a running one by name; StopAgent stops it.";

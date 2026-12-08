@@ -245,13 +245,15 @@ impl Shared {
             self.running.put(jobs.running());
             (job, owner, last_words, gone, owe)
         };
+        // Cleared however this ends, a host's handler panicking below too:
+        // a Monitor left counted as running would hold a `-p` run for good.
+        let _unwatch = last_words.is_some().then(|| Unwatch(self, id));
         gone.into_iter().for_each(Leftover::remove);
         if code.is_some() {
             self.events().on_output(&job, JobOutput::Done);
         }
         self.report_running();
         self.events().on_exit(&job);
-        let monitored = last_words.is_some();
         if job.status != JobStatus::Killed {
             let notice = match last_words {
                 Some((rest, end)) => {
@@ -268,9 +270,15 @@ impl Shared {
             });
             self.tell(owner.as_deref(), notice, owed);
         }
-        if monitored {
-            self.unwatch(id);
-        }
+    }
+}
+
+/// Job `id`'s Monitor, cleared when this drops ([`Shared::unwatch`]).
+struct Unwatch<'a>(&'a Shared, &'a str);
+
+impl Drop for Unwatch<'_> {
+    fn drop(&mut self) {
+        self.0.unwatch(self.1);
     }
 }
 

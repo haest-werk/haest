@@ -120,6 +120,34 @@ fn every_built_in_that_runs_a_command_is_judged_by_the_approval_brake() {
     }
 }
 
+/// T81 review V23: every built-in's guide line is either haest 0.8.0's
+/// (one of its six) or one `tool_guidance` holds back, so a new built-in's
+/// line cannot reach the default prompt unnoticed.
+#[test]
+fn every_built_in_s_guide_line_is_old_or_held_back_by_tool_guidance() {
+    const PLAIN: [&str; 6] = ["Read", "Write", "Edit", "Bash", "Grep", "Glob"];
+    let s = Settings {
+        monitor: true,
+        ..crate::testkit::settings()
+    };
+    let jobs = haest_tools::JobHub::new(haest_tools::NoInbox);
+    let base = crate::caps::builtin_options(&s, Some(jobs));
+    let skills = Skills::new(haest_core::MemFs::new());
+    let tools = own_tools(
+        &BuiltinTools::ALL,
+        base,
+        TaskBoard::default(),
+        skills,
+        None,
+        None,
+    );
+    for t in tools.iter().filter(|t| t.prompt_guide().is_some()) {
+        let name = t.name();
+        let held = crate::prompt::GUIDED_ONLY.contains(&name);
+        assert!(PLAIN.contains(&name) != held, "{name}");
+    }
+}
+
 #[test]
 fn every_tools_word_picks_a_built_in_and_every_built_in_has_a_word() {
     for word in BuiltinTools::WORDS {

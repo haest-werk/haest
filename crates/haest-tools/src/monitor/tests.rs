@@ -78,3 +78,20 @@ async fn a_monitor_the_model_kills_says_nothing_more() {
         "a kill it asked for wakes nobody"
     );
 }
+
+/// T81 review V4: a subagent that starts a Monitor is told it hears of it
+/// only while its turn runs; main is told no such thing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagent_is_told_its_monitor_tells_it_only_while_it_runs() {
+    let r = Rig::real();
+    let tool = MonitorTool::new(r.hub.clone());
+    let mut said = Vec::new();
+    for ctx in [r.ctx.clone(), r.ctx.clone().with_subagent("haest-helper-1")] {
+        let v = json!({"command": "sleep 30", "description": "w"});
+        let out = tool.execute(input(v), &ctx).await.unwrap().content;
+        let id = r.hub.running().last().unwrap().id.clone();
+        said.push(out.replace(&id, "ID"));
+        r.hub.kill(&id);
+    }
+    assert_ne!(said[0], said[1]);
+}

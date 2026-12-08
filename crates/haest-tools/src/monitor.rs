@@ -52,7 +52,9 @@ impl Tool for MonitorTool {
     }
     fn description(&self) -> String {
         format!(
-            "Start a monitor: a command that runs in the background while each line it prints reaches you as a message, then one more when it ends, saying how and how many lines it told. The messages are the monitor's, not the user's. It watches a command's output only: a background subagent's answer and a background job's end reach you as messages on their own, so never start one to wait for those.
+            "Start a monitor: a command that runs in the background while each line it prints reaches you as a message, then one more when it ends, saying how and how many lines it told. The messages are the monitor's, not the user's. It watches a command's output only: never start one to wait for a subagent's answer or a background job's end, which come as messages without it.
+
+After starting it, go on with other work, or end your turn when nothing else is left: its messages wake you. Never sleep, poll or run the command again to wait for them.
 
 Pick by how many messages you need:
 - One (the server is up, the build ended): not Monitor, but one foreground Bash call that exits once it holds (`until grep -q ready app.log; do sleep 2; done`).
@@ -99,7 +101,7 @@ Each line is a message, so print only what matters: a monitor that prints more t
             .map_err(|e| ToolError::Failed(e.to_string()))?;
         let id = &job.id;
         Ok(ToolOutput::text(format!(
-            "Monitor {id} started. Each line it prints reaches you as a message, and you are told when it ends{}. Stop it with KillShell (shell_id \"{id}\").",
+            "Monitor {id} started. Each line it prints reaches you as a message, and you are told when it ends{}. Meanwhile go on with other work, or end your turn if nothing else is left; never sleep or poll to wait for it. Stop it with KillShell (shell_id \"{id}\").",
             told_while(ctx)
         )))
     }
