@@ -23,7 +23,7 @@ use crate::{
     session::{INTERRUPTED, interrupted, pending_calls, split_pending},
     tool::ToolOutput,
     tool_batch::Replacement,
-    tool_exec::{CANCELLED, error_assistant, tool_result_message},
+    tool_exec::{CANCELLED, error_assistant},
 };
 
 mod boundary;
@@ -314,10 +314,10 @@ impl Agent {
         true
     }
 
-    /// The sole call of a successful explicit end: ask the host with the
-    /// answer still the last message in history, then land the call's own
-    /// result. The hook's continuation becomes the next user message; either
-    /// way the turn ends here or the next step starts, without the ordinary
+    /// The sole call of a successful explicit end: the tool runs and lands its
+    /// result, then the host is asked with the assistant answer no longer the
+    /// last message (the tool result is), then the turn ends or the hook's
+    /// continuation starts the next step. It never enters the ordinary
     /// post-tool boundary: queued steering belongs to the next turn.
     async fn at_explicit_end(
         &mut self,
@@ -325,6 +325,22 @@ impl Agent {
         call: ToolCall,
         t: &mut Turn<'_>,
     ) -> Option<TurnOutcome> {
+        self.run_tools(&[], std::slice::from_ref(&call), t).await;
+        let Some(Message::Tool(result)) = self.history.last() else {
+            // Cancellation or a stop left the call with no result: its end is
+            // the turn's to answer.
+            return Some(TurnOutcome::new(StopReason::Aborted));
+        };
+        if result.is_error || t.cut.is_cancelled() {
+            // A bad EndTurn is an ordinary tool error: the model reads it and
+            // goes on. A cut turn ends as aborted, its call answered.
+            return if t.cut.is_cancelled() {
+                Some(TurnOutcome::new(StopReason::Aborted))
+            } else {
+                self.after_tools(t).await;
+                None
+            };
+        }
         let status = call
             .input
             .get("status")
@@ -339,36 +355,10 @@ impl Agent {
         let ran = hooks.before_turn_end(self, &outcome, &cancel).await;
         let spent = self.take_side_spend();
         let next = match settle(ran, &spent, t) {
-            Err(end) => {
-                self.answer_unrun_unless_left(std::slice::from_ref(&call), CANCELLED, t);
-                return Some(end);
-            }
+            Err(end) => return Some(end),
             Ok(next) => next,
         };
-        // The host has seen the answer as the last history item. Land the
-        // tool result only now.
         outcome.wound_down = t.guard.winding();
-        let output = ToolOutput::text(
-            status
-                .map(|s| s.as_str().to_string())
-                .unwrap_or_else(|| "complete".to_string()),
-        );
-        let result = tool_result_message(&call, &output);
-        append(
-            &mut self.history,
-            self.deps.shared().hooks().as_ref(),
-            t.journal.as_ref(),
-            Message::Tool(result.clone()),
-        );
-        if let Some(j) = &t.journal {
-            j.turn(t.guard.state(&t.usage));
-        }
-        t.sink.emit(LoopEvent::ToolResult {
-            call,
-            message: result,
-            output,
-            duration_ms: 0,
-        });
         match next {
             Some(text) => {
                 self.add_user(&text, t).await;

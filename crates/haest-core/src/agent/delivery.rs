@@ -23,6 +23,23 @@ use crate::{
 };
 
 impl Agent {
+    /// `calls` run (read-only ones in parallel batches), their results landing in
+    /// call order. `replacing` answers one call without running it.
+    async fn run_tools_inner(
+        &mut self,
+        redo: &[Redo],
+        calls: &[ToolCall],
+        replacing: Option<&Replacement>,
+        t: &mut Turn<'_>,
+    ) {
+        let caps = self.turn_caps();
+        let ctx = self.tool_context(t);
+        let tools = ToolIndex::new(self.deps.tools().callable());
+        let (mut delivery, usage) = self.delivery(caps, t);
+        redo_calls(redo, &tools, &ctx, usage, &mut delivery).await;
+        run_tool_batches(calls, &tools, &ctx, usage, &mut delivery, replacing).await;
+    }
+
     /// Read-only calls run in parallel batches (tool_batch.rs); results still land
     /// in CALL order -- history, the guard's repeat count and the transcript all
     /// read them that way -- each one as soon as every call before it has answered.
@@ -33,15 +50,10 @@ impl Agent {
         self.run_tools_inner(redo, calls, None, t).await;
     }
 
-    async fn run_tools_inner(
-        &mut self,
-        redo: &[Redo],
-        calls: &[ToolCall],
-        replacing: Option<&Replacement>,
-        t: &mut Turn<'_>,
-    ) {
+    /// The context one call runs under, for the tool that answers it.
+    fn tool_context(&self, t: &Turn<'_>) -> ToolContext {
         let caps = self.turn_caps();
-        let ctx = ToolContext {
+        ToolContext {
             cwd: self.deps.shared().cwd().to_path_buf(),
             cancel: t.cut.clone(),
             workspace: self.deps.shared().workspace().clone(),
@@ -55,15 +67,11 @@ impl Agent {
             attempt: Attempt::First,
             records: std::sync::Arc::new([]),
             turn_time_left: t.guard.time_left(caps.as_ref()),
-            wind_down: t.guard.wind_down_watch(&t.usage, caps.clone()),
+            wind_down: t.guard.wind_down_watch(&t.usage, caps),
             program: false,
             // Cut at the time cap, nothing goes on with a call: its stop is final.
             final_stop: Some(t.out_of_time.clone()),
-        };
-        let tools = ToolIndex::new(self.deps.tools().callable());
-        let (mut delivery, usage) = self.delivery(caps, t);
-        redo_calls(redo, &tools, &ctx, usage, &mut delivery).await;
-        run_tool_batches(calls, &tools, &ctx, usage, &mut delivery, replacing).await;
+        }
     }
 
     /// One answer replaced before its call runs, for the explicit-end

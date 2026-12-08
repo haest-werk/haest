@@ -4,7 +4,7 @@ use std::sync::Mutex;
 
 use super::*;
 use crate::{
-    EndTurnStatus, messages::AssistantMessage, threshold::Thresholds, tool::ToolOutput,
+    EndTurnStatus, ToolError, messages::AssistantMessage, threshold::Thresholds, tool::ToolOutput,
     wind_down::WindDown,
 };
 
@@ -14,7 +14,12 @@ fn end_call(id: &str, status: EndTurnStatus) -> AssistantMessage {
 
 fn with_policy(p: &ScriptedProvider, enabled: bool) -> Agent {
     let end_tool = FnTool::arc("EndTurn", true, |input, _| async move {
-        Ok(ToolOutput::text(input["status"].as_str().unwrap()))
+        let status = input["status"]
+            .as_str()
+            .ok_or_else(|| ToolError::Input("EndTurn takes a status".into()))?
+            .parse::<EndTurnStatus>()
+            .map_err(|error| ToolError::Input(error.to_string()))?;
+        Ok(ToolOutput::text(status.as_str()))
     });
     let read_tool = FnTool::arc("Read", true, |_, _| async {
         Ok(ToolOutput::text("file text"))
@@ -127,6 +132,23 @@ async fn two_text_only_answers_bounce_before_a_third_ends_flagged() {
         agent.history().last(),
         Some(Message::Assistant(_))
     ));
+}
+
+#[tokio::test]
+async fn a_bad_end_turn_is_an_error_the_model_reads_and_the_turn_continues() {
+    let p = ScriptedProvider::new([
+        tool_answer(&[("bad", "EndTurn", json!({"status": "invalid"}))]),
+        end_call("end", EndTurnStatus::Complete),
+    ]);
+    let mut agent = with_policy(&p, true);
+
+    let end = agent.run("go", &mut Vec::new()).await;
+
+    assert_eq!(end.end_status, Some(EndTurnStatus::Complete));
+    assert_eq!(p.requests().len(), 2);
+    let sent = &p.requests()[1].messages;
+    assert!(matches!(sent.last(), Some(Message::Tool(r))
+        if r.tool_call_id == "bad" && r.is_error && r.content.contains("invalid")));
 }
 
 #[tokio::test]
