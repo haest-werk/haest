@@ -54,7 +54,7 @@ use crate::{
 
 mod outcome;
 
-pub use outcome::TurnOutcome;
+pub use outcome::{EndTurnStatus, TurnOutcome};
 
 /// One thing that happened in a turn. Serialized with a snake_case `type` tag
 /// and camelCase fields (`{"type":"turn_end","stopReason":"end_turn",...}`).
@@ -166,6 +166,16 @@ pub enum LoopEvent {
             deserialize_with = "crate::threshold::meter_from_word"
         )]
         wound_down: Option<Meter>,
+        /// The status declared by a successful `EndTurn` call.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "crate::words::optional_known_word"
+        )]
+        end_status: Option<EndTurnStatus>,
+        /// True when the explicit-end policy exhausted its retries.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        ended_without_end_turn: bool,
     },
 }
 

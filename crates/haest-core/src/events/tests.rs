@@ -113,6 +113,27 @@ fn a_turn_end_says_which_meter_its_turn_wound_down_on() {
     assert_eq!(back.to_turn_outcome(), Some(end));
 }
 
+#[test]
+fn explicit_end_fields_survive_wire_round_trip() {
+    let legacy = serde_json::to_value(LoopEvent::turn_end(
+        TurnOutcome::new(StopReason::EndTurn),
+        Usage::default(),
+        9,
+    ))
+    .unwrap();
+    for (key, value) in [
+        ("endStatus", Value::from("needs_input")),
+        ("endedWithoutEndTurn", Value::from(true)),
+    ] {
+        assert!(legacy.get(key).is_none());
+        let mut frame = legacy.clone();
+        frame[key] = value;
+        let read: LoopEvent = serde_json::from_value(frame.clone()).unwrap();
+        let rebuilt = LoopEvent::turn_end(read.to_turn_outcome().unwrap(), Usage::default(), 9);
+        assert_eq!(serde_json::to_value(rebuilt).unwrap(), frame);
+    }
+}
+
 /// `ev`'s JSON line, changed by `edit` as a newer haest might write it, read back.
 fn read_edited(ev: LoopEvent, edit: impl FnOnce(&mut Value)) -> serde_json::Result<LoopEvent> {
     let mut line = serde_json::to_value(&ev).unwrap();
@@ -143,7 +164,7 @@ fn a_word_a_newer_haest_adds_keeps_the_event() {
     assert!(
         matches!(
             &end,
-            Ok(Some(TurnOutcome { stop_reason: StopReason::Error, limit: None, error: Some(e), error_kind: Some(ErrorKind::Other), wound_down: Some(_) }))
+            Ok(Some(TurnOutcome { stop_reason: StopReason::Error, limit: None, error: Some(e), error_kind: Some(ErrorKind::Other), wound_down: Some(_), .. }))
                 if e == "past the moon"
         ),
         "{end:?}"

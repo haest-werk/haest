@@ -8,6 +8,20 @@ use crate::{
     threshold::Meter,
 };
 
+crate::word_enum! {
+    /// The model's declared status when it successfully calls `EndTurn`.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[non_exhaustive]
+    pub enum EndTurnStatus ("EndTurn status") {
+        /// The work for this turn is complete.
+        Complete = "complete",
+        /// The model cannot proceed because of a blocker.
+        Blocked = "blocked",
+        /// The model needs input before it can proceed.
+        NeedsInput = "needs_input",
+    }
+}
+
 impl LoopEvent {
     /// The [`TurnEnd`](Self::TurnEnd) event of a turn that ended as `end`,
     /// having spent `usage` in `duration_ms`.
@@ -26,6 +40,8 @@ impl LoopEvent {
             limit,
             error_kind,
             wound_down,
+            end_status,
+            ended_without_end_turn,
         } = end;
         Self::TurnEnd {
             stop_reason,
@@ -35,6 +51,8 @@ impl LoopEvent {
             limit,
             error_kind,
             wound_down,
+            end_status,
+            ended_without_end_turn,
         }
     }
 
@@ -48,6 +66,8 @@ impl LoopEvent {
             limit,
             error_kind,
             wound_down,
+            end_status,
+            ended_without_end_turn,
             ..
         } = self
         else {
@@ -59,6 +79,8 @@ impl LoopEvent {
             limit: *limit,
             error_kind: *error_kind,
             wound_down: *wound_down,
+            end_status: *end_status,
+            ended_without_end_turn: *ended_without_end_turn,
         })
     }
 }
@@ -97,6 +119,10 @@ pub struct TurnOutcome {
     /// stopped it), and its work may be unfinished: haest-tools hands such
     /// a subagent's answer to its parent as stopped early.
     pub wound_down: Option<Meter>,
+    /// The model's status from its successful `EndTurn` call, if any.
+    pub end_status: Option<EndTurnStatus>,
+    /// The explicit-end policy exhausted its retries and accepted an implicit end.
+    pub ended_without_end_turn: bool,
 }
 
 impl TurnOutcome {
@@ -108,6 +134,8 @@ impl TurnOutcome {
             limit: None,
             error_kind: None,
             wound_down: None,
+            end_status: None,
+            ended_without_end_turn: false,
         }
     }
     /// An ending that says why.

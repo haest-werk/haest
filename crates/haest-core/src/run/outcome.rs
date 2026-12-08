@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::RunKey;
 use crate::{
-    TurnOutcome,
+    EndTurnStatus, TurnOutcome,
     messages::{ErrorKind, StopReason, Usage},
     remedy::Limit,
     threshold::Meter,
@@ -55,6 +55,16 @@ pub struct RunEnd {
         deserialize_with = "crate::threshold::meter_from_word"
     )]
     pub wound_down: Option<Meter>,
+    /// The status declared by a successful `EndTurn` call.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::words::optional_known_word"
+    )]
+    pub end_status: Option<EndTurnStatus>,
+    /// True when the explicit-end policy exhausted its retries.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ended_without_end_turn: bool,
 }
 
 impl RunEnd {
@@ -69,6 +79,8 @@ impl RunEnd {
             limit: end.limit,
             error_kind: end.error_kind,
             wound_down: end.wound_down,
+            end_status: end.end_status,
+            ended_without_end_turn: end.ended_without_end_turn,
         }
     }
 }
@@ -110,6 +122,10 @@ pub struct RunOutcome {
     /// The meter it wound down on ([`RunEnd::wound_down`]); None for a
     /// stored result an older haest wrote.
     pub wound_down: Option<Meter>,
+    /// The status declared by a successful `EndTurn` call.
+    pub end_status: Option<EndTurnStatus>,
+    /// True when the explicit-end policy exhausted its retries.
+    pub ended_without_end_turn: bool,
     /// Whether the turn ran, went on, or came from the store.
     pub served: Served,
 }
@@ -124,6 +140,8 @@ impl RunOutcome {
             limit: end.limit,
             error_kind: end.error_kind,
             wound_down: end.wound_down,
+            end_status: end.end_status,
+            ended_without_end_turn: end.ended_without_end_turn,
             served,
         }
     }
@@ -136,6 +154,8 @@ impl RunOutcome {
             limit: self.limit,
             error_kind: self.error_kind,
             wound_down: self.wound_down,
+            end_status: self.end_status,
+            ended_without_end_turn: self.ended_without_end_turn,
             ..TurnOutcome::new(self.stop_reason)
         }
     }
@@ -217,6 +237,28 @@ mod tests {
             t: 3,
             key: RunKey::new("job"),
             end,
+        }
+    }
+
+    #[test]
+    fn explicit_end_fields_survive_durable_record_round_trip() {
+        let legacy = serde_json::to_value(record(TurnOutcome::new(StopReason::EndTurn))).unwrap();
+        for (key, value) in [
+            ("endStatus", serde_json::json!("blocked")),
+            ("endedWithoutEndTurn", serde_json::json!(true)),
+        ] {
+            assert!(legacy.get(key).is_none());
+            let mut written = legacy.clone();
+            written[key] = value;
+            let read: SessionRecord = serde_json::from_value(written.clone()).unwrap();
+            let SessionRecord::RunEnd { end, .. } = read else {
+                panic!("expected run_end")
+            };
+            let served = RunOutcome::served(end, Served::Stored);
+            assert_eq!(
+                serde_json::to_value(record(served.to_turn_outcome())).unwrap(),
+                written
+            );
         }
     }
 

@@ -67,6 +67,16 @@ where
     Ok(word.map(|w| w.parse().unwrap_or(T::UNKNOWN)))
 }
 
+/// Optional metadata whose unknown words make no claim about the outcome.
+pub(crate) fn optional_known_word<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: std::str::FromStr,
+{
+    let word = <Option<String> as serde::Deserialize>::deserialize(d)?;
+    Ok(word.and_then(|w| w.parse().ok()))
+}
+
 /// A set of switches named by words, in one fixed order.
 ///
 /// [`word_set!`](crate::word_set) implements it; read a list setting with
