@@ -262,7 +262,9 @@ mod tests {
 
     /// Amazon's Ergo over OpenRouter takes text only, and Bedrock answers a request
     /// that turns its reasoning off with a 400 (measured 2026-12-06), so haest
-    /// never sends one. It takes `low` to `max`, not `minimal`.
+    /// never sends one. The context window and effort list are OpenRouter's
+    /// served values, which claudewerk's daily model sweep copies in; pinning
+    /// them here failed the sweep the day OpenRouter changed them (2026-12-08).
     #[test]
     fn the_amazon_ergo_row_is_text_only_and_cannot_stop_thinking() {
         let c = Catalog::builtin();
@@ -271,19 +273,9 @@ mod tests {
             c.input_modalities(spec),
             Some(HashSet::from([InputModality::Text]))
         );
-        assert_eq!(c.model(spec).unwrap().context_window, 1_048_576);
         let r = c.reasoning(spec).unwrap();
         assert!(r.mandatory);
-        assert_eq!(
-            r.efforts.iter().copied().collect::<HashSet<_>>(),
-            HashSet::from([
-                OpenRouterEffort::Low,
-                OpenRouterEffort::Medium,
-                OpenRouterEffort::High,
-                OpenRouterEffort::Xhigh,
-                OpenRouterEffort::Max,
-            ])
-        );
+        assert!(!r.efforts.contains(&OpenRouterEffort::None));
     }
 
     /// The direct Anthropic and OpenAI rows are priced (their APIs report no

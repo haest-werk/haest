@@ -511,16 +511,10 @@
           "input": [
             "text"
           ],
-          "contextWindow": 1048576,
+          "contextWindow": 1048568,
           "reasoning": {
             "mandatory": true,
-            "efforts": [
-              "max",
-              "xhigh",
-              "high",
-              "medium",
-              "low"
-            ]
+            "efforts": []
           }
         }
       ]
