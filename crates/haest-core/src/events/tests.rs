@@ -113,6 +113,46 @@ fn a_turn_end_says_which_meter_its_turn_wound_down_on() {
     assert_eq!(back.to_turn_outcome(), Some(end));
 }
 
+/// The end note is one line for the states a person must act on. A
+/// declared complete and a plain end are quiet; an implicit end after the
+/// policy's retries is the one warning without a declared status.
+#[test]
+fn an_end_note_only_needs_attention() {
+    let mut end = TurnOutcome::new(StopReason::EndTurn);
+    assert_eq!(end.end_note(), None);
+    end.ended_without_end_turn = true;
+    assert_eq!(
+        end.end_note(),
+        Some("Turn ended without a complete EndTurn call.")
+    );
+
+    for (status, note) in [
+        (EndTurnStatus::Complete, None),
+        (
+            EndTurnStatus::Blocked,
+            Some("Turn blocked: the agent cannot proceed."),
+        ),
+        (
+            EndTurnStatus::NeedsInput,
+            Some("Turn needs input: the agent is waiting on you."),
+        ),
+    ] {
+        let mut end = TurnOutcome::new(StopReason::EndTurn);
+        end.end_status = Some(status);
+        assert_eq!(end.end_note(), note);
+        assert_eq!(TurnOutcome::end_note_for(Some(status), false), note);
+        // A declared status wins over the implicit-end flag.
+        end.ended_without_end_turn = true;
+        assert_eq!(end.end_note(), note);
+        assert_eq!(TurnOutcome::end_note_for(Some(status), true), note);
+    }
+    assert_eq!(
+        TurnOutcome::end_note_for(None, true),
+        Some("Turn ended without a complete EndTurn call.")
+    );
+    assert_eq!(TurnOutcome::end_note_for(None, false), None);
+}
+
 #[test]
 fn explicit_end_fields_survive_wire_round_trip() {
     let legacy = serde_json::to_value(LoopEvent::turn_end(

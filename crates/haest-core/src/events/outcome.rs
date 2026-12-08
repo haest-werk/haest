@@ -150,4 +150,32 @@ impl TurnOutcome {
         self.limit = Some(limit);
         self
     }
+
+    /// One line a front end shows when the turn needs the person's
+    /// attention: the model said it was blocked or needs input, or it
+    /// ended without an `EndTurn` after the explicit-end policy exhausted
+    /// its retries. None for a plain finish and for a declared complete.
+    #[must_use]
+    pub fn end_note(&self) -> Option<&'static str> {
+        Self::end_note_for(self.end_status, self.ended_without_end_turn)
+    }
+
+    /// The end note of a turn-end frame's two fields, for front ends that
+    /// already hold the event rather than a [`TurnOutcome`].
+    #[must_use]
+    pub fn end_note_for(
+        end_status: Option<EndTurnStatus>,
+        ended_without_end_turn: bool,
+    ) -> Option<&'static str> {
+        match end_status {
+            Some(EndTurnStatus::Blocked) => Some("Turn blocked: the agent cannot proceed."),
+            Some(EndTurnStatus::NeedsInput) => {
+                Some("Turn needs input: the agent is waiting on you.")
+            }
+            // The declared status wins over the implicit-end flag: a
+            // complete call is the cleanest end there is.
+            Some(EndTurnStatus::Complete) => None,
+            None => ended_without_end_turn.then_some("Turn ended without a complete EndTurn call."),
+        }
+    }
 }
