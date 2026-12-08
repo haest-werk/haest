@@ -1,0 +1,227 @@
+//! The explicit end protocol as seen by the next request, the host, and history.
+
+use std::sync::Mutex;
+
+use super::*;
+use crate::{
+    EndTurnStatus, messages::AssistantMessage, threshold::Thresholds, tool::ToolOutput,
+    wind_down::WindDown,
+};
+
+fn end_call(id: &str, status: EndTurnStatus) -> AssistantMessage {
+    tool_answer(&[(id, "EndTurn", json!({"status": status}))])
+}
+
+fn with_policy(p: &ScriptedProvider, enabled: bool) -> Agent {
+    let end_tool = FnTool::arc("EndTurn", true, |input, _| async move {
+        Ok(ToolOutput::text(input["status"].as_str().unwrap()))
+    });
+    let read_tool = FnTool::arc("Read", true, |_, _| async {
+        Ok(ToolOutput::text("file text"))
+    });
+    agent_with(
+        p,
+        Opts {
+            explicit_end_turn: enabled,
+            tools: Some(vec![end_tool, read_tool]),
+            ..Default::default()
+        },
+    )
+    .0
+}
+
+#[tokio::test]
+async fn a_sole_end_turn_lands_its_result_and_ends_without_steering_or_another_request() {
+    let p = ScriptedProvider::new([end_call("end", EndTurnStatus::NeedsInput)]);
+    let mut agent = with_policy(&p, true);
+    let control = agent.control();
+    let mut events = Vec::new();
+    let end = agent
+        .run("go", &mut |ev| {
+            if matches!(ev, LoopEvent::ToolResult { .. }) {
+                control.steer("next turn");
+            }
+            events.push(ev);
+        })
+        .await;
+
+    assert_eq!(end.stop_reason, StopReason::EndTurn);
+    assert_eq!(end.end_status, Some(EndTurnStatus::NeedsInput));
+    assert_eq!(
+        events.last().and_then(LoopEvent::to_turn_outcome),
+        Some(end)
+    );
+    assert_eq!(p.requests().len(), 1);
+    assert_eq!(roles(agent.history()), ["user", "assistant", "tool"]);
+    let landed = results(&events);
+    assert_eq!(landed.len(), 1);
+    assert_eq!(landed[0].tool_call_id, "end");
+    assert!(!landed[0].is_error);
+    assert_eq!(control.take_queued().as_deref(), Some("next turn"));
+}
+
+#[tokio::test]
+async fn a_mixed_end_turn_is_rejected_and_results_reach_the_next_request_in_call_order() {
+    for reverse in [false, true] {
+        let mut calls = [
+            ("read", "Read", json!({})),
+            ("mixed", "EndTurn", json!({"status": "blocked"})),
+        ];
+        if reverse {
+            calls.reverse();
+        }
+        let p = ScriptedProvider::new([
+            tool_answer(&calls),
+            end_call("end", EndTurnStatus::Complete),
+        ]);
+        let mut agent = with_policy(&p, true);
+        let end = agent.run("go", &mut Vec::new()).await;
+
+        assert_eq!(end.end_status, Some(EndTurnStatus::Complete));
+        let requests = p.requests();
+        assert_eq!(requests.len(), 2);
+        let sent = &requests[1].messages;
+        assert_eq!(roles(sent), ["user", "assistant", "tool", "tool"]);
+        for (message, (id, _, _)) in sent[2..].iter().zip(calls) {
+            assert!(matches!(message, Message::Tool(result)
+                if result.tool_call_id == id && result.is_error == (id == "mixed")));
+            if id == "read" {
+                assert!(matches!(message, Message::Tool(result) if result.content == "file text"));
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn two_text_only_answers_bounce_before_a_third_ends_flagged() {
+    let p = ScriptedProvider::new([text_answer("one"), text_answer("two"), text_answer("three")]);
+    let mut agent = with_policy(&p, true);
+    let host = Arc::new(Asking::default());
+    agent.map_deps(|d| d.with_hooks(host.clone()));
+    let mut events = Vec::new();
+    let end = agent.run("go", &mut events).await;
+
+    assert_eq!(end.stop_reason, StopReason::EndTurn);
+    assert!(end.ended_without_end_turn);
+    let requests = p.requests();
+    assert_eq!(requests.len(), 3);
+    let sent = &requests[2].messages;
+    assert_eq!(
+        roles(sent),
+        ["user", "assistant", "user", "assistant", "user"]
+    );
+    assert!(
+        matches!((&sent[2], &sent[4]), (Message::User(a), Message::User(b))
+        if a.content == b.content && a.content.contains("EndTurn"))
+    );
+    assert_eq!(count(&events, |e| matches!(e, LoopEvent::User { .. })), 1);
+    assert!(
+        host.seen
+            .lock()
+            .unwrap()
+            .iter()
+            .take(3)
+            .all(|a| matches!(a, Asked::Answer { .. }))
+    );
+    assert!(matches!(
+        agent.history().last(),
+        Some(Message::Assistant(_))
+    ));
+}
+
+#[tokio::test]
+async fn an_aborted_answer_never_gets_a_retry_nudge() {
+    let p = ScriptedProvider::new([text_answer("interrupted")]);
+    let mut agent = with_policy(&p, true);
+    agent.map_deps(|d| {
+        d.with_hooks(Asking {
+            abort: true,
+            ..Default::default()
+        })
+    });
+
+    let end = agent.run("go", &mut Vec::new()).await;
+
+    assert_eq!(end, TurnOutcome::new(StopReason::Aborted));
+    assert_eq!(p.requests().len(), 1);
+    assert_eq!(roles(agent.history()), ["user", "assistant"]);
+}
+
+#[tokio::test]
+async fn a_text_answer_after_wind_down_ends_without_a_retry_nudge() {
+    let p = ScriptedProvider::new([
+        tool_answer(&[("read", "Read", json!({}))]),
+        text_answer("done with what I have"),
+    ]);
+    let mut agent = with_policy(&p, true);
+    agent.map_deps(|d| {
+        d.with_turn_caps(|_: &str| Some(turn_caps(|c| c.max_turn_tokens = 20)))
+            .with_thresholds(Thresholds::default().wind_down(WindDown::at(0.5).unwrap()))
+    });
+
+    let end = agent.run("go", &mut Vec::new()).await;
+
+    assert_eq!(end.stop_reason, StopReason::EndTurn);
+    assert!(end.wound_down.is_some());
+    assert!(!end.ended_without_end_turn);
+    assert_eq!(p.requests().len(), 2);
+    assert!(matches!(
+        agent.history().last(),
+        Some(Message::Assistant(_))
+    ));
+}
+
+#[tokio::test]
+async fn with_the_policy_off_end_turn_is_an_ordinary_tool_call() {
+    let p = ScriptedProvider::new([end_call("end", EndTurnStatus::Blocked), text_answer("done")]);
+    let mut agent = with_policy(&p, false);
+
+    let end = agent.run("go", &mut Vec::new()).await;
+
+    assert_eq!(end, TurnOutcome::new(StopReason::EndTurn));
+    assert_eq!(p.requests().len(), 2);
+    assert_eq!(
+        roles(agent.history()),
+        ["user", "assistant", "tool", "assistant"]
+    );
+}
+
+#[tokio::test]
+async fn an_explicit_end_can_continue_once_through_the_hook_without_queued_steering() {
+    let p = ScriptedProvider::new([
+        end_call("first", EndTurnStatus::Blocked),
+        end_call("last", EndTurnStatus::Complete),
+    ]);
+    let host = Arc::new(Asking {
+        go_on: Mutex::new(vec!["check the rest"]),
+        ..Default::default()
+    });
+    let mut agent = with_policy(&p, true);
+    agent.map_deps(|d| d.with_hooks(host.clone()));
+    let control = agent.control();
+    let end = agent
+        .run("go", &mut |ev| {
+            if matches!(ev, LoopEvent::ToolResult { ref call, .. } if call.id == "first") {
+                control.steer("next turn");
+            }
+        })
+        .await;
+
+    assert_eq!(end.end_status, Some(EndTurnStatus::Complete));
+    let requests = p.requests();
+    assert_eq!(requests.len(), 2);
+    let sent = &requests[1].messages;
+    assert_eq!(roles(sent), ["user", "assistant", "tool", "user"]);
+    assert!(matches!(sent.last(), Some(Message::User(u)) if u.content == "check the rest"));
+    assert_eq!(control.take_queued().as_deref(), Some("next turn"));
+    let seen = host.seen.lock().unwrap();
+    assert!(matches!(
+        seen.as_slice(),
+        [
+            Asked::Answer { .. },
+            Asked::TurnEnd,
+            Asked::Answer { .. },
+            Asked::TurnEnd
+        ]
+    ));
+}

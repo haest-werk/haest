@@ -18,7 +18,7 @@ use crate::{
     messages::{Message, ToolCall, Usage},
     run::Journal,
     tool::{Attempt, ToolContext, ToolOutput},
-    tool_batch::{Answer, Redo, redo_calls, run_tool_batches},
+    tool_batch::{Answer, Redo, Replacement, redo_calls, run_tool_batches},
     tool_exec::{ToolIndex, tool_result_message},
 };
 
@@ -30,6 +30,16 @@ impl Agent {
     /// `redo` is a resumed durable run's (durable.rs): calls that may have run
     /// before the stop, answered one by one by their tool's `OnResume` before `calls`.
     pub(super) async fn run_tools(&mut self, redo: &[Redo], calls: &[ToolCall], t: &mut Turn<'_>) {
+        self.run_tools_inner(redo, calls, None, t).await;
+    }
+
+    async fn run_tools_inner(
+        &mut self,
+        redo: &[Redo],
+        calls: &[ToolCall],
+        replacing: Option<&Replacement>,
+        t: &mut Turn<'_>,
+    ) {
         let caps = self.turn_caps();
         let ctx = ToolContext {
             cwd: self.deps.shared().cwd().to_path_buf(),
@@ -53,7 +63,18 @@ impl Agent {
         let tools = ToolIndex::new(self.deps.tools().callable());
         let (mut delivery, usage) = self.delivery(caps, t);
         redo_calls(redo, &tools, &ctx, usage, &mut delivery).await;
-        run_tool_batches(calls, &tools, &ctx, usage, &mut delivery).await;
+        run_tool_batches(calls, &tools, &ctx, usage, &mut delivery, replacing).await;
+    }
+
+    /// One answer replaced before its call runs, for the explicit-end
+    /// policy's mixed-call rejection.
+    pub(super) async fn run_tools_replacing(
+        &mut self,
+        calls: &[ToolCall],
+        replacing: &Replacement,
+        t: &mut Turn<'_>,
+    ) {
+        self.run_tools_inner(&[], calls, Some(replacing), t).await;
     }
 
     /// Each of `calls` answered with the error `why`, none run: the turn ends

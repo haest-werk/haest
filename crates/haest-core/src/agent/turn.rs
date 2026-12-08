@@ -11,6 +11,7 @@ use tokio_util::sync::CancellationToken;
 use super::{PrefixSize, request::LoopRequest, tool_changes::says_something};
 use crate::{
     agent::Agent,
+    agent::hooks::settle,
     caps::estimate_request_parts,
     deps::AgentHooks,
     error::report,
@@ -20,7 +21,9 @@ use crate::{
     remedy::Limit,
     run::{Journal, finished},
     session::{INTERRUPTED, interrupted, pending_calls, split_pending},
-    tool_exec::{CANCELLED, error_assistant},
+    tool::ToolOutput,
+    tool_batch::Replacement,
+    tool_exec::{CANCELLED, error_assistant, tool_result_message},
 };
 
 mod boundary;
@@ -33,6 +36,19 @@ pub(super) use in_time::timed_out;
 /// What a call of an answer is told when the turn ends before it ran, the
 /// turn not cancelled (a hook's error).
 const NOT_RUN: &str = "Not run: the turn ended before this tool call ran.";
+
+/// How many text-only answers the explicit-end policy sends back to the
+/// model before it accepts an implicit end.
+const EXPLICIT_END_RETRIES: u8 = 2;
+
+/// What the model reads after a text-only answer under the explicit-end
+/// policy. Fixed: the only thing that decides the next answer is the model.
+const END_TURN_NUDGE: &str = "No tool call was made. If the work for this turn is done, call EndTurn with a status. \
+     If it is not, make the calls it needs. A turn ends only on a successful EndTurn call.";
+
+/// What the EndTurn call of a mixed answer is told: it never runs.
+const MIXED_END_TURN: &str = "EndTurn must be the only call in the answer. It was not run: make \
+     the other calls first, then end the turn with EndTurn alone.";
 
 /// One running turn's state.
 pub(super) struct Turn<'s> {
@@ -55,6 +71,8 @@ pub(super) struct Turn<'s> {
     /// A call answered that the turn waits (a durable run only): it ends
     /// [`StopReason::Waiting`] once the step's tools are done.
     pub(super) waiting: bool,
+    /// Text-only answers sent back under the explicit-end policy so far.
+    explicit_end_retries: u8,
 }
 
 impl<'s> Turn<'s> {
@@ -73,6 +91,7 @@ impl<'s> Turn<'s> {
             journal: None,
             refused_by: None,
             waiting: false,
+            explicit_end_retries: 0,
         }
     }
 
@@ -241,11 +260,122 @@ impl Agent {
             return Some(end);
         }
         if calls.is_empty() {
-            return self
-                .at_turn_end(TurnOutcome::new(answer.stop_reason), t)
-                .await;
+            if self.bounce_without_end_turn(answer, t).await {
+                return None;
+            }
+            let mut ended = TurnOutcome::new(answer.stop_reason);
+            ended.ended_without_end_turn = self.explicit_end_turn
+                && t.explicit_end_retries >= EXPLICIT_END_RETRIES
+                && t.guard.winding().is_none();
+            return self.at_turn_end(ended, t).await;
+        }
+        if self.explicit_end_turn
+            && let [end] = calls.as_slice()
+            && end.name == "EndTurn"
+        {
+            return self.at_explicit_end(answer, end.clone(), t).await;
+        }
+        if self.explicit_end_turn && calls.iter().any(|c| c.name == "EndTurn") {
+            let at = calls.iter().position(|c| c.name == "EndTurn").unwrap();
+            let replacing = Replacement {
+                call_id: calls[at].id.clone(),
+                output: ToolOutput::error(MIXED_END_TURN),
+            };
+            self.run_tools_replacing(&calls, &replacing, t).await;
+            if t.waiting {
+                return Some(TurnOutcome::new(StopReason::Waiting));
+            }
+            self.after_tools(t).await;
+            return None;
         }
         self.tools_then_boundary(&[], &calls, t).await
+    }
+
+    /// A text-only answer under the explicit-end policy: send it back with the
+    /// fixed nudge while the turn has retries left, unless it ended as a
+    /// refusal, was cut, or is winding down. Returns whether the turn goes on.
+    async fn bounce_without_end_turn(
+        &mut self,
+        answer: &AssistantMessage,
+        t: &mut Turn<'_>,
+    ) -> bool {
+        if !self.explicit_end_turn
+            || t.cut.is_cancelled()
+            || t.guard.winding().is_some()
+            || answer.stop_reason != StopReason::EndTurn
+        {
+            return false;
+        }
+        if t.explicit_end_retries >= EXPLICIT_END_RETRIES {
+            return false;
+        }
+        t.explicit_end_retries += 1;
+        self.inject_nudge(Some(END_TURN_NUDGE.to_string()), t);
+        true
+    }
+
+    /// The sole call of a successful explicit end: ask the host with the
+    /// answer still the last message in history, then land the call's own
+    /// result. The hook's continuation becomes the next user message; either
+    /// way the turn ends here or the next step starts, without the ordinary
+    /// post-tool boundary: queued steering belongs to the next turn.
+    async fn at_explicit_end(
+        &mut self,
+        _answer: &AssistantMessage,
+        call: ToolCall,
+        t: &mut Turn<'_>,
+    ) -> Option<TurnOutcome> {
+        let status = call
+            .input
+            .get("status")
+            .and_then(|v| v.as_str())
+            .and_then(|s| s.parse().ok());
+        let mut outcome = TurnOutcome {
+            end_status: status,
+            ..TurnOutcome::new(StopReason::EndTurn)
+        };
+        let cancel = t.cut.clone();
+        let hooks = self.deps.shared().hooks().clone();
+        let ran = hooks.before_turn_end(self, &outcome, &cancel).await;
+        let spent = self.take_side_spend();
+        let next = match settle(ran, &spent, t) {
+            Err(end) => {
+                self.answer_unrun_unless_left(std::slice::from_ref(&call), CANCELLED, t);
+                return Some(end);
+            }
+            Ok(next) => next,
+        };
+        // The host has seen the answer as the last history item. Land the
+        // tool result only now.
+        outcome.wound_down = t.guard.winding();
+        let output = ToolOutput::text(
+            status
+                .map(|s| s.as_str().to_string())
+                .unwrap_or_else(|| "complete".to_string()),
+        );
+        let result = tool_result_message(&call, &output);
+        append(
+            &mut self.history,
+            self.deps.shared().hooks().as_ref(),
+            t.journal.as_ref(),
+            Message::Tool(result.clone()),
+        );
+        if let Some(j) = &t.journal {
+            j.turn(t.guard.state(&t.usage));
+        }
+        t.sink.emit(LoopEvent::ToolResult {
+            call,
+            message: result,
+            output,
+            duration_ms: 0,
+        });
+        match next {
+            Some(text) => {
+                self.add_user(&text, t).await;
+                None
+            }
+            None => Some(outcome),
+        }
     }
 
     async fn call_model(&mut self, t: &mut Turn<'_>) -> AssistantMessage {

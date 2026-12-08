@@ -2,6 +2,7 @@
 //! `plug_points`; the hooks around a model call's answer in `loop_hooks`.
 
 mod call_ids;
+mod explicit_end;
 mod loop_hooks;
 mod plug_points;
 mod prefix;

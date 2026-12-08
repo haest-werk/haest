@@ -87,7 +87,11 @@ impl Agent {
 /// counts toward the turn; a step cut while it ran (the turn cancelled, or
 /// out of time: the loop then ends it on the cap) was aborted, whatever it
 /// said; an `Err` ends the turn as an error, its causes said.
-fn settle<T>(ran: Result<T, BoxError>, spent: &Usage, t: &mut Turn<'_>) -> Result<T, TurnOutcome> {
+pub(super) fn settle<T>(
+    ran: Result<T, BoxError>,
+    spent: &Usage,
+    t: &mut Turn<'_>,
+) -> Result<T, TurnOutcome> {
     t.usage += spent;
     if t.cut.is_cancelled() {
         return Err(TurnOutcome::new(StopReason::Aborted));
