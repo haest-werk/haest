@@ -641,10 +641,6 @@ Where what the human typed is still lost, or runs after their stop:
   the human's line answers that turn's caller `Aborted`, though no turn
   read the line: a close is not the human's stop, so nothing is given
   back.
-- With durable turns on, a waiting turn that the human's input woke early
-  and that ended without reading it, and without a stop (it waits again),
-  leaves the input queued on the control: it runs later as a turn nobody
-  started, through the `max_agent_turns` gate, not as the human's.
 
 Elsewhere:
 

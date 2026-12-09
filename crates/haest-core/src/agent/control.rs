@@ -176,10 +176,21 @@ impl AgentControl {
     /// resumed turn, then the input they typed). A stop
     /// ([`abort`](Self::abort)) anywhere in it, a gap between its turns
     /// included, stops the rest: every turn that begins after it begins
-    /// stopped (it ends [`StopReason::Aborted`](crate::StopReason::Aborted),
-    /// its input unread), and [`interrupted`](Self::interrupted) holds
-    /// until the period ends. Opening one clears an earlier stop; a period
-    /// opened inside another is part of it.
+    /// stopped, and [`interrupted`](Self::interrupted) holds until the
+    /// period ends. Opening one clears an earlier stop; a period opened
+    /// inside another is part of it.
+    ///
+    /// A turn that begins stopped ends
+    /// [`StopReason::Aborted`](crate::StopReason::Aborted). A fresh one
+    /// ([`Agent::run`](crate::Agent::run), or
+    /// [`Agent::run_durable`](crate::Agent::run_durable) on a key with no
+    /// run) reads nothing: nothing in history, its input unread
+    /// ([`TurnOutcome::input_unread`](crate::TurnOutcome::input_unread)). A
+    /// stored run that never ended
+    /// ([`Agent::resume_durable`](crate::Agent::resume_durable), or
+    /// `run_durable` on its key) is the human's stopped turn: it restores
+    /// its messages, its open calls are answered as interrupted, and its end
+    /// is recorded, so a resume no longer goes on with it.
     pub fn busy(&self) -> Busy {
         let mut turn = self.inner.turn();
         if turn.busy == 0 {

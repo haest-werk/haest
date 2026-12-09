@@ -1,19 +1,23 @@
 //! One turn of main's input ([`MainInput`]): the caller's own text, and
 //! what rides in with it.
 
-use haest_core::{AgentControl, SteerId, TurnOutcome};
+#[cfg(feature = "durable")]
+use haest_core::{AgentControl, SteerId};
+use haest_tools::Held;
 
 /// One turn of main's input, in the order the model reads it: the caller's
 /// own text (the human's, or the input a host handed in), and what rides in
-/// with it (what the gate held for the human's next turn). A turn that
-/// never reads it says so ([`TurnOutcome::input_unread`](haest_core::TurnOutcome::input_unread)):
-/// the caller's own text is the caller's again, and what rode in with it is
-/// put back on the control ([`ended`](Self::ended)), to run next.
+/// with it (what the gate held for the human's next turn, under its label).
+/// A turn that never reads it says so ([`TurnOutcome::input_unread`](haest_core::TurnOutcome::input_unread)):
+/// the caller's own text is the caller's again, and what the gate held is
+/// the gate's again as it was ([`held`](Self::held)), never a turn of its
+/// own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct MainInput {
     parts: Vec<String>,
-    /// Which part is the caller's own.
-    own: usize,
+    /// What the gate held, as it took it: what rides in with the caller's
+    /// text, labeled, is made from it.
+    held: Held,
 }
 
 impl MainInput {
@@ -21,23 +25,20 @@ impl MainInput {
     pub(crate) fn own(text: impl Into<String>) -> Self {
         Self {
             parts: vec![text.into()],
-            own: 0,
+            held: Held::default(),
         }
     }
 
-    /// The caller's `text` after what rides in ahead of it.
-    pub(crate) fn after(ahead: String, text: impl Into<String>) -> Self {
-        Self {
-            parts: vec![ahead, text.into()],
-            own: 1,
-        }
-    }
-
-    /// The caller's `text`, then what rides in after it.
-    pub(crate) fn before(text: impl Into<String>, after: impl IntoIterator<Item = String>) -> Self {
-        let mut parts = vec![text.into()];
-        parts.extend(after);
-        Self { parts, own: 0 }
+    /// The human's `text` with what the gate `held` for it: ahead of it,
+    /// or after it when the host passes the text on as it is (`framed`).
+    pub(crate) fn human(text: impl Into<String>, held: Held, framed: bool) -> Self {
+        let text = text.into();
+        let parts = match (framed, held.ahead_of_human(), held.after_human()) {
+            (false, Some(ahead), _) => vec![ahead, text],
+            (true, _, Some(after)) => vec![text, after],
+            _ => vec![text],
+        };
+        Self { parts, held }
     }
 
     /// The whole of it as one text, its parts joined by blank lines.
@@ -45,35 +46,35 @@ impl MainInput {
         self.parts.join("\n\n")
     }
 
-    /// Each non-empty part steered into `control` (a turn that waits reads
-    /// it as its next input): the receipt of the caller's own, if it had
-    /// any text. Unread, the rest stays queued.
-    pub(crate) fn steer(&self, control: &AgentControl) -> Option<SteerId> {
-        let mut own = None;
-        for (at, part) in self.parts.iter().enumerate() {
-            if part.is_empty() {
-                continue;
-            }
-            let id = control.steer(part.as_str());
-            if at == self.own {
-                own = Some(id);
-            }
-        }
-        own
+    /// What the gate held for it, to give back when no turn read it.
+    pub(crate) fn held(self) -> Held {
+        self.held
     }
 
-    /// `end` of a turn run on this input as a whole text: when the turn
-    /// never read it ([`TurnOutcome::input_unread`]), what rode in with the
-    /// caller's text goes back on `control`, each part on its own, to run
-    /// next. (Input [`steer`](Self::steer)ed in stays queued instead.)
-    pub(crate) fn ended(&self, end: TurnOutcome, control: &AgentControl) -> TurnOutcome {
-        if end.input_unread {
-            let riders =
-                (self.parts.iter().enumerate()).filter(|(at, p)| *at != self.own && !p.is_empty());
-            for (_, part) in riders {
-                control.steer(part.as_str());
-            }
+    /// Each non-empty part steered into `control` (a turn that waits reads
+    /// it as its next input): their receipts.
+    #[cfg(feature = "durable")]
+    pub(crate) fn steer(&self, control: &AgentControl) -> Steered {
+        let parts = self.parts.iter().filter(|p| !p.is_empty());
+        Steered(parts.map(|p| control.steer(p.as_str())).collect())
+    }
+}
+
+/// The receipts of a [`MainInput`] [`steer`](MainInput::steer)ed in.
+#[cfg(feature = "durable")]
+#[must_use = "input steered in and never read is withdrawn"]
+pub(crate) struct Steered(Vec<SteerId>);
+
+#[cfg(feature = "durable")]
+impl Steered {
+    /// Every part still queued in `control` taken off it: true when there
+    /// was one. A turn takes all that is queued at once, so the parts are
+    /// either all read or all still there.
+    pub(crate) fn withdraw(&self, control: &AgentControl) -> bool {
+        let mut unread = false;
+        for &id in &self.0 {
+            unread |= control.withdraw(id).is_some();
         }
-        end
+        unread
     }
 }

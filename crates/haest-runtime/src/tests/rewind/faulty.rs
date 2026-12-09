@@ -46,12 +46,14 @@ impl Faulty {
     }
 
     /// The next read fails, as a disk that went away does.
+    #[cfg(feature = "durable")]
     pub(in crate::tests) fn refuse_next_read(&self) {
         self.refuses_a_read.store(true, Ordering::SeqCst);
     }
 
     /// `then` runs once, just before the next append: what another task
     /// does while a record is written.
+    #[cfg(feature = "durable")]
     pub(in crate::tests) fn on_next_append(&self, then: impl FnOnce() + Send + 'static) {
         *self.on_append.lock().unwrap() = Some(Box::new(then));
     }

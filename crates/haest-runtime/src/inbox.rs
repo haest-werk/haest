@@ -125,16 +125,18 @@ impl InboxQueue {
 
     /// [`human`](Self::human) as its parts: `text`, the human's own, and
     /// what the gate held under its label, each on its own. A turn that
-    /// does not read it puts back what was held and leaves the human's
-    /// text to the caller ([`MainInput::ended`]).
+    /// does not read it hands what was held back ([`give_back`](Self::give_back))
+    /// and leaves the human's text to the caller.
     pub(crate) fn human_input(&mut self, text: &str) -> MainInput {
-        if unframed(text).is_none() {
-            return match self.gate.ahead_of_human() {
-                Some(ahead) => MainInput::after(ahead, text),
-                None => MainInput::own(text),
-            };
-        }
-        MainInput::before(text, self.gate.take_held())
+        let framed = unframed(text).is_some();
+        MainInput::human(text, self.gate.take_for_human(), framed)
+    }
+
+    /// What the gate held for a human's turn that never read its input,
+    /// held again as it was ([`AgentTurnGate::give_back`]): it rides in
+    /// with the human's next turn, and the count of turns in a row goes on.
+    pub(crate) fn give_back(&mut self, input: MainInput) {
+        self.gate.give_back(input.held());
     }
 
     /// A turn the human did not start: the text to run it with, or None
@@ -209,7 +211,7 @@ impl InboxQueue {
 
     /// What the gate holds until the human posts
     /// ([`AgentTurnGate::held`]): it runs with their next turn.
-    #[cfg(feature = "session")]
+    #[cfg(any(feature = "session", all(test, feature = "durable")))]
     pub(crate) fn held(&self) -> usize {
         self.gate.held()
     }

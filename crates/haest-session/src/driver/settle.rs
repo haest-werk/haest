@@ -51,8 +51,8 @@ pub(super) struct Settled {
 /// unread runs next whatever happened. The turn's own input, unread
 /// ([`TurnOutcome::input_unread`]): after a stop the person's goes back;
 /// otherwise (another program's, or nobody stopped it: a durable turn that
-/// went on with a resumed one that waits again) it is steered again, to
-/// run next, the person's as theirs.
+/// went on with a resumed one that failed before reading it) it is steered
+/// again, to run next, the person's as theirs.
 pub(super) fn settle(ran: Ran, own: Own, stopped: bool, control: &AgentControl) -> Settled {
     let mut settled = Settled {
         read: Vec::new(),

@@ -301,16 +301,17 @@ impl Durable {
     /// (steered in, each part on its own); an empty one runs nothing (the
     /// turn still waits). A turn whose wait is over, or that a resumed
     /// session stopped part way in, goes on first; then `input` runs as a
-    /// turn of its own. It does not run, and the ending returned is the
-    /// resumed turn's, when `input` is empty, when the resumed turn ended
-    /// aborted or waits again, or when the human stopped it
+    /// turn of its own, or, when that turn waits again, ends its wait as
+    /// above. It does not run, and the ending returned is the resumed
+    /// turn's, when `input` is empty, when the resumed turn ended aborted,
+    /// or when the human stopped it
     /// ([`AgentControl::interrupted`](haest_core::AgentControl::interrupted))
     /// whatever it ended on: one stopped as it ended keeps its own ending.
     /// A stop before `input` began, after the resumed turn or with none to
     /// go on with, keeps it from running too. However it did not run, a
     /// non-empty `input` comes back unread ([`TurnOutcome::input_unread`]):
-    /// steered into a turn that waited and stopped before reading it, it is
-    /// taken off the control again.
+    /// steered into a turn that went on and ended before reading it,
+    /// stopped or not, it is taken off the control again.
     pub(crate) async fn turn(
         &mut self,
         agent: &mut Agent,
@@ -321,34 +322,18 @@ impl Durable {
         let text = input.text();
         let unread = |mut end: TurnOutcome| {
             end.input_unread = !text.is_empty();
-            input.ended(end, &control)
+            end
         };
         let goes_on = if let Some(waiting) = self.session.waiting().cloned() {
             let due = waiting.due(now_ms());
             if !due && text.is_empty() {
                 return TurnOutcome::new(StopReason::Waiting);
             }
+            if !due {
+                return self.ends_the_wait(agent, input, &waiting, sink).await;
+            }
             self.session.take_waiting();
             self.disarm();
-            if !due {
-                if let Err(e) = waiting.wake(&self.run_store(), Woken::Message).await {
-                    self.hooks
-                        .warn(&format!("The wait's end was not recorded: {}", report(&e)));
-                }
-                let own = input.steer(&control);
-                let run = agent.resume_durable(&waiting.run, sink).await;
-                let mut end = self.ended(&waiting.run, run, &control).await;
-                // Stopped before the turn read it: none of it landed (it
-                // lands as one message). The caller's own comes off again;
-                // what rode in with it stays queued where it is, to run next.
-                if let Some(own) = own
-                    && control.interrupted()
-                    && control.withdraw(own).is_some()
-                {
-                    end.input_unread = true;
-                }
-                return end;
-            }
             Some(waiting.run)
         } else {
             self.session.take_unfinished()
@@ -356,6 +341,16 @@ impl Durable {
         if let Some(key) = goes_on {
             let run = agent.resume_durable(&key, sink).await;
             let resumed = self.ended(&key, run, &control).await;
+            // It waits again: `input` ends that wait, as any wait not over.
+            // Handed back to run next instead, a wait already due again
+            // then would go on and wait again, each turn, for good.
+            if resumed.stop_reason == StopReason::Waiting
+                && !control.interrupted()
+                && !text.is_empty()
+                && let Some(waiting) = self.session.waiting().cloned()
+            {
+                return self.ends_the_wait(agent, input, &waiting, sink).await;
+            }
             let stops = matches!(
                 resumed.stop_reason,
                 StopReason::Aborted | StopReason::Waiting
@@ -373,8 +368,37 @@ impl Durable {
         }
         let key = self.session.next_key();
         let run = agent.run_durable(&key, &text, sink).await;
-        let end = self.ended(&key, run, &control).await;
-        input.ended(end, &control)
+        self.ended(&key, run, &control).await
+    }
+
+    /// `waiting`'s wait ended early by `input` (non-empty): its end
+    /// recorded, `input` steered in, and the turn goes on with it as the
+    /// next thing the model reads. A turn that ends before it reads it, for
+    /// any reason (the human's stop, a failure, a cap), leaves it queued:
+    /// it is taken off again and comes back unread.
+    async fn ends_the_wait(
+        &mut self,
+        agent: &mut Agent,
+        input: &MainInput,
+        waiting: &Waiting,
+        sink: &mut dyn EventSink,
+    ) -> TurnOutcome {
+        let control = agent.control();
+        self.session.take_waiting();
+        self.disarm();
+        if let Err(e) = waiting.wake(&self.run_store(), Woken::Message).await {
+            self.hooks
+                .warn(&format!("The wait's end was not recorded: {}", report(&e)));
+        }
+        let steered = input.steer(&control);
+        let run = agent.resume_durable(&waiting.run, sink).await;
+        let mut end = self.ended(&waiting.run, run, &control).await;
+        // A turn takes what is queued at its next step, all of it as one
+        // message: still queued, none of it was read.
+        if steered.withdraw(&control) {
+            end.input_unread = true;
+        }
+        end
     }
 
     /// The run `key` ended so: as a turn's ending. One that waits is
@@ -479,10 +503,7 @@ pub(crate) async fn main_turn(
 ) -> TurnOutcome {
     match durable {
         Some(durable) => durable.turn(agent, input, sink).await,
-        None => {
-            let end = agent.run(&input.text(), sink).await;
-            input.ended(end, &agent.control())
-        }
+        None => agent.run(&input.text(), sink).await,
     }
 }
 

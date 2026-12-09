@@ -154,20 +154,10 @@ impl AgentTurnGate {
     /// The human posted `text`: the streak ends, and anything held rides in
     /// ahead of their text. Returns the message to run.
     pub fn human(&mut self, text: &str) -> String {
-        match self.ahead_of_human() {
+        match self.take_for_human().ahead_of_human() {
             Some(ahead) => format!("{ahead}\n\n{text}"),
             None => text.to_string(),
         }
-    }
-
-    /// [`human`](Self::human) in parts: the streak ends, and what rides in
-    /// ahead of the human's text comes back on its own, under its label
-    /// and with the line that says the human's message follows, for the
-    /// host to put before that text, a blank line between. None when
-    /// nothing was held.
-    pub fn ahead_of_human(&mut self) -> Option<String> {
-        let held = self.take_held()?;
-        Some(format!("{held}\n\n[The human's message:]"))
     }
 
     /// The human posted a message the host must pass on as it is (one it
@@ -176,14 +166,29 @@ impl AgentTurnGate {
     /// what it is, for the host to put after that message. None when
     /// nothing was held.
     pub fn take_held(&mut self) -> Option<String> {
-        self.streak = 0;
-        if self.held.is_empty() {
-            return None;
+        self.take_for_human().after_human()
+    }
+
+    /// The human posted, for a host that may not get their message to the
+    /// model (a stop first): the streak ends and what was held is taken, as
+    /// with [`human`](Self::human), and both come back as they were taken.
+    /// A turn that never read the message hands them back
+    /// ([`give_back`](Self::give_back)); one that read it is done with them.
+    pub fn take_for_human(&mut self) -> Held {
+        Held {
+            texts: std::mem::take(&mut self.held),
+            streak: std::mem::take(&mut self.streak),
         }
-        let held = std::mem::take(&mut self.held).join("\n\n");
-        Some(format!(
-            "[Messages from other conversations that haest held until the human posted:]\n\n{held}"
-        ))
+    }
+
+    /// `held` again, taken for a human's message no turn read: its texts
+    /// held again, ahead of what was held since, and its streak back, with
+    /// the turns counted since added: no human message came between them.
+    pub fn give_back(&mut self, held: Held) {
+        let Held { mut texts, streak } = held;
+        texts.append(&mut self.held);
+        self.held = texts;
+        self.streak = self.streak.saturating_add(streak);
     }
 
     /// How many turns' texts it holds until the human posts: what closing
@@ -224,6 +229,50 @@ impl AgentTurnGate {
         }
         let said: Vec<String> = reminders.iter().map(Crossing::text).collect();
         Some(format!("[haest guard] {}\n\n{text}", said.join(" ")))
+    }
+}
+
+/// What a human's message took off an [`AgentTurnGate`]
+/// ([`AgentTurnGate::take_for_human`]): the texts it held, and the count of
+/// turns in a row the message ended. A host whose turn never read the
+/// message hands it back ([`AgentTurnGate::give_back`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[must_use = "a message no turn read hands it back to the gate"]
+pub struct Held {
+    texts: Vec<String>,
+    streak: u32,
+}
+
+/// The label over what the gate held, as the model reads it.
+const HELD_LABEL: &str =
+    "[Messages from other conversations that haest held until the human posted:]";
+
+impl Held {
+    /// Nothing was held.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.texts.is_empty()
+    }
+
+    /// What rides in ahead of the human's text: what was held under its
+    /// label, then the line that says the human's message follows, for the
+    /// host to put before that text, a blank line between
+    /// ([`AgentTurnGate::human`]). None when nothing was held.
+    #[must_use]
+    pub fn ahead_of_human(&self) -> Option<String> {
+        let held = self.after_human()?;
+        Some(format!("{held}\n\n[The human's message:]"))
+    }
+
+    /// What follows a human's message passed on as it is: what was held,
+    /// under its label ([`AgentTurnGate::take_held`]). None when nothing
+    /// was held.
+    #[must_use]
+    pub fn after_human(&self) -> Option<String> {
+        if self.is_empty() {
+            return None;
+        }
+        Some(format!("{HELD_LABEL}\n\n{}", self.texts.join("\n\n")))
     }
 }
 
@@ -293,10 +342,32 @@ mod tests {
             g.agent_turn("m1");
             assert_eq!(g.agent_turn("held-a"), None);
         }
-        let ahead = g.ahead_of_human().expect("held-a rides ahead");
+        let held = g.take_for_human();
+        let ahead = held.ahead_of_human().expect("held-a rides ahead");
         assert_eq!(format!("{ahead}\n\nhello"), whole.human("hello"));
         assert!(g.agent_turn("m2").is_some(), "the streak started over");
-        assert_eq!(g.ahead_of_human(), None, "nothing held");
+        assert!(g.take_for_human().is_empty(), "nothing held");
+    }
+
+    /// Round 3 C2: a human's message no turn read hands back what it took:
+    /// held again, ahead of what was held since, and the streak as it was,
+    /// so the next arrival is held too and the next message carries all of
+    /// it under one label.
+    #[test]
+    fn what_a_message_no_turn_read_took_goes_back_as_it_was() {
+        let (mut g, notices) = gate(1);
+        g.agent_turn("m1");
+        assert_eq!(g.agent_turn("held-a"), None);
+        let took = g.take_for_human();
+        g.give_back(took);
+        assert_eq!(g.held(), 1);
+        assert_eq!(g.agent_turn("held-b"), None, "the streak is back");
+        assert_eq!(notices.lock().unwrap().len(), 1, "one notice per hold");
+        let delivered = g.human("hello");
+        let label = "haest held until the human posted";
+        assert_eq!(delivered.matches(label).count(), 1, "{delivered}");
+        let at = |t| delivered.find(t).unwrap();
+        assert!(at("held-a") < at("held-b") && at("held-b") < at("hello"));
     }
 
     /// What was held, on its own, for a host that passes the human's text

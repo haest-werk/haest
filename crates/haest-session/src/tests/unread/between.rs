@@ -271,7 +271,7 @@ async fn a_stop_in_the_persons_leftover_turn_gives_back_only_theirs() {
 
 /// Round 2 C-B3: the conversation ends the turn saying it never read its
 /// input though nobody stopped it (a durable turn it went on with first
-/// waits again): the input runs next, the person's as theirs, rewritten
+/// failed before reading it): the input runs next, the person's as theirs, rewritten
 /// once, another program's through the gate again. Its caller hears the
 /// turn that read it. Without that, it is read at once.
 #[tokio::test]

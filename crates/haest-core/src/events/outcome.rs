@@ -132,11 +132,13 @@ pub struct TurnOutcome {
     /// The explicit-end policy exhausted its retries and accepted an implicit end.
     pub ended_without_end_turn: bool,
     /// The turn ended before it read the input it was given, which is the
-    /// caller's again: nothing keeps it. A turn that began in a busy period
-    /// the person had stopped ([`AgentControl::busy`](crate::AgentControl::busy))
+    /// caller's again: nothing keeps it. A fresh turn that began in a busy
+    /// period the person had stopped ([`AgentControl::busy`](crate::AgentControl::busy))
     /// ends so, [`StopReason::Aborted`] and nothing in history; so does a
     /// host's turn that goes on with an earlier one first (a durable
-    /// resume) and ends there, with that one's ending.
+    /// resume) and ends there, with that one's ending. A stored durable run
+    /// that begins stopped goes on and ends with no input of its own: false
+    /// for it.
     pub input_unread: bool,
 }
 

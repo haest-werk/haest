@@ -5,8 +5,8 @@
 //! own answer too), also when the stop landed as it ended, and also when it
 //! landed after, before the input started (T54). Stopped so, the turn says
 //! it never read the input ([`TurnOutcome::input_unread`]), for the host to
-//! give it back to the human (T57), and nothing of it is left on the
-//! control but what the gate held for it.
+//! give it back to the human (T57), nothing of it is left on the control,
+//! and what the gate held for it is held again (round 3 C2).
 
 use std::sync::Arc;
 
@@ -182,32 +182,110 @@ async fn a_stop_after_a_resumed_turn_returned_keeps_the_input_from_running() {
     }
 }
 
+/// What the gate's label over what it held says, in part.
+const HELD_LABEL: &str = "haest held until the human posted";
+
+/// Round 3 C2: what the gate held for a human turn that never read its
+/// input is the gate's again, as it was: held (nothing on the control, no
+/// agent turn starts on it), the streak not ended (the next arrival is held
+/// too), and the human's next turn carries all of it under one label.
+async fn held_again<U: crate::Ui>(rt: &mut Runtime<U>, model: &ScriptedProvider) {
+    let control = rt.agent().control();
+    let left = control.take_queued().unwrap_or_default();
+    assert!(
+        !left.contains(ARRIVAL),
+        "nothing goes on the control: {left}"
+    );
+    assert_eq!(rt.inbox().held(), 1, "held again");
+    assert!(
+        rt.inbox_mut().agent_turn("held next").is_none(),
+        "the streak did not end"
+    );
+    assert_eq!(rt.next_agent_turn(), None, "no agent turn starts");
+    let end = rt.human_turn("again", &mut |_: LoopEvent| {}).await;
+    let asked = model.requests();
+    let last = asked.last().expect("the next turn asks the model");
+    let said: String = (last.messages.iter())
+        .filter_map(|m| match m {
+            Message::User(u) => Some(u.content.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(said.matches(HELD_LABEL).count(), 1, "{end:?}: {said}");
+    assert_eq!(said.matches(ARRIVAL).count(), 1, "{said}");
+    assert!(
+        said.contains("held next") && said.contains("again"),
+        "{said}"
+    );
+}
+
 /// The gate held an arrival until the human posted, so it rides in with
 /// their input; the human stops the turn that went on: their input comes
-/// back unread, and what the gate held goes back on the control, to run
-/// next. Unstopped, both reach the model.
+/// back unread, and what the gate held is held again, as it was
+/// ([`held_again`]). Unstopped, both reach the model.
 #[tokio::test]
-async fn what_the_gate_held_stays_when_the_input_goes_back() {
+async fn what_the_gate_held_is_held_again_when_the_input_goes_back() {
     for stop in [Stop::AsTheModelIsAsked, Stop::No] {
         let fs = Arc::new(MemFs::new());
         let id = killed(&fs).await;
         let failed = error_answer("the stream broke");
-        let model = ScriptedProvider::new([failed, text_answer("ran it")]);
+        let model = ScriptedProvider::new([
+            failed,
+            text_answer("ran it"),
+            text_answer("went on"),
+            text_answer("answered again"),
+        ]);
         let hang = HangWrites::default();
         let (mut rt, _) = built(&fs, true, model.resolver(), &hang, Resume::Id(id)).await;
         let held = (0..100).find(|_| rt.inbox_mut().agent_turn(ARRIVAL).is_none());
         assert!(held.is_some(), "the gate holds the arrival");
         let mut sink = stopping(rt.agent().control(), stop);
         let end = rt.human_turn(INPUT, &mut sink).await;
-        let control = rt.agent().control();
         let stopped = matches!(stop, Stop::AsTheModelIsAsked);
         assert_eq!(end.input_unread, stopped, "{stop:?}");
-        let left = control.take_queued().unwrap_or_default();
-        assert_eq!(left.contains(ARRIVAL), stopped, "{stop:?}: {left}");
-        assert!(!left.contains(INPUT), "{stop:?}: {left}");
         let ran = (reached(&model, INPUT), reached(&model, ARRIVAL));
         assert_eq!(ran, (!stopped, !stopped), "{stop:?}");
+        if stopped {
+            held_again(&mut rt, &model).await;
+        } else {
+            assert_eq!(rt.agent().control().queued(), 0, "{stop:?}");
+        }
     }
+}
+
+/// Round 3 C1: a turn waits, and the human types before its wait is over:
+/// the input is steered in and the turn goes on, but its resume fails
+/// before the turn reads anything (the session file cannot be read), with
+/// no stop. The input comes back unread and nothing of it is left on the
+/// control to run later as a turn the human did not start.
+#[tokio::test]
+async fn a_resume_that_fails_before_reading_the_input_leaves_it_unread() {
+    let disk = Faulty::new();
+    let wait = json!({"event": "go", "reason": "the go"});
+    let model = ScriptedProvider::new([
+        tool_answer(&[("w1", "Wait", wait)]),
+        text_answer("went on"),
+        text_answer("ran it"),
+    ]);
+    let inputs = crate::RuntimeInputs::new(waits::durable(), crate::World::files(disk.clone()))
+        .with_models(model.resolver());
+    let built = crate::build(
+        inputs,
+        crate::testkit::Recorded::default(),
+        crate::testkit::Deny,
+        crate::BuildOptions::default(),
+    );
+    let mut rt = built.await.unwrap();
+    waits::turn_that_waits(&mut rt).await;
+    // The wait's end is written, then the resume's first read fails.
+    let refuses = disk.clone();
+    disk.on_next_append(move || refuses.refuse_next_read());
+    let end = rt.human_turn(INPUT, &mut |_: LoopEvent| {}).await;
+    assert!(!reached(&model, INPUT), "{end:?}");
+    assert!(end.input_unread, "{end:?}");
+    assert_eq!(rt.agent().control().queued(), 0, "nothing is left queued");
+    assert_eq!(rt.next_agent_turn(), None, "no agent turn starts on it");
 }
 
 /// A turn waits for an event, the event comes, and the human types before
@@ -242,6 +320,30 @@ async fn a_stop_of_a_woken_turn_that_failed_keeps_the_input_from_running() {
             "{stop:?}: {end:?}"
         );
     }
+}
+
+/// Round 3 N7: a turn waits for an event, the event comes, and the human
+/// types before the turn went on: it goes on first, and waits again. The
+/// input ends that wait as it ends any wait not over (steered in), so the
+/// turn reads it. Handed back to run next instead, a wait already due
+/// again by then would go on and wait again, each turn, forever.
+#[tokio::test]
+async fn a_woken_turn_that_waits_again_reads_the_input() {
+    let fs = Arc::new(MemFs::new());
+    let go = json!({"event": "go", "reason": "the go"});
+    let again = json!({"event": "again", "reason": "the next"});
+    let model = ScriptedProvider::new([
+        tool_answer(&[("w1", "Wait", go)]),
+        tool_answer(&[("w2", "Wait", again)]),
+        text_answer("read it"),
+    ]);
+    let mut rt = waits::built(&fs, waits::durable(), &model, Resume::New).await;
+    waits::turn_that_waits(&mut rt).await;
+    rt.wake("go", Value::Null).await.unwrap();
+    let end = rt.human_turn(INPUT, &mut |_: LoopEvent| {}).await;
+    assert!(reached(&model, INPUT), "{end:?}");
+    assert!(!given_back(&rt, &end), "{end:?}");
+    assert_eq!(end.stop_reason, StopReason::EndTurn, "{end:?}");
 }
 
 /// What lands while the wait's end is written, in [`a_stop_while_the_waits_end_is_written_keeps_the_input_from_running`].
@@ -304,20 +406,24 @@ async fn a_stop_while_the_waits_end_is_written_keeps_the_input_from_running() {
     }
 }
 
-/// Round 2 N4: a turn waits for an event, the gate holds an arrival, and
-/// the human types before the event comes: their input and what the gate
-/// held are steered into the turn as it goes on. The human's stop lands
-/// while the wait's end is written, and more is steered as the stopped
-/// turn ends. The input comes back unread; what the gate held stays queued
-/// where it was, ahead of what came after it. Without the stop both are
-/// read.
+/// Round 2 N4, round 3 C2: a turn waits for an event, the gate holds an
+/// arrival, and the human types before the event comes: their input and
+/// what the gate held are steered into the turn as it goes on. The human's
+/// stop lands while the wait's end is written, and more is steered as the
+/// stopped turn ends. The input comes back unread; what the gate held is
+/// taken off the control with it and held again ([`held_again`]), and
+/// what came later stays queued. Without the stop both are read.
 #[tokio::test]
-async fn what_the_gate_held_keeps_its_place_when_a_waiting_turn_is_stopped() {
+async fn what_the_gate_held_is_held_again_when_a_waiting_turn_is_stopped() {
     for stopped in [true, false] {
         let disk = Faulty::new();
         let wait = json!({"event": "go", "reason": "the go"});
-        let model =
-            ScriptedProvider::new([tool_answer(&[("w1", "Wait", wait)]), text_answer("read it")]);
+        let model = ScriptedProvider::new([
+            tool_answer(&[("w1", "Wait", wait)]),
+            text_answer("read it"),
+            text_answer("went on"),
+            text_answer("answered again"),
+        ]);
         let inputs = crate::RuntimeInputs::new(waits::durable(), crate::World::files(disk.clone()))
             .with_models(model.resolver());
         let built = crate::build(
@@ -344,11 +450,13 @@ async fn what_the_gate_held_keeps_its_place_when_a_waiting_turn_is_stopped() {
         let end = rt.human_turn(INPUT, &mut sink).await;
         assert_eq!(end.input_unread, stopped, "stopped {stopped}: {end:?}");
         assert_eq!(reached(&model, ARRIVAL), !stopped, "stopped {stopped}");
-        let left = control.take_queued().unwrap_or_default();
-        assert!(!left.contains(INPUT), "stopped {stopped}: {left}");
         if stopped {
-            let at = |text| left.find(text).unwrap_or_else(|| panic!("{text}: {left}"));
-            assert!(at(ARRIVAL) < at("came later"), "in place: {left}");
+            let left = control.take_queued().unwrap_or_default();
+            assert_eq!(left, "came later", "only what came later stays queued");
+            held_again(&mut rt, &model).await;
+        } else {
+            let left = control.take_queued().unwrap_or_default();
+            assert!(!left.contains(INPUT), "{left}");
         }
     }
 }

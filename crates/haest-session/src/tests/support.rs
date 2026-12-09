@@ -217,7 +217,7 @@ pub(super) struct Recorded {
     /// So many of its turns end saying they never read their input
     /// ([`TurnOutcome::input_unread`]) though nobody stopped them, as a
     /// durable conversation's does when the turn it goes on with first
-    /// waits again.
+    /// fails before it reads the input.
     pub leaves_unread: usize,
     /// What arrived for the conversation (an inbox): it runs as a turn
     /// nobody asked for, or with what the last turn left unread.
