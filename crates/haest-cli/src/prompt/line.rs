@@ -20,6 +20,7 @@
 //! read.
 
 mod give_up;
+mod kept;
 mod typed_ahead;
 
 use std::{
@@ -43,6 +44,7 @@ use tokio::task::JoinError;
 
 use self::give_up::DRAW_AGAIN;
 pub(crate) use self::give_up::GiveUp;
+use self::kept::{Kept, given_back_into, typed_ahead_into};
 use self::typed_ahead::TypedAhead;
 use crate::{
     history,
@@ -51,9 +53,6 @@ use crate::{
     render::{Above, PROMPT},
     term::{Term, TermUi},
 };
-
-/// The line the next read opens on, and the cursor's byte in it.
-type Kept = Mutex<Option<(String, usize)>>;
 
 /// rustyline's editor, its prompt in the accent.
 type LineEditor = Editor<Accent, DefaultHistory>;
@@ -321,14 +320,7 @@ impl LinePrompt {
     /// texts given back before it in the order sent ([`GivenBack`]), the
     /// cursor where that left it.
     pub(super) fn give_back(&self, sent: u64, text: &str) {
-        let mut kept = self.kept.lock().unwrap();
-        let (mut line, mut cursor) = kept.take().unwrap_or_default();
-        let (at, put) = self.given_back.lock().unwrap().place(&line, sent, text);
-        line.insert_str(at, &put);
-        if cursor >= at {
-            cursor += put.len();
-        }
-        *kept = (!line.is_empty()).then_some((line, cursor));
+        given_back_into(&self.kept, &self.given_back, sent, text);
     }
 
     /// `line` in the history, for the arrow keys, unless its rules skip it
@@ -344,19 +336,6 @@ impl LinePrompt {
     pub(super) fn save(&self, file: &Path) {
         let _ = history::save(&mut self.added.lock().unwrap(), file);
     }
-}
-
-/// `text` typed ahead and given back by a Ctrl+C ([`TypedAhead`]) opens the
-/// next read after what `kept` holds (typed later, it comes after), the
-/// cursor at its end.
-fn typed_ahead_into(kept: &Kept, text: &str) {
-    let mut kept = kept.lock().unwrap();
-    let line = match kept.take() {
-        Some((line, _)) if !line.is_empty() => [line.as_str(), text].join(GivenBack::BETWEEN),
-        _ => text.to_owned(),
-    };
-    let at = line.len();
-    *kept = Some((line, at));
 }
 
 #[cfg(test)]
