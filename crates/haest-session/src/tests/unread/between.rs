@@ -15,7 +15,7 @@ use tokio::sync::Notify;
 
 use super::{BOTH, Esc, Running, SlowMarks, given_back, press, read};
 use crate::{
-    Control, Input, start,
+    Control, Input, SessionError, start,
     tests::{hub, support::*, waits_then},
 };
 
@@ -305,5 +305,41 @@ async fn input_a_turn_left_unread_without_a_stop_runs_next() {
             assert_eq!(gated, usize::from(!human), "{case}: gated once: {log:?}");
             session.close().await;
         }
+    }
+}
+
+/// Round 4 C1: a conversation whose turns never read their input though
+/// nobody stops them (a durable turn whose wait's end cannot be written,
+/// or that waits again at once) runs it again once only. Left unread a
+/// second time, the person's comes back unread, and another program's
+/// caller hears that turn's end, which says so. It was run again as the
+/// person's turn for good: the session never idle again.
+#[tokio::test]
+async fn input_no_turn_can_read_runs_again_once_only() {
+    for human in [true, false] {
+        let model = answers(&["went on", "went on again", "never"]);
+        let mut driven = Recorded::new(agent(&model, Tools::new()), 5);
+        driven.leaves_unread = usize::MAX;
+        let log = driven.log.clone();
+        let session = start(driven, hub());
+        let input = if human {
+            Input::human("typed")
+        } else {
+            Input::agent("typed")
+        };
+        let end = within(session.turn(input)).await;
+        if human {
+            assert!(matches!(end, Err(SessionError::Unread)), "{end:?}");
+        } else {
+            assert!(matches!(&end, Ok(e) if e.input_unread), "{end:?}");
+        }
+        let log = log.lock().unwrap().clone();
+        let turns = (log.iter())
+            .filter(|a| matches!(a, Asked::Human(_) | Asked::Run(_)))
+            .count();
+        assert_eq!(turns, 2, "human {human}: run twice: {log:?}");
+        assert!(!read(&model, "typed"), "human {human}");
+        within(session.settled()).await;
+        session.close().await;
     }
 }

@@ -372,6 +372,12 @@ impl Durable {
     /// next thing the model reads. A turn that ends before it reads it, for
     /// any reason (the human's stop, a failure, a cap), leaves it queued:
     /// it is taken off again and comes back unread.
+    ///
+    /// An end that cannot be recorded (the session file refuses the write)
+    /// ends nothing: gone on, the turn would read only the records that
+    /// landed, answer its Wait call "waiting" again and never read the
+    /// input. The turn still waits, armed, and ends `Error`, saying why,
+    /// with `input` unread.
     async fn ends_the_wait(
         &mut self,
         agent: &mut Agent,
@@ -380,12 +386,18 @@ impl Durable {
         sink: &mut dyn EventSink,
     ) -> TurnOutcome {
         let control = agent.control();
+        if let Err(e) = waiting.wake(&self.run_store(), Woken::Message).await {
+            let why = format!(
+                "the wait's end could not be written to the session file, so the turn still waits: {}",
+                report(&e)
+            );
+            self.hooks.error(&format!("The input did not run: {why}"));
+            let mut end = TurnOutcome::error(StopReason::Error, why);
+            end.input_unread = true;
+            return end;
+        }
         self.session.take_waiting();
         self.disarm();
-        if let Err(e) = waiting.wake(&self.run_store(), Woken::Message).await {
-            self.hooks
-                .warn(&format!("The wait's end was not recorded: {}", report(&e)));
-        }
         let steered = input.steer(&control);
         let run = agent.resume_durable(&waiting.run, sink).await;
         let mut end = self.ended(&waiting.run, run, &control).await;

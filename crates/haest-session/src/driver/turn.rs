@@ -56,6 +56,7 @@ impl<D: Driven> Driver<D> {
             input,
             waiters,
             carried,
+            again,
         } = next;
         self.stopped = false;
         self.publish_status(State::Running);
@@ -86,6 +87,7 @@ impl<D: Driven> Driver<D> {
         let own = Own {
             text,
             human,
+            again,
             waiters,
         };
         let Settled {

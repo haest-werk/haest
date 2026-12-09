@@ -83,3 +83,51 @@ async fn an_event_that_could_not_be_written_is_refused_and_the_turn_still_waits(
     assert_eq!(end.stop_reason, StopReason::EndTurn);
     assert!(wait_result(&model.requests()[1]).contains("\"build\":8"));
 }
+
+/// Round 4 C1: a turn waits for an event, the disk fills up, and the human
+/// types over a session: the wait's end cannot be written. The turn ends
+/// without reading the input, still waiting, and the person's input comes
+/// back unread (`Unread`) with no model call; the session is idle again.
+/// It went on with the wait unrecorded, its Wait call answered "waiting",
+/// the input left unread with no stop, and the session ran it again as the
+/// person's turn, which found the wait not due and did it all again,
+/// forever. Once the disk has room, the same input ends the wait and is read.
+#[cfg(feature = "session")]
+#[tokio::test]
+async fn over_a_session_a_wait_whose_end_cannot_be_written_gives_the_input_back() {
+    use haest_session::{Hub, Input, SessionError, start};
+
+    let full = Arc::new(AtomicBool::new(false));
+    let fs = Fills(Arc::new(MemFs::new()), full.clone());
+    let model = waits(json!({"event": "go", "reason": "the go"}));
+    model.push(text_answer("read it"));
+    let inputs = RuntimeInputs::new(durable(), World::files(fs)).with_models(model.resolver());
+    let rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
+        .await
+        .unwrap();
+    let session = start(rt, Hub::new("s"));
+    let end = session.turn(Input::human("wait for go")).await.unwrap();
+    assert_eq!(end.stop_reason, StopReason::Waiting);
+
+    full.store(true, Ordering::SeqCst);
+    let typed = session.turn(Input::human("never mind the go"));
+    let back = tokio::time::timeout(Duration::from_secs(10), typed)
+        .await
+        .expect("the turn ends, the session does not loop");
+    assert!(matches!(back, Err(SessionError::Unread)), "{back:?}");
+    assert_eq!(model.requests().len(), 1, "no model call");
+    let waits = session.with(|rt| Box::pin(async move { rt.waiting().is_some() }));
+    assert!(waits.await.unwrap(), "the turn still waits");
+    tokio::time::timeout(Duration::from_secs(10), session.settled())
+        .await
+        .expect("the session settles");
+
+    full.store(false, Ordering::SeqCst);
+    let end = session
+        .turn(Input::human("never mind the go"))
+        .await
+        .unwrap();
+    assert_eq!(end.stop_reason, StopReason::EndTurn, "{end:?}");
+    assert_eq!(model.requests().len(), 2, "the input was read");
+    session.close().await;
+}

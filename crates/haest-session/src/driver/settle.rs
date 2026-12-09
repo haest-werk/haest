@@ -33,6 +33,8 @@ impl Ran {
 pub(super) struct Own {
     pub(super) text: Option<String>,
     pub(super) human: bool,
+    /// It runs again, left unread by the turn before with no stop.
+    pub(super) again: bool,
     pub(super) waiters: Vec<Waiter>,
 }
 
@@ -54,8 +56,11 @@ pub(super) struct Settled {
 /// otherwise (another program's, or nobody stopped it: a durable turn that
 /// went on with a resumed one that failed before reading it) it is steered
 /// again, to run next, the person's as theirs, another program's as it is
-/// (it passed the gate). Unread with no text, a close or every handle gone
-/// stopped its rewrite: its callers read Closed.
+/// (it passed the gate); once only: one that runs `again` and is left
+/// unread once more (the turn cannot read it: a wait whose end cannot be
+/// written) goes back to the person unread, and another program's callers
+/// hear the turn's end, which says it went unread. Unread with no text, a
+/// close or every handle gone stopped its rewrite: its callers read Closed.
 pub(super) fn settle(ran: Ran, own: Own, stopped: bool, control: &AgentControl) -> Settled {
     let mut settled = Settled {
         read: Vec::new(),
@@ -80,14 +85,18 @@ pub(super) fn settle(ran: Ran, own: Own, stopped: bool, control: &AgentControl) 
     let Own {
         text,
         human,
+        again,
         mut waiters,
     } = own;
     match (ran.outcome.input_unread, text) {
         (true, _) if stopped && human => settled.given.append(&mut waiters),
+        (true, Some(_)) if again && human => settled.given.append(&mut waiters),
+        (true, Some(_)) if again => settled.read.append(&mut waiters),
         (true, Some(text)) => settled.left.steers.push(Steer {
             id: control.steer(text),
             human,
             ready: !human,
+            again: true,
             done: waiters,
         }),
         (true, None) => fail(waiters, || SessionError::Closed),

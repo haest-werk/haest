@@ -26,6 +26,10 @@ pub(super) struct Steer {
     /// that turn never read): left unread, it runs as it is, not through
     /// the gate again.
     pub(super) ready: bool,
+    /// A turn's own input that turn left unread with no stop, steered
+    /// again to run next ([`settle`](super::settle::settle)): left unread
+    /// once more, it is not run a third time.
+    pub(super) again: bool,
     /// Who waits for it.
     pub(super) done: Vec<Waiter>,
 }
@@ -114,6 +118,7 @@ pub(super) fn steer(control: &AgentControl, input: Input, done: Option<Waiter>) 
         id: control.steer(input.text),
         human,
         ready: false,
+        again: false,
         done: done.into_iter().collect(),
     }
 }

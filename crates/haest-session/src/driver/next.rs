@@ -23,6 +23,8 @@ pub(super) struct Next {
     pub(super) input: TurnInput,
     pub(super) waiters: Vec<Waiter>,
     pub(super) carried: Vec<Steer>,
+    /// Its input runs again: a turn left it unread with no stop.
+    pub(super) again: bool,
 }
 
 impl Next {
@@ -31,6 +33,7 @@ impl Next {
             input,
             waiters,
             carried: Vec::new(),
+            again: false,
         }
     }
 }
@@ -77,6 +80,7 @@ impl<D: Driven> Driver<D> {
     fn left_turn(&mut self, left: Leftover) -> Option<Next> {
         let control = self.driven.control();
         let (humans, rest): (Vec<_>, Vec<_>) = left.steers.into_iter().partition(|s| s.human);
+        let again = humans.iter().any(|s| s.again);
         if let Some((text, waiters)) = withdrawn(&control, humans, &left.outcome) {
             let input = TurnInput::HumanRewritten(text);
             let carried = rest;
@@ -84,15 +88,18 @@ impl<D: Driven> Driver<D> {
                 input,
                 waiters,
                 carried,
+                again,
             });
         }
         let (ready, carried): (Vec<_>, Vec<_>) = rest.into_iter().partition(|s| s.ready);
+        let again = ready.iter().any(|s| s.again);
         if let Some((text, waiters)) = withdrawn(&control, ready, &left.outcome) {
             let input = TurnInput::Ready(text);
             return Some(Next {
                 input,
                 waiters,
                 carried,
+                again,
             });
         }
         let waiters: Vec<Waiter> = carried.into_iter().flat_map(|s| s.done).collect();

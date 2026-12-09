@@ -644,6 +644,8 @@ below).
   unread with no stop (a durable turn that went on first and ended before
   it read it: its resume failed) runs that input next, a person's as
   theirs, where its callers heard that turn's end and the input was lost.
+  It runs again once only: left unread a second time, the person's comes
+  back unread and another program's callers hear that turn's end.
 - haest-core: `AgentControl::steer` returns the input's `SteerId` (Added),
   where it returned `()`: a call used as a `()` expression (a `match` arm)
   needs braces.
@@ -658,8 +660,11 @@ below).
   it was, the count of turns in a row with it: it rides in with the
   human's next turn. A turn whose wait was over that waits again as it
   goes on has the input end that wait, as a wait not over does, where the
-  input came back unread. haest-session gives the human's input back to
-  its sender.
+  input came back unread. A wait whose end cannot be written to the
+  session file (the disk is full) is not ended: the turn still waits, and
+  ends `Error` with the input unread, where it went on, answered its Wait
+  call "waiting" again and never read the input. haest-session gives the
+  human's input back to its sender.
 - haest-transport: a turn's reply refused `unread` is now
   `TransportError::Unread` from `Peer::call`, where it was `Refused`: a
   caller that matched `Refused` for every refusal also matches `Unread`.
