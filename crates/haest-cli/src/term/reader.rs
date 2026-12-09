@@ -24,6 +24,11 @@ const SEARCH_LOOK: Duration = Duration::from_millis(500);
 
 /// What a Ctrl+C does with the input typed at the terminal and not read
 /// yet ([`Reader::interrupted`]), given the reader.
+///
+/// A boxed closure: the term layer cannot name the line prompt's type
+/// (`prompt` sits above `term`), and the hook it registers holds the
+/// prompt's state. `Send + Sync`: the signal watch runs it from its own
+/// task while the prompt lives on another.
 pub(crate) type TypedAheadHook = Box<dyn Fn(&Reader) -> io::Result<()> + Send + Sync>;
 
 /// The terminal's one reader at a time, and the approval asks that want it.

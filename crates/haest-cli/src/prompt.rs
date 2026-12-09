@@ -35,11 +35,15 @@ impl Prompt {
     /// The pane's composer when `pane` (and it can start), else the line
     /// editor, its prompt in the accent unless `NO_COLOR`; a pane that
     /// cannot start says why on `term`. `history`: the lines under the
-    /// arrow keys.
+    /// arrow keys. `typed_ahead`: the line editor's lines typed at that
+    /// terminal while a turn runs come back where the human types at a
+    /// Ctrl+C that stops it, unrun, after what they typed before (the pane
+    /// reads every key itself and gives its own back, `App::typed_back`).
     pub(crate) fn open(
         term: &Arc<Mutex<Term>>,
         history: Option<&Path>,
         pane: bool,
+        typed_ahead: Option<Arc<TermUi>>,
     ) -> rustyline::Result<Self> {
         if pane {
             match Tui::start(term, history) {
@@ -51,7 +55,7 @@ impl Prompt {
             }
         }
         let color = !term.lock().unwrap().no_color();
-        LinePrompt::new(history, color).map(Self::Line)
+        LinePrompt::new(history, color, typed_ahead).map(Self::Line)
     }
 
     /// A read gives way for a turn that starts by itself
@@ -134,16 +138,6 @@ impl Prompt {
         match self {
             Self::Line(prompt) => prompt.give_back(sent, text),
             Self::Pane(tui) => tui.give_back(sent, text),
-        }
-    }
-
-    /// Lines typed at `ui`'s terminal while a turn runs come back where the
-    /// human types at a Ctrl+C that stops it, unrun, after what they typed
-    /// before. The line prompt's: the pane reads every key itself and
-    /// gives its own back (`App::typed_back`).
-    pub(crate) fn keep_typed_ahead(&self, ui: Arc<TermUi>) {
-        if let Self::Line(prompt) = self {
-            prompt.keep_typed_ahead(ui);
         }
     }
 

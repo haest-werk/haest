@@ -1,9 +1,6 @@
 //! What a front end does with the turns a stop gave back unread
 //! ([`UNREAD`](crate::UNREAD)): [`GivenBack`].
 
-/// What goes between two texts given back, and between them and the draft.
-const BETWEEN: &str = "\n\n";
-
 /// Where a front end puts back the texts it sent as turns that came back
 /// refused [`UNREAD`](crate::UNREAD): in front of what the human wrote
 /// since (the draft), a blank line between each, in the order the turns
@@ -34,6 +31,11 @@ pub struct GivenBack {
 }
 
 impl GivenBack {
+    /// What goes between two texts given back, and between them and the
+    /// draft: a blank line. A front end that puts back text of its own (what
+    /// the human typed ahead) puts it between them too.
+    pub const BETWEEN: &str = "\n\n";
+
     /// Where `text`, given back, goes in `draft`: the byte it goes in at,
     /// and what goes in there. `sent` is its turn's place in the order this
     /// front end sent turns (any number that grows with each one sent). A
@@ -50,15 +52,18 @@ impl GivenBack {
         }
         let at = self.texts.partition_point(|(s, _)| *s < sent);
         let ahead: usize = (self.texts[..at].iter())
-            .map(|(_, t)| t.len() + BETWEEN.len())
+            .map(|(_, t)| t.len() + Self::BETWEEN.len())
             .sum();
         let placed = if self.texts.is_empty() {
-            let between = if draft.is_empty() { "" } else { BETWEEN };
+            let between = if draft.is_empty() { "" } else { Self::BETWEEN };
             (0, format!("{text}{between}"))
         } else if at < self.texts.len() {
-            (ahead, format!("{text}{BETWEEN}"))
+            (ahead, format!("{text}{}", Self::BETWEEN))
         } else {
-            (ahead - BETWEEN.len(), format!("{BETWEEN}{text}"))
+            (
+                ahead - Self::BETWEEN.len(),
+                format!("{}{text}", Self::BETWEEN),
+            )
         };
         self.texts.insert(at, (sent, text.to_owned()));
         placed
@@ -68,9 +73,9 @@ impl GivenBack {
     /// was put there.
     fn leads(&self, draft: &str) -> bool {
         let texts: Vec<&str> = self.texts.iter().map(|(_, t)| t.as_str()).collect();
-        let shown = texts.join(BETWEEN);
+        let shown = texts.join(Self::BETWEEN);
         match draft.strip_prefix(shown.as_str()) {
-            Some(rest) => rest.is_empty() || rest.starts_with(BETWEEN),
+            Some(rest) => rest.is_empty() || rest.starts_with(Self::BETWEEN),
             None => false,
         }
     }

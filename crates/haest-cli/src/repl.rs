@@ -40,10 +40,7 @@ mod ended;
 mod quit;
 mod theme;
 
-use std::sync::{
-    Arc,
-    atomic::{AtomicU64, Ordering},
-};
+use std::sync::Arc;
 
 use haest::{
     runtime::{Sandbox, Slash, Ui},
@@ -78,11 +75,6 @@ async fn send(session: &Session, hold: Hold, text: String) -> Result<bool, Sessi
     Ok(!matches!(turn.await, Err(SessionError::Unread)))
 }
 
-/// The place in the order sent of the next turn the prompt gives back
-/// ([`Prompt::give_back`]): one text at a time comes back here, as a turn
-/// is sent only once the one before returned, so a count is the order.
-static SENT: AtomicU64 = AtomicU64::new(0);
-
 /// The terminal's own command: it shows what this terminal drew, so the
 /// conversation never hears of it.
 const EXPAND: &str = "expand";
@@ -96,14 +88,22 @@ const TERMINAL_HELP: &str = "In this terminal: /expand shows the last tool outpu
 /// `stops`: how many turns the human had stopped ([`TermUi::stops`]) when
 /// the line was read. One they stopped since (the turn that waited for the
 /// line ran first) gives the line back unsent, as the stop gives back what
-/// the conversation took and did not read.
+/// the conversation took and did not read. `given`: how many lines went
+/// back to the prompt so far, each one's place in the order sent
+/// ([`Prompt::give_back`]): one text at a time comes back here, as a turn
+/// is sent only once the one before returned, so a count is the order.
 async fn handle(
     session: &Session,
     ui: &TermUi,
     prompt: &Prompt,
     line: &str,
     stops: u64,
+    given: &mut u64,
 ) -> anyhow::Result<bool> {
+    let mut give_back = |text: &str| {
+        prompt.give_back(*given, text);
+        *given += 1;
+    };
     if line.trim().strip_prefix('/') == Some(EXPAND) {
         ui.term.lock().unwrap().expand();
         return Ok(true);
@@ -117,7 +117,7 @@ async fn handle(
     // be steered into.
     let hold = session.hold().await?;
     if ui.stops() != stops {
-        prompt.give_back(SENT.fetch_add(1, Ordering::Relaxed), line);
+        give_back(line);
         return Ok(true);
     }
     let typed = line.to_string();
@@ -137,7 +137,7 @@ async fn handle(
         Slash::Send(text) => {
             if !send(session, hold, text).await? {
                 // As the human typed it, not what it expanded to.
-                prompt.give_back(SENT.fetch_add(1, Ordering::Relaxed), &typed);
+                give_back(&typed);
             }
             Ok(true)
         }
@@ -276,8 +276,7 @@ pub(crate) async fn repl(
         Err(SessionError::Closed) => None,
         Err(e) => return Err(e.into()),
     };
-    let prompt = Prompt::open(&ui.term, history.as_deref(), pane)?;
-    prompt.keep_typed_ahead(ui.clone());
+    let prompt = Prompt::open(&ui.term, history.as_deref(), pane, Some(ui.clone()))?;
     let wakes = wake_on_arrival && prompt.gives_way();
     if matches!(prompt, Prompt::Pane(_)) {
         prompt.commands(commands(session).await);

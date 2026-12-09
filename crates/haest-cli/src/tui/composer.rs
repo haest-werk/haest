@@ -101,7 +101,7 @@ impl Composer {
         let front = if self.text.is_empty() {
             text.to_owned()
         } else {
-            format!("{text}\n\n")
+            format!("{text}{}", GivenBack::BETWEEN)
         };
         self.insert_at(0, &front);
     }

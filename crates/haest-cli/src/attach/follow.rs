@@ -9,7 +9,7 @@ use std::{
     collections::HashMap,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Instant,
 };
@@ -66,13 +66,15 @@ pub(super) struct Following {
 /// line gets it back: a reply goes to its sender alone.
 #[derive(Default)]
 pub(super) struct Unread {
-    /// The line each request sent, by the request's id, until its reply.
-    /// Its own copy: the terminal's ([`Renderer::sent`]) only says which
-    /// input not to write again, and an input with the same text (another
-    /// terminal's, or a slash command's that no line claims) ends it.
-    sent: Mutex<HashMap<String, String>>,
-    /// The lines given back, each with its request's id, a number that
-    /// grows with each request.
+    /// The line each request sent, by the request's id, until its reply,
+    /// with its place in the order sent. Its own copy: the terminal's
+    /// ([`Renderer::sent`]) only says which input not to write again, and
+    /// an input with the same text (another terminal's, or a slash
+    /// command's that no line claims) ends it.
+    sent: Mutex<HashMap<String, (u64, String)>>,
+    /// How many lines were sent: the next one's place in the order sent.
+    count: AtomicU64,
+    /// The lines given back, each with its place in the order sent.
     lines: Mutex<Vec<(u64, String)>>,
     came: tokio::sync::Notify,
 }
@@ -80,7 +82,11 @@ pub(super) struct Unread {
 impl Unread {
     /// Request `request` sent `line` as a turn.
     fn sent(&self, request: &str, line: String) {
-        self.sent.lock().unwrap().insert(request.to_owned(), line);
+        let at = self.count.fetch_add(1, Ordering::Relaxed);
+        self.sent
+            .lock()
+            .unwrap()
+            .insert(request.to_owned(), (at, line));
     }
 
     /// `reply` came: the line its request sent is no longer waited for,
@@ -88,9 +94,8 @@ impl Unread {
     fn replied(&self, reply: &Reply) {
         let line = self.sent.lock().unwrap().remove(&reply.id);
         let unread = !reply.ok && reply.code.as_deref() == Some(UNREAD);
-        if let (true, Some(line)) = (unread, line) {
-            let id = reply.id.parse().unwrap_or(u64::MAX);
-            self.lines.lock().unwrap().push((id, line));
+        if let (true, Some(sent)) = (unread, line) {
+            self.lines.lock().unwrap().push(sent);
             self.came.notify_one();
         }
     }

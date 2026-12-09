@@ -10,10 +10,10 @@ fn unread_reply(id: &str) -> Reply {
     Reply::refused(id, "unread").with_code(UNREAD).into()
 }
 
-/// Lines given back come out in the order this terminal sent them (their
-/// requests' ids), whatever order their replies came in; then nothing is
-/// left. A reply that is no `unread` refusal, or to a request that sent no
-/// line (a command), gives nothing back.
+/// Lines given back come out in the order this terminal sent them (each
+/// with its place in that order), whatever order their replies came in;
+/// then nothing is left. A reply that is no `unread` refusal, or to a
+/// request that sent no line (a command), gives nothing back.
 #[test]
 fn lines_given_back_come_out_in_the_order_sent() {
     let back = Unread::default();
@@ -25,7 +25,12 @@ fn lines_given_back_come_out_in_the_order_sent() {
     back.replied(&unread_reply("9"));
     back.replied(&Reply::done("11"));
     back.replied(&unread_reply("12"));
-    let lines = [(9, "first".to_owned()), (10, "second".to_owned())];
+    // Refused for another reason, or for none given: it ran, or is gone.
+    back.sent("13", "held".into());
+    back.replied(&Reply::refused("13", "held").with_code("held").into());
+    back.sent("14", "refused".into());
+    back.replied(&Reply::refused("14", "no").into());
+    let lines = [(0, "first".to_owned()), (1, "second".to_owned())];
     assert_eq!(back.take(), lines);
     assert_eq!(back.take(), []);
 }
@@ -55,6 +60,6 @@ fn a_line_whose_echo_wait_an_input_ended_still_comes_back() {
         term.replied(id);
         back.replied(&unread_reply(id));
     }
-    let lines = [(1, "same".to_owned()), (2, "/review a.rs".to_owned())];
+    let lines = [(0, "same".to_owned()), (1, "/review a.rs".to_owned())];
     assert_eq!(back.take(), lines);
 }

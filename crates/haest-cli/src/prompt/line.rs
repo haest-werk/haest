@@ -185,9 +185,8 @@ pub(crate) struct LinePrompt {
     /// read opens on it. With what came back unread ([`Self::give_back`])
     /// and what was typed ahead ([`TypedAhead`]).
     kept: Arc<Kept>,
-    /// Lines typed ahead given back at a Ctrl+C, once asked
-    /// ([`Self::keep_typed_ahead`]).
-    typed_ahead: Mutex<Option<TypedAhead>>,
+    /// Lines typed ahead given back at a Ctrl+C, when asked ([`Self::new`]).
+    _typed_ahead: Option<TypedAhead>,
     /// Where the texts the conversation gave back unread go in `kept`.
     given_back: Mutex<GivenBack>,
 }
@@ -198,7 +197,14 @@ impl LinePrompt {
     /// terminal. rustyline's colors are forced on whatever `NO_COLOR` says:
     /// it calls the highlighter, which a read that gives way needs, only
     /// with them on ([`GiveUp`]); [`Accent`] draws none where none shows.
-    pub(super) fn new(history: Option<&Path>, color: bool) -> rustyline::Result<Self> {
+    /// With `typed_ahead`, lines typed at its terminal while no read is
+    /// open (a turn runs) survive a Ctrl+C there, and the next read opens
+    /// on them, unrun ([`TypedAhead`]); nothing where stdin is no terminal.
+    pub(super) fn new(
+        history: Option<&Path>,
+        color: bool,
+        typed_ahead: Option<Arc<TermUi>>,
+    ) -> rustyline::Result<Self> {
         let give_up = Arc::new(GiveUp::default());
         let config = Config::builder().color_mode(ColorMode::Forced).build();
         let mut editor = LineEditor::with_config(config)?;
@@ -210,23 +216,18 @@ impl LinePrompt {
             let _ = editor.load_history(history);
         }
         let above = above_prompt(&mut editor, give_up.clone());
+        let kept = Arc::<Kept>::default();
+        let typed_ahead = typed_ahead.and_then(|ui| TypedAhead::keep(ui, kept.clone()));
         Ok(Self {
             editor: Arc::new(Mutex::new(editor)),
             above,
             pastes: modes::KeptPastes::new(),
             added: Mutex::default(),
             give_up,
-            kept: Arc::default(),
-            typed_ahead: Mutex::default(),
+            kept,
+            _typed_ahead: typed_ahead,
             given_back: Mutex::default(),
         })
-    }
-
-    /// From now on, lines typed at `ui`'s terminal while no read is open
-    /// (a turn runs) survive a Ctrl+C there, and the next read opens on
-    /// them, unrun ([`TypedAhead`]); nothing where stdin is no terminal.
-    pub(super) fn keep_typed_ahead(&self, ui: Arc<TermUi>) {
-        *self.typed_ahead.lock().unwrap() = TypedAhead::keep(ui, self.kept.clone());
     }
 
     /// A read gives way when asked: rustyline prints above its prompt here
@@ -351,7 +352,7 @@ impl LinePrompt {
 fn typed_ahead_into(kept: &Kept, text: &str) {
     let mut kept = kept.lock().unwrap();
     let line = match kept.take() {
-        Some((line, _)) if !line.is_empty() => format!("{line}\n\n{text}"),
+        Some((line, _)) if !line.is_empty() => [line.as_str(), text].join(GivenBack::BETWEEN),
         _ => text.to_owned(),
     };
     let at = line.len();

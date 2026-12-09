@@ -182,7 +182,7 @@ async fn attached(
     // The prompt opens before the stream is followed: the pane's start
     // holds the terminal raw while it asks the terminal about itself, and
     // a line drawn meanwhile loses its carriage returns.
-    let prompt = Prompt::open(&term, Some(history), drawing == Drawing::Pane)?;
+    let prompt = Prompt::open(&term, Some(history), drawing == Drawing::Pane, None)?;
     prompt.commands(OWN_WORDS.iter().map(|w| (*w).to_owned()).collect());
     let reader = Arc::new(Reader::default());
     // A second Ctrl+C in a turn, as the signal: the approval questions

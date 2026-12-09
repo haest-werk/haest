@@ -697,6 +697,53 @@ mod tests {
         }
     }
 
+    /// Round 2 UI N5: the window takes every text the store holds given
+    /// back for the shown haest into its composer, in the order sent, each
+    /// once: two replies that came back in the other order make one front.
+    #[gpui::test]
+    fn the_window_puts_every_text_given_back_into_its_composer(cx: &mut TestAppContext) {
+        use crate::link::{Event, Found, Link, LinkError, Tag};
+
+        cx.update(gpui_component::init);
+        let store = cx.new(|_| {
+            let mut store = Store::new(std::path::PathBuf::from("/x"), Link::detached());
+            let found = Found {
+                sid: "s1".into(),
+                session: "a".into(),
+                model: "p:m".into(),
+                pid: 1,
+                access: haest::wire::Access::Command,
+                started_ms: 1,
+            };
+            store.apply(Event::Sessions(vec![found.clone()]));
+            store.apply(Event::Attached {
+                sid: "s1".into(),
+                found,
+            });
+            store.select("s1");
+            store
+        });
+        let open: OpenApprovals = std::rc::Rc::new(|_, _| {});
+        let window = cx.add_window(|window, cx| MainWindow::new(store.clone(), open, window, cx));
+        store.update(cx, |s, cx| {
+            for sent in [2, 1] {
+                let tag = Tag::Turn {
+                    sent,
+                    text: format!("typed {sent}"),
+                };
+                let why = "stopped".into();
+                let (sid, result) = ("s1".into(), Err(LinkError::Unread { why }));
+                s.apply(Event::Reply { sid, tag, result });
+            }
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let text = window
+            .update(cx, |w, _, cx| w.composer.read(cx).value().to_string())
+            .unwrap();
+        assert_eq!(text, "typed 1\n\ntyped 2");
+    }
+
     /// T57 B8, G1: texts the stop gave back in replies of their own go into
     /// the composer in the order they were sent, whichever came back first,
     /// in front of a draft in more than one byte a character, and what was

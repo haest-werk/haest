@@ -74,8 +74,10 @@ async fn prompting(
     untaken: &mut Option<String>,
 ) -> anyhow::Result<Hold> {
     let mut questions = anvil::questions(session).await?;
+    // The lines given back to the prompt so far ([`handle`]).
+    let mut given = 0;
     let mut go_on = match first {
-        Some(p) => handle(session, ui, prompt, &p, ui.stops()).await?,
+        Some(p) => handle(session, ui, prompt, &p, ui.stops(), &mut given).await?,
         None => true,
     };
     let mut guard = QuitGuard::default();
@@ -159,7 +161,7 @@ async fn prompting(
                 prompt.remember(&line);
                 // What arrived while the prompt was open came first.
                 session.idle().await;
-                let go_on = handle(session, ui, prompt, &line, stops).await?;
+                let go_on = handle(session, ui, prompt, &line, stops, &mut given).await?;
                 *untaken = None;
                 go_on
             }

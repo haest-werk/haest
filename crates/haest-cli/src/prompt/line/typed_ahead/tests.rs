@@ -16,3 +16,14 @@ fn a_paste_keeps_its_line_ends_and_other_keys_escapes_are_left_out() {
     let typed = b"see \x1b[200~a\nb\x1b[201~ here\nx\x1b[Ay\x1bz\x01!";
     assert_eq!(text(typed), "see a\nb here\n\nxy!");
 }
+
+/// Round 2 UI N1: a lone Esc is no text, and takes nothing after it with
+/// it: the line end after it still ends the line. An Alt key (Esc and a
+/// key) is left out whole.
+#[test]
+fn a_lone_esc_takes_nothing_after_it() {
+    assert_eq!(text(b"one\x1b\ntwo"), "one\n\ntwo");
+    assert_eq!(text(b"one\x1b"), "one");
+    assert_eq!(text(b"a\x1bbc"), "ac");
+    assert_eq!(text(b"x\x1b\x1b[Ay"), "xy");
+}

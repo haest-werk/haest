@@ -7,6 +7,8 @@ mod asking;
 
 use std::{collections::VecDeque, io, path::PathBuf, time::Instant};
 
+use haest::wire::GivenBack;
+
 use tokio::sync::{mpsc::UnboundedReceiver, oneshot};
 
 pub(super) use self::asking::Asking;
@@ -241,7 +243,7 @@ impl<S: Screen> App<S> {
             }
             Typed::Interrupted | Typed::Eof => true,
         });
-        self.composer.put_back(&lines.join("\n\n"));
+        self.composer.put_back(&lines.join(GivenBack::BETWEEN));
     }
 
     /// `typed` to the prompt waiting on `tx` (the renderer draws a line

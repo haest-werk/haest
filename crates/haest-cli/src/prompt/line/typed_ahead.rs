@@ -18,6 +18,8 @@
 
 use std::{io, io::IsTerminal, os::fd::RawFd, sync::Arc, time::Duration};
 
+use haest::wire::GivenBack;
+
 use super::{Kept, typed_ahead_into};
 use crate::{
     modes,
@@ -97,26 +99,31 @@ fn waiting(fd: RawFd) -> io::Result<Vec<u8>> {
 /// is text.
 fn text(bytes: &[u8]) -> String {
     let typed = String::from_utf8_lossy(bytes);
-    let mut lines = vec![String::new()];
+    let (mut lines, mut line) = (Vec::new(), String::new());
     let mut pasting = false;
-    let mut chars = typed.chars();
+    let mut chars = typed.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
-            // A control sequence, or an Alt key: ESC and the key.
-            '\x1b' if chars.next() == Some('[') => match sequence(&mut chars).as_str() {
+            // A control sequence: ESC [, its parameters, its final byte.
+            '\x1b' if chars.next_if_eq(&'[').is_some() => match sequence(&mut chars).as_str() {
                 "200~" => pasting = true,
                 "201~" => pasting = false,
                 _ => {}
             },
-            '\x1b' => {}
-            '\n' | '\r' if !pasting => lines.push(String::new()),
-            '\n' | '\r' => lines.last_mut().unwrap().push('\n'),
+            // An Alt key: ESC and the key, neither of them text. A lone Esc
+            // takes nothing after it (a line end, another escape).
+            '\x1b' => {
+                chars.next_if(|c| !c.is_control());
+            }
+            '\n' | '\r' if !pasting => lines.push(std::mem::take(&mut line)),
+            '\n' | '\r' => line.push('\n'),
             c if c.is_control() && c != '\t' => {}
-            c => lines.last_mut().unwrap().push(c),
+            c => line.push(c),
         }
     }
+    lines.push(line);
     lines.retain(|line| !line.trim().is_empty());
-    lines.join("\n\n")
+    lines.join(GivenBack::BETWEEN)
 }
 
 /// The rest of a control sequence after its `ESC [`, taken from `chars`:

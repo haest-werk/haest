@@ -81,3 +81,23 @@ fn a_line_given_as_the_read_is_withdrawn_then_stopped_goes_back_unrun() {
         assert_eq!(next.try_recv().unwrap(), back, "{stop:?}");
     }
 }
+
+/// Round 2 UI N5: a stop in an earlier turn does not count against a later
+/// read: a line given to that read just before it was withdrawn, with no
+/// stop since it opened, is still the next read's, never put back.
+#[test]
+fn a_stop_before_the_read_opened_leaves_its_line_the_next_reads() {
+    let mut app = app(40, 10);
+    typed(&mut app, "earlier");
+    enter(&mut app);
+    let act = key(&mut app, KeyCode::Char('c'), KeyModifiers::CONTROL);
+    assert_eq!(act, Act::Interrupt, "an earlier turn stopped");
+    let _ = app.composer.take();
+    let line = read(&mut app);
+    typed(&mut app, "first");
+    enter(&mut app);
+    withdraw(&mut app, line);
+    let mut next = read(&mut app);
+    assert_eq!(next.try_recv().unwrap(), Typed::Line("first".into()));
+    assert!(app.composer.is_empty(), "nothing put back");
+}

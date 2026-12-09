@@ -185,7 +185,7 @@ fn a_read_kept_reading_raises_nothing() {
 /// that left it.
 #[tokio::test]
 async fn text_given_back_opens_the_next_read_in_front_of_what_was_kept() {
-    let prompt = LinePrompt::new(None, false).unwrap();
+    let prompt = LinePrompt::new(None, false, None).unwrap();
     prompt.give_back(1, "typed before");
     let kept = prompt.kept.lock().unwrap().clone();
     assert_eq!(kept, Some(("typed before".into(), 12)));
@@ -202,7 +202,7 @@ async fn text_given_back_opens_the_next_read_in_front_of_what_was_kept() {
 #[tokio::test]
 async fn texts_given_back_one_by_one_keep_the_order_sent() {
     for back in [[(1, "A"), (2, "B")], [(2, "B"), (1, "A")]] {
-        let prompt = LinePrompt::new(None, false).unwrap();
+        let prompt = LinePrompt::new(None, false, None).unwrap();
         *prompt.kept.lock().unwrap() = Some(("draft".into(), 2));
         for (sent, text) in back {
             prompt.give_back(sent, text);
@@ -222,7 +222,7 @@ async fn texts_given_back_one_by_one_keep_the_order_sent() {
 /// back unread goes in front of both, as it was sent first.
 #[tokio::test]
 async fn lines_typed_ahead_open_the_next_read_after_what_was_kept() {
-    let prompt = LinePrompt::new(None, false).unwrap();
+    let prompt = LinePrompt::new(None, false, None).unwrap();
     typed_ahead_into(&prompt.kept, "ahead");
     let kept = prompt.kept.lock().unwrap().clone();
     assert_eq!(kept, Some(("ahead".into(), 5)));
