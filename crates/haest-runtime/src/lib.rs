@@ -131,14 +131,29 @@
 //! use haest_runtime::{Runtime, Ui};
 //!
 //! /// A turn the human started, then every turn waiting in the inbox; a turn
-//! /// that ended in an error or on a cap says why.
-//! async fn human<U: Ui>(rt: &mut Runtime<U>, text: &str) {
+//! /// that ended in an error or on a cap says why. A text no turn read comes
+//! /// back (`input_unread`): the human's, to put back on the input line; a
+//! /// waiting turn's, run once more unless the human stopped it.
+//! async fn human<U: Ui>(rt: &mut Runtime<U>, text: &str) -> Option<String> {
 //!     let mut show = |event: LoopEvent| println!("{event:?}");
-//!     say_why(&rt.human_turn(text, &mut show).await);
+//!     let end = rt.human_turn(text, &mut show).await;
+//!     say_why(&end);
+//!     if end.input_unread {
+//!         return Some(text.to_string());
+//!     }
 //!     // None: nothing waits, or the gate holds it until the human writes again.
 //!     while let Some(text) = rt.next_agent_turn() {
-//!         say_why(&rt.run(&text, &mut show).await);
+//!         let mut end = rt.run(&text, &mut show).await;
+//!         if end.input_unread && !rt.agent().control().interrupted() {
+//!             end = rt.run(&text, &mut show).await;
+//!         }
+//!         say_why(&end);
+//!         if end.input_unread {
+//!             eprintln!("not run: {text}");
+//!             break;
+//!         }
 //!     }
+//!     None
 //! }
 //!
 //! /// A failure is what failed; a cap's stop text says itself that the turn

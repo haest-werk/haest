@@ -1215,8 +1215,9 @@ below).
 - haest-runtime: with durable turns on, the input a stop kept from running
   was dropped, and with it what the gate had held for it. The input comes
   back unread (`TurnOutcome::input_unread`): a session gives it back to its
-  sender (`unread`, Breaking changes); what the gate held goes back on the
-  control and runs next.
+  sender (`unread`, Breaking changes); what the gate held is held again as
+  it was, the count of turns in a row with it, and rides in with the
+  human's next turn.
 - haest-runtime: with durable turns on, a stop that came while the end of
   a turn's wait was written (the human typed before its event came) was
   lost: the turn went on and read the input. The stop now holds for the

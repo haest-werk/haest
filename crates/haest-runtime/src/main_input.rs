@@ -12,7 +12,7 @@ use haest_tools::Held;
 /// the caller's own text is the caller's again, and what the gate held is
 /// the gate's again as it was ([`held`](Self::held)), never a turn of its
 /// own.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) struct MainInput {
     parts: Vec<String>,
     /// What the gate held, as it took it: what rides in with the caller's

@@ -340,7 +340,9 @@ impl Durable {
         };
         if let Some(key) = goes_on {
             let run = agent.resume_durable(&key, sink).await;
-            let resumed = self.ended(&key, run, &control).await;
+            // Waiting again, it is not said: `input` ends that wait now.
+            let ends_it = !text.is_empty() && !control.interrupted();
+            let resumed = self.ended(&key, run, &control, !ends_it).await;
             // It waits again: `input` ends that wait, as any wait not over.
             // Handed back to run next instead, a wait already due again
             // then would go on and wait again, each turn, for good.
@@ -364,7 +366,7 @@ impl Durable {
         // was given is a gap the file's numbering steps over.
         let key = self.session.next_key();
         let run = agent.run_durable(&key, &text, sink).await;
-        self.ended(&key, run, &control).await
+        self.ended(&key, run, &control, true).await
     }
 
     /// `waiting`'s wait ended early by `input` (non-empty): its end
@@ -400,7 +402,7 @@ impl Durable {
         self.disarm();
         let steered = input.steer(&control);
         let run = agent.resume_durable(&waiting.run, sink).await;
-        let mut end = self.ended(&waiting.run, run, &control).await;
+        let mut end = self.ended(&waiting.run, run, &control, true).await;
         // A turn takes what is queued at its next step, all of it as one
         // message: still queued, none of it was read.
         if steered.withdraw(&control) {
@@ -410,12 +412,13 @@ impl Durable {
     }
 
     /// The run `key` ended so: as a turn's ending. One that waits is
-    /// armed, and the human told what it waits for.
+    /// armed, and the human told what it waits for when `tell`.
     async fn ended(
         &mut self,
         key: &RunKey,
         run: Result<RunOutcome, RunError>,
         control: &AgentControl,
+        tell: bool,
     ) -> TurnOutcome {
         let end = outcome(run, &self.hooks);
         self.stopped_open = match end.stop_reason {
@@ -444,8 +447,10 @@ impl Durable {
         }
         match self.session.waits(key).await {
             Ok(Some(waiting)) => {
-                let says = waiting.says(now_ms());
-                self.hooks.info(&format!("Waiting {says}."));
+                if tell {
+                    let says = waiting.says(now_ms());
+                    self.hooks.info(&format!("Waiting {says}."));
+                }
                 self.arm(false);
             }
             Ok(None) => {}

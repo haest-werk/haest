@@ -258,12 +258,17 @@ impl<U> Runtime<U> {
     /// durable run kept in the session file. A turn a resumed session
     /// stopped part way in ([`unfinished_turn`](Self::unfinished_turn)), or
     /// one whose wait is over, goes on first, then `input` runs as a turn of
-    /// its own: none when it is empty, when that turn ended aborted or waits
-    /// again, or when the human stopped it
+    /// its own; when that turn waits again, `input` ends that wait and is
+    /// steered into it, as into a turn whose wait is not over. `input` does
+    /// not run when it is empty, when that turn ended aborted, or when the
+    /// human stopped it
     /// ([`AgentControl::interrupted`](haest_core::AgentControl::interrupted)),
-    /// whatever it ended on. The ending returned is then that turn's, and
-    /// says `input` was never read ([`TurnOutcome::input_unread`]): it is
-    /// the caller's again, nothing keeps it.
+    /// whatever it ended on; nor when, steered into a turn that waited, that
+    /// turn ended before it read it with no stop (its resume failed, a hook
+    /// ended it, the time cap, the wait's end could not be written). The
+    /// ending returned is then that turn's, and says `input` was never read
+    /// ([`TurnOutcome::input_unread`]): it is the caller's again, nothing
+    /// keeps it.
     ///
     /// The whole call is one busy period ([`AgentControl::busy`](haest_core::AgentControl::busy)):
     /// a stop anywhere in it, between the turn that goes on and `input`'s

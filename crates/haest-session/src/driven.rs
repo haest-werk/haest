@@ -165,8 +165,10 @@ pub trait Driven: Send + 'static {
     /// ([`Control::Interrupt`](crate::Control::Interrupt)) a person's input
     /// goes back to its sender ([`SessionError::Unread`](crate::SessionError::Unread));
     /// otherwise the driver runs it next, a person's as theirs, rewritten
-    /// once, another program's through the gate again, and its callers hear
-    /// the turn that read it.
+    /// once, another program's as it is (it passed the gate once), and its
+    /// callers hear the turn that read it. It runs again once only: left
+    /// unread a second time, a person's goes back to its sender, and
+    /// another program's callers hear that turn's end.
     async fn run(&mut self, input: &str, sink: &mut dyn EventSink) -> TurnOutcome;
 
     /// What every person's input goes through before the model reads it,

@@ -325,25 +325,47 @@ async fn a_stop_of_a_woken_turn_that_failed_keeps_the_input_from_running() {
 /// Round 3 N7: a turn waits for an event, the event comes, and the human
 /// types before the turn went on: it goes on first, and waits again. The
 /// input ends that wait as it ends any wait not over (steered in), so the
-/// turn reads it. Handed back to run next instead, a wait already due
-/// again by then would go on and wait again, each turn, forever.
+/// turn reads it, and the human is not told it waits again (round 4 N5).
+/// Handed back to run next instead, a wait already due again by then would
+/// go on and wait again, each turn, forever. Stopped as it ends waiting
+/// again, the input comes back unread and the new wait stays: the stop is
+/// no message ending it (round 4 N5).
 #[tokio::test]
 async fn a_woken_turn_that_waits_again_reads_the_input() {
-    let fs = Arc::new(MemFs::new());
-    let go = json!({"event": "go", "reason": "the go"});
-    let again = json!({"event": "again", "reason": "the next"});
-    let model = ScriptedProvider::new([
-        tool_answer(&[("w1", "Wait", go)]),
-        tool_answer(&[("w2", "Wait", again)]),
-        text_answer("read it"),
-    ]);
-    let mut rt = waits::built(&fs, waits::durable(), &model, Resume::New).await;
-    waits::turn_that_waits(&mut rt).await;
-    rt.wake("go", Value::Null).await.unwrap();
-    let end = rt.human_turn(INPUT, &mut |_: LoopEvent| {}).await;
-    assert!(reached(&model, INPUT), "{end:?}");
-    assert!(!given_back(&rt, &end), "{end:?}");
-    assert_eq!(end.stop_reason, StopReason::EndTurn, "{end:?}");
+    for stopped in [false, true] {
+        let fs = Arc::new(MemFs::new());
+        let go = json!({"event": "go", "reason": "the go"});
+        let again = json!({"event": "again", "reason": "the next"});
+        let model = ScriptedProvider::new([
+            tool_answer(&[("w1", "Wait", go)]),
+            tool_answer(&[("w2", "Wait", again)]),
+            text_answer("read it"),
+        ]);
+        let mut rt = waits::built(&fs, waits::durable(), &model, Resume::New).await;
+        waits::turn_that_waits(&mut rt).await;
+        rt.wake("go", Value::Null).await.unwrap();
+        let stop = if stopped {
+            Stop::AsTheTurnEnds
+        } else {
+            Stop::No
+        };
+        let mut sink = stopping(rt.agent().control(), stop);
+        let end = rt.human_turn(INPUT, &mut sink).await;
+        rt.hooks().flush().await;
+        let case = format!("stopped {stopped}: {end:?}");
+        assert_eq!(reached(&model, INPUT), !stopped, "{case}");
+        assert_eq!(given_back(&rt, &end), stopped, "{case}");
+        let waits_for = rt.waiting().and_then(|w| w.event.clone());
+        if stopped {
+            assert_eq!(waits_for.as_deref(), Some("again"), "{case}");
+        } else {
+            assert_eq!(end.stop_reason, StopReason::EndTurn, "{case}");
+            assert_eq!(waits_for, None, "{case}");
+            let said = rt.ui().infos();
+            let waiting = said.iter().filter(|l| l.starts_with("Waiting")).count();
+            assert_eq!(waiting, 1, "only the first wait is told: {said:?}");
+        }
+    }
 }
 
 /// What lands while the wait's end is written, in [`a_stop_while_the_waits_end_is_written_keeps_the_input_from_running`].
