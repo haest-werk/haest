@@ -184,3 +184,100 @@ async fn steering_read_in_place_of_the_nudge_spends_no_retry() {
         if a.content == b.content && a.content.contains(END_TURN))
     );
 }
+
+/// A host that stops the turn while the media of the steered `STEER` loads
+/// (a link it fetches), then returns normally.
+#[derive(Default)]
+struct StopsWhileLoading {
+    control: OnceLock<AgentControl>,
+}
+
+const STEER: &str = "see https://example.com";
+
+#[async_trait]
+impl AgentHooks for StopsWhileLoading {
+    async fn attach_media(
+        &self,
+        text: &str,
+        _: &CancellationToken,
+    ) -> (Vec<crate::messages::MediaPart>, Vec<String>) {
+        if text == STEER {
+            self.control.get().expect("set before the turn ran").abort();
+        }
+        (Vec::new(), Vec::new())
+    }
+}
+
+/// T68 review 2, B1: the person stops the turn while the steering's media
+/// loads at the explicit end (T57's twin of this test goes through
+/// `after_tools`; this one pins the `at_explicit_end` call site). The
+/// steering goes back to the queue; it never lands as a message the model
+/// does not answer.
+#[tokio::test]
+async fn a_stop_while_steering_loads_at_the_end_leaves_it_queued() {
+    let p = ScriptedProvider::new([
+        end_call("end", EndTurnStatus::Complete),
+        text_answer("never asked"),
+    ]);
+    let mut agent = with_policy(&p, true);
+    let host = Arc::new(StopsWhileLoading::default());
+    agent.map_deps(|d| d.with_hooks(host.clone()));
+    let control = agent.control();
+    host.control.set(control.clone()).unwrap();
+    let mut first = true;
+    let end = agent
+        .run("go", &mut |ev| {
+            if first && matches!(ev, LoopEvent::Assistant { .. }) {
+                first = false;
+                control.steer(STEER);
+            }
+        })
+        .await;
+
+    assert_eq!(end.stop_reason, StopReason::Aborted);
+    assert_eq!(p.requests().len(), 1);
+    assert_eq!(roles(agent.history()), ["user", "assistant", "tool"]);
+    assert_eq!(agent.control().take_queued().as_deref(), Some(STEER));
+}
+
+/// T68 merge review N3: a host's suspend while the sole EndTurn runs is not
+/// the person's stop. The step still reaches its boundary, so steering queued
+/// by then lands after the result before the turn ends.
+#[tokio::test]
+async fn a_suspend_during_the_end_lands_steering_after_the_result() {
+    let control = Arc::new(OnceLock::<AgentControl>::new());
+    let suspends = control.clone();
+    let end_tool = FnTool::arc(END_TURN, true, move |_, _| {
+        let control = suspends.get().expect("set before the turn ran").clone();
+        async move {
+            control.steer("one more thing");
+            control.suspend();
+            Ok(ToolOutput::text("complete"))
+        }
+    });
+    let p = ScriptedProvider::new([
+        end_call("end", EndTurnStatus::Complete),
+        text_answer("never asked"),
+    ]);
+    let (mut agent, _) = agent_with(
+        &p,
+        Opts {
+            explicit_end_turn: true,
+            tools: Some(vec![end_tool]),
+            ..Default::default()
+        },
+    );
+    control.set(agent.control()).unwrap();
+
+    let end = agent.run("go", &mut Vec::new()).await;
+
+    assert_eq!(end.stop_reason, StopReason::Aborted);
+    assert_eq!(p.requests().len(), 1);
+    assert_eq!(
+        roles(agent.history()),
+        ["user", "assistant", "tool", "user"]
+    );
+    assert!(matches!(agent.history().last(),
+        Some(Message::User(u)) if u.content == "one more thing"));
+    assert_eq!(agent.control().take_queued(), None);
+}
