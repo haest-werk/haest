@@ -38,18 +38,13 @@ pub(super) fn unread(waiter: Option<Waiter>) {
 
 /// The person's inputs that wait for a turn of their own (`queue`), or
 /// behind a change (`deferred`), are given back; true when there was one.
+/// Only for a stop read while a turn runs: then `deferred` holds what came
+/// before it.
 pub(super) fn give_back_waiting<D>(
     queue: &mut VecDeque<(Input, Vec<Waiter>)>,
     deferred: &mut VecDeque<Command<D>>,
 ) -> bool {
-    let before = queue.len() + deferred.len();
-    queue.retain_mut(|(input, waiters)| {
-        let human = input.origin == Origin::Human;
-        if human {
-            waiters.drain(..).for_each(|w| unread(Some(w)));
-        }
-        !human
-    });
+    let before = deferred.len();
     deferred.retain_mut(|cmd| match cmd {
         Command::Submit { input, done } if input.origin == Origin::Human => {
             unread(done.take());
@@ -57,16 +52,31 @@ pub(super) fn give_back_waiting<D>(
         }
         _ => true,
     });
-    queue.len() + deferred.len() < before
+    give_back_queued(queue) | (deferred.len() < before)
+}
+
+/// The person's inputs that wait for a turn of their own are given back;
+/// true when there was one.
+fn give_back_queued(queue: &mut VecDeque<(Input, Vec<Waiter>)>) -> bool {
+    let before = queue.len();
+    queue.retain_mut(|(input, waiters)| {
+        let human = input.origin == Origin::Human;
+        if human {
+            waiters.drain(..).for_each(|w| unread(Some(w)));
+        }
+        !human
+    });
+    queue.len() < before
 }
 
 impl<D: Driven> Driver<D> {
     /// The person's stop while no turn runs: what waits of theirs is given
     /// back, what the last turn left of theirs included, and the stream
-    /// says what waits now.
+    /// says what waits now. `deferred` is not touched: between turns it
+    /// holds only what was sent after the stop, which runs.
     pub(super) fn stop_between(&mut self) {
         let control = self.driven.control();
-        let mut given = give_back_waiting(&mut self.queue, &mut self.deferred);
+        let mut given = give_back_queued(&mut self.queue);
         if let Some(left) = &mut self.leftover {
             given |= give_back_left(&control, left);
         }

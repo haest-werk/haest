@@ -140,6 +140,40 @@ async fn a_stop_sent_before_the_turn_began_gives_its_input_back() {
     }
 }
 
+/// Round 2 C-B1: input sent, a stop, then more input, all before the
+/// driver took any of them: the stop gives back what was sent before it
+/// and nothing after. The later input runs. Without the stop both run.
+#[tokio::test]
+async fn a_stop_gives_back_only_what_came_before_it() {
+    for esc in BOTH {
+        let model = answers(&["answered", "answered again"]);
+        let session = start(Recorded::new(agent(&model, Tools::new()), 5), hub());
+        let before = session.send_input(Input::human("before")).unwrap();
+        // Both reach the driver in one batch: the stop's command is sent on
+        // its first poll, the later input right after, before the driver runs.
+        let (stopped, after) = within(async {
+            tokio::join!(
+                async {
+                    match esc {
+                        Esc::Pressed => session.control(Control::Interrupt).await,
+                        Esc::Not => Ok(()),
+                    }
+                },
+                async { session.send_input(Input::human("after")).unwrap() },
+            )
+        })
+        .await;
+        stopped.unwrap();
+        let before = within(before).await;
+        assert!(given_back(esc, &before), "{esc:?}: {before:?}");
+        let after = within(after).await.unwrap();
+        assert_eq!(after.stop_reason, StopReason::EndTurn, "{esc:?}: {after:?}");
+        assert!(read(&model, "after"), "{esc:?}: the later input ran");
+        assert_eq!(read(&model, "before"), esc == Esc::Not, "{esc:?}");
+        session.close().await;
+    }
+}
+
 /// B3: the person's steer is still being rewritten (its rewrite has not
 /// answered), and another program's input comes after it. The stop gives
 /// the person's back and drops its rewrite: the program's goes in after
