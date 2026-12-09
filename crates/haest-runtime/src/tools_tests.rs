@@ -46,7 +46,6 @@ async fn explicit_end_turn_is_offered_to_main_and_subagents_independent_of_tools
         )
         .await
         .unwrap();
-        assert_eq!(runtime.agent().explicit_end_turn(), enabled);
         let _ = runtime.run("hello", &mut Vec::new()).await;
         let _ = runtime
             .subagents()

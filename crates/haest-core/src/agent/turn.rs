@@ -73,6 +73,10 @@ pub(super) struct Turn<'s> {
     pub(super) waiting: bool,
     /// Text-only answers sent back under the explicit-end policy so far.
     explicit_end_retries: u8,
+    /// The latest model request offered the model `EndTurn`: the policy is
+    /// judged on what the model was shown, not on what the tool source holds
+    /// by the time the answer is read.
+    end_offered: bool,
 }
 
 impl<'s> Turn<'s> {
@@ -92,6 +96,7 @@ impl<'s> Turn<'s> {
             refused_by: None,
             waiting: false,
             explicit_end_retries: 0,
+            end_offered: false,
         }
     }
 
@@ -264,21 +269,27 @@ impl Agent {
                 return None;
             }
             let mut ended = TurnOutcome::new(answer.stop_reason);
-            ended.ended_without_end_turn = self.explicit_end()
+            ended.ended_without_end_turn = self.explicit_end_turn
+                && t.end_offered
+                && answer.stop_reason == StopReason::EndTurn
                 && t.explicit_end_retries >= EXPLICIT_END_RETRIES
                 && t.guard.winding().is_none();
             return self.at_turn_end(ended, t).await;
         }
-        if self.explicit_end()
+        if self.explicit_end_turn
+            && t.end_offered
             && let [end] = calls.as_slice()
             && end.name == END_TURN
         {
             return self.at_explicit_end(end.clone(), t).await;
         }
-        if self.explicit_end() && calls.iter().any(|c| c.name == END_TURN) {
-            let at = calls.iter().position(|c| c.name == END_TURN).unwrap();
+        if self.explicit_end_turn && t.end_offered && calls.iter().any(|c| c.name == END_TURN) {
             let replacing = Replacement {
-                call_id: calls[at].id.clone(),
+                call_ids: calls
+                    .iter()
+                    .filter(|c| c.name == END_TURN)
+                    .map(|c| c.id.clone())
+                    .collect(),
                 output: ToolOutput::error(MIXED_END_TURN),
             };
             self.run_tools_replacing(&[], &calls, &replacing, t).await;
@@ -291,24 +302,23 @@ impl Agent {
         self.tools_then_boundary(&[], &calls, t).await
     }
 
-    /// Whether the explicit-end policy holds: the host asked for it AND the
-    /// model is offered `EndTurn`. A policy with no tool to end with would
-    /// bounce every turn for a call the model cannot make.
-    pub(super) fn explicit_end(&self) -> bool {
-        self.explicit_end_turn
-            && self
-                .deps
-                .tools()
-                .tools()
-                .iter()
-                .any(|t| t.name() == END_TURN)
+    /// Whether the tool source offers `EndTurn` now. A policy with no tool to
+    /// end with would bounce every turn for a call the model cannot make; a
+    /// running turn judges it on its last request instead
+    /// (`Turn::end_offered`), a resume before any request on this.
+    pub(super) fn end_turn_offered(&self) -> bool {
+        self.deps
+            .tools()
+            .tools()
+            .iter()
+            .any(|t| t.name() == END_TURN)
     }
 
     /// A text-only answer under the explicit-end policy: send it back with the
     /// fixed nudge while the turn has retries left, unless it ended as a
     /// refusal, was cut, or is winding down. Returns whether the turn goes on.
     fn bounce_without_end_turn(&mut self, answer: &AssistantMessage, t: &mut Turn<'_>) -> bool {
-        if !self.explicit_end()
+        if !(self.explicit_end_turn && t.end_offered)
             || t.cut.is_cancelled()
             || t.guard.winding().is_some()
             || answer.stop_reason != StopReason::EndTurn
@@ -352,13 +362,18 @@ impl Agent {
             .get("status")
             .and_then(|v| v.as_str())
             .and_then(|s| s.parse().ok());
-        let mut outcome = TurnOutcome {
+        let outcome = TurnOutcome {
             end_status: status,
+            wound_down: t.guard.winding(),
             ..TurnOutcome::new(StopReason::EndTurn)
         };
         let cancel = t.cut.clone();
         let hooks = self.deps.shared().hooks().clone();
+        // The call is open while the host is asked: a compaction it runs
+        // must keep it open, not answer it as interrupted.
+        let was_held = std::mem::replace(&mut self.holds_open, true);
         let ran = hooks.before_turn_end(self, &outcome, &cancel).await;
+        self.holds_open = was_held;
         let spent = self.take_side_spend();
         let next = match settle(ran, &spent, t) {
             Err(end) => {
@@ -380,7 +395,6 @@ impl Agent {
             }
             Ok(next) => next,
         };
-        outcome.wound_down = t.guard.winding();
         self.land(
             Answer {
                 call,
@@ -416,6 +430,7 @@ impl Agent {
             t.refused_by = too_big.limit;
             return refuse(resolved.model(), &too_big.text, t);
         }
+        t.end_offered = req.sent_tools().iter().any(|tool| tool.name == END_TURN);
         t.sink.emit(LoopEvent::ModelStart {
             provider: resolved.provider().id().to_string(),
             model: resolved.model().to_string(),

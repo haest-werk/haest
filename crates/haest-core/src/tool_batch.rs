@@ -60,8 +60,8 @@ fn room_share(room: Option<u64>, batch_size: usize) -> Option<u64> {
 /// rejection of an `EndTurn` that was not the answer's only call.
 #[derive(Debug, Clone)]
 pub(crate) struct Replacement {
-    /// The call to answer without running.
-    pub(crate) call_id: String,
+    /// The calls to answer without running.
+    pub(crate) call_ids: Vec<String>,
     /// What it is answered with.
     pub(crate) output: ToolOutput,
 }
@@ -149,7 +149,7 @@ pub(crate) async fn run_tool_batches(
                 ctx.tool_call_id = Some(call.id.clone());
                 async move {
                     let output = match replacing {
-                        Some(r) if r.call_id == call.id => r.output.clone(),
+                        Some(r) if r.call_ids.contains(&call.id) => r.output.clone(),
                         _ => run_call(tools, call, &ctx).await,
                     };
                     (call, output, started.elapsed().as_millis() as u64)

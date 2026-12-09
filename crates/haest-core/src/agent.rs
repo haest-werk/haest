@@ -259,11 +259,6 @@ impl Agent {
         }
     }
 
-    /// Whether the host opted this agent into the `EndTurn` policy.
-    pub fn explicit_end_turn(&self) -> bool {
-        self.explicit_end_turn
-    }
-
     /// Of the context the last model call filled, about how much the system
     /// prompt and the tool definitions took: estimated on that request as
     /// it went out, scaled by how it measured. None before this agent's

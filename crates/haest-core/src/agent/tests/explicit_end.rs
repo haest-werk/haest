@@ -4,8 +4,8 @@ use std::sync::Mutex;
 
 use super::*;
 use crate::{
-    EndTurnStatus, ToolError, messages::AssistantMessage, threshold::Thresholds, tool::ToolOutput,
-    wind_down::WindDown,
+    END_TURN, EndTurnStatus, ToolError, messages::AssistantMessage, threshold::Thresholds,
+    tool::ToolOutput, wind_down::WindDown,
 };
 
 fn end_call(id: &str, status: EndTurnStatus) -> AssistantMessage {
@@ -304,4 +304,78 @@ async fn the_policy_without_an_end_turn_tool_is_the_implicit_end() {
 
     assert_eq!(end, TurnOutcome::new(StopReason::EndTurn));
     assert_eq!(p.requests().len(), 1);
+}
+
+/// T78 review 2, B1: a `before_turn_end` hook that compacts answers the
+/// history's open calls (`answer_dropped_calls`). The sole EndTurn is open
+/// while the host is asked, so exactly one result lands for it: the real one.
+#[tokio::test]
+async fn a_hook_that_repairs_history_does_not_answer_the_open_end_turn_twice() {
+    struct Repairs;
+    #[async_trait]
+    impl AgentHooks for Repairs {
+        async fn before_turn_end(
+            &self,
+            agent: &mut Agent,
+            _: &TurnOutcome,
+            _: &CancellationToken,
+        ) -> Result<Option<String>, crate::error::BoxError> {
+            agent.answer_dropped_calls();
+            Ok(None)
+        }
+    }
+    let p = ScriptedProvider::new([end_call("end", EndTurnStatus::Complete)]);
+    let mut agent = with_policy(&p, true);
+    agent.map_deps(|d| d.with_hooks(Repairs));
+
+    let end = agent.run("go", &mut Vec::new()).await;
+
+    assert_eq!(end.end_status, Some(EndTurnStatus::Complete));
+    assert_eq!(roles(agent.history()), ["user", "assistant", "tool"]);
+    let Some(Message::Tool(result)) = agent.history().last() else {
+        panic!("the call has a result");
+    };
+    assert_eq!(result.content, "complete");
+}
+
+/// T78 review 2, B3: every EndTurn of a mixed batch is rejected, not just
+/// the first.
+#[tokio::test]
+async fn two_end_turns_in_a_mixed_batch_are_both_rejected() {
+    let p = ScriptedProvider::new([
+        tool_answer(&[
+            ("a", END_TURN, json!({"status": "complete"})),
+            ("read", "Read", json!({})),
+            ("b", END_TURN, json!({"status": "complete"})),
+        ]),
+        end_call("end", EndTurnStatus::Complete),
+    ]);
+    let mut agent = with_policy(&p, true);
+
+    let end = agent.run("go", &mut Vec::new()).await;
+
+    assert_eq!(end.end_status, Some(EndTurnStatus::Complete));
+    let sent = &p.requests()[1].messages;
+    let errors: Vec<_> = sent
+        .iter()
+        .filter_map(|m| match m {
+            Message::Tool(r) if r.is_error => Some(r.tool_call_id.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(errors, ["a", "b"]);
+}
+
+/// T78 review 2, B5: a refusal after two nudges is not an implicit end.
+#[tokio::test]
+async fn a_refusal_after_two_nudges_is_not_flagged_as_ended_without_end_turn() {
+    let mut refused = text_answer("no");
+    refused.stop_reason = StopReason::Refusal;
+    let p = ScriptedProvider::new([text_answer("a"), text_answer("b"), refused]);
+    let mut agent = with_policy(&p, true);
+
+    let end = agent.run("go", &mut Vec::new()).await;
+
+    assert_eq!(end.stop_reason, StopReason::Refusal);
+    assert!(!end.ended_without_end_turn);
 }

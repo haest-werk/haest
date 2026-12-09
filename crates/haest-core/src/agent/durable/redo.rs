@@ -59,7 +59,8 @@ impl Agent {
             // A sole EndTurn's result landed, then the run stopped before
             // its end. The hook already saw the answer before that result
             // landed, so finishing needs no hook and no model call.
-            if self.explicit_end()
+            if self.explicit_end_turn
+                && self.end_turn_offered()
                 && let Some(end) = self.replayed_explicit_end()
             {
                 return Some(end);
