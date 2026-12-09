@@ -5,7 +5,11 @@
 //! the command keeps running and the call returns at once ([`crate::jobs`]);
 //! BashOutput and KillShell ([`crate::bash_jobs`]) read and stop it.
 
+mod options;
 mod shell;
+mod wait;
+
+pub use options::BashOptions;
 
 use std::time::Duration;
 
@@ -21,8 +25,8 @@ use haest_core::{
 use serde_json::{Value, json};
 
 use crate::{
-    canonical::pick,
-    jobs::{JobHub, JobRecord, NewJob},
+    canonical::{SHELL_COMMAND, pick},
+    jobs::{JobHub, JobRecord, NewJob, told_while},
 };
 use shell::{run_now, shell_schema};
 
@@ -33,74 +37,6 @@ pub const BASH_TIMEOUT: Duration = Duration::from_secs(120);
 /// The most a Bash call may ask for, unless
 /// [`BashOptions::with_max_timeout`] sets another: ten minutes.
 pub const BASH_MAX_TIMEOUT: Duration = Duration::from_secs(600);
-
-/// What a host sets on the Bash tool.
-///
-/// The default: a [`BASH_TIMEOUT`] timeout, [`BASH_MAX_TIMEOUT`] at most, no
-/// background jobs. haest-runtime sets both from haest's `[timeouts] bash`
-/// and `bash_max`.
-///
-/// ```
-/// use std::time::Duration;
-///
-/// use haest_tools::{BashOptions, BashTool, JobHub, NoInbox};
-///
-/// let jobs = JobHub::new(NoInbox);
-/// let bash = BashTool::new(
-///     BashOptions::default()
-///         .with_default_timeout(Duration::from_secs(30))
-///         .with_jobs(jobs.clone()),
-/// );
-/// # let _ = bash;
-/// ```
-#[derive(Debug, Clone)]
-pub struct BashOptions {
-    default_timeout: Duration,
-    max_timeout: Duration,
-    jobs: Option<JobHub>,
-}
-
-impl Default for BashOptions {
-    fn default() -> Self {
-        Self {
-            default_timeout: BASH_TIMEOUT,
-            max_timeout: BASH_MAX_TIMEOUT,
-            jobs: None,
-        }
-    }
-}
-
-impl BashOptions {
-    /// The timeout when a call names none (clamped to 1 s..the max timeout).
-    #[must_use]
-    pub fn with_default_timeout(mut self, timeout: Duration) -> Self {
-        self.default_timeout = timeout;
-        self
-    }
-
-    /// The most a call may ask for, in place of [`BASH_MAX_TIMEOUT`] (1 s at
-    /// least). A sandbox workspace has a ceiling of its own: raise it to
-    /// match (haest-workspace's `SandboxWorkspace::with_max_timeout`).
-    #[must_use]
-    pub fn with_max_timeout(mut self, timeout: Duration) -> Self {
-        self.max_timeout = timeout;
-        self
-    }
-
-    /// Background jobs on `jobs`: Bash takes `run_in_background`, and
-    /// [`builtin_tools`](crate::builtin_tools) adds BashOutput and KillShell.
-    /// Without one, neither.
-    #[must_use]
-    pub fn with_jobs(mut self, jobs: JobHub) -> Self {
-        self.jobs = Some(jobs);
-        self
-    }
-
-    /// The job hub, if any.
-    pub fn jobs(&self) -> Option<&JobHub> {
-        self.jobs.as_ref()
-    }
-}
 
 /// The Bash tool (`Bash`, kind `shell.exec`): one command line in the
 /// workspace's shell ([`Workspace::shell`](haest_core::workspace::Workspace::shell)),
@@ -146,6 +82,7 @@ pub struct BashTool {
     default_timeout: Duration,
     max_timeout: Duration,
     jobs: Option<JobHub>,
+    guidance: bool,
 }
 
 impl BashTool {
@@ -156,6 +93,7 @@ impl BashTool {
             default_timeout: opts.default_timeout.clamp(MIN_TIMEOUT, max_timeout),
             max_timeout,
             jobs: opts.jobs,
+            guidance: opts.guidance,
         }
     }
 
@@ -186,13 +124,14 @@ async fn run_in_background(
         job = job.with_description(description);
     }
     let job = jobs.launch(job, ctx).await?;
-    Ok(ToolOutput::text(started(&job.id)))
+    Ok(ToolOutput::text(started(&job.id, told_while(ctx))))
 }
 
-/// What the model is told of a job it started.
-fn started(id: &str) -> String {
+/// What the model is told of a job it started; `told_while` says when it
+/// is told of its exit ([`told_while`]).
+fn started(id: &str, told_while: &str) -> String {
     format!(
-        "Started background job {id}. Read its output with BashOutput (bash_id \"{id}\"), stop it with KillShell. You will be told when it exits -- do not poll in a loop."
+        "Started background job {id}. Read its output with BashOutput (bash_id \"{id}\"), stop it with KillShell. You will be told when it exits{told_while} -- do not poll in a loop."
     )
 }
 
@@ -214,7 +153,8 @@ fn resumed_start(records: &[ToolRecord]) -> Result<ResumeCall, RecordError> {
         }
     }
     Ok(match (start, running) {
-        (Some(id), true) => ResumeCall::Answer(ToolOutput::text(started(&id))),
+        // An adopted job tells main (`docs/limitations.md`).
+        (Some(id), true) => ResumeCall::Answer(ToolOutput::text(started(&id, ""))),
         (Some(id), false) => ResumeCall::Answer(ToolOutput::error(format!(
             "Background job {id} was being started when this conversation stopped: whether it ran is not known. You will be told what is known of it."
         ))),
@@ -231,10 +171,10 @@ impl Tool for BashTool {
         "shell.exec"
     }
     fn description(&self) -> String {
-        let background = if self.jobs.is_some() {
-            " Set run_in_background for a command that should keep running (a server, a watcher)."
-        } else {
-            ""
+        let background = match (&self.jobs, self.guidance) {
+            (None, _) => "",
+            (Some(_), true) => wait::BACKGROUND,
+            (Some(_), false) => wait::BACKGROUND_PLAIN,
         };
         format!(
             "Run a bash command in the working directory and return combined stdout+stderr and the exit code. Each call is a fresh shell (cd does not persist). Default timeout {}s, max {}s.{background} Prefer Read/Grep/Glob for reading and searching files.",
@@ -255,8 +195,14 @@ impl Tool for BashTool {
             self.max_timeout.as_secs()
         )
     }
+    /// With guidance off, haest 0.8.0's line: "anything else" reads as
+    /// leave to run another agent program through it (T81).
     fn prompt_guide(&self) -> Option<String> {
-        Some("Use Bash for builds, tests, git and anything else.".into())
+        Some(if self.guidance {
+            "Use Bash for builds, tests, git and programs no other tool covers.".into()
+        } else {
+            "Use Bash for builds, tests, git and anything else.".into()
+        })
     }
     fn parameters(&self) -> Value {
         let most = self.max_timeout.as_millis();
@@ -290,14 +236,7 @@ impl Tool for BashTool {
         })
     }
     fn canonical_input(&self, input: &JsonMap) -> JsonMap {
-        pick(
-            input,
-            &[
-                ("command", "command"),
-                ("description", "description"),
-                ("timeoutMs", "timeout"),
-            ],
-        )
+        pick(input, SHELL_COMMAND)
     }
     /// A call cut off by a stop is reported as interrupted (a command may
     /// have run); one that started a durable run's background job answers

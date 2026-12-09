@@ -312,6 +312,9 @@ where
         .with_remedies(hooks.remedies())
         .with_thinking_display(s.thinking_display)
         .with_thresholds(Thresholds::default().wind_down(s.wind_down_at));
+    if let Some(max) = s.caps.max_output_tokens {
+        shared = shared.with_max_output_tokens(max);
+    }
     if let Some(search) = server_search {
         shared = shared.with_web_search(search);
     }
@@ -328,6 +331,10 @@ where
         inbox: sender,
     }
     .hub();
+    // A subagent's background job tells that subagent of its end while it runs.
+    if let Some(jobs) = &jobs {
+        jobs.set_subagents(&subagents);
+    }
     let main_hub = s.agents.then(|| subagents.clone());
     // Main's own tools beyond the conversation's: Wait, when its turns are
     // durable (a subagent's run goes on with its turn's, so it never waits).

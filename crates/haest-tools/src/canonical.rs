@@ -4,6 +4,13 @@
 
 use haest_core::tool::JsonMap;
 
+/// A shell command's input, Bash's and Monitor's alike.
+pub(crate) const SHELL_COMMAND: &[(&str, &str)] = &[
+    ("command", "command"),
+    ("description", "description"),
+    ("timeoutMs", "timeout"),
+];
+
 /// `(canonical key, input key)` pairs; input keys the call did not send are left out.
 pub(crate) fn pick(input: &JsonMap, keys: &[(&str, &str)]) -> JsonMap {
     keys.iter()

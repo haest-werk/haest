@@ -1,0 +1,193 @@
+//! Prompt parsing and cancellation of slash commands (`session/cancel` and
+//! `$/cancel_request`).
+
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
+
+use agent_client_protocol::{
+    ByteStreams, Client,
+    schema::ProtocolVersion,
+    v1::schema::{
+        CancelNotification, ContentBlock, EmbeddedResource, ImageContent, InitializeRequest,
+        NewSessionRequest, PromptRequest, ResourceLink, StopReason as AcpStop, TextContent,
+        TextResourceContents,
+    },
+};
+use async_trait::async_trait;
+use futures::{future, stream};
+use haest_core::{
+    AssistantMessage, Provider, ProviderEvent, ProviderRequest, ProviderStream, ResolvedModel,
+    StopReason, error::BoxError, fs::MemFs, provider::ModelError, testing::text_answer,
+};
+use haest_runtime::{RuntimeInputs, World};
+use haest_settings::Settings;
+use tokio::sync::Notify;
+use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
+
+use super::*;
+use crate::{AcpAgent, Conversations, Setup};
+
+#[test]
+fn a_prompt_is_its_text_its_links_paths_and_its_resources_after() {
+    let blocks = vec![
+        ContentBlock::Text(TextContent::new("look at ")),
+        ContentBlock::ResourceLink(ResourceLink::new("a.rs", "file:///w/a.rs")),
+        ContentBlock::Text(TextContent::new(" please")),
+        ContentBlock::Resource(EmbeddedResource::new(
+            EmbeddedResourceResource::TextResourceContents(TextResourceContents::new(
+                "fn main() {}",
+                "file:///w/b.rs",
+            )),
+        )),
+    ];
+    let text = text_of(&blocks).unwrap();
+    let (said, context) = text.split_once("\n\n").unwrap();
+    assert_eq!(said, "look at /w/a.rs please");
+    assert!(context.contains("file:///w/b.rs") && context.contains("fn main() {}"));
+}
+
+/// haest never says it takes images: one is refused, never dropped.
+#[test]
+fn an_image_is_refused_not_dropped() {
+    let blocks = vec![
+        ContentBlock::Text(TextContent::new("what is this")),
+        ContentBlock::Image(ImageContent::new("aGk=", "image/png")),
+    ];
+    assert!(text_of(&blocks).is_err());
+}
+
+/// Answers `quick` calls immediately, then blocks on `/compact`: either until
+/// `req.cancel` fires (cooperative) or forever (non-cooperative).
+#[derive(Debug)]
+struct BlockOnCompact {
+    quick: usize,
+    cooperative: bool,
+    calls: AtomicUsize,
+    started: Arc<Notify>,
+}
+
+impl Provider for BlockOnCompact {
+    fn id(&self) -> &str {
+        "fake"
+    }
+
+    fn stream(&self, req: ProviderRequest) -> ProviderStream {
+        let n = self.calls.fetch_add(1, Ordering::SeqCst);
+        let started = self.started.clone();
+        let (quick, cooperative) = (self.quick, self.cooperative);
+        Box::pin(stream::once(async move {
+            if n < quick {
+                return ProviderEvent::Done(text_answer("ok"));
+            }
+            started.notify_one();
+            if cooperative {
+                req.cancel.cancelled().await;
+            } else {
+                future::pending::<()>().await;
+            }
+            let mut msg = AssistantMessage::start("fake", &req.model);
+            msg.stop_reason = StopReason::Aborted;
+            ProviderEvent::Done(msg)
+        }))
+    }
+}
+
+struct FakeHost {
+    provider: Arc<BlockOnCompact>,
+}
+
+#[async_trait]
+impl Conversations for FakeHost {
+    async fn inputs(&self, setup: &Setup) -> Result<RuntimeInputs, BoxError> {
+        let provider = self.provider.clone();
+        let resolver = move |spec: &str| -> Result<ResolvedModel, ModelError> {
+            let model = spec.split_once(':').map_or(spec, |(_, m)| m);
+            Ok(ResolvedModel::new(provider.clone(), model))
+        };
+        let mut settings = Settings::bare(&setup.cwd, "/h");
+        settings.model_spec = "fake:m".into();
+        let world = World::files(Arc::new(MemFs::new()));
+        Ok(RuntimeInputs::new(settings, world).with_models(resolver))
+    }
+}
+
+/// Open an ACP session with 4 turns in history, start `/compact`, wait for the
+/// blocking model call, then cancel either with `session/cancel` or
+/// `$/cancel_request` and verify the prompt ends promptly as `Cancelled`.
+async fn cancel_compact(cooperative: bool, use_request_cancel: bool) {
+    let started = Arc::new(Notify::new());
+    let provider = Arc::new(BlockOnCompact {
+        quick: 4,
+        cooperative,
+        calls: AtomicUsize::new(0),
+        started: started.clone(),
+    });
+    let (a2c_w, a2c_r) = tokio::io::duplex(1 << 16);
+    let (c2a_w, c2a_r) = tokio::io::duplex(1 << 16);
+    let agent_task = tokio::spawn(AcpAgent::new(FakeHost { provider }, "/w").serve(c2a_r, a2c_w));
+
+    let transport = ByteStreams::new(c2a_w.compat_write(), a2c_r.compat());
+    let result = Client
+        .v1()
+        .connect_with(transport, async move |conn| {
+            conn.send_request(InitializeRequest::new(ProtocolVersion::V1))
+                .block_task()
+                .await?;
+            let opened = conn
+                .send_request(NewSessionRequest::new("/w"))
+                .block_task()
+                .await?;
+            let sid = opened.session_id;
+            for i in 0..4 {
+                let req = PromptRequest::new(
+                    sid.clone(),
+                    vec![ContentBlock::Text(TextContent::new(format!("turn {i}")))],
+                );
+                let resp = conn.send_request(req).block_task().await?;
+                assert_eq!(resp.stop_reason, AcpStop::EndTurn);
+            }
+            let compact_req = PromptRequest::new(
+                sid.clone(),
+                vec![ContentBlock::Text(TextContent::new("/compact"))],
+            );
+            let pending = conn.send_request(compact_req);
+            let handle = pending.cancellation_handle();
+            let cancel_it = async {
+                started.notified().await;
+                if use_request_cancel {
+                    handle.cancel()?;
+                } else {
+                    conn.send_notification(CancelNotification::new(sid))?;
+                }
+                Ok::<(), agent_client_protocol::Error>(())
+            };
+            let (resp, notify) = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+                tokio::join!(pending.block_task(), cancel_it)
+            })
+            .await
+            .expect("/compact must end promptly after cancellation");
+            notify?;
+            let resp = resp?;
+            assert_eq!(resp.stop_reason, AcpStop::Cancelled);
+            Ok(())
+        })
+        .await;
+    result.unwrap();
+    agent_task.await.unwrap().unwrap();
+}
+
+/// T43: `session/cancel` stops a running `/compact` and the prompt answers
+/// `cancelled` promptly instead of waiting for compaction to finish.
+#[tokio::test]
+async fn session_cancel_stops_a_running_compact() {
+    cancel_compact(true, false).await;
+}
+
+/// `$/cancel_request` stops even a non-cooperative `/compact` (whose model
+/// ignores `req.cancel`) without deadlocking the session driver.
+#[tokio::test]
+async fn request_cancel_stops_a_non_cooperative_compact_without_deadlock() {
+    cancel_compact(false, true).await;
+}

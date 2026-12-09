@@ -167,3 +167,29 @@ async fn effort_off_still_turns_thinking_off_where_the_model_can() {
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+#[tokio::test]
+async fn max_output_tokens_reaches_the_wire_and_zero_or_none_keeps_the_default() {
+    for (setting, expected) in [(Some(2048), 2048), (None, 32_000), (Some(0), 32_000)] {
+        let http = FakeHttp::new([answered()]);
+        let mut settings = Settings {
+            model_spec: "anthropic:claude-haiku-5-5".into(),
+            ..hardcoded()
+        };
+        settings.caps.max_output_tokens = setting;
+        let key = |name: &str| (name == "ANTHROPIC_API_KEY").then(|| "k".to_string());
+        let inputs = RuntimeInputs::new(settings, World::files(Arc::new(MemFs::new())))
+            .with_keys(key)
+            .with_http(http.clone());
+        let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
+            .await
+            .unwrap();
+        let outcome = rt.human_turn("hi", &mut |_: LoopEvent| {}).await;
+        assert_eq!(outcome.error, None, "{setting:?}: {outcome:?}");
+        assert_eq!(
+            http.last_body()["max_tokens"],
+            expected,
+            "setting={setting:?}"
+        );
+    }
+}

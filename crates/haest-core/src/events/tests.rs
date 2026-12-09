@@ -290,3 +290,19 @@ fn a_word_a_newer_haest_adds_keeps_the_event() {
     assert!(serde_json::from_str::<MediaKind>(r#""hologram""#).is_err());
     assert!(serde_json::from_str::<Limit>(r#"{"setting":"max_moons","value":1}"#).is_err());
 }
+
+/// A host reads a call's view by these keys: renaming one is a wire change.
+#[test]
+fn a_call_shown_is_a_json_line_of_id_kind_and_canonical() {
+    let shown = LoopEvent::ToolCallShown {
+        id: "c1".into(),
+        kind: "shell.exec".into(),
+        canonical: serde_json::from_value(serde_json::json!({"command": "ls"})).unwrap(),
+    };
+    assert_eq!(
+        serde_json::to_string(&shown).unwrap(),
+        r#"{"type":"tool_call_shown","id":"c1","kind":"shell.exec","canonical":{"command":"ls"}}"#
+    );
+    let back: LoopEvent = serde_json::from_str(&serde_json::to_string(&shown).unwrap()).unwrap();
+    assert!(matches!(back, LoopEvent::ToolCallShown { id, .. } if id == "c1"));
+}

@@ -1,20 +1,20 @@
 //! A background job on the stream: the running set as it changes, what the
 //! job prints, how it ended. A host shows its jobs from these frames alone.
 
-use std::time::Duration;
+use std::{path::Path, time::Duration};
 
 use haest_core::{ChildEnv, WorkspaceMode, tool::ToolContext};
-use haest_session::{Body, Hub};
+use haest_session::{Body, Driven, Hub};
 use haest_settings::{BuiltinTools, Settings};
 use haest_tools::NewJob;
 use haest_wire::{JobEnd, Outbound};
 use haest_workspace::RealWorkspace;
 
-use crate::{BuildOptions, HubUi, RuntimeInputs, World, build, testkit::Deny};
+use crate::{BuildOptions, HubUi, Runtime, RuntimeInputs, World, build, testkit::Deny};
 
-#[tokio::test]
-async fn a_background_job_s_life_is_on_the_stream() {
-    let dir = tempfile::tempdir().unwrap();
+/// A conversation in the real workspace of `dir` with Bash (and Monitor,
+/// with `monitor`), its stream, and a context for its tools.
+async fn real(dir: &Path, monitor: bool) -> (Runtime<HubUi>, Hub, ToolContext) {
     let settings = Settings {
         approvals: false,
         workspace: WorkspaceMode::Real,
@@ -22,13 +22,13 @@ async fn a_background_job_s_life_is_on_the_stream() {
             bash: true,
             ..BuiltinTools::NONE
         },
-        data_dir: dir.path().join("data"),
-        ..Settings::bare(dir.path(), dir.path())
+        monitor,
+        data_dir: dir.join("data"),
+        ..Settings::bare(dir, dir)
     };
     let path = std::env::var("PATH").unwrap_or_default();
     let world = World::disk(ChildEnv::new([("PATH", path)]));
     let hub = Hub::new("s1");
-    let mut sub = hub.subscribe(0);
     let inputs = RuntimeInputs::new(settings, world).with_keys(super::openrouter_key());
     let rt = build(
         inputs,
@@ -37,9 +37,15 @@ async fn a_background_job_s_life_is_on_the_stream() {
         BuildOptions::default(),
     );
     let rt = rt.await.unwrap();
-
     let ws = RealWorkspace::new(std::env::vars().collect());
-    let ctx = ToolContext::new(dir.path(), ws);
+    (rt, hub, ToolContext::new(dir, ws))
+}
+
+#[tokio::test]
+async fn a_background_job_s_life_is_on_the_stream() {
+    let dir = tempfile::tempdir().unwrap();
+    let (rt, hub, ctx) = real(dir.path(), false).await;
+    let mut sub = hub.subscribe(0);
     let jobs = rt.jobs().expect("real bash runs background jobs");
     let job = jobs.start(NewJob::new("echo from-the-job"), &ctx).unwrap();
 
@@ -69,4 +75,38 @@ async fn a_background_job_s_life_is_on_the_stream() {
     assert_eq!(sets.first(), Some(&vec![job.id.clone()]), "{sets:?}");
     assert!(printed.contains("from-the-job"), "{printed:?}");
     assert_eq!(ended, Some((JobEnd::Exited, Some(0))));
+}
+
+/// T81: a host that waits for what is due (print mode) waits for a Monitor
+/// still running, since its lines and its end are messages to come; a
+/// plain background job, which may never end (a server), it does not.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_monitor_running_is_a_message_due_and_a_plain_job_is_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let (rt, _hub, ctx) = real(dir.path(), true).await;
+    let jobs = rt.jobs().expect("real bash runs background jobs").clone();
+    let plain = jobs.start(NewJob::new("sleep 30"), &ctx).unwrap();
+    assert!(!rt.expecting(), "a plain job is no message due");
+
+    let tools = rt.agent().deps().tools().tools();
+    let monitor = tools.iter().find(|t| t.name() == "Monitor").unwrap();
+    let call = serde_json::json!({"command": "sleep 30", "description": "w", "timeout": 60_000});
+    let call = call.as_object().unwrap().clone();
+    let out = monitor.execute(call, &ctx).await.unwrap();
+    assert!(!out.is_error, "{}", out.content);
+    assert!(rt.expecting(), "its lines and end are still to come");
+
+    let watch = (jobs.running().into_iter())
+        .find(|j| j.id != plain.id)
+        .unwrap();
+    assert!(jobs.kill(&watch.id));
+    // Due until its end is handled; a kill it asked for ends it unheard.
+    let ended = || jobs.get(&watch.id).is_some_and(|j| j.exit_code.is_some());
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    while (!ended() || rt.expecting()) && std::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(!rt.expecting(), "a killed Monitor says nothing more");
+    jobs.kill_all();
+    rt.shut_down().await;
 }

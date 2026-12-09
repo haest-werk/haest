@@ -5,6 +5,7 @@ mod budgets;
 mod durable;
 mod ends;
 mod fake;
+mod guide;
 mod lifecycle;
 mod loop_hooks;
 mod options;

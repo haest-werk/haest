@@ -266,7 +266,14 @@ impl JobHub {
                 let e = JobError::TooMany { max: MAX_JOBS };
                 return Err(ToolError::Failed(e.to_string()));
             }
-            let job = jobs.add(command.clone(), description.clone(), stop.clone());
+            let owner = ctx.subagent().map(String::from);
+            let job = jobs.add(
+                command.clone(),
+                description.clone(),
+                stop.clone(),
+                owner,
+                None,
+            );
             if let Some(e) = jobs.get_mut(&job.id) {
                 e.detached = Some(Detached {
                     recorder: how.recorder.clone(),
@@ -444,7 +451,7 @@ impl JobHub {
                         recorder,
                         whole,
                     };
-                    shared.tell(notice, Some(owed));
+                    shared.tell(None, notice, Some(owed));
                     adopted.told_again.push(job);
                 }
                 continue;
@@ -516,7 +523,7 @@ impl JobHub {
                 recorder,
                 whole,
             });
-            shared.tell(notice, owed);
+            shared.tell(None, notice, owed);
             adopted.ended.push(job);
         }
         let gone = {

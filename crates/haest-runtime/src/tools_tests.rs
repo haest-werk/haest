@@ -97,6 +97,112 @@ fn bash_says_the_configured_timeouts() {
     );
 }
 
+/// T81: with background jobs, `tool_guidance` changes what Bash says (how
+/// to wait) and its tool guide line (V7), and nothing else about it.
+#[test]
+fn tool_guidance_reaches_bash_with_background_jobs() {
+    let bash = |tool_guidance: bool| {
+        let s = Settings {
+            tool_guidance,
+            ..crate::testkit::settings()
+        };
+        let jobs = haest_tools::JobHub::new(haest_tools::NoInbox);
+        let base = crate::caps::builtin_options(&s, Some(jobs));
+        let bash_only = BuiltinTools::from_words(["bash"]).unwrap();
+        let skills = Skills::new(haest_core::MemFs::new());
+        let tools = own_tools(&bash_only, base, TaskBoard::default(), skills, None, None, false);
+        let bash = tools.iter().find(|t| t.name() == "Bash").unwrap().clone();
+        (bash.description(), bash.parameters(), bash.prompt_guide())
+    };
+    let (off, on) = (bash(false), bash(true));
+    assert_ne!(off.0, on.0);
+    assert_eq!(off.1, on.1);
+    assert_ne!(off.2, on.2);
+}
+
+/// T81: `monitor` offers Monitor beside the job tools, and only with them.
+#[test]
+fn monitor_reaches_the_tools_with_background_jobs() {
+    let names = |monitor: bool, jobs: bool| {
+        let s = Settings {
+            monitor,
+            ..crate::testkit::settings()
+        };
+        let hub = jobs.then(|| haest_tools::JobHub::new(haest_tools::NoInbox));
+        let base = crate::caps::builtin_options(&s, hub);
+        let bash_only = BuiltinTools::from_words(["bash"]).unwrap();
+        let skills = Skills::new(haest_core::MemFs::new());
+        let tools = own_tools(&bash_only, base, TaskBoard::default(), skills, None, None, false);
+        tools
+            .iter()
+            .map(|t| t.name().to_string())
+            .collect::<Vec<_>>()
+    };
+    assert!(names(true, true).contains(&"Monitor".to_string()));
+    assert!(!names(false, true).contains(&"Monitor".to_string()));
+    assert!(!names(true, false).contains(&"Monitor".to_string()));
+}
+
+/// T81 review V1: a built-in that runs the shell `command` it is given
+/// (Bash, Monitor) is one the approval brake judges, so a new one cannot
+/// slip past it.
+#[test]
+fn every_built_in_that_runs_a_command_is_judged_by_the_approval_brake() {
+    let s = Settings {
+        monitor: true,
+        ..crate::testkit::settings()
+    };
+    let jobs = haest_tools::JobHub::new(haest_tools::NoInbox);
+    let base = crate::caps::builtin_options(&s, Some(jobs));
+    let skills = Skills::new(haest_core::MemFs::new());
+    let tools = own_tools(
+        &BuiltinTools::ALL,
+        base,
+        TaskBoard::default(),
+        skills,
+        None,
+        None,
+        false,
+    );
+    let runs_a_command = tools
+        .iter()
+        .filter(|t| t.parameters()["properties"]["command"].is_object());
+    let names: Vec<String> = runs_a_command.map(|t| t.name().to_string()).collect();
+    assert!(names.contains(&"Monitor".to_string()), "{names:?}");
+    for name in names {
+        assert!(haest_mods::SHELL_TOOLS.contains(&name.as_str()), "{name}");
+    }
+}
+
+/// T81 review V23: every built-in's guide line is either haest 0.8.0's
+/// (one of its six) or one `tool_guidance` holds back, so a new built-in's
+/// line cannot reach the default prompt unnoticed.
+#[test]
+fn every_built_in_s_guide_line_is_old_or_held_back_by_tool_guidance() {
+    const PLAIN: [&str; 6] = ["Read", "Write", "Edit", "Bash", "Grep", "Glob"];
+    let s = Settings {
+        monitor: true,
+        ..crate::testkit::settings()
+    };
+    let jobs = haest_tools::JobHub::new(haest_tools::NoInbox);
+    let base = crate::caps::builtin_options(&s, Some(jobs));
+    let skills = Skills::new(haest_core::MemFs::new());
+    let tools = own_tools(
+        &BuiltinTools::ALL,
+        base,
+        TaskBoard::default(),
+        skills,
+        None,
+        None,
+        false,
+    );
+    for t in tools.iter().filter(|t| t.prompt_guide().is_some()) {
+        let name = t.name();
+        let held = crate::prompt::GUIDED_ONLY.contains(&name);
+        assert!(PLAIN.contains(&name) != held, "{name}");
+    }
+}
+
 #[test]
 fn every_tools_word_picks_a_built_in_and_every_built_in_has_a_word() {
     for word in BuiltinTools::WORDS {

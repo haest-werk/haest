@@ -129,6 +129,15 @@ pub struct Settings {
     pub agents: bool,
     /// Offer `EndTurn` and require explicit turn completion. Bare: off.
     pub explicit_end_turn: bool,
+    /// The Agent and Bash descriptions teach delegating and waiting: when to
+    /// start a subagent, how to brief one, never another agent program
+    /// through Bash, and one call that waits for a condition instead of a
+    /// series of sleeps. Off keeps the 0.8.0 text.
+    pub tool_guidance: bool,
+    /// Monitor, with background jobs (the real workspace and Bash): a
+    /// background command whose every output line reaches the agent that
+    /// started it as a message, until it ends or its timeout.
+    pub monitor: bool,
     /// The web search, by engine; None = off. OpenRouter's server tool, which
     /// only OpenRouter runs; haest-runtime runs `exa` itself, as its
     /// WebSearch tool, when the host answers an `EXA_API_KEY`.
@@ -246,6 +255,8 @@ impl Settings {
             code_catalog_tokens: 3_000,
             agents: false,
             explicit_end_turn: false,
+            tool_guidance: false,
+            monitor: false,
             web_search: None,
             image: false,
             image_model: None,

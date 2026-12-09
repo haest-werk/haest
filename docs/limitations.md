@@ -152,6 +152,12 @@ Sessions:
   until its lease, reported as not known. A pid the system hands to
   another process between haest's check and its signal (a window of
   microseconds) is beyond what signalling by pid can rule out.
+- Durable jobs a subagent starts, as built: its job's end goes to that
+  subagent while it runs, and counts as told once it is steered in, not
+  once the subagent took it in: a haest killed between the two never tells
+  it. A job taken on at a resume tells main, not the subagent that started
+  it. A Monitor is never recorded and never detached: it dies with haest,
+  and the resumed model is not told it stopped.
 - A durable turn's subagents (EXPERIMENTAL) go on after a stop: with the
   `durable` setting on, each subagent keeps its own run in a file beside
   the session file (`<id>.d/runs/<n>%2F<name>.jsonl`, its turn's number

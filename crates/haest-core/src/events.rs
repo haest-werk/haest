@@ -49,7 +49,7 @@ use crate::{
     },
     remedy::Limit,
     threshold::Meter,
-    tool::ToolOutput,
+    tool::{JsonMap, ToolOutput},
 };
 
 mod outcome;
@@ -96,6 +96,19 @@ pub enum LoopEvent {
         id: String,
         /// The tool's name.
         name: String,
+    },
+    /// How a host shows one tool call: the kind and canonical input its
+    /// tool states ([`Tool::kind`](crate::Tool::kind), [`Tool::canonical_input`](crate::Tool::canonical_input)).
+    /// Told once per call of an answer, right before that [`LoopEvent::Assistant`],
+    /// when the call's whole input is known. A call of no tool is shown as
+    /// `agent.unknown` with its input as given.
+    ToolCallShown {
+        /// The call's id ([`ToolCall::id`]).
+        id: String,
+        /// The tool's kind, in the host's vocabulary.
+        kind: String,
+        /// The input in the shape a host renders from.
+        canonical: JsonMap,
     },
     /// The model's complete answer (also a refused call that never went out).
     Assistant {

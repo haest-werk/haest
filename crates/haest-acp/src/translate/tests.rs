@@ -36,6 +36,11 @@ fn each_kind_of_tool_is_drawn_as_its_protocol_kind() {
         ("web.fetch", ToolKind::Fetch),
         ("web.search", ToolKind::Search),
         ("task.spawn", ToolKind::Think),
+        ("todo.create", ToolKind::Think),
+        ("todo.update", ToolKind::Think),
+        ("shell.monitor", ToolKind::Execute),
+        ("shell.output", ToolKind::Execute),
+        ("shell.kill", ToolKind::Execute),
         ("mcp.call", ToolKind::Other),
     ];
     for (kind, acp) in kinds {

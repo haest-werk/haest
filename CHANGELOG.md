@@ -33,6 +33,86 @@ below).
   terminal, TUI and GUI show one warning for `blocked`, `needs_input` or an
   implicit end; `complete` stays quiet.
 
+- haest-core and haest-wire: `LoopEvent::ToolCallShown { id, kind, canonical }`,
+  the `tool_call_shown` frame. A host draws a call from it: the tool's own
+  `Tool::kind` and `Tool::canonical_input`, told once per call right before the
+  `assistant` frame that holds the call (a call of no tool is `agent.unknown`
+  with its input as given). Before it nothing sent them, so a host re-derived
+  both from the tool's name. Additive on `v: 1`; a reader that skips unknown
+  frame types is unaffected.
+- haest-tools: the `Agent` tool states a canonical input (`agent`, `prompt`,
+  `description`, `name`, `model`, `runInBackground`).
+- haest-providers: the catalog's `OpenCode Go` group, 17 `opencode-go:<model>`
+  rows for the frontier and flash models it already offers over OpenRouter
+  that OpenCode Go serves, with Go's own window, inputs and effort levels and
+  no price (Go books `0` inside the subscription). A `providers.json` entry
+  named `opencode-go` gets its window from them instead of the 200K fallback
+  (`OPENCODE-PARITY.md`).
+- haest-core, haest-settings, haest-config and haest-runtime: a per-response
+  output token cap, `max_output_tokens` (`HAEST_MAX_OUTPUT_TOKENS`,
+  `--max-output-tokens`, `CapSettings::max_output_tokens`,
+  `SharedDeps::with_max_output_tokens` / `AgentDeps::with_max_output_tokens`).
+  Unset or `0` keeps the provider's default (32,000 on Anthropic's Messages
+  API, omitted elsewhere); a positive value is sent as `max_tokens` on
+  Anthropic and Chat Completions / OpenRouter and `max_output_tokens` on
+  OpenAI Responses, across normal turns, subagents, side questions and
+  compaction summaries, while internal cache pre-warms keep their own cap
+  (`0` on Anthropic, `1` on OpenRouter). Reasoning models count thinking and
+  reasoning tokens toward this cap alongside visible output.
+- haest-tools, haest-mods, haest-settings, haest-config and haest-runtime:
+  a Monitor tool and the `monitor` setting (`Settings::monitor`,
+  `BashOptions::with_monitor`), off by default and on in the `claude` and
+  `full` profiles. With background jobs (the real workspace and Bash),
+  Monitor runs a command in the background and tells the agent that
+  started it each line it prints as it comes (lines printed together as
+  one message), then how it ended and how many lines it told. It is
+  killed after its `timeout` (5 minutes unless the call asks for up to
+  30) and says it expired; one that prints more than 120 lines in any
+  minute is stopped and says why. It is a job: KillShell stops it, with
+  nothing more said (what it printed as it died included), and
+  BashOutput reads all it printed. Its description teaches when one
+  message needs no Monitor (one foreground Bash call that waits), never
+  to start one to wait for a subagent, to go on working or end the turn
+  once it runs (never to sleep or poll for it), line-buffered filters,
+  and matching every way the watched thing can end. A subagent's Monitor
+  tells that subagent while it runs, and the subagent is told so. Its
+  command asks before it runs as a Bash command does: `SHELL_TOOLS`, the
+  tools the approval mod judges, is now `["Bash", "Monitor"]`. A hook
+  that matches the tool name `Bash` does not see it. A `-p` (or
+  `--json`) run waits for a Monitor until its end is told, as it waits
+  for a background subagent, so its lines reach the model; it still
+  does not wait for a plain background job, which may never end.
+  `JobHub::monitoring()` says whether one runs, a host's handler that
+  panics as it ends notwithstanding. The `freehand` profile
+  turns it off, and `tool_guidance` too.
+- haest-tools: `JobHub::set_subagents(&SubagentHub)`: a job a subagent
+  starts tells that subagent of its end while it runs, and the inbox once
+  it ended; Bash's answer to a subagent that starts one says so. The
+  subagent hub is held weakly.
+- haest-settings, haest-config, haest-runtime and haest-tools: a
+  `tool_guidance` setting (`Settings::tool_guidance`), off by default and on
+  in the `claude` and `full` profiles. On, the Agent tool's description
+  teaches delegating: that it is how a subagent runs on any
+  `provider:model`, never another agent program started through Bash
+  (outside the conversation's caps and approvals, where SendMessage and
+  StopAgent cannot reach it); when to start one and when to do the work
+  yourself; how to brief one; to give subagents that edit files sets that
+  do not overlap; that background subagents run side by side while
+  foreground calls in one reply run one after another, and a foreground
+  call is for a single answer the next step needs, and several at once
+  are each started with run_in_background; not to poll, sleep on, redo
+  or guess a background subagent's answer, and, in a subagent's own Agent
+  tool, that such an answer reaches it only while its turn runs, so it
+  starts one in the background only beside work of its own; and what
+  stops each subagent (each cap that is on, a bigger budget where one can
+  raise them, and how many resumes). Bash with background jobs teaches
+  waiting: one call that exits once the condition holds, within the call's
+  timeout, never a series of calls that sleep and then check. Off, both
+  read as in 0.8.0, and a Code program's Agent line reads as in 0.8.0
+  either way. A host sets the same with `AgentToolOptions::with_guidance`
+  (from its `SubagentParent::agent_tool_options`) and
+  `BashOptions::with_guidance`.
+
 - haest-providers: the built-in `anthropic` provider takes a Claude.ai
   subscription's one-year `CLAUDE_CODE_OAUTH_TOKEN` (from `claude
   setup-token`) and sends it as `Authorization: Bearer` with Claude Code's
@@ -128,13 +208,28 @@ below).
   set, the last one wins), and `ReplayedSession::refused_tools`. An older
   haest skips the line; a file without it refuses nothing.
 - haest-providers: the catalog lists Amazon's Ergo 1.0 over OpenRouter
-  (`openrouter:amazon/ergo-1.0`): text in, a 1,048,576-token window, reasoning
-  always on (Amazon Bedrock answers a request that turns it off with a 400)
-  at `low` to `max`. No price: OpenRouter reports each call's cost.
+  (`openrouter:amazon/ergo-1.0`): text in, reasoning always on (Amazon
+  Bedrock answers a request that turns it off with a 400). Its window and
+  effort levels are what OpenRouter serves. No price: OpenRouter reports
+  each call's cost.
   To prefer Bedrock for it, set `provider_routing` in your own config, e.g.
   `{"overrides": [{"match": "amazon/ergo-*", "favorites": ["amazon-bedrock"]}]}`;
   that is a preference, since a favorite is tried first and the others stay
   as fallbacks.
+- haest-providers: the catalog lists each lab's current models (2026-12-08).
+  New over OpenRouter: GPT-6.2 Astra, Astra Pro, Sol and Sol Pro; Gemini 4
+  Carbon, Neon and Hydrogen; Muse Ember; Inkling 2 Small; DeepSeek V4.1
+  Flash 1017; GLM-5.4; Qwen4 Max and Qwen4 35B A3B; MiniMax M4 and M3.1
+  Flash; Step 5; Tencent Hy4. New direct row: `openai:gpt-6.2-sol`, at GPT-6.1
+  Sol's prices, which OpenAI says 6.2 keeps (`openai:gpt-6.1-sol` stays, so a
+  run pinned to it is still priced). No longer listed, each replaced by a
+  newer row above: GPT-6 Astra, GPT-6.1 Sol and Sol Pro over OpenRouter,
+  Gemini 4 Argon, Gemini 3.8 Flash, Muse Spark 1.3, DeepSeek V4.1 Flash (0910)
+  and V4 Flash 0731, GLM-5.3 and 5.3 Prime, Qwen3.8 Max and Max Prime, MiniMax
+  M3, and Step 5 (preview), which OpenRouter no longer serves. A spec that is
+  no longer listed still runs, as any spec outside the catalog does: haest
+  then assumes a 200K window unless the `context_window` setting says
+  otherwise, and has no row saying whether its reasoning can be turned off.
 - haest-core: `AssistantMessage::error_kind`, an `ErrorKind` (`payment_required`,
   `rate_limited`, `overloaded`, `context_length`, `unauthorized`, `forbidden`,
   `content_policy`, `timeout`, `invalid_request`, `other`) beside
@@ -446,6 +541,20 @@ below).
   wildcard. Patterns that name every `TurnEnd` field add `..`. The wire
   fields are optional and absent when unset, so old frames and session
   records read unchanged.
+- haest-tools: the kinds some built-in tools state (`Tool::kind`, on the wire
+  in `tool_call_shown` and in haest-acp's tool calls) are now their own:
+  `TaskCreate` / `TaskUpdate` / `TaskGet` / `TaskList` are `todo.create` /
+  `todo.update` / `todo.get` / `todo.list` (were `todo.write`, a whole todo
+  list), `BashOutput` is `shell.output`, `KillShell` is `shell.kill`, `Monitor`
+  is `shell.monitor` (these three were `shell.exec`), `SendMessage` is
+  `agent.message` and `StopAgent` is `agent.stop` (were `agent.unknown`).
+  `BashOutput` and `KillShell` state a canonical input of `{id}`. haest-acp
+  draws the new shell and todo kinds as it drew their old ones. To adapt: a
+  host that matched `todo.write` for the task tools, or `shell.exec` for the
+  job tools, matches the new kinds.
+- haest-settings: `CapSettings` gains `max_output_tokens: Option<u32>`
+  (Added, above). To adapt: a struct literal that names every field adds
+  `max_output_tokens: None`, or ends with `..CapSettings::default()`.
 - haest-runtime: `web_search = "exa"` with an `EXA_API_KEY` in haest's
   environment (or answered by a host's `KeySource`) now searches through
   Exa on that key, billed to its Exa account, where it was OpenRouter's
@@ -493,6 +602,9 @@ below).
   which `#[tokio::main]` turns on).
 - haest-settings' `Settings` gains the fields `history_file` and `meter`
   (`false` in `Settings::bare`): a struct literal without `..` names them.
+- haest-settings' `Settings` gains the fields `tool_guidance` and
+  `monitor` (`false` in `Settings::bare`): a struct literal without `..`
+  names them.
 - haest-core's `ReplayedSession` is `#[non_exhaustive]`, so haest may read
   more of a session in a minor release: a host outside haest-core builds one
   from `ReplayedSession::default()` and sets its fields, never with a struct
@@ -657,6 +769,37 @@ below).
 
 ### Fixes
 
+- haest-acp and haest-runtime: `session/cancel` (and request cancellation)
+  now stops a running `/compact` or any other slash command instead of
+  waiting until it finishes, ending the prompt as `cancelled`. `haest-acp`
+  now routes prompts and interrupts through `haest_runtime::SlashBackend`,
+  whose `turn` reports `StopReason::Aborted` when a slash command is
+  interrupted.
+- haest-tools and haest-runtime: a subagent's background Bash job told
+  main when it ended, while the subagent, told "You will be told when it
+  exits", heard nothing (T83). `JobHub::set_subagents` routes a job's end to
+  the subagent that started it while that subagent runs (its next step
+  reads it), and to main once it has ended; haest-runtime routes its hub
+  to its subagents.
+- haest-tools: the subagent note told a subagent "Your caps: $0, 0 model
+  calls, 0 minutes" for caps that are off (0 is no cap). It names only the
+  caps that are on, and none when all are off.
+- haest-tools: the system prompt's "Tool discipline" section named only
+  Read, Write, Edit, Bash, Grep and Glob, and Bash's line said "for anything
+  else", so a model asked for subagents on another model started `haest -p`
+  processes through Bash and polled them with foreground sleeps instead of
+  calling Agent (T81). Every tool haest-tools offers now has its line
+  (`Tool::prompt_guide`): BashOutput, KillShell, the four task tools, Agent,
+  SendMessage, StopAgent, ToolSearch, CallTool, WebFetch, WebSearch, Skill,
+  GenerateImage and Monitor. Bash's says what it is for, and Agent's says
+  never to start another agent program through Bash. A test keeps every
+  tool of the crate saying when to use it. haest-runtime puts the new
+  built-in lines and Bash's new one in the system prompt only with
+  `tool_guidance` on: off, the built-ins' guide is 0.8.0's, and a host's
+  or a mod's tool keeps its own line either way.
+- haest-tools: a subagent's time cap read "1 minutes" in the Agent
+  tool's budget text and the subagent note; it reads "1 minute" (and
+  "1 second").
 - haest-workspace: a detached job of `RealWorkspace` (a durable run's
   background Bash) that printed while its output file was cut back past
   64 MB could land that output ahead of the

@@ -51,7 +51,7 @@ impl Tool for SendMessageTool {
         AGENT_TOOLS[1]
     }
     fn kind(&self) -> &str {
-        "agent.unknown"
+        "agent.message"
     }
     /// A program steers a subagent it started while that one runs: one
     /// hand-over under the hub's lock, waiting on nothing.
@@ -65,6 +65,12 @@ impl Tool for SendMessageTool {
         }
         format!(
             "{running} A subagent that stopped at a cap, whose result says it can be resumed, goes on with the message as a new turn instead; its answer arrives as a message."
+        )
+    }
+    fn prompt_guide(&self) -> Option<String> {
+        Some(
+            "Use SendMessage to steer a running subagent, or to tell main something, by name."
+                .into(),
         )
     }
     fn parameters(&self) -> Value {
@@ -115,7 +121,7 @@ impl Tool for StopAgentTool {
         AGENT_TOOLS[2]
     }
     fn kind(&self) -> &str {
-        "agent.unknown"
+        "agent.stop"
     }
     /// A program stops a subagent it started while that one runs: one
     /// change under the hub's lock, waiting on nothing.
@@ -125,6 +131,9 @@ impl Tool for StopAgentTool {
     fn description(&self) -> String {
         "Stop a running subagent by name. A stopped foreground agent returns what it had so far."
             .into()
+    }
+    fn prompt_guide(&self) -> Option<String> {
+        Some("Use StopAgent to stop a subagent whose work is no longer needed.".into())
     }
     fn parameters(&self) -> Value {
         json!({

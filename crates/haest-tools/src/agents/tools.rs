@@ -19,6 +19,9 @@ use super::{
 };
 use haest_core::Tools;
 
+use crate::canonical::pick;
+
+mod guide;
 mod post;
 
 use post::{SendMessageTool, StopAgentTool};
@@ -79,6 +82,19 @@ impl Tool for AgentTool {
     fn kind(&self) -> &str {
         "task.spawn"
     }
+    fn canonical_input(&self, input: &JsonMap) -> JsonMap {
+        pick(
+            input,
+            &[
+                ("agent", "subagent_type"),
+                ("prompt", "prompt"),
+                ("description", "description"),
+                ("name", "name"),
+                ("model", "model"),
+                ("runInBackground", "run_in_background"),
+            ],
+        )
+    }
     /// A program's calls run side by side: each is a subagent's own turn,
     /// held to the hub's caps (one over its count is refused, not queued).
     /// They share the workspace: two that edit the same file race.
@@ -86,7 +102,10 @@ impl Tool for AgentTool {
         true
     }
     fn description(&self) -> String {
-        "Start a subagent: a separate agent with its own context that does one self-contained task and returns its final answer to you. Use it to keep a big search or a side task out of your own context, or (run_in_background) to work in parallel -- its answer then arrives as a message. Give it a complete brief: it sees nothing of this conversation.".into()
+        guide::description(&self.opts, self.me.depth == 0)
+    }
+    fn prompt_guide(&self) -> Option<String> {
+        Some(guide::GUIDE.into())
     }
     fn parameters(&self) -> Value {
         let model = self
@@ -118,9 +137,10 @@ impl Tool for AgentTool {
         }
         params
     }
-    /// The model's description, after a first sentence that says how many
-    /// run at once and what a call resolves to: a program's line shows only
-    /// that sentence.
+    /// The model's description without guidance (which speaks of replies
+    /// and turns, which a program has none of), after a first sentence that
+    /// says how many run at once and what a call resolves to: a program's
+    /// line shows only that sentence.
     fn program_description(&self) -> String {
         let at_once = match self.opts.max_concurrent {
             Some(n) => format!(", at most {n} at once"),
@@ -128,7 +148,7 @@ impl Tool for AgentTool {
         };
         format!(
             "Run a subagent on one task{at_once}; resolves to its text, or with `schema` the JSON value matching it. {}",
-            self.description()
+            guide::PLAIN
         )
     }
     /// The model's parameters, and `schema`: a program's alone.

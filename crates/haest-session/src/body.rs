@@ -70,6 +70,8 @@ impl Classify for Body {
             // kept, so a chatty job neither grows a running turn nor pushes
             // the last turn out. Its job hub keeps what the model reads.
             Body::Wire(Outbound::JobOutput { .. }) => FrameKind::Live,
+            // `tool_call_shown` is `Other`: a peer that catches up is told how
+            // each call is drawn, before the answer that holds it.
             Body::Loop(LoopEvent::Assistant { .. }) => FrameKind::Answer,
             Body::Loop(LoopEvent::TurnEnd { .. }) => FrameKind::TurnEnd,
             Body::Wire(Outbound::Status(s)) if s.state == State::Running => FrameKind::TurnStart,

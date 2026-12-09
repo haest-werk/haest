@@ -1,5 +1,5 @@
 //! Everything a model call sends ahead of the history: system prompt, tool specs,
-//! fitted effort, thinking display, provider-side web search. Built in one place because two
+//! fitted effort, thinking display, output cap, provider-side web search. Built in one place because two
 //! callers must send the SAME prefix -- the loop, and compaction's warm summary
 //! request, which only hits the prompt cache when its prefix matches byte for byte.
 
@@ -31,6 +31,8 @@ pub(crate) struct RequestPrefix {
     pub(crate) effort: Option<Effort>,
     /// Whether the call asks for the model's thinking text.
     pub(crate) thinking_display: ThinkingDisplay,
+    /// Per-response output cap; None = the adapter's or model's default.
+    pub(crate) max_tokens: Option<u32>,
     /// Provider-side web search; None = off.
     pub(crate) web_search: Option<WebSearchOptions>,
     /// The conversation's routing key; None sends none
@@ -39,9 +41,8 @@ pub(crate) struct RequestPrefix {
 }
 
 impl RequestPrefix {
-    /// The model call: this prefix, then `messages`, with no `max_tokens`
-    /// and the default cache plan, which the agent then plans
-    /// (`Agent::plan_cache`).
+    /// The model call: this prefix, then `messages`, with the default cache
+    /// plan, which the agent then plans (`Agent::plan_cache`).
     pub(crate) fn request(
         self,
         model: String,
@@ -57,7 +58,7 @@ impl RequestPrefix {
             cancel,
             effort: self.effort,
             thinking_display: self.thinking_display,
-            max_tokens: None,
+            max_tokens: self.max_tokens,
             web_search: self.web_search,
             cache: CachePlan::default(),
             routing_key: self.routing_key,
@@ -69,7 +70,7 @@ impl RequestPrefix {
 /// The prefix for one call of `resolved` (what `spec` resolved to): the
 /// system prompt built now, the tools [`ToolSource::tools`](crate::ToolSource::tools)
 /// advertises now, `effort` fitted to what the model takes, and the deps'
-/// thinking display and web search; no routing key or tool baseline, which
+/// thinking display, output cap and web search; no routing key or tool baseline, which
 /// the agent sets.
 pub(crate) async fn build_request_prefix(
     deps: &AgentDeps,
@@ -99,6 +100,7 @@ pub(crate) async fn build_request_prefix(
             deps.shared().hooks().as_ref(),
         ),
         thinking_display: deps.shared().thinking_display(),
+        max_tokens: deps.shared().max_output_tokens(),
         web_search: deps.shared().web_search().cloned(),
         routing_key: None,
     }

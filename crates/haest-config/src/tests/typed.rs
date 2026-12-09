@@ -11,6 +11,7 @@ async fn caps_and_subagents_follow_their_variables() {
     let s = settings(
         &[
             ("HAEST_MAX_REQUEST_TOKENS", "0"),
+            ("HAEST_MAX_OUTPUT_TOKENS", "4096"),
             ("HAEST_MAX_TURN_MINUTES", "1.5"),
             ("HAEST_MAX_AGENT_TURNS", "0"),
             ("HAEST_MAX_AGENT_DEPTH", "0"),
@@ -23,6 +24,7 @@ async fn caps_and_subagents_follow_their_variables() {
     )
     .await;
     assert_eq!(s.turn_caps_for(200_000).max_request_tokens, 0);
+    assert_eq!(s.caps.max_output_tokens, Some(4096));
     assert_eq!(
         s.turn_caps_for(200_000).max_turn_time,
         std::time::Duration::from_secs(90)

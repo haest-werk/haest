@@ -16,6 +16,8 @@ pub(crate) fn bash_options(s: &Settings) -> BashOptions {
     BashOptions::default()
         .with_default_timeout(s.timeouts.bash)
         .with_max_timeout(s.timeouts.bash_ceiling())
+        .with_guidance(s.tool_guidance)
+        .with_monitor(s.monitor)
 }
 
 /// The built-ins' options before the task list and Skill: Bash on

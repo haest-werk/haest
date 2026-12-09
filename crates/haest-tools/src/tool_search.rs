@@ -80,6 +80,9 @@ impl Tool for ToolSearchTool {
             lines.join("\n")
         )
     }
+    fn prompt_guide(&self) -> Option<String> {
+        Some("Use ToolSearch to load a tool you know only by name, before you call it.".into())
+    }
     fn parameters(&self) -> Value {
         json!({
             "type": "object",
@@ -121,6 +124,9 @@ impl Tool for CallToolTool {
     fn description(&self) -> String {
         "Call a deferred tool by name with its input (load its schema with ToolSearch first)."
             .into()
+    }
+    fn prompt_guide(&self) -> Option<String> {
+        Some("Use CallTool to call a deferred tool once ToolSearch has loaded its schema.".into())
     }
     fn parameters(&self) -> Value {
         json!({
