@@ -210,9 +210,9 @@ pub(super) struct Recorded {
     /// Its `close` panics, after it is recorded.
     pub close_panics: bool,
     /// A person's turn first goes on with a turn of its own (on "go on"),
-    /// as a durable conversation goes on with a resumed turn, and puts the
-    /// person's text back on the control unread when the person stopped
-    /// that one.
+    /// as a durable conversation goes on with a resumed turn, and says it
+    /// never read the person's text ([`TurnOutcome::input_unread`]) when
+    /// the person stopped that one.
     pub resumes: bool,
 }
 
@@ -248,9 +248,9 @@ impl Driven for Recorded {
     async fn human_turn(&mut self, text: &str, sink: &mut dyn EventSink) -> TurnOutcome {
         self.note(Asked::Human(text.to_string()));
         if self.resumes {
-            let resumed = self.agent.run("go on", sink).await;
+            let mut resumed = self.agent.run("go on", sink).await;
             if self.agent.control().interrupted() {
-                self.agent.control().steer(text);
+                resumed.input_unread = true;
                 return resumed;
             }
         }
@@ -404,6 +404,20 @@ pub(super) fn within<F: IntoFuture>(fut: F) -> impl Future<Output = F::Output> {
             .await
             .unwrap_or_else(|_| panic!("no answer within 5 s at {at}"))
     }
+}
+
+/// Asks until `session`'s snapshot says a turn runs: a request sent with
+/// the input reaches the driver before it claims the turn (requests are
+/// read in the order sent), so the first answer may still be idle.
+pub(super) async fn started<D: Driven>(session: &crate::SessionHandle<D>) {
+    let running = async {
+        while !matches!(session.snapshot().await, Ok(s) if s.state == haest_wire::State::Running) {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), running)
+        .await
+        .expect("the turn never started");
 }
 
 /// Polls until `cond` holds; panics after 5 s.

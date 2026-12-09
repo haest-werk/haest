@@ -55,7 +55,9 @@ pub(super) struct Member {
 impl Member {
     pub(super) fn steer(&mut self, text: String) {
         match &self.control {
-            Some(c) => c.steer(text),
+            Some(c) => {
+                c.steer(text);
+            }
             None => self.pending.push(text),
         }
     }

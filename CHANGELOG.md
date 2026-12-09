@@ -539,14 +539,26 @@ below).
   cap), from one nobody stopped.
 - haest-core: `testing::error_answer`, a model call that failed with the
   provider's words, for a host's tests.
-- haest-core: `AgentControl::withdraw(text)` takes back the oldest input
-  steered in whose text is `text` and that no turn read yet, and says
-  whether it did: false once a turn read it. Steering a step took to land
-  and dropped before it landed (the time cap) goes back as the inputs it
-  was, so each can still be taken back on its own. `AgentControl::abort()`
-  between turns now marks the stop until the next turn begins
-  (`interrupted()` says so), where it did nothing: a host that runs
-  several turns as one starts none after the human's stop.
+- haest-core: steering has receipts. `AgentControl::steer` returns a
+  `SteerId`; `AgentControl::withdraw(id)` takes that input back and says
+  whether no turn read it yet (false once a turn read it or a host took
+  it), and `AgentControl::is_queued(id)` asks without taking it. Two
+  inputs with the same text are told apart. Steering a step took to land
+  and dropped before it landed (the time cap, or the person's stop while
+  its media loaded) goes back as the inputs it was, each under its own
+  receipt. `AgentControl::abort()` between turns now marks the stop until
+  the next turn begins (`interrupted()` says so), where it did nothing.
+- haest-core: `AgentControl::busy()` opens a busy period (a `Busy` guard):
+  the turns a host runs as one piece of work for the human (a resumed
+  turn, then the input they typed). A stop anywhere in it, between its
+  turns included, makes every turn that begins after it begin stopped: it
+  ends `Aborted` before it read its input, nothing in history, and
+  `interrupted()` holds until the period ends. haest-session opens one for
+  each of its turns, haest-runtime for each `Runtime::run`.
+- haest-core: `TurnOutcome::input_unread`: the turn ended before it read
+  the input it was given (begun stopped in a busy period, or a host's turn
+  that went on with an earlier one first and ended there), which is the
+  caller's again. The `TurnEnd` event does not carry it.
 - haest-wire: the refusal code `unread` (`UNREAD`): a person's `turn` that
   no turn read, given back by their stop (`interrupt`). Sent again, it
   runs. haest-session: `SessionError::Unread` is that refusal
@@ -572,7 +584,8 @@ below).
   waits for a turn of its own or behind a clear, rewind or new model, one
   still going through the rewriter, one steered into the running turn and
   still queued on its control when it ends, and the turn's own input when
-  the stop came in its rewrite. Each one's caller reads
+  the stop came in its rewrite or the conversation never read it
+  (`TurnOutcome::input_unread`). Each one's caller reads
   `SessionError::Unread` (code `unread` on the wire) and none of it runs,
   where it ran next as a turn of its own, or (stopped in the rewriter)
   ended `Aborted`. The session keeps no copy: the sender puts its own back
@@ -580,14 +593,20 @@ below).
   Input a person sends after the stop waits for a turn of its own, never
   steered into the stopping turn. Another program's input and arrivals
   steered in keep their path: they run next. A peer that does not know
-  `unread` shows a refusal and runs nothing.
+  `unread` shows a refusal and runs nothing. The session reads every
+  request already sent before it starts the next turn, in the order sent,
+  so a stop sent right after an input gives that input back instead of
+  stopping the turn it would have started.
+- haest-core: `AgentControl::steer` returns the input's `SteerId` (Added),
+  where it returned `()`: a call used as a `()` expression (a `match` arm)
+  needs braces.
 - haest-runtime, for a host that drives the runtime itself: with durable
   turns on, an input a stop kept from running (`Runtime::run`,
-  `Runtime::human_turn`) now stays on the control unread
-  (`AgentControl::queued` counts it), where it was dropped. Take the
-  human's back with `AgentControl::withdraw(text)` to hand it back;
-  left there, it runs as the next turn nobody asked for
-  (`Runtime::next_agent_turn`). haest-session does this for its hosts.
+  `Runtime::human_turn`) comes back unread: the ending says
+  `input_unread`, and the input is the caller's again, where it was
+  dropped. What the gate held for the human's turn goes back on the
+  control, to run next. haest-session gives the human's input back to its
+  sender.
 - haest-transport: a turn's reply refused `unread` is now
   `TransportError::Unread` from `Peer::call`, where it was `Refused`: a
   caller that matched `Refused` for every refusal also matches `Unread`.
@@ -837,8 +856,9 @@ below).
 ### Fixes
 
 - haest-core: a turn the person stopped (`AgentControl::abort`) landed input
-  steered while a tool ran as a user message at the stopped boundary, so the
-  stop's give-back never saw it. It now stays queued on the control
+  steered while a tool ran as a user message at the stopped boundary (also
+  when the stop came while that input's media loaded), so the stop's
+  give-back never saw it. It now stays queued on the control
   (`AgentControl::queued`, `take_queued`) for the caller to hand back; a
   host's `suspend` still lands it, so a durable run's resume has it in the
   records.
@@ -1110,10 +1130,19 @@ below).
   the input ran after it. `abort()` between turns now marks the stop
   (Added, above), so the input does not run.
 - haest-runtime: with durable turns on, the input a stop kept from running
-  was dropped, and with it what the gate had held for it. Both go back on
-  the control unread, each on its own, so the human's text can be taken
-  back alone (`AgentControl::withdraw`): a session gives it back to its
-  sender (`unread`, Breaking changes), and what the gate held runs next.
+  was dropped, and with it what the gate had held for it. The input comes
+  back unread (`TurnOutcome::input_unread`): a session gives it back to its
+  sender (`unread`, Breaking changes); what the gate held goes back on the
+  control and runs next.
+- haest-runtime: with durable turns on, a stop that came while the end of
+  a turn's wait was written (the human typed before its event came) was
+  lost: the turn went on and read the input. The stop now holds for the
+  whole `Runtime::run` (`AgentControl::busy`): the turn that goes on
+  begins stopped, and the input comes back unread.
+- haest-runtime: a durable turn stopped part way whose end could not be
+  read back from the session file counted as ended, so what a resume
+  would go on with (its jobs, its subagents) was ended too. It is now kept
+  for a resume, and a warning says why.
 - haest-core: steering a turn had landed was queued again when the host's
   event sink panicked on its `User` event, so it landed twice. It counts as
   landed once it is in history.

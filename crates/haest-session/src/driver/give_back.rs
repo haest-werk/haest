@@ -7,22 +7,25 @@
 //! What a stop gives back, by where the input is: waiting for a turn of
 //! its own, or behind a change ([`give_back_waiting`]); still being
 //! rewritten (`Steering::give_back`); steered into the turn and not read
-//! (withdrawn from the control: [`give_back_left`], and at the turn's
-//! end); the turn's own input, stopped in its rewrite or put back unread by
-//! the conversation (a durable turn that declined it).
+//! (withdrawn from the control by its receipt: [`give_back_left`], and at
+//! the turn's end, `settle`); the turn's own input, stopped in its rewrite
+//! or never read by the conversation ([`TurnOutcome::input_unread`]: a
+//! durable turn that went on with a resumed one first).
+//!
+//! [`TurnOutcome::input_unread`]: haest_core::TurnOutcome::input_unread
 
 use std::collections::VecDeque;
 
-use haest_core::AgentControl;
+use haest_core::{AgentControl, SteerId};
 use haest_wire::{Origin, State};
 
 use super::{Command, Driver, Leftover, Waiter};
 use crate::{Driven, Input, SessionError};
 
-/// A person's input steered into a turn and not read by its end, as it
-/// was steered, and who waits for it.
+/// A person's input steered into a turn and not read by its end, under its
+/// receipt, and who waits for it.
 pub(super) struct HumanSteer {
-    pub(super) text: String,
+    pub(super) id: SteerId,
     pub(super) done: Option<Waiter>,
 }
 
@@ -78,7 +81,7 @@ impl<D: Driven> Driver<D> {
 pub(super) fn give_back_left(control: &AgentControl, left: &mut Leftover) -> bool {
     let before = left.humans.len();
     left.humans.retain_mut(|h| {
-        let withdrawn = control.withdraw(&h.text);
+        let withdrawn = control.withdraw(h.id);
         if withdrawn {
             unread(h.done.take());
         }

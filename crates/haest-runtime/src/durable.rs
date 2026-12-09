@@ -21,7 +21,7 @@ use haest_tools::{DurableJobs, JobHub, SubagentHub};
 use serde_json::Value;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-use crate::{RuntimeHooks, WakeError};
+use crate::{RuntimeHooks, WakeError, main_input::MainInput};
 
 mod alarm;
 
@@ -294,35 +294,35 @@ impl Durable {
         self.session.switch(path, file, &id);
     }
 
-    /// One turn of main on `input`: the inputs it is, joined by blank lines
-    /// (the human's text, and what the gate held for it, each on its own).
+    /// One turn of main on `input`.
     ///
     /// A turn that waits, before its wait is over: a non-empty `input` ends
-    /// the wait early and goes on with it as the next thing the model reads;
-    /// an empty one runs nothing (the turn still waits). A turn whose wait
-    /// is over, or that a resumed session stopped part way in, goes on
-    /// first; then `input` runs as a turn of its own. It does not run, and
-    /// the ending returned is the resumed turn's, when `input` is empty,
-    /// when the resumed turn ended aborted or waits again, or when the human
-    /// stopped it ([`AgentControl::interrupted`](haest_core::AgentControl::interrupted))
+    /// the wait early and goes on with it as the next thing the model reads
+    /// (steered in, each part on its own); an empty one runs nothing (the
+    /// turn still waits). A turn whose wait is over, or that a resumed
+    /// session stopped part way in, goes on first; then `input` runs as a
+    /// turn of its own. It does not run, and the ending returned is the
+    /// resumed turn's, when `input` is empty, when the resumed turn ended
+    /// aborted or waits again, or when the human stopped it
+    /// ([`AgentControl::interrupted`](haest_core::AgentControl::interrupted))
     /// whatever it ended on: one stopped as it ended keeps its own ending.
-    /// Stopped so, `input` goes back on the control unread, one entry per
-    /// input, for the host to take the human's back
-    /// ([`AgentControl::withdraw`](haest_core::AgentControl::withdraw));
-    /// what it leaves there runs next.
+    /// A stop before `input` began, after the resumed turn or with none to
+    /// go on with, keeps it from running too. However it did not run, a
+    /// non-empty `input` comes back unread ([`TurnOutcome::input_unread`]):
+    /// steered into a turn that waited and stopped before reading it, it is
+    /// taken off the control again.
     pub(crate) async fn turn(
         &mut self,
         agent: &mut Agent,
-        input: &[String],
+        input: &MainInput,
         sink: &mut dyn EventSink,
     ) -> TurnOutcome {
         let control = agent.control();
-        let steer = || {
-            (input.iter())
-                .filter(|part| !part.is_empty())
-                .for_each(|part| control.steer(part.as_str()))
+        let text = input.text();
+        let unread = |mut end: TurnOutcome| {
+            end.input_unread = !text.is_empty();
+            end
         };
-        let text = input.join("\n\n");
         let goes_on = if let Some(waiting) = self.session.waiting().cloned() {
             let due = waiting.due(now_ms());
             if !due && text.is_empty() {
@@ -335,9 +335,20 @@ impl Durable {
                     self.hooks
                         .warn(&format!("The wait's end was not recorded: {}", report(&e)));
                 }
-                steer();
+                let (own, riders) = input.steer(&control);
                 let run = agent.resume_durable(&waiting.run, sink).await;
-                return self.ended(&waiting.run, run).await;
+                let end = self.ended(&waiting.run, run).await;
+                // Stopped before the turn read it: none of it landed (it
+                // lands as one message), so all of it comes off again.
+                return match own {
+                    Some(own) if control.interrupted() && control.withdraw(own) => {
+                        riders.into_iter().for_each(|id| {
+                            control.withdraw(id);
+                        });
+                        unread(end)
+                    }
+                    _ => end,
+                };
             }
             Some(waiting.run)
         } else {
@@ -350,13 +361,12 @@ impl Durable {
                 resumed.stop_reason,
                 StopReason::Aborted | StopReason::Waiting
             );
-            if control.interrupted() {
-                steer();
-                return resumed;
+            if control.interrupted() || text.is_empty() || stops {
+                return unread(resumed);
             }
-            if text.is_empty() || stops {
-                return resumed;
-            }
+        } else if control.interrupted() {
+            // Stopped in the busy period before anything ran.
+            return unread(TurnOutcome::new(StopReason::Aborted));
         }
         let key = self.session.next_key();
         let run = agent.run_durable(&key, &text, sink).await;
@@ -370,10 +380,18 @@ impl Durable {
         self.stopped_open = match end.stop_reason {
             StopReason::Waiting => true,
             // Stopped by a host, or failed: the file says whether it ended.
-            StopReason::Aborted | StopReason::Error => {
-                let run = self.session.store().load(key).await;
-                run.is_ok_and(|run| run.is_some_and(|run| run.end.is_none()))
-            }
+            StopReason::Aborted | StopReason::Error => match self.session.store().load(key).await {
+                Ok(run) => run.is_some_and(|run| run.end.is_none()),
+                // Unknown: taken as open, so what a resume would go on with
+                // (its jobs, its subagents) is let go of, never ended.
+                Err(e) => {
+                    self.hooks.warn(&format!(
+                        "Whether the stopped turn ended cannot be read from the session file, so it is kept for a resume: {}",
+                        report(&e)
+                    ));
+                    true
+                }
+            },
             _ => false,
         };
         self.suspended = end.stop_reason == StopReason::Aborted && self.stopped_open;
@@ -439,18 +457,17 @@ pub(crate) fn reopened(history: &[Message], open: &[String]) -> Vec<Message> {
     kept
 }
 
-/// One turn of main on `input` (the inputs it is, joined by blank lines):
-/// through `durable` when the conversation's turns are durable, else a
-/// plain [`Agent::run`].
+/// One turn of main on `input`: through `durable` when the conversation's
+/// turns are durable, else a plain [`Agent::run`].
 pub(crate) async fn main_turn(
     agent: &mut Agent,
     durable: Option<&mut Durable>,
-    input: &[String],
+    input: &MainInput,
     sink: &mut dyn EventSink,
 ) -> TurnOutcome {
     match durable {
         Some(durable) => durable.turn(agent, input, sink).await,
-        None => agent.run(&input.join("\n\n"), sink).await,
+        None => agent.run(&input.text(), sink).await,
     }
 }
 

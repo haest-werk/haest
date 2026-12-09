@@ -5,34 +5,21 @@
 //! on host code (the rewriter), so an interrupt or a close always reaches
 //! it.
 
-use std::{
-    collections::VecDeque,
-    sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    },
-};
+use std::collections::VecDeque;
 
-use haest_core::{AgentControl, StopReason, TurnOutcome};
+use haest_core::AgentControl;
 use haest_wire::{Origin, Outbound, Path, State};
 
 use super::{
     Command, Driver, Leftover, TurnInput, Waiter,
     give_back::{HumanSteer, give_back_left, give_back_waiting, unread},
+    settle::{Own, Ran, Settled, settle},
     sink::TurnSink,
     snapshot,
-    steering::{Steer, Steering, steer},
+    steering::{Steering, steer},
     waits,
 };
 use crate::{Control, Driven, RewritePromptRef, SessionError};
-
-/// How a turn ran: its outcome, the input steered into it, and the user
-/// messages it emitted.
-struct Ran {
-    outcome: TurnOutcome,
-    steered: Vec<Steer>,
-    users: usize,
-}
 
 /// A change waits in `deferred` for the turn to end that input sent after
 /// it must come after: a rewind would cut it, a clear would drop it, a new
@@ -58,76 +45,48 @@ fn is_human<D>(cmd: &Command<D>) -> bool {
 }
 
 impl<D: Driven> Driver<D> {
-    /// Run `input` as a turn; `waiters` get its outcome. If the person
-    /// stopped it, what of theirs it did not read is given back
-    /// ([`give_back`](super::give_back)).
-    pub(super) async fn turn(&mut self, input: TurnInput, mut waiters: Vec<Waiter>) {
+    /// Run `input` as a turn; `waiters` get its outcome. The whole of it is
+    /// one busy period on the control ([`AgentControl::busy`]): a stop
+    /// anywhere in it stops every agent turn the conversation begins after
+    /// it. If the person stopped it, what of theirs it did not read is
+    /// given back ([`give_back`](super::give_back)); who hears what is
+    /// [`settle`]'s.
+    pub(super) async fn turn(&mut self, input: TurnInput, waiters: Vec<Waiter>) {
         self.stopped = false;
         self.publish_status(State::Running);
         let control = self.driven.control();
+        let _busy = control.busy();
         let rewriter = self.driven.rewriter();
         let mut steering = Steering::default();
         let human = matches!(input, TurnInput::Human(_) | TurnInput::HumanRewritten(_));
-        let ready = match input {
+        let text = match input {
             TurnInput::Human(text) => match &rewriter {
                 Some(rewriter) => self.rewrite(rewriter, &text, &mut steering).await,
                 None => Some(text),
             },
             TurnInput::HumanRewritten(text) | TurnInput::Ready(text) => Some(text),
         };
-        let (ran, own) = match ready {
+        let ran = match &text {
             Some(text) => {
-                let ran = self
-                    .run_turn(&text, human, &control, rewriter, &mut steering)
-                    .await;
-                (ran, Some(text))
+                self.run_turn(text, human, &control, rewriter, &mut steering)
+                    .await
             }
-            // Stopped before it ran: no model call, nothing in history.
-            None => {
-                let outcome = TurnOutcome::new(StopReason::Aborted);
-                let ran = Ran {
-                    outcome,
-                    steered: Vec::new(),
-                    users: 0,
-                };
-                (ran, None)
-            }
+            None => Ran::stopped(),
         };
         // The person stopped it: through the session, or on the control
-        // itself (a host's own Ctrl+C), once a turn began.
-        let stopped = self.stopped || (own.is_some() && control.interrupted());
-        // The turn's own input is its first user message: a steer landed only
-        // if one came after it and after the steer. (A steer that arrives
-        // while queued input is being turned into a message counts as landed
-        // early; it lands at the boundary after the next model call, unless
-        // the turn is stopped first.) A person's that did not land and is
-        // still queued on the control goes back, if they stopped.
-        let mut left = Leftover {
-            humans: Vec::new(),
-            waiters: Vec::new(),
-            outcome: ran.outcome.clone(),
+        // itself (a host's own stop) within this busy period.
+        let stopped = self.stopped || control.interrupted();
+        let outcome = ran.outcome.clone();
+        let own = Own {
+            text,
+            human,
+            waiters,
         };
-        let mut landed = Vec::new();
-        let mut given = Vec::new();
-        for steer in ran.steered {
-            match steer.human {
-                _ if ran.users > steer.at.max(1) => landed.extend(steer.done),
-                Some(text) if stopped && control.withdraw(&text) => given.extend(steer.done),
-                Some(text) => left.humans.push(HumanSteer {
-                    text,
-                    done: steer.done,
-                }),
-                None => left.waiters.extend(steer.done),
-            }
-        }
-        // The turn's own, if the person's: given back when the stop came in
-        // its rewrite, or the conversation put it back unread (a durable turn
-        // that declined it). Who waits for a leftover the person's input ran
-        // with reads the same.
-        if human && stopped && own.as_ref().is_none_or(|text| control.withdraw(text)) {
-            given.append(&mut waiters);
-        }
-        waiters.append(&mut landed);
+        let Settled {
+            read,
+            given,
+            mut left,
+        } = settle(ran, own, stopped, &control);
         if stopped {
             steering.give_back();
         }
@@ -135,8 +94,8 @@ impl<D: Driven> Driver<D> {
         // Every frame of the turn is in the stream before anyone hears it
         // ended, so a peer's reply can follow them.
         self.publish_status(State::Idle);
-        for waiter in waiters {
-            let _ = waiter.send(Ok(ran.outcome.clone()));
+        for waiter in read {
+            let _ = waiter.send(Ok(outcome.clone()));
         }
         given.into_iter().for_each(|w| unread(Some(w)));
         self.drain(steering, &control, &mut left).await;
@@ -210,11 +169,9 @@ impl<D: Driven> Driver<D> {
         rewriter: Option<RewritePromptRef>,
         steering: &mut Steering,
     ) -> Ran {
-        let users = Arc::new(AtomicUsize::new(0));
         let mut steered = Vec::new();
         let mut sink = TurnSink {
             hub: self.hub.clone(),
-            users: users.clone(),
         };
         let run = if human {
             self.driven.human_turn(text, &mut sink)
@@ -227,12 +184,9 @@ impl<D: Driven> Driver<D> {
                 // The turn first: it marks itself running on its first
                 // poll, so an interrupt that comes right after reaches it.
                 biased;
-                outcome = &mut run => {
-                    let users = users.load(Ordering::Relaxed);
-                    return Ran { outcome, steered, users };
-                }
+                outcome = &mut run => return Ran { outcome, steered },
                 Some((input, done)) = steering.next(), if !steering.is_empty() => {
-                    steered.push(steer(control, &users, input, done));
+                    steered.push(steer(control, input, done));
                 }
                 cmd = self.rx.recv(), if !self.orphaned => match cmd {
                     Some(cmd @ Command::Submit { .. })
@@ -284,32 +238,31 @@ impl<D: Driven> Driver<D> {
 
     /// Input still being rewritten when the turn ended goes in as it comes:
     /// it was not read, so it runs next. Requests are read meanwhile, as
-    /// between turns: a snapshot is answered, an interrupt stops what is
-    /// still being rewritten and gives back the person's input that has not
-    /// run (another program's callers hear it ended aborted), a close or
-    /// every handle gone drops it (its callers read Closed), the rest wait.
+    /// between turns: a snapshot is answered, an interrupt gives back the
+    /// person's input that has not run (what is still being rewritten
+    /// included: its rewrite is dropped) while another program's goes on
+    /// in, to run next; a close or every handle gone drops it (its callers
+    /// read Closed), the rest wait.
     async fn drain(&mut self, mut steering: Steering, control: &AgentControl, left: &mut Leftover) {
         while !steering.is_empty() && !self.closing && !self.orphaned {
             tokio::select! {
                 biased;
                 Some((input, done)) = steering.next() => {
-                    match input.origin {
-                        Origin::Human => {
-                            let text = input.text.clone();
-                            left.humans.push(HumanSteer { text, done });
-                        }
-                        Origin::Agent => left.waiters.extend(done),
+                    let human = input.origin == Origin::Human;
+                    let id = control.steer(input.text);
+                    if human {
+                        left.humans.push(HumanSteer { id, done });
+                    } else {
+                        left.waiters.extend(done);
                     }
-                    control.steer(input.text);
                 }
                 cmd = self.rx.recv() => match cmd {
                     Some(Command::Control { control: Control::Interrupt, reply }) => {
-                        steering.stop();
+                        steering.give_back();
                         give_back_left(control, left);
                         give_back_waiting(&mut self.queue, &mut self.deferred);
                         self.publish_status(State::Idle);
                         let _ = reply.send(Ok(()));
-                        return;
                     }
                     Some(Command::Snapshot(tx)) => {
                         let _ = tx.send(self.snapshot(State::Idle));

@@ -2,19 +2,23 @@
 //! guard's nudge and steering input ride in, or nothing when the step left
 //! calls with no result (a suspend, the time cap) or the turn is out of time.
 
+use tokio_util::sync::CancellationToken;
+
 use super::{Turn, append};
 use crate::{
     agent::{Agent, control::Unread, delivery::suspended},
     events::{LoopEvent, TurnOutcome},
     media::user_message,
-    messages::{Message, StopReason, ToolCall},
+    messages::{Message, StopReason, ToolCall, UserMessage},
     session::pending_calls,
     tool_batch::Redo,
 };
 
 impl Agent {
+    /// `text` as a user message, its media attached: in history, then shown.
     pub(in crate::agent) async fn add_user(&mut self, text: &str, t: &mut Turn<'_>) {
-        self.land_user(text, None, t).await;
+        let user = self.user_message(text, &t.cut).await;
+        self.append_user(user, None, t);
     }
 
     /// Queued steering input becomes a user message now; false when there
@@ -23,6 +27,9 @@ impl Agent {
     /// queued for the caller (the session driver gives it back). A host's
     /// suspend is not the person's stop: a durable run it parks lands its
     /// steering, so the resume has it in the records.
+    ///
+    /// The stop is read again once the media is loaded, right before the
+    /// steering lands: one that came while it loaded leaves it queued too.
     pub(in crate::agent) async fn inject_queued(&mut self, t: &mut Turn<'_>) -> bool {
         if self.control.interrupted() {
             return false;
@@ -30,16 +37,24 @@ impl Agent {
         let Some(unread) = self.control.take_unread() else {
             return false;
         };
-        let text = unread.text();
-        self.land_user(&text, Some(unread), t).await;
+        let user = self.user_message(&unread.text(), &t.cut).await;
+        if self.control.interrupted() {
+            return false;
+        }
+        self.append_user(user, Some(unread), t);
         true
     }
 
-    /// `text` as a user message, its media attached: in history, then
-    /// shown. The `steering` it came from is marked landed in between, so a
-    /// sink that panics on the event cannot queue it again.
-    async fn land_user(&mut self, text: &str, steering: Option<Unread>, t: &mut Turn<'_>) {
-        let user = user_message(text, self.deps.shared().hooks().as_ref(), &t.cut).await;
+    /// `text` as a user message, with whatever media the hooks find in it
+    /// (`cut` stops their loading).
+    async fn user_message(&self, text: &str, cut: &CancellationToken) -> UserMessage {
+        user_message(text, self.deps.shared().hooks().as_ref(), cut).await
+    }
+
+    /// `user` in history, then shown. The `steering` it came from is marked
+    /// landed in between, so a sink that panics on the event cannot queue
+    /// it again.
+    fn append_user(&mut self, user: UserMessage, steering: Option<Unread>, t: &mut Turn<'_>) {
         append(
             &mut self.history,
             self.deps.shared().hooks().as_ref(),

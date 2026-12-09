@@ -8,7 +8,7 @@ use haest_mods::__private::anvil::{claims_an_answer, unframed};
 use haest_tools::{AgentTurnGate, Inbox};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-use crate::RuntimeHooks;
+use crate::{RuntimeHooks, main_input::MainInput};
 
 /// The sending end the jobs and the subagent hub hold: queues, and tells the human.
 ///
@@ -120,27 +120,24 @@ impl InboxQueue {
     /// model that is what they entered: what was held follows the frame,
     /// under its own label (the spec's section 8.1).
     pub fn human(&mut self, text: &str) -> String {
-        self.human_parts(text).join("\n\n")
+        self.human_input(text).text()
     }
 
-    /// [`human`](Self::human) as the inputs it joins by blank lines, in
-    /// order: `text`, and what the gate held under its label, each on its
-    /// own. A turn that does not run puts them back as they were
-    /// ([`AgentControl::steer`], one each), so the human's text can be taken
-    /// back alone ([`AgentControl::withdraw`]).
-    pub(crate) fn human_parts(&mut self, text: &str) -> Vec<String> {
+    /// [`human`](Self::human) as its parts: `text`, the human's own, and
+    /// what the gate held under its label, each on its own. A turn that
+    /// does not read it puts back what was held and leaves the human's
+    /// text to the caller ([`MainInput::ride_back`]).
+    pub(crate) fn human_input(&mut self, text: &str) -> MainInput {
         if unframed(text).is_none() {
             let joined = self.gate.human(text);
             // The gate puts what it held ahead of the text, under a label.
             let held = (joined.strip_suffix(text)).and_then(|held| held.strip_suffix("\n\n"));
             return match held {
-                Some(held) => vec![held.to_owned(), text.to_owned()],
-                None => vec![joined],
+                Some(held) => MainInput::after(held.to_owned(), text),
+                None => MainInput::own(joined),
             };
         }
-        let mut parts = vec![text.to_owned()];
-        parts.extend(self.gate.take_held());
-        parts
+        MainInput::before(text, self.gate.take_held())
     }
 
     /// A turn the human did not start: the text to run it with, or None

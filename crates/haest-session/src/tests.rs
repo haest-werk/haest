@@ -690,8 +690,7 @@ async fn an_interrupt_stops_a_turn_whose_rewrite_never_answers() {
     let session = start(recorded, hub());
 
     let turn = session.send_input(Input::human("hang")).unwrap();
-    let now = within(session.snapshot()).await.unwrap();
-    assert_eq!(now.state, State::Running);
+    started(&session).await;
     within(session.control(Control::Interrupt)).await.unwrap();
     let end = within(turn).await;
     assert!(matches!(end, Err(SessionError::Unread)), "{end:?}");
@@ -711,6 +710,7 @@ async fn close_stops_a_turn_whose_rewrite_never_answers() {
     let session = start(recorded, hub());
 
     let turn = session.send_input(Input::human("hang")).unwrap();
+    started(&session).await;
     within(session.close()).await;
     assert_eq!(log.lock().unwrap().last(), Some(&Asked::Close));
     let end = within(turn).await.unwrap();

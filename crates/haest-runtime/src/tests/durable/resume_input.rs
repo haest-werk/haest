@@ -3,9 +3,10 @@
 //! turn goes on first, then the input runs as a turn of its own, unless the
 //! human stopped the turn that went on: whatever that turn ended on (its
 //! own answer too), also when the stop landed as it ended, and also when it
-//! landed after, before the input started (T54). Stopped so, the input goes
-//! back on the control unread, apart from what the gate held for it, for
-//! the host to give back to the human (T57).
+//! landed after, before the input started (T54). Stopped so, the turn says
+//! it never read the input ([`TurnOutcome::input_unread`]), for the host to
+//! give it back to the human (T57), and nothing of it is left on the
+//! control but what the gate held for it.
 
 use std::sync::Arc;
 
@@ -63,13 +64,15 @@ fn reached(model: &ScriptedProvider, text: &str) -> bool {
         .any(|r| r.messages.iter().any(input))
 }
 
-/// Whether [`INPUT`] is back on `rt`'s control unread, alone: taken back
-/// now ([`AgentControl::withdraw`]), nothing else is left there.
-fn taken_back<U>(rt: &Runtime<U>) -> bool {
-    let control = rt.agent().control();
-    let back = control.withdraw(INPUT);
-    assert_eq!(control.queued(), 0, "nothing else is left on the control");
-    back
+/// Whether `end` says [`INPUT`] came back unread; nothing is left on
+/// `rt`'s control either way.
+fn given_back<U>(rt: &Runtime<U>, end: &TurnOutcome) -> bool {
+    assert_eq!(
+        rt.agent().control().queued(),
+        0,
+        "nothing is left on the control"
+    );
+    end.input_unread
 }
 
 /// A session whose durable turn was killed as its Write ran, over `fs`:
@@ -82,7 +85,7 @@ async fn killed(fs: &Arc<MemFs>) -> String {
 
 /// [`killed`], resumed with `model`: the human types [`INPUT`] and stops
 /// the turn that goes on where `stop` says. How it ended, and whether the
-/// input is back on the control.
+/// input came back unread.
 async fn typed_after_a_killed_turn(model: &ScriptedProvider, stop: Stop) -> (TurnOutcome, bool) {
     let fs = Arc::new(MemFs::new());
     let id = killed(&fs).await;
@@ -91,12 +94,13 @@ async fn typed_after_a_killed_turn(model: &ScriptedProvider, stop: Stop) -> (Tur
     assert!(rt.unfinished_turn().is_some(), "the killed turn goes on");
     let mut sink = stopping(rt.agent().control(), stop);
     let end = rt.human_turn(INPUT, &mut sink).await;
-    (end, taken_back(&rt))
+    let back = given_back(&rt, &end);
+    (end, back)
 }
 
 /// The human stops the turn that went on as its model call fails: the
-/// turn ends aborted, the input never reaches the model and is back on the
-/// control. Unstopped, the input runs after the error.
+/// turn ends aborted, the input never reaches the model and comes back
+/// unread. Unstopped, the input runs after the error.
 #[tokio::test]
 async fn a_stop_of_a_resumed_turn_that_failed_keeps_the_input_from_running() {
     let cases = [
@@ -117,7 +121,7 @@ async fn a_stop_of_a_resumed_turn_that_failed_keeps_the_input_from_running() {
 
 /// The turn that went on ends on its own answer, and the human's stop
 /// lands as it ends, too late for its run: the input never reaches the
-/// model either, and is back on the control. The human wanted to stop.
+/// model either, and comes back unread. The human wanted to stop.
 #[tokio::test]
 async fn a_stop_landing_as_a_resumed_turn_ends_keeps_the_input_from_running() {
     for (stop, runs) in [(Stop::AsTheTurnEnds, false), (Stop::No, true)] {
@@ -135,7 +139,7 @@ async fn a_stop_landing_as_a_resumed_turn_ends_keeps_the_input_from_running() {
 /// The turn that went on failed on its own, and the human's stop lands
 /// after its run returned, while its end is read from the session file,
 /// before the input starts (T54): the input never reaches the model, and
-/// is back on the control. Unstopped, the input runs after the error.
+/// comes back unread. Unstopped, the input runs after the error.
 #[tokio::test]
 async fn a_stop_after_a_resumed_turn_returned_keeps_the_input_from_running() {
     for stopped in [true, false] {
@@ -159,7 +163,11 @@ async fn a_stop_after_a_resumed_turn_returned_keeps_the_input_from_running() {
         };
         let end = rt.human_turn(INPUT, &mut sink).await;
         assert_eq!(
-            (end.stop_reason, reached(&model, INPUT), taken_back(&rt)),
+            (
+                end.stop_reason,
+                reached(&model, INPUT),
+                given_back(&rt, &end)
+            ),
             (
                 if stopped {
                     StopReason::Error
@@ -175,8 +183,8 @@ async fn a_stop_after_a_resumed_turn_returned_keeps_the_input_from_running() {
 }
 
 /// The gate held an arrival until the human posted, so it rides in with
-/// their input; the human stops the turn that went on: their input is back
-/// on the control on its own, and what the gate held stays there, to run
+/// their input; the human stops the turn that went on: their input comes
+/// back unread, and what the gate held goes back on the control, to run
 /// next. Unstopped, both reach the model.
 #[tokio::test]
 async fn what_the_gate_held_stays_when_the_input_goes_back() {
@@ -190,10 +198,10 @@ async fn what_the_gate_held_stays_when_the_input_goes_back() {
         let held = (0..100).find(|_| rt.inbox_mut().agent_turn(ARRIVAL).is_none());
         assert!(held.is_some(), "the gate holds the arrival");
         let mut sink = stopping(rt.agent().control(), stop);
-        let _ = rt.human_turn(INPUT, &mut sink).await;
+        let end = rt.human_turn(INPUT, &mut sink).await;
         let control = rt.agent().control();
         let stopped = matches!(stop, Stop::AsTheModelIsAsked);
-        assert_eq!(control.withdraw(INPUT), stopped, "{stop:?}");
+        assert_eq!(end.input_unread, stopped, "{stop:?}");
         let left = control.take_queued().unwrap_or_default();
         assert_eq!(left.contains(ARRIVAL), stopped, "{stop:?}: {left}");
         assert!(!left.contains(INPUT), "{stop:?}: {left}");
@@ -204,8 +212,7 @@ async fn what_the_gate_held_stays_when_the_input_goes_back() {
 
 /// A turn waits for an event, the event comes, and the human types before
 /// the turn went on: it goes on first. The human stops it as its model
-/// call fails: the input never reaches the model, and is back on the
-/// control.
+/// call fails: the input never reaches the model, and comes back unread.
 #[tokio::test]
 async fn a_stop_of_a_woken_turn_that_failed_keeps_the_input_from_running() {
     let cases = [
@@ -226,9 +233,73 @@ async fn a_stop_of_a_woken_turn_that_failed_keeps_the_input_from_running() {
         let mut sink = stopping(rt.agent().control(), stop);
         let end = rt.human_turn(INPUT, &mut sink).await;
         assert_eq!(
-            (end.stop_reason, reached(&model, INPUT), taken_back(&rt)),
+            (
+                end.stop_reason,
+                reached(&model, INPUT),
+                given_back(&rt, &end)
+            ),
             (ends_on, runs, !runs),
             "{stop:?}: {end:?}"
         );
+    }
+}
+
+/// What lands while the wait's end is written, in [`a_stop_while_the_waits_end_is_written_keeps_the_input_from_running`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AsItIsWritten {
+    /// The human's stop.
+    Stop,
+    /// A host's suspend: between turns it stops nothing.
+    Suspend,
+    /// Nothing.
+    Nothing,
+}
+
+/// T57 B4: a turn waits for an event, and the human types before it comes:
+/// the wait ends early, its end is written, and the turn goes on with the
+/// input. The human's stop lands while that end is written, before any
+/// turn began: the input never reaches the model and comes back unread,
+/// and the turn that went on ends aborted. A suspend there stops nothing,
+/// and without either the input is read.
+#[tokio::test]
+async fn a_stop_while_the_waits_end_is_written_keeps_the_input_from_running() {
+    for lands in [
+        AsItIsWritten::Stop,
+        AsItIsWritten::Suspend,
+        AsItIsWritten::Nothing,
+    ] {
+        let disk = Faulty::new();
+        let wait = json!({"event": "go", "reason": "the go"});
+        let model =
+            ScriptedProvider::new([tool_answer(&[("w1", "Wait", wait)]), text_answer("read it")]);
+        let inputs = crate::RuntimeInputs::new(waits::durable(), crate::World::files(disk.clone()))
+            .with_models(model.resolver());
+        let built = crate::build(
+            inputs,
+            crate::testkit::Recorded::default(),
+            crate::testkit::Deny,
+            crate::BuildOptions::default(),
+        );
+        let mut rt = built.await.unwrap();
+        waits::turn_that_waits(&mut rt).await;
+        let control = rt.agent().control();
+        let stops = control.clone();
+        match lands {
+            AsItIsWritten::Stop => disk.on_next_append(move || stops.abort()),
+            AsItIsWritten::Suspend => disk.on_next_append(move || stops.suspend()),
+            AsItIsWritten::Nothing => {}
+        }
+        let end = rt.human_turn(INPUT, &mut |_: LoopEvent| {}).await;
+        let stopped = lands == AsItIsWritten::Stop;
+        assert_eq!(reached(&model, INPUT), !stopped, "{lands:?}: {end:?}");
+        assert_eq!(end.input_unread, stopped, "{lands:?}: {end:?}");
+        assert_eq!(
+            control.queued(),
+            0,
+            "{lands:?}: nothing is left on the control"
+        );
+        if stopped {
+            assert_eq!(end.stop_reason, StopReason::Aborted, "{end:?}");
+        }
     }
 }

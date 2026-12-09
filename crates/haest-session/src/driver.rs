@@ -4,6 +4,7 @@
 mod change;
 mod give_back;
 mod idle;
+mod settle;
 mod sink;
 mod steering;
 mod turn;
@@ -178,6 +179,14 @@ impl<D: Driven> Driver<D> {
     async fn serve(&mut self) -> Option<oneshot::Sender<()>> {
         self.publish_status(State::Idle);
         loop {
+            // Every request already sent is read before a turn is claimed,
+            // in the order sent: a stop sent before the next turn began
+            // finds what it gives back still waiting, never that turn.
+            while !self.orphaned
+                && let Ok(cmd) = self.rx.try_recv()
+            {
+                self.deferred.push_back(cmd);
+            }
             while let Some(cmd) = self.deferred.pop_front() {
                 if let Flow::Stop(reply) = self.between(cmd).await {
                     return reply;

@@ -87,3 +87,74 @@ async fn a_steer_queued_as_the_person_stops_a_tool_step_stays_unread() {
     assert_eq!(p.requests().len(), 1, "no model call after the stop");
     assert_eq!(control.take_queued().as_deref(), Some("late"));
 }
+
+/// A host whose media for the steering "late" loads while the person
+/// stops the turn, when `stops`: the stop lands at that await.
+struct StopsAsMediaLoads {
+    control: AgentControl,
+    stops: bool,
+}
+
+#[async_trait]
+impl AgentHooks for StopsAsMediaLoads {
+    async fn attach_media(
+        &self,
+        text: &str,
+        _: &tokio_util::sync::CancellationToken,
+    ) -> (Vec<crate::MediaPart>, Vec<String>) {
+        if self.stops && text == "late" {
+            self.control.abort();
+        }
+        (Vec::new(), Vec::new())
+    }
+}
+
+/// T57 B4: steering whose media is still loading when the person stops the
+/// turn does not land behind the stop: it stays queued, under the receipt
+/// it was steered with. Without the stop it lands.
+#[tokio::test]
+async fn a_stop_while_steerings_media_loads_leaves_it_queued() {
+    for stops in [true, false] {
+        let read = FnTool::arc("Read", true, |_, _| async {
+            Ok(crate::tool::ToolOutput::text("file text"))
+        });
+        let p = ScriptedProvider::new([
+            tool_answer(&[("r", "Read", json!({}))]),
+            text_answer("done"),
+        ]);
+        let tools = Some(vec![read]);
+        let (mut agent, _) = agent_with(
+            &p,
+            Opts {
+                tools,
+                ..Default::default()
+            },
+        );
+        let control = agent.control();
+        let hooks = StopsAsMediaLoads {
+            control: control.clone(),
+            stops,
+        };
+        agent.map_deps(|d| d.with_hooks(hooks));
+        let mut late = None;
+        let mut sink = |ev: LoopEvent| {
+            if matches!(ev, LoopEvent::ToolResult { .. }) {
+                late = Some(control.steer("late"));
+            }
+        };
+
+        let returned = agent.run("go", &mut sink).await;
+
+        let late = late.expect("steered at the tool's result");
+        let landed =
+            (agent.history().iter()).any(|m| matches!(m, Message::User(u) if u.content == "late"));
+        assert_eq!(control.is_queued(late), stops, "stops: {stops}");
+        assert_eq!(landed, !stops, "stops: {stops}");
+        let end = if stops {
+            StopReason::Aborted
+        } else {
+            StopReason::EndTurn
+        };
+        assert_eq!(returned.stop_reason, end, "stops: {stops}");
+    }
+}

@@ -14,7 +14,7 @@ use std::{
 use async_trait::async_trait;
 use haest_core::fs::{DirEntry, Fs, FsStat, MemFs};
 
-/// What runs just before the next read.
+/// What runs just before the next read, or the next append.
 type OnRead = Box<dyn FnOnce() + Send>;
 
 /// A disk over a [`MemFs`] that refuses the writes [`Faulty::refuse`]
@@ -28,6 +28,9 @@ pub(in crate::tests) struct Faulty {
     /// A refused append leaves its first half ([`Faulty::tear`]).
     tears: AtomicBool,
     on_read: Mutex<Option<OnRead>>,
+    on_append: Mutex<Option<OnRead>>,
+    /// The next read fails ([`Faulty::refuse_next_read`]).
+    refuses_a_read: AtomicBool,
 }
 
 impl Faulty {
@@ -37,7 +40,20 @@ impl Faulty {
             refused: Mutex::default(),
             tears: AtomicBool::new(false),
             on_read: Mutex::default(),
+            on_append: Mutex::default(),
+            refuses_a_read: AtomicBool::new(false),
         })
+    }
+
+    /// The next read fails, as a disk that went away does.
+    pub(in crate::tests) fn refuse_next_read(&self) {
+        self.refuses_a_read.store(true, Ordering::SeqCst);
+    }
+
+    /// `then` runs once, just before the next append: what another task
+    /// does while a record is written.
+    pub(in crate::tests) fn on_next_append(&self, then: impl FnOnce() + Send + 'static) {
+        *self.on_append.lock().unwrap() = Some(Box::new(then));
     }
 
     /// From now on a refused append leaves the first half of its bytes, as
@@ -76,6 +92,9 @@ impl Fs for Faulty {
         if let Some(then) = then {
             then();
         }
+        if self.refuses_a_read.swap(false, Ordering::SeqCst) {
+            return Err(io::Error::other("Input/output error"));
+        }
         self.mem.read(path).await
     }
     async fn stat(&self, path: &Path) -> io::Result<FsStat> {
@@ -89,6 +108,10 @@ impl Fs for Faulty {
         self.mem.write(path, data).await
     }
     async fn append(&self, path: &Path, data: &[u8]) -> io::Result<()> {
+        let then = self.on_append.lock().unwrap().take();
+        if let Some(then) = then {
+            then();
+        }
         if let Err(full) = self.check(data) {
             if self.tears.load(Ordering::SeqCst) {
                 self.mem.append(path, &data[..data.len() / 2]).await?;

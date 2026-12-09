@@ -176,6 +176,7 @@ mod inputs;
 #[cfg(feature = "session")]
 mod inventory;
 mod job_events;
+mod main_input;
 mod mods;
 mod parent;
 mod prompt;

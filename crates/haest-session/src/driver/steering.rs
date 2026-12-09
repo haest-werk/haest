@@ -1,27 +1,27 @@
-//! Input on its way into the running turn ([`Steering`]), and when it went
-//! in ([`Steer`]): a person's through the rewriter first, in the order it
-//! came.
+//! Input on its way into the running turn ([`Steering`]), and its receipt
+//! once it went in ([`Steer`]): a person's through the rewriter first, in
+//! the order it came.
 
-use std::{
-    collections::VecDeque,
-    sync::atomic::{AtomicUsize, Ordering},
+use std::collections::VecDeque;
+
+use futures::{
+    FutureExt as _, StreamExt,
+    future::{AbortHandle, abortable},
+    stream::FuturesOrdered,
 };
-
-use futures::{StreamExt, stream::FuturesOrdered};
-use haest_core::{AgentControl, StopReason, TurnOutcome};
+use haest_core::{AgentControl, SteerId};
 use haest_wire::Origin;
 
 use super::{Waiter, give_back::unread};
 use crate::{BoxFuture, Input, RewritePromptRef};
 
-/// Input steered into the running turn: it landed if a user message entered
-/// history after it was steered.
+/// Input steered into the running turn, under the receipt the control gave
+/// it: once the turn returned, it was read if the control no longer holds
+/// it ([`AgentControl::is_queued`]).
 pub(super) struct Steer {
-    /// User messages the turn had emitted when it was steered.
-    pub(super) at: usize,
-    /// A person's input, as it was steered: what to withdraw if the person
-    /// stops before the turn reads it.
-    pub(super) human: Option<String>,
+    pub(super) id: SteerId,
+    /// A person's: given back if the person stops before the turn reads it.
+    pub(super) human: bool,
     pub(super) done: Option<Waiter>,
 }
 
@@ -29,8 +29,9 @@ pub(super) struct Steer {
 /// first. They go in in the order they came.
 #[derive(Default)]
 pub(super) struct Steering {
-    /// Each input as the turn should read it.
-    inputs: FuturesOrdered<BoxFuture<'static, Input>>,
+    /// Each input as the turn should read it; None for one given back,
+    /// whose rewrite was dropped where it waited.
+    inputs: FuturesOrdered<BoxFuture<'static, Option<Input>>>,
     /// Each one's sender, in the same order.
     entries: VecDeque<Entry>,
 }
@@ -39,8 +40,8 @@ pub(super) struct Steering {
 struct Entry {
     human: bool,
     done: Option<Waiter>,
-    /// The person stopped first: it never goes in, and its rewrite, when it
-    /// ends, is dropped.
+    /// Stops its rewrite: the person stopped first, so it never goes in.
+    rewrite: AbortHandle,
     given_back: bool,
 }
 
@@ -53,15 +54,17 @@ impl Steering {
         done: Option<Waiter>,
     ) {
         let human = input.origin == Origin::Human;
-        self.inputs.push_back(Box::pin(async move {
+        let (ready, rewrite) = abortable(async move {
             if let (Some(rewriter), true) = (rewriter, human) {
                 input.text = rewriter.rewrite_prompt(&input.text).await;
             }
             input
-        }));
+        });
+        self.inputs.push_back(Box::pin(ready.map(Result::ok)));
         self.entries.push_back(Entry {
             human,
             done,
+            rewrite,
             given_back: false,
         });
     }
@@ -72,7 +75,7 @@ impl Steering {
         loop {
             let input = self.inputs.next().await?;
             let entry = self.entries.pop_front()?;
-            if !entry.given_back {
+            if let (Some(input), false) = (input, entry.given_back) {
                 return Some((input, entry.done));
             }
         }
@@ -84,40 +87,26 @@ impl Steering {
     }
 
     /// The person stopped: their input still being rewritten never goes
-    /// in, and who waits for it reads [`SessionError::Unread`](crate::SessionError::Unread)
-    /// at once. True when there was some.
+    /// in, its rewrite is dropped (what came after it goes on in), and who
+    /// waits for it reads [`SessionError::Unread`](crate::SessionError::Unread)
+    /// at once. Another program's keeps its path. True when there was some.
     pub(super) fn give_back(&mut self) -> bool {
         let mut given = false;
         for entry in (self.entries.iter_mut()).filter(|e| e.human && !e.given_back) {
+            entry.rewrite.abort();
             unread(entry.done.take());
             entry.given_back = true;
             given = true;
         }
         given
     }
-
-    /// What is still being rewritten never goes in: the person's is given
-    /// back, and who waits for another program's hears it ended aborted.
-    /// (Dropped instead, they read Closed.)
-    pub(super) fn stop(mut self) {
-        self.give_back();
-        for waiter in self.entries.into_iter().filter_map(|e| e.done) {
-            let _ = waiter.send(Ok(TurnOutcome::new(StopReason::Aborted)));
-        }
-    }
 }
 
-/// Steer `input` in, and note when.
-pub(super) fn steer(
-    control: &AgentControl,
-    users: &AtomicUsize,
-    input: Input,
-    done: Option<Waiter>,
-) -> Steer {
-    let human = (input.origin == Origin::Human).then(|| input.text.clone());
-    control.steer(input.text);
+/// Steer `input` in, and keep its receipt.
+pub(super) fn steer(control: &AgentControl, input: Input, done: Option<Waiter>) -> Steer {
+    let human = input.origin == Origin::Human;
     Steer {
-        at: users.load(Ordering::Relaxed),
+        id: control.steer(input.text),
         human,
         done,
     }

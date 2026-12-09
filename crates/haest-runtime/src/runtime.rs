@@ -26,6 +26,7 @@ use crate::{
     RuntimeHooks, SessionFileError,
     hooks::Compact,
     inbox::InboxQueue,
+    main_input::MainInput,
     mods,
     store::{new_session, record_start},
     world::{kill_jobs, release_jobs},
@@ -203,8 +204,8 @@ impl<U> Runtime<U> {
     /// it ([`InboxQueue::human`]), then [`run`](Self::run).
     pub async fn human_turn(&mut self, text: &str, sink: &mut dyn EventSink) -> TurnOutcome {
         let text = self.mods.rewrite_prompt(text).await;
-        let input = self.inbox.human_parts(&text);
-        self.run_parts(&input, sink).await
+        let input = self.inbox.human_input(&text);
+        self.run_input(&input, sink).await
     }
 
     /// The input of the next turn the human did not start (a background job
@@ -254,21 +255,26 @@ impl<U> Runtime<U> {
     /// again, or when the human stopped it
     /// ([`AgentControl::interrupted`](haest_core::AgentControl::interrupted)),
     /// whatever it ended on. The ending returned is then that turn's, and
-    /// a stop leaves `input` on the control unread
-    /// ([`AgentControl::withdraw`](haest_core::AgentControl::withdraw) takes
-    /// it back; left there, it runs as the next turn).
+    /// says `input` was never read ([`TurnOutcome::input_unread`]): it is
+    /// the caller's again, nothing keeps it.
+    ///
+    /// The whole call is one busy period ([`AgentControl::busy`](haest_core::AgentControl::busy)):
+    /// a stop anywhere in it, between the turn that goes on and `input`'s
+    /// included, keeps `input` from running.
     pub async fn run(&mut self, input: &str, sink: &mut dyn EventSink) -> TurnOutcome {
-        self.run_parts(&[input.to_owned()], sink).await
+        self.run_input(&MainInput::own(input), sink).await
     }
 
-    /// [`run`](Self::run) on the inputs `input` holds, joined by blank
-    /// lines: a stop leaves each on the control on its own.
-    pub(crate) async fn run_parts(
+    /// [`run`](Self::run) on `input`: what rode in with the caller's own
+    /// text goes back on the control when the turn never read it
+    /// ([`MainInput::ride_back`]).
+    pub(crate) async fn run_input(
         &mut self,
-        input: &[String],
+        input: &MainInput,
         sink: &mut dyn EventSink,
     ) -> TurnOutcome {
         let control = self.agent.control();
+        let _busy = control.busy();
         let Self {
             agent,
             hooks,
@@ -298,17 +304,22 @@ impl<U> Runtime<U> {
             #[cfg(feature = "durable")]
             let run = crate::durable::main_turn(agent, durable.as_mut(), input, sink);
             #[cfg(not(feature = "durable"))]
-            let input = input.join("\n\n");
+            let text = input.text();
             #[cfg(not(feature = "durable"))]
-            let run = agent.run(&input, sink);
+            let run = agent.run(&text, sink);
             tokio::pin!(run);
             loop {
                 tokio::select! {
                     end = &mut run => break end,
-                    Some(text) = inbox.arrival() => control.steer(text),
+                    Some(text) = inbox.arrival() => {
+                        control.steer(text);
+                    }
                 }
             }
         };
+        if end.input_unread {
+            input.ride_back(&control);
+        }
         // The turn that held the calls of the subagents a resume brought
         // back is over: an answer still waiting for one goes to main.
         #[cfg(feature = "durable")]
