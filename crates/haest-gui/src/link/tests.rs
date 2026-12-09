@@ -380,6 +380,63 @@ async fn a_turn_whose_write_fails_is_not_sent() {
     );
 }
 
+/// Round 6 N4: a turn written before another whose write fails (the haest
+/// exited while it was written) may have reached the haest, so it is
+/// answered as the connection ended, not left waiting for a reply that
+/// will never come; the one whose write failed is "not sent".
+#[tokio::test]
+async fn a_turn_written_before_a_failed_write_is_answered_as_ended() {
+    let scratch = Scratch::new("epipe2");
+    let abs = scratch.0.clone();
+    let server = fake_haest_serving(&abs, "epipe-2", |_, stream| async move {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        drop(stream);
+    });
+    let (link, events) = Link::start(&tokio::runtime::Handle::current(), abs.clone());
+    let sid = || "epipe-2".to_owned();
+    let (request, tag) = turn("small", 1);
+    link.send(Cmd::Send {
+        sid: sid(),
+        request,
+        tag,
+    });
+    let (request, tag) = turn(&"x".repeat(16 << 20), 2);
+    link.send(Cmd::Send {
+        sid: sid(),
+        request,
+        tag,
+    });
+    let got = replies(&events, 2, ANSWER_WAIT * 2).await;
+    server.abort();
+    let of = |sent: u64| {
+        let reply = got
+            .iter()
+            .find(|(t, _)| matches!(t, Tag::Turn { sent: s, .. } if *s == sent));
+        reply.map(|(_, result)| result)
+    };
+    let written = of(1);
+    assert!(
+        matches!(
+            written,
+            Some(Err(LinkError::Transport {
+                source: TransportError::Ended
+            }))
+        ),
+        "{written:?}"
+    );
+    let failed = of(2);
+    assert!(
+        matches!(
+            failed,
+            Some(Err(LinkError::NotSent {
+                source: Unsent::Write { .. }
+            }))
+        ),
+        "{:?}",
+        failed.map(|r| r.as_ref().err())
+    );
+}
+
 /// Round 3 UI N1: a request that is not a turn and gets no reply is
 /// answered so once [`ANSWER_WAIT`] ran out (`late`); the connection stays.
 #[tokio::test]
