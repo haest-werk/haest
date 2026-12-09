@@ -8,7 +8,10 @@ use haest::session::{Body, Frame};
 use haest::transport::{TransportError, UnixPeer, connect_session, reply_result};
 use haest::wire::{Outbound, Request};
 use serde_json::Value;
-use tokio::{sync::mpsc, time::Instant};
+use tokio::{
+    sync::mpsc,
+    time::{Instant, timeout},
+};
 
 use super::{ANSWER_WAIT, Event, LinkError, Tag, no_answer};
 
@@ -27,8 +30,12 @@ struct Waiting {
 /// order asked on one connection, opened at the first and again after it
 /// fails, without waiting for the reply before it; each reply goes out as
 /// it comes. A request the connection cannot take, and every one waiting
-/// when it fails, is answered with why; one that is not a turn and gets no
-/// reply in [`ANSWER_WAIT`] is answered so. Ends once `asked` does.
+/// when it fails, is answered with why. A request whose connection does not
+/// open (haest says no `hello`) in [`ANSWER_WAIT`] is answered so, and so
+/// is one that is not a turn and gets no reply in [`ANSWER_WAIT`]; a turn's
+/// reply has no deadline once it is written. Requests are taken one at a
+/// time, so the ones behind a request whose connection is opening wait up
+/// to [`ANSWER_WAIT`] for it. Ends once `asked` does.
 pub(super) async fn commands(
     dir: Arc<PathBuf>,
     sid: String,
@@ -83,9 +90,10 @@ impl Commands {
         let turn = matches!(request, Request::Turn { .. });
         let peer = match &mut self.peer {
             Some(peer) => peer,
-            None => match connect_session(&self.dir, &self.sid).await {
-                Ok(peer) => self.peer.insert(peer),
-                Err(e) => return self.reply(tag, Err(e.into())).await,
+            None => match timeout(ANSWER_WAIT, connect_session(&self.dir, &self.sid)).await {
+                Ok(Ok(peer)) => self.peer.insert(peer),
+                Ok(Err(e)) => return self.reply(tag, Err(e.into())).await,
+                Err(_) => return self.reply(tag, Err(no_answer())).await,
             },
         };
         match peer.send(request).await {

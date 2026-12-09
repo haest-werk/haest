@@ -665,7 +665,9 @@ below).
   (Added, haest-cli). What the window asks of a haest goes on one
   connection in the order asked, where each request had its own: a stop
   no longer passes the turn sent before it. Detaching closes that
-  connection.
+  connection. A haest that takes the connection and never says `hello`
+  has each request answered "no answer" once 10 s passed, where the
+  first such request held the stop and everything after it.
 
 - haest-config, haest-settings: the built-in `claude` and `full` profiles
   now turn on `explicit_end_turn` (Added, above): a text-only answer no

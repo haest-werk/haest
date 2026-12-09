@@ -181,9 +181,9 @@ impl Store {
         tag: Tag,
         result: Result<Option<serde_json::Value>, LinkError>,
     ) {
-        if self.session(sid).is_none() {
+        let Some(s) = self.sessions.iter_mut().find(|s| s.sid == sid) else {
             return;
-        }
+        };
         // The person stopped before a turn read it: its text goes back into
         // the composer, nothing refused.
         if let (Tag::Turn { sent, text }, Err(LinkError::Unread { .. })) = (&tag, &result) {
@@ -191,9 +191,6 @@ impl Store {
             back.push((*sent, text.clone()));
             return;
         }
-        let Some(s) = self.session_mut(sid) else {
-            return;
-        };
         match (tag, result.map_err(|e| report(&e))) {
             (Tag::Answer(ask, _), Ok(_)) => s.answered(ask),
             (Tag::Answer(ask, _), Err(why)) => {
@@ -230,14 +227,9 @@ impl Store {
     /// Follow `sid` and show it.
     pub fn attach(&mut self, sid: &str) {
         if self.session(sid).is_none() {
-            let access = self
-                .found
-                .iter()
-                .flatten()
-                .find(|f| f.sid == sid)
-                .map_or(Access::Watch, |f| f.access);
-            let mut s = SessionModel::new(sid, access);
-            if let Some(f) = self.found.iter().flatten().find(|f| f.sid == sid) {
+            let found = self.found.iter().flatten().find(|f| f.sid == sid);
+            let mut s = SessionModel::new(sid, found.map_or(Access::Watch, |f| f.access));
+            if let Some(f) = found {
                 s.model = f.model.clone();
                 s.session = f.session.clone();
                 s.pid = f.pid;

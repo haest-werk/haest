@@ -31,8 +31,14 @@ use crate::model::AskId;
 
 /// How often the control dir is looked at again.
 const DISCOVER_EVERY: Duration = Duration::from_millis(1500);
-/// How long a request that is not a turn may take.
-const ANSWER_WAIT: Duration = Duration::from_secs(10);
+/// How long a request that is not a turn may take, and how long any
+/// request waits for its haest's connection to open. Shorter under test,
+/// where a haest that never answers is the point.
+const ANSWER_WAIT: Duration = if cfg!(test) {
+    Duration::from_secs(2)
+} else {
+    Duration::from_secs(10)
+};
 
 /// A haest found in the control dir, as its discovery file and `hello` say.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -243,6 +249,10 @@ async fn run(
 ) {
     let discovering = tokio::spawn(discover(dir.clone(), events.clone()));
     let mut follows: HashMap<String, JoinHandle<()>> = HashMap::new();
+    // One per haest the window asked something of, until it detaches: the
+    // store sends only for a haest it shows and drops one only by
+    // detaching, so an entry lives as long as the window shows its haest.
+    // A haest that ended leaves an idle task here, its connection closed.
     let mut asking: HashMap<String, (Asks, JoinHandle<()>)> = HashMap::new();
     while let Some(cmd) = cmds.recv().await {
         match cmd {

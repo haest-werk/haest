@@ -223,6 +223,87 @@ async fn detaching_closes_the_requests_connection() {
     assert_eq!(closed.ok(), Some(true), "the connection stayed open");
 }
 
+/// The replies to the requests the window sent, as many as `n`, each within
+/// `within` of the last.
+async fn replies(
+    events: &async_channel::Receiver<Event>,
+    n: usize,
+    within: Duration,
+) -> Vec<(Tag, Result<Option<Value>, LinkError>)> {
+    let mut replies = Vec::new();
+    while replies.len() < n {
+        let event = tokio::time::timeout(within, events.recv())
+            .await
+            .unwrap_or_else(|_| panic!("reply {} of {n} never came", replies.len() + 1))
+            .expect("the link runs");
+        if let Event::Reply { tag, result, .. } = event {
+            replies.push((tag, result));
+        }
+    }
+    replies
+}
+
+/// Round 3 UI N1: a haest whose socket takes the connection and never says
+/// `hello` (suspended, wedged) gets each request answered once the wait
+/// for its connection ran out, a stop and what follows it included; the
+/// connect was awaited with no deadline and held every request to it.
+#[tokio::test]
+async fn a_haest_that_never_says_hello_answers_each_request_in_time() {
+    let scratch = Scratch::new("mute");
+    let abs = scratch.0.clone();
+    std::fs::create_dir_all(&abs).unwrap();
+    let socket = abs.join("mute-1.sock");
+    let discovery = serde_json::json!({
+        "sid": "mute-1", "pid": 1, "startedMs": 1, "access": "command", "socket": socket,
+    });
+    std::fs::write(abs.join("mute-1.json"), discovery.to_string()).unwrap();
+    let listener = UnixListener::bind(&socket).unwrap();
+    let server = tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((stream, _)) = listener.accept().await {
+            held.push(stream);
+        }
+    });
+    let (link, events) = Link::start(&tokio::runtime::Handle::current(), abs.clone());
+    for tag in [Tag::Interrupt, Tag::Interrupt] {
+        let request = Request::Control(haest::wire::Control::Interrupt);
+        let sid = "mute-1".to_owned();
+        link.send(Cmd::Send { sid, request, tag });
+    }
+    let got = replies(&events, 2, ANSWER_WAIT * 2).await;
+    server.abort();
+    for (tag, result) in got {
+        assert_eq!(tag, Tag::Interrupt);
+        assert!(
+            matches!(result, Err(LinkError::NoAnswer { .. })),
+            "{result:?}"
+        );
+    }
+}
+
+/// Round 3 UI N1: a request that is not a turn and gets no reply is
+/// answered so once [`ANSWER_WAIT`] ran out (`late`); the connection stays.
+#[tokio::test]
+async fn a_request_with_no_reply_is_answered_once_its_wait_ran_out() {
+    let scratch = Scratch::new("late");
+    let abs = scratch.0.clone();
+    let server = fake_haest(&abs, "late-1");
+    let (link, events) = Link::start(&tokio::runtime::Handle::current(), abs.clone());
+    let request = Request::Control(haest::wire::Control::Interrupt);
+    let sid = "late-1".to_owned();
+    link.send(Cmd::Send {
+        sid,
+        request,
+        tag: Tag::Interrupt,
+    });
+    let got = replies(&events, 1, ANSWER_WAIT * 2).await;
+    server.abort();
+    assert!(
+        matches!(&got[0].1, Err(LinkError::NoAnswer { .. })),
+        "{got:?}"
+    );
+}
+
 /// `abs` as a path relative to the working directory: `../..` up to the
 /// root, then `abs` below it.
 fn relative(abs: &Path) -> PathBuf {
