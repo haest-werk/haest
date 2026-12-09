@@ -1282,7 +1282,7 @@
       "models": [
         {
           "spec": "opencode-go:grok-4.7",
-          "label": "OpenCode Go -- Grok 4.7",
+          "label": "Grok 4.7",
           "family": "x-ai",
           "generation": 4.7,
           "input": [
@@ -1302,7 +1302,7 @@
         },
         {
           "spec": "opencode-go:deepseek-v4-pro",
-          "label": "OpenCode Go -- DeepSeek V4 Pro",
+          "label": "DeepSeek V4 Pro",
           "family": "deepseek",
           "tier": "pro",
           "generation": 4,
@@ -1320,7 +1320,7 @@
         },
         {
           "spec": "opencode-go:glm-5.4",
-          "label": "OpenCode Go -- GLM-5.4",
+          "label": "GLM-5.4",
           "family": "z-ai",
           "generation": 5.4,
           "input": [
@@ -1340,7 +1340,7 @@
         },
         {
           "spec": "opencode-go:kimi-k3.1-pro",
-          "label": "OpenCode Go -- Kimi K3.1 Pro",
+          "label": "Kimi K3.1 Pro",
           "family": "moonshotai",
           "tier": "pro",
           "generation": 3.1,
@@ -1361,7 +1361,7 @@
         },
         {
           "spec": "opencode-go:kimi-k3",
-          "label": "OpenCode Go -- Kimi K3",
+          "label": "Kimi K3",
           "family": "moonshotai",
           "generation": 3,
           "input": [
@@ -1379,7 +1379,7 @@
         },
         {
           "spec": "opencode-go:qwen4-max",
-          "label": "OpenCode Go -- Qwen4 Max",
+          "label": "Qwen4 Max",
           "family": "qwen",
           "tier": "max",
           "generation": 4,
@@ -1400,7 +1400,7 @@
         },
         {
           "spec": "opencode-go:minimax-m4",
-          "label": "OpenCode Go -- MiniMax M4",
+          "label": "MiniMax M4",
           "family": "minimax",
           "generation": 4,
           "input": [
@@ -1421,7 +1421,7 @@
         },
         {
           "spec": "opencode-go:mimo-v2.6-pro",
-          "label": "OpenCode Go -- MiMo-V2.6 Pro",
+          "label": "MiMo-V2.6 Pro",
           "family": "xiaomi",
           "tier": "pro",
           "generation": 2.6,
@@ -1435,7 +1435,7 @@
         },
         {
           "spec": "opencode-go:step-5",
-          "label": "OpenCode Go -- Step 5",
+          "label": "Step 5",
           "family": "stepfun",
           "generation": 5,
           "input": [
@@ -1447,7 +1447,7 @@
         },
         {
           "spec": "opencode-go:hy4",
-          "label": "OpenCode Go -- Hy4",
+          "label": "Hy4",
           "family": "tencent",
           "generation": 4,
           "input": [
@@ -1465,7 +1465,7 @@
         },
         {
           "spec": "opencode-go:claude-haiku-5-5",
-          "label": "OpenCode Go -- Claude Haiku 5.5",
+          "label": "Claude Haiku 5.5",
           "family": "anthropic",
           "tier": "haiku",
           "generation": 5.5,
@@ -1488,7 +1488,7 @@
         },
         {
           "spec": "opencode-go:gpt-6-luna",
-          "label": "OpenCode Go -- GPT-6 Luna",
+          "label": "GPT-6 Luna",
           "family": "openai",
           "tier": "luna",
           "generation": 6,
@@ -1512,7 +1512,7 @@
         },
         {
           "spec": "opencode-go:deepseek-v4.1-flash",
-          "label": "OpenCode Go -- DeepSeek V4.1 Flash",
+          "label": "DeepSeek V4.1 Flash",
           "family": "deepseek",
           "tier": "flash",
           "generation": 4.1,
@@ -1532,7 +1532,7 @@
         },
         {
           "spec": "opencode-go:glm-5.3-flash",
-          "label": "OpenCode Go -- GLM-5.3 Flash",
+          "label": "GLM-5.3 Flash",
           "family": "z-ai",
           "tier": "flash",
           "generation": 5.3,
@@ -1553,7 +1553,7 @@
         },
         {
           "spec": "opencode-go:qwen3.8-flash",
-          "label": "OpenCode Go -- Qwen3.8 Flash",
+          "label": "Qwen3.8 Flash",
           "family": "qwen",
           "tier": "flash",
           "generation": 3.8,
@@ -1574,7 +1574,7 @@
         },
         {
           "spec": "opencode-go:minimax-m3.1-flash",
-          "label": "OpenCode Go -- MiniMax M3.1 Flash",
+          "label": "MiniMax M3.1 Flash",
           "family": "minimax",
           "tier": "flash",
           "generation": 3.1,
@@ -1597,7 +1597,7 @@
         },
         {
           "spec": "opencode-go:mimo-v2.6-flash",
-          "label": "OpenCode Go -- MiMo-V2.6 Flash",
+          "label": "MiMo-V2.6 Flash",
           "family": "xiaomi",
           "tier": "flash",
           "generation": 2.6,
