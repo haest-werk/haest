@@ -14,6 +14,17 @@ below).
 
 ### Added
 
+- haest-core, haest-settings, haest-config and haest-runtime: a per-response
+  output token cap, `max_output_tokens` (`HAEST_MAX_OUTPUT_TOKENS`,
+  `--max-output-tokens`, `CapSettings::max_output_tokens`,
+  `SharedDeps::with_max_output_tokens` / `AgentDeps::with_max_output_tokens`).
+  Unset or `0` keeps the provider's default (32,000 on Anthropic's Messages
+  API, omitted elsewhere); a positive value is sent as `max_tokens` on
+  Anthropic and Chat Completions / OpenRouter and `max_output_tokens` on
+  OpenAI Responses, across normal turns, subagents, side questions and
+  compaction summaries, while internal cache pre-warms keep their own cap
+  (`0` on Anthropic, `1` on OpenRouter). Reasoning models count thinking and
+  reasoning tokens toward this cap alongside visible output.
 - haest-tools, haest-mods, haest-settings, haest-config and haest-runtime:
   a Monitor tool and the `monitor` setting (`Settings::monitor`,
   `BashOptions::with_monitor`), off by default and on in the `claude` and
@@ -483,6 +494,9 @@ below).
 
 ### Breaking changes
 
+- haest-settings: `CapSettings` gains `max_output_tokens: Option<u32>`
+  (Added, above). To adapt: a struct literal that names every field adds
+  `max_output_tokens: None`, or ends with `..CapSettings::default()`.
 - haest-runtime: `web_search = "exa"` with an `EXA_API_KEY` in haest's
   environment (or answered by a host's `KeySource`) now searches through
   Exa on that key, billed to its Exa account, where it was OpenRouter's

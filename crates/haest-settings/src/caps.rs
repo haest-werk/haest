@@ -22,6 +22,9 @@ pub struct CapSettings {
     pub max_turn_tokens: Option<u64>,
     /// One model call's estimated input tokens; None = 90% of the window.
     pub max_request_tokens: Option<u64>,
+    /// One model response's output cap in tokens; None (or 0) = the adapter's
+    /// or model's default.
+    pub max_output_tokens: Option<u32>,
     /// Model calls in one turn. Bare: 100.
     pub max_turn_steps: u32,
     /// One turn's wall clock (the `max_turn_minutes` setting); zero = no
@@ -57,6 +60,7 @@ impl Default for CapSettings {
             max_turn_usd: 2.0,
             max_turn_tokens: None,
             max_request_tokens: None,
+            max_output_tokens: None,
             max_turn_steps: 100,
             max_turn_time: Duration::from_secs(60 * 60),
             max_repeats: 6,

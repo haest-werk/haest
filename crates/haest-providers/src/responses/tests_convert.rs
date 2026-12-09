@@ -85,6 +85,12 @@ fn no_tools_and_no_effort_send_neither_key() {
     assert!(body.get("tools").is_none());
     assert!(body.get("reasoning").is_none());
     assert!(body.get("max_output_tokens").is_none());
+
+    let zero = build_responses_body(
+        &ResponsesOptions::new("openai", "k"),
+        &request("gpt-5.5").with_max_tokens(0),
+    );
+    assert!(zero.get("max_output_tokens").is_none());
 }
 
 #[test]

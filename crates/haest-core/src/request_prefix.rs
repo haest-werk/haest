@@ -31,6 +31,8 @@ pub(crate) struct RequestPrefix {
     pub(crate) effort: Option<Effort>,
     /// Whether the call asks for the model's thinking text.
     pub(crate) thinking_display: ThinkingDisplay,
+    /// Per-response output cap; None = the adapter's or model's default.
+    pub(crate) max_tokens: Option<u32>,
     /// Provider-side web search; None = off.
     pub(crate) web_search: Option<WebSearchOptions>,
     /// The conversation's routing key; None sends none
@@ -39,9 +41,8 @@ pub(crate) struct RequestPrefix {
 }
 
 impl RequestPrefix {
-    /// The model call: this prefix, then `messages`, with no `max_tokens`
-    /// and the default cache plan, which the agent then plans
-    /// (`Agent::plan_cache`).
+    /// The model call: this prefix, then `messages`, with the default cache
+    /// plan, which the agent then plans (`Agent::plan_cache`).
     pub(crate) fn request(
         self,
         model: String,
@@ -57,7 +58,7 @@ impl RequestPrefix {
             cancel,
             effort: self.effort,
             thinking_display: self.thinking_display,
-            max_tokens: None,
+            max_tokens: self.max_tokens,
             web_search: self.web_search,
             cache: CachePlan::default(),
             routing_key: self.routing_key,
@@ -99,6 +100,7 @@ pub(crate) async fn build_request_prefix(
             deps.shared().hooks().as_ref(),
         ),
         thinking_display: deps.shared().thinking_display(),
+        max_tokens: deps.shared().max_output_tokens(),
         web_search: deps.shared().web_search().cloned(),
         routing_key: None,
     }

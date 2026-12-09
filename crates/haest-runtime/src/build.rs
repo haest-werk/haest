@@ -311,6 +311,9 @@ where
         .with_remedies(hooks.remedies())
         .with_thinking_display(s.thinking_display)
         .with_thresholds(Thresholds::default().wind_down(s.wind_down_at));
+    if let Some(max) = s.caps.max_output_tokens.filter(|&m| m > 0) {
+        shared = shared.with_max_output_tokens(max);
+    }
     if let Some(search) = server_search {
         shared = shared.with_web_search(search);
     }
