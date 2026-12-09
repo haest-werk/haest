@@ -45,6 +45,10 @@ pub struct Store {
     link: Link,
     /// The turns sent so far: the next one's place in that order.
     turns: u64,
+    /// The texts sent from here that the person's stop gave back unread,
+    /// by session, each with its place in the order sent, until the
+    /// composer takes them ([`Self::take_given_back`]).
+    given_back: std::collections::HashMap<String, Vec<(u64, String)>>,
 }
 
 impl Store {
@@ -60,6 +64,7 @@ impl Store {
             replay: false,
             link,
             turns: 0,
+            given_back: Default::default(),
         }
     }
 
@@ -176,15 +181,19 @@ impl Store {
         tag: Tag,
         result: Result<Option<serde_json::Value>, LinkError>,
     ) {
-        let Some(s) = self.session_mut(sid) else {
+        if self.session(sid).is_none() {
             return;
-        };
+        }
         // The person stopped before a turn read it: its text goes back into
         // the composer, nothing refused.
         if let (Tag::Turn { sent, text }, Err(LinkError::Unread { .. })) = (&tag, &result) {
-            s.given_back.push((*sent, text.clone()));
+            let back = self.given_back.entry(sid.to_owned()).or_default();
+            back.push((*sent, text.clone()));
             return;
         }
+        let Some(s) = self.session_mut(sid) else {
+            return;
+        };
         match (tag, result.map_err(|e| report(&e))) {
             (Tag::Answer(ask, _), Ok(_)) => s.answered(ask),
             (Tag::Answer(ask, _), Err(why)) => {
@@ -253,7 +262,6 @@ impl Store {
             fresh.session = s.session.clone();
             fresh.pid = s.pid;
             fresh.started_ms = s.started_ms;
-            fresh.given_back = std::mem::take(&mut s.given_back);
             *s = fresh;
             self.link.send(Cmd::Attach {
                 sid: sid.into(),
@@ -266,6 +274,7 @@ impl Store {
     pub fn detach(&mut self, sid: &str) {
         self.link.send(Cmd::Detach { sid: sid.into() });
         self.sessions.retain(|s| s.sid != sid);
+        self.given_back.remove(sid);
         if self.selected.as_deref() == Some(sid) {
             self.selected = self.sessions.last().map(|s| s.sid.clone());
         }
@@ -313,15 +322,15 @@ impl Store {
         self.command(&sid, Request::turn(text), tag)
     }
 
-    /// The shown haest's texts that the person's stop gave back unread, in
-    /// the order they were sent, joined by blank lines, for the composer;
-    /// None when there are none. Taken: they come back once.
-    pub fn take_given_back(&mut self) -> Option<String> {
-        let sid = self.selected.clone()?;
-        let mut back = std::mem::take(&mut self.session_mut(&sid)?.given_back);
+    /// The shown haest's texts that the person's stop gave back unread
+    /// since the last take, each with its place in the order sent, in that
+    /// order, for the composer to put back
+    /// ([`GivenBack`](haest::wire::GivenBack)). Taken: each comes back once.
+    pub fn take_given_back(&mut self) -> Vec<(u64, String)> {
+        let sid = self.selected.as_deref().unwrap_or_default();
+        let mut back = self.given_back.remove(sid).unwrap_or_default();
         back.sort_by_key(|(sent, _)| *sent);
-        let texts: Vec<String> = back.into_iter().map(|(_, text)| text).collect();
-        (!texts.is_empty()).then(|| texts.join("\n\n"))
+        back
     }
 
     /// Stop the shown haest's running turn.
@@ -470,15 +479,29 @@ mod tests {
             let why = "stopped".into();
             turn_replied(&mut store, sent, Err(LinkError::Unread { why }));
         }
-        assert_eq!(
-            store.take_given_back().as_deref(),
-            Some("typed 1\n\ntyped 2")
-        );
-        assert_eq!(store.take_given_back(), None, "once");
+        let back = [(1, "typed 1".to_owned()), (2, "typed 2".to_owned())];
+        assert_eq!(store.take_given_back(), back);
+        assert_eq!(store.take_given_back(), [], "once");
 
         turn_replied(&mut store, 3, Ok(None));
         let why = "no".into();
         turn_replied(&mut store, 4, Err(LinkError::Refused { why }));
-        assert_eq!(store.take_given_back(), None);
+        assert_eq!(store.take_given_back(), []);
+    }
+
+    /// What the stop gave back outlives a lost connection (the session is
+    /// rebuilt), and goes with a detach.
+    #[test]
+    fn texts_given_back_survive_a_reconnect_and_go_with_a_detach() {
+        let mut store = store_with_an_ask();
+        let why = "stopped".into();
+        turn_replied(&mut store, 1, Err(LinkError::Unread { why }));
+        store.reconnect("s1");
+        assert_eq!(store.take_given_back(), [(1, "typed 1".to_owned())]);
+        let why = "stopped".into();
+        turn_replied(&mut store, 2, Err(LinkError::Unread { why }));
+        store.detach("s1");
+        store.attach("s1");
+        assert_eq!(store.take_given_back(), []);
     }
 }

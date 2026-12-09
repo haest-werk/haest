@@ -6,16 +6,21 @@
 //! through two channels: [`Cmd`]s in, [`Event`]s out.
 //!
 //! Each attached haest gets one following connection (`events {after,
-//! follow}`). Every request (a turn, a control verb, an approval answer, a
-//! `history` after a gap) gets a connection of its own, as `haest ctl` does:
+//! follow}`), and one more for what the window asks of it (a turn, a
+//! control verb, an approval answer: [`Cmd::Send`]), each request written
+//! in the order asked without waiting for the reply before it ([`commands`]):
 //! a turn's reply comes only when the turn ends, and an interrupt must not
-//! wait behind it.
+//! wait behind it, nor pass it (the haest serves a connection's requests
+//! in the order they come, each taken before the next is read). A
+//! `history` after a gap asks on a connection of its own.
 
 use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 
 use haest::core::{error::report, messages::Message};
 use haest::session::{Body, Frame};
-use haest::transport::{TransportError, connect_session, running_sessions};
+use haest::transport::{
+    TransportError, UnixPeer, connect_session, reply_result, running_sessions,
+};
 use haest::wire::{Access, Answer, Outbound, Request};
 use serde_json::Value;
 use thiserror::Error;
@@ -237,6 +242,7 @@ async fn run(
 ) {
     let discovering = tokio::spawn(discover(dir.clone(), events.clone()));
     let mut follows: HashMap<String, JoinHandle<()>> = HashMap::new();
+    let mut asking: HashMap<String, (Asks, JoinHandle<()>)> = HashMap::new();
     while let Some(cmd) = cmds.recv().await {
         match cmd {
             Cmd::Attach { sid, after } => {
@@ -252,12 +258,31 @@ async fn run(
                 }
             }
             Cmd::Send { sid, request, tag } => {
-                tokio::spawn(ask(dir.clone(), sid, request, tag, events.clone()));
+                let (asks, _) = asking.entry(sid.clone()).or_insert_with(|| {
+                    let (asks, asked) = mpsc::unbounded_channel();
+                    let task = commands(dir.clone(), sid.clone(), asked, events.clone());
+                    (asks, tokio::spawn(task))
+                });
+                // Its task always runs while the link does: it ends only
+                // once this sender is gone.
+                let _ = asks.send((request, tag));
             }
         }
     }
     discovering.abort();
     follows.values().for_each(JoinHandle::abort);
+    asking.values().for_each(|(_, task)| task.abort());
+}
+
+/// Where the window's requests to one haest go, in the order asked.
+type Asks = mpsc::UnboundedSender<(Request, Tag)>;
+
+/// A request written and not yet answered.
+struct Waiting {
+    tag: Tag,
+    /// When it has had its time ([`ANSWER_WAIT`]); None for a turn, whose
+    /// reply comes when the turn ends.
+    until: Option<tokio::time::Instant>,
 }
 
 /// The control dir, looked at again and again; a change is an event.
@@ -414,30 +439,99 @@ fn no_answer() -> LinkError {
     }
 }
 
-/// One request on a connection of its own, and its reply.
-async fn ask(
+/// What the window asks of `sid` (`asked`), each request written in the
+/// order asked on one connection, opened at the first and again after it
+/// fails, without waiting for the reply before it; each reply goes out as
+/// it comes. A request the connection cannot take, and every one waiting
+/// when it fails, is answered with why; one that is not a turn and gets no
+/// reply in [`ANSWER_WAIT`] is answered so.
+async fn commands(
     dir: Arc<PathBuf>,
     sid: String,
-    request: Request,
-    tag: Tag,
+    mut asked: mpsc::UnboundedReceiver<(Request, Tag)>,
     events: async_channel::Sender<Event>,
 ) {
-    let turn = matches!(request, Request::Turn { .. });
-    let result = async {
-        let mut peer = connect_session(&dir, &sid).await?;
-        let call = peer.call(request, |_| {});
-        // A turn's reply comes when the turn ends: no deadline for it.
-        let reply = if turn {
-            call.await
-        } else {
-            tokio::time::timeout(ANSWER_WAIT, call)
-                .await
-                .map_err(|_elapsed| no_answer())?
-        };
-        Ok(reply?)
+    let mut peer: Option<UnixPeer> = None;
+    let mut waiting: HashMap<String, Waiting> = HashMap::new();
+    let reply = |tag, result| Event::Reply {
+        sid: sid.clone(),
+        tag,
+        result,
+    };
+    loop {
+        let due = waiting.values().filter_map(|w| w.until).min();
+        tokio::select! {
+            next = asked.recv() => {
+                let Some((request, tag)) = next else { return };
+                let turn = matches!(request, Request::Turn { .. });
+                if peer.is_none() {
+                    match connect_session(&dir, &sid).await {
+                        Ok(p) => peer = Some(p),
+                        Err(e) => {
+                            let _ = events.send(reply(tag, Err(e.into()))).await;
+                            continue;
+                        }
+                    }
+                }
+                let sent = match &mut peer {
+                    Some(p) => p.send(request).await,
+                    None => continue,
+                };
+                match sent {
+                    Ok(id) => {
+                        let until = (!turn).then(|| tokio::time::Instant::now() + ANSWER_WAIT);
+                        waiting.insert(id, Waiting { tag, until });
+                    }
+                    Err(e) => {
+                        peer = None;
+                        let _ = events.send(reply(tag, Err(e.into()))).await;
+                        fail_all(&mut waiting, &events, &reply).await;
+                    }
+                }
+            }
+            frame = async { peer.as_mut()?.recv().await }, if peer.is_some() => match frame {
+                Some(Ok(frame)) => {
+                    if let Body::Wire(Outbound::Reply(r)) = &frame.body
+                        && let Some(w) = waiting.remove(&r.id)
+                    {
+                        let result = reply_result(r).map_err(LinkError::from);
+                        let _ = events.send(reply(w.tag, result)).await;
+                    }
+                }
+                Some(Err(TransportError::NotAFrame(_))) => {}
+                Some(Err(_)) | None => {
+                    peer = None;
+                    fail_all(&mut waiting, &events, &reply).await;
+                }
+            },
+            () = tokio::time::sleep_until(due.unwrap_or_else(tokio::time::Instant::now)), if due.is_some() => {
+                let now = tokio::time::Instant::now();
+                let late: Vec<String> = (waiting.iter())
+                    .filter(|(_, w)| w.until.is_some_and(|until| until <= now))
+                    .map(|(id, _)| id.clone())
+                    .collect();
+                for id in late {
+                    if let Some(w) = waiting.remove(&id) {
+                        let _ = events.send(reply(w.tag, Err(no_answer()))).await;
+                    }
+                }
+            }
+        }
     }
-    .await;
-    let _ = events.send(Event::Reply { sid, tag, result }).await;
+}
+
+/// Every request `waiting` holds is answered: the connection ended first.
+async fn fail_all(
+    waiting: &mut HashMap<String, Waiting>,
+    events: &async_channel::Sender<Event>,
+    reply: &impl Fn(Tag, Result<Option<Value>, LinkError>) -> Event,
+) {
+    for (_, w) in waiting.drain() {
+        let ended = LinkError::Transport {
+            source: TransportError::Ended,
+        };
+        let _ = events.send(reply(w.tag, Err(ended))).await;
+    }
 }
 
 fn from_hello(sid: &str, hello: &Frame) -> Option<Found> {
@@ -487,18 +581,29 @@ pub async fn control_dir(flag: Option<PathBuf>) -> PathBuf {
 mod tests {
     use std::path::Path;
 
-    use tokio::{io::AsyncWriteExt as _, net::UnixListener};
+    use tokio::{
+        io::{AsyncBufReadExt as _, AsyncWriteExt as _},
+        net::{UnixListener, UnixStream},
+    };
 
     use super::*;
 
     /// A haest as discovery sees it: a discovery file beside a socket that
-    /// says `hello` to whoever connects. `dir` is absolute.
-    fn fake_haest(dir: &Path, sid: &str) -> tokio::task::JoinHandle<()> {
+    /// says `hello` to whoever connects, then hands each connection (its
+    /// number, from 1) to `serve`. `dir` is absolute.
+    fn fake_haest_serving<F>(
+        dir: &Path,
+        sid: &str,
+        serve: impl Fn(usize, UnixStream) -> F + Send + 'static,
+    ) -> tokio::task::JoinHandle<()>
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
         std::fs::create_dir_all(dir).unwrap();
         let socket = dir.join(format!("{sid}.sock"));
         let _ = std::fs::remove_file(&socket);
         let discovery = serde_json::json!({
-            "sid": sid, "pid": 1, "startedMs": 1, "access": "watch", "socket": socket,
+            "sid": sid, "pid": 1, "startedMs": 1, "access": "command", "socket": socket,
         });
         std::fs::write(dir.join(format!("{sid}.json")), discovery.to_string()).unwrap();
         let listener = UnixListener::bind(&socket).unwrap();
@@ -506,18 +611,104 @@ mod tests {
             "{}\n",
             serde_json::json!({
                 "v": 1, "sid": sid, "seq": 0, "ts": 1, "path": ["main"], "type": "hello",
-                "session": "s", "model": "p:m", "pid": 1, "access": "watch",
+                "session": "s", "model": "p:m", "pid": 1, "access": "command",
             })
         );
         tokio::spawn(async move {
+            let mut n = 0;
             while let Ok((mut stream, _)) = listener.accept().await {
+                n += 1;
                 let _ = stream.write_all(hello.as_bytes()).await;
-                tokio::spawn(async move {
-                    tokio::time::sleep(Duration::from_secs(5)).await;
-                    drop(stream);
-                });
+                tokio::spawn(serve(n, stream));
             }
         })
+    }
+
+    /// [`fake_haest_serving`], each connection held 5 s and read never.
+    fn fake_haest(dir: &Path, sid: &str) -> tokio::task::JoinHandle<()> {
+        fake_haest_serving(dir, sid, |_, stream| async move {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            drop(stream);
+        })
+    }
+
+    /// A reply frame to request `id`: done, or refused with `code`.
+    fn reply_line(id: &str, code: Option<&str>) -> String {
+        let mut reply = serde_json::json!({
+            "v": 1, "sid": "s", "seq": 0, "ts": 1, "path": ["main"], "type": "reply",
+            "id": id, "ok": code.is_none(),
+        });
+        if let Some(code) = code {
+            reply["error"] = "not read".into();
+            reply["code"] = code.into();
+        }
+        format!("{reply}\n")
+    }
+
+    /// T57 B2: what the window asks of a haest goes on one connection in the
+    /// order asked, and a stop asked after a turn is neither held behind
+    /// the turn's reply nor sent ahead of it. The haest here answers the
+    /// stop at once, and the turn, which it reads first, once the stop
+    /// came: unread. Each request had a connection of its own, which a
+    /// stop could pass.
+    #[tokio::test]
+    async fn a_stop_after_a_turn_goes_after_it_on_one_connection_and_waits_for_nothing() {
+        let abs = PathBuf::from(format!("/tmp/haest-gui-ord-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&abs);
+        let (seen_tx, mut seen) = mpsc::unbounded_channel();
+        let server = fake_haest_serving(&abs, "ord-1", move |n, stream| {
+            let seen = seen_tx.clone();
+            async move {
+                let (read, mut write) = stream.into_split();
+                let mut lines = tokio::io::BufReader::new(read).lines();
+                let mut turn = None;
+                while let Ok(Some(line)) = lines.next_line().await {
+                    let asked: Value = serde_json::from_str(&line).unwrap();
+                    let id = asked["id"].as_str().unwrap().to_owned();
+                    let kind = asked["type"].as_str().unwrap().to_owned();
+                    let _ = seen.send((n, kind.clone()));
+                    if kind == "turn" {
+                        turn = Some(id);
+                        continue;
+                    }
+                    let mut out = reply_line(&id, None);
+                    if let Some(turn) = turn.take() {
+                        out.push_str(&reply_line(&turn, Some(haest::wire::UNREAD)));
+                    }
+                    write.write_all(out.as_bytes()).await.unwrap();
+                }
+            }
+        });
+        let (link, events) = Link::start(&tokio::runtime::Handle::current(), abs.clone());
+        let sid = "ord-1".to_owned();
+        let text = "typed".to_owned();
+        let tag = Tag::Turn { sent: 1, text: text.clone() };
+        let request = Request::turn(text);
+        link.send(Cmd::Send { sid: sid.clone(), request, tag });
+        let request = Request::Control(haest::wire::Control::Interrupt);
+        link.send(Cmd::Send { sid, request, tag: Tag::Interrupt });
+        let mut replies = Vec::new();
+        while replies.len() < 2 {
+            let event = tokio::time::timeout(Duration::from_secs(10), events.recv())
+                .await
+                .expect("both replies come")
+                .expect("the link runs");
+            if let Event::Reply { tag, result, .. } = event {
+                replies.push((tag, result.map_err(|e| matches!(e, LinkError::Unread { .. }))));
+            }
+        }
+        server.abort();
+        let _ = std::fs::remove_dir_all(&abs);
+        let mut asked = Vec::new();
+        while let Ok(one) = seen.try_recv() {
+            asked.push(one);
+        }
+        // Discovery connects too: the requests' connection is any one.
+        let kinds: Vec<&str> = asked.iter().map(|(_, kind)| kind.as_str()).collect();
+        assert_eq!(kinds, ["turn", "control"]);
+        assert_eq!(asked[0].0, asked[1].0, "one connection: {asked:?}");
+        let turn = Tag::Turn { sent: 1, text: "typed".into() };
+        assert_eq!(replies, [(Tag::Interrupt, Ok(None)), (turn, Err(true))]);
     }
 
     /// `abs` as a path relative to the working directory: `../..` up to the

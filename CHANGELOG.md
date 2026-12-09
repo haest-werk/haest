@@ -578,6 +578,9 @@ below).
   puts such a text back into its composer the same way.
 - haest-cli: Esc while a turn runs in the TUI stops it as Ctrl+C does,
   and hands back what was typed meanwhile.
+- haest-transport: `reply_result`, what a `reply` says of its request as
+  `Peer::call` returns it, for a peer with several requests in flight on
+  one connection (`Peer::send`, `Peer::recv`).
 - haest-wire: `GivenBack`, where a front end puts the texts it sent that
   came back `unread`: in front of the draft, in the order sent, across
   separate replies, as a byte offset and the text to insert there.
@@ -618,8 +621,12 @@ below).
   `TransportError::Unread` from `Peer::call`, where it was `Refused`: a
   caller that matched `Refused` for every refusal also matches `Unread`.
 - haest-gui: `Tag::Turn` carries the text sent and its place in the order
-  sent (`Tag::Turn { sent, text }`); `LinkError::Unread` and
-  `SessionModel::given_back` are new.
+  sent (`Tag::Turn { sent, text }`); `LinkError::Unread` is new, and
+  `Store::take_given_back` returns each text given back with its place in
+  the order sent, for the composer to place (haest-wire's `GivenBack`).
+  What the window asks of a haest goes on one connection in the order
+  asked, where each request had its own: a stop no longer passes the turn
+  sent before it.
 
 - haest-config, haest-settings: the built-in `claude` and `full` profiles
   now turn on `explicit_end_turn` (Added, above): a text-only answer no

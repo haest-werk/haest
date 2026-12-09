@@ -18,6 +18,7 @@ use gpui_component::{
     v_flex,
 };
 use gpui_kit_assets::IconName;
+use haest::wire::GivenBack;
 
 use super::{
     Activity, access_word,
@@ -115,6 +116,8 @@ pub struct MainWindow {
     shown: Option<(String, String, Option<String>)>,
     /// The composer's placeholder now ([`composer_hint`]).
     hint: &'static str,
+    /// Where the texts the person's stop gave back go in the composer.
+    given_back: GivenBack,
     _subs: Vec<Subscription>,
 }
 
@@ -132,24 +135,26 @@ fn composer_hint(doing: Activity) -> &'static str {
     }
 }
 
-/// `text` the human sent earlier and that never ran, given back: in front
-/// of what they write now, a blank line between, the caret (and what is
-/// selected) where it was in what they write. Nothing is sent.
+/// `text`, sent as the `sent`th turn and never run, given back: in front of
+/// what the human writes now, among the texts given back before it in the
+/// order they were sent (`given`), a blank line between each, the caret
+/// (and what is selected) where it was in what they write. Nothing is sent.
 fn put_back(
     c: &mut TextareaState,
-    text: &str,
+    given: &mut GivenBack,
+    (sent, text): (u64, &str),
     window: &mut Window,
     cx: &mut Context<'_, TextareaState>,
 ) {
-    let front = if c.value().is_empty() {
-        text.to_owned()
-    } else {
-        format!("{text}\n\n")
-    };
-    let (at, reversed) = (c.selected_range(), c.is_selection_reversed());
-    let moved = at.start + front.len()..at.end + front.len();
-    c.set_selected_range(0..0, cx);
-    c.insert(front, window, cx);
+    let (at, put) = given.place(&c.value(), sent, text);
+    if put.is_empty() {
+        return;
+    }
+    let (was, reversed) = (c.selected_range(), c.is_selection_reversed());
+    let moved = |end: usize| if end >= at { end + put.len() } else { end };
+    let moved = moved(was.start)..moved(was.end);
+    c.set_selected_range(at..at, cx);
+    c.insert(put, window, cx);
     c.set_selected_range_with_direction(moved, reversed, cx);
 }
 
@@ -237,6 +242,7 @@ impl MainWindow {
             open_approvals,
             shown: None,
             hint: IDLE_HINT,
+            given_back: GivenBack::default(),
             _subs: subs,
         };
         this.sync(window, cx);
@@ -246,9 +252,10 @@ impl MainWindow {
     /// Keep the pickers and the composer's hint on the shown session, and
     /// put what the person's stop gave back unread into the composer.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if let Some(back) = self.store.update(cx, |s, _| s.take_given_back()) {
-            self.composer
-                .update(cx, |c, cx| put_back(c, &back, window, cx));
+        let composer = self.composer.clone();
+        for (sent, text) in self.store.update(cx, |s, _| s.take_given_back()) {
+            let given = &mut self.given_back;
+            composer.update(cx, |c, cx| put_back(c, given, (sent, &text), window, cx));
         }
         let store = self.store.read(cx);
         let Some(s) = store.selected_session() else {
@@ -673,4 +680,55 @@ fn no_session(store: &Store, cx: &App) -> impl IntoElement {
 /// The panel's root view, opened by the bootstrap.
 pub fn approval_panel(store: Entity<Store>, cx: &mut App) -> Entity<ApprovalPanel> {
     cx.new(|cx| ApprovalPanel::new(store, cx))
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{TestAppContext, div};
+
+    use super::*;
+
+    /// A window with nothing but a composer.
+    struct Composer(Entity<TextareaState>);
+
+    impl Render for Composer {
+        fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    /// T57 B8, G1: texts the stop gave back in replies of their own go into
+    /// the composer in the order they were sent, whichever came back first,
+    /// in front of a draft in more than one byte a character, and what was
+    /// selected in the draft (its direction too) stays selected. Nothing is
+    /// sent: the composer holds them.
+    #[gpui::test]
+    fn texts_given_back_one_by_one_go_in_in_the_order_sent(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        for back in [[(1, "ett"), (2, "två")], [(2, "två"), (1, "ett")]] {
+            let window = cx.add_window(|window, cx| {
+                Composer(cx.new(|cx| TextareaState::new(window, cx)))
+            });
+            let (text, selected, reversed) = window
+                .update(cx, |root, window, cx| {
+                    let mut given = GivenBack::default();
+                    root.0.update(cx, |c, cx| {
+                        c.insert("héj då", window, cx);
+                        // "j d", the caret at its start.
+                        c.set_selected_range_with_direction(3..6, true, cx);
+                        for (sent, text) in back {
+                            put_back(c, &mut given, (sent, text), window, cx);
+                        }
+                        let text = c.value().to_string();
+                        (text, c.selected_range(), c.is_selection_reversed())
+                    })
+                })
+                .unwrap();
+            let front = "ett\n\ntvå\n\n";
+            assert_eq!(text, format!("{front}héj då"), "{back:?}");
+            assert_eq!(&text[selected.clone()], "j d", "{back:?}");
+            assert_eq!(selected.start, front.len() + "hé".len(), "{back:?}");
+            assert!(reversed, "{back:?}");
+        }
+    }
 }

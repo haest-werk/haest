@@ -116,7 +116,7 @@ pub use broker::{AUTH_CLOSE, Backoff, Broker};
 pub use grant::Grant;
 pub use link::{Ended, LineSink, LineSource, Start, serve};
 pub use ndjson::{NdjsonSink, NdjsonSource};
-pub use peer::Peer;
+pub use peer::{Peer, reply_result};
 #[cfg(feature = "stdio")]
 #[cfg_attr(docsrs, doc(cfg(feature = "stdio")))]
 pub use stdio::{ProcessStdin, Stdio};

@@ -585,30 +585,36 @@ Approval asks:
 
 What the human typed and the stop gives back (Esc, Ctrl+C, `interrupt`):
 
-- A line sent into a running turn while one of its tools runs (`haest
-  attach`, haest-gui, an ACP client's prompt) enters the conversation as
-  that step ends, even when the stop cut the step: the model has not read
-  it, but it is in history, so it is not given back. A line sent while the
-  model call runs, or one still waiting when the turn ends, comes back.
-  The same holds for a durable turn whose wait is not due yet: what the
+- A line sent into a running turn (`haest attach`, haest-gui, an ACP
+  client's prompt) enters the conversation at the next step's end that no
+  stop cut. Once it is in history it is not given back, though the model
+  may not have answered it yet: a stop that comes after that step's end
+  leaves it there. A step the stop cut lands nothing; a supervisor's stop
+  (`suspend`, a `close`) still lands it, so a durable turn's resume has it
+  in its records.
+- The same holds for a durable turn whose wait is not due yet: what the
   human typed enters history as the resume replays, before any model
-  call, and stays there. haest-core takes queued input into history at
-  every step's end; not taking it at a stopped step would leave other
-  programs' input and arrivals queued, to start a turn of their own right
-  after the stop.
+  call. A stop that came before then gives it back; one after, not.
 - `haest --bg "first prompt"`: that first prompt has nobody waiting on
   its turn (`daemon/host.rs`), so a stop before a turn reads it drops it.
-- In one process, Ctrl+C reaches the turn, not the session (the
-  conversation's own REPL calls the agent's stop, PLAN G17): pressed while
-  a mod still rewrites the human's line, before its turn begins, it stops
-  nothing, and the line runs.
+- In one process, Ctrl+C is the session's stop while the session says a
+  turn runs, from the moment it takes the human's line (a `prompt.submit`
+  hook may still have it). In the instant between one of the session's
+  turns and the next it is idle, and a Ctrl+C there stops nothing: the
+  next turn runs.
+- At the line prompt, what was typed while a slash command ran is kept at
+  its Ctrl+C by the same watch that stops turns, while the command's own
+  stop gives the prompt back: the prompt can take the terminal first, and
+  then reads that input as keys.
 - With durable turns on, a resumed turn the human stopped gives back their
   line, and what the `max_agent_turns` gate held for it stays and runs
   next: it keeps the "[The human's message:]" label that introduced the
   line, though the line is gone.
-- Several lines given back at once (`haest attach`, haest-gui) go back in
-  the order they were sent when they come back together. One that comes
-  back after the prompt took the others goes in front of them.
+- Lines given back (`haest attach`, haest-gui, the conversation's own
+  prompt) go in the order they were sent, however many replies bring them
+  back, while what the human types now still starts with them as they
+  were put there. Once the human sent or edited that part, the next one
+  given back starts afresh, in front of it all.
 
 Elsewhere:
 
