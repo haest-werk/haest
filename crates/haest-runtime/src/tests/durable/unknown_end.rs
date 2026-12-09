@@ -17,6 +17,8 @@ use crate::{
 /// The human stops a durable turn as its model call fails; as its end is
 /// read back, the disk refuses the read, or does not. Refused: the turn is
 /// kept open and a warning says why. Read: it ended, and nothing is said.
+/// Either way the human's stop is no suspend (round 2 N9): what arrives
+/// next still runs on its own.
 #[tokio::test]
 async fn a_stopped_turn_whose_end_cannot_be_read_is_kept_and_said() {
     for refused in [true, false] {
@@ -38,9 +40,10 @@ async fn a_stopped_turn_whose_end_cannot_be_read_is_kept_and_said() {
         assert_eq!(end.stop_reason, StopReason::Aborted, "{end:?}");
         let warned = rt.ui().warnings().len() > before;
         assert_eq!(
-            (rt.turn_suspended(), warned),
+            (rt.turn_open(), warned),
             (refused, refused),
             "refused {refused}"
         );
+        assert!(!rt.turn_suspended(), "refused {refused}");
     }
 }

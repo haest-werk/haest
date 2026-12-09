@@ -214,6 +214,14 @@ pub(super) struct Recorded {
     /// never read the person's text ([`TurnOutcome::input_unread`]) when
     /// the person stopped that one.
     pub resumes: bool,
+    /// So many of its turns end saying they never read their input
+    /// ([`TurnOutcome::input_unread`]) though nobody stopped them, as a
+    /// durable conversation's does when the turn it goes on with first
+    /// waits again.
+    pub leaves_unread: usize,
+    /// What arrived for the conversation (an inbox): it runs as a turn
+    /// nobody asked for, or with what the last turn left unread.
+    pub arrived: Arc<Mutex<Vec<String>>>,
 }
 
 impl Recorded {
@@ -225,7 +233,28 @@ impl Recorded {
             rewriter: None,
             close_panics: false,
             resumes: false,
+            leaves_unread: 0,
+            arrived: Arc::default(),
         }
+    }
+
+    /// The control's unread steering, then what arrived, as one input.
+    fn waiting(&self) -> Option<String> {
+        let mut parts: Vec<String> = self.agent.control().take_queued().into_iter().collect();
+        parts.append(&mut self.arrived.lock().unwrap());
+        (!parts.is_empty()).then(|| parts.join("\n\n"))
+    }
+
+    /// One of [`leaves_unread`](Self::leaves_unread)'s turns, when one is
+    /// left: it goes on with "go on" and ends saying its input is unread.
+    async fn left_unread(&mut self, sink: &mut dyn EventSink) -> Option<TurnOutcome> {
+        if self.leaves_unread == 0 {
+            return None;
+        }
+        self.leaves_unread -= 1;
+        let mut end = self.agent.run("go on", sink).await;
+        end.input_unread = true;
+        Some(end)
     }
 
     fn note(&self, asked: Asked) {
@@ -240,6 +269,9 @@ impl Driven for Recorded {
     }
     async fn run(&mut self, input: &str, sink: &mut dyn EventSink) -> TurnOutcome {
         self.note(Asked::Run(input.to_string()));
+        if let Some(end) = self.left_unread(sink).await {
+            return end;
+        }
         self.agent.run(input, sink).await
     }
     fn rewriter(&self) -> Option<RewritePromptRef> {
@@ -247,6 +279,9 @@ impl Driven for Recorded {
     }
     async fn human_turn(&mut self, text: &str, sink: &mut dyn EventSink) -> TurnOutcome {
         self.note(Asked::Human(text.to_string()));
+        if let Some(end) = self.left_unread(sink).await {
+            return end;
+        }
         if self.resumes {
             let mut resumed = self.agent.run("go on", sink).await;
             if self.agent.control().interrupted() {
@@ -257,8 +292,11 @@ impl Driven for Recorded {
         self.run(text, sink).await
     }
     fn next_agent_turn(&mut self) -> Option<String> {
-        let text = self.agent.control().take_queued()?;
+        let text = self.waiting()?;
         self.gate_agent(text)
+    }
+    fn take_unread(&mut self) -> Option<String> {
+        self.waiting()
     }
     fn gate_agent(&mut self, text: String) -> Option<String> {
         self.note(Asked::Gate(text.clone()));

@@ -155,3 +155,38 @@ async fn a_suspend_as_a_call_waits_leaves_the_run_waiting() {
     assert_eq!(stop, StopReason::Waiting);
     assert!(agent.holds_open_calls());
 }
+
+/// T57 round 2 C-B4: a fresh run that begins in a busy period the human
+/// stopped first ends aborted before it read its input: nothing is
+/// journaled (no run under the key, so a later start with that input runs
+/// it fresh), nothing is in history, and the ending says its input is
+/// unread. Without the stop it runs.
+#[tokio::test]
+async fn a_fresh_run_begun_stopped_journals_nothing_and_leaves_its_input_unread() {
+    for stops in [true, false] {
+        let (store, key) = (MemoryRunStore::new(), RunKey::new("job"));
+        let p = ScriptedProvider::new([text_answer("ran")]);
+        let (mut agent, _) = durable(&p, &store, &[], None);
+        let control = agent.control();
+        let busy = control.busy();
+        if stops {
+            control.abort();
+        }
+        let end = agent
+            .run_durable(&key, "typed", &mut no_events())
+            .await
+            .unwrap();
+        drop(busy);
+        assert_eq!(end.input_unread, stops, "stops: {stops}");
+        assert_eq!(end.to_turn_outcome().input_unread, stops, "stops: {stops}");
+        let reason = if stops {
+            StopReason::Aborted
+        } else {
+            StopReason::EndTurn
+        };
+        assert_eq!(end.stop_reason, reason, "stops: {stops}");
+        let stored = crate::run::RunStore::load(&store, &key).await.unwrap();
+        assert_eq!(stored.is_some(), !stops, "stops: {stops}: {stored:?}");
+        assert_eq!(agent.history().is_empty(), stops, "stops: {stops}");
+    }
+}

@@ -201,8 +201,11 @@ impl<U> Runtime<U> {
 
     /// A turn the human started: `text` through the mods' prompt rewrite
     /// (`prompt.submit`), with what the inbox's gate held riding in ahead of
-    /// it ([`InboxQueue::human`]), then [`run`](Self::run).
+    /// it ([`InboxQueue::human`]), then [`run`](Self::run). The rewrite is
+    /// in the busy period too: a stop while a hook has the text keeps it
+    /// from running.
     pub async fn human_turn(&mut self, text: &str, sink: &mut dyn EventSink) -> TurnOutcome {
+        let _busy = self.agent.control().busy();
         let text = self.mods.rewrite_prompt(text).await;
         let input = self.inbox.human_input(&text);
         self.run_input(&input, sink).await
@@ -267,7 +270,7 @@ impl<U> Runtime<U> {
 
     /// [`run`](Self::run) on `input`: what rode in with the caller's own
     /// text goes back on the control when the turn never read it
-    /// ([`MainInput::ride_back`]).
+    /// ([`MainInput::ended`]).
     pub(crate) async fn run_input(
         &mut self,
         input: &MainInput,
@@ -306,7 +309,7 @@ impl<U> Runtime<U> {
             #[cfg(not(feature = "durable"))]
             let text = input.text();
             #[cfg(not(feature = "durable"))]
-            let run = agent.run(&text, sink);
+            let run = async { input.ended(agent.run(&text, sink).await, &control) };
             tokio::pin!(run);
             loop {
                 tokio::select! {
@@ -317,9 +320,6 @@ impl<U> Runtime<U> {
                 }
             }
         };
-        if end.input_unread {
-            input.ride_back(&control);
-        }
         // The turn that held the calls of the subagents a resume brought
         // back is over: an answer still waiting for one goes to main.
         #[cfg(feature = "durable")]

@@ -4,9 +4,13 @@
 use std::time::Instant;
 
 use crate::{
-    agent::{Agent, control::Running, turn::Turn},
+    agent::{
+        Agent,
+        control::Running,
+        turn::{Turn, stopped_before_input},
+    },
     events::{EventSink, Forward},
-    messages::{Message, StopReason},
+    messages::{Message, StopReason, Usage},
     run::{Journal, ReplayedRun, RunEnd, RunError, RunKey, RunOutcome, Served, input_hash},
 };
 
@@ -205,6 +209,18 @@ impl Agent {
                 (Some(run), input)
             }
         };
+        // A fresh run that begins stopped (the human stopped its busy period
+        // first) reads nothing and journals nothing: its input is the
+        // caller's again, and a later start with it runs it fresh.
+        if stored.is_none() && cancel.is_cancelled() {
+            let end = stopped_before_input(cancel, self.bare_guard(), sink, started);
+            let mut run = RunOutcome::served(
+                RunEnd::new(end, String::new(), Usage::default()),
+                Served::Fresh,
+            );
+            run.input_unread = true;
+            return Ok(run);
+        }
         let input = input.as_str();
         // The run answers its open calls now, or a fresh one starts after them.
         self.holds_open = false;

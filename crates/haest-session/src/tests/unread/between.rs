@@ -6,7 +6,11 @@
 use std::{pin::pin, sync::Arc};
 
 use futures::FutureExt as _;
-use haest_core::{StopReason, ToolRef, Tools};
+use haest_core::{
+    StopReason, ToolRef, Tools,
+    testing::{ScriptedProvider, text_answer, tool_answer},
+};
+use serde_json::json;
 use tokio::sync::Notify;
 
 use super::{BOTH, Esc, Running, SlowMarks, given_back, press, read};
@@ -215,5 +219,86 @@ async fn the_turns_own_input_the_conversation_put_back_unread_is_given_back() {
             "{stops:?}: nothing left on the control"
         );
         session.close().await;
+    }
+}
+
+/// Round 2 C-B2: what the last turn left unread holds the person's steer,
+/// another program's input after it, and an arrival waits too. The next
+/// turn is the person's, and its conversation goes on with a resumed turn
+/// first; the person stops that one. Only the person's is given back: the
+/// program's and the arrival run next. Without the stop all three are read.
+#[tokio::test]
+async fn a_stop_in_the_persons_leftover_turn_gives_back_only_theirs() {
+    for esc in BOTH {
+        let (go, gate) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+        let wait = |id: &str| tool_answer(&[(id, "Wait", json!({}))]);
+        let model = ScriptedProvider::new([
+            wait("c1"),
+            text_answer("first done"),
+            wait("c2"),
+            text_answer("went on"),
+            text_answer("next"),
+            text_answer("and next"),
+        ]);
+        let tools = Tools::from_iter([ToolRef::new(Wait(go.clone()))]);
+        let mut driven = Recorded::new(agent(&model, tools), 5);
+        driven.rewriter = Some(SlowMarks(gate.clone()).into());
+        driven.resumes = true;
+        let arrived = driven.arrived.clone();
+        let session = start(driven, hub());
+        let first = session.send_input(Input::agent("wait")).unwrap();
+        eventually(|| model.requests().len() == 1).await;
+        let mine = session.send_input(Input::human("slow mine")).unwrap();
+        let theirs = session.send_input(Input::agent("theirs")).unwrap();
+        let _ = within(session.snapshot()).await.unwrap();
+        arrived.lock().unwrap().push("an arrival".into());
+        go.notify_one();
+        let _ = within(first).await.unwrap();
+        gate.notify_one();
+        // The person's turn goes on with its resumed one first: in its Wait.
+        eventually(|| model.requests().len() == 3).await;
+        press(&session, &go, esc).await;
+        let mine = within(mine).await;
+        assert!(given_back(esc, &mine), "{esc:?}: {mine:?}");
+        let theirs = within(theirs).await;
+        assert!(theirs.is_ok(), "{esc:?}: {theirs:?}");
+        eventually(|| read(&model, "an arrival")).await;
+        assert!(read(&model, "theirs"), "{esc:?}");
+        assert_eq!(read(&model, "slow mine"), esc == Esc::Not, "{esc:?}");
+        session.close().await;
+    }
+}
+
+/// Round 2 C-B3: the conversation ends the turn saying it never read its
+/// input though nobody stopped it (a durable turn it went on with first
+/// waits again): the input runs next, the person's as theirs, rewritten
+/// once, another program's through the gate again. Its caller hears the
+/// turn that read it. Without that, it is read at once.
+#[tokio::test]
+async fn input_a_turn_left_unread_without_a_stop_runs_next() {
+    for human in [true, false] {
+        for unread in [true, false] {
+            let model = answers(&["went on", "read it"]);
+            let mut driven = Recorded::new(agent(&model, Tools::new()), 5);
+            driven.rewriter = Some(Marks.into());
+            driven.leaves_unread = usize::from(unread);
+            let log = driven.log.clone();
+            let session = start(driven, hub());
+            let input = if human {
+                Input::human("typed")
+            } else {
+                Input::agent("typed")
+            };
+            let end = within(session.turn(input)).await;
+            let case = format!("human {human}, unread {unread}");
+            let ended = matches!(&end, Ok(e) if e.stop_reason == StopReason::EndTurn);
+            assert!(ended, "{case}: {end:?}");
+            assert!(read(&model, "typed"), "{case}");
+            let log = log.lock().unwrap().clone();
+            let rewritten =
+                (log.iter()).any(|a| matches!(a, Asked::Human(t) if t == "[R] [R] typed"));
+            assert!(!rewritten, "{case}: rewritten once: {log:?}");
+            session.close().await;
+        }
     }
 }

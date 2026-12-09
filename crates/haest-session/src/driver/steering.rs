@@ -22,7 +22,8 @@ pub(super) struct Steer {
     pub(super) id: SteerId,
     /// A person's: given back if the person stops before the turn reads it.
     pub(super) human: bool,
-    pub(super) done: Option<Waiter>,
+    /// Who waits for it.
+    pub(super) done: Vec<Waiter>,
 }
 
 /// Input on its way into the running turn: a person's through the rewriter
@@ -108,6 +109,6 @@ pub(super) fn steer(control: &AgentControl, input: Input, done: Option<Waiter>) 
     Steer {
         id: control.steer(input.text),
         human,
-        done,
+        done: done.into_iter().collect(),
     }
 }

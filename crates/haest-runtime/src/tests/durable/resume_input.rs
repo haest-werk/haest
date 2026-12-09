@@ -303,3 +303,52 @@ async fn a_stop_while_the_waits_end_is_written_keeps_the_input_from_running() {
         }
     }
 }
+
+/// Round 2 N4: a turn waits for an event, the gate holds an arrival, and
+/// the human types before the event comes: their input and what the gate
+/// held are steered into the turn as it goes on. The human's stop lands
+/// while the wait's end is written, and more is steered as the stopped
+/// turn ends. The input comes back unread; what the gate held stays queued
+/// where it was, ahead of what came after it. Without the stop both are
+/// read.
+#[tokio::test]
+async fn what_the_gate_held_keeps_its_place_when_a_waiting_turn_is_stopped() {
+    for stopped in [true, false] {
+        let disk = Faulty::new();
+        let wait = json!({"event": "go", "reason": "the go"});
+        let model =
+            ScriptedProvider::new([tool_answer(&[("w1", "Wait", wait)]), text_answer("read it")]);
+        let inputs = crate::RuntimeInputs::new(waits::durable(), crate::World::files(disk.clone()))
+            .with_models(model.resolver());
+        let built = crate::build(
+            inputs,
+            crate::testkit::Recorded::default(),
+            crate::testkit::Deny,
+            crate::BuildOptions::default(),
+        );
+        let mut rt = built.await.unwrap();
+        waits::turn_that_waits(&mut rt).await;
+        let held = (0..100).find(|_| rt.inbox_mut().agent_turn(ARRIVAL).is_none());
+        assert!(held.is_some(), "the gate holds the arrival");
+        let control = rt.agent().control();
+        if stopped {
+            let stops = control.clone();
+            disk.on_next_append(move || stops.abort());
+        }
+        let later = control.clone();
+        let mut sink = move |ev: LoopEvent| {
+            if matches!(ev, LoopEvent::TurnEnd { .. }) {
+                later.steer("came later");
+            }
+        };
+        let end = rt.human_turn(INPUT, &mut sink).await;
+        assert_eq!(end.input_unread, stopped, "stopped {stopped}: {end:?}");
+        assert_eq!(reached(&model, ARRIVAL), !stopped, "stopped {stopped}");
+        let left = control.take_queued().unwrap_or_default();
+        assert!(!left.contains(INPUT), "stopped {stopped}: {left}");
+        if stopped {
+            let at = |text| left.find(text).unwrap_or_else(|| panic!("{text}: {left}"));
+            assert!(at(ARRIVAL) < at("came later"), "in place: {left}");
+        }
+    }
+}

@@ -224,15 +224,16 @@ impl AgentControl {
     }
 
     /// Take back the input `id` names ([`steer`](Self::steer)'s receipt):
-    /// true when it was still queued, so no turn read it; false once a turn
-    /// read it, or a host took it ([`take_queued`](Self::take_queued)). A
-    /// host takes back input whose sender wants it back unread (the human
-    /// stopped the turn it was steered into), and leaves the rest queued.
+    /// its text when it was still queued, so no turn read it; None once a
+    /// turn read it, or a host took it ([`take_queued`](Self::take_queued)).
+    /// A host takes back input whose sender wants it back unread (the human
+    /// stopped the turn it was steered into), or to run it as a turn of its
+    /// own, and leaves the rest queued.
     ///
     /// Steering a turn is landing is out of the queue until it lands or
     /// goes back, so a host asks once the turn returned: then each input is
     /// either read or queued.
-    pub fn withdraw(&self, id: SteerId) -> bool {
+    pub fn withdraw(&self, id: SteerId) -> Option<String> {
         self.inner.queue().remove(id)
     }
 

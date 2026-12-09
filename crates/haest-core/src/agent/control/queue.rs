@@ -1,14 +1,24 @@
 //! The steering queue: each input with its receipt ([`SteerId`]), and
 //! steering the loop took and has not landed yet ([`Unread`]).
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use super::AgentControl;
 
 /// The receipt for one input [`AgentControl::steer`] queued: what
 /// [`AgentControl::withdraw`] takes back and [`AgentControl::is_queued`]
-/// asks after. Each steer gets its own, so two inputs with the same text
-/// are told apart.
+/// asks after. Each steer gets its own, unique in the process, so two
+/// inputs with the same text are told apart, and a receipt from one
+/// control never names another's input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SteerId(u64);
+
+impl SteerId {
+    fn next() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Self(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
 
 /// One queued input.
 struct Queued {
@@ -16,17 +26,15 @@ struct Queued {
     text: String,
 }
 
-/// The inputs queued, oldest first, and the next receipt.
+/// The inputs queued, oldest first.
 #[derive(Default)]
 pub(super) struct Queue {
-    next: u64,
     entries: Vec<Queued>,
 }
 
 impl Queue {
     pub(super) fn push(&mut self, text: String) -> SteerId {
-        let id = SteerId(self.next);
-        self.next += 1;
+        let id = SteerId::next();
         self.entries.push(Queued { id, text });
         id
     }
@@ -39,10 +47,10 @@ impl Queue {
         self.entries.iter().any(|q| q.id == id)
     }
 
-    /// `id` out of the queue: true when it was there.
-    pub(super) fn remove(&mut self, id: SteerId) -> bool {
-        let at = self.entries.iter().position(|q| q.id == id);
-        at.map(|at| self.entries.remove(at)).is_some()
+    /// `id` out of the queue: its text, when it was there.
+    pub(super) fn remove(&mut self, id: SteerId) -> Option<String> {
+        let at = self.entries.iter().position(|q| q.id == id)?;
+        Some(self.entries.remove(at).text)
     }
 
     /// Every input's text, joined by blank lines, the queue left empty; None

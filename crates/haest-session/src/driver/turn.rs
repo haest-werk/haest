@@ -11,8 +11,8 @@ use haest_core::AgentControl;
 use haest_wire::{Origin, Outbound, Path, State};
 
 use super::{
-    Command, Driver, Leftover, TurnInput, Waiter,
-    give_back::{HumanSteer, give_back_left, give_back_waiting, unread},
+    Command, Driver, Leftover, Next, TurnInput, answer,
+    give_back::{give_back_left, give_back_waiting, unread},
     settle::{Own, Ran, Settled, settle},
     sink::TurnSink,
     snapshot,
@@ -45,13 +45,18 @@ fn is_human<D>(cmd: &Command<D>) -> bool {
 }
 
 impl<D: Driven> Driver<D> {
-    /// Run `input` as a turn; `waiters` get its outcome. The whole of it is
-    /// one busy period on the control ([`AgentControl::busy`]): a stop
-    /// anywhere in it stops every agent turn the conversation begins after
-    /// it. If the person stopped it, what of theirs it did not read is
-    /// given back ([`give_back`](super::give_back)); who hears what is
-    /// [`settle`]'s.
-    pub(super) async fn turn(&mut self, input: TurnInput, waiters: Vec<Waiter>) {
+    /// Run `next` as a turn; its waiters get its outcome, and what it
+    /// carries counts as steered into it. The whole of it is one busy
+    /// period on the control ([`AgentControl::busy`]): a stop anywhere in
+    /// it stops every agent turn the conversation begins after it. If the
+    /// person stopped it, what of theirs it did not read is given back
+    /// ([`give_back`](super::give_back)); who hears what is [`settle`]'s.
+    pub(super) async fn turn(&mut self, next: Next) {
+        let Next {
+            input,
+            waiters,
+            carried,
+        } = next;
         self.stopped = false;
         self.publish_status(State::Running);
         let control = self.driven.control();
@@ -66,13 +71,14 @@ impl<D: Driven> Driver<D> {
             },
             TurnInput::HumanRewritten(text) | TurnInput::Ready(text) => Some(text),
         };
-        let ran = match &text {
+        let mut ran = match &text {
             Some(text) => {
                 self.run_turn(text, human, &control, rewriter, &mut steering)
                     .await
             }
             None => Ran::stopped(),
         };
+        ran.steered.splice(0..0, carried);
         // The person stopped it: through the session, or on the control
         // itself (a host's own stop) within this busy period.
         let stopped = self.stopped || control.interrupted();
@@ -94,12 +100,10 @@ impl<D: Driven> Driver<D> {
         // Every frame of the turn is in the stream before anyone hears it
         // ended, so a peer's reply can follow them.
         self.publish_status(State::Idle);
-        for waiter in read {
-            let _ = waiter.send(Ok(outcome.clone()));
-        }
+        answer(read, &outcome);
         given.into_iter().for_each(|w| unread(Some(w)));
         self.drain(steering, &control, &mut left).await;
-        if !left.humans.is_empty() || !left.waiters.is_empty() {
+        if !left.steers.is_empty() {
             self.leftover = Some(left);
         }
     }
@@ -248,13 +252,7 @@ impl<D: Driven> Driver<D> {
             tokio::select! {
                 biased;
                 Some((input, done)) = steering.next() => {
-                    let human = input.origin == Origin::Human;
-                    let id = control.steer(input.text);
-                    if human {
-                        left.humans.push(HumanSteer { id, done });
-                    } else {
-                        left.waiters.extend(done);
-                    }
+                    left.steers.push(steer(control, input, done));
                 }
                 cmd = self.rx.recv() => match cmd {
                     Some(Command::Control { control: Control::Interrupt, reply }) => {

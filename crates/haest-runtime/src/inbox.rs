@@ -126,15 +126,12 @@ impl InboxQueue {
     /// [`human`](Self::human) as its parts: `text`, the human's own, and
     /// what the gate held under its label, each on its own. A turn that
     /// does not read it puts back what was held and leaves the human's
-    /// text to the caller ([`MainInput::ride_back`]).
+    /// text to the caller ([`MainInput::ended`]).
     pub(crate) fn human_input(&mut self, text: &str) -> MainInput {
         if unframed(text).is_none() {
-            let joined = self.gate.human(text);
-            // The gate puts what it held ahead of the text, under a label.
-            let held = (joined.strip_suffix(text)).and_then(|held| held.strip_suffix("\n\n"));
-            return match held {
-                Some(held) => MainInput::after(held.to_owned(), text),
-                None => MainInput::own(joined),
+            return match self.gate.ahead_of_human() {
+                Some(ahead) => MainInput::after(ahead, text),
+                None => MainInput::own(text),
             };
         }
         MainInput::before(text, self.gate.take_held())

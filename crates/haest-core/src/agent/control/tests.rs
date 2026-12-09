@@ -18,12 +18,26 @@ fn withdraw_takes_back_one_unread_steer() {
     let control = AgentControl::new();
     let first = control.steer("first");
     let second = control.steer("second");
-    assert!(control.withdraw(first));
-    assert!(!control.withdraw(first), "taken already");
+    assert_eq!(control.withdraw(first).as_deref(), Some("first"));
+    assert_eq!(control.withdraw(first), None, "taken already");
     assert!(control.is_queued(second));
     assert_eq!(control.take_queued().as_deref(), Some("second"));
     assert!(!control.is_queued(second), "a host took it");
-    assert!(!control.withdraw(second), "a host took it");
+    assert_eq!(control.withdraw(second), None, "a host took it");
+}
+
+/// T57 round 2 N1: receipts are unique in the process, so one control's
+/// receipt never takes back another control's input.
+#[test]
+fn a_receipt_names_its_own_controls_input_only() {
+    let (one, two) = (AgentControl::new(), AgentControl::new());
+    let ones = one.steer("one's");
+    let twos = two.steer("two's");
+    assert_ne!(ones, twos);
+    assert_eq!(two.withdraw(ones), None, "not two's input");
+    assert!(!two.is_queued(ones));
+    assert_eq!(two.withdraw(twos).as_deref(), Some("two's"));
+    assert_eq!(one.withdraw(ones).as_deref(), Some("one's"));
 }
 
 /// T57 B1: two inputs with the same text (a person's and another
@@ -40,7 +54,11 @@ fn equal_texts_are_told_apart_by_their_receipts() {
             let t = control.steer("yes");
             (control.steer("yes"), t)
         };
-        assert!(control.withdraw(persons), "persons_first: {persons_first}");
+        assert_eq!(
+            control.withdraw(persons).as_deref(),
+            Some("yes"),
+            "persons_first: {persons_first}"
+        );
         assert!(control.is_queued(theirs), "persons_first: {persons_first}");
         assert!(
             !control.is_queued(persons),
@@ -52,7 +70,8 @@ fn equal_texts_are_told_apart_by_their_receipts() {
 
 /// Steering the loop took to land and dropped before it did (the time cap
 /// cut the step) goes back as the entries it was, each under its own
-/// receipt, there to take back on its own.
+/// receipt, there to take back on its own, in front of what was steered
+/// while it was out.
 #[test]
 fn steering_dropped_before_it_landed_keeps_its_receipts() {
     let control = AgentControl::new();
@@ -61,10 +80,16 @@ fn steering_dropped_before_it_landed_keeps_its_receipts() {
     let unread = control.take_unread().expect("two steered");
     assert_eq!(unread.text(), "an arrival\n\nthe human's");
     assert!(!control.is_queued(persons), "out while it lands");
+    let later = control.steer("later");
     drop(unread);
-    assert!(control.withdraw(persons));
+    assert_eq!(control.withdraw(persons).as_deref(), Some("the human's"));
     assert!(control.is_queued(arrival));
-    assert_eq!(control.take_queued().as_deref(), Some("an arrival"));
+    assert!(control.is_queued(later));
+    assert_eq!(
+        control.take_queued().as_deref(),
+        Some("an arrival\n\nlater"),
+        "what went back comes first"
+    );
 }
 
 /// Steering that landed in a turn is in history: the model read it, so it
@@ -86,7 +111,7 @@ async fn steering_that_landed_is_not_withdrawn() {
     let _ = agent.run("go", &mut sink).await;
     let steered = steered.expect("steered at the first answer");
     assert!(!agent.control().is_queued(steered));
-    assert!(!agent.control().withdraw(steered));
+    assert_eq!(agent.control().withdraw(steered), None);
 }
 
 /// The human's stop between turns stops nothing, and says it came until

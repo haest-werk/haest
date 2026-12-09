@@ -50,15 +50,31 @@ pub(crate) enum Command<D> {
     Close(oneshot::Sender<()>),
 }
 
-/// Input steered into the last turn and not read by its end: it runs next.
+/// Input steered into the last turn and not read by its end, each under
+/// its receipt, in the order it went in: it runs next. The person's is
+/// given back if the person stops before it runs.
 struct Leftover {
-    /// The person's, each as it was steered: given back if the person
-    /// stops before it runs.
-    humans: Vec<give_back::HumanSteer>,
-    /// Who waits for the rest (another program's input).
-    waiters: Vec<Waiter>,
+    steers: Vec<steering::Steer>,
     /// How the turn it was steered into ended: theirs, if its text is gone.
     outcome: TurnOutcome,
+}
+
+/// The next turn: its input, who waits for it, and what the last turn
+/// left that rides along unread on the control (see [`Driver::next_turn`]).
+struct Next {
+    input: TurnInput,
+    waiters: Vec<Waiter>,
+    carried: Vec<steering::Steer>,
+}
+
+impl Next {
+    fn new(input: TurnInput, waiters: Vec<Waiter>) -> Self {
+        Self {
+            input,
+            waiters,
+            carried: Vec::new(),
+        }
+    }
 }
 
 pub(crate) struct Driver<D> {
@@ -196,9 +212,9 @@ impl<D: Driven> Driver<D> {
                 return None;
             }
             if self.holds == 0
-                && let Some((input, waiters)) = self.next_turn()
+                && let Some(next) = self.next_turn()
             {
-                self.turn(input, waiters).await;
+                self.turn(next).await;
                 continue;
             }
             wake(&mut self.idle);
@@ -235,35 +251,54 @@ impl<D: Driven> Driver<D> {
     /// unread, then the next turn nobody asked for
     /// ([`Driven::next_agent_turn`]), then the queued inputs in order (a
     /// person's through `human_turn`, another program's through the gate).
-    fn next_turn(&mut self) -> Option<(TurnInput, Vec<Waiter>)> {
+    ///
+    /// What the last turn left with a person's in it runs as the person's
+    /// turn, on their texts alone, taken off the control by receipt; the
+    /// rest stays queued there, carried into that turn as steered into it,
+    /// so a stop in it gives back only the person's. With none of theirs,
+    /// what was left runs with what arrived since
+    /// ([`Driven::take_unread`]), through the gate.
+    fn next_turn(&mut self) -> Option<Next> {
         if let Some(left) = self.leftover.take() {
-            let human = !left.humans.is_empty();
-            let humans = left.humans.into_iter().filter_map(|h| h.done);
-            let waiters: Vec<Waiter> = humans.chain(left.waiters).collect();
-            match self.driven.take_unread() {
-                Some(text) if human => {
-                    return Some((TurnInput::HumanRewritten(text), waiters));
+            let control = self.driven.control();
+            let (humans, carried): (Vec<_>, Vec<_>) =
+                left.steers.into_iter().partition(|s| s.human);
+            let (mut texts, mut waiters) = (Vec::new(), Vec::new());
+            for steer in humans {
+                match control.withdraw(steer.id) {
+                    Some(text) => {
+                        texts.push(text);
+                        waiters.extend(steer.done);
+                    }
+                    // A request between turns took it: it went with that turn.
+                    None => answer(steer.done, &left.outcome),
                 }
+            }
+            if !texts.is_empty() {
+                let input = TurnInput::HumanRewritten(texts.join("\n\n"));
+                return Some(Next {
+                    input,
+                    waiters,
+                    carried,
+                });
+            }
+            let waiters: Vec<Waiter> = carried.into_iter().flat_map(|s| s.done).collect();
+            match self.driven.take_unread() {
                 Some(text) => match self.driven.gate_agent(text) {
-                    Some(text) => return Some((TurnInput::Ready(text), waiters)),
+                    Some(text) => return Some(Next::new(TurnInput::Ready(text), waiters)),
                     None => fail(waiters, || SessionError::Held),
                 },
-                // A request between turns took it: it went with that turn.
-                None => {
-                    for w in waiters {
-                        let _ = w.send(Ok(left.outcome.clone()));
-                    }
-                }
+                None => answer(waiters, &left.outcome),
             }
         }
         if let Some(text) = self.driven.next_agent_turn() {
-            return Some((TurnInput::Ready(text), Vec::new()));
+            return Some(Next::new(TurnInput::Ready(text), Vec::new()));
         }
         while let Some((input, waiters)) = self.queue.pop_front() {
             match input.origin {
-                Origin::Human => return Some((TurnInput::Human(input.text), waiters)),
+                Origin::Human => return Some(Next::new(TurnInput::Human(input.text), waiters)),
                 Origin::Agent => match self.driven.gate_agent(input.text) {
-                    Some(text) => return Some((TurnInput::Ready(text), waiters)),
+                    Some(text) => return Some(Next::new(TurnInput::Ready(text), waiters)),
                     None => fail(waiters, || SessionError::Held),
                 },
             }
@@ -388,10 +423,8 @@ impl<D: Driven> Driver<D> {
             fail(waiters, || SessionError::Closed);
         }
         if let Some(left) = self.leftover.take() {
-            let humans = left.humans.into_iter().filter_map(|h| h.done);
-            fail(humans.chain(left.waiters).collect(), || {
-                SessionError::Closed
-            });
+            let waiters = left.steers.into_iter().flat_map(|s| s.done);
+            fail(waiters.collect(), || SessionError::Closed);
         }
         self.driven.close().await;
         self.hub.close();
@@ -517,5 +550,12 @@ fn wake(waiting: &mut Vec<oneshot::Sender<()>>) {
 fn fail(waiters: Vec<Waiter>, why: impl Fn() -> SessionError) {
     for w in waiters {
         let _ = w.send(Err(why()));
+    }
+}
+
+/// Every waiter gets `outcome`.
+fn answer(waiters: impl IntoIterator<Item = Waiter>, outcome: &TurnOutcome) {
+    for w in waiters {
+        let _ = w.send(Ok(outcome.clone()));
     }
 }

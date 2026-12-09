@@ -536,25 +536,31 @@ below).
   turn, or the last one that began, was the human's stop (`abort`), not a
   suspend. It holds until the next turn begins, so a host can tell a turn
   the human stopped as it ended, which keeps its own ending (its answer, a
-  cap), from one nobody stopped.
+  cap), from one nobody stopped. `abort()` between turns now marks such a
+  stop too, where it did nothing.
 - haest-core: `testing::error_answer`, a model call that failed with the
   provider's words, for a host's tests.
 - haest-core: steering has receipts. `AgentControl::steer` returns a
-  `SteerId`; `AgentControl::withdraw(id)` takes that input back and says
-  whether no turn read it yet (false once a turn read it or a host took
-  it), and `AgentControl::is_queued(id)` asks without taking it. Two
-  inputs with the same text are told apart. Steering a step took to land
-  and dropped before it landed (the time cap, or the person's stop while
-  its media loaded) goes back as the inputs it was, each under its own
-  receipt. `AgentControl::abort()` between turns now marks the stop until
-  the next turn begins (`interrupted()` says so), where it did nothing.
+  `SteerId`, unique in the process; `AgentControl::withdraw(id)` takes that
+  input back and returns its text while no turn read it (None once a turn
+  read it or a host took it), and `AgentControl::is_queued(id)` asks
+  without taking it. Two inputs with the same text are told apart.
+  Steering a step took to land and dropped before it landed (the time cap,
+  or the person's stop while its media loaded) goes back as the inputs it
+  was, each under its own receipt.
 - haest-core: `AgentControl::busy()` opens a busy period (a `Busy` guard):
   the turns a host runs as one piece of work for the human (a resumed
   turn, then the input they typed). A stop anywhere in it, between its
   turns included, makes every turn that begins after it begin stopped: it
   ends `Aborted` before it read its input, nothing in history, and
   `interrupted()` holds until the period ends. haest-session opens one for
-  each of its turns, haest-runtime for each `Runtime::run`.
+  each of its turns, haest-runtime for each `Runtime::run` and
+  `Runtime::human_turn` (its `prompt.submit` rewrite included). A fresh
+  `Agent::run_durable` that begins stopped so journals nothing: the store
+  holds no run under its key, and the new `RunOutcome::input_unread` says
+  its input is the caller's again (`Served::Fresh`).
+- haest-tools: `AgentTurnGate::ahead_of_human`, what `human` puts ahead of
+  the human's text (what was held, under its labels), on its own.
 - haest-core: `TurnOutcome::input_unread`: the turn ended before it read
   the input it was given (begun stopped in a busy period, or a host's turn
   that went on with an earlier one first and ended there), which is the
@@ -602,11 +608,17 @@ below).
   where it was typed. A stop between turns gives back what waits too.
   Input a person sends after the stop waits for a turn of its own, never
   steered into the stopping turn. Another program's input and arrivals
-  steered in keep their path: they run next. A peer that does not know
-  `unread` shows a refusal and runs nothing. The session reads every
-  request already sent before it starts the next turn, in the order sent,
-  so a stop sent right after an input gives that input back instead of
-  stopping the turn it would have started.
+  steered in keep their path: they run next, and what a turn left unread
+  with a person's in it runs as the person's turn on their text alone, the
+  rest left queued for it, so a stop there gives back only theirs. A peer
+  that does not know `unread` shows a refusal and runs nothing. The
+  session reads every request already sent before it starts the next
+  turn, in the order sent, so a stop sent right after an input gives that
+  input back instead of stopping the turn it would have started, and
+  input sent after the stop runs. A turn that says its own input went
+  unread with no stop (a durable turn that went on first and waits again)
+  runs that input next, a person's as theirs, where its callers heard that
+  turn's end and the input was lost.
 - haest-core: `AgentControl::steer` returns the input's `SteerId` (Added),
   where it returned `()`: a call used as a `()` expression (a `match` arm)
   needs braces.

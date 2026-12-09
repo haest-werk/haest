@@ -10,7 +10,7 @@ use std::io;
 
 use haest_code::{BackgroundCode, CodeTool};
 use haest_core::{
-    Agent, EventSink, Message, StopReason, TurnOutcome, WorkspaceRef,
+    Agent, AgentControl, EventSink, Message, StopReason, TurnOutcome, WorkspaceRef,
     error::report,
     now_ms,
     run::{RecordError, RunError, RunKey, RunOutcome, RunStore, RunStoreRef, ToolRecord, WakerRef},
@@ -321,7 +321,7 @@ impl Durable {
         let text = input.text();
         let unread = |mut end: TurnOutcome| {
             end.input_unread = !text.is_empty();
-            end
+            input.ended(end, &control)
         };
         let goes_on = if let Some(waiting) = self.session.waiting().cloned() {
             let due = waiting.due(now_ms());
@@ -335,20 +335,19 @@ impl Durable {
                     self.hooks
                         .warn(&format!("The wait's end was not recorded: {}", report(&e)));
                 }
-                let (own, riders) = input.steer(&control);
+                let own = input.steer(&control);
                 let run = agent.resume_durable(&waiting.run, sink).await;
-                let end = self.ended(&waiting.run, run).await;
+                let mut end = self.ended(&waiting.run, run, &control).await;
                 // Stopped before the turn read it: none of it landed (it
-                // lands as one message), so all of it comes off again.
-                return match own {
-                    Some(own) if control.interrupted() && control.withdraw(own) => {
-                        riders.into_iter().for_each(|id| {
-                            control.withdraw(id);
-                        });
-                        unread(end)
-                    }
-                    _ => end,
-                };
+                // lands as one message). The caller's own comes off again;
+                // what rode in with it stays queued where it is, to run next.
+                if let Some(own) = own
+                    && control.interrupted()
+                    && control.withdraw(own).is_some()
+                {
+                    end.input_unread = true;
+                }
+                return end;
             }
             Some(waiting.run)
         } else {
@@ -356,7 +355,7 @@ impl Durable {
         };
         if let Some(key) = goes_on {
             let run = agent.resume_durable(&key, sink).await;
-            let resumed = self.ended(&key, run).await;
+            let resumed = self.ended(&key, run, &control).await;
             let stops = matches!(
                 resumed.stop_reason,
                 StopReason::Aborted | StopReason::Waiting
@@ -365,17 +364,27 @@ impl Durable {
                 return unread(resumed);
             }
         } else if control.interrupted() {
-            // Stopped in the busy period before anything ran.
+            // Stopped in the busy period before anything ran. `run_durable`
+            // would end so too, journaling nothing, but only after it took
+            // the next key: the file counts its runs to number the next
+            // (`DurableSession::next_key`), so a key no run was written
+            // under makes a later process's key name a stored run.
             return unread(TurnOutcome::new(StopReason::Aborted));
         }
         let key = self.session.next_key();
         let run = agent.run_durable(&key, &text, sink).await;
-        self.ended(&key, run).await
+        let end = self.ended(&key, run, &control).await;
+        input.ended(end, &control)
     }
 
     /// The run `key` ended so: as a turn's ending. One that waits is
     /// armed, and the human told what it waits for.
-    async fn ended(&mut self, key: &RunKey, run: Result<RunOutcome, RunError>) -> TurnOutcome {
+    async fn ended(
+        &mut self,
+        key: &RunKey,
+        run: Result<RunOutcome, RunError>,
+        control: &AgentControl,
+    ) -> TurnOutcome {
         let end = outcome(run, &self.hooks);
         self.stopped_open = match end.stop_reason {
             StopReason::Waiting => true,
@@ -394,7 +403,10 @@ impl Durable {
             },
             _ => false,
         };
-        self.suspended = end.stop_reason == StopReason::Aborted && self.stopped_open;
+        // The human's stop is no suspend, even of a run kept open because
+        // its end could not be read back.
+        self.suspended =
+            end.stop_reason == StopReason::Aborted && self.stopped_open && !control.interrupted();
         if end.stop_reason != StopReason::Waiting {
             return end;
         }
@@ -467,7 +479,10 @@ pub(crate) async fn main_turn(
 ) -> TurnOutcome {
     match durable {
         Some(durable) => durable.turn(agent, input, sink).await,
-        None => agent.run(&input.text(), sink).await,
+        None => {
+            let end = agent.run(&input.text(), sink).await;
+            input.ended(end, &agent.control())
+        }
     }
 }
 

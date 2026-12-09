@@ -7,7 +7,7 @@
 
 use haest_core::{AgentControl, StopReason, TurnOutcome};
 
-use super::{Leftover, Waiter, give_back::HumanSteer, steering::Steer};
+use super::{Leftover, Waiter, steering::Steer};
 
 /// How a turn ran: its outcome, and the input steered into it.
 pub(super) struct Ran {
@@ -49,35 +49,29 @@ pub(super) struct Settled {
 /// A person's input still queued goes back to them once they stopped (it
 /// is withdrawn), else it is left to run next; another program's left
 /// unread runs next whatever happened. The turn's own input, unread
-/// ([`TurnOutcome::input_unread`]) after a stop: the person's goes back,
-/// another program's is steered again, to run next.
+/// ([`TurnOutcome::input_unread`]): after a stop the person's goes back;
+/// otherwise (another program's, or nobody stopped it: a durable turn that
+/// went on with a resumed one that waits again) it is steered again, to
+/// run next, the person's as theirs.
 pub(super) fn settle(ran: Ran, own: Own, stopped: bool, control: &AgentControl) -> Settled {
     let mut settled = Settled {
         read: Vec::new(),
         given: Vec::new(),
         left: Leftover {
-            humans: Vec::new(),
-            waiters: Vec::new(),
+            steers: Vec::new(),
             outcome: ran.outcome.clone(),
         },
     };
     for steer in ran.steered {
-        match steer {
-            Steer { id, done, .. } if !control.is_queued(id) => settled.read.extend(done),
-            Steer {
-                id,
-                human: true,
-                done,
-            } if stopped => {
-                control.withdraw(id);
-                settled.given.extend(done);
+        if steer.human && stopped {
+            match control.withdraw(steer.id) {
+                Some(_) => settled.given.extend(steer.done),
+                None => settled.read.extend(steer.done),
             }
-            Steer {
-                id,
-                human: true,
-                done,
-            } => settled.left.humans.push(HumanSteer { id, done }),
-            Steer { done, .. } => settled.left.waiters.extend(done),
+        } else if control.is_queued(steer.id) {
+            settled.left.steers.push(steer);
+        } else {
+            settled.read.extend(steer.done);
         }
     }
     let Own {
@@ -85,15 +79,14 @@ pub(super) fn settle(ran: Ran, own: Own, stopped: bool, control: &AgentControl) 
         human,
         mut waiters,
     } = own;
-    match (stopped && ran.outcome.input_unread, human) {
-        (true, true) => settled.given.append(&mut waiters),
-        (true, false) => {
-            if let Some(text) = text {
-                control.steer(text);
-            }
-            settled.left.waiters.append(&mut waiters);
-        }
-        (false, _) => settled.read.append(&mut waiters),
+    match (ran.outcome.input_unread, text) {
+        (true, _) if stopped && human => settled.given.append(&mut waiters),
+        (true, Some(text)) => settled.left.steers.push(Steer {
+            id: control.steer(text),
+            human,
+            done: waiters,
+        }),
+        _ => settled.read.append(&mut waiters),
     }
     settled
 }

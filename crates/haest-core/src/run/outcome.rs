@@ -89,7 +89,8 @@ impl RunEnd {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Served {
-    /// The store had nothing under the key: the turn ran.
+    /// The store had nothing under the key: the turn ran, or began stopped
+    /// and read nothing ([`RunOutcome::input_unread`]).
     Fresh,
     /// The store had a run that never ended: it went on from where it stopped.
     Resumed,
@@ -128,6 +129,13 @@ pub struct RunOutcome {
     pub ended_without_end_turn: bool,
     /// Whether the turn ran, went on, or came from the store.
     pub served: Served,
+    /// The run never read its input, which is the caller's again
+    /// ([`TurnOutcome::input_unread`](crate::TurnOutcome::input_unread)): a
+    /// fresh run that began stopped in a busy period the human stopped
+    /// first ([`AgentControl::busy`](crate::AgentControl::busy)). It ended
+    /// [`StopReason::Aborted`], and nothing was journaled: the store holds
+    /// no run under its key.
+    pub input_unread: bool,
 }
 
 impl RunOutcome {
@@ -143,6 +151,7 @@ impl RunOutcome {
             end_status: end.end_status,
             ended_without_end_turn: end.ended_without_end_turn,
             served,
+            input_unread: false,
         }
     }
 
@@ -156,6 +165,7 @@ impl RunOutcome {
             wound_down: self.wound_down,
             end_status: self.end_status,
             ended_without_end_turn: self.ended_without_end_turn,
+            input_unread: self.input_unread,
             ..TurnOutcome::new(self.stop_reason)
         }
     }

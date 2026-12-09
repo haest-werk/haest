@@ -154,10 +154,20 @@ impl AgentTurnGate {
     /// The human posted `text`: the streak ends, and anything held rides in
     /// ahead of their text. Returns the message to run.
     pub fn human(&mut self, text: &str) -> String {
-        match self.take_held() {
-            Some(held) => format!("{held}\n\n[The human's message:]\n\n{text}"),
+        match self.ahead_of_human() {
+            Some(ahead) => format!("{ahead}\n\n{text}"),
             None => text.to_string(),
         }
+    }
+
+    /// [`human`](Self::human) in parts: the streak ends, and what rides in
+    /// ahead of the human's text comes back on its own, under its label
+    /// and with the line that says the human's message follows, for the
+    /// host to put before that text, a blank line between. None when
+    /// nothing was held.
+    pub fn ahead_of_human(&mut self) -> Option<String> {
+        let held = self.take_held()?;
+        Some(format!("{held}\n\n[The human's message:]"))
     }
 
     /// The human posted a message the host must pass on as it is (one it
@@ -270,6 +280,23 @@ mod tests {
         }
         assert!(g.agent_turn("m2").is_some());
         assert_eq!(g.human("again"), "again");
+    }
+
+    /// What `human` puts ahead of the text, on its own: the same message
+    /// once the text follows, a blank line between; the streak starts over
+    /// as `human` starts it.
+    #[test]
+    fn what_rides_ahead_of_the_human_is_humans_message_in_parts() {
+        let (mut g, _) = gate(1);
+        let (mut whole, _) = gate(1);
+        for g in [&mut g, &mut whole] {
+            g.agent_turn("m1");
+            assert_eq!(g.agent_turn("held-a"), None);
+        }
+        let ahead = g.ahead_of_human().expect("held-a rides ahead");
+        assert_eq!(format!("{ahead}\n\nhello"), whole.human("hello"));
+        assert!(g.agent_turn("m2").is_some(), "the streak started over");
+        assert_eq!(g.ahead_of_human(), None, "nothing held");
     }
 
     /// What was held, on its own, for a host that passes the human's text

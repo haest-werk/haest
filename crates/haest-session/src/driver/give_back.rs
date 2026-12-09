@@ -16,18 +16,11 @@
 
 use std::collections::VecDeque;
 
-use haest_core::{AgentControl, SteerId};
+use haest_core::AgentControl;
 use haest_wire::{Origin, State};
 
 use super::{Command, Driver, Leftover, Waiter};
 use crate::{Driven, Input, SessionError};
-
-/// A person's input steered into a turn and not read by its end, under its
-/// receipt, and who waits for it.
-pub(super) struct HumanSteer {
-    pub(super) id: SteerId,
-    pub(super) done: Option<Waiter>,
-}
 
 /// `waiter`, if any, reads that its input was given back.
 pub(super) fn unread(waiter: Option<Waiter>) {
@@ -89,13 +82,13 @@ impl<D: Driven> Driver<D> {
 /// The person's inputs `left` holds that are still unread in `control` are
 /// withdrawn and given back; true when there was one.
 pub(super) fn give_back_left(control: &AgentControl, left: &mut Leftover) -> bool {
-    let before = left.humans.len();
-    left.humans.retain_mut(|h| {
-        let withdrawn = control.withdraw(h.id);
+    let before = left.steers.len();
+    left.steers.retain_mut(|s| {
+        let withdrawn = s.human && control.withdraw(s.id).is_some();
         if withdrawn {
-            unread(h.done.take());
+            s.done.drain(..).for_each(|w| unread(Some(w)));
         }
         !withdrawn
     });
-    left.humans.len() < before
+    left.steers.len() < before
 }

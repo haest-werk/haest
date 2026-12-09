@@ -159,7 +159,7 @@ async fn a_stop_gives_back_only_what_came_before_it() {
                         Esc::Not => Ok(()),
                     }
                 },
-                async { session.send_input(Input::human("after")).unwrap() },
+                futures::future::lazy(|_| session.send_input(Input::human("after")).unwrap()),
             )
         })
         .await;
@@ -184,7 +184,9 @@ async fn a_given_back_rewrite_holds_up_nothing_behind_it() {
     for esc in BOTH {
         let gate = Arc::new(Notify::new());
         let rewriter = SlowMarks(Arc::clone(&gate));
-        let r = Running::start(&["first done", "after"], |d| {
+        // Without the stop the person's runs as their turn, and the
+        // program's, left on the control, lands in it after its answer.
+        let r = Running::start(&["first done", "after", "theirs read"], |d| {
             d.rewriter = Some(rewriter.into());
         })
         .await;
