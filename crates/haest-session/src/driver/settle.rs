@@ -61,8 +61,11 @@ pub(super) struct Settled {
 /// written) goes back to the person unread, and another program's callers
 /// hear the turn's end, which says it went unread, unless the person
 /// stopped that run: then it is steered again as after any stop (it only
-/// repeats while the person keeps stopping it). Unread with no text, a
-/// close or every handle gone stopped its rewrite: its callers read Closed.
+/// repeats while the person keeps stopping it). Each try is a turn of its
+/// own and says why it ended: a wait whose end cannot be written is
+/// reported by both tries (to the person, and on each turn's end). Unread
+/// with no text, a close or every handle gone stopped its rewrite: its
+/// callers read Closed.
 pub(super) fn settle(ran: Ran, own: Own, stopped: bool, control: &AgentControl) -> Settled {
     let mut settled = Settled {
         read: Vec::new(),
@@ -97,7 +100,6 @@ pub(super) fn settle(ran: Ran, own: Own, stopped: bool, control: &AgentControl) 
         (true, Some(text)) => settled.left.steers.push(Steer {
             id: control.steer(text),
             human,
-            ready: !human,
             again: true,
             done: waiters,
         }),

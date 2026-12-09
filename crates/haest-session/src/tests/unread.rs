@@ -5,8 +5,8 @@
 //! runs twice: with the stop, and without it, where the input runs.
 //!
 //! Here: the stop while a turn runs, its steering on its way in or queued.
-//! Between the turn's own work: between.rs. Where it races what else
-//! moves: races.rs.
+//! Between the turn's own work: between.rs; input a turn left unread
+//! with no stop: again.rs. Where it races what else moves: races.rs.
 
 use std::sync::Arc;
 
@@ -21,6 +21,7 @@ use tokio::sync::Notify;
 
 use super::{hub, support::*, waits_then};
 
+mod again;
 mod between;
 mod races;
 use crate::{Control, Input, PendingTurn, RewritePrompt, SessionError, SessionHandle, start};

@@ -676,9 +676,11 @@ below).
   human's next turn. A turn whose wait was over that waits again as it
   goes on has the input end that wait, as a wait not over does, where the
   input came back unread. A wait whose end cannot be written to the
-  session file (the disk is full) is not ended: the turn still waits, and
-  ends `Error` with the input unread, where it went on, answered its Wait
-  call "waiting" again and never read the input. haest-session gives the
+  session file (the disk is full), or that the file does not show read
+  back, is not ended: the turn still waits, says what for, and ends
+  `Error` with the input unread, its error starting "The input did not
+  run:" as the human is told, where it went on, answered its Wait call
+  "waiting" again and never read the input. haest-session gives the
   human's input back to its sender.
 - haest-transport: a turn's reply refused `unread` is now
   `TransportError::Unread` from `Peer::call`, where it was `Refused`: a

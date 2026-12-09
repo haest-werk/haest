@@ -80,8 +80,7 @@ impl<D: Driven> Driver<D> {
     fn left_turn(&mut self, left: Leftover) -> Option<Next> {
         let control = self.driven.control();
         let (humans, rest): (Vec<_>, Vec<_>) = left.steers.into_iter().partition(|s| s.human);
-        let again = humans.iter().any(|s| s.again);
-        if let Some((text, waiters)) = withdrawn(&control, humans, &left.outcome) {
+        if let Some((text, waiters, again)) = withdrawn(&control, humans, &left.outcome) {
             let input = TurnInput::HumanRewritten(text);
             let carried = rest;
             return Some(Next {
@@ -91,9 +90,9 @@ impl<D: Driven> Driver<D> {
                 again,
             });
         }
-        let (ready, carried): (Vec<_>, Vec<_>) = rest.into_iter().partition(|s| s.ready);
-        let again = ready.iter().any(|s| s.again);
-        if let Some((text, waiters)) = withdrawn(&control, ready, &left.outcome) {
+        // Another program's own input its turn left unread passed the gate.
+        let (ready, carried): (Vec<_>, Vec<_>) = rest.into_iter().partition(|s| s.again);
+        if let Some((text, waiters, again)) = withdrawn(&control, ready, &left.outcome) {
             let input = TurnInput::Ready(text);
             return Some(Next {
                 input,
@@ -114,23 +113,29 @@ impl<D: Driven> Driver<D> {
     }
 }
 
-/// `steers` taken off `control` by receipt: their texts as one input, and
-/// who waits for them; None when no text was still there. One a request
-/// between turns took went with that turn: its callers hear `outcome`.
+/// `steers` taken off `control` by receipt: their texts as one input, who
+/// waits for them, and whether it runs `again` (every text that came back
+/// does: one that has not had its second try yet gets it); None when no
+/// text was still there. One a request between turns took went with that
+/// turn: its callers hear `outcome`.
 fn withdrawn(
     control: &AgentControl,
     steers: Vec<Steer>,
     outcome: &TurnOutcome,
-) -> Option<(String, Vec<Waiter>)> {
-    let (mut texts, mut waiters) = (Vec::new(), Vec::new());
+) -> Option<(String, Vec<Waiter>, bool)> {
+    let (mut texts, mut waiters, mut again) = (Vec::new(), Vec::new(), true);
     for steer in steers {
         match control.withdraw(steer.id) {
             Some(text) => {
                 texts.push(text);
                 waiters.extend(steer.done);
+                again &= steer.again;
             }
             None => answer(steer.done, outcome),
         }
     }
-    (!texts.is_empty()).then(|| (texts.join("\n\n"), waiters))
+    (!texts.is_empty()).then(|| (texts.join("\n\n"), waiters, again))
 }
+
+#[cfg(test)]
+mod tests;
