@@ -22,6 +22,10 @@ pub(super) struct Steer {
     pub(super) id: SteerId,
     /// A person's: given back if the person stops before the turn reads it.
     pub(super) human: bool,
+    /// Another program's that passed the gate already (a turn's own input
+    /// that turn never read): left unread, it runs as it is, not through
+    /// the gate again.
+    pub(super) ready: bool,
     /// Who waits for it.
     pub(super) done: Vec<Waiter>,
 }
@@ -109,6 +113,7 @@ pub(super) fn steer(control: &AgentControl, input: Input, done: Option<Waiter>) 
     Steer {
         id: control.steer(input.text),
         human,
+        ready: false,
         done: done.into_iter().collect(),
     }
 }

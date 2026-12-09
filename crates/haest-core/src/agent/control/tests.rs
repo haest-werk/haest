@@ -10,6 +10,17 @@ use crate::{
     testing::{ScriptedProvider, text_answer, tool_answer},
 };
 
+/// The new public `Busy` and `SteerId` cross threads and `catch_unwind`
+/// (RS-PUB-6, RS-TEST-4): a field that drops one fails this build, before
+/// a release gives cargo-semver-checks a baseline to compare with.
+#[test]
+fn busy_and_steer_ids_cross_threads_and_unwinding() {
+    fn shareable<T: Send + Sync + Unpin + std::panic::UnwindSafe + std::panic::RefUnwindSafe>() {}
+    shareable::<Busy>();
+    shareable::<SteerId>();
+    shareable::<AgentControl>();
+}
+
 /// Steering still queued comes back out by its receipt, one entry at a
 /// time, the others left as they were; once it is out, it is not there to
 /// take again.

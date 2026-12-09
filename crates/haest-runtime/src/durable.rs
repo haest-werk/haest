@@ -358,14 +358,10 @@ impl Durable {
             if control.interrupted() || text.is_empty() || stops {
                 return unread(resumed);
             }
-        } else if control.interrupted() {
-            // Stopped in the busy period before anything ran. `run_durable`
-            // would end so too, journaling nothing, but only after it took
-            // the next key: the file counts its runs to number the next
-            // (`DurableSession::next_key`), so a key no run was written
-            // under makes a later process's key name a stored run.
-            return unread(TurnOutcome::new(StopReason::Aborted));
         }
+        // Stopped in the busy period before anything ran, `run_durable`
+        // ends at once, journaling nothing, its input unread; the key it
+        // was given is a gap the file's numbering steps over.
         let key = self.session.next_key();
         let run = agent.run_durable(&key, &text, sink).await;
         self.ended(&key, run, &control).await

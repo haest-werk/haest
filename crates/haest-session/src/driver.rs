@@ -4,6 +4,7 @@
 mod change;
 mod give_back;
 mod idle;
+mod next;
 mod settle;
 mod sink;
 mod steering;
@@ -13,10 +14,11 @@ use std::{collections::VecDeque, panic::AssertUnwindSafe, time::Duration};
 
 use futures::FutureExt as _;
 use haest_core::TurnOutcome;
-use haest_wire::{Origin, Outbound, Path, Snapshot, State};
+use haest_wire::{Outbound, Path, Snapshot, State};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
+use self::next::{Leftover, Next};
 use crate::{BoxFuture, Control, Driven, DrivenStatus, History, Hub, Input, SessionError};
 
 /// How often the driver looks again while work it waits for is still out
@@ -48,33 +50,6 @@ pub(crate) enum Command<D> {
     Idle(oneshot::Sender<()>),
     Settled(oneshot::Sender<()>),
     Close(oneshot::Sender<()>),
-}
-
-/// Input steered into the last turn and not read by its end, each under
-/// its receipt, in the order it went in: it runs next. The person's is
-/// given back if the person stops before it runs.
-struct Leftover {
-    steers: Vec<steering::Steer>,
-    /// How the turn it was steered into ended: theirs, if its text is gone.
-    outcome: TurnOutcome,
-}
-
-/// The next turn: its input, who waits for it, and what the last turn
-/// left that rides along unread on the control (see [`Driver::next_turn`]).
-struct Next {
-    input: TurnInput,
-    waiters: Vec<Waiter>,
-    carried: Vec<steering::Steer>,
-}
-
-impl Next {
-    fn new(input: TurnInput, waiters: Vec<Waiter>) -> Self {
-        Self {
-            input,
-            waiters,
-            carried: Vec::new(),
-        }
-    }
 }
 
 pub(crate) struct Driver<D> {
@@ -245,65 +220,6 @@ impl<D: Driven> Driver<D> {
                 self.idle_tick().await;
             }
         }
-    }
-
-    /// The next turn to run, and who waits for it: what the last turn left
-    /// unread, then the next turn nobody asked for
-    /// ([`Driven::next_agent_turn`]), then the queued inputs in order (a
-    /// person's through `human_turn`, another program's through the gate).
-    ///
-    /// What the last turn left with a person's in it runs as the person's
-    /// turn, on their texts alone, taken off the control by receipt; the
-    /// rest stays queued there, carried into that turn as steered into it,
-    /// so a stop in it gives back only the person's. With none of theirs,
-    /// what was left runs with what arrived since
-    /// ([`Driven::take_unread`]), through the gate.
-    fn next_turn(&mut self) -> Option<Next> {
-        if let Some(left) = self.leftover.take() {
-            let control = self.driven.control();
-            let (humans, carried): (Vec<_>, Vec<_>) =
-                left.steers.into_iter().partition(|s| s.human);
-            let (mut texts, mut waiters) = (Vec::new(), Vec::new());
-            for steer in humans {
-                match control.withdraw(steer.id) {
-                    Some(text) => {
-                        texts.push(text);
-                        waiters.extend(steer.done);
-                    }
-                    // A request between turns took it: it went with that turn.
-                    None => answer(steer.done, &left.outcome),
-                }
-            }
-            if !texts.is_empty() {
-                let input = TurnInput::HumanRewritten(texts.join("\n\n"));
-                return Some(Next {
-                    input,
-                    waiters,
-                    carried,
-                });
-            }
-            let waiters: Vec<Waiter> = carried.into_iter().flat_map(|s| s.done).collect();
-            match self.driven.take_unread() {
-                Some(text) => match self.driven.gate_agent(text) {
-                    Some(text) => return Some(Next::new(TurnInput::Ready(text), waiters)),
-                    None => fail(waiters, || SessionError::Held),
-                },
-                None => answer(waiters, &left.outcome),
-            }
-        }
-        if let Some(text) = self.driven.next_agent_turn() {
-            return Some(Next::new(TurnInput::Ready(text), Vec::new()));
-        }
-        while let Some((input, waiters)) = self.queue.pop_front() {
-            match input.origin {
-                Origin::Human => return Some(Next::new(TurnInput::Human(input.text), waiters)),
-                Origin::Agent => match self.driven.gate_agent(input.text) {
-                    Some(text) => return Some(Next::new(TurnInput::Ready(text), waiters)),
-                    None => fail(waiters, || SessionError::Held),
-                },
-            }
-        }
-        None
     }
 
     /// One request, between turns.

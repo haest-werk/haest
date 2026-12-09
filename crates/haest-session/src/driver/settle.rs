@@ -7,7 +7,8 @@
 
 use haest_core::{AgentControl, StopReason, TurnOutcome};
 
-use super::{Leftover, Waiter, steering::Steer};
+use super::{Leftover, Waiter, fail, steering::Steer};
+use crate::SessionError;
 
 /// How a turn ran: its outcome, and the input steered into it.
 pub(super) struct Ran {
@@ -52,7 +53,9 @@ pub(super) struct Settled {
 /// ([`TurnOutcome::input_unread`]): after a stop the person's goes back;
 /// otherwise (another program's, or nobody stopped it: a durable turn that
 /// went on with a resumed one that failed before reading it) it is steered
-/// again, to run next, the person's as theirs.
+/// again, to run next, the person's as theirs, another program's as it is
+/// (it passed the gate). Unread with no text, a close or every handle gone
+/// stopped its rewrite: its callers read Closed.
 pub(super) fn settle(ran: Ran, own: Own, stopped: bool, control: &AgentControl) -> Settled {
     let mut settled = Settled {
         read: Vec::new(),
@@ -84,9 +87,11 @@ pub(super) fn settle(ran: Ran, own: Own, stopped: bool, control: &AgentControl) 
         (true, Some(text)) => settled.left.steers.push(Steer {
             id: control.steer(text),
             human,
+            ready: !human,
             done: waiters,
         }),
-        _ => settled.read.append(&mut waiters),
+        (true, None) => fail(waiters, || SessionError::Closed),
+        (false, _) => settled.read.append(&mut waiters),
     }
     settled
 }

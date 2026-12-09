@@ -921,6 +921,16 @@ below).
   (`AgentControl::queued`, `take_queued`) for the caller to hand back; a
   host's `suspend` still lands it, so a durable run's resume has it in the
   records.
+- haest-durable: `DurableSession` numbers the next turn one after the
+  highest key its session file names, where it counted the file's runs: a
+  key taken and never written (a durable turn whose store could not be
+  read as it began) made a later process's key name a run the file
+  already held.
+- haest-session: another program's input that its turn never read, with
+  no stop, runs next as it is, where it went through the gate a second
+  time (counted twice, its nudge twice). A turn whose input a close (or
+  every handle gone) kept in the rewriter answers its caller `Closed`,
+  where it said the turn ended `Aborted`.
 
 - haest-tools: an agent's message to another agent (SendMessage) reaches its
   reader in Claude Code's own wrapper, `<agent-message from="scout">` ...

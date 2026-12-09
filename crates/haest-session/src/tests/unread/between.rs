@@ -271,9 +271,10 @@ async fn a_stop_in_the_persons_leftover_turn_gives_back_only_theirs() {
 
 /// Round 2 C-B3: the conversation ends the turn saying it never read its
 /// input though nobody stopped it (a durable turn it went on with first
-/// failed before reading it): the input runs next, the person's as theirs, rewritten
-/// once, another program's through the gate again. Its caller hears the
-/// turn that read it. Without that, it is read at once.
+/// failed before reading it): the input runs next, the person's as theirs,
+/// rewritten once, another program's as it is, past the gate it passed
+/// once. Its caller hears the turn that read it. Without that, it is read
+/// at once.
 #[tokio::test]
 async fn input_a_turn_left_unread_without_a_stop_runs_next() {
     for human in [true, false] {
@@ -298,6 +299,10 @@ async fn input_a_turn_left_unread_without_a_stop_runs_next() {
             let rewritten =
                 (log.iter()).any(|a| matches!(a, Asked::Human(t) if t == "[R] [R] typed"));
             assert!(!rewritten, "{case}: rewritten once: {log:?}");
+            // Round 3 N4: another program's input passed the gate once; run
+            // again as it is, it is not counted (nor nudged) twice.
+            let gated = (log.iter()).filter(|a| matches!(a, Asked::Gate(_))).count();
+            assert_eq!(gated, usize::from(!human), "{case}: gated once: {log:?}");
             session.close().await;
         }
     }

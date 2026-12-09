@@ -638,9 +638,9 @@ Where what the human typed is still lost, or runs after their stop:
   that takes `cancelled` as the end of that prompt does not put its text
   back where it was typed, so the human types it again.
 - A session closed (not stopped) while a `prompt.submit` hook still has
-  the human's line answers that turn's caller `Aborted`, though no turn
-  read the line: a close is not the human's stop, so nothing is given
-  back.
+  the human's line answers that turn's caller `closed`: a close is not the
+  human's stop, so the line is not given back to be put where it was
+  typed.
 
 Elsewhere:
 

@@ -52,10 +52,27 @@ async fn a_suspend_as_the_model_call_fails_ends_the_turn_aborted() {
     ended_aborted_telling_the_failure(&returned, &events);
 }
 
+/// A host that notes each text whose media it was asked to load.
+#[derive(Default)]
+struct NotesMediaLoads(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+#[async_trait]
+impl AgentHooks for NotesMediaLoads {
+    async fn attach_media(
+        &self,
+        text: &str,
+        _: &tokio_util::sync::CancellationToken,
+    ) -> (Vec<crate::MediaPart>, Vec<String>) {
+        self.0.lock().unwrap().push(text.to_string());
+        (Vec::new(), Vec::new())
+    }
+}
+
 /// T57 F1: input steered while a tool ran, when the person stops the turn at
 /// that boundary, is not read: it does not land in history behind the stop,
 /// it stays queued for whoever hands it back (the session driver's
-/// `withdraw`, or the caller's next turn).
+/// `withdraw`, or the caller's next turn). Its media is never loaded
+/// either (round 3 N8): the boundary reads no steering once stopped.
 #[tokio::test]
 async fn a_steer_queued_as_the_person_stops_a_tool_step_stays_unread() {
     let read = FnTool::arc("Read", true, |_, _| async {
@@ -72,6 +89,9 @@ async fn a_steer_queued_as_the_person_stops_a_tool_step_stays_unread() {
             ..Default::default()
         },
     );
+    let loads = NotesMediaLoads::default();
+    let loaded = loads.0.clone();
+    agent.map_deps(|d| d.with_hooks(loads));
     let control = agent.control();
     let mut sink = |ev: LoopEvent| {
         if matches!(ev, LoopEvent::ToolResult { .. }) {
@@ -86,6 +106,8 @@ async fn a_steer_queued_as_the_person_stops_a_tool_step_stays_unread() {
     assert_eq!(roles(agent.history()), ["user", "assistant", "tool"]);
     assert_eq!(p.requests().len(), 1, "no model call after the stop");
     assert_eq!(control.take_queued().as_deref(), Some("late"));
+    let loaded = loaded.lock().unwrap().clone();
+    assert!(!loaded.iter().any(|t| t == "late"), "{loaded:?}");
 }
 
 /// A host whose media for the steering "late" loads while the person

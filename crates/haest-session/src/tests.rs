@@ -702,7 +702,9 @@ async fn an_interrupt_stops_a_turn_whose_rewrite_never_answers() {
 }
 
 /// The same for a close: it returned only once the rewrite answered, and
-/// the conversation was never closed.
+/// the conversation was never closed. The turn's caller reads Closed (round
+/// 3 N5): no turn read its input, and a close is no stop that gives it
+/// back, so it is not told the input ran and ended aborted.
 #[tokio::test]
 async fn close_stops_a_turn_whose_rewrite_never_answers() {
     let model = answers(&[]);
@@ -713,8 +715,8 @@ async fn close_stops_a_turn_whose_rewrite_never_answers() {
     started(&session).await;
     within(session.close()).await;
     assert_eq!(log.lock().unwrap().last(), Some(&Asked::Close));
-    let end = within(turn).await.unwrap();
-    assert_eq!(end.stop_reason, StopReason::Aborted);
+    let end = within(turn).await;
+    assert!(matches!(end, Err(SessionError::Closed)), "{end:?}");
     assert!(model.requests().is_empty(), "no model call");
 }
 
