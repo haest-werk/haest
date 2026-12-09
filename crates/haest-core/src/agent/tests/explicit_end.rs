@@ -8,6 +8,9 @@ use crate::{
     tool::ToolOutput, wind_down::WindDown,
 };
 
+mod hooks;
+mod steering;
+
 fn end_call(id: &str, status: EndTurnStatus) -> AssistantMessage {
     tool_answer(&[(id, "EndTurn", json!({"status": status}))])
 }
@@ -33,37 +36,6 @@ fn with_policy(p: &ScriptedProvider, enabled: bool) -> Agent {
         },
     )
     .0
-}
-
-#[tokio::test]
-async fn a_sole_end_turn_lands_its_result_and_ends_without_another_request_leaving_late_input_queued()
- {
-    let p = ScriptedProvider::new([end_call("end", EndTurnStatus::NeedsInput)]);
-    let mut agent = with_policy(&p, true);
-    let control = agent.control();
-    let mut events = Vec::new();
-    let end = agent
-        .run("go", &mut |ev| {
-            if matches!(ev, LoopEvent::ToolResult { .. }) {
-                control.steer("next turn");
-            }
-            events.push(ev);
-        })
-        .await;
-
-    assert_eq!(end.stop_reason, StopReason::EndTurn);
-    assert_eq!(end.end_status, Some(EndTurnStatus::NeedsInput));
-    assert_eq!(
-        events.last().and_then(LoopEvent::to_turn_outcome),
-        Some(end)
-    );
-    assert_eq!(p.requests().len(), 1);
-    assert_eq!(roles(agent.history()), ["user", "assistant", "tool"]);
-    let landed = results(&events);
-    assert_eq!(landed.len(), 1);
-    assert_eq!(landed[0].tool_call_id, "end");
-    assert!(!landed[0].is_error);
-    assert_eq!(control.take_queued().as_deref(), Some("next turn"));
 }
 
 #[tokio::test]
@@ -209,75 +181,6 @@ async fn with_the_policy_off_end_turn_is_an_ordinary_tool_call() {
     );
 }
 
-#[tokio::test]
-async fn an_explicit_end_can_continue_once_through_the_hook() {
-    let p = ScriptedProvider::new([
-        end_call("first", EndTurnStatus::Blocked),
-        end_call("last", EndTurnStatus::Complete),
-    ]);
-    let host = Arc::new(Asking {
-        go_on: Mutex::new(vec!["check the rest"]),
-        ..Default::default()
-    });
-    let mut agent = with_policy(&p, true);
-    agent.map_deps(|d| d.with_hooks(host.clone()));
-    let end = agent.run("go", &mut Vec::new()).await;
-
-    assert_eq!(end.end_status, Some(EndTurnStatus::Complete));
-    let requests = p.requests();
-    assert_eq!(requests.len(), 2);
-    let sent = &requests[1].messages;
-    assert_eq!(roles(sent), ["user", "assistant", "tool", "user"]);
-    assert!(matches!(sent.last(), Some(Message::User(u)) if u.content == "check the rest"));
-    let seen = host.seen.lock().unwrap();
-    assert!(matches!(
-        seen.as_slice(),
-        [
-            Asked::Answer { .. },
-            Asked::TurnEnd {
-                assistant_last: true
-            },
-            Asked::Answer { .. },
-            Asked::TurnEnd {
-                assistant_last: true
-            }
-        ]
-    ));
-}
-
-/// T78 review B2: a hook's error after the tool ran is not an interrupt. The
-/// call's real result lands, so history pairs and no false "interrupted by
-/// the user" is read back.
-#[tokio::test]
-async fn a_turn_end_hook_error_after_a_sole_end_turn_keeps_the_real_result() {
-    struct Fails;
-    #[async_trait]
-    impl AgentHooks for Fails {
-        async fn before_turn_end(
-            &self,
-            _: &mut Agent,
-            _: &TurnOutcome,
-            _: &CancellationToken,
-        ) -> Result<Option<String>, crate::error::BoxError> {
-            Err("the host's check broke".into())
-        }
-    }
-    let p = ScriptedProvider::new([end_call("end", EndTurnStatus::Complete)]);
-    let mut agent = with_policy(&p, true);
-    agent.map_deps(|d| d.with_hooks(Fails));
-
-    let end = agent.run("go", &mut Vec::new()).await;
-
-    assert_eq!(end.stop_reason, StopReason::Error);
-    assert_eq!(roles(agent.history()), ["user", "assistant", "tool"]);
-    let Some(Message::Tool(result)) = agent.history().last() else {
-        panic!("the call has a result");
-    };
-    assert_eq!(result.tool_call_id, "end");
-    assert_eq!(result.content, "complete");
-    assert!(!result.is_error);
-}
-
 /// T78 review P3: the policy holds only while the model is offered
 /// `EndTurn`. A host that turned it on with no such tool gets the implicit
 /// end, not two nudges for a call the model cannot make.
@@ -297,38 +200,6 @@ async fn the_policy_without_an_end_turn_tool_is_the_implicit_end() {
 
     assert_eq!(end, TurnOutcome::new(StopReason::EndTurn));
     assert_eq!(p.requests().len(), 1);
-}
-
-/// T78 review 2, B1: a `before_turn_end` hook that compacts answers the
-/// history's open calls (`answer_dropped_calls`). The sole EndTurn is open
-/// while the host is asked, so exactly one result lands for it: the real one.
-#[tokio::test]
-async fn a_hook_that_repairs_history_does_not_answer_the_open_end_turn_twice() {
-    struct Repairs;
-    #[async_trait]
-    impl AgentHooks for Repairs {
-        async fn before_turn_end(
-            &self,
-            agent: &mut Agent,
-            _: &TurnOutcome,
-            _: &CancellationToken,
-        ) -> Result<Option<String>, crate::error::BoxError> {
-            agent.answer_dropped_calls();
-            Ok(None)
-        }
-    }
-    let p = ScriptedProvider::new([end_call("end", EndTurnStatus::Complete)]);
-    let mut agent = with_policy(&p, true);
-    agent.map_deps(|d| d.with_hooks(Repairs));
-
-    let end = agent.run("go", &mut Vec::new()).await;
-
-    assert_eq!(end.end_status, Some(EndTurnStatus::Complete));
-    assert_eq!(roles(agent.history()), ["user", "assistant", "tool"]);
-    let Some(Message::Tool(result)) = agent.history().last() else {
-        panic!("the call has a result");
-    };
-    assert_eq!(result.content, "complete");
 }
 
 /// T78 review 2, B3: every EndTurn of a mixed batch is rejected, not just
@@ -371,71 +242,4 @@ async fn a_refusal_after_two_nudges_is_not_flagged_as_ended_without_end_turn() {
 
     assert_eq!(end.stop_reason, StopReason::Refusal);
     assert!(!end.ended_without_end_turn);
-}
-
-/// T68: a line steered while the model streams a text-only answer joins the
-/// turn at the next step, as under the implicit end. It takes the place of
-/// the protocol nudge and does not use up one of its retries.
-#[tokio::test]
-async fn input_steered_during_a_text_only_answer_joins_the_turn_instead_of_the_nudge() {
-    let p = ScriptedProvider::new([
-        text_answer("working on it"),
-        end_call("end", EndTurnStatus::Complete),
-    ]);
-    let mut agent = with_policy(&p, true);
-    let control = agent.control();
-    let mut first = true;
-    let end = agent
-        .run("go", &mut |ev| {
-            if first && matches!(ev, LoopEvent::Assistant { .. }) {
-                first = false;
-                control.steer("also say banana");
-            }
-        })
-        .await;
-
-    assert_eq!(end.end_status, Some(EndTurnStatus::Complete));
-    assert!(!end.ended_without_end_turn);
-    let sent = &p.requests()[1].messages;
-    assert_eq!(roles(sent), ["user", "assistant", "user"]);
-    assert!(matches!(sent.last(), Some(Message::User(u)) if u.content == "also say banana"));
-    assert_eq!(control.take_queued(), None);
-}
-
-/// T68: a line steered while the model streams the answer that ends the turn
-/// (a sole EndTurn) is read in the same turn: the call's result lands, the
-/// text lands after it, the model answers again. The hook is not asked about
-/// an end that did not happen.
-#[tokio::test]
-async fn input_steered_during_the_explicit_end_step_continues_the_turn() {
-    let p = ScriptedProvider::new([
-        end_call("first", EndTurnStatus::Complete),
-        end_call("last", EndTurnStatus::Complete),
-    ]);
-    let host = Arc::new(Asking::default());
-    let mut agent = with_policy(&p, true);
-    agent.map_deps(|d| d.with_hooks(host.clone()));
-    let control = agent.control();
-    let mut first = true;
-    let end = agent
-        .run("go", &mut |ev| {
-            if first && matches!(ev, LoopEvent::Assistant { .. }) {
-                first = false;
-                control.steer("one more thing");
-            }
-        })
-        .await;
-
-    assert_eq!(end.end_status, Some(EndTurnStatus::Complete));
-    let requests = p.requests();
-    assert_eq!(requests.len(), 2);
-    let sent = &requests[1].messages;
-    assert_eq!(roles(sent), ["user", "assistant", "tool", "user"]);
-    assert!(matches!(sent.last(), Some(Message::User(u)) if u.content == "one more thing"));
-    let asked = host.seen.lock().unwrap();
-    let ends = asked
-        .iter()
-        .filter(|a| matches!(a, Asked::TurnEnd { .. }))
-        .count();
-    assert_eq!(ends, 1, "only the real end asks the hook");
 }
