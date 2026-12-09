@@ -276,6 +276,37 @@ fn text_coming_back_while_up_shows_an_older_line_keeps_the_draft() {
     }
 }
 
+/// Round 3 U2: the human went Up to an older line and edited it when text
+/// comes back: the edit is what they are writing now, so it stays, the
+/// draft from before Up after it, and what came back goes in front.
+#[test]
+fn text_coming_back_after_an_older_line_was_edited_keeps_the_edit_and_the_draft() {
+    for stop in [true, false] {
+        let mut app = app(60, 12);
+        app.request(Request::Remember("fix tests".into())).unwrap();
+        if stop {
+            typed(&mut app, "ahead");
+            enter(&mut app);
+        }
+        typed(&mut app, "draft");
+        key(&mut app, KeyCode::Up, KeyModifiers::NONE);
+        typed(&mut app, " in core");
+        let front = if stop {
+            let esc = key(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+            assert_eq!(esc, Act::Interrupt);
+            "ahead"
+        } else {
+            let text = "sent".to_owned();
+            app.request(Request::GiveBack { sent: 1, text }).unwrap();
+            "sent"
+        };
+        let mut line = read(&mut app);
+        enter(&mut app);
+        let back = Typed::Line(format!("{front}\n\nfix tests in core\n\ndraft"));
+        assert_eq!(line.try_recv().unwrap(), back, "stop {stop}");
+    }
+}
+
 /// Ctrl+C at the prompt drops the line, as rustyline does; while a turn
 /// runs it is the interrupt. Ctrl+D deletes, or on an empty line ends.
 #[test]

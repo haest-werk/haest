@@ -116,12 +116,22 @@ impl Composer {
         self.insert_at(at, &put);
     }
 
-    /// While Up shows an older line, the text being written back in the
-    /// composer, the caret at its end: what comes back goes in front of it.
+    /// While Up shows an older line, back to the text being written, so
+    /// what comes back goes in front of it: the draft again, the caret at
+    /// its end; or, once the human edited the older line, that edit, the
+    /// draft after it (a blank line between), the caret where it was.
     fn back_to_the_draft(&mut self) {
-        if self.browsing.take().is_some() {
-            self.text = std::mem::take(&mut self.draft);
+        let Some(i) = self.browsing.take() else {
+            return;
+        };
+        let draft = std::mem::take(&mut self.draft);
+        let shown = self.history.get(i, SearchDirection::Forward);
+        if matches!(shown, Ok(Some(entry)) if entry.entry == self.text) {
+            self.text = draft;
             self.caret = self.text.len();
+        } else if !draft.is_empty() {
+            self.text.push_str(GivenBack::BETWEEN);
+            self.text.push_str(&draft);
         }
     }
 

@@ -135,11 +135,12 @@ async fn prompting(
         let waking = wakes && go_on;
         ui.term.lock().unwrap().set_wakes(waking);
         let hold = (!waking).then_some(hold);
-        let Some(line) = read_or_wake(prompt, ui, waking).await? else {
+        let (stops, line) =
+            counted_as_it_opens(|| ui.stops(), read_or_wake(prompt, ui, waking)).await;
+        let Some(line) = line? else {
             go_on = true;
             continue;
         };
-        let stops = ui.stops();
         *untaken = match &line {
             Ok(line) => Some(line.clone()),
             Err(ReadlineError::Eof) => Some(String::new()),
@@ -169,5 +170,42 @@ async fn prompting(
             Err(ReadlineError::Eof) => false,
             Err(e) => return Err(e.into()),
         };
+    }
+}
+
+/// What `read` reads, and the human's stops (`stops`) counted as it opens,
+/// before it is polled: one counted after it, once the line is in (the read
+/// closing, a Ctrl+C or Esc just after Enter), gives the line back
+/// (`handle`, T57 round 3 U1). While the read is open none comes (the line
+/// editor is raw, the pane is not busy), so a stop in the instant it opens
+/// gives back the next line, never one typed before it. A stop counted
+/// after `handle` sent the line still reaches the session, which gives the
+/// line back unless a turn read it.
+async fn counted_as_it_opens<T>(
+    stops: impl FnOnce() -> u64,
+    read: impl Future<Output = T>,
+) -> (u64, T) {
+    let opened = stops();
+    (opened, read.await)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    use super::*;
+
+    /// A stop that lands while the read closes (after its line is in) is
+    /// counted after the read opened, so `handle` sees the count move.
+    #[tokio::test]
+    async fn a_stop_as_the_read_closes_is_counted_after_it_opened() {
+        let stops = AtomicU64::new(0);
+        let read = async {
+            stops.fetch_add(1, Ordering::SeqCst);
+            "my line"
+        };
+        let (opened, line) = counted_as_it_opens(|| stops.load(Ordering::SeqCst), read).await;
+        assert_eq!((opened, line), (0, "my line"));
+        assert_ne!(stops.load(Ordering::SeqCst), opened, "handle gives it back");
     }
 }

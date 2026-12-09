@@ -596,7 +596,8 @@ below).
   the human stops that turn. `haest attach` puts back a line it sent
   that comes back unread, even when another terminal sent the same words
   first. Each comes back in front of what was typed since (not in front of
-  an older line Up shows), a blank line between, the cursor where the
+  an older line Up shows; one the human edited is kept, with what they had
+  typed before Up after it), a blank line between, the cursor where the
   human types, in the order the texts were sent however many replies
   bring them back; nothing is sent. haest-gui puts such a text back into
   its composer the same way (`Store::take_given_back`, `LinkError::Unread`
