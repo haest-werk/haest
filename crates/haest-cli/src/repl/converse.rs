@@ -136,8 +136,8 @@ async fn prompting(
         ui.term.lock().unwrap().set_wakes(waking);
         let hold = (!waking).then_some(hold);
         // The human's stops as the read opens: one after it gives the line
-        // back (`handle`).
-        let stops = std::cell::Cell::new(ui.stops_asked());
+        // back (`handle`). Counted only there: no line is read without it.
+        let stops = std::cell::Cell::default();
         let opens = || stops.set(ui.stops_asked());
         let line = read_or_wake(prompt, ui, waking, opens).await;
         let stops = stops.get();

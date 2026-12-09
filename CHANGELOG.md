@@ -603,8 +603,10 @@ below).
   line the human edited is kept, after what they had typed before Up
   (docs/limitations.md says what the line editor does instead). A line
   Ctrl+C catches on its way from the prompt (the line editor's or the
-  TUI's) to the conversation comes back the same way, unless a command
-  had begun, where it was dropped with "Stopped the command." Answers to
+  TUI's) to the conversation comes back the same way, as typed, when it
+  was to go out as a turn: text, or a skill's or mod's prompt (a mod's
+  handler may have run to make it). A command stopped while it runs
+  says "Stopped the command." and its line is dropped. Answers to
   an answer's ANVIL questions that the stop gave back are said to be
   unsent.
 - haest-gui: a text the window sent that comes back unread goes back into

@@ -77,8 +77,11 @@ enum Reached {
 }
 
 /// [`handle`], with Ctrl+C as `interrupt`. Stopped before the line was
-/// sent, it comes back to the prompt unless a command began (that is said
-/// stopped): how far it got is the conversation's call, not the text's.
+/// sent, it comes back to the prompt as typed when nothing ran yet or it
+/// was to go out as a turn (text, a skill's or mod's prompt, though a
+/// mod's handler may have run to make it); a command stopped while it
+/// ran is said stopped and its line dropped. How far it got is the
+/// conversation's call, not the text's.
 pub(super) async fn handle_on(
     session: &Session,
     ui: &TermUi,
@@ -107,23 +110,9 @@ pub(super) async fn handle_on(
         return Ok(true);
     }
     let typed = line.to_string();
-    let line = typed.clone();
-    let cancel = CancellationToken::new();
-    let stop = cancel.clone();
-    let reached = Arc::new(Mutex::new(Reached::Nothing));
-    let at = reached.clone();
-    let resolved = session.with(move |rt| {
-        Box::pin(async move {
-            *at.lock().unwrap() = Reached::Command;
-            let slash = rt.slash(&line, &stop).await;
-            if matches!(slash, Slash::Send(_)) {
-                *at.lock().unwrap() = Reached::Send;
-            }
-            slash
-        })
-    });
-    let Some(outcome) = run::unless(interrupt, &cancel, resolved).await else {
-        match *reached.lock().unwrap() {
+    let (outcome, reached) = resolve(session, typed.clone(), interrupt).await;
+    let Some(outcome) = outcome else {
+        match reached {
             Reached::Command => ui.warn("Stopped the command."),
             Reached::Nothing | Reached::Send => give_back(&typed),
         }
@@ -145,4 +134,32 @@ pub(super) async fn handle_on(
         // Done, or an outcome newer than this host: the prompt is back.
         _ => Ok(true),
     }
+}
+
+/// `line` through [`Runtime::slash`](haest::runtime::Runtime::slash) on
+/// the conversation, unless `interrupt` comes first (then None, after the
+/// command's [`STOP_GRACE`](run::STOP_GRACE)): what it resolved to, and
+/// how far it got.
+async fn resolve(
+    session: &Session,
+    line: String,
+    interrupt: impl Future<Output = std::io::Result<()>>,
+) -> (Option<Result<Slash, SessionError>>, Reached) {
+    let cancel = CancellationToken::new();
+    let stop = cancel.clone();
+    let reached = Arc::new(Mutex::new(Reached::Nothing));
+    let at = reached.clone();
+    let resolved = session.with(move |rt| {
+        Box::pin(async move {
+            *at.lock().unwrap() = Reached::Command;
+            let slash = rt.slash(&line, &stop).await;
+            if matches!(slash, Slash::Send(_)) {
+                *at.lock().unwrap() = Reached::Send;
+            }
+            slash
+        })
+    });
+    let outcome = run::stop_on(interrupt, &cancel, run::STOP_GRACE, resolved).await;
+    let reached = *reached.lock().unwrap();
+    (outcome, reached)
 }

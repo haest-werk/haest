@@ -302,8 +302,11 @@ async fn a_haest_that_never_says_hello_answers_every_request_queued_not_sent() {
     });
     // One wait for the connection answers all three; one each would
     // take three.
+    let begun = std::time::Instant::now();
     let got = replies(&events, 3, ANSWER_WAIT * 2).await;
+    let took = begun.elapsed();
     server.abort();
+    assert!(took < ANSWER_WAIT * 2, "{took:?}");
     assert!(matches!(&got[0].0, Tag::Turn { sent: 1, .. }), "{got:?}");
     assert_eq!(got[1].0, Tag::Interrupt);
     assert!(matches!(&got[2].0, Tag::Turn { sent: 2, .. }), "{got:?}");

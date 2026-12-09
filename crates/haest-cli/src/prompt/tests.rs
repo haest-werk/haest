@@ -8,9 +8,10 @@ use super::take_the_terminal;
 /// Round 4 U1: the human's stops are counted once the terminal is the
 /// read's, right before it starts. A stop while the read waited for the
 /// terminal (a Ctrl+C that answered an approval ask holding it) is counted
-/// before the read, so the line typed next is sent; a stop once the read
-/// runs is counted after it, and gives that line back. Counted before the
-/// read waited, as `converse` did, the first gave the next line back.
+/// before the read, so the line typed next is sent (a stop once the read
+/// runs moves the count past it, and gives that line back: `repl::handle`).
+/// Counted before the read waited, as `converse` did, the first gave the
+/// next line back.
 #[tokio::test]
 async fn the_stops_are_counted_once_the_terminal_is_the_reads() {
     let stdin = tokio::sync::Mutex::new(());
@@ -32,9 +33,6 @@ async fn the_stops_are_counted_once_the_terminal_is_the_reads() {
     let terminal = taken.await;
     assert!(terminal.is_some(), "the read opens");
     assert_eq!(counted.get(), Some(1), "the ask's stop is before the read");
-    // A stop once the read runs moves the count past what it opened on.
-    stops.fetch_add(1, Ordering::SeqCst);
-    assert_ne!(counted.get(), Some(stops.load(Ordering::SeqCst)));
 }
 
 /// A read whose stop already ended, where it gives way, opens nothing:

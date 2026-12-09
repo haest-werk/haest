@@ -110,7 +110,7 @@ impl Brakes {
 
 /// How long a slash command stopped by Ctrl+C has to wind down (a compaction
 /// books the summary call it stopped) before it is dropped.
-const STOP_GRACE: Duration = Duration::from_secs(2);
+pub(crate) const STOP_GRACE: Duration = Duration::from_secs(2);
 
 /// A slash command, unless Ctrl+C comes first: then None. `cancel` fires,
 /// the command gets [`STOP_GRACE`] to end (what heeds it books what it spent:
@@ -122,20 +122,11 @@ pub(crate) async fn unless_interrupted<T>(
     cancel: &CancellationToken,
     work: impl Future<Output = T>,
 ) -> Option<T> {
-    unless(tokio::signal::ctrl_c(), cancel, work).await
-}
-
-/// [`unless_interrupted`] with Ctrl+C as `interrupt`.
-pub(crate) async fn unless<T>(
-    interrupt: impl Future<Output = std::io::Result<()>>,
-    cancel: &CancellationToken,
-    work: impl Future<Output = T>,
-) -> Option<T> {
-    stop_on(interrupt, cancel, STOP_GRACE, work).await
+    stop_on(tokio::signal::ctrl_c(), cancel, STOP_GRACE, work).await
 }
 
 /// [`unless_interrupted`] with its interrupt and grace given.
-async fn stop_on<T>(
+pub(crate) async fn stop_on<T>(
     interrupt: impl Future<Output = std::io::Result<()>>,
     cancel: &CancellationToken,
     grace: Duration,
