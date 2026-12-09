@@ -22,27 +22,26 @@ below).
   `complete`, `blocked` or `needs_input`. A sole call runs through the normal
   tool runner, then `before_turn_end`, and ends the turn with no extra model
   call. Steering queued before the call's result lands takes the place of
-  `before_turn_end`: the result lands, the steered text after it, and the
-  turn goes on. Steering that arrives later waits for the next turn, unless
-  the hook keeps this one going. A text-only answer with steering waiting
-  reads it in place of the nudge, with no retry spent. A mixed batch runs every
-  call in order and answers `EndTurn` with a fixed "must be the only call"
-  error, so the model reads the other results. A text-only answer gets a
-  fixed protocol nudge at most twice; the third ends the turn with
-  `ended_without_end_turn`. Cancellation, abort and wind-down never bounce.
-  `TurnOutcome`, `LoopEvent::TurnEnd` and durable run ends carry
-  `end_status` and `ended_without_end_turn` (`endStatus` and
-  `endedWithoutEndTurn` on the wire, absent when unset); a resume of a
-  landed sole `EndTurn` finishes from its result without a model call. The
-  terminal, TUI and GUI show one warning for `blocked`, `needs_input` or an
-  implicit end; `complete` stays quiet. A host sets the policy with
-  `AgentOptions::with_explicit_end_turn`, and tells its subagents with
-  `SubagentParent::explicit_end_turn`; it holds only while the model's last
-  request offered a tool named `END_TURN` (`"EndTurn"`, exported by
-  haest-core and used by `EndTurnTool`), so a host that sets one without the
-  other keeps the implicit end. `TurnOutcome::end_note` and `end_note_for` give front ends
-  the one-line warning. A `before_turn_end` error after a sole `EndTurn`
-  ran lands the call's real result before the turn ends as an error.
+  `before_turn_end`: the result lands, the steered text after it, and the turn
+  goes on. Steering that arrives later waits for the next turn, unless the
+  hook keeps this one going. A text-only answer with steering waiting reads it
+  in place of the nudge, with no retry spent. A mixed batch runs every call in
+  order and answers `EndTurn` with a fixed "must be the only call" error, so
+  the model reads the other results. A text-only answer gets a fixed protocol
+  nudge at most twice; the third ends the turn with `ended_without_end_turn`.
+  Cancellation, abort and wind-down never bounce. `TurnOutcome`,
+  `LoopEvent::TurnEnd` and durable run ends carry `end_status` and
+  `ended_without_end_turn` (`endStatus` and `endedWithoutEndTurn` on the wire,
+  absent when unset); a resume of a landed sole `EndTurn` finishes from its
+  result without a model call. The terminal, TUI and GUI show one warning for
+  `blocked`, `needs_input` or an implicit end; `complete` stays quiet. A host
+  sets the policy with `AgentOptions::with_explicit_end_turn`, and tells its
+  subagents with `SubagentParent::explicit_end_turn`; it holds only while the
+  model's last request offered a tool named `END_TURN` (`"EndTurn"`, exported
+  by haest-core and used by `EndTurnTool`), so a host that sets one without
+  the other keeps the implicit end. `TurnOutcome::end_note` and `end_note_for`
+  give front ends the one-line warning. A `before_turn_end` error after a sole
+  `EndTurn` ran lands the call's real result before the turn ends as an error.
 
 - haest-core and haest-wire: `LoopEvent::ToolCallShown { id, kind, canonical }`,
   the `tool_call_shown` frame. A host draws a call from it: the tool's own
@@ -780,10 +779,12 @@ below).
 
 ### Fixes
 
-- haest-core: steering queued when a turn reached its time cap, or when the
-  person stopped it (`AgentControl::abort`), at an answer that would end the
-  turn, landed as a user message the model never answered. It now stays queued (`AgentControl::queued`, `take_queued`) for
-  the caller.
+- haest-core: steering queued by the time the person stopped a turn
+  (`AgentControl::abort`) landed as a user message the model never answered:
+  at the boundary after the stopped tool batch, the turn then ending aborted
+  with it, and at an answer that would end the turn. The same held for a turn
+  that reached its time cap at such an answer. It now stays queued
+  (`AgentControl::queued`, `take_queued`) for the caller.
 
 - haest-tools: an agent's message to another agent (SendMessage) reaches its
   reader in Claude Code's own wrapper, `<agent-message from="scout">` ...

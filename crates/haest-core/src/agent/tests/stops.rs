@@ -1,8 +1,10 @@
 //! How a stop ends a plain turn: the human's or a host's, landing as the
-//! turn's model call fails.
+//! turn's model call fails, or while its tool runs.
+
+use std::sync::OnceLock;
 
 use super::*;
-use crate::AgentControl;
+use crate::{AgentControl, tool::ToolOutput};
 
 /// A turn whose failed model call `stop` stops as it lands: how the turn
 /// ended, and every event it told.
@@ -50,4 +52,43 @@ async fn the_human_s_stop_as_the_model_call_fails_ends_the_turn_aborted() {
 async fn a_suspend_as_the_model_call_fails_ends_the_turn_aborted() {
     let (returned, events) = stopped_as_the_call_fails(AgentControl::suspend).await;
     ended_aborted_telling_the_failure(&returned, &events);
+}
+
+/// T68 review 3, N4: the human stops the turn while a tool runs, input
+/// steered meanwhile. The batch's boundary reads none of it: the turn ends
+/// aborted, the steering still queued for the caller to hand back.
+#[tokio::test]
+async fn steering_queued_when_the_human_stops_a_tool_stays_queued() {
+    let control = Arc::new(OnceLock::<AgentControl>::new());
+    let stops = control.clone();
+    let tool = FnTool::arc("Work", true, move |_, _| {
+        let control = stops.get().expect("set before the turn ran").clone();
+        async move {
+            control.steer("and then this");
+            control.abort();
+            Ok(ToolOutput::text("done"))
+        }
+    });
+    let p = ScriptedProvider::new([
+        tool_answer(&[("c1", "Work", json!({}))]),
+        text_answer("never asked"),
+    ]);
+    let (mut agent, _) = agent_with(
+        &p,
+        Opts {
+            tools: Some(vec![tool]),
+            ..Default::default()
+        },
+    );
+    control.set(agent.control()).unwrap();
+
+    let end = agent.run("go", &mut Vec::new()).await;
+
+    assert_eq!(end.stop_reason, StopReason::Aborted);
+    assert_eq!(p.requests().len(), 1);
+    assert_eq!(roles(agent.history()), ["user", "assistant", "tool"]);
+    assert_eq!(
+        agent.control().take_queued().as_deref(),
+        Some("and then this")
+    );
 }
