@@ -1,0 +1,158 @@
+//! What the window asks of one haest ([`commands`]): each request written
+//! in the order asked on one connection, without waiting for the reply
+//! before it, each reply handed on as it comes.
+
+use std::{collections::HashMap, path::PathBuf, sync::Arc};
+
+use haest::session::{Body, Frame};
+use haest::transport::{TransportError, UnixPeer, connect_session, reply_result};
+use haest::wire::{Outbound, Request};
+use serde_json::Value;
+use tokio::{sync::mpsc, time::Instant};
+
+use super::{ANSWER_WAIT, Event, LinkError, Tag, no_answer};
+
+/// Where the window's requests to one haest go, in the order asked.
+pub(super) type Asks = mpsc::UnboundedSender<(Request, Tag)>;
+
+/// A request written and not yet answered.
+struct Waiting {
+    tag: Tag,
+    /// When it has had its time ([`ANSWER_WAIT`]); None for a turn, whose
+    /// reply comes when the turn ends.
+    until: Option<Instant>,
+}
+
+/// What the window asks of `sid` (`asked`), each request written in the
+/// order asked on one connection, opened at the first and again after it
+/// fails, without waiting for the reply before it; each reply goes out as
+/// it comes. A request the connection cannot take, and every one waiting
+/// when it fails, is answered with why; one that is not a turn and gets no
+/// reply in [`ANSWER_WAIT`] is answered so. Ends once `asked` does.
+pub(super) async fn commands(
+    dir: Arc<PathBuf>,
+    sid: String,
+    mut asked: mpsc::UnboundedReceiver<(Request, Tag)>,
+    events: async_channel::Sender<Event>,
+) {
+    let mut link = Commands {
+        dir,
+        sid,
+        peer: None,
+        waiting: HashMap::new(),
+        events,
+    };
+    loop {
+        let due = link.due();
+        tokio::select! {
+            next = asked.recv() => match next {
+                Some((request, tag)) => link.ask(request, tag).await,
+                None => return,
+            },
+            frame = async { link.peer.as_mut()?.recv().await }, if link.peer.is_some() => {
+                link.heard(frame).await;
+            }
+            () = tokio::time::sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => {
+                link.late().await;
+            }
+        }
+    }
+}
+
+/// One haest's requests from the window, on one connection.
+struct Commands {
+    dir: Arc<PathBuf>,
+    sid: String,
+    /// The connection, once a request opened it; None after it failed.
+    peer: Option<UnixPeer>,
+    /// The requests written and not answered yet, by id.
+    waiting: HashMap<String, Waiting>,
+    events: async_channel::Sender<Event>,
+}
+
+impl Commands {
+    /// When the next request that is not a turn has had its time.
+    fn due(&self) -> Option<Instant> {
+        self.waiting.values().filter_map(|w| w.until).min()
+    }
+
+    /// `request` written, the connection opened first if need be; one it
+    /// cannot take is answered with why, and so is every request waiting
+    /// on a connection that failed.
+    async fn ask(&mut self, request: Request, tag: Tag) {
+        let turn = matches!(request, Request::Turn { .. });
+        let peer = match &mut self.peer {
+            Some(peer) => peer,
+            None => match connect_session(&self.dir, &self.sid).await {
+                Ok(peer) => self.peer.insert(peer),
+                Err(e) => return self.reply(tag, Err(e.into())).await,
+            },
+        };
+        match peer.send(request).await {
+            Ok(id) => {
+                let until = (!turn).then(|| Instant::now() + ANSWER_WAIT);
+                self.waiting.insert(id, Waiting { tag, until });
+            }
+            Err(e) => {
+                self.peer = None;
+                self.reply(tag, Err(e.into())).await;
+                self.fail_all().await;
+            }
+        }
+    }
+
+    /// What the connection said: a reply goes to its request's asker; its
+    /// end answers every request waiting.
+    async fn heard(&mut self, frame: Option<Result<Frame, TransportError>>) {
+        match frame {
+            Some(Ok(frame)) => {
+                if let Body::Wire(Outbound::Reply(r)) = &frame.body
+                    && let Some(w) = self.waiting.remove(&r.id)
+                {
+                    let result = reply_result(r).map_err(LinkError::from);
+                    self.reply(w.tag, result).await;
+                }
+            }
+            Some(Err(TransportError::NotAFrame(_))) => {}
+            Some(Err(_)) | None => {
+                self.peer = None;
+                self.fail_all().await;
+            }
+        }
+    }
+
+    /// The requests that had their time are answered so.
+    async fn late(&mut self) {
+        let now = Instant::now();
+        let late: Vec<String> = (self.waiting.iter())
+            .filter(|(_, w)| w.until.is_some_and(|until| until <= now))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in late {
+            if let Some(w) = self.waiting.remove(&id) {
+                self.reply(w.tag, Err(no_answer())).await;
+            }
+        }
+    }
+
+    /// Every request waiting is answered: the connection ended first.
+    async fn fail_all(&mut self) {
+        let waiting: Vec<Waiting> = self.waiting.drain().map(|(_, w)| w).collect();
+        for w in waiting {
+            let ended = LinkError::Transport {
+                source: TransportError::Ended,
+            };
+            self.reply(w.tag, Err(ended)).await;
+        }
+    }
+
+    /// The request `tag` names got `result`.
+    async fn reply(&self, tag: Tag, result: Result<Option<Value>, LinkError>) {
+        let reply = Event::Reply {
+            sid: self.sid.clone(),
+            tag,
+            result,
+        };
+        let _ = self.events.send(reply).await;
+    }
+}
