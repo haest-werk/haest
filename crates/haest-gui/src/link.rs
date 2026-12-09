@@ -18,9 +18,7 @@ use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 
 use haest::core::{error::report, messages::Message};
 use haest::session::{Body, Frame};
-use haest::transport::{
-    TransportError, UnixPeer, connect_session, reply_result, running_sessions,
-};
+use haest::transport::{TransportError, UnixPeer, connect_session, reply_result, running_sessions};
 use haest::wire::{Access, Answer, Outbound, Request};
 use serde_json::Value;
 use thiserror::Error;
@@ -682,11 +680,22 @@ mod tests {
         let (link, events) = Link::start(&tokio::runtime::Handle::current(), abs.clone());
         let sid = "ord-1".to_owned();
         let text = "typed".to_owned();
-        let tag = Tag::Turn { sent: 1, text: text.clone() };
+        let tag = Tag::Turn {
+            sent: 1,
+            text: text.clone(),
+        };
         let request = Request::turn(text);
-        link.send(Cmd::Send { sid: sid.clone(), request, tag });
+        link.send(Cmd::Send {
+            sid: sid.clone(),
+            request,
+            tag,
+        });
         let request = Request::Control(haest::wire::Control::Interrupt);
-        link.send(Cmd::Send { sid, request, tag: Tag::Interrupt });
+        link.send(Cmd::Send {
+            sid,
+            request,
+            tag: Tag::Interrupt,
+        });
         let mut replies = Vec::new();
         while replies.len() < 2 {
             let event = tokio::time::timeout(Duration::from_secs(10), events.recv())
@@ -694,7 +703,10 @@ mod tests {
                 .expect("both replies come")
                 .expect("the link runs");
             if let Event::Reply { tag, result, .. } = event {
-                replies.push((tag, result.map_err(|e| matches!(e, LinkError::Unread { .. }))));
+                replies.push((
+                    tag,
+                    result.map_err(|e| matches!(e, LinkError::Unread { .. })),
+                ));
             }
         }
         server.abort();
@@ -707,7 +719,10 @@ mod tests {
         let kinds: Vec<&str> = asked.iter().map(|(_, kind)| kind.as_str()).collect();
         assert_eq!(kinds, ["turn", "control"]);
         assert_eq!(asked[0].0, asked[1].0, "one connection: {asked:?}");
-        let turn = Tag::Turn { sent: 1, text: "typed".into() };
+        let turn = Tag::Turn {
+            sent: 1,
+            text: "typed".into(),
+        };
         assert_eq!(replies, [(Tag::Interrupt, Ok(None)), (turn, Err(true))]);
     }
 

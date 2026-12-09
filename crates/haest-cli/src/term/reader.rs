@@ -59,7 +59,10 @@ impl Reader {
     /// From now on a Ctrl+C does `hook` with what was typed ahead (None:
     /// nothing, and the terminal drops it with the signal as ever).
     pub(crate) fn keep_typed_ahead(&self, hook: Option<TypedAheadHook>) {
-        *self.typed_ahead.lock().unwrap_or_else(PoisonError::into_inner) = hook;
+        *self
+            .typed_ahead
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = hook;
     }
 
     /// A Ctrl+C came: what was typed ahead is dealt with now, before
@@ -69,7 +72,10 @@ impl Reader {
     ///
     /// When the terminal could not be read.
     pub(crate) fn interrupted(&self) -> io::Result<()> {
-        let hook = self.typed_ahead.lock().unwrap_or_else(PoisonError::into_inner);
+        let hook = self
+            .typed_ahead
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         hook.as_ref().map_or(Ok(()), |hook| hook(self))
     }
 

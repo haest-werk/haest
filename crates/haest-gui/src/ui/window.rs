@@ -706,9 +706,8 @@ mod tests {
     fn texts_given_back_one_by_one_go_in_in_the_order_sent(cx: &mut TestAppContext) {
         cx.update(gpui_component::init);
         for back in [[(1, "ett"), (2, "två")], [(2, "två"), (1, "ett")]] {
-            let window = cx.add_window(|window, cx| {
-                Composer(cx.new(|cx| TextareaState::new(window, cx)))
-            });
+            let window =
+                cx.add_window(|window, cx| Composer(cx.new(|cx| TextareaState::new(window, cx))));
             let (text, selected, reversed) = window
                 .update(cx, |root, window, cx| {
                     let mut given = GivenBack::default();

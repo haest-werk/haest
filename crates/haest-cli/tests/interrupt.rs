@@ -176,7 +176,10 @@ fn quitting_at_the_second_ctrl_c_puts_the_terminal_back() {
         let held = home.0.join("w/held");
         let holds = pty.wait_for(Duration::from_secs(30), |_| held.exists());
         assert!(holds, "the call never ran:\n{:?}", pty.screen());
-        assert!(modes(&end).c_lflag & libc::NOFLSH != 0, "kept while a turn runs");
+        assert!(
+            modes(&end).c_lflag & libc::NOFLSH != 0,
+            "kept while a turn runs"
+        );
         let since = pty.screen().len();
         pty.type_keys("\x03");
         let quit = "Ctrl+C again to quit";
@@ -195,7 +198,11 @@ fn quitting_at_the_second_ctrl_c_puts_the_terminal_back() {
         let code = if second { "130" } else { "0" };
         assert_eq!(read("code").trim(), code, "{:?}", pty.screen());
         let flushes = read("modes").split_whitespace().any(|m| m == "-noflsh");
-        assert!(flushes, "second {second}: NOFLSH left on:\n{}", read("modes"));
+        assert!(
+            flushes,
+            "second {second}: NOFLSH left on:\n{}",
+            read("modes")
+        );
         drop(end);
         let _ = pty.hang_up();
     }

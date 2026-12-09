@@ -359,5 +359,7 @@ pub(crate) fn modes(end: &OwnedFd) -> libc::termios {
     assert_eq!(read, 0, "{}", std::io::Error::last_os_error());
     #[expect(unsafe_code, reason = "tcgetattr filled it")]
     // SAFETY: tcgetattr succeeded, so every field is set.
-    unsafe { termios.assume_init() }
+    unsafe {
+        termios.assume_init()
+    }
 }

@@ -224,10 +224,16 @@ fn esc_while_a_turn_runs_stops_it_and_gives_the_lines_back() {
     typed(&mut app, "ahead");
     enter(&mut app);
     typed(&mut app, "half");
-    assert_eq!(key(&mut app, KeyCode::Esc, KeyModifiers::NONE), Act::Interrupt);
+    assert_eq!(
+        key(&mut app, KeyCode::Esc, KeyModifiers::NONE),
+        Act::Interrupt
+    );
     let mut line = read(&mut app);
     assert!(line.try_recv().is_err(), "nothing runs");
-    assert_eq!(key(&mut app, KeyCode::Esc, KeyModifiers::NONE), Act::Nothing);
+    assert_eq!(
+        key(&mut app, KeyCode::Esc, KeyModifiers::NONE),
+        Act::Nothing
+    );
     enter(&mut app);
     let back = Typed::Line("ahead\n\nhalf".into());
     assert_eq!(line.try_recv().unwrap(), back);

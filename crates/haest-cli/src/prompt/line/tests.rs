@@ -209,7 +209,11 @@ async fn texts_given_back_one_by_one_keep_the_order_sent() {
         }
         let kept = prompt.kept.lock().unwrap().clone();
         let front = "A\n\nB\n\n";
-        assert_eq!(kept, Some((format!("{front}draft"), front.len() + 2)), "{back:?}");
+        assert_eq!(
+            kept,
+            Some((format!("{front}draft"), front.len() + 2)),
+            "{back:?}"
+        );
     }
 }
 

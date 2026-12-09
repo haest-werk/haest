@@ -90,9 +90,7 @@ async fn turn_ended(control: &AgentControl) {
 /// its Ctrl+C is [`unless_interrupted`](super::unless_interrupted)'s.
 fn turn_runs(frame: &Frame) -> Option<bool> {
     match &frame.body {
-        Body::Wire(Outbound::Status(s)) if frame.path.is_main() => {
-            Some(s.state == State::Running)
-        }
+        Body::Wire(Outbound::Status(s)) if frame.path.is_main() => Some(s.state == State::Running),
         _ => None,
     }
 }
