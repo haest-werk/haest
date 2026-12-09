@@ -239,6 +239,43 @@ fn esc_while_a_turn_runs_stops_it_and_gives_the_lines_back() {
     assert_eq!(line.try_recv().unwrap(), back);
 }
 
+/// Round 2 U-B2: the human typed a draft and went Up to an older line when
+/// text comes back into the composer (the lines typed while a turn ran, at
+/// the stop; a text the conversation gave back): it goes in front of the
+/// draft, not of the older line, and the draft is kept. Without Up the same.
+#[test]
+fn text_coming_back_while_up_shows_an_older_line_keeps_the_draft() {
+    for up in [true, false] {
+        for stop in [true, false] {
+            let mut app = app(40, 12);
+            app.request(Request::Remember("older".into())).unwrap();
+            if stop {
+                typed(&mut app, "ahead");
+                enter(&mut app);
+            }
+            typed(&mut app, "draft");
+            if up {
+                key(&mut app, KeyCode::Up, KeyModifiers::NONE);
+                assert!(pane(&app).contains("older"), "{}", pane(&app));
+            }
+            let front = if stop {
+                let esc = key(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+                assert_eq!(esc, Act::Interrupt);
+                "ahead"
+            } else {
+                let text = "sent".to_owned();
+                app.request(Request::GiveBack { sent: 1, text }).unwrap();
+                "sent"
+            };
+            let mut line = read(&mut app);
+            assert!(line.try_recv().is_err(), "nothing runs");
+            enter(&mut app);
+            let back = Typed::Line(format!("{front}\n\ndraft"));
+            assert_eq!(line.try_recv().unwrap(), back, "up {up}, stop {stop}");
+        }
+    }
+}
+
 /// Ctrl+C at the prompt drops the line, as rustyline does; while a turn
 /// runs it is the interrupt. Ctrl+D deletes, or on an empty line ends.
 #[test]

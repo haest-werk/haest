@@ -90,12 +90,14 @@ impl Composer {
     }
 
     /// `text` the human typed earlier and that never went out (lines typed
-    /// while a turn ran): in front of what they write now, a blank line
-    /// between, the caret where they are typing. Nothing is sent.
+    /// while a turn ran): in front of what they write now (not of an older
+    /// line Up shows), a blank line between, the caret where they are
+    /// typing. Nothing is sent.
     pub(super) fn put_back(&mut self, text: &str) {
         if text.is_empty() {
             return;
         }
+        self.back_to_the_draft();
         let front = if self.text.is_empty() {
             text.to_owned()
         } else {
@@ -109,8 +111,18 @@ impl Composer {
     /// the order they were sent ([`GivenBack`]), the caret where they are
     /// typing. Nothing is sent.
     pub(super) fn give_back(&mut self, sent: u64, text: &str) {
+        self.back_to_the_draft();
         let (at, put) = self.given_back.place(&self.text, sent, text);
         self.insert_at(at, &put);
+    }
+
+    /// While Up shows an older line, the text being written back in the
+    /// composer, the caret at its end: what comes back goes in front of it.
+    fn back_to_the_draft(&mut self) {
+        if self.browsing.take().is_some() {
+            self.text = std::mem::take(&mut self.draft);
+            self.caret = self.text.len();
+        }
     }
 
     /// `put` into the text at byte `at`, the caret moved on with what it
@@ -120,7 +132,6 @@ impl Composer {
         if self.caret >= at {
             self.caret += put.len();
         }
-        self.browsing = None;
     }
 
     /// `text` at the caret, as typed: a paste's line ends are newlines.
