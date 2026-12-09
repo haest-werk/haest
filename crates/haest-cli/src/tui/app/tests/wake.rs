@@ -54,3 +54,30 @@ fn a_line_given_as_the_read_is_withdrawn_is_the_next_reads() {
     let mut next = read(&mut app);
     assert_eq!(next.try_recv().unwrap(), Typed::Line("second".into()));
 }
+
+/// T57 B6: a line given to the read just before it was withdrawn, then a
+/// stop (Ctrl+C or Esc), goes back into the composer with the lines typed
+/// after it, oldest first, and never runs; with no stop between, it is the
+/// next read's (the test above).
+#[test]
+fn a_line_given_as_the_read_is_withdrawn_then_stopped_goes_back_unrun() {
+    for stop in [KeyCode::Char('c'), KeyCode::Esc] {
+        let mut app = app(40, 10);
+        let line = read(&mut app);
+        typed(&mut app, "first");
+        enter(&mut app);
+        typed(&mut app, "second");
+        enter(&mut app);
+        let mods = match stop {
+            KeyCode::Esc => KeyModifiers::NONE,
+            _ => KeyModifiers::CONTROL,
+        };
+        assert_eq!(key(&mut app, stop, mods), Act::Interrupt, "{stop:?}");
+        withdraw(&mut app, line);
+        let mut next = read(&mut app);
+        assert!(next.try_recv().is_err(), "{stop:?}: nothing runs");
+        enter(&mut app);
+        let back = Typed::Line("first\n\nsecond".into());
+        assert_eq!(next.try_recv().unwrap(), back, "{stop:?}");
+    }
+}

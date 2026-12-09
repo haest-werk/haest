@@ -13,7 +13,7 @@ use haest::{
     AgentControl, StopReason, TurnOutcome,
     code::BackgroundCode,
     runtime::RuntimeHooks,
-    session::{Input, SessionHandle},
+    session::{Control, Input, SessionError, SessionHandle},
     tools::{JobHub, SubagentHub},
 };
 use tokio_util::sync::CancellationToken;
@@ -57,13 +57,19 @@ impl Brakes {
         }
     }
 
-    /// Stop the running turn as a SIGINT does ([`Self::supervised`]).
-    fn stop_turn(&self) {
+    /// Stop the running turn as a SIGINT does ([`Self::supervised`]): a
+    /// supervisor's suspends it; the human's is `session`'s stop
+    /// ([`Control::Interrupt`]), which also gives back what they sent that
+    /// no turn read, the turn's own input included while a `prompt.submit`
+    /// hook still has it.
+    fn stop_turn(&self, session: &Session) {
         if self.supervised {
             self.control.suspend();
-        } else {
-            self.control.abort();
+            return;
         }
+        // Sent, not waited for: the second Ctrl+C is heard meanwhile.
+        let session = session.clone();
+        tokio::spawn(async move { session.control(Control::Interrupt).await });
     }
 
     /// `text` on the terminal, as a warning.
@@ -144,9 +150,11 @@ async fn stop_on<T>(
 
 /// A turn the human started: the mods' `prompt.submit` may rewrite the text
 /// first, then anything the gate held rides in ahead of it (the session's
-/// way with a person's input). Its end, or None when the session is gone.
-pub(crate) async fn human(session: &Session, text: String) -> Option<TurnOutcome> {
-    session.turn(Input::human(text)).await.ok()
+/// way with a person's input). Its end, or why there is none: the session
+/// is gone, or the human stopped before a turn read it
+/// ([`SessionError::Unread`]).
+pub(crate) async fn human(session: &Session, text: String) -> Result<TurnOutcome, SessionError> {
+    session.turn(Input::human(text)).await
 }
 
 /// Print mode, after the human's turn: what waits runs, and while a

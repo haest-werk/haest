@@ -5,80 +5,88 @@
 //! opens on it, unrun (T57): each line typed a paragraph of its own, after
 //! what a read that gave way kept, since it was typed after.
 //!
+//! It is taken by the one watch that hears the signal
+//! ([`watch_interrupts`](crate::run::watch_interrupts)), before it stops
+//! anything ([`Reader::interrupted`]): the prompt the stop opens again never
+//! takes the terminal first, which would leave it read by somebody (the
+//! input dropped) or hand the input to the editor as keys (a line typed
+//! ahead run).
+//!
 //! A question that reads the terminal meanwhile (an approval's, cooked
-//! too) holds it ([`Reader::stdin`](crate::term::Reader::stdin)): its
-//! Ctrl+C drops what was typed to it, as the terminal did.
+//! too) holds it ([`Reader::stdin`]): its Ctrl+C drops what was typed to
+//! it, as the terminal did.
 
-use std::{io::IsTerminal, os::fd::RawFd, sync::Arc, time::Duration};
-
-use tokio::{
-    signal::unix::{SignalKind, signal},
-    task::JoinHandle,
-};
+use std::{io, io::IsTerminal, os::fd::RawFd, sync::Arc, time::Duration};
 
 use super::{Kept, typed_ahead_into};
-use crate::{modes, term::TermUi};
+use crate::{
+    modes,
+    term::{Reader, TermUi},
+};
 
 /// Lines typed ahead kept through a Ctrl+C and given back, while this
 /// lives.
 pub(super) struct TypedAhead {
     /// The terminal keeps its input through the signals its keys make.
     _kept: modes::Changed,
-    /// Takes what waits at each Ctrl+C.
-    watch: JoinHandle<()>,
+    /// Whose Ctrl+C takes it.
+    ui: Arc<TermUi>,
 }
 
 impl Drop for TypedAhead {
     fn drop(&mut self) {
-        self.watch.abort();
+        self.ui.reader.keep_typed_ahead(None);
     }
 }
 
 impl TypedAhead {
     /// Lines typed ahead at `ui`'s terminal go into `kept` at each Ctrl+C
     /// that finds the terminal read by nobody. None where stdin is no
-    /// terminal, or SIGINT cannot be watched.
+    /// terminal.
     pub(super) fn keep(ui: Arc<TermUi>, kept: Arc<Kept>) -> Option<Self> {
         if !std::io::stdin().is_terminal() {
             return None;
         }
-        // Watched before the terminal keeps its input: a Ctrl+C in
-        // between is one the terminal dealt with as ever.
-        let mut ctrl_c = signal(SignalKind::interrupt()).ok()?;
         let held = modes::Changed::on(libc::STDIN_FILENO, |m| m.c_lflag |= libc::NOFLSH);
-        let watch = tokio::spawn(async move {
-            while ctrl_c.recv().await.is_some() {
-                let Ok(_nobody_reads) = ui.reader.stdin().try_lock() else {
-                    crate::ask::drop_typed_ahead();
-                    continue;
-                };
-                let typed = text(&waiting(libc::STDIN_FILENO));
-                if !typed.is_empty() {
-                    typed_ahead_into(&kept, &typed);
-                }
-            }
-        });
-        Some(Self { _kept: held, watch })
+        let take = move |reader: &Reader| take(reader, &kept);
+        ui.reader.keep_typed_ahead(Some(Box::new(take)));
+        Some(Self { _kept: held, ui })
     }
+}
+
+/// At a Ctrl+C: what waits at the terminal into `kept` when nobody reads
+/// it; dropped when a question does.
+fn take(reader: &Reader, kept: &Kept) -> io::Result<()> {
+    let Ok(_nobody_reads) = reader.stdin().try_lock() else {
+        crate::ask::drop_typed_ahead();
+        return Ok(());
+    };
+    let typed = text(&waiting(libc::STDIN_FILENO)?);
+    if !typed.is_empty() {
+        typed_ahead_into(kept, &typed);
+    }
+    Ok(())
 }
 
 /// What waits at the terminal `fd`, typed and not read yet: the lines
 /// ended with Enter, and the one still being typed, which a terminal hands
 /// over only once it is not canonical. Read without waiting.
-fn waiting(fd: RawFd) -> Vec<u8> {
+fn waiting(fd: RawFd) -> io::Result<Vec<u8>> {
     let _whole = modes::Changed::on(fd, |m| {
         m.c_lflag &= !libc::ICANON;
         m.c_cc[libc::VMIN] = 0;
         m.c_cc[libc::VTIME] = 0;
     });
     let mut bytes = Vec::new();
-    while matches!(modes::readable(fd, Duration::ZERO), Ok(true)) {
+    while modes::readable(fd, Duration::ZERO)? {
         match modes::read_byte(fd) {
             Ok(Some(byte)) => bytes.push(byte),
-            _ => break,
+            Ok(None) => break,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
         }
     }
-    bytes
+    Ok(bytes)
 }
 
 /// What `bytes` typed at a cooked terminal say, as the prompt opens on

@@ -4,7 +4,12 @@
 //! ([`Reader::wanted`]); one in a history search (Ctrl+R) keeps reading,
 //! and the ask is said to wait for Enter there.
 
-use std::{pin::pin, sync::Mutex, time::Duration};
+use std::{
+    io,
+    pin::pin,
+    sync::{Mutex, PoisonError},
+    time::Duration,
+};
 
 use tokio::sync::{MutexGuard, watch};
 
@@ -17,6 +22,10 @@ use crate::render::AT_ENTER;
 /// give-way slow to come (a loaded machine) is waited out.
 const SEARCH_LOOK: Duration = Duration::from_millis(500);
 
+/// What a Ctrl+C does with the input typed at the terminal and not read
+/// yet ([`Reader::interrupted`]), given the reader.
+pub(crate) type TypedAheadHook = Box<dyn Fn(&Reader) -> io::Result<()> + Send + Sync>;
+
 /// The terminal's one reader at a time, and the approval asks that want it.
 #[derive(Default)]
 pub(crate) struct Reader {
@@ -25,6 +34,9 @@ pub(crate) struct Reader {
     /// How many approval asks wait for the terminal ([`Self::for_ask`]):
     /// an open prompt that wakes gives way to them ([`Self::wanted`]).
     wanted: watch::Sender<usize>,
+    /// What a Ctrl+C does with what was typed ahead: the line prompt's,
+    /// once it keeps it.
+    typed_ahead: Mutex<Option<TypedAheadHook>>,
 }
 
 /// An approval ask that waits for the terminal, until it has it or gives up.
@@ -44,6 +56,23 @@ impl Drop for Wanting<'_> {
 }
 
 impl Reader {
+    /// From now on a Ctrl+C does `hook` with what was typed ahead (None:
+    /// nothing, and the terminal drops it with the signal as ever).
+    pub(crate) fn keep_typed_ahead(&self, hook: Option<TypedAheadHook>) {
+        *self.typed_ahead.lock().unwrap_or_else(PoisonError::into_inner) = hook;
+    }
+
+    /// A Ctrl+C came: what was typed ahead is dealt with now, before
+    /// anything it stops ends and a prompt opens again on the terminal.
+    ///
+    /// # Errors
+    ///
+    /// When the terminal could not be read.
+    pub(crate) fn interrupted(&self) -> io::Result<()> {
+        let hook = self.typed_ahead.lock().unwrap_or_else(PoisonError::into_inner);
+        hook.as_ref().map_or(Ok(()), |hook| hook(self))
+    }
+
     /// Held by whoever reads stdin; the prompt takes it for each read.
     pub(crate) fn stdin(&self) -> &tokio::sync::Mutex<()> {
         &self.stdin

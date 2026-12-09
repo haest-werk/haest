@@ -215,6 +215,24 @@ fn texts_given_back_one_by_one_keep_the_order_sent() {
     }
 }
 
+/// T57 B6: Esc while a turn runs stops it as Ctrl+C does: the lines typed
+/// meanwhile go back into the composer, unrun. At the prompt Esc does
+/// nothing.
+#[test]
+fn esc_while_a_turn_runs_stops_it_and_gives_the_lines_back() {
+    let mut app = app(40, 10);
+    typed(&mut app, "ahead");
+    enter(&mut app);
+    typed(&mut app, "half");
+    assert_eq!(key(&mut app, KeyCode::Esc, KeyModifiers::NONE), Act::Interrupt);
+    let mut line = read(&mut app);
+    assert!(line.try_recv().is_err(), "nothing runs");
+    assert_eq!(key(&mut app, KeyCode::Esc, KeyModifiers::NONE), Act::Nothing);
+    enter(&mut app);
+    let back = Typed::Line("ahead\n\nhalf".into());
+    assert_eq!(line.try_recv().unwrap(), back);
+}
+
 /// Ctrl+C at the prompt drops the line, as rustyline does; while a turn
 /// runs it is the interrupt. Ctrl+D deletes, or on an empty line ends.
 #[test]

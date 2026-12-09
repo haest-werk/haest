@@ -102,6 +102,12 @@ fn bracketed(on: bool) {
 /// Every terminal whose modes a [`Changed`] holds changed.
 static HELD: Held = Held(Mutex::new(Some(Vec::new())));
 
+/// Every terminal's modes a [`Changed`] holds changed put back, and none
+/// changed from now on: haest exits now, without dropping them.
+pub(crate) fn put_back_all() {
+    HELD.put_back_all();
+}
+
 /// A terminal's modes changed until this drops, or a signal ends haest:
 /// then they are as they were. Nothing changes on a descriptor that is
 /// not a terminal, nor once a signal is ending haest. Changes on one

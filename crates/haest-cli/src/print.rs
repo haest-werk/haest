@@ -8,7 +8,7 @@ use std::{
 
 use haest::{
     runtime::{Sandbox, Slash},
-    session::Hub,
+    session::{Hub, SessionError},
     wire::Level,
 };
 use tokio_util::sync::CancellationToken;
@@ -108,14 +108,19 @@ async fn print_turn(session: &Session, brakes: &Brakes, input: &str) -> ExitCode
             ExitCode::from(130)
         }
         Some(Ok(Slash::Send(text))) => match run::human(session, text).await {
-            Some(end) => {
+            Ok(end) => {
                 // Interrupted: the human wants out, not the background work's answers.
                 if end.stop_reason != haest::StopReason::Aborted {
                     run::settle(session, brakes).await;
                 }
                 run::exit_code(&end)
             }
-            None => ExitCode::FAILURE,
+            // Ctrl+C before the turn read it: stopped as an ended turn is.
+            Err(SessionError::Unread) => {
+                brakes.warn("Stopped before the turn read the input.");
+                ExitCode::from(130)
+            }
+            Err(_) => ExitCode::FAILURE,
         },
         // Done, Exit, or an outcome newer than this host: nothing to run.
         Some(Ok(_)) => ExitCode::SUCCESS,
