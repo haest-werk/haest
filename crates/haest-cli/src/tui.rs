@@ -221,7 +221,7 @@ impl Tui {
             // The pane is gone: as if the terminal closed.
             typed = &mut rx => return Some(typed.unwrap_or(Typed::Eof)),
         }
-        self.send(Request::Withdraw(rx));
+        self.send(Request::WithdrawRead(rx));
         None
     }
 
@@ -235,9 +235,11 @@ impl Tui {
         self.send(Request::Remember(line.to_owned()));
     }
 
-    /// `text` the conversation gave back unread, into the composer.
-    pub(crate) fn give_back(&self, text: &str) {
-        self.send(Request::GiveBack(text.to_owned()));
+    /// `text`, sent as the `sent`th turn and given back unread by the
+    /// conversation, into the composer.
+    pub(crate) fn give_back(&self, sent: u64, text: &str) {
+        let text = text.to_owned();
+        self.send(Request::GiveBack { sent, text });
     }
 
     /// The history into `file`, as the line prompt saves it.

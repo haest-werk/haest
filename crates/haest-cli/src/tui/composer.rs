@@ -7,6 +7,7 @@ mod draw;
 use std::path::Path;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use haest::wire::GivenBack;
 use rustyline::history::{FileHistory, History, SearchDirection};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -29,6 +30,9 @@ pub(super) struct Composer {
     draft: String,
     /// The slash commands Tab completes, without their `/`.
     commands: Vec<String>,
+    /// Where the texts the conversation gave back unread go, in the order
+    /// they were sent.
+    given_back: GivenBack,
 }
 
 impl Composer {
@@ -46,6 +50,7 @@ impl Composer {
             browsing: None,
             draft: String::new(),
             commands: Vec::new(),
+            given_back: GivenBack::default(),
         }
     }
 
@@ -84,9 +89,9 @@ impl Composer {
         let _ = crate::history::save(&mut self.added, file);
     }
 
-    /// `text` the human typed earlier and that never ran, given back: in
-    /// front of what they write now, a blank line between, the caret where
-    /// they are typing. Nothing is sent.
+    /// `text` the human typed earlier and that never went out (lines typed
+    /// while a turn ran): in front of what they write now, a blank line
+    /// between, the caret where they are typing. Nothing is sent.
     pub(super) fn put_back(&mut self, text: &str) {
         if text.is_empty() {
             return;
@@ -96,8 +101,25 @@ impl Composer {
         } else {
             format!("{text}\n\n")
         };
-        self.text.insert_str(0, &front);
-        self.caret += front.len();
+        self.insert_at(0, &front);
+    }
+
+    /// `text`, sent as the `sent`th turn and given back unread: in front of
+    /// what the human writes now, among the texts given back before it in
+    /// the order they were sent ([`GivenBack`]), the caret where they are
+    /// typing. Nothing is sent.
+    pub(super) fn give_back(&mut self, sent: u64, text: &str) {
+        let (at, put) = self.given_back.place(&self.text, sent, text);
+        self.insert_at(at, &put);
+    }
+
+    /// `put` into the text at byte `at`, the caret moved on with what it
+    /// stood after.
+    fn insert_at(&mut self, at: usize, put: &str) {
+        self.text.insert_str(at, put);
+        if self.caret >= at {
+            self.caret += put.len();
+        }
         self.browsing = None;
     }
 

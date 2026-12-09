@@ -1,26 +1,60 @@
-use super::*;
+use std::time::Instant;
 
-/// Lines given back come out in the order this terminal sent them (their
-/// requests' ids), whatever order their replies came in, joined by blank
-/// lines; then nothing is left.
-#[test]
-fn lines_given_back_come_out_in_the_order_sent() {
-    let back = GivenBack::default();
-    assert_eq!(back.take(), None);
-    back.push("10", "second".into());
-    back.push("9", "first".into());
-    assert_eq!(back.take().as_deref(), Some("first\n\nsecond"));
-    assert_eq!(back.take(), None);
+use haest::UserMessage;
+
+use super::*;
+use crate::render::Renderer;
+
+/// A reply to request `id` refusing it `unread`.
+fn unread_reply(id: &str) -> Reply {
+    Reply::refused(id, "unread").with_code(UNREAD).into()
 }
 
-/// A reply hands back the line its request sent, once; a request that
-/// sent no line (a command) hands back nothing.
+/// Lines given back come out in the order this terminal sent them (their
+/// requests' ids), whatever order their replies came in; then nothing is
+/// left. A reply that is no `unread` refusal, or to a request that sent no
+/// line (a command), gives nothing back.
 #[test]
-fn a_reply_hands_back_the_line_its_request_sent() {
+fn lines_given_back_come_out_in_the_order_sent() {
+    let back = Unread::default();
+    assert_eq!(back.take(), []);
+    back.sent("9", "first".into());
+    back.sent("10", "second".into());
+    back.sent("11", "ran".into());
+    back.replied(&unread_reply("10"));
+    back.replied(&unread_reply("9"));
+    back.replied(&Reply::done("11"));
+    back.replied(&unread_reply("12"));
+    let lines = [(9, "first".to_owned()), (10, "second".to_owned())];
+    assert_eq!(back.take(), lines);
+    assert_eq!(back.take(), []);
+}
+
+/// T57 B5: a line comes back unread even when an input with its text
+/// ended the terminal's wait for it before the reply came: another
+/// terminal's line with the same words, or a slash command's input that
+/// no line claimed. The terminal's copy only says what not to write again.
+#[test]
+fn a_line_whose_echo_wait_an_input_ended_still_comes_back() {
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let mut term = crate::render::Renderer::new(&mut out, &mut err, false, false).watching();
-    term.sent("1".into(), "typed".into());
-    assert_eq!(term.replied("2"), None);
-    assert_eq!(term.replied("1").as_deref(), Some("typed"));
-    assert_eq!(term.replied("1"), None);
+    let mut term = Renderer::new(&mut out, &mut err, false, false).watching();
+    let back = Unread::default();
+    for (id, line) in [("1", "same"), ("2", "/review a.rs")] {
+        back.sent(id, line.to_owned());
+        term.sent(id.to_owned(), line.to_owned());
+    }
+    // Another terminal's line, then one no line claims: each ends a wait.
+    for input in ["same", "theirs"] {
+        let message = UserMessage {
+            content: input.into(),
+            media: vec![],
+        };
+        term.event(&LoopEvent::User { message }, Instant::now());
+    }
+    for id in ["1", "2"] {
+        term.replied(id);
+        back.replied(&unread_reply(id));
+    }
+    let lines = [(1, "same".to_owned()), (2, "/review a.rs".to_owned())];
+    assert_eq!(back.take(), lines);
 }

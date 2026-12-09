@@ -145,6 +145,7 @@ mod ask;
 mod codes;
 mod envelope;
 mod frames;
+mod given_back;
 mod inbound;
 mod inventory;
 mod lines;
@@ -155,6 +156,7 @@ mod token;
 mod work;
 
 pub use ask::{AskKind, Question};
+pub use given_back::GivenBack;
 pub use codes::{
     CLOSED, INVALID_REQUEST, MODEL_ERROR, NO_ANSWER, NO_MODEL, OTHER_SESSION, OVER_BUDGET,
     RETRY_LATER, TURN_OPEN, UNKNOWN_MESSAGE, UNREAD,

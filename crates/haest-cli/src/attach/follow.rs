@@ -20,7 +20,7 @@ use haest::{
     mods::{ApprovalAnswer, ApprovalRequest},
     session::{Body, Frame},
     transport::{TransportError, UnixPeer},
-    wire::{Answer, ApprovalAsk, Level, Outbound, Request, UNREAD},
+    wire::{Answer, ApprovalAsk, Level, Outbound, Reply, Request, UNREAD},
 };
 use tokio::sync::{mpsc, watch};
 use tokio_util::sync::{CancellationToken, DropGuard};
@@ -29,6 +29,8 @@ use super::{
     first::{Catching, Taken},
     view::{Shown, View},
 };
+#[cfg(doc)]
+use crate::render::Renderer;
 use crate::{
     mods,
     term::{Answering, Reader, Term},
@@ -53,26 +55,44 @@ pub(super) struct Following {
     /// Cancelled as the terminal detaches on a second Ctrl+C: every ask
     /// asked here stops then, giving the terminal back.
     pub(super) detaching: CancellationToken,
-    /// The lines this terminal sent that the session gave back unread.
-    pub(super) given_back: Arc<GivenBack>,
+    /// The lines this terminal sent, and those the session gave back
+    /// unread.
+    pub(super) unread: Arc<Unread>,
 }
 
-/// Lines this terminal sent that the session gave back unread (`unread`:
-/// the person stopped before a turn read them), for the prompt to put
-/// back where the human types. Only the terminal that sent a line gets it
-/// back: a reply goes to its sender alone.
+/// The lines this terminal sent as turns, and those the session gave back
+/// unread (`unread`: the person stopped before a turn read them), for the
+/// prompt to put back where the human types. Only the terminal that sent a
+/// line gets it back: a reply goes to its sender alone.
 #[derive(Default)]
-pub(super) struct GivenBack {
-    /// Each with its request's id, a number that grows with each request.
+pub(super) struct Unread {
+    /// The line each request sent, by the request's id, until its reply.
+    /// Its own copy: the terminal's ([`Renderer::sent`]) only says which
+    /// input not to write again, and an input with the same text (another
+    /// terminal's, or a slash command's that no line claims) ends it.
+    sent: Mutex<HashMap<String, String>>,
+    /// The lines given back, each with its request's id, a number that
+    /// grows with each request.
     lines: Mutex<Vec<(u64, String)>>,
     came: tokio::sync::Notify,
 }
 
-impl GivenBack {
-    fn push(&self, request: &str, line: String) {
-        let id = request.parse().unwrap_or(u64::MAX);
-        self.lines.lock().unwrap().push((id, line));
-        self.came.notify_one();
+impl Unread {
+    /// Request `request` sent `line` as a turn.
+    fn sent(&self, request: &str, line: String) {
+        self.sent.lock().unwrap().insert(request.to_owned(), line);
+    }
+
+    /// `reply` came: the line its request sent is no longer waited for,
+    /// and one refused `unread` is given back.
+    fn replied(&self, reply: &Reply) {
+        let line = self.sent.lock().unwrap().remove(&reply.id);
+        let unread = !reply.ok && reply.code.as_deref() == Some(UNREAD);
+        if let (true, Some(line)) = (unread, line) {
+            let id = reply.id.parse().unwrap_or(u64::MAX);
+            self.lines.lock().unwrap().push((id, line));
+            self.came.notify_one();
+        }
     }
 
     /// Resolves once a line came back since this was last awaited.
@@ -80,13 +100,12 @@ impl GivenBack {
         self.came.notified().await;
     }
 
-    /// The lines that came back, in the order they were sent, joined by
-    /// blank lines; None when none did.
-    pub(super) fn take(&self) -> Option<String> {
+    /// The lines that came back since the last take, each with its
+    /// request's id (its place in the order sent), in the order sent.
+    pub(super) fn take(&self) -> Vec<(u64, String)> {
         let mut lines = std::mem::take(&mut *self.lines.lock().unwrap());
         lines.sort_by_key(|(id, _)| *id);
-        let lines: Vec<String> = lines.into_iter().map(|(_, line)| line).collect();
-        (!lines.is_empty()).then(|| lines.join("\n\n"))
+        lines
     }
 }
 
@@ -131,6 +150,7 @@ impl Following {
                             break true;
                         };
                         if let Some(line) = typed {
+                            self.unread.sent(&id, line.clone());
                             self.term.lock().unwrap().sent(id, line);
                         }
                     }
@@ -187,11 +207,8 @@ impl Following {
     fn show(&mut self, frame: &Frame) {
         match &frame.body {
             Body::Wire(Outbound::Reply(reply)) => {
-                let line = self.term.lock().unwrap().replied(&reply.id);
-                let unread = !reply.ok && reply.code.as_deref() == Some(UNREAD);
-                if let (true, Some(line)) = (unread, line) {
-                    self.given_back.push(&reply.id, line);
-                }
+                self.term.lock().unwrap().replied(&reply.id);
+                self.unread.replied(reply);
             }
             Body::Wire(Outbound::ApprovalAsk(a)) => self.ask(frame, a),
             Body::Wire(

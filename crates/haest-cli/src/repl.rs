@@ -40,7 +40,10 @@ mod ended;
 mod quit;
 mod theme;
 
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
 
 use haest::{
     runtime::{Sandbox, Slash, Ui},
@@ -74,6 +77,11 @@ async fn send(session: &Session, hold: Hold, text: String) -> Result<bool, Sessi
     drop(hold);
     Ok(!matches!(turn.await, Err(SessionError::Unread)))
 }
+
+/// The place in the order sent of the next turn the prompt gives back
+/// ([`Prompt::give_back`]): one text at a time comes back here, as a turn
+/// is sent only once the one before returned, so a count is the order.
+static SENT: AtomicU64 = AtomicU64::new(0);
 
 /// The terminal's own command: it shows what this terminal drew, so the
 /// conversation never hears of it.
@@ -120,7 +128,7 @@ async fn handle(
         Slash::Send(text) => {
             if !send(session, hold, text).await? {
                 // As the human typed it, not what it expanded to.
-                prompt.give_back(&typed);
+                prompt.give_back(SENT.fetch_add(1, Ordering::Relaxed), &typed);
             }
             Ok(true)
         }

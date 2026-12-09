@@ -29,6 +29,7 @@ use std::{
     sync::{Arc, Mutex, mpsc::Sender},
 };
 
+use haest::wire::GivenBack;
 use rustyline::{
     ColorMode, Config, Context, Editor, ExternalPrinter, Helper,
     completion::Completer,
@@ -187,6 +188,8 @@ pub(crate) struct LinePrompt {
     /// Lines typed ahead given back at a Ctrl+C, once asked
     /// ([`Self::keep_typed_ahead`]).
     typed_ahead: Mutex<Option<TypedAhead>>,
+    /// Where the texts the conversation gave back unread go in `kept`.
+    given_back: Mutex<GivenBack>,
 }
 
 impl LinePrompt {
@@ -215,6 +218,7 @@ impl LinePrompt {
             give_up,
             kept: Arc::default(),
             typed_ahead: Mutex::default(),
+            given_back: Mutex::default(),
         })
     }
 
@@ -311,18 +315,19 @@ impl LinePrompt {
         })
     }
 
-    /// `text` the conversation gave back unread opens the next read, in
-    /// front of what a read that gave way kept, the cursor where that left
-    /// it.
-    pub(super) fn give_back(&self, text: &str) {
+    /// `text`, sent as the `sent`th turn and given back unread, opens the
+    /// next read: in front of what a read that gave way kept, among the
+    /// texts given back before it in the order sent ([`GivenBack`]), the
+    /// cursor where that left it.
+    pub(super) fn give_back(&self, sent: u64, text: &str) {
         let mut kept = self.kept.lock().unwrap();
-        *kept = Some(match kept.take() {
-            Some((line, at)) if !line.is_empty() => {
-                let front = format!("{text}\n\n");
-                (format!("{front}{line}"), at + front.len())
-            }
-            _ => (text.to_owned(), text.len()),
-        });
+        let (mut line, mut cursor) = kept.take().unwrap_or_default();
+        let (at, put) = self.given_back.lock().unwrap().place(&line, sent, text);
+        line.insert_str(at, &put);
+        if cursor >= at {
+            cursor += put.len();
+        }
+        *kept = (!line.is_empty()).then_some((line, cursor));
     }
 
     /// `line` in the history, for the arrow keys, unless its rules skip it

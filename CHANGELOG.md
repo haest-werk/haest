@@ -571,9 +571,14 @@ below).
   the lines typed while a turn runs come back at the next read, where the
   terminal threw them away with the Ctrl+C; a line the conversation gives
   back unread comes back there too. `haest attach` puts back a line it sent
-  that comes back unread. Each comes back in front of what was typed
-  since, a blank line between, the cursor where the human types; nothing
-  is sent. haest-gui puts such a text back into its composer the same way.
+  that comes back unread, even when another terminal sent the same words
+  first. Each comes back in front of what was typed since, a blank line
+  between, the cursor where the human types, in the order the texts were
+  sent however many replies bring them back; nothing is sent. haest-gui
+  puts such a text back into its composer the same way.
+- haest-wire: `GivenBack`, where a front end puts the texts it sent that
+  came back `unread`: in front of the draft, in the order sent, across
+  separate replies, as a byte offset and the text to insert there.
   haest-acp answers a prompt the cancel gave back unread with
   `cancelled`, where it failed with an internal error.
 

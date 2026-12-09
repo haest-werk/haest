@@ -182,14 +182,37 @@ fn lines_typed_while_a_turn_runs_go_back_into_the_composer_at_the_stop() {
 fn text_given_back_goes_into_the_composer_unsent() {
     let mut app = app(40, 10);
     typed(&mut app, "later");
-    app.request(Request::GiveBack("typed before".into()))
-        .unwrap();
+    let text = "typed before".to_owned();
+    app.request(Request::GiveBack { sent: 1, text }).unwrap();
     typed(&mut app, "!");
     let mut line = read(&mut app);
     assert!(line.try_recv().is_err(), "nothing was sent");
     enter(&mut app);
     let back = Typed::Line("typed before\n\nlater!".into());
     assert_eq!(line.try_recv().unwrap(), back);
+}
+
+/// T57 B8: texts given back by replies of their own go into the composer in
+/// the order they were sent, whichever came first, in front of a draft in
+/// more than one byte a character, the caret where the human was in it;
+/// nothing is sent.
+#[test]
+fn texts_given_back_one_by_one_keep_the_order_sent() {
+    for back in [[(1, "ett"), (2, "två")], [(2, "två"), (1, "ett")]] {
+        let mut app = app(40, 10);
+        typed(&mut app, "héj");
+        key(&mut app, KeyCode::Left, KeyModifiers::NONE);
+        for (sent, text) in back {
+            let text = text.to_owned();
+            app.request(Request::GiveBack { sent, text }).unwrap();
+        }
+        typed(&mut app, "!");
+        let mut line = read(&mut app);
+        assert!(line.try_recv().is_err(), "nothing was sent");
+        enter(&mut app);
+        let given = Typed::Line("ett\n\ntvå\n\nhé!j".into());
+        assert_eq!(line.try_recv().unwrap(), given, "{back:?}");
+    }
 }
 
 /// Ctrl+C at the prompt drops the line, as rustyline does; while a turn

@@ -124,14 +124,16 @@ impl Prompt {
         }
     }
 
-    /// `text`, sent from this prompt and given back unread by the
-    /// conversation (the human stopped before a turn read it), back where
-    /// the human types: the next read opens on it, in front of what they
-    /// typed since. Nothing is sent.
-    pub(crate) fn give_back(&self, text: &str) {
+    /// `text`, sent from this prompt as its `sent`th turn (any number that
+    /// grows with each turn sent) and given back unread by the conversation
+    /// (the human stopped before a turn read it), back where the human
+    /// types: the next read opens on it, in front of what they typed since,
+    /// among the texts given back before it in the order they were sent
+    /// ([`GivenBack`](haest::wire::GivenBack)). Nothing is sent.
+    pub(crate) fn give_back(&self, sent: u64, text: &str) {
         match self {
-            Self::Line(prompt) => prompt.give_back(text),
-            Self::Pane(tui) => tui.give_back(text),
+            Self::Line(prompt) => prompt.give_back(sent, text),
+            Self::Pane(tui) => tui.give_back(sent, text),
         }
     }
 

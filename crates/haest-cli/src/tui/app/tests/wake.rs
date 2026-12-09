@@ -6,7 +6,7 @@ use super::*;
 
 /// The prompt withdraws the read `line` waited on.
 fn withdraw(app: &mut App<TestBackend>, line: oneshot::Receiver<Typed>) {
-    app.request(Request::Withdraw(line)).unwrap();
+    app.request(Request::WithdrawRead(line)).unwrap();
     app.draw(Instant::now()).unwrap();
 }
 

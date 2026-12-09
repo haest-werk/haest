@@ -38,11 +38,10 @@ impl<O: Write, E: Write> Renderer<O, E> {
     }
 
     /// The request `request` was answered: the line it sent is no longer
-    /// waited for, whatever it came back as. That line, if it sent one.
+    /// waited for, whatever it came back as.
     #[cfg(any(feature = "daemon", test))]
-    pub(crate) fn replied(&mut self, request: &str) -> Option<String> {
-        let at = self.own.iter().position(|(sent, _)| sent == request)?;
-        self.own.remove(at).map(|(_, line)| line)
+    pub(crate) fn replied(&mut self, request: &str) {
+        self.own.retain(|(sent, _)| sent != request);
     }
 
     /// Whether `input`, entering the conversation, is a line this terminal
