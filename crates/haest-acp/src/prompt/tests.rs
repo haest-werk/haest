@@ -1,4 +1,5 @@
-//! Prompt parsing and cancellation of slash commands (`session/cancel`).
+//! Prompt parsing and cancellation of slash commands (`session/cancel` and
+//! `$/cancel_request`).
 
 use std::sync::{
     Arc,
@@ -15,10 +16,10 @@ use agent_client_protocol::{
     },
 };
 use async_trait::async_trait;
-use futures::stream;
+use futures::{future, stream};
 use haest_core::{
     AssistantMessage, Provider, ProviderEvent, ProviderRequest, ProviderStream, ResolvedModel,
-    StopReason, error::BoxError, fs::MemFs, messages::AssistantPart, provider::ModelError,
+    StopReason, error::BoxError, fs::MemFs, provider::ModelError, testing::text_answer,
 };
 use haest_runtime::{RuntimeInputs, World};
 use haest_settings::Settings;
@@ -57,10 +58,12 @@ fn an_image_is_refused_not_dropped() {
     assert!(text_of(&blocks).is_err());
 }
 
-/// Answers `quick` calls immediately, then blocks until `req.cancel` fires.
+/// Answers `quick` calls immediately, then blocks on `/compact`: either until
+/// `req.cancel` fires (cooperative) or forever (non-cooperative).
 #[derive(Debug)]
 struct BlockOnCompact {
     quick: usize,
+    cooperative: bool,
     calls: AtomicUsize,
     started: Arc<Notify>,
 }
@@ -73,17 +76,19 @@ impl Provider for BlockOnCompact {
     fn stream(&self, req: ProviderRequest) -> ProviderStream {
         let n = self.calls.fetch_add(1, Ordering::SeqCst);
         let started = self.started.clone();
-        let quick = self.quick;
+        let (quick, cooperative) = (self.quick, self.cooperative);
         Box::pin(stream::once(async move {
-            let mut msg = AssistantMessage::start("fake", &req.model);
             if n < quick {
-                msg.content.push(AssistantPart::Text { text: "ok".into() });
-                msg.stop_reason = StopReason::EndTurn;
-            } else {
-                started.notify_one();
-                req.cancel.cancelled().await;
-                msg.stop_reason = StopReason::Aborted;
+                return ProviderEvent::Done(text_answer("ok"));
             }
+            started.notify_one();
+            if cooperative {
+                req.cancel.cancelled().await;
+            } else {
+                future::pending::<()>().await;
+            }
+            let mut msg = AssistantMessage::start("fake", &req.model);
+            msg.stop_reason = StopReason::Aborted;
             ProviderEvent::Done(msg)
         }))
     }
@@ -108,13 +113,14 @@ impl Conversations for FakeHost {
     }
 }
 
-/// T43: `session/cancel` stops a running `/compact` and the prompt answers
-/// `cancelled` promptly instead of waiting for compaction to finish.
-#[tokio::test]
-async fn session_cancel_stops_a_running_compact() {
+/// Open an ACP session with 4 turns in history, start `/compact`, wait for the
+/// blocking model call, then cancel either with `session/cancel` or
+/// `$/cancel_request` and verify the prompt ends promptly as `Cancelled`.
+async fn cancel_compact(cooperative: bool, use_request_cancel: bool) {
     let started = Arc::new(Notify::new());
     let provider = Arc::new(BlockOnCompact {
         quick: 4,
+        cooperative,
         calls: AtomicUsize::new(0),
         started: started.clone(),
     });
@@ -147,16 +153,21 @@ async fn session_cancel_stops_a_running_compact() {
                 vec![ContentBlock::Text(TextContent::new("/compact"))],
             );
             let pending = conn.send_request(compact_req);
-            let cancelled = async {
+            let handle = pending.cancellation_handle();
+            let cancel_it = async {
                 started.notified().await;
-                conn.send_notification(CancelNotification::new(sid))?;
+                if use_request_cancel {
+                    handle.cancel()?;
+                } else {
+                    conn.send_notification(CancelNotification::new(sid))?;
+                }
                 Ok::<(), agent_client_protocol::Error>(())
             };
             let (resp, notify) = tokio::time::timeout(std::time::Duration::from_secs(2), async {
-                tokio::join!(pending.block_task(), cancelled)
+                tokio::join!(pending.block_task(), cancel_it)
             })
             .await
-            .expect("/compact must end promptly after session/cancel");
+            .expect("/compact must end promptly after cancellation");
             notify?;
             let resp = resp?;
             assert_eq!(resp.stop_reason, AcpStop::Cancelled);
@@ -165,4 +176,18 @@ async fn session_cancel_stops_a_running_compact() {
         .await;
     result.unwrap();
     agent_task.await.unwrap().unwrap();
+}
+
+/// T43: `session/cancel` stops a running `/compact` and the prompt answers
+/// `cancelled` promptly instead of waiting for compaction to finish.
+#[tokio::test]
+async fn session_cancel_stops_a_running_compact() {
+    cancel_compact(true, false).await;
+}
+
+/// `$/cancel_request` stops even a non-cooperative `/compact` (whose model
+/// ignores `req.cancel`) without deadlocking the session driver.
+#[tokio::test]
+async fn request_cancel_stops_a_non_cooperative_compact_without_deadlock() {
+    cancel_compact(false, true).await;
 }

@@ -93,13 +93,15 @@ impl<U: Ui + 'static> SlashBackend<U> {
             .session
             .with(move |rt| Box::pin(async move { rt.slash(&text, &heed).await }));
         let outcome = tokio::select! {
-            outcome = command => outcome?,
+            biased;
             () = stop.cancelled() => {
                 self.ui.warn(STOPPED);
                 return Ok(Resolved::Stopped);
             }
+            outcome = command => outcome?,
         };
         if stop.is_cancelled() {
+            self.ui.warn(STOPPED);
             return Ok(Resolved::Stopped);
         }
         Ok(match outcome {
@@ -124,13 +126,15 @@ impl<U: Ui + 'static> SlashBackend<U> {
             return false;
         }
         let answered = tokio::select! {
-            answered = self.session.side_question(question, &[]) => answered,
+            biased;
             () = stop.cancelled() => {
                 self.ui.warn(STOPPED);
                 return true;
             }
+            answered = self.session.side_question(question, &[]) => answered,
         };
         if stop.is_cancelled() {
+            self.ui.warn(STOPPED);
             return true;
         }
         match answered {
@@ -144,14 +148,6 @@ impl<U: Ui + 'static> SlashBackend<U> {
     /// What stops a slash command starting now: the next interrupt.
     fn stop(&self) -> CancellationToken {
         self.running.lock().unwrap().child_token()
-    }
-
-    /// Cancel every slash command started before now, without affecting ones
-    /// started after.
-    fn cancel_commands(&self) {
-        let fresh = CancellationToken::new();
-        let stopped = std::mem::replace(&mut *self.running.lock().unwrap(), fresh);
-        stopped.cancel();
     }
 }
 
@@ -187,7 +183,9 @@ impl<U: Ui + 'static> Backend for SlashBackend<U> {
 
     async fn control(&self, control: Control) -> Result<(), SessionError> {
         if matches!(control, Control::Interrupt) {
-            self.cancel_commands();
+            let fresh = CancellationToken::new();
+            let stopped = std::mem::replace(&mut *self.running.lock().unwrap(), fresh);
+            stopped.cancel();
         }
         Backend::control(&self.session, control).await
     }
@@ -221,7 +219,6 @@ impl<U: Ui + 'static> Backend for SlashBackend<U> {
     }
 
     async fn close(&self) {
-        self.cancel_commands();
         Backend::close(&self.session).await;
     }
 }

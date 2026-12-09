@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use agent_client_protocol::{
     Error, ErrorCode, RequestCancellation,
-    v1::schema::{ContentBlock, EmbeddedResourceResource, PromptResponse},
+    v1::schema::{ContentBlock, EmbeddedResourceResource, PromptResponse, StopReason as AcpStop},
 };
 use haest_core::error::report;
 use haest_session::{Backend, Control, Input, SessionError};
@@ -70,13 +70,17 @@ pub(crate) async fn run(
     cancelled: RequestCancellation,
 ) -> Result<PromptResponse, Error> {
     let text = text_of(blocks)?;
+    if cancelled.is_cancelled() {
+        return Ok(PromptResponse::new(AcpStop::Cancelled));
+    }
     let turn = live.backend.turn(Input::human(text));
     tokio::pin!(turn);
     let ended = tokio::select! {
+        biased;
         ended = &mut turn => ended,
         () = cancelled.cancelled() => {
-            let _ = live.backend.control(Control::Interrupt).await;
-            turn.await
+            let (_, ended) = tokio::join!(live.backend.control(Control::Interrupt), turn);
+            ended
         }
     };
     let outcome = ended.map_err(session_failed)?;
