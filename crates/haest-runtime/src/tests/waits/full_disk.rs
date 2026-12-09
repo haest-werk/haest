@@ -16,8 +16,9 @@ use super::*;
 struct Fills {
     fs: Arc<MemFs>,
     full: Arc<AtomicBool>,
-    /// It fills once a record holding this was appended.
-    fills_after: Option<&'static str>,
+    /// It fills once a record holding all of these was appended (each on
+    /// its own: a record's keys come in either order).
+    fills_after: &'static [&'static str],
     /// A record holding this is lost, though its append says it was
     /// written.
     loses: Option<&'static str>,
@@ -28,7 +29,7 @@ impl Fills {
         Self {
             fs: Arc::new(MemFs::new()),
             full: full.clone(),
-            fills_after: None,
+            fills_after: &[],
             loses: None,
         }
     }
@@ -58,14 +59,13 @@ impl Fs for Fills {
     }
     async fn append(&self, path: &Path, data: &[u8]) -> io::Result<()> {
         self.check()?;
-        let holds = |text: Option<&str>| {
-            text.is_some_and(|text| String::from_utf8_lossy(data).contains(text))
-        };
-        if holds(self.loses) {
+        let record = String::from_utf8_lossy(data);
+        if self.loses.is_some_and(|text| record.contains(text)) {
             return Ok(());
         }
         self.fs.append(path, data).await?;
-        if holds(self.fills_after) {
+        let fills = &self.fills_after;
+        if !fills.is_empty() && fills.iter().all(|text| record.contains(text)) {
             self.full.store(true, Ordering::SeqCst);
         }
         Ok(())
@@ -153,7 +153,7 @@ async fn a_wait_whose_end_cannot_be_written_ends_in_error_still_waiting() {
 async fn a_new_wait_the_input_could_not_end_is_told() {
     let full = Arc::new(AtomicBool::new(false));
     let mut fs = Fills::new(&full);
-    fs.fills_after = Some(r#""event":"again","reason":"the next","wait":"waiting""#);
+    fs.fills_after = &[r#""again""#, r#""wait":"waiting""#];
     let model = waits(json!({"event": "go", "reason": "the go"}));
     let again = json!({"event": "again", "reason": "the next"});
     model.push(tool_answer(&[("w2", "Wait", again)]));
