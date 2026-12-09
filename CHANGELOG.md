@@ -605,7 +605,9 @@ below).
   questions that the stop gave back are said to be unsent.
 - haest-gui: a text the window sent that comes back unread goes back into
   its composer as haest-cli puts it back (`Store::take_given_back`), and
-  `LinkError::Unread` is that reply.
+  `LinkError::Unread` is that reply. `LinkError::NotSent`: a request
+  whose connection did not open, so nothing of it reached the haest; a
+  turn answered so goes back into the composer too.
 - haest-cli: Esc while a turn runs in the TUI stops it as Ctrl+C does,
   and hands back what was typed meanwhile.
 - haest-transport: `reply_result`, what a `reply` says of its request as
@@ -938,9 +940,12 @@ below).
   where it said the turn ended `Aborted`.
 - haest-gui: what the window asks of a haest goes on one connection in
   the order asked, where each request had its own: a stop no longer
-  passes the turn sent before it. Detaching closes that connection. A
-  haest that takes the connection and never says `hello` has each request
-  answered "no answer" once 10 s passed, where it was never answered.
+  passes the turn sent before it. Detaching closes that connection. When
+  the connection does not open (the socket is gone, or the haest says no
+  `hello` in 10 s), the request and every one asked meanwhile are answered
+  at once `LinkError::NotSent`, and a turn's text goes back into the
+  composer with a note saying why, where the turn was refused, its text
+  lost, and a haest that never said `hello` left its request unanswered.
 - haest-tools: an agent's message to another agent (SendMessage) reaches its
   reader in Claude Code's own wrapper, `<agent-message from="scout">` ...
   `</agent-message>`, where it was a `[Message from agent "scout"]` line above

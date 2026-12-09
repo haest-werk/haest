@@ -184,9 +184,20 @@ impl Store {
         let Some(s) = self.sessions.iter_mut().find(|s| s.sid == sid) else {
             return;
         };
-        // The person stopped before a turn read it: its text goes back into
-        // the composer, nothing refused.
-        if let (Tag::Turn { sent, text }, Err(LinkError::Unread { .. })) = (&tag, &result) {
+        // The person stopped before a turn read it, or it never reached the
+        // haest: its text goes back into the composer, nothing refused.
+        if let (
+            Tag::Turn { sent, text },
+            Err(e @ (LinkError::Unread { .. } | LinkError::NotSent { .. })),
+        ) = (&tag, &result)
+        {
+            if let LinkError::NotSent { .. } = e {
+                let said = format!(
+                    "Your message was {}; it is back in the composer.",
+                    report(e)
+                );
+                s.note(NoticeLevel::Warning, said);
+            }
             let back = self.given_back.entry(sid.to_owned()).or_default();
             back.push((*sent, text.clone()));
             return;

@@ -33,7 +33,10 @@ use crate::model::AskId;
 const DISCOVER_EVERY: Duration = Duration::from_millis(1500);
 /// How long a request that is not a turn may take, and how long any
 /// request waits for its haest's connection to open. Shorter under test,
-/// where a haest that never answers is the point.
+/// where a haest that never answers is the point. Not paused time
+/// (`start_paused`): these tests talk to real Unix sockets, and paused time
+/// jumps to the next timer whenever the runtime waits on that IO, so a
+/// fake haest's `hello` would lose to the deadline it is tested against.
 const ANSWER_WAIT: Duration = if cfg!(test) {
     Duration::from_secs(2)
 } else {
@@ -95,6 +98,14 @@ pub enum LinkError {
     #[error("not read: {why}")]
     Unread {
         /// What the haest said.
+        why: String,
+    },
+    /// The request never reached the haest: its connection did not open
+    /// (the socket refused it, or the haest said no `hello` in time), so
+    /// nothing of it was written. A turn's text goes back into the composer.
+    #[error("not sent: {why}")]
+    NotSent {
+        /// Why the connection did not open.
         why: String,
     },
     /// The socket could not be reached, or failed mid-request.

@@ -243,42 +243,91 @@ async fn replies(
     replies
 }
 
-/// Round 3 UI N1: a haest whose socket takes the connection and never says
-/// `hello` (suspended, wedged) gets each request answered once the wait
-/// for its connection ran out, a stop and what follows it included; the
-/// connect was awaited with no deadline and held every request to it.
-#[tokio::test]
-async fn a_haest_that_never_says_hello_answers_each_request_in_time() {
-    let scratch = Scratch::new("mute");
-    let abs = scratch.0.clone();
-    std::fs::create_dir_all(&abs).unwrap();
-    let socket = abs.join("mute-1.sock");
+/// A discovery file for `sid` in `dir` (absolute) naming a socket that
+/// takes connections and never says `hello` (a suspended or wedged
+/// haest), and the task holding them.
+fn mute_haest(dir: &Path, sid: &str) -> tokio::task::JoinHandle<()> {
+    std::fs::create_dir_all(dir).unwrap();
+    let socket = dir.join(format!("{sid}.sock"));
     let discovery = serde_json::json!({
-        "sid": "mute-1", "pid": 1, "startedMs": 1, "access": "command", "socket": socket,
+        "sid": sid, "pid": 1, "startedMs": 1, "access": "command", "socket": socket,
     });
-    std::fs::write(abs.join("mute-1.json"), discovery.to_string()).unwrap();
+    std::fs::write(dir.join(format!("{sid}.json")), discovery.to_string()).unwrap();
     let listener = UnixListener::bind(&socket).unwrap();
-    let server = tokio::spawn(async move {
+    tokio::spawn(async move {
         let mut held = Vec::new();
         while let Ok((stream, _)) = listener.accept().await {
             held.push(stream);
         }
-    });
+    })
+}
+
+/// A turn, as the window sends it.
+fn turn(text: &str, sent: u64) -> (Request, Tag) {
+    let text: String = text.into();
+    (Request::turn(text.clone()), Tag::Turn { sent, text })
+}
+
+/// Round 3 UI N1, round 4 U2 and UI N4: a haest that takes the connection
+/// and never says `hello`: once the wait for its connection runs out, the
+/// turn and the stop queued behind it are both answered, together, "not
+/// sent" (nothing was written), so the turn's text goes back to the
+/// composer. The turn was refused as "no answer" and its text lost, and
+/// each request behind it waited for a connect of its own (k x 10 s).
+#[tokio::test]
+async fn a_haest_that_never_says_hello_answers_every_request_queued_not_sent() {
+    let scratch = Scratch::new("mute");
+    let abs = scratch.0.clone();
+    let server = mute_haest(&abs, "mute-1");
     let (link, events) = Link::start(&tokio::runtime::Handle::current(), abs.clone());
-    for tag in [Tag::Interrupt, Tag::Interrupt] {
-        let request = Request::Control(haest::wire::Control::Interrupt);
-        let sid = "mute-1".to_owned();
-        link.send(Cmd::Send { sid, request, tag });
-    }
-    let got = replies(&events, 2, ANSWER_WAIT * 2).await;
+    let (request, tag) = turn("fix the build", 1);
+    let sid = || "mute-1".to_owned();
+    link.send(Cmd::Send {
+        sid: sid(),
+        request,
+        tag,
+    });
+    let request = Request::Control(haest::wire::Control::Interrupt);
+    let tag = Tag::Interrupt;
+    link.send(Cmd::Send {
+        sid: sid(),
+        request,
+        tag,
+    });
+    let begun = std::time::Instant::now();
+    let got = replies(&events, 2, ANSWER_WAIT * 3).await;
+    let took = begun.elapsed();
     server.abort();
-    for (tag, result) in got {
-        assert_eq!(tag, Tag::Interrupt);
-        assert!(
-            matches!(result, Err(LinkError::NoAnswer { .. })),
-            "{result:?}"
-        );
+    assert!(took < ANSWER_WAIT + Duration::from_secs(1), "{took:?}");
+    assert!(matches!(&got[0].0, Tag::Turn { sent: 1, .. }), "{got:?}");
+    assert_eq!(got[1].0, Tag::Interrupt);
+    for (_, result) in &got {
+        assert!(matches!(result, Err(LinkError::NotSent { .. })), "{got:?}");
     }
+}
+
+/// Round 4 U2: a turn whose haest's socket cannot be reached (it went
+/// away) is answered "not sent", so its text goes back to the composer;
+/// it was refused and the text lost.
+#[tokio::test]
+async fn a_turn_to_a_haest_that_cannot_be_reached_is_not_sent() {
+    let scratch = Scratch::new("gone");
+    let abs = scratch.0.clone();
+    std::fs::create_dir_all(&abs).unwrap();
+    let discovery = serde_json::json!({
+        "sid": "gone-1", "pid": 1, "startedMs": 1, "access": "command",
+        "socket": abs.join("gone-1.sock"),
+    });
+    std::fs::write(abs.join("gone-1.json"), discovery.to_string()).unwrap();
+    let (link, events) = Link::start(&tokio::runtime::Handle::current(), abs.clone());
+    let (request, tag) = turn("fix the build", 1);
+    let sid = "gone-1".to_owned();
+    link.send(Cmd::Send { sid, request, tag });
+    let got = replies(&events, 1, ANSWER_WAIT * 2).await;
+    assert!(
+        matches!(&got[0].1, Err(LinkError::NotSent { .. })),
+        "{got:?}"
+    );
 }
 
 /// Round 3 UI N1: a request that is not a turn and gets no reply is

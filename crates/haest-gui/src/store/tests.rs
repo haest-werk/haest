@@ -112,3 +112,24 @@ fn texts_given_back_survive_a_reconnect_and_go_with_a_detach() {
     store.attach("s1");
     assert_eq!(store.take_given_back(), []);
 }
+
+/// Round 4 U2: a turn that never reached its haest (its connection did
+/// not open) comes back for the composer like one given back unread, and
+/// the person is told why. It was only noted as refused, the text gone
+/// from the composer the window had cleared.
+#[test]
+fn a_turn_that_never_reached_its_haest_comes_back_for_the_composer() {
+    let mut store = store_with_an_ask();
+    let why = "no answer in 10 s".into();
+    turn_replied(&mut store, 1, Err(LinkError::NotSent { why }));
+    assert_eq!(store.take_given_back(), [(1, "typed 1".to_owned())]);
+    let main = store
+        .session("s1")
+        .unwrap()
+        .stream(crate::model::MAIN)
+        .unwrap();
+    let said = (main.items.iter()).any(|i| {
+        matches!(&i.kind, crate::model::ItemKind::Notice { text, .. } if text.contains("not sent"))
+    });
+    assert!(said, "the person is told why");
+}
