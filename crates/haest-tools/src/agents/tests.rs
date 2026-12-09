@@ -23,7 +23,7 @@ use std::time::Duration;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
-use super::{AgentDirectory, AgentError, SubagentCaps};
+use super::{AgentDirectory, AgentError, Sender, SubagentCaps};
 use crate::jobs::tests::until;
 use fake::ActivityGate;
 use support::{ForMain, Rig, call, now, say, spawns};
@@ -276,7 +276,7 @@ async fn a_background_agent_answers_later_as_a_message_and_send_message_reaches_
     let all = r.texts();
     assert!(
         all.iter()
-            .any(|t| t.contains("[Message from agent \"scout\"]") && t.contains("halfway there"))
+            .any(|t| t.contains(&Sender::Agent("scout".into()).frame("halfway there")))
     );
     assert!(
         all.iter()

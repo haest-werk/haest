@@ -32,7 +32,7 @@ impl SubagentHub {
     /// hub.rs says it: to main, to a running subagent, or a reopen.
     pub(super) fn post(&self, message: AgentMessage) -> Result<String, AgentError> {
         let AgentMessage { from, to, text, .. } = &message;
-        let body = format!("{}\n\n{text}", from.header());
+        let body = from.frame(text);
         if to == MAIN_AGENT {
             self.0.parent.submit(body);
             let id = self.id_of(from);

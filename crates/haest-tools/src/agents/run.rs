@@ -111,7 +111,7 @@ You are agent \"{name}\", started by \"{parent}\" for: {description}
 
 Do the task, then end your turn with your COMPLETE answer: your final message is returned to \"{parent}\" verbatim, and nobody else reads your transcript. Nobody will answer questions -- if something is ambiguous, take the sensible reading and say which one you took.
 
-{caps}Messages from other agents arrive as user messages starting with [Message from agent ...]; reach a running agent (or \"main\", the conversation's own agent) with SendMessage."
+{caps}Messages from other agents arrive as user messages wrapped in <agent-message from=\"...\">; reach a running agent (or \"main\", the conversation's own agent) with SendMessage."
     )
 }
 

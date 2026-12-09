@@ -39,9 +39,8 @@ impl SubagentHub {
         let input = SpawnInput {
             description: run.description.clone(),
             prompt: format!(
-                "{}\n\n{}\n\n[Your last turn stopped at a cap; this message starts a new one, under a fresh round of your caps. What stopped it: {}]",
-                message.from.header(),
-                message.text,
+                "{}\n\n[Your last turn stopped at a cap; this message starts a new one, under a fresh round of your caps. What stopped it: {}]",
+                message.from.frame(&message.text),
                 kept.why
             ),
             name: Some(run.me.name.clone()),

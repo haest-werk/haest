@@ -776,6 +776,17 @@ below).
 
 ### Fixes
 
+- haest-tools: an agent's message to another agent (SendMessage) reaches its
+  reader in Claude Code's own wrapper, `<agent-message from="scout">` ...
+  `</agent-message>`, where it was a `[Message from agent "scout"]` line above
+  the text. A host that draws Claude Code's transcript draws it as a message
+  card with no work of its own (claudewerk drew a raw header in the human's
+  bubble). The sender's name is escaped, and a tag that opens or closes the wrapper
+  inside the text is broken, so a message cannot end its wrapper or open one
+  signed by someone else. The person's message keeps its `[Message from X, the person you work
+  for]` line. A subagent's prompt names the wrapper. What the model reads
+  changed; no type or signature did.
+
 - haest-acp and haest-runtime: `session/cancel` (and request cancellation)
   now stops a running `/compact` or any other slash command instead of
   waiting until it finishes, ending the prompt as `cancelled`. `haest-acp`
