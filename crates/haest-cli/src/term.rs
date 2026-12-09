@@ -10,7 +10,10 @@ mod show;
 
 use std::{
     io::{Stderr, Stdout},
-    sync::{Arc, Mutex, PoisonError},
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
     time::Instant,
 };
 
@@ -49,6 +52,8 @@ pub(crate) struct TermUi {
     log: Mutex<AgentLog>,
     /// How far the terminal has shown the stream ([`show()`]).
     shown: watch::Sender<ShownUpTo>,
+    /// How many times the human asked for a stop here ([`Self::stop_asked`]).
+    stops_asked: AtomicU64,
 }
 
 /// How far the terminal has shown the stream ([`show()`]). Declared in this
@@ -85,7 +90,26 @@ impl TermUi {
             lines: HubUi::new(hub),
             log: Mutex::default(),
             shown: watch::Sender::new(ShownUpTo::Through(0)),
+            stops_asked: AtomicU64::new(0),
         }
+    }
+
+    /// The human asked for a stop: a SIGINT reached the watch (Ctrl+C at
+    /// the line prompt's terminal, the pane's Ctrl+C or Esc in a turn),
+    /// whether or not a turn ran, as each one is the session's stop. A line
+    /// they gave the prompt before it and the conversation has not taken
+    /// yet goes back to them unsent. The TUI's pane counts its own stops
+    /// too (`App::typed_back`): it compares them with its reads on its own
+    /// thread, before the signal it raises reaches the watch.
+    pub(crate) fn stop_asked(&self) {
+        self.stops_asked.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// How many stops the human asked for so far ([`Self::stop_asked`]): a
+    /// line read when it said one number is the human's again once it says
+    /// another.
+    pub(crate) fn stops_asked(&self) -> u64 {
+        self.stops_asked.load(Ordering::SeqCst)
     }
 
     /// An approval refused, since nobody could answer it here: a warning in

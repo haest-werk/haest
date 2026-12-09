@@ -6,9 +6,9 @@ use crate::{
     agent::test_support::{Opts, agent_with},
     caps::ConversationCaps,
     ledger::{Ledger, NoLedgerHooks},
-    messages::{AssistantMessage, Message, StopReason, Usage},
+    messages::{Message, Usage},
     side_question::SideQuestionError,
-    testing::{ScriptedProvider, text_answer},
+    testing::{ScriptedProvider, error_answer, text_answer},
 };
 
 /// A ledger with a USD cap of `max_usd` (0: none).
@@ -57,9 +57,7 @@ async fn its_cost_goes_on_the_ledger_and_nothing_else_changes() {
 /// A call that failed was paid for too.
 #[tokio::test]
 async fn a_failed_call_is_charged_too() {
-    let mut failed = AssistantMessage::start("scripted", "m");
-    failed.stop_reason = StopReason::Error;
-    failed.error_message = Some("overloaded".into());
+    let mut failed = error_answer("overloaded");
     failed.usage = cost(0.5);
     let provider = ScriptedProvider::new([failed]);
     let ledger = ledger(0.0);

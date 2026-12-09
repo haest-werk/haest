@@ -22,6 +22,9 @@ use crate::{
     term::TermUi,
 };
 
+/// Said when the stop gave back the answers to the answer's questions.
+const ANSWERS_GIVEN_BACK: &str = "Your answers to the questions were not sent: the stop came first. Type them as your message to send them.";
+
 /// How the conversation at the prompt stopped.
 pub(super) enum Stopped {
     /// The human quit; the session is still held.
@@ -71,8 +74,10 @@ async fn prompting(
     untaken: &mut Option<String>,
 ) -> anyhow::Result<Hold> {
     let mut questions = anvil::questions(session).await?;
+    // The lines given back to the prompt so far ([`handle`]).
+    let mut given = 0;
     let mut go_on = match first {
-        Some(p) => handle(session, ui, &p).await?,
+        Some(p) => handle(session, ui, prompt, &p, ui.stops_asked(), &mut given).await?,
         None => true,
     };
     let mut guard = QuitGuard::default();
@@ -106,7 +111,11 @@ async fn prompting(
                     continue;
                 }
                 Then::Stamps(stamps) => {
-                    send(session, hold, stamps).await?;
+                    // The answers to the questions, not typed text: given
+                    // back, they are not put back, and the human hears so.
+                    if !send(session, hold, stamps).await? {
+                        ui.warn(ANSWERS_GIVEN_BACK);
+                    }
                     continue;
                 }
             }
@@ -126,7 +135,13 @@ async fn prompting(
         let waking = wakes && go_on;
         ui.term.lock().unwrap().set_wakes(waking);
         let hold = (!waking).then_some(hold);
-        let Some(line) = read_or_wake(prompt, ui, waking).await? else {
+        // The human's stops as the read opens: one after it gives the line
+        // back (`handle`). Counted only there: no line is read without it.
+        let stops = std::cell::Cell::default();
+        let opens = || stops.set(ui.stops_asked());
+        let line = read_or_wake(prompt, ui, waking, opens).await;
+        let stops = stops.get();
+        let Some(line) = line? else {
             go_on = true;
             continue;
         };
@@ -151,7 +166,7 @@ async fn prompting(
                 prompt.remember(&line);
                 // What arrived while the prompt was open came first.
                 session.idle().await;
-                let go_on = handle(session, ui, &line).await?;
+                let go_on = handle(session, ui, prompt, &line, stops, &mut given).await?;
                 *untaken = None;
                 go_on
             }

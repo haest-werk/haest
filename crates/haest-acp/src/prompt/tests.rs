@@ -29,6 +29,22 @@ use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 use super::*;
 use crate::{AcpAgent, Conversations, Setup};
 
+/// A prompt the client's cancel gave back unread answers cancelled, as the
+/// spec has a cancelled prompt answer. One no turn could read with no
+/// cancel (its second try also ended before reading it) is an error, as
+/// the session closing is: the client never cancelled it.
+#[test]
+fn only_a_prompt_the_cancel_gave_back_answers_cancelled() {
+    let unread = not_run(SessionError::Unread).map(|r| r.stop_reason);
+    assert_eq!(unread.ok(), Some(AcpStop::Cancelled));
+    let code = |e: SessionError| not_run(e).err().map(|e| e.code);
+    assert_eq!(
+        code(SessionError::Unreadable),
+        Some(ErrorCode::INTERNAL_ERROR)
+    );
+    assert_eq!(code(SessionError::Closed), Some(ErrorCode::INTERNAL_ERROR));
+}
+
 #[test]
 fn a_prompt_is_its_text_its_links_paths_and_its_resources_after() {
     let blocks = vec![
@@ -190,4 +206,77 @@ async fn session_cancel_stops_a_running_compact() {
 #[tokio::test]
 async fn request_cancel_stops_a_non_cooperative_compact_without_deadlock() {
     cancel_compact(false, true).await;
+}
+
+/// Round 6 B1: prompt B is sent while prompt A runs, so it is steered into
+/// A's turn and not read yet; the client cancels A, by `session/cancel` or
+/// by `$/cancel_request`. The session gives B back for that stop, so B
+/// answers `cancelled` too. Cancelled by its request, B answered an
+/// internal error: only `session/cancel` was counted.
+async fn a_prompt_steered_into_a_cancelled_one(use_request_cancel: bool) {
+    let started = Arc::new(Notify::new());
+    let provider = Arc::new(BlockOnCompact {
+        quick: 0,
+        cooperative: true,
+        calls: AtomicUsize::new(0),
+        started: started.clone(),
+    });
+    let (a2c_w, a2c_r) = tokio::io::duplex(1 << 16);
+    let (c2a_w, c2a_r) = tokio::io::duplex(1 << 16);
+    let agent_task = tokio::spawn(AcpAgent::new(FakeHost { provider }, "/w").serve(c2a_r, a2c_w));
+
+    let transport = ByteStreams::new(c2a_w.compat_write(), a2c_r.compat());
+    let result = Client
+        .v1()
+        .connect_with(transport, async move |conn| {
+            conn.send_request(InitializeRequest::new(ProtocolVersion::V1))
+                .block_task()
+                .await?;
+            let opened = conn
+                .send_request(NewSessionRequest::new("/w"))
+                .block_task()
+                .await?;
+            let sid = opened.session_id;
+            let prompt = |text: &str| {
+                let text = ContentBlock::Text(TextContent::new(text));
+                PromptRequest::new(sid.clone(), vec![text])
+            };
+            let a = conn.send_request(prompt("first"));
+            let cancel_a = a.cancellation_handle();
+            started.notified().await;
+            let b = conn.send_request(prompt("second"));
+            // B reaches the session and is steered into A's turn, whose
+            // model call holds until the cancel.
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            if use_request_cancel {
+                cancel_a.cancel()?;
+            } else {
+                conn.send_notification(CancelNotification::new(sid.clone()))?;
+            }
+            let (a, b) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                tokio::join!(a.block_task(), b.block_task())
+            })
+            .await
+            .expect("both prompts end once A is cancelled");
+            assert_eq!(a?.stop_reason, AcpStop::Cancelled, "A");
+            assert_eq!(
+                b?.stop_reason,
+                AcpStop::Cancelled,
+                "B, given back by A's cancel"
+            );
+            Ok(())
+        })
+        .await;
+    result.unwrap();
+    agent_task.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_prompt_steered_into_one_cancelled_by_session_cancel_answers_cancelled() {
+    a_prompt_steered_into_a_cancelled_one(false).await;
+}
+
+#[tokio::test]
+async fn a_prompt_steered_into_one_cancelled_by_its_request_answers_cancelled() {
+    a_prompt_steered_into_a_cancelled_one(true).await;
 }

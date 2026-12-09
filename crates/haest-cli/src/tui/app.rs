@@ -7,6 +7,8 @@ mod asking;
 
 use std::{collections::VecDeque, io, path::PathBuf, time::Instant};
 
+use haest::wire::GivenBack;
+
 use tokio::sync::{mpsc::UnboundedReceiver, oneshot};
 
 pub(super) use self::asking::Asking;
@@ -41,8 +43,13 @@ pub(super) enum Request {
     Read(oneshot::Sender<Typed>),
     /// The read waiting on this receiver is withdrawn (a turn started by
     /// itself, `wake_on_arrival`): keys go on as during any turn, and a
-    /// line it was given that the prompt never took is the next read's.
-    Withdraw(oneshot::Receiver<Typed>),
+    /// line it was given that the prompt never took is the next read's,
+    /// or, the human having stopped since, back in the composer.
+    WithdrawRead(oneshot::Receiver<Typed>),
+    /// Text the conversation gave back unread, sent from this prompt as its
+    /// `sent`th turn: into the composer in the order sent, never run (the
+    /// human stopped first).
+    GiveBack { sent: u64, text: String },
     /// The slash commands Tab completes.
     Commands(Vec<String>),
     /// A line for the history.
@@ -61,6 +68,15 @@ pub(super) struct App<S: Screen> {
     reading: Option<oneshot::Sender<Typed>>,
     /// What was typed while it did not, oldest first.
     pub(super) typed: VecDeque<Typed>,
+    /// How many times the human stopped ([`Self::typed_back`]), and how
+    /// many it was when the prompt last asked to read: a line that read
+    /// was given before a stop since goes back with the lines the stop
+    /// gave back ([`Request::WithdrawRead`]), never to the next read. Not
+    /// `TermUi::stops_asked`: that one counts once the stop's SIGINT
+    /// reaches its watch, after this thread may have handled a withdrawn
+    /// read, so the pane counts its own as it gives the lines back.
+    stops: u64,
+    read_at: u64,
     /// haest exits now: told once the pane has left ([`Handoff::Leave`]).
     leaving: Option<std::sync::mpsc::SyncSender<()>>,
     /// The whole of the last tool output a block cut: what Ctrl+O shows.
@@ -79,6 +95,8 @@ impl<S: Screen> App<S> {
             asking: None,
             reading: None,
             typed: VecDeque::new(),
+            stops: 0,
+            read_at: 0,
             leaving: None,
             cut: None,
         }
@@ -170,16 +188,26 @@ impl<S: Screen> App<S> {
     /// A request from the prompt.
     pub(super) fn request(&mut self, request: Request) -> io::Result<()> {
         match request {
-            Request::Read(tx) => match self.typed.pop_front() {
-                Some(typed) => return self.give(tx, typed),
-                None => self.reading = Some(tx),
-            },
-            Request::Withdraw(mut rx) => {
-                self.reading = None;
-                if let Ok(typed) = rx.try_recv() {
-                    self.typed.push_front(typed);
+            Request::Read(tx) => {
+                self.read_at = self.stops;
+                match self.typed.pop_front() {
+                    Some(typed) => return self.give(tx, typed),
+                    None => self.reading = Some(tx),
                 }
             }
+            Request::WithdrawRead(mut rx) => {
+                self.reading = None;
+                match rx.try_recv() {
+                    // Given before the stop: back where the human types,
+                    // in front of what that stop gave back (typed after).
+                    Ok(Typed::Line(line)) if self.read_at != self.stops => {
+                        self.composer.put_back(&line);
+                    }
+                    Ok(typed) => self.typed.push_front(typed),
+                    Err(_) => {}
+                }
+            }
+            Request::GiveBack { sent, text } => self.composer.give_back(sent, &text),
             Request::Commands(commands) => self.composer.set_commands(commands),
             Request::Remember(line) => self.composer.remember(&line),
             Request::Save(file) => self.composer.save(&file),
@@ -201,6 +229,24 @@ impl<S: Screen> App<S> {
                 Ok(())
             }
         }
+    }
+
+    /// The lines typed while the prompt did not read, never sent, go back
+    /// into the composer, oldest first, in front of what is written now:
+    /// none of them runs. What else waits (a Ctrl+D) stays.
+    pub(super) fn typed_back(&mut self) {
+        self.stops += 1;
+        let mut lines = Vec::new();
+        self.typed.retain(|typed| match typed {
+            Typed::Line(line) => {
+                if !line.trim().is_empty() {
+                    lines.push(line.clone());
+                }
+                false
+            }
+            Typed::Interrupted | Typed::Eof => true,
+        });
+        self.composer.put_back(&lines.join(GivenBack::BETWEEN));
     }
 
     /// `typed` to the prompt waiting on `tx` (the renderer draws a line

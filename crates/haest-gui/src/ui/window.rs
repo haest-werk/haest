@@ -18,6 +18,7 @@ use gpui_component::{
     v_flex,
 };
 use gpui_kit_assets::IconName;
+use haest::wire::GivenBack;
 
 use super::{
     Activity, access_word,
@@ -115,6 +116,8 @@ pub struct MainWindow {
     shown: Option<(String, String, Option<String>)>,
     /// The composer's placeholder now ([`composer_hint`]).
     hint: &'static str,
+    /// Where the texts given back unread go in the composer.
+    given_back: GivenBack,
     _subs: Vec<Subscription>,
 }
 
@@ -130,6 +133,29 @@ fn composer_hint(doing: Activity) -> &'static str {
         Activity::Busy => "Message this haest: it waits until haest is idle",
         Activity::Queued | Activity::Idle => IDLE_HINT,
     }
+}
+
+/// `text`, sent as the `sent`th turn and never run, given back: in front of
+/// what the human writes now, among the texts given back before it in the
+/// order they were sent (`given`), a blank line between each, the caret
+/// (and what is selected) where it was in what they write. Nothing is sent.
+fn put_back(
+    c: &mut TextareaState,
+    given: &mut GivenBack,
+    (sent, text): (u64, &str),
+    window: &mut Window,
+    cx: &mut Context<'_, TextareaState>,
+) {
+    let (at, put) = given.place(&c.value(), sent, text);
+    if put.is_empty() {
+        return;
+    }
+    let (was, reversed) = (c.selected_range(), c.is_selection_reversed());
+    let moved = |end: usize| if end >= at { end + put.len() } else { end };
+    let moved = moved(was.start)..moved(was.end);
+    c.set_selected_range(at..at, cx);
+    c.insert(put, window, cx);
+    c.set_selected_range_with_direction(moved, reversed, cx);
 }
 
 impl std::fmt::Debug for MainWindow {
@@ -216,14 +242,21 @@ impl MainWindow {
             open_approvals,
             shown: None,
             hint: IDLE_HINT,
+            given_back: GivenBack::default(),
             _subs: subs,
         };
         this.sync(window, cx);
         this
     }
 
-    /// Keep the pickers and the composer's hint on the shown session.
+    /// Keep the pickers and the composer's hint on the shown session, and
+    /// put what came back unread into the composer.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let composer = self.composer.clone();
+        for (sent, text) in self.store.update(cx, |s, _| s.take_given_back()) {
+            let given = &mut self.given_back;
+            composer.update(cx, |c, cx| put_back(c, given, (sent, &text), window, cx));
+        }
         let store = self.store.read(cx);
         let Some(s) = store.selected_session() else {
             self.shown = None;
@@ -648,3 +681,6 @@ fn no_session(store: &Store, cx: &App) -> impl IntoElement {
 pub fn approval_panel(store: Entity<Store>, cx: &mut App) -> Entity<ApprovalPanel> {
     cx.new(|cx| ApprovalPanel::new(store, cx))
 }
+
+#[cfg(test)]
+mod tests;

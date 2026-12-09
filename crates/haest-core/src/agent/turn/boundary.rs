@@ -22,6 +22,7 @@ pub(in crate::agent) struct Steering {
 }
 
 impl Agent {
+    /// `text` as a user message, its media attached: in history, then shown.
     pub(in crate::agent) async fn add_user(&mut self, text: &str, t: &mut Turn<'_>) {
         let user = self.user_input(text, &t.cut).await;
         self.land_user(user, None, t);
@@ -47,14 +48,15 @@ impl Agent {
     /// Queued steering, taken once, its media attached, to land with no
     /// await between it and what lands before it. None when nothing is
     /// queued, the person stopped the turn, or the turn is out of time (it
-    /// ends on the cap): the input stays queued for the caller, as it does
+    /// ends on the cap): the input stays queued for the caller, each input
+    /// under its own receipt (the session driver gives it back), as it does
     /// when the step is dropped while the media loads.
     pub(in crate::agent) async fn take_steering(&mut self, t: &mut Turn<'_>) -> Option<Steering> {
         if self.reads_no_steering(t) {
             return None;
         }
         let unread = self.control.take_unread()?;
-        let user = self.user_input(&unread.text, &t.cut).await;
+        let user = self.user_input(&unread.text(), &t.cut).await;
         // A stop or the cap that came while the media loaded: `unread`
         // goes back to the queue.
         (!self.reads_no_steering(t)).then_some(Steering { user, unread })

@@ -20,6 +20,8 @@
 //! read.
 
 mod give_up;
+mod kept;
+mod typed_ahead;
 
 use std::{
     borrow::Cow,
@@ -28,6 +30,7 @@ use std::{
     sync::{Arc, Mutex, mpsc::Sender},
 };
 
+use haest::wire::GivenBack;
 use rustyline::{
     ColorMode, Config, Context, Editor, ExternalPrinter, Helper,
     completion::Completer,
@@ -41,12 +44,14 @@ use tokio::task::JoinError;
 
 use self::give_up::DRAW_AGAIN;
 pub(crate) use self::give_up::GiveUp;
+use self::kept::{Kept, given_back_into, typed_ahead_into};
+use self::typed_ahead::TypedAhead;
 use crate::{
     history,
     markdown::{self, Line, Span, Style},
     modes, palette,
     render::{Above, PROMPT},
-    term::Term,
+    term::{Term, TermUi},
 };
 
 /// rustyline's editor, its prompt in the accent.
@@ -176,8 +181,13 @@ pub(crate) struct LinePrompt {
     added: Mutex<Vec<String>>,
     give_up: Arc<GiveUp>,
     /// The line a read gave way on, and the cursor's byte in it: the next
-    /// read opens on it.
-    kept: Mutex<Option<(String, usize)>>,
+    /// read opens on it. With what came back unread ([`Self::give_back`])
+    /// and what was typed ahead ([`TypedAhead`]).
+    kept: Arc<Kept>,
+    /// Lines typed ahead given back at a Ctrl+C, when asked ([`Self::new`]).
+    _typed_ahead: Option<TypedAhead>,
+    /// Where the texts the conversation gave back unread go in `kept`.
+    given_back: Mutex<GivenBack>,
 }
 
 impl LinePrompt {
@@ -186,7 +196,14 @@ impl LinePrompt {
     /// terminal. rustyline's colors are forced on whatever `NO_COLOR` says:
     /// it calls the highlighter, which a read that gives way needs, only
     /// with them on ([`GiveUp`]); [`Accent`] draws none where none shows.
-    pub(super) fn new(history: Option<&Path>, color: bool) -> rustyline::Result<Self> {
+    /// With `typed_ahead`, lines typed at its terminal while no read is
+    /// open (a turn runs) survive a Ctrl+C there, and the next read opens
+    /// on them, unrun ([`TypedAhead`]); nothing where stdin is no terminal.
+    pub(super) fn new(
+        history: Option<&Path>,
+        color: bool,
+        typed_ahead: Option<Arc<TermUi>>,
+    ) -> rustyline::Result<Self> {
         let give_up = Arc::new(GiveUp::default());
         let config = Config::builder().color_mode(ColorMode::Forced).build();
         let mut editor = LineEditor::with_config(config)?;
@@ -198,13 +215,17 @@ impl LinePrompt {
             let _ = editor.load_history(history);
         }
         let above = above_prompt(&mut editor, give_up.clone());
+        let kept = Arc::<Kept>::default();
+        let typed_ahead = typed_ahead.and_then(|ui| TypedAhead::keep(ui, kept.clone()));
         Ok(Self {
             editor: Arc::new(Mutex::new(editor)),
             above,
             pastes: modes::KeptPastes::new(),
             added: Mutex::default(),
             give_up,
-            kept: Mutex::default(),
+            kept,
+            _typed_ahead: typed_ahead,
+            given_back: Mutex::default(),
         })
     }
 
@@ -292,6 +313,14 @@ impl LinePrompt {
             }
             line => Read::Line(line),
         })
+    }
+
+    /// `text`, sent as the `sent`th turn and given back unread, opens the
+    /// next read: in front of what a read that gave way kept, among the
+    /// texts given back before it in the order sent ([`GivenBack`]), the
+    /// cursor where that left it.
+    pub(super) fn give_back(&self, sent: u64, text: &str) {
+        given_back_into(&self.kept, &self.given_back, sent, text);
     }
 
     /// `line` in the history, for the arrow keys, unless its rules skip it

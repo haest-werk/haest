@@ -197,7 +197,9 @@ async fn steering_whose_event_panics_the_sink_has_landed_once() {
     let (mut agent, _) = agent_with(&p, Opts::default());
     let control = agent.control();
     let mut sink = |ev: LoopEvent| match ev {
-        LoopEvent::Assistant { .. } => control.steer("second"),
+        LoopEvent::Assistant { .. } => {
+            control.steer("second");
+        }
         LoopEvent::User { message } if message.content == "second" => panic!("the sink broke"),
         _ => {}
     };

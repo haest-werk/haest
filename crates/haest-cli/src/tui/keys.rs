@@ -1,6 +1,7 @@
 //! What a key does in the pane. Enter gives the composer's text to the
 //! prompt (or keeps it until the prompt reads, while a turn runs); Ctrl+C
-//! and Ctrl+D mean what they mean at the line prompt; an approval asked
+//! and Ctrl+D mean what they mean at the line prompt, and Esc stops a turn
+//! as Ctrl+C does; an approval asked
 //! takes its answer as the line prompt does, a word and Enter. Ctrl+O
 //! shows the last tool output a block cut, whole, as `/expand` does.
 
@@ -17,8 +18,9 @@ use super::{
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Act {
     Nothing,
-    /// Ctrl+C while a turn or a command runs, or an approval waits: the
-    /// interrupt the terminal sends in line mode (`run.rs` acts on it).
+    /// Ctrl+C while a turn or a command runs, or an approval waits, and Esc
+    /// while a turn or a command runs: the interrupt the terminal sends in
+    /// line mode (`run.rs` acts on it).
     Interrupt,
     /// Ctrl+Z, anywhere: haest stops as it does in line mode, the pane off
     /// the screen meanwhile (`drive.rs`).
@@ -35,10 +37,15 @@ impl<S: Screen> App<S> {
         if ctrl && key.code == KeyCode::Char('z') {
             return Ok(Act::Stop);
         }
+        let stops = ctrl && key.code == KeyCode::Char('c')
+            || key.code == KeyCode::Esc && self.asking.is_none();
+        if stops && self.busy() {
+            // The human stops everything: what they typed meanwhile never
+            // runs, it goes back where they type (T57).
+            self.typed_back();
+            return Ok(Act::Interrupt);
+        }
         if ctrl && key.code == KeyCode::Char('c') {
-            if self.busy() {
-                return Ok(Act::Interrupt);
-            }
             // At the prompt: the line is dropped, as rustyline drops it.
             self.composer.take();
             self.typed(Typed::Interrupted)?;

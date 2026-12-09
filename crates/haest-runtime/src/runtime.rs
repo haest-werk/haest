@@ -26,6 +26,7 @@ use crate::{
     RuntimeHooks, SessionFileError,
     hooks::Compact,
     inbox::InboxQueue,
+    main_input::MainInput,
     mods,
     store::{new_session, record_start},
     world::{kill_jobs, release_jobs},
@@ -200,11 +201,18 @@ impl<U> Runtime<U> {
 
     /// A turn the human started: `text` through the mods' prompt rewrite
     /// (`prompt.submit`), with what the inbox's gate held riding in ahead of
-    /// it ([`InboxQueue::human`]), then [`run`](Self::run).
+    /// it ([`InboxQueue::human`]), then [`run`](Self::run). The rewrite is
+    /// in the busy period too: a stop while a hook has the text keeps it
+    /// from running. With durable turns on, such a stop also ends for good
+    /// the turn it would have gone on with first (one a resumed session
+    /// stopped part way in, or one that waits): that turn begins stopped,
+    /// and a stored run that begins stopped records its end
+    /// ([`AgentControl::busy`](haest_core::AgentControl::busy)).
     pub async fn human_turn(&mut self, text: &str, sink: &mut dyn EventSink) -> TurnOutcome {
+        let _busy = self.agent.control().busy();
         let text = self.mods.rewrite_prompt(text).await;
-        let text = self.inbox.human(&text);
-        self.run(&text, sink).await
+        let input = self.inbox.human_input(&text);
+        self.run_input(input, sink).await
     }
 
     /// The input of the next turn the human did not start (a background job
@@ -248,11 +256,36 @@ impl<U> Runtime<U> {
     ///
     /// With the `durable` setting on (feature `durable`), the turn is a
     /// durable run kept in the session file. A turn a resumed session
-    /// stopped part way in ([`unfinished_turn`](Self::unfinished_turn)) goes
-    /// on first, then `input` runs as a turn of its own (none when it is
-    /// empty).
+    /// stopped part way in ([`unfinished_turn`](Self::unfinished_turn)), or
+    /// one whose wait is over, goes on first, then `input` runs as a turn of
+    /// its own; when that turn waits again, `input` ends that wait and is
+    /// steered into it, as into a turn whose wait is not over. `input` does
+    /// not run when it is empty, when that turn ended aborted, or when the
+    /// human stopped it
+    /// ([`AgentControl::interrupted`](haest_core::AgentControl::interrupted)),
+    /// whatever it ended on; nor when, steered into a turn that waited, that
+    /// turn ended before it read it with no stop (its resume failed, a hook
+    /// ended it, the time cap, the wait's end could not be written). The
+    /// ending returned is then that turn's, and says `input` was never read
+    /// ([`TurnOutcome::input_unread`]): it is the caller's again, nothing
+    /// keeps it.
+    ///
+    /// The whole call is one busy period ([`AgentControl::busy`](haest_core::AgentControl::busy)):
+    /// a stop anywhere in it, between the turn that goes on and `input`'s
+    /// included, keeps `input` from running.
     pub async fn run(&mut self, input: &str, sink: &mut dyn EventSink) -> TurnOutcome {
+        self.run_input(MainInput::own(input), sink).await
+    }
+
+    /// [`run`](Self::run) on `input`: what the gate held for it is the
+    /// gate's again when the turn never read it ([`InboxQueue::give_back`]).
+    pub(crate) async fn run_input(
+        &mut self,
+        input: MainInput,
+        sink: &mut dyn EventSink,
+    ) -> TurnOutcome {
         let control = self.agent.control();
+        let _busy = control.busy();
         let Self {
             agent,
             hooks,
@@ -280,17 +313,24 @@ impl<U> Runtime<U> {
             // A durable run when the `durable` setting is on (a resumed
             // session's unfinished turn first), else a plain one.
             #[cfg(feature = "durable")]
-            let run = crate::durable::main_turn(agent, durable.as_mut(), input, sink);
+            let run = crate::durable::main_turn(agent, durable.as_mut(), &input, sink);
             #[cfg(not(feature = "durable"))]
-            let run = agent.run(input, sink);
+            let text = input.text();
+            #[cfg(not(feature = "durable"))]
+            let run = agent.run(&text, sink);
             tokio::pin!(run);
             loop {
                 tokio::select! {
                     end = &mut run => break end,
-                    Some(text) = inbox.arrival() => control.steer(text),
+                    Some(text) = inbox.arrival() => {
+                        control.steer(text);
+                    }
                 }
             }
         };
+        if end.input_unread {
+            inbox.give_back(input);
+        }
         // The turn that held the calls of the subagents a resume brought
         // back is over: an answer still waiting for one goes to main.
         #[cfg(feature = "durable")]
@@ -432,8 +472,9 @@ impl<U> Runtime<U> {
         self.hooks.store().session_id().to_string()
     }
 
-    /// Main's model from the next model call on, and what a subagent starts
-    /// on from now. The session file records it, so a resume keeps it.
+    /// Main's model from the next model call on, and, unless the
+    /// `subagent_model` setting names one, what a subagent starts on from
+    /// now. The session file records it, so a resume keeps it.
     ///
     /// # Errors
     ///

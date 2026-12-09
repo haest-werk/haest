@@ -3,10 +3,12 @@
 //! and its history file, and slash commands completed with Tab.
 
 mod draw;
+mod given_back;
 
 use std::path::Path;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use haest::wire::GivenBack;
 use rustyline::history::{FileHistory, History, SearchDirection};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -29,6 +31,9 @@ pub(super) struct Composer {
     draft: String,
     /// The slash commands Tab completes, without their `/`.
     commands: Vec<String>,
+    /// Where the texts the conversation gave back unread go, in the order
+    /// they were sent.
+    given_back: GivenBack,
 }
 
 impl Composer {
@@ -46,6 +51,7 @@ impl Composer {
             browsing: None,
             draft: String::new(),
             commands: Vec::new(),
+            given_back: GivenBack::default(),
         }
     }
 

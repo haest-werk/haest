@@ -103,6 +103,20 @@ impl<'s> Turn<'s> {
     }
 }
 
+/// A turn that began stopped ([`AgentControl::busy`](crate::AgentControl::busy):
+/// the person stopped its busy period first): it ends aborted before it
+/// read its input, nothing in history, and says so.
+pub(super) fn stopped_before_input(
+    cancel: CancellationToken,
+    guard: TurnGuard,
+    sink: &mut dyn EventSink,
+    started: Instant,
+) -> TurnOutcome {
+    let mut end = TurnOutcome::new(StopReason::Aborted);
+    end.input_unread = true;
+    Turn::new(cancel, guard, sink).finish(end, started)
+}
+
 /// History grows here only: every message also goes to the persistence hook,
 /// and in a durable run to its journal.
 pub(super) fn append(

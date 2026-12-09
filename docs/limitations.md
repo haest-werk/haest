@@ -199,7 +199,8 @@ Sessions:
   goes on takes its seat again without the caps' check (it counted when it
   started), its time is not fitted again, and its spend hold takes what
   still fits of its budget. A foreground subagent that goes on with no
-  `model` in its call runs on main's model of now; a background one on the
+  `model` in its call runs on `subagent_model` when that is set, else on
+  main's model of now; a background one on the
   model it started on. A host that runs a subagent on deps of its own
   (`MemberRun::deps`) makes it durable only when those deps have a run
   store. A subagent's own subagents (`max_agent_depth` above 1) take the
@@ -582,6 +583,77 @@ Approval asks:
   provider that numbers its calls per answer), the main agent's ask goes
   on a call made for it, titled with its command or its tool, its preview
   in the dialog: never on a call that could be the other agent's.
+
+What the human typed and the stop gives back (Esc, Ctrl+C, `interrupt`),
+and the places it does not reach:
+
+- A line sent into a running turn (`haest attach`, haest-gui, an ACP
+  client's prompt) enters the conversation at the next step's end that no
+  stop cut. Once it is in history it is not given back, though the model
+  may not have answered it yet: a stop that comes after that step's end
+  leaves it there. A step the stop cut lands nothing; a supervisor's stop
+  (`suspend`, a `close`) still lands it, so a durable turn's resume has it
+  in its records.
+- The same holds for a durable turn whose wait is not due yet: what the
+  human typed enters history as the resume replays, before any model
+  call. A stop that came before then gives it back; one after, not.
+- With durable turns on, a resumed turn the human stopped gives back their
+  line, and what the `max_agent_turns` gate held for it stays and runs
+  next: it keeps the "[The human's message:]" label that introduced the
+  line, though the line is gone.
+- A line also comes back with no stop when a durable turn whose wait's
+  end cannot be written to the session file (a full disk) leaves it
+  unread twice: the second try ends before reading it too.
+- Lines given back (`haest attach`, haest-gui, the conversation's own
+  prompt) go in the order they were sent, however many replies bring them
+  back, while what the human types now still starts with them as they
+  were put there. Once the human sent or edited that part, the next one
+  given back starts afresh, in front of it all.
+
+Where what the human typed is still lost, or runs after their stop:
+
+- `haest --bg "first prompt"`: that first prompt has nobody waiting on
+  its turn (`daemon/host.rs`), so a stop before a turn reads it drops it.
+- In one process, Ctrl+C is always the session's stop, but it is told,
+  and a second one quits, only while a turn runs (the stream says so, or
+  the agent's own turn does). In the instant between one of the session's
+  turns and the next, the stop gives back what the human sent that waits,
+  and a turn that is not the human's (an arrival's, another program's
+  input) still runs.
+- At the line prompt, what was typed while a slash command ran is kept at
+  its Ctrl+C by the same watch that stops turns, while the command's own
+  stop gives the prompt back: the prompt can take the terminal first, and
+  then the terminal flushes that input with the signal, or the editor
+  reads it as keys.
+- At the line prompt, there is an instant as each read opens and closes
+  where the prompt holds the terminal and rustyline has not put it in raw
+  mode yet (or has put it back): a Ctrl+C typed then is a signal, and what
+  was typed ahead of it may go either way, as above. A Ctrl+C in the
+  instant after the read opened and before the editor went raw (in the
+  TUI, before the pane heard of the read), or one whose signal reaches
+  haest's watch only after the read opened, also sends back the next
+  line typed, unsent.
+- In the TUI with `wake_on_arrival`, a turn haest starts by itself is
+  drawn a moment before the pane hears that its read was withdrawn
+  (`tui.rs`, `read_until`). A Ctrl+C or Esc in that moment is the
+  prompt's: Ctrl+C drops what the composer holds, and neither key stops
+  the turn.
+- An approval asked at the terminal drops what was typed ahead of it
+  (`ask.rs`, `read_answer`): a key meant for the prompt must not answer
+  the ask. Lines typed during a turn before an ask came are gone once it
+  is asked.
+- The line editor keeps the draft aside while Up shows older lines: when
+  `haest attach` gets a line back while Up shows one, its read gives way
+  and opens again on what Up showed, the line given back in front, and the
+  draft the human was writing is lost. The TUI's composer keeps it.
+- An ACP client's prompt that a cancel gives back unread is answered
+  `cancelled` (haest-acp): ACP has no way to say "unread", and a client
+  that takes `cancelled` as the end of that prompt does not put its text
+  back where it was typed, so the human types it again.
+- A session closed (not stopped) while a `prompt.submit` hook still has
+  the human's line answers that turn's caller `closed`: a close is not the
+  human's stop, so the line is not given back to be put where it was
+  typed.
 
 Elsewhere:
 

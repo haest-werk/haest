@@ -13,11 +13,29 @@ use haest_core::fs::{DirEntry, Fs, FsStat};
 use super::*;
 
 /// A disk that fills up: while `full`, nothing more is written.
-struct Fills(Arc<MemFs>, Arc<AtomicBool>);
+struct Fills {
+    fs: Arc<MemFs>,
+    full: Arc<AtomicBool>,
+    /// It fills once a record holding all of these was appended (each on
+    /// its own: a record's keys come in either order).
+    fills_after: &'static [&'static str],
+    /// A record holding this is lost, though its append says it was
+    /// written.
+    loses: Option<&'static str>,
+}
 
 impl Fills {
+    fn new(full: &Arc<AtomicBool>) -> Self {
+        Self {
+            fs: Arc::new(MemFs::new()),
+            full: full.clone(),
+            fills_after: &[],
+            loses: None,
+        }
+    }
+
     fn check(&self) -> io::Result<()> {
-        if self.1.load(Ordering::SeqCst) {
+        if self.full.load(Ordering::SeqCst) {
             return Err(io::Error::other("No space left on device"));
         }
         Ok(())
@@ -27,40 +45,49 @@ impl Fills {
 #[async_trait]
 impl Fs for Fills {
     async fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
-        self.0.read(path).await
+        self.fs.read(path).await
     }
     async fn stat(&self, path: &Path) -> io::Result<FsStat> {
-        self.0.stat(path).await
+        self.fs.stat(path).await
     }
     async fn read_dir(&self, path: &Path) -> io::Result<Vec<DirEntry>> {
-        self.0.read_dir(path).await
+        self.fs.read_dir(path).await
     }
     async fn write(&self, path: &Path, data: &[u8]) -> io::Result<()> {
         self.check()?;
-        self.0.write(path, data).await
+        self.fs.write(path, data).await
     }
     async fn append(&self, path: &Path, data: &[u8]) -> io::Result<()> {
         self.check()?;
-        self.0.append(path, data).await
+        let record = String::from_utf8_lossy(data);
+        if self.loses.is_some_and(|text| record.contains(text)) {
+            return Ok(());
+        }
+        self.fs.append(path, data).await?;
+        let fills = &self.fills_after;
+        if !fills.is_empty() && fills.iter().all(|text| record.contains(text)) {
+            self.full.store(true, Ordering::SeqCst);
+        }
+        Ok(())
     }
     async fn create_dir(&self, path: &Path) -> io::Result<()> {
-        self.0.create_dir(path).await
+        self.fs.create_dir(path).await
     }
     async fn remove(&self, path: &Path) -> io::Result<()> {
-        self.0.remove(path).await
+        self.fs.remove(path).await
     }
     async fn remove_all(&self, path: &Path) -> io::Result<()> {
-        self.0.remove_all(path).await
+        self.fs.remove_all(path).await
     }
     async fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
-        self.0.rename(from, to).await
+        self.fs.rename(from, to).await
     }
 }
 
 #[tokio::test]
 async fn an_event_that_could_not_be_written_is_refused_and_the_turn_still_waits() {
     let full = Arc::new(AtomicBool::new(false));
-    let fs = Fills(Arc::new(MemFs::new()), full.clone());
+    let fs = Fills::new(&full);
     let model = waits(json!({"event": "go", "reason": "the go"}));
     model.push(text_answer("went"));
     let inputs = RuntimeInputs::new(durable(), World::files(fs)).with_models(model.resolver());
@@ -82,4 +109,146 @@ async fn an_event_that_could_not_be_written_is_refused_and_the_turn_still_waits(
     let end = rt.run(&input, &mut |_: LoopEvent| {}).await;
     assert_eq!(end.stop_reason, StopReason::EndTurn);
     assert!(wait_result(&model.requests()[1]).contains("\"build\":8"));
+}
+
+/// Round 5 N1, round 4 C1(a), with no session: the human types over a turn
+/// that waits for an event while the disk is full. The wait's end cannot
+/// be written, so the turn ends `Error` with the input unread, still
+/// waiting (not woken), and no model call; why starts as the human was
+/// told, for a peer that sees only the end. It went on with the wait
+/// unrecorded and answered its Wait call "waiting".
+#[tokio::test]
+async fn a_wait_whose_end_cannot_be_written_ends_in_error_still_waiting() {
+    let full = Arc::new(AtomicBool::new(false));
+    let fs = Fills::new(&full);
+    let model = waits(json!({"event": "go", "reason": "the go"}));
+    model.push(text_answer("never"));
+    let inputs = RuntimeInputs::new(durable(), World::files(fs)).with_models(model.resolver());
+    let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
+        .await
+        .unwrap();
+    turn_that_waits(&mut rt).await;
+    let asked = model.requests().len();
+
+    full.store(true, Ordering::SeqCst);
+    let end = rt
+        .human_turn("never mind the go", &mut |_: LoopEvent| {})
+        .await;
+    assert_eq!(end.stop_reason, StopReason::Error, "{end:?}");
+    assert!(end.input_unread, "{end:?}");
+    let why = end.error.as_deref().unwrap_or_default();
+    assert!(
+        why.starts_with("The input did not run:"),
+        "a peer sees it: {why}"
+    );
+    assert!(rt.waiting().is_some_and(|w| !w.woken), "it still waits");
+    assert_eq!(model.requests().len(), asked, "no model call");
+}
+
+/// Round 5 N6: a woken turn goes on and waits again, and the disk fills as
+/// that wait is recorded, so the human's input cannot end it. The new wait
+/// is told: the turn ends still waiting on it. "Waiting" was held back for
+/// the input to end that wait, and never said.
+#[tokio::test]
+async fn a_new_wait_the_input_could_not_end_is_told() {
+    let full = Arc::new(AtomicBool::new(false));
+    let mut fs = Fills::new(&full);
+    fs.fills_after = &[r#""again""#, r#""wait":"waiting""#];
+    let model = waits(json!({"event": "go", "reason": "the go"}));
+    let again = json!({"event": "again", "reason": "the next"});
+    model.push(tool_answer(&[("w2", "Wait", again)]));
+    let inputs = RuntimeInputs::new(durable(), World::files(fs)).with_models(model.resolver());
+    let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
+        .await
+        .unwrap();
+    turn_that_waits(&mut rt).await;
+    rt.wake("go", json!({})).await.unwrap();
+
+    let end = rt.human_turn("typed", &mut |_: LoopEvent| {}).await;
+    rt.hooks().flush().await;
+    assert_eq!(end.stop_reason, StopReason::Error, "{end:?}");
+    assert!(end.input_unread, "{end:?}");
+    let waits_for = rt.waiting().and_then(|w| w.event.clone());
+    assert_eq!(waits_for.as_deref(), Some("again"));
+    let said = rt.ui().infos();
+    let told = said
+        .iter()
+        .any(|l| l.starts_with("Waiting") && l.contains("again"));
+    assert!(told, "the new wait is told: {said:?}");
+}
+
+/// Round 5 N8: the human types over a turn that waits, and the wait's end
+/// is lost though its write said it was written. Read back, the records
+/// do not say the wait ended, so it ends nothing, as a write that failed:
+/// the turn ends `Error`, still waiting, its input unread, with no model
+/// call. It went on with the wait unrecorded, as `wake` would not.
+#[tokio::test]
+async fn a_wait_whose_end_is_lost_ends_nothing() {
+    let full = Arc::new(AtomicBool::new(false));
+    let mut fs = Fills::new(&full);
+    fs.loses = Some(r#""wait":"message""#);
+    let model = waits(json!({"event": "go", "reason": "the go"}));
+    model.push(text_answer("never"));
+    let inputs = RuntimeInputs::new(durable(), World::files(fs)).with_models(model.resolver());
+    let mut rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
+        .await
+        .unwrap();
+    turn_that_waits(&mut rt).await;
+    let asked = model.requests().len();
+
+    let end = rt
+        .human_turn("never mind the go", &mut |_: LoopEvent| {})
+        .await;
+    assert_eq!(end.stop_reason, StopReason::Error, "{end:?}");
+    assert!(end.input_unread, "{end:?}");
+    assert!(rt.waiting().is_some_and(|w| !w.woken), "it still waits");
+    assert_eq!(model.requests().len(), asked, "no model call");
+}
+
+/// Round 4 C1: a turn waits for an event, the disk fills up, and the human
+/// types over a session: the wait's end cannot be written. The turn ends
+/// without reading the input, still waiting, and the person's input comes
+/// back unread (`Unread`) with no model call; the session is idle again.
+/// It went on with the wait unrecorded, its Wait call answered "waiting",
+/// the input left unread with no stop, and the session ran it again as the
+/// person's turn, which found the wait not due and did it all again,
+/// forever. Once the disk has room, the same input ends the wait and is read.
+#[cfg(feature = "session")]
+#[tokio::test]
+async fn over_a_session_a_wait_whose_end_cannot_be_written_gives_the_input_back() {
+    use haest_session::{Hub, Input, SessionError, start};
+
+    let full = Arc::new(AtomicBool::new(false));
+    let fs = Fills::new(&full);
+    let model = waits(json!({"event": "go", "reason": "the go"}));
+    model.push(text_answer("read it"));
+    let inputs = RuntimeInputs::new(durable(), World::files(fs)).with_models(model.resolver());
+    let rt = build(inputs, Recorded::default(), Deny, BuildOptions::default())
+        .await
+        .unwrap();
+    let session = start(rt, Hub::new("s"));
+    let end = session.turn(Input::human("wait for go")).await.unwrap();
+    assert_eq!(end.stop_reason, StopReason::Waiting);
+
+    full.store(true, Ordering::SeqCst);
+    let typed = session.turn(Input::human("never mind the go"));
+    let back = tokio::time::timeout(Duration::from_secs(10), typed)
+        .await
+        .expect("the turn ends, the session does not loop");
+    assert!(matches!(back, Err(SessionError::Unreadable)), "{back:?}");
+    assert_eq!(model.requests().len(), 1, "no model call");
+    let waits = session.with(|rt| Box::pin(async move { rt.waiting().is_some() }));
+    assert!(waits.await.unwrap(), "the turn still waits");
+    tokio::time::timeout(Duration::from_secs(10), session.settled())
+        .await
+        .expect("the session settles");
+
+    full.store(false, Ordering::SeqCst);
+    let end = session
+        .turn(Input::human("never mind the go"))
+        .await
+        .unwrap();
+    assert_eq!(end.stop_reason, StopReason::EndTurn, "{end:?}");
+    assert_eq!(model.requests().len(), 2, "the input was read");
+    session.close().await;
 }

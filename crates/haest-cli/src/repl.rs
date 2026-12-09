@@ -37,42 +37,29 @@
 
 mod converse;
 mod ended;
+mod handle;
 mod quit;
 mod theme;
 
 use std::sync::Arc;
 
 use haest::{
-    runtime::{Sandbox, Slash, Ui},
-    session::{Hold, Input, SessionError},
+    runtime::{Sandbox, Ui},
+    session::{Hold, SessionError},
 };
 use tokio::{sync::watch, task::JoinHandle};
-use tokio_util::sync::CancellationToken;
 
 use self::{
     converse::{Stopped, converse},
     ended::{after_the_end, say_the_end},
+    handle::{handle, send},
 };
 use crate::{
     prompt::Prompt,
     render::{Mascot, Welcome},
-    run::{self, Session},
+    run::Session,
     term::{Runtime, TermUi},
 };
-
-/// `text` as the human's turn, after the turns that waited: it is queued
-/// while `hold` still holds, then the hold goes, and this returns once the
-/// turn ends or the gate refused it (either way the prompt is back).
-///
-/// # Errors
-///
-/// [`SessionError::Closed`], when the conversation ended.
-async fn send(session: &Session, hold: Hold, text: String) -> Result<(), SessionError> {
-    let turn = session.send_input(Input::human(text))?;
-    drop(hold);
-    let _ = turn.await;
-    Ok(())
-}
 
 /// The terminal's own command: it shows what this terminal drew, so the
 /// conversation never hears of it.
@@ -81,53 +68,19 @@ const EXPAND: &str = "expand";
 /// What `/help` adds of this terminal's own.
 const TERMINAL_HELP: &str = "In this terminal: /expand shows the last tool output it cut short, whole (Ctrl+O in the TUI); /theme picks the colors haest draws in, each shown on the spot.";
 
-/// One line the human typed: a slash command runs on the conversation; text
-/// goes as the human's turn, after the turns that waited. False = quit.
-/// Ctrl+C gives up a command that does not end (a mod's that never answers).
-async fn handle(session: &Session, ui: &TermUi, line: &str) -> anyhow::Result<bool> {
-    if line.trim().strip_prefix('/') == Some(EXPAND) {
-        ui.term.lock().unwrap().expand();
-        return Ok(true);
-    }
-    if let Some(name) = theme::command(line) {
-        theme::theme(session, ui, name).await?;
-        return Ok(true);
-    }
-    let help = line.trim() == "/help";
-    // Held, so the line is queued before a turn could start that it would
-    // be steered into.
-    let hold = session.hold().await?;
-    let line = line.to_string();
-    let cancel = CancellationToken::new();
-    let stop = cancel.clone();
-    let resolved = session.with(move |rt| Box::pin(async move { rt.slash(&line, &stop).await }));
-    let Some(outcome) = run::unless_interrupted(&cancel, resolved).await else {
-        ui.warn("Stopped the command.");
-        return Ok(true);
-    };
-    let outcome = outcome?;
-    if help {
-        ui.info(TERMINAL_HELP);
-    }
-    match outcome {
-        Slash::Send(text) => {
-            send(session, hold, text).await?;
-            Ok(true)
-        }
-        Slash::Exit => Ok(false),
-        // Done, or an outcome newer than this host: the prompt is back.
-        _ => Ok(true),
-    }
-}
-
 /// The next line at `prompt`, which opens once the terminal has drawn what
 /// the stream holds (the turn that ended, with the line that ends it, and
 /// what was said since): under it, never among it. The terminal is the
 /// prompt's meanwhile (an approval ask waits for it to return), and a line
-/// printed now lands above it.
-async fn read(prompt: &Prompt, ui: &TermUi) -> anyhow::Result<rustyline::Result<String>> {
+/// printed now lands above it. `opens` runs as the read opens
+/// ([`Prompt::read_until`]).
+async fn read(
+    prompt: &Prompt,
+    ui: &TermUi,
+    opens: impl FnOnce(),
+) -> anyhow::Result<rustyline::Result<String>> {
     ui.shown_so_far().await;
-    prompt.read(&ui.term, ui.reader.stdin()).await
+    prompt.read(&ui.term, ui.reader.stdin(), opens).await
 }
 
 /// [`read`], or None once the prompt gives way, when it `wakes`: a turn of
@@ -137,9 +90,10 @@ async fn read_or_wake(
     prompt: &Prompt,
     ui: &TermUi,
     wakes: bool,
+    opens: impl FnOnce(),
 ) -> anyhow::Result<Option<rustyline::Result<String>>> {
     if !wakes {
-        return read(prompt, ui).await.map(Some);
+        return read(prompt, ui, opens).await.map(Some);
     }
     ui.shown_so_far().await;
     let mut runs = ui.term.lock().unwrap().turn_runs();
@@ -150,7 +104,7 @@ async fn read_or_wake(
         }
     };
     prompt
-        .read_until(&ui.term, ui.reader.stdin(), gives_way)
+        .read_until(&ui.term, ui.reader.stdin(), gives_way, opens)
         .await
 }
 
@@ -249,7 +203,7 @@ pub(crate) async fn repl(
         Err(SessionError::Closed) => None,
         Err(e) => return Err(e.into()),
     };
-    let prompt = Prompt::open(&ui.term, history.as_deref(), pane)?;
+    let prompt = Prompt::open(&ui.term, history.as_deref(), pane, Some(ui.clone()))?;
     let wakes = wake_on_arrival && prompt.gives_way();
     if matches!(prompt, Prompt::Pane(_)) {
         prompt.commands(commands(session).await);
@@ -274,3 +228,6 @@ pub(crate) async fn repl(
     prompt.close().await;
     quit
 }
+
+#[cfg(test)]
+mod tests;

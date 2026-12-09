@@ -14,7 +14,7 @@ use crate::{
     ledger::{Ledger, NoLedgerHooks},
     messages::{AssistantMessage, Message, StopReason},
     provider::{Provider, ProviderRequest, ProviderStream, ResolvedModel},
-    testing::{ScriptedProvider, text_answer},
+    testing::{ScriptedProvider, error_answer, text_answer},
 };
 
 /// $2 in, $0.10 a read, $2.50 a 5m write, $4 a 1h write: a read is 1/25 of
@@ -125,9 +125,7 @@ async fn a_pre_warm_resends_the_last_request_and_leaves_history_alone() {
 #[tokio::test]
 async fn a_failed_pre_warm_is_still_booked() {
     let ledger = Ledger::new(ConversationCaps::default(), NoLedgerHooks);
-    let mut failed = AssistantMessage::start("scripted", "m1");
-    failed.stop_reason = StopReason::Error;
-    failed.error_message = Some("overloaded".into());
+    let mut failed = error_answer("overloaded");
     failed.usage.cost_usd = Some(0.02);
     let p = ScriptedProvider::new([text_answer("hi"), failed]);
     let opts = Opts {

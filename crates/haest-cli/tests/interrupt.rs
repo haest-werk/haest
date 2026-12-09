@@ -1,8 +1,11 @@
-//! Ctrl+C on the `haest` binary: while no turn runs, and a supervisor's
+//! Ctrl+C on the `haest` binary: while no turn runs, while one runs at the
+//! line prompt with lines typed ahead (`typed_ahead`), and a supervisor's
 //! SIGINT to a durable run. And the signals that end haest, which end the
 //! tools it runs too.
 
 mod support;
+#[path = "interrupt/typed_ahead.rs"]
+mod typed_ahead;
 
 use std::{
     fs::File,

@@ -8,7 +8,7 @@ use haest_mods::__private::anvil::{claims_an_answer, unframed};
 use haest_tools::{AgentTurnGate, Inbox};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-use crate::RuntimeHooks;
+use crate::{RuntimeHooks, main_input::MainInput};
 
 /// The sending end the jobs and the subagent hub hold: queues, and tells the human.
 ///
@@ -120,13 +120,23 @@ impl InboxQueue {
     /// model that is what they entered: what was held follows the frame,
     /// under its own label (the spec's section 8.1).
     pub fn human(&mut self, text: &str) -> String {
-        if unframed(text).is_none() {
-            return self.gate.human(text);
-        }
-        match self.gate.take_held() {
-            Some(held) => format!("{text}\n\n{held}"),
-            None => text.to_owned(),
-        }
+        self.human_input(text).text()
+    }
+
+    /// [`human`](Self::human) as its parts: `text`, the human's own, and
+    /// what the gate held under its label, each on its own. A turn that
+    /// does not read it hands what was held back ([`give_back`](Self::give_back))
+    /// and leaves the human's text to the caller.
+    pub(crate) fn human_input(&mut self, text: &str) -> MainInput {
+        let framed = unframed(text).is_some();
+        MainInput::human(text, self.gate.take_for_human(), framed)
+    }
+
+    /// What the gate held for a human's turn that never read its input,
+    /// held again as it was ([`AgentTurnGate::give_back`]): it rides in
+    /// with the human's next turn, and the count of turns in a row goes on.
+    pub(crate) fn give_back(&mut self, input: MainInput) {
+        self.gate.give_back(input.held());
     }
 
     /// A turn the human did not start: the text to run it with, or None
@@ -201,7 +211,7 @@ impl InboxQueue {
 
     /// What the gate holds until the human posts
     /// ([`AgentTurnGate::held`]): it runs with their next turn.
-    #[cfg(feature = "session")]
+    #[cfg(any(feature = "session", all(test, feature = "durable")))]
     pub(crate) fn held(&self) -> usize {
         self.gate.held()
     }

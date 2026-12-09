@@ -186,7 +186,10 @@ impl<D: Driven> SessionHandle<D> {
     /// # Errors
     ///
     /// [`SessionError::Closed`]; [`SessionError::Held`] when the turn gate
-    /// held it.
+    /// held it; [`SessionError::Unread`] when a person's input is given back
+    /// because the person stopped before a turn read it, and
+    /// [`SessionError::Unreadable`] when its second try also ended before
+    /// reading it (a wait whose end could not be written).
     pub async fn turn(&self, input: Input) -> Result<TurnOutcome, SessionError> {
         self.send_input(input)?.await
     }

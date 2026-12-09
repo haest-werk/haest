@@ -83,11 +83,30 @@ pub(crate) async fn run(
             ended
         }
     };
-    let outcome = ended.map_err(session_failed)?;
+    // Told first, an unread input's reason line too ("The input did not
+    // run: ..."), however the turn ended.
     live.told().await;
+    let outcome = match ended {
+        Ok(outcome) => outcome,
+        Err(e) => return not_run(e),
+    };
     match stop_reason(outcome.stop_reason, outcome.limit.as_ref()) {
         Some(reason) => Ok(PromptResponse::new(reason)),
         None => Err(turn_failed(outcome)),
+    }
+}
+
+/// The answer to a prompt the session did not run. One the client's
+/// cancel gave back unread ([`SessionError::Unread`]: the cancel stopped
+/// the turn before it read it, by this request or any other) answers
+/// cancelled, as the spec has a cancelled prompt answer; putting its text
+/// back in the editor's box is the editor's to do. One no turn could read
+/// with no cancel ([`SessionError::Unreadable`]) is an error, as any other
+/// refusal is.
+fn not_run(e: SessionError) -> Result<PromptResponse, Error> {
+    match e {
+        SessionError::Unread => Ok(PromptResponse::new(AcpStop::Cancelled)),
+        e => Err(session_failed(e)),
     }
 }
 

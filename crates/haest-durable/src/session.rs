@@ -11,8 +11,9 @@ use haest_core::{
 use crate::{SessionRunStore, Waiting};
 
 /// One conversation's durable turns: the [`SessionRunStore`] over its
-/// session file, the key each turn runs under (`<session id>/<n>`, the
-/// file's n-th durable turn), and the run a resume goes on with.
+/// session file, the key each turn runs under (`<session id>/<n>`, one
+/// more than the highest the file names), and the run a resume goes on
+/// with.
 ///
 /// A host runs each turn with
 /// [`Agent::run_durable`](haest_core::Agent::run_durable) under
@@ -46,7 +47,7 @@ use crate::{SessionRunStore, Waiting};
 pub struct DurableSession {
     store: SessionRunStore,
     session_id: String,
-    /// The durable turns the file holds: the next one's index is one more.
+    /// The highest turn number taken: the next one's is one more.
     turns: u64,
     unfinished: Option<RunKey>,
     waiting: Option<Waiting>,
@@ -162,10 +163,53 @@ impl DurableSession {
     }
 }
 
-/// How many `run` records `text` holds.
+/// The highest turn number the `run` records in `text` name (a key's last
+/// part, `<session id>/<n>`): the next key takes the one after it. A key
+/// taken and never written (a turn that never began) leaves a gap, never a
+/// later key that names a run the file holds.
 fn turns_in(text: &str) -> u64 {
+    let number = |key: &RunKey| key.as_str().rsplit_once('/')?.1.parse::<u64>().ok();
     text.split('\n')
         .filter(|line| line.contains("\"run\""))
-        .filter(|line| matches!(serde_json::from_str(line), Ok(SessionRecord::Run { .. })))
-        .count() as u64
+        .filter_map(|line| match serde_json::from_str(line) {
+            Ok(SessionRecord::Run { key, .. }) => number(&key),
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{path::Path, sync::Arc};
+
+    use haest_core::{
+        MemFs,
+        session::{JsonlSessionFile, SessionSink},
+    };
+
+    use super::*;
+
+    /// T57 round 3 N1: a key taken and never written (a turn that never
+    /// began) leaves a gap in the file's numbering; the next process's key
+    /// comes after the highest the file names, never one it already holds.
+    #[tokio::test]
+    async fn the_next_key_comes_after_the_highest_in_the_file() {
+        let fs = FsRef::new(MemFs::new());
+        let file = Arc::new(JsonlSessionFile::new(fs.clone(), "/data", "s1").unwrap());
+        file.create("s1", Path::new("/p"), 0).await.unwrap();
+        for n in [1, 3] {
+            file.append(&SessionRecord::Run {
+                t: n,
+                key: RunKey::new(format!("s1/{n}")),
+                input_hash: "0f".into(),
+                base: 0,
+            });
+        }
+        file.flush().await.unwrap();
+        let mut durable = DurableSession::open(fs, file.path(), file.clone(), "s1")
+            .await
+            .unwrap();
+        assert_eq!(durable.next_key().as_str(), "s1/4");
+    }
 }

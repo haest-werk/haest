@@ -7,7 +7,8 @@ use std::{path::Path, sync::Arc};
 
 use haest_code::StopCodeTool;
 use haest_core::{
-    Agent, AgentDeps, AgentOptions, ChildEnv, SharedDeps, ThinkingDisplay, Tools, WorkspaceRef,
+    Agent, AgentDeps, AgentOptions, ChildEnv, ModelResolverRef, ResolvedModel, SharedDeps,
+    ThinkingDisplay, Tools, WorkspaceRef,
     deferred_tools::ToolDeferral,
     fs::FsRef,
     ledger::Ledger,
@@ -19,6 +20,7 @@ use haest_core::{
 };
 use haest_mods::{ApprovalGate, ModSystemPrompt, ModTools, Prompter};
 use haest_providers::{CatalogFacts, ProviderRegistry};
+use haest_settings::Settings;
 
 use crate::{
     BuildError, BuildOptions, Runtime, RuntimeHooks, RuntimeInputs, Ui,
@@ -83,6 +85,27 @@ fn task_board(hooks: &RuntimeHooks) -> TaskBoard {
     })
 }
 
+/// `model`, the one the conversation starts on, resolved; with subagents on,
+/// the `subagent_model` setting's is resolved too. A provider haest does not
+/// know or a key it is not handed fails the build here, before anything
+/// starts, never as every Agent call's error. A model id the provider does
+/// not have only fails at its first call, as `model`'s does.
+fn start_models(
+    models: &ModelResolverRef,
+    model: &str,
+    s: &Settings,
+) -> Result<ResolvedModel, BuildError> {
+    let resolved = models.resolve(model)?;
+    if s.agents
+        && let Some(spec) = &s.subagent_model_spec
+        && let Err(source) = models.resolve(spec)
+    {
+        let spec = spec.clone();
+        return Err(BuildError::SubagentModel { spec, source });
+    }
+    Ok(resolved)
+}
+
 /// Build the whole conversation from what the host hands in, behind `ui`;
 /// `prompter` answers the approval mod's asks.
 ///
@@ -122,6 +145,8 @@ fn task_board(hooks: &RuntimeHooks) -> TaskBoard {
 ///   its file cannot be created;
 /// - [`Model`](BuildError::Model): the model it would start on cannot be
 ///   used: a malformed spec, an unknown provider, no key for it;
+/// - [`SubagentModel`](BuildError::SubagentModel): with `agents` on, the
+///   `subagent_model` setting's model cannot be used, for the same reasons;
 /// - [`Workspace`](BuildError::Workspace): `workspace = real` in a
 ///   [`World::files`], a spill dir that cannot be made, a sandbox that fails
 ///   to open.
@@ -179,7 +204,7 @@ where
             None => registry.into(),
         }
     });
-    let resolved = models.resolve(&model)?;
+    let resolved = start_models(&models, &model, &settings)?;
     // A summary asked for where the model shows none without an effort
     // (D81): said once, as the conversation starts, unless the host says
     // nobody asked for it by name (D89).

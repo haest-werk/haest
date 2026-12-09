@@ -9,7 +9,7 @@ use std::{
     collections::HashMap,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Instant,
 };
@@ -20,7 +20,7 @@ use haest::{
     mods::{ApprovalAnswer, ApprovalRequest},
     session::{Body, Frame},
     transport::{TransportError, UnixPeer},
-    wire::{Answer, ApprovalAsk, Level, Outbound, Request},
+    wire::{Answer, ApprovalAsk, Level, Outbound, Reply, Request, UNREAD},
 };
 use tokio::sync::{mpsc, watch};
 use tokio_util::sync::{CancellationToken, DropGuard};
@@ -29,6 +29,8 @@ use super::{
     first::{Catching, Taken},
     view::{Shown, View},
 };
+#[cfg(doc)]
+use crate::render::Renderer;
 use crate::{
     mods,
     term::{Answering, Reader, Term},
@@ -53,6 +55,64 @@ pub(super) struct Following {
     /// Cancelled as the terminal detaches on a second Ctrl+C: every ask
     /// asked here stops then, giving the terminal back.
     pub(super) detaching: CancellationToken,
+    /// The lines this terminal sent, and those the session gave back
+    /// unread.
+    pub(super) unread: Arc<Unread>,
+}
+
+/// The lines this terminal sent as turns, and those the session gave back
+/// unread (`unread`: no turn read them, the person having stopped first or
+/// a second try also having ended before reading them), for the
+/// prompt to put back where the human types. Only the terminal that sent a
+/// line gets it back: a reply goes to its sender alone.
+#[derive(Default)]
+pub(super) struct Unread {
+    /// The line each request sent, by the request's id, until its reply,
+    /// with its place in the order sent. Its own copy: the terminal's
+    /// ([`Renderer::sent`]) only says which input not to write again, and
+    /// an input with the same text (another terminal's, or a slash
+    /// command's that no line claims) ends it.
+    sent: Mutex<HashMap<String, (u64, String)>>,
+    /// How many lines were sent: the next one's place in the order sent.
+    count: AtomicU64,
+    /// The lines given back, each with its place in the order sent.
+    lines: Mutex<Vec<(u64, String)>>,
+    came: tokio::sync::Notify,
+}
+
+impl Unread {
+    /// Request `request` sent `line` as a turn.
+    fn sent(&self, request: &str, line: String) {
+        let at = self.count.fetch_add(1, Ordering::Relaxed);
+        self.sent
+            .lock()
+            .unwrap()
+            .insert(request.to_owned(), (at, line));
+    }
+
+    /// `reply` came: the line its request sent is no longer waited for,
+    /// and one refused `unread` is given back.
+    fn replied(&self, reply: &Reply) {
+        let line = self.sent.lock().unwrap().remove(&reply.id);
+        let unread = !reply.ok && reply.code.as_deref() == Some(UNREAD);
+        if let (true, Some(sent)) = (unread, line) {
+            self.lines.lock().unwrap().push(sent);
+            self.came.notify_one();
+        }
+    }
+
+    /// Resolves once a line came back since this was last awaited.
+    pub(super) async fn came(&self) {
+        self.came.notified().await;
+    }
+
+    /// The lines that came back since the last take, each with its
+    /// request's id (its place in the order sent), in the order sent.
+    pub(super) fn take(&self) -> Vec<(u64, String)> {
+        let mut lines = std::mem::take(&mut *self.lines.lock().unwrap());
+        lines.sort_by_key(|(id, _)| *id);
+        lines
+    }
 }
 
 impl Following {
@@ -96,6 +156,7 @@ impl Following {
                             break true;
                         };
                         if let Some(line) = typed {
+                            self.unread.sent(&id, line.clone());
                             self.term.lock().unwrap().sent(id, line);
                         }
                     }
@@ -146,11 +207,15 @@ impl Following {
 
     /// One frame, as [`View::frame`] says, shown now. A reply ends the wait
     /// for the line its request sent
-    /// ([`Renderer::replied`](crate::render::Renderer::replied)); an
-    /// approval ask is asked here until it closes.
+    /// ([`Renderer::replied`](crate::render::Renderer::replied)), and one
+    /// refused `unread` gives that line back to the prompt; an approval ask
+    /// is asked here until it closes.
     fn show(&mut self, frame: &Frame) {
         match &frame.body {
-            Body::Wire(Outbound::Reply(reply)) => self.term.lock().unwrap().replied(&reply.id),
+            Body::Wire(Outbound::Reply(reply)) => {
+                self.term.lock().unwrap().replied(&reply.id);
+                self.unread.replied(reply);
+            }
             Body::Wire(Outbound::ApprovalAsk(a)) => self.ask(frame, a),
             Body::Wire(
                 Outbound::ApprovalAnswered { ask, .. } | Outbound::ApprovalWithdrawn { ask },
@@ -250,3 +315,6 @@ fn wire(answer: ApprovalAnswer) -> Answer {
         _ => Answer::Deny,
     }
 }
+
+#[cfg(test)]
+mod tests;

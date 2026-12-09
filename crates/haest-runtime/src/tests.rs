@@ -354,6 +354,7 @@ mod side_question;
 mod slash;
 #[cfg(feature = "session")]
 mod slash_backend;
+mod subagent_model;
 #[cfg(feature = "session")]
 mod tasks_wire;
 mod thinking;

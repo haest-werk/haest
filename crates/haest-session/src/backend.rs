@@ -9,7 +9,7 @@ use haest_core::{
 };
 use haest_wire::{
     Answer, CLOSED, INVALID_REQUEST, Inventory, MODEL_ERROR, NO_ANSWER, NO_MODEL, OTHER_SESSION,
-    OVER_BUDGET, Origin, RETRY_LATER, Snapshot, TURN_OPEN, UNKNOWN_MESSAGE,
+    OVER_BUDGET, Origin, RETRY_LATER, Snapshot, TURN_OPEN, UNKNOWN_MESSAGE, UNREAD,
 };
 
 use crate::Subscription;
@@ -196,6 +196,18 @@ pub enum SessionError {
     /// person. It rides in with the next one.
     #[error("held until a person writes: too many turns in a row started without one")]
     Held,
+    /// A person's input no turn read, given back: the person stopped
+    /// ([`Control::Interrupt`]) the turn it was for, or the one it was
+    /// steered into, first. None of it runs, and the session keeps no copy:
+    /// its sender puts it back where it was typed.
+    #[error("not run: the turn was stopped before it read this input")]
+    Unread,
+    /// A person's input no turn could read, given back: a turn left it
+    /// unread with no stop, and its second try also ended before reading it
+    /// (a wait whose end could not be written). As [`Unread`](Self::Unread),
+    /// none of it runs and its sender puts it back; nobody stopped it.
+    #[error("not run: a second try also ended before reading this input")]
+    Unreadable,
     /// EXPERIMENTAL: an event came while a turn runs
     /// ([`Control::Wake`]): nothing waits for one until
     /// the turn has ended, so it is refused at once, never kept and
@@ -249,6 +261,8 @@ impl SessionError {
 
     /// The refusal's code on the wire, for a program: [`RETRY_LATER`] for
     /// [`TurnRuns`](Self::TurnRuns), [`CLOSED`] for [`Closed`](Self::Closed),
+    /// [`UNREAD`] for [`Unread`](Self::Unread) and
+    /// [`Unreadable`](Self::Unreadable),
     /// and a side question's by why it has no answer ([`INVALID_REQUEST`]
     /// for an empty one, [`OVER_BUDGET`], [`NO_MODEL`], [`MODEL_ERROR`],
     /// [`NO_ANSWER`], and [`CLOSED`] when it was cancelled, which a session
@@ -260,6 +274,7 @@ impl SessionError {
         match self {
             Self::TurnRuns => Some(RETRY_LATER),
             Self::Closed => Some(CLOSED),
+            Self::Unread | Self::Unreadable => Some(UNREAD),
             Self::Rewind(why) => match why {
                 RewindError::UnknownMessage { .. } => Some(UNKNOWN_MESSAGE),
                 RewindError::OtherSession { .. } => Some(OTHER_SESSION),
@@ -315,7 +330,8 @@ pub trait Backend: Send + Sync {
     /// # Errors
     ///
     /// [`SessionError::Closed`]; [`SessionError::Held`] when the turn gate
-    /// held it.
+    /// held it; [`SessionError::Unread`] when a person's input is given back,
+    /// the person having stopped the turn before it read it.
     async fn turn(&self, input: Input) -> Result<TurnOutcome, SessionError>;
 
     /// Change the conversation. [`Control::Interrupt`] acts at once, as do

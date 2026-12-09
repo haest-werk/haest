@@ -346,14 +346,20 @@ pub(crate) fn words(screen: &str) -> Vec<&str> {
 /// The terminal `end` reads keys a line at a time and echoes them, as a
 /// shell leaves it.
 pub(crate) fn keys_cooked(end: &OwnedFd) -> bool {
+    let cooked = libc::ICANON | libc::ECHO;
+    modes(end).c_lflag & cooked == cooked
+}
+
+/// The modes of the terminal `end` is open on now.
+pub(crate) fn modes(end: &OwnedFd) -> libc::termios {
     let mut termios = std::mem::MaybeUninit::<libc::termios>::uninit();
-    #[expect(unsafe_code, reason = "tcgetattr(3): how the terminal reads keys now")]
+    #[expect(unsafe_code, reason = "tcgetattr(3): the terminal's modes now")]
     // SAFETY: a valid descriptor and room for one termios.
     let read = unsafe { libc::tcgetattr(end.as_raw_fd(), termios.as_mut_ptr()) };
     assert_eq!(read, 0, "{}", std::io::Error::last_os_error());
     #[expect(unsafe_code, reason = "tcgetattr filled it")]
     // SAFETY: tcgetattr succeeded, so every field is set.
-    let termios = unsafe { termios.assume_init() };
-    let cooked = libc::ICANON | libc::ECHO;
-    termios.c_lflag & cooked == cooked
+    unsafe {
+        termios.assume_init()
+    }
 }

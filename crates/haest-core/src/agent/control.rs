@@ -10,6 +10,12 @@ use std::{
 
 use tokio_util::sync::CancellationToken;
 
+use self::queue::Queue;
+pub use self::queue::SteerId;
+pub(crate) use self::queue::Unread;
+
+mod queue;
+
 /// Steer or stop a running turn from another task. Cheap to clone.
 ///
 /// Get one from [`Agent::control`](crate::Agent::control); every clone drives the same agent.
@@ -64,24 +70,32 @@ pub struct AgentControl {
 
 #[derive(Default)]
 struct ControlInner {
-    queue: Mutex<Vec<String>>,
-    cancel: Mutex<Option<CancellationToken>>,
-    /// The running turn was interrupted ([`AgentControl::abort`]), not
-    /// suspended: a durable run records that it ended.
+    queue: Mutex<Queue>,
+    turn: Mutex<TurnState>,
+    /// The person stopped ([`AgentControl::abort`]) the running turn, the
+    /// busy period, or the time since: not a suspend. A durable run records
+    /// that it ended. Written under `turn`'s lock.
     interrupted: AtomicBool,
 }
 
-/// Neither lock is held while anything but this file's own code runs, so a
-/// poisoned one is a bug here.
+/// Whether a turn runs, and how many busy periods are open.
+#[derive(Default)]
+struct TurnState {
+    cancel: Option<CancellationToken>,
+    busy: usize,
+}
+
+/// Neither lock is held while anything but this module's own code runs, so
+/// a poisoned one is a bug here.
 impl ControlInner {
-    fn queue(&self) -> MutexGuard<'_, Vec<String>> {
+    fn queue(&self) -> MutexGuard<'_, Queue> {
         self.queue
             .lock()
             .expect("agent control's queue lock poisoned")
     }
 
-    fn cancel(&self) -> MutexGuard<'_, Option<CancellationToken>> {
-        self.cancel
+    fn turn(&self) -> MutexGuard<'_, TurnState> {
+        self.turn
             .lock()
             .expect("agent control's turn lock poisoned")
     }
@@ -106,6 +120,8 @@ impl AgentControl {
     }
 
     /// Queue input for the running turn; it lands at the next step boundary.
+    /// Returns its receipt, for [`withdraw`](Self::withdraw) and
+    /// [`is_queued`](Self::is_queued).
     ///
     /// The boundary comes after the tool results of the current model call,
     /// or after an answer that would end the turn, which then does not: one
@@ -115,11 +131,16 @@ impl AgentControl {
     /// cap reads none. Input left queued, or queued while no turn runs,
     /// waits for [`take_queued`](Self::take_queued) or the next turn's first
     /// boundary.
-    pub fn steer(&self, text: impl Into<String>) {
-        self.inner.queue().push(text.into());
+    pub fn steer(&self, text: impl Into<String>) -> SteerId {
+        self.inner.queue().push(text.into())
     }
 
-    /// Cancel the running turn, if any; does nothing between turns.
+    /// The human's stop: cancel the running turn, if any. Between turns it
+    /// stops nothing, and [`interrupted`](Self::interrupted) says it came
+    /// until the next turn begins. Inside a busy period
+    /// ([`busy`](Self::busy): a host that runs several turns as one, a
+    /// resumed turn and then the input the human typed) it also stops
+    /// every turn that begins in the period: each begins stopped.
     ///
     /// The turn's cancel token fires. The model call in flight ends (a
     /// provider ends its stream as aborted), a running tool sees it on
@@ -128,13 +149,16 @@ impl AgentControl {
     /// [`StopReason::Aborted`](crate::StopReason::Aborted) instead of making another model call. Every
     /// tool call keeps its result, so the history can be sent again.
     ///
-    /// This is the human's interrupt: a durable run
-    /// ([`Agent::run_durable`](crate::Agent::run_durable)) records that it
-    /// ended, and a resume does not go on with it. A host that stops the
-    /// turn to go on with it later calls [`suspend`](Self::suspend).
+    /// A durable run ([`Agent::run_durable`](crate::Agent::run_durable))
+    /// records that it ended, and a resume does not go on with it. A host
+    /// that stops the turn to go on with it later calls
+    /// [`suspend`](Self::suspend).
     pub fn abort(&self) {
-        if let Some(c) = self.inner.cancel().as_ref() {
-            self.inner.interrupted.store(true, Ordering::SeqCst);
+        // Under the turn's lock: a turn that begins meanwhile either clears
+        // the mark after it, or is the one this cancels.
+        let turn = self.inner.turn();
+        self.inner.interrupted.store(true, Ordering::SeqCst);
+        if let Some(c) = turn.cancel.as_ref() {
             c.cancel();
         }
     }
@@ -149,20 +173,60 @@ impl AgentControl {
     /// `EndTurn`'s result): steering queued by then lands there; after
     /// `abort` it stays queued. Does nothing between turns.
     pub fn suspend(&self) {
-        if let Some(c) = self.inner.cancel().as_ref() {
+        if let Some(c) = self.inner.turn().cancel.as_ref() {
             c.cancel();
         }
     }
 
-    /// Whether the running (or last) turn was interrupted
-    /// ([`abort`](Self::abort)); a suspended one was not.
-    pub(crate) fn interrupted(&self) -> bool {
+    /// Open a busy period: the turns a host runs from here until the
+    /// returned guard is dropped are one piece of work for the human (a
+    /// resumed turn, then the input they typed). A stop
+    /// ([`abort`](Self::abort)) anywhere in it, a gap between its turns
+    /// included, stops the rest: every turn that begins after it begins
+    /// stopped, and [`interrupted`](Self::interrupted) holds until the
+    /// period ends. Opening one clears an earlier stop; a period opened
+    /// inside another is part of it.
+    ///
+    /// A turn that begins stopped ends
+    /// [`StopReason::Aborted`](crate::StopReason::Aborted). A fresh one
+    /// ([`Agent::run`](crate::Agent::run), or
+    /// [`Agent::run_durable`](crate::Agent::run_durable) on a key with no
+    /// run) reads nothing: nothing in history, its input unread
+    /// ([`TurnOutcome::input_unread`](crate::TurnOutcome::input_unread)). A
+    /// stored run that never ended
+    /// ([`Agent::resume_durable`](crate::Agent::resume_durable), or
+    /// `run_durable` on its key) is the human's stopped turn: it restores
+    /// its messages, its open calls are answered as interrupted, and its end
+    /// is recorded, so a resume no longer goes on with it.
+    pub fn busy(&self) -> Busy {
+        let mut turn = self.inner.turn();
+        if turn.busy == 0 {
+            self.inner.interrupted.store(false, Ordering::SeqCst);
+        }
+        turn.busy += 1;
+        Busy {
+            control: self.clone(),
+        }
+    }
+
+    /// Whether the human stopped ([`abort`](Self::abort)) the running turn,
+    /// the last one that began, the busy period, or the time since; a
+    /// suspended turn was not stopped so.
+    ///
+    /// It holds from the stop until the next turn begins outside a busy
+    /// period, or the next period opens, so a host reads it once a turn
+    /// returned. A turn the human stopped as it ended keeps its own
+    /// [`StopReason`](crate::StopReason) (its answer, a cap), which then
+    /// does not say it was stopped: a host that would start another turn on
+    /// its own after it (input the human sent while it ran) checks this
+    /// first.
+    pub fn interrupted(&self) -> bool {
         self.inner.interrupted.load(Ordering::SeqCst)
     }
 
     /// Whether a turn is running right now.
     pub fn running(&self) -> bool {
-        self.inner.cancel().is_some()
+        self.inner.turn().cancel.is_some()
     }
 
     /// How many inputs are queued ([`steer`](Self::steer)) and not yet read:
@@ -174,64 +238,71 @@ impl AgentControl {
     /// Drain queued steering input, joined by blank lines; the caller runs it
     /// as the next turn. None when nothing is queued.
     pub fn take_queued(&self) -> Option<String> {
-        let mut q = self.inner.queue();
-        if q.is_empty() {
-            return None;
-        }
-        Some(std::mem::take(&mut *q).join("\n\n"))
+        self.inner.queue().take_joined()
     }
 
-    /// [`take_queued`](Self::take_queued), for the loop to land as a user
-    /// message: put back at the front of the queue if it is dropped before
-    /// it landed ([`Unread::landed`]).
+    /// Take back the input `id` names ([`steer`](Self::steer)'s receipt):
+    /// its text when it was still queued, so no turn read it; None once a
+    /// turn read it, or a host took it ([`take_queued`](Self::take_queued)).
+    /// A host takes back input whose sender wants it back unread (the human
+    /// stopped the turn it was steered into), or to run it as a turn of its
+    /// own, and leaves the rest queued.
+    ///
+    /// Steering a turn is landing is out of the queue until it lands or
+    /// goes back, so a host asks once the turn returned: then each input is
+    /// either read or queued.
+    pub fn withdraw(&self, id: SteerId) -> Option<String> {
+        self.inner.queue().remove(id)
+    }
+
+    /// Whether the input `id` names is still queued: no turn read it, and
+    /// no host took it. Asked once a turn returned, as
+    /// [`withdraw`](Self::withdraw) is.
+    pub fn is_queued(&self, id: SteerId) -> bool {
+        self.inner.queue().contains(id)
+    }
+
+    /// Every input queued, for the loop to land as one user message: put
+    /// back at the front of the queue as the inputs it was if it is
+    /// dropped before it landed ([`Unread::landed`]).
     pub(crate) fn take_unread(&self) -> Option<Unread> {
-        let text = self.take_queued()?;
-        Some(Unread {
-            control: self.clone(),
-            text,
-            landed: false,
-        })
+        self.inner.queue().take_unread(self)
     }
 
-    /// Mark a turn as running; Err when one already is.
+    /// Mark a turn as running; Err when one already is. A turn that begins
+    /// in a busy period the person stopped begins stopped: its token is
+    /// cancelled already.
     pub(crate) fn begin(&self) -> Result<CancellationToken, String> {
-        let mut c = self.inner.cancel();
-        if c.is_some() {
+        let mut turn = self.inner.turn();
+        if turn.cancel.is_some() {
             return Err("a turn is already running; use steer()".into());
         }
         let token = CancellationToken::new();
-        *c = Some(token.clone());
-        self.inner.interrupted.store(false, Ordering::SeqCst);
+        if turn.busy == 0 {
+            self.inner.interrupted.store(false, Ordering::SeqCst);
+        } else if self.interrupted() {
+            token.cancel();
+        }
+        turn.cancel = Some(token.clone());
         Ok(token)
     }
 
     pub(crate) fn end(&self) {
-        *self.inner.cancel() = None;
+        self.inner.turn().cancel = None;
     }
 }
 
-/// Steering taken from the queue ([`AgentControl::take_unread`]) and not
-/// landed yet: a step the time cap dropped while it loaded the steering's
-/// media leaves it queued, for the caller's next turn.
-pub(crate) struct Unread {
+/// A busy period ([`AgentControl::busy`]), open until this is dropped.
+#[must_use = "the busy period ends when this is dropped"]
+#[derive(Debug)]
+pub struct Busy {
     control: AgentControl,
-    pub(crate) text: String,
-    landed: bool,
 }
 
-impl Unread {
-    /// The steering is in history: nothing goes back.
-    pub(crate) fn landed(mut self) {
-        self.landed = true;
-    }
-}
-
-impl Drop for Unread {
+impl Drop for Busy {
     fn drop(&mut self) {
-        if !self.landed {
-            let text = std::mem::take(&mut self.text);
-            self.control.inner.queue().insert(0, text);
-        }
+        let mut turn = self.control.inner.turn();
+        turn.busy = turn.busy.saturating_sub(1);
     }
 }
 
@@ -244,3 +315,6 @@ impl Drop for Running {
         self.0.end();
     }
 }
+
+#[cfg(test)]
+mod tests;

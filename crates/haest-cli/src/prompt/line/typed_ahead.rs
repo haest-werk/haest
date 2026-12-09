@@ -1,0 +1,149 @@
+//! What the human types while no read is open (a turn runs) waits in the
+//! terminal, cooked, for the next read. A Ctrl+C there stops the turn, and
+//! the terminal throws that input away with the signal unless it is told
+//! not to (`NOFLSH`). Kept, it is taken at the signal, and the next read
+//! opens on it, unrun (T57): each line typed a paragraph of its own, after
+//! what a read that gave way kept, since it was typed after.
+//!
+//! It is taken by the one watch that hears the signal
+//! ([`watch_interrupts`](crate::run::watch_interrupts)), before it stops
+//! anything ([`Reader::interrupted`]): the prompt the stop opens again never
+//! takes the terminal first, which would leave it read by somebody (the
+//! input dropped) or hand the input to the editor as keys (a line typed
+//! ahead run).
+//!
+//! A question that reads the terminal meanwhile (an approval's, cooked
+//! too) holds it ([`Reader::stdin`]): its Ctrl+C drops what was typed to
+//! it, as the terminal did.
+
+use std::{io, io::IsTerminal, os::fd::RawFd, sync::Arc, time::Duration};
+
+use haest::wire::GivenBack;
+
+use super::{Kept, typed_ahead_into};
+use crate::{
+    modes,
+    term::{Reader, TermUi},
+};
+
+/// Lines typed ahead kept through a Ctrl+C and given back, while this
+/// lives.
+pub(super) struct TypedAhead {
+    /// The terminal keeps its input through the signals its keys make.
+    _kept: modes::Changed,
+    /// Whose Ctrl+C takes it.
+    ui: Arc<TermUi>,
+}
+
+impl Drop for TypedAhead {
+    fn drop(&mut self) {
+        self.ui.reader.keep_typed_ahead(None);
+    }
+}
+
+impl TypedAhead {
+    /// Lines typed ahead at `ui`'s terminal go into `kept` at each Ctrl+C
+    /// that finds the terminal read by nobody. None where stdin is no
+    /// terminal.
+    pub(super) fn keep(ui: Arc<TermUi>, kept: Arc<Kept>) -> Option<Self> {
+        if !std::io::stdin().is_terminal() {
+            return None;
+        }
+        let held = modes::Changed::on(libc::STDIN_FILENO, |m| m.c_lflag |= libc::NOFLSH);
+        let take = move |reader: &Reader| take(reader, &kept);
+        ui.reader.keep_typed_ahead(Some(Box::new(take)));
+        Some(Self { _kept: held, ui })
+    }
+}
+
+/// At a Ctrl+C: what waits at the terminal into `kept` when nobody reads
+/// it; dropped when a question does.
+fn take(reader: &Reader, kept: &Kept) -> io::Result<()> {
+    let Ok(_nobody_reads) = reader.stdin().try_lock() else {
+        crate::ask::drop_typed_ahead();
+        return Ok(());
+    };
+    let typed = text(&waiting(libc::STDIN_FILENO)?);
+    if !typed.is_empty() {
+        typed_ahead_into(kept, &typed);
+    }
+    Ok(())
+}
+
+/// What waits at the terminal `fd`, typed and not read yet: the lines
+/// ended with Enter, and the one still being typed, which a terminal hands
+/// over only once it is not canonical. Read without waiting.
+fn waiting(fd: RawFd) -> io::Result<Vec<u8>> {
+    let _whole = modes::Changed::on(fd, |m| {
+        m.c_lflag &= !libc::ICANON;
+        m.c_cc[libc::VMIN] = 0;
+        m.c_cc[libc::VTIME] = 0;
+    });
+    let mut bytes = Vec::new();
+    while modes::readable(fd, Duration::ZERO)? {
+        match modes::read_byte(fd) {
+            Ok(Some(byte)) => bytes.push(byte),
+            Ok(None) => break,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(bytes)
+}
+
+/// What `bytes` typed at a cooked terminal say, as the prompt opens on
+/// them: each line ended with Enter a paragraph of its own, then the one
+/// not ended, blank ones left out; a bracketed paste (`ESC [200~` to
+/// `ESC [201~`) as it was, its line ends in it. The escapes other keys
+/// send (an arrow's, a function key's, an Alt key's) and control bytes are
+/// left out: none is text.
+fn text(bytes: &[u8]) -> String {
+    let typed = String::from_utf8_lossy(bytes);
+    let (mut lines, mut line) = (Vec::new(), String::new());
+    let mut pasting = false;
+    let mut chars = typed.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            // A control sequence: ESC [, its parameters, its final byte.
+            '\x1b' if chars.next_if_eq(&'[').is_some() => match sequence(&mut chars).as_str() {
+                "200~" => pasting = true,
+                "201~" => pasting = false,
+                _ => {}
+            },
+            // ESC O and a final byte: F1-F4, a keypad key, an arrow in
+            // application cursor mode. Alt+O then a letter reads the same;
+            // that letter is lost.
+            '\x1b' if chars.next_if_eq(&'O').is_some() => {
+                chars.next_if(|c| ('\x40'..='\x7e').contains(c));
+            }
+            // An Alt key: ESC and the key, neither of them text. A lone Esc
+            // takes nothing after it (a line end, another escape).
+            '\x1b' => {
+                chars.next_if(|c| !c.is_control());
+            }
+            '\n' | '\r' if !pasting => lines.push(std::mem::take(&mut line)),
+            '\n' | '\r' => line.push('\n'),
+            c if c.is_control() && c != '\t' => {}
+            c => line.push(c),
+        }
+    }
+    lines.push(line);
+    lines.retain(|line| !line.trim().is_empty());
+    lines.join(GivenBack::BETWEEN)
+}
+
+/// The rest of a control sequence after its `ESC [`, taken from `chars`:
+/// its parameters, then its final byte (`200~` for a paste's start).
+fn sequence(chars: &mut impl Iterator<Item = char>) -> String {
+    let mut seq = String::new();
+    for c in chars {
+        seq.push(c);
+        if ('\x40'..='\x7e').contains(&c) {
+            break;
+        }
+    }
+    seq
+}
+
+#[cfg(test)]
+mod tests;

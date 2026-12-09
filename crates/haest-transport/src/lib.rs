@@ -116,7 +116,7 @@ pub use broker::{AUTH_CLOSE, Backoff, Broker};
 pub use grant::Grant;
 pub use link::{Ended, LineSink, LineSource, Start, serve};
 pub use ndjson::{NdjsonSink, NdjsonSource};
-pub use peer::Peer;
+pub use peer::{Peer, reply_result};
 #[cfg(feature = "stdio")]
 #[cfg_attr(docsrs, doc(cfg(feature = "stdio")))]
 pub use stdio::{ProcessStdin, Stdio};
@@ -199,6 +199,12 @@ pub enum TransportError {
     /// reason.
     #[error("refused for now: {0}")]
     RetryLater(String),
+    /// The other end refused the turn unread: no turn read it, the person
+    /// having stopped first or a second try also having ended before it
+    /// read it (the reply's code is `haest_wire::UNREAD`), so the sender
+    /// puts the text it sent back where it was typed; its reason.
+    #[error("not read: {0}")]
+    Unread(String),
     /// Not a URL a broker link dials: it takes `ws://` or `wss://`. The URL
     /// as given, without its credentials (its userinfo, a query's values),
     /// its control characters escaped (a CR as `\r`).

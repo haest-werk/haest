@@ -28,7 +28,9 @@ crate::word_enum! {
 
 impl LoopEvent {
     /// The [`TurnEnd`](Self::TurnEnd) event of a turn that ended as `end`,
-    /// having spent `usage` in `duration_ms`.
+    /// having spent `usage` in `duration_ms`. The event does not carry
+    /// [`TurnOutcome::input_unread`]: that is for the caller who handed the
+    /// input in, not for whoever watches the stream.
     ///
     /// ```
     /// use haest_core::{LoopEvent, StopReason, TurnOutcome, Usage};
@@ -46,6 +48,7 @@ impl LoopEvent {
             wound_down,
             end_status,
             ended_without_end_turn,
+            input_unread: _,
         } = end;
         Self::TurnEnd {
             stop_reason,
@@ -85,6 +88,7 @@ impl LoopEvent {
             wound_down: *wound_down,
             end_status: *end_status,
             ended_without_end_turn: *ended_without_end_turn,
+            input_unread: false,
         })
     }
 }
@@ -127,6 +131,15 @@ pub struct TurnOutcome {
     pub end_status: Option<EndTurnStatus>,
     /// The explicit-end policy exhausted its retries and accepted an implicit end.
     pub ended_without_end_turn: bool,
+    /// The turn ended before it read the input it was given, which is the
+    /// caller's again: nothing keeps it. A fresh turn that began in a busy
+    /// period the person had stopped ([`AgentControl::busy`](crate::AgentControl::busy))
+    /// ends so, [`StopReason::Aborted`] and nothing in history; so does a
+    /// host's turn that goes on with an earlier one first (a durable
+    /// resume) and ends there, with that one's ending. A stored durable run
+    /// that begins stopped goes on and ends with no input of its own: false
+    /// for it.
+    pub input_unread: bool,
 }
 
 impl TurnOutcome {
@@ -140,6 +153,7 @@ impl TurnOutcome {
             wound_down: None,
             end_status: None,
             ended_without_end_turn: false,
+            input_unread: false,
         }
     }
     /// An ending that says why.

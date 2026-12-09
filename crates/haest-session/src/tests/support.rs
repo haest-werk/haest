@@ -11,7 +11,7 @@ use std::{
 };
 
 use async_trait::async_trait;
-use futures::stream;
+use futures::{StreamExt as _, stream};
 use haest_core::{
     Agent, AgentControl, AgentDeps, AgentOptions, AssistantMessage, Effort, EventSink, JsonMap,
     LoopEvent, Message, ModelError, Provider, ProviderEvent, ProviderRequest, ResolvedModel,
@@ -50,11 +50,13 @@ impl Tool for Wait {
     }
 }
 
-/// A model whose first call waits until the turn is stopped, then answers
-/// from the script.
+/// A model whose first call waits until the turn is stopped (it ends
+/// aborted) or, if [`until`](Self::until), it is let go; every later call,
+/// and a first call let go, answers from the script.
 pub(super) struct Stall {
     calls: AtomicUsize,
     then: ScriptedProvider,
+    go: Option<Arc<Notify>>,
 }
 
 impl Stall {
@@ -62,6 +64,16 @@ impl Stall {
         Arc::new(Self {
             calls: AtomicUsize::new(0),
             then,
+            go: None,
+        })
+    }
+
+    /// Its first call goes on to the script once `go` lets it go.
+    pub(super) fn until(go: Arc<Notify>, then: ScriptedProvider) -> Arc<Self> {
+        Arc::new(Self {
+            calls: AtomicUsize::new(0),
+            then,
+            go: Some(go),
         })
     }
 
@@ -78,13 +90,28 @@ impl Provider for Stall {
         if self.calls.fetch_add(1, Ordering::Relaxed) > 0 {
             return self.then.stream(req);
         }
+        let (then, go) = (self.then.clone(), self.go.clone());
+        let let_go = async move {
+            match go {
+                Some(go) => go.notified().await,
+                None => std::future::pending().await,
+            }
+        };
+        let cancel = req.cancel.clone();
         let model = req.model.clone();
-        Box::pin(stream::once(async move {
-            req.cancel.cancelled().await;
-            let mut m = AssistantMessage::start("stall", &model);
-            m.stop_reason = StopReason::Aborted;
-            ProviderEvent::Done(m)
-        }))
+        Box::pin(
+            stream::once(async move {
+                tokio::select! {
+                    () = cancel.cancelled() => {
+                        let mut m = AssistantMessage::start("stall", &model);
+                        m.stop_reason = StopReason::Aborted;
+                        Box::pin(stream::iter([ProviderEvent::Done(m)])) as ProviderStream
+                    }
+                    () = let_go => then.stream(req),
+                }
+            })
+            .flatten(),
+        )
     }
 }
 
@@ -182,6 +209,19 @@ pub(super) struct Recorded {
     pub rewriter: Option<RewritePromptRef>,
     /// Its `close` panics, after it is recorded.
     pub close_panics: bool,
+    /// A person's turn first goes on with a turn of its own (on "go on"),
+    /// as a durable conversation goes on with a resumed turn, and says it
+    /// never read the person's text ([`TurnOutcome::input_unread`]) when
+    /// the person stopped that one.
+    pub resumes: bool,
+    /// So many of its turns end saying they never read their input
+    /// ([`TurnOutcome::input_unread`]) though nobody stopped them, as a
+    /// durable conversation's does when the turn it goes on with first
+    /// fails before it reads the input.
+    pub leaves_unread: usize,
+    /// What arrived for the conversation (an inbox): it runs as a turn
+    /// nobody asked for, or with what the last turn left unread.
+    pub arrived: Arc<Mutex<Vec<String>>>,
 }
 
 impl Recorded {
@@ -192,7 +232,29 @@ impl Recorded {
             gate_passes,
             rewriter: None,
             close_panics: false,
+            resumes: false,
+            leaves_unread: 0,
+            arrived: Arc::default(),
         }
+    }
+
+    /// The control's unread steering, then what arrived, as one input.
+    fn waiting(&self) -> Option<String> {
+        let mut parts: Vec<String> = self.agent.control().take_queued().into_iter().collect();
+        parts.append(&mut self.arrived.lock().unwrap());
+        (!parts.is_empty()).then(|| parts.join("\n\n"))
+    }
+
+    /// One of [`leaves_unread`](Self::leaves_unread)'s turns, when one is
+    /// left: it goes on with "go on" and ends saying its input is unread.
+    async fn left_unread(&mut self, sink: &mut dyn EventSink) -> Option<TurnOutcome> {
+        if self.leaves_unread == 0 {
+            return None;
+        }
+        self.leaves_unread -= 1;
+        let mut end = self.agent.run("go on", sink).await;
+        end.input_unread = true;
+        Some(end)
     }
 
     fn note(&self, asked: Asked) {
@@ -207,6 +269,9 @@ impl Driven for Recorded {
     }
     async fn run(&mut self, input: &str, sink: &mut dyn EventSink) -> TurnOutcome {
         self.note(Asked::Run(input.to_string()));
+        if let Some(end) = self.left_unread(sink).await {
+            return end;
+        }
         self.agent.run(input, sink).await
     }
     fn rewriter(&self) -> Option<RewritePromptRef> {
@@ -214,11 +279,24 @@ impl Driven for Recorded {
     }
     async fn human_turn(&mut self, text: &str, sink: &mut dyn EventSink) -> TurnOutcome {
         self.note(Asked::Human(text.to_string()));
+        if let Some(end) = self.left_unread(sink).await {
+            return end;
+        }
+        if self.resumes {
+            let mut resumed = self.agent.run("go on", sink).await;
+            if self.agent.control().interrupted() {
+                resumed.input_unread = true;
+                return resumed;
+            }
+        }
         self.run(text, sink).await
     }
     fn next_agent_turn(&mut self) -> Option<String> {
-        let text = self.agent.control().take_queued()?;
+        let text = self.waiting()?;
         self.gate_agent(text)
+    }
+    fn take_unread(&mut self) -> Option<String> {
+        self.waiting()
     }
     fn gate_agent(&mut self, text: String) -> Option<String> {
         self.note(Asked::Gate(text.clone()));
@@ -364,6 +442,20 @@ pub(super) fn within<F: IntoFuture>(fut: F) -> impl Future<Output = F::Output> {
             .await
             .unwrap_or_else(|_| panic!("no answer within 5 s at {at}"))
     }
+}
+
+/// Asks until `session`'s snapshot says a turn runs: a request sent with
+/// the input reaches the driver before it claims the turn (requests are
+/// read in the order sent), so the first answer may still be idle.
+pub(super) async fn started<D: Driven>(session: &crate::SessionHandle<D>) {
+    let running = async {
+        while !matches!(session.snapshot().await, Ok(s) if s.state == haest_wire::State::Running) {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), running)
+        .await
+        .expect("the turn never started");
 }
 
 /// Polls until `cond` holds; panics after 5 s.

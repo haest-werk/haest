@@ -179,3 +179,57 @@ fn a_read_kept_reading_raises_nothing() {
     give_up.drawn("typed", 5);
     assert!(!give_up.gave_way());
 }
+
+/// Text given back unread opens the next read: on its own, or in front of
+/// what a read that gave way kept, a blank line between, the cursor where
+/// that left it.
+#[tokio::test]
+async fn text_given_back_opens_the_next_read_in_front_of_what_was_kept() {
+    let prompt = LinePrompt::new(None, false, None).unwrap();
+    prompt.give_back(1, "typed before");
+    let kept = prompt.kept.lock().unwrap().clone();
+    assert_eq!(kept, Some(("typed before".into(), 12)));
+
+    *prompt.kept.lock().unwrap() = Some(("later".into(), 2));
+    prompt.give_back(1, "typed before");
+    let kept = prompt.kept.lock().unwrap().clone();
+    assert_eq!(kept, Some(("typed before\n\nlater".into(), 16)));
+}
+
+/// T57 B8: texts given back in replies of their own go in in the order they
+/// were sent, whichever came back first, ahead of what was kept, the cursor
+/// where that left it.
+#[tokio::test]
+async fn texts_given_back_one_by_one_keep_the_order_sent() {
+    for back in [[(1, "A"), (2, "B")], [(2, "B"), (1, "A")]] {
+        let prompt = LinePrompt::new(None, false, None).unwrap();
+        *prompt.kept.lock().unwrap() = Some(("draft".into(), 2));
+        for (sent, text) in back {
+            prompt.give_back(sent, text);
+        }
+        let kept = prompt.kept.lock().unwrap().clone();
+        let front = "A\n\nB\n\n";
+        assert_eq!(
+            kept,
+            Some((format!("{front}draft"), front.len() + 2)),
+            "{back:?}"
+        );
+    }
+}
+
+/// Lines typed ahead come after what a read that gave way kept (typed
+/// later), the cursor at their end; and a line the conversation then gives
+/// back unread goes in front of both, as it was sent first.
+#[tokio::test]
+async fn lines_typed_ahead_open_the_next_read_after_what_was_kept() {
+    let prompt = LinePrompt::new(None, false, None).unwrap();
+    typed_ahead_into(&prompt.kept, "ahead");
+    let kept = prompt.kept.lock().unwrap().clone();
+    assert_eq!(kept, Some(("ahead".into(), 5)));
+
+    *prompt.kept.lock().unwrap() = Some(("kept".into(), 1));
+    typed_ahead_into(&prompt.kept, "ahead");
+    prompt.give_back(1, "sent");
+    let kept = prompt.kept.lock().unwrap().clone();
+    assert_eq!(kept, Some(("sent\n\nkept\n\nahead".into(), 17)));
+}

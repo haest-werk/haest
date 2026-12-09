@@ -1,10 +1,8 @@
 //! How a stop ends a plain turn: the human's or a host's, landing as the
 //! turn's model call fails, or while its tool runs.
 
-use std::sync::OnceLock;
-
 use super::*;
-use crate::{AgentControl, tool::ToolOutput};
+use crate::AgentControl;
 
 /// A turn whose failed model call `stop` stops as it lands: how the turn
 /// ended, and every event it told.
@@ -54,41 +52,131 @@ async fn a_suspend_as_the_model_call_fails_ends_the_turn_aborted() {
     ended_aborted_telling_the_failure(&returned, &events);
 }
 
-/// T68 review 3, N4: the human stops the turn while a tool runs, input
-/// steered meanwhile. The batch's boundary reads none of it: the turn ends
-/// aborted, the steering still queued for the caller to hand back.
+/// A host that notes each text whose media it was asked to load.
+#[derive(Default)]
+struct NotesMediaLoads(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+#[async_trait]
+impl AgentHooks for NotesMediaLoads {
+    async fn attach_media(
+        &self,
+        text: &str,
+        _: &tokio_util::sync::CancellationToken,
+    ) -> (Vec<crate::MediaPart>, Vec<String>) {
+        self.0.lock().unwrap().push(text.to_string());
+        (Vec::new(), Vec::new())
+    }
+}
+
+/// T57 F1: input steered while a tool ran, when the person stops the turn at
+/// that boundary, is not read: it does not land in history behind the stop,
+/// it stays queued for whoever hands it back (the session driver's
+/// `withdraw`, or the caller's next turn). Its media is never loaded
+/// either (round 3 N8): the boundary reads no steering once stopped.
 #[tokio::test]
-async fn steering_queued_when_the_human_stops_a_tool_stays_queued() {
-    let control = Arc::new(OnceLock::<AgentControl>::new());
-    let stops = control.clone();
-    let tool = FnTool::arc("Work", true, move |_, _| {
-        let control = stops.get().expect("set before the turn ran").clone();
-        async move {
-            control.steer("and then this");
-            control.abort();
-            Ok(ToolOutput::text("done"))
-        }
+async fn a_steer_queued_as_the_person_stops_a_tool_step_stays_unread() {
+    let read = FnTool::arc("Read", true, |_, _| async {
+        Ok(crate::tool::ToolOutput::text("file text"))
     });
     let p = ScriptedProvider::new([
-        tool_answer(&[("c1", "Work", json!({}))]),
-        text_answer("never asked"),
+        tool_answer(&[("r", "Read", json!({}))]),
+        text_answer("done"),
     ]);
     let (mut agent, _) = agent_with(
         &p,
         Opts {
-            tools: Some(vec![tool]),
+            tools: Some(vec![read]),
             ..Default::default()
         },
     );
-    control.set(agent.control()).unwrap();
+    let loads = NotesMediaLoads::default();
+    let loaded = loads.0.clone();
+    agent.map_deps(|d| d.with_hooks(loads));
+    let control = agent.control();
+    let mut sink = |ev: LoopEvent| {
+        if matches!(ev, LoopEvent::ToolResult { .. }) {
+            control.steer("late");
+            control.abort();
+        }
+    };
 
-    let end = agent.run("go", &mut Vec::new()).await;
+    let returned = agent.run("go", &mut sink).await;
 
-    assert_eq!(end.stop_reason, StopReason::Aborted);
-    assert_eq!(p.requests().len(), 1);
+    assert_eq!(returned.stop_reason, StopReason::Aborted);
     assert_eq!(roles(agent.history()), ["user", "assistant", "tool"]);
-    assert_eq!(
-        agent.control().take_queued().as_deref(),
-        Some("and then this")
-    );
+    assert_eq!(p.requests().len(), 1, "no model call after the stop");
+    assert_eq!(control.take_queued().as_deref(), Some("late"));
+    let loaded = loaded.lock().unwrap().clone();
+    assert!(!loaded.iter().any(|t| t == "late"), "{loaded:?}");
+}
+
+/// A host whose media for the steering "late" loads while the person
+/// stops the turn, when `stops`: the stop lands at that await.
+struct StopsAsMediaLoads {
+    control: AgentControl,
+    stops: bool,
+}
+
+#[async_trait]
+impl AgentHooks for StopsAsMediaLoads {
+    async fn attach_media(
+        &self,
+        text: &str,
+        _: &tokio_util::sync::CancellationToken,
+    ) -> (Vec<crate::MediaPart>, Vec<String>) {
+        if self.stops && text == "late" {
+            self.control.abort();
+        }
+        (Vec::new(), Vec::new())
+    }
+}
+
+/// T57 B4: steering whose media is still loading when the person stops the
+/// turn does not land behind the stop: it stays queued, under the receipt
+/// it was steered with. Without the stop it lands.
+#[tokio::test]
+async fn a_stop_while_steerings_media_loads_leaves_it_queued() {
+    for stops in [true, false] {
+        let read = FnTool::arc("Read", true, |_, _| async {
+            Ok(crate::tool::ToolOutput::text("file text"))
+        });
+        let p = ScriptedProvider::new([
+            tool_answer(&[("r", "Read", json!({}))]),
+            text_answer("done"),
+        ]);
+        let tools = Some(vec![read]);
+        let (mut agent, _) = agent_with(
+            &p,
+            Opts {
+                tools,
+                ..Default::default()
+            },
+        );
+        let control = agent.control();
+        let hooks = StopsAsMediaLoads {
+            control: control.clone(),
+            stops,
+        };
+        agent.map_deps(|d| d.with_hooks(hooks));
+        let mut late = None;
+        let mut sink = |ev: LoopEvent| {
+            if matches!(ev, LoopEvent::ToolResult { .. }) {
+                late = Some(control.steer("late"));
+            }
+        };
+
+        let returned = agent.run("go", &mut sink).await;
+
+        let late = late.expect("steered at the tool's result");
+        let landed =
+            (agent.history().iter()).any(|m| matches!(m, Message::User(u) if u.content == "late"));
+        assert_eq!(control.is_queued(late), stops, "stops: {stops}");
+        assert_eq!(landed, !stops, "stops: {stops}");
+        let end = if stops {
+            StopReason::Aborted
+        } else {
+            StopReason::EndTurn
+        };
+        assert_eq!(returned.stop_reason, end, "stops: {stops}");
+    }
 }

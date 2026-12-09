@@ -173,7 +173,7 @@ async fn serve(cli: &Cli, loaded: Loaded, stream: Stream, how: How) -> ExitCode 
     // In the background no Ctrl+C comes: SIGINT and SIGTERM stop it (serve).
     let interrupts = how.daemon.is_none().then(|| {
         let stream = hub.subscribe(hub.last_seq());
-        run::watch_interrupts(brakes.clone(), stream, ui.term.clone())
+        run::watch_interrupts(brakes.clone(), session.clone(), stream, ui.clone())
     });
     // The background session opens its own socket, whatever the setting.
     let _control = match how.daemon {

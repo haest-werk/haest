@@ -50,3 +50,12 @@ pub const TURN_OPEN: &str = "turn_open";
 /// `side_question`); the error names the cap and how to raise it. Taken
 /// again once a person raises the cap.
 pub const OVER_BUDGET: &str = "over_budget";
+
+/// A person's `turn` that no turn read, given back: the person stopped
+/// (`interrupt`) the turn it was for, or the one it joined, before it was
+/// read, or a second try also ended before reading it (a wait whose end
+/// could not be written), so none of it runs. The session keeps no copy: its sender puts
+/// the text back where it was typed (a front end, in front of what is
+/// typed there now, in the order sent: [`GivenBack`](crate::GivenBack)).
+/// Sent again, it runs. Another program's input is never given back so.
+pub const UNREAD: &str = "unread";

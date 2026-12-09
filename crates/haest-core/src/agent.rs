@@ -49,13 +49,13 @@ use crate::{
 };
 
 use call_ids::CallIds;
-pub use control::AgentControl;
 use control::Running;
+pub use control::{AgentControl, Busy, SteerId};
 pub(crate) use delivery::Delivery;
 pub(crate) use durable::open_calls_answered;
 pub(crate) use prefix::PrefixSize;
 pub use prefix::PrefixTokens;
-use turn::Turn;
+use turn::{Turn, stopped_before_input};
 pub use view::AgentView;
 use view::Published;
 
@@ -433,6 +433,9 @@ impl Agent {
             }
         };
         let _running = Running(self.control.clone());
+        if cancel.is_cancelled() {
+            return stopped_before_input(cancel, self.bare_guard(), sink, started);
+        }
         self.holds_open = false;
         self.answer_dropped_calls();
         // Spent between turns (a compaction the human asked for) belongs to no turn.

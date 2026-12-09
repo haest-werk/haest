@@ -21,7 +21,7 @@ use rustyline::error::ReadlineError;
 pub(crate) use self::line::GiveUp;
 use self::line::LinePrompt;
 use crate::{
-    term::Term,
+    term::{Term, TermUi},
     tui::{Tui, Typed},
 };
 
@@ -35,11 +35,15 @@ impl Prompt {
     /// The pane's composer when `pane` (and it can start), else the line
     /// editor, its prompt in the accent unless `NO_COLOR`; a pane that
     /// cannot start says why on `term`. `history`: the lines under the
-    /// arrow keys.
+    /// arrow keys. `typed_ahead`: the line editor's lines typed at that
+    /// terminal while a turn runs come back where the human types at a
+    /// Ctrl+C that stops it, unrun, after what they typed before (the pane
+    /// reads every key itself and gives its own back, `App::typed_back`).
     pub(crate) fn open(
         term: &Arc<Mutex<Term>>,
         history: Option<&Path>,
         pane: bool,
+        typed_ahead: Option<Arc<TermUi>>,
     ) -> rustyline::Result<Self> {
         if pane {
             match Tui::start(term, history) {
@@ -51,7 +55,7 @@ impl Prompt {
             }
         }
         let color = !term.lock().unwrap().no_color();
-        LinePrompt::new(history, color).map(Self::Line)
+        LinePrompt::new(history, color, typed_ahead).map(Self::Line)
     }
 
     /// A read gives way for a turn that starts by itself
@@ -66,13 +70,15 @@ impl Prompt {
 
     /// The next line the human types. The terminal is the prompt's
     /// meanwhile (`stdin`: whoever else reads it waits for the prompt to
-    /// return), and a line `term` prints now lands above it.
+    /// return), and a line `term` prints now lands above it. `opens` runs
+    /// as the read opens ([`Self::read_until`]).
     pub(crate) async fn read(
         &self,
         term: &Mutex<Term>,
         stdin: &tokio::sync::Mutex<()>,
+        opens: impl FnOnce(),
     ) -> anyhow::Result<rustyline::Result<String>> {
-        let line = self.read_until(term, stdin, std::future::pending()).await?;
+        let line = (self.read_until(term, stdin, std::future::pending(), opens)).await?;
         // A stop that never ends never withdraws the read.
         Ok(line.unwrap_or(Err(ReadlineError::Interrupted)))
     }
@@ -81,18 +87,20 @@ impl Prompt {
     /// gives way ([`Self::gives_way`]): it is withdrawn then, and what was
     /// typed waits for the next read (in the pane, a line given as it was
     /// withdrawn waits too). A `stop` already ended opens no prompt.
+    /// `opens` runs once the terminal is the prompt's, right before the
+    /// read starts ([`take_the_terminal`]), and not when no prompt opens.
     pub(crate) async fn read_until(
         &self,
         term: &Mutex<Term>,
         stdin: &tokio::sync::Mutex<()>,
         stop: impl Future<Output = ()>,
+        opens: impl FnOnce(),
     ) -> anyhow::Result<Option<rustyline::Result<String>>> {
-        let terminal = stdin.lock().await;
         let mut stop = pin!(stop);
-        let stopped = std::future::poll_fn(|cx| Poll::Ready(stop.as_mut().poll(cx).is_ready()));
-        if stopped.await && self.gives_way() {
+        let taken = take_the_terminal(stdin, stop.as_mut(), self.gives_way(), opens);
+        let Some(terminal) = taken.await else {
             return Ok(None);
-        }
+        };
         let line = match self {
             Self::Line(line) => line.read_until(term, stop).await?,
             Self::Pane(tui) => {
@@ -124,6 +132,20 @@ impl Prompt {
         }
     }
 
+    /// `text`, sent from this prompt as its `sent`th turn (any number that
+    /// grows with each turn sent) and given back unread by the conversation
+    /// (no turn read it: the human stopped first, or its second try also
+    /// ended before reading it), back where the human
+    /// types: the next read opens on it, in front of what they typed since,
+    /// among the texts given back before it in the order they were sent
+    /// ([`GivenBack`](haest::wire::GivenBack)). Nothing is sent.
+    pub(crate) fn give_back(&self, sent: u64, text: &str) {
+        match self {
+            Self::Line(prompt) => prompt.give_back(sent, text),
+            Self::Pane(tui) => tui.give_back(sent, text),
+        }
+    }
+
     /// `line` in the history, for the arrow keys, unless its rules skip it
     /// (the line before it again).
     pub(crate) fn remember(&self, line: &str) {
@@ -150,3 +172,27 @@ impl Prompt {
         }
     }
 }
+
+/// The terminal for a read (`stdin`, once whoever reads it now let go),
+/// then `opens`, right before the read starts: None, and `opens` not run,
+/// when `stop` already ended and the read `gives_way`. What `opens` counts
+/// (the human's stops, `repl::handle`) is counted after everything the
+/// read waited for, an approval ask that had the terminal included: a stop
+/// before then, a Ctrl+C that answered that ask, is not one after the read.
+async fn take_the_terminal<'t>(
+    stdin: &'t tokio::sync::Mutex<()>,
+    mut stop: std::pin::Pin<&mut impl Future<Output = ()>>,
+    gives_way: bool,
+    opens: impl FnOnce(),
+) -> Option<tokio::sync::MutexGuard<'t, ()>> {
+    let terminal = stdin.lock().await;
+    let stopped = std::future::poll_fn(|cx| Poll::Ready(stop.as_mut().poll(cx).is_ready()));
+    if stopped.await && gives_way {
+        return None;
+    }
+    opens();
+    Some(terminal)
+}
+
+#[cfg(test)]
+mod tests;

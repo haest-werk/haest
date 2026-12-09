@@ -158,6 +158,18 @@ pub trait Driven: Send + 'static {
 
     /// One turn on `input` as it is, every event to `sink` in order; what
     /// it holds is saved when the turn ends.
+    ///
+    /// An ending that says [`input_unread`](TurnOutcome::input_unread)
+    /// hands `input` back: the turn never read it, and nothing of the
+    /// conversation keeps it. After the person's stop
+    /// ([`Control::Interrupt`](crate::Control::Interrupt)) a person's input
+    /// goes back to its sender ([`SessionError::Unread`](crate::SessionError::Unread));
+    /// otherwise the driver runs it next, a person's as theirs, rewritten
+    /// once, another program's as it is (it passed the gate once), and its
+    /// callers hear the turn that read it. It runs again once only: left
+    /// unread a second time, a person's goes back to its sender
+    /// ([`SessionError::Unreadable`](crate::SessionError::Unreadable)), and
+    /// another program's callers hear that turn's end.
     async fn run(&mut self, input: &str, sink: &mut dyn EventSink) -> TurnOutcome;
 
     /// What every person's input goes through before the model reads it,
@@ -170,7 +182,8 @@ pub trait Driven: Send + 'static {
 
     /// A turn a person started, on `text` the [`rewriter`](Self::rewriter)
     /// already ran on: made ready (held turns ride in ahead of it), then
-    /// [`run`](Self::run). Default: run as it is.
+    /// [`run`](Self::run). An ending that says `text` went unread hands it
+    /// back as [`run`](Self::run)'s does. Default: run as it is.
     async fn human_turn(&mut self, text: &str, sink: &mut dyn EventSink) -> TurnOutcome {
         self.run(text, sink).await
     }
