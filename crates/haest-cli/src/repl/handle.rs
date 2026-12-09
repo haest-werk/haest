@@ -61,7 +61,9 @@ pub(super) async fn handle(
     handle_on(session, ui, prompt, (line, stops, given), interrupt).await
 }
 
-/// How far a line got through [`Runtime::slash`] before Ctrl+C stopped it.
+/// How far a line got through
+/// [`Runtime::slash`](haest::runtime::Runtime::slash) before Ctrl+C
+/// stopped it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Reached {
     /// Its job never started: nothing ran.
