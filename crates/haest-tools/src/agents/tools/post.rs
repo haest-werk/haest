@@ -51,7 +51,7 @@ impl Tool for SendMessageTool {
         AGENT_TOOLS[1]
     }
     fn kind(&self) -> &str {
-        "agent.unknown"
+        "agent.message"
     }
     /// A program steers a subagent it started while that one runs: one
     /// hand-over under the hub's lock, waiting on nothing.
@@ -121,7 +121,7 @@ impl Tool for StopAgentTool {
         AGENT_TOOLS[2]
     }
     fn kind(&self) -> &str {
-        "agent.unknown"
+        "agent.stop"
     }
     /// A program stops a subagent it started while that one runs: one
     /// change under the hub's lock, waiting on nothing.

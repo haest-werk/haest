@@ -123,3 +123,51 @@ fn every_built_in_reads_and_parses_as_its_word() {
     let err = "fetch".parse::<BuiltinTool>().unwrap_err();
     assert_eq!(err.word(), "fetch");
 }
+
+/// The kind and canonical input of every tool the model can call, as a host
+/// reads them off the wire (`tool_call_shown`): a host draws each call from
+/// these, so a changed kind or key is a wire change.
+#[test]
+fn every_tool_states_the_kind_and_canonical_input_a_host_draws_it_from() {
+    use haest_core::JsonMap;
+    use serde_json::json;
+
+    let hub = JobHub::new(inbox::NoInbox);
+    let opts = BuiltinOptions::new()
+        .with_bash(BashOptions::default().with_jobs(hub.clone()))
+        .with_tasks(haest_core::task_board::TaskBoard::default());
+    let tools = builtin_tools(opts);
+    let shown = |name: &str, input: serde_json::Value| -> (String, JsonMap) {
+        let t = tools
+            .iter()
+            .find(|t| t.name() == name)
+            .unwrap_or_else(|| panic!("{name}"));
+        let input = input.as_object().unwrap().clone();
+        (t.kind().to_string(), t.canonical_input(&input))
+    };
+    let canon = |v: serde_json::Value| v.as_object().unwrap().clone();
+
+    assert_eq!(
+        shown("TaskCreate", json!({"subject": "s"})),
+        ("todo.create".into(), canon(json!({"subject": "s"})))
+    );
+    assert_eq!(shown("TaskUpdate", json!({"taskId": "1"})).0, "todo.update");
+    assert_eq!(shown("TaskGet", json!({"taskId": "1"})).0, "todo.get");
+    assert_eq!(shown("TaskList", json!({})).0, "todo.list");
+    assert_eq!(
+        shown("BashOutput", json!({"bash_id": "b1"})),
+        ("shell.output".into(), canon(json!({"id": "b1"})))
+    );
+    assert_eq!(
+        shown("KillShell", json!({"shell_id": "b1"})),
+        ("shell.kill".into(), canon(json!({"id": "b1"})))
+    );
+    assert_eq!(
+        shown(
+            "Grep",
+            json!({"pattern": "x", "case_insensitive": true, "context": 3})
+        )
+        .1,
+        canon(json!({"pattern": "x", "caseInsensitive": true, "contextLines": 3}))
+    );
+}

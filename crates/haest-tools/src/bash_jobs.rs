@@ -12,7 +12,10 @@ use haest_core::tool::{
 };
 use serde_json::{Value, json};
 
-use crate::jobs::{JobHub, MAX_BUFFER};
+use crate::{
+    canonical::pick,
+    jobs::{JobHub, MAX_BUFFER},
+};
 use haest_core::{ToolRef, Tools};
 
 /// No job `id`: the error names the ones running.
@@ -47,7 +50,10 @@ impl Tool for BashOutputTool {
         "BashOutput"
     }
     fn kind(&self) -> &str {
-        "shell.exec"
+        "shell.output"
+    }
+    fn canonical_input(&self, input: &JsonMap) -> JsonMap {
+        pick(input, &[("id", "bash_id")])
     }
     fn description(&self) -> String {
         "New output of a background job since you last read it, and whether it is still running."
@@ -95,7 +101,10 @@ impl Tool for KillShellTool {
         "KillShell"
     }
     fn kind(&self) -> &str {
-        "shell.exec"
+        "shell.kill"
+    }
+    fn canonical_input(&self, input: &JsonMap) -> JsonMap {
+        pick(input, &[("id", "shell_id")])
     }
     fn description(&self) -> String {
         "Stop a background job and everything it started.".into()

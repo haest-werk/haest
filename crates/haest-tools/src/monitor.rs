@@ -48,7 +48,7 @@ impl Tool for MonitorTool {
         "Monitor"
     }
     fn kind(&self) -> &str {
-        "shell.exec"
+        "shell.monitor"
     }
     fn description(&self) -> String {
         format!(

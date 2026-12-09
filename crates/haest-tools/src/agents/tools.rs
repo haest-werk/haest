@@ -19,6 +19,8 @@ use super::{
 };
 use haest_core::Tools;
 
+use crate::canonical::pick;
+
 mod guide;
 mod post;
 
@@ -79,6 +81,19 @@ impl Tool for AgentTool {
     }
     fn kind(&self) -> &str {
         "task.spawn"
+    }
+    fn canonical_input(&self, input: &JsonMap) -> JsonMap {
+        pick(
+            input,
+            &[
+                ("agent", "subagent_type"),
+                ("prompt", "prompt"),
+                ("description", "description"),
+                ("name", "name"),
+                ("model", "model"),
+                ("runInBackground", "run_in_background"),
+            ],
+        )
     }
     /// A program's calls run side by side: each is a subagent's own turn,
     /// held to the hub's caps (one over its count is refused, not queued).

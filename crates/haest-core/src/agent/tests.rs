@@ -2,6 +2,7 @@
 //! `plug_points`; the hooks around a model call's answer in `loop_hooks`.
 
 mod call_ids;
+mod call_shown;
 mod loop_hooks;
 mod plug_points;
 mod prefix;
@@ -32,6 +33,7 @@ fn kind(e: &LoopEvent) -> &'static str {
         LoopEvent::TextDelta { .. } => "text_delta",
         LoopEvent::ThinkingDelta { .. } => "thinking_delta",
         LoopEvent::ToolCallStart { .. } => "tool_call_start",
+        LoopEvent::ToolCallShown { .. } => "tool_call_shown",
         LoopEvent::Assistant { .. } => "assistant",
         LoopEvent::ToolResult { .. } => "tool_result",
         LoopEvent::Guard { .. } => "guard",

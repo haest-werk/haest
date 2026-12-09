@@ -299,12 +299,33 @@ impl Agent {
             Message::Assistant(msg.clone()),
         );
         self.publish();
+        self.show_calls(&msg, t);
         t.sink.emit(LoopEvent::Assistant {
             message: msg.clone(),
         });
         msg
     }
+
+    /// Each call of `msg` told to the host as its tool shows it, before the
+    /// answer that holds the calls.
+    fn show_calls(&self, msg: &AssistantMessage, t: &mut Turn<'_>) {
+        let tools = self.deps.tools().callable();
+        for call in msg.tool_calls() {
+            let (kind, canonical) = tools.get(&call.name).map_or_else(
+                || (UNKNOWN_KIND.to_string(), call.input.clone()),
+                |tool| (tool.kind().to_string(), tool.canonical_input(&call.input)),
+            );
+            t.sink.emit(LoopEvent::ToolCallShown {
+                id: call.id.clone(),
+                kind,
+                canonical,
+            });
+        }
+    }
 }
+
+/// The kind of a call of a tool that is not there.
+const UNKNOWN_KIND: &str = "agent.unknown";
 
 /// A model call that never went out: shown, NOT appended -- nothing was sent,
 /// and history must stay replayable.

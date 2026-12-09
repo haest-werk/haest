@@ -120,7 +120,7 @@ impl Tool for TaskCreateTool {
         "TaskCreate"
     }
     fn kind(&self) -> &str {
-        "todo.write"
+        "todo.create"
     }
     fn description(&self) -> String {
         "Add a task to your task list. Use it for work with 3+ steps: one task per step, then mark each in_progress when you start it and completed when it is done. The human sees the list live.".into()
@@ -164,7 +164,7 @@ impl Tool for TaskUpdateTool {
         "TaskUpdate"
     }
     fn kind(&self) -> &str {
-        "todo.write"
+        "todo.update"
     }
     fn description(&self) -> String {
         "Change a task: status (pending, in_progress, completed, or deleted to remove it), subject, description, owner, or dependencies (addBlockedBy / addBlocks take task ids).".into()
@@ -213,7 +213,7 @@ impl Tool for TaskListTool {
         "TaskList"
     }
     fn kind(&self) -> &str {
-        "todo.write"
+        "todo.list"
     }
     fn read_only(&self) -> bool {
         true
@@ -243,7 +243,7 @@ impl Tool for TaskGetTool {
         "TaskGet"
     }
     fn kind(&self) -> &str {
-        "todo.write"
+        "todo.get"
     }
     fn read_only(&self) -> bool {
         true
