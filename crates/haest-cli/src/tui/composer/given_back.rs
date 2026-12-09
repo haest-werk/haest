@@ -37,8 +37,11 @@ impl Composer {
 
     /// While Up shows an older line, back to the text being written, so
     /// what comes back goes in front of it: the draft again, the caret at
-    /// its end; or, once the human edited the older line, that edit, the
-    /// draft after it (a blank line between), the caret where it was.
+    /// its end; or, once the human edited the older line, the draft, then
+    /// that edit (a blank line between), the caret where it was in the
+    /// edit. The draft stays first: it may begin with texts given back
+    /// before, which the next one given back goes after
+    /// ([`GivenBack`]).
     fn back_to_the_draft(&mut self) {
         let Some(i) = self.browsing.take() else {
             return;
@@ -49,8 +52,8 @@ impl Composer {
             self.text = draft;
             self.caret = self.text.len();
         } else if !draft.is_empty() {
-            self.text.push_str(GivenBack::BETWEEN);
-            self.text.push_str(&draft);
+            let front = format!("{draft}{}", GivenBack::BETWEEN);
+            self.insert_at(0, &front);
         }
     }
 

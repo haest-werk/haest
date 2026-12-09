@@ -595,14 +595,17 @@ below).
   there too, and so does a line entered while what waited ran first, when
   the human stops that turn. `haest attach` puts back a line it sent
   that comes back unread, even when another terminal sent the same words
-  first. Each comes back in front of what was typed since (not in front of
-  an older line Up shows; one the human edited is kept, with what they had
-  typed before Up after it), a blank line between, the cursor where the
-  human types, in the order the texts were sent however many replies
-  bring them back; nothing is sent. A text line Ctrl+C catches on its way
-  from the line prompt to the conversation comes back the same way, where
-  it was dropped with "Stopped the command." Answers to an answer's ANVIL
-  questions that the stop gave back are said to be unsent.
+  first. Each comes back in front of what was typed since, a blank line
+  between, the cursor where the human types, in the order the texts were
+  sent however many replies bring them back; nothing is sent. In the TUI
+  it goes in front of the draft, not of an older line Up shows; an older
+  line the human edited is kept, after what they had typed before Up
+  (docs/limitations.md says what the line editor does instead). A line
+  Ctrl+C catches on its way from the prompt (the line editor's or the
+  TUI's) to the conversation comes back the same way, unless a command
+  had begun, where it was dropped with "Stopped the command." Answers to
+  an answer's ANVIL questions that the stop gave back are said to be
+  unsent.
 - haest-gui: a text the window sent that comes back unread goes back into
   its composer as haest-cli puts it back (`Store::take_given_back`), and
   `LinkError::Unread` is that reply. `LinkError::NotSent`: a request

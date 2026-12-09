@@ -122,7 +122,16 @@ pub(crate) async fn unless_interrupted<T>(
     cancel: &CancellationToken,
     work: impl Future<Output = T>,
 ) -> Option<T> {
-    stop_on(tokio::signal::ctrl_c(), cancel, STOP_GRACE, work).await
+    unless(tokio::signal::ctrl_c(), cancel, work).await
+}
+
+/// [`unless_interrupted`] with Ctrl+C as `interrupt`.
+pub(crate) async fn unless<T>(
+    interrupt: impl Future<Output = std::io::Result<()>>,
+    cancel: &CancellationToken,
+    work: impl Future<Output = T>,
+) -> Option<T> {
+    stop_on(interrupt, cancel, STOP_GRACE, work).await
 }
 
 /// [`unless_interrupted`] with its interrupt and grace given.

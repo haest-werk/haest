@@ -164,7 +164,28 @@ fn text_coming_back_after_an_older_line_was_edited_keeps_the_edit_and_the_draft(
         };
         let mut line = read(&mut app);
         enter(&mut app);
-        let back = Typed::Line(format!("{front}\n\nfix tests in core\n\ndraft"));
+        let back = Typed::Line(format!("{front}\n\ndraft\n\nfix tests in core"));
         assert_eq!(line.try_recv().unwrap(), back, "stop {stop}");
     }
+}
+
+/// Round 4 UI N3: a text given back, then Up and an edit of an older line,
+/// then a second text given back: the second goes after the first, in the
+/// order sent, and the edit after them both. The edit went in front of the
+/// draft that began with the first, so the second went in front of all:
+/// "B, edit, A".
+#[test]
+fn texts_given_back_around_an_edited_older_line_keep_the_order_sent() {
+    let mut app = app(60, 12);
+    app.request(Request::Remember("fix tests".into())).unwrap();
+    let text = "A".to_owned();
+    app.request(Request::GiveBack { sent: 1, text }).unwrap();
+    key(&mut app, KeyCode::Up, KeyModifiers::NONE);
+    typed(&mut app, " X");
+    let text = "B".to_owned();
+    app.request(Request::GiveBack { sent: 2, text }).unwrap();
+    let mut line = read(&mut app);
+    enter(&mut app);
+    let back = Typed::Line("A\n\nB\n\nfix tests X".into());
+    assert_eq!(line.try_recv().unwrap(), back);
 }

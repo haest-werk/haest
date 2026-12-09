@@ -37,43 +37,29 @@
 
 mod converse;
 mod ended;
+mod handle;
 mod quit;
 mod theme;
 
 use std::sync::Arc;
 
 use haest::{
-    runtime::{Sandbox, Slash, Ui},
-    session::{Hold, Input, SessionError},
+    runtime::{Sandbox, Ui},
+    session::{Hold, SessionError},
 };
 use tokio::{sync::watch, task::JoinHandle};
-use tokio_util::sync::CancellationToken;
 
 use self::{
     converse::{Stopped, converse},
     ended::{after_the_end, say_the_end},
+    handle::{handle, send},
 };
 use crate::{
     prompt::Prompt,
     render::{Mascot, Welcome},
-    run::{self, Session},
+    run::Session,
     term::{Runtime, TermUi},
 };
-
-/// `text` as the human's turn, after the turns that waited: it is queued
-/// while `hold` still holds, then the hold goes, and this returns once the
-/// turn ends or the gate refused it (either way the prompt is back). False
-/// when the conversation gave it back unread ([`SessionError::Unread`]:
-/// the human stopped before a turn read it): the prompt puts it back.
-///
-/// # Errors
-///
-/// [`SessionError::Closed`], when the conversation ended.
-async fn send(session: &Session, hold: Hold, text: String) -> Result<bool, SessionError> {
-    let turn = session.send_input(Input::human(text))?;
-    drop(hold);
-    Ok(!matches!(turn.await, Err(SessionError::Unread)))
-}
 
 /// The terminal's own command: it shows what this terminal drew, so the
 /// conversation never hears of it.
@@ -81,83 +67,6 @@ const EXPAND: &str = "expand";
 
 /// What `/help` adds of this terminal's own.
 const TERMINAL_HELP: &str = "In this terminal: /expand shows the last tool output it cut short, whole (Ctrl+O in the TUI); /theme picks the colors haest draws in, each shown on the spot.";
-
-/// One line the human typed: a slash command runs on the conversation; text
-/// goes as the human's turn, after the turns that waited. False = quit.
-/// Ctrl+C gives up a command that does not end (a mod's that never answers).
-/// `stops`: how many stops the human had asked for
-/// ([`TermUi::stops_asked`]) when the line was read. One asked since (the
-/// turn that waited for the line ran first) gives the line back unsent, as
-/// the stop gives back what
-/// the conversation took and did not read. `given`: how many lines went
-/// back to the prompt so far, each one's place in the order sent
-/// ([`Prompt::give_back`]): one text at a time comes back here, as a turn
-/// is sent only once the one before returned, so a count is the order.
-async fn handle(
-    session: &Session,
-    ui: &TermUi,
-    prompt: &Prompt,
-    line: &str,
-    stops: u64,
-    given: &mut u64,
-) -> anyhow::Result<bool> {
-    let mut give_back = |text: &str| {
-        prompt.give_back(*given, text);
-        *given += 1;
-    };
-    if line.trim().strip_prefix('/') == Some(EXPAND) {
-        ui.term.lock().unwrap().expand();
-        return Ok(true);
-    }
-    if let Some(name) = theme::command(line) {
-        theme::theme(session, ui, name).await?;
-        return Ok(true);
-    }
-    let help = line.trim() == "/help";
-    // Held, so the line is queued before a turn could start that it would
-    // be steered into.
-    let hold = session.hold().await?;
-    if ui.stops_asked() != stops {
-        give_back(line);
-        return Ok(true);
-    }
-    let typed = line.to_string();
-    let line = typed.clone();
-    let cancel = CancellationToken::new();
-    let stop = cancel.clone();
-    let resolved = session.with(move |rt| Box::pin(async move { rt.slash(&line, &stop).await }));
-    let Some(outcome) = run::unless_interrupted(&cancel, resolved).await else {
-        match given_back_when_stopped(&typed) {
-            Some(text) => give_back(text),
-            None => ui.warn("Stopped the command."),
-        }
-        return Ok(true);
-    };
-    let outcome = outcome?;
-    if help {
-        ui.info(TERMINAL_HELP);
-    }
-    match outcome {
-        Slash::Send(text) => {
-            if !send(session, hold, text).await? {
-                // As the human typed it, not what it expanded to.
-                give_back(&typed);
-            }
-            Ok(true)
-        }
-        Slash::Exit => Ok(false),
-        // Done, or an outcome newer than this host: the prompt is back.
-        _ => Ok(true),
-    }
-}
-
-/// What of `typed` goes back to the prompt when Ctrl+C stopped it on its way
-/// to the conversation, before it was sent: all of it when it is text, which
-/// nothing ran; nothing when it is a slash command, which may have run part
-/// of the way and is said stopped.
-fn given_back_when_stopped(typed: &str) -> Option<&str> {
-    (!typed.trim_start().starts_with('/')).then_some(typed)
-}
 
 /// The next line at `prompt`, which opens once the terminal has drawn what
 /// the stream holds (the turn that ended, with the line that ends it, and
@@ -321,19 +230,4 @@ pub(crate) async fn repl(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::given_back_when_stopped;
-
-    /// Round 3 UI N2: a text line Ctrl+C caught between the prompt and the
-    /// conversation (in `session.with`, before `send`) comes back to the
-    /// prompt; it was neither run nor given back, only "Stopped the command."
-    #[test]
-    fn a_text_line_stopped_on_its_way_goes_back_and_a_command_does_not() {
-        assert_eq!(
-            given_back_when_stopped("fix the build"),
-            Some("fix the build")
-        );
-        assert_eq!(given_back_when_stopped("  /compact now"), None);
-        assert_eq!(given_back_when_stopped("/my-mod-command"), None);
-    }
-}
+mod tests;
