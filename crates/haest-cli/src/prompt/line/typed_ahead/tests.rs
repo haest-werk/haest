@@ -27,3 +27,13 @@ fn a_lone_esc_takes_nothing_after_it() {
     assert_eq!(text(b"a\x1bbc"), "ac");
     assert_eq!(text(b"x\x1b\x1b[Ay"), "xy");
 }
+
+/// Round 3 UI N4: the keys that send `ESC O` and a final byte (F1-F4,
+/// keypad keys, arrows in application cursor mode) are no text either: F1
+/// (`ESC O P`) left a "P" behind, read as Alt+O and then a P typed.
+#[test]
+fn an_ss3_key_leaves_nothing_behind() {
+    assert_eq!(text(b"a\x1bOPb"), "ab");
+    assert_eq!(text(b"a\x1bOAb\x1bOSc"), "abc");
+    assert_eq!(text(b"one\x1bO\ntwo"), "one\n\ntwo");
+}

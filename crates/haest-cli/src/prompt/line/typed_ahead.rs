@@ -95,8 +95,8 @@ fn waiting(fd: RawFd) -> io::Result<Vec<u8>> {
 /// them: each line ended with Enter a paragraph of its own, then the one
 /// not ended, blank ones left out; a bracketed paste (`ESC [200~` to
 /// `ESC [201~`) as it was, its line ends in it. The escapes other keys
-/// send (an arrow's, an Alt key's) and control bytes are left out: none
-/// is text.
+/// send (an arrow's, a function key's, an Alt key's) and control bytes are
+/// left out: none is text.
 fn text(bytes: &[u8]) -> String {
     let typed = String::from_utf8_lossy(bytes);
     let (mut lines, mut line) = (Vec::new(), String::new());
@@ -110,6 +110,12 @@ fn text(bytes: &[u8]) -> String {
                 "201~" => pasting = false,
                 _ => {}
             },
+            // ESC O and a final byte: F1-F4, a keypad key, an arrow in
+            // application cursor mode. Alt+O then a letter reads the same;
+            // that letter is lost.
+            '\x1b' if chars.next_if_eq(&'O').is_some() => {
+                chars.next_if(|c| ('\x40'..='\x7e').contains(c));
+            }
             // An Alt key: ESC and the key, neither of them text. A lone Esc
             // takes nothing after it (a line end, another escape).
             '\x1b' => {
