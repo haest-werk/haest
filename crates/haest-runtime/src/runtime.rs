@@ -432,8 +432,9 @@ impl<U> Runtime<U> {
         self.hooks.store().session_id().to_string()
     }
 
-    /// Main's model from the next model call on, and what a subagent starts
-    /// on from now. The session file records it, so a resume keeps it.
+    /// Main's model from the next model call on, and, unless the
+    /// `subagent_model` setting names one, what a subagent starts on from
+    /// now. The session file records it, so a resume keeps it.
     ///
     /// # Errors
     ///

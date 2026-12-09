@@ -11,22 +11,18 @@ use haest::{
 /// subagents') says what to do about it, and a model or a session that is
 /// not there says where to find another.
 pub(crate) fn build_failed(e: BuildError) -> String {
-    if let BuildError::SubagentModel { source, .. } = &e {
-        return fix_model(
+    match &e {
+        BuildError::Model(m) => fix_model(m, &report(&e), "another model with -m"),
+        BuildError::SubagentModel { source, .. } => fix_model(
             source,
             &report(&e),
             "another subagent model with --subagent-model",
-        );
-    }
-    match e {
-        BuildError::Model(e) => fix_model(&e, &report(&e), "another model with -m"),
-        BuildError::SessionFile(e @ SessionFileError::NotFound { .. }) => {
-            format!("{e} (haest sessions lists them)")
+        ),
+        BuildError::SessionFile(s @ SessionFileError::NotFound { .. }) => {
+            format!("{s} (haest sessions lists them)")
         }
-        BuildError::Workspace(e @ WorkspaceError::DurableSandbox) => {
-            format!("{e} (-w real)")
-        }
-        e => report(&e),
+        BuildError::Workspace(w @ WorkspaceError::DurableSandbox) => format!("{w} (-w real)"),
+        _ => report(&e),
     }
 }
 
@@ -116,13 +112,14 @@ mod tests {
             provider: "openrouter".into(),
             key: "OPENROUTER_API_KEY".into(),
         };
-        let spec = "openrouter:google/gemini-2.5-flash".to_string();
+        let spec = "openrouter:anthropic/claude-haiku-5.5".to_string();
         let said = build_failed(BuildError::SubagentModel { spec, source });
         assert!(
-            said.contains("openrouter:google/gemini-2.5-flash"),
+            said.contains("openrouter:anthropic/claude-haiku-5.5"),
             "{said}"
         );
-        assert!(said.contains("Set its key"), "{said}");
+        // The key advice, which the error's own text never prints.
+        assert!(said.contains("HAEST_OPENROUTER_API_KEY_COMMAND"), "{said}");
         assert!(said.contains("--subagent-model"), "{said}");
         assert!(!said.contains("-m "), "{said}");
     }

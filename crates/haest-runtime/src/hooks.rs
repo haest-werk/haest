@@ -74,8 +74,8 @@ struct Shared {
     remedies: Remedies,
     /// The session file records go to now; /clear swaps it.
     store: Mutex<Arc<JsonlSessionFile>>,
-    /// The model the system prompt names and a subagent starts on; kept in step
-    /// with the agent's spec.
+    /// The model the system prompt names and, unless `subagent_model` names
+    /// one, a subagent starts on; kept in step with the agent's spec.
     model_spec: Mutex<String>,
     /// The effort a subagent starts on; kept in step with the agent's.
     effort: Mutex<Option<Effort>>,
@@ -201,7 +201,7 @@ impl RuntimeHooks {
     }
 
     /// The model spec the conversation is on now: what the system prompt names
-    /// and a subagent starts on.
+    /// and, unless the `subagent_model` setting names one, a subagent starts on.
     pub fn model_spec(&self) -> String {
         held(&self.0.model_spec).clone()
     }

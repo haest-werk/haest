@@ -539,11 +539,12 @@ below).
   to a cheaper model while main keeps its own. Unset, in bare haest and in
   every built-in profile, a subagent runs on the conversation's model, as
   before. A call that names a model still gets it, and the Agent tool's
-  `model` parameter names the default when one is set. haest-runtime's
-  `SubagentParent::default_model` returns it. With `agents` on, a build
-  whose `subagent_model` cannot be used fails with the new
+  `model` parameter names the default when one is set. With `agents` on, a
+  build whose `subagent_model` names a provider haest does not know, or one
+  it holds no key for, fails with the new
   `BuildError::SubagentModel { spec, source }` before anything starts, and
-  the CLI says to set its key or pick another with `--subagent-model`.
+  the CLI says to set its key or pick another with `--subagent-model`. No
+  built-in profile sets it: a model is the user's to pick (PLAN D89).
 
 ### Breaking changes
 

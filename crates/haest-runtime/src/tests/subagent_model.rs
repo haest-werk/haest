@@ -66,11 +66,12 @@ impl Provider for Model {
     }
 }
 
-fn settings(subagent_model: Option<&str>, agents: bool) -> Settings {
+/// Main on `scripted:main`, subagents on, nothing else.
+fn settings(subagent_model: Option<&str>) -> Settings {
     Settings {
         model_spec: "scripted:main".into(),
         subagent_model_spec: subagent_model.map(Into::into),
-        agents,
+        agents: true,
         approvals: false,
         tools: BuiltinTools::NONE,
         data_dir: "/data".into(),
@@ -108,15 +109,17 @@ fn models_of(model: &Model) -> (Vec<String>, Vec<String>) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_subagent_that_names_no_model_runs_on_the_setting_and_main_keeps_its_own() {
     let model = Model::default();
-    let mut rt = built(settings(Some("scripted:cheap"), true), &model)
+    let mut rt = built(settings(Some("scripted:cheap")), &model)
         .await
         .unwrap();
+    // The human switches main's model: the setting's subagents stay put.
+    rt.set_model_spec("scripted:other").unwrap();
     let end = rt.human_turn("go", &mut |_| {}).await;
     assert_eq!(end.error, None, "{end:?}");
     let (main, mut subs) = models_of(&model);
     subs.sort();
     assert!(
-        main.iter().all(|m| m == "main") && !main.is_empty(),
+        main.iter().all(|m| m == "other") && !main.is_empty(),
         "{main:?}"
     );
     assert_eq!(subs, ["cheap", "named"]);
@@ -129,16 +132,17 @@ async fn a_subagent_that_names_no_model_runs_on_the_setting_and_main_keeps_its_o
     rt.shut_down().await;
 }
 
-/// Unset, a subagent runs on main's model, as before the setting.
+/// Unset, a subagent runs on main's model of now, as before the setting.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn unset_a_subagent_runs_on_mains_model() {
+async fn unset_a_subagent_runs_on_mains_current_model() {
     let model = Model::default();
-    let mut rt = built(settings(None, true), &model).await.unwrap();
+    let mut rt = built(settings(None), &model).await.unwrap();
+    rt.set_model_spec("scripted:other").unwrap();
     let end = rt.human_turn("go", &mut |_| {}).await;
     assert_eq!(end.error, None, "{end:?}");
     let (_, mut subs) = models_of(&model);
     subs.sort();
-    assert_eq!(subs, ["main", "named"]);
+    assert_eq!(subs, ["named", "other"]);
     rt.shut_down().await;
 }
 
@@ -147,7 +151,7 @@ async fn unset_a_subagent_runs_on_mains_model() {
 #[tokio::test]
 async fn a_subagent_model_that_cannot_be_used_fails_the_build_only_with_agents_on() {
     let model = Model::default();
-    let failed = built(settings(Some("nope:x"), true), &model).await;
+    let failed = built(settings(Some("nope:x")), &model).await;
     match failed {
         Err(BuildError::SubagentModel { spec, source }) => {
             assert_eq!(spec, "nope:x");
@@ -159,6 +163,10 @@ async fn a_subagent_model_that_cannot_be_used_fails_the_build_only_with_agents_o
         Err(e) => panic!("another error: {e:?}"),
         Ok(_) => panic!("built on a subagent model it cannot use"),
     }
-    let rt = built(settings(Some("nope:x"), false), &model).await;
+    let agents_off = Settings {
+        agents: false,
+        ..settings(Some("nope:x"))
+    };
+    let rt = built(agents_off, &model).await;
     rt.unwrap().shut_down().await;
 }

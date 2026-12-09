@@ -863,9 +863,9 @@ Sends a subagent's reading and searching to a cheaper model while main keeps its
 - Set in: a config file (yours, or a trusted project's), a profile, its variable, its flag
 
 ```text
-config.toml   subagent_model = "openrouter:google/gemini-2.5-flash"
-variable      HAEST_SUBAGENT_MODEL=openrouter:google/gemini-2.5-flash
-flag          --subagent-model openrouter:google/gemini-2.5-flash
+config.toml   subagent_model = "openrouter:anthropic/claude-haiku-5.5"
+variable      HAEST_SUBAGENT_MODEL=openrouter:anthropic/claude-haiku-5.5
+flag          --subagent-model openrouter:anthropic/claude-haiku-5.5
 ```
 
 ### `max_agent_depth`
