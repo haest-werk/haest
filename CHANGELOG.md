@@ -21,7 +21,10 @@ below).
   answer in the assistant message and calls `EndTurn` alone with `status`:
   `complete`, `blocked` or `needs_input`. A sole call runs through the normal
   tool runner, then `before_turn_end`, and ends the turn with no extra model
-  call; queued steering stays for the next turn. A mixed batch runs every
+  call; input steered while that answer streamed is read first, in the same
+  turn (the result lands, the text after it, the model answers again), and a
+  text-only answer that has steered input waiting joins it in place of the
+  nudge, with no retry spent. A mixed batch runs every
   call in order and answers `EndTurn` with a fixed "must be the only call"
   error, so the model reads the other results. A text-only answer gets a
   fixed protocol nudge at most twice; the third ends the turn with

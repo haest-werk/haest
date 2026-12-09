@@ -265,6 +265,12 @@ impl Agent {
             return Some(end);
         }
         if calls.is_empty() {
+            // Steered input joins the turn here, as it does under the
+            // implicit end, and in place of the protocol nudge: the model
+            // has something new to answer, and no retry is spent.
+            if self.explicit_end_turn && t.end_offered && self.inject_queued(t).await {
+                return None;
+            }
             if self.bounce_without_end_turn(answer, t) {
                 return None;
             }
@@ -337,8 +343,8 @@ impl Agent {
     /// is an ordinary error the model reads; then the host is asked while the
     /// assistant answer is still the last message in history; then the result
     /// lands and the turn ends, or the hook's continuation starts the next
-    /// step. It never enters the ordinary post-tool boundary: queued steering
-    /// belongs to the next turn.
+    /// step. It does not enter the ordinary post-tool boundary, but input
+    /// steered meanwhile is read first: the turn goes on with it.
     async fn at_explicit_end(&mut self, call: ToolCall, t: &mut Turn<'_>) -> Option<TurnOutcome> {
         let ctx = self.tool_context(t);
         let output = self.run_one(&call, ctx).await;
@@ -367,6 +373,26 @@ impl Agent {
             wound_down: t.guard.winding(),
             ..TurnOutcome::new(StopReason::EndTurn)
         };
+        // Input steered while this answer streamed is read in this turn, as
+        // at an implicit end: the result lands, the text after it, and the
+        // model answers again. The host is not asked about an end that did
+        // not happen. A turn that cannot read it (stopped, out of time)
+        // ends here, the input left queued.
+        if self.control.queued() > 0 {
+            self.land(
+                Answer {
+                    call,
+                    output,
+                    duration_ms: 0,
+                },
+                t,
+            );
+            return if self.inject_queued(t).await {
+                None
+            } else {
+                Some(outcome)
+            };
+        }
         let cancel = t.cut.clone();
         let hooks = self.deps.shared().hooks().clone();
         // The call is open while the host is asked: a compaction it runs
