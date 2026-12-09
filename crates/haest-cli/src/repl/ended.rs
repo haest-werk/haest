@@ -46,7 +46,7 @@ pub(super) async fn after_the_end(
     loop {
         let read = match line.take() {
             Some(line) => Ok(line),
-            None => read(prompt, ui).await?,
+            None => read(prompt, ui, || {}).await?,
         };
         let typed = match read {
             Ok(typed) => typed,

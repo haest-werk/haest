@@ -70,13 +70,15 @@ impl Prompt {
 
     /// The next line the human types. The terminal is the prompt's
     /// meanwhile (`stdin`: whoever else reads it waits for the prompt to
-    /// return), and a line `term` prints now lands above it.
+    /// return), and a line `term` prints now lands above it. `opens` runs
+    /// as the read opens ([`Self::read_until`]).
     pub(crate) async fn read(
         &self,
         term: &Mutex<Term>,
         stdin: &tokio::sync::Mutex<()>,
+        opens: impl FnOnce(),
     ) -> anyhow::Result<rustyline::Result<String>> {
-        let line = self.read_until(term, stdin, std::future::pending()).await?;
+        let line = (self.read_until(term, stdin, std::future::pending(), opens)).await?;
         // A stop that never ends never withdraws the read.
         Ok(line.unwrap_or(Err(ReadlineError::Interrupted)))
     }
@@ -85,18 +87,20 @@ impl Prompt {
     /// gives way ([`Self::gives_way`]): it is withdrawn then, and what was
     /// typed waits for the next read (in the pane, a line given as it was
     /// withdrawn waits too). A `stop` already ended opens no prompt.
+    /// `opens` runs once the terminal is the prompt's, right before the
+    /// read starts ([`take_the_terminal`]), and not when no prompt opens.
     pub(crate) async fn read_until(
         &self,
         term: &Mutex<Term>,
         stdin: &tokio::sync::Mutex<()>,
         stop: impl Future<Output = ()>,
+        opens: impl FnOnce(),
     ) -> anyhow::Result<Option<rustyline::Result<String>>> {
-        let terminal = stdin.lock().await;
         let mut stop = pin!(stop);
-        let stopped = std::future::poll_fn(|cx| Poll::Ready(stop.as_mut().poll(cx).is_ready()));
-        if stopped.await && self.gives_way() {
+        let taken = take_the_terminal(stdin, stop.as_mut(), self.gives_way(), opens);
+        let Some(terminal) = taken.await else {
             return Ok(None);
-        }
+        };
         let line = match self {
             Self::Line(line) => line.read_until(term, stop).await?,
             Self::Pane(tui) => {
@@ -167,3 +171,27 @@ impl Prompt {
         }
     }
 }
+
+/// The terminal for a read (`stdin`, once whoever reads it now let go),
+/// then `opens`, right before the read starts: None, and `opens` not run,
+/// when `stop` already ended and the read `gives_way`. What `opens` counts
+/// (the human's stops, `repl::handle`) is counted after everything the
+/// read waited for, an approval ask that had the terminal included: a stop
+/// before then, a Ctrl+C that answered that ask, is not one after the read.
+async fn take_the_terminal<'t>(
+    stdin: &'t tokio::sync::Mutex<()>,
+    mut stop: std::pin::Pin<&mut impl Future<Output = ()>>,
+    gives_way: bool,
+    opens: impl FnOnce(),
+) -> Option<tokio::sync::MutexGuard<'t, ()>> {
+    let terminal = stdin.lock().await;
+    let stopped = std::future::poll_fn(|cx| Poll::Ready(stop.as_mut().poll(cx).is_ready()));
+    if stopped.await && gives_way {
+        return None;
+    }
+    opens();
+    Some(terminal)
+}
+
+#[cfg(test)]
+mod tests;

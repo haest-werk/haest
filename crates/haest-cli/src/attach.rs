@@ -232,7 +232,9 @@ async fn attached(
                 () = unread.came() => {}
             }
         };
-        let read = prompt.read_until(&term, reader.stdin(), gives_way).await?;
+        let read = prompt
+            .read_until(&term, reader.stdin(), gives_way, || {})
+            .await?;
         if detaching.is_cancelled() {
             break detached;
         }

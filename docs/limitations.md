@@ -624,7 +624,11 @@ Where what the human typed is still lost, or runs after their stop:
 - At the line prompt, there is an instant as each read opens and closes
   where the prompt holds the terminal and rustyline has not put it in raw
   mode yet (or has put it back): a Ctrl+C typed then is a signal, and what
-  was typed ahead of it may go either way, as above.
+  was typed ahead of it may go either way, as above. A Ctrl+C in the
+  instant after the read opened and before the editor went raw (in the
+  TUI, before the pane heard of the read), or one whose signal reaches
+  haest's watch only after the read opened, also sends back the next
+  line typed, unsent.
 - In the TUI with `wake_on_arrival`, a turn haest starts by itself is
   drawn a moment before the pane hears that its read was withdrawn
   (`tui.rs`, `read_until`). A Ctrl+C or Esc in that moment is the

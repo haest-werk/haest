@@ -163,10 +163,15 @@ fn given_back_when_stopped(typed: &str) -> Option<&str> {
 /// the stream holds (the turn that ended, with the line that ends it, and
 /// what was said since): under it, never among it. The terminal is the
 /// prompt's meanwhile (an approval ask waits for it to return), and a line
-/// printed now lands above it.
-async fn read(prompt: &Prompt, ui: &TermUi) -> anyhow::Result<rustyline::Result<String>> {
+/// printed now lands above it. `opens` runs as the read opens
+/// ([`Prompt::read_until`]).
+async fn read(
+    prompt: &Prompt,
+    ui: &TermUi,
+    opens: impl FnOnce(),
+) -> anyhow::Result<rustyline::Result<String>> {
     ui.shown_so_far().await;
-    prompt.read(&ui.term, ui.reader.stdin()).await
+    prompt.read(&ui.term, ui.reader.stdin(), opens).await
 }
 
 /// [`read`], or None once the prompt gives way, when it `wakes`: a turn of
@@ -176,9 +181,10 @@ async fn read_or_wake(
     prompt: &Prompt,
     ui: &TermUi,
     wakes: bool,
+    opens: impl FnOnce(),
 ) -> anyhow::Result<Option<rustyline::Result<String>>> {
     if !wakes {
-        return read(prompt, ui).await.map(Some);
+        return read(prompt, ui, opens).await.map(Some);
     }
     ui.shown_so_far().await;
     let mut runs = ui.term.lock().unwrap().turn_runs();
@@ -189,7 +195,7 @@ async fn read_or_wake(
         }
     };
     prompt
-        .read_until(&ui.term, ui.reader.stdin(), gives_way)
+        .read_until(&ui.term, ui.reader.stdin(), gives_way, opens)
         .await
 }
 
