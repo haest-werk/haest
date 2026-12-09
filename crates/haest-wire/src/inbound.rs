@@ -64,8 +64,10 @@ pub enum Request {
     /// ends a turn `max_tokens`, as the model's own output limit does, and a
     /// request too big ends it `error`, as a failed model call does: only
     /// `limit` names the cap. A haest before 0.12 sends no `limit`. A
-    /// person's turn the person stopped before any turn read it is refused
-    /// [`UNREAD`](crate::UNREAD) instead (see [`Control::Interrupt`]).
+    /// person's turn no turn read is refused [`UNREAD`](crate::UNREAD)
+    /// instead: the person stopped first (see [`Control::Interrupt`]), or a
+    /// second try also ended before reading it (a wait whose end could not
+    /// be written).
     Turn {
         /// The text.
         text: String,

@@ -18,7 +18,6 @@ use agent_client_protocol::{
     },
 };
 use haest_runtime::Resume;
-use haest_session::{Backend, Control};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 
@@ -196,7 +195,7 @@ impl AcpAgent {
                         return Ok(());
                     };
                     cx.spawn(async move {
-                        let _ = live.backend.control(Control::Interrupt).await;
+                        live.cancel().await;
                         Ok(())
                     })
                 },

@@ -575,8 +575,9 @@ below).
   that went on with an earlier one first and ended there), which is the
   caller's again. The `TurnEnd` event does not carry it.
 - haest-wire: the refusal code `unread` (`UNREAD`): a person's `turn` that
-  no turn read, given back by their stop (`interrupt`). Sent again, it
-  runs. haest-session: `SessionError::Unread` is that refusal
+  no turn read, given back: the person stopped first (`interrupt`), or a
+  second try also ended before reading it (a wait whose end could not be
+  written). Sent again, it runs. haest-session: `SessionError::Unread` is that refusal
   (`code()` says `unread`). See Breaking changes for when a session gives
   input back. haest-transport: `Peer::call` says such a refusal as
   `TransportError::Unread`, beside `RetryLater`.
@@ -621,7 +622,9 @@ below).
   separate replies, as a byte offset and the text to insert there;
   `GivenBack::BETWEEN` is the blank line it puts between them.
   haest-acp answers a prompt the cancel gave back unread with
-  `cancelled`, where it failed with an internal error.
+  `cancelled`, where it failed with an internal error; one given back
+  with no cancel (its second try also ended before reading it) is still
+  an internal error.
 
 ### Breaking changes
 

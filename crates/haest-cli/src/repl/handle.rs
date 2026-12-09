@@ -21,7 +21,8 @@ use crate::{
 /// while `hold` still holds, then the hold goes, and this returns once the
 /// turn ends or the gate refused it (either way the prompt is back). False
 /// when the conversation gave it back unread ([`SessionError::Unread`]:
-/// the human stopped before a turn read it): the prompt puts it back.
+/// no turn read it, the human having stopped first or a second try also
+/// having ended before it read it): the prompt puts it back.
 ///
 /// # Errors
 ///

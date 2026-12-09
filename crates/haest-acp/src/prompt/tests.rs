@@ -29,17 +29,17 @@ use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 use super::*;
 use crate::{AcpAgent, Conversations, Setup};
 
-/// A prompt the person's stop gave back unread answers cancelled, as the
-/// spec has a cancelled prompt answer; the session closing is still an error.
+/// A prompt the client's cancel gave back unread answers cancelled, as the
+/// spec has a cancelled prompt answer. One no turn read with no cancel (a
+/// second try that also ended before reading it) is an error, as the
+/// session closing is: the client never cancelled it.
 #[test]
-fn a_prompt_given_back_unread_answers_cancelled() {
-    let unread = not_run(SessionError::Unread).map(|r| r.stop_reason);
+fn a_prompt_given_back_unread_answers_cancelled_only_after_a_cancel() {
+    let unread = not_run(SessionError::Unread, true).map(|r| r.stop_reason);
     assert_eq!(unread.ok(), Some(AcpStop::Cancelled));
-    let closed = not_run(SessionError::Closed).map(|r| r.stop_reason);
-    assert_eq!(
-        closed.err().map(|e| e.code),
-        Some(ErrorCode::INTERNAL_ERROR)
-    );
+    let code = |e: SessionError| not_run(e, false).err().map(|e| e.code);
+    assert_eq!(code(SessionError::Unread), Some(ErrorCode::INTERNAL_ERROR));
+    assert_eq!(code(SessionError::Closed), Some(ErrorCode::INTERNAL_ERROR));
 }
 
 #[test]

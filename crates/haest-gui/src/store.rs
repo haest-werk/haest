@@ -45,7 +45,7 @@ pub struct Store {
     link: Link,
     /// The turns sent so far: the next one's place in that order.
     turns: u64,
-    /// The texts sent from here that the person's stop gave back unread,
+    /// The texts sent from here that came back unread (no turn read them),
     /// by session, each with its place in the order sent, until the
     /// composer takes them ([`Self::take_given_back`]).
     given_back: std::collections::HashMap<String, Vec<(u64, String)>>,
@@ -325,7 +325,7 @@ impl Store {
         self.command(&sid, Request::turn(text), tag)
     }
 
-    /// The shown haest's texts that the person's stop gave back unread
+    /// The shown haest's texts that came back unread (no turn read them)
     /// since the last take, each with its place in the order sent, in that
     /// order, for the composer to put back
     /// ([`GivenBack`](haest::wire::GivenBack)). Taken: each comes back once.

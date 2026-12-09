@@ -73,6 +73,7 @@ pub(crate) async fn run(
     if cancelled.is_cancelled() {
         return Ok(PromptResponse::new(AcpStop::Cancelled));
     }
+    let cancels = live.cancels();
     let turn = live.backend.turn(Input::human(text));
     tokio::pin!(turn);
     let ended = tokio::select! {
@@ -85,7 +86,7 @@ pub(crate) async fn run(
     };
     let outcome = match ended {
         Ok(outcome) => outcome,
-        Err(e) => return not_run(e),
+        Err(e) => return not_run(e, cancelled.is_cancelled() || live.cancels() != cancels),
     };
     live.told().await;
     match stop_reason(outcome.stop_reason, outcome.limit.as_ref()) {
@@ -94,14 +95,16 @@ pub(crate) async fn run(
     }
 }
 
-/// The answer to a prompt the session did not run: one the person's stop
-/// gave back unread ([`SessionError::Unread`]: it was sent while a turn
-/// ran, and the cancel came first) answers cancelled, as the spec has a
-/// cancelled prompt answer. Putting its text back in the editor's box is
-/// the editor's to do. Any other refusal is an error.
-fn not_run(e: SessionError) -> Result<PromptResponse, Error> {
+/// The answer to a prompt the session did not run. One no turn read
+/// ([`SessionError::Unread`]) after the client `cancelled` (this request,
+/// or `session/cancel` while it ran) answers cancelled, as the spec has a
+/// cancelled prompt answer; putting its text back in the editor's box is
+/// the editor's to do. With no cancel (a second try also ended before it
+/// read it: a wait whose end could not be written) it is an error, as any
+/// other refusal is: the client never cancelled it.
+fn not_run(e: SessionError, cancelled: bool) -> Result<PromptResponse, Error> {
     match e {
-        SessionError::Unread => Ok(PromptResponse::new(AcpStop::Cancelled)),
+        SessionError::Unread if cancelled => Ok(PromptResponse::new(AcpStop::Cancelled)),
         e => Err(session_failed(e)),
     }
 }

@@ -1,4 +1,4 @@
-//! What a front end does with the turns a stop gave back unread
+//! What a front end does with the turns that came back unread
 //! ([`UNREAD`](crate::UNREAD)): [`GivenBack`].
 
 /// Where a front end puts back the texts it sent as turns that came back

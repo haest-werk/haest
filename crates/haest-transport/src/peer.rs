@@ -97,8 +97,8 @@ impl<S: LineSource, K: LineSink> Peer<S, K> {
     ///
     /// [`TransportError::Refused`] with the other end's reason
     /// ([`TransportError::RetryLater`] when it may take it later,
-    /// [`TransportError::Unread`] when the person's stop gave a turn back
-    /// unread),
+    /// [`TransportError::Unread`] when a turn came back unread because no
+    /// turn read it),
     /// [`TransportError::Ended`] when the connection ended first, or a read
     /// or write error.
     pub async fn call(

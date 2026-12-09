@@ -198,9 +198,10 @@ pub enum SessionError {
     Held,
     /// A person's input no turn read, given back: the person stopped
     /// ([`Control::Interrupt`]) the turn it was for, or the one it was
-    /// steered into, first. None of it runs, and the session keeps no copy:
-    /// its sender puts it back where it was typed.
-    #[error("not run: the turn was stopped before it read this input")]
+    /// steered into, first, or a second try also ended before it read it (a
+    /// wait whose end could not be written). None of it runs, and the
+    /// session keeps no copy: its sender puts it back where it was typed.
+    #[error("not run: no turn read this input")]
     Unread,
     /// EXPERIMENTAL: an event came while a turn runs
     /// ([`Control::Wake`]): nothing waits for one until

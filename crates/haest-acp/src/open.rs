@@ -7,7 +7,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, OnceLock,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
 
@@ -171,6 +171,7 @@ pub(crate) async fn open(
         backend,
         relay,
         forward,
+        cancelled: AtomicU64::new(0),
     });
     Ok(Opened {
         live,

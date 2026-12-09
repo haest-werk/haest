@@ -600,6 +600,9 @@ and the places it does not reach:
   line, and what the `max_agent_turns` gate held for it stays and runs
   next: it keeps the "[The human's message:]" label that introduced the
   line, though the line is gone.
+- A line also comes back with no stop when a durable turn whose wait's
+  end cannot be written to the session file (a full disk) leaves it
+  unread twice: the second try ends before reading it too.
 - Lines given back (`haest attach`, haest-gui, the conversation's own
   prompt) go in the order they were sent, however many replies bring them
   back, while what the human types now still starts with them as they
