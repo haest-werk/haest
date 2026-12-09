@@ -14,6 +14,15 @@ below).
 
 ### Added
 
+- haest-core and haest-wire: `LoopEvent::ToolCallShown { id, kind, canonical }`,
+  the `tool_call_shown` frame. A host draws a call from it: the tool's own
+  `Tool::kind` and `Tool::canonical_input`, told once per call right before the
+  `assistant` frame that holds the call (a call of no tool is `agent.unknown`
+  with its input as given). Before it nothing sent them, so a host re-derived
+  both from the tool's name. Additive on `v: 1`; a reader that skips unknown
+  frame types is unaffected.
+- haest-tools: the `Agent` tool states a canonical input (`agent`, `prompt`,
+  `description`, `name`, `model`, `runInBackground`).
 - haest-providers: the catalog's `OpenCode Go` group, 17 `opencode-go:<model>`
   rows for the frontier and flash models it already offers over OpenRouter
   that OpenCode Go serves, with Go's own window, inputs and effort levels and
@@ -500,6 +509,17 @@ below).
 
 ### Breaking changes
 
+- haest-tools: the kinds some built-in tools state (`Tool::kind`, on the wire
+  in `tool_call_shown` and in haest-acp's tool calls) are now their own:
+  `TaskCreate` / `TaskUpdate` / `TaskGet` / `TaskList` are `todo.create` /
+  `todo.update` / `todo.get` / `todo.list` (were `todo.write`, a whole todo
+  list), `BashOutput` is `shell.output`, `KillShell` is `shell.kill`, `Monitor`
+  is `shell.monitor` (these three were `shell.exec`), `SendMessage` is
+  `agent.message` and `StopAgent` is `agent.stop` (were `agent.unknown`).
+  `BashOutput` and `KillShell` state a canonical input of `{id}`. haest-acp
+  draws the new shell and todo kinds as it drew their old ones. To adapt: a
+  host that matched `todo.write` for the task tools, or `shell.exec` for the
+  job tools, matches the new kinds.
 - haest-settings: `CapSettings` gains `max_output_tokens: Option<u32>`
   (Added, above). To adapt: a struct literal that names every field adds
   `max_output_tokens: None`, or ends with `..CapSettings::default()`.
