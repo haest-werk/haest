@@ -383,6 +383,13 @@ impl SessionModel {
         }
     }
 
+    /// haest-gui's answer never reached the haest: the ask is open again.
+    pub fn unanswered(&mut self, ask: AskId) {
+        if let Some(a) = self.asks.iter_mut().find(|a| a.id == ask) {
+            a.answering = None;
+        }
+    }
+
     /// The haest took the answer, or refused it (answered elsewhere,
     /// withdrawn): either way the ask is gone.
     pub fn answered(&mut self, ask: AskId) {

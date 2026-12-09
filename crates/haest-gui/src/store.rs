@@ -202,8 +202,17 @@ impl Store {
             back.push((*sent, text.clone()));
             return;
         }
+        let not_sent = matches!(result, Err(LinkError::NotSent { .. }));
         match (tag, result.map_err(|e| report(&e))) {
             (Tag::Answer(ask, _), Ok(_)) => s.answered(ask),
+            // It never reached the haest, which still waits on the ask.
+            (Tag::Answer(ask, _), Err(why)) if not_sent => {
+                s.unanswered(ask);
+                s.note(
+                    NoticeLevel::Warning,
+                    format!("The answer was {why}; answer it again."),
+                );
+            }
             (Tag::Answer(ask, _), Err(why)) => {
                 s.answered(ask);
                 s.note(

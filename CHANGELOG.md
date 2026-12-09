@@ -610,8 +610,11 @@ below).
 - haest-gui: a text the window sent that comes back unread goes back into
   its composer as haest-cli puts it back (`Store::take_given_back`), and
   `LinkError::Unread` is that reply. `LinkError::NotSent`: a request
-  whose connection did not open, so nothing of it reached the haest; a
-  turn answered so goes back into the composer too.
+  that never reached the haest; a turn answered so goes back into the
+  composer too, and an approval answer leaves its ask open. Its source,
+  `Unsent`, says why: the connection did not open (`Connect`), it took no
+  `hello` in time (`NoHello`), the request waited behind one whose
+  connection failed (`Behind`), or its write failed (`Write`).
 - haest-cli: Esc while a turn runs in the TUI stops it as Ctrl+C does,
   and hands back what was typed meanwhile.
 - haest-transport: `reply_result`, what a `reply` says of its request as
@@ -681,6 +684,11 @@ below).
 - haest-gui: `Tag::Turn` carries the text sent and its place in the order
   sent (`Tag::Turn { sent, text }`), for the reply that gives it back
   (Added, haest-cli).
+- haest-gui: a request that never reached its haest is answered
+  `LinkError::NotSent` on `Event::Reply` (Added), where a connection that
+  did not open answered `Transport` or `NoAnswer` and a failed write
+  answered `Transport`: a caller that matched those for a request never
+  sent matches `NotSent`.
 - haest-config, haest-settings: the built-in `claude` and `full` profiles
   now turn on `explicit_end_turn` (Added, above): a text-only answer no
   longer ends the turn until the protocol nudge has bounced twice, and a
@@ -954,6 +962,10 @@ below).
   at once `LinkError::NotSent`, and a turn's text goes back into the
   composer with a note saying why, where the turn was refused, its text
   lost, and a haest that never said `hello` left its request unanswered.
+  So does a turn whose write fails (the haest exited: EPIPE), where it
+  was answered as the socket failing; and an approval answer that never
+  reached the haest leaves its ask open to answer again, where the ask
+  left the queue though the haest still waited on it.
 - haest-tools: an agent's message to another agent (SendMessage) reaches its
   reader in Claude Code's own wrapper, `<agent-message from="scout">` ...
   `</agent-message>`, where it was a `[Message from agent "scout"]` line above

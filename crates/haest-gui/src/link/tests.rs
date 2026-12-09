@@ -294,16 +294,26 @@ async fn a_haest_that_never_says_hello_answers_every_request_queued_not_sent() {
         request,
         tag,
     });
-    let begun = std::time::Instant::now();
-    let got = replies(&events, 2, ANSWER_WAIT * 3).await;
-    let took = begun.elapsed();
+    let (request, tag) = turn("and the tests", 2);
+    link.send(Cmd::Send {
+        sid: sid(),
+        request,
+        tag,
+    });
+    // One wait for the connection answers all three; one each would
+    // take three.
+    let got = replies(&events, 3, ANSWER_WAIT * 2).await;
     server.abort();
-    assert!(took < ANSWER_WAIT + Duration::from_secs(1), "{took:?}");
     assert!(matches!(&got[0].0, Tag::Turn { sent: 1, .. }), "{got:?}");
     assert_eq!(got[1].0, Tag::Interrupt);
-    for (_, result) in &got {
-        assert!(matches!(result, Err(LinkError::NotSent { .. })), "{got:?}");
-    }
+    assert!(matches!(&got[2].0, Tag::Turn { sent: 2, .. }), "{got:?}");
+    let why = |i: usize| match &got[i].1 {
+        Err(LinkError::NotSent { source }) => Some(source),
+        _ => None,
+    };
+    assert!(matches!(why(0), Some(Unsent::NoHello { .. })), "{got:?}");
+    assert!(matches!(why(1), Some(Unsent::Behind)), "{got:?}");
+    assert!(matches!(why(2), Some(Unsent::Behind)), "{got:?}");
 }
 
 /// Round 4 U2: a turn whose haest's socket cannot be reached (it went
@@ -325,8 +335,45 @@ async fn a_turn_to_a_haest_that_cannot_be_reached_is_not_sent() {
     link.send(Cmd::Send { sid, request, tag });
     let got = replies(&events, 1, ANSWER_WAIT * 2).await;
     assert!(
-        matches!(&got[0].1, Err(LinkError::NotSent { .. })),
+        matches!(
+            &got[0].1,
+            Err(LinkError::NotSent {
+                source: Unsent::Connect { .. }
+            })
+        ),
         "{got:?}"
+    );
+}
+
+/// Round 5 UI N1: a turn whose write fails (the haest exited while it was
+/// written: EPIPE) never reached it, so it is answered "not sent" and its
+/// text goes back to the composer. It was answered as the socket failing,
+/// its text lost.
+#[tokio::test]
+async fn a_turn_whose_write_fails_is_not_sent() {
+    let scratch = Scratch::new("epipe");
+    let abs = scratch.0.clone();
+    // It says hello, reads nothing, and exits while the turn, too big for
+    // the socket's buffer, is still being written.
+    let server = fake_haest_serving(&abs, "epipe-1", |_, stream| async move {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        drop(stream);
+    });
+    let (link, events) = Link::start(&tokio::runtime::Handle::current(), abs.clone());
+    let (request, tag) = turn(&"x".repeat(16 << 20), 1);
+    let sid = "epipe-1".to_owned();
+    link.send(Cmd::Send { sid, request, tag });
+    let got = replies(&events, 1, ANSWER_WAIT * 2).await;
+    server.abort();
+    let result = &got[0].1;
+    assert!(
+        matches!(
+            result,
+            Err(LinkError::NotSent {
+                source: Unsent::Write { .. }
+            })
+        ),
+        "{result:?}"
     );
 }
 

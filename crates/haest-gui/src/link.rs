@@ -100,13 +100,13 @@ pub enum LinkError {
         /// What the haest said.
         why: String,
     },
-    /// The request never reached the haest: its connection did not open
-    /// (the socket refused it, or the haest said no `hello` in time), so
-    /// nothing of it was written. A turn's text goes back into the composer.
-    #[error("not sent: {why}")]
+    /// The request never reached the haest, so nothing of it ran: a turn's
+    /// text goes back into the composer.
+    #[error("not sent")]
     NotSent {
-        /// Why the connection did not open.
-        why: String,
+        /// Why.
+        #[source]
+        source: Unsent,
     },
     /// The socket could not be reached, or failed mid-request.
     #[error("the haest's socket failed")]
@@ -130,6 +130,36 @@ pub enum LinkError {
         /// Why they do not read.
         #[source]
         source: serde_json::Error,
+    },
+}
+
+/// Why a request never reached its haest ([`LinkError::NotSent`]).
+#[derive(Debug, Error)]
+#[non_exhaustive]
+pub enum Unsent {
+    /// The connection it opened failed: the socket is gone or refused it.
+    #[error("the haest's socket did not open")]
+    Connect {
+        /// What failed.
+        #[source]
+        source: TransportError,
+    },
+    /// The connection it opened took no `hello` in time.
+    #[error("no hello in {secs} s")]
+    NoHello {
+        /// How long it waited.
+        secs: u64,
+    },
+    /// Asked while a connection failed to open: it waited behind the
+    /// request that opened it, which says why.
+    #[error("asked while the connection failed to open")]
+    Behind,
+    /// Its write failed: the haest's end had closed (it exited).
+    #[error("its write failed")]
+    Write {
+        /// What failed.
+        #[source]
+        source: TransportError,
     },
 }
 

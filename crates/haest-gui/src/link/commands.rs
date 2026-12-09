@@ -4,7 +4,6 @@
 
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
-use haest::core::error::report;
 use haest::session::{Body, Frame};
 use haest::transport::{TransportError, UnixPeer, connect_session, reply_result};
 use haest::wire::{Outbound, Request};
@@ -14,7 +13,7 @@ use tokio::{
     time::{Instant, timeout},
 };
 
-use super::{ANSWER_WAIT, Event, LinkError, Tag, no_answer};
+use super::{ANSWER_WAIT, Event, LinkError, Tag, Unsent, no_answer};
 
 /// Where the window's requests to one haest go, in the order asked.
 pub(super) type Asks = mpsc::UnboundedSender<(Request, Tag)>;
@@ -35,7 +34,9 @@ struct Waiting {
 /// (the socket refuses it, or haest says no `hello` in [`ANSWER_WAIT`]),
 /// the request that opened it and every one asked by then are answered
 /// [`LinkError::NotSent`]: nothing of them was written, so a turn's text
-/// goes back to the composer. One that is not a turn and gets no reply in
+/// goes back to the composer; so is a request whose own write fails, and
+/// those written before it are answered as the connection ended. One
+/// that is not a turn and gets no reply in
 /// [`ANSWER_WAIT`] is answered so; a turn's reply has no deadline once it
 /// is written. Requests are taken one at a time: those asked while a
 /// connection opens wait up to [`ANSWER_WAIT`] for it. Ends once `asked`
@@ -58,10 +59,10 @@ pub(super) async fn commands(
         tokio::select! {
             next = asked.recv() => match next {
                 Some((request, tag)) => {
-                    if let Err(why) = link.ask(request, tag).await {
+                    if !link.ask(request, tag).await {
                         // Asked while it tried: none of it was written.
                         while let Ok((_, tag)) = asked.try_recv() {
-                            link.not_sent(tag, why.clone()).await;
+                            link.not_sent(tag, Unsent::Behind).await;
                         }
                     }
                 }
@@ -94,26 +95,27 @@ impl Commands {
         self.waiting.values().filter_map(|w| w.until).min()
     }
 
-    /// `request` written, the connection opened first if need be; one it
-    /// cannot take is answered with why, and so is every request waiting
-    /// on a connection that failed. A connection that does not open answers
-    /// it [`LinkError::NotSent`], and is Err with why.
-    async fn ask(&mut self, request: Request, tag: Tag) -> Result<(), String> {
+    /// `request` written, the connection opened first if need be. A
+    /// connection that does not open, or a write that fails, answers it
+    /// [`LinkError::NotSent`] with why; a failed write also answers every
+    /// request waiting on that connection. False when the connection did
+    /// not open.
+    async fn ask(&mut self, request: Request, tag: Tag) -> bool {
         let turn = matches!(request, Request::Turn { .. });
         let peer = match &mut self.peer {
             Some(peer) => peer,
             None => {
                 let opens = timeout(ANSWER_WAIT, connect_session(&self.dir, &self.sid));
-                let why = match opens.await {
-                    Ok(Ok(peer)) => Ok(peer),
-                    Ok(Err(e)) => Err(report(&LinkError::from(e))),
-                    Err(_) => Err(report(&no_answer())),
-                };
-                match why {
-                    Ok(peer) => self.peer.insert(peer),
-                    Err(why) => {
-                        self.not_sent(tag, why.clone()).await;
-                        return Err(why);
+                match opens.await {
+                    Ok(Ok(peer)) => self.peer.insert(peer),
+                    Ok(Err(source)) => {
+                        self.not_sent(tag, Unsent::Connect { source }).await;
+                        return false;
+                    }
+                    Err(_) => {
+                        let secs = ANSWER_WAIT.as_secs();
+                        self.not_sent(tag, Unsent::NoHello { secs }).await;
+                        return false;
                     }
                 }
             }
@@ -123,19 +125,20 @@ impl Commands {
                 let until = (!turn).then(|| Instant::now() + ANSWER_WAIT);
                 self.waiting.insert(id, Waiting { tag, until });
             }
-            Err(e) => {
+            Err(source) => {
+                // Its write failed: it never reached the haest. Those
+                // written before it may have, and are answered as ended.
                 self.peer = None;
-                self.reply(tag, Err(e.into())).await;
+                self.not_sent(tag, Unsent::Write { source }).await;
                 self.fail_all().await;
             }
         }
-        Ok(())
+        true
     }
 
-    /// The request `tag` names never reached the haest: its connection did
-    /// not open, for `why`.
-    async fn not_sent(&self, tag: Tag, why: String) {
-        self.reply(tag, Err(LinkError::NotSent { why })).await;
+    /// The request `tag` names never reached the haest, for `source`.
+    async fn not_sent(&self, tag: Tag, source: Unsent) {
+        self.reply(tag, Err(LinkError::NotSent { source })).await;
     }
 
     /// What the connection said: a reply goes to its request's asker; its

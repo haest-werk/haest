@@ -1,5 +1,5 @@
 use super::*;
-use crate::model::approval_queue;
+use crate::{link::Unsent, model::approval_queue};
 
 fn frame(line: &str) -> Event {
     let frame: haest::session::Frame = serde_json::from_str(line).unwrap();
@@ -120,16 +120,44 @@ fn texts_given_back_survive_a_reconnect_and_go_with_a_detach() {
 #[test]
 fn a_turn_that_never_reached_its_haest_comes_back_for_the_composer() {
     let mut store = store_with_an_ask();
-    let why = "no answer in 10 s".into();
-    turn_replied(&mut store, 1, Err(LinkError::NotSent { why }));
+    let source = Unsent::NoHello { secs: 10 };
+    turn_replied(&mut store, 1, Err(LinkError::NotSent { source }));
     assert_eq!(store.take_given_back(), [(1, "typed 1".to_owned())]);
     let main = store
         .session("s1")
         .unwrap()
         .stream(crate::model::MAIN)
         .unwrap();
-    let said = (main.items.iter()).any(|i| {
-        matches!(&i.kind, crate::model::ItemKind::Notice { text, .. } if text.contains("not sent"))
+    let warned = (main.items.iter()).any(|i| {
+        matches!(
+            &i.kind,
+            crate::model::ItemKind::Notice {
+                level: NoticeLevel::Warning,
+                ..
+            }
+        )
     });
-    assert!(said, "the person is told why");
+    assert!(warned, "the person is told why");
+}
+
+/// Round 5 UI N8: an answer that never reached its haest leaves the ask
+/// open, to be answered again, and says why. It took the ask out of the
+/// queue, though the haest still waits on it.
+#[test]
+fn an_answer_that_was_not_sent_leaves_its_ask_open() {
+    let mut store = store_with_an_ask();
+    let ask = AskId::Approval(1);
+    let answer = Answer::Allow;
+    if let Some(s) = store.session_mut("s1") {
+        s.answering(ask, answer);
+    }
+    let source = Unsent::NoHello { secs: 10 };
+    store.apply(Event::Reply {
+        sid: "s1".into(),
+        tag: Tag::Answer(ask, answer),
+        result: Err(LinkError::NotSent { source }),
+    });
+    let queue = approval_queue(&store.sessions);
+    assert_eq!(queue.len(), 1, "the haest still waits on it");
+    assert_eq!(queue[0].1.answering, None, "it can be answered again");
 }
