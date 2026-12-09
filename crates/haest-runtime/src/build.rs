@@ -122,6 +122,8 @@ fn task_board(hooks: &RuntimeHooks) -> TaskBoard {
 ///   its file cannot be created;
 /// - [`Model`](BuildError::Model): the model it would start on cannot be
 ///   used: a malformed spec, an unknown provider, no key for it;
+/// - [`SubagentModel`](BuildError::SubagentModel): with `agents` on, the
+///   `subagent_model` setting's model cannot be used, for the same reasons;
 /// - [`Workspace`](BuildError::Workspace): `workspace = real` in a
 ///   [`World::files`], a spill dir that cannot be made, a sandbox that fails
 ///   to open.
@@ -180,6 +182,15 @@ where
         }
     });
     let resolved = models.resolve(&model)?;
+    // So is the one a subagent starts on when its call names none: a
+    // setting that cannot run fails here, never as every Agent call's error.
+    if settings.agents
+        && let Some(spec) = &settings.subagent_model_spec
+        && let Err(source) = models.resolve(spec)
+    {
+        let spec = spec.clone();
+        return Err(BuildError::SubagentModel { spec, source });
+    }
     // A summary asked for where the model shows none without an effort
     // (D81): said once, as the conversation starts, unless the host says
     // nobody asked for it by name (D89).

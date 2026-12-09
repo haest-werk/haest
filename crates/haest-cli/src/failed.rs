@@ -7,26 +7,19 @@ use haest::{
     runtime::{BuildError, SessionFileError, WorkspaceError},
 };
 
-/// What a failed build tells the human; a model it cannot use says what to
-/// do about it (a key only when one is missing), and a model or a session
-/// that is not there says where to find another.
+/// What a failed build tells the human; a model it cannot use (main's or the
+/// subagents') says what to do about it, and a model or a session that is
+/// not there says where to find another.
 pub(crate) fn build_failed(e: BuildError) -> String {
+    if let BuildError::SubagentModel { source, .. } = &e {
+        return fix_model(
+            source,
+            &report(&e),
+            "another subagent model with --subagent-model",
+        );
+    }
     match e {
-        BuildError::Model(e) => {
-            let next = match &e {
-                ModelError::MissingKey { key, .. } => format!(
-                    "Set its key (HAEST_{key} or {key}, or a command that prints it in HAEST_{key}_COMMAND or {key}_COMMAND), or pick"
-                ),
-                ModelError::Unavailable { .. } => {
-                    "Fix the provider's configuration, or pick".into()
-                }
-                _ => "Pick".into(),
-            };
-            format!(
-                "{}. {next} another model with -m (haest models lists them).",
-                report(&e)
-            )
-        }
+        BuildError::Model(e) => fix_model(&e, &report(&e), "another model with -m"),
         BuildError::SessionFile(e @ SessionFileError::NotFound { .. }) => {
             format!("{e} (haest sessions lists them)")
         }
@@ -35,6 +28,19 @@ pub(crate) fn build_failed(e: BuildError) -> String {
         }
         e => report(&e),
     }
+}
+
+/// `said`, then what to do about a model haest cannot use: set its key
+/// only when one is missing, else fix the provider or `pick` another.
+fn fix_model(e: &ModelError, said: &str, pick: &str) -> String {
+    let next = match e {
+        ModelError::MissingKey { key, .. } => format!(
+            "Set its key (HAEST_{key} or {key}, or a command that prints it in HAEST_{key}_COMMAND or {key}_COMMAND), or pick"
+        ),
+        ModelError::Unavailable { .. } => "Fix the provider's configuration, or pick".into(),
+        _ => "Pick".into(),
+    };
+    format!("{said}. {next} {pick} (haest models lists them).")
 }
 
 /// What a failed load tells the human; a setting there is none of says
@@ -100,6 +106,25 @@ mod tests {
         let said = build_failed(BuildError::Model(unknown));
         assert!(!said.contains("key"), "{said}");
         assert!(said.contains("haest models lists them"), "{said}");
+    }
+
+    /// A subagent model haest cannot use names its spec and the flag that
+    /// picks another, with the same key advice main's model gets.
+    #[test]
+    fn a_subagent_model_that_cannot_be_used_points_at_its_own_flag() {
+        let source = ModelError::MissingKey {
+            provider: "openrouter".into(),
+            key: "OPENROUTER_API_KEY".into(),
+        };
+        let spec = "openrouter:google/gemini-2.5-flash".to_string();
+        let said = build_failed(BuildError::SubagentModel { spec, source });
+        assert!(
+            said.contains("openrouter:google/gemini-2.5-flash"),
+            "{said}"
+        );
+        assert!(said.contains("Set its key"), "{said}");
+        assert!(said.contains("--subagent-model"), "{said}");
+        assert!(!said.contains("-m "), "{said}");
     }
 
     /// A cause under the error is part of the line.

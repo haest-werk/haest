@@ -194,6 +194,12 @@ pub struct Settings {
     /// `max_subagents`, `subagent_usd`, `subagent_steps`, `subagent_minutes`,
     /// `subagent_budgets` and `subagent_resumes` settings).
     pub subagents: SubagentCaps,
+    /// The `subagent_model` setting: the model spec a subagent runs on when
+    /// its Agent call names none (`openrouter:google/gemini-2.5-flash`), so
+    /// reading and searching go to a cheaper model while main keeps its own.
+    /// A call that names a model still gets it. Read only when `agents` is
+    /// on. Bare: None, the conversation's own model.
+    pub subagent_model_spec: Option<String>,
     /// Where sessions, the REPL's history and spilled tool output go.
     pub data_dir: PathBuf,
     /// haest's own config dir; the human's mods are in `<config_dir>/mods`.
@@ -274,6 +280,7 @@ impl Settings {
             wind_down_at: WindDown::OFF,
             max_agent_turns: 30,
             subagents: SubagentCaps::default(),
+            subagent_model_spec: None,
             data_dir: home.join(".local/share/haest"),
             config_dir: home.join(".config/haest"),
             debug: false,

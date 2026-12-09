@@ -532,9 +532,23 @@ below).
   cuts in a `cuts` file in the job's dir, and cuts only while it holds a
   `cuts.lock` dir there; a job's end takes that lock before its exit file
   is written, so no cut is under way once the end is.
+- haest-settings, haest-config, haest-runtime, haest-cli: the
+  `subagent_model` setting (`Settings::subagent_model_spec`,
+  `HAEST_SUBAGENT_MODEL`, `--subagent-model`), the model a subagent runs on
+  when its Agent call names none, so a subagent's reading and searching go
+  to a cheaper model while main keeps its own. Unset, in bare haest and in
+  every built-in profile, a subagent runs on the conversation's model, as
+  before. A call that names a model still gets it, and the Agent tool's
+  `model` parameter names the default when one is set. haest-runtime's
+  `SubagentParent::default_model` returns it. With `agents` on, a build
+  whose `subagent_model` cannot be used fails with the new
+  `BuildError::SubagentModel { spec, source }` before anything starts, and
+  the CLI says to set its key or pick another with `--subagent-model`.
 
 ### Breaking changes
 
+- haest-settings: `Settings` gains `subagent_model_spec` (`None` in
+  `Settings::bare`): a struct literal without `..` names it.
 - haest-config, haest-settings: the built-in `claude` and `full` profiles
   now turn on `explicit_end_turn` (Added, above): a text-only answer no
   longer ends the turn until the protocol nudge has bounced twice, and a
