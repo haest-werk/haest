@@ -2,6 +2,8 @@
 //! guard's nudge and steering input ride in, or nothing when the step left
 //! calls with no result (a suspend, the time cap) or the turn is out of time.
 
+use tokio_util::sync::CancellationToken;
+
 use super::{Turn, append};
 use crate::{
     agent::{Agent, control::Unread, delivery::suspended},
@@ -21,8 +23,15 @@ pub(in crate::agent) struct Steering {
 
 impl Agent {
     pub(in crate::agent) async fn add_user(&mut self, text: &str, t: &mut Turn<'_>) {
-        let user = user_message(text, self.deps.shared().hooks().as_ref(), &t.cut).await;
+        let user = self.user_input(text, &t.cut).await;
         self.land_user(user, None, t);
+    }
+
+    /// `text` as the user message it lands as, its media attached under the
+    /// step's `cut`; not in history yet. Takes the token, not the turn: a
+    /// `&Turn` is not `Send`, and a turn's future must be.
+    pub(super) async fn user_input(&self, text: &str, cut: &CancellationToken) -> UserMessage {
+        user_message(text, self.deps.shared().hooks().as_ref(), cut).await
     }
 
     /// Queued steering input becomes a user message now; false when none
@@ -45,15 +54,17 @@ impl Agent {
             return None;
         }
         let unread = self.control.take_unread()?;
-        let user = user_message(&unread.text, self.deps.shared().hooks().as_ref(), &t.cut).await;
+        let user = self.user_input(&unread.text, &t.cut).await;
         // A stop or the cap that came while the media loaded: `unread`
         // goes back to the queue.
         (!self.reads_no_steering(t)).then_some(Steering { user, unread })
     }
 
     /// The person's stop, or the time cap: the turn reads no more steering.
-    /// A host's suspend is neither: a durable run it parks lands its
-    /// steering, so the resume has it in the records.
+    /// A host's suspend is neither: a stopped step that still reaches a
+    /// boundary (its calls answered in a plain run, a sole `EndTurn`'s
+    /// result) lands what was steered by then, and a durable run's resume
+    /// has it in the records. A step it parks short of one leaves it queued.
     fn reads_no_steering(&self, t: &Turn<'_>) -> bool {
         self.control.interrupted() || t.out_of_time()
     }
@@ -66,7 +77,7 @@ impl Agent {
     /// `user` in history, then shown. The `steering` it came from is marked
     /// landed in between, so a sink that panics on the event cannot queue it
     /// again.
-    pub(in crate::agent) fn land_user(
+    pub(super) fn land_user(
         &mut self,
         user: UserMessage,
         steering: Option<Unread>,

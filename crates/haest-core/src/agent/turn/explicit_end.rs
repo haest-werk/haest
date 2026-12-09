@@ -6,7 +6,6 @@ use super::Turn;
 use crate::{
     agent::{Agent, hooks::settle},
     events::{END_TURN, TurnOutcome},
-    media::user_message,
     messages::{AssistantMessage, StopReason, ToolCall},
     tool::ToolOutput,
     tool_batch::{Answer, Replacement},
@@ -60,7 +59,10 @@ impl Agent {
     /// steering kept going: sent back with the fixed nudge while the turn
     /// has retries left ([`TextEnd::Bounce`]), unless the policy is off, the
     /// answer did not end as a plain end (a refusal, a cut), or the turn is
-    /// winding down.
+    /// winding down ([`TextEnd::Plain`]). With every retry spent it is
+    /// [`TextEnd::EndedWithout`], checked before the step's cut on purpose:
+    /// a turn stopped then still carries the flag to the hook. A cut step
+    /// with retries left is [`TextEnd::Plain`]: no nudge goes out.
     pub(super) fn after_text_only(
         &mut self,
         answer: &AssistantMessage,
@@ -168,29 +170,26 @@ impl Agent {
         self.holds_open = was_held;
         let spent = self.take_side_spend();
         match settle(ran, &spent, t) {
-            // A stop or the cap while the host was asked: the call is
+            // A stop or the cap by the time the host answered: the call is
             // answered CANCELLED (or left to the cap or the resume),
             // although the tool ran (T88).
             Err(end) if end.stop_reason == StopReason::Aborted => {
                 self.answer_unrun_unless_left(std::slice::from_ref(&answer.call), CANCELLED, t);
                 Some(end)
             }
-            // A hook's error came after the tool ran: its real result lands.
-            Err(end) => {
-                self.land(answer, t);
-                Some(end)
-            }
-            Ok(None) => {
-                self.land(answer, t);
-                Some(outcome)
-            }
             // The continuation's media loads before anything lands, then it
             // lands with the result, no await between (durable/redo.rs).
             Ok(Some(text)) => {
-                let user = user_message(&text, self.deps.shared().hooks().as_ref(), &t.cut).await;
+                let user = self.user_input(&text, &t.cut).await;
                 self.land(answer, t);
                 self.land_user(user, None, t);
                 None
+            }
+            // The end, or a hook's error after the tool ran: its real result
+            // lands.
+            settled => {
+                self.land(answer, t);
+                Some(settled.err().unwrap_or(outcome))
             }
         }
     }

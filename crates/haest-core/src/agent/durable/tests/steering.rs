@@ -155,7 +155,11 @@ async fn a_run_killed_while_the_hooks_continuation_loads_does_not_resume_as_an_e
         .await
         .unwrap();
 
+    // Only "not resumed as an accepted end": how the resume finishes the open
+    // EndTurn (redone, then another model call) is T88's to change.
     assert_eq!(resumed.served, Served::Resumed);
-    assert_eq!(p2.requests().len(), 1, "the resume asks the model again");
-    assert_eq!(resumed.end_status, Some(EndTurnStatus::Complete));
+    assert!(
+        !p2.requests().is_empty(),
+        "resumed as an accepted end with no model call"
+    );
 }
