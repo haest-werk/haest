@@ -1,8 +1,8 @@
 //! The inside of one turn: steps and model calls. The step boundary, where
 //! steering input and the guard's nudge ride in, is in boundary.rs; the
-//! race against the turn's time cap, in in_time.rs. The tools a step runs
-//! are answered in delivery.rs; what the loop asks the host's hooks, in
-//! hooks.rs.
+//! explicit-end policy, in explicit_end.rs; the race against the turn's
+//! time cap, in in_time.rs. The tools a step runs are answered in
+//! delivery.rs; what the loop asks the host's hooks, in hooks.rs.
 
 use std::time::Instant;
 
@@ -11,7 +11,6 @@ use tokio_util::sync::CancellationToken;
 use super::{PrefixSize, request::LoopRequest, tool_changes::says_something};
 use crate::{
     agent::Agent,
-    agent::hooks::settle,
     caps::estimate_request_parts,
     deps::AgentHooks,
     error::report,
@@ -21,34 +20,22 @@ use crate::{
     remedy::Limit,
     run::{Journal, finished},
     session::{INTERRUPTED, interrupted, pending_calls, split_pending},
-    tool::ToolOutput,
-    tool_batch::{Answer, Replacement},
     tool_exec::{CANCELLED, error_assistant},
 };
 
 mod boundary;
+mod explicit_end;
 mod in_time;
 mod journaled;
 mod stream;
 
+#[cfg(test)]
+pub(super) use explicit_end::MIXED_END_TURN;
 pub(super) use in_time::timed_out;
 
 /// What a call of an answer is told when the turn ends before it ran, the
 /// turn not cancelled (a hook's error).
 const NOT_RUN: &str = "Not run: the turn ended before this tool call ran.";
-
-/// How many text-only answers the explicit-end policy sends back to the
-/// model before it accepts an implicit end.
-const EXPLICIT_END_RETRIES: u8 = 2;
-
-/// What the model reads after a text-only answer under the explicit-end
-/// policy. Fixed: the only thing that decides the next answer is the model.
-const END_TURN_NUDGE: &str = "No tool call was made. If the work for this turn is done, call EndTurn with a status. \
-     If it is not, make the calls it needs. A turn ends only on a successful EndTurn call.";
-
-/// What the EndTurn call of a mixed answer is told: it never runs.
-pub(super) const MIXED_END_TURN: &str = "EndTurn must be the only call in the answer. It was not run: make \
-     the other calls first, then end the turn with EndTurn alone.";
 
 /// One running turn's state.
 pub(super) struct Turn<'s> {
@@ -265,177 +252,27 @@ impl Agent {
             return Some(end);
         }
         if calls.is_empty() {
-            // Steered input joins the turn here, as it does under the
-            // implicit end, and in place of the protocol nudge: the model
-            // has something new to answer, and no retry is spent.
-            if self.explicit_end_turn && t.end_offered && self.inject_queued(t).await {
-                return None;
-            }
-            if self.bounce_without_end_turn(answer, t) {
+            // Steered input keeps the turn going, in place of the protocol
+            // nudge and the host's end hook: the model has something new to
+            // answer, and no retry is spent.
+            if self.inject_queued(t).await || self.bounce_without_end_turn(answer, t) {
                 return None;
             }
             let mut ended = TurnOutcome::new(answer.stop_reason);
-            ended.ended_without_end_turn = self.explicit_end_turn
-                && t.end_offered
-                && answer.stop_reason == StopReason::EndTurn
-                && t.explicit_end_retries >= EXPLICIT_END_RETRIES
-                && t.guard.winding().is_none();
+            ended.ended_without_end_turn = self.ended_without_end_turn(answer, t);
             return self.at_turn_end(ended, t).await;
         }
-        if self.explicit_end_turn
-            && t.end_offered
-            && let [end] = calls.as_slice()
-            && end.name == END_TURN
-        {
-            return self.at_explicit_end(end.clone(), t).await;
-        }
-        if self.explicit_end_turn && t.end_offered && calls.iter().any(|c| c.name == END_TURN) {
-            let replacing = Replacement {
-                call_ids: calls
-                    .iter()
-                    .filter(|c| c.name == END_TURN)
-                    .map(|c| c.id.clone())
-                    .collect(),
-                output: ToolOutput::error(MIXED_END_TURN),
-            };
-            self.run_tools_replacing(&[], &calls, &replacing, t).await;
-            if t.waiting {
-                return Some(TurnOutcome::new(StopReason::Waiting));
+        if self.explicit_end(t) {
+            if let [end] = calls.as_slice()
+                && end.name == END_TURN
+            {
+                return self.at_explicit_end(end.clone(), t).await;
             }
-            self.after_tools(t).await;
-            return None;
+            if calls.iter().any(|c| c.name == END_TURN) {
+                return self.reject_mixed_end(&calls, t).await;
+            }
         }
         self.tools_then_boundary(&[], &calls, t).await
-    }
-
-    /// Whether the tool source offers `EndTurn` now. A policy with no tool to
-    /// end with would bounce every turn for a call the model cannot make; a
-    /// running turn judges it on its last request instead
-    /// (`Turn::end_offered`), a resume before any request on this.
-    pub(super) fn end_turn_offered(&self) -> bool {
-        self.deps
-            .tools()
-            .tools()
-            .iter()
-            .any(|t| t.name() == END_TURN)
-    }
-
-    /// A text-only answer under the explicit-end policy: send it back with the
-    /// fixed nudge while the turn has retries left, unless it ended as a
-    /// refusal, was cut, or is winding down. Returns whether the turn goes on.
-    fn bounce_without_end_turn(&mut self, answer: &AssistantMessage, t: &mut Turn<'_>) -> bool {
-        if !(self.explicit_end_turn && t.end_offered)
-            || t.cut.is_cancelled()
-            || t.guard.winding().is_some()
-            || answer.stop_reason != StopReason::EndTurn
-        {
-            return false;
-        }
-        if t.explicit_end_retries >= EXPLICIT_END_RETRIES {
-            return false;
-        }
-        t.explicit_end_retries += 1;
-        self.inject_nudge(Some(END_TURN_NUDGE.to_string()), t);
-        true
-    }
-
-    /// The sole call of a successful explicit end: the tool runs, so a bad call
-    /// is an ordinary error the model reads; then the host is asked while the
-    /// assistant answer is still the last message in history; then the result
-    /// lands and the turn ends, or the hook's continuation starts the next
-    /// step. It does not enter the ordinary post-tool boundary, but input
-    /// steered meanwhile is read first: the turn goes on with it.
-    async fn at_explicit_end(&mut self, call: ToolCall, t: &mut Turn<'_>) -> Option<TurnOutcome> {
-        let ctx = self.tool_context(t);
-        let output = self.run_one(&call, ctx).await;
-        if output.is_error {
-            self.land(
-                Answer {
-                    call,
-                    output,
-                    duration_ms: 0,
-                },
-                t,
-            );
-            if t.cut.is_cancelled() {
-                return Some(TurnOutcome::new(StopReason::Aborted));
-            }
-            self.after_tools(t).await;
-            return None;
-        }
-        let status = call
-            .input
-            .get("status")
-            .and_then(|v| v.as_str())
-            .and_then(|s| s.parse().ok());
-        let outcome = TurnOutcome {
-            end_status: status,
-            wound_down: t.guard.winding(),
-            ..TurnOutcome::new(StopReason::EndTurn)
-        };
-        // Input steered while this answer streamed is read in this turn, as
-        // at an implicit end: the result lands, the text after it, and the
-        // model answers again. The host is not asked about an end that did
-        // not happen. A turn that cannot read it (stopped, out of time)
-        // ends here, the input left queued.
-        if self.control.queued() > 0 {
-            self.land(
-                Answer {
-                    call,
-                    output,
-                    duration_ms: 0,
-                },
-                t,
-            );
-            return if self.inject_queued(t).await {
-                None
-            } else {
-                Some(outcome)
-            };
-        }
-        let cancel = t.cut.clone();
-        let hooks = self.deps.shared().hooks().clone();
-        // The call is open while the host is asked: a compaction it runs
-        // must keep it open, not answer it as interrupted.
-        let was_held = std::mem::replace(&mut self.holds_open, true);
-        let ran = hooks.before_turn_end(self, &outcome, &cancel).await;
-        self.holds_open = was_held;
-        let spent = self.take_side_spend();
-        let next = match settle(ran, &spent, t) {
-            Err(end) => {
-                // A cancel cut the call before it answered; a hook's error
-                // came after the tool ran, so its real result is what lands.
-                if end.stop_reason == StopReason::Aborted {
-                    self.answer_unrun_unless_left(std::slice::from_ref(&call), CANCELLED, t);
-                } else {
-                    self.land(
-                        Answer {
-                            call,
-                            output,
-                            duration_ms: 0,
-                        },
-                        t,
-                    );
-                }
-                return Some(end);
-            }
-            Ok(next) => next,
-        };
-        self.land(
-            Answer {
-                call,
-                output,
-                duration_ms: 0,
-            },
-            t,
-        );
-        match next {
-            Some(text) => {
-                self.add_user(&text, t).await;
-                None
-            }
-            None => Some(outcome),
-        }
     }
 
     async fn call_model(&mut self, t: &mut Turn<'_>) -> AssistantMessage {

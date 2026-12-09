@@ -57,8 +57,11 @@ impl Agent {
     ) -> Option<TurnOutcome> {
         if run.pending.is_empty() {
             // A sole EndTurn's result landed, then the run stopped before
-            // its end. The hook already saw the answer before that result
-            // landed, so finishing needs no hook and no model call.
+            // its end. The result lands after the hook let the end through,
+            // or with steering that took the hook's place, and that lands
+            // right after it with no await between (turn/explicit_end.rs).
+            // So a result alone means the hook saw the answer: finishing
+            // needs no hook and no model call.
             if self.explicit_end_turn
                 && self.end_turn_offered()
                 && let Some(end) = self.replayed_explicit_end()

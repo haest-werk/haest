@@ -5,7 +5,7 @@
 use std::sync::OnceLock;
 
 use crate::{
-    AgentControl, messages::MediaPart, session::INTERRUPTED, testing::text_answer,
+    AgentControl, END_TURN, messages::MediaPart, session::INTERRUPTED, testing::text_answer,
     tool_exec::CANCELLED,
 };
 
@@ -105,5 +105,39 @@ async fn steering_a_cut_step_was_landing_stays_queued_when_the_step_is_dropped()
     assert_eq!(start.elapsed(), CAP + CUT_GRACE);
     assert!(capped_on_time(&end), "{end:?}");
     check_pairs(agent.history().to_vec()).unwrap();
+    assert_eq!(agent.control().take_queued().as_deref(), Some("more"));
+}
+
+/// T68 review B1: steering queued while a sole EndTurn runs across the cap
+/// is not read: the turn ends on the cap, the steering still queued.
+#[tokio::test(start_paused = true)]
+async fn steering_queued_while_the_explicit_end_runs_across_the_cap_stays_queued() {
+    let control = Arc::new(OnceLock::<AgentControl>::new());
+    let steers = control.clone();
+    let end_turn = FnTool::arc(END_TURN, true, move |_, ctx| {
+        let steers = steers.clone();
+        async move {
+            steers.get().expect("set before the turn ran").steer("more");
+            ctx.cancel().cancelled().await;
+            Ok(ToolOutput::text("complete"))
+        }
+    });
+    let p = ScriptedProvider::new([
+        tool_answer(&[("end", END_TURN, json!({"status": "complete"}))]),
+        text_answer("never asked"),
+    ]);
+    let options = AgentOptions::new("fake:m1").with_explicit_end_turn(true);
+    let mut agent = agent_on(p.clone(), vec![end_turn], &ledger(), options);
+    control.set(agent.control()).unwrap();
+    let start = Instant::now();
+    let end = agent.run("go", &mut Vec::new()).await;
+    assert_eq!(start.elapsed(), CAP);
+    assert!(capped_on_time(&end), "{end:?}");
+    check_pairs(agent.history().to_vec()).unwrap();
+    assert_eq!(p.requests().len(), 1);
+    let users = (agent.history().iter())
+        .filter(|m| matches!(m, Message::User(_)))
+        .count();
+    assert_eq!(users, 1, "only the input: the steering did not land");
     assert_eq!(agent.control().take_queued().as_deref(), Some("more"));
 }

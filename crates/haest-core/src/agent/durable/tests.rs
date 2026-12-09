@@ -3,7 +3,7 @@
 //! before effects (effects.rs), the hooks around an answer (hooks.rs), a
 //! tool's own records (records.rs), a call that waits (waits.rs), a
 //! provider that repeats call ids (ids.rs), how a stop ends a run
-//! (stops.rs).
+//! (stops.rs), steering at an explicit end (steering.rs).
 //! Shared fakes here.
 
 mod edges;
@@ -14,6 +14,7 @@ mod inner;
 mod records;
 mod resume;
 mod shortcut;
+mod steering;
 mod stops;
 mod thresholds;
 mod waits;
@@ -31,6 +32,7 @@ use serde_json::Value;
 use tokio::sync::Notify;
 
 use crate::{
+    EndTurnStatus,
     agent::{Agent, test_support::*},
     caps::TurnCaps,
     events::LoopEvent,
@@ -147,6 +149,27 @@ fn durable(
     let (mut agent, hooks) = agent_with(p, opts);
     agent.map_deps(|d| d.with_run_store(store.clone()));
     (agent, hooks)
+}
+
+/// An explicit-end agent on `p`, its runs in `store`, its `EndTurn` validating
+/// the status as the built-in tool does.
+fn explicit_durable(p: &ScriptedProvider, store: &MemoryRunStore) -> Agent {
+    let end_tool = FnTool::arc("EndTurn", true, |input, _| async move {
+        let status = input["status"]
+            .as_str()
+            .ok_or_else(|| ToolError::Input("EndTurn takes a status".into()))?
+            .parse::<EndTurnStatus>()
+            .map_err(|error| ToolError::Input(error.to_string()))?;
+        Ok(ToolOutput::text(status.as_str()))
+    });
+    let opts = Opts {
+        tools: Some(vec![end_tool, echo_tool()]),
+        explicit_end_turn: true,
+        ..Default::default()
+    };
+    let (mut agent, _) = agent_with(p, opts);
+    agent.map_deps(|d| d.with_run_store(store.clone()));
+    agent
 }
 
 /// Drive `run` until `signal` says a tool hung, then drop it: the process died.

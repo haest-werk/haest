@@ -1,7 +1,10 @@
 //! Input steered into a turn under the explicit-end policy (T68): what
 //! arrives before the end joins the turn, what arrives after waits.
 
+use std::sync::OnceLock;
+
 use super::*;
+use crate::AgentControl;
 
 /// Steering that arrives once the end's result landed is too late for this
 /// turn: it waits for the next one.
@@ -100,4 +103,84 @@ async fn input_steered_during_the_explicit_end_step_continues_the_turn() {
         .filter(|a| matches!(a, Asked::TurnEnd { .. }))
         .count();
     assert_eq!(ends, 1, "only the real end asks the hook");
+}
+
+/// T68 review B1: the person stops the turn while its sole EndTurn runs,
+/// steering queued. The turn ends aborted and the steering stays queued for
+/// the caller (the session gives it back); it never lands unanswered.
+#[tokio::test]
+async fn a_stop_during_the_end_leaves_steering_queued_and_lands_no_user_message() {
+    let control = Arc::new(OnceLock::<AgentControl>::new());
+    let stops = control.clone();
+    let end_tool = FnTool::arc(END_TURN, true, move |_, _| {
+        let control = stops.get().expect("set before the turn ran").clone();
+        async move {
+            control.steer("one more thing");
+            control.abort();
+            Ok(ToolOutput::text("complete"))
+        }
+    });
+    let p = ScriptedProvider::new([
+        end_call("end", EndTurnStatus::Complete),
+        text_answer("never asked"),
+    ]);
+    let (mut agent, _) = agent_with(
+        &p,
+        Opts {
+            explicit_end_turn: true,
+            tools: Some(vec![end_tool]),
+            ..Default::default()
+        },
+    );
+    control.set(agent.control()).unwrap();
+
+    let end = agent.run("go", &mut Vec::new()).await;
+
+    assert_eq!(end.stop_reason, StopReason::Aborted);
+    assert_eq!(p.requests().len(), 1);
+    assert_eq!(roles(agent.history()), ["user", "assistant", "tool"]);
+    assert_eq!(
+        agent.control().take_queued().as_deref(),
+        Some("one more thing")
+    );
+}
+
+/// T68 review B4: steering read in place of the nudge spends no retry, so
+/// both nudges still follow it before a text-only answer ends the turn.
+#[tokio::test]
+async fn steering_read_in_place_of_the_nudge_spends_no_retry() {
+    let p = ScriptedProvider::new(["one", "two", "three", "four"].map(text_answer));
+    let mut agent = with_policy(&p, true);
+    let control = agent.control();
+    let mut first = true;
+    let end = agent
+        .run("go", &mut |ev| {
+            if first && matches!(ev, LoopEvent::Assistant { .. }) {
+                first = false;
+                control.steer("also this");
+            }
+        })
+        .await;
+
+    assert!(end.ended_without_end_turn);
+    let requests = p.requests();
+    assert_eq!(requests.len(), 4);
+    let sent = &requests[3].messages;
+    assert_eq!(
+        roles(sent),
+        [
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+        ]
+    );
+    assert!(matches!(&sent[2], Message::User(u) if u.content == "also this"));
+    assert!(
+        matches!((&sent[4], &sent[6]), (Message::User(a), Message::User(b))
+        if a.content == b.content && a.content.contains(END_TURN))
+    );
 }

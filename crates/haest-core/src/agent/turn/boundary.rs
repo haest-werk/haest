@@ -7,32 +7,66 @@ use crate::{
     agent::{Agent, control::Unread, delivery::suspended},
     events::{LoopEvent, TurnOutcome},
     media::user_message,
-    messages::{Message, StopReason, ToolCall},
+    messages::{Message, StopReason, ToolCall, UserMessage},
     session::pending_calls,
     tool_batch::Redo,
 };
 
+/// Queued steering taken to land, its user message built
+/// ([`Agent::take_steering`]).
+pub(in crate::agent) struct Steering {
+    user: UserMessage,
+    unread: Unread,
+}
+
 impl Agent {
     pub(in crate::agent) async fn add_user(&mut self, text: &str, t: &mut Turn<'_>) {
-        self.land_user(text, None, t).await;
+        let user = user_message(text, self.deps.shared().hooks().as_ref(), &t.cut).await;
+        self.land_user(user, None, t);
     }
 
-    /// Queued steering input becomes a user message now; false when there
-    /// was none. Dropped before it landed (the time cap), it stays queued.
+    /// Queued steering input becomes a user message now; false when none
+    /// was taken ([`take_steering`](Self::take_steering)).
     pub(in crate::agent) async fn inject_queued(&mut self, t: &mut Turn<'_>) -> bool {
-        let Some(unread) = self.control.take_unread() else {
+        let Some(steering) = self.take_steering(t).await else {
             return false;
         };
-        let text = unread.text.clone();
-        self.land_user(&text, Some(unread), t).await;
+        self.land_steering(steering, t);
         true
     }
 
-    /// `text` as a user message, its media attached: in history, then
-    /// shown. The `steering` it came from is marked landed in between, so a
-    /// sink that panics on the event cannot queue it again.
-    async fn land_user(&mut self, text: &str, steering: Option<Unread>, t: &mut Turn<'_>) {
-        let user = user_message(text, self.deps.shared().hooks().as_ref(), &t.cut).await;
+    /// Queued steering, taken once, its media attached, to land with no
+    /// await between it and what lands before it. None when nothing is
+    /// queued, the person stopped the turn, or the turn is out of time (it
+    /// ends on the cap): the input stays queued for the caller, as it does
+    /// when the step is dropped while the media loads.
+    pub(in crate::agent) async fn take_steering(&mut self, t: &mut Turn<'_>) -> Option<Steering> {
+        if self.reads_no_steering(t) {
+            return None;
+        }
+        let unread = self.control.take_unread()?;
+        let user = user_message(&unread.text, self.deps.shared().hooks().as_ref(), &t.cut).await;
+        // A stop or the cap that came while the media loaded: `unread`
+        // goes back to the queue.
+        (!self.reads_no_steering(t)).then_some(Steering { user, unread })
+    }
+
+    /// The person's stop, or the time cap: the turn reads no more steering.
+    /// A host's suspend is neither: a durable run it parks lands its
+    /// steering, so the resume has it in the records.
+    fn reads_no_steering(&self, t: &Turn<'_>) -> bool {
+        self.control.interrupted() || t.out_of_time()
+    }
+
+    /// `steering` from [`take_steering`](Self::take_steering) in history.
+    pub(in crate::agent) fn land_steering(&mut self, steering: Steering, t: &mut Turn<'_>) {
+        self.land_user(steering.user, Some(steering.unread), t);
+    }
+
+    /// `user` in history, then shown. The `steering` it came from is marked
+    /// landed in between, so a sink that panics on the event cannot queue it
+    /// again.
+    fn land_user(&mut self, user: UserMessage, steering: Option<Unread>, t: &mut Turn<'_>) {
         append(
             &mut self.history,
             self.deps.shared().hooks().as_ref(),

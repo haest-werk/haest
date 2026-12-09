@@ -9,34 +9,13 @@ use tokio_util::sync::CancellationToken;
 
 use super::*;
 use crate::{
-    EndTurnStatus, ToolError,
+    EndTurnStatus,
     deps::AgentHooks,
     error::BoxError,
     messages::{AssistantMessage, StopReason, ToolResultMessage},
     run::{RunKey, Served, input_hash, replay_run},
     testing::{text_answer, tool_answer},
 };
-
-/// An explicit-end agent on `p`, its runs in `store`, its `EndTurn` validating
-/// the status as the built-in tool does.
-fn explicit_durable(p: &ScriptedProvider, store: &MemoryRunStore) -> Agent {
-    let end_tool = FnTool::arc("EndTurn", true, |input, _| async move {
-        let status = input["status"]
-            .as_str()
-            .ok_or_else(|| ToolError::Input("EndTurn takes a status".into()))?
-            .parse::<EndTurnStatus>()
-            .map_err(|error| ToolError::Input(error.to_string()))?;
-        Ok(ToolOutput::text(status.as_str()))
-    });
-    let opts = Opts {
-        tools: Some(vec![end_tool, echo_tool()]),
-        explicit_end_turn: true,
-        ..Default::default()
-    };
-    let (mut agent, _) = agent_with(p, opts);
-    agent.map_deps(|d| d.with_run_store(store.clone()));
-    agent
-}
 
 /// A run's records up to `messages`: the `run` line, then each message, as
 /// a process that stopped before `run_end` would have written them.

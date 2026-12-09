@@ -44,6 +44,16 @@ const CAP: Duration = Duration::from_secs(60);
 /// An agent on `provider` with `tools`, a 60 s time cap and a clock that
 /// follows tokio's (paused) time, charging `ledger`.
 fn agent(provider: impl Into<ProviderRef>, tools: Vec<ToolRef>, ledger: &Ledger) -> Agent {
+    agent_on(provider, tools, ledger, AgentOptions::new("fake:m1"))
+}
+
+/// [`agent`], with `options`.
+fn agent_on(
+    provider: impl Into<ProviderRef>,
+    tools: Vec<ToolRef>,
+    ledger: &Ledger,
+    options: AgentOptions,
+) -> Agent {
     let provider = provider.into();
     let resolve = move |_: &str| Ok::<_, ModelError>(ResolvedModel::new(provider.clone(), "m"));
     let start = Instant::now();
@@ -52,10 +62,7 @@ fn agent(provider: impl Into<ProviderRef>, tools: Vec<ToolRef>, ledger: &Ledger)
         .with_ledger(ledger.clone())
         .with_clock(clock)
         .with_turn_caps(turn_caps(|c| c.max_turn_time = CAP));
-    Agent::new(
-        AgentDeps::new(shared, Tools::from(tools), "sys"),
-        AgentOptions::new("fake:m1"),
-    )
+    Agent::new(AgentDeps::new(shared, Tools::from(tools), "sys"), options)
 }
 
 fn ledger() -> Ledger {

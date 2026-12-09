@@ -52,21 +52,18 @@ impl Agent {
         settle(ran, &spent, t).err()
     }
 
-    /// An answer without tool calls would end the turn with `outcome`. Queued
-    /// steering keeps it going; else
-    /// [`before_turn_end`](crate::AgentHooks::before_turn_end) may, its text
-    /// added as steering is. How the turn ends, or None to go on: the next
-    /// step is under the turn's caps and guard as any other. The hook is
-    /// handed the outcome with the meter the turn wound down on, so it can
-    /// tell a conclusion forced by a meter from an answer.
+    /// An answer without tool calls, no steering queued, would end the turn
+    /// with `outcome`: [`before_turn_end`](crate::AgentHooks::before_turn_end)
+    /// may keep it going, its text added as steering is. How the turn ends,
+    /// or None to go on: the next step is under the turn's caps and guard as
+    /// any other. The hook is handed the outcome with the meter the turn
+    /// wound down on, so it can tell a conclusion forced by a meter from an
+    /// answer.
     pub(super) async fn at_turn_end(
         &mut self,
         mut outcome: TurnOutcome,
         t: &mut Turn<'_>,
     ) -> Option<TurnOutcome> {
-        if self.inject_queued(t).await {
-            return None;
-        }
         outcome.wound_down = t.guard.winding();
         let cancel = t.cut.clone();
         let hooks = self.deps.shared().hooks().clone();
