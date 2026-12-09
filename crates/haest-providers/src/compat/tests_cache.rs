@@ -140,6 +140,11 @@ fn a_pre_warm_without_a_cap_of_its_own_still_sends_one_token() {
     assert_eq!(build_compat_body(&openrouter(), &warm)["max_tokens"], 1);
     let real = build_compat_body(&openrouter(), &request("anthropic/claude-opus-5.5"));
     assert!(real.get("max_tokens").is_none());
+    let zero = build_compat_body(
+        &openrouter(),
+        &request("anthropic/claude-opus-5.5").with_max_tokens(0),
+    );
+    assert!(zero.get("max_tokens").is_none());
 }
 
 #[tokio::test]

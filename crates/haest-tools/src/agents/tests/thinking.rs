@@ -18,12 +18,20 @@ async fn a_subagent_asks_for_the_thinking_display_the_conversation_set() {
     let mut r = Rig::new(
         spawns(json!({"description": "looker", "prompt": "p"}), "ok"),
         now(move |req, _| {
-            seen.lock().unwrap().push(req.thinking_display);
+            seen.lock()
+                .unwrap()
+                .push((req.thinking_display, req.max_tokens));
             say("found it")
         }),
         caps(),
     );
-    r.adjust(|d| d.with_thinking_display(ThinkingDisplay::Summarized));
+    r.adjust(|d| {
+        d.with_thinking_display(ThinkingDisplay::Summarized)
+            .with_max_output_tokens(4096)
+    });
     r.turn("go").await;
-    assert_eq!(*asked.lock().unwrap(), [ThinkingDisplay::Summarized]);
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [(ThinkingDisplay::Summarized, Some(4096))]
+    );
 }

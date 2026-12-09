@@ -54,8 +54,8 @@ impl SharedDeps {
     /// The minimum: models, a working directory and a workspace. Everything
     /// else off: no spill directory, [`NoHooks`], [`NoServices`],
     /// [`NoFacts`], no turn caps, the [`WallClock`], no ledger, no thinking
-    /// text asked for, no web search, no remedies, no run store; the guard's
-    /// nudges are the only thresholds.
+    /// text asked for, no output cap, no web search, no remedies, no run store;
+    /// the guard's nudges are the only thresholds.
     pub fn new(
         models: impl Into<ModelResolverRef>,
         cwd: impl Into<PathBuf>,

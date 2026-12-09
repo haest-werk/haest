@@ -1,5 +1,5 @@
 //! Everything a model call sends ahead of the history: system prompt, tool specs,
-//! fitted effort, thinking display, provider-side web search. Built in one place because two
+//! fitted effort, thinking display, output cap, provider-side web search. Built in one place because two
 //! callers must send the SAME prefix -- the loop, and compaction's warm summary
 //! request, which only hits the prompt cache when its prefix matches byte for byte.
 
@@ -70,7 +70,7 @@ impl RequestPrefix {
 /// The prefix for one call of `resolved` (what `spec` resolved to): the
 /// system prompt built now, the tools [`ToolSource::tools`](crate::ToolSource::tools)
 /// advertises now, `effort` fitted to what the model takes, and the deps'
-/// thinking display and web search; no routing key or tool baseline, which
+/// thinking display, output cap and web search; no routing key or tool baseline, which
 /// the agent sets.
 pub(crate) async fn build_request_prefix(
     deps: &AgentDeps,
