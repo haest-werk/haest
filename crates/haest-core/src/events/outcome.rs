@@ -8,6 +8,10 @@ use crate::{
     threshold::Meter,
 };
 
+/// The name of the tool a model ends its turn with under the explicit-end
+/// policy. The loop and the tool share this one spelling.
+pub const END_TURN: &str = "EndTurn";
+
 crate::word_enum! {
     /// The model's declared status when it successfully calls `EndTurn`.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]

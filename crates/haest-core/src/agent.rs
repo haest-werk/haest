@@ -94,8 +94,9 @@ impl AgentOptions {
         }
     }
 
-    /// Enable the explicit-end policy for this agent. Off by default. The
-    /// host must also supply the `EndTurn` tool in the agent's tool source.
+    /// Enable the explicit-end policy for this agent. Off by default. It
+    /// holds only while the agent's tool source offers a tool named
+    /// [`END_TURN`](crate::END_TURN); without one the turn ends implicitly.
     #[must_use]
     pub fn with_explicit_end_turn(mut self, enabled: bool) -> Self {
         self.explicit_end_turn = enabled;

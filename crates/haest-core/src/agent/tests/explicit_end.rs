@@ -251,3 +251,57 @@ async fn an_explicit_end_can_continue_once_through_the_hook_without_queued_steer
         ]
     ));
 }
+
+/// T78 review B2: a hook's error after the tool ran is not an interrupt. The
+/// call's real result lands, so history pairs and no false "interrupted by
+/// the user" is read back.
+#[tokio::test]
+async fn a_turn_end_hook_error_after_a_sole_end_turn_keeps_the_real_result() {
+    struct Fails;
+    #[async_trait]
+    impl AgentHooks for Fails {
+        async fn before_turn_end(
+            &self,
+            _: &mut Agent,
+            _: &TurnOutcome,
+            _: &CancellationToken,
+        ) -> Result<Option<String>, crate::error::BoxError> {
+            Err("the host's check broke".into())
+        }
+    }
+    let p = ScriptedProvider::new([end_call("end", EndTurnStatus::Complete)]);
+    let mut agent = with_policy(&p, true);
+    agent.map_deps(|d| d.with_hooks(Fails));
+
+    let end = agent.run("go", &mut Vec::new()).await;
+
+    assert_eq!(end.stop_reason, StopReason::Error);
+    assert_eq!(roles(agent.history()), ["user", "assistant", "tool"]);
+    let Some(Message::Tool(result)) = agent.history().last() else {
+        panic!("the call has a result");
+    };
+    assert_eq!(result.tool_call_id, "end");
+    assert_eq!(result.content, "complete");
+    assert!(!result.is_error);
+}
+
+/// T78 review P3: the policy holds only while the model is offered
+/// `EndTurn`. A host that turned it on with no such tool gets the implicit
+/// end, not two nudges for a call the model cannot make.
+#[tokio::test]
+async fn the_policy_without_an_end_turn_tool_is_the_implicit_end() {
+    let p = ScriptedProvider::new([text_answer("done")]);
+    let (mut agent, _) = agent_with(
+        &p,
+        Opts {
+            explicit_end_turn: true,
+            tools: Some(Vec::new()),
+            ..Default::default()
+        },
+    );
+
+    let end = agent.run("go", &mut Vec::new()).await;
+
+    assert_eq!(end, TurnOutcome::new(StopReason::EndTurn));
+    assert_eq!(p.requests().len(), 1);
+}

@@ -6,7 +6,7 @@
 use crate::{
     agent::{Agent, turn::Turn},
     compaction::last_context_tokens,
-    events::TurnOutcome,
+    events::{END_TURN, TurnOutcome},
     messages::{Message, StopReason, ToolCall},
     run::{ReplayedRun, call_records, finished},
     session::INTERRUPTED,
@@ -59,7 +59,7 @@ impl Agent {
             // A sole EndTurn's result landed, then the run stopped before
             // its end. The hook already saw the answer before that result
             // landed, so finishing needs no hook and no model call.
-            if self.explicit_end_turn
+            if self.explicit_end()
                 && let Some(end) = self.replayed_explicit_end()
             {
                 return Some(end);
@@ -101,7 +101,7 @@ impl Agent {
         };
         let mut calls = answer.tool_calls();
         let call = calls.next()?;
-        if calls.next().is_some() || call.name != "EndTurn" || result.is_error {
+        if calls.next().is_some() || call.name != END_TURN || result.is_error {
             return None;
         }
         if result.tool_call_id != call.id {

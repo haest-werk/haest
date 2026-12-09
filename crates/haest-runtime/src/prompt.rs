@@ -228,7 +228,8 @@ impl SystemPrompt for AgentPrompt {
 /// The built-in tools whose tool guide line is new since haest 0.8.0 (T81):
 /// with `tool_guidance` off their lines stay out of the guide. Any other
 /// tool's line, a host's or a mod's too, is in it either way.
-pub(crate) const GUIDED_ONLY: [&str; 16] = [
+pub(crate) const GUIDED_ONLY: [&str; 17] = [
+    "EndTurn",
     "BashOutput",
     "KillShell",
     "Monitor",

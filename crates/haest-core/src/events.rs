@@ -54,7 +54,7 @@ use crate::{
 
 mod outcome;
 
-pub use outcome::{EndTurnStatus, TurnOutcome};
+pub use outcome::{END_TURN, EndTurnStatus, TurnOutcome};
 
 /// One thing that happened in a turn. Serialized with a snake_case `type` tag
 /// and camelCase fields (`{"type":"turn_end","stopReason":"end_turn",...}`).

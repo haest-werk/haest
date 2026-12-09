@@ -1,5 +1,7 @@
 use async_trait::async_trait;
-use haest_core::{EndTurnStatus, JsonMap, Tool, ToolContext, ToolError, ToolOutput, tool::req_str};
+use haest_core::{
+    END_TURN, EndTurnStatus, JsonMap, Tool, ToolContext, ToolError, ToolOutput, tool::req_str,
+};
 use serde_json::{Value, json};
 
 /// A model's declaration that its current turn is over. The final answer
@@ -13,7 +15,7 @@ pub struct EndTurnTool;
 #[async_trait]
 impl Tool for EndTurnTool {
     fn name(&self) -> &str {
-        "EndTurn"
+        END_TURN
     }
 
     fn description(&self) -> String {
@@ -30,6 +32,14 @@ impl Tool for EndTurnTool {
             "required": ["status"],
             "additionalProperties": false
         })
+    }
+
+    fn prompt_guide(&self) -> Option<String> {
+        Some(
+            "End every turn with EndTurn, alone, after your final answer. A reply with no tool call \
+             is sent back to you: if you said you would do something, make that call now."
+                .into(),
+        )
     }
 
     fn kind(&self) -> &str {

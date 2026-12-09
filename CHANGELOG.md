@@ -31,7 +31,14 @@ below).
   `endedWithoutEndTurn` on the wire, absent when unset); a resume of a
   landed sole `EndTurn` finishes from its result without a model call. The
   terminal, TUI and GUI show one warning for `blocked`, `needs_input` or an
-  implicit end; `complete` stays quiet.
+  implicit end; `complete` stays quiet. A host sets the policy with
+  `AgentOptions::with_explicit_end_turn` (read back with
+  `Agent::explicit_end_turn`); it holds only while the agent's tools include
+  one named `END_TURN` (`"EndTurn"`, exported by haest-core and used by
+  `EndTurnTool`), so a host that sets one without the other keeps the
+  implicit end. `TurnOutcome::end_note` and `end_note_for` give front ends
+  the one-line warning. A `before_turn_end` error after a sole `EndTurn`
+  ran lands the call's real result before the turn ends as an error.
 
 - haest-core and haest-wire: `LoopEvent::ToolCallShown { id, kind, canonical }`,
   the `tool_call_shown` frame. A host draws a call from it: the tool's own

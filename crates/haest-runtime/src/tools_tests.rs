@@ -110,7 +110,15 @@ fn tool_guidance_reaches_bash_with_background_jobs() {
         let base = crate::caps::builtin_options(&s, Some(jobs));
         let bash_only = BuiltinTools::from_words(["bash"]).unwrap();
         let skills = Skills::new(haest_core::MemFs::new());
-        let tools = own_tools(&bash_only, base, TaskBoard::default(), skills, None, None, false);
+        let tools = own_tools(
+            &bash_only,
+            base,
+            TaskBoard::default(),
+            skills,
+            None,
+            None,
+            false,
+        );
         let bash = tools.iter().find(|t| t.name() == "Bash").unwrap().clone();
         (bash.description(), bash.parameters(), bash.prompt_guide())
     };
@@ -132,7 +140,15 @@ fn monitor_reaches_the_tools_with_background_jobs() {
         let base = crate::caps::builtin_options(&s, hub);
         let bash_only = BuiltinTools::from_words(["bash"]).unwrap();
         let skills = Skills::new(haest_core::MemFs::new());
-        let tools = own_tools(&bash_only, base, TaskBoard::default(), skills, None, None, false);
+        let tools = own_tools(
+            &bash_only,
+            base,
+            TaskBoard::default(),
+            skills,
+            None,
+            None,
+            false,
+        );
         tools
             .iter()
             .map(|t| t.name().to_string())
@@ -194,7 +210,7 @@ fn every_built_in_s_guide_line_is_old_or_held_back_by_tool_guidance() {
         skills,
         None,
         None,
-        false,
+        true,
     );
     for t in tools.iter().filter(|t| t.prompt_guide().is_some()) {
         let name = t.name();

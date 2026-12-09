@@ -15,7 +15,7 @@ use crate::{
     caps::estimate_request_parts,
     deps::AgentHooks,
     error::report,
-    events::{EventSink, LoopEvent, TurnOutcome},
+    events::{END_TURN, EventSink, LoopEvent, TurnOutcome},
     guard::TurnGuard,
     messages::{AssistantMessage, Message, StopReason, ToolCall, Usage},
     remedy::Limit,
@@ -264,19 +264,19 @@ impl Agent {
                 return None;
             }
             let mut ended = TurnOutcome::new(answer.stop_reason);
-            ended.ended_without_end_turn = self.explicit_end_turn
+            ended.ended_without_end_turn = self.explicit_end()
                 && t.explicit_end_retries >= EXPLICIT_END_RETRIES
                 && t.guard.winding().is_none();
             return self.at_turn_end(ended, t).await;
         }
-        if self.explicit_end_turn
+        if self.explicit_end()
             && let [end] = calls.as_slice()
-            && end.name == "EndTurn"
+            && end.name == END_TURN
         {
-            return self.at_explicit_end(answer, end.clone(), t).await;
+            return self.at_explicit_end(end.clone(), t).await;
         }
-        if self.explicit_end_turn && calls.iter().any(|c| c.name == "EndTurn") {
-            let at = calls.iter().position(|c| c.name == "EndTurn").unwrap();
+        if self.explicit_end() && calls.iter().any(|c| c.name == END_TURN) {
+            let at = calls.iter().position(|c| c.name == END_TURN).unwrap();
             let replacing = Replacement {
                 call_id: calls[at].id.clone(),
                 output: ToolOutput::error(MIXED_END_TURN),
@@ -291,11 +291,24 @@ impl Agent {
         self.tools_then_boundary(&[], &calls, t).await
     }
 
+    /// Whether the explicit-end policy holds: the host asked for it AND the
+    /// model is offered `EndTurn`. A policy with no tool to end with would
+    /// bounce every turn for a call the model cannot make.
+    pub(super) fn explicit_end(&self) -> bool {
+        self.explicit_end_turn
+            && self
+                .deps
+                .tools()
+                .tools()
+                .iter()
+                .any(|t| t.name() == END_TURN)
+    }
+
     /// A text-only answer under the explicit-end policy: send it back with the
     /// fixed nudge while the turn has retries left, unless it ended as a
     /// refusal, was cut, or is winding down. Returns whether the turn goes on.
     fn bounce_without_end_turn(&mut self, answer: &AssistantMessage, t: &mut Turn<'_>) -> bool {
-        if !self.explicit_end_turn
+        if !self.explicit_end()
             || t.cut.is_cancelled()
             || t.guard.winding().is_some()
             || answer.stop_reason != StopReason::EndTurn
@@ -316,12 +329,7 @@ impl Agent {
     /// lands and the turn ends, or the hook's continuation starts the next
     /// step. It never enters the ordinary post-tool boundary: queued steering
     /// belongs to the next turn.
-    async fn at_explicit_end(
-        &mut self,
-        _answer: &AssistantMessage,
-        call: ToolCall,
-        t: &mut Turn<'_>,
-    ) -> Option<TurnOutcome> {
+    async fn at_explicit_end(&mut self, call: ToolCall, t: &mut Turn<'_>) -> Option<TurnOutcome> {
         let ctx = self.tool_context(t);
         let output = self.run_one(&call, ctx).await;
         if output.is_error {
@@ -354,7 +362,20 @@ impl Agent {
         let spent = self.take_side_spend();
         let next = match settle(ran, &spent, t) {
             Err(end) => {
-                self.answer_unrun_unless_left(std::slice::from_ref(&call), CANCELLED, t);
+                // A cancel cut the call before it answered; a hook's error
+                // came after the tool ran, so its real result is what lands.
+                if end.stop_reason == StopReason::Aborted {
+                    self.answer_unrun_unless_left(std::slice::from_ref(&call), CANCELLED, t);
+                } else {
+                    self.land(
+                        Answer {
+                            call,
+                            output,
+                            duration_ms: 0,
+                        },
+                        t,
+                    );
+                }
                 return Some(end);
             }
             Ok(next) => next,
